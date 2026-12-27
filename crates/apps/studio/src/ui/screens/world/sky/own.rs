@@ -369,7 +369,7 @@ fn one(cx: &Cx<'_, '_>, n: usize, body: &Body, far: (f32, f32)) -> Option<serde_
     });
     if ring {
         let (id, mut colour) = (format!("sky-body-{n}-colour"), body.colour);
-        if swatch::colour(ui, &id, Tip::new("Colour", "Of the light it gives back to the level"), &mut colour) {
+        if swatch::colour(ui, &id, Tip::new("Colour", "Of the light it gives back to the level"), &mut colour, 1.0) {
             fields.insert("colour".to_owned(), json!(colour.map(|c| c.clamp(0.0, 1.0))));
         }
     }

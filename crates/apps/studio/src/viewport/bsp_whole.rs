@@ -536,6 +536,7 @@ impl WholeInput {
                     list.add_circle(p, 3.0, SOFT).filled(true).build();
                 }
             }
+            #[cfg(feature = "native")]
             (None, Some((c, n))) if tools.paint => {
                 let b = &desk.textures.brush;
                 if let Some(p) = px(c) {

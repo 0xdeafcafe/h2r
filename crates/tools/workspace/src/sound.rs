@@ -15,7 +15,12 @@
 //! sidecar's `permutations` the others, each with its gain, skip fraction
 //! and mouth curve; a `raw` patch of a `snd!` lowers to such an item. The
 //! sidecar's `distance` and `pitch_cents` are written into the sound's own
-//! playback row either way ([`Heard`]).
+//! playback row either way ([`Heard`]). Its `subtitle` is shown where the
+//! map's scripts play the sound ([`crate::cinematic::subtitle`]).
+//!
+//! An item whose source is a `.mouth.yaml` gives takes of the map's sound at
+//! `tag` a mouth and leaves its audio alone ([`crate::import::give_mouths`]);
+//! a `raw` patch of a `snd!` lowers to one too, by its source.
 //!
 //! A `data` item is any file, which adds no tag: a feature reads it (the
 //! Pogo's pose set) or another builder reads it beside its source (a
@@ -131,6 +136,16 @@ fn doc_of(job: &Job<'_>) -> Result<sound_edit::SoundDoc, String> {
     sound_edit::SoundDoc::from_yaml(text).map_err(|e| format!("{name}: {e}"))
 }
 
+/// The mouths a `.mouth.yaml` source gives, or none for a clip.
+fn mouths_of(job: &Job<'_>) -> Result<Option<sound_edit::Mouths>, String> {
+    let named = job.item.source.as_deref().is_some_and(|s| s.ends_with(sound_edit::mouths::EXTENSION));
+    if !named {
+        return Ok(None);
+    }
+    let text = std::str::from_utf8(job.source).map_err(|e| e.to_string())?;
+    sound_edit::Mouths::from_yaml(text).map(Some)
+}
+
 /// The sound class the item's sidecar names, else the default.
 fn class_of(doc: &sound_edit::SoundDoc) -> Result<u8, String> {
     match &doc.class {
@@ -209,6 +224,12 @@ fn parts_of(
 }
 
 pub fn check(job: &Job<'_>) -> Result<(), Failure> {
+    if mouths_of(job)?.is_some() {
+        return match path_of(job) {
+            Some(_) => Ok(()),
+            None => Err("tag: the sound the mouths are for".to_owned().into()),
+        };
+    }
     let clip = read_clip(job.source)?;
     if path_of(job).is_some() {
         let doc = doc_of(job)?;
@@ -232,6 +253,9 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
 /// package. With one, the clip is edited, then written as a `snd!` and its
 /// gestalt rows.
 pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
+    if let (Some(mouths), Some(path)) = (mouths_of(job)?, path_of(job)) {
+        return crate::import::give_mouths(cx, path, &mouths).map_err(Failure::from);
+    }
     let clip = read_clip(job.source)?;
     match path_of(job) {
         None => Ok(()),
@@ -244,10 +268,15 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
                 // unless the sidecar names one.
                 let parts = parts_of(job, &doc, clip)?;
                 let class = doc.class.is_some().then_some(class);
-                return crate::import::replace(cx, path, &parts, class, Heard::of(&doc)).map_err(Failure::from);
+                crate::import::replace(cx, path, &parts, class, Heard::of(&doc))?;
+            } else {
+                let mouth = doc.mouth.bytes(ticks(&clip));
+                crate::import::install(cx, path, &clip, class, mouth, Heard::of(&doc))?;
             }
-            let mouth = doc.mouth.bytes(ticks(&clip));
-            crate::import::install(cx, path, &clip, class, mouth, Heard::of(&doc)).map_err(Failure::from)
+            if let Some(text) = &doc.subtitle {
+                crate::cinematic::subtitle::show(cx, path, text)?;
+            }
+            Ok(())
         }
     }
 }

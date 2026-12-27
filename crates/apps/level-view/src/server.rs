@@ -152,6 +152,10 @@ impl Server {
                 self.shared.dress(&read(params)?)?;
                 plain(json!({}))
             }
+            method::AIR => {
+                self.shared.air(read(params)?)?;
+                plain(json!({}))
+            }
             method::GROUND => plain(json!({"blocks": self.shared.ground(&read(params)?)?})),
             method::PLANTS => plain(json!({"plants": self.shared.plants(&read(params)?)?})),
             agent_proto_render::method::RENDER_VIEW

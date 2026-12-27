@@ -123,7 +123,7 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 | API | Methods |
 |---|---|
 | Have | `hud.list`, `hud.read`, `hud.select`, `hud.set`, `hud.move`, `hud.anchor`, `hud.revert`, `hud.render`, `hud.check`, `check.run` (`hud`, `hud.kit`), `game.preview {what: "hud"}`, `image.*` |
-| Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.revert`, `hud.kit.new {template}`, `hud.kit.render`, `hud.state`, `bench.compare` |
+| Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.revert`, `hud.kit.new {template}`, `hud.kit.copy`, `hud.kit.delete`, `hud.kit.move`, `hud.kit.render`, `hud.state`, `bench.compare` |
 | Add to the game | `hud.kit.reload`, `hud.inputs.set` |
 
 | Slice | What | Proof |

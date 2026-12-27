@@ -803,7 +803,7 @@ fn show_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
         Does::PlaySound { at, .. } => Some(at),
         _ => None,
     });
-    let none = "The level has no cinematic a script can play and end";
+    let none = crate::app::events::NO_CINEMATIC;
     s.listed((&mut *at, was), ("do-film", "Cinematic", "The level's cinematic that plays"), Icon::Film, &level.cinematics, none, |a| match a {
         Does::Cinematic { name } => Some(name),
         _ => None,

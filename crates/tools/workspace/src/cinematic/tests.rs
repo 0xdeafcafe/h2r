@@ -16,6 +16,8 @@ use crate::build::Report;
 use crate::tests::{cc, pkg, target};
 use crate::{build, builder, check_package};
 
+mod subtitle;
+
 const HERO: &str = "invented\\hero\\hero";
 const LINE: &str = "invented\\snd\\line";
 const SPARK: &str = "invented\\fx\\spark";
@@ -92,7 +94,7 @@ fn put(doc: &mut Cinematic, at: u32, len: u32, what: What) {
     let mut track = Track::new(line.new_id(), kind.name(), kind);
     if matches!(
         kind,
-        Kind::Body | Kind::Dialogue | Kind::Move | Kind::Weapon
+        Kind::Body | Kind::Dialogue | Kind::Face | Kind::Move | Kind::Weapon
     ) {
         track.actor = Some("hero".into());
     }
@@ -304,7 +306,7 @@ fn everything_the_map_has_not_got_is_named_at_once() {
         "`absent_call`",
         "no tag invented\\absent\\absent.bipd",
         "no script \"absent_intro\"",
-        "goes before the cinematic",
+        "goes in the same package",
     ] {
         assert!(why.contains(says), "{says} isn't in: {why}");
     }
@@ -641,17 +643,25 @@ fn go() -> What {
     What::Move(serde_json::from_str(text).unwrap())
 }
 
-/// The animation "stride" for the hero's graph: 11 frames in place, hips
-/// half up, and a leg that swings a tenth a frame.
-fn stride() -> (String, Vec<u8>) {
-    use anim_edit::{AnimDoc, ClipKind, Node, Operation, Source};
-    use tags::anim_keys::Kind;
-    let node = |name: &str, parent| Node {
+fn hero_nodes() -> Vec<anim_edit::Node> {
+    let node = |name: &str, parent| anim_edit::Node {
         name: Some(name.into()),
         parent,
     };
-    let nodes = vec![node("hips", -1), node("leg", 0)];
-    let mut doc = AnimDoc::new("stride".into(), 11, nodes).unwrap();
+    vec![node("hips", -1), node("leg", 0)]
+}
+
+/// The animation "stride" for the hero's graph: 11 frames in place, hips
+/// half up, and a leg that swings a tenth a frame.
+fn stride() -> (String, Vec<u8>) {
+    stride_by(0.0)
+}
+
+/// The same, with the hips `along` by its last frame.
+fn stride_by(along: f32) -> (String, Vec<u8>) {
+    use anim_edit::{AnimDoc, ClipKind, Operation, Source};
+    use tags::anim_keys::Kind;
+    let mut doc = AnimDoc::new("stride".into(), 11, hero_nodes()).unwrap();
     for (node, kind, frame, value) in [
         (0, Kind::Rotation, 0, [0.0, 0.0, 0.0, 1.0]),
         (0, Kind::Translation, 0, [0.0, 0.0, 0.5, 0.0]),
@@ -659,6 +669,10 @@ fn stride() -> (String, Vec<u8>) {
         (1, Kind::Translation, 10, [1.0, 0.0, 0.0, 0.0]),
     ] {
         doc.set_key(node, kind, frame, value, None).unwrap();
+    }
+    if along != 0.0 {
+        let there = [along, 0.0, 0.5, 0.0];
+        doc.set_key(0, Kind::Translation, 10, there, None).unwrap();
     }
     let operation = Operation::Add {
         mode: "combat".into(),
@@ -750,6 +764,338 @@ fn an_actor_goes_its_way_in_an_animation_of_the_map() {
         let turn = pose.nodes[0].rotation[3].abs();
         assert!(turn > 0.999, "frame {frame}: turned, w {turn}");
     }
+}
+
+/// A turn about z.
+fn about(degrees: f32) -> [f32; 4] {
+    let (s, c) = (degrees.to_radians() / 2.0).sin_cos();
+    [0.0, 0.0, s, c]
+}
+
+/// The overlay "talk" for the hero's graph. His leg does for a jaw: it turns
+/// 20 degrees further.
+fn talk() -> (String, Vec<u8>) {
+    use anim_edit::{AnimDoc, ClipKind, Operation, Source};
+    use tags::anim_keys::Kind;
+    let mut doc = AnimDoc::new("talk".into(), 1, hero_nodes()).unwrap();
+    doc.set_key(1, Kind::Rotation, 0, about(20.0), None)
+        .unwrap();
+    let operation = Operation::Add {
+        mode: "any".into(),
+        class: "any".into(),
+        weapon_type: "any".into(),
+        action: "talk".into(),
+        kind: ClipKind::Overlay,
+    };
+    let source = Source::from_doc(GRAPH.to_owned(), operation, &doc);
+    let yaml = source.to_yaml().unwrap();
+    ("talk.anim.yaml".to_owned(), yaml.into_bytes())
+}
+
+/// Gives the hero a model, whose leg rests turned by 30 degrees.
+fn give_model(set: &mut TagSet) {
+    let mut bones = Block::zeroed(0xc0);
+    for (at, name, parent, turn) in [(0, "hips", u16::MAX, 0.0), (0x60, "leg", 0, 30.0)] {
+        bones.string_id(at, name).put_u16(at as usize + 4, parent);
+        for (k, v) in about(turn).into_iter().enumerate() {
+            bones.put_f32(at as usize + 0x18 + 4 * k, v);
+        }
+        bones.put_f32(at as usize + 0x28, 1.0);
+    }
+    let mut drawn = Block::zeroed(0x84);
+    drawn.block(0x48, 2, bones);
+    let drawn = add(set, b"mode", HERO, drawn);
+    let mut model = Block::zeroed(0xfc);
+    let graph = set.find(cc(b"jmad"), GRAPH).unwrap();
+    model.tag_ref(0, drawn).tag_ref(0x10, graph);
+    let model = add(set, b"hlmt", HERO, model);
+    let hero = set.find(cc(b"bipd"), HERO).unwrap();
+    let TagPayload::Built(hero) = &mut set.tag_mut(hero).unwrap().payload else {
+        panic!("not built");
+    };
+    hero.tag_ref(0x34, model);
+}
+
+/// A scene in which the hero strides for 60 ticks, goes his way from 10 to
+/// 30, and opens his mouth from 15 to 25 and again from 40 to 50.
+fn talking() -> Cinematic {
+    let mut doc = scene("scene");
+    let stride = What::Body(Body::Animation {
+        graph: GRAPH.into(),
+        animation: "stride".into(),
+        looped: true,
+    });
+    put(&mut doc, 0, 60, stride);
+    put(&mut doc, 10, 20, go());
+    let open = r#"{"mouth": {"open": {"keys": [{"at": 0, "value": 0}, {"at": 10, "value": 1}]}}}"#;
+    for at in [15, 40] {
+        put(
+            &mut doc,
+            at,
+            10,
+            What::Face(serde_json::from_str(open).unwrap()),
+        );
+    }
+    doc
+}
+
+/// The package of `doc`, with "stride" and maybe "talk" before it.
+fn talking_package(doc: &Cinematic, with_talk: bool) -> Loaded {
+    let (path, stride) = stride();
+    let (talk_path, talk) = talk();
+    let (source, text) = (doc.source_path(), doc.to_yaml());
+    let mut items = vec![("animation", path.as_str(), Some(GRAPH), "all")];
+    if with_talk {
+        items.push(("animation", talk_path.as_str(), Some(GRAPH), "all"));
+    }
+    items.push(("cinematic", source.as_str(), None, "all"));
+    pkg(
+        "scenes",
+        &[],
+        &items,
+        &[
+            (&path, &stride),
+            (&talk_path, &talk),
+            (&source, text.as_bytes()),
+        ],
+    )
+}
+
+/// The one clip of a graph of the built map.
+fn only_clip(set: &TagSet, path: &str) -> tags::anim_sample::AnimationClip {
+    let (graph, data) = only(set, path);
+    graph.clip_from_resource(0, &data).unwrap()
+}
+
+/// A graph of the built map with one clip, and the clip's bytes.
+fn only(set: &TagSet, path: &str) -> (tags::anim::AnimationGraph, Vec<u8>) {
+    let id = set.find(cc(b"jmad"), path).expect(path);
+    let mut map = Map::from_reader(Cursor::new(set.build().unwrap().0)).unwrap();
+    let graph = tags::anim::AnimationGraph::read(&mut map, id).unwrap();
+    assert_eq!(graph.animations.len(), 1);
+    let resource = &graph.resources[0];
+    let offset = resource.pointer.unwrap().offset;
+    let data = map
+        .read_file_range(offset.into(), resource.size.into())
+        .unwrap();
+    assert_eq!(graph.engine_problems(0, &data), Vec::<String>::new());
+    (graph, data)
+}
+
+/// Has "stride", the last clip of the hero's graph, move him a tenth a
+/// frame, as a clip of the game's own does.
+fn give_moves(set: &mut TagSet) {
+    use tags::anim::{ANIMATION_SIZE, RESOURCE_SIZE, hdr};
+    fn child(block: &mut Block, at: usize) -> &mut Block {
+        let row = block.fixups.iter_mut().find(|f| f.offset as usize == at);
+        match &mut row.unwrap().kind {
+            FixupKind::Block { child, .. } => child,
+            _ => panic!("no block at {at:#x}"),
+        }
+    }
+    let (kind, moves) = tags::anim_move::write(&[[0.1, 0.0, 0.0, 0.0]; 11]);
+    let id = set.find(cc(b"jmad"), GRAPH).unwrap();
+    let TagPayload::Built(graph) = &mut set.tag_mut(id).unwrap().payload else {
+        panic!("not built");
+    };
+    let clips = child(graph, hdr::ANIMATIONS);
+    let at = clips.bytes.len() - ANIMATION_SIZE;
+    clips.bytes[at + 0x11] = kind;
+    clips.put_u16(at + 0x3e, moves.len() as u16);
+    let resources = child(graph, hdr::RESOURCES);
+    let at = resources.bytes.len() - RESOURCE_SIZE;
+    let raw = resources
+        .fixups
+        .iter()
+        .find(|f| f.offset as usize == at + 8);
+    let FixupKind::Raw(map::build::RawRef::Local(raw)) = raw.unwrap().kind else {
+        panic!("its bytes are not this build\x27s");
+    };
+    let bytes = &mut set.raw[raw.0].bytes;
+    bytes.extend(moves);
+    let size = bytes.len() as u32;
+    let TagPayload::Built(graph) = &mut set.tag_mut(id).unwrap().payload else {
+        panic!("not built");
+    };
+    child(graph, hdr::RESOURCES).put_u32(at + 4, size);
+}
+
+#[test]
+fn an_actors_mouth_moves_as_he_goes_and_as_he_stands() {
+    let mut set = empty_map();
+    give_model(&mut set);
+    let report = build(
+        &mut set,
+        &[talking_package(&talking(), true)],
+        &target(),
+        None,
+    )
+    .unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    // No animation of the Body track turns the leg, so it is at rest, 30
+    // degrees round, under what the mouth adds.
+    let goes = only_clip(&set, r"cinematics\scene\hero_walk");
+    let stands = only_clip(&set, r"cinematics\scene\hero_walk_2");
+    assert_eq!((goes.frame_count(), stands.frame_count()), (23, 33));
+    for (what, clip, frame, along, want) in [
+        ("on his way, before", &goes, 5, 1.0, 30.0),
+        ("on his way, half open", &goes, 10, 2.0, 40.0),
+        ("on his way, after", &goes, 15, 3.0, 30.0),
+        ("standing, before", &stands, 10, 0.0, 30.0),
+        ("standing, half open", &stands, 15, 0.0, 40.0),
+        ("standing, after", &stands, 20, 0.0, 30.0),
+    ] {
+        let nodes = clip.sample_frame(frame).unwrap().nodes;
+        let [_, _, z, w] = nodes[1].rotation;
+        let turned = 2.0 * z.atan2(w).to_degrees();
+        // Both ways to write a turn are one.
+        let off = (turned - want + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(
+            off.abs() < 0.5,
+            "{what}: turned {turned}, want {want} within 0.5"
+        );
+        let x = nodes[0].translation[0];
+        assert!(
+            (x - along).abs() < 0.01,
+            "{what}: at {x}, want {along} within 0.01"
+        );
+    }
+}
+
+/// The hero says the same line on his way under a Face clip, and again with
+/// none over it.
+#[test]
+fn a_line_under_a_face_clip_is_a_copy_that_moves_no_mouth() {
+    let mut set = empty_map();
+    give_model(&mut set);
+    let line = set.find(cc(b"snd!"), LINE).unwrap();
+    let mut doc = talking();
+    put(&mut doc, 15, 10, say(LINE));
+    put(&mut doc, 52, 8, say(LINE));
+    let build_in = |set: &mut TagSet, doc: &Cinematic| {
+        build(set, &[talking_package(doc, true)], &target(), None)
+    };
+    let report = build_in(&mut set, &doc).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let quiet = set.find(cc(b"snd!"), r"cinematics\scene\line").unwrap();
+    let header = |id| tags::sound::SoundHeader::decode(&block(&set, id).bytes).unwrap();
+    let (of, copy) = (header(line), header(quiet));
+    assert_eq!((of.extra_info, copy.extra_info), (0, u16::MAX));
+    let extra_info = of.extra_info;
+    assert_eq!(tags::sound::SoundHeader { extra_info, ..copy }, of);
+
+    let found = scripts(&set);
+    let sounds = found.nodes().iter().filter(|n| n.atom() && !n.global());
+    let played: Vec<u32> = sounds
+        .filter(|n| n.opcode() == 32)
+        .map(|n| n.data())
+        .collect();
+    assert_eq!(played, [quiet.0, line.0]);
+
+    // A line the map hasn't got is still named.
+    let mut set = empty_map();
+    give_model(&mut set);
+    let mut doc = talking();
+    put(&mut doc, 15, 10, say("invented\\snd\\absent"));
+    let why = build_in(&mut set, &doc).unwrap_err().why;
+    assert!(why.contains("no sound \"invented"), "{why}");
+}
+
+/// A cinematic takes sounds and animations as the package leaves them, so
+/// where it is in the manifest makes no difference.
+#[test]
+fn a_cinematic_goes_in_after_what_its_package_brings() {
+    let mut set = empty_map();
+    give_model(&mut set);
+    let mut package = talking_package(&talking(), true);
+    package.package.manifest.items.reverse();
+    let report = build(&mut set, &[package], &target(), None).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let walk = set.find(cc(b"jmad"), r"cinematics\scene\hero_walk");
+    assert!(walk.is_some());
+}
+
+/// Two strides one after the other, with a mouth over them. Each takes the
+/// hips one along, and the game moves him a tenth a frame besides.
+#[test]
+fn what_an_animation_moves_an_actor_by_is_kept_where_he_stands() {
+    let mut set = empty_map();
+    give_model(&mut set);
+    let ((path, stride), (talk_path, talk)) = (stride_by(1.0), talk());
+    let items = [&talk_path, &path].map(|p| ("animation", p.as_str(), Some(GRAPH), "all"));
+    let files: [(&str, &[u8]); 2] = [(&talk_path, &talk), (&path, &stride)];
+    build(
+        &mut set,
+        &[pkg("moves", &[], &items, &files)],
+        &target(),
+        None,
+    )
+    .unwrap();
+    give_moves(&mut set);
+    let open = r#"{"mouth": {"open": {"keys": [{"at": 0, "value": 0}, {"at": 10, "value": 1}]}}}"#;
+    let mut stands = scene("scene");
+    put(&mut stands, 0, 10, walk("stride"));
+    put(&mut stands, 10, 10, walk("stride"));
+    put(
+        &mut stands,
+        5,
+        10,
+        What::Face(serde_json::from_str(open).unwrap()),
+    );
+    let mut goes = scene("goes");
+    put(&mut goes, 0, 20, walk("stride"));
+    put(&mut goes, 0, 20, go());
+    put_in(&mut set, &[&stands, &goes]).unwrap();
+
+    let moved = |path: &str| {
+        let (graph, data) = only(&set, path);
+        let clip = &graph.animations[0];
+        let steps = tags::anim_move::steps(clip, &data).unwrap();
+        (clip.frame_info_type, tags::anim_move::path(&steps))
+    };
+    let path = r"cinematics\scene\hero_walk";
+    let (kind, along) = moved(path);
+    assert_eq!((kind, along.len()), (1, 23));
+    let clip = only_clip(&set, path);
+    // The second starts where the hips were a tick before it, 0.9 along.
+    for (frame, hips, by) in [
+        (0, 0.0, 0.0),
+        (5, 0.5, 0.5),
+        (10, 0.9, 1.0),
+        (15, 1.4, 1.5),
+        (22, 1.9, 2.0),
+    ] {
+        let x = clip.sample_frame(frame).unwrap().nodes[0].translation[0];
+        assert!(
+            (x - hips).abs() < 0.01,
+            "frame {frame}: the hips at {x}, want {hips} within 0.01"
+        );
+        let x = along[frame][0];
+        assert!(
+            (x - by).abs() < 0.001,
+            "frame {frame}: moved {x}, want {by} within 0.001"
+        );
+    }
+    // On a way he is where the way has him.
+    assert_eq!(moved(r"cinematics\goes\hero_walk"), (0, Vec::new()));
+}
+
+#[test]
+fn a_mouth_needs_a_face_that_opens() {
+    let doc = talking();
+    let mut set = empty_map();
+    let build_with = |set: &mut TagSet| {
+        let package = talking_package(&doc, false);
+        build(set, &[package], &target(), None).map_err(|e| e.why)
+    };
+    let why = build_with(&mut set).unwrap_err();
+    let says = "the mouth of scene_hero: it has no model";
+    assert_eq!(why.matches(says).count(), 1, "{says}, once, in {why}");
+    let mut set = empty_map();
+    give_model(&mut set);
+    let why = build_with(&mut set).unwrap_err();
+    let says = "the mouth of scene_hero: it has no animation \"talk\" or \"mouth_open\"";
+    assert_eq!(why.matches(says).count(), 1, "{says}, once, in {why}");
 }
 
 #[test]

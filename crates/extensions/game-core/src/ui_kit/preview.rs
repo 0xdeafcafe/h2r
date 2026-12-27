@@ -34,10 +34,12 @@ use tags::ui::{self as tui, MapSource, Rect, UiTag};
 
 pub mod backdrop;
 pub use ui_raster::{Canvas, Image, Typeface};
+pub mod level_preview;
 mod retail_edit;
 pub mod retail_sample;
 pub mod scene;
 pub mod text_layout;
+mod wide;
 #[cfg(test)]
 mod retail_tests;
 pub use retail_edit::{
@@ -953,7 +955,9 @@ impl Disc {
     fn dim(&self, c: &mut Canvas) {
         let [a, r, g, b] = self.shared.overlay_color();
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        c.fill(WHOLE_SCREEN, [byte(r), byte(g), byte(b), byte(a)]);
+        let half = (c.width / 2) as i16;
+        let whole = Rect { left: -half, right: half, ..WHOLE_SCREEN };
+        c.fill(whole, [byte(r), byte(g), byte(b), byte(a)]);
     }
 
     /// A screen's bitmap blocks, lowest render depth first.
@@ -962,7 +966,7 @@ impl Disc {
         v.sort_by_key(|b| b.render_depth_bias);
         for b in v {
             if let Some(img) = self.image(b.bitmap, b.image) {
-                c.image(&img, i32::from(b.top_left.x), i32::from(b.top_left.y), 255);
+                wide::image(c, &img, i32::from(b.top_left.x), i32::from(b.top_left.y));
             }
         }
     }
@@ -1237,22 +1241,20 @@ impl Disc {
         edits: &RetailEdits,
         over: bool,
     ) -> Result<Canvas> {
-        self.render_retail_on(r, edits, over, None, &[])
+        self.render_retail_on(r, edits, over, &Setting::default())
     }
 
     /// [`Disc::render_retail_edited`]; with `over`, a screen whose sample
     /// names the screen it opens over is drawn on that screen's picture
-    /// in place of the game shell background. `ground` is drawn under the
-    /// shell in place of black, `models` among the pane's bitmaps
-    /// ([`scene`]).
+    /// in place of the game shell background, in the [`Setting`] `on`.
     fn render_retail_on(
         &self,
         r: &Retail<'_>,
         edits: &RetailEdits,
         over: bool,
-        ground: Option<&Image>,
-        models: &[scene::ModelPicture],
+        on: &Setting<'_>,
     ) -> Result<Canvas> {
+        let ground = on.ground;
         let parts = self.retail_parts(r.tag)?;
         let mut pane = parts
             .screen
@@ -1265,7 +1267,10 @@ impl Disc {
         let skins = &parts.skins;
         let (table, name, named) = parts.strings();
         let state = retail_sample::State {
-            sample: sample_of(r)?,
+            sample: match on.level.and_then(|l| l.sample(r.tag)) {
+                Some(own) => Some(own),
+                None => sample_of(r)?,
+            },
             pane: r.pane,
             strings: retail_sample::Strings {
                 text: &table,
@@ -1310,7 +1315,7 @@ impl Disc {
                 let mut c = self.render_retail_on(
                     &Retail {
                         tag,
-                        pane: 0,
+                        pane: on.level.map_or(0, |l| l.lobby_pane()),
                         text: &|_| None,
                         cells: &[],
                         footer: None,
@@ -1319,14 +1324,13 @@ impl Disc {
                     },
                     &RetailEdits::default(),
                     false,
-                    ground,
-                    &[],
+                    &Setting { models: &[], ..*on },
                 )?;
                 self.backdrop(&mut c);
                 c
             }
             None => {
-                let mut c = Canvas::new(640, 480, [0, 0, 0, 255]);
+                let mut c = Canvas::new(on.width, 480, [0, 0, 0, 255]);
                 if let Some(ground) = ground {
                     c.image(ground, -320, 240, 255);
                 }
@@ -1348,19 +1352,23 @@ impl Disc {
             })
             .collect();
         blocks.sort_by_key(|(b, _)| b.render_depth_bias);
-        let mut models: Vec<&scene::ModelPicture> = models.iter().collect();
+        let mut models: Vec<&scene::ModelPicture> = on.models.iter().collect();
         models.sort_by_key(|m| m.bias);
         for (b, shown) in blocks {
             scene::ScenePictures::draw_before(&mut c, &mut models, Some(b.render_depth_bias));
-            let img = self.shown_image(b, shown);
-            if let (Some(stem), None) = (shown.level, &img) {
+            let own = on.level.filter(|_| shown.level == Some(level_preview::OWN));
+            let img = match own {
+                Some(level) => level.picture().cloned(),
+                None => self.shown_image(b, shown),
+            };
+            if let (Some(stem), None, None) = (shown.level, &img, own) {
                 bail!(
                     "the sample for {} names a map with no picture in the disc's level list: {stem}",
                     r.tag
                 );
             }
             if let Some(img) = img {
-                c.image(&img, i32::from(b.top_left.x), i32::from(b.top_left.y), 255);
+                wide::image(&mut c, &img, i32::from(b.top_left.x), i32::from(b.top_left.y));
             }
         }
         scene::ScenePictures::draw_before(&mut c, &mut models, None);
@@ -1770,6 +1778,26 @@ impl Disc {
     /// `s` drawn at 640 by 480; texts that overflow outlined in red.
     pub fn render(&self, s: &ScreenSpec) -> Result<Canvas> {
         Ok(render_view(&self.view(s, "sample")?, self))
+    }
+}
+
+/// What a retail screen is drawn on and with, beside its own tag.
+#[derive(Clone, Copy)]
+struct Setting<'a> {
+    /// Drawn under the shell in place of black ([`scene`]).
+    ground: Option<&'a Image>,
+    /// Drawn among the pane's bitmaps ([`scene`]).
+    models: &'a [scene::ModelPicture],
+    /// The level the screen is about, ahead of its sample
+    /// ([`level_preview`]).
+    level: Option<&'a level_preview::Own>,
+    /// The canvas's width in UI units: 640, or a wide window's ([`wide`]).
+    width: u32,
+}
+
+impl Default for Setting<'_> {
+    fn default() -> Self {
+        Setting { ground: None, models: &[], level: None, width: W as u32 }
     }
 }
 

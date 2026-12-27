@@ -69,9 +69,15 @@ impl Shots {
         let context = format!("{:?}", h.size);
         let mut app = history_shots::with_changes(h, &t.0, &context, &mut self.problems);
         history_shots::show_history(h, &mut app);
-        self.save(h, &mut app, "history", &["win:bench-packages", "###history-rename"]);
-        self.step(h, &mut app, Step::Click("###history-rename".into(), Button::Left));
-        self.save(h, &mut app, "dialog", &["##history-change-name"]);
+        self.save(h, &mut app, "history", &["win:screen-changes", "win:pane-changes-did", "##changes-entry-undo"]);
+        app.changes_page.view = crate::app::changes_view::View::Changes;
+        let first = app.changes_held().keys().into_iter().next();
+        app.changes_page.pick(first);
+        if let Err(e) = h.frames(&mut app, 3) {
+            self.problems.push(format!("{context}: {e}"));
+        }
+        self.step(h, &mut app, Step::Click("##changes-move-to".into(), Button::Left));
+        self.save(h, &mut app, "dialog", &["##changes-move-ok"]);
     }
 
     fn tag(&mut self, h: &mut Headless, t: &Temp) {

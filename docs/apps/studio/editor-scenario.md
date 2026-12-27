@@ -41,6 +41,7 @@ units and titles are `app/props.rs`'s.
     Position [|2.00][|-17.54][|22.64]     [#]
        Faces [ 90.0                    °] [ ]
              [Drop        ][Face me      ]
+             [Steer in 3D                ]
 ```
 
 | Part | What it does |
@@ -56,6 +57,7 @@ units and titles are `app/props.rs`'s.
 | Several | A row whose values are not the same says **differ**. A value typed, picked or ticked goes to them all, one undo step; a flag's tick changes that bit alone |
 | **Select all n**, **Take number n** | The flags of its type and number; the first number no flag of its type has |
 | **Drop** (End), **Face me** | Rests each on the surface under it ([Snap to ground](#snap-to-ground-and-move-along-the-ground)); turns each to where the camera is |
+| **Steer in 3D** | Goes to it and flies it through the level ([Steer in 3D](#steer-in-3d)) |
 | In a match | How long until it comes back, and a tick to each game type. Capture the Flag and Assault go together, and an item names four at most |
 | Area | A flag's shape, its size, how far below and above it goes, and an outline's corners. The mark of **Shape** puts the usual area back. A hill's corner offers **Make it one area** |
 | In the game | What the running game says of it: health, shield, speed, who holds it |
@@ -263,7 +265,7 @@ official pictures are in the repository.
 | Map Pack | the installed `patch.lvl` records (below) | the record's preview |
 | Halo 1 disc (or folder) | `ui.map`'s map and level lists (`h1_convert::ui::mp_card`, `campaign_card`) | the menu's own picture in `ui.map` (`h1_convert::ui::menu_preview`: `ui\shell\bitmaps\mp_map_grafix` for the 13 multiplayer maps in `MP_ORDER`, `sp_levels` for the 10 campaign levels, each image's visible 139x113 corner), read from the source whether or not it is open or imported (`map_cards::halo1_menu_pictures`); else the rendered card (`workspace::card::destinations`, `h2 h1 cards`) |
 | Converted Halo 1 level (store, `halo1_*`) | the store entry's `info` | the store's `menu.png` the import keeps from `ui.map` (`level_store::MENU_PICTURE`, first of `PREVIEW_FILES`), else the rendered `preview.png` (`h1_store::finder`) |
-| Converted Halo 1 package | `[package] name`, `description` | its store level's `menu.png` (`map_cards::read_packages`), else `[package] image` |
+| Converted Halo 1 package | `[package] name`, `description` | a picture [set in Studio](design/level-picture.md) (`picture.png`, `picture.jpg`), else its store level's `menu.png` (`map_cards::read_packages`), else `[package] image` |
 | Halo 3 disc | the store entry's `info` | the import's `preview.jpg`, else the disc's `maps/images/<name>.blf` (`h3_map::level_info::read_picture`), else the official picture below |
 | Halo 3 DLC maps (loose `h3x/`) and any level with no `.blf` | the store entry's `info` | `content/map-images/halo3/<stem>.jpg` (`h3_map::level_info::FALLBACK_PICTURES`, `fallback_picture`, `h3_map::finder::level_picture`); `SOURCES.tsv` beside them names each picture's official URL and fetch date |
 | Packages (yours) | the package's name; `[package] description` | `[package] image`, a PNG or JPEG inside the package (`content::manifest::relative`) |
@@ -732,6 +734,24 @@ them never fires then (`shortcuts::flies`); `shortcuts::TABLE`'s test
 fails when a panel's own row takes one. Local axes are Alt+X, since X alone
 is an axis.
 
+### Steer in 3D
+
+**Steer in 3D** in a placement's Properties flies it through the level
+(`viewport::modal`, `Kind::Steer`). The camera goes to it and then along with
+it, so it stays in the middle of the picture.
+
+| Way | Moves | Turns | Keeps | Puts it back |
+|---|---|---|---|---|
+| Keyboard | W A S D level with the ground, the way you look; Q and E down and up | The arrows, round and up or down | Return | Escape |
+| Controller | Left stick, triggers down and up | Right stick, bumpers lean it | A, or Cross | B, or Circle |
+| Mouse | ⌥ drag looks round it, the wheel goes nearer | | A click | A right click |
+
+It goes faster the further away you look from; ⇧ makes the keys ten times
+finer. **Grid** puts it on the grid as it goes. A placement that only faces a
+way turns round and does not tilt. It is one undo step, the paired game follows
+it live, and the status bar says the keys while it runs. In a view that is the
+game's own or the player's, the camera stays where it is.
+
 ### Snap to ground and move along the ground
 
 Two ways to put a placement on the level, both over the selection and both
@@ -958,7 +978,9 @@ the level is not opened again: it names the tag as one to come
 - The game does not draw a brought thing before Play: its model is not in the
   open map. World shows it with [the ghost](#the-ghost).
 - A map saved as a file of its own takes nothing in, and says so.
-- A thing whose closure holds a sound is refused.
+- A thing brings its sounds with it ([tag-workspace.md](../../tools/workspace/tag-workspace.md#sounds-of-a-take)).
+- Halo 1's and Halo 3's things come the same way, their disc converted first
+  when it must be ([other-games.md](other-games.md)).
 - A thing of another map takes the room the palettes' catalogue says it is
   wide, or its `radius` when given. With no catalogue
   ([level-palettes.md](level-palettes.md)) it takes none.

@@ -10,8 +10,9 @@ use std::sync::Arc;
 use boot::ui_kit::preview::{RetailField, retail_field};
 use boot::ui_kit::view::{Kind as Drawn, View, Widget};
 use hud_edit::layout::offset_keys;
-use hud_edit::place::Frame;
-use hud_edit::{Value, WidgetKey, WidgetKind};
+use hud_edit::render::Picture as HudPicture;
+use hud_edit::shapes::Anchor;
+use hud_edit::{Hud, Value, WidgetKey, WidgetKind};
 use serde_json::{Value as Json, json};
 
 use super::bench_stage::StageView;
@@ -102,6 +103,8 @@ pub struct Piece {
     pub keeps: Option<&'static str>,
     /// The corner it is counted from, and where it is.
     pub held: Option<[[f32; 2]; 2]>,
+    /// What it goes with on a window that is not 4:3.
+    pub anchor: Anchor,
     /// The words it draws.
     pub text: Option<String>,
     /// What the picture does not show of it.
@@ -233,11 +236,39 @@ fn of_view(view: &View, was: Option<&View>, ours: bool) -> Vec<Piece> {
             stays,
             keeps,
             held: None,
+            anchor: Anchor::Centre,
             text,
             notes: Vec::new(),
         }
     };
     view.widgets.iter().map(piece).collect()
+}
+
+/// The pieces of the HUD `now` as `picture` has them; `was` is it before
+/// any edit.
+pub(super) fn of_hud(picture: &HudPicture, now: &Hud, was: Option<&Hud>) -> Vec<Piece> {
+    let piece = |p: &hud_edit::render::Placed| {
+        let w = now.widget(p.key)?;
+        let sort = if p.key.kind == WidgetKind::Bitmap { Sort::Picture } else { Sort::Text };
+        let point = p.point.unwrap_or([SIZE[0] * 0.5, SIZE[1] * 0.5]);
+        let at = p.rect.map_or([point[0] - EMPTY, point[1] - EMPTY, point[0] + EMPTY, point[1] + EMPTY], |r| [r.x0, r.y0, r.x1, r.y1]);
+        let plain = || format!("{} {}", sort.words().0, p.key.index + 1);
+        Some(Piece {
+            id: id_of(p.key),
+            name: if w.name.is_empty() { plain() } else { w.name.clone() },
+            sort,
+            at: at.map(f32::round),
+            drawn: p.drawn,
+            changed: was.is_some_and(|h| h.widget(p.key).is_none_or(|b| b.bytes != w.bytes)),
+            stays: None,
+            keeps: Some(if sort == Sort::Picture { "A picture is as big as its image" } else { "A text is as big as its words" }),
+            held: picture.frame.anchor_point(w.anchor()).zip(p.point).map(|(from, to)| [from, to]),
+            anchor: p.held,
+            text: p.text.clone(),
+            notes: p.notes.clone(),
+        })
+    };
+    picture.placed.iter().filter(|p| p.hud == 0).filter_map(piece).collect()
 }
 
 fn same(a: &Drawn, b: &Drawn) -> bool {
@@ -312,37 +343,15 @@ impl App {
 
     fn hud_pieces(&mut self) -> Option<Vec<Piece>> {
         let was = self.hud.was().cloned();
-        let frame = Frame::for_mode(self.hud.state.mode);
         let now = self.hud.session.as_ref()?.hud()?.clone();
-        let shot = self.hud.shot()?;
-        let piece = |p: &hud_edit::render::Placed| {
-            let w = now.widget(p.key)?;
-            let sort = if p.key.kind == WidgetKind::Bitmap { Sort::Picture } else { Sort::Text };
-            let point = p.point.unwrap_or([SIZE[0] * 0.5, SIZE[1] * 0.5]);
-            let at = p.rect.map_or([point[0] - EMPTY, point[1] - EMPTY, point[0] + EMPTY, point[1] + EMPTY], |r| [r.x0, r.y0, r.x1, r.y1]);
-            let plain = || format!("{} {}", sort.words().0, p.key.index + 1);
-            Some(Piece {
-                id: id_of(p.key),
-                name: if w.name.is_empty() { plain() } else { w.name.clone() },
-                sort,
-                at: at.map(f32::round),
-                drawn: p.drawn,
-                changed: was.as_ref().is_some_and(|h| h.widget(p.key).is_none_or(|b| b.bytes != w.bytes)),
-                stays: None,
-                keeps: Some(if sort == Sort::Picture { "A picture is as big as its image" } else { "A text is as big as its words" }),
-                held: frame.anchor_point(w.anchor()).zip(p.point).map(|(from, to)| [from, to]),
-                text: p.text.clone(),
-                notes: p.notes.clone(),
-            })
-        };
-        Some(shot.picture.placed.iter().filter(|p| p.hud == 0).filter_map(piece).collect())
+        Some(of_hud(&self.hud.shot()?.picture, &now, was.as_ref()))
     }
 
     /// The piece picked, by its id.
     pub fn piece_picked(&self, front: &Front) -> Option<String> {
         match front {
             Front::Hud(_) => self.hud.selected.map(id_of),
-            Front::Package(_) => self.package_huds.picked.clone(),
+            Front::Package(_) => self.package_huds.on().map(str::to_owned),
             Front::Parts => None,
             _ => self.ui_screens.edit.selected.clone(),
         }

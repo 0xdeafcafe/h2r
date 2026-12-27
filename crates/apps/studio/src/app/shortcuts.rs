@@ -43,6 +43,12 @@ pub enum Context {
     Sound,
     /// The Package screen: what is in a package, and its words.
     Package,
+    /// The Changes screen: what a package changes, and its history.
+    Changes,
+    /// The Captures screen: its library, and a screenshot of it.
+    Captures,
+    /// A film of the Captures screen: its picture and its timeline.
+    Film,
     /// The Playlists screen: what Xbox Live's playlists play.
     Playlists,
     /// The Voice screen: its lines and its steps.
@@ -67,7 +73,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 21] = [
+    pub const ALL: [Context; 24] = [
         Context::Global,
         Context::Home,
         Context::Scene,
@@ -80,6 +86,9 @@ impl Context {
         Context::Cinematic,
         Context::Sound,
         Context::Package,
+        Context::Changes,
+        Context::Captures,
+        Context::Film,
         Context::Playlists,
         Context::Voice,
         Context::Clip,
@@ -103,6 +112,9 @@ impl Context {
             | Context::Cinematic
             | Context::Sound
             | Context::Package
+            | Context::Changes
+            | Context::Captures
+            | Context::Film
             | Context::Playlists
             | Context::Voice
             | Context::Clip
@@ -150,6 +162,9 @@ impl Context {
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
             Context::Package => "package",
+            Context::Changes => "changes",
+            Context::Captures => "captures",
+            Context::Film => "film",
             Context::Playlists => "playlists",
             Context::Voice => "voice",
             Context::Clip => "clip",
@@ -177,6 +192,9 @@ impl Context {
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
             Context::Package => "Package",
+            Context::Changes => "Changes",
+            Context::Captures => "Captures",
+            Context::Film => "Film",
             Context::Playlists => "Playlists",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
@@ -407,10 +425,13 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt("4"), X::Global, C::Pane(4), "The fourth pane docked"),
     shell(alt("F6"), X::Global, C::NextPart, "The next pane, then the document"),
     shell(shift_alt("F6"), X::Global, C::PreviousPart, "The pane before"),
+    panel(shift("I"), X::Global, crate::ui::kit::colour::dropper::KEYS),
     shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a scenario, or close the open one"),
     shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
     shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
     shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
+    shell(alt_cmd("R"), X::Global, C::Row("level-colours"), "Change the level's colours together"),
+    shell(alt_cmd("I"), X::Global, C::Row("level-picture"), "The picture the game lists the level by"),
     shell(alt_cmd("P"), X::Global, C::Row("profiler"), "The running game's frame times"),
     shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
@@ -454,6 +475,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("]"), X::Scene, "A stronger brush"),
     shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
+    shell(key("M"), X::Scene, C::Take(T::Fog), "Fog and mist"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
     shell(key("Tab"), X::Scene, C::Take(T::Geometry), "Geometry: the level's own surface"),
     shell(key("H"), X::Scene, C::Take(T::Building), "Building: whole buildings, made and pulled into shape"),
@@ -577,6 +599,7 @@ pub const TABLE: &[Shortcut] = &[
     over(panel(cmd("B"), X::Cinematic, "Split what is picked here")),
     panel(key("M"), X::Cinematic, "Turn the picked track off or on"),
     panel(shift("M"), X::Cinematic, "A mark here"),
+    panel(shift("L"), X::Cinematic, "Shape the mouth of the picked line or face"),
     panel(key("I"), X::Cinematic, "The part that repeats starts here"),
     panel(key("O"), X::Cinematic, "The part that repeats ends here"),
     panel(key("F"), X::Cinematic, "Show what is picked, or all of it"),
@@ -589,6 +612,7 @@ pub const TABLE: &[Shortcut] = &[
     over(panel(key("Space"), X::Sound, "Play it, or stop")),
     panel(shift("Space"), X::Sound, "Stop, and leave the playhead there"),
     panel(key("L"), X::Sound, "Repeat, or not"),
+    panel(key("J"), X::Sound, "Hear the loop join, or stop"),
     panel(key("Left"), X::Sound, "The playhead or the picked clips earlier"),
     panel(key("Right"), X::Sound, "The playhead or the picked clips later"),
     panel(shift("Left"), X::Sound, "The end of the stretch earlier"),
@@ -610,7 +634,11 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("]"), X::Sound, "Fade out"),
     panel(key("X"), X::Sound, "Fade across"),
     panel(key("R"), X::Sound, "Reverse"),
+    panel(shift("R"), X::Sound, "The microphone, then a take, then its end"),
     panel(key("N"), X::Sound, "Even out"),
+    panel(key("V"), X::Sound, "Volume lines of clips, of tracks or none"),
+    panel(key("P"), X::Sound, "A volume point at the playhead"),
+    panel(key("G"), X::Sound, "The picked track's spectrogram, or its waveform"),
     panel(key("Up"), X::Sound, "One dB louder"),
     panel(key("Down"), X::Sound, "One dB quieter"),
     panel(alt("Up"), X::Sound, "The picked clips to the track above"),
@@ -636,6 +664,56 @@ pub const TABLE: &[Shortcut] = &[
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),
+    // The Changes screen (`ui::screens::changes`).
+    panel(key("Up"), X::Changes, "The change above"),
+    panel(key("Down"), X::Changes, "The change below"),
+    panel(shift("Up"), X::Changes, "Pick up to the change above"),
+    panel(shift("Down"), X::Changes, "Pick down to the change below"),
+    panel(cmd("A"), X::Changes, "Pick every change shown"),
+    panel(key("Enter"), X::Changes, "Open the change where it is edited"),
+    panel(key("M"), X::Changes, "Move the changes picked to another package"),
+    panel(key("O"), X::Changes, "Turn the changes picked on or off"),
+    panel(key("Delete"), X::Changes, "Take the changes picked out"),
+    panel(key("Escape"), X::Changes, "Pick no change"),
+    panel(key("1"), X::Changes, "What the package changes"),
+    panel(key("2"), X::Changes, "The package's history"),
+    panel(key("3"), X::Changes, "The levels the package reaches"),
+    panel(alt("Up"), X::Changes, "Load the package earlier"),
+    panel(alt("Down"), X::Changes, "Load the package later"),
+    // The Captures screen (`ui::screens::captures`): the library, and a
+    // screenshot that is open.
+    panel(key("Left"), X::Captures, "The capture before"),
+    panel(key("Right"), X::Captures, "The capture after"),
+    panel(key("Up"), X::Captures, "The row of captures above"),
+    panel(key("Down"), X::Captures, "The row of captures below"),
+    panel(key("Enter"), X::Captures, "Open the capture picked"),
+    panel(cmd("A"), X::Captures, "Pick every capture shown"),
+    panel(key("Delete"), X::Captures, "Delete the captures picked"),
+    panel(key("Escape"), X::Captures, "Pick nothing"),
+    panel(key("F"), X::Captures, "The whole picture in sight"),
+    panel(key("0"), X::Captures, "The picture at its own size"),
+    panel(key("="), X::Captures, "Nearer the picture"),
+    panel(key("-"), X::Captures, "Farther from the picture"),
+    // A film that is open. The kit's timeline answers some of them itself
+    // while it has the focus.
+    over(panel(key("Space"), X::Film, "Play the film, or pause it")),
+    panel(key("Left"), X::Film, "Back 10 seconds"),
+    panel(key("Right"), X::Film, "On 10 seconds"),
+    panel(key(","), X::Film, "A tick back"),
+    panel(key("."), X::Film, "A tick on"),
+    panel(key("Home"), X::Film, "To the start of the film"),
+    panel(key("End"), X::Film, "To the end of the film"),
+    panel(key("-"), X::Film, "Play it slower"),
+    panel(key("="), X::Film, "Play it faster"),
+    panel(key("I"), X::Film, "A clip starts here"),
+    panel(key("O"), X::Film, "The clip ends here"),
+    panel(key("C"), X::Film, "Save the clip that is marked"),
+    panel(key("P"), X::Film, "Take a picture of the film"),
+    panel(key("1"), X::Film, "Go where you like in the film"),
+    panel(key("2"), X::Film, "Follow a player"),
+    panel(key("3"), X::Film, "See what a player sees"),
+    panel(key("F"), X::Film, "Show the clip picked, or the whole film"),
+    panel(key("Delete"), X::Film, "Delete the clip picked"),
     // The Playlists screen (`ui::screens::playlists`).
     panel(key("N"), X::Playlists, "Add a map"),
     panel(key("L"), X::Playlists, "Another level for the map picked"),
@@ -678,6 +756,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("R"), X::Clip, "Size the bone picked"),
     panel(key("G"), X::Clip, "Move a hand or a foot with its limb, or alone"),
     panel(key("H"), X::Clip, "Show his bones, or not"),
+    panel(key("Z"), X::Clip, "The light on, or his plain colours"),
+    panel(shift("Z"), X::Clip, "The next light"),
     panel(key("M"), X::Clip, "Mirror what is picked, or the whole clip"),
     panel(cmd("C"), X::Clip, "Copy the keys picked, or those here"),
     panel(cmd("V"), X::Clip, "Put the copied keys here"),

@@ -36,6 +36,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 mod eye_feedback;
 mod eye_wire_serve;
+pub(crate) use eye_wire_serve::wire_now_ns;
 
 use std::net::{TcpListener, TcpStream};
 use std::thread;

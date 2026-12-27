@@ -50,7 +50,7 @@ use scenario_edit::render::lock;
 use super::App;
 use super::anim::PoseModel;
 use super::pose::{Character, RigBench};
-use super::pose_backdrop_gpu::{self as backdrop, Behind, Scene};
+use super::pose_backdrop_gpu::{self as backdrop, Behind, Scene, stage_view};
 use super::pose_background::{self as bg, Background, Kind};
 use super::pose_level::{LEVEL_FAR, PoseLevel, cut_near, level_load, level_point, level_view};
 use super::pose_spots::{Spot, SpotKind};
@@ -184,7 +184,7 @@ impl SceneLayer for CharacterLayer {
             key: CHARACTER,
             definition: self.definition,
             placement: frame_scene::NodeMatrix::IDENTITY,
-            light: Some(self.light),
+            light: Some(self.light.into()),
             nodes: (!self.at_rest).then(|| self.nodes.clone()),
             colours: self.objects.change_colours(self.definition),
         };
@@ -1005,18 +1005,11 @@ pub(crate) fn sky_view(view: frame_types::RenderCamera, reach: Option<f32>, turn
     frame_types::RenderCamera { near: (far * 1e-4).max(view.near), far, forward, up, projection_xy: None, ..view }
 }
 
-/// The game's view of `camera` on a `size` stage, as the stage draws it.
-pub(crate) fn stage_view(camera: &Camera, size: [u32; 2]) -> frame_types::RenderCamera {
-    let mut view = scenario_edit::native_view::render_camera(camera, size);
-    view.viewport = [0, 0, 480, 640];
-    view
-}
-
 /// What the backdrop pass needs of a picture of `model` at `camera` lit by
 /// `light`: the frame's view, the posed bounds and the key's way.
 pub(crate) fn backdrop_scene(camera: &Camera, size: [u32; 2], model: &PoseModel, light: &Rig) -> Scene {
     let nodes: Vec<[f32; 3]> = model.nodes.iter().map(|n| n.position).collect();
-    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera), soles: backdrop::soles(&nodes, model.bounds) }
+    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera), soles: backdrop::soles(&nodes, model.bounds), floor: None }
 }
 
 /// What the character's load reads of `app`, taken on the UI thread (the

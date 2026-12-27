@@ -1,0 +1,116 @@
+//! An object picture for an agent, or for a file: drawn as a screen's is,
+//! on a device of its own, and read back. The call waits for what a screen
+//! waits frames for: the level's light, the objects and their pipelines.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use scenario_edit::MapSource;
+use scenario_edit::render::lock;
+use serde_json::{Value, json};
+
+use super::shared::{Missed, NO_TABLES, Of, Read, Shared};
+use super::{Shot, Stood, picture_texture};
+use crate::app::App;
+use crate::app::tag_browse::ShownMap;
+
+/// How long the objects' pipelines may take, a frame every [`WARM_STEP`]:
+/// 30 s.
+const WARM_FRAMES: usize = 1500;
+const WARM_STEP: Duration = Duration::from_millis(20);
+/// How many reads are kept, the last used last: a run of pictures is mostly
+/// of one or two objects.
+const KEPT: usize = 4;
+
+/// The device of the pictures that are read back.
+#[derive(Default)]
+pub(super) struct Offscreen {
+    ctx: Option<Result<gfx::GfxContext, String>>,
+    shared: Shared,
+    kept: Vec<Arc<Read>>,
+}
+
+/// A picture read back.
+pub(crate) struct Still {
+    /// Opaque, a row after another from the top.
+    pub rgba: Vec<u8>,
+    pub size: [u32; 2],
+    /// The light it stands in, by name; none by its base maps alone.
+    pub light: Option<String>,
+    /// What of the objects it lacks, each named.
+    pub left_out: Vec<String>,
+}
+
+/// Why a picture is plain that a call asked to be.
+pub(crate) const ASKED_PLAIN: &str = "it was asked for plain";
+
+/// What a call's answer says of its picture: the light it stands in, why it
+/// is plain, and what it lacks. `got` is none for a call that has no
+/// picture.
+pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value); 3] {
+    let (light, plain, left_out) = match got {
+        Some(Ok(still)) => (json!(still.light), Value::Null, json!(still.left_out)),
+        Some(Err(why)) => (Value::Null, json!(why), json!([])),
+        None => (Value::Null, Value::Null, json!([])),
+    };
+    [("light", light), ("plain", plain), ("left_out", left_out)]
+}
+
+impl App {
+    /// `stood` as `shot` has them, the first the object the picture is of:
+    /// of the map `own` names (by a number no other map has), else of the
+    /// shown map with its unsaved edits.
+    pub(crate) fn object_still(&mut self, own: Option<(u64, MapSource)>, stood: &[Stood], shot: &Shot) -> Result<Still, String> {
+        let first = stood.first().ok_or("there is nothing to draw")?.object;
+        if self.session.scene_palette.is_none() {
+            return Err(NO_TABLES.to_owned());
+        }
+        let (of, map) = match own {
+            Some((number, source)) => (Of::Own(number), ShownMap::of(source)),
+            None => {
+                let of = self.shown_objects();
+                let map = self.shown_map()?.with_shapes(of.shapes().cloned());
+                (of, map)
+            }
+        };
+        let made = self.object_pictures.offscreen.ctx.get_or_insert_with(|| {
+            gfx::GfxContext::headless().map_err(|e| format!("no renderer here: {e}"))
+        });
+        let ctx = made.clone()?;
+        self.wait_object_lights();
+        let light = self.object_light();
+        let mut objects: Vec<_> = stood.iter().map(|s| s.object).collect();
+        objects.sort_unstable_by_key(|tag| tag.0);
+        objects.dedup();
+        let kept = &mut self.object_pictures.offscreen.kept;
+        let read = match kept.iter().position(|read| read.holds(&of, &objects)) {
+            Some(at) => kept.remove(at),
+            None => self.read_objects_now(of, map, objects, &ctx)?,
+        };
+        let offscreen = &mut self.object_pictures.offscreen;
+        if offscreen.kept.len() >= KEPT {
+            offscreen.kept.remove(0);
+        }
+        offscreen.kept.push(Arc::clone(&read));
+        let whole = read.got().ok_or("its read did not finish")??;
+        lock(&whole).draws(first)?;
+        let mut take = || offscreen.shared.take(&ctx, &whole, stood, shot, &light.floor).map_err(Missed::why);
+        let mut taken = take()?;
+        let mut frames = 1;
+        while taken.warming {
+            if frames == WARM_FRAMES {
+                return Err("its pipelines did not finish compiling in 30 s".to_owned());
+            }
+            std::thread::sleep(WARM_STEP);
+            taken = take()?;
+            frames += 1;
+        }
+        let texture = picture_texture(&ctx.device, taken.size, wgpu::TextureUsages::COPY_SRC);
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        taken.encode(&ctx.device, &mut encoder, &texture.create_view(&Default::default()));
+        ctx.queue.submit([encoder.finish()]);
+        let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &texture)
+            .map_err(|e| format!("the picture did not read back: {e:#}"))?;
+        Ok(Still { rgba, size: taken.size, light: (!shot.flat).then_some(light.name), left_out: taken.left_out })
+    }
+}

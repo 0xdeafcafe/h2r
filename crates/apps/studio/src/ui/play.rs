@@ -7,19 +7,7 @@ mod loading;
 mod recovery;
 pub(super) mod possession;
 mod toasts;
-mod vr_bench;
-mod vr_perf;
-mod vr_editor;
-mod vr_inspector;
-mod vr_scene;
 mod waiting;
-
-/// What the frame shots set on the VR workspace.
-#[cfg(test)]
-pub(crate) mod vr_shots {
-    pub(crate) use super::vr_editor::{Tab, View, show};
-    pub(crate) use super::vr_inspector::open_test_pose;
-}
 
 use std::path::PathBuf;
 
@@ -201,8 +189,7 @@ pub struct PlayUi {
     launch_saved: Option<Vec<(String, PathBuf)>>,
     /// The World source last taken up from or written to `App::frame`.
     world_seen: Source,
-    /// The VR workspace's scene picker: its search and tab.
-    vr_picker: super::chain_row::LevelPicker,
+
     /// **Pair over lab**'s fields.
     lab: lab::LabPair,
     /// Native file dialogs (**Locate h2...**). Off in
@@ -230,7 +217,7 @@ impl Default for PlayUi {
             launch_search: String::new(),
             launch_saved: None,
             world_seen: Source::Draft,
-            vr_picker: Default::default(),
+
             lab: Default::default(),
             dialogs: true,
             open_link_menu: false,
@@ -608,10 +595,6 @@ impl PlayUi {
         }
     }
 
-    /// The VR editor owns its test scene and uses the same game link as the scenario.
-    pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, fonts: &theme::Fonts, pictures: &mut super::map_list::MapListUi) {
-        self.vr_workspace(ui, app, gpu, fonts, pictures);
-    }
 
     #[cfg(test)]
     pub(super) fn level_game_visible(&self) -> bool {
@@ -636,6 +619,8 @@ impl PlayUi {
                 .and_then(|p| p.frame())
                 .is_some_and(|f| self.play.world_cut.shows(f.present))
             && !self.play.keeps_renderer(app)
+            // The renderer's follows the colours as they are changed.
+            && !(app.level_colours_open() && app.colours_no_picture().is_none())
     }
 
     /// Both World and the cinematic stage show the same editor game.
@@ -868,10 +853,7 @@ impl PlayUi {
         launch_options::bots_picker(ui, &mut self.play);
         theme::section(ui, "Player");
         self.player(ui, app, view);
-        if view.paired {
-            theme::section(ui, "VR bench");
-            self.vr_bench(ui);
-        }
+
         if theme::fold(ui, "Advanced", false) {
             self.advanced(ui, app);
         }

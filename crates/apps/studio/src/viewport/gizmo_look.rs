@@ -13,6 +13,16 @@ use scenario_edit::geometry::{self, Vec3};
 use super::{GizmoOp, Snap};
 use crate::theme;
 
+/// A column-major model matrix whose columns are the point's forward,
+/// left and up axes, then its position: the gizmo's view of it.
+pub fn matrix(position: Vec3, orientation: Vec3) -> [f32; 16] {
+    let [f, l, u] = geometry::rotation(orientation);
+    let p = position;
+    [
+        f[0], f[1], f[2], 0.0, l[0], l[1], l[2], 0.0, u[0], u[1], u[2], 0.0, p[0], p[1], p[2], 1.0,
+    ]
+}
+
 /// The gizmo's axis length in points, whatever the picture's size and
 /// the selection's distance.
 pub const GIZMO_POINTS: f32 = 76.0;

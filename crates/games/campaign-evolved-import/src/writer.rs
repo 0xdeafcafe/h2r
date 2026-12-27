@@ -128,8 +128,9 @@ fn import(
         set.globals = add(&mut set, &globals, TagPayload::Built(Block::zeroed(0x40)))?;
         set.strings = vec![Some(String::new())];
     }
-    for key in [&facts.stem, &facts.illum]
+    for key in [&facts.stem, &facts.sky_stem]
         .into_iter()
+        .chain(&facts.blend)
         .chain(facts.fixed.iter().map(|(_, key, _)| key))
     {
         add(&mut set, key, TagPayload::Empty)?;

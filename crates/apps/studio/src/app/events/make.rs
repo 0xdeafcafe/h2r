@@ -283,7 +283,7 @@ pub fn action(kind: usize, event: usize, now: &EventsNow) -> Made<Action> {
         12 => Action::PlayMusic { track: now.level.music.first().cloned().ok_or("The level has no music")? },
         13 => Action::StopMusic,
         14 => Action::PlaySound { sound: now.level.sounds.first().cloned().ok_or("The level has no sound")?, at: None },
-        15 => Action::Cinematic { name: now.level.cinematics.first().cloned().ok_or("The level has no cinematic")? },
+        15 => Action::Cinematic { name: now.level.cinematics.first().cloned().ok_or(super::NO_CINEMATIC)? },
         16 => Action::TimeOfDay { hour: 18.0.into(), pace: 0.0.into() },
         17 => Action::ResetTimeOfDay,
         18 => {
@@ -454,9 +454,9 @@ fn spawns(a: &Action, squad: &str) -> bool {
     }
 }
 
-/// The kit's classes a squad can be of (`firefight_kit::retail::KEEP_ORDER`).
+/// The kit's classes a squad can be of ([`firefight::keep::KEEP_ORDER`]).
 pub fn classes() -> Vec<&'static str> {
-    use firefight_kit::retail::{KEEP_ORDER, Keep};
+    use firefight::keep::{KEEP_ORDER, Keep};
     KEEP_ORDER.iter().filter(|(_, keep)| *keep != Keep::Vehicle).map(|(name, _)| *name).collect()
 }
 
@@ -478,13 +478,14 @@ pub fn free_name(wanted: &str, list: &EventList) -> String {
 }
 
 impl EventsNow {
-    /// The names a field takes, sorted.
+    /// The names a field takes, sorted: those somebody gave a thing of the
+    /// level, then the labels of its netgame flags.
     pub fn names(&self, take: Take) -> Vec<String> {
         let mut out: Vec<String> = Resolver::names(&self.level.names)
             .into_iter()
             .filter(|n| self.level.names.find(n).is_some_and(|t| take.takes(t.kind)))
             .collect();
-        out.sort();
+        out.sort_by_cached_key(|n| (self.level.names.is_flag(n), n.clone()));
         out
     }
 }

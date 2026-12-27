@@ -30,6 +30,10 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts) {
             Shot { id: "shot", tip: Tip::new("Ascension", "Opens the level"), note: "Yesterday", picture: Art::Splash.picture(), icon: Icon::Level, off: state.off() }
                 .show(ui, one);
         });
+        row("Picture to pick", &mut |state| {
+            let shot = Shot { id: "pick", tip: Tip::new("Ascension", "Opens the film"), note: "Slayer, 14:32", picture: Art::Splash.picture(), icon: Icon::Film, off: state.off() };
+            shot.pick(ui, 140.0, state == State::Selected, "10:12");
+        });
         row("No picture", &mut |state| {
             Shot { id: "bare", tip: Tip::new("my_canyon", "Opens the level"), note: "Yours, 9 December", picture: None, icon: Icon::Level, off: state.off() }
                 .show(ui, one);

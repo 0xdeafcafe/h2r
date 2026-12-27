@@ -1,7 +1,7 @@
 //! The picture: the level, seen through the shot at the playhead, from
 //! anywhere, or from anywhere with the shot in the corner. While it looks
 //! through the shot and the lock is on, moving the view moves the shot's
-//! camera.
+//! camera. The cast of a package cinematic is drawn in it, in their poses.
 
 use std::cell::RefCell;
 
@@ -24,6 +24,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, drag, touch};
 use crate::ui::shell::Cx;
 use crate::viewport::cinematics::framing;
+use crate::viewport::ghost::Person;
 
 /// How much of the picture's height one of the game's black bars covers.
 const BAR: f32 = 1.0 / 8.0;
@@ -45,9 +46,17 @@ thread_local! {
     static FREE: RefCell<Option<Free>> = const { RefCell::new(None) };
 }
 
+/// What the window does while another page is in front: the level has its
+/// view back, nothing of the cinematic is heard, and what another page may
+/// change is read again next time.
+pub(in crate::ui) fn away(app: &mut App, control: &mut Controller) {
+    rest(app, control);
+    app.cinematic_hush();
+    app.cinematics.troupe.rest();
+}
+
 /// Give the level the view it had before the picture looked through a shot.
-/// The window calls it while another page is in front.
-pub(in crate::ui) fn rest(app: &mut App, control: &mut Controller) {
+fn rest(app: &mut App, control: &mut Controller) {
     if let Some(free) = FREE.take()
         && free.map.as_deref() == app.session.map_name()
     {
@@ -199,6 +208,21 @@ fn bars(app: &App) -> bool {
     }
 }
 
+/// Puts the cast in the picture, as they are at `tick`. The game has its own
+/// where it shows the cinematic.
+fn people(cx: &mut Cx<'_, '_>, tick: u32) {
+    let shown = &mut cx.studio.viewport.tools.ghost.people;
+    shown.clear();
+    if cx.app.cinematics.game_shows() {
+        return;
+    }
+    let people = cx.app.cinematic_people(tick);
+    if people.reading {
+        crate::perf::keep_drawing("cinematic people");
+    }
+    shown.extend(people.cast.into_iter().filter_map(|him| Some(Person { piece: him.piece?, nodes: him.nodes, sphere: him.sphere })));
+}
+
 #[derive(Default)]
 pub(super) struct Stage {
     /// The view while it is moved: the document follows it a frame behind.
@@ -239,6 +263,7 @@ impl Stage {
         cx.app.cinematics.in_shot = through.is_some();
         // The cinematic lights the level: no bar for the time of day.
         cx.studio.viewport.tools.no_daylight = true;
+        people(cx, tick);
         cx.studio.play.prepare_world(cx.app);
         let shown = cx.studio.take_world_picture(cx.app);
         cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);

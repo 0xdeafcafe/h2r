@@ -4,7 +4,7 @@
 //! The numbers and their rules are [`super::view_as`]; this
 //! draws them and writes the result through the panel's own edit
 //! (`Cx::write`, then a seal), so Apply is one undo step.
-use dear_imgui_rs::{ColorPickerFlags, Ui};
+use dear_imgui_rs::Ui;
 use map::FourCC;
 use tags::registry::{Field, Hint, Kind};
 
@@ -13,6 +13,7 @@ use super::{Cx, view_as_key};
 use crate::app::{Action, TagAction};
 use crate::theme;
 use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{Combo, typed};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
@@ -145,16 +146,18 @@ impl Cx<'_, '_> {
             // the pick in the math draft until Apply, like a typed value.
             let mut rgba = [1.0; 4];
             rgba[..n].copy_from_slice(&shown);
-            let flags = if d.kind == ViewAs::Rgb {
-                ColorPickerFlags::NO_ALPHA
+            let strong = rgba[..3].iter().copied().fold(1.0, f32::max);
+            let tip = Tip::new("Colour", "Picks the numbers as a colour");
+            let field = ColourField::new("math-colour", tip, BODY, Kept::Screen).strong(strong);
+            let hit = if d.kind == ViewAs::Rgb {
+                let mut rgb = [rgba[0], rgba[1], rgba[2]];
+                let hit = field.show(ui, &mut rgb);
+                rgba[..3].copy_from_slice(&rgb);
+                hit
             } else {
-                ColorPickerFlags::ALPHA_BAR | ColorPickerFlags::ALPHA_PREVIEW_HALF
+                field.show(ui, &mut rgba)
             };
-            ui.set_next_item_width(210.0);
-            if ui.color_picker4_config("##math-colour", &mut rgba)
-                .flags(flags | ColorPickerFlags::NO_INPUTS | ColorPickerFlags::NO_SIDE_PREVIEW)
-                .build()
-            {
+            if hit.changed {
                 d.set_shown(&rgba[..n]);
             }
         } else {

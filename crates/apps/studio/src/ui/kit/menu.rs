@@ -385,6 +385,21 @@ pub(crate) fn popup_face(ui: &Ui, body: impl FnOnce()) {
 /// A dialog's foot: the action that Return runs, and Cancel, at the right.
 /// `Some(true)` to go ahead, `Some(false)` to leave.
 pub(crate) fn dialog_foot(ui: &Ui, id: &str, does: &str, danger: bool, off: Option<&str>) -> Option<bool> {
+    dialog_foot_after(ui, id, does, danger, off, None).filter(|hit| *hit != Foot::Other).map(|hit| hit == Foot::Does)
+}
+
+/// What the foot of a dialog with a third answer was asked
+/// ([`dialog_foot_after`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Foot {
+    Does,
+    Leaves,
+    Other,
+}
+
+/// [`dialog_foot`] with one more button before the two: what puts the
+/// dialog back as it opened.
+pub(crate) fn dialog_foot_after(ui: &Ui, id: &str, does: &str, danger: bool, off: Option<&str>, other: Option<&Button<'_>>) -> Option<Foot> {
     let ok = format!("{id}-ok");
     let cancel = format!("{id}-cancel");
     let tone = if danger { Tone::Danger } else { Tone::Primary };
@@ -394,14 +409,22 @@ pub(crate) fn dialog_foot(ui: &Ui, id: &str, does: &str, danger: bool, off: Opti
     let [w, lw] = [go, leave].map(|b| b.natural(ui).max(size::DIALOG_BUTTON[0]));
     let [x, y] = ui.cursor_screen_pos();
     let room = ui.content_region_avail()[0];
-    ui.set_cursor_screen_pos([x + (room - w - lw - space::EDGE).max(0.0), y]);
-    let mut hit = go.show(ui).then_some(true);
+    let from = x + (room - w - lw - space::EDGE).max(0.0);
+    let mut hit = None;
+    if let Some(other) = other {
+        ui.set_cursor_screen_pos([from - other.natural(ui) - space::EDGE, y]);
+        hit = other.show(ui).then_some(Foot::Other);
+    }
+    ui.set_cursor_screen_pos([from, y]);
+    if go.show(ui) {
+        hit = Some(Foot::Does);
+    }
     ui.same_line_with_spacing(0.0, space::EDGE);
     if leave.show(ui) {
-        hit = Some(false);
+        hit = Some(Foot::Leaves);
     }
-    if theme::posed().is_none() && off.is_none() && controls::enter_pressed(ui) {
-        hit = Some(true);
+    if hit.is_none() && theme::posed().is_none() && off.is_none() && controls::enter_pressed(ui) {
+        hit = Some(Foot::Does);
     }
     hit
 }

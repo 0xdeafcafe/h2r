@@ -61,27 +61,20 @@ pub(super) fn whole(ui: &Ui, app: &App, l: &Link, t: Option<&TagEntry>, actions:
     menu::group(ui, &format!("{words} \u{b7} {:#010x}", t.id.0));
 }
 
-/// The Preview pane.
-pub(super) mod preview {
-    use map::FourCC;
+/// The Preview pane's tabs that try the tag in the running game.
+pub(super) mod try_it {
+    use map::TagId;
 
-    use super::{Cx, Icon, TagEntry, feedback};
-    use crate::ui::tags::preview::{PeekKind, peek_kind};
+    use super::{Cx, Icon, feedback};
+    use crate::play::try_it::Kind;
 
-    #[derive(Default)]
-    pub(in super::super) struct Preview;
-
-    pub(in super::super) fn has(group: FourCC) -> bool {
-        peek_kind(group) != PeekKind::Info
-    }
-
-    pub(in super::super) fn draw(cx: &mut Cx<'_, '_>, _st: &mut Preview, t: &TagEntry) {
-        let why = match peek_kind(t.group) {
-            PeekKind::Sound { .. } => "The page is sent a map's tags without its sounds",
-            PeekKind::Stage => "An effect is drawn by the game's renderer, which the page has not got",
-            PeekKind::Picture | PeekKind::Texture | PeekKind::Info => "The page is sent a map's tags without its models and pictures",
+    pub(in super::super) fn draw(cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2]) {
+        let why = match kind {
+            Kind::Drive => "It is driven in the running game, and none runs beside the page",
+            Kind::Fire => "It is fired in the running game, and none runs beside the page",
+            Kind::Damage => "It is hurt in the running game, and none runs beside the page. The Model screen's Damage wears it down here",
         };
-        feedback::empty(cx.ui, "tag-preview-none", Icon::Show, "Not in the browser", why, None, cx.room);
+        feedback::empty(cx.ui, "tag-preview-none", Icon::Play, "Not in the browser", why, None, room);
     }
 }
 

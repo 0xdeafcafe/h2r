@@ -4,8 +4,8 @@
 //!
 //! The native window's tabs also hold the documents of tools the browser has
 //! not got (playlists, a HUD, a package), and each keeps a dock layout. Here
-//! a tab is the level or a tag, and what is in front is read from the chain
-//! first, as there: [`App::front_page`].
+//! a tab is the level, a tag, a material of our own or the script, and what is
+//! in front is read from the chain first, as there: [`App::front_page`].
 
 use map::TagId;
 use tags::repo::TagKey;
@@ -72,15 +72,28 @@ fn page_off(page: LinkPage) -> Option<String> {
 
 /// Whether the page has the editor of the kind of tag `group` is.
 pub fn kind_here(group: map::FourCC) -> bool {
-    group == super::shader::SHAD
+    group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap")
 }
 
 impl App {
-    /// Every open material of our own has its tab.
+    /// Every open material of our own and every open sound has its tab.
     pub(super) fn sync_tabs(&mut self) {
-        let own: Vec<Doc> = self.shader_graphs.all().iter().map(|g| Doc::Material(g.id)).collect();
+        let materials = self.shader_graphs.all().iter().map(|g| Doc::Material(g.id));
+        let own: Vec<Doc> = materials.chain(self.mixes.all().iter().map(|m| Doc::Sound(m.id))).collect();
         for doc in own.into_iter().filter(|&d| !self.tabs.has(d)).collect::<Vec<_>>() {
             self.add_tag(doc, false);
+        }
+    }
+
+    /// The script's tab is there while one is open. `focus_new` brings it to
+    /// the front.
+    pub(crate) fn sync_tool_tabs(&mut self, focus_new: bool) {
+        if !self.rules.opened {
+            return;
+        }
+        self.add_tag(Doc::Rules, false);
+        if focus_new {
+            self.focus_doc(Doc::Rules);
         }
     }
 
@@ -140,6 +153,8 @@ impl App {
                 None => "Missing tag".to_owned(),
             },
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
+            Doc::Rules => self.rules.display_name(),
+            Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
             // No other document opens here.
             _ => String::new(),
         }
@@ -166,6 +181,8 @@ impl App {
                 None => format!("tag:{:#010x}", id.0),
             },
             Page::Doc(Doc::Material(id)) => format!("material:{id}"),
+            Page::Doc(Doc::Rules) => "rules".to_owned(),
+            Page::Doc(Doc::Sound(id)) => format!("mix:{id}"),
             other => format!("{other:?}"),
         }
     }
@@ -176,6 +193,8 @@ impl App {
             Doc::Tag(id) => self.tags.is_changed(id),
             Doc::Map => self.session.is_dirty(),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
+            Doc::Rules => self.rules.dirty(),
+            Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
             _ => false,
         }
     }
@@ -221,11 +240,11 @@ impl App {
         }
     }
 
-    /// No map is open: its tabs go with it, and the materials of our own
-    /// stay.
+    /// No map is open: its tabs go with it, and the materials of our own,
+    /// the script and the sounds stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_)));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_)));
         self.tabs = Tabs { open, ..Tabs::default() };
         self.frame.chain = Default::default();
     }
@@ -257,6 +276,12 @@ impl App {
             }
             Doc::Tag(_) => self.add_tag(doc, preview),
             Doc::Material(id) if self.shader_graphs.get(id).is_ok() => self.add_tag(doc, false),
+            // With no script opened yet it is a blank one.
+            Doc::Rules => {
+                self.rules.opened = true;
+                self.add_tag(doc, false);
+            }
+            Doc::Sound(id) if self.mixes.get(id).is_ok() => self.add_tag(doc, false),
             _ => return self.error("that document is not in the browser: open it in h2studio"),
         }
         self.focus_doc(doc);
@@ -357,15 +382,49 @@ impl App {
         self.tabs.asked = None;
     }
 
-    /// A material of our own goes with its tab, so one with changes nobody
-    /// saved is closed on the second ask in a row.
-    pub(super) fn close_doc(&mut self, doc: Doc) {
-        if let Doc::Material(id) = doc {
-            if self.doc_dirty(doc) && self.tabs.asked.replace(doc) != Some(doc) {
-                let name = self.doc_title(doc);
-                return self.error(format!("{name} has changes that are not saved. Close it again to drop them, or File > Save the material first"));
+    /// What closing `doc` drops for good, and what to do about it.
+    fn goes_with(&self, doc: Doc) -> Option<&'static str> {
+        match doc {
+            Doc::Material(_) if self.doc_dirty(doc) => {
+                Some("has changes that are not saved. Close it again to drop them, or File > Save the material first")
             }
-            let _ = self.shader_graphs.close(id, true);
+            Doc::Rules if self.doc_dirty(doc) => Some("has changes that are not saved. Close it again to drop them, or save it first"),
+            Doc::Sound(_) if self.doc_dirty(doc) => {
+                Some("has changes that are not saved. Close it again to drop them, or File > Save the sound first")
+            }
+            // The download is the finished sound alone.
+            Doc::Sound(id) if self.mixes.get(id).is_ok_and(|m| m.can().0) => {
+                Some("was saved as a finished sound, without its tracks. Close it again to drop them")
+            }
+            _ => None,
+        }
+    }
+
+    /// A material of our own, the script and a sound go with their tab, so one with
+    /// something to lose is closed on the second ask in a row.
+    pub(super) fn close_doc(&mut self, doc: Doc) {
+        if let Some(what) = self.goes_with(doc)
+            && self.tabs.asked.replace(doc) != Some(doc)
+        {
+            let name = self.doc_title(doc);
+            return self.error(format!("{name} {what}"));
+        }
+        match doc {
+            Doc::Material(id) => {
+                let _ = self.shader_graphs.close(id, true);
+            }
+            Doc::Sound(id) => {
+                if self.mix_playing() == Some(id) {
+                    self.mix_stop(false);
+                }
+                self.mixes.close(id);
+            }
+            Doc::Rules => {
+                self.rules.revert();
+                self.rules.replacing = None;
+                self.rules.opened = false;
+            }
+            _ => {}
         }
         self.tabs.asked = None;
         // The level closes with its map (File > Close map).
@@ -478,6 +537,14 @@ impl App {
         }
         if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Material(id));
+            return Ok(());
+        }
+        if key == "rules" {
+            self.open_doc(Doc::Rules);
+            return Ok(());
+        }
+        if let Some(id) = key.strip_prefix("mix:").and_then(|id| id.parse().ok()) {
+            self.open_doc(Doc::Sound(id));
             return Ok(());
         }
         if let Some(page) = LinkPage::from_key(key) {

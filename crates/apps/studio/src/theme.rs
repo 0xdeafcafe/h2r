@@ -388,13 +388,8 @@ pub const fn white(alpha: f32) -> [f32; 4] {
 pub const fn black(alpha: f32) -> [f32; 4] {
     [0.0, 0.0, 0.0, alpha]
 }
-/// The Films page's bars drawn over a picture: the player's bar, a card's
-/// footer and a tooltip, each a near-black wash.
-pub const PICTURE_BAR: [f32; 4] = [0.08, 0.08, 0.09, 0.88];
-pub const PICTURE_CARD: [f32; 4] = [0.07, 0.07, 0.08, 0.86];
+/// A few words over a picture, on a near-black wash.
 pub const PICTURE_TIP: [f32; 4] = [0.05, 0.05, 0.06, 0.92];
-/// A picture drawn dimmed (a poster's still behind its play mark).
-pub const PICTURE_DIM: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
 /// Wells: text inputs, number fields, search, a checkbox's box, a
 /// waveform, the hex dump, the terminal, the code editor, a picture stage.
 pub const INPUT: [f32; 4] = rgb(51, 51, 55);
@@ -1131,7 +1126,6 @@ pub const SCRIPT_MARK: [f32; 4] = rgba(255, 255, 255, 0.08);
 pub const SCRIPT_LINE: [f32; 4] = rgba(255, 255, 255, 0.035);
 
 /// A semantic token's colour in the script editor.
-#[cfg(feature = "native")]
 pub fn token_colour(kind: rules::ide::TokenKind) -> [f32; 4] {
     use rules::ide::TokenKind as K;
     match kind {
@@ -6285,6 +6279,25 @@ impl Paint {
         // SAFETY: draws on the frame's live draw list; `pts` outlives the call.
         unsafe {
             dear_imgui_rs::sys::ImDrawList_AddConvexPolyFilled(self.0, pts.as_ptr(), pts.len() as i32, u32_colour(colour), 0);
+        }
+    }
+
+    /// Triangles from `centre` to each two neighbours of `rim`, washed
+    /// from the middle's colour to theirs.
+    pub(crate) fn add_fan(&self, centre: [f32; 2], middle: [f32; 4], rim: &[([f32; 2], [f32; 4])]) {
+        let Some(count) = i32::try_from(rim.len().saturating_sub(1) * 3).ok().filter(|n| *n > 0) else { return };
+        let middle = u32_colour(middle);
+        // SAFETY: draws on the frame's live draw list, which is given room
+        // for just the corners written, each with its own index.
+        unsafe {
+            let white = dear_imgui_rs::sys::igGetFontTexUvWhitePixel();
+            dear_imgui_rs::sys::ImDrawList_PrimReserve(self.0, count, count);
+            for pair in rim.windows(2) {
+                dear_imgui_rs::sys::ImDrawList_PrimVtx(self.0, v2(centre), white, middle);
+                for (at, colour) in pair {
+                    dear_imgui_rs::sys::ImDrawList_PrimVtx(self.0, v2(*at), white, u32_colour(*colour));
+                }
+            }
         }
     }
 

@@ -85,6 +85,55 @@ fn a_loud_mix_is_measured_and_brought_down_with_an_effect() {
 }
 
 #[test]
+fn a_volume_line_is_drawn_by_calls_and_heard() {
+    let t = Temp::new("mix-api-line");
+    let (mut api, mut app) = open(&t);
+    let (api, app) = (&mut api, &mut app);
+    let clip = call(api, app, m::MIX_READ, json!({}))["project"]["tracks"][0]["clips"][0]["id"].clone();
+    let line = |api: &mut Api, app: &mut App, op: Value| {
+        let mut p = json!({"on": {"clip": clip}});
+        p.as_object_mut().unwrap().extend(op.as_object().unwrap().clone());
+        api.call(app, m::MIX_LINE, p)
+    };
+    line(api, app, json!({"op": "add", "at": 1000, "db": 0})).unwrap();
+    let v = line(api, app, json!({"op": "add", "at": 2000, "db": -96})).unwrap();
+    assert_eq!(v["points"], json!([{"at": 1000, "db": 0.0}, {"at": 2000, "db": -96.0}]));
+    let v = call(api, app, m::MIX_MEASURE, json!({"clip": clip, "from": 2010, "to": 2200, "bins": 1, "wait": true}));
+    assert_eq!(v["peaks"], json!([[0.0, 0.0]]), "silent after the last point");
+    // No point passes another, and one with no level goes on the line.
+    let v = line(api, app, json!({"op": "move", "index": 0, "at": 2100})).unwrap();
+    assert_eq!(v["points"][0], json!({"at": 1999, "db": 0.0}));
+    let v = line(api, app, json!({"op": "add", "at": 500})).unwrap();
+    assert_eq!(v["points"][0], json!({"at": 500, "db": 0.0}));
+    let v = line(api, app, json!({"op": "remove", "index": 1})).unwrap();
+    assert_eq!(v["points"].as_array().unwrap().len(), 2);
+    for (op, why) in [
+        (json!({"op": "add"}), code::INVALID_PARAMS),
+        (json!({"op": "add", "at": 9999}), code::REFUSED),
+        (json!({"op": "move", "index": 0}), code::INVALID_PARAMS),
+        (json!({"op": "remove", "index": 7}), code::REFUSED),
+    ] {
+        assert_eq!(code_of(line(api, app, op.clone())), why, "{op}");
+    }
+    assert_eq!(line(api, app, json!({"op": "clear"})).unwrap()["points"], json!([]));
+}
+
+#[test]
+fn how_a_sound_is_drawn_is_set_by_a_call_and_is_no_change() {
+    let t = Temp::new("mix-api-look");
+    let (mut api, mut app) = open(&t);
+    let (api, app) = (&mut api, &mut app);
+    let v = call(api, app, m::MIX_LOOK, json!({}));
+    assert_eq!((&v["lines"], &v["spectrograms"], &v["scale"]), (&json!("none"), &json!([]), &json!("mel")));
+    let track = call(api, app, m::MIX_READ, json!({}))["project"]["tracks"][0]["id"].clone();
+    let v = call(api, app, m::MIX_LOOK, json!({"spectrograms": [track], "scale": "even"}));
+    assert_eq!((&v["lines"], &v["spectrograms"], &v["scale"]), (&json!("none"), &json!([track]), &json!("even")));
+    assert_eq!(code_of(api.call(app, m::MIX_LOOK, json!({"scale": "bark"}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(app, m::MIX_LOOK, json!({"spectrograms": [99]}))), code::REFUSED);
+    assert_eq!(call(api, app, m::MIX_READ, json!({}))["unsaved"], false);
+}
+
+#[test]
 fn a_target_is_set_a_part_at_a_time_and_the_sound_is_saved_there() {
     let t = Temp::new("mix-api-save");
     let (mut api, mut app) = open(&t);
@@ -132,4 +181,119 @@ fn a_wrong_call_and_one_that_is_late_change_nothing() {
     }
     assert_eq!(call(api, app, m::MIX_READ, json!({}))["revision"], was);
     call(api, app, m::MIX_TRACK, json!({"op": "add", "revision": was}));
+}
+
+/// The map of `lsnd.*`'s tests: one looping sound, whose start and loop are
+/// the same sound of 38,400 frames and which has no end.
+fn looping(t: &Temp) -> (Api, App) {
+    let map = t.path("music.map");
+    std::fs::write(&map, crate::api::lsnd::tests::music_map()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    app.audition.headless = true;
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    (api, app)
+}
+
+#[test]
+fn a_looping_sound_opens_as_one_with_its_loop_marked_and_its_join_measured() {
+    let t = Temp::new("mix-api-loop");
+    let (mut api, mut app) = looping(&t);
+    let (api, app) = (&mut api, &mut app);
+    let tag = crate::api::lsnd::tests::LSND;
+    let v = call(api, app, m::MIX_OPEN, json!({"tag": tag, "wait": true}));
+    assert_eq!((&v["rate"], &v["frames"]), (&json!(22_050), &json!(76_800)));
+    let id = v["mix"].clone();
+    assert_eq!(clips(api, app), [(0, 38_400), (38_400, 38_400)]);
+    let project = call(api, app, m::MIX_READ, json!({}))["project"].clone();
+    assert_eq!(project["loop"], json!({"from": 38_400, "to": 76_800}));
+    assert_eq!(project["target"]["looping"], json!({"track": 0, "alternate": false}));
+    let v = call(api, app, m::MIX_MEASURE, json!({"join": true, "wait": true}));
+    let join = &v["join"];
+    assert_eq!((&join["start_ms"], &join["loop_ms"], &join["end_ms"]), (&json!(1741), &json!(1741), &json!(0)), "{join}");
+    // Asked for again, it is the one that is open.
+    assert_eq!(call(api, app, m::MIX_OPEN, json!({"tag": tag}))["mix"], id);
+    let v = call(api, app, m::MIX_PLAY, json!({"join": true}));
+    assert_eq!(v["playing"], true);
+    call(api, app, m::MIX_STOP, json!({}));
+    let v = call(api, app, m::MIX_MARK, json!({"op": "blend", "ms": 50}));
+    assert_eq!((&v["blend_ms"], &v["loop"]["to"]), (&json!(50.0), &json!(76_800)));
+    for (method, params, want) in [
+        (m::MIX_OPEN, json!({"tag": tag, "track": 3}), code::FAILED),
+        (m::MIX_OPEN, json!({"tag": tag, "alternate": true}), code::FAILED),
+        (m::MIX_PLAY, json!({"join": true, "from": 5}), code::INVALID_PARAMS),
+        (m::MIX_MARK, json!({"op": "blend", "ms": -1}), code::REFUSED),
+    ] {
+        assert_eq!(code_of(api.call(app, method, params.clone())), want, "{method} {params}");
+    }
+}
+
+#[test]
+fn a_looping_sound_is_saved_a_part_over_each_of_its_sounds() {
+    let t = Temp::new("mix-api-loop-save");
+    let (mut api, mut app) = looping(&t);
+    let (api, app) = (&mut api, &mut app);
+    let tag = crate::api::lsnd::tests::LSND;
+    call(api, app, m::MIX_OPEN, json!({"tag": tag, "wait": true}));
+    // Its start and its loop are one sound, which can't become two.
+    call(api, app, m::MIX_MARK, json!({"op": "blend", "ms": 50}));
+    let e = api.call(app, m::MIX_SAVE, json!({"package": "mine"})).unwrap_err();
+    assert!(e.message.contains("one would be written over the other"), "{e}");
+    // With no start of its own, what is before the loop has nowhere to go.
+    call(api, app, m::LSND_SET, json!({"tag": tag, "track": 0, "field": "in", "value": null}));
+    let e = api.call(app, m::MIX_SAVE, json!({"package": "mine"})).unwrap_err();
+    assert!(e.message.contains("before the loop"), "{e}");
+    assert!(!t.path("data/packages/mine/sources").exists(), "nothing is written by a save that is refused");
+    call(api, app, m::MIX_RANGE, json!({"op": "delete", "from": 0, "to": 38_400}));
+    // The mark went with the sound it is on.
+    assert_eq!(call(api, app, m::MIX_READ, json!({}))["project"]["loop"], json!({"from": 0, "to": 38_400}));
+    let v = call(api, app, m::MIX_SAVE, json!({"package": "mine"}));
+    let file = v["file"].as_str().unwrap();
+    assert!(file.ends_with("sources/music/sound/music/test_loop/track0-0.mix.yaml"), "{file}");
+    assert!(std::path::Path::new(file).is_file());
+    assert_eq!(call(api, app, m::MIX_READ, json!({}))["unsaved"], false);
+}
+
+#[test]
+fn a_path_with_its_kind_says_whether_it_is_a_looping_sound() {
+    let t = Temp::new("mix-api-loop-target");
+    let (mut api, mut app) = open(&t);
+    let (api, app) = (&mut api, &mut app);
+    let v = call(api, app, m::MIX_TARGET, json!({"tag": "lsnd:sounds\\hum"}));
+    assert_eq!(v["target"]["looping"], json!({"track": 0, "alternate": false}));
+    let v = call(api, app, m::MIX_TARGET, json!({"looping": {"track": 1}}));
+    assert_eq!((&v["target"]["tag"], &v["target"]["looping"]["track"]), (&json!("sounds\\hum"), &json!(1)));
+    let v = call(api, app, m::MIX_TARGET, json!({"tag": "snd!:sounds\\hum"}));
+    assert!(v["target"].get("looping").is_none(), "{v}");
+}
+
+#[test]
+fn a_call_records_only_while_a_person_has_the_microphone_on() {
+    let t = Temp::new("mix-api-record");
+    let (mut api, mut app) = open(&t);
+    let (api, app) = (&mut api, &mut app);
+    for op in ["start", "stop"] {
+        let e = api.call(app, m::MIX_RECORD, json!({"op": op})).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("Only a person can turn it on, by pressing Record"), "{e}");
+    }
+    let v = call(api, app, m::MIX_RECORD, json!({}));
+    assert_eq!((&v["on"], &v["recording"], &v["level_db"]), (&json!(false), &json!(false), &Value::Null));
+    let id = app.front_mix().unwrap();
+    let heard = crate::app::mixes::record_tests::on(app, id);
+    assert_eq!(call(api, app, m::MIX_READ, json!({}))["microphone"], true);
+    assert_eq!(code_of(api.call(app, m::MIX_RECORD, json!({"op": "stop"}))), code::REFUSED, "no take has begun");
+    assert_eq!(code_of(api.call(app, m::MIX_RECORD, json!({"op": "start", "track": 99}))), code::REFUSED);
+    let v = call(api, app, m::MIX_RECORD, json!({"op": "start", "at": 5000}));
+    assert_eq!((&v["on"], &v["recording"]), (&json!(true), &json!(true)));
+    heard.lock().unwrap().extend([0.5; 4410]);
+    let v = call(api, app, m::MIX_RECORD, json!({"op": "stop"}));
+    assert!((v["peak_db"].as_f64().unwrap() + 6.02).abs() < 0.01, "{v}");
+    // The sound is at half the microphone's rate.
+    let clip = call(api, app, m::MIX_READ, json!({}))["project"]["tracks"][0]["clips"][1].clone();
+    assert_eq!((&clip["id"], &clip["at"], &clip["len"], &clip["take"]), (&v["clip"], &json!(5000), &json!(2205), &json!(true)));
+    app.mix_deafen();
+    assert_eq!(code_of(api.call(app, m::MIX_RECORD, json!({"op": "start"}))), code::REFUSED);
 }

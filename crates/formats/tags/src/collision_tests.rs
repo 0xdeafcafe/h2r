@@ -1023,6 +1023,46 @@ fn tetrahedron_vertex_edit_refits_bounds_and_planes_in_place() {
 }
 
 #[test]
+fn a_whole_shape_is_moved_and_grown_about_its_middle() {
+    use shape_edit::{ShapeEdit, plan};
+
+    let write = |bytes: &mut Vec<u8>, kind, edit: ShapeEdit| {
+        for (at, word) in plan(bytes, BASE, kind, 0, &edit).unwrap() {
+            bytes[at..at + 4].copy_from_slice(&word);
+        }
+    };
+    let mut p = Payload::new(PHMO_ROOT_SIZE);
+    p.block(0x48, 1, &element(0x80, &[(0x2c, &f(2.0))]));
+    p.block(0x58, 1, &element(0x50, &[(0x2c, &f(1.0)), (0x3c, &f(1.0)), (0x40, &rec(&[&f(0.0), &f(0.0), &f(4.0)]))]));
+    p.block(0x60, 1, &element(0x90, &[(0x30, &rec(&[&f(1.0), &f(2.0), &f(3.0)]))]));
+    let mut bytes = p.buf;
+    for kind in [ShapeType::Sphere, ShapeType::Pill, ShapeType::Box] {
+        write(&mut bytes, kind, ShapeEdit::Shift([1.0, 0.0, 0.0]));
+        write(&mut bytes, kind, ShapeEdit::Grow(2.0));
+    }
+    let m = pdecode(&bytes);
+    assert_eq!((m.spheres[0].radius, m.spheres[0].transform.translation), (4.0, [1.0, 0.0, 0.0]));
+    assert_eq!((m.pills[0].radius, m.pills[0].bottom, m.pills[0].top), (2.0, [1.0, 0.0, -2.0], [1.0, 0.0, 6.0]));
+    assert_eq!((m.boxes[0].half_extents, m.boxes[0].transform.translation), ([2.0, 4.0, 6.0], [1.0, 0.0, 0.0]));
+
+    // A hull takes its faces and its bounds with it.
+    let mut bytes = cube_phmo(false);
+    bytes[0xa0..0xb0].fill(0);
+    let was = pdecode(&bytes).polyhedra[0].clone();
+    write(&mut bytes, ShapeType::Polyhedron, ShapeEdit::Shift([1.0, 2.0, 3.0]));
+    write(&mut bytes, ShapeType::Polyhedron, ShapeEdit::Grow(3.0));
+    let m = pdecode(&bytes);
+    assert!(m.validate().is_empty(), "{:?}", m.validate());
+    let c = was.aabb_center;
+    let to = |v: [f32; 3]| std::array::from_fn(|i| c[i] + [1.0, 2.0, 3.0][i] + 3.0 * (v[i] - c[i]));
+    for (old, new) in was.vertices.iter().zip(&m.polyhedra[0].vertices) {
+        let want: [f32; 3] = to(*old);
+        assert!((0..3).all(|i| (new[i] - want[i]).abs() < 1e-5), "{new:?} {want:?}");
+    }
+    assert!(plan(&bytes, BASE, ShapeType::Polyhedron, 0, &ShapeEdit::Grow(0.0)).is_err());
+}
+
+#[test]
 fn hull_edit_refuses_mopp_children_and_nonplanar_faces() {
     use shape_edit::{ShapeEdit, plan};
 

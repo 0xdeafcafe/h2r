@@ -1,10 +1,11 @@
 //! Work on a level that is no tool's: its block-out, what Firefight and
 //! Siege ask of it, its playtests, what moves in the game that runs it, and
-//! a round of a clanker's training that is watched. Each has a pane of its
-//! own while it is in front, beside the tool in hand's.
+//! a round of a clanker's training that is watched, and the picture the
+//! game lists it by. Each has a pane of its own while it is in front, beside
+//! the tool in hand's.
 
 use super::mode::Setup;
-use super::{blockout, physics, playtest, round};
+use super::{blockout, level_picture, physics, playtest, round};
 use crate::app::App;
 use crate::app::game_setup::MapMode;
 use crate::app::level_tab::LevelTab;
@@ -20,10 +21,12 @@ pub(super) enum Aside {
     Mode(MapMode),
     Playtest,
     Physics,
+    Picture,
     Round,
 }
 
-const ALL: [Aside; 6] = [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege), Aside::Playtest, Aside::Physics, Aside::Round];
+const ALL: [Aside; 7] =
+    [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege), Aside::Playtest, Aside::Physics, Aside::Picture, Aside::Round];
 
 impl Aside {
     pub(super) fn id(self) -> &'static str {
@@ -32,6 +35,7 @@ impl Aside {
             Aside::Mode(mode) => mode.word(),
             Aside::Playtest => "playtest",
             Aside::Physics => physics::ID,
+            Aside::Picture => level_picture::ID,
             Aside::Round => round::ID,
         }
     }
@@ -43,13 +47,14 @@ impl Aside {
             Aside::Mode(MapMode::Siege) => ("Siege", Icon::Flag),
             Aside::Playtest => ("Playtest", Icon::Bot),
             Aside::Physics => ("Physics", Icon::Collide),
+            Aside::Picture => ("Picture", Icon::Picture),
             Aside::Round => ("Round", Icon::Film),
         }
     }
 
     fn tab(self) -> Option<LevelTab> {
         match self {
-            Aside::Blockout | Aside::Physics | Aside::Round => None,
+            Aside::Blockout | Aside::Physics | Aside::Picture | Aside::Round => None,
             Aside::Mode(mode) => Some(mode.tab()),
             Aside::Playtest => Some(LevelTab::Playtest),
         }
@@ -59,6 +64,7 @@ impl Aside {
         match self {
             Aside::Blockout => blockout::holds(app),
             Aside::Physics => physics::holds(app),
+            Aside::Picture => level_picture::holds(app),
             Aside::Round => app.training_round().is_some(),
             _ => self.tab().is_some_and(|tab| app.level_tab() == Some(tab)),
         }
@@ -83,6 +89,7 @@ pub(super) struct Asides {
     blockout: blockout::Blockout,
     setup: Setup,
     physics: physics::Physics,
+    picture: level_picture::LevelPicture,
     playtest: playtest::Playtest,
 }
 
@@ -116,6 +123,7 @@ impl Asides {
         match aside {
             Aside::Mode(mode) => self.setup.draw(cx, mode),
             Aside::Physics => self.physics.draw(cx),
+            Aside::Picture => self.picture.draw(cx),
             _ => {
                 playtest::tools(cx);
                 cx.room[1] = (cx.room[1] - size::PANE_TOOLS).max(1.0);
@@ -125,6 +133,9 @@ impl Asides {
         cx.room = room;
         if leave && aside == Aside::Physics {
             cx.app.physics_lab.open = false;
+        } else if leave && aside == Aside::Picture {
+            // Putting it away never fails.
+            let _ = cx.app.show_picture(false);
         } else if leave {
             cx.app.choose_level_tab(LevelTab::Outliner);
         }
@@ -140,7 +151,7 @@ mod tests {
     fn each_has_a_pane_of_its_own() {
         let mut ids: Vec<&str> = ALL.iter().map(|a| a.id()).collect();
         ids.dedup();
-        assert_eq!(ids, ["blockout", "firefight", "siege", "playtest", "physics", "round"]);
+        assert_eq!(ids, ["blockout", "firefight", "siege", "playtest", "physics", "picture", "round"]);
     }
 
     #[test]

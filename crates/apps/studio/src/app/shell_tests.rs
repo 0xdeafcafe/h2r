@@ -1127,12 +1127,12 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 
     app.dispatch(Action::OpenEngineVr);
     assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
-    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+    assert_eq!(app.page_body(app.front_page()), Body::Page(LinkPage::Vr));
     let (keys, lit) = strip(&app);
     // The level's scripts and cinematics join the strip once they are opened.
     assert_eq!(keys, ["home", "world", "vr"]);
     assert_eq!(lit, ["vr"], "one tab lit, the page the body draws");
-    assert_eq!(app.frame_view()["body"], "bench");
+    assert_ne!(app.frame_view()["body"], "bench");
 
     app.dispatch(Action::FocusDoc(Doc::Map));
     assert_eq!(app.front_page(), Page::World);

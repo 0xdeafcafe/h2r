@@ -11,7 +11,7 @@ use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
 use super::card::{Card, SMALL};
 use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
-use super::field::{self, Change, Combo, Known, Number, Shown, Slider, TagField, TextField, Vector};
+use super::field::{self, Change, Combo, Number, Shown, Slider, TagField, TextField, Vector};
 use super::find::{self, CommandPane, Found, Kind};
 use super::findings::{self, Finding};
 use super::form::{self, Property};
@@ -21,6 +21,7 @@ use super::list::{BlockList, Entry, Picked};
 use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
 use super::row::{self, Column, Row};
+use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
 use super::tile::{Layer, Plate, Small, Tile};
 use super::tips::{self, Bound, Tip};
@@ -35,11 +36,15 @@ mod boards;
 mod bytes;
 pub(super) mod cells;
 mod choices;
+mod colours;
 mod start;
+mod steer;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 10] =
-    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Home and splash"];
+pub(crate) const PARTS: [&str; 12] = [
+    "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",
+    "Home and splash", "Colour", "Steer in 3D",
+];
 
 /// A state a specimen is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,9 +112,11 @@ struct Sample {
     angle: f32,
     vector: [f32; 3],
     colour: [f32; 3],
+    colours: colours::Colours,
     slider: f32,
     flags: u32,
     string: String,
+    typing: string_id::Typing,
     folds: [bool; 7],
     seats: Picked,
     sounds: Picked,
@@ -120,6 +127,7 @@ struct Sample {
     tab: usize,
     split: f32,
     boards: boards::Boards,
+    steer: steer::Steer,
     cells: cells::Table,
     lines: lines::Pick,
     bytes: bytes::Bytes,
@@ -140,9 +148,11 @@ impl Default for Sample {
             angle: 90.0,
             vector: [0.0, -1.8, 0.9],
             colour: [0.0, 0.48, 0.8],
+            colours: colours::Colours::default(),
             slider: 0.6,
             flags: 0b10_0101,
             string: "driver".into(),
+            typing: Default::default(),
             folds: [true; 7],
             seats: Picked::one(0),
             sounds: Picked::one(0),
@@ -153,6 +163,7 @@ impl Default for Sample {
             tab: 1,
             split: 200.0,
             boards: boards::Boards::default(),
+            steer: steer::Steer::default(),
             cells: cells::Table::default(),
             lines: lines::Pick::default(),
             bytes: bytes::Bytes::default(),
@@ -202,7 +213,9 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
-            _ => start::draw(ui, fonts),
+            9 => start::draw(ui, fonts),
+            10 => colours::draw(ui, &mut s.colours),
+            _ => steer::draw(ui, &mut s.steer),
         }
     });
 }
@@ -361,12 +374,13 @@ fn buttons(ui: &Ui, s: &mut Sample) {
     });
 }
 
-fn strings(find: &str) -> Vec<Known> {
+fn strings(find: &str) -> string_id::Found {
     let all = [("driver", 41), ("driver_boost", 3), ("gunner", 38), ("passenger", 36), ("warthog_d", 12)];
     let mut found: Vec<(usize, Known)> =
-        all.iter().filter_map(|(name, used)| Some((find::fits(name, find)?, Known { name: (*name).into(), used: *used }))).collect();
+        all.iter().filter_map(|(name, used)| Some((find::fits(name, find)?, Known { name: (*name).into(), used: Some(*used), ..Known::default() }))).collect();
     found.sort_by_key(|(score, _)| *score);
-    found.into_iter().map(|(_, k)| k).collect()
+    let list: Vec<Known> = found.into_iter().map(|(_, k)| k).collect();
+    string_id::Found { total: list.len(), exact: list.iter().any(|k| k.name == find), list, refused: None }
 }
 
 fn fields(ui: &Ui, s: &mut Sample) {
@@ -416,9 +430,10 @@ fn fields(ui: &Ui, s: &mut Sample) {
         row("String id", &mut |state| {
             let value = if state == State::Live { s.string.clone() } else { "driver".into() };
             let tip = Tip::new("Entry marker", "Where on the model a player gets in");
-            let hit = field::string_id(ui, "string", tip, &value, 41, W, state.change(), state.off(), strings);
-            if state == State::Live && let Some(field::StringHit::Set(new) | field::StringHit::New(new) | field::StringHit::Rename(new)) = hit {
-                s.string = new;
+            let field = StringField { id: "string", tip, value: &value, used: Some(41), stamp: 0, width: W, change: state.change(), off: state.off() };
+            match field.show(ui, &mut s.typing, strings) {
+                Some(StringHit::Set(new) | StringHit::New(new)) if state == State::Live => s.string = new,
+                _ => {}
             }
         });
         row("Shown value", &mut |state| {
@@ -567,9 +582,14 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
                 camera.drag_all(ui, name, &mut s.vector);
             });
             let tip = Tip::new("Entry marker", "Where on the model a player gets in");
+            let mut hit = None;
             Property { id: "marker", tip, value: "driver", ..Property::default() }.form(ui, |w, _| {
-                field::string_id(ui, "marker", tip, &s.string, 41, w, Change::None, None, strings);
+                let field = StringField { id: "marker", tip, value: &s.string, used: Some(41), stamp: 0, width: w, change: Change::None, off: None };
+                hit = field.show(ui, &mut s.typing, strings);
             });
+            if let Some(StringHit::Set(new) | StringHit::New(new)) = hit {
+                s.string = new;
+            }
         });
     });
     s.seats = picked;
@@ -788,7 +808,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
         let w = if n == 0 { s.split } else { 520.0 - s.split };
         ui.set_cursor_screen_pos([left, py]);
         let (id, words) = if focused { ("kit-pane-a", "Level Explorer") } else { ("kit-pane-b", "Properties") };
-        Title { id, words, focused, pinned: true, closes: true, moves: true, fills: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
+        Title { id, words, focused, pin: pane::Pin::Hide, menu: true, closes: true, moves: true, fills: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
         pane::ground(ui, [w, 100.0], false);
         pane::dock_guide(ui, [left, py + size::PANE_TITLE], [left + w, py + size::PANE_TITLE + 100.0], "dock", |_| true);
     }
@@ -815,8 +835,6 @@ fn panes(ui: &Ui, s: &mut Sample) {
     if let Some(n) = tabs::strip_tabs(ui, "kit-lit", &[("Lit", "Lights it as the game does"), ("No light", "Shows its textures as they are")], s.lit) {
         s.lit = n;
     }
-    ui.set_cursor_screen_pos([gx + 10.0, gy + 84.0]);
-    bar::steer_note(ui, "Camera");
     bar::facts(ui, [gx + 400.0, gy + 108.0], 280.0, "warthog", "4.6 × 2.9 × 2.4 units");
     end_at(ui, [gx, gy + 120.0 + space::EDGE]);
     heading(ui, "Status bar");

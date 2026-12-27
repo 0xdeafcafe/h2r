@@ -89,6 +89,7 @@ impl Headless {
             view_formats: &[],
         });
         let mut studio = Studio::new(fonts);
+        studio.can_read_picture();
         studio.dialogs = false;
         studio.play.dialogs = false;
         // Nor may a page reach for one itself (`ui::file_dialog`).
@@ -265,6 +266,10 @@ impl Headless {
                 .map_err(|e| anyhow!("imgui draw: {e}"))?;
         }
         self.queue.submit([enc.finish()]);
+        if self.studio.wants_picture() {
+            let read = self.read(&self.target).map(|rgba| (rgba, Self::pixels(self.size, self.scale)));
+            self.studio.read_picture(read.map_err(|e| format!("{e:#}")));
+        }
         // Dear ImGui's recoverable errors fail the frame, each naming its
         // window (docs/apps/studio/ui-quality-gate.md, "Dear ImGui errors").
         let errors = crate::imgui_errors::take();
@@ -410,6 +415,13 @@ impl Headless {
     #[cfg(test)]
     pub(crate) fn hold(&mut self, key: dear_imgui_rs::Key, down: bool) {
         self.ctx.io_mut().add_key_event(key, down);
+    }
+
+    /// Holds a controller's key `over` its way, 0 to 1, for the frames
+    /// after, as `pads::Pads::feed` would.
+    #[cfg(test)]
+    pub(crate) fn stick(&mut self, key: dear_imgui_rs::Key, over: f32) {
+        self.ctx.io_mut().add_key_analog_event(key, over >= 0.5, over);
     }
 
     pub(crate) fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
@@ -690,10 +702,10 @@ mod cine_shots;
 mod glyph_shots;
 
 #[cfg(all(test, unix))]
-mod package_shots;
+pub(crate) mod package_shots;
 
 #[cfg(all(test, unix))]
-mod changes_disc_shots;
+mod changes_shots;
 
 #[cfg(all(test, unix))]
 mod launch_shots;
@@ -2032,6 +2044,7 @@ mod tests {
         let (run, _) = h.scene.find("###command-pane-run").unwrap();
         let (back, _) = h.scene.find("###command-pane-back").unwrap();
         assert!(run[2] < back[0] && back[3] < form[3]);
+        h.scene.find("arg-tab").expect("the form is the typed method's");
         h.step(&mut app, &Step::Click("###command-pane-back".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(h.scene.find("##command-pane-search").is_ok());
@@ -2853,6 +2866,94 @@ mod tests {
         assert!(h.studio.viewport.modal.is_none());
     }
 
+    /// **Steer in 3D** flies a placement through the level: a controller
+    /// moves it with the camera, B puts both back, and A keeps it in one
+    /// undo step.
+    #[cfg(unix)]
+    #[test]
+    fn a_placement_is_steered_through_the_level() {
+        use crate::ui::kit::pad::{Has, give};
+        use crate::viewport::modal::Kind;
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-steer", Some((BlockKind::Scenery, 0)));
+        h.frames(&mut app, 60).unwrap();
+        let place = |app: &App| app.session.selected_transform().expect("a scenery transform");
+        let start = place(&app);
+        let begin = |h: &mut Headless, app: &mut App| {
+            h.step(app, &Step::Click("###placed-steer".into(), Button::Left)).unwrap();
+            h.frames(app, 60).unwrap();
+            assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Steer)), "it is steered");
+        };
+        let fly = |h: &mut Headless, app: &mut App| {
+            give(Has::Studio);
+            h.stick(Key::GamepadLStickUp, 1.0);
+            h.stick(Key::GamepadR2, 1.0);
+            h.frames(app, 8).unwrap();
+            h.stick(Key::GamepadLStickUp, 0.0);
+            h.stick(Key::GamepadR2, 0.0);
+            h.frames(app, 3).unwrap();
+        };
+        let press = |h: &mut Headless, app: &mut App, key: Key| {
+            h.stick(key, 1.0);
+            h.frames(app, 2).unwrap();
+            h.stick(key, 0.0);
+            h.frames(app, 3).unwrap();
+            assert!(h.studio.viewport.modal.is_none(), "{key:?} ends it");
+        };
+
+        begin(&mut h, &mut app);
+        let looked = app.session.camera().target;
+        fly(&mut h, &mut app);
+        let moved = place(&app);
+        assert!(moved.position[2] > start.position[2], "the right trigger lifts it: {moved:?}");
+        let went = |i: usize| moved.position[i] - start.position[i];
+        assert!(went(0).hypot(went(1)) > 0.01, "the left stick takes it ahead: {moved:?}");
+        let target = app.session.camera().target;
+        assert!((0..3).all(|i| (target[i] - looked[i] - went(i)).abs() < 0.01), "the camera goes along: {looked:?} {target:?}");
+        let shots = frame_shots::out_dir();
+        let _ = std::fs::create_dir_all(&shots);
+        h.screenshot(&mut app, 2, &shots.join("world-steer.png")).unwrap();
+        press(&mut h, &mut app, Key::GamepadFaceRight);
+        assert_eq!(place(&app).position, start.position, "B puts it back");
+
+        begin(&mut h, &mut app);
+        fly(&mut h, &mut app);
+        press(&mut h, &mut app, Key::GamepadFaceDown);
+        assert_ne!(place(&app).position, start.position, "A keeps it");
+        app.dispatch(Action::Undo);
+        assert_eq!(place(&app).position, start.position, "in one undo step");
+        give(Has::Nobody);
+    }
+
+    /// Over a game that is played the card says who has the controller: the
+    /// sticks fly the camera only while it is the camera's.
+    #[cfg(unix)]
+    #[test]
+    fn the_world_says_who_has_the_controller() {
+        use crate::ui::kit::pad::{Has, give, share};
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-controller", None);
+        let shots = frame_shots::out_dir();
+        let _ = std::fs::create_dir_all(&shots);
+        let stood = app.session.camera().eye();
+        share(true);
+        give(Has::Game);
+        h.stick(Key::GamepadLStickUp, 1.0);
+        h.frames(&mut app, 6).unwrap();
+        assert_eq!(app.session.camera().eye(), stood, "the game has it");
+        h.screenshot(&mut app, 2, &shots.join("world-controller-game.png")).unwrap();
+        give(Has::Studio);
+        h.frames(&mut app, 6).unwrap();
+        assert_ne!(app.session.camera().eye(), stood, "the camera has it");
+        h.screenshot(&mut app, 2, &shots.join("world-controller-camera.png")).unwrap();
+        h.stick(Key::GamepadLStickUp, 0.0);
+        h.frames(&mut app, 2).unwrap();
+        share(false);
+        give(Has::Nobody);
+    }
+
     /// Shift+A opens the Add menu and a middle click the pie at the cursor over the
     /// game's picture; Esc closes them.
     #[cfg(unix)]
@@ -2963,6 +3064,41 @@ mod tests {
         assert_eq!(app.lighting_tool.rows.iter().filter(|r| r.placement.is_some()).count(), 1, "the drag lays no other");
         let now = app.light_picked().unwrap().position.unwrap();
         assert!((now[0] - was[0]).hypot(now[1] - was[1]) > 1.0 && now[2] == was[2], "{was:?} {now:?}");
+    }
+
+    /// With the Sky tool in hand a drag over the open sky turns what its bar
+    /// says, and Escape puts a drag back.
+    #[cfg(unix)]
+    #[test]
+    fn one_drag_over_the_sky_turns_it_and_escape_puts_it_back() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-sky-drag", None);
+        *app.session.camera_mut() =
+            scenario_edit::geometry::Camera { target: [0.0, 0.0, 40.0], yaw: 0.0, pitch: -0.7, distance: 5.0, ..*app.session.camera() };
+        app.level_sky_start(Some("clear day")).unwrap();
+        app.sky_list.turns = crate::app::sky_list::Turns::Sky;
+        app.take_world_tool(crate::app::world_tool::WorldTool::Sky).unwrap();
+        h.frames(&mut app, 6).unwrap();
+        let r = h.studio.viewport.shown().unwrap();
+        let at = |x: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * 0.4));
+        let turn = |app: &App| app.level_sky().unwrap().turn;
+        let was = turn(&app);
+        for step in [at(0.3), Step::Down, at(0.5), at(0.7)] {
+            h.step(&mut app, &step).unwrap();
+        }
+        assert_ne!(turn(&app), was, "it goes with the pointer");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.step(&mut app, &Step::Up).unwrap();
+        assert!((turn(&app) - was).abs() < 0.01 && !app.sky_turning(), "Escape puts it back");
+        app.take_world_tool(crate::app::world_tool::WorldTool::Sky).unwrap();
+        for step in [at(0.3), Step::Down, at(0.5), at(0.7), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        let now = turn(&app);
+        assert!((now - was).abs() > 1.0 && !app.sky_turning(), "{was} to {now}");
+        app.dispatch(Action::Undo);
+        assert!((turn(&app) - was).abs() < 0.01, "the whole drag is one step");
     }
 
     /// "Put down a flat plane of water" is one drag, and its pane is there.

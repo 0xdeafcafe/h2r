@@ -1,12 +1,13 @@
 //! The HUD and menu screen (docs/apps/studio/design/hud-ui.md) as pictures:
 //! a HUD of the invented map with a piece picked and moved, the drawing
-//! without the edits, the split screen's shape, a package's HUD and a
-//! screen of ours. One
+//! without the edits, the split screen's shape, every shape at once, a package's HUD, a piece
+//! added to one and a screen of ours. One
 //! PNG each in `<temp>/studio-frame-shots/` (`hud-screen-*.png`).
 use super::*;
 use crate::app::frame::{Link, Scope};
 use crate::app::graph::Address;
 use crate::app::pieces::Show;
+use crate::app::ui_screens::browse::{Browse, Root};
 use crate::app::{Action, App};
 use crate::script::{Button, Step};
 use dear_imgui_rs::Key;
@@ -70,6 +71,20 @@ fn a_hud_opens_on_its_picture_and_a_piece_is_picked_and_nudged() {
     h.step(&mut app, &Step::Key(Key::Key2, 1)).unwrap();
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "half");
+
+    // Every shape at once: a press takes the piece in the shape it is in.
+    h.step(&mut app, &Step::Key(Key::Key4, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.shapes_shown());
+    let sheet = app.flat_shapes(&front).expect("it is drawn");
+    let wide = sheet.cell(2, hud_edit::Mode::Full).unwrap();
+    h.step(&mut app, &Step::Click(format!("hud-shapes-{wide}-bitmap:1"), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.hud.selected, Some(WidgetKey { kind: WidgetKind::Bitmap, index: 1 }));
+    assert_eq!(app.hud.state.mode, hud_edit::Mode::Full, "the shape it was pressed in");
+    shot(&mut h, &mut app, "shapes");
+    app.shapes.centred = true;
+    shot(&mut h, &mut app, "shapes-centred");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -97,13 +112,36 @@ fn a_packages_hud_opens_on_the_same_screen() {
     app.dispatch(App::piece_pick(&front, Some(&picked)));
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "package");
-    assert_eq!(std::fs::read_to_string(huds.join("superbounce.hud.yaml")).unwrap(), text, "looking at it writes nothing");
+    app.shapes_flip();
+    shot(&mut h, &mut app, "package-shapes");
+    app.shapes_flip();
+    let file = || std::fs::read_to_string(huds.join("superbounce.hud.yaml")).unwrap();
+    assert_eq!(file(), text, "looking at it writes nothing");
+
+    // Its pieces are a list: a press picks one, and its tools work on it.
+    let click = |id: &str| Step::Click(id.into(), Button::Left);
+    h.step(&mut app, &click("###hud-list-1")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.piece_picked(&front).as_deref(), Some(pieces[1].id.as_str()));
+    h.step(&mut app, &click("##hud-list-tool-5")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    let copy = format!("{}-2", pieces[1].id);
+    assert_eq!(app.piece_picked(&front).as_deref(), Some(copy.as_str()), "the copy is made and picked");
+    h.step(&mut app, &click("##hud-list-tool-0")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, "package-add");
+    h.step(&mut app, &click("###menu-hud-add-text")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.piece_picked(&front).is_some_and(|id| id.ends_with(".text")), "{:?}", app.piece_picked(&front));
+    shot(&mut h, &mut app, "package-list");
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!(file(), text, "two steps, and the text is as it was");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_screen_of_ours_opens_on_its_picture() {
-
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
@@ -116,4 +154,14 @@ fn a_screen_of_ours_opens_on_its_picture() {
     app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::Select(Some("title".into()))));
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "ours");
+    h.step(&mut app, &Step::Key(Key::Key4, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.shapes_shown());
+    shot(&mut h, &mut app, "ours-shapes");
+
+    // And back to all of them.
+    h.step(&mut app, &Step::Click("##hud-all-screens".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.flat_front(), None, "no one screen is in front");
+    assert_eq!(app.ui_screens.gallery.at, Some(Browse::root(Root::Ours)));
 }

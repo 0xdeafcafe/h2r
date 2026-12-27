@@ -20,7 +20,7 @@ on it, and `boot`, `game`, `app`, `h2host`, `h1-assets` and `cli` use it.
   `src/route.rs`: effects, 3D, resampling and mix routing.
 - `src/objects.rs`: positioned mix-ins as spatial objects and the wide
   frame that carries them.
-- `src/sink.rs`, `src/output.rs`, `src/devices.rs`: the `AudioSink` trait
+- `src/sink.rs`, `src/output.rs`, `src/input.rs`, `src/devices.rs`: the `AudioSink` trait
   and the host device output.
 - `src/spatial_out.rs`: the macOS AVAudioEngine output that renders the
   objects (head-tracked spatial audio, multichannel).

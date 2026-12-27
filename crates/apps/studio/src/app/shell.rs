@@ -720,7 +720,9 @@ impl App {
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
             Doc::Tag(id) => {
-                (self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id)) || self.picture_dirty(id)
+                (self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id))
+                    || self.picture_dirty(id)
+                    || self.mouths_unsaved(Some(id))
             }
             // The game type page: its script, its variant and its map setup.
             Doc::Rules => super::game_setup::game_type::Lens::ALL.iter().any(|&lens| self.game_type_dirty(lens)),
@@ -830,6 +832,11 @@ impl App {
     /// (docs/tools/mesh-edit/modeling.md).
     pub fn doc_can(&self, doc: Doc) -> (bool, bool) {
         match doc {
+            // The steps of a smaller copy are its own (`super::picture_copies`).
+            Doc::Tag(id) if self.copy_of_bitmap(id) => {
+                let steps = self.pixels.doc.as_ref();
+                steps.map_or((false, false), |d| (d.undo_len() > 0, d.redo_len() > 0))
+            }
             Doc::Tag(id) => {
                 let top = self.doc_top(id);
                 let floor = top.map_or(0, |(_, serial)| serial);
@@ -1723,6 +1730,14 @@ impl App {
             };
             return self.undo_redo(tool, undo);
         };
+        if self.copy_of_bitmap(id) {
+            match self.pixels_undo(!undo) {
+                Ok(true) => {}
+                Ok(false) => self.edit_nothing(undo),
+                Err(why) => self.error(why),
+            }
+            return;
+        }
         self.sync_tags();
         match self.doc_step(id, undo) {
             Ok(Some((_, what))) => {

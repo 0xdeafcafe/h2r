@@ -445,9 +445,9 @@ impl Studio {
             .filled(true)
             .build();
         // The Cinematic looks through a shot with the level's own camera: it
-        // goes back before anything else is seen with it.
+        // goes back before anything else is seen with it. Its voices stop.
         if page != Page::Cinematics {
-            super::screens::cinematic::rest(app, &mut self.viewport.camera);
+            super::screens::cinematic::away(app, &mut self.viewport.camera);
         }
         app.frame.dock_seen.clear();
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
@@ -543,28 +543,10 @@ impl Studio {
             self.tool_bench(ui, app, gpu, r, actions);
             return;
         }
-        // Films & Screenshots draws its own head: the browser's search, the
-        // player's and the viewer's way back (`ui::films`).
-        if let Bench::Link(link) = &bench
-            && let Address::Other { kind, rest } = &link.address
-            && crate::app::films::is_kind(kind)
-        {
-            let (kind, rest) = (kind.clone(), rest.clone());
-            let window = pinned(ui.window("Films###bench-films"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
-            window.build(|| {
-                super::films::draw(ui, app, gpu, &mut self.films, &mut self.map_list, &mut self.play.game_view, &self.fonts, &kind, &rest);
-            });
-            return;
-        }
         let head_lines = match &bench {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
             Bench::Empty | Bench::Level => 0.0,
-            // The VR workspace has its own scene and test toolbar.
-            Bench::Link(l) if l.lens == "primary"
-                && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
-            // The Changes page owns its one title (`changes_page::screen`).
-            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "pkg") => 0.0,
             // Strings and Fonts own their one title (`controls::page_header`).
             Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
@@ -918,10 +900,7 @@ impl Studio {
                 let window = pinned(ui.window(&self.keys.render_passes), r, WindowFlags::empty());
                 window.build(|| super::render_passes::draw(ui, app, &mut self.play.play));
             }
-            (Address::Other { kind, rest }, "primary") if kind == "game" && rest == "vr" => {
-                let window = pinned(ui.window("VR###engine-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts, &mut self.map_list));
-            }
+
             (Address::Other { kind, .. }, "primary") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
                 window.build(|| super::bench::draw(ui, app));
@@ -959,12 +938,6 @@ impl Studio {
                         }
                     });
                 });
-            }
-            (Address::Other { kind, rest }, _) if kind == "pkg" || kind == "patch" => {
-                let named = (kind == "pkg").then(|| rest.clone());
-                let dialogs = self.dialogs;
-                let window = pinned(ui.window("Changes###bench-packages"), r, WindowFlags::empty());
-                window.build(|| super::changes_page::screen(ui, app, named.as_deref(), lens, dialogs, actions));
             }
             _ => {
                 let window = pinned(ui.window("##bench-other"), r, WindowFlags::empty());
@@ -1158,7 +1131,7 @@ mod page_tests {
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
         assert!(h.scene.find("##document-tabs>###page-vr").is_ok());
-        agrees(&app, "bench");
+        agrees(&app, crate::app::shell::Body::Page(LinkPage::Vr).id());
         h.step(&mut app, &Step::Click("##document-tabs>###document-Map".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.front_page(), Page::World);

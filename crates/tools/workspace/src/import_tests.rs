@@ -508,3 +508,168 @@ fn a_replace_of_a_missing_or_replaced_sound_is_refused() {
     .unwrap_err();
     assert!(err.why.contains("already overrides"), "{err}");
 }
+
+/// A built map as the game's reader has it.
+struct Built(Vec<u8>);
+
+impl tags::sound::ResourceReader for Built {
+    fn check(&self, at: map::RawPointer, size: u32) -> tags::Result<()> {
+        assert_eq!(at.file, map::ResourceFile::Local);
+        assert!(at.offset as usize + size as usize <= self.0.len(), "the resource is in the map");
+        Ok(())
+    }
+
+    fn read_raw(&mut self, at: map::RawPointer, size: u32) -> tags::Result<Vec<u8>> {
+        self.check(at, size)?;
+        Ok(self.0[at.offset as usize..][..size as usize].to_vec())
+    }
+}
+
+/// The mouth curve and the encoded audio of each take of the sound at
+/// `path`, read out of the map file `set` builds to.
+fn read_back(set: &TagSet, path: &str) -> Vec<(Option<Vec<u8>>, Vec<u8>)> {
+    let mut file = Built(set.build().expect("the invented map builds").0);
+    let mut map = map::Map::from_reader(std::io::Cursor::new(file.0.clone())).unwrap();
+    let id = map.tags().iter().find(|t| t.group == SND && t.name.as_deref() == Some(path)).expect("the sound is there").id;
+    let header = tags::sound::read_header(&mut map, id).unwrap();
+    let gestalt = tags::sound::Gestalt::read(&mut map).unwrap();
+    let sound = gestalt.resolve(&header).unwrap();
+    let takes = sound.ranges.iter().flat_map(|r| &r.permutations);
+    takes
+        .map(|p| {
+            let curve = gestalt.mouth_curve(&header, p, &mut file).unwrap();
+            (curve, gestalt.read_encoded(p, &mut file).unwrap())
+        })
+        .collect()
+}
+
+/// A package that gives the sound at `tag` the mouths of `yaml`.
+fn mouths(tag: &str, yaml: &str) -> Loaded {
+    pkg("mouths", &[], &[("sound", "sources/mouths/a.mouth.yaml", Some(tag), "all")], &[("sources/mouths/a.mouth.yaml", yaml.as_bytes())])
+}
+
+#[test]
+fn an_added_lines_mouth_reads_back_out_of_the_built_map() {
+    let said = "invented\\snd\\said";
+    let wav = wav_of(&sines(1, 22_050, 2205));
+    let files: [(&str, &[u8]); 2] = [("sounds/a.wav", &wav), ("sounds/a.sound.yaml", b"class: mission_dialog\nmouth: [0, 128, 255]\n")];
+    let items = [("sound", "sounds/a.wav", Some(said), "all"), ("data", "sounds/a.sound.yaml", None, "all")];
+    let mut set = base();
+    build(&mut set, &[pkg("s", &[], &items, &files)], &target(), None).unwrap();
+    assert!(import::speaks(header_of(&set, said).class), "the game reads the mouth of its class");
+    let back = read_back(&set, said);
+    assert_eq!(back[0].0.as_deref(), Some(&[0, 128, 255][..]));
+}
+
+/// The takes of a sound that came without a mouth are given one: what is
+/// read back is the curve, and the audio, the other takes and the tag's
+/// datum are as they were.
+#[test]
+fn a_sound_that_came_without_a_mouth_is_given_one_in_place() {
+    let boom = "invented\\snd\\boom";
+    let (w1, w2) = (wav_of(&sines(1, 22_050, 640)), wav_of(&sines(1, 22_050, 90_000)));
+    let yaml = "replace: true\nclass: unit_dialog\npermutations:\n  - file: sounds/b.wav\n";
+    let items = [
+        ("sound", "sounds/a.wav", Some(boom), "all"),
+        ("data", "sounds/a.sound.yaml", None, "all"),
+        ("sound", "sounds/b.wav", None, "all"),
+    ];
+    let files: [(&str, &[u8]); 3] = [("sounds/a.wav", &w1), ("sounds/a.sound.yaml", yaml.as_bytes()), ("sounds/b.wav", &w2)];
+    let mut set = base();
+    build(&mut set, &[pkg("s", &[], &items, &files)], &target(), None).unwrap();
+    let id = set.find(SND, boom);
+    let came = read_back(&set, boom);
+    assert_eq!((came[0].0.is_none(), came[1].0.is_none()), (true, true));
+
+    // The second take is 90,000 frames: more than one chunk of audio, and
+    // still one curve.
+    let long = mouths(boom, "takes:\n- permutation: 1\n  curve: [1, 2, 3, 4, 5]\n");
+    assert_eq!(check_package(&long), vec![]);
+    let report = build(&mut set, &[long], &target(), None).unwrap();
+    assert!(report.added.is_empty() && report.replaced.is_empty(), "{report:?}");
+    assert!(report.changed.contains(&TagKey::new(SND, boom)));
+    let once = read_back(&set, boom);
+    assert_eq!((once[0].0.clone(), once[1].0.clone()), (None, Some(vec![1, 2, 3, 4, 5])));
+    assert_eq!((&once[0].1, &once[1].1), (&came[0].1, &came[1].1), "the audio is as it was");
+    assert_eq!(set.find(SND, boom), id, "the sound keeps its datum");
+
+    // Then the first: the second keeps the one it has now.
+    build(&mut set, &[mouths(boom, "takes:\n- curve: [7, 8]\n")], &target(), None).unwrap();
+    let both = read_back(&set, boom);
+    assert_eq!((both[0].0.clone(), both[1].0.clone()), (Some(vec![7, 8]), Some(vec![1, 2, 3, 4, 5])));
+    assert_eq!(both[1].1, came[1].1);
+}
+
+/// A facial sequence the take has stays beside the curve it is given.
+#[test]
+fn a_facial_sequence_stays_when_a_take_is_given_a_mouth() {
+    let boom = "invented\\snd\\boom";
+    let wav = wav_of(&sines(1, 22_050, 640));
+    let items = [("sound", "sounds/a.wav", Some(boom), "all"), ("data", "sounds/a.sound.yaml", None, "all")];
+    let files: [(&str, &[u8]); 2] = [("sounds/a.wav", &wav), ("sounds/a.sound.yaml", b"replace: true\nmouth: [9, 9, 9, 9, 9, 9]\n")];
+    let mut set = base();
+    build(&mut set, &[pkg("s", &[], &items, &files)], &target(), None).unwrap();
+    // The curve's last four bytes stand for a sequence.
+    let resource = |set: &TagSet| {
+        let g = SoundGestalt::from_set(set).unwrap();
+        g.extra_raws[&usize::from(header_of(set, boom).extra_info)].0
+    };
+    let at = resource(&set);
+    let raw = &mut set.raw[at].bytes;
+    let row = raw.len() - 4 - 16;
+    raw[row..row + 16].copy_from_slice(&[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0]);
+    raw[0x18 + 4 + 2..0x18 + 4 + 6].copy_from_slice(b"face");
+    build(&mut set, &[mouths(boom, "takes:\n- curve: [1, 2, 3]\n")], &target(), None).unwrap();
+    assert_eq!(read_back(&set, boom)[0].0.as_deref(), Some(&[1, 2, 3][..]));
+    let raw = &set.raw[resource(&set)].bytes;
+    let row = &raw[raw.len() - 4 - 16..raw.len() - 4];
+    let word = |at: usize| u32::from_le_bytes(row[at..at + 4].try_into().unwrap()) as usize;
+    assert_eq!((word(8), word(12)), (4, 4), "on a whole word, past the curve");
+    assert_eq!(&raw[0x18 + 4 + word(8)..][..4], b"face");
+}
+
+/// A build has no shared cache to read: a sound with its mouths in one is
+/// given them all.
+#[test]
+fn a_sound_with_its_mouths_in_a_shared_cache_is_given_a_copy_of_them() {
+    let boom = "invented\\snd\\boom";
+    let wav = wav_of(&sines(1, 22_050, 640));
+    let items = [("sound", "sounds/a.wav", Some(boom), "all"), ("data", "sounds/a.sound.yaml", None, "all")];
+    let files: [(&str, &[u8]); 2] = [("sounds/a.wav", &wav), ("sounds/a.sound.yaml", b"replace: true\nmouth: [9, 9, 9]\n")];
+    let mut set = base();
+    build(&mut set, &[pkg("s", &[], &items, &files)], &target(), None).unwrap();
+    let mut g = SoundGestalt::from_set(&set).unwrap();
+    let index = usize::from(header_of(&set, boom).extra_info);
+    g.extra_raws.remove(&index);
+    let away = map::RawPointer { file: map::ResourceFile::SinglePlayerShared, offset: 0x1000 };
+    g.nested[blocks::EXTRA_INFOS][index].bytes[8..12].copy_from_slice(&away.encode().to_le_bytes());
+    g.install(&mut set, "invented\\gestalt").unwrap();
+
+    let why = build(&mut set, &[mouths(boom, "takes:\n- curve: [1, 2, 3]\n")], &target(), None).unwrap_err().why;
+    assert!(why.contains("shared cache") && why.contains("whole: true"), "{why}");
+    let whole = "whole: true\ntakes:\n- curve: [1, 0, 3]\n  facial: [102, 97, 99, 101]\n";
+    build(&mut set, &[mouths(boom, whole)], &target(), None).unwrap();
+    assert_eq!(read_back(&set, boom)[0].0.as_deref(), Some(&[1, 0, 3][..]));
+    let g = SoundGestalt::from_set(&set).unwrap();
+    let raw = &set.raw[g.extra_raws[&usize::from(header_of(&set, boom).extra_info)].0].bytes;
+    assert!(raw.windows(4).any(|w| w == b"face"), "with the sequence beside it");
+}
+
+#[test]
+fn a_mouth_for_what_is_not_there_is_refused_by_name() {
+    let boom = "invented\\snd\\boom";
+    let refused = |package: Loaded| {
+        let mut set = base_with_gestalt();
+        let id = set.find(SND, boom).unwrap();
+        if let Some(TagPayload::Built(b)) = set.tag_mut(id).map(|t| &mut t.payload) {
+            b.bytes[0xe..0x10].fill(0xff); // no extra info
+        }
+        build(&mut set, &[package], &target(), None).unwrap_err().why
+    };
+    let why = refused(mouths("invented\\snd\\nope", "takes:\n- curve: [1]\n"));
+    assert!(why.contains("no tag"), "{why}");
+    let why = refused(mouths(boom, "takes:\n- permutation: 3\n  curve: [1]\n"));
+    assert!(why.contains("no permutation 3 in pitch range 0"), "{why}");
+    let found = check_package(&mouths(boom, "takes: []\n"));
+    assert!(found[0].what.contains("no take"), "{found:?}");
+}

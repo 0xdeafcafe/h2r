@@ -433,9 +433,16 @@ that contains the level, a `raw` entry with owner `pixels`.
   goes, one request in flight at a time, and the rebuilt mips at the stroke's end. A request line is at
   most 1 MiB (`agent_proto::MAX_REQUEST_LINE`, `crates/extensions/agent/src/server.rs`), so
   the editor splits a larger plan into batches of at most 256 KiB of raw
-  bytes (`raw_sync::BATCH_RAW_BYTES`); each raw entry stands alone, so a
-  split level shows in parts over a few frames. `edit.stage.put` is not
-  used by the editor.
+  bytes and seven eighths of the line (`raw_sync::BATCH_RAW_BYTES`,
+  `BATCH_LINE`); each raw entry stands alone, so a
+  split level shows in parts over a few frames. Runs of pixels with at most
+  32 unchanged bytes between them go as one entry (`PIXEL_GAP`): paint
+  leaves most alpha as it was, and an entry for each pixel would be over a
+  hundred bytes of line for three of paint. Undo is one step of the
+  picture whatever the number of batches, and sends the old bytes the same
+  way. The `bitmaps` Pending row has `left_bytes`, what the game has still
+  to get, and the Picture page's status bar says it ("Sending 300 KB to the
+  game"). `edit.stage.put` is not used by the editor.
 - A `P8` lightmap page is the same path with palette-quantised bytes.
 
 **Shows: next frame, same size and format.** A new size, format or mip

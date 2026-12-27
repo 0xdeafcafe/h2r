@@ -23,7 +23,7 @@
 use std::path::PathBuf;
 
 use agent_proto::RpcError;
-use bitmap_edit::{Adjust, BitmapOp, Brush, Channel, Channels, LayerId, Rect, Turn};
+use bitmap_edit::{Adjust, BitmapOp, Brush, Channel, Channels, LayerId, Recolour, Rect, Turn};
 use map::TagId;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -129,10 +129,17 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BITMAP_SAVE,
-        "Save image `image` (default 0; its first face and slice, a 2D image) as painted into `package` (default the edit target, else `scratch`): its pixels as `sources/<name>.png` (`sources/<name>.image<n>.png` for another image) and one `raw` patch for the tag in the edit strip's scope; a second save rewrites the PNG and keeps the patch. The package's `bitmap` builder writes the picture as one ARGB8888 image without mips. The map's own save (doc.save) is apart",
+        "Save image `image` (default 0; its first face and slice, a 2D image) as painted into `package` (default the edit target, else `scratch`): its pixels as `sources/<name>.png` (`sources/<name>.image<n>.png` for another image) and one `raw` patch for the tag in the edit strip's scope; a second save rewrites the PNG and keeps the patch. The package's `bitmap` builder puts the picture in that image's place, in its format while that holds the picture's alpha, with the mips it had. The map's own save (doc.save) is apart",
         r#"{"bitmap":"string","image?":"integer","package?":"string"}"#,
         r#"{"bitmap":"string","image":"integer","package":"string","patch":"string","source":"string","width":"integer","height":"integer"}"#,
         r#"{"bitmap":"floor"}"#,
+    ),
+    def(
+        m::BITMAP_RECOLOUR,
+        "The open level's own pictures in other colours. `set` keeps a recipe for each picture it names, all or none, in the level's package, as one step of Undo; one with no numbers takes the picture's out. Written at once, and the World shows it; the package build makes the pixels in the format, mips and alpha the picture has, for this level alone. A recipe: `hue` (degrees), `richness` and `light` (-1 to 1), `tint` ({colour: [r,g,b] 0 to 1, how_far, keep_brightness}), `gradient` ({how_far, stops: [[how bright, [r,g,b]], ...]} darkest first), done in that order. Answers every recipe kept. REFUSED with why for a normal, height, detail or mask picture, a light map, and one kept as greys",
+        r#"{"set?":"[{bitmap,hue?,richness?,light?,tint?,gradient?}]"}"#,
+        r#"{"said":"[string]","pictures":"[{bitmap,name,recipe}]"}"#,
+        r#"{}"#,
     ),
     def(
         m::BITMAP_CHANNEL_COPY,
@@ -248,9 +255,33 @@ fn bad(e: impl Into<String>) -> RpcError {
     err(code::INVALID_PARAMS, e)
 }
 
+/// Keeps the recipes of `bitmap.recolour`'s `set`, and what was said of it.
+fn recolour(app: &mut App, set: &Value) -> Result<Vec<String>, RpcError> {
+    let rows = set
+        .as_array()
+        .ok_or_else(|| bad("set is a list of {bitmap, ...}"))?;
+    let mut recipes = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut row = row.clone();
+        let key = row.as_object_mut().and_then(|r| r.remove("bitmap"));
+        let key = key
+            .as_ref()
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("each of set names a bitmap"))?;
+        let how: Recolour = serde_json::from_value(row).map_err(|e| bad(format!("{key}: {e}")))?;
+        recipes.push((named(app, key)?, how));
+    }
+    app.pictures_change(&recipes)
+        .map_err(|e| err(code::REFUSED, e))
+}
+
 /// The `bitmap` param as a tag of the open map.
 fn bitmap(app: &mut App, p: &P) -> Result<TagId, RpcError> {
-    let key = p.str("bitmap")?;
+    named(app, p.str("bitmap")?)
+}
+
+/// The bitmap `key` names in the open map.
+fn named(app: &mut App, key: &str) -> Result<TagId, RpcError> {
     app.resolve_bitmap(key).map_err(|e| {
         if e.starts_with("no map") || e.starts_with("no scenario") {
             err(code::NO_DOCUMENT, e)
@@ -1215,6 +1246,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "width": s.width,
                 "height": s.height,
             }))
+        }
+        m::BITMAP_RECOLOUR => {
+            let said = match p.get("set") {
+                Some(set) => recolour(app, set)?,
+                None => Vec::new(),
+            };
+            app.sync_tags();
+            let name = |id| app.tags.tag(id).map(|t| t.name.clone());
+            let kept = app.recolours_kept().into_iter().map(|(id, how)| {
+                json!({"bitmap": super::scenario::tag_id(id), "name": name(id), "recipe": how})
+            });
+            Ok(json!({"said": said, "pictures": kept.collect::<Vec<_>>()}))
         }
         m::BITMAP_CHANNEL_COPY => {
             let tag = bitmap(app, p)?;

@@ -4,7 +4,7 @@
 
 use scenario_edit::BlockKind;
 
-use super::land;
+use super::{land, other_games};
 use super::pieces;
 use super::place::{Way, piece_words};
 use super::properties::shown;
@@ -127,9 +127,13 @@ impl Lay {
         let ui = cx.ui;
         let entry = cx.app.palettes.held().and_then(|c| c.get(id).cloned());
         let picture = pieces::picture(cx, id);
-        let name = entry.as_ref().map_or_else(|| piece_words(id), |e| e.name.clone());
-        let from = cx.app.palettes.held().zip(entry.as_ref()).map(|(c, e)| c.from(e)).unwrap_or_default();
-        let icon = entry.as_ref().map_or(Icon::Crate, pieces::icon_of);
+        let other = match entry {
+            Some(_) => None,
+            None => other_games::known(cx, id),
+        };
+        let name = entry.as_ref().map(|e| e.name.clone()).or_else(|| other.as_ref().map(|o| o.name.clone())).unwrap_or_else(|| piece_words(id));
+        let from = cx.app.palettes.held().zip(entry.as_ref()).map(|(c, e)| c.from(e)).or_else(|| other.as_ref().map(|o| o.from.clone())).unwrap_or_default();
+        let icon = entry.as_ref().map(pieces::icon_of).or_else(|| other.as_ref().map(|o| o.icon)).unwrap_or(Icon::Crate);
         let tip = Tip::new(&name, "What the next press puts down. Press to pick another in the Library");
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x, y + space::ICON]);
@@ -140,6 +144,7 @@ impl Lay {
         if world_tool::piece_block(id).is_some() {
             return;
         }
+        other_games::physics(cx, id);
         let words = match cx.app.piece_model(id) {
             Model::Reading => {
                 crate::perf::keep_drawing("piece model");

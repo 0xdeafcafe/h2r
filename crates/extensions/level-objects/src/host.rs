@@ -18,6 +18,8 @@ use scene_extract::layout::sky_rows::{self, Matrix, TagPose};
 pub use scene_extract::layout::sky_rows::SkyConstants;
 pub use map::{MapReader, NativeMap};
 pub use engine::render::level_light::ObjectLight;
+pub use crate::casters::ShadowGround;
+pub use crate::object_light::{Cast, FloorTexels, HostLight, LightRules};
 pub use engine::sim_objects::functions::library::{BodyEmblem, HostEmblem};
 
 /// The `sky ` tag's placement (`0x0003ebd0`): its scale (`+0x14`), the
@@ -446,19 +448,26 @@ pub fn tag_word(o: &Opened, tag: TagId, offset: u32) -> Result<u32, String> {
     Ok(u32::from_le_bytes(bytes.try_into().expect("four bytes")))
 }
 
-/// What a definition's tags give its object shadow, as the shadow list
-/// reads them of a live object (`scene_extract::layout::nearby_casters`):
-/// the type (`obje +0`), the shadow policy (`obje +0x18`, `0x0003d84c`)
-/// and its model's last LOD distance (`hlmt +0x28`, the count at `+0x4c`,
-/// `0x0004baf0`).
+/// What a definition's tags give its light and its object shadow. The
+/// shadow list reads them of a live object
+/// (`scene_extract::layout::nearby_casters`): the type (`obje +0`), the
+/// shadow policy (`obje +0x18`, `0x0003d84c`) and its model's last LOD
+/// distance (`hlmt +0x28`, the count at `+0x4c`, `0x0004baf0`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShadowTags {
     pub object_type: u8,
     pub policy: i16,
     pub last_lod: f32,
+    /// The middle of its bounding sphere from its root node (`obje +0x8`,
+    /// `0x000bdef0`): what the level's light is sampled under.
+    pub middle: [f32; 3],
 }
 
 impl ShadowTags {
+    /// Those of a model shown by itself, which no object's tag says: a
+    /// piece of scenery's that is lit at its root.
+    const ALONE: Self = Self { object_type: 6, policy: 0, last_lod: f32::MAX, middle: [0.0; 3] };
+
     pub fn read(o: &Opened, definition: TagId) -> Result<Self, String> {
         let head = tag_word(o, definition, 0)?;
         let policy = tag_word(o, definition, 0x18)? as u16 as i16;
@@ -471,7 +480,9 @@ impl ShadowTags {
             let range = 4 - (tag_word(o, model, 0x4c)? & 0xffff) as i32;
             if range <= 0 { f32::MAX } else { f32::from_bits(tag_word(o, model, 0x34 + range.min(4) as u32 * 4)?) }
         };
-        Ok(Self { object_type: head as u16 as u8, policy, last_lod })
+        let along = |axis: u32| Ok::<_, String>(f32::from_bits(tag_word(o, definition, 8 + axis * 4)?));
+        let middle = [along(0)?, along(1)?, along(2)?];
+        Ok(Self { object_type: head as u16 as u8, policy, last_lod, middle })
     }
 
     /// The facts the eligibility weighs for an object of these tags at
@@ -489,19 +500,15 @@ impl ShadowTags {
 
 /// A placement's lighting sample as the shadow list reads it of a lit
 /// object (`nearby_casters`, `0x00032493`): its light's `+0xc` negated
-/// and made unit, towards the light, and the light's strength `+0x1c`,
-/// as the level light build writes them (`level_words`). With no light,
-/// the build's own fallback (a light of nothing): straight down at
-/// strength 1.
-pub fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -> Option<([f32; 3], f32)> {
-    let none = engine::render::level_light::ObjectLight {
-        ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
-    };
-    let words = engine::render::object_lighting::light::level_words(light.unwrap_or(&none));
-    let word = |offset: u32| words.iter().find(|(o, _)| *o == offset).map(|&(_, v)| v);
-    let dir = [word(0xc)?, word(0x10)?, word(0x14)?];
+/// and made unit, towards the light, and the light's strength `+0x1c`
+/// ([`host_lighting`]). With no light, the build's own fallback (a light
+/// of nothing): straight down at strength 1.
+pub fn shadow_sample(light: Option<&HostLight>) -> Option<([f32; 3], f32)> {
+    let record = host_lighting(light);
+    let word = |offset: u32| f32::from_bits(record.word(LIGHT_IN_LIGHTING + offset));
+    let dir = [word(0xc), word(0x10), word(0x14)];
     let len = dir[0].hypot(dir[1]).hypot(dir[2]);
-    let strength = word(0x1c)?;
+    let strength = word(0x1c);
     (len.is_finite() && len > 0.0 && strength.is_finite()).then(|| (dir.map(|x| -x / len), strength))
 }
 
@@ -509,7 +516,7 @@ pub fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -
 /// it: `floor`'s, a colour and the way toward it as the lightmap under the
 /// object has them (`NativeLoad::level_light`), else `sun`'s, the sky's own
 /// sun. `None` with neither. A caller with the floor's stored texels takes
-/// the game's own rule ([`sampled_light`]).
+/// the game's own rule ([`HostObjects::light_over`]).
 ///
 /// The key comes from the floor's way, at least 15 degrees up, or from
 /// above and to one side with none; a way from below is taken as one from
@@ -553,52 +560,6 @@ pub fn floor_light(floor: Option<([f32; 3], [f32; 3])>, sun: Option<([f32; 3], [
     })
 }
 
-/// The light the game gives an object over a floor (`0x000d4080`, the arm
-/// of a level with no lighting tag of its own, which every retail level is):
-/// `page` and `base` are the lightmap's and the base map's texels under the
-/// object as they are stored, and `way` the floor's lighting vector, longer
-/// the more of the light comes from one way. A `unit` (a biped, a vehicle or
-/// a weapon) has more light around it on a bright floor.
-///
-/// It is the game's sum and not its registers' last bit
-/// (docs/engine/native-render/notes/2026-12-06-h1-object-lighting.md).
-pub fn sampled_light(page: [f32; 3], base: [f32; 3], way: [f32; 3], unit: bool) -> ObjectLight {
-    let length = way[0].hypot(way[1]).hypot(way[2]);
-    let toward = if length > 0.0 { way.map(|v| v / length) } else { [0.0, 0.0, 1.0] };
-    let toward = off_vertical(toward);
-    let base = base.map(|c| c.clamp(0.25, 0.75));
-    let brightness = 0.299 * page[0] + 0.587 * page[1] + 0.114 * page[2];
-    let lifted = if unit { 0.48 } else { 0.05 };
-    let around = (0.4 - 0.1 * length) * (0.7 + lifted * brightness);
-    let one_way = length * length;
-    let bounced = std::array::from_fn(|c| {
-        (1.0 - one_way) * page[c] + one_way * (2.0 * base[c] * page[c]).clamp(0.0, 1.0)
-    });
-    let lit = |colour: [f32; 3], share: f32| colour.map(|c| (c * share).clamp(0.0, 1.0));
-    // The light from the floor comes up at the other side, 5 degrees round.
-    let (sin, cos) = 5f32.to_radians().sin_cos();
-    ObjectLight {
-        ambient: lit(page, around),
-        primary: lit(page, 0.4 + 0.05 * length),
-        primary_direction: toward.map(|v| -v),
-        secondary: lit(bounced, 0.4 - 0.05 * length),
-        secondary_direction: [toward[0] * cos - toward[1] * sin, toward[0] * sin + toward[1] * cos, toward[2]],
-    }
-}
-
-/// `way`, a unit vector, no nearer to straight up or down than 15 degrees.
-fn off_vertical(way: [f32; 3]) -> [f32; 3] {
-    let limit = 15f32.to_radians().cos();
-    if way[2].abs() <= limit {
-        return way;
-    }
-    let flat = way[0].hypot(way[1]);
-    let (x, y) = if flat > 0.0 { (way[0] / flat, way[1] / flat) } else { (1.0, 0.0) };
-    let z = limit.copysign(way[2]);
-    let out = (1.0 - z * z).sqrt();
-    [x * out, y * out, z]
-}
-
 /// A placement as a root of the shadow list: at rest under its placement
 /// (`rest`'s nodes and sphere), its tags' facts, its light's sample.
 pub fn host_root(p: &HostPlacement, rest: &RestModel, tags: &ShadowTags) -> scene_extract::layout::nearby_casters::HostRoot {
@@ -613,6 +574,13 @@ pub fn host_root(p: &HostPlacement, rest: &RestModel, tags: &ShadowTags) -> scen
         sample: shadow_sample(p.light.as_ref()),
         nodes: world_nodes(&pose, &at),
     }
+}
+
+/// The middle of an object's bounding sphere under `placement`, from its
+/// root node.
+fn middle_of(rest: &RestModel, tags: &ShadowTags, placement: &Matrix) -> [f32; 3] {
+    let root = rest.pose.rest.first().map_or(*placement, |root| placement.times(root));
+    root.times(&Matrix { position: tags.middle, ..Matrix::IDENTITY }).position
 }
 
 /// The world node matrices of `pose` under `placement`: each node's the
@@ -646,6 +614,23 @@ pub fn level_lighting(light: &engine::render::level_light::ObjectLight) -> frame
     frame_scene::Lighting { words, root: None, functions: Default::default() }
 }
 
+/// The lighting copy of a placement's light: [`level_lighting`], and how
+/// its shadow falls where the light says. A light of nothing with none.
+fn host_lighting(light: Option<&HostLight>) -> frame_scene::Lighting {
+    let none = ObjectLight {
+        ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
+    };
+    let mut record = level_lighting(light.map_or(&none, |l| &l.light));
+    if let Some(cast) = light.and_then(|l| l.cast) {
+        let mut set = |offset: u32, value: f32| record.words[((LIGHT_IN_LIGHTING + offset) / 4) as usize] = value.to_bits();
+        for (axis, value) in (0..).zip(cast.direction) {
+            set(0xc + axis * 4, value);
+        }
+        set(0x1c, cast.strength);
+    }
+    record
+}
+
 /// One placed object for [`HostObjects::place`].
 #[derive(Clone, Debug)]
 pub struct HostPlacement {
@@ -657,7 +642,7 @@ pub struct HostPlacement {
     pub placement: frame_scene::NodeMatrix,
     /// Its light; `None` draws it with the game's default lighting (the
     /// inputs' defaults), as an object with no lighting record.
-    pub light: Option<engine::render::level_light::ObjectLight>,
+    pub light: Option<HostLight>,
     /// Its pose: one model-space matrix per render model node, each the
     /// node's world matrix under the identity placement (what an animation
     /// composes, `scenario_edit::native_view::posed_nodes`), drawn in place
@@ -671,7 +656,7 @@ pub struct HostPlacement {
 }
 
 /// The lighting copy a placement draws with (`frame_scene::Lighting`):
-/// its light's words ([`level_lighting`]) and its change colours packed
+/// its light's words ([`host_lighting`]) and its change colours packed
 /// into colour slots 0 to 3 at `+0x64`, their count at `+0x74`, as
 /// `0x0003dd10` packs the body's (`engine::render::object_lighting::colours_at`,
 /// each channel times 255 to a byte, `0x00RRGGBB`), and the function values
@@ -679,15 +664,12 @@ pub struct HostPlacement {
 /// [`HostObjects::set_emblem`]). `None` with none of them: the inputs'
 /// defaults.
 pub fn lighting_record(
-    light: Option<&engine::render::level_light::ObjectLight>, colours: Option<&[[f32; 3]; 4]>, functions: frame_scene::FunctionValues,
+    light: Option<&HostLight>, colours: Option<&[[f32; 3]; 4]>, functions: frame_scene::FunctionValues,
 ) -> Option<frame_scene::Lighting> {
     if light.is_none() && colours.is_none() && functions.is_empty() {
         return None;
     }
-    let none = engine::render::level_light::ObjectLight {
-        ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
-    };
-    let mut record = level_lighting(light.unwrap_or(&none));
+    let mut record = host_lighting(light);
     if let Some(colours) = colours {
         let byte = |c: f32| if c.is_finite() { (c.clamp(0.0, 1.0) * 255.0).round() as u32 } else { 0 };
         for (slot, [r, g, b]) in colours.iter().enumerate() {
@@ -1070,9 +1052,48 @@ impl HostObjects {
     /// Offers the loaded definitions' sun caster models for scenes of map
     /// `map_epoch`, as the game's object load does for its map
     /// (`sun_casters::set_models`): the Dynamic cascades skin the scene's
-    /// casters from them.
+    /// casters from them. With the ground they stand on
+    /// ([`Self::stand_on`]), which the frame graph's object shadows fall on
+    /// in the other lightings; with none, whatever ground another host's
+    /// frame offered is withdrawn.
     pub fn offer_casters(&self, map_epoch: u64) {
-        native_render::sun_casters::set_models(map_epoch, self.models.sun_models.as_ref());
+        let models: native_render::sun_casters::SharedModels = Arc::clone(&self.casters) as _;
+        native_render::sun_casters::set_models(map_epoch, Some(&models));
+        native_render::sun_casters::set_world(map_epoch, self.ground.as_ref());
+    }
+
+    /// Draws `definition` in the model `build` makes of its geometry in
+    /// place of its default variant's: another variant, or a region left
+    /// off ([`Self::load_to_dress`]). `build` leaves the geometry as it
+    /// found it. Its own tags still say how it is lit and what it casts.
+    pub fn dress(
+        &mut self, definition: TagId,
+        build: impl FnOnce(&mut RenderModelGeometry) -> Result<native_render::model_load::DefaultModel, String>,
+    ) -> Result<(), String> {
+        let (mode, rest) = self.rest.get_mut(&definition.0).ok_or("the object did not load")?;
+        let geometry = self.geometry.get_mut(mode).ok_or("the geometry of its model was not kept")?;
+        let built = build(geometry)?;
+        let casters = &self.casters;
+        self.own.entry(definition.0).or_insert_with(|| (Arc::clone(rest), casters.of_definition(definition.0)));
+        *rest = Arc::new(RestModel::of(geometry, &built));
+        self.casters = Arc::new(self.casters.dressed(definition.0, Arc::new(built.model)));
+        Ok(())
+    }
+
+    /// Draws `definition` as it was read again ([`Self::dress`]).
+    pub fn undress(&mut self, definition: TagId) {
+        let Some((own, caster)) = self.own.remove(&definition.0) else { return };
+        if let Some((_, rest)) = self.rest.get_mut(&definition.0) {
+            *rest = own;
+        }
+        if let Some(caster) = caster {
+            self.casters = Arc::new(self.casters.dressed(definition.0, caster));
+        }
+    }
+
+    /// Gives the objects the level their shadows fall on.
+    pub fn stand_on(&mut self, ground: ShadowGround) {
+        self.ground = Some(Arc::new(ground));
     }
 
     /// Places `placements` ([`Self::place`]) and plans their layer-3 draws
@@ -1202,7 +1223,7 @@ impl HostObjects {
         if !sorted.warming && !sorted.draws.is_empty() {
             out.issued[1] += sorted.draws.len();
             out.sorted = Some(Box::new(ObjectsPass {
-                slot: ViewSlot::Late, view: 0, models: Arc::clone(&self.models), draws: sorted.draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: None, spheres: Default::default(), bodies_after: 0, sky: false,
+                slot: ViewSlot::Late, view: 0, models: Arc::clone(&self.models), draws: sorted.draws, dynamic: None, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: None, spheres: Default::default(), bodies_after: 0, sky: false,
             }));
         }
         Ok(out)
@@ -1251,7 +1272,7 @@ impl HostObjects {
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
             out.stage = Some(Box::new(ObjectsPass {
-                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum, spheres: Default::default(), bodies_after: 0, sky,
+                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, dynamic: None, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum, spheres: Default::default(), bodies_after: 0, sky,
             }));
         }
         Ok(out)
@@ -1444,6 +1465,18 @@ pub struct HostObjects {
     /// draw ([`load_definition`]'s `None`): placed, they draw nothing, as
     /// in the game.
     pub drawless: HashSet<u32>,
+    /// What lights the map's objects ([`Self::light_over`]).
+    pub lights: LightRules,
+    /// The level the objects' shadows fall on ([`Self::stand_on`]).
+    pub ground: Option<native_render::sun_casters::SharedWorld>,
+    /// Per render model, its geometry, for [`Self::dress`]; empty for a
+    /// load that keeps none.
+    geometry: HashMap<TagId, RenderModelGeometry>,
+    /// Per definition that is dressed, what it wore as it was read
+    /// ([`Self::undress`]).
+    own: HashMap<u32, (Arc<RestModel>, Option<Arc<native_render::model::Model>>)>,
+    /// The models the shadows are cast by, as they are dressed.
+    casters: Arc<crate::SunModels>,
     /// What of the objects does not draw here, each named.
     pub gaps: Vec<String>,
 }
@@ -1458,7 +1491,19 @@ impl HostObjects {
         map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
         definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
     ) -> Result<Self, String> {
-        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, None)
+        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, None, false)
+    }
+
+    /// [`Self::load`] that keeps the models' geometry, so that a definition
+    /// can be drawn in another of its looks ([`Self::dress`]). A definition
+    /// can also be a model or a render model that no object need have
+    /// ([`resolve_shown`], [`load_bare`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_to_dress(
+        map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
+        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
+    ) -> Result<Self, String> {
+        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, None, true)
     }
 
     /// [`Self::load`] of a whole level's definitions: the models are read
@@ -1470,13 +1515,13 @@ impl HostObjects {
         definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
     ) -> Result<Self, String> {
         let (map, files) = again()?;
-        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, Some(again))
+        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, Some(again), false)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn load_with(
         map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
-        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams, again: Option<Reopen<'_>>,
+        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams, again: Option<Reopen<'_>>, keep: bool,
     ) -> Result<Self, String> {
         let mut o = opened(map, files, palettes, formats, false, seams).map_err(|e| e.to_string())?;
         let mut loaded = Loaded::default();
@@ -1488,8 +1533,12 @@ impl HostObjects {
         let mut drawless = HashSet::new();
         let mut colours = HashMap::new();
         let mut exported = HashMap::new();
-        let resolved: Vec<_> = definitions.iter().copied().filter(|d| seen.insert(*d))
-            .map(|definition| (definition, super::resolve_definition(&o, definition))).collect();
+        let group = |o: &Opened, tag: TagId| o.map.tag(tag).map(|t| t.group).ok();
+        let object = |o: &Opened, tag: TagId| group(o, tag).is_none_or(tags::object::is_object_group);
+        let (bare, whole): (Vec<TagId>, Vec<TagId>) =
+            definitions.iter().copied().filter(|d| seen.insert(*d)).partition(|&d| group(&o, d) == Some(MODE));
+        let resolved: Vec<_> = whole.into_iter()
+            .map(|definition| (definition, super::resolve_shown(&o, definition))).collect();
         let mut modes = HashSet::new();
         let modes = resolved.iter().filter_map(|(_, found)| Some(found.as_ref().ok()?.as_ref()?.mode))
             .filter(|&mode| modes.insert(mode)).collect();
@@ -1501,13 +1550,19 @@ impl HostObjects {
                 let mut read = None;
                 if let Ok(Some(found)) = &mut resolved {
                     let variant = variant_value(found.model.variant.index(), found.model.variant_count);
-                    exported.insert(definition.0, exports_at_rest(&o, definition, variant));
+                    if object(&o, definition) {
+                        exported.insert(definition.0, exports_at_rest(&o, definition, variant));
+                    }
                     if let Some((model, cutouts)) = ahead.as_mut().and_then(|ahead| ahead.take(found.mode)) {
                         read = Some(model);
                         found.cutouts = cutouts;
                     }
                 }
                 match load_definition(&mut o, &mut loaded, (device, queue), definition, resolved, &mut |_| read.take()) {
+                    Ok(Some((mode, _))) if !object(&o, definition) => {
+                        index.insert(definition.0, mode);
+                        shadow.insert(definition.0, ShadowTags::ALONE);
+                    }
                     Ok(Some((mode, _))) => {
                         index.insert(definition.0, mode);
                         if let Some(c) = change_colours_of(&o, definition) {
@@ -1529,6 +1584,15 @@ impl HostObjects {
                     }
                 }
             }
+            for mode in bare {
+                match load_bare(&mut o, &mut loaded, (device, queue), mode) {
+                    Ok(()) => {
+                        index.insert(mode.0, mode);
+                        shadow.insert(mode.0, ShadowTags::ALONE);
+                    }
+                    Err(why) => gaps.push(format!("render model {:#010x}: {why}", mode.0)),
+                }
+            }
             let used = o.decoder.used().clone();
             match ahead {
                 Some(ahead) => ahead.finish(used),
@@ -1537,6 +1601,17 @@ impl HostObjects {
         });
         // Flush queued texture writes before the models draw.
         queue.submit([]);
+        let mut geometry = HashMap::new();
+        for &mode in index.values().filter(|_| keep) {
+            if !geometry.contains_key(&mode) {
+                match RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)) {
+                    Ok(read) => {
+                        geometry.insert(mode, read);
+                    }
+                    Err(why) => gaps.push(format!("render model {:#010x}: its geometry again ({why})", mode.0)),
+                }
+            }
+        }
         let Loaded { coverage, lit, h1, h3, mut casters, .. } = loaded;
         let kept = casters.rest.take().unwrap_or_default();
         let rest = index.iter().filter_map(|(&d, &mode)| Some((d, (mode, Arc::clone(kept.get(&d)?))))).collect();
@@ -1548,7 +1623,8 @@ impl HostObjects {
         models.coverage = coverage;
         models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
         models.palettes = used;
-        models.sun_models = Some(Arc::new(casters.finish()));
+        let casters = Arc::new(casters.finish());
+        models.sun_models = Some(Arc::clone(&casters) as _);
         // The names each definition's shaders read, from the shaders its
         // drawn parts name (layers 3, 2 and 15 alike), and the names it
         // exports.
@@ -1566,13 +1642,18 @@ impl HostObjects {
                             shader_function_names(&o, shader, &mut read);
                         }
                     }
-                    (d, (read, export_names(&o, TagId(d))))
+                    (d, (read, if object(&o, TagId(d)) { export_names(&o, TagId(d)) } else { Vec::new() }))
                 })
                 .collect()
         };
+        let lights = LightRules::read(&mut o).unwrap_or_else(|why| {
+            gaps.push(why);
+            LightRules::default()
+        });
         let multiplayer = o.map.scenario().map(|s| s.id).is_some_and(|s| tag_word(&o, s, 0x10).is_ok_and(|w| w & 0xffff != 0));
         Ok(Self {
-            models: Arc::new(models), rest, shadow, colours, names, exported, multiplayer, emblem: None, ranking: Mutex::default(), drawless, gaps,
+            models: Arc::new(models), rest, shadow, colours, names, exported, multiplayer, emblem: None, ranking: Mutex::default(), drawless, lights, ground: None, gaps,
+            geometry, own: HashMap::new(), casters,
         })
     }
 
@@ -1621,12 +1702,18 @@ impl HostObjects {
     }
 
     /// Where the game samples the level's light for `definition` at
-    /// `placement` (the middle of it), and whether it is one of the units
-    /// of [`sampled_light`]; `None` when it did not load.
-    pub fn light_point(&self, definition: TagId, placement: &frame_scene::NodeMatrix) -> Option<([f32; 3], bool)> {
+    /// `placement`: the middle of its bounding sphere (body `+0x30`,
+    /// `0x000bdef0`), which its tag puts and not its model's box. `None`
+    /// when it did not load.
+    pub fn light_point(&self, definition: TagId, placement: &frame_scene::NodeMatrix) -> Option<[f32; 3]> {
         let (_, rest) = self.rest.get(&definition.0)?;
-        let unit = self.shadow.get(&definition.0).is_some_and(|tags| tags.object_type <= 2);
-        Some((rest.placed_sphere(&matrix(placement)).0, unit))
+        let tags = self.shadow.get(&definition.0)?;
+        Some(middle_of(rest, tags, &matrix(placement)))
+    }
+
+    /// The light the game gives `definition` over `floor`.
+    pub fn light_over(&self, definition: TagId, floor: &FloorTexels) -> HostLight {
+        self.lights.over(floor, self.shadow.get(&definition.0).map_or(u8::MAX, |tags| tags.object_type))
     }
 
     /// The render model of `definition` and its nodes at rest in its own
@@ -1676,20 +1763,7 @@ impl HostObjects {
         &self, definition: TagId, defaults: frame_scene::Defaults, time: Option<f64>,
         target: Target,
     ) -> Result<usize, String> {
-        let mut scene = frame_scene::SceneBuilder::default();
-        scene.begin(frame_scene::SceneId { map_epoch: 0, frame: 0, tick: 0 });
-        let camera = frame_scene::Camera {
-            position: [0.0; 3],
-            forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            fov: 70f32.to_radians(),
-            projection_xy: None,
-            viewport: [0, 0, 480, 640],
-            near: 0.0625,
-            far: 1024.0,
-        };
-        let key = frame_scene::ViewKey { kind: frame_scene::ViewKind::Game, player: 0, view: 0 };
-        scene.open_view(key, camera).map_err(|why| format!("prewarm: {why:?}"))?;
+        let mut scene = scene_of_its_own().map_err(|why| format!("prewarm: {why}"))?;
         let placement = HostPlacement { key: 0, definition, placement: frame_scene::NodeMatrix::IDENTITY, light: None, nodes: None, colours: None };
         let drawn = self.stage_as(&mut scene, &[placement], Some(defaults), time, target, true)?;
         if drawn.stage.is_none() {
@@ -1701,6 +1775,62 @@ impl HostObjects {
         }
         Ok(drawn.placed.parts)
     }
+
+    /// Builds every pipeline [`Self::stage_sorted`] draws `placement` with,
+    /// in every layer of it, in a scene that is thrown away. For the thread
+    /// that loads an object somebody waits to see: the compile workers run
+    /// at the lowest priority there is (`background::lower_current`), so
+    /// what they have not begun is built on this thread, at its own. How
+    /// many draws there are.
+    pub fn build_pipelines(
+        &self, placement: &HostPlacement, defaults: Option<frame_scene::Defaults>, time: Option<f64>, target: Target,
+    ) -> Result<usize, String> {
+        let mut scene = scene_of_its_own().map_err(|why| format!("pipelines: {why}"))?;
+        let placements = std::slice::from_ref(placement);
+        let (placed, items) = self.place_parts(&mut scene, placements, defaults);
+        let inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
+        // Every layer is asked for before the first is built here, so the
+        // workers help with the later ones.
+        let mut draws = Vec::new();
+        let mut c18 = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], Some([0; 4]), Some(false));
+        for (layer, parts) in [(ONE, &items.first), (OVERLAY, &items.overlay)] {
+            if !parts.is_empty() {
+                let planned = plan_items(&self.models, &mut scene, layer, parts, inputs, target.clone(), c18)?;
+                c18 = planned.c18;
+                draws.extend(planned.draws);
+            }
+        }
+        if !items.sorted.is_empty() {
+            let none = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], None, None);
+            draws.extend(plan_items(&self.models, &mut scene, SORTED, &items.sorted, inputs, target.clone(), none)?.draws);
+        }
+        // As a far model's, layer 3's are built as it is staged.
+        let opaque = self.stage_placed(&mut scene, placements, placed, time, target.clone(), true)?;
+        let (gpu, colour, depth) = target;
+        if let Some(lit) = self.models.lit.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            lit.built_pipeline_states(&gpu, colour, depth, &draws);
+        }
+        Ok(opaque.issued[0] + draws.len())
+    }
+}
+
+/// A scene with one view open, for a plan that is made and not drawn.
+fn scene_of_its_own() -> Result<frame_scene::SceneBuilder, String> {
+    let mut scene = frame_scene::SceneBuilder::default();
+    scene.begin(frame_scene::SceneId { map_epoch: 0, frame: 0, tick: 0 });
+    let camera = frame_scene::Camera {
+        position: [0.0; 3],
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        fov: 70f32.to_radians(),
+        projection_xy: None,
+        viewport: [0, 0, 480, 640],
+        near: 0.0625,
+        far: 1024.0,
+    };
+    let key = frame_scene::ViewKey { kind: frame_scene::ViewKind::Game, player: 0, view: 0 };
+    scene.open_view(key, camera).map_err(|why| format!("{why:?}"))?;
+    Ok(scene)
 }
 
 #[cfg(test)]
@@ -1855,31 +1985,6 @@ mod tests {
         assert_eq!(floor_light(None, None), None);
     }
 
-    /// The game's own light over a floor: its lights are the texel's colour
-    /// at every strength of it, and its two directions are never upright.
-    #[test]
-    fn a_floors_texels_light_an_object_as_the_game_has_them() {
-        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
-        // All of the light from one way, 45 degrees up.
-        let half = 0.5f32.sqrt();
-        let page = [0.5, 0.25, 0.125];
-        let bright = 0.299 * 0.5 + 0.587 * 0.25 + 0.114 * 0.125;
-        let lit = sampled_light(page, [0.1, 0.5, 1.0], [half, 0.0, half], true);
-        assert!(near(lit.ambient, page.map(|c| c * 0.3 * (0.7 + 0.48 * bright))), "{lit:?}");
-        assert!(near(lit.primary, page.map(|c| c * 0.45)), "{lit:?}");
-        assert!(near(lit.primary_direction, [-half, 0.0, -half]), "{lit:?}");
-        // The floor's own colour, held to its middle half, twice over.
-        assert!(near(lit.secondary, [0.25, 0.25, 0.1875].map(|c| c * 0.35)), "{lit:?}");
-        assert!(lit.secondary_direction[2] > 0.0 && lit.secondary_direction[1] > 0.0, "{lit:?}");
-
-        // Light from everywhere: no bounce, and a way 15 degrees off upright.
-        let flat = sampled_light(page, [0.5; 3], [0.0; 3], false);
-        assert!(near(flat.ambient, page.map(|c| c * 0.4 * (0.7 + 0.05 * bright))), "{flat:?}");
-        assert!(near(flat.primary, flat.secondary), "{flat:?}");
-        let tilt = 15f32.to_radians();
-        assert!(near(flat.primary_direction, [-tilt.sin(), 0.0, -tilt.cos()]), "{flat:?}");
-    }
-
     /// A model's variants share out the function input `variant`, and an
     /// object's function is off where its curve is 0 unless its flags keep
     /// it on.
@@ -1914,7 +2019,7 @@ mod tests {
         let rest = rest_model();
         let at = Matrix { position: [6.0, 0.0, 3.0], ..Matrix::IDENTITY };
         let placement = HostPlacement { key: 7, definition: TagId(0xe001_0002), placement: node_matrix(at), light: None, nodes: None, colours: None };
-        let scenery = ShadowTags { object_type: 6, policy: 2, last_lod: f32::MAX };
+        let scenery = ShadowTags { object_type: 6, policy: 2, last_lod: f32::MAX, middle: [0.0; 3] };
         let camera = frame_scene::Camera {
             position: [0.0, 0.0, 2.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.2, projection_xy: None,
             viewport: [0, 0, 480, 640], near: 0.1, far: 500.0,
@@ -1947,14 +2052,27 @@ mod tests {
         assert!(none.is_empty(), "a policy-0 scenery object is not admitted");
     }
 
+    /// The level's light is sampled under the middle the object's own tag
+    /// puts from its root node, turned and scaled with it.
+    #[test]
+    fn an_objects_middle_goes_with_its_placement() {
+        let tags = ShadowTags { object_type: 1, policy: 0, last_lod: 0.0, middle: [1.0, 0.0, 0.5] };
+        let at = Matrix { scale: 2.0, forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], position: [5.0, 6.0, 7.0] };
+        assert_eq!(middle_of(&rest_model(), &tags, &at), [5.0, 8.0, 8.0]);
+    }
+
     /// The sample a placement's shadow takes: its level light's direction
-    /// towards the light, strength 1; with no light, straight up.
+    /// towards the light, strength 1, or what its light says of the shadow;
+    /// with no light, straight up.
     #[test]
     fn a_placements_shadow_sample_is_its_lights() {
         assert_eq!(shadow_sample(None), Some(([0.0, 0.0, 1.0], 1.0)));
         let light = engine::render::level_light::ObjectLight {
             ambient: [0.0; 3], primary: [0.5; 3], primary_direction: [1.0, 0.0, 0.0], secondary: [0.0; 3], secondary_direction: [0.0; 3],
         };
+        let mut light = HostLight::from(light);
         assert_eq!(shadow_sample(Some(&light)), Some(([-1.0, 0.0, 0.0], 1.0)));
+        light.cast = Some(Cast { direction: [0.0, 0.0, -1.0], strength: 0.25 });
+        assert_eq!(shadow_sample(Some(&light)), Some(([0.0, 0.0, 1.0], 0.25)));
     }
 }

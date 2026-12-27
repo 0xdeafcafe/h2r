@@ -16,8 +16,8 @@ use water_edit::{Body, Shape};
 
 use super::stage::{Pools, Stage};
 use super::{Pointer, Press};
-use crate::app::blockout::{axis_param, ground_hit};
 use crate::app::pools::{self, Drag, Way};
+use crate::app::rays::{axis_param, ground_hit};
 use crate::app::water::snap;
 use crate::theme::{ACCENT, faded};
 use crate::ui::controls;
@@ -39,21 +39,21 @@ const HOLD: f32 = 0.12;
 /// How far one notch of Shift and the wheel moves the height, in world units.
 const NOTCH: f32 = 0.125;
 
-struct Screen<'a> {
-    camera: &'a Camera,
-    aspect: f32,
-    origin: [f32; 2],
-    size: [f32; 2],
+pub(super) struct Screen<'a> {
+    pub camera: &'a Camera,
+    pub aspect: f32,
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
 }
 
 impl Screen<'_> {
-    fn at(&self, p: Vec3) -> Option<[f32; 2]> {
+    pub fn at(&self, p: Vec3) -> Option<[f32; 2]> {
         let s = self.camera.project(p, self.aspect)?;
         Some([self.origin[0] + s[0] * self.size[0], self.origin[1] + s[1] * self.size[1]])
     }
 }
 
-fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
+pub(super) fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 

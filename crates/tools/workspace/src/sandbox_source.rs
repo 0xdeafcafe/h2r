@@ -67,6 +67,7 @@ use map::FourCC;
 pub(crate) mod dual_wield;
 mod first_person;
 mod prompt_text;
+pub(crate) mod refit;
 mod rider;
 mod seat_modes;
 mod templates;
@@ -417,7 +418,17 @@ impl<S: TagSource> SandboxSource<S> {
                     .join(", ")
             )));
         }
-        let mut source = Self {
+        let mut source = Self::bare(inner, resolved, target, scenario, globals, drives);
+        source.resolve_elite()?;
+        source.resolve_facets()?;
+        source.plan_dual_wield()?;
+        source.plan_drives()?;
+        Ok(source)
+    }
+
+    /// The source with nothing planned.
+    fn bare(inner: S, resolved: Resolved, target: &str, scenario: TagKey, globals: TagKey, drives: tags::facets::Drives) -> Self {
+        Self {
             inner,
             resolved,
             target: target.to_owned(),
@@ -446,12 +457,7 @@ impl<S: TagSource> SandboxSource<S> {
             prompt_payloads: HashMap::new(),
             dual_plans: BTreeMap::new(),
             dual_raws: HashMap::new(),
-        };
-        source.resolve_elite()?;
-        source.resolve_facets()?;
-        source.plan_dual_wield()?;
-        source.plan_drives()?;
-        Ok(source)
+        }
     }
 
     /// The role ladder for the target: a gap fails the build, naming the

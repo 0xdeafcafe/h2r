@@ -468,7 +468,10 @@ impl App {
             self.sync_tags();
             if let Some(id) = tag_api::find_tag(&self.tags, &text) {
                 self.set_browse(None);
-                if let Err(e) = self.navigate(NavAction::Open(vec![id])) {
+                // Back and Forward put the tag there with the field that was
+                // picked in it: opening it again would lose the field.
+                let there = self.tags.selected == Some(id) && self.nav_location().tag() == Some(id);
+                if !there && let Err(e) = self.navigate(NavAction::Open(vec![id])) {
                     self.error(e);
                     return true;
                 }

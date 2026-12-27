@@ -97,7 +97,8 @@ windows, one PNG each beside the frame screens:
 
 | Test | Draws | Also asserts |
 |---|---|---|
-| `captures_keeps_its_search_off_the_title_when_narrow` | Captures (`films`) | |
+| `captures_fits_its_kinds_order_and_search_when_narrow` | Captures (`captures`) | |
+| `changes_fits_its_views_tools_and_search_when_narrow` | Changes (`changes`) | |
 | `ui_screens_keeps_its_pictures_and_its_properties_in_their_panes` | UI screens with one picked (`screen-ui-screens`, `pane-ui-screens`) | |
 | `environment_shows_every_daylight_speed` | Environment on the invented map (`level-light`) | |
 | `the_strip_names_every_destination_when_it_folds_to_glyphs` | the document strip with every link page open | each link page's control carries its word, shown or hidden |

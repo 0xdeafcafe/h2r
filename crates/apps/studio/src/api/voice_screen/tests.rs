@@ -342,6 +342,8 @@ fn a_kept_line_has_its_kind_its_lips_its_subtitle_and_the_mark_of_who_made_it() 
     let r = call(&mut api, &mut app, m::VOICE_NEWLINE_KEEP, json!({"draft": 1, "take": 1}));
     let plain = settings(&app, "example", r["file"].as_str().unwrap());
     assert_eq!(plain.class.as_deref(), Some("mission_dialog"));
+    let shut = |doc: &sound_edit::SoundDoc| doc.mouth == sound_edit::Mouth::Keys(Default::default());
+    assert!(!plain.mouth.is_none() && !shut(&plain), "its words shape its mouth: {:?}", plain.mouth);
 
     let set = json!({"draft": 1, "name": "l01_0070_cor", "class": "cinematic_dialog", "subtitle": "Hold it.", "lips": "shut"});
     let d = call(&mut api, &mut app, m::VOICE_NEWLINE_SET, set);
@@ -352,6 +354,7 @@ fn a_kept_line_has_its_kind_its_lips_its_subtitle_and_the_mark_of_who_made_it() 
     let doc = settings(&app, "example", r["file"].as_str().unwrap());
     assert_eq!(doc.class.as_deref(), Some("cinematic_dialog"));
     assert!(!doc.replace);
+    assert_eq!((plain.subtitle.as_deref(), doc.subtitle.as_deref()), (Some("Hold on, Chief."), Some("Hold it.")));
     assert_ne!(doc.mouth, plain.mouth, "one mouth moves, the other stays shut");
 
     let loaded = ::workspace::Loaded::from_dir(&app.data_root().join("packages/example")).unwrap();
@@ -363,10 +366,12 @@ fn a_kept_line_has_its_kind_its_lips_its_subtitle_and_the_mark_of_who_made_it() 
     assert_eq!(line["made"], json!({"by": "This Mac", "voice": "cortana"}));
 
     // In place of a line of the game: its tag, and its own kind.
-    call(&mut api, &mut app, m::VOICE_NEWLINE_SET, json!({"draft": 1, "replaces": FIRST}));
+    // Its words are not shown, so the build is given none.
+    call(&mut api, &mut app, m::VOICE_NEWLINE_SET, json!({"draft": 1, "replaces": FIRST, "words": false}));
     let r = call(&mut api, &mut app, m::VOICE_NEWLINE_KEEP, json!({"draft": 1, "take": 1}));
     assert_eq!(r["tag"], FIRST);
-    assert!(settings(&app, "example", r["file"].as_str().unwrap()).replace);
+    let instead = settings(&app, "example", r["file"].as_str().unwrap());
+    assert_eq!((instead.replace, instead.subtitle), (true, None));
 
     // What was read of the game stays out of the package.
     for file in loaded.files.keys() {

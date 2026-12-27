@@ -55,6 +55,7 @@ workspace_library(
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/mesh-edit:mesh-edit",
+        "//crates/tools/skybox:skybox",
     ],
     named_deps = {
         "scenario_edit": "//crates/tools/scenario-core:scenario-core",
@@ -88,6 +89,7 @@ workspace_test(
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/mesh-edit:mesh-edit",
+        "//crates/tools/skybox:skybox",
     ],
     named_deps = {
         "scenario_edit": "//crates/tools/scenario-core:scenario-core",

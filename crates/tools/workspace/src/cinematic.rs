@@ -9,7 +9,7 @@
 //! name, or the level does ([`Start`]). A map without something it names
 //! refuses it, and every such thing is in the error.
 pub use cine_edit::doc::*;
-pub use cine_edit::{Change, Ease, Edge, Keyed, Player, Ripple, key_curves, timeline};
+pub use cine_edit::{Change, Ease, Edge, Keyed, Player, Ripple, key_curves, play, timeline, walk};
 
 use std::collections::BTreeMap;
 
@@ -20,6 +20,7 @@ use crate::builders::Job;
 
 mod install;
 mod mixes;
+pub(crate) mod subtitle;
 mod walks;
 
 #[cfg(test)]
@@ -40,11 +41,16 @@ fn read(job: &Job<'_>) -> Result<Cinematic, Failure> {
     if let Some(source) = job.item.source.as_deref()
         && !source.ends_with(SUFFIX)
     {
-        return Err(Failure::from(format!("a cinematic item's source is a `*{SUFFIX}` document, not {source:?}")));
+        return Err(Failure::from(format!(
+            "a cinematic item's source is a `*{SUFFIX}` document, not {source:?}"
+        )));
     }
     let doc = parse(job.source)?;
     if !job.item.maps.takes(&doc.map) {
-        return Err(Failure::from(format!("the cinematic is for {}, which the item's maps do not take", doc.map)));
+        return Err(Failure::from(format!(
+            "the cinematic is for {}, which the item's maps do not take",
+            doc.map
+        )));
     }
     Ok(doc)
 }

@@ -28,6 +28,12 @@ pub mod words;
 /// The most steps kept.
 const STEPS: usize = 200;
 
+/// Why no cinematic can be played.
+#[cfg(feature = "native")]
+pub const NO_CINEMATIC: &str = "The level has no cinematic a script can play and end";
+#[cfg(not(feature = "native"))]
+pub const NO_CINEMATIC: &str = "Not in the browser: a level's cinematics are in its scripts, which the page does not read";
+
 /// What the Events pane shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EventsView {
@@ -297,13 +303,20 @@ impl App {
     }
 
     fn events_level(&mut self) -> Level {
-        self.sync_scripts();
         let of_group = |group: &str| {
             let tags = self.tags.tags().iter().filter(|t| tags::defs::fourcc_text(t.group) == group);
             sorted(tags.map(|t| t.name.replace('\\', "/")))
         };
         let (music, sounds) = (of_group("lsnd"), of_group("snd!"));
-        let cinematics = match &self.scripts.state {
+        let cinematics = self.events_cinematics();
+        Level { names: self.session.scenario().map(LevelNames::of).unwrap_or_default(), music, sounds, cinematics }
+    }
+
+    /// The level's cinematics a script can play and end.
+    #[cfg(feature = "native")]
+    fn events_cinematics(&mut self) -> Vec<String> {
+        self.sync_scripts();
+        match &self.scripts.state {
             Some(Ok(scripts)) => {
                 let can = |name: &str| {
                     scripts.entries.iter().any(|e| e.kind == "static" && e.source.name.eq_ignore_ascii_case(name))
@@ -312,8 +325,13 @@ impl App {
                 sorted(scripts.entries.iter().filter(|e| e.kind == "static").map(|e| e.source.name.clone()).filter(plays))
             }
             _ => Vec::new(),
-        };
-        Level { names: self.session.scenario().map(LevelNames::of).unwrap_or_default(), music, sounds, cinematics }
+        }
+    }
+
+    /// The page does not read the level's scripts ([`NO_CINEMATIC`]).
+    #[cfg(not(feature = "native"))]
+    fn events_cinematics(&mut self) -> Vec<String> {
+        Vec::new()
     }
 
     /// What the game was last sent to try, while it plays it.

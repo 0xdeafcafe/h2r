@@ -45,9 +45,7 @@ fn the_shader_is_one_the_gpu_takes() {
 #[test]
 fn a_ray_of_the_view_meets_what_is_drawn_there() {
     let camera = camera();
-    let u = uniform(&Dressing::default(), true, &camera);
-    let row = |n: usize| -> [f32; 3] { std::array::from_fn(|i| u[16 + 4 * n + i]) };
-    let (middle, right, top) = (row(1), row(2), row(3));
+    let [middle, right, top] = rays(&camera);
     for ndc in [[0.0f32, 0.0], [1.0, 1.0], [-0.7, 0.3]] {
         let way: [f32; 3] = std::array::from_fn(|i| middle[i] + ndc[0] * right[i] + ndc[1] * top[i]);
         let at: [f32; 3] = std::array::from_fn(|i| camera.position[i] + 50.0 * way[i]);
@@ -61,21 +59,13 @@ fn a_ray_of_the_view_meets_what_is_drawn_there() {
 /// (`dress.wgsl`, `fs_water`).
 #[test]
 fn the_water_s_depth_is_the_world_s() {
-    let u = uniform(&Dressing::default(), true, &camera());
+    let u = uniform(&Dressing::default(), &camera());
     let (far, scale) = (u[19], u[32]);
     assert_eq!((far, scale), (4000.0, D24_SCALE));
     for w in [0.05f32, 12.0, 900.0, 3999.0] {
         let ours = ((w * scale / far).floor() / scale).clamp(0.0, 1.0);
         assert!((ours - w_depth(w, far, D24_SCALE)).abs() <= 2.0 / D24_SCALE, "{w}");
     }
-}
-
-#[test]
-fn a_fog_that_is_not_shown_hides_nothing() {
-    let fog = Haze { colour: [0.5; 3], starts: 10.0, full: 90.0, thickest: 0.7 };
-    let dressing = Dressing { fog: Some(fog), ..Default::default() };
-    assert_eq!(uniform(&dressing, true, &camera())[36..42], [0.5, 0.5, 0.5, 0.7, 10.0, 90.0]);
-    assert_eq!(uniform(&dressing, false, &camera())[39], 0.0);
 }
 
 #[test]
@@ -98,9 +88,6 @@ fn what_cannot_be_drawn_is_refused() {
     assert!(wet(Pool { triangles: vec![[0, 1, 3]], ..pool() }).check().is_err());
     assert!(wet(Pool { clarity: 0.0, ..pool() }).check().is_err());
     assert!(wet(Pool { corners: vec![[f32::NAN; 5]; 3], ..pool() }).check().is_err());
-    let foggy = |fog| Dressing { fog: Some(fog), ..Default::default() };
-    assert!(foggy(Haze::CLEAR).check().is_ok());
-    assert!(foggy(Haze { full: 0.0, ..Haze::CLEAR }).check().is_err());
 }
 
 /// One frame with nothing in it but what the map wears: the sky above the
@@ -130,7 +117,7 @@ fn a_map_wears_its_sky_and_its_water() {
     let mut renderer = native_render::Renderer::new(ctx, (640, 480));
     let mut draw = |forward: f32, dressing: Dressing| {
         let mut stage = DressStage::default();
-        stage.wear(&Arc::new(dressing), true, true);
+        stage.wear(&Arc::new(dressing), true);
         let camera =
             RenderCamera { position: [0.0, 0.0, 10.0], forward: [forward, 0.0, 0.0], up: [0.0, 0.0, 1.0], ..camera() };
         let nothing =
@@ -143,12 +130,9 @@ fn a_map_wears_its_sky_and_its_water() {
         move |x: usize, y: usize| [0, 1, 2].map(|i| pixels[(y * 64 + x) * 4 + i])
     };
     let most = |p: [u8; 3]| (0..3).max_by_key(|&i| p[i]).unwrap();
-    let both = Dressing { sky: Some(sky), fog: None, water: vec![lake.clone()] };
+    let both = Dressing { sky: Some(sky), water: vec![lake] };
     let north = draw(1.0, both.clone());
     assert_eq!((most(north(32, 4)), most(north(32, 46))), (0, 1), "{:?} {:?}", north(32, 4), north(32, 46));
     let south = draw(-1.0, both);
     assert_eq!((most(south(32, 4)), most(south(32, 46))), (2, 1), "{:?} {:?}", south(32, 4), south(32, 46));
-    let fog = Haze { colour: [1.0, 0.0, 0.0], starts: 0.0, full: 5.0, thickest: 1.0 };
-    let hidden = draw(1.0, Dressing { sky: None, fog: Some(fog), water: vec![lake] });
-    assert_eq!(most(hidden(32, 46)), 0, "{:?}", hidden(32, 46));
 }

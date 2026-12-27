@@ -179,6 +179,27 @@ pub fn surface(canvas: &mut Canvas, piece: &Piece, nodes: &[Matrix], camera: &Ca
     }
 }
 
+/// The triangles of `piece` as [`surface`] draws them, each point in the
+/// colour `colour` gives it from the triangle's number and how much of each
+/// corner is there.
+pub fn painted(canvas: &mut Canvas, piece: &Piece, nodes: &[Matrix], camera: &Camera, colour: impl Fn(u32, [f32; 3]) -> [u8; 3]) {
+    let model = &piece.model.model;
+    let (w, h) = (canvas.width as f32, canvas.height as f32);
+    let world: Vec<[f32; 3]> = model.vertices.iter().map(|v| model.skin(v, nodes)).collect();
+    let screen: Vec<Option<[f32; 3]>> = world.iter().map(|&p| project(camera, w / h, p).map(|(uv, d)| [uv[0] * w, uv[1] * h, d])).collect();
+    let forward = camera.forward();
+    for (n, tri) in model.indices.chunks_exact(3).enumerate() {
+        let [a, b, c] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+        let (Some(Some(pa)), Some(Some(pb)), Some(Some(pc))) = (screen.get(a), screen.get(b), screen.get(c)) else {
+            continue;
+        };
+        let across = geometry::cross(geometry::sub(world[b], world[a]), geometry::sub(world[c], world[a]));
+        let light = 0.35 + 0.65 * geometry::dot(geometry::normalize(across), forward).abs().min(1.0);
+        let light = if light.is_finite() { light } else { 0.35 };
+        canvas.triangle_with([*pa, *pb, *pc], |share| colour(n as u32, share).map(|v| (f32::from(v) * light).round().clamp(0.0, 255.0) as u8));
+    }
+}
+
 /// The bones (each node to its parent, joints as dots) and the markers
 /// (dots) over `canvas`.
 pub fn overlays(canvas: &mut Canvas, posed: &Posed, camera: &Camera, bones: bool, markers: bool) {

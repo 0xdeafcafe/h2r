@@ -36,10 +36,13 @@ impl LinkPage {
             | LinkPage::Rendering
             | LinkPage::Objects
             | LinkPage::Profiler
+            | LinkPage::Vr
             | LinkPage::Devices
             | LinkPage::Imports
             | LinkPage::Games
             | LinkPage::Pose
+            | LinkPage::Films
+            | LinkPage::Packages
             | LinkPage::Extract => {
                 Body::Page(self)
             }
@@ -52,11 +55,7 @@ impl LinkPage {
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
-            LinkPage::Vr
-            | LinkPage::Films
-            | LinkPage::Packages
-            | LinkPage::Strings
-            | LinkPage::Fonts => Body::Bench,
+            LinkPage::Strings | LinkPage::Fonts => Body::Bench,
         }
     }
 }
@@ -88,6 +87,7 @@ impl Body {
             Body::Page(LinkPage::Rendering) => "page:rendering",
             Body::Page(LinkPage::Objects) => "page:objects",
             Body::Page(LinkPage::Profiler) => "page:profiler",
+            Body::Page(LinkPage::Vr) => "page:vr",
             Body::Page(LinkPage::Devices) => "page:devices",
             Body::Page(LinkPage::Imports) => "page:imports",
             Body::Page(LinkPage::Games) => "page:games",
@@ -578,6 +578,9 @@ impl App {
             },
             // The open font, as the header's Save writes it.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
+            Page::Link(LinkPage::Vr) if self.vr_desk.dirty() => Ok(Action::SaveVr),
+            Page::Link(LinkPage::Vr) => Err("Nothing on the VR page has changed since it was saved"),
+
             Page::Tag | Page::Link(_) => Err("The page in front has no document to save"),
             // The same reason File > Save playlist file gives.
             Page::Doc(Doc::Playlists) if !self.hoppers.is_open() => Err(NO_PLAYLIST_FILE),

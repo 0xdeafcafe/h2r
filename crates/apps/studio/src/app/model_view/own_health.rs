@@ -11,31 +11,14 @@ use scenario_edit::edit::{Command, Op, SetField};
 use scenario_edit::{Role, Value, layout};
 use serde_json::json;
 
-use super::{Setup, set};
+use super::{OwnHealth, Setup, named, set};
 use crate::app::edit_target::apply_edit;
 use crate::app::tag_doc::TagDoc;
 use crate::app::{App, edit_lines, tag_api};
-use crate::fields::reference::datum;
 use ::workspace::TagEdit;
 
-/// A look's own thing, with a health of its own.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnHealth {
-    pub tag: TagId,
-    pub hlmt: TagId,
-    /// It was not there before.
-    pub made: bool,
-}
-
-/// The tag the reference at `path` of `tag` names.
-pub(super) fn named(doc: &TagDoc, tag: TagId, path: &str) -> Option<TagId> {
-    let (at, _, f) = tag_api::resolve(doc, tag, path).ok()?;
-    let bytes = doc.read(tag, at + f.offset, f.kind.width())?;
-    datum(&f.kind, &bytes).map(TagId).filter(|id| doc.tag(*id).is_some())
-}
-
 /// A look's name as the end of a path.
-fn end_of(look: &str) -> String {
+pub(super) fn end_of(look: &str) -> String {
     look.trim().to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
@@ -63,6 +46,9 @@ impl App {
         }
         if !self.kept_in_package() {
             return Some("The copy goes in a package, and this map is saved as a file of its own".into());
+        }
+        if setup.target.hlmt.is_some_and(|h| doc.brought_as(h).is_some()) {
+            return Some("Its model was brought in from a file, and one file is one model: bring the file in again for a thing of its own".into());
         }
         let own = doc.copied(setup.target.tag).is_some() && setup.target.hlmt.is_some_and(|h| doc.copied(h).is_some());
         let usual = super::looks::usual_name(doc, &setup.target).is_some_and(|n| n == look.name);
@@ -137,7 +123,7 @@ impl App {
     /// and `end`. Its package makes it from the tag as the packages before
     /// have it, and what is of this package or not saved yet is its own
     /// edits.
-    fn copy_as_it_stands(&mut self, like: TagId, end: &str) -> Result<TagId, String> {
+    pub(super) fn copy_as_it_stands(&mut self, like: TagId, end: &str) -> Result<TagId, String> {
         let map = self.session.map_name().ok_or("open a map first")?.to_owned();
         let name = edit_lines::tag_ref(&self.tags, like).ok_or("the map gives the tag no path, so it can't be copied")?;
         let from = self.tags.tag(like).ok_or("no such tag")?;

@@ -1,0 +1,37 @@
+[package]
+name = "skybox"
+description = "3D skies for Studio: the game's own sky models read as pieces, cut, named and listed; a sky document's pieces placed at an hour; and all of it built into a sky model the game draws (docs/apps/studio/design/skybox.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/design/skybox.md"]
+status = "in progress"
+
+[dependencies]
+# A game picture's pixels.
+assets.workspace = true
+# The model and bitmap writers.
+h1-assets = { path = "../../games/h1-assets" }
+# A shader of our own on one of the game's templates.
+h1-convert = { path = "../../games/h1-convert" }
+h1-map = { path = "../../games/h1-map" }
+map.workspace = true
+serde.workspace = true
+# The document.
+sky-edit = { path = "../sky-edit" }
+# Tags of another map laid into this one.
+tag-repo-build.workspace = true
+# How far a sky is pushed behind its level.
+tag-writers.workspace = true
+tags.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The definitions the tests read and write tags by.
+tag-defs-data.workspace = true
+
+[lints]
+workspace = true

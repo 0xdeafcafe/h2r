@@ -1,0 +1,120 @@
+//! How a picture lies on a model, over two invented squares: one of
+//! material 0 with all of its picture on it, one of material 1 beside it.
+
+use native_render::model::{Model, ModelDraw, ModelVertex};
+use scenario_edit::native_view::NativeModel;
+
+use super::*;
+use crate::app::model_view::{Orbit, Preset};
+
+/// Two squares facing +x, side by side, their corners their own.
+fn piece() -> Piece {
+    let mut vertices = Vec::new();
+    for middle in [-0.5f32, 0.5] {
+        for [y, z] in [[-0.5f32, -0.5f32], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] {
+            vertices.push(ModelVertex { position: [0.0, middle + y, z], uv: [y + 0.5, 0.5 - z], normal: [1.0, 0.0, 0.0], weights: [1.0, 0.0, 0.0, 0.0], ..ModelVertex::default() });
+        }
+    }
+    let draw = |material, first_index| ModelDraw { material, first_index, index_count: 6 };
+    let model = Model {
+        vertices,
+        indices: vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+        draws: vec![draw(0, 0), draw(1, 6)],
+        inverse_binds: vec![Matrix::IDENTITY],
+        ..Model::default()
+    };
+    Piece { model: NativeModel::of_model(TagId(1), model), mode: TagId(1), untextured: vec![0, 1], picked: Vec::new(), left_off: Vec::new(), skeleton: Vec::new(), node_names: Vec::new() }
+}
+
+fn skinned(piece: &Piece) -> Skinned {
+    let points: Vec<_> = piece.model.model.vertices.iter().map(|v| v.position).collect();
+    Skinned::of(points.clone(), points, triangles(piece))
+}
+
+#[test]
+fn a_material_has_its_own_faces_and_they_hang_together() {
+    let piece = piece();
+    assert_eq!(materials(&piece), [0, 1]);
+    let laid = Laid::new(&piece, 1, Tile::default(), [64, 64]);
+    assert_eq!((laid.faces(), laid.pieces()), (2, 1));
+    assert!(laid.has(2) && laid.has(3) && !laid.has(0), "a face goes by its number in the whole piece");
+    assert_eq!(laid.with(2, false), [2]);
+    assert_eq!(laid.with(2, true), [2, 3]);
+    assert_eq!(laid.round(2, false).len(), 3);
+    assert_eq!(laid.round(2, true).len(), 4, "the side between its two faces is inside the piece");
+    assert!(laid.round(0, true).is_empty());
+    assert_eq!(Laid::new(&piece, 7, Tile::default(), [64, 64]).faces(), 0);
+}
+
+#[test]
+fn a_press_on_the_picture_finds_the_face_there() {
+    let laid = Laid::new(&piece(), 0, Tile::default(), [64, 64]);
+    // The corner at y -0.5, z -0.5 is at the picture's bottom left.
+    let low = laid.next_at([48.0, 60.0], None).unwrap();
+    let high = laid.next_at([16.0, 4.0], None).unwrap();
+    assert_eq!((low, high), (0, 1));
+    assert_eq!(laid.next_at([48.0, 60.0], Some(low)), Some(low), "nothing else lies there");
+}
+
+#[test]
+fn a_picture_that_repeats_lies_as_often_as_its_material_says() {
+    let lane = |at, name| Lane { at, name };
+    let whole = [lane(0, "Across"), lane(1, "Down"), lane(2, "Shift across"), lane(3, "Shift down")];
+    let tile = Tile::of(&whole, [2.0, 4.0, 0.5, 0.0]).unwrap();
+    assert_eq!(tile, Tile { times: [2.0, 4.0], from: [0.5, 0.0] });
+    assert_eq!(tile.at([1.0, 0.5]), [2.5, 2.0]);
+    let two = [lane(0, "Across"), lane(1, "Down"), lane(2, "Across"), lane(3, "Down")];
+    assert_eq!(Tile::of(&two, [1.0; 4]), None, "one slot for two pictures is not read as either");
+    assert_eq!(Tile::of(&whole, [f32::NAN; 4]), None);
+    assert!(stand_in(r"shaders\default_bitmaps\bitmaps\gray_50_percent") && !stand_in(r"objects\a\bitmaps\b"));
+}
+
+#[test]
+fn a_face_is_found_on_the_model_and_has_a_line_round_it() {
+    let piece = piece();
+    let on = skinned(&piece);
+    let camera = Orbit::from(Preset::Front).camera(([-1.0; 3], [1.0; 3]), [200, 200]);
+    let (at, _) = project(&camera, 1.0, [0.0, 0.75, -0.25]).unwrap();
+    let (face, material, far) = on.at(&camera, 1.0, at).unwrap();
+    assert_eq!((face, material), (2, 1));
+    assert!(far > 0.0);
+    assert_eq!(on.at(&camera, 1.0, [0.0, 0.0]), None);
+
+    assert_eq!(on.rim(&[2]).len(), 3);
+    assert_eq!(on.rim(&[2, 3]).len(), 4);
+    // The two squares touch, with corners of their own.
+    assert_eq!(on.rim(&[0, 1, 2, 3]).len(), 6);
+    assert_eq!(on.seen(&on.rim(&[2, 3]), &camera, 1.0).len(), 4);
+    let (lo, hi) = on.bounds(&[2, 3]).unwrap();
+    assert!(lo[1] < 0.0 && hi[1] > 1.0, "with some room round it: {lo:?} {hi:?}");
+    assert_eq!(on.bounds(&[]), None);
+}
+
+#[test]
+fn the_squares_go_on_its_faces_alone() {
+    let piece = Arc::new(piece());
+    let posed = Posed {
+        nodes: vec![Matrix::IDENTITY],
+        parents: vec![-1],
+        things: Vec::new(),
+        bounds: ([-1.0; 3], [1.0; 3]),
+        sphere: ([0.0; 3], 1.0),
+        markers: Vec::new(),
+        entry: None,
+        frame: 0.0,
+        notes: Vec::new(),
+        piece: piece.clone(),
+    };
+    let laid = Arc::new(Laid::new(&piece, 0, Tile::default(), [2, 2]));
+    let squares = Arc::new(Picture { width: 1, height: 1, rgba: vec![200, 0, 0, 255] });
+    let camera = Orbit::from(Preset::Front).camera(posed.bounds, [100, 100]);
+    let canvas = Shown { laid, look: Look::Checker, squares }.draw(&posed, &camera, [100, 100]);
+    let colour = |p: [f32; 3]| {
+        let (at, _) = project(&camera, 1.0, p).unwrap();
+        let i = ((at[1] * 100.0) as usize * 100 + (at[0] * 100.0) as usize) * 4;
+        [canvas.rgba[i], canvas.rgba[i + 1], canvas.rgba[i + 2]]
+    };
+    let (ours, beside) = (colour([0.0, -0.5, 0.0]), colour([0.0, 0.5, 0.0]));
+    assert!(ours[0] > 60 && ours[1] == 0, "{ours:?}");
+    assert!(beside[0] == beside[1] && beside[0] > 20, "{beside:?}");
+}

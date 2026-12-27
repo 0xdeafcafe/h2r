@@ -293,11 +293,19 @@ fn priority(kind: &str) -> u8 {
     }
 }
 
+/// Where a row stands among rows of its kind: a tag by what it is
+/// ([`super::quick_open::standing`]), every other row the same.
+fn standing(row: &BarEntry) -> u8 {
+    let tag = row.id.strip_prefix("tag:").and_then(|rest| rest.split(':').nth(1));
+    tag.map_or(0, super::quick_open::standing)
+}
+
 fn rank(rows: &mut [(i32, BarEntry)]) {
     rows.sort_by(|(s, a), (t, b)| {
-        (Reverse(s), priority(a.kind), &a.label, &a.id).cmp(&(
+        (Reverse(s), priority(a.kind), standing(a), &a.label, &a.id).cmp(&(
             Reverse(t),
             priority(b.kind),
+            standing(b),
             &b.label,
             &b.id,
         ))
@@ -697,6 +705,31 @@ mod tests {
         assert_eq!(filtered[0].label, "blaster");
         assert!(filtered[0].detail.contains("example"));
         assert!(list("#group:weap in:other", &[], 1, &mut sources).is_empty());
+    }
+
+    /// Tags that the words find as well as each other come by what they
+    /// are: the vehicle before its model, its graph and its shaders.
+    #[test]
+    fn a_thing_comes_before_the_tags_it_is_made_of() {
+        let q = Query::parse("wart", false);
+        let tag = |group: &str, name: &str| {
+            let score = q.score(name, "", group, "").unwrap();
+            let id = format!("tag:some_level:{group}:objects\\{name}");
+            (score, BarEntry::new(id, "tag", name, "", BarTarget::Disabled))
+        };
+        let mut ranked = vec![
+            tag("bitm", "wart"),
+            tag("bitm", "wart_glass"),
+            tag("jmad", "warthog"),
+            tag("hlmt", "warthog"),
+            tag("scen", "warthog"),
+            tag("vehi", "warthog"),
+            tag("weap", "stalwart"),
+        ];
+        rank(&mut ranked);
+        let order: Vec<_> = ranked.iter().map(|(_, row)| row.id.split(':').nth(2).unwrap()).collect();
+        // The whole name is still first, and part of a name last.
+        assert_eq!(order, ["bitm", "vehi", "scen", "hlmt", "bitm", "jmad", "weap"]);
     }
 
     #[test]

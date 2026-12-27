@@ -34,6 +34,7 @@ mod inspect;
 mod layout;
 mod mesh_ask;
 mod playlist_table;
+mod string_ids;
 mod games_page;
 mod imports_page;
 mod tool_pages;
@@ -54,7 +55,6 @@ pub mod file_dialog;
 mod dialog_sync;
 mod text;
 mod font_edit;
-mod films;
 pub(crate) mod reference;
 mod toolbar;
 mod viewport_menus;
@@ -74,14 +74,12 @@ mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
-pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod pending_edits;
 mod play;
 mod play_setup;
-#[cfg(test)]
-pub(crate) use play::vr_shots;
+
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
@@ -205,6 +203,9 @@ pub struct Studio {
     native_entries: Vec<native_menu::Entry>,
     fonts: Fonts,
     pub viewport: ViewportView,
+    /// The pointer is over the World's picture, whether or not there is one
+    /// to draw.
+    over_level: bool,
     show_open_package: bool,
     palette: palette::PaletteUi,
     /// A shell.panel destination: the window to focus, with the frames
@@ -247,8 +248,6 @@ pub struct Studio {
     text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
-    /// Films & Screenshots' pictures and the viewer's drag (`ui::films`).
-    films: films::FilmsUi,
     pub hud: hud::HudUi,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
@@ -285,6 +284,8 @@ pub struct Studio {
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     pub(crate) workspace: workspace::WorkspaceUi,
+    /// The names of the level, and what uses each (`ui::string_ids`).
+    string_ids: string_ids::StringIds,
     /// The frame round the screens, and the screens (`ui::screens`).
     shell: shell::Shell,
     /// The rows over and under them (`shell::chrome`, `shell::foot`).
@@ -410,6 +411,7 @@ impl Studio {
             native_entries: Vec::new(),
             fonts,
             viewport: ViewportView::new(),
+            over_level: false,
             show_open_package: false,
             palette: Default::default(),
             want_panel: None,
@@ -421,6 +423,7 @@ impl Studio {
             volume_shown: [None, None],
             placement_shown: [None, None],
             outline: Default::default(),
+            string_ids: Default::default(),
             outline_details: false,
             blockout_shown: [None, None],
             dialogs: true,
@@ -433,7 +436,6 @@ impl Studio {
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
-            films: films::FilmsUi::default(),
             hud: hud::HudUi::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
@@ -560,6 +562,27 @@ impl Studio {
         }
     }
 
+    /// The frame just laid out is to be drawn into a picture that can be
+    /// read, and handed to [`Self::read_picture`]: the eyedropper reads the
+    /// window (`kit::colour::dropper`).
+    pub fn wants_picture(&self) -> bool {
+        kit::colour::dropper::wants()
+    }
+
+    /// The picture [`Self::wants_picture`] asked for, as red, green, blue
+    /// and alpha bytes, or why there is none.
+    pub fn read_picture(&self, read: Result<(Vec<u8>, [u32; 2]), String>) {
+        match read {
+            Ok((rgba, size)) => kit::colour::dropper::give(rgba, size),
+            Err(why) => kit::colour::dropper::give_up(&why),
+        }
+    }
+
+    /// The frame loop reads the window back when it is asked to.
+    pub fn can_read_picture(&self) {
+        kit::colour::dropper::can_read();
+    }
+
     /// Build one frame of UI and run the actions it produced.
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         use crate::perf::span;
@@ -642,6 +665,10 @@ impl Studio {
         if let Some(text) = app.take_clipboard_text() {
             interact::set_system_text(ui, &text);
         }
+        if let Some(words) = kit::colour::dropper::said() {
+            app.info(words);
+        }
+        crate::app::colours::serve(app);
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
@@ -826,6 +853,12 @@ impl Studio {
         if screens::package::has_keys(app) {
             return Context::Package;
         }
+        if let Some(context) = screens::captures::context(app) {
+            return context;
+        }
+        if let Some(context) = screens::changes::context(app) {
+            return context;
+        }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;
         }
@@ -869,6 +902,12 @@ impl Studio {
         use crate::app::interact::{ClipAction, PasteTo, Source};
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
+        // The picture and the Sky pane alike.
+        if matches!(context, Context::Scene | Context::Viewport)
+            && let Some(sky) = app.sky_key(command, || interact::system_text(ui))
+        {
+            return Some(Action::Sky(sky));
+        }
         match context {
             Context::TagData => interact::tag_clip(ui, app, command),
             Context::Scene | Context::Viewport | Context::Outliner
@@ -921,6 +960,10 @@ impl Studio {
             app.frame.placement_keys = false;
             return;
         }
+        if kit::colour::dropper::key(ui) {
+            kit::colour::dropper::start();
+            return;
+        }
         // A tool's key held for long only lent the tool.
         if let Some(key) = app.world_tool_pressed().and_then(WorldTool::key).and_then(interact::key_of)
             && !ui.is_key_down(key)
@@ -968,6 +1011,7 @@ impl Studio {
                 && !ui.io().want_text_input()
                 && !self.console.keyboard_active()
                 && context != Context::Viewport
+                && !(self.over_level && app.front_page() == crate::app::shell::Page::World)
                 && self.shell.step_out()
             {
                 return;
@@ -1812,6 +1856,7 @@ impl Studio {
     /// "Who draws"); with neither, how the launch stands or why there is no
     /// picture (`PlayUi::overlay`).
     pub(super) fn draw_world_picture(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, shown: WorldPicture, actions: &mut Vec<Action>) {
+        self.over_level = ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS);
         let play = &mut self.play;
         play.size_world(ui, app);
         let cancel = !self.popup_was_open
@@ -1985,6 +2030,7 @@ impl Studio {
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         mesh_ask::draw(ui, app);
         playlist_table::draw(ui, app);
+        string_ids::draw(ui, app, &mut self.string_ids, actions);
         // Unsaved changes. Its Save can ask about the playlists first.
         if app.pending().is_some()
             && app.edits.picker.is_none()
@@ -2010,6 +2056,7 @@ impl Studio {
                 Some(
                     Action::SelectMap(_)
                     | Action::OpenMapPack(_)
+                    | Action::OpenOwnShape
                     | Action::SelectHalo1Map(_)
                     | Action::SelectEvolvedMap { .. }
                     | Action::OpenAsset { .. }

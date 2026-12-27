@@ -689,6 +689,7 @@ fn open_link(app: &mut App, screen: &str) {
 /// another, or asking for a folder, gives the tab back to all of them.
 #[test]
 fn a_link_keeps_the_state_picked_and_gives_way_to_another_pick() {
+    use crate::app::ui_screens::{Browse, Root};
     let t = Temp::new("leave-screen");
     let mut app = app(&t);
     let states = app.ui_screens.states().0;
@@ -703,7 +704,7 @@ fn a_link_keeps_the_state_picked_and_gives_way_to_another_pick() {
     show(&mut app, "account");
     assert!(app.frame.chain.current().is_none());
     open_link(&mut app, "account");
-    app.dispatch(Action::UiBrowse(Some(super::Browse::root(super::Root::Ours))));
+    app.dispatch(Action::UiBrowse(Some(Browse::root(Root::Ours))));
     assert!(app.frame.chain.current().is_none());
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Ui));
 }

@@ -37,6 +37,7 @@ mod layout;
 mod assets;
 mod bitmaps;
 mod card;
+mod change_page;
 mod change_rows;
 pub(crate) mod blockout;
 mod blockout_doc;
@@ -57,6 +58,7 @@ mod stage;
 mod stage_act;
 pub(crate) mod stage_checks;
 mod collision;
+mod colour_sets;
 mod colours;
 pub(crate) mod command;
 mod campaign_evolved_scan;
@@ -119,10 +121,16 @@ mod profiler;
 mod environment;
 mod sky;
 mod path;
+mod other_games;
+mod level_picture;
 mod palettes;
 mod place;
 mod level_sky;
+mod fog;
 mod level_water;
+mod skybox;
+mod skybox_list;
+mod skybox_place;
 mod terrain;
 mod water;
 mod inspect;
@@ -130,7 +138,14 @@ mod world_pick;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
 mod model_damage;
+mod model_bumps;
+mod model_file;
+#[cfg(test)]
+mod model_file_tests;
 mod model_looks;
+mod model_start;
+mod model_bench;
+mod model_wrap;
 mod try_it;
 pub(crate) mod models;
 mod names;
@@ -146,6 +161,7 @@ mod siege;
 mod nav_mesh;
 pub(crate) mod game_link;
 mod vr_bench;
+pub(crate) mod vr_desk;
 mod vr_editor;
 mod params;
 mod perf;
@@ -205,7 +221,7 @@ mod ui_setting;
 mod ui_screens;
 mod menu;
 mod view;
-pub(crate) use view::preview_picture;
+pub(crate) use view::{preview_picture, still};
 mod voice;
 mod voice_clone;
 #[cfg(test)]
@@ -664,7 +680,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHANGE_ROWS,
-        "A local package's rows as the Changes page's Now tab lists them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
+        "A local package's rows, as the Changes page has them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
         r#"{"package?":"string"}"#,
         r#"{"package":"string","name":"string","tags":"[{tag,name,on,rows:[{row,what,reach,on}]}]","items":"[{row,kind,name,maps}]"}"#,
         r#"{"package":"scratch"}"#,
@@ -675,6 +691,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"from":"string","to?":"string","new_name?":"string","rows":"[string]"}"#,
         r#"{"from":"string","to":"string","rows":"integer","patches":"[string]","left":"[{row,why}]"}"#,
         r#"{"from":"scratch","to":"br","rows":["p-0001"]}"#,
+    ),
+    def(
+        m::CHANGE_PAGE,
+        "What the Changes page shows and has picked, after setting what is given: the `package` shown, its `view`, the words it is narrowed to (`find`), whose changes its history lists (`by`), the rows picked (`pick`, their `row` ids) and the entry of the history that is open (`entry`, \"\" for none; it shows the history). Each row says what it `sets` (the field in `words` and its `path`, the `game`'s value and the `package`'s), which other packages set the same field and whose value `wins`, the levels that skip it with why, and whether it `waits` for a reload. `saves_here`: new saves go to this package",
+        r#"{"package?":"string","view?":"changes|history|levels","find?":"string","by?":"anyone|you|agents","pick?":"[string]","entry?":"string"}"#,
+        r#"{"package":"string","name":"string","saves_here":"boolean","unsaved":"integer","view":"string","find":"string","by":"string","picked":"[string]","entry":"string|null","count":"integer","tags":"[{tag,name,rows:[{row,on,levels,sets:[{words,path,game,package}],over:[{field,package,wins}],skipped:[{level,why}],waits}]}]","items":"[{row,kind,name}]","entries":"[{id,name,by,at,levels}]","error":"string|null"}"#,
+        r#"{"package":"scratch","view":"changes","pick":["p-0001"]}"#,
+    ),
+    def(
+        m::CHANGE_DISC,
+        "A package against the disc (`package`, else the package new changes join), for every level it reaches or for one `level`: the tag fields that end up other than the disc's, with both values, the other changes that reach the level, and the changes the level skips with why. `row` is the change (`change.rows`). `tree` says whether the tag tree was read: without it only the open level and those the changes name are known, and no value was checked. `off` counts the changes that are turned off",
+        r#"{"package?":"string","level?":"string"}"#,
+        r#"{"package":"string","tree":"boolean","off":"integer","errors":"[string]","levels":"[{level,fields:[{row,tag,name,path,disc,package}],others:[{row,name,what}],skipped:[{row,name,what,why}]}]"}"#,
+        r#"{"package":"scratch"}"#,
     ),
     def(
         m::PACKAGE_IMPORT_CHECK,
@@ -1309,9 +1339,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::UI_RENDER,
-        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits",
-        r#"{"out?":"string","before?":"boolean"}"#,
-        r#"{"path":"string","width":"integer","height":"integer","findings":"integer"}"#,
+        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits. `shapes` draws it at 4:3, 16:9 and 21:9 side by side",
+        r#"{"out?":"string","before?":"boolean","shapes?":"boolean"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","findings":"integer","cells?":"[{window,mode,at:[x,y],size:[w,h],frame:[left,top,right,bottom]}]"}"#,
         r#"{"out":"$OUT/screen.png"}"#,
     ),
     def(
@@ -1362,6 +1392,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"lit?":"boolean","mode?":"game|flat|lightmap|lightmap_density|collision"}"#,
         r#"{"lit":"boolean","mode":"string","modes":"[string]","debug_modes":"[string]"}"#,
         r#"{"lit":false}"#,
+    ),
+    def(
+        m::VIEW_OBJECT_LIGHT,
+        "What the pictures of an object are lit by (the Model, Material, Clip and Preview panes, and the card over a tag): the floor of a spot on the open level, by the map's own light rules, or Daylight. With no name it reads; a name of lights picks one, null goes back to the level's first start (Daylight with no level). The level is read on the first ask: waiting says so, and lights has Daylight alone until it is in. page, base and way are the lightmap and base map of the floor and where its light is from",
+        r#"{"name?":"string (of lights, any case)|null"}"#,
+        r#"{"light":"string (the one they are in)","lights":"[{name, kind: daylight|start|camera|world|saved, page, base, way}]","waiting":"string|null (why the level gives none)"}"#,
+        r#"{"name":"Daylight"}"#,
     ),
     def(
         m::VIEW_SNAPSHOT,
@@ -1570,6 +1607,7 @@ impl Api {
         seams::register(&mut api);
         api.register(Box::new(physics_lab::PhysicsLabApi));
         api.register(Box::new(profiler::ProfilerApi));
+        api.register(Box::new(vr_desk::VrApi));
         api.builtin_count = api.providers.len();
         api
     }
@@ -1689,6 +1727,7 @@ impl Api {
             | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS)
             && !method.starts_with("session.")
             && !profiler::reads(method)
+            && !vr_desk::reads(method)
         {
             app.packages_changed();
         }
@@ -1853,6 +1892,7 @@ impl Api {
             m::VIEW_LAYERS => view::layers(app, p),
             m::VIEW_STATS => view::stats(app, p),
             m::VIEW_LIGHTING => view::lighting(app, p),
+            m::VIEW_OBJECT_LIGHT => view::object_light(app, p),
             m::VIEW_PICK => view::pick(app, p),
             m::VIEW_SNAPSHOT => {
                 let gpu = self

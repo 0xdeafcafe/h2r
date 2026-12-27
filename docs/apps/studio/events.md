@@ -46,6 +46,9 @@ rule that must hold: the list and the script never say two things.
 - A new row is filled in with what the level has (`make::trigger`,
   `condition`, `action`). A kind the level has nothing for says what is
   missing.
+- A list of names, and the name a new row starts with, has the things
+  somebody named first and the netgame flags' labels after them
+  (`EventsNow::names`).
 
 ### From the level
 
@@ -178,6 +181,8 @@ A `value` is `rules::events::Event` as JSON:
 
 - One script is open at a time, so a level's events are those of the script
   that is open, and opening another level keeps the script.
+- In a browser no event is tried, and no cinematic of the level is offered: the
+  page has no game and does not read the level's scripts.
 - A squad of the level's own comes out where the level has it. Only the
   Firefight kit's sixteen, `ff_slot_00` to `ff_slot_15`, are put at a place
   or come by drop ship.

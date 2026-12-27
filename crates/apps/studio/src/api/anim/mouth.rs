@@ -17,8 +17,8 @@ use super::{MethodDef, P, Reply, anim_tag, def, err, failed};
 use crate::App;
 use crate::app::anim::{ShapeFrom, shape_action};
 use crate::app::assets::CopyRefusal;
-use crate::app::audition::SoundError;
-use crate::app::lipsync::{TOLERANCE, read_wave, wave_of};
+use crate::app::audition::{SoundError, wave_of};
+use crate::app::lipsync::{TOLERANCE, read_wave};
 use crate::app::sound_edit::{self as files, Opened};
 
 pub(super) const SHAPES: MethodDef = def(
@@ -274,7 +274,7 @@ pub(super) fn keys(app: &mut App, p: &P) -> Reply {
                             jaw
                         }
                     };
-                    let ticks = voiced(app, id, range, permutation)?.len();
+                    let ticks = app.sound_mouth_ticks(id, range, permutation).map_err(sound_failed)?;
                     let curve = mouth.bytes(ticks, &jaw);
                     let wrote = app.sound_mouth_write(id, range, permutation, &curve);
                     wrote.map_err(sound_failed)?.changed > 0
@@ -320,19 +320,6 @@ pub(super) fn keys(app: &mut App, p: &P) -> Reply {
             }))
         }
     }
-}
-
-fn voiced(
-    app: &mut App,
-    id: TagId,
-    range: usize,
-    permutation: usize,
-) -> Result<std::sync::Arc<[u8]>, agent_proto::RpcError> {
-    let curve = app
-        .sound_mouth(id, range, permutation)
-        .map_err(sound_failed)?;
-    let none = "this permutation is unvoiced: it has no mouth curve";
-    curve.ok_or_else(|| err(code::REFUSED, none))
 }
 
 pub(super) fn clip(app: &mut App, p: &P) -> Reply {

@@ -446,6 +446,11 @@ impl App {
         Ok(kin)
     }
 
+    /// Why the bones of the render model `mode` cannot be moved.
+    pub(crate) fn bones_fixed(&self, mode: TagId) -> Option<String> {
+        self.rest_bones(mode).and_then(|rest| self.bone_kin(mode, rest.len())).err()
+    }
+
     fn bone_link(&mut self, tag: TagId, bone: usize, field: &str, to: Option<usize>) -> Result<(), String> {
         let to = to.map_or(-1, |n| n as i64);
         self.rig_field(tag, &format!("nodes[{bone}].{field}"), &json!(to))

@@ -133,6 +133,26 @@ fn a_cut_leaves_a_gap_or_closes_it() {
 }
 
 #[test]
+fn what_is_marked_goes_with_the_only_track_that_has_a_sound() {
+    let (mut p, tracks, _) = setup();
+    p.loop_points = Some(Loop { from: 160, to: 190 });
+    let sel = select(&tracks[..1], 120, 150);
+    // The other track stays where it is, and the mark with it.
+    let mut q = p.clone();
+    q.cut(&sel, Ripple::Tracks).unwrap();
+    assert_eq!(q.loop_points, Some(Loop { from: 160, to: 190 }));
+    p.track_mut(tracks[1]).unwrap().clips.clear();
+    let mut q = p.clone();
+    let taken = q.cut(&sel, Ripple::Tracks).unwrap();
+    assert_eq!(q.loop_points, Some(Loop { from: 130, to: 160 }));
+    q.paste(&taken, 120, Some(tracks[0]), Ripple::Tracks)
+        .unwrap();
+    assert_eq!(q.loop_points, p.loop_points);
+    p.cut(&sel, Ripple::Off).unwrap();
+    assert_eq!(p.loop_points, Some(Loop { from: 160, to: 190 }));
+}
+
+#[test]
 fn a_copy_changes_nothing() {
     let (p, tracks, _) = setup();
     let before = p.clone();

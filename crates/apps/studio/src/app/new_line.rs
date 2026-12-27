@@ -974,8 +974,9 @@ impl App {
         }
         // The lips are read before anything is written.
         let bytes = std::fs::read(&said.file).map_err(|e| format!("{}: {e}", said.file.display()))?;
-        let mouth = becomes.mouth(&bytes)?;
+        let mouth = becomes.mouth(&bytes, &take.text)?;
         let maker = self.voice_maker(engine_of(&character)).name();
+        self.mouths_leave(&target, &tag)?;
         let path = self.save_voice_item(&target, &said.file, "", Some(&tag))?;
         let half = |what: &str, e: String| format!("the sound was kept ({}) but {what}: {e}", path.display());
         let entry = json!({
@@ -987,8 +988,9 @@ impl App {
             "made": {"by": maker, "voice": character},
         });
         self.record_subtitle(&target, &tag, entry).map_err(|e| half("its subtitle was not recorded", e))?;
-        self.keep_settings(&target, &path, &becomes, replace, mouth)
-            .map_err(|e| half("its kind and lip movement were not", e))?;
+        let settings = |old: &::sound_edit::SoundDoc| becomes.settings(old, replace, mouth.clone(), subtitle.clone());
+        self.keep_settings(&target, &path, settings)
+            .map_err(|e| half("its kind, lip movement and words on the screen were not", e))?;
         let kept_in = super::voice_made::KeptIn { package: target.clone(), tag: tag.clone() };
         self.made_kept(&character, &said.file, kept_in).map_err(|e| half("the voice's list was not written", e))?;
         let kept = Kept {
@@ -1010,9 +1012,7 @@ impl App {
         &self,
         package: &str,
         file: &std::path::Path,
-        becomes: &Becomes,
-        replace: bool,
-        mouth: ::sound_edit::Mouth,
+        settings: impl Fn(&::sound_edit::SoundDoc) -> ::sound_edit::SoundDoc,
     ) -> Result<(), String> {
         use super::assets::CopyRefusal::{self, Failed, Params, Refused};
         let why = |e: CopyRefusal| match e {
@@ -1022,7 +1022,7 @@ impl App {
         let dir = super::sound_import::package_dir(&data, package).map_err(why)?;
         let source = voice_takes::inside(&dir, file)?;
         let mut open = super::sound_edit::open(&data, package, &source).map_err(why)?;
-        open.doc = becomes.settings(&open.doc, replace, mouth);
+        open.doc = settings(&open.doc);
         open.save().map_err(why)
     }
 

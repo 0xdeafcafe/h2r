@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use ::sound_edit::mouth::{self, Options as MouthOptions};
-use ::sound_edit::{Mouth, SoundDoc, Wave, lipsync};
+use ::sound_edit::{Mouth, SoundDoc, Wave, lipsync, words};
 
 use super::App;
 use super::announcer::{Ask, SayParams};
@@ -52,18 +52,21 @@ impl Default for How {
 /// The lip movement a kept line gets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lips {
-    /// Heard from the take.
+    /// The shapes its words need, where they are said.
     #[default]
+    FromWords,
+    /// Heard from the take: as far open as it is loud.
     FromSound,
     /// The mouth stays shut.
     Shut,
 }
 
 impl Lips {
-    pub const ALL: [Lips; 2] = [Lips::FromSound, Lips::Shut];
+    pub const ALL: [Lips; 3] = [Lips::FromWords, Lips::FromSound, Lips::Shut];
 
     pub fn id(self) -> &'static str {
         match self {
+            Lips::FromWords => "words",
             Lips::FromSound => "sound",
             Lips::Shut => "shut",
         }
@@ -71,6 +74,7 @@ impl Lips {
 
     pub fn words(self) -> &'static str {
         match self {
+            Lips::FromWords => "From the words",
             Lips::FromSound => "From the sound",
             Lips::Shut => "Mouth stays shut",
         }
@@ -121,24 +125,35 @@ impl Becomes {
     }
 
     /// The settings the kept sound gets beside its WAV, over what it has.
-    /// The edits of the WAV before it are not the new one's.
-    pub(super) fn settings(&self, old: &SoundDoc, replace: bool, mouth: Mouth) -> SoundDoc {
+    /// The edits of the WAV before it are not the new one's, and neither are
+    /// its words: `subtitle` is what the game shows, if anything.
+    pub(super) fn settings(&self, old: &SoundDoc, replace: bool, mouth: Mouth, subtitle: Option<String>) -> SoundDoc {
         SoundDoc {
             class: (!replace).then(|| self.class.clone().unwrap_or_else(|| SPOKEN.to_owned())),
             replace,
             edits: Vec::new(),
             mouth,
+            subtitle,
             ..old.clone()
         }
     }
 
-    /// The mouth of the take in `wav`.
-    pub(super) fn mouth(&self, wav: &[u8]) -> Result<Mouth, String> {
+    /// The mouth of the take in `wav`, which says `text`.
+    pub(super) fn mouth(&self, wav: &[u8], text: &str) -> Result<Mouth, String> {
+        let read = || {
+            let wave = Wave::from_wav(wav).map_err(|e| format!("lip movement: {e}"))?;
+            let ticks = lipsync::ticks(wave.frames(), wave.rate);
+            Ok::<_, String>((wave, ticks))
+        };
         match self.lips {
             Lips::Shut => Ok(Mouth::Keys(Default::default())),
+            Lips::FromWords => {
+                let (wave, ticks) = read()?;
+                let keys = words::mouth(&wave, ticks, text);
+                keys.map(Mouth::Keys).map_err(|e| format!("lip movement: {e}. Set Lips to From the sound to keep the line without them"))
+            }
             Lips::FromSound => {
-                let wave = Wave::from_wav(wav).map_err(|e| format!("lip movement: {e}"))?;
-                let ticks = lipsync::ticks(wave.frames(), wave.rate);
+                let (wave, ticks) = read()?;
                 let heard = mouth::hear(&wave, ticks, &MouthOptions::default()).map_err(|e| format!("lip movement: {e}"))?;
                 Ok(Mouth::Keys(heard.keys))
             }
@@ -583,13 +598,15 @@ mod tests {
     #[test]
     fn a_line_in_place_of_another_keeps_that_ones_class() {
         let becomes = Becomes { class: Some("cinematic_dialog".into()), ..Becomes::default() };
-        let old = SoundDoc { distance: Some([1.0, 9.0]), ..SoundDoc::default() };
-        let new = becomes.settings(&old, false, Mouth::default());
+        let old = SoundDoc { distance: Some([1.0, 9.0]), subtitle: Some("Wait.".into()), ..SoundDoc::default() };
+        let new = becomes.settings(&old, false, Mouth::default(), Some("Hold on.".into()));
         assert_eq!(new.class.as_deref(), Some("cinematic_dialog"));
         assert_eq!(new.distance, Some([1.0, 9.0]), "what else it was set to stays");
-        let instead = becomes.settings(&old, true, Mouth::default());
+        assert_eq!(new.subtitle.as_deref(), Some("Hold on."));
+        let instead = becomes.settings(&old, true, Mouth::default(), None);
         assert!(instead.replace && instead.class.is_none());
-        assert_eq!(Becomes::default().settings(&old, false, Mouth::default()).class.as_deref(), Some(SPOKEN));
+        assert_eq!(instead.subtitle, None, "the words before were the old line's");
+        assert_eq!(Becomes::default().settings(&old, false, Mouth::default(), None).class.as_deref(), Some(SPOKEN));
     }
 
     #[test]

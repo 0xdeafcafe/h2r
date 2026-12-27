@@ -9,6 +9,7 @@ use map::TagId;
 
 use super::super::model::parts::tools;
 use super::{tag, toggle};
+use crate::app::links::voice_of;
 use crate::app::lips::{Line, Showing};
 use crate::app::{Action, App, NavAction};
 use crate::ui::kit::button::Tool;
@@ -101,10 +102,10 @@ impl Lines {
         self.rows.as_ref().map_or(&[], |r| &r.1)
     }
 
-    /// `s` is none while the sound in front has no mouth.
+    /// `s` is none while the sound in front can have no mouth.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, front: Option<TagId>, s: Option<&Showing>) {
         let (ui, room) = (cx.ui, cx.room);
-        tools(ui, || self.tools(cx, s));
+        tools(ui, || self.tools(cx, front, s));
         search(ui, "lines-find", Tip::new("Search the lines", "Shows only the lines with this in their name, in who says them or in what is said"), "Search lines or words", &mut self.typed, room[0]);
         let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
         let lines = match cx.app.lips_lines() {
@@ -168,11 +169,16 @@ impl Lines {
         }
     }
 
-    fn tools(&mut self, cx: &mut Cx<'_, '_>, s: Option<&Showing>) {
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, front: Option<TagId>, s: Option<&Showing>) {
         let ui = cx.ui;
         let app = &mut *cx.app;
-        if Tool::new("lines-new", Icon::Add, "New line", "Goes to New line under this sound's wave, where a voice says what you write").show(ui) {
-            tag::show(app, "primary");
+        let beside = front.and_then(|id| app.shown_tags().tag(id)).map(|t| t.name.clone());
+        let none = beside.as_deref().is_none_or(|t| voice_of(t).is_none()).then_some("No voice here says this sound");
+        if Tool::new("lines-new", Icon::Add, "New line", "Starts a line beside this one on the Voice screen, where a voice says what you write").off(none).show(ui)
+            && let Some(tag) = beside
+            && let Err(why) = app.new_line_beside(&tag)
+        {
+            app.error(why.readable());
         }
         bar::next(ui);
         let off = match s {

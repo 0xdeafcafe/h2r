@@ -8,8 +8,8 @@ pub(crate) mod bar;
 pub(crate) mod button;
 pub(crate) mod card;
 pub(crate) mod chart;
-#[cfg(feature = "native")]
 pub(crate) mod code;
+pub(crate) mod colour;
 pub(crate) mod curve;
 pub(crate) mod day;
 pub(crate) mod drag;
@@ -22,6 +22,7 @@ pub(crate) mod flat;
 pub(crate) mod form;
 pub(crate) mod graph;
 pub(crate) mod grid;
+pub(crate) mod haze;
 pub(crate) mod hex;
 pub(crate) mod icon;
 mod icon_art;
@@ -30,21 +31,29 @@ pub(crate) mod lines;
 pub(crate) mod list;
 pub(crate) mod marks;
 pub(crate) mod menu;
+pub(crate) mod pad;
+pub(crate) mod pads;
 pub(crate) mod page;
 pub(crate) mod pane;
+pub(crate) mod piece;
 pub(crate) mod plot;
 #[cfg(test)]
 mod raw;
 pub(crate) mod row;
 pub(crate) mod splash;
+pub(crate) mod split;
 pub(crate) mod stage;
 pub(crate) mod start;
+pub(crate) mod steer;
+pub(crate) mod string_id;
 pub(crate) mod tabs;
 pub(crate) mod tile;
 pub(crate) mod tips;
 pub(crate) mod tokens;
 pub(crate) mod timeline;
 pub(crate) mod touch;
+#[cfg(feature = "native")]
+pub(crate) mod unwrap;
 pub(crate) mod words;
 
 use dear_imgui_rs::Ui;
@@ -52,10 +61,12 @@ use dear_imgui_rs::Ui;
 /// Before the window's first part draws.
 pub(crate) fn begin_frame(ui: &Ui) {
     keys::begin(ui);
+    colour::begin(ui);
 }
 
 /// After its last: what floats over every window.
 pub(crate) fn end_frame(ui: &Ui) {
+    colour::end(ui);
     drag::draw(ui);
     tips::draw(ui);
     keys::draw(ui);

@@ -127,6 +127,8 @@ pub struct LibraryUi {
     selected: Option<String>,
     /// The tag in front of the chain last frame; a change selects it.
     front_seen: Option<String>,
+    /// What was selected in the level when the list was last drawn.
+    placed_seen: Vec<(scenario_edit::BlockKind, usize)>,
     /// A tag to scroll to once.
     reveal: Option<String>,
     /// The result cursor was last moved by the keyboard, so its row has the
@@ -415,6 +417,26 @@ impl LibraryUi {
         }
     }
 
+    /// Something else is selected in the level: open the folders of its
+    /// tag and mark it, where the list is of the level's tags.
+    fn follow_placed(&mut self, app: &App) {
+        let now = app.session.selection();
+        if now == self.placed_seen {
+            return;
+        }
+        let of = now.last().and_then(|&(kind, n)| {
+            let placed = app.session.scenario()?.object_tag(kind, n).filter(|r| !r.is_none())?;
+            app.tags.tag(placed.id)
+        });
+        if let Some(tag) = of {
+            let address = address_of(tag);
+            self.folds.reveal(tag_tree::folders_of(&tag.name));
+            self.reveal = Some(address.clone());
+            self.selected = Some(address);
+        }
+        self.placed_seen = now;
+    }
+
     /// Select a tag and open its folders: what a hop to it does.
     pub fn select(&mut self, a: &Address) {
         let address = a.to_string();
@@ -677,6 +699,9 @@ fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, at: [f32; 2]) {
 /// click or Return keeps its tab.
 fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions: &mut Vec<Action>) {
     st.follow(app);
+    if scope == LibraryScope::Scenario {
+        st.follow_placed(app);
+    }
     if std::mem::take(&mut app.frame.tags_show_all) {
         st.show_all(app);
     }

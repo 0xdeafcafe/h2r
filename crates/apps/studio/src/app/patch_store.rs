@@ -23,23 +23,8 @@ use super::graph::Address;
 use super::package_doc;
 use crate::App;
 
-/// The package edits go to when none is chosen.
-pub const SCRATCH: &str = "scratch";
-
-/// What a page calls [`SCRATCH`]: **Unsorted**, the package a save joins
-/// when no package is chosen. What is in it is saved and applied to builds;
-/// it cannot be released or exported until its changes are moved into a
-/// package (docs/apps/studio/frame.md, "Saves to").
-pub const SCRATCH_LABEL: &str = "Unsorted";
-
-/// Why Unsorted cannot be exported or released.
-pub const UNSORTED_OFF: &str = "Move these into a package first: Unsorted cannot be released";
-
-/// What a page calls package `id`: [`SCRATCH_LABEL`] for scratch, else
-/// the id.
-pub fn package_label(id: &str) -> &str {
-    if id == SCRATCH { SCRATCH_LABEL } else { id }
-}
+mod unsorted;
+pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
 
 /// What the app keeps of the patch layer.
 #[derive(Default)]
@@ -550,7 +535,7 @@ impl App {
     }
 
     /// Package `pkg`'s patches as [`Self::patch_view`] reads them, for the
-    /// Changes page's package list (`ui/changes_page.rs`): read again only
+    /// Changes page's package list (`ui/screens/changes`): read again only
     /// when a package was written since or another package is asked for.
     pub fn patch_view_of(&mut self, pkg: &str) -> PatchView {
         let pkg = pkg.to_owned();
@@ -650,7 +635,6 @@ pub(super) fn tag_words(tag: &str) -> (Option<map::FourCC>, String) {
 /// first line of several with how many more.
 pub(super) fn what_words(p: &Patch) -> String {
     use super::field_addr::FieldPath;
-    use ::workspace::Op;
     let more = |n: usize| if n > 1 { format!(" and {} more", n - 1) } else { String::new() };
     if let Some(line) = p.set.first() {
         let field = FieldPath::new(line.path.as_str()).words();
@@ -662,22 +646,13 @@ pub(super) fn what_words(p: &Patch) -> String {
         return format!("{field}: {change}{}", more(p.set.len()));
     }
     if let Some(line) = p.block.first() {
-        let list = FieldPath::new(line.path.as_str()).words();
-        let what = match (line.op, line.index) {
-            (Op::Add, _) => format!("{list}: an element added"),
-            (Op::Remove, Some(i)) => format!("{list}: element {i} removed"),
-            (Op::Remove, None) => format!("{list}: an element removed"),
-            (Op::Move, Some(i)) => match line.to {
-                Some(to) => format!("{list}: element {i} moved to {to}"),
-                None => format!("{list}: element {i} moved"),
-            },
-            (Op::Move, None) => format!("{list}: an element moved"),
-        };
-        return format!("{what}{}", more(p.block.len()));
+        let (list, what) = block_words(line);
+        return format!("{list}: {what}{}", more(p.block.len()));
     }
     if let Some(raw) = &p.raw {
         let file = raw.source.rsplit(['/', '\\']).next().unwrap_or(&raw.source);
         return match raw.image {
+            _ if file.ends_with(::sound_edit::mouths::EXTENSION) => "Given a mouth".to_owned(),
             Some(i) => format!("Image {i} replaced by {file}"),
             None => format!("Replaced by {file}"),
         };
@@ -692,6 +667,21 @@ pub(super) fn what_words(p: &Patch) -> String {
         return format!("Taken from {}", take.from);
     }
     String::new()
+}
+
+/// A line that adds, takes out or moves an element: the list, and what is
+/// done to it.
+pub(super) fn block_words(line: &::workspace::BlockLine) -> (String, String) {
+    use ::workspace::Op;
+    let what = match (line.op, line.index, line.to) {
+        (Op::Add, ..) => "an element added".to_owned(),
+        (Op::Remove, Some(i), _) => format!("element {i} removed"),
+        (Op::Remove, None, _) => "an element removed".to_owned(),
+        (Op::Move, Some(i), Some(to)) => format!("element {i} moved to {to}"),
+        (Op::Move, Some(i), None) => format!("element {i} moved"),
+        (Op::Move, None, _) => "an element moved".to_owned(),
+    };
+    (super::field_addr::FieldPath::new(line.path.as_str()).words(), what)
 }
 
 /// A patch's value in words: a number or word as it is, a list in

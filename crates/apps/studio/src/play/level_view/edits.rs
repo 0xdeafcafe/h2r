@@ -2,7 +2,7 @@
 //! (docs/apps/studio/level-view.md, "Edits").
 //!
 //! ```text
-//!  a paint stroke ──────────────────────> level.image, at once
+//!  a paint stroke, a recoloured picture ─> level.image, at once
 //!  tag, geometry, bitmap ─> settled? ─> the edited copy, written on a thread
 //!                                            └─> level.open {keep}
 //! ```
@@ -13,12 +13,13 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bitmap_edit::LayerId;
+use bitmap_edit::{LayerId, Recolour};
 use map::TagId;
 use scenario_edit::save::PreviewSnapshot;
 
 use super::{Job, Status, Wanted};
 use crate::app::App;
+use crate::app::colours::pictures::stored;
 use crate::app::textures::OpenBitmap;
 
 /// An edit is written once nothing changed for this long: a drag is one.
@@ -41,9 +42,17 @@ struct Mark {
     bitmaps: BTreeMap<u32, (u64, u64)>,
     /// Placed objects whose models the level was read without.
     objects: BTreeSet<u32>,
+    /// The recipe of each recoloured picture that only a copy shows.
+    recoloured: BTreeMap<u32, Recolour>,
     /// Bitmaps dropped with their edits so far: the picture has pixels of
     /// theirs that no document has.
     dropped: u64,
+}
+
+/// Whether the bitmap is open with edits of its own: those show, over what
+/// it was recoloured to.
+fn is_painted(app: &App, tag: TagId) -> bool {
+    app.textures.open.get(&tag).is_some_and(|open| app.textures.edited(open))
 }
 
 /// A copy being written.
@@ -66,6 +75,8 @@ pub(super) struct Edits {
     /// The Textures tool's `(generation, pixel revision)` of each bitmap
     /// last sent.
     painted: HashMap<TagId, (u64, u64)>,
+    /// The number of each recoloured picture last sent.
+    recoloured: HashMap<TagId, u64>,
     dropped: u64,
     /// Copies begun, and the last one's file.
     copies: u64,
@@ -108,7 +119,8 @@ impl Edits {
             return;
         }
         let Some((mark, _)) = self.settling.take() else { return };
-        match self.write(app, files) {
+        let recoloured = mark.recoloured.iter().map(|(tag, how)| (TagId(*tag), how.clone())).collect();
+        match self.write(app, files, recoloured) {
             Ok((copy, job)) => self.writing = Some(Writing { mark, copy, job: Some(job) }),
             Err(why) => (self.sent, self.why) = (mark, Some(why)),
         }
@@ -167,6 +179,15 @@ impl Edits {
                 .map(|o| (o.tag.0, textures.stamp(o)))
                 .collect(),
             objects: self.sent.objects.iter().chain(&status.unread).copied().collect(),
+            recoloured: app
+                .colours
+                .pictures
+                .worn()
+                .iter()
+                .filter(|(tag, _)| status.undrawn.contains(tag) || self.sent.recoloured.contains_key(tag))
+                .filter(|(tag, _)| !is_painted(app, TagId(**tag)))
+                .map(|(tag, how)| (*tag, how.clone()))
+                .collect(),
             dropped: self.dropped,
         }
     }
@@ -193,12 +214,30 @@ impl Edits {
             wanted.images.insert(tag.0, Some(Painting { width, height, rgba: layer.canvas.to_rgba() }));
             self.painted.insert(tag, stamp);
         }
+        self.recolour(app, wanted);
+    }
+
+    /// Every picture recoloured since. One painted by hand shows as it is
+    /// painted.
+    fn recolour(&mut self, app: &App, wanted: &mut Wanted) {
+        for (tag, made) in app.colours.pictures.painted() {
+            if is_painted(app, tag) {
+                self.recoloured.remove(&tag);
+                continue;
+            }
+            if self.recoloured.get(&tag) == Some(&made.serial) {
+                continue;
+            }
+            let (width, height, rgba) = (made.picture.width, made.picture.height, made.picture.rgba.clone());
+            wanted.images.insert(tag.0, Some(Painting { width, height, rgba }));
+            self.recoloured.insert(tag, made.serial);
+        }
     }
 
     /// Starts the edited copy and gives the open to make of it. The bitmaps
     /// are encoded here, as a save encodes them; the file is written on a
     /// thread.
-    fn write(&mut self, app: &mut App, files: &Path) -> Result<(Receiver<Result<(), String>>, Job), String> {
+    fn write(&mut self, app: &mut App, files: &Path, recoloured: Vec<(TagId, Recolour)>) -> Result<(Receiver<Result<(), String>>, Job), String> {
         app.sync_modeling();
         app.sync_play_tags();
         let Job { mut params, .. } = Job::of(app).ok_or("no level is open")?;
@@ -214,12 +253,15 @@ impl Edits {
         thread::Builder::new()
             .name("h2studio-level-copy".into())
             .spawn(move || {
-                let written = snapshot.write_like(&source, &map, last.as_deref());
+                let written = stored::changes(&source, &recoloured).and_then(|pictures| {
+                    let snapshot = snapshot.with_pictures(pictures);
+                    snapshot.write_like(&source, &map, last.as_deref()).map_err(|e| e.to_string())
+                });
                 // The process has read the copy before this one.
                 if let Some(last) = last {
                     let _ = std::fs::remove_file(last);
                 }
-                let _ = done.send(written.map(|_| ()).map_err(|e| e.to_string()));
+                let _ = done.send(written.map(drop));
             })
             .map_err(|e| format!("starting the copy: {e}"))?;
         Ok((copy, Job { params, bytes: None }))

@@ -16,7 +16,7 @@ use boot::ui_kit::page::Live;
 use boot::ui_kit::preview::{self, Canvas, Disc};
 use boot::ui_kit::screens;
 use boot::ui_kit::spec::ScreenSpec;
-use boot::ui_kit::view::View;
+use boot::ui_kit::view::{Backing, Kind, View, Widget};
 
 pub mod browse;
 pub mod check;
@@ -28,6 +28,7 @@ pub mod edit;
 pub mod ingame;
 pub mod menu;
 pub mod scene;
+mod level;
 mod scene_stage;
 
 /// What the tool shows.
@@ -466,6 +467,28 @@ impl UiScreens {
             self.before = shot.ok().map(|shot| (files, shot));
         }
         self.before.as_ref().map(|(_, shot)| shot)
+    }
+
+    /// The background of a screen of ours alone: what is under it, and its
+    /// art that reaches both edges, which the game draws across the whole
+    /// window (`render_aspect`, `is_background`). Nothing for a dialog,
+    /// which has another screen under it, nor for one of the game's menus,
+    /// whose background is not among its widgets.
+    pub fn background(&mut self) -> Option<Canvas> {
+        let view = self.shot()?.view.as_ref()?;
+        if view.underlay.is_some() || matches!(view.backing, Backing::Over(_)) {
+            return None;
+        }
+        let view = view.clone();
+        let from = match self.disc() {
+            Some(d) => preview::From::Disc(d),
+            None => preview::From::Synthetic,
+        };
+        let reaches = |w: &Widget| {
+            let [x, _, wide, _] = w.pixels();
+            matches!(w.kind, Kind::Art { .. }) && x <= 1 && x + wide >= 639
+        };
+        Some(preview::render_view_where(&view, from.source(), &reaches, false))
     }
 
     /// Our screen, drawn with the edited docs ([`edit::ours::with_docs`]):

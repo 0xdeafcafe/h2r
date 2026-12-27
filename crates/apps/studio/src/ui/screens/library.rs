@@ -1,6 +1,10 @@
 //! The Library pane (docs/apps/studio/design/tags.md, "Library"): the tags
-//! of every level or of the open one, and the pieces the World places. In
-//! the browser it lists the open map's tags.
+//! of every level or of the open one, and the pieces the World places, of
+//! Halo 2 or of Halo 1 and Halo 3 (docs/apps/studio/other-games.md). In the
+//! browser it lists the open map's tags.
+
+#[cfg(feature = "native")]
+use h1_store::key::Game;
 
 #[cfg(feature = "native")]
 use super::world;
@@ -32,6 +36,12 @@ const SIDES: [(&str, &str); 3] = [
     ("Art", "The art bible: reference cards and articles"),
 ];
 
+/// The games whose pieces are listed. The first is Halo 2.
+#[cfg(feature = "native")]
+const GAMES: [&str; 3] = ["Halo 2", Game::Halo1.label(), Game::Halo3.label()];
+#[cfg(feature = "native")]
+const OTHERS: [Game; 2] = [Game::Halo1, Game::Halo3];
+
 /// What the list is narrowed to. The open level comes last: with none
 /// open it is not offered.
 #[cfg(feature = "native")]
@@ -54,6 +64,9 @@ pub(super) struct Library {
     /// The words in the pieces' search.
     #[cfg(feature = "native")]
     find: String,
+    /// The game whose pieces are listed. None for Halo 2.
+    #[cfg(feature = "native")]
+    game: Option<Game>,
 }
 
 /// The scopes there are now.
@@ -127,15 +140,18 @@ impl Library {
             cx.studio.library.show_bible(n == 2);
         }
         let on = picked.unwrap_or(on);
-        if on == 1 {
-            let left = x + space::ICON + tabs::switch_width(ui, sides) + space::WORD;
-            ui.set_cursor_screen_pos([left, mid(y, size::PANE_TOOLS, size::FIELD)]);
-            scope(cx, x + w - space::ICON - left);
+        let left = x + space::ICON + tabs::switch_width(ui, sides) + space::WORD;
+        ui.set_cursor_screen_pos([left, mid(y, size::PANE_TOOLS, size::FIELD)]);
+        let width = x + w - space::ICON - left;
+        match on {
+            0 => game(cx, &mut self.game, width),
+            1 => scope(cx, width),
+            _ => {}
         }
         end_at(ui, [x, y + size::PANE_TOOLS]);
         let room = [w, (h - size::PANE_TOOLS).max(1.0)];
         if on == 0 {
-            pieces(cx, &mut self.find, place || find, room);
+            pieces(cx, &mut self.find, &mut self.game, place || find, room);
             return;
         }
         cx.app.frame.library.focus |= find;
@@ -159,10 +175,20 @@ fn scope(cx: &mut Cx<'_, '_>, width: f32) {
     }
 }
 
+/// Which game's pieces are listed.
+#[cfg(feature = "native")]
+fn game(cx: &mut Cx<'_, '_>, game: &mut Option<Game>, width: f32) {
+    let on = game.and_then(|g| OTHERS.iter().position(|o| *o == g)).map_or(0, |n| n + 1);
+    let tip = Tip::new("Pieces of", "Lists what Halo 2 has, or what Halo 1 and Halo 3 have on your own discs");
+    if let Some(n) = Combo::new("library-game", tip, GAMES[on], width).choose(cx.ui, &GAMES, on) {
+        *game = n.checked_sub(1).and_then(|n| OTHERS.get(n)).copied();
+    }
+}
+
 /// What Place can put down, under a search of its own. `ask` puts the
 /// keyboard in it.
 #[cfg(feature = "native")]
-fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, ask: bool, room: [f32; 2]) {
+fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, game: &mut Option<Game>, ask: bool, room: [f32; 2]) {
     let ui = cx.ui;
     if !cx.app.session.is_open() {
         feedback::empty(ui, "library-pieces", Icon::Scenery, "Open a level to see its pieces", "", None, room);
@@ -177,7 +203,15 @@ fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, ask: bool, room: [f32; 2]) {
     field::search(ui, "library-pieces-find", tip, "Find a piece", find, room[0] - 2.0 * space::ICON);
     let top = y + size::SEARCH + space::ICON;
     end_at(ui, [x, top]);
-    scroll(ui, "##library-pieces-list", [room[0], (y + room[1] - top).max(1.0)], || world::pieces::draw(cx, find));
+    scroll(ui, "##library-pieces-list", [room[0], (y + room[1] - top).max(1.0)], || {
+        match *game {
+            None => world::pieces::draw(cx, find),
+            Some(other) => world::other_games::draw(cx, find, other),
+        }
+        if let Some(other) = world::other_games::elsewhere(cx, find, *game) {
+            *game = Some(other);
+        }
+    });
 }
 
 #[cfg(test)]

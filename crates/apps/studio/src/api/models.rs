@@ -12,9 +12,10 @@
 //! (each finding names its path), or, for the kit's own tags, a change to
 //! `crates/tools/content-kit`.
 //!
-//! Renders go through the viewport's native object renderer
-//! (`scenario_edit::native_view::preview`), to a PNG under the cache
-//! directory's `studio/model/`, never into a Git checkout.
+//! Renders are the game's renderer's (`app::object_picture`), or the quick
+//! preview (`scenario_edit::native_view::preview`) where that refuses, to a
+//! PNG under the cache directory's `studio/model/`, never into a Git
+//! checkout.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -36,6 +37,9 @@ use super::scenario::{group_text, tag_id};
 use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
+use crate::app::attach;
+use crate::app::tag_raw::{elements, string_at, tag_data, tag_ref, word};
+use crate::app::object_picture::{ASKED_PLAIN, Floor, Shot, Still, Stood, told};
 
 /// The `model.*` provider: the map it reads, and a GPU for renders.
 #[derive(Default)]
@@ -46,6 +50,8 @@ pub struct Models {
 
 /// The map `model.*` reads.
 struct Open {
+    /// Another for each map opened (`object_picture::Of::Own`).
+    number: u64,
     name: String,
     source: EditSource,
     /// Read from the scenario tool's map (followed when it changes), not
@@ -159,9 +165,9 @@ fn methods() -> Vec<MethodDef> {
                 ),
                 def(
                     m::MODEL_RENDER,
-                    "Draw an object or standalone render model offscreen with the viewport's renderer to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
-                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours alone, as the 3D views do when they are not lit)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
-                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]"}"#,
+                    "Draw an object or standalone render model offscreen by the game's renderer, in the light of view.object_light and with the open map's unsaved edits, to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
+                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours alone, as the 3D views do when they are not lit)","plain?":"boolean (default false: the game's renderer in the light of view.object_light; true: the quick preview, base maps on an even background)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
+                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]","light":"string|null (the light it stands in)","plain":"string|null (why it is the quick preview)","left_out":"[string] (what the game's renderer left out)"}"#,
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
                 def(
@@ -219,7 +225,7 @@ impl Models {
             m::MODEL_READ => self.read(p),
             m::MODEL_ATTACHMENTS => self.attachments(p),
             m::MODEL_PARTS => self.parts(p),
-            m::MODEL_RENDER => self.render(p),
+            m::MODEL_RENDER => self.render(app, p),
             m::MODEL_GRIP_DRAFT => self.grip_draft(p),
             m::MODEL_CHECK => self.check(p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
@@ -517,7 +523,7 @@ impl Models {
         }))
     }
 
-    fn render(&mut self, p: &P) -> Reply {
+    fn render(&mut self, app: &mut App, p: &P) -> Reply {
         let view = p.opt_str("view")?.unwrap_or("ground");
         if !matches!(view, "ground" | "third_person" | "first_person") {
             return Err(err(
@@ -527,6 +533,7 @@ impl Models {
         }
         let size = size(p)?;
         let lit = if p.has("lit") { p.bool("lit")? } else { true };
+        let plain = p.bool("plain")?;
         let o = self.open();
         let object = find_tag(&o.ctx, p.str("tag")?)?;
         let stem = o
@@ -614,8 +621,11 @@ impl Models {
         };
         let rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, &texture)
             .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-        crate::headless::write_png(&out, &rgba, texture.width(), texture.height())
+        let still = if plain { Err(ASKED_PLAIN.to_owned()) } else { self.open().still(app, &scene, view, size, !lit) };
+        let picture = still.as_ref().map_or(&rgba, |still| &still.rgba);
+        crate::headless::write_png(&out, picture, texture.width(), texture.height())
             .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
+        // Counted on the plain one, which has no floor.
         let covered = preview::covered(&rgba, BACKGROUND);
         let mut notes = scene.notes;
         if covered == 0 {
@@ -647,6 +657,9 @@ impl Models {
             "camera": camera_json(&scene.camera),
             "notes": notes,
         });
+        for (name, value) in told(Some(&still)) {
+            answer[name] = value;
+        }
         if let Some(groups) = scene.groups {
             answer["groups"] = json!(groups.iter().map(attach::Group::json).collect::<Vec<_>>());
         }
@@ -700,6 +713,35 @@ struct Scene {
 }
 
 impl Open {
+    /// `scene` as the game's renderer draws it. The map the scenario tool
+    /// has open is drawn with its unsaved edits, any other as it is.
+    fn still(&self, app: &mut App, scene: &Scene, view: &str, size: [u32; 2], flat: bool) -> Result<Still, String> {
+        let stood = |(n, (piece, place)): (usize, &(Piece, Matrix))| {
+            let nodes = scene.pose.as_ref().and_then(|poses| poses.get(n)).cloned();
+            // A posed piece's nodes are where it is.
+            let place = if nodes.is_some() { Matrix::IDENTITY } else { *place };
+            Stood { place, nodes, ..Stood::of(piece) }
+        };
+        let stood: Vec<Stood> = scene.pieces.iter().enumerate().map(stood).collect();
+        let foot = || {
+            let boxes = scene.pieces.iter().enumerate().filter_map(|(n, (piece, place))| {
+                match scene.pose.as_ref().and_then(|poses| poses.get(n)) {
+                    Some(nodes) => preview::posed_bounds(piece, nodes),
+                    None => preview::placed_bounds(&[(piece, *place)]),
+                }
+            });
+            boxes.map(|(lo, _)| lo[2]).reduce(f32::min)
+        };
+        let floor = match view {
+            "first_person" => Floor::None,
+            _ => foot().map_or(Floor::Under, Floor::At),
+        };
+        let shot = Shot { camera: scene.camera, size, seconds: 0.0, flat, background: BACKGROUND, floor };
+        let as_it_is = self.kit.as_ref().is_none_or(|kit| kit.costs.is_none());
+        let open = self.auto && as_it_is && app.browsing().is_none();
+        app.object_still((!open).then(|| (self.number, self.source.clone())), &stood, &shot)
+    }
+
     /// The map the kit went into (or the map itself).
     fn source_base(&self) -> EditSource {
         if self.kit.as_ref().is_some_and(|k| k.costs.is_some()) {
@@ -1151,7 +1193,9 @@ fn open_map(_app: &App, name: String, source: EditSource, auto: bool, pogo: bool
             from_cache: false,
         });
     }
+    static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     Ok(Open {
+        number: OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         name,
         source,
         auto,
@@ -1339,45 +1383,6 @@ fn check_target(ctx: &Context, tag: TagId) -> Result<TagId, String> {
     } else {
         scenario_edit::object_collision::resolve(ctx, tag).map(|r| r.0)
     }
-}
-
-/// A tag's root bytes.
-fn tag_data(ctx: &Context, id: TagId) -> Option<&[u8]> {
-    let (address, size) = ctx.catalog.get(id)?.location?;
-    ctx.meta.slice(address, u64::from(size)).ok()
-}
-
-fn word(b: &[u8], at: usize) -> Option<u32> {
-    b.get(at..at + 4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-}
-
-/// The tag a reference at `b[at..]` names, `None` for a null one.
-fn tag_ref(b: &[u8], at: usize) -> Option<TagId> {
-    word(b, at + 4).map(TagId).filter(|id| *id != TagId::NULL && id.0 != 0)
-}
-
-/// The elements of the block at `b[at..]`, each `stride` bytes; none when
-/// the block is empty or out of the metadata.
-fn elements<'a>(ctx: &'a Context, b: &[u8], at: usize, stride: usize) -> Vec<&'a [u8]> {
-    let (Some(count), Some(address)) = (word(b, at), word(b, at + 4)) else {
-        return Vec::new();
-    };
-    if count == 0 || count > 0x10000 {
-        return Vec::new();
-    }
-    match ctx.meta.slice(address, count as u64 * stride as u64) {
-        Ok(bytes) => bytes.chunks_exact(stride).collect(),
-        Err(_) => Vec::new(),
-    }
-}
-
-/// The string a string ID at `b[at..]` names.
-fn string_at(ctx: &Context, b: &[u8], at: usize) -> Option<String> {
-    tags::StringId(word(b, at)?)
-        .resolve(&ctx.catalog.strings)
-        .ok()
-        .flatten()
-        .map(str::to_owned)
 }
 
 /// The globals' player representation `character`.
@@ -2159,9 +2164,9 @@ mod checks {
     }
 }
 
-pub(crate) mod attach;
 mod fp_pose;
 mod grip;
+pub(crate) mod held;
 mod hold;
 #[cfg(test)]
 pub(crate) mod tests;

@@ -167,7 +167,7 @@ impl LinkPage {
             ("games", _) => LinkPage::Games,
             ("pose", _) => LinkPage::Pose,
             ("extract", _) => LinkPage::Extract,
-            ("pkg", _) => LinkPage::Packages,
+            ("pkg" | "patch", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
             ("tool", "make") => LinkPage::Make,

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
+import { Batch } from "../../src/halo2/studio/kept";
+import { askedFiles, droppedSounds, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
@@ -13,6 +14,7 @@ describe("hostEvents", () => {
       kind: "disc",
       name: "halo2.iso",
       maps: [{ path: "/maps/zanzibar.map", name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", bytes: 1000 }],
+      executable: 0,
     });
     expect(rest).toEqual([]);
   });
@@ -40,6 +42,35 @@ describe("levelFiles", () => {
   });
 });
 
+describe("askedFiles", () => {
+  const disc = [{ name: "zanzibar.map", handle: 3 }, { name: "shared.map", handle: 4 }];
+
+  test("each file Studio names is where the worker holds it", () => {
+    const files = [
+      { name: "shared.map", runs: [[0, 65536]] as [number, number][] },
+      { name: "zanzibar.map", runs: [[65536, 131072]] as [number, number][] },
+    ];
+    expect(askedFiles(disc, { id: 7, files })).toEqual([
+      { name: "shared.map", handle: 4, runs: [[0, 65536]] },
+      { name: "zanzibar.map", handle: 3, runs: [[65536, 131072]] },
+    ]);
+  });
+
+  test("a file the disc has not is named", () => {
+    const ask = { id: 7, files: [{ name: "mainmenu.map", runs: [] }] };
+    expect(() => askedFiles(disc, ask)).toThrow("mainmenu.map is not on the open disc");
+  });
+});
+
+describe("droppedSounds", () => {
+  test("sounds are handed to Studio when nothing else was dropped", () => {
+    const sounds = [{ name: "a.wav" }, { name: "B.FLAC" }];
+    expect(droppedSounds(sounds)).toEqual(sounds);
+    expect(droppedSounds([...sounds, { name: "a.map" }])).toEqual([]);
+    expect(droppedSounds([])).toEqual([]);
+  });
+});
+
 describe("routeDrop", () => {
   test("a disc image is opened alone", () => {
     expect(routeDrop([{ name: "halo2.iso" }])).toEqual({ files: [{ name: "halo2.iso" }] });
@@ -53,5 +84,16 @@ describe("routeDrop", () => {
     expect("why" in routeDrop([{ name: "notes.txt" }])).toBe(true);
     const r = routeDrop([{ name: "default.xbe" }]);
     expect("why" in r && r.why).toContain("Open game folder");
+  });
+});
+
+describe("Batch", () => {
+  test("a frame's changes are written together, the last of each path", () => {
+    const b = new Batch<string>();
+    expect(b.put("/data/a", "1")).toBe(true);
+    expect(b.put("/data/b", "2")).toBe(false);
+    expect(b.put("/data/a", null)).toBe(false);
+    expect([...b.take()]).toEqual([["/data/a", null], ["/data/b", "2"]]);
+    expect(b.put("/data/a", "3")).toBe(true);
   });
 });

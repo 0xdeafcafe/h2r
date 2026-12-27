@@ -2,6 +2,7 @@
 
 use forge_shapes::noise::{hash, unit as part, value};
 use ground_edit::{outline::Outline, stamp::turned};
+use key_curves::{Curve, Key, Keyed};
 use serde::{Deserialize, Serialize};
 
 use crate::{Colour, Now, Number, Result, Sky, Vec3, bad, day, mix, mix3, plus, scaled, smooth, way, within};
@@ -10,6 +11,9 @@ use crate::{Colour, Now, Number, Result, Sky, Vec3, bad, day, mix, mix3, plus, s
 pub const MAX_DRY: usize = 256;
 /// Sound goes so many world units a second: 343 metres.
 const SOUND: f32 = 112.5;
+/// The distances fog may start and be full at.
+pub(crate) const STARTS: [f32; 2] = [0.0, 100_000.0];
+pub(crate) const FULL: [f32; 2] = [0.01, 100_000.0];
 
 /// A shape seen from above.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -20,6 +24,13 @@ pub enum Shape {
         at: [f32; 2],
         size: [f32; 2],
         /// Degrees counter-clockwise.
+        #[serde(default)]
+        turn: f32,
+    },
+    /// A round, as long and as wide as its size says.
+    Round {
+        at: [f32; 2],
+        size: [f32; 2],
         #[serde(default)]
         turn: f32,
     },
@@ -63,6 +74,16 @@ pub struct Low {
     pub fall: f32,
 }
 
+/// More fog, further off, over a [`Fog`]'s first ramp.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Beyond {
+    pub colour: Tint,
+    pub starts: Number,
+    pub full: Number,
+    pub thickest: Number,
+}
+
 /// One area of fog. An eye in it sees it all round.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,8 +101,15 @@ pub struct Fog {
     pub full: Number,
     /// How much it hides there, 0 to 1.
     pub thickest: Number,
+    /// More of it, further off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beyond: Option<Beyond>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub low: Option<Low>,
+    /// Colours by height in world units. The fourth number is how much of
+    /// the fog's colour each takes over, 0 to 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heights: Option<Keyed<[f32; 4]>>,
 }
 
 impl Fog {
@@ -96,7 +124,9 @@ impl Fog {
             starts: starts.into(),
             full: full.into(),
             thickest: thickest.into(),
+            beyond: None,
             low: None,
+            heights: None,
         }
     }
 
@@ -109,6 +139,11 @@ impl Fog {
         if let Some(low) = self.low {
             part("base", low.base, -1e5, 1e5)?;
             part("fall", low.fall, 0.01, 1e5)?;
+        }
+        for key in self.heights.iter().flat_map(stops) {
+            part("height of a colour", key.0, -1e5, 1e5)?;
+            key.1[..3].iter().try_for_each(|&v| part("colour by height", v, 0.0, 64.0))?;
+            part("share of a colour by height", key.1[3], 0.0, 1.0)?;
         }
         Ok(())
     }
@@ -188,43 +223,120 @@ impl Default for Wind {
     }
 }
 
+/// A box seen from above.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    /// Its middle.
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    /// Degrees counter-clockwise.
+    pub turn: f32,
+}
+
+impl Frame {
+    /// Where a place of the map is in it: 0 to 1 along and across, inside.
+    pub fn share(&self, at: [f32; 2]) -> [f32; 2] {
+        let (c, s) = turned(f64::from(self.turn));
+        let (x, y) = (f64::from(at[0] - self.at[0]), f64::from(at[1] - self.at[1]));
+        [(x * c + y * s) as f32 / self.size[0] + 0.5, (y * c - x * s) as f32 / self.size[1] + 0.5]
+    }
+
+    /// The place on the map of one in it: [`Frame::share`] the other way.
+    pub fn place(&self, share: [f32; 2]) -> [f32; 2] {
+        let (c, s) = turned(f64::from(self.turn));
+        let (x, y) = (f64::from((share[0] - 0.5) * self.size[0]), f64::from((share[1] - 0.5) * self.size[1]));
+        [self.at[0] + (x * c - y * s) as f32, self.at[1] + (x * s + y * c) as f32]
+    }
+}
+
+/// The corners a round is taken as.
+const ROUND: usize = 48;
+
+/// Where a gradient has its stops, and what they are; one with none is the
+/// same all along.
+fn stops(gradient: &Keyed<[f32; 4]>) -> Vec<(f32, [f32; 4])> {
+    match gradient {
+        Keyed::Fixed(v) => vec![(0.0, *v)],
+        Keyed::Curve(c) => c.keys().iter().map(|k| (k.at as f32, k.value)).collect(),
+    }
+}
+
 impl Shape {
-    fn outline(&self) -> Outline {
+    /// How far inside it a place is, in world units; below 0 outside.
+    pub fn depth(&self, at: [f32; 2]) -> f32 {
+        self.outline().depth(at.map(f64::from)) as f32
+    }
+
+    /// Its corners; those of a round are many.
+    pub fn corners(&self) -> Vec<[f32; 2]> {
+        self.outline().0.iter().map(|p| p.map(|v| v as f32)).collect()
+    }
+
+    /// The box round it, which turns with it. An outline's does not turn.
+    pub fn frame(&self) -> Frame {
+        match self {
+            Shape::Rectangle { at, size, turn } | Shape::Round { at, size, turn } => {
+                Frame { at: *at, size: *size, turn: *turn }
+            }
+            Shape::Outline { .. } => {
+                let (lo, hi) = self.outline().bounds();
+                let of = |f: fn(f64, f64) -> f64| [0, 1].map(|a| f(lo[a], hi[a]) as f32);
+                Frame { at: of(|a, b| (a + b) / 2.0), size: of(|a, b| b - a), turn: 0.0 }
+            }
+        }
+    }
+
+    pub(crate) fn check(&self, of: &str) -> Result<()> {
+        if let Shape::Rectangle { at, size, turn } | Shape::Round { at, size, turn } = self {
+            at.iter().try_for_each(|&v| within(&format!("{of}'s place"), v, -1e5, 1e5))?;
+            size.iter().try_for_each(|&v| within(&format!("{of}'s size"), v, 0.1, 1e5))?;
+            within(&format!("{of}'s turn"), *turn, -360.0, 360.0)?;
+        }
+        Outline::new("area", self.outline().0).map(|_| ()).map_err(|e| bad(of, e.to_string()))
+    }
+
+    pub(crate) fn outline(&self) -> Outline {
         Outline(match self {
             Shape::Outline { points } => points.iter().map(|p| p.map(f64::from)).collect(),
             Shape::Rectangle { at, size, turn } => {
-                let (c, s) = turned(f64::from(*turn));
-                let half = size.map(|v| f64::from(v) / 2.0);
-                [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
-                    .map(|[x, y]: [f64; 2]| {
-                        let (x, y) = (x * half[0], y * half[1]);
-                        [f64::from(at[0]) + x * c - y * s, f64::from(at[1]) + x * s + y * c]
-                    })
-                    .to_vec()
+                stood([[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].into_iter(), *at, *size, *turn)
+            }
+            Shape::Round { at, size, turn } => {
+                let on = |k: usize| std::f64::consts::TAU * k as f64 / ROUND as f64;
+                stood((0..ROUND).map(|k| [on(k).cos(), on(k).sin()]), *at, *size, *turn)
             }
         })
     }
 }
 
+/// Corners of a square 2 across, made as long and wide as `size`, turned and
+/// put at a place.
+fn stood(corners: impl Iterator<Item = [f64; 2]>, at: [f32; 2], size: [f32; 2], turn: f32) -> Vec<[f64; 2]> {
+    let (c, s) = turned(f64::from(turn));
+    let half = size.map(|v| f64::from(v) / 2.0);
+    corners
+        .map(|[x, y]| {
+            let (x, y) = (x * half[0], y * half[1]);
+            [f64::from(at[0]) + x * c - y * s, f64::from(at[1]) + x * s + y * c]
+        })
+        .collect()
+}
+
 impl Volume {
     /// How far inside it a place is, in world units; below 0 outside.
     pub fn depth(&self, at: Vec3) -> f32 {
-        let across = self.shape.outline().depth([at[0], at[1]].map(f64::from)) as f32;
+        let across = self.shape.depth([at[0], at[1]]);
         across.min(at[2] - self.floor).min(self.ceiling - at[2])
     }
 
     fn check(&self, of: &str) -> Result<()> {
-        if let Shape::Rectangle { at, size, turn } = &self.shape {
-            at.iter().try_for_each(|&v| within(&format!("{of}'s place"), v, -1e5, 1e5))?;
-            size.iter().try_for_each(|&v| within(&format!("{of}'s size"), v, 0.1, 1e5))?;
-            within(&format!("{of}'s turn"), *turn, -360.0, 360.0)?;
-        }
+        self.shape.check(of)?;
         within(&format!("{of}'s floor"), self.floor, -1e5, 1e5)?;
         within(&format!("{of}'s ceiling"), self.ceiling, -1e5, 1e5)?;
         if self.ceiling <= self.floor {
             return Err(bad(of, "its ceiling is not over its floor"));
         }
-        Outline::new("area", self.shape.outline().0).map(|_| ()).map_err(|e| bad(of, e.to_string()))
+        Ok(())
     }
 }
 
@@ -277,21 +389,219 @@ pub struct Air {
 struct Part {
     /// How much of what one sees is this fog's to hide.
     share: f32,
+    near: Sheet,
+    beyond: Option<Sheet>,
+    low: Option<Low>,
+    heights: Option<Keyed<[f32; 4]>>,
+}
+
+/// One ramp of a part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sheet {
     /// None: the sky's.
     colour: Option<Vec3>,
     starts: f32,
     full: f32,
     thickest: f32,
-    low: Option<Low>,
 }
 
-/// Fog as one ramp over distance, which is what a game's view has.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+impl Sheet {
+    fn of(colour: &Tint, starts: &Number, full: &Number, thickest: &Number, hour: f32) -> Sheet {
+        let starts = day::at(starts, hour);
+        Sheet {
+            colour: match colour {
+                Tint::Sky => None,
+                Tint::Own(c) => Some(day::at(c, hour)),
+            },
+            starts,
+            full: day::at(full, hour).max(starts + 0.01),
+            thickest: day::at(thickest, hour),
+        }
+    }
+
+    /// How much it hides so far off.
+    fn at(&self, far: f32) -> f32 {
+        self.thickest * ((far - self.starts) / (self.full - self.starts)).clamp(0.0, 1.0)
+    }
+}
+
+/// Two fogs, the second over the first: the colour of both, times how much
+/// they hide, and that. A game puts a sky tag's two fogs together so.
+fn over(a: (Vec3, f32), b: (Vec3, f32)) -> (Vec3, f32) {
+    (plus(scaled(a.0, a.1 * (1.0 - b.1)), scaled(b.0, b.1)), 1.0 - (1.0 - a.1) * (1.0 - b.1))
+}
+
+/// Fog as one ramp over distance, which is one of the two a game's view has.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Ramp {
     pub colour: Vec3,
     pub starts: f32,
     pub full: f32,
     pub thickest: f32,
+}
+
+/// Fog as a game's view has it: a ramp, and one further off that lies over it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Ramps {
+    pub near: Option<Ramp>,
+    pub beyond: Option<Ramp>,
+}
+
+/// How far one sees.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Sight {
+    /// World units: where [`GONE`] of a thing is hidden, or where the fog is as
+    /// thick as it gets when that is less.
+    pub far: f32,
+    /// How much is hidden there, 0 to 1.
+    pub hides: f32,
+}
+
+/// A thing that is hidden so much is as good as gone.
+pub const GONE: f32 = 0.9;
+
+/// One area of fog at one moment, its colours worked out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Standing {
+    pub area: Area,
+    pub soft: f32,
+    pub near: Ramp,
+    pub beyond: Option<Ramp>,
+    pub low: Option<Low>,
+    /// By height, in linear light; the fourth number is how much it takes
+    /// over.
+    pub heights: Option<Keyed<[f32; 4]>>,
+}
+
+impl Standing {
+    /// The two fogs of a sky tag, over all of a map.
+    pub fn built(ramps: Ramps) -> Option<Standing> {
+        let near = ramps.near.or(ramps.beyond.map(|b| Ramp { thickest: 0.0, ..b }))?;
+        Some(Standing { area: Area::Everywhere, soft: 0.0, near, beyond: ramps.beyond, low: None, heights: None })
+    }
+
+    /// Its colours by height, read at `N` heights evenly from the first of
+    /// them to the last, which are what comes first.
+    pub fn by_height<const N: usize>(&self) -> Option<([f32; 2], [[f32; 4]; N])> {
+        let heights = self.heights.as_ref()?;
+        let stops = stops(heights);
+        let (lo, hi) = (stops.first()?.0, stops.last()?.0);
+        let at = |i: usize| mix(lo, hi, i as f32 / (N.max(2) - 1) as f32);
+        Some(([lo, hi], std::array::from_fn(|i| heights.at(f64::from(at(i))))))
+    }
+
+    pub(crate) fn is_sound(&self) -> bool {
+        let ramp = |r: &Ramp| {
+            r.colour.iter().chain([&r.starts, &r.thickest]).all(|v| v.is_finite())
+                && r.full.is_finite()
+                && r.full > r.starts
+        };
+        ramp(&self.near)
+            && self.beyond.as_ref().is_none_or(ramp)
+            && self.soft.is_finite()
+            && self.low.is_none_or(|l| l.base.is_finite() && l.fall > 0.0)
+            && self.heights.iter().flat_map(stops).all(|(at, v)| at.is_finite() && v.iter().all(|v| v.is_finite()))
+    }
+}
+
+/// How much of what an eye sees is a fog's to hide, of what is `left`.
+fn share(area: &Area, soft: f32, eye: Vec3, left: f32) -> f32 {
+    left * match area {
+        Area::Everywhere => 1.0,
+        Area::Inside(volume) => {
+            let depth = volume.depth(eye);
+            if soft > 0.0 { smooth(depth / soft + 0.5) } else { f32::from(u8::from(depth >= 0.0)) }
+        }
+    }
+}
+
+impl Fog {
+    /// It at an hour. What has the sky's colour gets `sky`.
+    pub(crate) fn standing(&self, hour: f32, sky: Vec3) -> Standing {
+        let ramp =
+            |s: Sheet| Ramp { colour: s.colour.unwrap_or(sky), starts: s.starts, full: s.full, thickest: s.thickest };
+        let (near, beyond) = self.sheets(hour);
+        Standing {
+            area: self.area.clone(),
+            soft: self.soft,
+            near: ramp(near),
+            beyond: beyond.map(ramp),
+            low: self.low,
+            heights: self.heights.clone(),
+        }
+    }
+
+    fn sheets(&self, hour: f32) -> (Sheet, Option<Sheet>) {
+        (
+            Sheet::of(&self.colour, &self.starts, &self.full, &self.thickest, hour),
+            self.beyond.as_ref().map(|b| Sheet::of(&b.colour, &b.starts, &b.full, &b.thickest, hour)),
+        )
+    }
+}
+
+impl Fog {
+    /// Its two ramps at an hour, for a panel. What has the sky's colour gets
+    /// `sky`.
+    pub fn ramps_at(&self, hour: f32, sky: Vec3) -> Ramps {
+        let standing = self.standing(hour, sky);
+        Ramps { near: Some(standing.near), beyond: standing.beyond }
+    }
+
+    /// It with other ramps at an hour. A number that is the same stays as it
+    /// is; another gets a key there when it has keys, and is the new one all
+    /// day when it has none.
+    pub fn with_ramps(&self, hour: f32, sky: Vec3, to: &Ramps) -> Result<Fog> {
+        let thin = to.beyond.map(|b| Ramp { thickest: 0.0, ..b });
+        let near = to.near.or(thin).ok_or_else(|| bad(&self.id, "fog takes a ramp"))?;
+        let was = self.ramps_at(hour, sky);
+        let set = |number: &mut Number, was: f32, to: f32| -> Result<()> {
+            if was != to {
+                *number = crate::dial::turned(&self.id, number, hour, to)?;
+            }
+            Ok(())
+        };
+        let paint = |tint: &mut Tint, was: Vec3, to: Vec3| -> Result<()> {
+            if was != to {
+                *tint = Tint::Own(match &*tint {
+                    Tint::Own(colour) => crate::dial::turned(&self.id, colour, hour, to)?,
+                    Tint::Sky => to.into(),
+                });
+            }
+            Ok(())
+        };
+        let mut out = self.clone();
+        let first = was.near.unwrap_or(near);
+        set(&mut out.starts, first.starts, near.starts)?;
+        set(&mut out.full, first.full, near.full)?;
+        set(&mut out.thickest, first.thickest, near.thickest)?;
+        paint(&mut out.colour, first.colour, near.colour)?;
+        out.beyond = match (out.beyond.take(), to.beyond) {
+            (_, None) => None,
+            (None, Some(b)) => Some(Beyond {
+                colour: Tint::Own(b.colour.into()),
+                starts: b.starts.into(),
+                full: b.full.into(),
+                thickest: b.thickest.into(),
+            }),
+            (Some(mut held), Some(b)) => {
+                let first = was.beyond.unwrap_or(b);
+                set(&mut held.starts, first.starts, b.starts)?;
+                set(&mut held.full, first.full, b.full)?;
+                set(&mut held.thickest, first.thickest, b.thickest)?;
+                paint(&mut held.colour, first.colour, b.colour)?;
+                Some(held)
+            }
+        };
+        Ok(out)
+    }
+}
+
+impl From<Ramp> for Sheet {
+    fn from(r: Ramp) -> Sheet {
+        Sheet { colour: Some(r.colour), starts: r.starts, full: r.full, thickest: r.thickest }
+    }
 }
 
 impl Sky {
@@ -300,30 +610,12 @@ impl Sky {
         let mut left = 1.0;
         let mut parts = Vec::new();
         for fog in self.fog.iter().filter(|f| !f.hidden) {
-            let inside = match &fog.area {
-                Area::Everywhere => 1.0,
-                Area::Inside(volume) => {
-                    let depth = volume.depth(eye);
-                    if fog.soft > 0.0 { smooth(depth / fog.soft + 0.5) } else { f32::from(u8::from(depth >= 0.0)) }
-                }
-            };
-            let share = left * inside;
-            if share <= 0.0 {
-                continue;
+            let share = share(&fog.area, fog.soft, eye, left);
+            if share > 0.0 {
+                left -= share;
+                let (near, beyond) = fog.sheets(hour);
+                parts.push(Part { share, near, beyond, low: fog.low, heights: fog.heights.clone() });
             }
-            left -= share;
-            let starts = day::at(&fog.starts, hour);
-            parts.push(Part {
-                share,
-                colour: match &fog.colour {
-                    Tint::Sky => None,
-                    Tint::Own(c) => Some(day::at(c, hour)),
-                },
-                starts,
-                full: day::at(&fog.full, hour).max(starts + 0.01),
-                thickest: day::at(&fog.thickest, hour),
-                low: fog.low,
-            });
         }
         Air { parts }
     }
@@ -346,43 +638,179 @@ impl Low {
 }
 
 impl Air {
+    /// The fog at a place, of a sky at one moment.
+    pub fn of(airs: &[Standing], eye: Vec3) -> Air {
+        let mut left = 1.0;
+        let mut parts = Vec::new();
+        for one in airs {
+            let share = share(&one.area, one.soft, eye, left);
+            if share > 0.0 {
+                left -= share;
+                let (near, beyond) = (one.near.into(), one.beyond.map(Sheet::from));
+                parts.push(Part { share, near, beyond, low: one.low, heights: one.heights.clone() });
+            }
+        }
+        Air { parts }
+    }
+
+    /// The fogs an eye is in, each with the share of what it sees that is its
+    /// to hide. What has the sky's colour gets `sky`.
+    pub fn parts(&self, sky: Vec3) -> Vec<(f32, Standing)> {
+        let ramp =
+            |s: Sheet| Ramp { colour: s.colour.unwrap_or(sky), starts: s.starts, full: s.full, thickest: s.thickest };
+        let one = |p: &Part| {
+            let (near, beyond) = (ramp(p.near), p.beyond.map(ramp));
+            let whole =
+                Standing { area: Area::Everywhere, soft: 0.0, near, beyond, low: p.low, heights: p.heights.clone() };
+            (p.share, whole)
+        };
+        self.parts.iter().map(one).collect()
+    }
+
     pub fn is_clear(&self) -> bool {
         self.parts.is_empty()
+    }
+
+    /// How much of a place it hides from an eye, 0 to 1.
+    pub fn hides(&self, eye: Vec3, place: Vec3) -> f32 {
+        self.sum(eye, place, |_| [0.0; 3]).1
     }
 
     /// What fog there is between an eye and a place: its colour, and how
     /// much of the place it hides, 0 to 1.
     pub fn between(&self, eye: Vec3, place: Vec3, now: &Now<'_>) -> (Vec3, f32) {
+        let (colour, hides) = self.sum(eye, place, |to| now.haze(to));
+        if hides > 0.0 { (scaled(colour, 1.0 / hides), hides) } else { ([0.0; 3], 0.0) }
+    }
+
+    /// The colour times how much is hidden, and that. `sky` is the sky's
+    /// colour that way.
+    pub(crate) fn sum(&self, eye: Vec3, place: Vec3, sky: impl Fn(Vec3) -> Vec3) -> (Vec3, f32) {
         let to = [0, 1, 2].map(|a| place[a] - eye[a]);
         let far = crate::dot(to, to).sqrt();
         let (mut colour, mut hides) = ([0.0; 3], 0.0);
         for part in &self.parts {
-            let ramp = ((far - part.starts) / (part.full - part.starts)).clamp(0.0, 1.0);
             let low = part.low.map_or(1.0, |low| low.between(eye[2], place[2]));
-            let on = part.share * part.thickest * ramp * low;
-            colour = plus(colour, scaled(part.colour.unwrap_or_else(|| now.haze(to)), on));
-            hides += on;
+            let sheet = |s: &Sheet| (s.colour.unwrap_or_else(|| sky(to)), s.at(far) * low);
+            let beyond = part.beyond.as_ref().map_or(([0.0; 3], 0.0), sheet);
+            let (mut own, hid) = over(sheet(&part.near), beyond);
+            if let Some(heights) = &part.heights {
+                let [r, g, b, by] = heights.at(f64::from(place[2]));
+                own = mix3(own, scaled([r, g, b], hid), by);
+            }
+            colour = plus(colour, scaled(own, part.share));
+            hides += part.share * hid;
         }
-        if hides > 0.0 { (scaled(colour, 1.0 / hides), hides) } else { ([0.0; 3], 0.0) }
+        (colour, hides)
     }
 
-    /// All of it as one ramp, for a view with one fog. What lies low counts
-    /// for how thick it is at the eye.
-    pub fn ramp(&self, eye: Vec3, now: &Now<'_>) -> Option<Ramp> {
-        let thick = |p: &Part| p.share * p.thickest * p.low.map_or(1.0, |l| l.at(eye[2]));
-        let thickest: f32 = self.parts.iter().map(thick).sum();
-        if thickest <= 0.0 {
+    /// All of it as the two ramps a game's view has. What lies low counts for
+    /// how thick it is at the eye, and colours by height are left out.
+    pub fn ramps(&self, eye: Vec3, now: &Now<'_>) -> Ramps {
+        let own = |p: &Part| p.near.colour.is_some() && p.beyond.is_none_or(|b| b.colour.is_some());
+        let sky = if self.parts.iter().all(own) { [0.0; 3] } else { now.light().horizon };
+        let one = |of: fn(&Part) -> Option<Sheet>| {
+            let parts: Vec<(Sheet, f32)> = self
+                .parts
+                .iter()
+                .filter_map(|p| of(p).map(|s| (s, p.share * s.thickest * p.low.map_or(1.0, |l| l.at(eye[2])))))
+                .collect();
+            let thickest: f32 = parts.iter().map(|p| p.1).sum();
+            (thickest > 0.0).then(|| {
+                let mut out = Ramp { colour: [0.0; 3], starts: 0.0, full: 0.0, thickest };
+                for (sheet, thick) in &parts {
+                    let by = thick / thickest;
+                    out.colour = plus(out.colour, scaled(sheet.colour.unwrap_or(sky), by));
+                    out.starts += sheet.starts * by;
+                    out.full += sheet.full * by;
+                }
+                out
+            })
+        };
+        Ramps { near: one(|p| Some(p.near)), beyond: one(|p| p.beyond) }
+    }
+
+    /// How far an eye sees over level ground; `None` in clear air.
+    pub fn sight(&self, eye: Vec3) -> Option<Sight> {
+        let at = |far: f32| self.hides(eye, [eye[0] + far, eye[1], eye[2]]);
+        let ends = self.parts.iter().flat_map(|p| [Some(p.near.full), p.beyond.map(|b| b.full)]).flatten();
+        let full = ends.fold(0.0, f32::max);
+        let hides = at(full);
+        if hides <= 0.0 {
             return None;
         }
-        let sky = if self.parts.iter().any(|p| p.colour.is_none()) { now.light().horizon } else { [0.0; 3] };
-        let mut out = Ramp { colour: [0.0; 3], starts: 0.0, full: 0.0, thickest };
-        for p in &self.parts {
-            let by = thick(p) / thickest;
-            out.colour = plus(out.colour, scaled(p.colour.unwrap_or(sky), by));
-            out.starts += p.starts * by;
-            out.full += p.full * by;
+        if hides < GONE {
+            return Some(Sight { far: full, hides });
         }
-        Some(out)
+        let (mut near, mut far) = (0.0, full);
+        for _ in 0..32 {
+            let middle = (near + far) / 2.0;
+            if at(middle) < GONE { near = middle } else { far = middle }
+        }
+        Some(Sight { far, hides: GONE })
+    }
+}
+
+impl Ramps {
+    /// How much both hide so far off, 0 to 1.
+    pub fn hides(&self, far: f32) -> f32 {
+        let at = |r: Option<Ramp>| {
+            r.map_or(0.0, |r| r.thickest * ((far - r.starts) / (r.full - r.starts).max(0.01)).clamp(0.0, 1.0))
+        };
+        1.0 - (1.0 - at(self.near)) * (1.0 - at(self.beyond))
+    }
+
+    /// How far an eye sees; `None` in clear air.
+    pub fn sight(&self) -> Option<Sight> {
+        let standing = Standing::built(*self)?;
+        Air::of(&[standing], [0.0; 3]).sight([0.0; 3])
+    }
+
+    /// The colour they hide things in so far off; `None` where they hide
+    /// nothing.
+    pub fn colour(&self, far: f32) -> Option<Vec3> {
+        let standing = Standing::built(*self)?;
+        let (colour, hides) = Air::of(&[standing], [0.0; 3]).sum([0.0; 3], [far, 0.0, 0.0], |_| [0.0; 3]);
+        (hides > 0.0).then(|| scaled(colour, 1.0 / hides))
+    }
+
+    /// Both with all their distances times `by`.
+    #[must_use]
+    pub fn stretched(&self, by: f32) -> Ramps {
+        let by = if by.is_finite() { by.clamp(1e-3, 1e3) } else { 1.0 };
+        let one = |r: Ramp| {
+            let starts = (r.starts * by).clamp(STARTS[0], STARTS[1]);
+            Ramp { starts, full: (r.full * by).clamp(FULL[0], FULL[1]).max(starts + 0.01), ..r }
+        };
+        Ramps { near: self.near.map(one), beyond: self.beyond.map(one) }
+    }
+}
+
+/// `value` and every key of it times `by`, held between two ends.
+fn times_all(value: &Number, by: f32, [lo, hi]: [f32; 2]) -> Number {
+    let one = |v: f32| (v * by).clamp(lo, hi);
+    match value {
+        Keyed::Fixed(v) => one(*v).into(),
+        Keyed::Curve(c) => {
+            let keys = c.keys().iter().map(|k| Key { value: one(k.value), ..*k }).collect();
+            Curve::new(keys).map_or_else(|_| value.clone(), Number::Curve)
+        }
+    }
+}
+
+impl Fog {
+    /// The same fog with all its distances times `by`, at every hour: what
+    /// dragging how far one sees does.
+    pub fn stretched(&self, by: f32) -> Fog {
+        let by = if by.is_finite() { by.clamp(1e-3, 1e3) } else { 1.0 };
+        let mut out = self.clone();
+        let mut ends = vec![(&mut out.starts, &mut out.full)];
+        ends.extend(out.beyond.as_mut().map(|b| (&mut b.starts, &mut b.full)));
+        for (starts, full) in ends {
+            *starts = times_all(starts, by, STARTS);
+            *full = times_all(full, by, FULL);
+        }
+        out
     }
 }
 
