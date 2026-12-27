@@ -87,6 +87,11 @@ Both work on an area or the whole map, and both are done in steps:
 | Given | `rain` and `settle` 0 to 1, `rest` (the slope loose ground lies at, 34 degrees), `seed` | `style`, `seed`, `rise`, `scale`, `level`; each style has its own when they are left out |
 | Stopped after n | the same op with `time` n | the same op with `stop` n |
 
+In the pane `rain`, `settle` and `time` are **Rain**, **Heat** and **How
+long**; the Erode brush goes on for longer the higher its strength. While
+either runs, **Stop here** and Escape keep what is done and **Put it back**
+gives it up (**Test** `weather_goes_on_as_long_as_it_is_told_and_can_be_put_back`).
+
 Locked ground and joins stay, and so does hand paint; rules follow the new
 shape. The change eases in over `soft` world units from the area's edge and
 from anything that stays. `Op` on its own does every step at once and gives

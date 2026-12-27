@@ -393,6 +393,24 @@ fn weather_runs_a_step_a_frame_and_stops_where_it_is() {
 }
 
 #[test]
+fn weather_goes_on_as_long_as_it_is_told_and_can_be_put_back() {
+    let t = Temp::new("terrain-cancel");
+    let mut app = on_ground(&t);
+    hill(&mut app, 8.0);
+    let was = app.terrain.sheet().unwrap().ground().clone();
+    app.terrain.ways.long = 7.0;
+    app.desk_mut().terrain_wear().unwrap();
+    assert_eq!(app.terrain.running(), Some(("Wear it down", 0, 7)));
+    app.desk_mut().terrain_tick();
+    app.desk_mut().terrain_tick();
+    assert_ne!(app.terrain.sheet().unwrap().ground(), &was, "it shows as it goes");
+    assert!(app.desk_mut().terrain_cancel());
+    assert_eq!(app.terrain.sheet().unwrap().ground(), &was);
+    assert_eq!(steps(&app), ["Raise"], "it is no step");
+    assert!(!app.desk_mut().terrain_cancel() && app.terrain.running().is_none());
+}
+
+#[test]
 fn new_land_wears_its_own_country_until_a_look_was_chosen() {
     let t = Temp::new("terrain-country");
     let mut app = level_app(&t.0);

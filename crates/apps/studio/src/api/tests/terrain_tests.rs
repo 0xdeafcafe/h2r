@@ -173,6 +173,10 @@ fn weather_goes_alone_and_can_be_stopped() {
     assert_eq!(call(&mut api, &mut app, m::TERRAIN_STOP, json!({}))["stopped"], json!(true));
     assert_eq!(call(&mut api, &mut app, m::TERRAIN_STOP, json!({}))["stopped"], json!(false));
     assert_eq!(call(&mut api, &mut app, m::TERRAIN_STATE, json!({}))["ground"]["last"], json!("New ground"));
+    let steps = call(&mut api, &mut app, m::TERRAIN_DO, json!({"ops": [{"op": "erode", "area": "all"}]}))["ground"]["steps"].clone();
+    assert_eq!(call(&mut api, &mut app, m::TERRAIN_STOP, json!({"keep": false}))["stopped"], json!(true));
+    let after = call(&mut api, &mut app, m::TERRAIN_STATE, json!({}));
+    assert_eq!((&after["ground"]["steps"], &after["running"]), (&steps, &Value::Null), "it was given up");
 }
 
 #[test]

@@ -333,9 +333,10 @@ pub struct Ways {
     pub flip: bool,
     pub scale: f32,
     pub taller: Option<f32>,
-    /// Weather, 0 to 1 each.
+    /// Weather, 0 to 1 each, and for how many steps Wear it down goes on.
     pub rain: f32,
     pub settle: f32,
+    pub long: f32,
     /// New ground.
     pub style: Style,
     pub seed: u32,
@@ -370,6 +371,7 @@ impl Default for Ways {
             taller: None,
             rain: 0.5,
             settle: 0.5,
+            long: 40.0,
             style: Style::Hills,
             seed: 1,
             rise: None,
@@ -1175,6 +1177,18 @@ impl DeskMut<'_> {
         true
     }
 
+    /// Gives up the weather or the new ground under way: the ground is as it
+    /// was. False when nothing ran.
+    pub(crate) fn terrain_cancel(&mut self) -> bool {
+        let Some((_, run)) = self.terrain.run.take() else { return false };
+        let Some(sheet) = self.terrain.sheet.as_mut() else { return true };
+        match run.cancel(sheet.ground_mut()) {
+            Ok(change) => self.terrain.changed(&change.blocks),
+            Err(why) => self.error(why.to_string()),
+        }
+        true
+    }
+
     /// Whether the ground can be changed now, or why not.
     pub(crate) fn terrain_ready(&mut self) -> Result<(), String> {
         self.terrain_follow()?;
@@ -1304,7 +1318,8 @@ impl DeskMut<'_> {
     /// Wear it down: weather over the whole ground.
     pub(crate) fn terrain_wear(&mut self) -> Result<(), String> {
         let w = self.terrain.ways;
-        let op = Op::Erode(Erode { rain: w.rain, settle: w.settle, seed: w.seed, ..Erode::new(Area::All) });
+        let time = w.long.round().max(1.0) as u32;
+        let op = Op::Erode(Erode { rain: w.rain, settle: w.settle, seed: w.seed, time, ..Erode::new(Area::All) });
         self.terrain_run("Wear it down", &op)
     }
 

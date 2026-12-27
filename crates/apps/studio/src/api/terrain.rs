@@ -95,8 +95,8 @@ const UNDO: MethodDef = def(
 
 const STOP: MethodDef = def(
     m::TERRAIN_STOP,
-    "Stop the weather or the new ground where it is. What is done so far is one step of Undo. `stopped` is false when nothing was running",
-    r#"{}"#,
+    "Stop the weather or the new ground where it is. What is done so far is one step of Undo, or with `keep` false the ground goes back to how it was. `stopped` is false when nothing was running",
+    r#"{"keep?":"boolean (default true)"}"#,
     r#"{"stopped":"boolean"}"#,
     r#"{}"#,
 );
@@ -369,8 +369,10 @@ fn undo(app: &mut App, p: &P) -> Reply {
     Ok(state(app))
 }
 
-fn stop(app: &mut App, _p: &P) -> Reply {
-    Ok(json!({"stopped": app.desk_mut().terrain_stop()}))
+fn stop(app: &mut App, p: &P) -> Reply {
+    let keep = !p.has("keep") || p.bool("keep")?;
+    let mut desk = app.desk_mut();
+    Ok(json!({"stopped": if keep { desk.terrain_stop() } else { desk.terrain_cancel() }}))
 }
 
 fn part(p: &P, k: &str) -> Result<Option<f32>, agent_proto::RpcError> {

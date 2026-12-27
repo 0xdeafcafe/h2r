@@ -237,7 +237,7 @@ fn weather(ui: &Ui, w: &mut Ways, [rain, settle]: [&str; 2]) {
     let usual = Ways::default();
     let tip = Tip::new("Rain", "How hard water cuts into the ground");
     land::number(ui, rain, tip, usual.rain, &mut w.rain, |n| n.ends([0.0, 1.0]));
-    let tip = Tip::new("Settle", "How readily steep earth slides down");
+    let tip = Tip::new("Heat", "How readily heat and frost break steep ground, so that it slides down");
     land::number(ui, settle, tip, usual.settle, &mut w.settle, |n| n.ends([0.0, 1.0]));
 }
 
@@ -258,14 +258,22 @@ fn whole(cx: &mut Cx<'_, '_>) {
     let tip = Tip::new("Height", "How high the land rises from its lowest place");
     land::optional(ui, "ground-rise", tip, "As the style has it", 14.0, &mut w.rise, |n| n.ends([0.5, 64.0]).step(0.05, 1).unit("units"));
     weather(ui, &mut w, ["ground-rain", "ground-settle"]);
+    let tip = Tip::new("How long", "How many steps Wear it down goes on for. You see each, and can stop at any");
+    land::number(ui, "ground-long", tip, Ways::default().long, &mut w.long, |n| n.step(0.5, 0).ends([1.0, 400.0]).unit("steps"));
     cx.app.terrain.ways = w;
 
     if let Some((name, done, of)) = cx.app.terrain.running() {
         land::say(ui, Level::Info, &format!("{name}, step {done} of {of}"));
         land::progress(ui, Some(done as f32 / of.max(1) as f32));
-        land::acts(ui, |_| {
-            if Button::new("ground-stop-run", "Stop here", "Keeps what is done so far, as one step of Undo").show(ui) {
+        land::acts(ui, |room| {
+            let half = ((room - space::WORD) * 0.5).floor();
+            if Button::new("ground-stop-run", "Stop here", "Keeps what is done so far, as one step of Undo").width(half).show(ui) {
                 cx.app.desk_mut().terrain_stop();
+            }
+            ui.same_line_with_spacing(0.0, space::WORD);
+            let back = Button::new("ground-drop-run", "Put it back", "Stops, and leaves the ground as it was before").tone(Tone::Plain);
+            if back.width(half).show(ui) {
+                cx.app.desk_mut().terrain_cancel();
             }
         });
         return;
