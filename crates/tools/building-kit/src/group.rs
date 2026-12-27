@@ -1,4 +1,4 @@
-//! Surfaces to modules (docs/apps/studio/building-tool.md, "Modules"): the
+//! Surfaces to modules (docs/tools/building-kit/building-pieces.md, "Modules"): the
 //! flat patches of a level put together into what a builder calls one
 //! thing.
 //!

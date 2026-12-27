@@ -1,4 +1,4 @@
-//! Closing one open edge with a piece (docs/apps/studio/building-tool.md,
+//! Closing one open edge with a piece (docs/tools/building-kit/building-pieces.md,
 //! "Single edges"): what a structure cut out of a level needs where the cut
 //! went through a surface. A building is put together from modules instead
 //! ([`crate::fit`]).

@@ -1,5 +1,5 @@
 //! A disc level as the building tool is handed it
-//! (`building_kit::Structure`, docs/apps/studio/building-tool.md): the
+//! (`building_kit::Structure`, docs/tools/building-kit/building-pieces.md): the
 //! structure BSPs' own triangles with their materials and rooms, each
 //! instanced object where it first stands, and the doorways between rooms.
 //! [`Placements::Every`] keeps each object everywhere it stands instead.

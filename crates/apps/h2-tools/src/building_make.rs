@@ -1,5 +1,5 @@
 //! `h2 building make --style KEY --out DIR`: new buildings from a style's own
-//! whole structures (docs/apps/studio/building-tool.md, "Chunks"). It finds
+//! whole structures (docs/tools/building-chunks/building-chunks.md, "How it works"). It finds
 //! and cuts the structures as `h2 structures` does, tries many buildings,
 //! and writes the best, each with its picture and its file, and a report
 //! that holds them against the game's. The pictures are the game's own
