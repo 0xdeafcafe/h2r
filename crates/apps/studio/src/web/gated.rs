@@ -20,13 +20,13 @@ pub const TOOLS: [&str; 6] = ["Scripts", "Playlists", "UI Screens", "Textures", 
 /// The row of [`GATED`] that [`TOOLS`] point at.
 pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling and Animation tools";
 
-/// The level's art, the HUD editor and every other part the web build
-/// leaves out. The order is the pane's.
+/// The HUD editor and every other part the web build leaves out. The order
+/// is the pane's.
 pub const GATED: &[Gated] = &[
     Gated {
-        name: "The level's art",
-        why: "the page reads a level without its models, textures and light, and the sky and the lit objects are drawn by the game's renderer",
-        instead: "the level's shape in grey, with its placements, volumes and gizmo",
+        name: "The level's art as the game draws it",
+        why: "its materials are programs the page does not compile, and its own sky, objects, decals and plants are drawn by the game's renderer",
+        instead: "the level's surfaces by their textures and their baked light, with its placements as marks",
     },
     Gated {
         name: "A picture and an animation on their own pages",

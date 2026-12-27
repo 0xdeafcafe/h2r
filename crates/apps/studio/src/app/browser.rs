@@ -202,6 +202,8 @@ mod documents;
 mod flocks;
 #[path = "browser/geometry.rs"]
 mod geometry_page;
+#[path = "browser/level_art.rs"]
+mod level_art;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
@@ -405,6 +407,8 @@ pub struct App {
     pub creatures: CreaturesTool,
     flocks_kept: flocks::FlocksKept,
     structures: structures::Structures,
+    /// How far the level's own surfaces are read for its picture.
+    level_art: level_art::LevelArt,
     /// Event.
     pub events: EventsTool,
     /// The game type script, which holds the events.
@@ -490,6 +494,7 @@ impl App {
             creatures: Default::default(),
             flocks_kept: Default::default(),
             structures: Default::default(),
+            level_art: Default::default(),
             events: Default::default(),
             rules: Default::default(),
             game_setup: Default::default(),
@@ -660,7 +665,7 @@ impl App {
         }
     }
 
-    /// Whether models and materials are drawn in light. The level always is.
+    /// Whether the level, models and materials are drawn in light.
     pub(crate) fn lit(&self) -> bool {
         !self.unlit
     }

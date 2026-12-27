@@ -232,15 +232,19 @@ impl Studio {
                 }
                 Command::Paste => actions.push(Action::Clipboard(ClipAction::Paste { to: PasteTo::Cursor(None), system: interact::system_text(ui) })),
                 Command::Take(tool) => app.press_world_tool(tool, ui.time()),
+                // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
+                Command::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 Command::Along(axis) => {
                     let kind = match app.world_tool() {
-                        WorldTool::Move => Kind::Grab,
-                        WorldTool::Rotate => Kind::Rotate,
-                        WorldTool::Scale => Kind::Scale,
-                        _ => continue,
+                        WorldTool::Move => Some(Kind::Grab),
+                        WorldTool::Rotate => Some(Kind::Rotate),
+                        WorldTool::Scale => Some(Kind::Scale),
+                        _ => None,
                     };
-                    if app.session.selected_transform().is_some() {
-                        self.viewport.begin_modal(ui, app, kind, Some(Axis::ALL[usize::from(axis)]));
+                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                        Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(Axis::ALL[usize::from(axis)])),
+                        None if axis == 2 && app.level_art_off().is_none() => actions.push(app.other_light()),
+                        None => {}
                     }
                 }
                 Command::DuplicateGrab if app.session.selected().is_some() => {

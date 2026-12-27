@@ -348,6 +348,17 @@ fn shaded(v: V) -> vec3<f32> {
     let lit = u.around.rgb + u.lamp_light.rgb * max(dot(facing, u.lamp.xyz), 0.0);
     return O(vec4<f32>(clamp(decoded(v.c.rgb) * lit, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0), depth_out(v.clip));
 }
+// That light on what the frame under the level shows of the same surface,
+// halved: its pass doubles it. The surface was drawn by another pipeline, so
+// it is taken a hair nearer, and written there: a second face in the same
+// place is not lit twice.
+@fragment fn fs_based(v: V) -> O {
+    let n = normalize(v.n);
+    let facing = select(-n, n, dot(n, u.eye.xyz - v.at) >= 0.0);
+    let lit = u.around.rgb + u.lamp_light.rgb * max(dot(facing, u.lamp.xyz), 0.0);
+    let bias = (0.002 + 0.00002 / v.clip.w) * u.lens.z;
+    return O(vec4<f32>(clamp(lit * 0.5, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0), max(0.0, depth_out(v.clip) - bias));
+}
 @fragment fn fs_overlay(v: V) -> O {
     return O(vec4<f32>(decoded(v.c.rgb), v.c.a), depth_out(v.clip));
 }
@@ -895,6 +906,8 @@ pub struct Viewport {
     pipeline: wgpu::RenderPipeline,
     /// The level's shape and its ground, in the light of a [`DayLight`].
     level_pipeline: wgpu::RenderPipeline,
+    /// That light over a frame's own surface.
+    based_pipeline: wgpu::RenderPipeline,
     overlay_faces: OverlayPipelines,
     overlay_lines: OverlayPipelines,
     blockout_lines: wgpu::RenderPipeline,
@@ -920,6 +933,9 @@ pub struct Viewport {
     /// What stands in place of the parts of the world that are edited
     /// ([`Self::set_edited`]).
     edited: Option<(wgpu::Buffer, u32)>,
+    /// What the frame under the level shows, to be lit
+    /// ([`Self::set_based_surface`]).
+    based_surface: Option<(wgpu::Buffer, u32)>,
     /// The blocks of a ground sheet, each by its cell ([`Self::set_ground`]).
     ground: BTreeMap<[i32; 2], (wgpu::Buffer, u32)>,
     markers: Option<(wgpu::Buffer, u32)>,
@@ -1008,7 +1024,7 @@ impl Viewport {
             })
         };
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x3];
-        let solid = |fragment| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let solid = |fragment, blend| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scenario viewport"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -1028,12 +1044,26 @@ impl Viewport {
                 module: &module,
                 entry_point: Some(fragment),
                 compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend, write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
             cache: None,
         });
-        let (pipeline, level_pipeline) = (solid("fs"), solid("fs_level"));
+        let (pipeline, level_pipeline) = (solid("fs", None), solid("fs_level", None));
+        // Twice what it draws times what is there.
+        let doubled = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Dst,
+                dst_factor: wgpu::BlendFactor::Src,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let based_pipeline = solid("fs_based", Some(doubled));
 
         let overlay_pipeline = |topology, compare, fragment| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1279,6 +1309,7 @@ impl Viewport {
         Self {
             pipeline,
             level_pipeline,
+            based_pipeline,
             overlay_faces: overlays(wgpu::PrimitiveTopology::TriangleList),
             overlay_lines: overlays(wgpu::PrimitiveTopology::LineList),
             blockout_lines: overlay_pipeline(wgpu::PrimitiveTopology::LineList, wgpu::CompareFunction::LessEqual, "fs_blockout_edge"),
@@ -1299,6 +1330,7 @@ impl Viewport {
             bind,
             world: None,
             edited: None,
+            based_surface: None,
             ground: BTreeMap::new(),
             markers: None,
             construction_grid: None,
@@ -1433,6 +1465,19 @@ impl Viewport {
         done
     }
 
+    /// The native worlds draw no section of `gone`, each by its BSP's tag, and
+    /// every other ([`crate::native_view::NativeWorld::leave_sections`]).
+    pub fn leave_native_sections(
+        &mut self,
+        queue: &wgpu::Queue,
+        gone: &std::collections::HashSet<(map::TagId, native_render::world::Owner)>,
+    ) {
+        for world in lock(&self.native).iter_mut() {
+            let of = world.bsp();
+            world.leave_sections(queue, &gone.iter().filter(|(bsp, _)| *bsp == of).map(|(_, owner)| *owner).collect());
+        }
+    }
+
     /// Redraw bitmap `bitmap`'s image 0 (`width` by `height`, `rgba`) as
     /// the base map of every native world's material that took it: the
     /// Textures tool's painted pixels in the level
@@ -1510,6 +1555,12 @@ impl Viewport {
     /// that has not got them. An empty list takes them away.
     pub fn set_edited(&mut self, device: &wgpu::Device, tris: &[Tri]) {
         self.edited = Self::upload(device, &world_vertices(tris));
+    }
+    /// The surface of the frame the level is drawn over ([`HostedBase`]), so
+    /// a [`DayLight`] lights it: the frame then holds the surface's plain
+    /// colours. An empty list, or no day, leaves the frame as it is.
+    pub fn set_based_surface(&mut self, device: &wgpu::Device, tris: &[Tri]) {
+        self.based_surface = Self::upload(device, &world_vertices(tris));
     }
     /// One block of the ground sheet that lies over the level, in vertices
     /// that carry their own colour, in place of the one that was at `at`. An
@@ -1894,6 +1945,7 @@ impl Viewport {
             let extent = wgpu::Extent3d { width: base.size[0], height: base.size[1], depth_or_array_layers: 1 };
             enc.copy_texture_to_texture(base.colour.as_image_copy(), target.color.as_image_copy(), extent);
             enc.copy_texture_to_texture(base.depth.as_image_copy(), target.depth.as_image_copy(), extent);
+            self.light_base(&mut enc, target);
         }
         let mut under = if base.is_some() { Under::Frame } else { Under::Nothing };
         if let Some(wear) = wear {
@@ -1902,6 +1954,36 @@ impl Viewport {
             under = Under::Level;
         }
         self.passes(device, queue, camera, aspect, enc, resized, under)
+    }
+
+    /// The day's light on the frame's own surface ([`Self::set_based_surface`]).
+    fn light_base(&self, enc: &mut wgpu::CommandEncoder, target: &Target) {
+        let Some((buffer, count)) = &self.based_surface else { return };
+        if self.day.is_none() || !self.layers.visible(LayerId::Structure) {
+            return;
+        }
+        let keep = wgpu::StoreOp::Store;
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("scenario viewport base light"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: keep },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth_view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: keep }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.bind, &[]);
+        pass.set_pipeline(&self.based_pipeline);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.draw(0..*count, 0..1);
     }
 
     /// The level's shape and its ground alone, for what lies over them.
