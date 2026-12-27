@@ -159,9 +159,10 @@ pub fn id_of(key: WidgetKey) -> String {
     format!("{kind}:{}", key.index)
 }
 
-/// The first words of `text`, on one line.
+/// The first words of `text`, on one line, without the pictures of buttons
+/// the game's own font has in the private use area.
 fn words(text: &str) -> Option<String> {
-    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !('\u{e000}'..='\u{f8ff}').contains(c)).take(WORDS).collect();
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !(0xe000..=0xf8ff).contains(&u32::from(*c))).take(WORDS).collect();
     (!line.trim().is_empty()).then_some(line)
 }
 

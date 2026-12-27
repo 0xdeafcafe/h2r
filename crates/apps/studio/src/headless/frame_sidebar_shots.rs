@@ -108,6 +108,8 @@ fn path_rows_show_class_codes_for_namesakes_in_both_scopes() {
         );
         app.start_index();
         app.wait_index();
+        // A level's first frame brings the World forward.
+        h.frames(&mut app, 1).unwrap();
         app.dispatch(Action::ShowHome);
         h.frames(&mut app, 4).unwrap();
         app.frame.map_tags.arrange = Arrange::Path;
@@ -144,6 +146,7 @@ fn both_library_scopes_use_path_and_type() {
         let mut app = opened_level(&t);
         app.start_index();
         app.wait_index();
+        h.frames(&mut app, 1).unwrap();
         app.dispatch(Action::ShowHome);
         h.frames(&mut app, 4).unwrap();
         for (scope, shot, options) in [
@@ -471,11 +474,11 @@ fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
         snap(&mut h, &mut app, &mut found, "everything-scope");
         assert!(!h.studio.library.shown().is_empty(), "the tree lists the store");
 
-        // A tag's tab keeps it beside.
+        // A tag's tab has it as a pane too.
         app.dispatch(Action::OpenDoc(Doc::Tag(crate::app::shell_tests::kit_id())));
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-a-tag-tab");
-        assert!(body_width(&h).is_some());
+        assert!(body_width(&h).is_none() && h.scene.find("win:pane-tag-library").is_ok());
 
         // Home, Games and Devices take the whole width; shown, the library
         // lies over each until a click on the page.
@@ -566,13 +569,16 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         h.frames(&mut app, 2).unwrap();
         assert!(app.frame.library.inside, "a click in the sidebar gives it the keyboard");
         h.step(&mut app, &Step::Click("###library-scope".into(), Button::Left)).unwrap();
-        h.step(&mut app, &Step::Click("###library-scope-3".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###menu-library-scope-3".into(), Button::Left)).unwrap();
+        assert_eq!(app.library_scope(), LibraryScope::Scenario);
+        h.step(&mut app, &Step::Click("##library-text-here-clear".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("##library-text-here-clear").is_err(), "the search is empty");
         h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
         h.step(&mut app, &Step::Key(Key::F, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Type("test".into())).unwrap();
-        assert_eq!(app.frame.map_tags.text, "test", "Cmd+F in the level's scope reaches the search");
+        h.scene.find("##library-text-here-clear").expect("Cmd+F in the level's scope reaches the search");
         cmd_l(&mut h, &mut app);
         assert!(app.frame.library.showing() && !app.frame.library.inside);
         assert_eq!(app.front_page(), page);
