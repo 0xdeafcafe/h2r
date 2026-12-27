@@ -488,16 +488,14 @@ impl Studio {
         let page = app.front_page();
         let shown = app.page_body(page);
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::PANE_R));
-        // The parts of a page with no screen yet sit PANE_GAP apart over
-        // one RULE rectangle, so every gap between two of them is one
-        // hairline.
+        // The gaps between the panes are the window's own ground.
         let vp = ui.main_viewport();
         let (origin, extent) = (vp.work_pos(), vp.work_size());
         ui.get_background_draw_list()
             .add_rect(
                 [origin[0], origin[1] + top],
                 [origin[0] + extent[0], origin[1] + extent[1]],
-                theme::LINE_STRONG,
+                theme::CHROME,
             )
             .filled(true)
             .build();

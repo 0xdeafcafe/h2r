@@ -163,7 +163,6 @@ pub(crate) fn ground(ui: &Ui, size: [f32; 2], document: bool) {
     let b = [x + size[0], y + size[1]];
     let dl = theme::paint();
     fill(&dl, [x, y], b, if document { t::DOCUMENT } else { t::PANE });
-    line(&dl, [x, y], b, t::LINE);
 }
 
 /// `body` with the pane's inset round it, in the `width` it is given.

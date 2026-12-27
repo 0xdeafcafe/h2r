@@ -562,6 +562,10 @@ impl Shell {
             title(cx, item, said.as_deref().unwrap_or(p.words), i, g.place, me, look, asks);
             cx.room = [w, (h - size::PANE_TITLE - foot).max(1.0)];
             pane::ground(ui, cx.room, false);
+            if over.is_some() {
+                // It lies over the others: a line says where it ends.
+                touch::line(&theme::paint(), r.pos, [r.pos[0] + r.size[0], r.pos[1] + r.size[1]], t::LINE);
+            }
             touch::scroll(ui, &format!("##pane-{}", p.id), cx.room, || {
                 let mut body = || match (item.kind, n) {
                     (Kind::Window(p), _) => window_panes::draw_window_pane(cx, p),
@@ -779,8 +783,8 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Rec
         let gap_id = format!("splitter-{}", place.id());
         let mut to = now;
         part(cx, &format!("###{gap_id}"), *gap, false, None, |cx| {
+            touch::fill(&theme::paint(), gap.pos, [gap.pos[0] + gap.size[0], gap.pos[1] + gap.size[1]], t::WINDOW);
             if locked {
-                touch::fill(&theme::paint(), gap.pos, [gap.pos[0] + gap.size[0], gap.pos[1] + gap.size[1]], t::LINE);
                 return;
             }
             let splitter = Splitter {
