@@ -287,13 +287,13 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
         assert!(app.home_front(), "the drawer stays under Home");
     }
-    // Imports is a page of the strip (imports.view), not a drawer tab.
+    // The conversions are on the Games page (imports.view), not in a drawer tab.
     for gone in ["library", "map-tags", "generate", "imports"] {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"drawer": gone}))), code::INVALID_PARAMS, "{gone}");
     }
     call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": "", "level_tab": "cinematics"}));
     assert_eq!(
-        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Sky"}))),
+        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Weather"}))),
         code::INVALID_PARAMS,
     );
     assert_eq!(

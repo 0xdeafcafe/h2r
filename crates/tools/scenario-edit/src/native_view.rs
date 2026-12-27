@@ -335,6 +335,9 @@ pub struct NativeLoad {
     /// It is drawn by its base maps and pages alone
     /// ([`sketch::Shape::sketch`]).
     sketch: bool,
+    /// It has some of the BSP's parts, and another load the rest
+    /// ([`sketch::Shape::dressed`]).
+    some: bool,
     /// Each material's shader, by its tag path; none for a load built from
     /// images.
     names: Arc<[String]>,
@@ -595,6 +598,7 @@ impl NativeLoad {
             checksum: None,
             index: None,
             sketch: false,
+            some: false,
             names: Arc::default(),
         }
     }
@@ -902,7 +906,8 @@ pub const PLANNED_LAYERS: [u8; 6] = [1, 5, 7, 8, 20, layers_load::TRANSPARENT_LA
 /// (`level_world::GameWorld`) is its layer 3. The Shader tab's preview,
 /// which has no game world, loads layer 3 with its own translated passes
 /// (`layers_load::load_layer3`, planned by `layers_load::plan_layer3`)
-/// for its one material, and draws them as its layer 3.
+/// for its one material, and draws them as its layer 3. So does Studio in
+/// the browser, for some of a BSP's materials at a time ([`materials`]).
 pub struct NativeLayers {
     view: LayersView,
     /// The world's draws and placements before the base-map filter: a
@@ -910,8 +915,8 @@ pub struct NativeLayers {
     world: World,
     images: StageImages,
     /// Layer 3 with its own translated passes
-    /// (`layers_load::load_layer3`), read for the Shader tab's preview
-    /// alone; its plan is in `plans` under 3 then.
+    /// (`layers_load::load_layer3`), read where there is no game world
+    /// beside them; its plan is in `plans` under 3 then.
     layer3: Option<layers_load::Layer3>,
     plans: BTreeMap<u8, StaticLayer>,
 }
@@ -1183,6 +1188,8 @@ pub struct NativeWorld {
     /// The Game look draws the fixed pass: base map times lightmap page
     /// ([`sketch::Shape::sketch`]).
     sketch: bool,
+    /// It draws some of the BSP's parts ([`sketch::Shape::dressed`]).
+    some: bool,
     /// The frame's object shadow casters and the map epoch of their caster
     /// models ([`Self::set_casters`]): the game's world's sun frame casts
     /// them under Dynamic.
@@ -1192,6 +1199,16 @@ pub struct NativeWorld {
     /// The clusters some of whose parts are left out, each with where its
     /// vertices were ([`Self::leave_out`]); `None` with nothing left out.
     folded: Option<Vec<(Owner, Vec<[f32; 3]>)>>,
+    /// The sections left out ([`Self::leave_sections`]), each with where its
+    /// vertices were in its own space.
+    without: HashMap<Owner, Vec<[f32; 3]>>,
+}
+
+/// Where `p` is in the space of what `place` puts there, whose axes are at
+/// right angles.
+fn out_of(place: &native_render::world::Placement, p: [f32; 3]) -> [f32; 3] {
+    let from: [f32; 3] = std::array::from_fn(|k| p[k] - place.position[k]);
+    place.basis.map(|axis| axis.iter().zip(from).map(|(a, d)| a * d).sum::<f32>() / place.scale)
 }
 
 /// Where the vertices of cluster `owner` go so that its parts of a material
@@ -1433,9 +1450,11 @@ impl NativeWorld {
             view_fog: ViewFog::NONE,
             game_parts,
             sketch: load.sketch,
+            some: load.some,
             casters: (0, Vec::new()),
             names: Arc::clone(&load.names),
             folded: None,
+            without: HashMap::new(),
         }
     }
 
@@ -1467,9 +1486,11 @@ impl NativeWorld {
             view_fog: ViewFog::NONE,
             game_parts: Some(game.parts.clone()),
             sketch: false,
+            some: false,
             casters: (0, Vec::new()),
             names: Arc::default(),
             folded: None,
+            without: HashMap::new(),
         }
     }
 
@@ -1479,6 +1500,12 @@ impl NativeWorld {
     /// them into the sun's cascades under Dynamic.
     pub fn set_casters(&mut self, map_epoch: u64, casters: Vec<frame_scene::NearbyCaster>) {
         self.casters = (map_epoch, casters);
+    }
+
+    /// Whether it is the BSP by its base maps and pages alone
+    /// ([`sketch::Shape::sketch`]).
+    pub fn is_sketch(&self) -> bool {
+        self.sketch
     }
 
     /// Whether this world draws the game's world programs (a map whose
@@ -1496,7 +1523,8 @@ impl NativeWorld {
     pub fn gap(&self) -> Option<String> {
         match self.lighting {
             Lighting::Collision => None,
-            Lighting::Game if self.sketch => None,
+            // Some of a BSP may have no layer 3 at all: glass, for one.
+            Lighting::Game if self.sketch || self.some => None,
             Lighting::Game => (self.game_parts.is_none() && !self.layers.iter().any(|l| l.layer == LAYER_3))
                 .then(|| no_game_world(self.bsp)),
             Lighting::Flat | Lighting::LightmapOnly | Lighting::LightmapDensity => (!self.gpu.has_debug_maps()).then(|| {
@@ -1587,6 +1615,30 @@ impl NativeWorld {
             }
         }
         self.folded = Some(held);
+    }
+
+    /// Draws no section of `gone`, in any look, and draws again those that
+    /// were left out before and are not among them.
+    pub fn leave_sections(&mut self, queue: &wgpu::Queue, gone: &HashSet<Owner>) {
+        let back: Vec<Owner> = self.without.keys().filter(|owner| !gone.contains(owner)).copied().collect();
+        for owner in back {
+            if let Some(were) = self.without.remove(&owner) {
+                self.gpu.set_section_vertices(queue, owner, &were, None, None);
+            }
+        }
+        for &owner in gone {
+            if self.without.contains_key(&owner) {
+                continue;
+            }
+            let world = self.gpu.world();
+            let Some(run) = world.section(owner) else { continue };
+            let first = run.first_vertex as usize;
+            let Some(vertices) = world.vertices.get(first..first + run.vertex_count as usize) else { continue };
+            let were: Vec<[f32; 3]> = vertices.iter().map(|v| out_of(&run.place, v.position)).collect();
+            // All of it in one point covers nothing.
+            self.gpu.set_section_vertices(queue, owner, &vec![[0.0; 3]; were.len()], None, None);
+            self.without.insert(owner, were);
+        }
     }
 
     /// Whether this world drew a section for `owner`.
@@ -2609,6 +2661,7 @@ impl NativeObjects {
 
 pub mod animate;
 pub mod code;
+pub mod materials;
 pub mod preview;
 pub mod sketch;
 pub mod surface;

@@ -45,6 +45,7 @@ pub enum Kind {
     Level,
     Scripts,
     Cinematics,
+    Sky,
     Tag,
     Package,
     /// Something of a package that is not a tag of a level.
@@ -57,6 +58,13 @@ pub enum Kind {
     Variant,
     Film,
     Screenshot,
+}
+
+impl Kind {
+    /// The level itself, or a page that is part of it.
+    pub fn of_level(self) -> bool {
+        matches!(self, Self::Level | Self::Scripts | Self::Cinematics | Self::Sky)
+    }
 }
 
 /// One document that was in front.
@@ -117,6 +125,7 @@ impl Item {
             Kind::Level => "Level".to_owned(),
             Kind::Scripts => format!("Scripts of {}", self.map),
             Kind::Cinematics => format!("Cinematics of {}", self.map),
+            Kind::Sky => format!("Sky of {}", self.map),
             Kind::Tag => self.group_code().map_or_else(|| "Tag".to_owned(), kinds::group_label),
             Kind::Package => "Package".to_owned(),
             Kind::Thing => "In a package".to_owned(),
@@ -150,8 +159,8 @@ impl Item {
     fn touched_by(&self, row: &Row) -> bool {
         match (self.kind, row) {
             (Kind::Package, _) => true,
-            (Kind::Level | Kind::Scripts | Kind::Cinematics, Row::Field(f)) => of_map(&f.maps, &self.map),
-            (Kind::Level | Kind::Scripts | Kind::Cinematics, Row::Patch(p)) => p.after.as_ref().or(p.before.as_ref()).is_some_and(|p| of_map(&p.maps, &self.map)),
+            (kind, Row::Field(f)) if kind.of_level() => of_map(&f.maps, &self.map),
+            (kind, Row::Patch(p)) if kind.of_level() => p.after.as_ref().or(p.before.as_ref()).is_some_and(|p| of_map(&p.maps, &self.map)),
             (Kind::Tag, Row::Field(f)) => self.tag() == Some(f.key.as_str()),
             (Kind::Tag, Row::Patch(p)) => self.tag() == Some(p.key.as_str()),
             (_, Row::File(f)) => f.file.rsplit(['/', '\\']).next() == Some(self.title.as_str()),
@@ -227,6 +236,8 @@ struct Begun {
     changed: bool,
     played: bool,
     news: Vec<String>,
+    /// The package saves went to before they went to Practice.
+    saved_to: Option<String>,
 }
 
 pub struct Work {
@@ -251,6 +262,10 @@ impl Default for Work {
 impl Work {
     pub(super) fn at(root: &Path) -> Self {
         Self { list: Kept::at(root, FILE), begun: Kept::at(root, BEGUN), ..Self::default() }
+    }
+
+    pub(super) fn saved_to(&self) -> Option<String> {
+        self.begun.now().saved_to.clone()
     }
 }
 
@@ -290,6 +305,11 @@ impl App {
             let kept = self.work.begun.change(|b| b.news.push(id.to_owned()));
             self.work_kept(kept.err());
         }
+    }
+
+    pub(super) fn keep_saved_to(&mut self, package: Option<String>) {
+        let kept = self.work.begun.change(|b| b.saved_to = package);
+        self.work_kept(kept.err());
     }
 
     /// The same at once, before ick closes.
@@ -351,6 +371,7 @@ impl App {
             Page::World => of_level(Kind::Level),
             Page::Scripts => of_level(Kind::Scripts),
             Page::Cinematics => of_level(Kind::Cinematics),
+            Page::Sky => of_level(Kind::Sky),
             Page::Tag => {
                 let link = self.frame.chain.current()?;
                 let Address::Tag { key, .. } = &link.address else { return None };
@@ -366,7 +387,7 @@ impl App {
             Page::Link(_) => return None,
             Page::Doc(doc) => self.work_doc(doc)?,
         };
-        let level = matches!(item.kind, Kind::Level | Kind::Scripts | Kind::Cinematics) || matches!(page, Page::Doc(Doc::Tag(_) | Doc::Hud));
+        let level = item.kind.of_level() || matches!(page, Page::Doc(Doc::Tag(_) | Doc::Hud));
         if level {
             item.map = self.loaded_map().or_else(|| self.loaded_halo1())?.to_owned();
             item.entry = self.opened_package().unwrap_or_default().to_owned();
@@ -376,7 +397,7 @@ impl App {
             }
         }
         item.title = match item.kind {
-            Kind::Level | Kind::Scripts | Kind::Cinematics => item.map.clone(),
+            kind if kind.of_level() => item.map.clone(),
             Kind::Film | Kind::Screenshot => frame::short_name(&Address::parse(&item.key).ok()?),
             Kind::Tag => {
                 let name = item.tag()?.rsplit('\\').next().unwrap_or_default().to_owned();
@@ -478,7 +499,7 @@ impl App {
         for item in &mut list {
             item.unsaved = match item.kind {
                 Kind::Level => self.level_is_open(item) && self.doc_dirty(Doc::Map),
-                Kind::Scripts | Kind::Cinematics => false,
+                Kind::Scripts | Kind::Cinematics | Kind::Sky => false,
                 _ => open.iter().any(|(key, id, doc)| (*key == item.key || *id == item.key) && self.doc_dirty(*doc)),
             };
         }

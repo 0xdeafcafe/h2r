@@ -30,7 +30,8 @@
 //! The picture is clean until marks are asked for: a kind's markers draw
 //! while Show marks it (`Layers::marked`), while the Outliner's row of it is
 //! open and picked or a tool places it ([`Focus`]), and one marker while it
-//! is selected or under the pointer. The rest are quiet: no shape, dot,
+//! is selected or under the pointer, or while the picture has no model of what
+//! it is of (`ViewportView::unseen`). The rest are quiet: no shape, dot,
 //! count or caption, but still hovered and picked (`Projected::keep_targets`).
 
 use std::collections::BTreeSet;
@@ -63,6 +64,8 @@ pub(crate) struct Focus {
     pub kinds: BTreeSet<BlockKind>,
     /// The volumes, by their row or the trigger volume tool.
     pub volumes: bool,
+    /// The placements that the picture has no model of.
+    pub unseen: Arc<BTreeSet<(BlockKind, usize)>>,
     /// What the pointer is over.
     pub hover: Option<Target>,
 }
@@ -82,6 +85,8 @@ pub(crate) struct PictureMarks {
     built_focus: (BTreeSet<BlockKind>, bool),
     /// The quiet marker under the pointer `drawn` was made with.
     drawn_hover: Option<Target>,
+    /// The placements with no model it was made with.
+    drawn_unseen: Arc<BTreeSet<(BlockKind, usize)>>,
     labels: Vec<mirror::Label>,
     projected: Projected,
     view: Option<(Camera, [u32; 2])>,
@@ -250,7 +255,7 @@ impl PictureMarks {
     fn asked_for(&self, a: &Annotation, layers: &Layers, selected: &(Vec<(BlockKind, usize)>, Option<usize>)) -> bool {
         layers.marked(a.layer())
             || matches!(a.layer(), LayerId::Volume(_))
-            || a.members.iter().any(|m| self.focus.kinds.contains(&m.0) || selected.0.contains(m))
+            || a.members.iter().any(|m| self.focus.kinds.contains(&m.0) || self.focus.unseen.contains(m) || selected.0.contains(m))
             || a.volume.is_some_and(|v| selected.1 == Some(v))
             // The spawn zones go with the starting locations' row.
             || (matches!(a.target, Target::SpawnZone(_))
@@ -325,7 +330,7 @@ impl PictureMarks {
         // boundary's strip is its plain glow. The game draws the strip.
         let dress = AreaDress { style: desk.layers.area_style, strips: false };
         self.projected.dress = dress;
-        let base_stale = rebuilt || palette_changed || selection_changed || self.drawn_hover != hover;
+        let base_stale = rebuilt || palette_changed || selection_changed || self.drawn_hover != hover || self.drawn_unseen != self.focus.unseen;
         if base_stale {
             self.drawn = self
                 .index
@@ -335,6 +340,7 @@ impl PictureMarks {
                 .collect();
             self.drawn_ids = self.drawn.iter().map(|a| a.target).collect();
             self.drawn_hover = hover;
+            self.drawn_unseen = Arc::clone(&self.focus.unseen);
             let batches = pack_selection_dressed(
                 &self.drawn,
                 &self.palette,

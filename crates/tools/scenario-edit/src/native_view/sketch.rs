@@ -9,7 +9,11 @@
 //! ```
 //!
 //! A sketch draws by the fixed pass the debug views draw with, so it needs
-//! no world program and nothing traced.
+//! no world program and nothing traced. Studio in the browser starts from one
+//! too ([`Shape::plain`], [`Shape::plain_sketch`]): it reads the parts one
+//! after another in the frames it draws, keeps them small
+//! ([`side_that_fits`]), and then takes the materials as they fit
+//! ([`super::materials`]).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -19,7 +23,11 @@ use native_render::stage_images::{LayeredImages, MapStageSource, SharedDecodes, 
 use native_render::world::Aabb;
 
 use super::*;
+use crate::geometry::{Tri, cross, normalize, sub};
 use crate::save::{MapReader, MapSource};
+
+/// What stands for a base map that is not there.
+pub(super) const GREY: [u8; 4] = [128, 128, 128, 255];
 
 /// One BSP as the map holds it, with its lightmap pages and no base map.
 pub struct Shape {
@@ -47,7 +55,7 @@ impl Shape {
     }
 
     /// BSP `index` with no page decoded.
-    fn geometry<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, index: usize) -> Result<Self, String> {
+    pub(super) fn geometry<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, index: usize) -> Result<Self, String> {
         let loaded = load::load_world(map, &mut Files(files), index, None).map_err(|e| e.to_string())?;
         let base = loaded
             .world
@@ -68,6 +76,78 @@ impl Shape {
         Ok(Self { index, loaded, images, pages: HashMap::new(), base, names })
     }
 
+    /// [`Self::geometry`] for a picture that is only ever a sketch, in half
+    /// the memory: the vertices the game's programs read are left out.
+    pub fn plain<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, index: usize) -> Result<Self, String> {
+        let mut shape = Self::geometry(map, files, index)?;
+        shape.loaded.world.program_vertices = Vec::new();
+        Ok(shape)
+    }
+
+    /// The bytes its vertices and indices take.
+    pub fn bytes(&self) -> usize {
+        let world = &self.loaded.world;
+        std::mem::size_of_val(&world.vertices[..])
+            + std::mem::size_of_val(&world.program_vertices[..])
+            + std::mem::size_of_val(&world.indices[..])
+    }
+
+    /// The bitmaps its materials' base maps come from, each once.
+    pub fn base_bitmaps(&self) -> Vec<TagId> {
+        let mut bitmaps: Vec<TagId> = self.base.values().copied().collect();
+        bitmaps.sort_unstable_by_key(|id| id.0);
+        bitmaps.dedup();
+        bitmaps
+    }
+
+    /// The lightmap pages it is lit by, each with its image.
+    pub fn page_images(&self) -> Vec<(LightmapKey, &tags::Image)> {
+        let keys = self.loaded.world.lightmap_keys();
+        keys.into_iter().filter_map(|key| Some((key, self.images.get(usize::from(key.page))?))).collect()
+    }
+
+    /// Page `key`, no wider than `side`; `None` when it does not decode. A
+    /// part lit by a page [`Self::light`] was not given is drawn unlit.
+    pub fn page_within(&self, files: &mut ResourceFiles, key: LightmapKey, side: u32) -> Option<Image> {
+        self.page(files, key).map(|page| within(page, side))
+    }
+
+    /// Takes `page` as its page `key`.
+    pub fn light(&mut self, key: LightmapKey, page: Image) {
+        self.pages.insert(key, page);
+    }
+
+    /// The triangles [`Self::plain_sketch`] draws, by what they belong to.
+    pub fn surface(&self) -> Vec<(Owner, Vec<Tri>)> {
+        let world = &self.loaded.world;
+        let at = |i: &u32| world.vertices.get(*i as usize).map(|v| v.position);
+        let mut parts: BTreeMap<Owner, Vec<Tri>> = BTreeMap::new();
+        for draw in &world.draws {
+            let first = draw.first_index as usize;
+            let Some(indices) = world.indices.get(first..first + draw.index_count as usize) else { continue };
+            parts.entry(draw.owner).or_default().extend(indices.chunks_exact(3).filter_map(|t| {
+                let p = [at(&t[0])?, at(&t[1])?, at(&t[2])?];
+                Some(Tri { p, n: normalize(cross(sub(p[1], p[0]), sub(p[2], p[0]))) })
+            }));
+        }
+        parts.into_iter().collect()
+    }
+
+    /// The BSP of the map it is.
+    pub fn bsp(&self) -> TagId {
+        self.loaded.bsp
+    }
+
+    /// [`Self::sketch`] for a picture that stays one: a part with no base
+    /// map at all is grey too, and leaves no hole.
+    pub fn plain_sketch(&self, images: &HashMap<TagId, Image>) -> NativeLoad {
+        NativeLoad {
+            sketch: true,
+            names: Arc::clone(&self.names),
+            ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), self.grey_base(images), self.pages.clone())
+        }
+    }
+
     fn page(&self, files: &mut ResourceFiles, key: LightmapKey) -> Option<Image> {
         let image = self.images.get(usize::from(key.page))?;
         let palette = load::page_palette(&self.loaded.palettes, key).ok()?;
@@ -84,7 +164,7 @@ impl Shape {
     /// The BSP by its base maps in `images` times its lightmap; a base map
     /// that is not there yet is grey.
     pub fn sketch(&self, images: &HashMap<TagId, Image>) -> NativeLoad {
-        let grey = Image::solid([128, 128, 128, 255]);
+        let grey = Image::solid(GREY);
         let base = self.base.iter().map(|(&m, bitmap)| (m, images.get(bitmap).unwrap_or(&grey).clone())).collect();
         let names = Arc::clone(&self.names);
         NativeLoad { sketch: true, names, ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), base, self.pages.clone()) }
@@ -144,6 +224,41 @@ pub fn coarse(map: &mut Map<MapReader>, files: &mut ResourceFiles, bitmap: TagId
     load::colour_levels(assets::decode_image(&image, files).ok()?.levels)
 }
 
+/// `image` from its first level no wider than `side`; as it is when its chain
+/// has none so small.
+fn within(image: Image, side: u32) -> Image {
+    let wide = image.width.max(image.height);
+    let Some(drop) = (1..=image.mips.len()).find(|&n| wide >> n <= side).filter(|_| wide > side) else { return image };
+    let at = |v: u32| (v >> drop).max(1);
+    Image::from_rgba(at(image.width), at(image.height), image.mips[drop - 1].clone(), image.mips[drop..].to_vec())
+}
+
+/// The bytes `image` takes decoded with its chain, no wider than `side`.
+pub fn bytes_within(image: &tags::Image, side: u32) -> usize {
+    let [w, h, _] = image.dimensions.map(u32::from);
+    let drop = (0u32..16).find(|&n| w.max(h) >> n <= side).unwrap_or(16);
+    let texels = (w >> drop).max(1) as usize * (h >> drop).max(1) as usize;
+    texels * 4 * 4 / 3
+}
+
+/// The widest of `sides`, the widest first, at which every one of `images`
+/// is in memory at once in `most` bytes; the last of them when none is.
+pub fn side_that_fits<'a>(images: impl Iterator<Item = &'a tags::Image> + Clone, sides: &[u32], most: usize) -> u32 {
+    let fits = |side: &&u32| images.clone().map(|image| bytes_within(image, **side)).sum::<usize>() <= most;
+    sides.iter().find(fits).or(sides.last()).copied().unwrap_or(1)
+}
+
+/// An image no wider than `side`, read at the largest stored detail that is
+/// not: no more of the file is read than is kept.
+pub fn image_within(image: &tags::Image, files: &mut ResourceFiles, side: u32) -> Option<Image> {
+    let [w, h, _] = image.dimensions.map(u32::from);
+    let last = image.lods.iter().rposition(Option::is_some)?;
+    let from = (0..last).find(|&i| image.lods[i].is_some() && w.max(h) >> i <= side).unwrap_or(last);
+    let mut image = image.clone();
+    image.lods[..from].fill(None);
+    load::colour_levels(assets::decode_image(&image, files).ok()?.levels).map(|image| within(image, side))
+}
+
 /// A bitmap's first image, whole.
 pub fn whole(map: &mut Map<MapReader>, files: &mut ResourceFiles, bitmap: TagId) -> Option<Image> {
     load::decode_first(map, files, bitmap)
@@ -155,6 +270,25 @@ pub struct Decoded {
     pub base: HashMap<TagId, Image>,
     /// The stage images of the world's materials.
     pub stages: Option<Arc<SharedDecodes>>,
+}
+
+/// Decodes the first image of `bitmap` into `shared`, as a material's stage
+/// samples it.
+pub(super) fn decode_stage<R: Read + Seek>(
+    shared: &Arc<SharedDecodes>,
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bitmap: TagId,
+    palette: Option<&ScenePalette>,
+) {
+    let mut decoder = ScenePalette::decoder(palette);
+    decoder.share(Arc::clone(shared));
+    let (mut images, mut layered) = (StageImages::new(), LayeredImages::new());
+    let mut source = MapStageSource { map, files, decoder: &mut decoder, images: &mut images, layered: &mut layered };
+    // A cube or a volume is decoded by asking for its shape.
+    if matches!(source.dimension(bitmap, 0), Ok(TextureDim::D2)) {
+        let _ = source.image(0, bitmap, 0);
+    }
 }
 
 struct Reader {
@@ -274,17 +408,7 @@ impl Readers {
         bitmaps.sort_unstable_by_key(|id| id.0);
         bitmaps.dedup();
         let shared = Arc::new(SharedDecodes::default());
-        self.each(&bitmaps, |map, files, &bitmap| {
-            let mut decoder = ScenePalette::decoder(palette);
-            decoder.share(Arc::clone(&shared));
-            let (mut images, mut layered) = (StageImages::new(), LayeredImages::new());
-            let mut source =
-                MapStageSource { map, files, decoder: &mut decoder, images: &mut images, layered: &mut layered };
-            // A cube or a volume is decoded by asking for its shape.
-            if matches!(source.dimension(bitmap, 0), Ok(TextureDim::D2)) {
-                let _ = source.image(0, bitmap, 0);
-            }
-        });
+        self.each(&bitmaps, |map, files, &bitmap| decode_stage(&shared, map, files, bitmap, palette));
         shared
     }
 

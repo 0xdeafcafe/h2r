@@ -111,7 +111,7 @@ const CLOUDS_SAVE: MethodDef = def(
 
 const CLOUDS_STYLE: MethodDef = def(
     m::CLOUDS_STYLE,
-    "Put a cloud style on the map's `clds` tag, as a Clouds editor tile does (docs/apps/studio/clouds-editor.md, \"Styles\"): `name` one of cumulus, cumulonimbus (the tile Nimbus), stratus, stratocumulus, altocumulus, cirrus, overcast, clear. A style sets the layer's shape (cover, base, depth, density, cloud type, billows or wisps, towers or decks, stretch, curl, detail, softness, its noise tiles and the cirrus); it keeps the light, the wind, the offset and the reach. One undo step; a tag edit (live on a paired game through edit.batch) while the open map holds the tag, else kept over the source; `clouds.save` writes it. Without `name`, the styles. REFUSED with no level open and no game paired, or on a map with no `clds` tag; INVALID_PARAMS for another name",
+    "Put a cloud style on the map's `clds` tag, as a card of the Clouds pane does (docs/apps/studio/clouds-editor.md, \"Ready-made\"): `name` one of cumulus, cumulonimbus (the card Nimbus), torn, stratocumulus, altocumulus, cirrus, stratus, overcast, clear. A style sets the layer's shape (cover, base, depth, density, cloud type, billows or wisps, towers or decks, stretch, curl, detail, softness, edges, its noise tiles and the cirrus) and places the clouds itself, so the painted sky no longer does (`paint_shape` 0); it keeps the light, the wind, the offset and the reach. One undo step; a tag edit (live on a paired game through edit.batch) while the open map holds the tag, else kept over the source; `clouds.save` writes it. Without `name`, the styles. REFUSED with no level open and no game paired, or on a map with no `clds` tag; INVALID_PARAMS for another name",
     r#"{"name?":"string"}"#,
     r#"{"style":"string|null","wrote":"tag|draft|null","layer":"{field:number}|null","styles":"[{name,label,about}]"}"#,
     r#"{"name":"cumulus"}"#,
@@ -119,7 +119,7 @@ const CLOUDS_STYLE: MethodDef = def(
 
 const CLOUDS_RENDER: MethodDef = def(
     m::CLOUDS_RENDER,
-    "Write the Clouds editor's 3D picture of the map's cloud layer as a PNG (docs/apps/studio/clouds-editor.md, \"The picture\"): the game's own cloud march over a plain sky, lit by the map's sun at the hour (else the layer's own), from the editor's camera orbiting the slab's middle above the origin (`yaw` and `pitch` in degrees, `zoom` a share of the framing; default the editor's), still after its settling frames. `style` draws a style over the layer without putting it on the tag. `path` the PNG (never into a Git checkout); `size` [w,h] (default [960,540]). `cloud_share` is the share of pixels the clouds changed from the plain sky. NO_GPU with no renderer: nothing else stands in. REFUSED with no level open and no game paired, or on a map with no `clds` tag",
+    "Write a 3D picture of the map's cloud layer as a PNG (docs/apps/studio/clouds-editor.md, \"The pictures\"): the game's own cloud march over a plain sky, lit by the map's sun at the hour (else the layer's own), from a camera that goes round the slab's middle above the origin (`yaw` and `pitch` in degrees, `zoom` a share of the framing), still after its settling frames. `style` draws a style over the layer without putting it on the tag. `path` the PNG (never into a Git checkout); `size` [w,h] (default [960,540]). `cloud_share` is the share of pixels the clouds changed from the plain sky. NO_GPU with no renderer: nothing else stands in. REFUSED with no level open and no game paired, or on a map with no `clds` tag",
     r#"{"path":"string","size?":"[w,h]","yaw?":"number","pitch?":"number","zoom?":"number","style?":"string"}"#,
     r#"{"path":"string","width":"integer","height":"integer","sun":"[x,y,z]","camera":"{position,forward,fov_deg}","style":"string|null","cloud_share":"number"}"#,
     r#"{"path":"$OUT/clouds.png","size":[96,54]}"#,
@@ -400,7 +400,7 @@ fn clouds_style(app: &mut App, p: &P) -> Reply {
     }))
 }
 
-/// `clouds.render`: the Clouds editor's picture as a PNG.
+/// `clouds.render`: a picture of the clouds as a PNG.
 pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Reply {
     use crate::app::{clouds_render, clouds_style, clouds_view};
     let out = std::path::PathBuf::from(p.str("path")?);
@@ -418,7 +418,7 @@ pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Rep
         .filter(|_| t.found())
         .ok_or_else(|| err(code::REFUSED, format!("{} has no clds tag: clouds.save {{add: true}} makes one", t.map)))?;
     // Without a style, the layer the renderer has in force (the tag's, put
-    // there first), as the editor's picture draws it.
+    // there first), as the level's picture draws it.
     clouds::sync(app);
     let layer = styled.map_or_else(|| sky_clouds::get().unwrap_or(base), |s| clouds_style::styled(&base, s));
     let mut orbit = clouds_view::Orbit::default();

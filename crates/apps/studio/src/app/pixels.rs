@@ -1329,12 +1329,6 @@ impl App {
         let dir = package_dir(&data, &pkg).map_err(|e| format!("{e:?}"))?;
         write_files(&dir, files)?;
         write_files(&dir, &beside.write)?;
-        for file in &beside.gone {
-            match std::fs::remove_file(dir.join(file)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {e}")),
-                _ => {}
-            }
-        }
         let inputs = beside.inputs;
         let maps = maps.unwrap_or_else(|| self.picture_maps(tag, &pkg));
         let name = px::name_of(tag);
@@ -1379,6 +1373,14 @@ impl App {
             }
             Ok(())
         })?;
+        // Once the patch names them no more: a package that names a file it
+        // does not have cannot be read.
+        for file in &beside.gone {
+            match std::fs::remove_file(dir.join(file)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {e}")),
+                _ => {}
+            }
+        }
         Ok((pkg, id))
     }
 

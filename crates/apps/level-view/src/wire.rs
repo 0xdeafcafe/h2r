@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub use level_picture::LevelLook;
 pub use level_picture::dress::Pool;
 use serde::{Deserialize, Serialize};
+pub use level_mist::Shown;
 pub use sky_edit::Veils;
 
 pub mod method {
@@ -245,6 +246,10 @@ pub struct AirParams {
     /// The level's own fog is drawn without it. An empty one is clear air.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub air: Option<Veils>,
+    /// Its mists as volumes, at an hour, which Retail's lighting draws none
+    /// of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mist: Option<Shown>,
 }
 
 /// The bytes of one plant in a [`PlantSet`]'s file: nine little-endian

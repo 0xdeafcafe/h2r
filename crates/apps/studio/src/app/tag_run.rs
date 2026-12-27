@@ -37,7 +37,7 @@ pub(in crate::app) fn run_on(doc: &mut TagDoc, action: TagAction) -> Result<(), 
 
 impl App {
     /// Hand the tag editor's changed runs to the session, which saves them
-    /// with the map, and, in `h2studio`, write the draft's recovery file
+    /// with the map, and write the draft's recovery file
     /// (`App::sync_edit_lines`).
     pub(super) fn push_tag_patches(&mut self) {
         if !self.tags.is_open() {
@@ -47,7 +47,7 @@ impl App {
         // was edited of them as it opens.
         #[cfg(not(feature = "native"))]
         if !self.session.is_open() {
-            return;
+            return self.sync_edit_lines();
         }
         let r = self.session.set_tag_patches(self.tags.patches());
         self.ok_or_log(r);
@@ -59,7 +59,6 @@ impl App {
             .session
             .set_tag_strings(self.tags.new_strings().to_vec());
         self.ok_or_log(r);
-        #[cfg(feature = "native")]
         self.sync_edit_lines();
     }
 
@@ -71,7 +70,6 @@ impl App {
     /// changed runs to the session; a browsed map's stay its draft until
     /// Save (`App::save_browsed`).
     pub(crate) fn run_tag_on(&mut self, of: TagsOf, action: TagAction) {
-        #[cfg(feature = "native")]
         let Some(action) = self.gate_tag_action(action) else {
             return;
         };
@@ -111,7 +109,6 @@ impl App {
                 if edits {
                     doc.sorted.clear();
                 }
-                #[cfg(feature = "native")]
                 let was = (mark, doc.rev());
                 let done = run_on(doc, action).and_then(|()| match string_ids::keep_order(doc, mark) {
                     Ok(0) => Ok(()),
@@ -127,7 +124,6 @@ impl App {
                     }
                 });
                 if done.is_ok() {
-                    #[cfg(feature = "native")]
                     self.note_reach(of, was);
                     if edits {
                         self.follow_order(of);

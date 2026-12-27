@@ -125,7 +125,7 @@ pub(in crate::ui) struct Devices {
     /// The next frame reads the state of the checkout again.
     fresh: bool,
     /// The last frame it was drawn in.
-    seen: i32,
+    seen: usize,
     /// The lines of the log that are picked.
     pick: Pick,
 }

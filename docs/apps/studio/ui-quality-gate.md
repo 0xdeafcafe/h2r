@@ -88,6 +88,13 @@ each side. `KNOWN` in the gate lists findings not yet fixed, each with its
 reason; a finding not listed fails, and a listed one that no longer occurs
 fails until it is removed.
 
+What a timeline draws stands where its time says: a clip of four points is a
+short clip, and two keys on one another are two keys at nearly one time. The
+kit says so of its keys, its clips and the edge of its names
+(`touch::exact`, `probe::exact_last_item`), and the overlap of two such
+parts, narrow and text-cut leave them alone. Every other check still holds
+for them.
+
 ## Narrow pages
 
 Pages the workspaces do not reach in the state a review found them cut
@@ -118,7 +125,9 @@ context's error callback keeps each with the window ImGui was in.
 | The browser build | ImGui's debug log (its ImGui has no callback to set) |
 
 The walk below also fails when a part of the kit it draws has no name for its
-tooltip.
+tooltip, or a control of the old panels has no tooltip. It names every such
+control at its end, each with the first page that drew it. The pages in `UNTOLD`
+are left out of the second check.
 
 The fix for the cursor error is an item after the last cursor move
 (`theme::settle_cursor`, a `dummy`), or content sized to what it holds.
@@ -157,6 +166,7 @@ PNG (answer `{path, size, source: "window", scope, tool}`, no findings). The
 serve capture draws with the
 serve loop's game link (`Api::lend`), so the menu and status match the real
 link, and it never starts a game of its own (`PlayUi::auto_start` is off).
+Every serve capture draws on one device, the one `view.snapshot` uses.
 
 For an open menu, pass its title as `menu` (`file`, `level`, ...) to the
 serve capture. The menu opens in the offscreen context for that picture

@@ -39,6 +39,12 @@ impl Read {
     }
 }
 
+/// Whether `p` is a patch of the scenario that places things.
+#[cfg(not(feature = "native"))]
+pub(super) fn places(p: &Patch) -> bool {
+    p.tag.starts_with("scnr:") && !kinds_of(p).is_empty()
+}
+
 /// Read the placement patches among `lists` (each package's, in load
 /// order) that are on for `map`, whose scenario is `s`.
 pub(super) fn read(s: &Scenario, map: &str, lists: &[(String, Vec<Patch>)]) -> Read {

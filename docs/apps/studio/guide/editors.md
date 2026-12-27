@@ -70,7 +70,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
 | Edit menus and in-game graphics | **Tag → UI screens** for [screens](editor-guide-content.md), **Tag → HUD** for [meters and text](../../../tools/hud-edit/hud-editor.md). |
 | Find reference material | **Tag → Library**, then **Art**, when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
-| Bring in a level from another game | **File → Imports…** shows conversion status and logs for Halo 1 and Halo 3. [Imports](../imports.md) |
+| Bring in a level from another game | **File > Sources > Games** converts the levels of Halo and Halo 3, and says what failed. [Games](../design/games.md) |
 
 ## Script, play and publish
 

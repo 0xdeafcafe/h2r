@@ -133,6 +133,35 @@ one of them follows each frame while the brush is down. **From far**, and all
 of them until the object is read, are `app::bitmap_preview::ways`' on the CPU.
 What only the level wears has no such cards.
 
+## Worn by
+
+When more than one thing wears the picture they are in the same pane, beside
+the cards of the one the page has: a small card for each model, and for each
+surface of the level by its material. A model that a weapon has in its holder's
+hands is that weapon's, and has no card beside it.
+
+```text
+ 1 weapon, 2 models, 2 pictures   [x] Only in this level
++-----------+ +-----------+ +-----------+ +-----------+ | Worn by 6  and in 11 other levels
+| In your   | | Held by   | | On the    | | From far  | | +------+ +------+ +------+
+| hands     | |           | | ground    | |           | | |      | |      | |      |
++-----------+ +-----------+ +-----------+ +-----------+ | +------+ +------+ +------+
+```
+
+| Does | How |
+|---|---|
+| Changes what the page paints on | A press on a card, or ← and →. The four cards are then of that one |
+| Shows where it lies on the picture | The pointer on a card outlines every piece of it there |
+| Opens it | A card pressed twice: the model's tag, or the surface's material |
+| Goes along the row | The wheel. The cards of the one the page has stay where they are |
+| Finds one | With more than eight there is a search |
+
+A picture that only surfaces wear has the whole row for them, and one worn by a
+single thing has no such row. **Only in this level** leaves the other levels
+out of what is said; they are never read. The cards are the game renderer's
+where that draws the thing, and Studio's own for a surface of the level
+(`app::bitmap_preview::worn_by`). Only those in sight are read, on workers.
+
 ## Who sees it
 
 **Changes** says which levels have what is painted, in the side bar and as
@@ -219,11 +248,6 @@ that outlines every one of them whole, on both sides.
 |  the picture, with the   |  |                               |
 |  lines of its faces      |  |     what wears it             |
 |                          |  |                               |
-|                          |  +-------------------------------+
-|                          |  | Models   2                    |
-|                          |  |  warthog                Placed|
-|                          |  | The level   1                 |
-|                          |  |  floor                 canyon |
 +--------------------------+  +-------------------------------+
 ```
 
@@ -236,7 +260,7 @@ that outlines every one of them whole, on both sides.
 | Takes the whole piece | **The whole piece**: all that hangs together with the face |
 | Goes there | **Look at it** brings what is picked near on both sides, and back |
 | Shows how it lies | **Squares** in the picture's place; **Stretch** colours a face red where pixels are wider than usual and blue where narrower. Neither is painted on |
-| Changes what wears it | A press in the list: every model, and every surface of the level by its material. Its icon opens it |
+| Changes what wears it | A press on a card of [Worn by](#worn-by) |
 
 A surface of the level stands alone, without the level round it, in every
 place it has. A face over more than 1024 repeats of the picture takes no
@@ -262,6 +286,7 @@ paint.
 |---|---|
 | A stripe | `pixels.stripe` |
 | Everywhere it is seen | `pixels.seen`, and `way` of `pixels.view` and `bitmap.preview` |
+| Worn by | `worn_by` and `thing` of `pixels.seen` |
 | Paint it too | `paint_far` of `pixels.seen` |
 | Who sees it | `pixels.levels` |
 | Paint on, How it glows, Under it | `pixels.material` |

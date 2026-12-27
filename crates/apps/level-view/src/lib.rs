@@ -10,20 +10,33 @@
 //! It answers the picture and camera calls the game answers, with the same
 //! types, so a client reads either one. It has no guest, no simulation and
 //! no game crate.
+//!
+//! Without the feature `process` it is the layers of a level's scene alone
+//! ([`scene`], [`decals`], [`plants`], [`fog`]): the browser's Studio draws a
+//! level by them, in the page.
 
 pub mod carried;
 pub mod decals;
+#[cfg(feature = "process")]
 pub mod draw;
 pub mod fog;
+#[cfg(feature = "process")]
 pub mod ground;
+#[cfg(feature = "process")]
 pub mod level;
+#[cfg(feature = "process")]
 pub mod opaque;
+#[cfg(feature = "process")]
 pub mod picture;
 pub mod plants;
+#[cfg(feature = "process")]
 pub mod read;
 pub mod scene;
+#[cfg(feature = "process")]
 pub mod server;
+#[cfg(feature = "process")]
 pub mod state;
+#[cfg(feature = "process")]
 pub mod wire;
 
 /// The binary's file name, without the platform's suffix.

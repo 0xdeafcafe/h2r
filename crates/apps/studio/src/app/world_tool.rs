@@ -225,6 +225,7 @@ impl App {
             WorldTool::Geometry => self.leave_geometry(),
             WorldTool::Fog => {
                 self.fog.drag = None;
+                self.fog.placing.take(super::mist_places::Way::Air);
                 self.fog_let_go();
             }
             _ => {}
@@ -295,20 +296,9 @@ impl App {
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place
-            | WorldTool::Volume
-            | WorldTool::Ground
-            | WorldTool::Paint
-            | WorldTool::Sky
-            | WorldTool::Fog
-            | WorldTool::Light
-            | WorldTool::Squad
-            | WorldTool::Event
-            | WorldTool::Geometry
-            | WorldTool::Building => (!self.session.is_open()).then(|| "Open a level first".into()),
             WorldTool::Water => self.water_off(),
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
-            _ => Some("Not in the browser".into()),
+            _ => (!self.session.is_open()).then(|| "Open a level first".into()),
         }
     }
 
@@ -326,6 +316,7 @@ impl App {
             WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
             WorldTool::Fog => {
                 self.fog.drag = None;
+                self.fog.placing.take(super::mist_places::Way::Air);
                 self.fog_let_go();
             }
             WorldTool::Geometry => self.leave_geometry(),
@@ -339,6 +330,10 @@ impl App {
             WorldTool::Geometry => self.hold_geometry(),
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
+        }
+        let creatures = tool == WorldTool::Creature;
+        if creatures || self.creatures.on {
+            self.creatures_in_hand(creatures);
         }
         self.lighting_tool.moving = tool == WorldTool::Light;
         self.lighting_tool.grab = None;
@@ -373,6 +368,11 @@ impl App {
     /// The tool whose key is still to come up.
     pub fn world_tool_pressed(&self) -> Option<WorldTool> {
         self.world.pressed.map(|p| p.tool)
+    }
+
+    /// The tool stays in hand, however long its key is still held.
+    pub fn keep_world_tool(&mut self) {
+        self.world.pressed = None;
     }
 
     /// That key came up at `now`. One held for long had only lent its tool.
@@ -420,6 +420,11 @@ mod tests {
         app.press_world_tool(WorldTool::Move, 4.0);
         app.release_world_tool(9.0);
         assert_eq!(app.world_tool(), WorldTool::Move);
+        // One that began a run is kept past its key.
+        app.press_world_tool(WorldTool::Rotate, 10.0);
+        app.keep_world_tool();
+        app.release_world_tool(12.0);
+        assert_eq!(app.world_tool(), WorldTool::Rotate);
     }
 
     #[test]

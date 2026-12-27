@@ -673,7 +673,9 @@ mod tests {
         assert_eq!(app.front_page(), crate::app::shell::Page::Doc(crate::app::Doc::Campaigns));
         let campaigns = crate::app::edit_owner::EditOwner::Doc(crate::app::Doc::Campaigns);
         assert_eq!(app.edit_owner(true), Some(campaigns));
-        assert_eq!(app.edit_menu_text(true), "Undo in My campaign");
+        let text = app.edit_menu_text(true);
+        assert!(text.starts_with("Undo Remove "), "{text}");
+        assert_eq!(app.edit_steps(true, 15).len(), 7, "each edit by name");
         app.edit_run(true);
         assert_eq!(app.game_setup.campaign.missions, before, "Edit > Undo takes the Remove back");
         for _ in 0..6 {

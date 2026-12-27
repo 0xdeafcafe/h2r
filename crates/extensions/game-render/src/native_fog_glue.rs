@@ -408,6 +408,9 @@ impl native_render::Stage for FogViewPass {
         if view.w_clip.is_none() {
             unimplemented!("fog: the view's W-buffer clip");
         }
+        if crate::level_mist::stands_in(t.lighting) {
+            return crate::native_world_glue::skipped();
+        }
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("fog: world geometry unavailable") };
         let viewport = late_viewport(view);

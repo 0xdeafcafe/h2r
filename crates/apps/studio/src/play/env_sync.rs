@@ -6,10 +6,12 @@
 //! The game takes a sky and a layer as a map load puts them in force; it
 //! has no tag of Studio's unsaved edits and, for a map with no `clds` tag,
 //! no layer for a `clouds.<field>` param to sit over, so the whole layer
-//! goes, not only the fields that moved. Only what differs from a game's own
-//! start is sent: a new game is sent nothing while the sky is the original
-//! and no cloud edit is held ([`Sync::step`]); with one held, it is sent the
-//! full state once, and each change after it. [`Sync::step`] is the whole
+//! goes, not only the fields that moved. A layer the map does not hold (a
+//! disc map's, which only the `content/sky` item gives) goes at once, with
+//! no edit ([`cloud_for`]). Only what differs from a game's own start is
+//! sent: a new game is sent nothing while the sky is the original and its
+//! map holds the layer unedited ([`Sync::step`]); else it is sent the full
+//! state once, and each change after it. [`Sync::step`] is the whole
 //! policy over a [`Link`], so tests drive it with the invented game
 //! (`play::testing::StageGame`); `Play::env_pump` runs it once a frame.
 
@@ -27,12 +29,26 @@ use crate::App;
 /// What the panel holds of the cloud layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cloud {
-    /// No edit: the game's own layer stands.
+    /// The map holds the layer and there is no edit, or there is no layer:
+    /// the game's own stands.
     Untouched,
     /// The layer in force in Studio (the map's tag or the draft over it).
     Layer(SkyClouds),
     /// Remove was chosen: no layer.
     Removed,
+}
+
+/// What the game is to be told of its clouds, for the `layer` Studio draws.
+/// `in_the_map`: the open map holds the tag, so the game's copy of it does.
+/// `edited`: a draft is held over it. `sent`: the game has had a layer (or a
+/// removal) from Studio, which the next one must overwrite.
+pub fn cloud_for(removed: bool, in_the_map: bool, edited: bool, sent: bool, layer: Option<SkyClouds>) -> Cloud {
+    match layer {
+        _ if removed => Cloud::Removed,
+        Some(layer) if !in_the_map || edited || sent => Cloud::Layer(layer),
+        None if sent => Cloud::Removed,
+        _ => Cloud::Untouched,
+    }
 }
 
 /// The `clouds` object of `render.environment`: every field of the layer.
@@ -92,6 +108,22 @@ pub fn clouds_row_params(on: bool) -> Value {
     json!({"key": "graphics.clouds", "value": if on { "on" } else { "off" }})
 }
 
+/// The keys of the sky's own state, which the game takes together.
+const SKY: [&str; 4] = ["sky", "bodies", "preset", "edits"];
+
+/// The call that takes a game told `before` to `want`: all of it, but for a
+/// sky that has not changed. A sky named in a call replaces the game's own (a
+/// preset's air and far things with it), so a layer sent alone names none.
+fn call_of(before: &Value, want: &Value) -> Value {
+    let mut call = want.clone();
+    if SKY.iter().all(|key| before.get(key) == want.get(key))
+        && let Some(fields) = call.as_object_mut()
+    {
+        fields.retain(|key, _| !SKY.contains(&key.as_str()));
+    }
+    call
+}
+
 impl Sync {
     /// Whether the game has been sent a cloud layer (or its removal), which
     /// a later edit put back must overwrite.
@@ -135,7 +167,7 @@ impl Sync {
             self.sent = Some((pairing, want));
             return Ok(false);
         }
-        game.call(method::RENDER_ENVIRONMENT, want.clone())?;
+        game.call(method::RENDER_ENVIRONMENT, call_of(&before, &want))?;
         self.sent = Some((pairing, want));
         Ok(true)
     }
@@ -163,13 +195,14 @@ impl Play {
             app.pairing.env.forget();
             return;
         }
+        // What the pane names is what is sent, whether or not the World's
+        // picture has drawn since the map opened.
+        crate::app::clouds::sync(app);
+        let layer = sky_clouds::get();
+        let in_the_map = crate::app::clouds::in_the_map(app);
+        let sent = app.pairing.env.clouds_sent();
         let e = &app.pairing.environment;
-        let edited = !e.draft.clouds.is_empty() || app.pairing.env.clouds_sent();
-        let cloud = match (e.cloud_removed, edited, sky_clouds::get()) {
-            (true, _, _) => Cloud::Removed,
-            (false, true, Some(layer)) => Cloud::Layer(layer),
-            _ => Cloud::Untouched,
-        };
+        let cloud = cloud_for(e.cloud_removed, in_the_map, !e.draft.clouds.is_empty(), sent, layer);
         // A sky that is a selection (a pick, or the map's own preset, and its
         // edits) is sent as that selection; a sky of bodies of its own as them.
         let mut want = if e.draft.resolved && e.draft.sky == SkyChoice::Threed {
@@ -182,7 +215,7 @@ impl Play {
         if held || e.draft.exposure != Default::default() || e.saved.as_ref().is_some_and(|s| s.exposure != Default::default()) {
             want["exposure"] = e.draft.exposure.json();
         }
-        let clouds_on = !e.cloud_removed && sky_clouds::get().is_some();
+        let clouds_on = !e.cloud_removed && layer.is_some();
         let pairing = self.pairing_id;
         if let Err(why) = app.pairing.env.step_clouds_row(&mut Queued(self), pairing, clouds_on) {
             app.error(why);

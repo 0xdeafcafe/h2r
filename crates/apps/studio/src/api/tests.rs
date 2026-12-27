@@ -2648,6 +2648,9 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/imports_tests.rs checks the refusals).
                         | m::IMPORTS_CONVERT
                         | m::IMPORTS_OPEN
+                        // Nor a game in the list (app/games_tests.rs).
+                        | m::GAMES_CONVERT
+                        | m::GAMES_TAKE_OFF
                         // Nor a converted thing to take
                         // (api/tests/other_games_tests.rs takes them).
                         | m::OTHER_GAMES_TAKE
@@ -2876,6 +2879,9 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::GET_STARTED_CONTINUE && e.code == code::REFUSED => {}
             // Nothing was open here before (`gate1_tests` opens a level again).
             (None, Err(e)) if matches!(d.name, m::GET_STARTED_OPEN | m::GET_STARTED_FORGET) && e.code == code::REFUSED => {}
+            // No disc has the level it is tried in, so there is no Practice
+            // either (`app/practice_tests.rs` makes one).
+            (None, Err(e)) if matches!(d.name, m::GUIDE_TRY | m::GUIDE_PRACTICE) && e.code == code::REFUSED => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).
@@ -4428,7 +4434,7 @@ fn outputs_stay_out_of_git_and_off_the_source() {
     // placement is no edit line, so scratch refuses it and names Export map...
     // (`App::save_to_edit_target`); the map stays unsaved.
     let e = api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"})).unwrap_err();
-    assert!(e.message.contains("scratch holds tag edits and level geometry only"), "{}", e.message);
+    assert!(e.message.contains("Unsorted holds tag edits and level geometry only"), "{}", e.message);
     assert!(app.doc_dirty(crate::app::Doc::Map));
     assert!(!app.data_root().starts_with(env!("CARGO_MANIFEST_DIR")));
     assert_eq!(std::fs::read(t.path("example.map")).unwrap(), fixture::fixture());

@@ -21,6 +21,7 @@ use bitmap_edit::{BlendMode, Change, LayerId, MaskStart, Place};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
+use super::models::seen::Way;
 use super::structure::opt_bool;
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;

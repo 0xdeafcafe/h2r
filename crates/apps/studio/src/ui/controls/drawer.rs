@@ -11,6 +11,7 @@
 //! ▌⚠  Image missing                                          ui · screen/0
 //!  ⚠  Bitmap too large                                       tags · bitmap
 //! ```
+use crate::ui::kit::tips;
 use crate::ui::tags::grid;
 use dear_imgui_rs::{MouseButton, StyleVar, Ui};
 
@@ -180,14 +181,14 @@ impl<'a> Act<'a> {
             Act::Button { text, id, kind, off, tip } => {
                 let hit = super::command(ui, &format!("{text}###{id}"), *kind, *off);
                 if off.is_none() && !tip.is_empty() {
-                    ui.set_item_tooltip(tip);
+                    tips::says(ui, tip);
                 }
                 hit
             }
             Act::Switch { text, id, on, tip } => {
                 let hit = super::switch(ui, text, id, *on);
                 if !tip.is_empty() {
-                    ui.set_item_tooltip(tip);
+                    tips::says(ui, tip);
                 }
                 hit
             }
@@ -198,7 +199,7 @@ impl<'a> Act<'a> {
                 theme::paint().add_text([nx, text_y(ui, ny, h)], *ink, text);
                 record(Kind::Readout, text);
                 if !tip.is_empty() && ui.is_item_hovered() {
-                    ui.set_item_tooltip(tip);
+                    tips::says(ui, tip);
                 }
                 false
             }
@@ -327,14 +328,14 @@ impl<'ui> Head<'ui> {
                 Act::Button { text, id, kind, off, tip } => {
                     let hit = super::command(ui, &format!("{text}###{id}"), *kind, *off);
                     if off.is_none() && !tip.is_empty() {
-                        ui.set_item_tooltip(tip);
+                        tips::says(ui, tip);
                     }
                     hit
                 }
                 Act::Switch { text, id, on, tip } => {
                     let hit = super::switch(ui, text, id, *on);
                     if !tip.is_empty() {
-                        ui.set_item_tooltip(tip);
+                        tips::says(ui, tip);
                     }
                     hit
                 }
@@ -345,7 +346,7 @@ impl<'ui> Head<'ui> {
                     theme::paint().add_text([nx, text_y(ui, ny, h)], *ink, text);
                     record(Kind::Readout, text);
                     if !tip.is_empty() && ui.is_item_hovered() {
-                        ui.set_item_tooltip(tip);
+                        tips::says(ui, tip);
                     }
                     false
                 }
@@ -449,6 +450,7 @@ pub fn segments(ui: &Ui, id: &str, options: &[Segment<'_>], selected: usize) -> 
             dl.add_text([at, ty], if on { theme::DIM } else { theme::FAINT }, n.to_string());
         }
         theme::nav_ring(ui);
+        tips::says(ui, "Narrows the list to these");
         if clicked && !on {
             picked = Some(i);
         }
@@ -738,7 +740,7 @@ impl<'a> Row<'a> {
         }
         if hovered {
             match self.tip {
-                Some(tip) if !tip.is_empty() => ui.set_item_tooltip(tip),
+                Some(tip) if !tip.is_empty() => tips::says(ui, tip),
                 None if title != self.title || meta != self.meta => {
                     super::tooltip_data(ui, &[self.title, self.meta])
                 }

@@ -9,7 +9,7 @@ use crate::layout::{BlockKind, Role};
 use crate::package::{self, PackageForm, SavedPackage};
 use crate::save::MapSource;
 use crate::save_job::{SaveJob, SaveTo, Saved};
-use crate::scenario::{Changes, Scenario, Value};
+use crate::scenario::{Changes, GeometryChanges, Scenario, Value};
 use crate::scene::Scene;
 use crate::volumes::{VolumeKind, Volumes};
 use crate::{Error, Result};
@@ -43,6 +43,20 @@ pub use read::{
 };
 pub use volume_edit::NEW_VOLUME_SIZE;
 
+/// What a save had of the level itself, the tag editor's edits left out.
+#[derive(Default)]
+struct SavedLevel {
+    /// What is placed, and what the tools but the Modeling one changed.
+    placed: Changes,
+    geometry: GeometryChanges,
+}
+
+impl SavedLevel {
+    fn of(scenario: &Scenario) -> Self {
+        Self { placed: scenario.placed_changes(), geometry: scenario.geometry_changes().clone() }
+    }
+}
+
 /// An open map.
 struct Doc {
     source: MapSource,
@@ -57,6 +71,8 @@ struct Doc {
     history: History,
     /// Changes at the last save (or the source's, empty), for `is_dirty`.
     saved: Changes,
+    /// The same without the tag editor's, for `is_level_dirty`.
+    saved_level: SavedLevel,
     /// The plants at the last save to a package: no map file has them.
     saved_plants: content::plants_doc::Plants,
     /// The fog at the last save to a package, as the plants.
@@ -533,12 +549,16 @@ impl Session {
             }
             (SaveTo::Package { .. }, Saved::File(_)) => unreachable!("a package save writes a package"),
         }
+        if let Some(doc) = self.doc.as_mut() {
+            doc.saved_level = SavedLevel::of(&job.scenario);
+        }
         true
     }
 
     fn record_package_save(&mut self, saved: &SavedPackage, dir: &str, activate: bool, changes: Changes) {
         let doc = self.doc.as_mut().expect("a package save needs an open map");
         doc.saved = changes;
+        doc.saved_level = SavedLevel::of(&doc.scenario);
         doc.package = Some(dir.to_owned());
         self.last_package = Some((dir.to_owned(), saved.id));
         self.status = format!(
@@ -1154,6 +1174,45 @@ impl Session {
             })
     }
 
+    /// [`Self::is_dirty`] of what is placed on the level and what the other
+    /// tools changed: the tag editor's edits are not counted, for a document
+    /// that saves those by themselves.
+    pub fn is_level_dirty(&self) -> bool {
+        self.is_geometry_dirty()
+            || self.doc.as_ref().is_some_and(|d| {
+                *d.scenario.plants() != d.saved_plants
+                    || *d.scenario.fog() != d.saved_fog
+                    || d.scenario.flocks() != d.saved_flocks
+                    || d.scenario.placed_changes() != d.saved_level.placed
+            })
+    }
+
+    /// [`Self::is_level_dirty`] of the Modeling tool's edits alone.
+    pub fn is_geometry_dirty(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| *d.scenario.geometry_changes() != d.saved_level.geometry)
+    }
+
+    /// Count what is placed on the level as saved. The Modeling tool's edits
+    /// are saved by themselves ([`Self::mark_geometry_saved`]), and so are
+    /// the tag editor's.
+    pub fn mark_placed_saved(&mut self) {
+        if let Some(doc) = self.doc.as_mut() {
+            doc.saved_level.placed = doc.scenario.placed_changes();
+            doc.saved_plants = doc.scenario.plants().clone();
+            doc.saved_fog = doc.scenario.fog().clone();
+            doc.saved_flocks = doc.scenario.flocks().to_vec();
+            doc.history.seal();
+        }
+    }
+
+    /// A package has the Modeling tool's edits as `saved` was: those since
+    /// stay unsaved.
+    pub fn mark_geometry_saved(&mut self, saved: GeometryChanges) {
+        if let Some(doc) = self.doc.as_mut() {
+            doc.saved_level.geometry = saved;
+        }
+    }
+
     /// [`Scenario::edits_beyond_lines`] of the open map; none with no map.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         self.doc
@@ -1168,6 +1227,7 @@ impl Session {
     pub fn mark_saved(&mut self) {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
+            doc.saved_level = SavedLevel::of(&doc.scenario);
             doc.saved_plants = doc.scenario.plants().clone();
             doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
@@ -1270,6 +1330,11 @@ impl Session {
     /// The number of the step [`Self::redo`] takes.
     pub fn redo_serial(&self) -> Option<u64> {
         self.doc.as_ref()?.history.redo_serial()
+    }
+    /// The number and the label of each step [`Self::undo`] (`undo`), or
+    /// [`Self::redo`], takes, the next one first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        self.doc.iter().flat_map(move |doc| doc.history.steps(undo))
     }
     pub fn undo(&mut self) -> bool {
         self.step(true)

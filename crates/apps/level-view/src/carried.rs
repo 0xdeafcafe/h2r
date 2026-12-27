@@ -52,7 +52,7 @@ impl Carried {
     /// model and its nodes at rest. The second list says what is left out.
     pub fn on_markers(
         catalog: &Context,
-        named: Named,
+        named: &Named,
         skeleton: impl Fn(TagId) -> Option<(TagId, Vec<NodeMatrix>)>,
     ) -> (Self, Vec<String>) {
         let marker = |definition: TagId, name: &str| -> Result<NodeMatrix, String> {
@@ -70,17 +70,17 @@ impl Carried {
         for (carrier, objects) in named {
             let mut on = Vec::new();
             for (definition, object) in objects {
-                let at = marker(carrier, &object.parent_marker)
-                    .and_then(|at| Ok(seat(&at, &marker(definition, &object.child_marker)?)));
+                let at = marker(*carrier, &object.parent_marker)
+                    .and_then(|at| Ok(seat(&at, &marker(*definition, &object.child_marker)?)));
                 match at {
-                    Ok(at) => on.push((definition, at)),
+                    Ok(at) => on.push((*definition, at)),
                     Err(why) => gaps.push(format!(
                         "object {:#010x} on {:#010x}: {why}",
                         definition.0, carrier.0
                     )),
                 }
             }
-            carried.insert(carrier, on);
+            carried.insert(*carrier, on);
         }
         (Self(carried), gaps)
     }

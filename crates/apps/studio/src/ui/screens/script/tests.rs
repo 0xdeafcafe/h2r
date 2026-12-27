@@ -55,8 +55,8 @@ fn source(app: &App, name: &str) -> String {
 fn the_page_has_its_list_its_text_and_its_panes() {
     page("scripts-page", true, |h, app| {
         for part in [
-            "tools-scripts>###script-new",
-            "tools-scripts>###script-check",
+            "tools-scripts>##script-new",
+            "tools-scripts>##script-check",
             "tools-scripts>###script-save",
             "screen-scripts>##script-text-true-count",
             "pane-scripts-scripts>##scripts-find",
@@ -77,7 +77,7 @@ fn a_press_in_the_list_shows_a_script_and_back_goes_back() {
         press(h, app, MAIN);
         assert_eq!(on(app), "main");
         assert!(h.scene.find("screen-scripts>##script-text-false-main").is_ok());
-        press(h, app, "tools-scripts>###script-back");
+        press(h, app, "tools-scripts>##script-back");
         assert_eq!(on(app), "count");
     });
 }
@@ -103,7 +103,7 @@ fn typing_is_kept_here_until_it_is_saved_to_the_level() {
         frames(h, app, 2);
         assert_eq!(unsaved(app), 1);
         assert_eq!(source(app, "count"), was, "the level does not have it yet");
-        press(h, app, "tools-scripts>###script-revert");
+        press(h, app, "tools-scripts>##script-revert");
         assert_eq!(unsaved(app), 0);
         assert_eq!(shown(app, |_, _, d| d.text.clone()), Some(was));
 
@@ -123,7 +123,7 @@ fn a_change_stays_with_its_script_while_another_is_shown() {
         frames(h, app, 2);
         press(h, app, MAIN);
         assert_eq!(unsaved(app), 1);
-        press(h, app, "tools-scripts>###script-back");
+        press(h, app, "tools-scripts>##script-back");
         assert_eq!(shown(app, |_, _, d| d.text.clone()).as_deref(), Some(COUNT));
         assert_eq!(app.scripts.drafts.borrow().len(), 1, "main was only read");
     });
@@ -134,7 +134,7 @@ fn a_check_says_what_is_wrong_and_a_press_goes_to_it() {
     page("scripts-check", true, |h, app| {
         typed(app, "(global short count nothing)");
         frames(h, app, 2);
-        press(h, app, "tools-scripts>###script-check");
+        press(h, app, "tools-scripts>##script-check");
         assert!(matches!(shown(app, |_, _, d| said_of(app, d).cloned()).flatten(), Some(Outcome::Failed(_))));
         press(h, app, "pane-scripts-problems>###script-problem-0");
         assert!(shown(app, |_, _, d| d.caret.at).unwrap() > 0, "the cursor is at it");
@@ -142,7 +142,7 @@ fn a_check_says_what_is_wrong_and_a_press_goes_to_it() {
 
         typed(app, COUNT);
         frames(h, app, 2);
-        press(h, app, "tools-scripts>###script-check");
+        press(h, app, "tools-scripts>##script-check");
         assert!(matches!(shown(app, |_, _, d| said_of(app, d).cloned()).flatten(), Some(Outcome::Done(r)) if !r.applied));
         assert!(!source(app, "count").contains('4'), "a check changes nothing");
     });
@@ -167,7 +167,7 @@ fn the_search_looks_in_the_text_and_says_when_nothing_has_it() {
 fn new_asks_a_name_and_shows_what_it_made() {
     page("scripts-new", true, |h, app| {
         app.session.set_allow_growth(true);
-        press(h, app, "tools-scripts>###script-new");
+        press(h, app, "tools-scripts>##script-new");
         press(h, app, "##script-new-name");
         h.step(app, &Step::Type("door_opens".into())).unwrap();
         frames(h, app, 2);

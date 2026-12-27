@@ -335,6 +335,12 @@ impl Plan {
         &self.0
     }
 
+    /// How much there is where it is thinnest and where it is thickest.
+    pub fn ends(&self) -> [f32; 2] {
+        let ends = [self.0.iter().min(), self.0.iter().max()];
+        ends.map(|v| v.map_or(0.0, |v| f32::from(*v) / f32::from(WHOLE)))
+    }
+
     /// How much there is at a share of the box, 0 to 2, read between the
     /// cells' middles as a texture is.
     pub fn at(&self, share: [f32; 2]) -> f32 {
@@ -352,6 +358,16 @@ impl Plan {
             (0..SIDE * SIDE).map(|i| byte(amount(i))).collect(),
         ))
     }
+}
+
+/// What a brush did in one box as it is in another: it stays where it is on
+/// the map. `outside` is how much there is where the first box was not.
+pub(super) fn carried(held: &Plan, was: &Frame, now: &Frame, outside: f32) -> Plan {
+    Plan::of(|share| {
+        let there = was.share(now.place(share));
+        let inside = there.iter().all(|v| (0.0..=1.0).contains(v));
+        if inside { held.at(there) } else { outside }
+    })
 }
 
 /// The middle of a cell as a share of the box.
@@ -582,11 +598,7 @@ impl Place {
         let base = if frame == was {
             held
         } else {
-            Plan::of(|share| {
-                let there = was.share(frame.place(share));
-                let inside = there.iter().all(|v| (0.0..=1.0).contains(v));
-                if inside { held.at(there) } else { outside }
-            })
+            carried(&held, &was, &frame, outside)
         };
         let mut cells = Arc::unwrap_or_clone(base.0);
         for dab in &dabs {

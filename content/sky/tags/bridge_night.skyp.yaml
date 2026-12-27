@@ -21,4 +21,4 @@ bodies:
     phase: painted
 atmosphere:
   eye: ground
-world: alpha
+world: delta

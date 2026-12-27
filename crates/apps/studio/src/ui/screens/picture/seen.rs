@@ -10,7 +10,7 @@ use shader_edit::instance::{Glow, Swing};
 
 use crate::api::models::seen::{OTHERS, Way, Wears};
 use crate::app::{Action, App, NavAction};
-use crate::app::bitmap_preview::{FarPaint, Sight, Ways};
+use crate::app::bitmap_preview::{FarPaint, Sight, Skin, Subject, User, Ways, things};
 use crate::app::object_picture::ObjectPicture;
 use crate::app::pixels::{Sides, View};
 use crate::theme;
@@ -21,11 +21,12 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, label, line, mid, scroll, text, touch};
+use crate::ui::kit::touch::{end_at, fill, label, line, mid, scroll, still, text, touch};
 use crate::ui::screens::model::free;
 use crate::ui::screens::parts::{texels, words_in};
 use crate::ui::shell::Cx;
 
+use super::worn::Worn;
 use super::{glows, who};
 
 const KEY: &str = "picture-seen";
@@ -60,6 +61,18 @@ pub(super) fn show(app: &mut App, way: Way) {
     if let Err(why) = app.bitmap_see(way) {
         return app.info(why);
     }
+    bring(app);
+}
+
+/// Has the page paint on `thing`, which wears the picture too.
+fn put_on(app: &mut App, thing: Subject) {
+    let Some(tag) = app.pixels.tag.clone() else { return };
+    app.bitmap_preview.pick(&tag, thing);
+    bring(app);
+}
+
+/// Has what wears the picture in sight.
+fn bring(app: &mut App) {
     let page = &mut app.pixels.page;
     if page.view != View::Make && page.sides() == Sides::Flat {
         page.show(Sides::Both);
@@ -243,6 +256,7 @@ pub(super) struct Cards {
     turn: usize,
     /// How many are before a swing's.
     others: usize,
+    worn: Worn,
 }
 
 impl Cards {
@@ -295,29 +309,65 @@ impl Cards {
         out
     }
 
-    /// The pane, with one swing of `glow` when that is painted and swings.
+    /// How what the pointer is on lies on the picture ([`Worn::lit`]).
+    pub(super) fn lit(&mut self) -> Option<Arc<Skin>> {
+        self.worn.lit()
+    }
+
+    /// The pane, with one swing of `glow` when that is painted and swings:
+    /// the cards of the thing that is on, and beside them all that wears the
+    /// picture.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, glow: Option<&Glow>) {
-        draw(cx, self, glow.and_then(|g| Some((g, g.seconds?))));
+        let ui = cx.ui;
+        let Some(users) = cx.app.bitmap_users_there().map(<[User]>::to_vec) else {
+            crate::perf::keep_drawing(KEY);
+            return words_in(ui, FINDING);
+        };
+        let has_ways = cx.app.bitmap_has_ways();
+        let ways = if has_ways { cx.app.bitmap_ways() } else { Some(Err(String::new())) };
+        let count = things(&users).len();
+        head(cx, ways.as_ref().and_then(|w| w.as_ref().ok()), &users);
+        let [x, y] = ui.cursor_screen_pos();
+        let room = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)];
+        let beside = Worn::width(count, room[0], has_ways);
+        if beside > 0.0 {
+            let levels = cx.app.pixels.tag.clone().and_then(|tag| cx.app.picture_changes(&tag));
+            let levels = levels.filter(|is| is.everywhere).and_then(|is| is.levels);
+            let at = x + room[0] - beside;
+            if has_ways {
+                let dl = theme::paint();
+                fill(&dl, [at, y + space::ICON], [at + 1.0, y + room[1] - space::ICON], t::TOOL_LINE);
+            }
+            ui.set_cursor_screen_pos([at, y]);
+            if let Some(to) = self.worn.draw(cx, [beside, room[1]], &users, levels) {
+                put_on(cx.app, to);
+            }
+        }
+        if !has_ways {
+            return end_at(ui, [x, y + room[1]]);
+        }
+        ui.set_cursor_screen_pos([x, y]);
+        still(ui, "##picture-seen-of", [(room[0] - beside).max(1.0), room[1]], || match ways {
+            None => {
+                crate::perf::keep_drawing(KEY);
+                words_in(ui, FINDING);
+            }
+            Some(Err(why)) => words_in(ui, &why),
+            Some(Ok(ways)) => draw(cx, self, &ways, &users, glow.and_then(|g| Some((g, g.seconds?))), [(room[0] - beside).max(1.0), room[1]]),
+        });
     }
 }
 
-fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, glow: Option<(&Glow, f32)>) {
+const FINDING: &str = "Finding everywhere it is seen\u{2026}";
+
+/// The cards of `ways`, `room` large.
+fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, ways: &Arc<Ways>, users: &[User], glow: Option<(&Glow, f32)>, room: [f32; 2]) {
     let ui = cx.ui;
-    let ways = match cx.app.bitmap_ways() {
-        None => {
-            crate::perf::keep_drawing(KEY);
-            return words_in(ui, "Finding everywhere it is seen\u{2026}");
-        }
-        Some(Err(why)) => return words_in(ui, &why),
-        Some(Ok(ways)) => ways,
-    };
     if cx.focused
         && let Some(way) = key(cx)
     {
         show(cx.app, way);
     }
-    head(cx, &ways);
-    let room = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)];
     let gap = space::ICON;
     let all = ways.each.len();
     let cells = all + if glow.is_some() { 2 } else { 0 };
@@ -333,9 +383,9 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, glow: Option<(&Glow, f32)>) {
     let large = if paints { inside.map(|v| (v.round() as u32).max(8)) } else { texels(ui, inside) };
     let last = last.map(|(at, cells, _)| (at, cells as f32 * (wide + gap) - gap));
     let moments = last.map_or(0, |(_, w)| ((w / MOMENT_W) as usize).clamp(FEWEST, MOMENTS));
-    let game = cards.in_game(cx, &ways, texels(ui, inside), moments);
+    let game = cards.in_game(cx, ways, texels(ui, inside), moments);
     let drawn: Vec<Way> = game.iter().map(|(way, _)| *way).collect();
-    let pictures = match cx.app.bitmap_cards(&ways, large, 1, &drawn) {
+    let pictures = match cx.app.bitmap_cards(ways, large, 1, &drawn) {
         Ok((pictures, whole)) => {
             if !whole {
                 crate::perf::keep_drawing(KEY);
@@ -344,8 +394,7 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, glow: Option<(&Glow, f32)>) {
         }
         Err(why) => return words_in(ui, &why),
     };
-    let users = cx.app.pixels.tag.clone().map(|tag| cx.app.bitmap_users(&tag).unwrap_or_default()).unwrap_or_default();
-    let on = cx.app.bitmap_way(&users);
+    let on = cx.app.bitmap_way(users);
     let shown = on.filter(|w| *w != Way::Far).into_iter().chain([Way::Ground]).find_map(|w| Some((w, ways.way(w).ok()?)));
     let moments = match glow {
         Some((_, long)) => cards.swing(cx, shown, (long, moments), inside[1]),
@@ -382,7 +431,7 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, glow: Option<(&Glow, f32)>) {
     });
     match to {
         Some((way, Press::See)) => show(cx.app, way),
-        Some((way, Press::Mend)) => mend(cx, &ways, way),
+        Some((way, Press::Mend)) => mend(cx, ways, way),
         None => {}
     }
 }
@@ -406,12 +455,21 @@ fn leaf(tag: &str) -> &str {
     tag.rsplit(['\\', ':']).next().unwrap_or(tag)
 }
 
-/// How many models and pictures it has, and who holds it.
-fn head(cx: &mut Cx<'_, '_>, ways: &Arc<Ways>) {
+/// How many models and pictures it has, and who holds it; without `ways`
+/// where of the level the picture is.
+fn head(cx: &mut Cx<'_, '_>, ways: Option<&Arc<Ways>>, users: &[User]) {
     let ui = cx.ui;
-    let [models, pictures] = ways.counts;
-    let words = format!("1 {}, {}, {}", if ways.weapon { "weapon" } else { "object" }, many(models, "model"), many(pictures, "picture"));
-    let who = ways.players.len() > 1 || ways.player.is_some_and(|p| p >= OTHERS);
+    let surfaces = users.iter().filter(|u| u.surface.is_some()).count();
+    let words = match ways {
+        Some(ways) => {
+            let [models, pictures] = ways.counts;
+            format!("1 {}, {}, {}", if ways.weapon { "weapon" } else { "object" }, many(models, "model"), many(pictures, "picture"))
+        }
+        None if surfaces > 0 => format!("{} of the level", many(surfaces, "surface")),
+        None => String::new(),
+    };
+    let (players, player) = ways.map_or((&[][..], None), |ways| (&ways.players[..], ways.player));
+    let who = players.len() > 1 || player.is_some_and(|p| p >= OTHERS);
     let hands = if who { bar::GAP + ui.calc_text_size(HELD_BY)[0].ceil() + 2.0 * space::ICON + PLAYER_W } else { 0.0 };
     let mut to = None;
     bar::pane_tools(ui, cx.room[0], who::only_wide(ui) + hands, |end| match end {
@@ -422,12 +480,12 @@ fn head(cx: &mut Cx<'_, '_>, ways: &Arc<Ways>) {
                 return;
             }
             bar::gap(ui);
-            let names: Vec<&str> = ways.players.iter().map(|(_, name)| name.as_str()).collect();
-            let on = ways.players.iter().position(|(p, _)| Some(*p) == ways.player).unwrap_or(names.len());
+            let names: Vec<&str> = players.iter().map(|(_, name)| name.as_str()).collect();
+            let on = players.iter().position(|(p, _)| Some(*p) == player).unwrap_or(names.len());
             bar::word(ui, HELD_BY);
             let tip = Tip::new(HELD_BY, "Who holds it, in your hands and in someone else's: a player, or whoever this level gives it to");
             let combo = Combo::new("picture-seen-hands", tip, names.get(on).copied().unwrap_or(""), PLAYER_W).bar();
-            to = combo.choose(ui, &names, on).map(|n| ways.players[n].0);
+            to = combo.choose(ui, &names, on).map(|n| players[n].0);
         }
     });
     if let Some(player) = to {

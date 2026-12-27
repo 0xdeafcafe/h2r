@@ -6,6 +6,7 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, TableOptions, TableSizingPolicy, Ui};
 
+use super::art::Art;
 use super::bar::{self, Status};
 use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
 use super::card::{Card, SMALL};
@@ -658,6 +659,11 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("With an eye", &mut |state| {
             Row::new("eye", "Spawns").icon(Icon::Players).list().does("A layer of the level").trail(Icon::Show, "Hide", "Hides the layer in the 3D view").dim(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
+        row("With a tick", &mut |state| {
+            let live = state == State::Live;
+            let hit = Row::new("tick", "Mountains").picture(Art::Splash.picture().map(|p| p.0)).icon(Icon::Sky).list().does("A part that comes along").tick(!live || s.ticked).selected(state.on(), true).off(state.off()).show(ui);
+            s.ticked ^= live && hit.clicked;
+        });
         row("Whose it is", &mut |state| {
             Row::new("of", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").changed(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
@@ -708,7 +714,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
     let mut at = x;
     for (n, (words, icon, dirty)) in DOCS.iter().enumerate() {
         let id = format!("kit-doc-{n}");
-        let tab = DocTab { id: &id, words, icon: Some(*icon), on: s.tab == n, focused: true, dirty: *dirty, pinned: Some(false), closes: true, tip: "An open document" };
+        let tab = DocTab { id: &id, words, icon: Some(*icon), on: s.tab == n, focused: true, dirty: *dirty, pinned: Some(false), closes: true, moves: false, tip: "An open document" };
         let w = tab.width(ui);
         ui.set_cursor_screen_pos([at, y]);
         if tab.show(ui, w).is_some() {

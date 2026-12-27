@@ -26,6 +26,7 @@ pub(crate) mod haze;
 pub(crate) mod hex;
 pub(crate) mod icon;
 mod icon_art;
+pub(crate) mod inset;
 pub(crate) mod keys;
 pub(crate) mod lines;
 pub(crate) mod list;
@@ -38,8 +39,11 @@ pub(crate) mod pane;
 pub(crate) mod piece;
 pub(crate) mod plot;
 pub(crate) mod portrait;
+pub(crate) mod prose;
 #[cfg(test)]
 mod raw;
+#[cfg(test)]
+mod told;
 pub(crate) mod row;
 pub(crate) mod splash;
 pub(crate) mod split;
@@ -47,7 +51,9 @@ pub(crate) mod stage;
 pub(crate) mod start;
 pub(crate) mod steer;
 pub(crate) mod string_id;
+pub(crate) mod sweep;
 pub(crate) mod tabs;
+pub(crate) mod things;
 pub(crate) mod tile;
 pub(crate) mod tips;
 pub(crate) mod tokens;
@@ -62,6 +68,7 @@ use dear_imgui_rs::Ui;
 
 /// Before the window's first part draws.
 pub(crate) fn begin_frame(ui: &Ui) {
+    tips::begin();
     keys::begin(ui);
     colour::begin(ui);
 }

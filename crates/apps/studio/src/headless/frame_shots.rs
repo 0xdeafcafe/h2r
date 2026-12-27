@@ -152,10 +152,18 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Playtest => "pane-world-playtest",
             LevelTab::Scripts => "screen-scripts",
             LevelTab::Cinematics => "screen-cinematic",
+            LevelTab::Sky => "screen-skybox",
         };
         let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
         assert!(pane[2] > pane[0], "{name} has room to draw");
         match job {
+            LevelTab::Sky => {
+                let region = |id: &str| h.scene.windows.iter()
+                    .find(|w| w.name.contains(id)).unwrap_or_else(|| panic!("missing {id}")).rect;
+                assert!(region("pane-skybox-layers")[2] <= pane[0], "what is in it is at the left");
+                assert!(pane[2] <= region("pane-skybox-picked")[0], "what is picked is at the right");
+                assert!(pane[3] <= region("pane-skybox-day")[1], "the day is under the picture");
+            }
             // Its list stands beside it once the level's scripts read
             // (`ui/screens/script/tests.rs`); this level has no executable.
             LevelTab::Scripts => assert!(world(&h).is_none(), "Scripts takes the whole workspace"),
@@ -250,9 +258,9 @@ fn the_frame_screens_render_with_one_shape() {
         }
         let click = |target: &str| Step::Click(target.into(), Button::Left);
         assert!(app.layers.blockout_edges && !app.blockout.show_gauges);
-        for (row, edges, guides) in [("###show-edges", false, false), ("###show-guides", false, true), ("###show-edges", true, true), ("###show-guides", true, false)] {
+        for (row, edges, guides) in [("###menu-show-edges", false, false), ("###menu-show-guides", false, true), ("###menu-show-edges", true, true), ("###menu-show-guides", true, false)] {
             h.step(&mut app, &click("tools-world>###world-show")).unwrap();
-            h.step(&mut app, &click("###show-drawing")).unwrap();
+            h.step(&mut app, &click("###menu-show-drawing")).unwrap();
             h.step(&mut app, &click(row)).unwrap();
             // A tick leaves the list open.
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
@@ -403,8 +411,8 @@ fn the_frame_screens_render_with_one_shape() {
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "game".into(), rest: "session".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "8-engine");
-    // An Engine page draws its own page, not the bench (9cb94ebf53).
-    assert!(rect(&h, "page-body-session").is_some());
+    // The running game has a screen of its own, not the bench.
+    assert!(rect(&h, "screen-running").is_some() && rect(&h, "pane-running-session").is_some());
 
     // The Changes pane, at Here on the level.
     app.frame.chain.restore(None);

@@ -102,6 +102,15 @@ pub(crate) fn with_first_person() -> Vec<u8> {
     unsc_first_person(|unsc| vec![unsc.render])
 }
 
+/// The kit's invented map with a second weapon that has the UNSC look's
+/// model.
+pub(crate) fn with_another() -> Vec<u8> {
+    unsc_fixture(|set, unsc| {
+        let payload = set.tag(unsc.weapon).unwrap().payload.clone();
+        set.add_tag(map::FourCC(*b"weap"), r"objects\weapons\multiplayer\pogo\unsc\pogo_worn", payload).unwrap();
+    })
+}
+
 /// The UNSC look with nothing for the first person, and one who fights with
 /// it: by what he is as a character and by what his body carries.
 pub(crate) fn with_a_holder() -> Vec<u8> {

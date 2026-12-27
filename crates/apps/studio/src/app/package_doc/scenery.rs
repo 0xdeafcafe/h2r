@@ -4,6 +4,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{Cursor, Write};
 use std::path::Path;
 
+use content::package::Manifest;
 use content_hash::Sha256;
 use map::{FourCC, Map, TagQuery};
 use scenario_edit::{BlockKind, Scenario};
@@ -16,7 +17,7 @@ use workspace::project_build::{self, Tools};
 use workspace::{BlockLine, Mode, Op, SetLine, TagEdit, edits_text};
 
 use super::{
-    Failed, Item, Kind, Loaded, MANIFEST_FILE, Manifest, Maps, Params, Refused, Res, Wrote, commit, json,
+    Failed, Item, Kind, Loaded, MANIFEST_FILE, Maps, Params, Refused, Res, Wrote, commit, json,
     loaded_local,
 };
 

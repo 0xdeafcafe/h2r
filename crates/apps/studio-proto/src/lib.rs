@@ -92,6 +92,15 @@ pub mod method {
     pub const GET_STARTED_OPEN: &str = "get_started.open";
     /// Take a row off that list. Its files stay.
     pub const GET_STARTED_FORGET: &str = "get_started.forget";
+    /// The guide's pages, or the words of one
+    /// (docs/apps/studio/design/guide.md).
+    pub const GUIDE_READ: &str = "guide.read";
+    /// Try it: open an editor on something of the disc, with saves going to
+    /// the Practice package.
+    pub const GUIDE_TRY: &str = "guide.try";
+    /// The Practice package: how it is, and begin it again, throw it away,
+    /// leave it or put it back.
+    pub const GUIDE_PRACTICE: &str = "guide.practice";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
@@ -125,8 +134,16 @@ pub mod method {
     /// Install one of them as a console job (`install-content`).
     pub const CONTENT_INSTALL: &str = "content.install";
 
-    /// The Imports view: Halo 1 and Halo 3 maps, their conversion state,
-    /// gaps and log (docs/apps/studio/imports.md).
+    /// The Games page's list: the discs and folders of maps, and what the
+    /// page does with one (docs/apps/studio/design/games.md).
+    pub const GAMES_LIST: &str = "games.list";
+    pub const GAMES_ADD: &str = "games.add";
+    pub const GAMES_TAKE_OFF: &str = "games.take_off";
+    pub const GAMES_CONVERT: &str = "games.convert";
+    pub const GAMES_LEAVE_ALONE: &str = "games.leave_alone";
+
+    /// What was converted of Halo 1 and Halo 3: each map's state, gaps and
+    /// log (docs/apps/studio/imports.md).
     pub const IMPORTS_LIST: &str = "imports.list";
     pub const IMPORTS_LOG: &str = "imports.log";
     pub const IMPORTS_CONVERT: &str = "imports.convert";
@@ -303,7 +320,7 @@ pub mod method {
     pub const CLOUDS_SET: &str = "clouds.set";
     // The cloud layer's save into the map's `clds` tag source.
     pub const CLOUDS_SAVE: &str = "clouds.save";
-    // The Clouds editor (docs/apps/studio/clouds-editor.md): a style put
+    // The clouds with depth (docs/apps/studio/clouds-editor.md): a style put
     // on the map's `clds` tag, and its 3D picture written as a PNG.
     pub const CLOUDS_STYLE: &str = "clouds.style";
     pub const CLOUDS_RENDER: &str = "clouds.render";
@@ -1077,6 +1094,8 @@ pub mod method {
     pub const SKYBOX_FACE: &str = "skybox.face";
     pub const SKYBOX_TAKE: &str = "skybox.take";
     pub const SKYBOX_MINE: &str = "skybox.mine";
+    // What its screen shows (app/sky_screen.rs).
+    pub const SKYBOX_VIEW: &str = "skybox.view";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
     // The level's air and mist (api/fog.rs; docs/apps/studio/design/fog.md).
@@ -1084,6 +1103,11 @@ pub mod method {
     pub const FOG_PRESET: &str = "fog.preset";
     pub const FOG_AIR: &str = "fog.air";
     pub const FOG_MIST: &str = "fog.mist";
+    pub const FOG_PLACE: &str = "fog.place";
+    pub const FOG_FILL: &str = "fog.fill";
+    pub const FOG_BRUSH: &str = "fog.brush";
+    pub const FOG_ORDER: &str = "fog.order";
+    pub const FOG_VIEW: &str = "fog.view";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";

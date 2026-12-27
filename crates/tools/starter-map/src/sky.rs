@@ -13,7 +13,9 @@
 //! the lightmap's, so [`dress`] turns the light into the levels at which a
 //! face in the sun and one in the shade look as the document has them.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::io::{Read, Seek};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -298,17 +300,39 @@ pub fn maps_of(sky: &Sky) -> usize {
     names.len()
 }
 
-/// Gives `with` the maps of `disc`, each opened when it is first asked for,
-/// beside a sky's own files. So many maps at the most: each has the shared
-/// ones for itself.
+/// Gives `with` the maps of `disc`, each read whole and opened when it is
+/// first asked for, beside a sky's own files. So many maps at the most: each
+/// has the shared ones for itself.
 pub fn with_sources<T>(
     most: usize,
     files: &Files,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     with: impl FnOnce(&mut dyn skybox::Sources) -> T,
 ) -> T {
-    let mut shared: Vec<SharedFiles<Bytes>> = (0..most).map(|_| SharedFiles::default()).collect();
-    let mut maps = Opens { disc, free: shared.iter_mut().collect(), caches: None };
+    // The shared ones are read once for all of the maps.
+    let shared = RefCell::new(BTreeMap::<String, Arc<[u8]>>::new());
+    let open = |name: &str| -> std::result::Result<std::io::Cursor<Arc<[u8]>>, String> {
+        if let Some(bytes) = shared.borrow().get(name) {
+            return Ok(std::io::Cursor::new(Arc::clone(bytes)));
+        }
+        let bytes: Arc<[u8]> = disc(name)?.into();
+        if SHARED.iter().any(|(stem, _)| *stem == name) {
+            shared.borrow_mut().insert(name.to_owned(), Arc::clone(&bytes));
+        }
+        Ok(std::io::Cursor::new(bytes))
+    };
+    with_files(most, files, &open, with)
+}
+
+/// The same of a disc whose maps are read only where a sky needs them.
+pub fn with_files<R: Read + Seek, T>(
+    most: usize,
+    files: &Files,
+    disc: &dyn Fn(&str) -> std::result::Result<R, String>,
+    with: impl FnOnce(&mut dyn skybox::Sources) -> T,
+) -> T {
+    let mut shared: Vec<SharedFiles<R>> = (0..most).map(|_| SharedFiles::default()).collect();
+    let mut maps = Opens { disc, free: shared.iter_mut().collect() };
     let mut held = Held::new(files, move |name: &str| {
         let source = maps.open(name).map_err(|why| skybox::Error(format!("{name}: {why}")))?;
         Ok(Box::new(source) as Box<dyn TagSource + '_>)
@@ -316,28 +340,24 @@ pub fn with_sources<T>(
     with(&mut held)
 }
 
-type Bytes = std::io::Cursor<Arc<[u8]>>;
-
-struct Opens<'a> {
-    disc: &'a dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
-    free: Vec<&'a mut SharedFiles<Bytes>>,
-    caches: Option<Vec<(ResourceFile, Arc<[u8]>)>>,
+struct Opens<'a, R> {
+    disc: &'a dyn Fn(&str) -> std::result::Result<R, String>,
+    free: Vec<&'a mut SharedFiles<R>>,
 }
 
-impl<'a> Opens<'a> {
-    fn open(&mut self, name: &str) -> std::result::Result<MapSource<'a, Bytes>, String> {
-        let (schema, disc) = (Schema::builtin(), self.disc);
-        let opened = |bytes: Arc<[u8]>| Map::from_reader(std::io::Cursor::new(bytes)).map_err(|e| e.to_string());
+impl<'a, R: Read + Seek> Opens<'a, R> {
+    fn open(&mut self, name: &str) -> std::result::Result<MapSource<'a, R>, String> {
+        let opened = |file: R| Map::from_reader(file).map_err(|e| e.to_string());
         // One that is not there takes no place.
-        let map = opened(disc(name)?.into())?;
+        let map = opened((self.disc)(name)?)?;
         let into = self.free.pop().ok_or("too many maps are open at once")?;
-        let caches = self.caches.get_or_insert_with(|| {
-            SHARED.into_iter().filter_map(|(stem, file)| Some((file, disc(stem).ok()?.into()))).collect()
-        });
-        for (file, bytes) in caches.iter() {
-            into.set(schema, *file, opened(bytes.clone())?).map_err(|e| e.to_string())?;
+        for (stem, file) in SHARED {
+            // A disc without one says so when a piece needs it.
+            if let Ok(shared) = (self.disc)(stem) {
+                into.set_unread(file, opened(shared)?);
+            }
         }
-        MapSource::new(schema, map, into).map_err(|e| e.to_string())
+        MapSource::new(Schema::builtin(), map, into).map_err(|e| e.to_string())
     }
 }
 

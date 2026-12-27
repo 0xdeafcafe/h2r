@@ -20,10 +20,13 @@ use crate::play::mode::Mode;
 use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
 use crate::theme::{self, ButtonKind, icon};
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
 
+/// The shortcut table's row for the key of the cursor's spot (`walk_key`).
+const PLAYER_HERE: &str = "Put the player under the cursor (a game running)";
 const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LAUNCH_POPUP: &str = "Launch";
@@ -140,7 +143,7 @@ pub(crate) fn no_level_card(way: Option<&(String, crate::app::world::Halo1Way)>)
         Halo1Way::Importing => card(
             format!("{name}: importing"),
             "The live view plays the imported level. Open it from here when the import ends.",
-            Some(("Show Imports", "world-h1-imports")),
+            Some(("Show Games", "world-h1-imports")),
         ),
         Halo1Way::Import => card(
             format!("{name}: read only"),
@@ -249,6 +252,35 @@ enum PlayKey {
     Stop,
 }
 
+/// The row of the shortcut table that pauses and goes on.
+pub(super) const PAUSE: &str = "Pause or resume the game";
+
+/// The row that stops the game.
+pub(super) const STOP: &str = "Stop the game";
+
+/// How the game stands for F6 and every Pause and Resume.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Clock {
+    /// It is ick's own game, and its simulation can be stopped in place,
+    /// is stopped so, or is held at rest on the open level.
+    own: bool,
+    playing: bool,
+    /// The game's own session is what can be paused or run on, and is
+    /// paused.
+    session: bool,
+    paused: bool,
+}
+
+/// The one request F6 and every Pause and Resume makes, or none where the
+/// game cannot do it. `here` puts the player's character at the camera,
+/// which only ick's own game does.
+fn pause_request(clock: Clock, here: bool) -> Option<Request> {
+    if clock.own {
+        return Some(Request::Mode { play: !clock.playing, here: here && !clock.playing });
+    }
+    (clock.session && !here).then_some(if clock.paused { Request::Resume } else { Request::Pause })
+}
+
 /// The one request a press of F6 or F5 makes, or none. With Shift, F6
 /// resumes with the Spartan at the camera.
 fn play_key(held: Held, f6: bool, f5: bool) -> Option<PlayKey> {
@@ -288,20 +320,33 @@ impl PlayUi {
         let f6 = ui.is_key_pressed_with_repeat(Key::F6, false);
         let f5 = ui.is_key_pressed_with_repeat(Key::F5, false);
         match play_key(held, f6, f5) {
-            Some(PlayKey::Mode { here }) => {
-                let view = self.play.displayed_link(app);
-                let at_rest = app.pairing.held
-                    && view.paired
-                    && view.own.is_some()
-                    && matches!(app.game_at(), crate::app::world::GameAt::Here);
-                if self.play.can_pause_sim(app) || self.play.sim_paused() || at_rest {
-                    let want_play = !self.play.is_playing(app);
-                    self.play.request(Request::Mode { play: want_play, here: here && want_play });
-                }
-            }
+            Some(PlayKey::Mode { here }) => self.pause_or_resume(app, here),
             Some(PlayKey::Play) => self.play.request(Request::Play),
             Some(PlayKey::Stop) => self.play.request(Request::Stop),
             None => {}
+        }
+    }
+
+    /// What F6, the Game window's button and the menus' Pause and Resume ask
+    /// for now. None where the game cannot do it: `view.controls` says why.
+    pub(super) fn pause_ask(&self, app: &App, view: &LinkView, here: bool) -> Option<Request> {
+        let at_rest = app.pairing.held
+            && view.paired
+            && view.own.is_some()
+            && matches!(app.game_at(), crate::app::world::GameAt::Here);
+        let clock = Clock {
+            own: self.play.can_pause_sim(app) || self.play.sim_paused() || at_rest,
+            playing: self.play.is_playing(app),
+            session: view.paired && view.controls.can_toggle_pause(view.paused),
+            paused: view.paused,
+        };
+        pause_request(clock, here)
+    }
+
+    pub(super) fn pause_or_resume(&mut self, app: &App, here: bool) {
+        let view = self.play.displayed_link(app);
+        if let Some(request) = self.pause_ask(app, &view, here) {
+            self.play.request(request);
         }
     }
 
@@ -319,23 +364,25 @@ impl PlayUi {
                 ui.close_current_popup();
                 return;
             };
-            let (message, yes, no, alternative) = match prompt.ask {
+            let (message, yes, no, alternative, [yes_does, no_does]) = match prompt.ask {
                 play::playtest::Ask::Send => (
                     "Send your edits to the live view?", "Send edits".into(), "Cancel".into(), "cancel",
+                    ["Puts what you changed here into the running game", "Leaves the game as it is. Your edits stay here"],
                 ),
                 play::playtest::Ask::Load => (
                     "The engine is running another map.",
                     format!("Load {} in the live view", app.loaded_map().unwrap_or("map")),
                     format!("Open {} here", self.play.map().unwrap_or("map")),
                     "open",
+                    ["Moves the running game to the map that is open here", "Opens the map the game is on, in place of this one"],
                 ),
             };
             ui.text(message);
-            let choice = if super::controls::primary_action_off(ui, &yes, "play-confirm", None) {
+            let choice = if tips::told(ui, super::controls::primary_action_off(ui, &yes, "play-confirm", None), yes_does) {
                 Some(prompt.ask.name())
             } else {
                 ui.same_line();
-                super::controls::action(ui, &no, "play-other").then_some(alternative)
+                tips::told(ui, super::controls::action(ui, &no, "play-other"), no_does).then_some(alternative)
             };
             if let Some(choice) = choice {
                 self.play.request(Request::PlayAnswer(prompt, choice.into()));
@@ -360,7 +407,6 @@ impl PlayUi {
             Director,
             Stop,
             Pause,
-            Resume,
             Step,
             Aim,
             MovePicture,
@@ -378,7 +424,7 @@ impl PlayUi {
         }
         if !held && view.controls.can_toggle_pause(view.paused) {
             rows.push(if view.paused {
-                MenuItem::new(Session::Resume, "session-resume", icon::PLAY, "Resume", "Let the game run on from here").row()
+                MenuItem::new(Session::Pause, "session-resume", icon::PLAY, "Resume", "Let the game run on from here").row()
             } else {
                 MenuItem::new(Session::Pause, "session-pause", icon::FOCUS, "Pause", "Freeze the game to look around and edit").row()
             });
@@ -424,8 +470,7 @@ impl PlayUi {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
             }
-            Some(Session::Pause) => self.play.request(Request::Pause),
-            Some(Session::Resume) => self.play.request(Request::Resume),
+            Some(Session::Pause) => self.pause_or_resume(app, false),
             Some(Session::Step) => self.step_by(app.pairing.inspect.step_ticks()),
             Some(Session::MovePicture) => {
                 if let Err(why) = app.game_window.toggle() {
@@ -445,7 +490,7 @@ impl PlayUi {
         }
 
         match &view.state {
-            LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. } if ButtonKind::Ghost.draw(ui, "Cancel") => {
+            LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. } if tips::told(ui, ButtonKind::Ghost.draw(ui, "Cancel"), "Stops looking for the game") => {
                 self.play.request(Request::Unpair);
                 ui.close_current_popup();
             }
@@ -459,12 +504,10 @@ impl PlayUi {
 
         for note in view.notes.iter() {
             ui.text_wrapped(&note.line);
-            if let Some(tip) = &note.tip
-                && ui.is_item_hovered()
-            {
-                ui.tooltip_text(tip);
+            if let Some(tip) = &note.tip {
+                tips::says(ui, tip);
             }
-            if note.kind == play::notes::NoteKind::Timeout && ButtonKind::Secondary.draw(ui, "Retry") {
+            if note.kind == play::notes::NoteKind::Timeout && tips::told(ui, ButtonKind::Secondary.draw(ui, "Retry"), "Asks the game again") {
                 self.play.retry_presence();
             }
         }
@@ -476,7 +519,7 @@ impl PlayUi {
         if super::controls::switch(ui, "Send edits to game", "edit-switch", on) {
             self.play.request(Request::Edit(!on));
         }
-        ui.set_item_tooltip(if on {
+        tips::says(ui, if on {
             "Return to View mode"
         } else {
             "Send tag and placement edits to the live view"
@@ -525,7 +568,7 @@ impl PlayUi {
     }
 
     /// A pick of the Walk here split button's list: walk with or without
-    /// Superbounce, which stays the choice for the next click and G.
+    /// Superbounce, which stays the choice for the next click and key.
     pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
         if pick == WalkPick::Simulate {
             self.play.request(Request::Simulate);
@@ -668,18 +711,19 @@ impl PlayUi {
                     let here = ui.io().key_shift();
                     self.switch_mode(app, !playing, here);
                 }
-                ui.set_item_tooltip(if playing {
-                    "Freeze your character and fly the camera (F6)"
+                let does = if playing {
+                    "Freezes your character and lets you fly the camera"
                 } else {
-                    "Resume from this tick (F6), or move your character to the camera (Shift+click, Shift+F6)"
-                });
+                    "Goes on from this tick. Hold Shift to bring your character to the camera first"
+                };
+                tips::says_key(ui, does, Bound::Panel(PAUSE));
             }
             if self.play.sim_paused() {
                 ui.same_line();
                 if super::controls::ghost(ui, "Simulate", "simulate-paused") {
                     self.play.request(Request::Simulate);
                 }
-                ui.set_item_tooltip("Resume the level with the free camera");
+                tips::says(ui, "Resume the level with the free camera");
             }
             possession::menu(ui, app, self.play.is_playing(app));
             if app.pairing.walkthrough {
@@ -693,11 +737,8 @@ impl PlayUi {
         if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
             self.walk_here(app, None);
         }
-        ui.set_item_tooltip(if app.pairing.superbounce {
-            "A Spartan at the camera's spot, Superbounce on; G walks at the cursor"
-        } else {
-            "A Spartan at the camera's spot; G over the World walks at the cursor"
-        });
+        let bounce = if app.pairing.superbounce { ", with Superbounce on" } else { "" };
+        tips::says(ui, format!("Puts a Spartan at the camera{bounce}. {} puts one under the cursor", Bound::Panel(PLAYER_HERE).chord()));
         // Run the level from the editor camera or take control of a player.
         ui.same_line_with_spacing(0.0, 2.0);
         let walk_picked = {
@@ -722,7 +763,7 @@ impl PlayUi {
                 ui.open_popup(LAUNCH_POPUP);
             }
         }
-        ui.set_item_tooltip(if campaign {
+        tips::says(ui, if campaign {
             "Start the mission from its start as a normal game"
         } else {
             "Start a round as a normal game in a game type you pick"
@@ -869,7 +910,7 @@ impl PlayUi {
         if ButtonKind::Secondary.draw(ui, format!("{}##start mode", mode.label())) {
             ui.open_popup(MODE_POPUP);
         }
-        ui.set_item_tooltip("Choose rules or a variant file");
+        tips::says(ui, "Choose rules or a variant file");
         let mut open = true;
         let Some(_modal) = super::controls::auto_dialog(ui, MODE_POPUP, Some(&mut open)) else {
             return;
@@ -890,12 +931,10 @@ impl PlayUi {
         });
         ui.separator();
         ui.set_next_item_width(320.0);
-        ui.input_text("##start-mode-file", &mut self.mode_file)
-            .hint("a .h2variant or .rules file")
-            .build();
+        tips::told(ui, ui.input_text("##start-mode-file", &mut self.mode_file).hint("a .h2variant or .rules file").build(), "Game type file: the path of a .h2variant or .rules file on this Mac");
         let path = self.mode_file.trim();
         let disabled = theme::off_if(ui, path.is_empty(), "Type a .h2variant or .rules file first");
-        if ButtonKind::Primary.draw(ui, "Use file") {
+        if tips::told(ui, ButtonKind::Primary.draw(ui, "Use file"), "Starts the game with this file's rules") {
             chosen = Some(if path.to_ascii_lowercase().ends_with(".rules") {
                 Mode::Script(path.to_owned())
             } else {
@@ -913,7 +952,7 @@ impl PlayUi {
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
-        if super::controls::ghost(ui, "Director", "session-director-panel") {
+        if tips::told(ui, super::controls::ghost(ui, "Director", "session-director-panel"), "Opens the controls that send in enemies and change the fight by hand") {
             self.director_requested = true;
         }
         if view.paired {
@@ -947,12 +986,12 @@ impl PlayUi {
                 }
             }
             let mut live = app.layers.marked(scenario_edit::layers::LayerId::Live);
-            if theme::checkbox(ui, "Show live objects in the viewport", &mut live) {
+            if tips::told(ui, theme::checkbox(ui, "Show live objects in the viewport", &mut live), "Draws the running game's objects over the World view, where they are now") {
                 let mut layers = app.layers.clone();
                 layers.set_mark(scenario_edit::layers::LayerId::Live, live);
                 app.dispatch(crate::app::Action::SetLayers(layers));
             }
-            theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest);
+            tips::told(ui, theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest), "Shows the game's last state at once, which is quicker but moves in steps");
             if !p.reload.is_empty() {
                 ui.text_colored(theme::WARN, format!("Needs Play again: {:?}", p.reload));
             }
@@ -972,7 +1011,7 @@ impl PlayUi {
         ui.separator();
         ui.text("Grip");
         if !self.play.grip.is_open() {
-            if ButtonKind::Secondary.draw(ui, "Open the shotgun grip") {
+            if tips::told(ui, ButtonKind::Secondary.draw(ui, "Open the shotgun grip"), "Shows the numbers that say where the shotgun sits in a VR hand") {
                 self.play.request(Request::Grip(play::pair::GripOp::Open(None)));
             }
             return;
@@ -982,7 +1021,7 @@ impl PlayUi {
         let (mut changed, mut active, mut done) = (false, false, false);
         for (i, axis) in ["Forward", "Left", "Up"].into_iter().enumerate() {
             ui.set_next_item_width(220.0);
-            changed |= ui.slider_config(format!("{axis} (cm)##grip-{i}"), -80.0, 80.0).build(&mut cm[i]);
+            changed |= tips::told(ui, ui.slider_config(format!("{axis} (cm)##grip-{i}"), -80.0, 80.0).build(&mut cm[i]), format!("{axis}: how far the hand sits from the gun's own grip, -80 to 80 cm"));
             active |= ui.is_item_active();
             done |= ui.is_item_deactivated_after_edit();
         }
@@ -997,14 +1036,14 @@ impl PlayUi {
         }
         {
             let _disabled = theme::off_if(ui, !self.play.grip.can_undo(), "Nothing to undo");
-            if ButtonKind::Secondary.draw(ui, "Undo##grip") {
+            if tips::told(ui, ButtonKind::Secondary.draw(ui, "Undo##grip"), "Takes back the last change to the grip") {
                 self.play.grip_undo(app);
             }
         }
         ui.same_line();
         {
             let _disabled = theme::off_if(ui, !self.play.grip.dirty(), "No change to save");
-            if ButtonKind::Primary.draw(ui, "Save##grip") {
+            if tips::told(ui, ButtonKind::Primary.draw(ui, "Save##grip"), "Keeps the grip for the next time the game runs") {
                 self.play.request(Request::Grip(play::pair::GripOp::Save));
             }
         }
@@ -1019,16 +1058,16 @@ impl PlayUi {
     fn player(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         if view.paired {
             super::controls::action_group(ui, |row| {
-                if row.button(&format!("{} Go to player", icon::CROSSHAIR), ButtonKind::Secondary) {
+                if tips::told(row.ui(), row.button(&format!("{} Go to player", icon::CROSSHAIR), ButtonKind::Secondary), "Moves the view to where the player is") {
                     self.play.go_to_player(app);
                 }
                 if row.button(&format!("{} Teleport player here", icon::MOVE), ButtonKind::Secondary) {
                     self.play.teleport_to_camera(app);
                 }
-                ui.set_item_tooltip("Move to the ground under the camera focus, or under the cursor (T)");
+                tips::says(ui, format!("Moves the player to the ground the camera looks at. {} puts them under the cursor", Bound::Panel(PLAYER_HERE).chord()));
             });
         }
-        if let Some(_combo) = theme::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0) {
+        if let Some(_combo) = tips::told(ui, theme::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0), "Where the player starts when Play begins") {
             for spawn in Spawn::ALL {
                 if ui
                     .selectable_config(spawn.label())
@@ -1039,7 +1078,7 @@ impl PlayUi {
                 }
             }
         }
-        ui.set_item_tooltip("Where Play starts the player");
+        tips::says(ui, "Where Play starts the player");
     }
 
     fn advanced(&mut self, ui: &Ui, app: &mut App) {
@@ -1056,17 +1095,17 @@ impl PlayUi {
         if named {
             app.rebuild.use_found();
         }
-        ui.set_item_tooltip(
+        tips::says(ui,
             "The h2 binary Play runs; empty finds the one beside the editor or on the PATH",
         );
         if let Some(log) = &p.log_path {
             ui.text_wrapped(format!("Launch log: {}", log.display()));
             if let Some(cmd) = &p.last_command {
-                ui.set_item_tooltip(cmd);
+                tips::says(ui, cmd);
             }
         }
         ui.set_next_item_width(100.0);
-        ui.input_int("Step ticks", &mut self.step_ticks);
+        tips::told(ui, ui.input_int("Step ticks", &mut self.step_ticks), "Step ticks: how far Step moves the game on, 1 to 600 ticks. The game runs 60 a second");
         self.step_ticks = self.step_ticks.clamp(1, 600);
     }
 
@@ -1137,7 +1176,7 @@ impl PlayUi {
         // The renderer's picture of the level is moments away: a game
         // starting behind it has nothing to say yet.
         if app.pairing.level_view.coming(app.session.world_rev())
-            && matches!(app.pairing.recovery, play::recovery::Recovery::None | play::recovery::Recovery::Starting(_))
+            && matches!(app.pairing.recovery, play::recovery::Recovery::None | play::recovery::Recovery::Building(_) | play::recovery::Recovery::Starting(_))
         {
             loading::draw(ui, [x, y, w, h], &format!("Drawing {level}\u{2026}"));
             return;
@@ -1238,7 +1277,8 @@ impl PlayUi {
             recovery::Act::Retry => self.play.retry_world(app, now),
             recovery::Act::Reconnect => self.play.reconnect_now(app, now),
             recovery::Act::Reload => self.play.reload_world(app, now),
-            recovery::Act::Stop => self.play.stop_world(app),
+            // Shift+F5's own request (`Play::stop_request`).
+            recovery::Act::Stop => self.play.request(Request::Stop),
             // The Game panel's h2 path (Advanced), then the start again.
             recovery::Act::LocateH2 => {
                 if self.locate_h2(app) {
@@ -1330,13 +1370,13 @@ fn lighting_chip(ui: &Ui, app: &mut App) {
     if super::controls::ghost(ui, "Bake", "lighting-ask-bake") {
         app.light_bake_ask_accept();
     }
-    ui.set_item_tooltip("Bake the lighting now");
+    tips::says(ui, "Bake the lighting now");
     ui.same_line();
     let esc = !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape);
     if super::controls::ghost(ui, icon::CLOSE, "lighting-ask-dismiss") || esc {
         app.light_bake_ask_dismiss();
     }
-    ui.set_item_tooltip("Leave it; nothing bakes until you ask (Esc)");
+    tips::says_key(ui, "Not now: nothing bakes until you ask", Bound::Own("Escape"));
     // The strip goes on beside the chip, not on a row of its own.
     super::controls::same_line_if_fits(ui, "Setup: Map native");
 }
@@ -1346,9 +1386,9 @@ fn lighting_chip(ui: &Ui, app: &mut App) {
 fn overlay_menu(ui: &Ui, app: &mut App) {
     let overlays = &mut app.pairing.overlays;
     let count = overlays.on().count() + usize::from(overlays.selection());
-    if let Some(_combo) = theme::combo(ui, "##Game overlays", &format!("Overlays ({count})"), 124.0) {
+    if let Some(_combo) = tips::told(ui, theme::combo(ui, "##Game overlays", &format!("Overlays ({count})"), 124.0), "Overlays: what the running game draws over its picture to show how it works") {
         let mut selection = overlays.selection();
-        if theme::checkbox(ui, "Selection##overlay-selection", &mut selection) {
+        if tips::told(ui, theme::checkbox(ui, "Selection##overlay-selection", &mut selection), "Marks what is picked here in the running game's picture") {
             overlays.set_selection(selection);
         }
         ui.separator();
@@ -1359,7 +1399,7 @@ fn overlay_menu(ui: &Ui, app: &mut App) {
             }
         }
     }
-    ui.set_item_tooltip("What the game draws over its picture: volumes, spawn points, flags, nav, selection");
+    tips::says(ui, "What the game draws over its picture: volumes, spawn points, flags, nav, selection");
 }
 
 #[cfg(test)]
@@ -1403,6 +1443,37 @@ mod walk_split_tests {
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
         ui.switch_mode(&mut app, false, false);
         assert!(matches!(ui.play.queued_last(), Some(Request::Mode { play: false, here: false })));
+    }
+
+    /// The rows of the shortcut table the panel's tooltips name are there.
+    #[test]
+    fn the_keys_the_tooltips_name_are_in_the_table() {
+        for row in [PLAYER_HERE, PAUSE, STOP] {
+            assert!(!Bound::Panel(row).chord().is_empty(), "{row}");
+        }
+    }
+
+    /// F6 and every Pause and Resume make one request: ick's own game
+    /// switches Edit and Play, another's session is paused and run on.
+    #[test]
+    fn pause_and_resume_make_one_request_whoever_asks() {
+        let own = Clock { own: true, playing: true, session: true, paused: false };
+        assert!(matches!(pause_request(own, false), Some(Request::Mode { play: false, here: false })));
+        assert!(matches!(pause_request(own, true), Some(Request::Mode { play: false, here: false })), "a pause moves nobody");
+        let stopped = Clock { playing: false, paused: true, ..own };
+        assert!(matches!(pause_request(stopped, false), Some(Request::Mode { play: true, here: false })));
+        assert!(matches!(pause_request(stopped, true), Some(Request::Mode { play: true, here: true })));
+
+        let other = Clock { own: false, playing: false, session: true, paused: false };
+        assert!(matches!(pause_request(other, false), Some(Request::Pause)));
+        assert!(matches!(pause_request(Clock { paused: true, ..other }, false), Some(Request::Resume)));
+        assert!(pause_request(other, true).is_none(), "nobody in it is ick's to move");
+        assert!(pause_request(Clock { session: false, ..other }, false).is_none());
+
+        // With no game the key asks for nothing.
+        let mut ui = PlayUi::default();
+        ui.pause_or_resume(&App::new(), false);
+        assert!(ui.play.queued_last().is_none());
     }
 
     /// Walk here is the one primary start; Launch beside it names what it

@@ -279,7 +279,7 @@ fn closable(app: &App) -> Option<String> {
     match app.front_page() {
         Page::Doc(Doc::Map) | Page::World => Some("World is pinned: File > Close scenario closes it".to_owned()),
         Page::Link(link) => link.close_off().map(str::to_owned),
-        Page::Doc(_) | Page::Scripts | Page::Cinematics => None,
+        Page::Doc(_) | Page::Scripts | Page::Cinematics | Page::Sky => None,
         page @ Page::Tag => Some(format!("{} stays open", app.page_title(page))),
     }
 }
@@ -437,8 +437,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
-    def("games", M::File, "Sources", i::DISC, "Games", "The discs and games in your disc folder", R::Row(Row::Games)),
-    def("imports", M::File, "Sources", i::DRIVE, "Imports...", "Halo 1, 3 and Evolved conversions and gaps", R::Page("imports")),
+    def("games", M::File, "Sources", i::DISC, "Games", "Your discs and folders of maps, and what opens from them", R::Row(Row::Games)),
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("save-all", M::File, "Save", i::SAVE, "Save all", "Save every document with unsaved work", R::Act(save_all)).key(K::Row("save-all")).when(unsaved),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
@@ -492,7 +491,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("scripts", M::Level, "Level", i::TERMINAL, "Scripts", "The open level's HaloScript, in a tab", R::Page("scripts")).key(K::Row("scripts")).when(level_page),
     def("cinematics", M::Level, "Level", i::CLAPPERBOARD, "Cinematics", "The open level's shots and timeline, in a tab", R::Page("cinematics")).key(K::Row("cinematics")).when(level_page),
     def("lightmaps", M::Level, "Level", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).key(K::Row("lightmaps")).when(scenario),
-    def("level-colours", M::Level, "Level", i::PALETTE, "Change colours together", "The level's sky, water, lights and pictures in other colours, as one step", R::Act(level_colours)).key(K::Row("level-colours")).when(scenario),
+    def("level-colours", M::Level, "Level", i::PALETTE, "Change colours together", "Gives the sky, water, lights and pictures other colours", R::Act(level_colours)).key(K::Row("level-colours")).when(scenario),
     def("level-picture", M::Level, "Level", i::IMAGE, "Level picture", "Frame the picture the game lists the level by", R::Act(level_picture)).key(K::Row("level-picture")).when(level_picture_off),
     def("forge", M::Level, "Level", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).key(K::Tool("forge")).when(scenario),
     def("block-out", M::Level, "Level", i::BOXES, "Block-out", "Builds the level's rough shape out of plain brushes", R::Window(W::Blockout)).key(K::Tool("blockout")),
@@ -508,8 +507,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("paint-tool", M::Level, "Land", i::PALETTE, "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),
     def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, a filled hollow or a stream", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
     def("sky-tool", M::Level, "Land", i::SPARKLES, "Sky", "Sets the time of day, the sky, the clouds and the air", R::Tool(WorldTool::Sky)).key(K::Take(WorldTool::Sky)),
+    def("skybox", M::Level, "Land", i::SPARKLES, "Skybox", "Changes what is in the sky: hills, moons, ships and clouds", R::Act(skybox)).key(K::Row("skybox")).when(level_page),
     def("fog-tool", M::Level, "Land", i::SPARKLES, "Fog", "Sets how far one sees, and the mist that lies over the level", R::Tool(WorldTool::Fog)).key(K::Take(WorldTool::Fog)),
-    def("skybox", M::Level, "Land", i::SPARKLES, "Skybox", "Changes what is in the sky: hills, moons, ships and clouds", R::Act(skybox)).when(scenario),
     def("light-tool", M::Level, "Land", i::SPARKLES, "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
     def("geometry-tool", M::Level, "Land", i::BOXES, "Geometry", "Changes the level's own walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
     def("building-tool", M::Level, "Land", i::BOXES, "Building", "Makes whole buildings and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
@@ -550,9 +549,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("game-start-play", M::Game, "Start the game", i::PLAY, "Start the game on Play", "Opening a level draws it with no game", R::Window(W::GameOnPlay)),
     def("game-start-never", M::Game, "Start the game", i::STOP, "Never start the game", "Levels are drawn and edited with no game", R::Window(W::GameNever)),
     def("engine-patches", M::Game, "Engine", i::DIFF, "Pending edits", "The edits the running engine has not taken yet", R::Row(Row::EnginePatches)),
-    def("engine-session", M::Game, "Inspect", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
-    def("engine-rendering", M::Game, "Inspect", i::LAYERS, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
-    def("engine-objects", M::Game, "Inspect", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
+    def("engine-session", M::Game, "Inspect", i::GAMEPAD, "Session", "The running game's level, process, code and players", R::Page("session")),
+    def("engine-rendering", M::Game, "Inspect", i::LAYERS, "Rendering", "The passes of its picture, each to leave out or draw alone, and their times", R::Page("rendering")),
+    def("engine-objects", M::Game, "Inspect", i::BOXES, "Objects", "The objects alive in the running game, and its memory", R::Page("objects")),
     def("engine-physics", M::Game, "Inspect", i::BOX, "Physics", "What moves in the running game, and what it is against", R::Row(Row::EnginePhysics)),
     def("profiler", M::Game, "Inspect", i::GAUGE, "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
     def("engine-vr", M::Game, "Inspect", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
@@ -577,6 +576,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("zoom", M::Window, "", i::MAXIMIZE, "Zoom", "Fill the screen with the window", R::System(System::Zoom)),
     def("bring-all-to-front", M::Window, "Front", i::LAYERS, "Bring All to Front", "Every ick window in front", R::System(System::BringAllToFront)),
     // Help.
+    def("guide", M::Help, "", i::INFO, "The guide", "The first steps, what can be made, and how each editor works", R::Page("guide")).key(K::Row("guide")),
     def("cheat-sheet", M::Help, "", i::COMMAND, "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
 ];
 
@@ -587,6 +587,8 @@ pub(crate) const RENAMED: &[(&str, &str)] = &[
     // Game variants and Clips only led into Game types and Captures.
     ("game-variants", "game-content"),
     ("clips", "films"),
+    // The conversions are on the page of the games they are of.
+    ("imports", "games"),
     // One pane goes to things and runs commands.
     ("quick-open", "command-bar"),
 ];
@@ -703,6 +705,7 @@ pub(crate) fn current(app: &App, d: &Def) -> bool {
         // The level's own pages are keyed by the level.
         (_, "scripts") => app.front_page() == Page::Scripts,
         (_, "cinematics") => app.front_page() == Page::Cinematics,
+        (_, "skybox") => app.front_page() == Page::Sky,
         (_, "game-content") => front == KIND,
         // The game type page is keyed by its game type while one is open.
         (_, "rules-script") => front == "rules" || front.starts_with("game-type:"),
@@ -822,13 +825,13 @@ mod tests {
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
-        assert_eq!(ids(Menu::Level)[21..], ["building-tool", "squad-tool", "creature-tool", "event-tool"]);
+        assert_eq!(ids(Menu::Level)[20..], ["skybox", "fog-tool", "light-tool", "geometry-tool", "building-tool", "squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "training", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
-        assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
+        assert_eq!(group(Menu::File, "Sources").unwrap(), ["games"]);
         assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "level-colours", "level-picture", "forge", "block-out"]);
         // Every tool of the strip that has a key is a row with that key, and
         // every row of the menu has one.

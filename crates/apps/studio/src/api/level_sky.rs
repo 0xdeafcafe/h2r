@@ -4,6 +4,7 @@
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use sky_edit::looks::{self, LOOKS};
 use sky_edit::{Op, presets};
 use studio_proto::{code, method as m};
 use timeline::host_clock::Instant;
@@ -16,7 +17,7 @@ use crate::app::environment::level_sky::Built;
 /// The most changes one call makes.
 pub(super) const MOST_OPS: usize = 64;
 
-const STATE_RESULT: &str = r#"{"map":"string","sky":"object|null","built":"never|given|yes|no|drawing","drawing":"boolean","light":"{hour,sun,moon,above,below,horizon}|null","dials?":"[{name,worth,keys}]","notes":"[string]","missing":"[string]","shows":"[{part,shows,how,needs}]","presets":"[string]","problem":"string|null","can_undo":"boolean","can_redo":"boolean"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","sky":"object|null","built":"never|given|yes|no|drawing","drawing":"boolean","light":"{hour,sun,moon,above,below,horizon}|null","dials?":"[{name,worth,keys}]","notes":"[string]","missing":"[string]","shows":"[{part,shows,how,needs}]","presets":"[string]","looks":"[{name,about,sky,clouds,mist}]","look":"string|null (the one the level has)","problem":"string|null","can_undo":"boolean","can_redo":"boolean"}"#;
 
 const STATE: MethodDef = def(
     m::LEVEL_SKY_STATE,
@@ -28,8 +29,8 @@ const STATE: MethodDef = def(
 
 const START: MethodDef = def(
     m::LEVEL_SKY_START,
-    "Give the open level a sky of its own, from a preset or plain. It takes the place of the one it has, as one step of Undo. `preset` is one of the names level_sky.state lists. It is written to the level's package. INVALID_PARAMS for a preset there is not",
-    r#"{"preset?":"string"}"#,
+    "Give the open level a sky of its own, from a preset or plain. It takes the place of the one it has, as one step of Undo. `preset` is one of the names level_sky.state lists. `look` is a ready-made look in its place, by its name there: its sky, its clouds with depth where the level has some, and its mist, all as one step of Undo. Mist that was placed stays. The sky is written to the level's package. INVALID_PARAMS for a preset or a look there is not, or for both; REFUSED for a look on a level whose fog has nowhere to be kept",
+    r#"{"preset?":"string","look?":"string"}"#,
     STATE_RESULT,
     r#"{"preset":"golden evening"}"#,
 );
@@ -145,6 +146,8 @@ fn state(app: &mut App, p: &P) -> Reply {
         "missing": app.level_sky_missing(),
         "shows": sky.map(|s| s.shows()).unwrap_or_default(),
         "presets": presets::all().into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
+        "looks": LOOKS.iter().map(|look| json!({"name": look.name, "about": look.about, "sky": look.sky, "clouds": look.clouds, "mist": look.mist})).collect::<Vec<_>>(),
+        "look": app.look_now().map(|look| look.name),
         "problem": app.level_sky_problem(),
         "can_undo": app.pairing.environment.history.can_undo(),
         "can_redo": app.pairing.environment.history.can_redo(),
@@ -162,6 +165,18 @@ fn start(app: &mut App, p: &P) -> Reply {
     {
         let names: Vec<&str> = presets::all().into_iter().map(|(name, _)| name).collect();
         return Err(err(code::INVALID_PARAMS, format!("preset {name:?}: one of {}", names.join(", "))));
+    }
+    if let Some(name) = p.opt_str("look")? {
+        if preset.is_some() {
+            return Err(err(code::INVALID_PARAMS, "preset or look, not both"));
+        }
+        if looks::named(name).is_none() {
+            let names: Vec<&str> = LOOKS.iter().map(|look| look.name).collect();
+            return Err(err(code::INVALID_PARAMS, format!("look {name:?}: one of {}", names.join(", "))));
+        }
+        app.look_give(name).map_err(refused)?;
+        written(app);
+        return state(app, &P(&Value::Null));
     }
     app.level_sky_start(preset).map_err(refused)?;
     written(app);

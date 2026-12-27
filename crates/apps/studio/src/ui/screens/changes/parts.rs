@@ -12,7 +12,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{Touch, end_at, still};
 use crate::ui::shell::Cx;
 
-pub(super) use crate::ui::screens::captures::parts::{band, counted, fact};
+pub(super) use crate::ui::screens::parts::facts::{band, counted, fact};
 
 /// A package in the list at the left.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -79,13 +79,13 @@ pub(super) const NONE: &str = "\u{2014}";
 
 /// A table's head over the list it scrolls with, at the list's own width.
 #[derive(Default)]
-pub(super) struct Head {
+pub(in crate::ui::screens) struct Head {
     /// How wide the list's rows were last frame: its bar takes some.
     wide: Option<f32>,
 }
 
 impl Head {
-    pub(super) fn draw(&self, ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
+    pub(in crate::ui::screens) fn draw(&self, ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
         let [x, y] = ui.cursor_screen_pos();
         let mut hit = None;
         still(ui, &format!("##{id}-head"), [self.wide.unwrap_or(ui.content_region_avail()[0]), size::BAND], || {
@@ -96,18 +96,18 @@ impl Head {
     }
 
     /// In the list, before its first row.
-    pub(super) fn measure(&mut self, ui: &Ui) {
+    pub(in crate::ui::screens) fn measure(&mut self, ui: &Ui) {
         self.wide = Some(ui.content_region_avail()[0]);
     }
 }
 
 /// The part of a list that is in sight.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Sight([f32; 2]);
+pub(in crate::ui::screens) struct Sight([f32; 2]);
 
 impl Sight {
     /// Of the list being drawn.
-    pub(super) fn of(ui: &Ui) -> Self {
+    pub(in crate::ui::screens) fn of(ui: &Ui) -> Self {
         let top = ui.window_pos()[1];
         Self([top, top + ui.window_size()[1]])
     }
@@ -115,7 +115,7 @@ impl Sight {
     /// Whether to draw a part `high` at the cursor. One out of sight only
     /// takes its room; the next one each way is drawn, for the keyboard to
     /// go on to.
-    pub(super) fn has(&self, ui: &Ui, high: f32) -> bool {
+    pub(in crate::ui::screens) fn has(&self, ui: &Ui, high: f32) -> bool {
         let [x, y] = ui.cursor_screen_pos();
         let [top, foot] = self.0;
         let near = y + 2.0 * high >= top && y - high <= foot;
@@ -126,7 +126,7 @@ impl Sight {
     }
 
     /// Scroll until the part `high` at the cursor is in sight.
-    pub(super) fn bring(&self, ui: &Ui, high: f32) {
+    pub(in crate::ui::screens) fn bring(&self, ui: &Ui, high: f32) {
         let y = ui.cursor_screen_pos()[1];
         let [top, foot] = self.0;
         if y - size::BAND < top {
@@ -139,19 +139,19 @@ impl Sight {
 
 /// The one `by` places from `from` in `all`, the ends kept; the first when
 /// `from` is not there.
-pub(super) fn beside<'a, T: PartialEq>(all: &'a [T], from: Option<&T>, by: isize) -> Option<&'a T> {
+pub(in crate::ui::screens) fn beside<'a, T: PartialEq>(all: &'a [T], from: Option<&T>, by: isize) -> Option<&'a T> {
     let Some(at) = from.and_then(|f| all.iter().position(|a| a == f)) else { return all.first() };
     all.get(at.saturating_add_signed(by).min(all.len() - 1))
 }
 
 /// The row that has the keyboard's ring.
 #[derive(Default)]
-pub(super) struct Ring(Option<String>);
+pub(in crate::ui::screens) struct Ring(Option<String>);
 
 impl Ring {
     /// Whether `on`, row `id`, is what the person now points at: pressed, or
     /// reached with the keyboard.
-    pub(super) fn came(&mut self, on: &Touch, id: &str) -> bool {
+    pub(in crate::ui::screens) fn came(&mut self, on: &Touch, id: &str) -> bool {
         let came = on.focused && self.0.as_deref() != Some(id);
         if on.focused {
             self.0 = Some(id.to_owned());

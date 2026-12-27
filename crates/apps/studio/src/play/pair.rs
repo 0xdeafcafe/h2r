@@ -379,6 +379,7 @@ impl Request {
                 Self::StartOwn.refusal(link)
             }
             Self::EndGame if link.start_due => None,
+            Self::Stop if link.stop_ends => None,
             Self::Stop | Self::EndGame if !link.can_stop => Some("the editor has no game of its own to stop"),
             Self::Vr(super::vr::VrOp::CheckQuest) => link.over_lab.then_some(
                 "Quest app checks use local USB. Disconnect the lab session first",
@@ -461,6 +462,8 @@ pub struct Bridge {
     /// The next editor-mode launch boots held (`--editor-hold`): set by a
     /// test, taken by the launch.
     pub hold_next: bool,
+    /// The package that is being built for the game (`play::with_package`).
+    pub package_build: Option<super::with_package::PackageBuild>,
     /// The simulation's seats, overriding the Game panel's picker when
     /// the variant launch is queued.
     pub bots_next: Option<u8>,
@@ -629,6 +632,7 @@ impl Default for Bridge {
             keep_game_loaded: true,
             superbounce: false,
             hold_next: false,
+            package_build: None,
             bots_next: None,
             sim_speed_next: None,
             sim_speed: 1,

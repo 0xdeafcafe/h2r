@@ -66,9 +66,9 @@ const FIRST: [(&str, Key); 5] = [
 
 fn shown_by(show: usize, kind: Kind) -> bool {
     match show {
-        1 => matches!(kind, Kind::Level | Kind::Scripts | Kind::Cinematics),
+        1 => kind.of_level(),
         2 => kind == Kind::Tag,
-        3 => !matches!(kind, Kind::Level | Kind::Scripts | Kind::Cinematics | Kind::Tag | Kind::Film | Kind::Screenshot),
+        3 => !kind.of_level() && !matches!(kind, Kind::Tag | Kind::Film | Kind::Screenshot),
         _ => true,
     }
 }
@@ -83,6 +83,7 @@ fn icon_of(item: &Item) -> Icon {
         Kind::Level => Icon::Level,
         Kind::Scripts => Icon::Script,
         Kind::Cinematics | Kind::Film => Icon::Film,
+        Kind::Sky => Icon::Sky,
         Kind::Tag => item.group_code().map_or(Icon::Label, class::icon),
         Kind::Package | Kind::Thing => Icon::Package,
         Kind::GameType => Icon::Rules,
@@ -422,8 +423,8 @@ impl Was {
             pen.put(ui, |w| feedback::empty(ui, "home-none", Icon::Clock, &words, "", Some(("Show everything", "Lists all you had open")), [w, TALL]))
         } else {
             let words = format!("Nothing you opened is called \u{201c}{find}\u{201d}");
-            let act = ("Search every level and tag", "Goes to anything by its name");
-            pen.put(ui, |w| feedback::empty(ui, "home-none", Icon::Search, &words, "", Some(act), [w, TALL]))
+            let act = ("Search every level and tag", "Goes to anything by its name", Bound::Shell(Command::CommandBar));
+            pen.put(ui, |w| feedback::empty_keyed(ui, "home-none", Icon::Search, &words, "", Some(act), [w, TALL]))
         };
         pen.y = foot;
         if hit && find.is_empty() {

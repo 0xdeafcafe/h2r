@@ -95,7 +95,7 @@ impl App {
     pub(super) fn building_start(&mut self, of: Of, doing: &str, job: Job) -> Result<Work, StructureError> {
         let (style, had) = match of {
             Of::Ready(ready) => (ready.style.clone(), Some(ready)),
-            Of::Style(style) | Of::Whole(style) => {
+            Of::Style(style) | Of::Form(style, _) => {
                 let sources = self.halo2_sources();
                 let had = self.building.ready.as_ref();
                 let had = had.filter(|(of, ready)| *of == sources && ready.style.key == style.key);

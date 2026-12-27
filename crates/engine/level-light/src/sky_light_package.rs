@@ -482,6 +482,9 @@ fn put_start(
         use native_render::sun_live;
         native_render::day_cycle::set_sky_3d(start.sky == sky_light::environment::SkyChoice::Threed);
         native_render::sky_bodies::set_bodies(&start.bodies);
+        // What the level's own sky gives its clouds and mist; a map with
+        // none takes the last one's away.
+        native_render::own_light::set(start.own_light);
         // The map's own adaptive exposure (a doc read from the file is checked).
         let _ = native_render::exposure::set_settings(start.exposure);
         // The saved night's dials over the preset; every other dial is the

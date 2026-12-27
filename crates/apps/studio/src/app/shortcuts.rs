@@ -27,6 +27,9 @@ pub enum Context {
     Scene,
     /// The mouse is over the viewport, or its window has the focus.
     Viewport,
+    /// The mouse is over the viewport with the Fog tool in hand, where mist
+    /// can stand somewhere.
+    Fog,
     /// The Scene tab has the focus and the mouse is off the viewport.
     Outliner,
     /// A BSP area or model section is in edit mode.
@@ -37,8 +40,14 @@ pub enum Context {
     Browser,
     /// Home: where somebody was, and the ways in.
     Home,
+    /// The guide: its list of pages and the cards of what can be made.
+    Guide,
+    /// Games: the discs and folders of maps, and the levels of one.
+    Games,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
+    /// The Skybox screen: the sky's pieces, its paint and its day.
+    Skybox,
     /// The Sound screen: a sound's tracks.
     Sound,
     /// The Package screen: what is in a package, and its words.
@@ -75,17 +84,21 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 25] = [
+    pub const ALL: [Context; 29] = [
         Context::Global,
         Context::Home,
+        Context::Guide,
+        Context::Games,
         Context::Scene,
         Context::Viewport,
+        Context::Fog,
         Context::Outliner,
         Context::MeshEdit,
         Context::TagData,
         Context::Browser,
         Context::Form,
         Context::Cinematic,
+        Context::Skybox,
         Context::Sound,
         Context::Package,
         Context::Changes,
@@ -108,11 +121,15 @@ impl Context {
         match self {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
+            Context::Fog => Some(Context::Viewport),
             Context::Scene
             | Context::TagData
             | Context::Browser
             | Context::Home
+            | Context::Guide
+            | Context::Games
             | Context::Cinematic
+            | Context::Skybox
             | Context::Sound
             | Context::Package
             | Context::Changes
@@ -158,12 +175,16 @@ impl Context {
             Context::Global => "global",
             Context::Scene => "scene",
             Context::Viewport => "viewport",
+            Context::Fog => "fog",
             Context::Outliner => "outliner",
             Context::MeshEdit => "mesh-edit",
             Context::TagData => "data",
             Context::Browser => "browser",
             Context::Home => "home",
+            Context::Guide => "guide",
+            Context::Games => "games",
             Context::Cinematic => "cinematic",
+            Context::Skybox => "skybox",
             Context::Sound => "sound",
             Context::Package => "package",
             Context::Changes => "changes",
@@ -189,12 +210,16 @@ impl Context {
             Context::Global => "Everywhere",
             Context::Scene => "Level",
             Context::Viewport => "Viewport (under the mouse or focused)",
+            Context::Fog => "Fog tool (over the viewport)",
             Context::Outliner => "Scene list",
             Context::MeshEdit => "Edit mode",
             Context::TagData => "Tag data",
             Context::Browser => "Browser",
             Context::Home => "Home",
+            Context::Guide => "Guide",
+            Context::Games => "Games",
             Context::Cinematic => "Cinematic",
+            Context::Skybox => "Skybox",
             Context::Sound => "Sound",
             Context::Package => "Package",
             Context::Changes => "Changes",
@@ -413,6 +438,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("K"), X::Global, C::CommandBar, "Command pane: go to anything, run any command"),
     shell(cmd("P"), X::Global, C::CommandBar, "Command pane"),
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
+    shell(key("F1"), X::Global, C::Row("guide"), "The guide"),
     shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
     shell(cmd("N"), X::Global, C::Row("new-map"), "New scenario"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
@@ -447,6 +473,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
     shell(alt_cmd("R"), X::Global, C::Row("level-colours"), "Change the level's colours together"),
     shell(alt_cmd("I"), X::Global, C::Row("level-picture"), "The picture the game lists the level by"),
+    shell(alt_cmd("K"), X::Global, C::Row("skybox"), "What is in the level's sky"),
     shell(alt_cmd("P"), X::Global, C::Row("profiler"), "The running game's frame times"),
     shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
@@ -476,9 +503,9 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Escape"), X::Scene, C::StepOut, "Step out: the tool, edit mode, then the selection"),
     // The World's tools (docs/apps/studio/design/world.md, "Tools").
     shell(key("Q"), X::Scene, C::Take(T::Select), "Select"),
-    shell(key("G"), X::Scene, C::Take(T::Move), "Move: then X, Y or Z, a number and Return"),
-    shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate: then X, Y or Z, degrees and Return"),
-    shell(key("S"), X::Scene, C::Take(T::Scale), "Scale: then X, Y or Z, a factor and Return"),
+    shell(key("G"), X::Scene, C::Take(T::Move), "Move with the pointer: X, Y or Z, a number, Return keeps"),
+    shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate with the pointer: X, Y or Z, degrees, Return keeps"),
+    shell(key("S"), X::Scene, C::Take(T::Scale), "Scale with the pointer: X, Y or Z, a factor, Return keeps"),
     shell(key("A"), X::Scene, C::Take(T::Place), "Place"),
     shell(key("P"), X::Scene, C::Take(T::Path), "Path"),
     shell(key("V"), X::Scene, C::Take(T::Volume), "Volume"),
@@ -543,6 +570,27 @@ pub const TABLE: &[Shortcut] = &[
     // Blender-like editing (`viewport::modal`, `viewport::add_menu`).
     shell(shift("A"), X::Viewport, C::AddMenu, "Add menu at the cursor"),
     shell(shift("D"), X::Viewport, C::DuplicateGrab, "Duplicate the selection and grab it"),
+    // The Fog tool (`viewport::mist_tool`).
+    panel(key("1"), X::Fog, "The level's air and mist"),
+    panel(key("2"), X::Fog, "Mist in a box"),
+    panel(key("3"), X::Fog, "Mist in a round"),
+    panel(key("4"), X::Fog, "Mist in an outline"),
+    panel(key("5"), X::Fog, "Fill a hollow with mist"),
+    over(panel(key("B"), X::Fog, "Thicken mist with the brush")),
+    over(panel(shift("B"), X::Fog, "Thin mist with the brush")),
+    over(panel(key("["), X::Fog, "A smaller brush")),
+    over(panel(key("]"), X::Fog, "A larger brush")),
+    over(panel(key("Up"), X::Fog, "Raise the mist's ceiling")),
+    over(panel(key("Down"), X::Fog, "Lower the mist's ceiling")),
+    over(panel(shift("Up"), X::Fog, "Raise it ten times as far")),
+    over(panel(shift("Down"), X::Fog, "Lower it ten times as far")),
+    over(panel(key("K"), X::Fog, "Key the mist at this hour")),
+    panel(key(","), X::Fog, "A quarter of an hour back"),
+    panel(key("."), X::Fog, "A quarter of an hour on"),
+    over(panel(key("H"), X::Fog, "Show only this mist, or all")),
+    over(panel(key("G"), X::Fog, "The mist as the game has it, or all of it")),
+    over(panel(shift("G"), X::Fog, "The level without fog, or with it")),
+    panel(key("Enter"), X::Fog, "Close the outline"),
     // The Scene list.
     shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
@@ -622,6 +670,38 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("D"), X::Cinematic, "Duplicate what is picked"),
     panel(key("Delete"), X::Cinematic, "Delete what is picked"),
     panel(key("Escape"), X::Cinematic, "Stop it in the game, or playing somebody there"),
+    // The Skybox screen (`ui::screens::skybox`).
+    panel(key("W"), X::Skybox, "Move"),
+    panel(key("E"), X::Skybox, "Turn"),
+    panel(key("R"), X::Skybox, "Size"),
+    panel(key("Q"), X::Skybox, "Pick"),
+    panel(key("Tab"), X::Skybox, "From the level, or from outside"),
+    panel(key("F"), X::Skybox, "Look at what is picked"),
+    panel(key("K"), X::Skybox, "A key at this hour on what is picked"),
+    panel(key("H"), X::Skybox, "Hide what is picked, or show it"),
+    panel(shift("H"), X::Skybox, "Show nothing else, or all again"),
+    panel(key("["), X::Skybox, "Nearer"),
+    panel(key("]"), X::Skybox, "Further"),
+    panel(key(","), X::Skybox, "Back a quarter of an hour"),
+    panel(key("."), X::Skybox, "On a quarter of an hour"),
+    panel(key("Left"), X::Skybox, "What is picked half a degree left"),
+    panel(key("Right"), X::Skybox, "What is picked half a degree right"),
+    panel(key("Up"), X::Skybox, "What is picked half a degree up"),
+    panel(key("Down"), X::Skybox, "What is picked half a degree down"),
+    panel(shift("Left"), X::Skybox, "Five degrees left"),
+    panel(shift("Right"), X::Skybox, "Five degrees right"),
+    panel(shift("Up"), X::Skybox, "Five degrees up"),
+    panel(shift("Down"), X::Skybox, "Five degrees down"),
+    panel(key("A"), X::Skybox, "Add a piece from the Library"),
+    over(panel(cmd("O"), X::Skybox, "Open one of the game's skies")),
+    panel(cmd("C"), X::Skybox, "Copy what is picked"),
+    panel(cmd("X"), X::Skybox, "Cut what is picked"),
+    panel(cmd("V"), X::Skybox, "Paste before what is picked"),
+    panel(cmd("D"), X::Skybox, "Duplicate what is picked"),
+    panel(cmd("M"), X::Skybox, "To the other side of the sky"),
+    panel(key("Delete"), X::Skybox, "Take what is picked out of the sky"),
+    panel(key("Backspace"), X::Skybox, "Take what is picked out of the sky"),
+    panel(key("Escape"), X::Skybox, "Put a drag back, or let go of what is picked"),
     // The Sound screen (`ui::screens::sound`). The kit's timeline answers
     // some of these while it has the keyboard, and the page the rest.
     over(panel(key("Space"), X::Sound, "Play it, or stop")),
@@ -676,6 +756,29 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("3"), X::Home, "Open the third"),
     panel(key("4"), X::Home, "Open the fourth"),
     panel(key("5"), X::Home, "Open the fifth"),
+    // The guide (`ui::screens::guide`).
+    panel(key("Left"), X::Guide, "The card before"),
+    panel(key("Right"), X::Guide, "The card after"),
+    panel(key("Up"), X::Guide, "The card over it"),
+    panel(key("Down"), X::Guide, "The card under it"),
+    panel(key("Enter"), X::Guide, "Try it"),
+    panel(key("Space"), X::Guide, "Read its page"),
+    panel(key("Escape"), X::Guide, "Back to Home"),
+    // Games (`ui::screens::games`). The arrows are the levels' while one of
+    // those is picked.
+    over(panel(cmd("O"), X::Games, "Add a game")),
+    panel(key("Up"), X::Games, "The game before, or the row of levels above"),
+    panel(key("Down"), X::Games, "The game after, or the row of levels below"),
+    panel(key("Right"), X::Games, "Go to its levels, or the next one"),
+    panel(key("Left"), X::Games, "The level before, or back to the games"),
+    panel(key("Enter"), X::Games, "The one thing the game needs next, or open the level"),
+    panel(key("U"), X::Games, "Convert the game, or update it"),
+    panel(key("R"), X::Games, "Try again what failed"),
+    panel(key("N"), X::Games, "The next one that needs you"),
+    panel(key("L"), X::Games, "The conversion's log"),
+    panel(key("E"), X::Games, "Only what went wrong, in the log"),
+    panel(key("Delete"), X::Games, "Take the game off the list"),
+    panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),

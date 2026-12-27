@@ -330,6 +330,62 @@ impl MeshOp {
     pub fn writes_weights(&self) -> bool {
         matches!(self, MeshOp::BindWeights(_) | MeshOp::PaintWeights(_) | MeshOp::SetWeights { .. })
     }
+
+    /// Whether the op changes what is selected, how it is selected or what is
+    /// pinned, and nothing else.
+    pub fn only_selects(&self) -> bool {
+        matches!(
+            self,
+            MeshOp::Mode { .. }
+                | MeshOp::Select { .. }
+                | MeshOp::SelectAll
+                | MeshOp::SelectNone
+                | MeshOp::SelectInvert
+                | MeshOp::SelectMore
+                | MeshOp::SelectLess
+                | MeshOp::SelectLinked
+                | MeshOp::SelectMaterial { .. }
+                | MeshOp::SelectGroup { .. }
+                | MeshOp::SelectLoop { .. }
+                | MeshOp::UvSelectIsland
+                | MeshOp::UvPin { .. }
+        )
+    }
+
+    /// What it does, for the name of an undo step.
+    pub fn does(&self) -> &'static str {
+        match self {
+            MeshOp::Transform { .. } | MeshOp::MoveVerts { .. } => "move part of the mesh",
+            MeshOp::ExtrudeFaces { .. } | MeshOp::ExtrudeAcross { .. } | MeshOp::ExtrudeEdges { .. } => "extrude",
+            MeshOp::Duplicate { .. } => "duplicate part of the mesh",
+            MeshOp::Delete { .. } => "delete part of the mesh",
+            MeshOp::Dissolve => "dissolve",
+            MeshOp::Merge { .. } | MeshOp::Weld { .. } => "merge vertices",
+            MeshOp::LoopCut { .. } => "loop cut",
+            MeshOp::Subdivide { .. } => "subdivide",
+            MeshOp::Slice { .. } => "slice",
+            MeshOp::SplitEdge { .. } => "split an edge",
+            MeshOp::Mirror { .. } => "mirror",
+            MeshOp::Fill { .. } | MeshOp::Bridge { .. } => "fill a hole",
+            MeshOp::Flip | MeshOp::RecalcNormals | MeshOp::SmoothNormals { .. } => "change the normals",
+            MeshOp::Triangulate => "make triangles",
+            MeshOp::TrisToQuads { .. } => "make quads",
+            MeshOp::Inset { .. } => "inset",
+            MeshOp::Bevel { .. } => "bevel",
+            MeshOp::UvTransform { .. } | MeshOp::UvProject { .. } | MeshOp::UvPlace { .. } | MeshOp::UvUnwrap { .. } => {
+                "change how a texture lies"
+            }
+            MeshOp::SetMaterial { .. } => "set the material",
+            MeshOp::Remesh { .. } => "remesh",
+            MeshOp::Simplify { .. } => "simplify",
+            MeshOp::Sculpt(_) => "sculpt",
+            MeshOp::ReplacePolygons { .. } => "replace the polygons",
+            MeshOp::Snip { .. } => "snip a piece",
+            MeshOp::AddPiece { .. } => "add a piece",
+            MeshOp::BindWeights(_) | MeshOp::PaintWeights(_) | MeshOp::SetWeights { .. } => "change the weights",
+            _ => "select",
+        }
+    }
 }
 
 fn identity() -> [[f32; 4]; 3] {

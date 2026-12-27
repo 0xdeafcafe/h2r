@@ -8,6 +8,7 @@
 use dear_imgui_rs::Ui;
 
 use crate::theme::{self, ButtonKind};
+use crate::ui::kit::tips;
 
 /// The row being laid out ([`action_group`]).
 pub struct ActionGroup<'ui> {
@@ -55,7 +56,9 @@ impl<'ui> ActionGroup<'ui> {
             ui.align_text_to_frame_padding();
             super::readout(ui, bar.label, None);
             ui.same_line_with_spacing(0.0, 4.0);
-            theme::value_bar_shown(ui, id, value, width - label_w, theme::ValueBar { label: "", ..bar }, shown)
+            let changed = theme::value_bar_shown(ui, id, value, width - label_w, theme::ValueBar { label: "", ..bar }, shown);
+            tips::called(bar.label);
+            changed
         })
     }
 

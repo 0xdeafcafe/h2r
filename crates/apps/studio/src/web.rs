@@ -5,7 +5,8 @@
 //! It is the native window over one map at a time: open a disc image or
 //! game folder, which the page's disc worker reads where it is, pick a map
 //! on Home, and its tags and then its level open in the native build's own
-//! pages. File > Save patched copy downloads a copy the worker writes.
+//! pages. Save puts the edits into a package that the browser keeps, and
+//! File > Save patched copy downloads a copy the worker writes.
 //! Every native part it does not have is listed in [`gated::GATED`], and
 //! the shell names it where the native editor would offer it.
 //!
@@ -53,7 +54,7 @@ pub use shell::{DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio};
 mod tests {
     use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
     use super::shell::{
-        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, WebStudio, cut_too_big, edited_name, file_too_big, level_too_big, max_level_bytes, too_big,
+        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, WebStudio, cut_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
     };
     use super::start::Lay;
     use map::build::{Block, TagPayload, TagSet};
@@ -236,6 +237,15 @@ mod tests {
     }
 
     #[test]
+    fn a_package_that_is_picked_or_dropped_is_no_picture_or_sound() {
+        let mut s = WebStudio::new();
+        s.incoming(Incoming::File { name: "mine.h2pkg".into(), bytes: Vec::new() });
+        s.incoming(Incoming::Dropped { name: "Theirs.H2PKG".into(), bytes: Vec::new() });
+        s.incoming(Incoming::Dropped { name: "beep.wav".into(), bytes: Vec::new() });
+        assert_eq!(s.editor().packages, ["mine.h2pkg", "Theirs.H2PKG"]);
+    }
+
+    #[test]
     fn the_buildings_of_a_level_come_after_word_of_how_far_they_are() {
         let mut s = WebStudio::new();
         let level = || "05a_deltaapproach".to_owned();
@@ -306,6 +316,17 @@ mod tests {
         assert_eq!(file_too_big("a.wav", 16 << 20, 256 << 20), None);
         let why = file_too_big("a.wav", (16 << 20) + 1, 256 << 20).unwrap();
         assert!(why.contains("17 MiB") && why.contains("16 MiB"), "{why}");
+    }
+
+    #[test]
+    fn a_map_left_with_edits_says_which_are_lost_and_which_are_offered_again() {
+        let said = |level, tags| left_behind("zanzibar.map", "/maps/lockout.map", level, tags);
+        assert_eq!(said(false, false), None);
+        assert!(said(true, false).unwrap().contains("is lost"));
+        let tags = said(false, true).unwrap();
+        assert!(tags.contains("offered when it opens again") && !tags.contains("lost"), "{tags}");
+        let both = said(true, true).unwrap();
+        assert!(both.contains("offered when it opens again") && both.contains("is lost"), "{both}");
     }
 
     #[test]

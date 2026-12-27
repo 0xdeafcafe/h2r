@@ -23,7 +23,7 @@ use scenario_edit::session::{ReadMap, ReadStage, package_source, read_map_offeri
 
 use crate::play::PlayCopy;
 
-use super::package_doc;
+use super::kept_geometry::SavedGeometry;
 use super::patch_store::package_label;
 use super::tag_browse::SharedCacheFiles;
 use super::tag_doc::{TagDoc, TagRead};
@@ -76,15 +76,6 @@ pub(super) enum Prep {
         levels: Arc<dyn super::store_levels::StoreLevels>,
         anchor: EditSource,
     },
-}
-
-/// The geometry that a package keeps of a map as a `map-patch` item
-/// (docs/apps/studio/bsp-editing.md, "Saving").
-pub(super) struct SavedGeometry {
-    package: String,
-    /// The map it was made for.
-    sum: content_hash::Sha256,
-    patch: Vec<u8>,
 }
 
 impl SavedGeometry {
@@ -522,36 +513,6 @@ fn log_times(read: &ReadMap) {
 }
 
 impl App {
-    /// The geometry that a package keeps of the map `name`: the package a
-    /// save goes to before the others that are on. One that is not shown,
-    /// or does not read, is said.
-    pub(super) fn saved_geometry(&mut self, name: &str) -> Option<SavedGeometry> {
-        let first = self.patch_package(None);
-        let mut from = self.stack_packages();
-        from.reverse();
-        from.retain(|p| *p != first);
-        from.insert(0, first);
-        let mut out: Option<SavedGeometry> = None;
-        for (package, kept) in package_doc::kept_map_patches(&self.data_root(), &from, name) {
-            let label = package_label(&package).to_owned();
-            let (sum, patch) = match kept {
-                Ok(kept) => kept,
-                Err(why) => {
-                    self.notice(format!("{name}: the geometry saved in {label} does not read: {why}"));
-                    continue;
-                }
-            };
-            match &out {
-                None => out = Some(SavedGeometry { package, sum, patch }),
-                Some(shown) => {
-                    let shown = package_label(&shown.package).to_owned();
-                    self.notice(format!("{name}: {label} has geometry of it too, and only {shown}'s is shown"));
-                }
-            }
-        }
-        out
-    }
-
     /// The package whose saved geometry the open level is shown with.
     pub fn laid_geometry(&self) -> Option<&str> {
         let (rev, package) = self.loads.laid.as_ref()?;

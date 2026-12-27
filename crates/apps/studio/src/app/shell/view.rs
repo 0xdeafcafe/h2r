@@ -26,19 +26,19 @@ pub use super::page::{Dest, LinkPage, Page};
 const KEPT: usize = 32;
 
 impl LinkPage {
-    /// The body it draws: the Engine pages, Devices, Imports, Pose and
+    /// The body it draws: the Engine pages, Devices, Games, Pose and
     /// Extract draw their own page ([`Body::Page`]); the others draw their link on the
     /// full-width Bench. None draws in the dock, whose Bench can be hidden.
     pub fn body(self) -> Body {
         match self {
             LinkPage::Home
+            | LinkPage::Guide
             | LinkPage::Session
             | LinkPage::Rendering
             | LinkPage::Objects
             | LinkPage::Profiler
             | LinkPage::Vr
             | LinkPage::Devices
-            | LinkPage::Imports
             | LinkPage::Games
             | LinkPage::Pose
             | LinkPage::Films
@@ -49,13 +49,13 @@ impl LinkPage {
             // A tool is a page of its own (docs/apps/studio/frame.md, "Tool pages").
             LinkPage::Make
             | LinkPage::History
-            | LinkPage::Clouds
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
-            LinkPage::Strings | LinkPage::Fonts => Body::Bench,
+            LinkPage::Strings => Body::Page(self),
+            LinkPage::Fonts => Body::Bench,
         }
     }
 }
@@ -66,6 +66,7 @@ impl LinkPage {
 pub enum Body {
     Scripts,
     Cinematics,
+    Sky,
     /// A full-width editor with no dock.
     Bench,
     /// The dock: World, the Tags home and the Bench beside them.
@@ -80,23 +81,24 @@ impl Body {
         match self {
             Body::Scripts => "scripts",
             Body::Cinematics => "cinematics",
+            Body::Sky => "sky",
             Body::Bench => "bench",
             Body::Dock => "dock",
             Body::Page(LinkPage::Home) => "page:home",
+            Body::Page(LinkPage::Guide) => "page:guide",
             Body::Page(LinkPage::Session) => "page:session",
             Body::Page(LinkPage::Rendering) => "page:rendering",
             Body::Page(LinkPage::Objects) => "page:objects",
             Body::Page(LinkPage::Profiler) => "page:profiler",
             Body::Page(LinkPage::Vr) => "page:vr",
             Body::Page(LinkPage::Devices) => "page:devices",
-            Body::Page(LinkPage::Imports) => "page:imports",
             Body::Page(LinkPage::Games) => "page:games",
             Body::Page(LinkPage::Make) => "page:make",
             Body::Page(LinkPage::History) => "page:history",
-            Body::Page(LinkPage::Clouds) => "page:clouds",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
             Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Kit) => "page:kit",
+            Body::Page(LinkPage::Strings) => "page:strings",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
             Body::Page(LinkPage::Pose) => "page:pose",
@@ -175,6 +177,7 @@ pub fn level_page(key: &str) -> Option<(Page, Option<&str>)> {
     let page = match word {
         "scripts" => Page::Scripts,
         "cinematics" => Page::Cinematics,
+        "sky" => Page::Sky,
         _ => return None,
     };
     Some((page, map))
@@ -254,6 +257,7 @@ impl App {
             Page::Tag => "tag".to_owned(),
             Page::Scripts => level("scripts"),
             Page::Cinematics => level("cinematics"),
+            Page::Sky => level("sky"),
             Page::Link(link) => link.key().to_owned(),
             Page::Doc(doc) => self.doc_key(doc),
         }
@@ -266,6 +270,10 @@ impl App {
             Page::Tag => self.frame.chain.current().map_or_else(|| "Tag".to_owned(), |l| frame::short_name(&l.address)),
             Page::Scripts => "Scripts".to_owned(),
             Page::Cinematics => "Cinematics".to_owned(),
+            // Beside the level's own tab, so it says whose sky it is.
+            Page::Sky if self.tabs.has(Doc::Map) => format!("{} sky", self.doc_title(Doc::Map)),
+            Page::Sky => "Sky".to_owned(),
+            Page::Link(LinkPage::Guide) => crate::app::guide::title(self.guide_page()).to_owned(),
             Page::Link(link) => link.title().to_owned(),
             Page::Doc(doc) => self.doc_title(doc),
         }
@@ -321,6 +329,7 @@ impl App {
         match self.level_tab().filter(|_| tools)? {
             LevelTab::Scripts => Some(Page::Scripts),
             LevelTab::Cinematics => Some(Page::Cinematics),
+            LevelTab::Sky => Some(Page::Sky),
             _ => None,
         }
     }
@@ -332,6 +341,7 @@ impl App {
         match page {
             Page::Scripts => Body::Scripts,
             Page::Cinematics => Body::Cinematics,
+            Page::Sky => Body::Sky,
             Page::World | Page::Tag => Body::Dock,
             Page::Link(link) => link.body(),
             Page::Doc(doc) => self.doc_body(doc),
@@ -380,7 +390,13 @@ impl App {
             pages.push(Page::Tag);
         }
         pages.extend(self.tabs.list().iter().filter(|t| t.doc != Doc::Map).map(|t| Page::Doc(t.doc)));
-        pages
+        super::page::arranged(pages, &self.tabs.order)
+    }
+
+    /// Put `page`'s tab in the gap `slot` of the strip, counted with the
+    /// tab still where it is. Home and the level stay first.
+    pub fn move_tab(&mut self, page: Page, slot: usize) {
+        self.tabs.order = super::page::moved(self.strip_pages(), page, slot);
     }
 
     /// Keep the link pages in step with the chain: a link page's link in
@@ -393,7 +409,7 @@ impl App {
     /// stays until it is closed.
     pub fn sync_pages(&mut self) {
         let front = self.front_page();
-        if matches!(front, Page::Scripts | Page::Cinematics)
+        if matches!(front, Page::Scripts | Page::Cinematics | Page::Sky)
             && let Some(key) = self.level_tab_key()
             && !self.tabs.level.iter().any(|(level, page)| *level == key && *page == front)
         {
@@ -406,8 +422,9 @@ impl App {
             return;
         };
         let link = link.clone();
-        match self.tabs.links.iter().position(|(p, _)| *p == page) {
-            Some(i) => self.tabs.links[i].1 = link,
+        // The running game's pages are one tab.
+        match self.tabs.links.iter().position(|(p, _)| *p == page || (p.of_the_game() && page.of_the_game())) {
+            Some(i) => self.tabs.links[i] = (page, link),
             None => self.tabs.links.push((page, link)),
         }
     }
@@ -441,6 +458,9 @@ impl App {
                 self.open_link_page(page);
             }
             return Ok(());
+        }
+        if let Some(address) = crate::app::guide::address(key) {
+            return self.go(Dest::Hop { address, lens: "primary".to_owned() });
         }
         match key {
             "tags" => {
@@ -558,7 +578,7 @@ impl App {
     pub fn visible_doc(&self) -> Option<Doc> {
         match self.front_page() {
             Page::Doc(doc) => Some(doc),
-            Page::World | Page::Scripts | Page::Cinematics => self.tabs.has(Doc::Map).then_some(Doc::Map),
+            Page::World | Page::Scripts | Page::Cinematics | Page::Sky => self.tabs.has(Doc::Map).then_some(Doc::Map),
             Page::Tag | Page::Link(_) => None,
         }
     }
@@ -570,7 +590,10 @@ impl App {
     /// Fonts page (`Action::SaveFont`), and nothing on a page
     /// that edits no document (Home, Tags, Session, Devices, ...).
     pub fn save_action(&self) -> Result<Action, &'static str> {
+        let listed = || self.string_drafts.listed.as_ref().is_some_and(|group| self.string_drafts.count(&group.filter()) > 0);
         match self.front_page() {
+            // A string table's tab lists the same strings.
+            Page::Tag | Page::Doc(_) if self.strings_in_front() && listed() => Ok(Action::SaveStrings),
             Page::Link(LinkPage::Strings) if self.string_drafts.is_empty() => Err("Strings has no unsaved edits"),
             Page::Link(LinkPage::Strings) => match &self.string_drafts.listed {
                 Some(group) if self.string_drafts.count(&group.filter()) > 0 => Ok(Action::SaveStrings),
@@ -686,7 +709,7 @@ impl App {
                 self.frame.chain.restore(None);
                 Ok(())
             }
-            page @ (Page::Scripts | Page::Cinematics) => {
+            page @ (Page::Scripts | Page::Cinematics | Page::Sky) => {
                 self.close_level_page(page);
                 Ok(())
             }
@@ -701,6 +724,7 @@ impl App {
         let tab = match page {
             Page::Scripts => LevelTab::Scripts,
             Page::Cinematics => LevelTab::Cinematics,
+            Page::Sky => LevelTab::Sky,
             _ => return,
         };
         if self.level_tab() == Some(tab) {
@@ -900,7 +924,8 @@ impl App {
         let tab = match (page, self.level_tab().unwrap_or_default()) {
             (Page::Scripts, _) => LevelTab::Scripts,
             (Page::Cinematics, _) => LevelTab::Cinematics,
-            (_, LevelTab::Scripts | LevelTab::Cinematics) => LevelTab::Outliner,
+            (Page::Sky, _) => LevelTab::Sky,
+            (_, LevelTab::Scripts | LevelTab::Cinematics | LevelTab::Sky) => LevelTab::Outliner,
             (_, kept) => kept,
         };
         self.leave_home();

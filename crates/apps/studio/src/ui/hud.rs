@@ -32,6 +32,7 @@ use crate::app::image_gen::ImageAction;
 use crate::app::{Action, App, HudTool, TagAction};
 use crate::fields::{self, PanelState};
 use crate::app::panel_state::{Panel, State};
+use crate::ui::kit::tips;
 use crate::ui::states;
 use crate::theme::{self, Fonts, ValueBar, icon};
 use crate::ui::controls::{self, Mark, ToolItem};
@@ -86,18 +87,16 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
     let no_map = target.as_ref().is_none_or(String::is_empty);
     let clicked = {
         let _disabled = theme::off_if(ui, no_map, "Choose a map below for the HUD tag");
-        super::controls::picker(ui, "New HUD tag", "new-hud-tag")
+        tips::told(ui, super::controls::picker(ui, "New HUD tag", "new-hud-tag"), "Starts a HUD tag in a package of yours, for the map chosen below")
     };
     if clicked && let Some(map) = target {
         super::new_tag::open(app, crate::app::assets::NewTagScope::Hud(map));
     }
     let opened = app.hud.opened.clone();
     let shown = opened.clone().unwrap_or_else(|| "Choose a map".to_owned());
-    if let Some(_combo) = crate::theme::combo(ui, "##hud-map-combo", &format!("{}  {shown}", icon::MAP), ui.content_region_avail()[0]) {
+    if let Some(_combo) = tips::told(ui, crate::theme::combo(ui, "##hud-map-combo", &format!("{}  {shown}", icon::MAP), ui.content_region_avail()[0]), "Map: whose HUD is shown and changed here") {
         ui.set_next_item_width(-1.0);
-        ui.input_text("##hud-filter", &mut st.filter)
-            .hint(format!("{} filter maps", icon::SEARCH))
-            .build();
+        tips::told(ui, ui.input_text("##hud-filter", &mut st.filter).hint(format!("{} filter maps", icon::SEARCH)).build(), "Filter: shows only the maps with these letters in their name");
         let filter = st.filter.to_lowercase();
         let keep = |s: &str| filter.is_empty() || s.to_lowercase().contains(&filter);
         if app.maps().is_empty() && app.packages().is_empty() {
@@ -117,10 +116,7 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
                 }
                 map_list::section(ui, last, entry.group);
                 let glyph = map_list::map_icon(entry.group);
-                if ui
-                    .selectable_config(format!("{glyph}  {label}##hud-map-{name}"))
-                    .selected(opened.as_deref() == Some(name))
-                    .build()
+                if tips::told(ui, ui.selectable_config(format!("{glyph}  {label}##hud-map-{name}")).selected(opened.as_deref() == Some(name)).build(), format!("{label}: opens this map's HUD"))
                 {
                     actions.push(Action::HudOpenMap(name.to_owned()));
                 }
@@ -136,10 +132,7 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
             map_list::section(ui, &mut last, group);
             let key = entry.key();
             let glyph = map_list::map_icon(group);
-            if ui
-                .selectable_config(format!("{glyph}  {label}##hud-pkg-{key}"))
-                .selected(opened.as_deref() == Some(label.as_str()))
-                .build()
+            if tips::told(ui, ui.selectable_config(format!("{glyph}  {label}##hud-pkg-{key}")).selected(opened.as_deref() == Some(label.as_str())).build(), format!("{label}: opens the HUD in this package"))
             {
                 actions.push(Action::HudOpenPackage(key));
             }
@@ -158,9 +151,7 @@ pub(super) fn contents(ui: &Ui, app: &App, st: &mut HudUi, fonts: &Fonts, action
         return;
     };
     ui.set_next_item_width(-1.0);
-    ui.input_text("##hud-list-filter", &mut st.list_filter)
-        .hint(format!("{} Filter HUDs and widgets", icon::SEARCH))
-        .build();
+    tips::told(ui, ui.input_text("##hud-list-filter", &mut st.list_filter).hint(format!("{} Filter HUDs and widgets", icon::SEARCH)).build(), "Filter: shows only the HUDs and widgets with these letters in their name");
     let needle = st.list_filter.to_lowercase();
     let keep = |name: &str| needle.is_empty() || name.to_lowercase().contains(&needle);
     let current = s.current;
@@ -186,7 +177,7 @@ pub(super) fn contents(ui: &Ui, app: &App, st: &mut HudUi, fonts: &Fonts, action
             }
             let owners: Vec<String> =
                 e.owners.iter().map(|o| format!("{} ({})", o.name, o.at)).collect();
-            ui.set_item_tooltip(format!(
+            tips::says(ui, format!(
                 "{}: {}",
                 e.name,
                 if owners.is_empty() {
@@ -209,10 +200,7 @@ pub(super) fn contents(ui: &Ui, app: &App, st: &mut HudUi, fonts: &Fonts, action
                 WidgetKind::Text => icon::FILE,
             };
             let mark = if w.is_dirty() { "  *" } else { "" };
-            if ui
-                .selectable_config(format!("{kind}  {}{mark}##hud-w-{:?}-{}", w.name, w.key.kind, w.key.index))
-                .selected(selected == Some(w.key))
-                .build()
+            if tips::told(ui, ui.selectable_config(format!("{kind}  {}{mark}##hud-w-{:?}-{}", w.name, w.key.kind, w.key.index)).selected(selected == Some(w.key)).build(), format!("{}: picks this widget, to change its values and see its outline", w.name))
             {
                 actions.push(Action::HudSelect(Some(w.key)));
             }
@@ -242,7 +230,7 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
     let at = Mode::ALL.iter().position(|m| *m == state.mode).unwrap_or(0);
     controls::action_group(ui, |row| {
         let modes_w = controls::segmented_width(row.ui(), &modes);
-        if let Some(i) = row.item(modes_w, |ui| controls::segmented(ui, &labels, "hud-mode", at)) {
+        if let Some(i) = row.item(modes_w, |ui| controls::segmented_tips(ui, &labels, &["The HUD of one player with the whole screen", "The HUD of two players, half a screen each", "The HUD of four players, a quarter each"], "hud-mode", at)) {
             state.mode = Mode::ALL[i];
         }
         controls::framing_items(row, "hud", &mut h.framing, shown);
@@ -430,7 +418,7 @@ fn bit_strip(ui: &Ui, id: &str, v: &mut u16) -> bool {
         let dl = theme::paint();
         dl.add_rect([x, y], [x + 11.0, y + 18.0], fill).rounding(theme::CONTROL_R).filled(true).build();
         dl.add_rect([x + 0.5, y + 0.5], [x + 10.5, y + 17.5], theme::CONTROL_BORDER).rounding(theme::CONTROL_R).build();
-        ui.set_item_tooltip(format!("Bit {bit} ({:#06x})", 1u32 << bit));
+        tips::says(ui, format!("Bit {bit} ({:#06x})", 1u32 << bit));
         if clicked {
             *v = flip(*v, bit);
             changed = true;
@@ -447,38 +435,38 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
     theme::bold_text(ui, fonts, "State");
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let mut first = true;
-    let pct = |ui: &Ui, first: &mut bool, id: &str, label: &str, v: &mut f32| {
+    let pct = |ui: &Ui, first: &mut bool, id: &str, label: &str, does: &str, v: &mut f32| {
         flow(ui, first, right, BAR_W);
         let mut p = *v * 100.0;
         let bar = ValueBar { label, lo: 0.0, hi: 100.0, decimals: 0, unit: "%" };
-        if controls::value_bar(ui, id, &mut p, BAR_W, bar) {
+        if tips::told(ui, controls::value_bar(ui, id, &mut p, BAR_W, bar), does) {
             *v = (p / 100.0).clamp(0.0, 1.0);
         }
     };
-    pct(ui, &mut first, "hud-shield", "Shield", &mut s.shield);
-    pct(ui, &mut first, "hud-body", "Health", &mut s.body);
-    pct(ui, &mut first, "hud-heat", "Heat", &mut s.heat);
-    pct(ui, &mut first, "hud-battery", "Battery", &mut s.battery);
-    let count = |ui: &Ui, first: &mut bool, id: &str, label: &str, v: u32, hi: u32| -> Option<u32> {
+    pct(ui, &mut first, "hud-shield", "Shield", "How full the shield bar is drawn", &mut s.shield);
+    pct(ui, &mut first, "hud-body", "Health", "How much health the body has under the shield", &mut s.body);
+    pct(ui, &mut first, "hud-heat", "Heat", "How hot the weapon is. It overheats at 100", &mut s.heat);
+    pct(ui, &mut first, "hud-battery", "Battery", "How much charge the weapon has left", &mut s.battery);
+    let count = |ui: &Ui, first: &mut bool, id: &str, label: &str, does: &str, v: u32, hi: u32| -> Option<u32> {
         flow(ui, first, right, BAR_W);
         let mut x = v;
-        controls::count_bar(ui, id, label, &mut x, 0, hi, BAR_W).then_some(x)
+        tips::told(ui, controls::count_bar(ui, id, label, &mut x, 0, hi, BAR_W), does).then_some(x)
     };
-    if let Some(n) = count(ui, &mut first, "hud-frags", "Frags", u32::from(s.frags), 9) {
+    if let Some(n) = count(ui, &mut first, "hud-frags", "Frags", "How many frag grenades are carried", u32::from(s.frags), 9) {
         s.frags = n as u8;
     }
-    if let Some(n) = count(ui, &mut first, "hud-plasmas", "Plasmas", u32::from(s.plasmas), 9) {
+    if let Some(n) = count(ui, &mut first, "hud-plasmas", "Plasmas", "How many plasma grenades are carried", u32::from(s.plasmas), 9) {
         s.plasmas = n as u8;
     }
-    if let Some(n) = count(ui, &mut first, "hud-rounds", "Loaded", u32::from(s.rounds_loaded), 999) {
+    if let Some(n) = count(ui, &mut first, "hud-rounds", "Loaded", "How many rounds are in the weapon", u32::from(s.rounds_loaded), 999) {
         s.rounds_loaded = n as u16;
     }
-    if let Some(n) = count(ui, &mut first, "hud-magazine", "Magazine", u32::from(s.magazine), 999) {
+    if let Some(n) = count(ui, &mut first, "hud-magazine", "Magazine", "How many rounds are carried outside the weapon", u32::from(s.magazine), 999) {
         s.magazine = n as u16;
     }
     // The grenade in hand, the scope and the gate.
     let at = usize::from(s.grenade == Grenade::Plasma);
-    if let Some(i) = controls::segmented(ui, &["Frag", "Plasma"], "hud-grenade", at) {
+    if let Some(i) = controls::segmented_tips(ui, &["Frag", "Plasma"], &["Draws the HUD with a frag grenade ready to throw", "Draws the HUD with a plasma grenade ready to throw"], "hud-grenade", at) {
         s.grenade = if i == 0 { Grenade::Frag } else { Grenade::Plasma };
     }
     ui.same_line();
@@ -487,7 +475,7 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
     if controls::switch(ui, "Gate by state flags", "hud-gate-switch", s.gate) {
         s.gate = !s.gate;
     }
-    ui.set_item_tooltip("Show a widget only when its show flags meet the state and no hide flag does");
+    tips::says(ui, "Show a widget only when its show flags meet the state and no hide flag does");
     states::help(
         ui,
         "hud-gate",
@@ -521,7 +509,7 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
         // Inputs are fractions of a meter, or a grenade count up to 9.
         let mut x = v;
         let bar = ValueBar { label: &format!("input {n}"), lo: 0.0, hi: 10.0, decimals: 2, unit: "" };
-        if controls::value_bar(ui, &format!("hud-in-{n}"), &mut x, BAR_W, bar) && x.is_finite() {
+        if tips::told(ui, controls::value_bar(ui, &format!("hud-in-{n}"), &mut x, BAR_W, bar), format!("What the game would give the widgets here: {what}")) && x.is_finite() {
             s.inputs.insert(n, x);
         }
         ui.same_line();
@@ -655,7 +643,7 @@ pub fn inspector(
             if controls::switch(ui, short, &format!("hud-with-{}", e.id.0), on) {
                 actions.push(Action::HudWith(e.id, !on));
             }
-            ui.set_item_tooltip(&e.name);
+            tips::says(ui, &e.name);
         }
     }
     rules(ui, fonts);
@@ -673,7 +661,7 @@ pub fn inspector(
         actions.push(Action::HudSaveAs(p));
     }
     if off.is_none() {
-        ui.set_item_tooltip("Save a copy of the map with the edited widget fields");
+        tips::says(ui, "Save a copy of the map with the edited widget fields");
     }
 }
 
@@ -708,7 +696,7 @@ fn rules(ui: &Ui, _fonts: &Fonts) {
         ui.text_colored(c, r.proof.tag());
         ui.same_line();
         ui.text_wrapped(r.what);
-        ui.set_item_tooltip(r.cite);
+        tips::says(ui, r.cite);
     }
     ui.text_disabled("E engine code, V seen on the disc or in a frame, D assumed (unproven).");
 }
@@ -759,7 +747,7 @@ fn properties(ui: &Ui, h: &mut HudTool, panel: &mut PanelState, key: WidgetKey, 
             let _id = ui.push_id(f.key);
             ui.align_text_to_frame_padding();
             ui.text_disabled(f.label);
-            ui.set_item_tooltip(format!("{:#x}  {}", f.offset, f.proof));
+            tips::says(ui, format!("{:#x}  {}", f.offset, f.proof));
             ui.same_line_with_pos(104.0);
             if let Some(v) = field(ui, s, &w, f) {
                 actions.push(Action::HudSet(key, f.key.to_owned(), v, true));
@@ -777,7 +765,7 @@ fn properties(ui: &Ui, h: &mut HudTool, panel: &mut PanelState, key: WidgetKey, 
         if controls::action(ui, &format!("{} Generate image...", icon::ZAP), "hud-generate") {
             actions.push(Action::Image(ImageAction::Open { bitmap: name, image: 0 }));
         }
-        ui.set_item_tooltip("Make a new picture for this widget's bitmap from a prompt and references you pick");
+        tips::says(ui, "Make a new picture for this widget's bitmap from a prompt and references you pick");
     }
     theme::section(ui, "Fields");
     let mut out = Vec::new();
@@ -804,7 +792,7 @@ fn field(ui: &Ui, s: &mut hud_edit::HudSession, w: &hud_edit::Widget, f: &Field)
         (Kind::TagRef, Value::Tag(id)) => {
             let group = if f.key == "bitmap" { hud_edit::model::BITM } else { map::FourCC(*b"shad") };
             let shown = if id == map::TagId::NULL { "none".to_owned() } else { s.tag_name(id) };
-            let _c = crate::theme::combo(ui, "##ref", &shown, ui.content_region_avail()[0])?;
+            let _c = tips::told(ui, crate::theme::combo(ui, "##ref", &shown, ui.content_region_avail()[0]), format!("{}: which tag of this map the widget uses", f.key))?;
             let mut out = None;
             for (t, name) in s.tags_of(group) {
                 if crate::ui::controls::option_row(ui, &name, t == id) {
@@ -817,7 +805,7 @@ fn field(ui: &Ui, s: &mut hud_edit::HudSession, w: &hud_edit::Widget, f: &Field)
             // Registration: a fraction of the sprite, 0 to 1.
             let mut x = v;
             let bar = ValueBar { label: "", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
-            (controls::value_bar(ui, "##f", &mut x, 140.0, bar) && x.is_finite() && x != v).then_some(Value::Float(x))
+            (tips::told(ui, controls::value_bar(ui, "##f", &mut x, 140.0, bar), format!("{}: a share of the picture, 0 to 1", f.key)) && x.is_finite() && x != v).then_some(Value::Float(x))
         }
         (Kind::Hex16, Value::Int(v)) => {
             let mut word = (v & 0xffff) as u16;
@@ -828,7 +816,7 @@ fn field(ui: &Ui, s: &mut hud_edit::HudSession, w: &hud_edit::Widget, f: &Field)
             let (lo, hi) = int_range(f.kind, f.key);
             let mut x = v as f32;
             let bar = ValueBar { label: "", lo: lo as f32, hi: hi as f32, decimals: 0, unit: "" };
-            if !controls::value_bar(ui, "##i", &mut x, 140.0, bar) || !x.is_finite() {
+            if !tips::told(ui, controls::value_bar(ui, "##i", &mut x, 140.0, bar), format!("{}: a whole number, {lo} to {hi}", f.key)) || !x.is_finite() {
                 return None;
             }
             let n = (x.round() as i64).clamp(lo, hi);
@@ -880,7 +868,7 @@ fn anchor_pick(ui: &Ui, id: &str, current: i64) -> Option<i64> {
         let colour = if on { theme::ACCENT } else if hovered { theme::TEXT } else { theme::FAINT };
         let r = if on { 5.0 } else { 3.0 };
         theme::paint().add_rect([c[0] - r, c[1] - r], [c[0] + r, c[1] + r], colour).rounding(r).filled(true).build();
-        ui.set_item_tooltip(*name);
+        tips::says(ui, *name);
         if clicked {
             picked = Some(i as i64);
         }

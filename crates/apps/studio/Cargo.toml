@@ -40,7 +40,7 @@ native = [
     "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:guest-layout", "dep:ab_glyph",
-    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:skybox", "dep:water-edit", "dep:perf-recording", "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:level-objects", "dep:level-view", "dep:game-render", "dep:frame-scene", "dep:film",
+    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:skybox", "dep:water-edit", "dep:perf-recording", "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:level-objects", "dep:level-view", "level-view/process", "dep:game-render", "dep:frame-scene", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -56,7 +56,7 @@ web = [
     # The picture of a material of our own, and what a map's reader takes.
     "dep:native-render", "dep:assets",
     # An object of the disc as the game draws it, and the game's own tables.
-    "dep:level-objects", "dep:level-frame", "dep:frame-scene", "dep:frame-types", "dep:xbe",
+    "dep:level-objects", "dep:level-view", "dep:level-frame", "dep:frame-scene", "dep:frame-types", "dep:xbe",
     # A sound of the disc or of the visitor's own, played and edited; the
     # kinds of sound the game has are `workspace`'s.
     "dep:audio", "dep:wma", "dep:sound-clips", "dep:sound-edit", "dep:workspace",
@@ -190,8 +190,11 @@ level-frame = { path = "../../engine/level-frame", optional = true }
 # alone (src/app/object_picture.rs, src/app/object_light.rs).
 level-objects = { path = "../../extensions/level-objects", optional = true }
 # The level drawn by the renderer in a process of its own: its protocol
-# (src/play/level_view.rs).
-level-view = { path = "../level-view", optional = true }
+# (src/play/level_view.rs). The browser has its layers alone, without the
+# feature `process` (src/app/browser/level_objects.rs).
+level-view = { path = "../level-view", optional = true, default-features = false }
+# The mists of a level's fog document as the renderer draws them.
+level-mist = { path = "../../extensions/level-mist" }
 # The level's frame and its look, which that process and the browser draw too
 # (src/viewport/level.rs).
 level-picture = { path = "../../tools/level-picture" }

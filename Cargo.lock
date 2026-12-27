@@ -5241,6 +5241,7 @@ dependencies = [
  "input",
  "kernel",
  "level-light",
+ "level-mist",
  "level-objects",
  "level-packs",
  "live-proto",
@@ -7738,6 +7739,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-mist"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "native-render",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "level-objects"
 version = "0.1.0"
 dependencies = [
@@ -7865,6 +7876,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "agent-proto-render",
+ "assets",
  "background",
  "canvas-fit",
  "editor-core",
@@ -7872,6 +7884,7 @@ dependencies = [
  "frame-types",
  "gfx",
  "level-frame",
+ "level-mist",
  "level-objects",
  "level-picture",
  "libc",
@@ -7883,6 +7896,7 @@ dependencies = [
  "serde_json",
  "sky-edit",
  "tags",
+ "timeline",
  "wgpu 30.0.2",
  "xbe",
 ]
@@ -13337,6 +13351,7 @@ dependencies = [
  "key-curves",
  "level-frame",
  "level-light",
+ "level-mist",
  "level-objects",
  "level-packs",
  "level-palettes",

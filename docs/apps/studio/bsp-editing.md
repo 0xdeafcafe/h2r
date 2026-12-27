@@ -186,7 +186,7 @@ package's edit lines. File > Save on an edit target also saves the
 geometry this way.
 
 A level opens with the geometry a package keeps of it
-(`App::saved_geometry` in `crates/apps/studio/src/app/loading.rs`). The
+(`App::kept_geometry` in `crates/apps/studio/src/app/kept_geometry.rs`). The
 package a save goes to comes first, then the others that are on, the last
 in load order before the rest; one is shown, and the Log names the others.
 The worker that reads the level checks the map's SHA-256 against

@@ -40,6 +40,7 @@ use crate::app::audition::{Clip, HeldRead, SoundError, SoundInfo, SoundRead, Sou
 use crate::app::mixes::MixAction;
 use crate::app::tag_doc::Access;
 use crate::app::{Action, App, Doc};
+use crate::ui::kit::tips;
 use tags::repo::TagKey;
 use crate::theme::{self, icon};
 use super::controls;
@@ -249,7 +250,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
 fn new_line(ui: &Ui, app: &mut App, tag: &str) {
     theme::section_gap(ui);
     let off = crate::app::links::voice_of(tag).is_none().then_some("No voice here says this sound: make one on the Voice screen, with this sound's folder");
-    if controls::action_off(ui, "Make a new line", "sound-new-line", off)
+    if tips::told(ui, controls::action_off(ui, "Make a new line", "sound-new-line", off), "Goes to the Voice screen to make speech in this character's voice")
         && let Err(why) = app.new_line_beside(tag)
     {
         app.error(why.readable());
@@ -282,7 +283,7 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
         }
         HeldRead::Failed(e) => {
             super::states::failed(ui, "The sound could not be read", e.to_string());
-            if controls::action(ui, "Try again", "sound-held-again") {
+            if tips::told(ui, controls::action(ui, "Try again", "sound-held-again"), "Reads the sound again") {
                 app.sound_held_again(key);
             }
             return;
@@ -395,10 +396,10 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     draw_waveform(ui, origin, width, peaks);
     ui.text_disabled("Source waveform · playback includes saved edits");
     let (play, looping, stop, tracks) = controls::action_group(ui, |row| {
-        let play = row.primary_action_off("Play draft", "draft-play", None);
-        let looping = row.action_off("Loop draft", "draft-loop", None);
-        let stop = row.action_off("Stop", "draft-stop", (!app.sound_state().playing).then_some("Nothing is playing"));
-        let tracks = row.action_off("Edit on tracks", "draft-tracks", None);
+        let play = tips::told(row.ui(), row.primary_action_off("Play draft", "draft-play", None), "Plays the sound as it is with your edits, from its start");
+        let looping = tips::told(row.ui(), row.action_off("Loop draft", "draft-loop", None), "Plays it over and over until you press Stop");
+        let stop = tips::told(row.ui(), row.action_off("Stop", "draft-stop", (!app.sound_state().playing).then_some("Nothing is playing")), "Stops whatever sound is playing");
+        let tracks = tips::told(row.ui(), row.action_off("Edit on tracks", "draft-tracks", None), "Opens the sound on tracks, to cut it and lay other sounds over it");
         (play, looping, stop, tracks)
     });
     if play || looping || tracks {
@@ -520,12 +521,13 @@ fn play_from(app: &mut App, st: &mut SoundUi, id: TagId, from: u64, duration: u6
 fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
     let (range, permutation) = st.pick;
     let ready = super::preview_switch::in_game(app, Some(Doc::Tag(id)));
+    let preview_key = super::preview_switch::key(app, Doc::Tag(id));
     let replacement = app.sound_replacement(id, range, permutation);
     let (tracks, replace, listen, preview) = controls::action_group(ui, |row| {
-        let tracks = row.action_off("Edit on tracks", "sound-tracks", None);
-        let replace = row.action_off("Replace…", "sound-replace", None);
-        let listen = replacement.is_some() && row.action_off("Play replacement", "sound-replacement", None);
-        let preview = row.action_off("Preview in game", "sound-in-game", ready.as_ref().err().map(String::as_str));
+        let tracks = tips::told(row.ui(), row.action_off("Edit on tracks", "sound-tracks", None), "Opens the sound on tracks, to cut it and lay other sounds over it");
+        let replace = tips::told(row.ui(), row.action_off("Replace…", "sound-replace", None), "Picks a sound file on this Mac to play in place of this one");
+        let listen = replacement.is_some() && tips::told(row.ui(), row.action_off("Play replacement", "sound-replacement", None), "Plays the file that takes this sound's place");
+        let preview = tips::told_key(row.ui(), row.action_off("Preview in game", "sound-in-game", ready.as_ref().err().map(String::as_str)), "Plays the sound with your edits in the running game", preview_key);
         (tracks, replace, listen, preview)
     });
     if tracks {
@@ -635,10 +637,8 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
             ui.table_next_column();
             ui.align_text_to_frame_padding();
             theme::cell_right(ui, text);
-            if let Some(t) = tip
-                && ui.is_item_hovered()
-            {
-                ui.tooltip_text(t);
+            if let Some(t) = tip {
+                tips::says(ui, t);
             }
         };
         cell(&c.length, None);
@@ -650,9 +650,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
                 ui.align_text_to_frame_padding();
                 let shown = controls::fit_text(ui, why, ui.content_region_avail()[0]);
                 ui.text_colored(theme::WARN, &shown);
-                if ui.is_item_hovered() {
-                    ui.tooltip_text(why);
-                }
+                tips::says(ui, why);
             }
         }
         cell(&c.peak, c.peak_tip.as_deref());
@@ -660,9 +658,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
         ui.align_text_to_frame_padding();
         if let Some(tip) = &c.clipped {
             ui.text_colored(theme::WARN, format!("{} Clipped", icon::ALERT));
-            if ui.is_item_hovered() {
-                ui.tooltip_text(tip);
-            }
+            tips::says(ui, tip);
         }
         if gains {
             let g = gain(row);
@@ -705,7 +701,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
         }
         SoundRead::Failed(e) => {
             super::states::failed(ui, "The sound could not be read", e.to_string());
-            if controls::action(ui, "Try again", "sound-read-again") {
+            if tips::told(ui, controls::action(ui, "Try again", "sound-read-again"), "Reads the sound from the map again") {
                 app.sound_read_again(id);
                 st.info = None;
             }
@@ -722,7 +718,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
         Some(Ok(info)) => info.clone(),
         Some(Err(e)) => {
             super::states::failed(ui, "The sound could not be read", e.to_string());
-            if controls::action(ui, "Try again", "sound-info") {
+            if tips::told(ui, controls::action(ui, "Try again", "sound-info"), "Reads the sound from the map again") {
                 app.sound_read_again(id);
                 st.info = None;
             }
@@ -760,7 +756,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
         Some(Ok(clip)) => Some(clip.clone()),
         Some(Err(e)) => {
             ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
-            if controls::action(ui, "Try again", "sound-clip") {
+            if tips::told(ui, controls::action(ui, "Try again", "sound-clip"), "Reads the sound from the map again") {
                 st.clip = None;
             }
             None
@@ -785,7 +781,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
             st.peaks = Some((pk, clip.peaks(bins)));
         }
         let origin = ui.cursor_screen_pos();
-        ui.invisible_button("##sound-wave", [width, WAVE_HEIGHT]);
+        tips::told(ui, ui.invisible_button("##sound-wave", [width, WAVE_HEIGHT]), "Sound wave: click to play from there, or drag over a part to pick it");
         let active = ui.is_item_active();
         let peaks = st.peaks.as_ref().map_or(&[][..], |(_, peaks)| peaks.as_slice());
         draw_waveform(ui, origin, width, peaks);
@@ -827,15 +823,15 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
 
         drop(dl);
         if heard {
-            if controls::action(ui, "Stop", "sound-stop") {
+            if tips::told(ui, controls::action(ui, "Stop", "sound-stop"), "Stops the sound") {
                 app.sound_stop();
             }
-        } else if controls::action(ui, &format!("{} Play", icon::SOUND), "sound-play") {
+        } else if tips::told(ui, controls::action(ui, &format!("{} Play", icon::SOUND), "sound-play"), "Plays the sound, or only the part picked on the wave") {
             let from = st.selection.map_or(0, |s| s.0);
             play_from(app, st, id, from, duration);
         }
         crate::ui::controls::same_line_with_room(ui, crate::ui::controls::switch_width(ui, "Loop"));
-        crate::ui::controls::toggle(ui, "Loop", "sound-loop", &mut st.looping);
+        tips::told(ui, crate::ui::controls::toggle(ui, "Loop", "sound-loop", &mut st.looping), "Plays it over and over until you stop it");
         let position = if here {
             state.position_ms.min(duration)
         } else {
@@ -850,7 +846,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
             crate::ui::controls::same_line_with_room(ui, ui.calc_text_size(&selected)[0]);
             ui.text_disabled(selected);
             crate::ui::controls::same_line_if_fits(ui, "Clear");
-            if controls::action(ui, "Clear", "sound-sel-clear") {
+            if tips::told(ui, controls::action(ui, "Clear", "sound-sel-clear"), "Lets go of the part picked on the wave") {
                 st.selection = None;
             }
         }

@@ -201,6 +201,31 @@ A tag reference's tooltip adds a picture and the full path. A list row cut
 short shows its whole name. `tips::last` gives one to an item the kit did not
 draw.
 
+The words say what the thing does and its unit or range, and never repeat its
+name. They are one line of at most 90 characters with no full stop at the end.
+
+A control of the old panels (`ui::controls`, `theme`, Dear ImGui's own) takes
+its tooltip from the kit too:
+
+| Call | Gives |
+|---|---|
+| `tips::told(ui, control, does)` | The control and its tooltip in one expression |
+| `tips::told_key(ui, control, does, key)` | The same, with the keys that do it |
+| `tips::says(ui, does)`, after the control | The same, as a line of its own |
+| `controls::segmented_tips` | A tooltip for each option of a segmented control |
+| `controls::menu_key` | `controls::menu`, with the keys that open the same list |
+| `controls::page_header_told` | A page's header, with a tooltip and the keys for each of its commands |
+
+The words on the control are the tooltip's name. A control that shows only an
+icon or a value starts `does` with a name and a colon: `Search: shows only the
+maps with these letters`. A value bar adds its range, and a control that is off
+adds why.
+
+A control names a key only where the shortcut table's row does the same thing.
+The key is given as a `Bound`, never spelt in the words, so it follows the table
+and shows while Option is held. An empty state's button takes one through
+`feedback::empty_keyed`, and through `theme::empty_state_keyed` in the old panels.
+
 ## The parts
 
 | Part | Click | Drag | Keys |
@@ -217,6 +242,7 @@ draw.
 | Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
+| Colours by their height (`colour::Upright`): an upright bar in them, with a mark for each beside it | On a mark picks it, for the colour field under it. A double click on the bar asks for one there | A mark that moves goes up and down | Up and Down a degree, Delete takes it out |
 | Colour | Opens the [picker](design/colour.md#the-picker) beside its window. The pin docks it at the page's side, where it follows the next colour that is pressed | Onto another colour copies it | Return opens; arrows step the part last pressed, Return keeps, Escape puts back |
 | Gradient | Opens the picker with its stops | Onto another gradient copies it, stretched to that one's length | Tab goes through the stops, A adds one, Backspace takes it out |
 | Slider | Jumps there | Follows; double click resets | Arrows, Home, End |
@@ -228,7 +254,7 @@ draw.
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
 | Small picture | Works on it | | Left and Right go to the ones beside it |
-| Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is. Its left edge is blue for a change to every level and gold for a change to one (`Row::change`); `row::legend` says which is which under a list | Moves or carries | Arrows, Space, Return, F2 |
+| Tree and list row | Selects. The triangle only folds. It may have a small picture of what it is in the place of its icon (`Row::picture`), and a tick before all else, which a press on the row flips (`Row::tick`). A name may have dim words after it for whose it is. Its left edge is blue for a change to every level and gold for a change to one (`Row::change`); `row::legend` says which is which under a list | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Message (`feedback::message`, `feedback::explain`) | An icon for how bad it is and its words: one line, or as many as it needs | | |
@@ -251,18 +277,25 @@ draw.
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
+| [Sweep of places](#the-sweep) | Picks the place | Moves it, and answers the drag as one | Left and Right a place, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
+| Second picture (`inset::Inset`): the same thing from somewhere else, in a corner of a large one, with its name over it | Its button makes it the large one | Turns it, as a stage | |
 | Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. A screen with no tool in hand moves it on a drag (`View::slide`). `Mark::Wires` draws lines one pixel wide over it, `Mark::Rim` a line 2 wide or in dashes, `Mark::Wash` faces in one tint, `Mark::Tints` faces in colours, `Mark::Dots` points 3 across, or 7 when they are picked, `Mark::Line` the line that is being drawn |
 | [What a picture lies on](#what-a-picture-lies-on) | | | |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
-| Fog as a curve (`haze::HazeLine`): how much is hidden by distance, over its colour, with a line at how far one sees | On a handle, takes it | Moves where a fog starts, or where it is full and how much it hides | The arrows move the handle in hand; Shift is finer |
+| Fog as a curve (`haze::HazeLine`): how much is hidden by distance, over its colour, with a dashed line at how far you see | On a handle, takes it | Moves where a fog starts, or where it is full and how much it hides; the dashed line moves all of it | The arrows move the handle in hand; Shift is finer |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
 | Card of hardware (`Card::drawn`): the same, with a drawing in the place of its icon (`kit::portrait`), under the head of who makes it (`portrait::maker`) | Picks it | | Return, and the screen's own number |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
+| One of a list of things (`things::Thing`): an icon, a name over where it is, what it has, a dot with its state, its size and the one thing it needs next. 36 high. `Columns::of` gives every row the same columns; in a narrow list what it has and its size go under the name | Picks it; the words at the end do that | | Return does what it needs next |
+| The heads of those columns (`things::heads`), and a group's name with a note (`things::group`) | | | |
+| How something stands (`things::Dot`): good, busy, waits, care, bad or off. The words beside it say the same | | | |
+| Banner (`things::Banner`): what is going on or went wrong, how far, a line about it, a note and its buttons | The buttons do it | | Tab |
+| Level card (`things::Level`): its picture, its name and its state. `things::Grid` says how many stand side by side, by the longest name, so that a name is not cut while there is room | Picks it | | Return |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
 | Section line of a page (`start::section`, `section_note`, `section_link`): a title on a band, with a note, a link or tools at the right | The link does it | | Tab |
 | What waits for an answer (`start::Want`): an icon, its words, a note, its button and a second, quieter one | The button does it | | Tab |
@@ -270,6 +303,11 @@ draw.
 | Something that was open (`start::Was`): a small picture or an icon, its name and kind, what was changed, its package and when | Picks it | | Return, Up and Down |
 | A step (`start::step_open`): its number or a tick, its words, and what it asks for under them | | | |
 | What is new (`start::news`): its name, a line, one link and a dot until it was looked at | The link does it | | Tab |
+| Words that tell how (`prose::say`, `head`, `step`, `notes`, `names`): a paragraph with names in bold and keys in caps, a heading, a numbered step, notes in a box, names with what they are | | | |
+| A table of keys (`prose::keys`): the keys that do it, and what they do | | | |
+| A first step (`prose::step_cards`): a picture, its number or tick, what is done and one button; the next one stands out | The button goes there | | Tab |
+| Something to make (`prose::make_cards`): a picture, its name and a line, **Read** and **Try it** | Picks it; the links open its page and its editor | | Tab |
+| What opens, or is needed (`prose::thing`): an icon, a name and a note, under it where there is no room beside it | | | |
 | The splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
@@ -327,6 +365,7 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE` and one pixel of the screen wide, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
 | `wash`, `dashed`, `dots` | Faces filled in one colour, so that the picture shows through. The lines round what else lies where the picked faces do, in dashes of 4. Points that are picked, 7 across |
 | `arms`, `rings` | Three arms or rings in the axes' colours, 2 thick and 14 to hit, the one taken in gold. Arrows move, square ends size. `arm_at` and `ring_at` say which is there |
+| `trace`, `square` | A line through places, broken where one is out of sight: a way something goes, or dashed the edge of what fades. A square to pull a size by |
 | `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own: `tokens::BUMP_BODY` for what a thing moves by, `tokens::BUMP_SKIN` for what shots hit. `off_lines` says how near they are to a place |
 | `said` | A line about what is picked, after an icon, in a chip at the foot on the left |
 | `divide`, `level`, `scale`, `title` | Two pictures of one thing with a line between them, 3 wide and 14 to hit: upright with the name of each at its top, or level with the name of the lower one on it. `on_line` and `on_level` say whether the pointer takes it, `along` and `down` where to. On an easel the lower picture is `easel::Mark::Under`. What a picture's colours go from and to, in a chip at the foot on the left. What it is a picture of, at the top on the left |
@@ -381,7 +420,7 @@ One of over 600 faces shows the box it lies in. A press picks it.
 
 ## The timeline
 
-One part, in Effect, Clip, Lips, Cinematic and Sound. A screen gives it tracks and
+One part, in Effect, Clip, Lips, Cinematic, Sound and Skybox. A screen gives it tracks and
 says what may be dropped. It never draws its own.
 
 ```text
@@ -414,7 +453,8 @@ says what may be dropped. It never draws its own.
 | `4d5f87` | A part of a model |
 
 A clip with no length is a moment, and its name is beside it. A track's
-curves have one colour, or one each: X, Y and Z of a turn or a place.
+curves have one colour, or one each: X, Y and Z of a turn or a place. A track of
+a colour is painted in it along its lane (`Track::washes`).
 Keys are gold diamonds, a picked one white. The playhead is one white line
 through every track. Picked clips have a white edge.
 
@@ -433,6 +473,9 @@ through every track. Picked clips have a white edge.
 | Hover a name | Mute, only this, lock |
 | Wheel, ⌘ wheel, middle drag | Up and down, zooms on the pointer, pans |
 | Right click | Split, trim to here, copy, paste, delete, close the gap |
+
+A timeline of a day (`Clock::Hours`) counts from 0 to 24 and has the hour at the
+right of the names.
 
 A `Span::sweeping` timeline is for sound. A clip there has its waveform
 (`Clip::wave`) under a strip with its name.
@@ -464,7 +507,7 @@ A `Span::sweeping` timeline is for sound. A clip there has its waveform
 Drag a point; its handles show when it is picked. Smooth, straight, held and
 eased are in the right click menu.
 
-Time shows as the screen's own: seconds for Effect, Sound and Cinematic, frames for a
+Time shows as the screen's own: seconds for Effect, Sound and Cinematic, hours of a day for Skybox (`Clock::Hours`), frames for a
 Clip, milliseconds for one frame in the Profiler. The game runs 30 a second and
 everything lands on one of them but there.
 
@@ -500,6 +543,26 @@ Left, Right, Home and End go along it.
 | A named line | Even, or a goal |
 
 A plot has one scale. Two measures are two plots, or a switch over one.
+
+## The sweep
+
+Places one after another in a plane, each facing a way, seen from the side: what a
+camera passes as the one it follows looks from straight down to straight up. Code:
+`crates/apps/studio/src/ui/kit/sweep.rs`. The page gives the places and keeps which is
+picked; the part keeps only the drag.
+
+| Mark | Means |
+|---|---|
+| A dot with a short line | A place, and the way it faces |
+| White, larger | Picked |
+| Red | Something is wrong with it |
+| Green | Where it is now, between two places |
+| A gold cross | 0, 0, with its name |
+
+A press picks a place and a drag moves it, in the fit of the press until it is let go.
+Left, Right, Home and End go from place to place, Up, Down and the wheel on through
+them, and Shift with an arrow moves the one picked by a tenth of the step between two
+lines.
 
 ## The controllers
 
@@ -712,6 +775,10 @@ come and go (wheels, a windscreen) have a tick each. The preview's tabs depend o
 
 - A test counts raw drawing calls outside the kit in each file. The count is
   checked in and may only fall.
+- A test counts the controls of the old panels in each file that give no
+  tooltip (`ui/kit/told.rs`, against `untold_counts.txt`). A file that is not
+  listed may have none, so a new control needs one. A control whose tooltip is
+  given elsewhere says where in a comment on its line, `// tip: the caller's`.
 - A test walks the Kit page by keyboard and fails on a part that can't be
   reached.
 - The Kit page's picture is taken for every state after each change to a part.

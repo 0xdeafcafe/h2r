@@ -21,6 +21,7 @@ use scenario_edit::BlockKind;
 
 use crate::theme::{self, icon};
 use crate::ui::controls::drawer;
+use crate::ui::kit::tips;
 
 /// What a row stands for, and so what a click on it does.
 #[derive(Clone, Debug, PartialEq)]
@@ -480,7 +481,7 @@ fn eye_button(ui: &Ui, key: &str, on: bool, row_hovered: bool) -> bool {
         }
     }
     if hovered {
-        ui.set_item_tooltip(if on { "Hide in the World" } else { "Show in the World" });
+        tips::says(ui, if on { "Hide in the World" } else { "Show in the World" });
     }
     clicked
 }

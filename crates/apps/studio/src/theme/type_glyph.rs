@@ -64,6 +64,7 @@ pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
         Firefight => return opaque((icon::SWORDS, look::set::ORANGE)),
         Siege => return opaque((icon::FLAG, look::set::YELLOW)),
         Cinematics => return opaque((icon::CLAPPERBOARD, look::set::SKY_BLUE)),
+        Sky => return opaque((icon::MOUNTAIN, look::set::YELLOW)),
     };
     tag(FourCC(group))
 }
@@ -124,6 +125,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("brush", _) => icon::BOX,
         ("plan", _) => icon::MAP,
         ("home", _) => icon::FLAG,
+        (crate::app::guide::KIND, _) => icon::INFO,
         ("game", "vr") => icon::GLASSES,
         ("game", "rendering") => icon::GAUGE,
         ("game", "objects") => icon::BOXES,
@@ -134,7 +136,6 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("games", _) => icon::DISC,
         ("tool", "make") => icon::SPARKLES,
         ("tool", "history") => icon::DIFF,
-        ("tool", "clouds") => icon::MOUNTAIN,
         ("tool", "shortcuts") => icon::COMMAND,
         ("tool", "training") => icon::SWORDS,
         ("tool", "kit") => icon::TREE,

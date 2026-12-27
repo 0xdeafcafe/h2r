@@ -139,7 +139,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::colour_sets::ColourSets));
     // The effects family's tabs (rich editors, "Effects, particles,
     // decals and sky"): what each shows, and a level's placed decals.
-    api.register(Box::new(super::fx::Fx));
+    api.register(Box::new(super::fx::Fx::default()));
     // An effect as a timeline, and shaders as nodes and wires, read and
     // edited as documents (agent-api-methods-assets.md, "Effects and
     // shaders as documents").
@@ -158,7 +158,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::jobs::JobApi));
     // Home's content: the disc folder's sources and their installs.
     api.register(Box::new(super::content::ContentApi));
-    // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
+    // The Games page's list, and its conversions: what was made, gaps and logs.
+    api.register(Box::new(super::games::GamesApi));
     api.register(Box::new(super::imports::ImportsApi));
     // The Extract tool: tags out as standard files.
     api.register(Box::new(super::extract::ExtractApi));
@@ -196,6 +197,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::skybox::SkyboxApi));
     api.register(Box::new(super::skybox_list::SkyboxListApi));
     api.register(Box::new(super::skybox_place::SkyboxPlaceApi));
+    api.register(Box::new(super::skybox_view::SkyboxViewApi));
     api.register(Box::new(super::level_water::LevelWaterApi));
     // Its air and its mist (app::level_fog).
     api.register(Box::new(super::fog::FogApi));

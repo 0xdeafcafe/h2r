@@ -1,6 +1,6 @@
 //! Rows: a tree's and a list's, and a table's head and rows.
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 
 use super::button::Tool;
 use super::field::Change;
@@ -19,6 +19,9 @@ pub(super) fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
         _ => on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS),
     }
 }
+
+/// The picture a row may have.
+const PICTURE: [f32; 2] = [26.0, 16.0];
 
 /// The colours of a row's words and of its note.
 fn inks(lit: bool, dim: bool, change: Change) -> [[f32; 4]; 2] {
@@ -45,12 +48,18 @@ pub(crate) struct RowHit {
     pub at: Touch,
 }
 
+/// How wide a row's box of a colour is.
+const SWATCH_W: f32 = 18.0;
+
 /// A row of a tree or a list.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Row<'a> {
     id: &'a str,
     words: &'a str,
     icon: Option<Icon>,
+    picture: Option<TextureId>,
+    tick: Option<bool>,
+    swatch: Option<[f32; 4]>,
     of: &'a str,
     note: &'a str,
     note_yields: bool,
@@ -75,6 +84,25 @@ impl<'a> Row<'a> {
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A small picture of it in the place of its icon, when there is one.
+    pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
+        self.picture = picture;
+        self
+    }
+
+    /// A tick before all else: a press anywhere on the row, or Space, is a
+    /// click, which is the caller's to flip it with.
+    pub(crate) fn tick(mut self, on: bool) -> Self {
+        self.tick = Some(on);
+        self
+    }
+
+    /// A box of a colour, as the screen shows it, before its name.
+    pub(crate) fn swatch(mut self, ink: [f32; 3]) -> Self {
+        self.swatch = Some([ink[0], ink[1], ink[2], 1.0]);
         self
     }
 
@@ -187,7 +215,25 @@ impl<'a> Row<'a> {
             }
             at += size::ARROW;
         }
-        if let Some(icon) = self.icon {
+        if let Some(ticked) = self.tick {
+            super::button::tick_face(&dl, [at, mid(y, size::ROW, size::CHECK)], ticked, on.ease(t::DIM, t::TEXT, t::ACCENT));
+            at += size::CHECK + space::ICON;
+        }
+        if let Some(ink) = self.swatch {
+            let faint = if self.dim && !lit { 0.5 } else { 1.0 };
+            let (a, b) = ([at, y + 5.0], [at + SWATCH_W, y + size::ROW - 5.0]);
+            fill(&dl, a, b, theme::faded(ink, faint));
+            line(&dl, a, b, t::LINE);
+            at += SWATCH_W + space::ICON;
+        }
+        if let Some(picture) = self.picture {
+            let faint = if self.dim && !lit { 0.4 } else { 1.0 };
+            let a = [at, mid(y, size::ROW, PICTURE[1])];
+            let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
+            ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, faint]));
+            line(&dl, a, b, t::FIELD_LINE);
+            at = b[0] + space::ICON;
+        } else if let Some(icon) = self.icon {
             let faint = if self.dim && !lit { 0.5 } else { 1.0 };
             icon::draw_at(ui, icon, [at, icon_y], size::ICON, faint);
             at += size::ICON + space::ICON;
@@ -324,6 +370,16 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
     hit
 }
 
+/// Column `by` of a head was pressed: from the top down, then from the
+/// foot up, then the page's own order again.
+pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
+    *sorted = match *sorted {
+        Some((was, true)) if was == by => Some((by, false)),
+        Some((was, false)) if was == by => None,
+        _ => Some((by, true)),
+    };
+}
+
 pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
     let room = w - 2.0 * space::FIELD;
     let shown = theme::fit(ui, words, room);
@@ -349,26 +405,44 @@ pub(crate) fn table_row_with(
     off: Option<&str>,
 ) -> Touch {
     let _off = theme::off(ui, off);
-    let w = ui.content_region_avail()[0];
     let words = cells.first().copied().unwrap_or("");
-    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW], &Tip::new(words, cells.get(1).copied().unwrap_or("")).key(Bound::Focused("Return"))));
+    let tip = Tip::new(words, cells.get(1).copied().unwrap_or(""));
+    drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
+        let lead = match icon.filter(|_| n == 0) {
+            Some(icon) => {
+                icon::draw(ui, icon, [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
+                size::ICON + space::FIELD
+            }
+            None => 0.0,
+        };
+        cell(ui, &columns[n], [x + lead, y], w - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
+    })
+}
+
+/// A table's row whose cells the page draws, for one that holds more than
+/// words. `draw` has the column, its top left, its width and the colour of
+/// its words. `tip` names the row.
+pub(crate) fn drawn_row(
+    ui: &Ui,
+    id: &str,
+    tip: &Tip<'_>,
+    columns: &[Column<'_>],
+    selected: bool,
+    focused: bool,
+    mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
+) -> Touch {
+    let w = ui.content_region_avail()[0];
+    let on = tight(ui, || touch(ui, &label(tip.name, id), [w, size::ROW], &tip.key(Bound::Focused("Return"))));
     let dl = theme::paint();
     fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     let lit = selected && focused;
-    for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate() {
+    for (n, (cx, cw)) in columns_at(columns, w).into_iter().enumerate() {
         let ink = match (lit, n) {
             (true, _) => t::ON_SELECTED,
             (_, 0) => t::TEXT,
             _ => t::LABEL,
         };
-        let lead = match icon.filter(|_| n == 0) {
-            Some(icon) => {
-                icon::draw(ui, icon, [on.min[0] + cx + space::FIELD, mid(on.min[1], size::ROW, size::ICON)]);
-                size::ICON + space::FIELD
-            }
-            None => 0.0,
-        };
-        cell(ui, c, [on.min[0] + cx + lead, on.min[1]], cw - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
+        draw(n, [on.min[0] + cx, on.min[1]], cw, ink);
     }
     if !lit {
         line(&dl, [on.min[0], on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));

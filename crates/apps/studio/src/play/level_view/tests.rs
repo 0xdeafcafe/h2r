@@ -1,6 +1,8 @@
 //! What Studio keeps for the renderer's process, and a Play that waits.
 
 use super::super::pair::GAME_NEVER;
+use sky_edit::Veils;
+
 use super::super::testing::Temp;
 use super::*;
 
@@ -61,10 +63,11 @@ fn what_the_map_wears_crosses_as_files() {
 
     let mut wanted = Wanted { dress: Some((1, worn)), ..Default::default() };
     assert!(wanted.tells());
-    let mut hazy = Wanted { air: Some((1, Some(Arc::new(Veils::default())))), ..Default::default() };
+    let clear = Haze { veils: Some(Arc::new(Veils::default())), mist: None };
+    let mut hazy = Wanted { air: Some((1, clear)), ..Default::default() };
     assert!(hazy.tells(), "clear air is not the level's own");
-    hazy.merge(Wanted { air: Some((1, None)), ..Default::default() });
-    assert_eq!(hazy.air, Some((1, None)), "its own again");
+    hazy.merge(Wanted { air: Some((1, Haze::default())), ..Default::default() });
+    assert_eq!(hazy.air, Some((1, Haze::default())), "its own again");
     wanted.merge(hazy);
     wanted.merge(Wanted { open: Some((2, job("lockout"))), ..Default::default() });
     assert!(wanted.dress.is_none() && wanted.air.is_none(), "another level wears its own");

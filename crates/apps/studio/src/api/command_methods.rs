@@ -21,7 +21,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | agent_proto::memory_forensics::HISTORY | agent_proto::memory_forensics::HEAP
             | agent_proto::memory_forensics::GPU | agent_proto::memory_forensics::DIFF
             | agent_proto::memory_forensics::POSTMORTEM
-            | m::GET_STARTED_READ | m::SOURCE_MAPS | m::CONTENT_SOURCES | m::CONTENT_LIST | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
+            | m::GET_STARTED_READ | m::GUIDE_READ | m::GAMES_LIST | m::SOURCE_MAPS | m::CONTENT_SOURCES | m::CONTENT_LIST | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
             | m::ASSET_LIST | m::ASSET_LINKS | m::PROJECT_LIST | m::PROJECT_READ
             | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARED | m::PACKAGE_DIFF | m::PACKAGE_STACK | m::EDITS_LIST
             | m::CHANGE_LIST | m::CHANGE_READ | m::CHANGE_ROWS | m::CHANGE_DISC

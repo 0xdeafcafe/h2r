@@ -140,11 +140,14 @@ fn every_open_page_is_named_on_the_strip_or_in_its_list() {
         for link in LinkPage::ALL {
             app.dispatch(Action::OpenPage(link.key().into()));
         }
+        // The running game's pages are one tab, on the last one opened.
+        let open = |link: &LinkPage| !link.of_the_game() || *link == LinkPage::Objects;
+        let names: Vec<_> = LinkPage::ALL.into_iter().filter(open).map(|link| (link, app.page_title(crate::app::shell::Page::Link(link)))).collect();
         checked(&mut h, &mut app, "strip", &["##document-tabs"], |h| {
-            for link in LinkPage::ALL {
+            for (link, name) in &names {
                 let id = format!("###page-{}", link.key());
                 if let Some(tab) = h.scene.items.iter().find(|i| i.window.contains("##document-tabs") && i.label.ends_with(&id)) {
-                    assert!(tab.label.contains(link.title()), "{size:?}: {} is not named on its tab: {}", link.title(), tab.label);
+                    assert!(tab.label.contains(name), "{size:?}: {name} is not named on its tab: {}", tab.label);
                 }
             }
         });
@@ -159,9 +162,9 @@ fn every_open_page_is_named_on_the_strip_or_in_its_list() {
         h.step(&mut app, &Step::Hover(row)).unwrap();
         h.step(&mut app, &Step::Wheel(-100.0)).unwrap();
         listed.extend(rows(&h));
-        for link in LinkPage::ALL {
+        for (link, name) in &names {
             let id = format!("###menu-page-{}", link.key());
-            assert!(listed.iter().any(|l| l.ends_with(&id) && l.contains(link.title())), "{size:?}: {} is not in the list: {listed:?}", link.title());
+            assert!(listed.iter().any(|l| l.ends_with(&id) && l.contains(name)), "{size:?}: {name} is not in the list: {listed:?}");
         }
     }
     drop(turn);

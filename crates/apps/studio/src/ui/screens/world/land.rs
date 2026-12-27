@@ -162,7 +162,7 @@ pub(super) fn pair(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 2]) -> boo
 }
 
 /// `words` to tick, in the row of `name`. Whether it was flipped.
-pub(super) fn tick(ui: &Ui, id: &str, name: &str, words: &str, does: &str, on: &mut bool) -> bool {
+pub(in crate::ui::screens) fn tick(ui: &Ui, id: &str, name: &str, words: &str, does: &str, on: &mut bool) -> bool {
     let mut changed = false;
     property(ui, id, Tip::new(name, does), None, |_| changed = button::check(ui, id, &Tip::new(words, does), on, false, None));
     changed

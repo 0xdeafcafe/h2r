@@ -12,7 +12,7 @@ mod history;
 mod levels;
 pub(in crate::ui) mod moving;
 mod packages;
-mod parts;
+pub(in crate::ui::screens) mod parts;
 mod rows;
 mod side;
 mod table;
@@ -26,6 +26,7 @@ use super::model::free;
 use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::{By, View};
 use crate::app::patch_store::UNSORTED_OFF;
+use crate::app::pending_edits::SAVE_ALL;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::Context;
 use crate::app::{Action, App};
@@ -220,7 +221,7 @@ impl Changes {
         let mut ask = None;
         let picked = Picked::of(cx);
         let saved = (cx.app.unsaved_count() == 0).then_some("Everything is saved");
-        if Tool::new("changes-save-all", Icon::SaveAll, "Save all", "Saves every open edit into the package it goes to").off(saved).show(ui) {
+        if Tool::new("changes-save-all", Icon::SaveAll, "Save all", SAVE_ALL).off(saved).show(ui) {
             cx.actions.push(Action::SaveAll);
         }
         bar::gap(ui);

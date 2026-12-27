@@ -63,13 +63,13 @@ pub(crate) mod camera_keys;
 pub(crate) mod camera_track;
 #[cfg(feature = "native")]
 pub(crate) mod cinematics;
-#[cfg(feature = "native")]
 pub(crate) mod creatures;
 #[cfg(feature = "native")]
 mod decals;
 pub(crate) mod encounters;
 pub(crate) mod event_tool;
 pub(crate) mod fog_tool;
+mod mist_tool;
 #[cfg(feature = "native")]
 pub(crate) mod framing;
 #[cfg(feature = "native")]
@@ -109,6 +109,8 @@ pub use action::StageAction;
 pub use tools::{Pointer, Press};
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use dear_imgui_wgpu::WgpuRenderer;
 use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, MoveType, Operation};
@@ -540,6 +542,9 @@ pub struct ViewportView {
     selection_chip: Option<([f32; 4], String)>,
     /// The placements' captions over the game's picture.
     picture_marks: picture_marks::PictureMarks,
+    /// The placements that the picture under it has no model of: their marks
+    /// draw whatever Show says.
+    pub(crate) unseen: Arc<BTreeSet<(BlockKind, usize)>>,
     /// The Outliner row whose marks draw, one a tree (`ui::placement_tree`),
     /// and the frame it was last drawn picked on.
     listed: [Option<(ListRow, usize)>; 2],
@@ -548,6 +553,22 @@ pub struct ViewportView {
     /// The frame a level's picture is taken in, while one is up.
     #[cfg(feature = "native")]
     pub(crate) framing: Option<framing::Framing>,
+    /// A screen has the picture alone: no mark and no tool of the World is over
+    /// it, and the pointer is the screen's.
+    pub(crate) bare: bool,
+    /// What the last bare picture was drawn from, and where it is.
+    pub(crate) bare_by: Option<Bare>,
+}
+
+/// A picture of the World with nothing over it: the camera it was drawn from,
+/// and where it is on the screen.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bare {
+    pub camera: geometry::Camera,
+    /// The pointer is on it.
+    pub hovered: bool,
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
 }
 
 impl Default for ViewportView {
@@ -598,10 +619,13 @@ impl ViewportView {
             gizmo_seen: None,
             selection_chip: None,
             picture_marks: Default::default(),
+            unseen: Default::default(),
             listed: [None; 2],
             world_marks: Default::default(),
             #[cfg(feature = "native")]
             framing: None,
+            bare: false,
+            bare_by: None,
         }
     }
 
@@ -633,7 +657,7 @@ impl ViewportView {
     /// row, what the armed tool places, and what the pointer is over.
     fn focus(&self, stage: &dyn Stage, frame: usize) -> picture_marks::Focus {
         let volumes = self.drawing_volume || self.tools.on_volumes();
-        let mut focus = picture_marks::Focus { volumes, hover: self.hover, ..Default::default() };
+        let mut focus = picture_marks::Focus { volumes, hover: self.hover, unseen: Arc::clone(&self.unseen), ..Default::default() };
         // A tree that is not drawn any more says nothing.
         for (row, _) in self.listed.iter().flatten().filter(|(_, at)| frame.saturating_sub(*at) <= 2) {
             match row {
@@ -681,6 +705,14 @@ impl ViewportView {
         self.shown = Some(rect);
         let aspect = size[0] / size[1].max(1.0);
         stage.begin_world(aspect);
+        if self.bare {
+            self.bare_by = Some(Bare { camera: drawn_by, hovered, origin, size });
+            (self.under, self.hover) = (None, None);
+            if let Some(live) = stage.live_mut() {
+                live.point_ray(None);
+            }
+            return;
+        }
         #[cfg(feature = "native")]
         if self.frame_picture(ui, stage, world) {
             self.under = None;

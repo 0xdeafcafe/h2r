@@ -106,6 +106,11 @@ when the game answers the placement request or the spawn wait ends
 (`play/camera.rs`, `drive_camera`). F5 releases the same held game after
 any pending edits finish.
 
+F6, the Game window's **Pause**, **Resume** or **Play**, and Pause and Resume
+in the menus make one request (`ui::play::pause_ask`): the switch above for
+Studio's own game, `session.pause` and `session.resume` for a connected one. At
+rest the Game window's button is **Play**.
+
 Tab is not used: the model, mesh and block-out editors take it for their own
 Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
 stop the game, `game.stop` ends it.
@@ -159,6 +164,12 @@ editor camera and showing live edits. The next Play mounts it in place
 ([game-view.md](game-view.md#the-game-at-rest)). A game with no
 `sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
 game either way.
+
+While the [status screen](game-view.md#the-worlds-loading-and-recovery-screen)
+is up, Shift+F5 and its **Stop** are the same request. A game that is not up
+yet, is lost, did not load its level or is about to start again after a crash
+is ended and stays off (`Play::stop_ends`). A game being played whose level
+only loads again is unmounted and kept, unless that takes over 8 seconds.
 
 Stop is refused for a connected game, which `game.disconnect` releases. With no game,
 Play launches the document in editor mode, with no window of its own.
@@ -364,6 +375,40 @@ open file’s header checksum with the original. A modified copy still
 needs Map native after saving and reopening it. The [loadout](playtest.md#play-setup) applies to a scratch
 variant and the saved source stays unchanged.
 
+## With the package
+
+Play takes along what a package has for the open level, so a sound, picture,
+model or tag that was saved is in the game at the next Play
+(`app/play_package.rs`, `play/with_package.rs`).
+
+| Part | What it is |
+|---|---|
+| The package in front | the one last saved to, while saves go where they went then; else the one [saves go to](frame.md#saves-to). It is on, and something in it is for this level |
+| What goes in | what the level as it is open has not: the package's sounds, pictures, models, new tags, plants and cinematics, those of its `edits` lines the document does not say, and the same of the packages it requires. Its placements, its flocks, its fog and the fields read into the document are in the play copy already |
+| What wins | an unsaved change of the same field. A tag with unsaved changes to a list keeps the document's version of it, and the Log says so |
+| The build | on a thread, over a copy of its own (`build_over_copy`), a few seconds. The finished copy is kept until the document, the packages or the game type change: every start and reload takes it as it is |
+| Play's tooltip | `Play with <package>`. The arrow's list has **Without the package**, kept for the level until it is chosen again (`App::set_play_with`) |
+| Meanwhile | the toolbar says `Building <package> into <level>, <n> s`, and so does the World with no game yet ([game-view.md](game-view.md#the-worlds-loading-and-recovery-screen)). Stop calls it off |
+| It does not build | Play says `<package> can't be built into <level>: <why>`. The game at rest starts without it |
+
+```text
+no game yet      Play ─> build ─> start            (nothing changed: start)
+game at rest     a save ─> build ─> it loads the level again ─> Play at once
+while you play   a save ─> build ─> Pending lists the package; the next Play
+                                    or Reload map brings it
+```
+
+**Simulate** does not wait for it. The other
+[sandboxes](playtest.md#play-setup) are built by the game out of the
+packages that are on, so Play takes nothing along there.
+
+**Game audio.** The game Studio starts plays no sound until **Game audio** is
+on. When a sound was saved from the open level and it is off, `Game audio is
+off` and **Turn on** stand beside Play (`App::saved_sound_is_silent`).
+
+`game.play` and `game.start` do the same, and take `package: false` for a
+start without it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+
 ## Walk here and Launch
 
 The World's bar has two actions on an open level (`ui/play.rs`,
@@ -372,7 +417,7 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 
 | Action | What it does | Code |
 |---|---|---|
-| **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
+| **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **Shift+T** over the World walks at the point under the cursor (`PlayUi::walk_key`) | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
 | **Launch** | The rows under the Walk here ones in the list of the toolbar's Play: **Launch the mission** on a campaign level, **Launch a round** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level is played as the box beside Play says: a game type (found by its name in the list), or a variant saved in the `game-variants` folder (`App::variants_files_typed`), with **Bots** (None, 1 to 15) and **How well they play**. **Launch in Forge** names the open Forge document when it is a map variant of this map, and starts the level in Forge with it | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `ui/shell/toolbar.rs` (`play_rows`, `setup_rows`) |
 | **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Edit** freezes it again and **Simulate** resumes at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
 | **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |

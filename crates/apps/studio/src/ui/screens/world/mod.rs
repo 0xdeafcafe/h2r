@@ -5,7 +5,7 @@
 //! [`hand::all`] that need nothing but the level, and a picture of its own
 //! (docs/apps/studio-web/viewport-desk.md, "The shell").
 
-mod arrange;
+pub(in crate::ui) mod arrange;
 #[cfg(feature = "native")]
 mod aside;
 #[cfg(feature = "native")]
@@ -13,13 +13,14 @@ mod blockout;
 mod building;
 #[cfg(feature = "native")]
 mod colours;
-#[cfg(feature = "native")]
 mod creatures;
+pub(super) mod day;
 mod events;
 mod fog;
 #[cfg(feature = "native")]
 mod gauges;
 mod geometry;
+mod goto;
 mod ground;
 mod hand;
 mod keyed;
@@ -49,11 +50,11 @@ mod playtest;
 mod properties;
 #[cfg(feature = "native")]
 mod round;
-mod sky;
+pub(super) mod sky;
 mod squads;
 #[cfg(feature = "native")]
 mod structures;
-mod swatch;
+pub(super) mod swatch;
 pub(super) mod view;
 mod water;
 
@@ -130,6 +131,7 @@ pub(super) struct World {
     /// the pointer.
     carried: Option<String>,
     properties: Properties,
+    go: goto::Go,
     #[cfg(feature = "native")]
     colours: colours::Together,
     /// What the browser's picture lacks of the level.
@@ -157,6 +159,7 @@ impl Default for World {
             framing: None,
             carried: None,
             properties: Properties::default(),
+            go: Default::default(),
             #[cfg(feature = "native")]
             colours: Default::default(),
             #[cfg(not(feature = "native"))]
@@ -304,6 +307,12 @@ impl World {
         let beside = aside::here(cx.app);
         if let Some(new) = beside.iter().find(|a| !self.beside.contains(a)) {
             self.bring = Some(new.id());
+        } else if let Some(gone) = self.beside.iter().find(|a| a.tab().is_none() && !beside.contains(a) && cx.app.frame.panes.rect(a.id()).is_some()) {
+            // The one in front was put away: another that is still there has
+            // its place, before what is picked does. One that went with its
+            // tab leaves the place to the tool that was taken.
+            let place = gone.pane().place;
+            self.bring = beside.iter().rfind(|a| a.pane().place == place).map(|a| a.id());
         }
         self.beside = beside;
     }
@@ -459,6 +468,7 @@ impl Screen for World {
             }
             structures::settle(cx);
         }
+        self.go.show(cx);
         theme::settle_cursor(ui);
     }
 
@@ -567,11 +577,7 @@ impl Screen for World {
         if let Some(words) = app.outlined_words() {
             cells.push(Cell { id: "world-uses", words, does: "Each has a frame in the picture. Press to stop, or Escape with nothing picked", acts: true });
         }
-        let at = app.session.selected_transform().map(|t| t.position);
-        if let Some([x, y, z]) = at.or(app.tool_options.pointer) {
-            let does = if at.is_some() { "Where what is selected is, in world units. Press to go to it" } else { "Where the pointer meets the level, in world units" };
-            cells.push(Cell { id: "world-at", words: format!("X {x:.2}   Y {y:.2}   Z {z:.2}"), does, acts: at.is_some() });
-        }
+        cells.extend(goto::cell(app));
         #[cfg(feature = "native")]
         if let Some(fps) = app.picture_fps() {
             cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second", acts: false });
@@ -584,8 +590,8 @@ impl Screen for World {
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if id == "world-at" {
-            cx.actions.push(Action::FocusSelected);
+        if id == goto::ID {
+            self.go.ask(cx.app);
             return;
         }
         if id == "world-uses" {
@@ -604,6 +610,32 @@ impl Screen for World {
     }
 }
 
+/// The level as the page draws it, seen by its own camera, as an item of
+/// `room`. The Skybox has the same one.
+#[cfg(not(feature = "native"))]
+pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result<(), &'static str> {
+    let ui = cx.ui;
+    let camera = *cx.app.session.camera();
+    let scale = ui.io().display_framebuffer_scale();
+    let size = [room[0] * scale[0], room[1] * scale[1]].map(|v| v.max(1.0) as u32);
+    let level = cx.app.level;
+    let dug = std::mem::take(&mut cx.app.terrain.undrawn);
+    let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
+    let land = Land {
+        art: cx.app.read_level_art(cx.gpu.ctx),
+        objects: cx.app.read_level_objects(cx.gpu.ctx),
+        scenery: cx.app.read_level_scenery(cx.gpu.ctx),
+        lit: cx.app.lit(),
+        dug: &dug,
+        worn: cx.app.pairing.environment.own.dressing(),
+        air: cx.app.level_haze(),
+        day,
+    };
+    let drawn = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size);
+    ui.image(drawn.ok_or("The browser would not make its picture")?, room);
+    Ok(())
+}
+
 #[cfg(not(feature = "native"))]
 impl World {
     /// The level drawn by the page, and the viewport over it. False when
@@ -613,19 +645,14 @@ impl World {
         // A framing keeps the lens.
         cx.app.apply_camera_lens();
         let camera = *cx.app.session.camera();
-        let scale = ui.io().display_framebuffer_scale();
-        let size = [cx.room[0] * scale[0], cx.room[1] * scale[1]].map(|v| v.max(1.0) as u32);
-        let level = cx.app.level;
-        let dug = std::mem::take(&mut cx.app.terrain.undrawn);
-        let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
-        let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), air: cx.app.level_veils(), day };
-        let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size) else {
-            feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
+        let room = cx.room;
+        if let Err(why) = page_picture(cx, room) {
+            feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", why, None, cx.room);
             return false;
-        };
-        ui.image(picture, cx.room);
+        }
         self.gaps = cx.studio.picture.gaps.len();
         let world = crate::viewport::World::of_item(ui, camera);
+        cx.studio.viewport.unseen = cx.app.marked_objects();
         let mut asked = Vec::new();
         cx.studio.viewport.draw(ui, cx.app, cx.gpu, &world, &mut asked);
         cx.actions.extend(queued(asked));

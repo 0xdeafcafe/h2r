@@ -1,7 +1,8 @@
 //! The modal transforms of the World's selection, as Blender has them
-//! (docs/apps/studio/editor-scenario.md, "Blender keys"). With Move, Rotate
-//! or Scale in hand, X, Y or Z begins one along that axis. While one runs
-//! the mouse moves the selection, X, Y and Z lock an axis, typed digits
+//! (docs/apps/studio/editor-scenario.md, "Blender keys"). With
+//! something selected G, R and S begin one at the pointer, as the pie does,
+//! and with the tool in hand X, Y or Z begins one along that axis. While one
+//! runs the mouse moves the selection, X, Y and Z lock an axis, typed digits
 //! give an exact amount, Enter or a left click keeps it, Esc or a right
 //! click puts it back.
 //!

@@ -60,11 +60,11 @@ pub fn memory() -> u64 {
     return u64::MAX;
 }
 
-/// The caches a map's pictures, models and sounds may be in, beside its own
-/// file.
-const SHARED_FILES: [&str; 3] = ["mainmenu.map", "shared.map", "single_player_shared.map"];
+/// Where the visitor's packages are, of what the tools write
+/// (`package_doc`).
+const PACKAGES: &str = "/data/packages/";
 
-/// The game's executable, beside them: the tables its materials and models
+/// The game's executable, beside the maps: the tables its materials and models
 /// are drawn with are in it (`web/src/halo2/studio/model.ts`, `EXECUTABLE`).
 pub const EXECUTABLE: &str = "default.xbe";
 
@@ -133,9 +133,9 @@ pub enum Incoming {
     /// are none. A cut that was stopped sends nothing.
     Cut { level: String, got: Result<Cut, String> },
     /// A file of the visitor's own that was picked: a material, a script, a
-    /// sound or a picture.
+    /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
-    /// A sound of the visitor's own that was dropped on the window.
+    /// A sound or a package that was dropped on the window.
     Dropped { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
@@ -181,6 +181,8 @@ pub enum Request {
     PickScript,
     /// Show the picker for a sound (`.wav`, `.flac`).
     PickSound,
+    /// Show the picker for the archive of a package (`.h2pkg`).
+    PickPackage,
     /// Cut the buildings out of this level of the disc, unless the browser
     /// has them from before (docs/apps/studio-web/web-editor.md,
     /// "Buildings").
@@ -262,6 +264,11 @@ fn is_sound(name: &str) -> bool {
     ["wav", "flac"].iter().any(|s| end.eq_ignore_ascii_case(s))
 }
 
+/// Whether the file `name` is the archive of a package.
+fn is_package(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".h2pkg")
+}
+
 /// How a log line reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -329,6 +336,7 @@ impl WebStudio {
             Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
@@ -403,14 +411,15 @@ impl WebStudio {
     }
 
     /// The open map's files, the map first: what was `sent` of each, and
-    /// the shared caches of the disc that nothing was sent of.
+    /// the disc's other maps, of which nothing was. The document reads the
+    /// shared caches among them; a sky takes pieces of any.
     fn disc_bytes(&self, sent: Vec<(String, SentMap)>) -> DiscBytes {
         use hostfs::ReadOnly;
         let mut files: Vec<_> = sent.into_iter().map(|(name, map)| (name, map.size(), Some(map))).collect();
         let maps = self.editor.start().disc.iter().flat_map(|disc| &disc.maps);
         for map in maps {
             let name = map.file().to_ascii_lowercase();
-            if SHARED_FILES.contains(&name.as_str()) && !files.iter().any(|(n, ..)| n.eq_ignore_ascii_case(&name)) {
+            if !files.iter().any(|(n, ..)| n.eq_ignore_ascii_case(&name)) {
                 files.push((name, map.bytes, None));
             }
         }
@@ -517,10 +526,9 @@ impl WebStudio {
             return self.say(Tone::Info, format!("{name} is being read: open {path} after it"));
         }
         if let Some(file) = self.file()
-            && self.editor.edited()
+            && let Some(why) = left_behind(file, path, self.editor.level_edited(), self.editor.tags_edited())
             && self.switch_to.as_deref() != Some(path)
         {
-            let why = format!("{file} has edits that are not saved. Open {path} again to drop them, or File > Save patched copy first");
             self.say(Tone::Bad, why);
             self.switch_to = Some(path.to_owned());
             return;
@@ -555,7 +563,7 @@ impl WebStudio {
     /// The window's title: the map, after `* ` while it has edits.
     pub fn title(&self) -> String {
         match self.file() {
-            Some(file) if self.editor.edited() => crate::brand::title(Some(&format!("* {file}"))),
+            Some(file) if self.editor.level_edited() || self.editor.tags_edited() => crate::brand::title(Some(&format!("* {file}"))),
             file => crate::brand::title(file),
         }
     }
@@ -576,6 +584,16 @@ impl WebStudio {
         }
     }
 
+    /// Save what is edited of the open map, its tags and its level, into the
+    /// package saves go to.
+    fn save_map(&mut self) {
+        if self.editor.can_save() {
+            self.editor.save_map();
+        } else if let Some(file) = self.file().map(str::to_owned) {
+            self.say(Tone::Info, format!("{file} has no edits to save"));
+        }
+    }
+
     /// Ask the disc worker to write the copy with the edits in it, which the
     /// browser then downloads: the changes go there, and the map's bytes are
     /// read from the disc there, not here.
@@ -588,7 +606,7 @@ impl WebStudio {
                 self.editor.start_mut().reading = Some(name.clone());
                 self.requests.push(Request::Save { name, patches });
             }
-            Ok(None) => self.say(Tone::Info, format!("{file} has no edits to save")),
+            Ok(None) => self.say(Tone::Info, format!("{file} is as the disc has it: there is nothing to put in a copy")),
             Err(why) => self.say(Tone::Bad, format!("{name} was not saved: {why}")),
         }
     }
@@ -602,7 +620,12 @@ impl WebStudio {
         self.editor.frame(ui, gpu, area.work_pos(), area.work_size());
         // A drag writes its file when it is let go of.
         if !ui.is_mouse_down(MouseButton::Left) {
-            self.requests.extend(self.kept.changed(&self.files).into_iter().map(|(path, bytes)| Request::Keep { path, bytes }));
+            let changed = self.kept.changed(&self.files);
+            // The draft of a tag is a file too, written at every edit.
+            if changed.iter().any(|(path, _)| path.starts_with(PACKAGES)) {
+                self.editor.files_changed();
+            }
+            self.requests.extend(changed.into_iter().map(|(path, bytes)| Request::Keep { path, bytes }));
         }
         self.ask_bytes();
         for ask in self.editor.start_mut().take() {
@@ -616,6 +639,8 @@ impl WebStudio {
                 Ask::Picture => self.requests.push(Request::PickPicture),
                 Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),
+                Ask::Package => self.requests.push(Request::PickPackage),
+                Ask::Copy => self.save(),
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
                 Ask::Cut(level) => self.requests.push(Request::Cut(level)),
                 Ask::StopCut => self.requests.push(Request::StopCut),
@@ -644,7 +669,7 @@ impl WebStudio {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
         if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() {
-            self.save();
+            self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
         if typing {
@@ -718,13 +743,19 @@ impl WebStudio {
                 self.editor.save_sound();
             }
             let map_key = (!material && !script && !sound).then_some("Ctrl+S");
-            if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), map_key, false, no_map) {
+            let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
+            if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
+                self.save_map();
+            }
+            if theme::menu_item(ui, "Save patched copy", None, false, no_map) {
                 self.save();
             }
             if theme::menu_item(ui, "Close map", None, false, no_map) {
                 self.close();
             }
-            gated_item(ui, "Open package or project...", "Packages and projects");
+            if theme::MenuEntry::new("Open a package...").icon(icon::PACKAGE).show(ui) {
+                self.requests.push(Request::PickPackage);
+            }
             ui.separator();
             if theme::MenuEntry::new("Back to h2r").show(ui) {
                 self.requests.push(Request::Navigate("../".to_owned()));
@@ -753,6 +784,12 @@ impl WebStudio {
             if theme::MenuEntry::new("Game type script").show(ui) {
                 self.editor.show_script();
             }
+            if theme::MenuEntry::new("Skybox").show(ui) {
+                self.editor.show_skybox();
+            }
+            if theme::MenuEntry::new("Changes").icon(icon::PACKAGE).show(ui) {
+                self.editor.show_changes();
+            }
             for tool in gated::TOOLS {
                 gated_item(ui, tool, gated::TOOLS_ROW);
             }
@@ -770,6 +807,18 @@ impl WebStudio {
             ui.text_disabled("Your disc stays on your machine; nothing is uploaded.");
         }
     }
+}
+
+/// What is not saved of the open map `file` when the map at `path` takes its
+/// place, or nothing. The tags' edits are kept as a draft.
+pub fn left_behind(file: &str, path: &str, level: bool, tags: bool) -> Option<String> {
+    let what = match (level, tags) {
+        (true, true) => "Things you placed and changes to its tags are not saved. The tags' changes are offered when it opens again, and what you placed is lost",
+        (true, false) => "What you placed is not saved, and is lost",
+        (false, true) => "Changes to its tags are not saved, and are offered when it opens again",
+        (false, false) => return None,
+    };
+    Some(format!("{file}: {what}. Save from the File menu, or open {path} again to go on"))
 }
 
 /// A menu item for a part the browser leaves out: greyed, with why.

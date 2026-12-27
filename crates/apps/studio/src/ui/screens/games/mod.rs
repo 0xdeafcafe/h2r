@@ -1,0 +1,491 @@
+//! Games (docs/apps/studio/design/games.md): every disc and folder of maps
+//! there is, in one list ([`list`]). The levels of the one that is picked
+//! are under it ([`levels`]) with what its conversion said ([`log`]), and at
+//! the right are what it is, where it is and what was left out of it
+//! ([`details`]).
+//!
+//! What is listed, and all that is done to it, is `app::games`', which the
+//! agent API's `games.*` and `imports.*` read and set too.
+
+mod details;
+mod evolved;
+mod levels;
+mod list;
+mod log;
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use dear_imgui_rs::{Key as K, Ui};
+
+use super::model::free;
+use crate::app::frame::plural;
+use crate::app::games::{Next, Row, Show, State};
+use crate::app::shell::{LinkPage, Page};
+use crate::app::{Action, App};
+use crate::ui::controls;
+use crate::ui::file_dialog::FileDialog;
+use crate::ui::interact;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::end_at;
+use crate::ui::kit::words::paragraph;
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+const LEVELS: &str = "levels";
+const LOG: &str = "log";
+const FILES: &str = "files";
+const DETAILS: &str = "details";
+const LEFT_OUT: &str = "left-out";
+/// Two rows of cards, under their tools.
+const LEVELS_H: f32 = 238.0;
+const TAKE_OFF: &str = "Take it off the list###games-take-off-ask";
+
+/// The page is in front, so its keys are the keyboard's.
+pub(in crate::ui) fn has_keys(app: &App) -> bool {
+    app.front_page() == Page::Link(LinkPage::Games)
+}
+
+/// Pick another folder for ick to look in first, for one it can't read.
+pub(in crate::ui) fn choose_folder(app: &mut App) {
+    if let Some(folder) = FileDialog::new().set_title("Choose the folder your discs and maps are in").pick_folder() {
+        app.set_content_folder(folder);
+    }
+}
+
+/// Pick a folder of games, which is looked in from now on.
+pub(in crate::ui) fn look_in(app: &mut App) {
+    if let Some(folder) = FileDialog::new().set_title("Choose a folder to look for games in").pick_folder() {
+        app.games_add(&folder);
+    }
+}
+
+fn a_game(title: &str) -> Option<PathBuf> {
+    FileDialog::new().set_title(title).add_filter("Disc image or map", &["iso", "xiso", "map", "utoc"]).pick_file()
+}
+
+/// A key as it goes down, once.
+fn pressed(ui: &Ui, key: K) -> bool {
+    ui.is_key_pressed_with_repeat(key, false)
+}
+
+/// What a part of the page asks the page for. A game is by its row's id.
+#[derive(Clone, Debug, PartialEq)]
+enum Ask {
+    /// Pick a disc or a map file to add.
+    Add,
+    /// Pick a folder to look in.
+    Look,
+    Pick(String),
+    /// Pick a level of the game that is picked, or none.
+    Level(Option<String>),
+    /// The one thing it needs next.
+    Do(String, Next),
+    /// A level of it, or the one that was open last.
+    Open(String, Option<String>),
+    /// Convert it, or with true all of it again.
+    Convert(String, bool),
+    TakeOff(String),
+    PutBack,
+    Reveal(PathBuf),
+    /// Say where it is now.
+    Find(String),
+    /// The next one that needs somebody.
+    NextNeed,
+    /// Leave a level that failed alone, or with true count it again.
+    Alone(String, bool),
+    /// Bring a pane in front.
+    Show(&'static str),
+    /// Empty the search and show every game.
+    Everything,
+    /// Put away what was said.
+    Heard,
+    /// Bring the one level of Campaign Evolved in.
+    Evolved(evolved::Ask),
+}
+
+/// Something that is asked about before it is done.
+#[derive(Debug)]
+struct Asked {
+    id: String,
+    name: String,
+    /// It is still to be asked.
+    ask: bool,
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct Games {
+    /// The frame the rest was read in.
+    frame: Option<usize>,
+    rows: Arc<[Row]>,
+    /// Those of them that are listed, by their place in `rows`.
+    shown: Vec<usize>,
+    /// The one that is picked.
+    on: Option<usize>,
+    /// The arrows go through its levels, not through the list.
+    in_levels: bool,
+    /// Bring the one picked into the list's sight.
+    go: bool,
+    levels: levels::Levels,
+    log: log::Log,
+    /// The bands that are folded, and the reasons that are open.
+    shut: BTreeSet<&'static str>,
+    reasons: BTreeSet<String>,
+    asked: Option<Asked>,
+}
+
+impl Games {
+    /// The list as it is now, read once a frame by whichever part draws
+    /// first.
+    fn ready(&mut self, cx: &mut Cx<'_, '_>) {
+        let now = cx.ui.frame_count();
+        if self.frame == Some(now) {
+            return;
+        }
+        self.frame = Some(now);
+        cx.app.poll_content();
+        self.read(cx.app);
+        if cx.app.games_adding().is_some() || cx.app.content_scanning() {
+            crate::perf::keep_drawing("games");
+        }
+    }
+
+    fn read(&mut self, app: &mut App) {
+        let before = self.picked().map(|r| r.id.clone());
+        self.rows = app.games_rows();
+        let (show, words) = (app.imports.show, app.imports.query.trim());
+        self.shown = (0..self.rows.len()).filter(|n| self.rows[*n].shows(show) && self.rows[*n].fits(words)).collect();
+        let picked = app.games_picked(&self.rows).and_then(|p| self.rows.iter().position(|r| r.id == p.id));
+        // With what is picked not in the list, the first that is.
+        self.on = picked.filter(|n| self.shown.contains(n)).or(self.shown.first().copied());
+        if self.picked().map(|r| &r.id) != before.as_ref() {
+            self.go = true;
+            self.in_levels = false;
+        }
+    }
+
+    fn picked(&self) -> Option<&Row> {
+        self.rows.get(self.on?)
+    }
+
+    fn row(&self, id: &str) -> Option<&Row> {
+        self.rows.iter().find(|r| r.id == id)
+    }
+
+    /// The one `by` places from the one picked in the list.
+    fn beside(&self, by: isize) -> Option<&Row> {
+        let at = self.on.and_then(|on| self.shown.iter().position(|n| *n == on));
+        let to = at.map_or(Some(0), |at| at.checked_add_signed(by))?;
+        self.shown.get(to).map(|n| &self.rows[*n])
+    }
+
+    /// The next after the one picked that needs somebody, round the end.
+    fn next_need(&self) -> Option<&Row> {
+        let from = self.on.map_or(0, |n| n + 1);
+        self.rows[from.min(self.rows.len())..].iter().chain(self.rows.iter()).find(|r| r.needs())
+    }
+
+    /// The keys of the page, in the part of it that has the keyboard.
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, part: &str) {
+        let ui = cx.ui;
+        if !cx.focused || !free(ui) || ui.is_any_item_active() || ui.io().key_alt() {
+            return;
+        }
+        if let Some(ask) = self.press(cx, part) {
+            self.answer(cx, ask);
+        }
+    }
+
+    fn press(&mut self, cx: &mut Cx<'_, '_>, part: &str) -> Option<Ask> {
+        let ui = cx.ui;
+        if ui.io().key_super() || ui.io().key_ctrl() {
+            return pressed(ui, K::O).then_some(Ask::Add);
+        }
+        if part == LOG && pressed(ui, K::E) {
+            self.log.only = !self.log.only;
+            return None;
+        }
+        if pressed(ui, K::N) {
+            return Some(Ask::NextNeed);
+        }
+        if pressed(ui, K::L) {
+            return Some(Ask::Show(LOG));
+        }
+        let row = self.picked()?.clone();
+        let id = || row.id.clone();
+        if part == LEVELS || (self.in_levels && part.is_empty()) {
+            let hit = self.levels.press(cx, &row);
+            if hit.is_some() {
+                return hit;
+            }
+            if pressed(ui, K::Escape) || pressed(ui, K::LeftArrow) {
+                self.in_levels = false;
+                return Some(Ask::Level(None));
+            }
+        } else if part.is_empty() {
+            for (key, by) in [(K::UpArrow, -1), (K::DownArrow, 1)] {
+                if ui.is_key_pressed(key) {
+                    self.go = true;
+                    return self.beside(by).map(|r| Ask::Pick(r.id.clone()));
+                }
+            }
+            if ui.is_key_pressed(K::RightArrow) {
+                let first = self.levels.shown(&row, &cx.app.imports.query).next()?.stem.clone();
+                (self.in_levels, self.levels.go) = (true, true);
+                return Some(Ask::Level(Some(first)));
+            }
+            if pressed(ui, K::Enter) {
+                return row.next().map(|next| Ask::Do(id(), next));
+            }
+            if pressed(ui, K::Escape) && !cx.app.imports.query.is_empty() {
+                return Some(Ask::Everything);
+            }
+        }
+        if pressed(ui, K::U) && matches!(row.next(), Some(Next::Convert | Next::Update)) {
+            return Some(Ask::Convert(id(), false));
+        }
+        if pressed(ui, K::R) && matches!(row.state, State::Failed | State::Stopped(_)) {
+            return Some(Ask::Convert(id(), false));
+        }
+        (pressed(ui, K::Delete) || pressed(ui, K::Backspace)).then(|| Ask::TakeOff(id()))
+    }
+
+    fn answer(&mut self, cx: &mut Cx<'_, '_>, ask: Ask) {
+        let picker = cx.studio.dialogs;
+        match ask {
+            Ask::Add => {
+                if let Some(path) = picker.then(|| a_game("Choose a disc image, or one of the .map files of a folder")).flatten() {
+                    cx.app.games_add(&path);
+                }
+            }
+            Ask::Look if picker => look_in(cx.app),
+            Ask::Look => {}
+            Ask::Pick(id) => {
+                cx.app.games_pick(&id);
+                self.go = true;
+            }
+            Ask::Level(stem) => {
+                if let Some(id) = self.picked().map(|r| r.id.clone()) {
+                    cx.app.games_pick(&id);
+                }
+                cx.app.imports.picked = stem;
+            }
+            Ask::Do(id, next) => self.do_next(cx, id, next),
+            Ask::Open(id, stem) => self.open(cx, &id, stem),
+            Ask::Convert(id, again) => {
+                if let Err(why) = cx.app.games_convert(&id, again) {
+                    cx.app.games.said = Some(crate::app::games::Said::Refused(why));
+                }
+            }
+            Ask::TakeOff(id) => {
+                let Some(row) = self.row(&id) else { return };
+                match cx.app.games_stays(row) {
+                    Some(why) => cx.app.info(why.to_owned()),
+                    None => self.asked = Some(Asked { id, name: row.name.clone(), ask: true }),
+                }
+            }
+            Ask::PutBack => cx.app.games_put_back(),
+            Ask::Reveal(path) => cx.actions.push(Action::RevealPath(path.display().to_string())),
+            Ask::Find(id) => self.find(cx, &id),
+            Ask::NextNeed => match self.next_need().map(|r| r.id.clone()) {
+                Some(id) => {
+                    (cx.app.imports.show, cx.app.imports.query) = (Show::All, String::new());
+                    self.answer(cx, Ask::Do(id, Next::Fix));
+                }
+                None => cx.app.info("Nothing here needs you"),
+            },
+            Ask::Alone(stem, back) => {
+                if let Some(game) = self.picked().and_then(|r| r.store) {
+                    cx.app.games_leave_alone(game, &stem, back);
+                }
+            }
+            Ask::Show(pane) => cx.show_pane(pane),
+            Ask::Everything => (cx.app.imports.show, cx.app.imports.query) = (Show::All, String::new()),
+            Ask::Heard => cx.app.games.said = None,
+            Ask::Evolved(ask) => evolved::answer(cx, ask),
+        }
+    }
+
+    fn do_next(&mut self, cx: &mut Cx<'_, '_>, id: String, next: Next) {
+        let picker = cx.studio.dialogs;
+        cx.app.games_pick(&id);
+        self.go = true;
+        match next {
+            Next::Open => self.open(cx, &id, None),
+            Next::Convert | Next::Update => self.answer(cx, Ask::Convert(id, false)),
+            Next::Fix => {
+                let failed = self.row(&id).and_then(|r| r.failed().next()).map(|l| l.stem.clone());
+                if failed.is_some() {
+                    (cx.app.imports.picked, self.levels.go) = (failed, true);
+                }
+                cx.show_pane(DETAILS);
+            }
+            Next::Retry => cx.app.content_rescan(),
+            Next::Find => self.find(cx, &id),
+            Next::Add => {
+                let folder = picker.then(|| FileDialog::new().set_title("Choose the Paks folder of Campaign Evolved").pick_folder()).flatten();
+                if let Some(folder) = folder {
+                    cx.app.games_add(&folder);
+                }
+            }
+        }
+    }
+
+    fn open(&mut self, cx: &mut Cx<'_, '_>, id: &str, stem: Option<String>) {
+        let Some(row) = self.row(id).cloned() else { return };
+        let Some(stem) = stem.or_else(|| cx.app.games_first(&row)) else { return };
+        match cx.app.games_open(&row, &stem) {
+            Some(action) => cx.actions.push(action),
+            None => cx.app.info("It opens once it is converted"),
+        }
+    }
+
+    fn find(&mut self, cx: &mut Cx<'_, '_>, id: &str) {
+        let Some(row) = self.row(id).cloned().filter(|_| cx.studio.dialogs) else { return };
+        let title = format!("Where is {} now?", row.name);
+        let path = if row.disc { a_game(&title) } else { FileDialog::new().set_title(&title).pick_folder() };
+        if let Some(path) = path {
+            cx.app.games_moved(&row.path, &path);
+        }
+    }
+
+    /// Asks before a game goes off the list.
+    fn question(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(asked) = &mut self.asked else { return };
+        if std::mem::take(&mut asked.ask) {
+            ui.open_popup(TAKE_OFF);
+        }
+        let mut answer = Some(false);
+        if let Some(_dialog) = controls::auto_dialog(ui, TAKE_OFF, None) {
+            let words =
+                format!("Take {} off the list? Its disc, the levels that were converted from it and your packages stay. Add it again to have it back.", asked.name);
+            paragraph(ui, &words, t::TEXT, controls::dialog_width(ui, size::FORM_W));
+            let [x, y] = ui.cursor_screen_pos();
+            end_at(ui, [x, y + space::WORD]);
+            answer = menu::dialog_foot(ui, "games-take-off", "Take it off", false, None);
+            if answer.is_some() {
+                ui.close_current_popup();
+            }
+        }
+        let Some(yes) = answer else { return };
+        if let Some(asked) = self.asked.take()
+            && yes
+            && let Err(why) = cx.app.games_take_off(&asked.id)
+        {
+            cx.app.error(why);
+        }
+    }
+}
+
+impl Screen for Games {
+    fn id(&self) -> &'static str {
+        "games"
+    }
+
+    fn shows(&self, _app: &App, page: Page) -> bool {
+        page == Page::Link(LinkPage::Games)
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        interact::panel(cx.ui, interact::Panel::Page);
+        self.ready(cx);
+        self.keys(cx, "");
+        // The API's `imports.view` asks for the log by reading it.
+        let log = cx.app.imports.log.is_some();
+        if log && !self.log.asked {
+            cx.show_pane(LOG);
+        }
+        self.log.asked = log;
+        if let Some(ask) = self.list(cx) {
+            self.answer(cx, ask);
+        }
+        self.question(cx);
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let evolved = app.campaign_evolved_scan().is_some();
+        let mut panes = vec![
+            Pane::new(LEVELS, "Levels", Icon::Level, Place::Foot).size(LEVELS_H),
+            Pane::new(LOG, "Log", Icon::Console, Place::Foot).size(LEVELS_H),
+            Pane::new(DETAILS, "Details", Icon::Info, Place::Right).size(size::RIGHT.0),
+            Pane::new(LEFT_OUT, "Left out", Icon::Remove, Place::Right).size(size::RIGHT.0),
+        ];
+        if evolved {
+            panes.insert(1, Pane::new(FILES, "Files", Icon::Bytes, Place::Foot).size(LEVELS_H));
+        }
+        panes
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place {
+            Place::Foot => Some(LEVELS),
+            Place::Right => Some(DETAILS),
+            _ => None,
+        }
+    }
+
+    fn note(&self, _app: &App, id: &str) -> Option<String> {
+        let row = self.picked()?;
+        (id == LEVELS && !row.levels.is_empty()).then(|| format!("in {}", row.name))
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        self.ready(cx);
+        self.keys(cx, id);
+        let ask = match id {
+            LEVELS => self.levels_pane(cx),
+            LOG => self.log_pane(cx),
+            FILES => {
+                let words = cx.app.imports.query.clone();
+                crate::ui::campaign_evolved_scan::draw(cx.ui, cx.app, &words, false);
+                None
+            }
+            DETAILS => self.details(cx),
+            LEFT_OUT => self.left_out(cx),
+            _ => None,
+        };
+        if let Some(ask) = ask {
+            self.answer(cx, ask);
+        }
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        self.ready(cx);
+        if let Some(ask) = self.list_tools(cx) {
+            self.answer(cx, ask);
+        }
+    }
+
+    fn status(&self, _app: &App) -> Status {
+        let there = |r: &&Row| !matches!(r.state, State::Missing | State::Unread(_));
+        let games = self.rows.iter().filter(there).count();
+        let levels: usize = self.rows.iter().filter(there).map(|r| r.levels.len()).sum();
+        let needs = self.rows.iter().filter(|r| r.needs()).count();
+        let mut cells = Vec::new();
+        if needs > 0 {
+            let words = if needs == 1 { "1 needs you".to_owned() } else { format!("{needs} need you") };
+            cells.push(Cell { id: "needs", words, does: "Goes to the next one that needs you", acts: true });
+        }
+        if games > 0 {
+            let words = format!("{}, {}", plural(games, "game", "games"), plural(levels, "level", "levels"));
+            cells.push(Cell { id: "games", words, does: "Every game in the list, and the levels in them", acts: false });
+        }
+        Status { hint: "Drop a disc, a folder or a .map anywhere here to add it.".to_owned(), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == "needs" {
+            self.answer(cx, Ask::NextNeed);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

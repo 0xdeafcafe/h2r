@@ -11,7 +11,7 @@ use agent_proto::sim::SessionKind;
 use hs::cinematic::level::{self, CameraPoint, Flag, Title};
 use hs::fixture::{Builtin, Exe, Tables};
 use editor_core::Status;
-use scenario_edit::fixture;
+use scenario_edit::{fixture, geometry};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -1024,7 +1024,7 @@ fn cmd_z_on_the_cinematics_page_steps_the_cinematic() {
     }));
     assert!(app.session.is_dirty());
     assert_eq!(app.edit_owner(true), Some(EditOwner::Cinematic));
-    assert_eq!(app.edit_menu_text(true), "Undo in intro");
+    assert_eq!(app.edit_menu_text(true), "Undo Move a camera point");
     app.dispatch(Action::Undo);
     assert_eq!(app.cinematics.level().unwrap().points, points());
     assert!(!app.session.is_dirty());

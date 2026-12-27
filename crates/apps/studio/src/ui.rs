@@ -35,25 +35,23 @@ mod layout;
 mod mesh_ask;
 mod playlist_table;
 mod string_ids;
-mod games_page;
-mod imports_page;
 mod tool_pages;
-mod extract_page;
+
 mod light_dialog;
 mod rebuild;
 mod pose;
-/// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
-pub(crate) mod clouds_editor;
+/// The Clouds tab of a `clds` tag; `fields::rich` names it.
+pub(crate) mod clouds_tab;
 pub mod library;
 pub mod tag_tree;
 mod source_view;
 mod campaign_evolved_scan;
-pub(crate) mod camera_track;
+#[cfg(feature = "native")]
+pub(crate) use screens::camera_track;
 mod new_tag;
 mod new_map_dialog;
 pub mod file_dialog;
 mod dialog_sync;
-mod text;
 mod font_edit;
 pub(crate) mod reference;
 mod toolbar;
@@ -75,6 +73,7 @@ mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
 mod package_bar;
+mod package_dialogs;
 mod bring;
 mod pending_edits;
 mod play;
@@ -85,12 +84,7 @@ mod cinematic_drafts;
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub mod render_passes;
 pub mod bench;
-// The Engine pages of the running game: Session, Rendering and Objects
-// (`play::engine::live`). Each is a draw of `(ui, app)` a tab can host.
-pub mod engine_objects;
-pub mod engine_page;
-pub mod engine_rendering;
-pub mod engine_session;
+
 pub(crate) mod message;
 pub(crate) mod toast;
 pub mod engine;
@@ -112,7 +106,6 @@ mod destination;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 /// What the Games page keeps.
-mod workspace;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 pub mod rules_slot;
 
@@ -128,15 +121,16 @@ use crate::app::playlist_live::PlaylistLiveAction;
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::app::world_tool::WorldTool;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::{Axis as ModalAxis, Kind as ModalKind};
-use crate::app::{Action, Answer, App, Doc, EditChoice, NavAction, SaveTarget, Surface};
+use crate::app::{Action, Answer, App, Doc, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{Gpu, ViewportView};
 use layout::Keys;
+use screens::world::arrange;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
-const EDIT_TARGET: &str = "Edit target###edit-target";
 const OPEN_PACKAGE: &str = "Open package###open-package";
 
 fn open_panel(app: &mut App, id: &str) {
@@ -242,7 +236,6 @@ pub struct Studio {
     imgui_errors_seen: std::collections::HashSet<crate::imgui_errors::ImguiError>,
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
-    text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
     pub hud: hud::HudUi,
@@ -278,8 +271,6 @@ pub struct Studio {
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
     forge_palette: forge_palette::Palette,
-    /// What the Games page keeps.
-    pub(crate) workspace: workspace::WorkspaceUi,
     /// The names of the level, and what uses each (`ui::string_ids`).
     string_ids: string_ids::StringIds,
     /// The frame round the screens, and the screens (`ui::screens`).
@@ -435,7 +426,6 @@ impl Studio {
             log_imgui_errors: true,
             imgui_errors_seen: std::collections::HashSet::new(),
             states: Vec::new(),
-            text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
             hud: hud::HudUi::default(),
@@ -457,7 +447,6 @@ impl Studio {
             pose: pose::PoseUi::default(),
             forge_variant: Default::default(),
             forge_palette: Default::default(),
-            workspace: workspace::WorkspaceUi::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
             busy: None,
@@ -815,7 +804,7 @@ impl Studio {
         match bare.as_str() {
             "generate" => app.new_asset.form.open = true,
             "browser" | "library" => frame::show_repository(app),
-            // Imports is a page of the strip, not a drawer tab.
+            // The conversions are on the Games page, not in a drawer tab.
             "imports" => app.imports_show(true, None),
             "chat" => self.open_chat(),
             "game" | "viewport" => {
@@ -836,16 +825,25 @@ impl Studio {
     /// stand down while another page is in front of it (a link page, a
     /// document, Home or the Tags home): its selection waits there for the
     /// return to World.
-    fn key_context(&self, app: &App) -> Context {
-        use crate::app::shell::Page;
+    fn key_context(&self, app: &App, frame: usize) -> Context {
+        use crate::app::shell::{LinkPage, Page};
         let level_shown = app.surface() != Surface::Scene
-            || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
+            || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics | Page::Sky);
         let map = app.surface().is_map() && level_shown;
         if screens::home::has_keys(app) {
             return Context::Home;
         }
+        if app.front_page() == Page::Link(LinkPage::Guide) {
+            return Context::Guide;
+        }
+        if screens::games::has_keys(app) {
+            return Context::Games;
+        }
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;
+        }
+        if screens::skybox::has_keys(app) {
+            return Context::Skybox;
         }
         if screens::voice::has_keys(app) {
             return Context::Voice;
@@ -880,8 +878,14 @@ impl Studio {
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
+        let in_fog = map && app.world_tool() == WorldTool::Fog;
+        if map && app.fog.placing.day_has_keys(frame) {
+            // Delete there is of its keys, and not of what is picked.
+            return if in_fog { Context::Fog } else { Context::Skybox };
+        }
         if map && self.viewport.hovered() {
-            return Context::Viewport;
+            let fog = in_fog && app.mist_off().is_none();
+            return if fog { Context::Fog } else { Context::Viewport };
         }
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
@@ -908,8 +912,16 @@ impl Studio {
         use crate::app::interact::{ClipAction, PasteTo, Source};
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
-        // The picture and the Sky pane alike.
+        // The Fog tool's keys go by what is under them but for its own.
+        let context = if context == Context::Fog { Context::Viewport } else { context };
+        // The picture and the Fog pane alike.
         if matches!(context, Context::Scene | Context::Viewport)
+            && let Some(fog) = app.fog_key(command, || interact::system_text(ui))
+        {
+            return Some(Action::Fog(fog));
+        }
+        // The picture and the Sky pane alike.
+        if matches!(context, Context::Scene | Context::Viewport | Context::Skybox)
             && let Some(sky) = app.sky_key(command, || interact::system_text(ui))
         {
             return Some(Action::Sky(sky));
@@ -976,11 +988,11 @@ impl Studio {
         {
             app.release_world_tool(ui.time());
         }
-        let context = self.key_context(app);
+        let context = self.key_context(app, ui.frame_count());
         interact::set_context(context);
         // The Edit menu's placement edits read this too
         // (`App::placement_edit_refusal`).
-        app.frame.placement_keys = matches!(context, Context::Viewport | Context::Outliner);
+        app.frame.placement_keys = context.within(Context::Viewport) || context == Context::Outliner;
         // A grab, rotate or scale has every key until it is kept or
         // cancelled (`viewport::modal`).
         if self.viewport.modal_active() {
@@ -1019,7 +1031,7 @@ impl Studio {
                 && !self.popup_was_open
                 && !ui.io().want_text_input()
                 && !self.console.keyboard_active()
-                && context != Context::Viewport
+                && !context.within(Context::Viewport)
                 && !(self.over_level && app.front_page() == crate::app::shell::Page::World)
                 && self.shell.step_out()
             {
@@ -1229,18 +1241,12 @@ impl Studio {
                 // with them.
                 C::Take(_) | C::Along(_) | C::LocalAxes | C::Frame | C::FrameAll if self.viewport.looking() => {}
                 C::Take(_) if app.front_page() != crate::app::shell::Page::World => {}
-                C::Take(tool) => app.press_world_tool(tool, ui.time()),
+                C::Take(tool) => arrange::key(ui, app, &mut self.viewport, tool, ui.time()),
                 C::Along(_) if app.front_page() != crate::app::shell::Page::World => {}
                 // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
                 C::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 C::Along(axis) => {
-                    let kind = match app.world_tool() {
-                        WorldTool::Move => Some(ModalKind::Grab),
-                        WorldTool::Rotate => Some(ModalKind::Rotate),
-                        WorldTool::Scale => Some(ModalKind::Scale),
-                        _ => None,
-                    };
-                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                    match arrange::run_of(app.world_tool()).filter(|_| app.session.selected_transform().is_some()) {
                         Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(ModalAxis::ALL[usize::from(axis)])),
                         None if axis == 2 => actions.push(app.other_light()),
                         None => {}
@@ -1322,7 +1328,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture
+                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fog
             )
             && self.viewport.hovered()
         {
@@ -1424,11 +1430,11 @@ impl Studio {
             ),
             None => (Some("Select a placement"), Some("Select a placement")),
         };
-        if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
+        if tips::told_key(ui, controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it", Bound::Shell(shortcuts::Command::Duplicate)) {
             actions.push(Action::Duplicate);
         }
         ui.same_line();
-        if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
+        if tips::told_key(ui, controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map", Bound::Shell(shortcuts::Command::Delete)) {
             actions.push(Action::Delete);
         }
         if many {
@@ -1437,7 +1443,7 @@ impl Studio {
         }
         ui.separator();
         areas::picker(ui, app, "outliner", actions);
-        controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
+        tips::told(ui, controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty), "Lists the kinds of placement that this map has none of");
         theme::panel_body(ui, "##outliner-body", || self.placement_tree(ui, app, actions, false));
     }
 
@@ -1919,7 +1925,7 @@ impl Studio {
                     if has_run {
                         controls::strip_rule(ui);
                     }
-                    if controls::picker(ui, "Find placements", "find-placements")
+                    if tips::told_key(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one", Bound::Shell(shortcuts::Command::Find))
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
                         crate::ui::controls::open_popup_below(ui, "viewport-placements");
@@ -2102,22 +2108,22 @@ impl Studio {
             let enter = controls::enter_pressed(ui);
             let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package);
             let answer = controls::action_group(ui, |row| {
-                let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
-                let discard = row.button("Discard", Danger);
+                let cancel = tips::told(row.ui(), row.button("Cancel", Ghost), "Goes back to your work. Nothing is saved or lost") || ui.is_key_pressed(Key::Escape);
+                let discard = tips::told(row.ui(), row.button("Discard", Danger), "Carries on without these changes, which are lost");
                 let save = match tool {
                     Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_)) => {
-                        (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save)
+                        (tips::told(row.ui(), row.button(&format!("{} Save", icon::SAVE), Primary), "Saves the changes, then carries on") || enter).then_some(Answer::Save)
                     }
                     Surface::Scene => {
-                        if row.button(&format!("{} Export map...", icon::SAVE), Primary) || enter {
+                        if tips::told(row.ui(), row.button(&format!("{} Export map...", icon::SAVE), Primary), "Writes the whole map to a file you pick, then carries on") || enter {
                             self.save_path_dialog(app).map(Answer::SaveAs)
                         } else {
                             None
                         }
                     }
-                    Surface::Playlists => (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save),
+                    Surface::Playlists => (tips::told(row.ui(), row.button(&format!("{} Save", icon::SAVE), Primary), "Saves the changes, then carries on") || enter).then_some(Answer::Save),
                     Surface::Hud => {
-                        if row.button(&format!("{} Save as...", icon::SAVE), Primary) || enter {
+                        if tips::told(row.ui(), row.button(&format!("{} Save as...", icon::SAVE), Primary), "Writes the HUD to a file you pick, then carries on") || enter {
                             hud::save_dialog(self.dialogs, app).map(Answer::SaveAs)
                         } else {
                             None
@@ -2138,81 +2144,7 @@ impl Studio {
             }
         }
 
-        // The package picker (the bar's New package...): a local package, or a new one.
-        if app.edits.picker.is_some() && !ui.is_popup_open(EDIT_TARGET) {
-            ui.open_popup(EDIT_TARGET);
-        }
-        if let Some(_m) = controls::auto_dialog(ui, EDIT_TARGET, None) {
-            match app.edits.picker.take() {
-                None => ui.close_current_popup(),
-                Some(mut picker) => {
-                    let width = controls::dialog_width(ui, 400.0);
-                    let mut answer = None;
-                    let packages = app.local_packages();
-                    if !packages.is_empty() {
-                        theme::section(ui, "Use a local package");
-                        for (id, name) in packages {
-                            if package_row(ui, "edit-target", &id, &name, width) {
-                                answer = Some(EditChoice::Existing(id));
-                            }
-                        }
-                    }
-                    theme::section(ui, "Create a package");
-                    // The name takes the keyboard as the picker opens, and
-                    // again (selected) after a Create that failed.
-                    if std::mem::take(&mut picker.focus) {
-                        ui.set_keyboard_focus_here();
-                    }
-                    ui.set_next_item_width(width);
-                    let before = picker.new_name.clone();
-                    let enter = ui
-                        .input_text("##new-package-name", &mut picker.new_name)
-                        .hint("New package name")
-                        .enter_returns_true(true)
-                        .build();
-                    if picker.new_name != before {
-                        picker.error = None;
-                    }
-                    // The id the name makes, checked before anything closes:
-                    // a taken one offers that package or a free id.
-                    let check = crate::app::edit_target::new_package(&picker.new_name, &app.known_packages());
-                    let off = check.refusal();
-                    if let Some(why) = &picker.error {
-                        controls::note(ui, why, Some(theme::ERROR));
-                    } else if let crate::app::edit_target::NewPackage::Free(id) = &check {
-                        controls::note(ui, &format!("Package ID {id}. Edits go to it once it is made."), None);
-                    } else if let crate::app::edit_target::NewPackage::Taken { id, name, local, free } = &check {
-                        controls::note(ui, &format!("Package ID {id} already exists"), Some(theme::ERROR));
-                        controls::action_group(ui, |row| {
-                            if *local && row.ghost(&format!("Use existing {name}"), "edit-target-existing") {
-                                answer = Some(EditChoice::Existing(id.clone()));
-                            }
-                            if row.ghost(&format!("Create as {free}"), "edit-target-free") {
-                                answer = Some(EditChoice::NewAs(picker.new_name.clone(), free.clone()));
-                            }
-                        });
-                    }
-                    controls::action_group(ui, |row| {
-                        if row.ghost("Cancel", "edit-target-cancel") || ui.is_key_pressed(Key::Escape) {
-                            answer = Some(EditChoice::Cancel);
-                        }
-                        if row.primary_action_off("Create and use package", "edit-target-new", off.as_deref())
-                            || (enter && off.is_none())
-                        {
-                            answer = Some(EditChoice::New(picker.new_name.clone()));
-                        }
-                    });
-                    // The picker stays until the choice is made: a Create
-                    // that fails reopens nothing and keeps the name
-                    // (`App::choose_edit_target`).
-                    if let Some(choice) = answer {
-                        actions.push(Action::ChooseEditTarget(choice));
-                    }
-                    app.edits.picker = Some(picker);
-                }
-            }
-        }
-
+        package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions);
         bring::dialog(ui, app);
@@ -2267,7 +2199,7 @@ impl Studio {
     }
 }
 
-/// Both package pickers use the whole row as the target. Show the
+/// The package list uses the whole row as the target. Show the
 /// directory only when it adds information to the display name.
 fn package_row(ui: &Ui, prefix: &str, id: &str, name: &str, width: f32) -> bool {
     let title = if name.is_empty() { id } else { name };
@@ -2386,9 +2318,12 @@ fn volume_menu(ui: &Ui, session: &scenario_edit::Session, actions: &mut Vec<Acti
 fn placement_filter(ui: &Ui, app: &mut App) {
     ui.set_next_item_width(-1.0);
     interact::find_here(ui, interact::Panel::Outliner);
-    ui.input_text("##outliner-filter", &mut app.filter)
-        .hint(format!("{} Filter placements", icon::SEARCH))
-        .build();
+    tips::told_key(
+        ui,
+        ui.input_text("##outliner-filter", &mut app.filter).hint(format!("{} Filter placements", icon::SEARCH)).build(),
+        "Filter: shows only the placements whose name or tag has these words",
+        Bound::Shell(shortcuts::Command::Find),
+    );
 }
 
 /// The tree of a Halo 1 map shown read-only: its placements by kind.

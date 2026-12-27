@@ -11,6 +11,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::{Kind, record};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, Face, Paint, Press, ValueBar};
+use crate::ui::kit::tips;
 
 /// The one way forward in an empty preview. Keep the command's usual ID
 /// and refusal so keyboard navigation and the UI probe see the same action.
@@ -216,7 +217,7 @@ fn hint(ui: &Ui, active: bool, text: &str) {
     if active {
         ui.tooltip_text(text);
     } else {
-        ui.set_item_tooltip(text);
+        tips::says(ui, text);
     }
 }
 
@@ -239,7 +240,7 @@ fn exact(ui: &Ui, id: &str, v: &mut f32, lo: f32, hi: f32) -> bool {
     let mut x = *v;
     let mut changed = false;
     ui.set_next_item_width(96.0);
-    if ui.input_float("##exact", &mut x) && x.is_finite() {
+    if tips::told(ui, ui.input_float("##exact", &mut x), format!("Exact value: type it, from {lo} to {hi}")) && x.is_finite() {
         let x = x.clamp(lo, hi);
         if x != *v {
             *v = x;
@@ -273,7 +274,7 @@ pub fn icon_tool(ui: &Ui, item: &ToolItem) -> bool {
         return false;
     }
     if !item.tip.is_empty() {
-        ui.set_item_tooltip(&item.tip);
+        tips::says(ui, &item.tip);
     }
     clicked
 }
@@ -298,7 +299,7 @@ pub fn rail_tool(ui: &Ui, item: &ToolItem) -> bool {
         return false;
     }
     if !item.tip.is_empty() {
-        ui.set_item_tooltip(&item.tip);
+        tips::says(ui, &item.tip);
     }
     clicked
 }
@@ -392,7 +393,7 @@ pub fn icon_modes(ui: &Ui, items: &[ToolItem]) -> Option<usize> {
         theme::nav_ring(ui);
         record(Kind::Tool, &label);
         if !item.tip.is_empty() {
-            ui.set_item_tooltip(&item.tip);
+            tips::says(ui, &item.tip);
         }
         if clicked && !on {
             picked = Some(i);
@@ -437,7 +438,7 @@ pub fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usize) -> O
         theme::nav_ring(ui);
         record(Kind::Tool, &label);
         if !on {
-            ui.set_item_tooltip(name);
+            tips::says(ui, name);
         }
         if clicked && !on {
             picked = Some(i);
@@ -485,7 +486,7 @@ fn whole(x: f32, lo: u32, hi: u32) -> u32 {
 /// picker, and another colour can be let go on it. Whether it changed.
 pub fn swatch(ui: &Ui, id: &str, colour: &mut [f32; 3], tip: &str) -> bool {
     use crate::ui::kit::colour::{ColourField, Kept};
-    use crate::ui::kit::tips::Tip;
+    use tips::Tip;
     let (name, does) = tip.split_once(": ").unwrap_or((tip, ""));
     ColourField::new(id, Tip::new(name, does), 0.0, Kept::Screen).show(ui, colour).changed
 }
@@ -512,7 +513,7 @@ pub fn colour_chip(ui: &Ui, id: &str, colour: [f32; 3], on: bool, tip: &str) -> 
     dl.add_rect([x + 1.0, y + 1.0], [x + h - 1.0, y + h - 1.0], ink(ui, ring)).rounding(theme::CONTROL_R).thickness(thick).build();
     theme::nav_ring(ui);
     if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
+        tips::says(ui, tip);
     }
     clicked
 }
@@ -557,6 +558,7 @@ pub fn dial(ui: &Ui, id: &str, v: &mut f32, d: Dial<'_>) -> bool {
     let caption_h = if d.label.is_empty() { 0.0 } else { theme::CAPTION_SIZE + 4.0 };
     let w = DIAL.max(label_w);
     let (_, hovered, _) = theme::press_box(ui, &format!("{}###{id}", d.label), [w, DIAL + caption_h]);
+    tips::range(&theme::hint_number(d.lo, d.decimals, ""), &theme::hint_number(d.hi, d.decimals, d.unit));
     let active = ui.is_item_active();
     let [x, y] = ui.item_rect_min();
     let c = [x + w * 0.5, y + DIAL * 0.5];
@@ -807,7 +809,7 @@ pub(crate) fn thumbnail_grid(
         theme::card_nav_ring(ui);
         record(Kind::Tool, &label);
         if !tile.tip.is_empty() {
-            ui.set_item_tooltip(&tile.tip);
+            tips::says(ui, &tile.tip);
         }
         if clicked {
             picked = Some(i);

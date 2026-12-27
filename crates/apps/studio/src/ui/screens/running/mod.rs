@@ -1,0 +1,520 @@
+//! Game > Inspect > Session, Rendering and Objects
+//! (docs/apps/studio/design/running-game.md): the running game as it says
+//! it is, never the open scenario. One screen and one tab. The page says
+//! what is in front: the objects alive in it ([`objects`]), the passes of
+//! its picture ([`passes`]), or its session beside them ([`side`]).
+//!
+//! What it shows is the app's (`play::engine::live`), which `engine.live`
+//! reads and sets too. A part is read once a second while it is drawn.
+
+mod objects;
+mod passes;
+mod side;
+#[cfg(test)]
+mod tests;
+
+use std::time::{Duration, Instant};
+
+use dear_imgui_rs::{Key, Ui};
+
+use super::model::free;
+use crate::app::panel_state::{Fix, Panel, State as Standing};
+use crate::app::shell::{LinkPage, Page};
+use crate::app::{Action, App};
+use crate::play::engine::live::{EVERY, PAGE, State, Which};
+use crate::ui::interact;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::{search, seeking};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{bar, tabs};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+const SESSION: &str = "session";
+const PROPERTIES: &str = "properties";
+const MEMORY: &str = "memory";
+const TIMING: &str = "timing";
+const BELOW_H: f32 = 320.0;
+const FIND: &str = "Find objects";
+const FIND_W: f32 = 220.0;
+/// How long a game may take to answer before the page says it does not.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+const VIEWS: [(&str, &str); 2] = [
+    ("Objects", "What is alive in the game, and what it holds of one of them (1)"),
+    ("Rendering", "The passes of the game's picture, each to leave out or draw alone (2)"),
+];
+
+const HOLD: &str = "Stops reading the game once a second and keeps what is shown. An object, a search or a page asked for is still read once";
+const GO: &str = "Shows it in the World, where the game has it";
+const TAG: &str = "Opens the tag it was made from";
+const OFF: &str = "Leaves the pass out of the game's picture. Press again to draw it";
+const SOLO: &str = "Draws the pass alone. Press again to draw them all";
+const RESET: &str = "Draws every pass again";
+
+/// A key of the screen and what it does. Its tools and its tooltips name
+/// the same ones.
+const KEYS: [(Key, Does); 14] = [
+    (Key::Key1, Does::View(LinkPage::Objects)),
+    (Key::Key2, Does::View(LinkPage::Rendering)),
+    (Key::Key3, Does::View(LinkPage::Session)),
+    (Key::H, Does::Hold),
+    (Key::F, Does::Find),
+    (Key::Comma, Does::Turn { back: true }),
+    (Key::Period, Does::Turn { back: false }),
+    (Key::J, Does::Go { tag: false }),
+    (Key::T, Does::Go { tag: true }),
+    (Key::C, Does::Copy),
+    (Key::O, Does::Set("off")),
+    (Key::S, Does::Set("solo")),
+    (Key::R, Does::Reset),
+    (Key::Escape, Does::Leave),
+];
+
+/// Something the screen does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Does {
+    View(LinkPage),
+    Hold,
+    Find,
+    /// Another page of the objects.
+    Turn {
+        back: bool,
+    },
+    /// To the object that is picked, or its tag.
+    Go {
+        tag: bool,
+    },
+    /// The name of what is picked.
+    Copy,
+    /// The pass that is picked: `off` or `solo`, and off again.
+    Set(&'static str),
+    Reset,
+    Leave,
+}
+
+/// Why there is nothing to show, and the one way on.
+#[derive(Clone, Debug, PartialEq)]
+struct Instead {
+    icon: Icon,
+    words: String,
+    hint: String,
+    act: Option<Fix>,
+}
+
+impl Instead {
+    fn new(icon: Icon, words: impl Into<String>, hint: impl Into<String>, act: Option<Fix>) -> Self {
+        Self { icon, words: words.into(), hint: hint.into(), act }
+    }
+}
+
+/// What gets a game: one on the open level, else one that runs already.
+fn way(app: &App) -> Fix {
+    if app.session.is_open() { Fix::StartGame } else { Fix::PairGame }
+}
+
+/// What to say in place of `which`'s part of the game, while there is none
+/// of it.
+fn instead(app: &App, which: Which, now: Instant) -> Option<Instead> {
+    let live = &app.pairing.engine_live;
+    if live.session_key().is_none() {
+        return Some(match app.panel_state(Panel::Game) {
+            Standing::Loading(l) => Instead::new(Icon::Clock, l.step, "This page fills as soon as it answers", None),
+            Standing::Error(f) => Instead::new(Icon::Warning, f.what, f.why, Some(way(app))),
+            Standing::Ready => {
+                Instead::new(Icon::Clock, "The game has just been found", "Its first answer is on its way", None)
+            }
+            _ if app.session.is_open() => Instead::new(
+                Icon::Controller,
+                "No game is running",
+                "Start one on this level to see what it holds",
+                Some(Fix::StartGame),
+            ),
+            _ => Instead::new(
+                Icon::Controller,
+                "No game is running",
+                "Open a level to start one on it, or choose one that is running already",
+                Some(Fix::PairGame),
+            ),
+        });
+    }
+    match live.state(which) {
+        State::Offline | State::Ready => None,
+        State::Failed => {
+            let why = live.gate(which).failed.clone().unwrap_or_default();
+            Some(Instead::new(
+                Icon::Warning,
+                "The game does not answer",
+                format!("Asked again every second. {why}"),
+                Some(Fix::PairGame),
+            ))
+        }
+        State::Waiting => Some(match live.waited(which, now).filter(|t| *t >= PATIENCE) {
+            Some(t) => {
+                let words = format!("The game has not answered for {} s", t.as_secs());
+                Instead::new(Icon::Warning, words, "It may be loading a level, or have stopped", Some(Fix::PairGame))
+            }
+            None => Instead::new(Icon::Clock, "Waiting for the game to answer", "It was asked a moment ago", None),
+        }),
+    }
+}
+
+/// Says it over the whole of `room`, or in a pane, which leaves the way on
+/// to the document. The way on when it was pressed.
+fn say(ui: &Ui, id: &str, it: &Instead, buttons: bool, room: [f32; 2]) -> Option<Fix> {
+    let act = it.act.filter(|_| buttons).map(|fix| match fix {
+        Fix::StartGame => ("Start the game", "Starts a game on the open level, with your edits in it"),
+        _ => ("Choose a game", "Lists the games running on this Mac, and pairs one on another"),
+    });
+    let hint = if buttons { it.hint.as_str() } else { "" };
+    feedback::empty(ui, id, it.icon, &it.words, hint, act, room).then_some(it.act).flatten()
+}
+
+/// How old a read is, once it is older than the ones that follow it.
+fn old(at: Instant, now: Instant) -> Option<String> {
+    let age = now.saturating_duration_since(at);
+    (age > EVERY * 3).then(|| format!("Read {} s ago", age.as_secs()))
+}
+
+/// What the last read of `which` did not give, over what it did.
+fn lacks(app: &App, which: Which) -> Vec<(Level, String)> {
+    let gate = app.pairing.engine_live.gate(which);
+    let mut out: Vec<_> = gate.failures.iter().map(|why| (Level::Warning, why.clone())).collect();
+    if !gate.absent.is_empty() {
+        out.push((Level::Info, format!("This game does not offer {}", gate.absent.join(", "))));
+    }
+    out
+}
+
+/// Messages at the top of `room`. The room left under them.
+fn messages(ui: &Ui, said: &[(Level, String)], room: [f32; 2]) -> [f32; 2] {
+    let [x, y] = ui.cursor_screen_pos();
+    let mut high = 0.0;
+    for (level, words) in said {
+        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON + high]);
+        feedback::message(ui, *level, words, (room[0] - 2.0 * space::EDGE).max(1.0));
+        high += size::ROW;
+    }
+    if high > 0.0 {
+        high += 2.0 * space::ICON;
+    }
+    ui.set_cursor_screen_pos([x, y + high]);
+    [room[0], (room[1] - high).max(1.0)]
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct Running {
+    objects: objects::Objects,
+    passes: passes::Passes,
+    side: side::Side,
+    /// The page it last drew: one that comes brings its pane.
+    page: Option<Page>,
+    /// The search is to have the keyboard.
+    find: bool,
+}
+
+fn rendering(page: Page) -> bool {
+    page == Page::Link(LinkPage::Rendering)
+}
+
+impl Running {
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, document: bool) {
+        let ui = cx.ui;
+        let io = ui.io();
+        if !cx.focused || !free(ui) || io.key_ctrl() || io.key_super() || io.key_alt() {
+            return;
+        }
+        for (key, does) in KEYS {
+            if ui.is_key_pressed_with_repeat(key, false) {
+                self.run(cx, does);
+            }
+        }
+        let by = isize::from(ui.is_key_pressed(Key::DownArrow)) - isize::from(ui.is_key_pressed(Key::UpArrow));
+        if document && by != 0 {
+            if rendering(cx.page) { self.passes.step(by) } else { self.objects.step(cx.app, by) }
+        }
+    }
+
+    fn run(&mut self, cx: &mut Cx<'_, '_>, does: Does) {
+        let passes = rendering(cx.page);
+        match does {
+            Does::View(page) => {
+                if cx.page != Page::Link(page) {
+                    cx.actions.push(Action::OpenPage(page.key().into()));
+                }
+                if page == LinkPage::Session {
+                    cx.show_pane(SESSION);
+                }
+            }
+            Does::Hold => {
+                let live = &mut cx.app.pairing.engine_live;
+                live.hold = !live.hold;
+            }
+            Does::Set(mode) if passes => self.passes.turn(cx, mode),
+            Does::Reset if passes => passes::reset(cx),
+            Does::Copy if passes => self.passes.copy(cx),
+            Does::Leave if passes => self.passes.picked = None,
+            Does::Set(_) | Does::Reset => {}
+            _ if passes => {}
+            Does::Find => self.find = true,
+            Does::Turn { back } => objects::turn(cx.app, back),
+            Does::Go { tag } => objects::go(cx.app, tag),
+            Does::Copy => objects::copy(cx),
+            Does::Leave => cx.app.pairing.engine_live.select(None),
+        }
+    }
+
+    fn object_tools(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
+        let ui = cx.ui;
+        let mut asked = None;
+        let live = &cx.app.pairing.engine_live;
+        let picked = live.query.selected.is_none().then_some("Pick an object first");
+        let (back, on) = objects::ends(live);
+        let words = format!("Shows the {PAGE} objects before these");
+        if Tool::new("running-before", Icon::Back, "The objects before", &words)
+            .key(Bound::Own(","))
+            .off((!back).then_some("These are the first"))
+            .show(ui)
+        {
+            asked = Some(Does::Turn { back: true });
+        }
+        bar::next(ui);
+        let words = format!("Shows the {PAGE} objects after these");
+        if Tool::new("running-after", Icon::Forward, "The objects after", &words)
+            .key(Bound::Own("."))
+            .off((!on).then_some("These are the last"))
+            .show(ui)
+        {
+            asked = Some(Does::Turn { back: false });
+        }
+        bar::gap(ui);
+        if Tool::new("running-go", Icon::Target, "Go to it", GO).key(Bound::Own("J")).off(picked).show(ui) {
+            asked = Some(Does::Go { tag: false });
+        }
+        bar::next(ui);
+        if Tool::new("running-tag", Icon::Crate, "Open its tag", TAG).key(Bound::Own("T")).off(picked).show(ui) {
+            asked = Some(Does::Go { tag: true });
+        }
+        asked
+    }
+
+    fn pass_tools(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
+        let ui = cx.ui;
+        let mut asked = None;
+        let row = self.passes.row();
+        let off = row.map_or(Some("Pick a pass first"), passes::fixed);
+        let is = |mode: &str| row.is_some_and(|r| r.requested == mode);
+        if Tool::new("running-off", Icon::Remove, "Leave it out", OFF)
+            .key(Bound::Own("O"))
+            .switch(is("off"))
+            .off(off)
+            .show(ui)
+        {
+            asked = Some(Does::Set("off"));
+        }
+        bar::next(ui);
+        if Tool::new("running-solo", Icon::Show, "Draw it alone", SOLO)
+            .key(Bound::Own("S"))
+            .switch(is("solo"))
+            .off(off)
+            .show(ui)
+        {
+            asked = Some(Does::Set("solo"));
+        }
+        bar::gap(ui);
+        let none = (self.passes.turned() == 0).then_some("Every pass is drawn");
+        if Tool::new("running-reset", Icon::Undo, "Draw them all", RESET).key(Bound::Own("R")).off(none).show(ui) {
+            asked = Some(Does::Reset);
+        }
+        asked
+    }
+}
+
+impl Screen for Running {
+    fn id(&self) -> &'static str {
+        "running"
+    }
+
+    fn shows(&self, _app: &App, page: Page) -> bool {
+        matches!(page, Page::Link(link) if link.of_the_game())
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let memory = Pane::new(MEMORY, "Memory", Icon::Layers, Place::Below).size(BELOW_H);
+        let timing = Pane::new(TIMING, "Timing", Icon::Clock, Place::Below).size(BELOW_H);
+        let below = if rendering(app.front_page()) { [timing, memory] } else { [memory, timing] };
+        let mut panes = vec![
+            Pane::new(SESSION, "Session", Icon::Info, Place::Left).key(Bound::Own("3")),
+            Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right),
+        ];
+        panes.extend(below);
+        panes
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place {
+            Place::Left => Some(SESSION),
+            Place::Right => Some(PROPERTIES),
+            _ => None,
+        }
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        self.keys(cx, false);
+        let asked = match id {
+            SESSION => self.side.session(cx),
+            MEMORY => self.side.memory(cx),
+            TIMING => passes::timing(cx),
+            _ if rendering(cx.page) => self.passes.properties(cx),
+            _ => self.side.object(cx),
+        };
+        if let Some(does) = asked {
+            self.run(cx, does);
+        }
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let passes = rendering(cx.page);
+        let mut asked = None;
+        bar::tools(ui, "running-more", cx.room[0], if passes { 0.0 } else { FIND_W }, |end, _| match end {
+            bar::End::Left => {
+                if let Some(n) = tabs::switch(ui, "running-view", &VIEWS, usize::from(passes)) {
+                    asked = Some(Does::View([LinkPage::Objects, LinkPage::Rendering][n]));
+                }
+                bar::gap(ui);
+                let hold = cx.app.pairing.engine_live.hold;
+                if !passes {
+                    let icon = if hold { Icon::Play } else { Icon::Pause };
+                    if Tool::new("running-hold", icon, "Hold", HOLD).key(Bound::Own("H")).switch(hold).show(ui) {
+                        asked = Some(Does::Hold);
+                    }
+                    bar::next(ui);
+                }
+                let hit = if passes { self.pass_tools(cx) } else { self.object_tools(cx) };
+                asked = hit.or(asked.take());
+            }
+            bar::End::Right if passes => {}
+            bar::End::Right => bar::centred(ui, size::SEARCH, || {
+                let live = &mut cx.app.pairing.engine_live;
+                let mut words = live.filter.clone();
+                let tip = Tip::new(
+                    FIND,
+                    "By kind (weapon, vehicle) or by letters of the tag's name. The game looks through them all",
+                )
+                .key(Bound::Own("F"));
+                let mut changed = false;
+                let mut draw = || changed = search(ui, "running-find", tip, FIND, &mut words, FIND_W);
+                if std::mem::take(&mut self.find) {
+                    seeking(draw);
+                } else {
+                    draw();
+                }
+                if changed {
+                    live.set_filter(&words);
+                }
+            }),
+        });
+        if let Some(does) = asked {
+            self.run(cx, does);
+        }
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        interact::panel(ui, interact::Panel::Page);
+        if self.page != Some(cx.page) {
+            self.page = Some(cx.page);
+            if cx.page == Page::Link(LinkPage::Session) {
+                cx.show_pane(SESSION);
+            }
+        }
+        let passes = rendering(cx.page);
+        let which = if passes { Which::Rendering } else { Which::Objects };
+        cx.app.pairing.engine_live.want(which);
+        self.keys(cx, true);
+        // The passes come by the link, which has its own say.
+        let it = instead(cx.app, which, Instant::now())
+            .filter(|_| !passes || cx.app.pairing.engine_live.session_key().is_none());
+        if let Some(it) = it {
+            if passes {
+                self.passes.forget();
+            }
+            if let Some(fix) = say(ui, "running-none", &it, true, cx.room) {
+                cx.studio.run_fix(ui, fix, cx.actions);
+            }
+            return;
+        }
+        let asked = if passes { self.passes.draw(cx) } else { self.objects.draw(cx) };
+        if let Some(does) = asked {
+            self.run(cx, does);
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let live = &app.pairing.engine_live;
+        if live.session_key().is_none() {
+            return Status {
+                hint: "Nothing here is of the open level: it is what a running game says of itself.".into(),
+                cells: Vec::new(),
+            };
+        }
+        let passes = rendering(app.front_page());
+        let gate = live.gate(if passes { Which::Rendering } else { Which::Objects });
+        let mut cells = Vec::new();
+        if !passes && let Some(words) = objects::shown(live) {
+            cells.push(Cell { id: "shown", words, does: "The objects listed, of those the game found", acts: false });
+        }
+        if passes && self.passes.turned() > 0 {
+            let words = format!(
+                "{} not as the game draws it",
+                crate::app::frame::plural(self.passes.turned(), "pass", "passes")
+            );
+            cells.push(Cell {
+                id: "turned",
+                words,
+                does: "Passes left out or drawn alone. Press to draw them all",
+                acts: true,
+            });
+        }
+        if live.hold && !passes {
+            cells.push(Cell {
+                id: "held",
+                words: "Held".into(),
+                does: "The game is not read once a second. Press to go on",
+                acts: true,
+            });
+        } else if let Some(at) = gate.answered {
+            let words = old(at, Instant::now()).unwrap_or_else(|| "Live".into());
+            cells.push(Cell {
+                id: "age",
+                words,
+                does: "Whether the game still answers. It is read once a second",
+                acts: false,
+            });
+        }
+        let hint = match (passes, live.query.selected.is_some(), self.passes.picked.is_some()) {
+            (false, false, _) => {
+                "Press an object to see what the game holds of it. F finds, comma and full stop turn the page."
+            }
+            (false, true, _) => "J goes to it in the World, T opens its tag, Esc lets it go.",
+            (true, _, false) => "Press a pass to leave it out or draw it alone. R draws them all again.",
+            (true, _, true) => "O leaves it out, S draws it alone, Esc lets it go.",
+        };
+        Status { hint: hint.into(), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            "held" => self.run(cx, Does::Hold),
+            "turned" => passes::reset(cx),
+            _ => {}
+        }
+    }
+}

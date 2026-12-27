@@ -574,6 +574,12 @@ impl App {
         self.standing.undone.last().map(|s| s.serial).filter(|serial| *serial > floor)
     }
 
+    /// The number and the label of each of those steps, the next one first.
+    pub(super) fn structures_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        let stack = if undo { &self.standing.steps } else { &self.standing.undone };
+        stack.iter().rev().map(|s| (s.serial, s.label.as_str()))
+    }
+
     /// Takes that step, and gives its label.
     pub(super) fn structures_step(&mut self, undo: bool) -> Option<String> {
         let s = &mut self.standing;

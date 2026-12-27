@@ -25,12 +25,23 @@ use crate::app::mixes::MixAction;
 use crate::app::{Action, App};
 use crate::theme::{self, ValueBar, icon};
 use crate::ui::controls::{self, Mark, ToolItem};
+use crate::ui::kit::tips;
 
 /// The map shown and the tag.
 type Key = (Option<String>, TagId);
 
 /// The rate the window times pieces at (a play mixes at the output's).
 const READ_RATE: u32 = 48_000;
+/// What each of `music::PIECES` is played for.
+const PIECE_DOES: [&str; 7] = [
+    "Plays once as the music starts",
+    "Plays over and over until the music is told to stop",
+    "Plays once as the music stops",
+    "Plays once as the music turns to its other loop",
+    "The other loop, which a script can turn the music to",
+    "Plays once as the music turns back to its first loop",
+    "Plays once as the music stops from its other loop",
+];
 /// The ruler's height, pixels.
 const RULER_H: f32 = 16.0;
 /// How near the pointer must be to a marker to take it, pixels.
@@ -196,7 +207,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
         Some(Ok(s)) => s.clone(),
         Some(Err(e)) => {
             crate::ui::states::failed(ui, "The looping sound could not be read", e);
-            if controls::action(ui, "Try again", "music-read") {
+            if tips::told(ui, controls::action(ui, "Try again", "music-read"), "Reads the looping sound from the map again") {
                 st.stale();
             }
             return;
@@ -295,7 +306,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
             );
         }
         let name: String = t.name.chars().take(24).collect();
-        ui.set_item_tooltip(format!(
+        tips::says(ui, format!(
             "Track {i} {name}: gain {:+.1} dB, fade in {:.2} s, out {:.2} s, crossfade {:.2} s",
             t.gain_db, t.fade_in, t.fade_out, t.crossfade
         ));
@@ -318,7 +329,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
         }
     }
     ui.set_cursor_screen_pos([cx, y0]);
-    let (_, hovered, held) = theme::press_box(ui, "##music-timeline", [width, height]);
+    let (_, hovered, held) = tips::told(ui, theme::press_box(ui, "##music-timeline", [width, height]), "Timeline: click a piece to pick it, or drag a mark to change when the music turns");
     let mouse = ui.io().mouse_pos();
     if !held {
         st.grab = None;
@@ -436,7 +447,7 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
         let names: Vec<String> = all.iter().map(|t| format!("Track {}", t.index)).collect();
         let shown: Vec<&str> = names.iter().map(String::as_str).collect();
         let at = all.iter().position(|t| t.index == ti).unwrap_or(0);
-        if let Some(n) = controls::segmented(ui, &shown, "music-track-pick", at) {
+        if let Some(n) = controls::segmented_tips(ui, &shown, &["Shows this track's pieces. The game plays a level's tracks together"], "music-track-pick", at) {
             ti = all[n].index;
         }
     }
@@ -450,7 +461,8 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     let mut p = if have.contains(&want) { want } else { have[0] };
     let names: Vec<&str> = have.iter().map(|&q| PIECES[q].name).collect();
     let at = have.iter().position(|&q| q == p).unwrap_or(0);
-    if let Some(n) = controls::segmented(ui, &names, &format!("music-piece-{i}"), at) {
+    let does: Vec<&str> = have.iter().map(|&q| PIECE_DOES[q]).collect();
+    if let Some(n) = controls::segmented_tips(ui, &names, &does, &format!("music-piece-{i}"), at) {
         p = have[n];
     }
     st.pick = Some((i, p));
@@ -511,11 +523,11 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     let mut end = sw.end_ms.map_or(whole, |e| e as f32).min(whole);
     let mut fade = sw.crossfade_ms as f32;
     let mut snap = sw.snap;
-    let mut edit = controls::range_bar(ui, &format!("music-range-{i}-{p}"), &mut start, &mut end, [0.0, whole], 260.0);
+    let mut edit = tips::told(ui, controls::range_bar(ui, &format!("music-range-{i}-{p}"), &mut start, &mut end, [0.0, whole], 260.0), "Range: the part of your file that plays. Drag either end, in milliseconds");
     if music::is_loop_piece(p) {
         ui.same_line();
         let bar = ValueBar { label: "Crossfade", lo: 0.0, hi: 2000.0, decimals: 0, unit: "ms" };
-        edit |= controls::value_bar(ui, &format!("music-fade-{i}-{p}"), &mut fade, 160.0, bar);
+        edit |= tips::told(ui, controls::value_bar(ui, &format!("music-fade-{i}-{p}"), &mut fade, 160.0, bar), "How long the end of the loop fades into its start");
     }
     ui.same_line();
     edit |= controls::icon_toggle(ui, Mark::Font(icon::CROSSHAIR), &format!("music-snap-{i}-{p}"), "Snap the ends to the beat", &mut snap);

@@ -4,19 +4,23 @@
 //! (docs/apps/studio-web/viewport-desk.md, "The picture").
 //!
 //! ```text
-//!  Session ─> native worlds ─> LevelPicture::draw ─┐ colour, depth
-//!          └> grey triangles, collision, nav ──────┴> Viewport ─> TextureId
+//!  App::read_level_art ─> Art ──────┬> LevelPicture::draw ─┐ colour, depth
+//!  App::read_level_objects ─> Lit ───┤                      │
+//!  App::read_level_scenery ─> Scenery┘                      │
+//!  Session ─> grey triangles, collision, nav ───────────────┴> Viewport ─> TextureId
 //! ```
 //!
-//! A session that builds no scenes has no native worlds, and the level is
-//! its grey triangles, in the light of the time of day, with the areas that
-//! have edits as they are ([`super::edited_surface`]). The ground's sheet
+//! Until its art is read the level is its grey triangles. An area that has
+//! edits is left out of either, and drawn in grey as it is
+//! ([`super::edited_surface`]). At an hour of its own the art is drawn in
+//! its plain colours, and the light of the hour is laid over it
+//! (`Viewport::set_based_surface`). The ground's sheet
 //! lies over either ([`super::ground_picture`]), then the sky and the water the
 //! level has of its own, the water placed on it ([`super::water_picture`]) and
 //! its own air, then every mark.
 
-use std::collections::BTreeSet;
-use std::sync::{Arc, LazyLock};
+use std::collections::{BTreeSet, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
@@ -24,18 +28,26 @@ use ground_edit::sheet::BlockId;
 use level_packs::water_authored::Placed;
 use level_picture::air::AirLayer;
 use level_picture::dress::{DressStage, Dressing};
+use level_frame::SharedScene;
+use level_picture::mist::MistLayer;
 use level_picture::{Attached, Level, LevelLook, LevelPicture};
-use scenario_edit::geometry::Camera;
+use level_view::scene::Lit;
+use map::TagId;
+use native_render::world::Owner;
+use scenario_edit::geometry::{Camera, Tri};
 use scenario_edit::layers::{LayerId, Layers};
-use scenario_edit::native_view::render_camera;
-use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear};
-use sky_edit::Veils;
+use native_render::mist::Light;
+use scenario_edit::native_view::{Lighting, NativeLoad, render_camera};
+use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear, lock};
 use timeline::host_clock::Instant;
+
+use crate::app::level_scenery::Scenery;
 
 use super::desk::Desk;
 use super::edited_surface::EditedSurface;
 use super::worn::Worn;
 use super::{Gpu, ground_picture, nav, upload_collision, water_picture};
+use crate::app::level_fog::Haze;
 
 /// Mist drifts from here, whichever level is on show.
 static DRIFTS_SINCE: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -49,14 +61,34 @@ struct Shown {
     layers: Layers,
 }
 
-/// What of the level's own documents lies over it.
+/// The triangles of a level's art, by the part of the structure they are of.
+pub(crate) type Surface = Vec<((TagId, Owner), Vec<Tri>)>;
+
+/// The level's art, to be drawn in place of what there was of it.
+pub(crate) enum Art {
+    /// All of it, by its base maps.
+    Level { loads: Vec<NativeLoad>, surface: Arc<Surface> },
+    /// What of one structure is still by its base maps, and more of it by its
+    /// materials.
+    Dressed(Box<[NativeLoad; 2]>),
+}
+
+/// What of the level's own documents lies over it, and how it is shown.
 pub(crate) struct Land<'a> {
+    /// The level's art, when more of it is read.
+    pub(crate) art: Option<Art>,
+    /// The objects that stand in it, as far as they are read.
+    pub(crate) objects: Option<Arc<Mutex<Lit>>>,
+    /// Its sky, its fog and what lies on it, as far as they are read.
+    pub(crate) scenery: Scenery,
+    /// It is shown in light, not in its plain colours.
+    pub(crate) lit: bool,
     /// The blocks of the ground that changed since they were drawn last.
     pub(crate) dug: &'a BTreeSet<BlockId>,
     /// The sky and the water the level has of its own.
     pub(crate) worn: Worn,
-    /// The air it has of its own.
-    pub(crate) air: Option<Arc<Veils>>,
+    /// The air and the mists it has of its own.
+    pub(crate) air: Haze,
     /// The light of the hour it stands at; `None` for the editor's own.
     pub(crate) day: Option<DayLight>,
 }
@@ -68,6 +100,12 @@ struct Open {
     vp: Viewport,
     picture: LevelPicture,
     shown: Option<Shown>,
+    /// What of the level its art draws; `None` until there is some.
+    surface: Option<Arc<Surface>>,
+    /// The parts of it that are drawn as they are edited instead.
+    gone: HashSet<(TagId, Owner)>,
+    /// The rest is uploaded for the light of the hour.
+    lit_surface: bool,
     /// The areas of the level that have edits.
     edited: EditedSurface,
     /// How many cells a square of the ground is across, once it is uploaded.
@@ -76,6 +114,9 @@ struct Open {
     own: DressStage,
     /// Its own air, over all of it.
     air: AirLayer,
+    /// Then its mists, as the renderer has them.
+    mists: level_mist::LevelMists,
+    mist: MistLayer,
     /// The water that is placed, and what it is drawn from.
     placed: (Vec<Placed>, Arc<Dressing>),
     ponds: DressStage,
@@ -110,10 +151,17 @@ impl EditPicture {
             self.open = Some(Open::read(gpu, desk, key));
         }
         let open = self.open.as_mut()?;
+        if let Some(art) = &land.art {
+            open.take_art(gpu, art);
+        }
         open.follow(gpu, desk);
         open.follow_edits(gpu, desk);
         open.follow_ground(gpu, desk, land.dug);
-        open.vp.set_day(land.day);
+        let day = land.day.filter(|_| land.lit);
+        open.vp.set_day(day);
+        if day.is_some() {
+            open.lay_light(gpu);
+        }
         let resized = open.draw(gpu, desk, land, camera, size, &mut self.gaps);
         let view = open.vp.ui_view()?;
         let id = match self.texture {
@@ -163,10 +211,15 @@ impl Open {
             vp,
             picture: LevelPicture::default(),
             shown: None,
+            surface: None,
+            gone: HashSet::new(),
+            lit_surface: false,
             edited: EditedSurface::default(),
             ground: None,
             own: DressStage::default(),
             air: AirLayer::default(),
+            mists: Default::default(),
+            mist: MistLayer::default(),
             placed: Default::default(),
             ponds: DressStage::default(),
         }
@@ -189,18 +242,56 @@ impl Open {
         self.shown = Some(now);
     }
 
-    /// Uploads the level's own surface as it is edited. The native art has a
-    /// scene of its own, which this does not change.
+    /// Draws `art` in place of the level's grey triangles, or of the art there
+    /// was.
+    fn take_art(&mut self, gpu: &Gpu<'_>, art: &Art) {
+        match art {
+            Art::Level { loads, surface } => {
+                // What was there goes first: two do not fit beside each other.
+                self.vp.set_native(gpu.device, gpu.queue, &[]);
+                self.vp.set_native(gpu.device, gpu.queue, loads);
+                self.vp.set_world(gpu.device, &[]);
+                self.surface = Some(Arc::clone(surface));
+                self.lit_surface = false;
+            }
+            Art::Dressed(loads) => {
+                let [rest, dressed] = &**loads;
+                self.vp.dress_native(gpu.device, gpu.queue, rest, dressed);
+            }
+        }
+        // A new world draws all of itself.
+        self.gone.clear();
+    }
+
+    /// Uploads what the light of the hour falls on, once.
+    fn lay_light(&mut self, gpu: &Gpu<'_>) {
+        let Some(surface) = self.surface.as_ref().filter(|_| !self.lit_surface) else { return };
+        let there = surface.iter().filter(|(part, _)| !self.gone.contains(part));
+        let tris: Vec<Tri> = there.flat_map(|(_, tris)| tris.iter().copied()).collect();
+        self.vp.set_based_surface(gpu.device, &tris);
+        self.lit_surface = true;
+    }
+
+    /// Uploads the level's own surface as it is edited. A session that builds
+    /// scenes has one of its own, which this does not change.
     fn follow_edits(&mut self, gpu: &Gpu<'_>, desk: &Desk<'_>) {
         if desk.session.scene().is_some() {
             return;
         }
         let new = self.edited.follow(&desk.modeling.session, desk.session.world().0);
-        if let Some(level) = new.level {
+        if let Some(level) = new.level.filter(|_| self.surface.is_none()) {
             self.vp.set_world(gpu.device, &level);
         }
         if let Some(edited) = new.edited {
             self.vp.set_edited(gpu.device, &edited);
+        }
+        if self.surface.is_some() {
+            let gone = self.edited.sections(&desk.modeling.session);
+            if gone != self.gone {
+                self.vp.leave_native_sections(gpu.queue, &gone);
+                self.gone = gone;
+                self.lit_surface = false;
+            }
         }
     }
 
@@ -235,14 +326,18 @@ impl Open {
         if let Some(own) = own {
             self.own.wear(own, desk.layers.visible(LayerId::Sky));
         }
-        let own_air = land.air.as_ref().is_some_and(|air| !air.air_is_drawn);
-        let air = land.air.as_ref().filter(|_| fog);
+        let own_air = land.air.veils.as_ref().is_some_and(|air| !air.air_is_drawn);
+        let air = land.air.veils.as_ref().filter(|_| fog);
+        let seconds = DRIFTS_SINCE.elapsed().as_secs_f32();
         if let Some(air) = air {
-            self.air.wear(air, DRIFTS_SINCE.elapsed().as_secs_f32());
-            if air.moves() {
-                crate::perf::keep_drawing("mist that drifts");
-            }
+            self.air.wear(air, seconds);
         }
+        let mists = land.air.mist.as_ref().filter(|_| fog).map(|m| self.mists.shown(m)).unwrap_or_default();
+        if fog && land.air.moves() {
+            crate::perf::keep_drawing("mist that drifts");
+        }
+        // The light of the hour, and the sky's as the renderer has it.
+        let light = land.day.map_or_else(Light::noted, |d| Light { to_light: d.to_light, light: d.light, ..Light::noted() });
         let placed = desk.water.shown();
         if self.placed.0 != placed {
             let ponds = Dressing { water: water_picture::pools(&placed), ..Dressing::default() };
@@ -251,9 +346,9 @@ impl Open {
         self.ponds.wear(&self.placed.1, false);
         // A view with no perspective has no sky, and what is worn is drawn by
         // the eye alone.
-        let wears = camera.ortho.is_none() && (own.is_some() || air.is_some() || !self.placed.0.is_empty());
+        let wears = camera.ortho.is_none() && (own.is_some() || air.is_some() || !mists.is_empty() || !self.placed.0.is_empty());
         let eye = render_camera(camera, Viewport::target_size(size));
-        let (stage, ponds, veils) = (&mut self.own, &mut self.ponds, &self.air);
+        let (stage, ponds, veils, volumes) = (&mut self.own, &mut self.ponds, &self.air, &mut self.mist);
         let mut lay = |encoder: &mut wgpu::CommandEncoder, colour: &wgpu::TextureView, depth: &wgpu::TextureView| {
             let [width, height] = Viewport::target_size(size);
             let on = Attached {
@@ -273,13 +368,19 @@ impl Open {
             if air.is_some() {
                 veils.lay(&on, encoder, &eye);
             }
+            volumes.lay(&on, encoder, &eye, mists.clone(), &light, seconds);
         };
         let wear: Option<Wear<'_>> = if wears { Some(&mut lay) } else { None };
         let (true, Some(ctx)) = (self.vp.has_native(), gpu.ctx) else {
             return self.vp.render_worn(gpu.device, gpu.queue, camera, size, None, wear);
         };
-        let (worlds, objects) = self.vp.native_shared();
+        let (worlds, models) = self.vp.native_shared();
+        // The light the level came with is in its lightmap: another hour's is
+        // laid over its plain colours.
+        let baked = land.lit && land.day.is_none();
         let look = LevelLook {
+            view: if baked { Lighting::Game } else { Lighting::Flat },
+            dynamic: false,
             world: desk.layers.visible(LayerId::Structure),
             objects: desk.layers.visible(LayerId::Objects),
             // The level's own document has the fog where it has one.
@@ -288,18 +389,55 @@ impl Open {
             transparent: desk.layers.transparent_geometry,
             ..LevelLook::default()
         };
+        let objects = land.objects.as_ref().filter(|_| look.objects);
+        // The layers `level-view` draws in each look, in its order. The sky
+        // that is worn stands in for the level's in every look here.
+        let there = &land.scenery;
+        let worn_sky = own.is_some_and(|own| own.sky.is_some());
+        let decals = there.decals.as_ref().filter(|_| look.world && baked);
+        let plants = there.plants.as_ref().filter(|_| look.world && baked);
+        let sky = there.sky.as_ref().filter(|_| look.sky && !worn_sky && camera.ortho.is_none());
+        let haze = there.fog.as_ref().filter(|_| look.fog && baked);
+        let mut scene: Vec<SharedScene> = Vec::new();
+        scene.extend(decals.map(|decals| Arc::clone(decals) as SharedScene));
+        scene.extend(plants.map(|plants| Arc::clone(plants) as SharedScene));
+        scene.extend(objects.map(|lit| Arc::clone(lit) as SharedScene));
+        scene.extend(sky.map(|sky| Arc::clone(sky) as SharedScene));
+        scene.extend(haze.map(|haze| Arc::clone(haze) as SharedScene));
         let level = Level {
             worlds: &worlds,
-            objects: Some(&objects),
+            objects: objects.is_none().then_some(&models),
             collision: desk.session.collision(),
-            fog: self.vp.atmosphere().view_fog,
+            fog: there.view_fog,
             camera: level_picture::camera(camera, size),
             dressing: None,
             air: None,
-            scene: Vec::new(),
+            mist: None,
+            scene,
         };
         let drawn = self.picture.draw(ctx, level, &look, size);
         *gaps = drawn.gaps;
+        gaps.extend(there.missing.iter().cloned());
+        gaps.extend(decals.map(|decals| lock(decals).gaps()).unwrap_or_default());
+        gaps.extend(haze.map(|haze| lock(haze).gaps()).unwrap_or_default());
+        if let Some(plants) = plants.map(|plants| lock(plants)) {
+            gaps.extend(plants.gaps());
+            if plants.is_compiling() {
+                crate::perf::keep_drawing("the level's plants compile");
+            }
+        }
+        if let Some(sky) = sky.map(|sky| lock(sky)) {
+            gaps.extend(sky.gaps());
+            if sky.is_compiling() {
+                crate::perf::keep_drawing("the level's sky compiles");
+            }
+        }
+        if let Some(lit) = objects.map(|lit| lock(lit)) {
+            gaps.extend(lit.gaps());
+            if lit.is_compiling() {
+                crate::perf::keep_drawing("the level's objects compile");
+            }
+        }
         let (width, height) = drawn.frame.size;
         let base = HostedBase { colour: &drawn.frame.colour, depth: &drawn.frame.depth, size: [width, height] };
         self.vp.render_worn(gpu.device, gpu.queue, camera, size, Some(&base), wear)

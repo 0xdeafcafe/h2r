@@ -9,12 +9,16 @@ use dear_imgui_rs::{Key, Ui};
 use scenario_edit::BlockKind;
 
 use super::controls::{self, MenuItem, MenuRow};
+use super::screens::world::arrange;
 use super::toolbar;
 use crate::app::{Action, App};
 use crate::theme;
+use crate::app::shortcuts::Command;
+use crate::app::world_tool::WorldTool;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::ViewportView;
 use crate::viewport::menus::Ask;
-use crate::viewport::modal::Kind;
+
 use crate::viewport::tools::PLACEABLE;
 
 const ADD: &str = "##viewport-add";
@@ -187,19 +191,20 @@ struct Slot {
     label: &'static str,
     id: &'static str,
     tip: &'static str,
+    key: Bound,
     selected: bool,
 }
 
 /// The pie's slots, clockwise from the top.
 const SLOTS: [Slot; 8] = [
-    Slot { label: "Move", id: "pie-move", tip: "Grab the selection (G)", selected: true },
-    Slot { label: "Rotate", id: "pie-rotate", tip: "Rotate the selection (R)", selected: true },
-    Slot { label: "Scale", id: "pie-scale", tip: "Scale the selection (S)", selected: true },
-    Slot { label: "Duplicate", id: "pie-duplicate", tip: "Duplicate the selection (Cmd+D)", selected: true },
-    Slot { label: "Delete", id: "pie-delete", tip: "Delete the selection (X)", selected: true },
-    Slot { label: "To ground", id: "pie-ground", tip: "Put the selection on the surface below it (End)", selected: true },
-    Slot { label: "Frame", id: "pie-frame", tip: "Bring the camera round to the selection (F)", selected: true },
-    Slot { label: "Add", id: "pie-add", tip: "Add something at the cursor (Shift+A)", selected: false },
+    Slot { label: "Move", id: "pie-move", tip: "Moves the selection with the pointer, until a click", key: Bound::Shell(Command::Take(WorldTool::Move)), selected: true },
+    Slot { label: "Rotate", id: "pie-rotate", tip: "Turns the selection with the pointer, until a click", key: Bound::Shell(Command::Take(WorldTool::Rotate)), selected: true },
+    Slot { label: "Scale", id: "pie-scale", tip: "Sizes the selection with the pointer, until a click", key: Bound::Shell(Command::Take(WorldTool::Scale)), selected: true },
+    Slot { label: "Duplicate", id: "pie-duplicate", tip: "Copies the selection in place", key: Bound::Shell(Command::Duplicate), selected: true },
+    Slot { label: "Delete", id: "pie-delete", tip: "Takes the selection out of the level", key: Bound::Shell(Command::Delete), selected: true },
+    Slot { label: "To ground", id: "pie-ground", tip: "Puts the selection on the surface below it", key: Bound::Shell(Command::SnapToGround), selected: true },
+    Slot { label: "Frame", id: "pie-frame", tip: "Brings the camera round to the selection", key: Bound::Shell(Command::Frame), selected: true },
+    Slot { label: "Add", id: "pie-add", tip: "Lists what can be added at the cursor", key: Bound::Shell(Command::AddMenu), selected: false },
 ];
 
 /// The pie's radius: the ring the slots' centres sit on, along x and y.
@@ -243,16 +248,16 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
         if controls::named_tool(ui, slot.label, slot.id, false) {
             picked = Some(i);
         }
-        ui.set_item_tooltip(slot.tip);
+        tips::says_key(ui, slot.tip, slot.key);
         drop(off);
     }
     ui.set_cursor_screen_pos(origin);
     ui.dummy(size);
     let Some(i) = picked else { return };
     match i {
-        0 => viewport.begin_modal(ui, app, Kind::Grab, None),
-        1 => viewport.begin_modal(ui, app, Kind::Rotate, None),
-        2 => viewport.begin_modal(ui, app, Kind::Scale, None),
+        0 => arrange::start(ui, app, viewport, WorldTool::Move),
+        1 => arrange::start(ui, app, viewport, WorldTool::Rotate),
+        2 => arrange::start(ui, app, viewport, WorldTool::Scale),
         3 => actions.push(Action::Duplicate),
         4 => actions.push(Action::Delete),
         5 => actions.push(super::snap_to_ground_action(app)),

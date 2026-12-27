@@ -83,15 +83,15 @@ fn a_dial_shows_that_it_was_moved_and_goes_back() {
 #[test]
 fn new_asks_before_it_puts_a_changed_set_away() {
     page("skulls", |h, app| {
-        press(h, app, "tools-skulls>###skulls-new");
+        press(h, app, "tools-skulls>##skulls-new");
         assert!(app.game_setup.skulls.pending.is_none(), "there is nothing to lose");
         press(h, app, &format!("{SKULLS}##skull-card-iron-has"));
-        press(h, app, "tools-skulls>###skulls-new");
+        press(h, app, "tools-skulls>##skulls-new");
         assert!(app.game_setup.skulls.pending.is_some());
         step(h, app, Step::Key(Key::Escape, 1));
         assert!(app.game_setup.skulls.pending.is_none(), "Escape is Cancel");
         assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
-        press(h, app, "tools-skulls>###skulls-new");
+        press(h, app, "tools-skulls>##skulls-new");
         press(h, app, "###skulls-replace-discard");
         assert!(app.game_setup.skulls.set.on.is_empty() && !app.game_setup.skulls.dirty());
     });
@@ -100,22 +100,18 @@ fn new_asks_before_it_puts_a_changed_set_away() {
 #[test]
 fn a_campaign_with_no_level_to_play_says_where_they_come_from() {
     page("campaigns", |h, app| {
-        for from in ["disc", "folder", "imports"] {
+        for from in ["disc", "folder", "games"] {
             assert!(h.scene.find(&format!("{MISSIONS}###campaign-from-{from}")).is_ok(), "{from}");
         }
-        press(h, app, &format!("{MISSIONS}###campaign-from-imports"));
-        assert_ne!(app.front_doc(), Some(Doc::Campaigns), "Imports is in front");
+        press(h, app, &format!("{MISSIONS}###campaign-from-games"));
+        assert_ne!(app.front_doc(), Some(Doc::Campaigns), "Games is in front");
     });
 }
 
 #[test]
 fn a_mission_is_moved_by_its_row_and_by_the_keys() {
     campaign(|h, app| {
-        for one in [
-            Step::Hover(format!("{MISSIONS}###mission-one")),
-            Step::Down,
-            Step::Move(format!("{MISSIONS}###mission-three")),
-        ] {
+        for one in [Step::Hover(format!("{MISSIONS}###mission-one")), Step::Down, Step::Move(format!("{MISSIONS}###mission-three"))] {
             h.step(app, &one).unwrap();
         }
         step(h, app, Step::Up);
@@ -131,7 +127,7 @@ fn a_mission_is_moved_by_its_row_and_by_the_keys() {
         assert_eq!(app.game_setup.campaign.selected, Some(1));
         step(h, app, Step::Key(Key::Delete, 1));
         assert_eq!(order(app), ["one", "three"]);
-        press(h, app, "tools-campaigns>###campaign-undo-remove");
+        press(h, app, "tools-campaigns>##campaign-undo-remove");
         assert_eq!(order(app), ["one", "two", "three"], "back in its place");
         press(h, app, &format!("{MISSIONS}###mission-one"));
         h.hold(Key::ModAlt, true);

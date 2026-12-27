@@ -2038,6 +2038,13 @@ impl TagDoc {
         self.redo.iter().map(|s| s.serial).filter(|serial| *serial > floor).min()
     }
 
+    /// The number and the label of each step Undo (`undo`), or Redo, can
+    /// take, the last one done (or undone) first: of `tag`, or of any tag.
+    pub fn steps(&self, undo: bool, tag: Option<TagId>) -> impl Iterator<Item = (u64, &str)> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        stack.iter().rev().filter(move |s| tag.is_none() || s.tag == tag).map(|s| (s.serial, s.label.as_str()))
+    }
+
     /// Whether step number `serial` is one to undo (`undo`) or do again.
     pub fn has_step(&self, serial: u64, undo: bool) -> bool {
         let list = if undo { &self.undo } else { &self.redo };

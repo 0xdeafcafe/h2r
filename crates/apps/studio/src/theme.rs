@@ -27,6 +27,7 @@ use dear_imgui_rs::{
 
 #[cfg(any(feature = "native", not(test)))]
 use crate::play::LinkTone;
+use crate::ui::kit::tips;
 
 /// Text size in logical points. Dear ImGui 1.92 rasterises at the
 /// framebuffer scale, so this stays crisp on HiDPI displays.
@@ -1270,15 +1271,6 @@ pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: boo
     clicked
 }
 
-#[cfg(any(feature = "native", not(test)))]
-pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
-    let ink = match tone {
-        LinkTone::Idle | LinkTone::View => DIM,
-        _ => TEXT,
-    };
-    badge(ui, ink, text);
-}
-
 /// A badge at the cursor: h 18, caption text inside a hairline outline
 /// with no fill, so a passive fact (a type, a source) reads quieter than
 /// the controls beside it and the same as the write chip's outline. It
@@ -1632,11 +1624,16 @@ impl Drop for Off<'_> {
             return;
         }
         if let Some(asked) = asked {
-            ui.tooltip_text(asked);
+            if !crate::ui::kit::tips::off(ui, &asked) {
+                ui.tooltip_text(asked);
+            }
             return;
         }
-        if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED | ItemHoveredFlags::FOR_TOOLTIP) {
-            ui.tooltip_text(&why);
+        if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            let delayed = || ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED | ItemHoveredFlags::FOR_TOOLTIP);
+            if !crate::ui::kit::tips::off(ui, &why) && delayed() {
+                ui.tooltip_text(&why);
+            }
             return;
         }
         // A block of rows: the rect from where it began to its last item,
@@ -1661,7 +1658,7 @@ impl Drop for Off<'_> {
 /// hovered: [`press_box`] asks for it, the scope shows it as it ends.
 fn off_tip(ui: &Ui) {
     let Some(why) = OFF_WHY.with(|w| w.borrow().last().cloned()) else { return };
-    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED | ItemHoveredFlags::FOR_TOOLTIP) {
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         OFF_TIP.with(|t| *t.borrow_mut() = Some(why));
     }
 }
@@ -2422,6 +2419,7 @@ fn press_box_reaching(ui: &Ui, label: &str, size: [f32; 2], below: f32) -> (bool
     crate::probe::label_last_item(label);
     control_baseline(ui, size[1]);
     // Inside an `off` scope the reason is this control's tooltip.
+    crate::ui::kit::tips::drawn(label);
     off_tip(ui);
     let hovered = ui.is_item_hovered();
     // A disabled control is never hovered, so it keeps the arrow.
@@ -2764,7 +2762,7 @@ impl ButtonKind {
             let left = x + ((w - ui.calc_text_size(&fitted)[0]) * 0.5).round();
             dl.add_text([left, text_top(ui, y, h)], colour, &fitted);
             if hovered && fitted != text {
-                ui.set_item_tooltip(text);
+                tips::says(ui, text);
             }
         } else {
             dl.add_text([x + pad, text_top(ui, y, h)], colour, text);
@@ -2840,7 +2838,7 @@ pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, si
     }
     nav_ring(ui);
     if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
+        tips::says(ui, tip);
     }
     clicked
 }
@@ -2933,7 +2931,7 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     }
     nav_ring(ui);
     if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
+        tips::says(ui, tip);
     }
     clicked
 }
@@ -2962,13 +2960,14 @@ fn bare_square(ui: &Ui, id: &str, tip: &str, size: f32, mark: impl FnOnce(&Paint
     mark(&dl, [x + size * 0.5, y + size * 0.5], colour);
     nav_ring(ui);
     if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
+        tips::says(ui, tip);
     }
     clicked
 }
 
-/// A group of view tabs. Each segment keeps its stable `{id}-{index}` ID.
-pub fn segmented(ui: &Ui, id: &str, items: &[&str], on: &mut usize) -> bool {
+/// A group of view tabs, `does` saying what each one is for. Each segment
+/// keeps its stable `{id}-{index}` ID.
+pub fn segmented(ui: &Ui, id: &str, items: &[&str], does: &[&str], on: &mut usize) -> bool {
     if items.len() < 2 {
         return false;
     }
@@ -2978,7 +2977,11 @@ pub fn segmented(ui: &Ui, id: &str, items: &[&str], on: &mut usize) -> bool {
             if i > 0 {
                 ui.same_line_with_spacing(0.0, SEGMENT_GAP);
             }
-            if nav_tab(ui, &format!("{text}###{id}-{i}"), i == *on) && i != *on {
+            let clicked = nav_tab(ui, &format!("{text}###{id}-{i}"), i == *on);
+            if let Some(does) = does.get(i) {
+                tips::says(ui, does);
+            }
+            if clicked && i != *on {
                 *on = i;
                 changed = true;
             }
@@ -3391,14 +3394,6 @@ fn focus_ring_at_radius(ui: &Ui, colour: [f32; 4], radius: f32) {
         .build();
 }
 
-/// The focus stroke on the last item, for a page whose own keys move the
-/// focus (`ui::games_page`): Dear ImGui's keyboard navigation is off, so a
-/// row or card the page's keys moved the cursor to shows it through here,
-/// until the mouse clicks.
-pub(crate) fn key_ring(ui: &Ui) {
-    focus_ring(ui);
-}
-
 /// A primary button needs the same contrast for page keys and native navigation.
 pub(crate) fn primary_key_ring(ui: &Ui) {
     focus_ring_ink(ui, TEXT);
@@ -3518,7 +3513,7 @@ pub(crate) fn search_with_flags(
         }
         clear_hot = ui.is_item_hovered();
         if clear_hot {
-            ui.set_item_tooltip("Clear");
+            tips::says(ui, "Clear: empties the search, and everything is listed again");
         }
         ui.set_cursor_screen_pos([x, y]);
     }
@@ -3532,6 +3527,7 @@ pub(crate) fn search_with_flags(
     let changed = ui.input_text(hidden(id).into_owned(), text).hint(hint).flags(flags).build();
     pop_colours(1);
     pop_vars(1);
+    tips::last(ui, &tips::Tip::new(shown(hint), "Lists only what has these words in it"));
     let active = ui.is_item_active();
     if active {
         focus_ring(ui);
@@ -3783,7 +3779,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         let colour = if n.value == 0.0 || style.default == Some(n.value) { unset_ink() } else { TEXT };
         dl.add_text([left, top], ink(colour), &shown);
         if shown != value && ui.is_item_hovered() {
-            ui.set_item_tooltip(&n.rest);
+            tips::says(ui, &n.rest);
         }
     }
     if let Some(l) = letter.filter(|l| !l.is_empty()) {
@@ -4262,6 +4258,9 @@ pub(crate) fn tree_node_with_glyph<'ui>(
         crate::probe::shown_last_item(&text);
     }
     dl.add_text([left, top], ink(on_select(sel, TREE_INK.with(Cell::get).unwrap_or(TEXT))), text);
+    crate::ui::kit::tips::drawn(label);
+    let folds = !flags.intersects(TreeNodeFlags::LEAF | TreeNodeFlags::BULLET);
+    tips::says(ui, if folds { "Folds and opens what is in it" } else { "Picks it" });
     node
 }
 
@@ -4327,20 +4326,12 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
         dl.add_text([left, ty], ink(on_select(sel, TREE_INK.with(Cell::get).unwrap_or(TEXT))), &label);
         (ui.calc_text_size(&label)[0], label != row.label)
     };
-    let mut dropped = false;
-    if let Some(note) = row.note {
-        if !cut && left + lw + note_w <= right {
-            caption_text(ui, &dl, [left + lw + TIGHT, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(on_select(sel, FAINT)), note);
-        } else {
-            dropped = true;
-        }
+    if let Some(note) = row.note.filter(|_| !cut && left + lw + note_w <= right) {
+        caption_text(ui, &dl, [left + lw + TIGHT, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(on_select(sel, FAINT)), note);
     }
-    if hovered && (cut || dropped) {
-        match row.note {
-            Some(note) => ui.tooltip_text(format!("{}  {note}", row.label)),
-            None => ui.tooltip_text(row.label),
-        }
-    }
+    let does = if row.open.is_some() { "Folds and opens what is in it" } else { "Picks it" };
+    let tip = tips::Tip::new(row.label, does).note(row.note.unwrap_or_default());
+    tips::last(ui, &tip);
     clicked
 }
 
@@ -4394,9 +4385,8 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     let whole = shown(label);
     // A title too long for the row is cut, its count kept, and whole on hover.
     let text = fit(ui, whole, (right - x - 20.0 - count_w).max(1.0));
-    if text != whole {
-        ui.set_item_tooltip(whole);
-    }
+    crate::ui::kit::tips::drawn(label);
+    tips::says(ui, "Folds and opens this part");
     let ty = text_top(ui, y0, y1 - y0);
     let tw = ui.calc_text_size(&text)[0];
     {
@@ -4467,7 +4457,13 @@ pub(crate) fn empty_state_in(ui: &Ui, icon: &str, title: &str, hint: &str, heigh
 /// [`empty_state`] with one secondary button under it. Whether it was
 /// pressed.
 pub fn empty_state_action(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str) -> bool {
-    empty_block(ui, icon, title, hint, Some(action), Some(ui.content_region_avail()[1]), None)
+    empty_state_keyed(ui, icon, title, hint, action, tips::Bound::None)
+}
+
+/// [`empty_state_action`] whose button `key` presses too. A
+/// `panel_state::Fix` names its own.
+pub(crate) fn empty_state_keyed(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str, key: tips::Bound) -> bool {
+    empty_block(ui, icon, title, hint, Some((action, key)), Some(ui.content_region_avail()[1]), None)
 }
 
 /// [`empty_state_action`] with several commands side by side under it,
@@ -4497,6 +4493,8 @@ pub(crate) fn empty_state_actions(
             if button(ui, a, ButtonKind::Secondary) {
                 pressed = Some(i);
             }
+            let (does, command) = crate::app::panel_state::action_does(a, if hint.is_empty() { title } else { hint });
+            tips::says_key(ui, does, command.map_or(tips::Bound::None, tips::Bound::Shell));
         }
     };
     empty_block(ui, icon, title, hint, None, centre_height, Some(Box::new(contents)));
@@ -4506,7 +4504,7 @@ pub(crate) fn empty_state_actions(
 /// An empty state drawn where the cursor is (centred
 /// across, not down), for a state inside a list or a form.
 pub(crate) fn empty_inline(ui: &Ui, icon: &str, title: &str, hint: &str, action: Option<&str>) -> bool {
-    empty_block(ui, icon, title, hint, action, None, None)
+    empty_block(ui, icon, title, hint, action.map(|a| (a, tips::Bound::None)), None, None)
 }
 
 type Contents<'a> = Box<dyn FnOnce() + 'a>;
@@ -4516,7 +4514,7 @@ fn empty_block(
     icon: &str,
     title: &str,
     hint: &str,
-    action: Option<&str>,
+    action: Option<(&str, tips::Bound)>,
     centre_height: Option<f32>,
     contents: Option<Contents<'_>>,
 ) -> bool {
@@ -4563,11 +4561,13 @@ fn empty_block(
         }
     }
     let mut pressed = false;
-    if let Some(action) = action {
+    if let Some((action, key)) = action {
         at += 12.0;
         let bw = ui.calc_text_size(shown(action))[0] + 20.0;
         ui.set_cursor_screen_pos([(cx - bw * 0.5).round(), at]);
         pressed = button(ui, action, ButtonKind::Secondary);
+        let (does, command) = crate::app::panel_state::action_does(action, if hint.is_empty() { title } else { hint });
+        tips::says_key(ui, does, command.map_or(key, tips::Bound::Shell));
         at += control_h();
     } else if let Some(contents) = contents {
         at += 12.0;
@@ -4602,6 +4602,7 @@ fn kv_row(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     let (clicked, hovered) = match id {
         Some(id) => {
             let (c, hv, _) = press_box(ui, &hidden(id), [w, h]);
+            tips::last(ui, &tips::Tip::new(value, "Opens it").note(label));
             (c, hv)
         }
         None => {
@@ -6412,6 +6413,8 @@ fn bar_input(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> (
     }
     #[cfg(feature = "native")]
     crate::probe::label_last_item(&format!("{}{label}", bar.label));
+    crate::ui::kit::tips::drawn(bar.label);
+    tips::range(&hint_number(bar.lo, bar.decimals, ""), &hint_number(bar.hi, bar.decimals, bar.unit));
     if changed && v.is_finite() {
         *v = v.clamp(bar.lo, bar.hi);
     }

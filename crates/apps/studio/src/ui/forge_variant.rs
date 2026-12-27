@@ -8,6 +8,8 @@
 //! sets the field when the control is let go ([`ForgeAction::Set`]); the
 //! header's Undo, Redo and Save act on the document (`app::forge_variants`).
 use crate::ui::controls;
+use crate::app::shortcuts::Command;
+use crate::ui::kit::tips::{self, Bound};
 use std::collections::{BTreeMap, HashMap};
 
 use dear_imgui_rs::{StyleColor, Ui};
@@ -88,7 +90,7 @@ fn dim_line(ui: &Ui, text: &str) {
     let shown = controls::fit_text(ui, text, ui.content_region_avail()[0]);
     ui.text_disabled(&shown);
     if shown != text {
-        ui.set_item_tooltip(controls::tooltip(text));
+        tips::says(ui, controls::tooltip(text));
     }
 }
 
@@ -134,9 +136,9 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
         if row.action_off("Save", "forge-save", (!head.can_save).then_some("No edits since it was opened or saved")) {
             actions.push(Action::Forge(ForgeAction::Save));
         }
-        row.ui().set_item_tooltip("Write the variant as a map-variant item of the edit target (Cmd+S)");
+        tips::says_key(row.ui(), "Writes the variant into the package your edits go to", Bound::Shell(Command::Save));
         let pick = picker(row, "Open variant", "forge-open");
-        row.ui().set_item_tooltip("Another Forge variant, of this map or any other");
+        tips::says(row.ui(), "Another Forge variant, of this map or any other");
         if picker(row, "Export", "forge-export") {
             let name = format!("{}.{}", head.file, forge::files::variants::VARIANT_EXT);
             let picked = crate::ui::file_dialog::FileDialog::new()
@@ -148,13 +150,13 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
                 actions.push(Action::Forge(ForgeAction::Export(path)));
             }
         }
-        row.ui().set_item_tooltip("Write the variant file to a path of your choice");
+        tips::says(row.ui(), "Write the variant file to a path of your choice");
         let on = app.forge_mode_on();
         let width = controls::switch_width(row.ui(), "Forge mode");
         if row.item(width, |ui| controls::switch(ui, "Forge mode", "forge-mode-switch", on)) {
             actions.push(if on { Action::LeaveForge } else { Action::OpenForge });
         }
-        row.ui().set_item_tooltip("On: the World edits this variant over the level, never the level itself");
+        tips::says(row.ui(), "On: the World edits this variant over the level, never the level itself");
         pick
     })
 }
@@ -163,7 +165,7 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
 fn picker(row: &mut controls::ActionGroup, text: &str, id: &str) -> bool {
     let label = format!("{text}{}", controls::ELLIPSIS);
     let width = controls::action_width(row.ui(), &label, theme::ButtonKind::Ghost);
-    row.item(width, |ui| controls::picker(ui, text, id))
+    row.item(width, |ui| controls::picker(ui, text, id)) // tip: the caller's
 }
 
 /// The Open variant dialog: a searchable list of the variants of every
@@ -225,7 +227,7 @@ fn picker_dialog(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut 
             actions.push(Action::OpenAsset { asset, map: None });
             close = true;
         }
-        close | controls::ghost(ui, "Close", "forge-open-close")
+        close | tips::told(ui, controls::ghost(ui, "Close", "forge-open-close"), "Closes the list and leaves the open variant as it is")
     });
     app.forge_variants.picker = want;
 }
@@ -246,8 +248,8 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         if controls::ghost(ui, icon::ROTATE, "forge-live-refresh") {
             actions.push(Action::Forge(ForgeAction::Refresh));
         }
-        ui.set_item_tooltip("Read the game's things again");
-    } else if controls::ghost(ui, &format!("{} Start in Forge", icon::MAP), "forge-live-start") {
+        tips::says(ui, "Read the game's things again");
+    } else if tips::told(ui, controls::ghost(ui, &format!("{} Start in Forge", icon::MAP), "forge-live-start"), "Runs the map in the game's Forge, where edits here show at once") {
         actions.push(Action::Forge(ForgeAction::Play));
     }
     if let Some(e) = &state.error {
@@ -266,13 +268,13 @@ fn live_account(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
                 if row.action_off("Preview", "forge-live-preview", off) {
                     actions.push(Action::Forge(ForgeAction::Preview));
                 }
-                row.ui().set_item_tooltip("Render the view as this variant's picture on Live");
+                tips::says(row.ui(), "Render the view as this variant's picture on Live");
                 if row.action_off("Upload to Live", "forge-live-upload", off) {
                     actions.push(Action::Forge(ForgeAction::Upload {
                         preview: app.live_account.preview.as_ref().map(|p| p.display().to_string()),
                     }));
                 }
-                row.ui().set_item_tooltip("Put this variant in your Live account's list");
+                tips::says(row.ui(), "Put this variant in your Live account's list");
             });
             if let Some(path) = &app.live_account.preview {
                 dim_line(
@@ -288,7 +290,7 @@ fn live_account(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             if controls::ghost(ui, "Sign in to Live", "forge-live-sign-in") {
                 actions.push(Action::Live(crate::app::live_account::LiveAction::Menu));
             }
-            ui.set_item_tooltip("Upload to Live needs a sign-in: open the Live menu in the bar");
+            tips::says(ui, "Upload to Live needs a sign-in: open the Live menu in the bar");
         }
     }
     match &app.live_account.note {
@@ -397,7 +399,7 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
     let id = format!("forge-field-{key}");
     let width = ui.content_region_avail()[0];
     if let FieldValue::Bool(on) = value {
-        if controls::switch(ui, field, &id, *on) {
+        if tips::told(ui, controls::switch(ui, field, &id, *on), "Turns this property of the picked piece on or off") {
             actions.push(Action::Forge(ForgeAction::Set {
                 target: target.to_owned(),
                 field: field.to_owned(),
@@ -415,12 +417,12 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
         let changed = match value {
             FieldValue::Int(_) => {
                 let mut i = entry.1[0] as i64;
-                let changed = theme::number_i64(ui, &id, &mut i, width, 0.2, -1_000_000_000, 1_000_000_000);
+                let changed = tips::told(ui, theme::number_i64(ui, &id, &mut i, width, 0.2, -1_000_000_000, 1_000_000_000), format!("{field}: drag, or type a whole number"));
                 entry.1[0] = i as f32;
                 changed
             }
-            FieldValue::Float(_) => theme::number_f32(ui, &id, &mut entry.1[0], width, 0.05, 3),
-            _ => theme::number_row_f32(ui, &id, &mut entry.1, width, 0.05, 3, true),
+            FieldValue::Float(_) => tips::told(ui, theme::number_f32(ui, &id, &mut entry.1[0], width, 0.05, 3), format!("{field}: drag, or type a number")),
+            _ => tips::told(ui, theme::number_row_f32(ui, &id, &mut entry.1, width, 0.05, 3, true), format!("{field}: drag a number, or type it")),
         };
         if changed {
             st.pending = Some(Pending {
@@ -453,7 +455,7 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
             let leaf = tag.as_ref().map_or_else(|| "None".into(), forge::palette::tag_label);
             ui.text(controls::fit_text(ui, &leaf, width));
             if let Some(tag) = tag {
-                ui.set_item_tooltip(controls::tooltip(&format!("{}: {}", tag.group, tag.path)));
+                tips::says(ui, controls::tooltip(&format!("{}: {}", tag.group, tag.path)));
             }
         }
         _ => {}
@@ -502,14 +504,14 @@ pub(crate) fn properties(
         actions.push(Action::Forge(ForgeAction::SetProperty { target: target.to_owned(), property }));
     };
     // One row of chips: `none` clears, the rest set a value.
-    let chips = |ui: &Ui, title: &str, key: &str, options: &[String], current: Option<usize>| -> Option<Option<usize>> {
+    let chips = |ui: &Ui, title: &str, key: &str, does: &str, options: &[String], current: Option<usize>| -> Option<Option<usize>> {
         ui.text_disabled(title);
         let mut picked = None;
         controls::action_group(ui, |row| {
             for (i, text) in std::iter::once("None".to_owned()).chain(options.iter().cloned()).enumerate() {
                 let width = controls::filter_chip_width(row.ui(), None, &text);
                 let on = current.map_or(0, |c| c + 1) == i;
-                if row.item(width, |ui| controls::filter_chip(ui, None, &text, &format!("forge-prop-{key}-{target}-{i}"), on)) && !on {
+                if row.item(width, |ui| tips::told(ui, controls::filter_chip(ui, None, &text, &format!("forge-prop-{key}-{target}-{i}"), on), does)) && !on {
                     picked = Some(i.checked_sub(1));
                 }
             }
@@ -519,21 +521,21 @@ pub(crate) fn properties(
     match block {
         BlockKind::NetgameEquipment => {
             let teams: Vec<String> = (0..forge_doc::PROPERTY_TEAMS).map(|t| (t + 1).to_string()).collect();
-            if let Some(p) = chips(ui, "Team", "team", &teams, now.team.map(usize::from)) {
+            if let Some(p) = chips(ui, "Team", "team", "Whose the piece is: this team's, or anyone's with None", &teams, now.team.map(usize::from)) {
                 set(Property::Team(p.map(|t| t as u8)));
             }
             let clips: Vec<String> = (0..=forge_doc::SPARE_CLIPS_MAX).map(|c| c.to_string()).collect();
-            if let Some(p) = chips(ui, "Spare clips", "clips", &clips, now.spare_clips.map(usize::from)) {
+            if let Some(p) = chips(ui, "Spare clips", "clips", "How many spare clips the weapon lies there with", &clips, now.spare_clips.map(usize::from)) {
                 set(Property::SpareClips(p.map(|c| c as u8)));
             }
-            if controls::switch(ui, "Placed at round start", &format!("forge-prop-start-{target}"), !now.held) {
+            if tips::told(ui, controls::switch(ui, "Placed at round start", &format!("forge-prop-start-{target}"), !now.held), "Puts the piece on the map as a round starts, not only once it respawns") {
                 set(Property::PlaceAtStart(if now.held { None } else { Some(false) }));
             }
         }
         BlockKind::StartingLocations => {
             let weights = vec!["Low".to_owned(), "High".to_owned()];
             let current = now.weight.map(|w| usize::from(w == SpawnWeight::High));
-            if let Some(p) = chips(ui, "Spawn weight", "weight", &weights, current) {
+            if let Some(p) = chips(ui, "Spawn weight", "weight", "How likely the game is to start a player here", &weights, current) {
                 set(Property::Weight(p.map(|i| if i == 0 { SpawnWeight::Low } else { SpawnWeight::High })));
             }
         }
@@ -544,7 +546,7 @@ pub(crate) fn properties(
                 for (index, name) in ENGINES {
                     let width = controls::filter_chip_width(row.ui(), None, name);
                     let on = set_now.has(index);
-                    if row.item(width, |ui| controls::filter_chip(ui, None, name, &format!("forge-prop-game-{target}-{index}"), on)) {
+                    if row.item(width, |ui| tips::told(ui, controls::filter_chip(ui, None, name, &format!("forge-prop-game-{target}-{index}"), on), "Uses the piece in this game type")) {
                         let mut engines = set_now.engines();
                         if on {
                             engines.retain(|e| *e != index);
@@ -584,7 +586,7 @@ fn turn(row: &mut controls::ActionGroup, thing: &Thing, target: &str, actions: &
             ypr[0] += sign * STEP;
             actions.push(Action::Forge(ForgeAction::Rotate { target: target.to_owned(), ypr }));
         }
-        row.ui().set_item_tooltip("Turn the entry by 15 degrees");
+        tips::says(row.ui(), "Turn the entry by 15 degrees");
     }
 }
 
@@ -667,7 +669,7 @@ pub(super) fn window(
                                 ForgeAction::Select((!focused || !open.selection.is_empty()).then(|| target.clone()))
                             }));
                         }
-                        ui.set_item_tooltip(controls::tooltip(&row_label(thing)));
+                        tips::says(ui, controls::tooltip(&row_label(thing)));
                     }
                 });
                 if let Some(thing) = rows.iter().find(|thing| open.selected.as_deref() == Some(target_text(thing.target).as_str())) {
@@ -675,7 +677,7 @@ pub(super) fn window(
                     theme::section(ui, "Selected placement");
                     dim_line(ui, &row_label(thing));
                     if let Some(piece) = &thing.piece {
-                        ui.set_item_tooltip(controls::tooltip(piece));
+                        tips::says(ui, controls::tooltip(piece));
                     }
                     ui.indent();
                     for (field, value) in &thing.fields {
@@ -691,7 +693,7 @@ pub(super) fn window(
                         properties(ui, &open.doc, thing.block, &target, actions);
                         controls::action_group(ui, |row| {
                             turn(row, thing, &target, actions);
-                            if row.ghost("Delete", &format!("forge-delete-{target}")) {
+                            if tips::told(row.ui(), row.ghost("Delete", &format!("forge-delete-{target}")), "Takes the piece out of the variant") {
                                 actions.push(Action::Forge(ForgeAction::Delete { target: target.clone() }));
                             }
                         });

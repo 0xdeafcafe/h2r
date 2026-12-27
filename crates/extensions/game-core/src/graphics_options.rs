@@ -144,16 +144,18 @@ pub static GLAMOUR: Def = Def {
 };
 
 /// Clouds: the volumetric cloud layer (docs/engine/native-render/post/clouds.md)
-/// over the sky of a map whose content names one. An experiment: Off by
-/// default and in both presets.
+/// over the sky of a map whose content names one. Fast marches it at a third
+/// of the picture each way, and draws a level's mist with fewer cells. An
+/// experiment: Off by default and in both presets.
 pub static CLOUDS: Def = row!(
     "graphics.clouds",
     "Clouds",
     "On draws a layer of volumetric clouds over the open sky of maps that have one: about 2 to 3 ms \
-     a frame at 4K, per eye in a headset (an estimate). An experiment. Off is the game as it shipped.",
+     a frame at 4K, per eye in a headset (an estimate). Fast draws them and ground mist a little \
+     softer for about a third less. An experiment. Off is the game as it shipped.",
     "H2_CLOUDS",
     None,
-    [choice(0, "off", "Off"), choice(1, "on", "On")]
+    [choice(0, "off", "Off"), choice(1, "on", "On"), choice(2, "fast", "Fast")]
 );
 
 /// Sun Glare: the glare around the sun that Glamour adds, as a row of its
@@ -526,7 +528,7 @@ mod tests {
         assert_eq!(offered(&LIGHTING), [0, 2], "Retail and Evolve");
         assert_eq!(offered(&REFLECTIONS), [0, 1, 2], "Retail, Planar and Full");
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
-        assert_eq!(offered(&CLOUDS), [0, 1], "Off and On");
+        assert_eq!(offered(&CLOUDS), [0, 1, 2], "Off, On and Fast");
         assert_eq!(offered(&SUN_GLARE), [0, 1], "Off and On");
         assert_eq!(offered(&LIGHTMAP_FILTERING), [0, 1], "Retail and Bicubic");
         assert_eq!(offered(&SHARPEN), [0, 1], "Off and On");

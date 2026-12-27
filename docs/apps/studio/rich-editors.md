@@ -51,9 +51,9 @@ tab the selected tag's group lacks shows **Tag data**. A group with no view
 has no bar. The Model tab's row draws nothing: the Model screen does
 (`ui::screens::model`, [model.md](design/model.md)).
 
-The `clds` group's **Clouds** tab draws nothing there either: `ui/tags.rs` calls `ui::clouds_editor::tab`, the
-[Clouds editor](clouds-editor.md), which edits the open map's cloud tag
-through `app::clouds`.
+The `clds` group's **Clouds** tab draws nothing there either: `ui/tags.rs`
+calls `ui::clouds_tab::tab`, whose button opens the World with the clouds
+picked ([clouds-editor.md](clouds-editor.md)).
 
 A view reads and writes through three things only:
 
@@ -1114,9 +1114,7 @@ locale table of each changed language is re-encoded
 the new text), placed as two raw resources, and pointed at by that
 language's `matg` descriptor. Rows keep their places, so no `unic` span
 moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
-`.discard` hold edits in the app until they are saved. The Text page is the view, a
-list and a detail on the data-view kit: **Content** > **Text**
-([frame-content.md](frame-content.md#content)).
+`.discard` hold edits in the app until they are saved. [Strings](design/strings.md) is the view.
 
 ### Effects, particles, decals and sky
 

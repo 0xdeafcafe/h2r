@@ -257,10 +257,10 @@ impl Films {
         (!self.steps.undo.is_empty(), !self.steps.redo.is_empty())
     }
 
-    /// The name of the step Undo or Redo takes.
-    pub fn step_name(&self, undo: bool) -> Option<&str> {
+    /// The names of the steps Undo or Redo takes, the next one first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = &str> {
         let steps = if undo { &self.steps.undo } else { &self.steps.redo };
-        steps.last().map(|s| s.name.as_str())
+        steps.iter().rev().map(|s| s.name.as_str())
     }
 
     /// Take the last edit of a clip back, or do it again.

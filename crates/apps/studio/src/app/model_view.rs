@@ -802,7 +802,7 @@ impl App {
     pub fn shows_model(&self, page: super::shell::Page) -> bool {
         use super::graph::Address;
         use super::shell::Page;
-        if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
+        if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky) {
             return false;
         }
         let Some(link) = self.frame.chain.current() else { return false };

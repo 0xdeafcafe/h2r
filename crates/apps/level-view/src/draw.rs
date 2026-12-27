@@ -132,7 +132,9 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         if seen && level.warm(&wanted) {
             settling.change(now);
         }
-        let drifts = seen && wanted.look.fog && wanted.air.as_ref().is_some_and(|a| a.moves());
+        let mist = wanted.mist.as_ref().filter(|_| wanted.look.dynamic);
+        let moves = wanted.air.as_ref().is_some_and(|a| a.moves()) || mist.is_some_and(|m| m.moves());
+        let drifts = seen && wanted.look.fog && moves;
         if seen
             && (settling.due(now) || drifts && settling.moves_at(now))
             && let Some(new) = level.draw(&wanted)

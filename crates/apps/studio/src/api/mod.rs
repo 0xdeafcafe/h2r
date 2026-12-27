@@ -131,6 +131,7 @@ mod level_water;
 mod skybox;
 mod skybox_list;
 mod skybox_place;
+mod skybox_view;
 mod terrain;
 mod water;
 mod inspect;
@@ -156,6 +157,8 @@ mod scenery;
 mod game;
 mod game_wait;
 mod ground;
+mod games;
+mod guide;
 mod jobs;
 mod siege;
 mod nav_mesh;
@@ -221,7 +224,7 @@ mod ui_setting;
 mod ui_screens;
 mod menu;
 mod view;
-pub(crate) use view::{preview_picture, still};
+pub(crate) use view::{Gpu as PageGpu, preview_picture, still};
 mod voice;
 mod voice_clone;
 #[cfg(test)]
@@ -404,6 +407,27 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id":"string"}"#,
         r#"{"forgotten":"string (its title)"}"#,
         r#"{"id":"world||lockout"}"#,
+    ),
+    def(
+        m::GUIDE_READ,
+        "The guide. Without page, every page there is, with its folder. With one, its words: what is done there, the ways to open the editor, and each section with its lines (*a name* in stars, `a key` in backticks). A page of something to make has its steps and what a try opens (tries), with why it cannot be tried now (off). shell.open {page:\"guide:sound\"} shows one",
+        r#"{"page?":"string"}"#,
+        r#"{"pages?":[{"id":"string","title":"string","folder":"string"}],"id?":"string","title?":"string","lead?":"string","opens?":["string"],"sections?":[{"title":"string","lines":["string"]}],"next?":["string"],"tries?":"null|{id,steps:[string],level,needs,off}"}"#,
+        r#"{"page":"sound"}"#,
+    ),
+    def(
+        m::GUIDE_TRY,
+        "Try it, as the guide's button does: make the Practice package if there is none, have saves go to it, open the level the topic is tried in, then its editor. id is a topic's (guide.read tries.id: level, building, sky, model, colour, sound, voice, cinematic, hud or game-type). A level that loads in the background lands after the answer (source.status). REFUSED without the level's disc, while a level is opening, or with unsaved changes while saves go to another package",
+        r#"{"id":"string"}"#,
+        r#"{"trying":"string (its name)","saves_to":"string (a package id)"}"#,
+        r#"{"id":"level"}"#,
+    ),
+    def(
+        m::GUIDE_PRACTICE,
+        "The Practice package, where what the guide's Try it changes is kept: how many things are in it (null while there is none), whether saves go to it, where they went before, and whether one that was thrown away can be put back. act does what the guide's buttons do: again puts an empty one in its place, throw takes it away, leave has saves go where they went before, back puts the last one taken away in its place. REFUSED with unsaved changes, or with nothing to act on",
+        r#"{"act?":"again|throw|leave|back"}"#,
+        r#"{"package":"string","things":"integer|null","saves":"boolean","before":"string|null","put_back":"boolean"}"#,
+        r#"{"act":"again"}"#,
     ),
     def(
         m::SOURCE_OPEN,
@@ -862,14 +886,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The Library, the World tool, the divider and the drawer: `library` {open, width, scope} opens, sizes or scopes the Library pane of the page in front (scope scenario, all, changed or favourites; width null for its usual one; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` narrows the open level's tags that this answers: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed and whose placements the viewport outlines (null lists every tag); `maps`, `mode`, `group_by` and `results` narrow and arrange the Library's own list. Answers the layout, with the groups of the level's tags when a level is open; chain.get carries it as `layout`",
+        "The Library, the World tool, the divider and the drawer: `library` {open, width, scope} opens, sizes or scopes the Library pane of the page in front (scope scenario, all, changed or favourites; width null for its usual one; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics, sky); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` narrows the open level's tags that this answers: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed and whose placements the viewport outlines (null lists every tag); `maps`, `mode`, `group_by` and `results` narrow and arrange the Library's own list. Answers the layout, with the groups of the level's tags when a level is open; chain.get carries it as `layout`",
         r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all|changed}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
         r#"{"library":"{open,width,scope}","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"console"}"#,
     ),
     def(
         m::LAYOUT_GET,
-        "The panes round the page in front, and the World's fixed regions. `screen` is the key the page's arrangement is kept under; `panes` are its panes: where each sits (`place`: left, right, below, foot), whether it can move (`moves`; the window's own, at the foot of every page, cannot), whether it is `open`, whether its place is `docked` or put away to the window's edge, and whether it was `shown` in the last frame, with its `rect`. `pane_sizes` is how wide a place is (how tall, for below and foot), null for its usual size, and `put_away` the places put away. The regions: the library region (the Library pane, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window). `drawer` is the window's own pane docked at the foot (console, problems, jobs, patches or review; null when they are put away) and `drawer_height` its height, null for the usual one. `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`",
+        "The panes round the page in front, and the World's fixed regions. `screen` is the key the page's arrangement is kept under; `panes` are its panes: where each sits (`place`: left, right, below, foot), whether it can move (`moves`; the window's own, at the foot of every page, cannot), whether it is `open`, whether its place is `docked` or put away to the window's edge, and whether it was `shown` in the last frame, with its `rect`. `pane_sizes` is how wide a place is (how tall, for below and foot), null for its usual size, and `put_away` the places put away. The regions: the library region (the Library pane, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics, sky) at the `side` edge, `side_open` and its `side_width` (null follows the window). `drawer` is the window's own pane docked at the foot (console, problems, jobs, patches or review; null when they are put away) and `drawer_height` its height, null for the usual one. `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`",
         "{}",
         r#"{"workspace":"map|repository","library":"{open,width,scope}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
         "null",
@@ -981,8 +1005,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_FOCUS,
-        "Bring a tab to the front: its document shows in its editor, and Undo takes its own stack",
-        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)"}"#,
+        "Bring a tab to the front: its document shows in its editor, and Undo takes its own stack. With `at`, put its tab in that gap of the strip as well, as a drag of it does (shell.tabs `frame.strip`, 0 before the first; Home and World stay first)",
+        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)","at?":"integer"}"#,
         r#"{"tab":"{doc,...}","front":"string|null","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
@@ -1289,7 +1313,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOGS,
-        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Imports, New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
+        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Games (`imports`), New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
         "{}",
         r#"{"dialogs":"[{id,label,about,open,window}]"}"#,
         "{}",
@@ -1559,7 +1583,9 @@ pub struct Api {
     providers: Vec<Box<dyn Provider>>,
     /// Only the providers installed by `new` have fixed definitions.
     builtin_count: usize,
-    /// The offscreen renderer, made on the first render.
+    /// The offscreen renderer, made on the first render. The serve loop's
+    /// captures draw on it too: each is a window of its own over the one
+    /// App, and what the App keeps for its pictures goes from one to the next.
     gpu: Option<Result<view::Gpu, String>>,
     /// Whether a window shows the edits (`session.status`).
     pub window: bool,
@@ -1747,6 +1773,7 @@ impl Api {
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
             "get_started" => get_started(app, method, &p),
+            "guide" => guide::call(app, method, &p),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
             "command" => self.command(app, method, &p, &methods.ordered),
@@ -1755,7 +1782,7 @@ impl Api {
             "shell" if method == m::SHELL_COMMAND => self.shell_command(app, &p),
             "shell" if method == m::SHELL_DIALOGS => shell::dialogs(app),
             "shell" if method == m::SHELL_DIALOG => shell::dialog(app, self.window, &p),
-            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &p),
+            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &mut self.gpu, &p),
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
@@ -1861,7 +1888,7 @@ impl Api {
         }
     }
 
-    /// `clouds.render` (api/world.rs): the Clouds editor's picture, on the
+    /// `clouds.render` (api/world.rs): a picture of the clouds, on the
     /// API's GPU.
     fn clouds_render(&mut self, app: &mut App, p: &P) -> Reply {
         let gpu = self.gpu.get_or_insert_with(|| view::Gpu::new().map_err(|e| format!("{e:#}")));

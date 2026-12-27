@@ -21,11 +21,13 @@ mod picker;
 mod stops;
 mod strip;
 pub(crate) mod swatches;
+pub(crate) mod upright;
 pub(crate) mod value;
 mod wheel;
 
 pub(crate) use field::ColourField;
 pub(crate) use gradient::{Along, Gradient};
+pub(crate) use upright::{Stop, Upright};
 pub(crate) use stops::{Clip, ClipStop};
 pub(crate) use value::{Colour, Kept};
 

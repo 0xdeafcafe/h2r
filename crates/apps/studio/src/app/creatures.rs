@@ -332,10 +332,11 @@ impl App {
         if let Some(why) = s.flocks_error() {
             return Some(format!("The level's flocks could not be read: {why}"));
         }
+        #[cfg(feature = "native")]
         if !self.kept_in_package() {
             return Some("Creatures are kept in a package, and this map is saved as a file of its own".into());
         }
-        self.level_file.creatures.unread.as_ref().map(|why| {
+        self.level_file.creatures.unread.as_deref().map(|why| {
             format!("The creatures saved for this level did not open ({why}), so what is changed here could not be saved over them")
         })
     }
@@ -360,6 +361,7 @@ impl App {
             .filter(|t| t.group.0 == *b"crea")
             .map(|t| Species { id: format!("{CREATURE}{}", t.name), name: plain(&t.name), here: true, body: self.read_body(t.id) })
             .collect();
+        #[cfg(feature = "native")]
         for c in self.brought().filter(|c| c.key.group.0 == *b"crea") {
             out.push(Species { id: format!("{CREATURE}{}", c.key.path), name: plain(&c.key.path), here: false, body: None });
         }
@@ -404,7 +406,13 @@ impl App {
         if !id.starts_with(CREATURE) || id.len() == CREATURE.len() {
             return Err(Refusal::Params(format!("{creature} is no creature: crea:<path>")));
         }
+        #[cfg(feature = "native")]
         self.bring_named(&format!("tag:{id}")).map_err(Refusal::Refused)?;
+        #[cfg(not(feature = "native"))]
+        if asset_tag(&self.tags, &id).is_err() {
+            let name = plain(&id);
+            return Err(Refusal::Refused(format!("{name} is not in this level, and a page brings no creature in from another")));
+        }
         Ok(id)
     }
 
@@ -638,6 +646,6 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "creatures_tests.rs"]
 mod tests;

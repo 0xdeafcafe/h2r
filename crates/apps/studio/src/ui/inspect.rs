@@ -153,7 +153,7 @@ fn strip(ui: &Ui, app: &mut App) {
     let labels: Vec<&str> = SPEEDS.iter().map(|s| s.0).collect();
     let off: Vec<Option<&str>> = labels.iter().map(|_| (!paired).then_some("No game is paired")).collect();
     let speed = app.pairing.inspect.speed;
-    if let Some(i) = controls::segmented_off(ui, &labels, &off, "inspect-speed", speed)
+    if let Some(i) = controls::segmented_all(ui, &labels, &["Runs the game at its own speed", "Runs the game at half speed", "Runs the game at a quarter of its speed", "Runs the game at a tenth of its speed"], &off, "inspect-speed", speed)
         && i != speed
     {
         app.pairing.inspect.asks.push(Ask::Speed(i));
@@ -161,7 +161,7 @@ fn strip(ui: &Ui, app: &mut App) {
     ui.same_line();
     let steps: Vec<String> = STEPS.iter().map(|s| s.to_string()).collect();
     let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
-    if let Some(i) = controls::segmented(ui, &steps, "inspect-step", app.pairing.inspect.step) {
+    if let Some(i) = controls::segmented_tips(ui, &steps, &["Ticks a step moves the game on by. The game runs 60 a second"], "inspect-step", app.pairing.inspect.step) {
         app.pairing.inspect.step = i;
     }
     ui.same_line();

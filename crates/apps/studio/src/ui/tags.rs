@@ -2,8 +2,9 @@
 //! ([`form`]), its facts and the editors of the kinds that have no screen yet
 //! ([`kind_view`]). Actions go through the same navigation and editing
 //! commands as the scene inspector.
+use std::collections::HashMap;
 #[cfg(feature = "native")]
-use std::{collections::HashMap, path::PathBuf};
+use std::path::PathBuf;
 
 use dear_imgui_rs::Ui;
 #[cfg(feature = "native")]
@@ -14,7 +15,6 @@ use map::FourCC;
 use tags::repo::TagKey;
 
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
-#[cfg(feature = "native")]
 use crate::app::frame::Scope;
 use crate::app::graph::Address;
 use crate::app::tag_tree;
@@ -44,24 +44,11 @@ pub(crate) mod preview;
 pub(crate) mod changes;
 pub(crate) mod class;
 pub(crate) mod grid;
+pub(in crate::ui) mod keep;
 pub(crate) mod keys;
 pub(crate) mod layout;
 pub(crate) mod outline;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod receipt;
-/// No package takes a save in the browser, and no draft is kept: the shared
-/// question is the one band there.
-#[cfg(not(feature = "native"))]
-pub(in crate::ui) mod receipt {
-    use dear_imgui_rs::Ui;
-
-    use crate::app::tag_doc::TagEntry;
-    use crate::app::{Action, App};
-
-    pub(in crate::ui) fn bands(ui: &Ui, app: &mut App, _st: &mut super::TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
-        super::shared_band::draw(ui, app, t, actions);
-    }
-}
 mod shared_band;
 
 /// The tool's UI-only state.
@@ -90,13 +77,8 @@ pub struct TagsUi {
     pub fx: fields::fx::FxUi,
     /// The picture a model's Preview pane shows (`fields::model_view`).
     pub model: fields::model_view::ModelUi,
-    /// The Clouds editor's state: the `clds` tab's and its window's
-    /// (`super::clouds_editor`).
-    #[cfg(feature = "native")]
-    pub clouds: super::clouds_editor::CloudsEditorUi,
     pub(in crate::ui) visual: preview::Visual,
     pub(in crate::ui) sound: preview::Sound,
-    #[cfg(feature = "native")]
     scopes: HashMap<(TagKey, String), Scope>,
     /// Where the last frame drew the page's parts.
     pub drawn: SheetDrawn,
@@ -114,7 +96,6 @@ pub struct TagsUi {
     pub(in crate::ui) found: super::screens::tag::find::Found,
     /// The bands over the form: the receipt closed, the shared answer
     /// asked (`receipt`).
-    #[cfg(feature = "native")]
     pub(in crate::ui) bands: receipt::Bands,
 }
 
@@ -144,7 +125,6 @@ impl TagsUi {
 
     /// A scope picked in the head's scope menu: the link in front takes `scope`, and the
     /// tag keeps it for the package while the map is open.
-    #[cfg(feature = "native")]
     pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
         let address = Address::tag(key);
         if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
@@ -157,7 +137,6 @@ impl TagsUi {
 
     /// A scope chosen for this tag before (the head's scope menu)
     /// comes back with the tag's link: reopened, it edits where it did.
-    #[cfg(feature = "native")]
     fn keep_scope(&self, app: &mut App, key: &TagKey) {
         let package = app.patch_package(None);
         let loaded = app.loaded_map().map(str::to_owned);
@@ -200,7 +179,6 @@ impl TagsUi {
         self.header = heading.probe_lines();
         let key = TagKey::new(t.group, &t.name);
         self.show_view(app, &Address::tag(&key).to_string());
-        #[cfg(feature = "native")]
         if editable {
             self.keep_scope(app, &key);
         }
@@ -359,9 +337,9 @@ pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mu
     st.panel.follow(app);
     let shown = fields::rich::tab(group, &st.panel.settings.tab);
     let Some(view) = fields::rich::tag_view(group, shown) else { return };
-    if view.id == super::clouds_editor::TAB {
-        // The Clouds tab draws with the app mutable: it edits the tag.
-        super::clouds_editor::tab(ui, app, id, &mut st.clouds, gpu);
+    if view.id == super::clouds_tab::TAB {
+        // The Clouds tab draws with the app mutable: it opens the World.
+        super::clouds_tab::tab(ui, app, id);
     } else {
         let mut cx = fields::rich::ViewCx {
             gpu,

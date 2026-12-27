@@ -84,7 +84,8 @@ pub(crate) fn bound(id: &str) -> Bound {
     TAG_PAGE.iter().find(|k| k.id == id).map_or(Bound::None, |k| Bound::Own(k.keys))
 }
 
-/// `words` and the keys of `id`, as a tooltip shows them: `Save  ⌘S`.
+/// `words` and the keys of `id`, side by side: `Save  ⌘S`.
+#[cfg(test)]
 pub fn tip(words: &str, id: &str) -> String {
     match keys(id) {
         k if k.is_empty() => words.to_owned(),

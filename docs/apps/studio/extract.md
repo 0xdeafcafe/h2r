@@ -1,7 +1,7 @@
 # Extract
 
 Status: Built. A structure's lightmap UVs are not written.
-Code: `crates/apps/studio/src/app/extract.rs` (`Options`, `App::extract_*`), `app/extract/{sound,wav,model,bitmap,structure,data}.rs` (a kind each), `ui/extract_page.rs` (the page), `api/extract.rs` (`extract.plan`, `extract.run`), `crates/apps/studio-proto/src/extract.rs` and `crates/apps/studio/src/extract_cli.rs` (`h2 studio extract`), `crates/apps/cmd-live/src/live_models.rs` (`write_glb`, `pieces`, `pose_mesh`). Tests: `app/extract_tests.rs`, `app/extract/wav.rs`, `api/tests/extract_tests.rs`, `crates/apps/studio-proto/src/extract.rs`.
+Code: `crates/apps/studio/src/app/extract.rs` (`Options`, `App::extract_*`), `app/extract/{sound,wav,model,bitmap,structure,data}.rs` (a kind each), `ui/screens/extract/` (the page), `api/extract.rs` (`extract.plan`, `extract.run`), `crates/apps/studio-proto/src/extract.rs` and `crates/apps/studio/src/extract_cli.rs` (`h2 studio extract`), `crates/apps/cmd-live/src/live_models.rs` (`write_glb`, `pieces`, `pose_mesh`). Tests: `ui::screens::extract`, `app/extract_tests.rs`, `app/extract/wav.rs`, `api/tests/extract_tests.rs`, `crates/apps/studio-proto/src/extract.rs`.
 Switch: none.
 
 **Tag > Extract** opens a page of the strip that writes tags of the map
@@ -12,16 +12,28 @@ has, so a file holds what Studio shows. Nothing it writes goes into the
 repository.
 
 ```text
-▣ Extract 3  ascension · 3 picked   [All|Sounds|Models|Bitmaps|Structures|Strings|Scenarios]  [Search]  [Pick shown] [Clear] [Extract]
-─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[■■■□□□] Extracting objects\weapons\rifle\rifle · 1 of 3
- v Sounds (12)                │ Output  [<data>/extract/ascension   ] [Choose…] [Reveal]
- ▌blaster               snd!  │ Sounds  ◯ FLAC beside each WAV   ● JSON sidecar
- v Models (4)                 │ Models  ◯ OBJ  ● Materials  ● Skeleton  ● Markers  ◯ Animations ...
-  rifle                 weap  │ Bitmaps [Six faces|A cross]  ◯ DDS
-                              │ Last run
-                              │  ✓ snd!:blaster   2 files                       [Reveal]
+ [Picked|Written] | [Extract] | all none | folder show
++---------------------+------------------------------------+----------------------+
+| Tags  2 picked      | 2 tags will write 3 files into ... | Properties           |
+| [find    ] [kind v] | > snd!:blaster          2 files    | v Folder             |
+| v Sounds 1 picked,12|     blaster.r0.p0.wav              |   Files go in [    ] |
+|  v blaster    snd!  |     blaster.sound.json             |   [Choose...] [Show] |
+| v Models 1 picked, 4| > weap:rifle            1 file     | v Sounds        WAV  |
+|  v rifle      weap  |                                    |   FLAC  [ ]  JSON [x]|
+|    crate      scen  |                                    | v Models             |
++---------------------+------------------------------------+----------------------+
+| E writes them, X lets go of them.            Writing 1 of 2 | 2 tags picked     |
++---------------------------------------------------------------------------------+
 ```
+
+| Key | Does |
+|---|---|
+| 1, 2 | Picked: what each tag will write. Written: what the last run wrote |
+| F, K | Find a tag. List the next kind alone, and after the last all of them |
+| A, X | Pick what is shown. Pick nothing |
+| E | Extract |
+| O, R | Choose the folder. Show it in the Finder |
+| Up, Down, Space | Goes along the tags, picks one or lets it go |
 
 ## How it works
 
@@ -33,19 +45,27 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
 ```
 
 1. **Pick.** The left pane lists every tag of the map that Extract writes,
-   grouped by kind. A click toggles a tag; **Pick shown** picks everything
-   the search and kind filter leave. The search takes words of the path,
-   so a folder is its words (`weapons rifle`).
+   by kind, with how many of each are picked. A press toggles a tag, and
+   Shift picks all from the last one pressed. **Pick what is shown** takes
+   everything the search and the kind leave, and a tag's menu everything of
+   its kind. The search takes words of the path, so a folder is its words
+   (`weapons rifle`). The picks are of one map: another in front starts with
+   none.
 2. **Plan.** `App::extract_plan_item` reads each tag (its permutations,
-   variants, images) and names the files without writing them.
+   variants, images) and names the files without writing them. **Picked**
+   lists them under each tag, read a few a frame and read again when the
+   folder, an option or a tag changes (`screens/extract/files.rs`).
+   Properties has the options of the kinds that are picked, or of every kind
+   while nothing is.
 3. **Run.** **Extract** queues the picks (`App::extract_start`).
    `App::extract_tick` writes one tag a frame, called from the frame loop
    in `ui.rs`. A structure takes seconds, so a thread reads and writes it
-   (`App::extract_away`) and the next tag starts once its row is in. The
-   status bar shows the run
-   (`App::extract_progress`, [activity.md](activity.md)), and a click on it
-   opens this page. Each tag's row lists its files, or its error, with
-   **Reveal**.
+   (`App::extract_away`) and the next tag starts once its row is in. Output
+   has a row for the run and how far it is, and the status bar shows it
+   (`App::extract_progress`, [activity.md](activity.md)). A press there
+   opens this page, and a press on the page's own cell opens Output.
+   **Written** lists each tag with its files, or why it has none. A file
+   pressed is shown in the Finder.
 4. **Paths.** A tag writes under its own path in the output folder:
    `objects\weapons\rifle\rifle` becomes `<out>/objects/weapons/rifle/rifle.*`
    (`base_path`). The default folder is `<data>/extract/<map>`.
@@ -187,7 +207,8 @@ than the map's own is refused.
 
 `obj`, `materials`, `collision`, `up` and `units` hold for structures as
 for models. The page sets the same options; its Variants, Regions, Permutations and
-Clips fields take comma-separated names (`*` for each permutation). The
+Clips fields take comma-separated names, `*` for each permutation
+(`Extract::read_lists`). The
 agent API is `extract.plan` and `extract.run`
 ([agent-api.md](agent-api/agent-api.md#extract)).
 

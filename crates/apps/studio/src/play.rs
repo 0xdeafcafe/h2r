@@ -55,6 +55,7 @@ pub mod stream;
 pub mod sync;
 pub mod tag_sync;
 pub mod warm;
+pub(crate) mod with_package;
 mod warm_copy;
 pub(crate) use warm_copy::Pending as PlayCopy;
 pub mod world_cut;
@@ -291,6 +292,9 @@ pub struct LinkView {
     pub can_play: bool,
     pub playtest_busy: bool,
     pub can_stop: bool,
+    /// Stop ends the game, its start or its lost link for good, rather than
+    /// keep a game that works for the next Play (`Play::stop_ends`).
+    pub stop_ends: bool,
     /// No game runs and one is about to: the level's game is being prepared,
     /// or its restart is due. `game.stop` calls that off.
     pub start_due: bool,
@@ -433,6 +437,8 @@ pub struct Play {
     /// The map whose game at rest was last asked for (`drive_rest`).
     rest_tried: Option<String>,
     rest_copy: Option<warm_copy::Pending>,
+    /// The package in front, built into what the game loads.
+    packed: with_package::Packed,
     opening: Option<warm_copy::Opening>,
     opening_attempt: Option<u64>,
     /// When the game that exited is started again, at rest (`play::exit`).
@@ -635,6 +641,7 @@ impl Play {
             launches: 0,
             rest_tried: None,
             rest_copy: None,
+            packed: Default::default(),
             opening: None,
             opening_attempt: None,
             rest_due: None,
@@ -872,10 +879,12 @@ impl Play {
             can_sample: self.can_sample(),
             can_play: app.loaded_map().is_some()
                 && self.waiting == Waiting::Idle
+                && !self.builds_for_play()
                 && !matches!(self.conn, Conn::Connecting | Conn::Reconnecting { .. }),
-            playtest_busy: self.waiting != Waiting::Idle,
-            can_stop: self.child.is_some() || self.own_game(),
-            start_due: self.rest_due.is_some() || self.rest_copy.is_some()
+            playtest_busy: self.waiting != Waiting::Idle || self.builds_for_play(),
+            can_stop: self.child.is_some() || self.own_game() || self.builds_for_play(),
+            stop_ends: Self::stop_ends(app),
+            start_due: self.rest_due.is_some() || self.rest_copy.is_some() || self.builds_package()
                 || app.pairing.requests.contains(&Request::StartAtRest),
             own: self.own_view(),
             play_waits: self.play_waits(app),
@@ -1167,6 +1176,8 @@ impl Play {
         opening: Option<&warm_copy::Opening>,
     ) -> Result<launch::Launch, String> {
         let opening_dir = opening.map(warm_copy::Opening::directory);
+        self.packed.next = None;
+        app.read_play_package();
         if package.is_none() && app.session.map_name().is_none() {
             return Err("open a scenario first".into());
         }
@@ -1200,31 +1211,18 @@ impl Play {
             }
             (app.data_root(), dir, preview.stem, false)
         } else {
-            app.sync_play_tags();
-            let session = &app.session;
-            let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
+            let data = app.session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
             let map_dir = opening_dir.map_or_else(|| launch::scratch().join("maps"), PathBuf::from);
-            let (level, from_store) = launch::prepare_map(session, &disc, &data, &map_dir, variant, setup.sandbox, ready)?;
-            if from_store {
-                setup::check_store_edits(app)?;
-                if let Some(document) = app.session.map_name().map(look::bare) {
-                    // The store's build has no play copy: the sky takes
-                    // reach it only as the write target package's items.
-                    app.sky_takes_for_store(&document)?;
+            let (level, from_store) = match self.take_built(app, variant, &map_dir)? {
+                Some(level) => (level, false),
+                None => {
+                    let (level, from_store) = Self::make_copy(app, &disc, &map_dir, variant, setup.sandbox, ready)?;
+                    if !from_store {
+                        self.package_into(app, &launch::launch_copy(&map_dir, &level))?;
+                    }
+                    (level, from_store)
                 }
-                app.fog.in_play = app.session.fog().cloned();
-            } else if let Some(document) = app.session.map_name().map(look::bare) {
-                // The copy is exact (the package rewrite leaves it alone), so
-                // the tags a 3D sky pick copied into the map's package (its
-                // donor sky and far models), and what the level has from
-                // other maps, are applied to it here.
-                let copy = launch::launch_copy(&map_dir, &level);
-                if let Some(said) = app.sky_takes_into(&copy, &document)? {
-                    app.info(said);
-                }
-                app.brought_to_play(&copy, &document);
-                app.fog_to_play(&copy, &document);
-            }
+            };
             (data, map_dir, level, from_store)
         };
         // A Map Pack map plays from the editor's bytes (the map override) on
@@ -1281,6 +1279,44 @@ impl Play {
             audio: app.pairing.game_audio,
             film: None,
         })
+    }
+
+    /// The open level in `dir` as Play starts it, but for the package in
+    /// front ([`with_package`]): its name, and whether the store builds it
+    /// instead.
+    fn make_copy(
+        app: &mut App,
+        disc: &std::path::Path,
+        dir: &std::path::Path,
+        variant: Option<&str>,
+        sandbox: setup::Sandbox,
+        ready: Option<warm_copy::Ready>,
+    ) -> Result<(String, bool), String> {
+        app.sync_play_tags();
+        let session = &app.session;
+        let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
+        let (level, from_store) = launch::prepare_map(session, disc, &data, dir, variant, sandbox, ready)?;
+        if from_store {
+            setup::check_store_edits(app)?;
+            if let Some(document) = app.session.map_name().map(look::bare) {
+                // The store's build has no play copy: the sky takes
+                // reach it only as the write target package's items.
+                app.sky_takes_for_store(&document)?;
+            }
+            app.fog.in_play = app.session.fog().cloned();
+        } else if let Some(document) = app.session.map_name().map(look::bare) {
+            // The copy is exact (the package rewrite leaves it alone), so
+            // the tags a 3D sky pick copied into the map's package (its
+            // donor sky and far models), and what the level has from
+            // other maps, are applied to it here.
+            let copy = launch::launch_copy(dir, &level);
+            if let Some(said) = app.sky_takes_into(&copy, &document)? {
+                app.info(said);
+            }
+            app.brought_to_play(&copy, &document);
+            app.fog_to_play(&copy, &document);
+        }
+        Ok((level, from_store))
     }
 
     fn run_launch(&mut self, app: &mut App, l: launch::Launch) -> Result<(), String> {
@@ -1357,6 +1393,10 @@ impl Play {
                 self.package_preview = package;
                 app.forge_variants.live = Default::default();
                 self.own_copy = l.map_dir.clone().filter(|_| document);
+                self.packed.game = self.packed.next.take();
+                if self.packed.game.is_some() {
+                    app.map_reloaded();
+                }
                 self.own_reloaded = false;
                 self.launched_copy = l.map_dir.as_ref().filter(|_| document).and_then(|dir| {
                     // The checksum of the saved launch copy includes unsaved
@@ -1561,6 +1601,9 @@ impl Play {
         // A new failure replaces the reason a retry kept.
         if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() {
             self.retrying = None;
+        }
+        if self.builds_package() {
+            return;
         }
         if !app.pairing.wants_game(app.session.world_rev()) || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
             return;
@@ -1896,11 +1939,37 @@ impl Play {
         }
     }
 
+    /// Whether the status screen is up with a game there is nothing to keep
+    /// of: none answers yet, the link is lost, the level did not load, or a
+    /// start is due. A game being played whose level only loads again is
+    /// kept, until that takes too long (`recovery::SLOW`).
+    fn stop_ends(app: &App) -> bool {
+        use recovery::{Recovery, Step};
+        let pairing = &app.pairing;
+        match &pairing.recovery {
+            Recovery::None | Recovery::Crashed(_) | Recovery::Failed { .. } | Recovery::Stopped => false,
+            Recovery::Starting(s) if matches!(s.step, Step::Load | Step::Picture) => {
+                s.slow.is_some() || pairing.held || matches!(pairing.play_state, PlayState::Booting | PlayState::Idle)
+            }
+            _ => true,
+        }
+    }
+
     /// Stop: the World returns to the map at once. A game Studio started
     /// stays loaded for the next Play when "Keep the game loaded after Stop"
     /// is on (at rest when it offers `sim.mount`, else paused); a boot under
-    /// way, or the setting off, ends it.
+    /// way, or the setting off, ends it. One that does not come up, is lost
+    /// or is about to start again is ended for good ([`Play::stop_world`]):
+    /// Shift+F5 and the status screen's Stop are this one request.
     fn stop_request(&mut self, app: &mut App) {
+        if Self::stop_ends(app) {
+            self.stop_world(app);
+            return;
+        }
+        if self.drop_asked_build() && self.child.is_none() && !self.own_game() {
+            Self::back_to_map(app);
+            return;
+        }
         let state = app.pairing.play_state;
         // Host pacing lasts for the process. Keeping an accelerated game
         // here would speed up the next ordinary Play as well.
@@ -2050,6 +2119,7 @@ impl Play {
     pub fn stop_game(&mut self, app: &mut App) {
         self.opening = None;
         self.rest_copy = None;
+        self.drop_build();
         if let Some(mut c) = self.child.take() {
             if matches!(c.try_wait(), Ok(None)) {
                 let _ = c.kill();
@@ -2203,10 +2273,12 @@ impl Play {
         self.drive_rebuild(app, now);
         // Revalidate queued controls against the newest map, session and local unit.
         self.prepare_opening(app);
+        self.poll_package(app);
         self.drive_play_due(app, now);
         self.take_requests(app, now);
         self.observe_possession(app);
         self.poll_rest_copy(app);
+        self.drive_package(app);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
         self.ask_rules_state(app, now);
@@ -2344,6 +2416,7 @@ impl Play {
                 app.error(why);
                 continue;
             }
+            let Some(r) = self.play_with_package(app, r).and_then(|r| self.start_with_package(app, r)) else { continue };
             match r {
                 Request::Pair(e) => self.request_pair(app, e, pair::Source::Finder),
                 Request::PairSocket(e) => self.request_pair(app, e, pair::Source::Named),
@@ -2618,6 +2691,7 @@ impl Play {
             retrying: self.retrying.as_ref().map(|(why, at)| (why.as_str(), now.saturating_duration_since(*at))),
             reloading: self.reload_why.as_ref().map(|(what, at)| (what.as_str(), now.saturating_duration_since(*at))),
             unanswered: self.unanswered.as_ref().map(|(method, waited)| (method.as_str(), *waited)),
+            building: self.package_build(),
         }
     }
 
@@ -2637,6 +2711,7 @@ impl Play {
         let phase = recovery::phase(&inputs, &screen);
         app.pairing.busy = recovery::busy(&inputs);
         app.pairing.recovery = screen;
+        app.pairing.package_build = self.package_build();
         app.pairing.phase = phase;
         if phase == recovery::Phase::Live {
             app.pairing.run.live();
@@ -2712,6 +2787,7 @@ impl Play {
             "ask": app.pairing.prompt.as_ref().map(|p| p.ask.name()),
             "prompt": app.pairing.prompt.as_ref().map(|p| p.id),
             "playtest_busy": link.playtest_busy,
+            "package": self.package_status(app),
             "grip": self.grip.view(),
             "vr": self.vr.view(),
             "vr_bench": self.bench.view(),

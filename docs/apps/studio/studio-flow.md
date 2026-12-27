@@ -197,15 +197,17 @@ track's tab, whose step is its editor's; the bitmap on the Textures
 canvas), Water, the Sky tool, then the active tool's stack (the
 plan draft, block-out document, edit-mode target or the map's timeline). The
 Cinematics page in front is the cinematic's history alone
-(`EditOwner::Cinematic`, "Undo in intro", [cinematics.md](cinematics.md#undo)),
+(`EditOwner::Cinematic`, [cinematics.md](cinematics.md#undo)),
 never the session behind it. The game type page's Presets lens in front is
 its own stack, whatever tool is behind: each preset change is a step of
 the script's text, the menu and Cmd+Z take one, and with none they are
 off. The Skulls and
 Campaigns pages are their own histories (`Doc::Skulls`, `Doc::Campaigns`,
 `app/game_setup/steps.rs`): every change to the set or the campaign is a
-step, a name or a dial changed in one go is one, and "Undo in Floaty"
-names the set. A document drawn over the Engine bench (those two, Game
+step, and a name or a dial changed in one go is one. The Strings page is what is typed there and not saved, or the
+labels on the map while they are shown (`EditOwner::Strings`,
+[strings.md](design/strings.md#what-is-typed)). In Forge mode the open
+variant is the owner. A document drawn over the Engine bench (those two, Game
 variants, the game type page, Game content) is its own stack, never the
 Playlists tool's behind it. A document page in front that holds unsaved
 edits it has no step for (a script's text, whose undo is the text's own)
@@ -215,7 +217,9 @@ a step and some editor is dirty, the stacks the
 map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
 and the other dirty tools follow. Undo is enabled exactly when an owner
 exists, and both Edit menus (the window's and the native one) title the
-item with it ("Undo in example", `MenuItem::title`). A step taken from an
+item with the step it takes ("Undo Turn on Iron", `MenuItem::title`), and
+with whose it is when its editor is behind the page ("Undo Set position in
+example"). A step taken from an
 editor behind the one in front brings that editor forward (its tab, else
 the tool) and the status line says "Undid in example", so Redo then runs
 from the owner in front (`App::edit_run`). With no step to take,
@@ -223,6 +227,21 @@ the text says "Nothing to undo" and, while any editor is dirty, names
 those editors and that Discard drops their changes (`App::dirty_names`).
 The prompt for one tool lists the others with unsaved changes ("Also
 unsaved: ..."), since Discard drops that tool only and asks again.
+
+**Every step has a name.** `App::edit_steps` (`app/step_names.rs`) is the
+owner's steps by name, the next one first: what the menus say, and the list
+held behind the toolbar's **Undo** and **Redo**. A pick in the list takes that
+step and every one before it (`Action::Steps`), and stops at one that is
+refused.
+
+| The stack | Where a name comes from |
+|---|---|
+| The map's timeline, a tag's document | The label each step was made with, all of its stacks in one order by the steps' numbers |
+| Water, Ground, a font, a sound, a clip, block-out, a HUD, a screen, the VR page, Strings | The name the step was made with |
+| Skulls, Campaigns, the game type page, playlists, a material, a camera track, a map variant, a package's HUD file | What differs between the document before the step and after it |
+
+A new stack gives its names one of those two ways and is a branch of
+`App::owner_steps`.
 
 ### Unsaved edits at every exit
 
@@ -403,7 +422,7 @@ The mode refuses to start with Block-out on, with no scenario open, or
 while another map's variant has unsaved edits.
 
 **The gizmo.** Select a placement in the World, the map's own or one the
-variant added, and drag it with Move (W) or Rotate (E). The placement moves on
+variant added, and drag it with Move (G) or Rotate (R). The placement moves on
 screen as it does outside the mode; the finished drag is one entry op of the
 variant, a move or a turn of `base:<block>:<index>` or of `added:<op>`
 (`ForgeAction::Move`, `ForgeAction::Rotate`). A base entry's print comes from
