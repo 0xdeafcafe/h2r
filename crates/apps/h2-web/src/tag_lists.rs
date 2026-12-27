@@ -20,7 +20,7 @@ use crate::ranges::Cursor;
 const MAGIC: &[u8; 4] = b"H2TL";
 /// Of the bytes and of what [`read`] finds. A list kept under another is read
 /// from the disc again.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// No scenario.
 const NONE: u32 = u32::MAX;
 /// The header of a map, whose checksum stands for the rest of it.
@@ -35,6 +35,8 @@ pub struct Listed {
     pub key: TagKey,
     /// The tags it names, by their place in [`MapTags::tags`], each once.
     pub uses: Vec<u32>,
+    /// First-person and player links (slot, field, position in uses).
+    pub slots: Vec<(u32, u32, u32)>,
 }
 
 /// The tags of a map that have a name, in its own order.
@@ -52,6 +54,7 @@ struct Shape {
     tags: Vec<u32>,
     /// The lists in it that lead to more.
     lists: Vec<(u32, Shape)>,
+    player: bool,
 }
 
 impl Shape {
@@ -63,11 +66,14 @@ impl Shape {
                 // The class comes before the datum.
                 Kind::TagRef { .. } => tags.push(field.offset + 4),
                 Kind::Datum { .. } => tags.push(field.offset),
-                Kind::Block(child) => lists.extend(Shape::of(child).map(|shape| (field.offset, shape))),
+                Kind::Block(child) => lists.extend(Shape::of(child).map(|mut shape| {
+                    shape.player = matches!(field.name.as_str(), "first_person" | "player_representations");
+                    (field.offset, shape)
+                })),
                 _ => {}
             }
         }
-        (layout.size > 0 && !(tags.is_empty() && lists.is_empty())).then_some(Self { size: layout.size, tags, lists })
+        (layout.size > 0 && !(tags.is_empty() && lists.is_empty())).then_some(Self { size: layout.size, tags, lists, player: false })
     }
 }
 
@@ -92,13 +98,17 @@ impl<'a> Region<'a> {
 
 /// Tells `found` every datum that `count` elements of `shape` at `address`
 /// name, and those of the lists in them.
-fn follow(shape: &Shape, address: u32, count: u32, regions: &[Region<'_>], left: &mut u32, found: &mut dyn FnMut(TagId)) {
+fn follow(shape: &Shape, address: u32, count: u32, regions: &[Region<'_>], left: &mut u32, found: &mut dyn FnMut(TagId, Option<(u32, u32)>)) {
     let len = count.checked_mul(shape.size);
     let Some(all) = len.and_then(|len| regions.iter().find_map(|r| r.at(address, len))) else { return };
-    for element in all.chunks_exact(shape.size as usize) {
+    for (i, element) in all.chunks_exact(shape.size as usize).enumerate() {
         let Some(rest) = left.checked_sub(1) else { return };
         *left = rest;
-        shape.tags.iter().filter_map(|&at| u32_at(element, at)).for_each(|datum| found(TagId(datum)));
+        for &at in &shape.tags {
+            if let Some(datum) = u32_at(element, at) {
+                found(TagId(datum), shape.player.then(|| (i as u32, at.saturating_sub(4))));
+            }
+        }
         for (at, list) in &shape.lists {
             if let (Some(count @ 1..), Some(address)) = (u32_at(element, *at), u32_at(element, at + 4)) {
                 follow(list, address, count, regions, left, found);
@@ -125,6 +135,7 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>, registry: &Registry) -> map::Resul
     let mut last = vec![NONE; named.len()];
     for (me, (id, group, name, location)) in (0u32..).zip(named) {
         let mut uses = Vec::new();
+        let mut slots = Vec::new();
         let shape = shapes.entry(group).or_insert_with(|| registry.root(group, TagFormat::Halo2).and_then(|l| Shape::of(l)));
         if let (Some(shape), Some(at)) = (shape, location)
             && at.size >= shape.size
@@ -133,15 +144,18 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>, registry: &Registry) -> map::Resul
             let own = if Some(at.space) == space { Vec::new() } else { map.read_tag_bytes(id)? };
             let regions = [Region { address: at.address, bytes: &own }, meta];
             let mut left = MOST;
-            follow(shape, at.address, 1, &regions, &mut left, &mut |datum: TagId| {
+            follow(shape, at.address, 1, &regions, &mut left, &mut |datum: TagId, slot| {
                 // Zero is a blank field.
                 let Some(&to) = places.get(&datum).filter(|_| datum.0 != 0) else { return };
                 if to != me && std::mem::replace(&mut last[to as usize], me) != me {
                     uses.push(to);
                 }
+                if let Some((i, field)) = slot && let Some(n) = uses.iter().position(|&id| id == to) {
+                    slots.push((i, field, n as u32));
+                }
             });
         }
-        tags.push(Listed { key: TagKey::new(group, name), uses });
+        tags.push(Listed { key: TagKey::new(group, name), uses, slots });
     }
     Ok(MapTags { scenario, tags })
 }
@@ -167,6 +181,10 @@ impl MapTags {
             put(tag.key.path.as_bytes());
             put(&(tag.uses.len() as u32).to_le_bytes());
             tag.uses.iter().for_each(|to| put(&to.to_le_bytes()));
+            put(&(tag.slots.len() as u32).to_le_bytes());
+            for &(i, field, n) in &tag.slots {
+                for value in [i, field, n] { put(&value.to_le_bytes()); }
+            }
         }
         out
     }
@@ -185,7 +203,13 @@ impl MapTags {
             let len = r.u32()? as usize;
             let path = std::str::from_utf8(r.take(len)?).map_err(|e| e.to_string())?.to_owned();
             let uses = (0..r.u32()?).map(|_| r.u32().and_then(known)).collect::<Result<_, _>>()?;
-            tags.push(Listed { key: TagKey::new(group, path), uses });
+            let mut slots = Vec::new();
+            for _ in 0..r.u32()? {
+                let (i, field, n) = (r.u32()?, r.u32()?, r.u32()?);
+                if n as usize >= uses.len() { return Err("Missing player reference".into()); }
+                slots.push((i, field, n));
+            }
+            tags.push(Listed { key: TagKey::new(group, path), uses, slots });
         }
         if r.at != bytes.len() {
             return Err("bytes after the last tag".into());

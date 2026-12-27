@@ -865,6 +865,7 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The tags of every map of the disc.
     pub(crate) every_map: every_map::EveryMap,
+    pub(crate) things: graph::things::Cache,
     /// The maps the visitor built, and the one that is being built.
     pub(crate) made_maps: made_maps::MadeMaps,
     pub dialogs: made_maps::Dialogs,
@@ -961,6 +962,7 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             every_map: Default::default(),
+            things: Default::default(),
             made_maps: Default::default(),
             package_levels: Default::default(),
             xbox: Default::default(),

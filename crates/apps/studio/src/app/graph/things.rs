@@ -1,0 +1,324 @@
+//! The Library's By thing arrangement. Walk one map at a time, then merge
+//! memberships by Library address. Joining edges before walking would let a
+//! weapon in one map pick up a different map's version of its projectile.
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+
+use map::FourCC;
+use tags::repo::TagKey;
+
+use super::{Address, Index};
+use crate::app::in_hands;
+
+mod read;
+pub(crate) use read::Cache;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Kind {
+    Weapons, Vehicles, Characters, Equipment, Scenery, Levels, Menus,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Weapons => "Weapons",
+            Self::Vehicles => "Vehicles",
+            Self::Characters => "Characters",
+            Self::Equipment => "Equipment",
+            Self::Scenery => "Scenery and machines",
+            Self::Levels => "Levels and skies",
+            Self::Menus => "Menus and HUD",
+        }
+    }
+
+    fn of(group: FourCC) -> Option<Self> {
+        let mut code = group.0;
+        code.make_ascii_lowercase();
+        Some(match &code {
+            b"weap" => Self::Weapons,
+            b"vehi" => Self::Vehicles,
+            b"bipd" | b"crea" => Self::Characters,
+            b"eqip" | b"garb" => Self::Equipment,
+            b"scen" | b"bloc" | b"mach" | b"ctrl" | b"lifi" | b"ssce" => Self::Scenery,
+            b"scnr" | b"sky " => Self::Levels,
+            b"wgit" | b"wgtz" | b"wigl" | b"hudg" => Self::Menus,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Part {
+    Model, Animation, Hands, Pictures, Shots, Effects, Sounds,
+    Character, Hud, Structure, Other, Links, Shared,
+}
+
+impl Part {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Model => "Model and collision",
+            Self::Animation => "Animations",
+            Self::Hands => "In your hands",
+            Self::Pictures => "Pictures and materials",
+            Self::Shots => "Shots and damage",
+            Self::Effects => "Effects",
+            Self::Sounds => "Sounds",
+            Self::Character => "Behaviour and variants",
+            Self::Hud => "HUD and text",
+            Self::Structure => "Structure and weather",
+            Self::Other => "Other parts",
+            Self::Links => "Other things",
+            Self::Shared => "Shared with others",
+        }
+    }
+
+    fn of(group: FourCC) -> Self {
+        let mut code = group.0;
+        code.make_ascii_lowercase();
+        match &code {
+            b"hlmt" | b"mode" | b"phmo" | b"phys" | b"coll" => Self::Model,
+            b"jmad" | b"trak" => Self::Animation,
+            b"shad" | b"bitm" | b"stem" | b"vrtx" | b"spas" | b"colo" | b"pixl" => Self::Pictures,
+            b"proj" | b"jpt!" | b"cdmg" => Self::Shots,
+            b"effe" | b"ligh" | b"lens" | b"deca" | b"prt3" | b"pmov" | b"foot" | b"cont"
+            | b"tdtl" | b"mgs2" | b"pphy" => Self::Effects,
+            b"snd!" | b"lsnd" | b"sncl" | b"snmx" | b"snde" | b"sfx+" | b"udlg" | b"adlg"
+            | b"mdlg" | b"ugh!" => Self::Sounds,
+            b"char" | b"styl" => Self::Character,
+            b"nhdt" | b"unic" | b"hmt " | b"skin" => Self::Hud,
+            b"sbsp" | b"ltmp" | b"fog " | b"weat" | b"clwd" | b"bsdt" => Self::Structure,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// (element, tag reference offset in the element, position in uses).
+/// Only for weap.first_person and matg.player_representations. Positions
+/// survive key renumbering and allow two slots to name the same model.
+pub(super) type Slots = Vec<(u32, u32, u32)>;
+
+#[derive(Clone, Debug)]
+pub(crate) struct Thing {
+    pub root: usize,
+    pub name: String,
+    pub kind: Kind,
+    pub parts: BTreeMap<Part, Vec<usize>>,
+}
+
+#[derive(Default)]
+pub(crate) struct Book {
+    pub addresses: Vec<String>,
+    pub things: Vec<Thing>,
+    pub owners: Vec<usize>,
+    pub incomplete: bool,
+}
+
+#[derive(Clone, Default)]
+struct Gather {
+    keys: Vec<TagKey>,
+    names: HashMap<usize, String>,
+    parts: HashMap<usize, HashMap<usize, Part>>,
+    incomplete: bool,
+}
+
+#[derive(Default)]
+struct Level {
+    // All ids are indices into Gather.keys. Absent targets are not members.
+    edges: HashMap<usize, Vec<usize>>,
+    slots: HashMap<usize, Slots>,
+}
+
+/// Extra edges from player representations and from AI definitions that
+/// select the unit, which has no forward reference to those definitions.
+impl Level {
+    fn extra(&self, keys: &[TagKey]) -> HashMap<usize, Vec<(usize, Part)>> {
+        let mut extra = HashMap::<usize, Vec<_>>::new();
+        let mut hands = HashMap::<usize, Vec<usize>>::new();
+        for (&from, links) in &self.edges {
+            match &keys[from].group.0 {
+                b"char" => {
+                    for &to in links {
+                        if to < keys.len() && matches!(&keys[to].group.0, b"bipd" | b"crea") {
+                            extra.entry(to).or_default().push((from, Part::Character));
+                        }
+                    }
+                }
+                b"matg" => {
+                    let mut players = BTreeMap::<u32, (Option<usize>, Vec<usize>)>::new();
+                    for &(slot, offset, i) in self.slots.get(&from).into_iter().flatten() {
+                        let Some(&to) = links.get(i as usize) else { continue };
+                        let player = players.entry(slot).or_default();
+                        match offset {
+                            0 | 8 => player.1.push(to),
+                            0xb0 => player.0 = Some(to),
+                            _ => {}
+                        }
+                    }
+                    for (slot, (unit, models)) in players {
+                        if let Some(unit) = unit {
+                            extra.entry(unit).or_default().extend(models.iter().map(|&m| (m, Part::Hands)));
+                        }
+                        hands.entry(in_hands::weapon_entry(slot as usize)).or_default().extend(models);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (&from, slots) in &self.slots {
+            if keys[from].group.0 != *b"weap" { continue }
+            let parts = extra.entry(from).or_default();
+            for &(slot, _, i) in slots {
+                if let Some(&id) = self.edges[&from].get(i as usize) {
+                    parts.push((id, Part::Hands));
+                    parts.extend(hands.get(&(slot as usize)).into_iter().flatten().map(|&m| (m, Part::Hands)));
+                }
+            }
+        }
+        extra
+    }
+}
+
+impl Gather {
+    fn include(&mut self, level: Level) {
+        let extra = level.extra(&self.keys);
+        let mut seen = HashSet::new();
+        let mut todo = Vec::new();
+        for &root in level.edges.keys() {
+            if Kind::of(self.keys[root].group).is_none() { continue }
+            let parts = self.parts.entry(root).or_default();
+            seen.clear();
+            seen.insert(root);
+            todo.push(root);
+            while let Some(from) = todo.pop() {
+                let Some(edges) = level.edges.get(&from) else { continue };
+                for &id in edges {
+                    if !seen.insert(id) || !level.edges.contains_key(&id) { continue }
+                    let group = self.keys[id].group;
+                    let part = if Kind::of(group).is_some() {
+                        Part::Links
+                    } else {
+                        todo.push(id);
+                        Part::of(group)
+                    };
+                    parts.entry(id).or_insert(part);
+                }
+                // Synthetic links belong only to the actual owner.
+                if from == root {
+                    for &(id, part) in extra.get(&root).into_iter().flatten() {
+                        if id == root || !level.edges.contains_key(&id) { continue }
+                        if seen.insert(id) { todo.push(id); }
+                        parts.insert(id, part);
+                    }
+                }
+            }
+        }
+    }
+
+    fn finish(self) -> Book {
+        let keys = self.keys;
+        let mut owners = vec![0; keys.len()];
+        for parts in self.parts.values() {
+            for (&id, &part) in parts {
+                if part != Part::Links { owners[id] += 1; }
+            }
+        }
+        let mut things = Vec::new();
+        let mut names = HashMap::<String, Vec<usize>>::new();
+        for (root, members) in self.parts {
+            let Some(kind) = Kind::of(keys[root].group) else { continue };
+            let name = self.names.get(&root).cloned().unwrap_or_else(|| clean(&keys[root].path));
+            names.entry(name.to_lowercase()).or_default().push(things.len());
+            let mut parts = BTreeMap::<Part, Vec<usize>>::new();
+            for (id, part) in members {
+                let part = if owners[id] > 1 { Part::Shared } else { part };
+                parts.entry(part).or_default().push(id);
+            }
+            for ids in parts.values_mut() {
+                ids.sort_unstable_by_key(|&id| (leaf(&keys[id].path), &keys[id]));
+            }
+            things.push(Thing { root, name, kind, parts });
+        }
+        // Shortest distinguishing suffix, including the class if necessary.
+        for same in names.values().filter(|v| v.len() > 1) {
+            for &i in same {
+                let key = &keys[things[i].root];
+                let mut suffix = key.path.as_str();
+                for (start, _) in key.path.rmatch_indices(['\\', '/']) {
+                    let candidate = &key.path[start + 1..];
+                    if same.iter().all(|&j| i == j || !keys[things[j].root].path.ends_with(candidate)) {
+                        suffix = candidate;
+                        break;
+                    }
+                }
+                let class = same.iter().any(|&j| i != j && keys[things[j].root].path == key.path);
+                let which = if class { crate::app::kinds::group_label(key.group) } else { suffix.to_owned() };
+                things[i].name.push_str(&format!(" ({which})"));
+            }
+        }
+        things.sort_by_cached_key(|t| (t.kind, t.name.to_lowercase(), t.root));
+        Book {
+            addresses: keys.iter().map(|k| Address::tag(k).to_string()).collect(),
+            things, owners, incomplete: self.incomplete,
+        }
+    }
+}
+
+fn leaf(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+fn clean(path: &str) -> String {
+    let name = leaf(path).replace('_', " ");
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => path.to_owned(),
+    }
+}
+
+impl Index {
+    fn gather(&self, except: Option<&str>) -> Gather {
+        let mut all = Gather {
+            keys: self.names.keys.clone(),
+            incomplete: !self.problems.is_empty(),
+            ..Default::default()
+        };
+        for (name, map) in &self.maps {
+            if except.is_some_and(|s| s.eq_ignore_ascii_case(name)) { continue }
+            let mut level = Level::default();
+            for &file in &map.tags {
+                let id = file.0 as usize;
+                let Some(edges) = self.files.get(&file) else { continue };
+                level.edges.insert(id, edges.uses.iter().map(|&i| i as usize).collect());
+                if let Some(slots) = self.slots.get(&file) {
+                    level.slots.insert(id, slots.clone());
+                }
+            }
+            all.include(level);
+        }
+        all
+    }
+}
+
+/// Keep the two block positions the plain file graph loses. The extracted
+/// datum is at +4 in a tag reference (repo::Value::Ref).
+pub(super) fn slots(tag: &tags::repo::LooseTag, uses: &[TagKey]) -> Slots {
+    use tags::repo::Value;
+    let offset = match &tag.key.group.0 {
+        b"weap" => in_hands::WEAP_FIRST_PERSON as u32,
+        b"matg" => 0x138,
+        _ => return Vec::new(),
+    };
+    let Some(tree) = tag.tree() else { return Vec::new() };
+    let Some(root) = tree.nodes.first() else { return Vec::new() };
+    let block = root.fields.iter().find_map(|(at, v)| match v {
+        Value::Block(i) if *at == offset => tree.nodes.get(*i as usize),
+        _ => None,
+    });
+    let Some(block) = block.filter(|b| b.size != 0) else { return Vec::new() };
+    block.fields.iter().filter_map(|(at, v)| {
+        let Value::Ref(key) = v else { return None };
+        let field = (*at % block.size).checked_sub(4)?;
+        Some((*at / block.size, field, uses.iter().position(|k| k == key)? as u32))
+    }).collect()
+}

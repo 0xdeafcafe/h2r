@@ -816,6 +816,7 @@ impl TagDoc {
     pub(super) fn search_snapshot(&self) -> Self {
         let mut snapshot = Self::new(self.registry);
         snapshot.loaded = self.loaded.clone();
+        snapshot.shared_writes.clone_from(&self.shared_writes);
         snapshot.rev = self.rev;
         snapshot
     }

@@ -22,19 +22,27 @@ impl Gathered {
     /// Take in the tags of `map`, each with what it names by its place among
     /// them. `scenario` is the place of the map's own.
     pub fn add(&mut self, map: &str, scenario: Option<u32>, tags: Vec<(TagKey, Vec<u32>)>) {
+        self.add_slots(map, scenario, tags.into_iter().map(|(key, uses)| (key, uses, Vec::new())).collect());
+    }
+
+    pub(crate) fn add_slots(&mut self, map: &str, scenario: Option<u32>, tags: Vec<(TagKey, Vec<u32>, super::things::Slots)>) {
         let b = &mut self.made;
-        let ids: Vec<u32> = tags.iter().map(|(key, _)| b.key(key)).collect();
+        let ids: Vec<u32> = tags.iter().map(|(key, ..)| b.key(key)).collect();
         let mut entry = MapEntry { set: "disc".to_owned(), scenario: None, tags: Vec::with_capacity(tags.len()) };
-        entry.scenario = scenario.and_then(|at| tags.get(at as usize)).map(|(key, _)| key.clone());
-        for (&id, (_, uses)) in ids.iter().zip(&tags) {
+        entry.scenario = scenario.and_then(|at| tags.get(at as usize)).map(|(key, ..)| key.clone());
+        for (&id, (_, uses, slots)) in ids.iter().zip(&tags) {
             let uses: Vec<u32> = uses.iter().filter_map(|&at| ids.get(at as usize).copied()).collect();
             let known = self.variants.entry(id).or_default();
-            let same = known.iter().copied().find(|&v| b.uses.get(&(id, v)).is_some_and(|(had, _)| *had == uses));
+            let same = known.iter().copied().find(|&v| {
+                b.uses.get(&(id, v)).is_some_and(|(had, _)| *had == uses)
+                    && b.slots.get(&(id, v)).map_or(&[][..], Vec::as_slice) == slots.as_slice()
+            });
             let variant = same.unwrap_or_else(|| {
                 // The first is the main one, and another goes by its map.
                 let new = (!known.is_empty()).then(|| b.variants.str_id(map));
                 known.push(new);
                 b.uses.insert((id, new), (uses, Vec::new()));
+                if !slots.is_empty() { b.slots.insert((id, new), slots.clone()); }
                 new
             });
             entry.tags.push((id, variant));
