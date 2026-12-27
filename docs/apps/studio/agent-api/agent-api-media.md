@@ -24,12 +24,11 @@ jobs together. The last sixteen jobs are kept.
 `image.generate`'s params:
 
 - `prompt`: what the picture is.
-- `references`: a list, empty for none. Each is a PNG path, or
-  `{bitmap, image?}`, an image of the open map's bitmap, exported as a
-  PNG into the job's directory for the generator. The references are
-  the user's choice: an agent passes the ones the user named (for a menu
-  icon, the other icons of the same bitmap), and never picks disc images
-  of its own accord.
+- `references`: a list of PNG paths picked by the user. Disc pictures,
+  including marked copies and `{bitmap, image?}` references from the
+  disc map, and pictures of unknown origin return `ai.disc_upload`.
+  The [Make page](#pictures-from-references) can measure those references
+  for an API call. Its **Make** button is the person's way to send them.
 - `bitmap` and `image` (default 0): the slot, named as `bitmap.*` names
   a bitmap. The picture is fitted to the slot, at the size it is painted
   at: its document's where that is another than the map's. `image: "new"` (which
@@ -37,7 +36,9 @@ jobs together. The last sixteen jobs are kept.
   shaped like image `like` (default 0) or made at `size`, and makes it
   the slot; the answer's `slot` names it. Without a slot, `size
   [w, h]` fits it to that size as 32-bit RGBA; with neither, it is kept
-  as it came. A slot and a size together are `INVALID_PARAMS` (a `new`
+  as it came. An ordinary slot's dimensions and format can fit a generated
+  picture without sending the slot's pixels. A slot and a size together
+  are `INVALID_PARAMS` (a `new`
   slot is the one case that takes both).
 - `alpha`: where the slot's alpha comes from.
   - `image`: the picture's own alpha.
@@ -61,9 +62,10 @@ jobs together. The last sixteen jobs are kept.
   prompt. The result and the provenance name it.
 - `brief`: the `sha256` of a `reference.brief` ([Reference cards](#reference-cards)).
   Its text opens the prompt and `provenance.json` records `brief`
-  (`sha256`, `index_revision`). A reference of the open map's bitmaps,
-  or a file under `<data>/reference` (a retail capture), is `REFUSED`
-  with `ai.disc_upload` in the message and `data.error`.
+  (`sha256`, `index_revision`). A reference file under
+  `<data>/reference` is disc art. A protected reference returns
+  `REFUSED` with `ai.disc_upload` in the message and `data.error`,
+  including without a brief.
 - `review`: `{title, note?}`. The picture is queued as a review item for
   the owner and the answer adds `review`, the item's id
   ([Reviews](#reviews)). No `image.apply` or `image.accept` follows: the
@@ -193,31 +195,28 @@ quality are configurable in [switches](../../../runtime/switches.md).
 as a PNG path (slot dimensions, transparent where the image may change)
 or a list of rectangles in slot pixels, measured from the top left.
 Studio composites the result through the mask after fitting it to the
-slot. Optional references use the same form as `image.generate`.
+slot. The snapshot is generator input and follows the same origin
+check as optional references.
 
 `image.variations` takes a bitmap, an optional image index (default 0)
 and a count `n` from 1 to 8 (default 1). Its `ids` identify separate
 candidates. Read each with `image.result` and accept the one to keep.
-
-```sh
-h2 studio image.edit '{"bitmap":"floor","prompt":"fill the crack with moss","mask":[{"x":4,"y":2,"w":8,"h":5}]}'
-h2 studio image.variations '{"bitmap":"floor","n":3}'
-```
+Its source image follows the same origin check.
 
 Into an image the map has (here `mp_games2`'s last icon), then into no
 slot, at the icons' size, for an image made later, then into an image
 the bitmap did not have, added first:
 
 ```sh
-h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0},{"bitmap":"mp_games2","image":3}],"bitmap":"mp_games2","image":10}'
+h2 studio image.generate '{"prompt":"a radar dish","bitmap":"mp_games2","image":10}'
 h2 studio image.result '{"id":1}'
 h2 studio image.apply '{"id":1}'
 h2 studio game.preview '{"what":"ui"}'
 h2 studio image.accept '{"id":1,"save":"art/ui-icons"}'
 h2 studio doc.save '{"doc":"bitmaps"}'
-h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0}],"size":[40,40]}'
+h2 studio image.generate '{"prompt":"a radar dish","size":[40,40]}'
 h2 studio image.accept '{"id":2,"save":"art/ui-icons"}'
-h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0},{"bitmap":"mp_games2","image":3}],"bitmap":"mp_games2","image":"new"}'
+h2 studio image.generate '{"prompt":"a radar dish","bitmap":"mp_games2","image":"new"}'
 h2 studio image.apply '{"id":3}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 ```
@@ -252,7 +251,50 @@ h2 studio asset.new.keep '{"package":"mine"}'
 
 ## Asset makers
 
-`make.*` ([asset-makers.md](../asset-makers.md); `src/api/asset_maker.rs`) makes new assets like existing ones. Halo 1, Halo 2 and Halo 3 bitmaps of the open map work; the style source is stated in each answer's `source` (`cards` for Halo 2's approved image cards, `traits` for the measured traits alone).
+`make.*` ([asset-makers.md](../asset-makers.md), `src/api/asset_maker.rs`) uses the Make page and its jobs.
+
+### Pictures from references
+
+A target is `{kind:"bitmap", bitmap, image?, package?}` or
+`{kind:"material", material}`. The bitmap's image defaults to zero. Name its
+package when it is a package picture. A draft can also start with nothing
+picked.
+
+| Method | Does |
+|---|---|
+| `make.picture.open {target?, update?, rect?}` | Opens a draft with a pick or an empty draft. `update` prepares to replace the target in place. For a bitmap, `rect: [x,y,w,h]` picks a sprite in the image. |
+| `make.picture.draft {notes?, size?, tag?, package?, map_only?}` | Reads or changes the draft. A target fixes its size. Without a target, `size: [w,h]` sets the size in pixels and `size: null` returns to the reference's size. An empty package uses the edit target. Map only needs an open map. |
+| `make.picture.reference.add {target?, file?, role?}` | Adds one picked tag or local file. `role` is `style`, `shape` or `colours` and defaults to `style`. The draft gives each reference's `index`, `name`, `role`, `thumbnail`, `protected` and `send_pixels`. |
+| `make.picture.reference.set {index, role?, send_pixels?, remove?}` | Changes a reference's role or pixel setting, or removes it. Set `send_pixels: false` to use measured words. |
+| `make.picture.quote` | Gives the source, account, image count, size, cost in USD where available, use count for an update and any source limitation. |
+| `make.picture.start {words_only?}` | Makes the draft on request after the quote. `words_only: true` uses measurements for protected references. Returns the run `id`. |
+| `make.picture.result {id?}` | Gives the current or named run's state, fitted pictures, material preview when there is one, and where the result was kept. |
+| `make.picture.keep {id?, accept_used_by?}` | Owner's. Keeps the previewed picture or material and its provenance in the chosen destination. To replace a shared asset, pass the use count shown for the update when asked. |
+
+Studio reads the origin as it adds a reference. Disc pictures, including
+marked copies, and pictures of unknown origin are protected. A call to
+`make.picture.start` with protected pictures set to send returns
+`REFUSED` with `data.error: "ai.disc_upload"`. Set those references to
+words or give `words_only: true` to generate through the API. To send a
+protected picture whole, the person presses **Make** in Studio. The same
+button starts a paid OpenAI run prepared by the assistant. The assistant
+prepares the draft, reads the quote and stops at the result.
+
+```sh
+h2 studio make.picture.open '{"target":{"kind":"bitmap","bitmap":"mp_games2","image":3}}'
+h2 studio make.picture.reference.add '{"target":{"kind":"bitmap","bitmap":"mp_games2","image":0},"role":"shape"}'
+h2 studio make.picture.reference.add '{"target":{"kind":"bitmap","bitmap":"mp_games2","image":1},"role":"colours"}'
+h2 studio make.picture.draft '{"notes":"A matchmaking icon with a radar dish","tag":"ui\\icons\\matchmaking","package":"mine"}'
+h2 studio make.picture.quote
+h2 studio make.picture.start '{"words_only":true}'
+h2 studio make.picture.result
+```
+
+### Candidate sets and code
+
+`make.like` works with Halo 1, Halo 2 and Halo 3 bitmaps of the open map.
+Its answer's `source` says where the style comes from (`cards` for Halo 2's
+approved image cards, `traits` for the measured traits alone).
 
 | Method | Does |
 |---|---|
@@ -401,7 +443,7 @@ it. A job's id belongs to its session and is not saved; the candidate's
 path is.
 
 ```sh
-h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0}],"bitmap":"mp_games2","image":10,"review":{"title":"Radar icon","note":"Matches icon 0; check the line weight"}}'
+h2 studio image.generate '{"prompt":"a radar dish","bitmap":"mp_games2","image":10,"review":{"title":"Radar icon","note":"Check the line weight at menu size"}}'
 h2 studio review.add '{"kind":"screen","title":"Lobby rows","note":"Rows on the 8 px grid","target":{"screen":"signin-code","state":"code-wrong"}}'
 h2 studio review.wait '{"any":true,"timeout_ms":600000}'
 h2 studio review.list '{"state":"changes_asked"}'
@@ -530,7 +572,7 @@ above keep their own jobs and keys until they move onto it.
 |---|---|---|
 | Provider | `ai/provider.rs` | `Provider`: id, kinds (image, speech, sfx, model, upscale, remesh), privacy (local or cloud), estimate, run. `Ctx` gives a run its directory, the keys, progress and the cancel flag |
 | Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio` (generic credentials of those names in Windows Credential Manager), read when a request is sent. A key prints as `[key]` and is in no error, log or record |
-| Policy | `ai/policy.rs` | Disc pixels may go to a cloud provider. Other disc files, and a cloned voice, never do: `ai.disc_upload`. Local providers are never refused, except that a request with a `brief` takes no input of origin `disc` at all |
+| Policy | `ai/policy.rs`, `asset_maker::references::access` | Disc and unknown pixels are refused with `ai.disc_upload`. Other disc files and cloned voices are refused under the cloud source's rules. |
 | Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
 | Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent, `brief` (`sha256`, `index_revision`). In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
@@ -550,9 +592,11 @@ above keep their own jobs and keys until they move onto it.
 
 An input's `origin` is `generated`, `user` (the default) or `disc`; its
 `media` is `pixels` (the default), `audio` or `other`. `brief` is the
-`sha256` of a `reference.brief`: its text opens the prompt, and an input
-of origin `disc`, or any file under `<data>/reference`, is
-`ai.disc_upload` whatever the provider. A failure carries
+`sha256` of a `reference.brief`. Its text opens the prompt. Studio
+also checks the file's origin, including disc marks and the
+`<data>/reference` folder, independently of the caller's label.
+Only the Make page's **Make** button can send protected picture pixels.
+A failure carries
 its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
 `ai.bad_request`, `ai.disc_upload`, `ai.over_budget`, `ai.no_key`,
 `ai.quota`, `ai.failed`, `ai.not_found`.

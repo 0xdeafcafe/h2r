@@ -25,6 +25,12 @@ Switch: none.
 | Make | Words or a picture in, four to choose from, then back to Paint as a new layer |
 | Form | Every field of the tag, by its name |
 
+The **Make** menu on the options bar offers **Make a new one based on this...**
+and **Update this one...** for the selected image. The Library row and command
+pane offer the same actions. **New picture from references...** starts with
+nothing picked. Each opens the [Make page](../asset-makers.md#the-make-page).
+In the browser the menu says that picture sources need the desktop app.
+
 **Paint on**, first in the options bar, has another picture of the same
 material in front: its colour, its glow or its bumps
 ([The material it is in](#the-material-it-is-in)).
@@ -399,6 +405,11 @@ smaller copies; the interface's (`ui`, `hud`, `font`) and a picture with a side
 that is no power of two are kept whole, at one size. The files are
 `workspace::stored_picture`'s: `<stem>.stored.toml` for what is not usual and
 `<stem>.copy<n>.png` for each painted copy, both in the item's `inputs`.
+
+Make can record the source slot's exact smaller-copy count and bitmap
+usage in `<stem>.stored.toml`. Its receipt is `<stem>.provenance.json`.
+The Picture band shows **Made from a Halo picture** when the receipt
+records sent Halo pixels.
 
 **Name**, in the Picture band, calls it something else. Its files move with
 it, and every place its own package names it follows: a shader's slot, an
