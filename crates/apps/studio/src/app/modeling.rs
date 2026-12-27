@@ -504,7 +504,7 @@ impl App {
             if info.local {
                 ""
             } else {
-                " (in a shared cache: read only)"
+                " (in a file every level shares: a save gives this level its own copy)"
             }
         ));
         // Editing an area is the geometry mode on that area.

@@ -599,8 +599,9 @@ Code: `api/anim/player.rs`.
   that repeats is not painted, and pixels other faces show are left. The
   copies of the parts that are drawn from further away go along, and `said`
   names those that could not. Refused
-  with the reason for a shape in a file every level shares, with no level
-  open to edit, and for a picture that can't be painted.
+  with the reason with no level open to edit, and for a picture that can't be
+  painted. A shape in a file every level shares is saved as the level's own
+  copy.
   Code: `api/model_wrap.rs`, `app/model_view/wrap_edit.rs`,
   `app/model_view/wrap_paint.rs`, `app/model_view/wrap_far.rs`,
   `app/model_view/wrap_own.rs`, `app/model_view/wrap_held.rs`.

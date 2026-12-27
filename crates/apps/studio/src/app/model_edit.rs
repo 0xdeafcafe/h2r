@@ -131,9 +131,8 @@ impl App {
     /// target, else Unsorted (`App::save_package`), as a `map-patch` item: the disc map patched with the edits
     /// alone (no other tool's), as the map's save writes them. Refused, with
     /// the reason, when the map's save would refuse them (an edit the format
-    /// cannot hold yet, a shared cache, Allow unverified geometry writes
-    /// off), when the open map is itself a map package, or when nothing is
-    /// edited.
+    /// cannot hold yet, Allow unverified geometry writes off), when the open
+    /// map is itself a map package, or when nothing is edited.
     pub fn save_mesh_edits(&mut self, package: Option<&str>) -> Result<MeshSaved, MeshSaveRefusal> {
         use MeshSaveRefusal::{NoDocument, Refused};
         self.sync_modeling();

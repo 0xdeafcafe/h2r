@@ -128,13 +128,11 @@ impl App {
     }
 
     /// The meshes of `mode`, of the copies drawn from near alone or of all,
-    /// read where they are not in hand yet, and how many can't be changed or
-    /// read.
+    /// read where they are not in hand yet, and how many can't be read.
     fn meshes_of(&mut self, mode: TagId, near: bool) -> Result<(Vec<Opened>, usize), String> {
-        let shared: BTreeSet<usize> = self.modeling_targets(Some(mode))?.iter().filter(|t| !t.local).map(|t| t.target.index as usize).collect();
         let most = if near { 1 } else { usize::MAX };
         let all: BTreeSet<usize> = self.model_copies(mode)?.into_iter().flat_map(|c| c.sections.into_iter().take(most)).collect();
-        let targets: Vec<MeshTarget> = all.difference(&shared).map(|s| MeshTarget::new(TargetKind::ModeSection, mode, *s as u32)).collect();
+        let targets: Vec<MeshTarget> = all.iter().map(|s| MeshTarget::new(TargetKind::ModeSection, mode, *s as u32)).collect();
         // Those that do not read are counted as missing.
         self.open_meshes(&targets)?;
         let session = &self.modeling.session;
@@ -167,7 +165,7 @@ impl App {
         let (steps, lost) = matched(&near, &far, &wears)?;
         let mut said = Vec::new();
         if missing > 0 {
-            said.push(format!("{} of the other can't be changed, so {} as {}", plural(missing, "part", "parts"), if missing == 1 { "it stays" } else { "they stay" }, if missing == 1 { "it was" } else { "they were" }));
+            said.push(format!("{} of the other can't be read, so {} as {}", plural(missing, "part", "parts"), if missing == 1 { "it stays" } else { "they stay" }, if missing == 1 { "it was" } else { "they were" }));
         }
         if lost > 0 {
             said.push(format!("{} of the other may show the wrong paint, as {} where nothing of this one does", plural(lost, "face", "faces"), if lost == 1 { "it lies" } else { "they lie" }));

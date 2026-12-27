@@ -1,7 +1,7 @@
 //! One section's in-place rewrite, on invented sections.
 use super::*;
 use crate::import::section_source;
-use map::{ResourceFile, TagId};
+use map::TagId;
 use mesh_edit::{Mesh, MeshOp, SelectHow};
 use tags::geometry::{LoadedBlock, decode_section};
 use tags::geometry_write::ResourceData;
