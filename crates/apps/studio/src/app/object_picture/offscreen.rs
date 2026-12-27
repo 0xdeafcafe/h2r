@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::shared::{Missed, NO_TABLES, Of, Read, Shared};
 use super::{Shot, Stood, picture_texture};
+use crate::api::doing::doing;
 use crate::app::App;
 use crate::app::picture_lacks;
 use crate::app::tag_browse::ShownMap;
@@ -103,7 +104,9 @@ impl App {
             gfx::GfxContext::headless().map_err(|e| format!("no renderer here: {e}"))
         });
         let ctx = made.clone()?;
+        let step = doing("reading the level's light for the picture");
         self.wait_object_lights();
+        drop(step);
         let light = self.object_light();
         let mut objects: Vec<_> = stood.iter().map(|s| s.object).collect();
         objects.sort_unstable_by_key(|tag| tag.0);
@@ -111,7 +114,10 @@ impl App {
         let kept = &mut self.object_pictures.offscreen.kept;
         let read = match kept.iter().position(|read| read.holds(&of, &objects)) {
             Some(at) => kept.remove(at),
-            None => self.read_objects_now(of, map, objects, &ctx)?,
+            None => {
+                let _step = doing("reading the object for the game's renderer");
+                self.read_objects_now(of, map, objects, &ctx)?
+            }
         };
         let offscreen = &mut self.object_pictures.offscreen;
         if offscreen.kept.len() >= KEPT {
@@ -124,6 +130,7 @@ impl App {
             self.paint_objects(&whole, &ctx.queue, true);
         }
         let offscreen = &mut self.object_pictures.offscreen;
+        let _step = doing("making the object's pipelines and its picture");
         let mut take = || offscreen.shared.take(&ctx, &whole, stood, shot, &light.floor).map_err(Missed::why);
         let mut taken = take()?;
         let mut frames = 1;

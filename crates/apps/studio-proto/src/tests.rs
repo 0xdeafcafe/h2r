@@ -179,3 +179,20 @@ fn a_grant_without_an_agent_socket_never_tries_the_ordinary_socket() {
         assert!(out.is_empty());
     }
 }
+
+/// A call that gets no answer in its time says so and what to do, not the
+/// system's error number.
+#[cfg(unix)]
+#[test]
+fn a_call_with_no_answer_in_time_says_how_to_wait_longer() {
+    let dir = std::env::temp_dir().join(format!("h2s-late-{}", std::process::id()));
+    let _ = std::fs::remove_file(&dir);
+    let listener = std::os::unix::net::UnixListener::bind(&dir).unwrap();
+    let env = crate::cli::Env { socket: Some(dir.clone()), grant: None };
+    let args = ["--timeout", "0.1", m::STATUS].map(String::from).to_vec();
+    let e = crate::cli::exec("h2 studio", args, &env, &mut Vec::new(), &mut std::io::empty()).unwrap_err();
+    let text = format!("{e:#}");
+    assert!(text.contains("--timeout SECONDS waits longer") && !text.contains("os error"), "{text}");
+    drop(listener);
+    let _ = std::fs::remove_file(&dir);
+}

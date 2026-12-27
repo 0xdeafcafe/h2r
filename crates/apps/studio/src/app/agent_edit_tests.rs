@@ -51,6 +51,7 @@ fn a_tag_request_admits_only_its_tag() {
     assert!(in_scope(&tag, m::ENCOUNTERS_EDIT, &json!({"op": "set"})).is_err());
     assert!(in_scope(&tag, m::DOC_UNDO, &json!({"doc": key})).is_err());
     assert!(in_scope(&tag, m::DOC_UNDO, &json!({"doc": "map"})).is_err());
+    assert!(in_scope(&tag, m::DOC_UNDO, &json!({"doc": "model"})).is_err());
     assert!(in_scope(&tag, m::REVIEW_ADD, &json!({"target": {"tag": key}})).is_ok());
     assert!(in_scope(&tag, m::REVIEW_ADD, &json!({"target": {"tag": "itmc:kit"}})).is_err());
 }

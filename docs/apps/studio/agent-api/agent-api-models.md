@@ -132,8 +132,11 @@ several tags is `INVALID_PARAMS` with the candidates.
   The picture is the game's own renderer's, as the owner's screens show it
   ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)):
   the light `view.object_light` names, a shadow and a floor (none in
-  `first_person`), and the open map's unsaved edits. The first one on a level
-  waits for the level's light and the object's pipelines, at most 30 s each.
+  `first_person`). Studio draws it itself, with no game started. The first one
+  on a level waits for the level's light and the object's pipelines, at most
+  30 s each, and for the object to be read, which takes minutes in a debug
+  build. A client that takes progress is told which it is
+  ([agent-api.md](agent-api.md#a-call-that-takes-long)).
   `light` names the light, and `left_out` what that renderer left out.
 
   `seconds` (0 or more, default 0) is the time of what moves by itself in its
@@ -147,6 +150,11 @@ several tags is `INVALID_PARAMS` with the candidates.
   (`scenario_edit::native_view::preview`: base maps on an even background)
   and `plain` says why. `plain: true` asks for that one: it is quicker and has
   no floor, so it suits a silhouette or a row of small pictures.
+
+  Both are of the open map with its unsaved edits: its tags, what is painted,
+  and the shapes and the wraps of its models. A change to a model that a save
+  refuses is in neither, and `notes` says why. A map asked for by `map` is
+  drawn as it is on the disc.
 
   `view` is one of:
   - `ground` (the default): the object's world model at its variant, or a standalone `mode`,
@@ -573,7 +581,8 @@ Code: `api/anim/player.rs`.
   Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`,
   `app/model_view/wearers.rs`.
 - `model.wrap.set`: changes how the pictures of a material lie, as one step
-  of Undo. `faces` are `model.wrap.read`'s numbers, and `whole` takes every
+  of Undo with what it paints: `doc.undo {"doc": "model"}` takes the last one
+  back, whatever is in front. `faces` are `model.wrap.read`'s numbers, and `whole` takes every
   piece one of them is in. `corners`, `[[face, corner]]` with corners from 0
   to 2, moves, turns or sizes those points alone, and the faces of the piece
   that have them stretch after them. `op` is `move`, `turn`, `size`, `mirror`,

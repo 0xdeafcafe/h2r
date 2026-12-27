@@ -74,6 +74,7 @@ pub(crate) mod effect;
 mod fx;
 mod fonts;
 mod films;
+pub(crate) mod doing;
 mod docs;
 mod content;
 mod extract;
@@ -943,15 +944,15 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_UNDO,
-        "Undo the document's last edit; a tag tab's id undoes in that tag's own stack",
-        r#"{"doc?":"map|variant|playlists|... or a tag tab's id (default: the tool shown)"}"#,
+        "Undo the document's last edit; a tag tab's id undoes in that tag's own stack. model is the models' last step, a move of their faces (model.wrap.set) with what was painted with it",
+        r#"{"doc?":"map|variant|playlists|model|... or a tag tab's id (default: the tool shown)"}"#,
         r#"{"done":"boolean","can_undo":"boolean","can_redo":"boolean","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
         m::DOC_REDO,
-        "Redo the document's last undone edit; a tag tab's id redoes in that tag's own stack",
-        r#"{"doc?":"map|variant|playlists|... or a tag tab's id (default: the tool shown)"}"#,
+        "Redo the document's last undone edit; a tag tab's id redoes in that tag's own stack. model is the step of the models that doc.undo took back",
+        r#"{"doc?":"map|variant|playlists|model|... or a tag tab's id (default: the tool shown)"}"#,
         r#"{"done":"boolean","can_undo":"boolean","can_redo":"boolean","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),

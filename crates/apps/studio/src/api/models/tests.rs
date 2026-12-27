@@ -706,6 +706,51 @@ fn check_finds_the_missing_first_person_block() {
     }
 }
 
+/// Both pictures of the open map are of what is not saved in it: a move of
+/// its faces on their picture, as `model.wrap.set` makes it, and a tag. A map
+/// asked for by name is as it is on the disc.
+#[test]
+fn the_plain_picture_has_what_is_not_saved_in_the_open_map() {
+    use crate::app::modeling::ModelAction;
+    use geometry_edit::mesh_edit::MeshOp;
+    use geometry_edit::{Target, TargetKind};
+
+    let (_d, mut app, _) = court("unsaved", &crate::api::anim::tests::anim_map_solid());
+    let mut models = super::Models::default();
+    let mut look = |app: &mut App, p: Value| {
+        let p = super::P(&p);
+        models.ensure(app, &p).unwrap();
+        let open = models.open.as_mut().unwrap();
+        let drawn = open.read_drawn(app).unwrap();
+        let object = super::find_tag(open.drawn(), r"bipd:invented\stickman").unwrap();
+        let scene = open.scene(drawn, &p, object, "ground", [64, 48]).unwrap();
+        let (piece, _) = &scene.pieces[0];
+        let across: Vec<f32> = piece.model.model.vertices.iter().map(|v| v.uv[0]).collect();
+        (piece.mode, across, scene.notes)
+    };
+    let (mode, was, notes) = look(&mut app, json!({}));
+    assert!(!was.is_empty() && notes.is_empty(), "{notes:?}");
+
+    let target = Target::new(TargetKind::ModeSection, mode, 0);
+    let ops = vec![MeshOp::SelectAll, MeshOp::UvTransform { matrix: [[1.0, 0.0, 0.25], [0.0, 1.0, 0.0]] }];
+    app.inline(|app| {
+        app.dispatch(Action::Model(ModelAction::Open(target)));
+        app.dispatch(Action::Model(ModelAction::Apply { target, ops, merge: None }));
+    });
+    assert!(!app.modeling.session.ops(target).is_empty(), "it was moved");
+    let (_, moved, notes) = look(&mut app, json!({}));
+    assert_eq!((moved.len(), notes), (was.len(), Vec::new()));
+    let by: Vec<f32> = moved.iter().zip(&was).map(|(now, was)| now - was).collect();
+    assert!(by.iter().any(|by| (by - 0.25).abs() < 1e-3), "{by:?}");
+    assert!(by.iter().all(|by| by.abs() < 1e-3 || (by - 0.25).abs() < 1e-3), "{by:?}");
+
+    app.inline(|app| app.dispatch(Action::Model(ModelAction::Undo)));
+    assert_eq!(look(&mut app, json!({})).1, was, "taken back");
+    app.inline(|app| app.dispatch(Action::Model(ModelAction::Redo)));
+    assert_eq!(look(&mut app, json!({})).1, moved);
+    assert_eq!(look(&mut app, json!({ "map": "court" })).1, was, "as it is on the disc");
+}
+
 /// A view that cannot be drawn says why, before any GPU is asked for.
 #[test]
 fn a_first_person_render_without_a_first_person_block_is_refused_with_its_reason() {
