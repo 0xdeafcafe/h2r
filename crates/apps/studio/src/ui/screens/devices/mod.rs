@@ -39,7 +39,6 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::Pick;
-use crate::ui::kit::portrait::Portrait;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll, text};
@@ -64,16 +63,6 @@ const PICKS: [(Key, &str); 9] = [
     (Key::Key8, "8"),
     (Key::Key9, "9"),
 ];
-
-fn portrait_of(kind: Kind) -> Portrait {
-    match kind {
-        Kind::Phone => Portrait::Phone,
-        Kind::Tablet => Portrait::Tablet,
-        Kind::AppleTv => Portrait::Television,
-        Kind::Quest => Portrait::Headset,
-        Kind::Xbox => Portrait::Console,
-    }
-}
 
 /// What the recipes build for `kind`.
 fn target_of(kind: Kind) -> Target {
@@ -208,6 +197,7 @@ impl Devices {
 
     fn play(&mut self, app: &mut App, device: &Device) {
         self.said = false;
+        self.details.keep(app);
         let play = app.what_plays(&device.id);
         if self.ask(app, &device.id, &Ask::Play { device: device.id.clone(), play }) {
             // It was played on: Play goes there from now on.
@@ -271,8 +261,7 @@ impl Devices {
         let live = cx.app.devices.board.live(&device.id);
         if pressed(Key::S) && (runs || live.is_some()) {
             self.stop(cx.app, &device);
-        } else if let Some((paused, off)) = live.map(|l| (l.paused, l.steps_off.is_some())).filter(|(_, off)| !off) {
-            debug_assert!(!off);
+        } else if let Some(paused) = live.filter(|l| l.steps_off.is_none()).map(|l| l.paused) {
             if pressed(Key::K) {
                 self.ask(cx.app, &device.id, &watch::pause(&device.id, paused));
             } else if pressed(Key::Period) && paused {
