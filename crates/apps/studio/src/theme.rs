@@ -3265,15 +3265,12 @@ pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
 /// border ([`RULE`]), container radius and popup padding. Push it around a popup's
 /// or a tooltip's Begin (the border colour is the controls' too, so not
 /// around their rows).
-pub fn popup_style(ui: &Ui) -> impl Drop + '_ {
-    push_colour(StyleColor::PopupBg, POPUP);
-    push_colour(StyleColor::Border, RULE);
-    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, POPUP_PADDING);
-    // SAFETY: on the UI thread's context; popped by `PopupStyle`'s drop.
-    unsafe {
-        dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_PopupRounding, CONTAINER_R);
-    }
-    PopupStyle(ui)
+pub fn popup_style(_ui: &Ui) -> impl Drop + '_ {
+    Around::default()
+        .colour(StyleColor::PopupBg, POPUP)
+        .colour(StyleColor::Border, RULE)
+        .pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, POPUP_PADDING)
+        .one(dear_imgui_rs::sys::ImGuiStyleVar_PopupRounding, CONTAINER_R)
 }
 
 /// Inside a bar or strip window that pushed its own window padding (none
@@ -3455,16 +3452,6 @@ pub fn fade_floating() {
         if tip_up {
             TIP_SHOWN.with(|c| c.set(Some(now)));
         }
-    }
-}
-
-/// Pops what [`popup_style`] pushed.
-struct PopupStyle<'a>(#[allow(dead_code)] &'a Ui);
-
-impl Drop for PopupStyle<'_> {
-    fn drop(&mut self) {
-        pop_vars(2);
-        pop_colours(2);
     }
 }
 

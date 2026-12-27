@@ -12,8 +12,6 @@ use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, cut_to, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme::{self, Paint};
-use crate::ui::kit::audit::Kind;
-use crate::ui::kit::audit::record;
 
 mod thumbnail;
 pub(crate) use thumbnail::{RowThumb, THUMB_PICTURE, THUMB_ROW_H, ThumbHit, ThumbRow, media_image, thumb_row};

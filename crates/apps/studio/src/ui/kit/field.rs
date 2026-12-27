@@ -996,7 +996,7 @@ impl Slider<'_> {
     /// the item keeps its identity and the caller can track the edit.
     pub(crate) fn typed(
         ui: &Ui, label: &str, tip: Tip<'_>, value: &mut f32, width: f32,
-        [lo, hi]: [f32; 2], format: dear_imgui_rs::NumericFormat<f32>, flags: dear_imgui_rs::SliderFlags,
+        [lo, hi]: [f32; 2], format: dear_imgui_rs::NumericFormat<'_, f32>, flags: dear_imgui_rs::SliderFlags,
     ) -> bool {
         Boxed { tip, width, along: Some(theme::bar_fraction(*value, lo, hi)), ..Default::default() }.show(ui, |w| {
             ui.set_next_item_width(w);

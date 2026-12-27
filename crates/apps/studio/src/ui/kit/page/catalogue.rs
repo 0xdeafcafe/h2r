@@ -1,7 +1,7 @@
 //! Live specimens for shell.capture. Only the layout and sample data live
 //! here. Each control draws through the same entry point as an editor. The
 //! data-view kit draws at three fixed widths, with what it replaces.
-use dear_imgui_rs::{ChildFlags, Condition, StyleColor, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::{ChildFlags, Condition, StyleColor, Ui, WindowFlags};
 
 use crate::ui::kit::anchored::{Anchor, Host, anchored_window};
 use crate::ui::kit::bar::action_group;
@@ -18,10 +18,11 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
     let _density = theme::density(ui, density);
     let space = density.space();
     let size = ui.io().display_size();
-    let _canvas = ui.push_style_color(StyleColor::WindowBg, theme::BG);
+    let canvas = theme::Around::default().colour(StyleColor::WindowBg, theme::BG);
     anchored_window(ui, "ick components###studio-components", Host { pos: [0.0; 2], size }, Anchor::TopLeft, [0.0, 0.0], WindowFlags::NO_DECORATION)
         .size(size, Condition::Always)
         .build(|| {
+            drop(canvas);
             theme::section(ui, "ick controls");
             note(ui, &format!(
                 "{density:?}   ·   {:.0} pt controls   ·   {:.0} × {:.0} pt pane inset   ·   {:.0} pt section gap",
@@ -31,7 +32,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
             let width = ui.content_region_avail()[0];
             let across = width >= 680.0;
             let column = if across { ((width - space.item_spacing[0]) * 0.5).floor() } else { width };
-            let _panel = ui.push_style_color(StyleColor::ChildBg, theme::CANVAS);
+            let _panel = theme::Around::default().colour(StyleColor::ChildBg, theme::CANVAS);
             kit_pane(ui, "##choices", column, || {
                 theme::group_header(ui, "Selection");
                 let _ = segmented(ui, &["Path", "Related", "Similar"], "catalogue-tabs", 0);
@@ -110,7 +111,10 @@ fn panels(ui: &Ui, column: f32) {
 /// A pane `width` wide (0 for the rest of the row) as tall as what it
 /// holds, with the pane inset.
 fn kit_pane(ui: &Ui, id: &str, width: f32, body: impl FnOnce()) {
-    let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
+    let _pad = theme::Around::default().pair(
+        dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding,
+        theme::space().window_padding,
+    );
     crate::theme::scroll_region(ui, id, [width, 0.0], dear_imgui_rs::WindowFlags::empty(), ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING, "a specimen's pane", body);
 }
 
