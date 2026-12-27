@@ -126,7 +126,7 @@ round it, and a hilltop is refused.
 | Handle | Drag |
 |---|---|
 | Inside it | moves it along the ground |
-| A corner, or the middle of a side | shapes it. A press on a side of an outline adds a corner |
+| A corner, or the middle of a side | shapes it. A double click on a side of an outline adds a corner |
 | The knob | turns it. Shift goes by 15 degrees |
 | The dashed line inside its sides | its soft edge |
 | The arrow up, the arrow down | its ceiling, its floor |
