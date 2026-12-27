@@ -185,6 +185,10 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::place::PlaceApi));
     // palettes.*: the disc's things by palette, favourites and last placed.
     api.register(Box::new(super::palettes::PalettesApi));
+    // other_games.*: what Halo 1 and Halo 3 have to place.
+    api.register(Box::new(super::other_games::OtherGamesApi));
+    // level.picture.*: the picture and the words the game lists a level by.
+    api.register(Box::new(super::level_picture::LevelPictureApi));
     // The Water tool: surfaces placed on any open level (app::water).
     api.register(Box::new(super::water::WaterApi));
     // The level's own sky and water (app::environment::level_sky, level_water).

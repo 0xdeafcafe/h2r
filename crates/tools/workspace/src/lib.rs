@@ -175,7 +175,8 @@ mod skins;
 pub mod strings;
 pub mod slot_art;
 mod tagitem;
-mod take;
+pub mod take;
+mod take_sounds;
 mod unpin;
 
 #[cfg(test)]

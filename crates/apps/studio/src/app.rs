@@ -23,7 +23,9 @@ pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
 pub mod pose_stage;
+pub mod other_games;
 pub(crate) mod piece_models;
+pub(crate) mod store_models;
 pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
@@ -93,6 +95,7 @@ pub mod level_catalog;
 pub(crate) mod campaign_evolved_scan;
 pub mod store_levels;
 pub mod map_cards;
+pub(crate) mod map_picture;
 mod map_facts;
 pub use map_facts::MapFacts;
 pub(crate) use map_facts::placed_now;
@@ -481,6 +484,9 @@ pub enum Action {
     /// lights and pictures (docs/apps/studio/design/colour.md, "Change
     /// many").
     LevelColours,
+    /// Puts the frame of the level's picture over the World, with its pane
+    /// (`map_picture`).
+    LevelPicture,
     /// Content > Sky: the open level's Sky tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
@@ -1209,10 +1215,14 @@ pub struct App {
     pub(crate) palettes: palettes::Palettes,
     /// The models of the pieces Place shows in the level.
     pub(crate) piece_models: piece_models::PieceModels,
+    /// What Halo 1 and Halo 3 have to place.
+    pub(crate) other_games: other_games::OtherGames,
     pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
     /// The ready-made structures of the open map, moved by hand.
     pub(crate) standing: standing::Standing,
+    /// The open level's picture as the game lists it.
+    pub(crate) map_picture: map_picture::MapPicture,
     pub(crate) thing_pictures: thing_pictures::ThingPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
@@ -1619,9 +1629,11 @@ impl App {
             place_bring: Default::default(),
             palettes: Default::default(),
             piece_models: Default::default(),
+            other_games: Default::default(),
             building: Default::default(),
             structure_shelf: Default::default(),
             standing: Default::default(),
+            map_picture: Default::default(),
             thing_pictures: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
@@ -2260,6 +2272,11 @@ impl App {
             Action::LevelColours => {
                 if let Err(why) = self.colours_many(crate::ui::kit::colour::swatches::Source::Level) {
                     self.error(why);
+                }
+            }
+            Action::LevelPicture => {
+                if let Err(why) = self.show_picture(true).and_then(|()| self.open_world()) {
+                    self.info(why);
                 }
             }
             Action::OpenSky => {

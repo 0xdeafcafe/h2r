@@ -121,6 +121,8 @@ mod profiler;
 mod environment;
 mod sky;
 mod path;
+mod other_games;
+mod level_picture;
 mod palettes;
 mod place;
 mod level_sky;
@@ -218,7 +220,7 @@ mod ui_setting;
 mod ui_screens;
 mod menu;
 mod view;
-pub(crate) use view::preview_picture;
+pub(crate) use view::{preview_picture, still};
 mod voice;
 mod voice_clone;
 #[cfg(test)]

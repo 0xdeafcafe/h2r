@@ -72,6 +72,8 @@ pub(crate) mod encounters;
 pub(crate) mod event_tool;
 pub(crate) mod fog_tool;
 #[cfg(feature = "native")]
+pub(crate) mod framing;
+#[cfg(feature = "native")]
 mod game_setup;
 #[cfg(feature = "native")]
 pub(crate) mod ghost;
@@ -544,6 +546,9 @@ pub struct ViewportView {
     listed: [Option<(ListRow, usize)>; 2],
     /// What the overlays' world marks keep between frames.
     world_marks: world_marks::State,
+    /// The frame a level's picture is taken in, while one is up.
+    #[cfg(feature = "native")]
+    pub(crate) framing: Option<framing::Framing>,
 }
 
 impl Default for ViewportView {
@@ -596,6 +601,8 @@ impl ViewportView {
             picture_marks: Default::default(),
             listed: [None; 2],
             world_marks: Default::default(),
+            #[cfg(feature = "native")]
+            framing: None,
         }
     }
 
@@ -675,6 +682,15 @@ impl ViewportView {
         self.shown = Some(rect);
         let aspect = size[0] / size[1].max(1.0);
         stage.begin_world(aspect);
+        #[cfg(feature = "native")]
+        if self.frame_picture(ui, stage, world) {
+            self.under = None;
+            self.hover = None;
+            if let Some(live) = stage.live_mut() {
+                live.point_ray(None);
+            }
+            return;
+        }
         // The game draws every placement itself: no live object stands
         // for one in Studio's place.
         let linked = BTreeSet::new();

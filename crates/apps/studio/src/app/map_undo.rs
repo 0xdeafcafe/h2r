@@ -3,7 +3,8 @@
 //! [`scenario_edit::Session`], the tag edits of the open map's
 //! [`super::TagDoc`], the edits of the level's events
 //! ([`super::events`]), the moves of its ready-made structures
-//! ([`super::standing`]), and the level's colours and its pictures changed
+//! ([`super::standing`]), the changes of its picture and words
+//! ([`super::map_picture`]), and its colours and its pictures changed
 //! together ([`super::colours`]), newest first wherever each was made. All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
@@ -37,6 +38,9 @@ enum Stack {
     /// Many of the level's pictures recoloured ([`super::colours::pictures`]).
     #[cfg(feature = "native")]
     Pictures,
+    /// The level's picture and words ([`super::map_picture`]).
+    #[cfg(feature = "native")]
+    Picture,
 }
 
 impl App {
@@ -52,6 +56,8 @@ impl App {
             (Stack::Colours, self.level_colours_next(true)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_newest()),
+            #[cfg(feature = "native")]
+            (Stack::Picture, self.picture_newest()),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -76,6 +82,8 @@ impl App {
             (Stack::Colours, self.level_colours_next(false).filter(|serial| *serial > floor)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_undone(floor)),
+            #[cfg(feature = "native")]
+            (Stack::Picture, self.picture_undone(floor)),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -198,6 +206,14 @@ impl App {
             #[cfg(feature = "native")]
             Stack::Pictures => {
                 match self.pictures_step(undo) {
+                    Ok(label) => self.info(format!("{} {label}", if undo { "undid" } else { "redid" })),
+                    Err(why) => self.error(why),
+                }
+                true
+            }
+            #[cfg(feature = "native")]
+            Stack::Picture => {
+                match self.level_picture_step(undo) {
                     Ok(label) => self.info(format!("{} {label}", if undo { "undid" } else { "redid" })),
                     Err(why) => self.error(why),
                 }

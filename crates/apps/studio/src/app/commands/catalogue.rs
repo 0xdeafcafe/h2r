@@ -307,6 +307,14 @@ fn skybox(_: &App) -> Action {
     Action::Sky(crate::app::sky_list::SkyAction::Open)
 }
 
+fn level_picture(_: &App) -> Action {
+    Action::LevelPicture
+}
+
+fn level_picture_off(app: &App) -> Option<String> {
+    app.picture_off().map(str::to_owned)
+}
+
 fn game_content(_: &App) -> Action {
     Action::GameSetup(SetupAction::Hub(true))
 }
@@ -484,6 +492,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("cinematics", M::Level, "Level", i::CLAPPERBOARD, "Cinematics", "The open level's shots and timeline, in a tab", R::Page("cinematics")).key(K::Row("cinematics")).when(level_page),
     def("lightmaps", M::Level, "Level", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).key(K::Row("lightmaps")).when(scenario),
     def("level-colours", M::Level, "Level", i::PALETTE, "Change colours together", "The level's sky, water, lights and pictures in other colours, as one step", R::Act(level_colours)).key(K::Row("level-colours")).when(scenario),
+    def("level-picture", M::Level, "Level", i::IMAGE, "Level picture", "Frame the picture the game lists the level by", R::Act(level_picture)).key(K::Row("level-picture")).when(level_picture_off),
     def("forge", M::Level, "Level", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).key(K::Tool("forge")).when(scenario),
     def("block-out", M::Level, "Level", i::BOXES, "Block-out", "Builds the level's rough shape out of plain brushes", R::Window(W::Blockout)).key(K::Tool("blockout")),
     def("select-tool", M::Level, "Arrange", i::POINTER, "Select", "Picks things in the picture, one or several", R::Tool(WorldTool::Select)).key(K::Take(WorldTool::Select)).when(world_open),
@@ -816,7 +825,7 @@ mod tests {
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
-        assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "level-colours", "forge", "block-out"]);
+        assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "level-colours", "level-picture", "forge", "block-out"]);
         // Every tool of the strip that has a key is a row with that key, and
         // every row of the menu has one.
         for tool in WorldTool::ALL.into_iter().filter(|t| t.key().is_some()) {

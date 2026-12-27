@@ -149,7 +149,8 @@ Scenario tool's commands, and save as those do.
 - **One undo timeline for the map.** The scenario session, the tag
   document, the level's events ([events.md](events.md), "Undo"), the moves
   of its ready-made structures ([structure-pack.md](structure-pack.md#moved-by-hand)),
-  and the level's colours and pictures changed together
+  the changes of its [picture and words](design/level-picture.md), and its
+  colours and pictures changed together
   ([colour.md](design/colour.md#change-many)) number
   their steps on one counter (`TagDoc::step_clock`,
   `Session::share_steps`), and the numbers are the order. Cmd+Z in the

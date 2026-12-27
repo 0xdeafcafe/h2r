@@ -4,7 +4,8 @@
 //! Copying the maps and writing the manifest is the caller's job (`h2 import
 //! halo1`); [`copy_hashed`] and [`manifest`] are the pieces it uses.
 
-use std::io::{Read, Seek, Write};
+use std::io::{BufReader, Read, Seek, Write};
+use std::path::Path;
 
 use sha2::{Digest, Sha256};
 use xiso::{Entry, Xiso};
@@ -187,6 +188,17 @@ impl<W: Write> Write for HashingWriter<W> {
     fn flush(&mut self) -> std::io::Result<()> {
         self.inner.flush()
     }
+}
+
+/// The map `stem` of the disc image at `image`, read and inflated. Nothing
+/// else of the disc is read, so it has no bump palette ([`Disc::bump_palette`]
+/// has the disc's).
+pub fn open_map(image: &Path, stem: &str) -> Result<crate::H1Map> {
+    let mut iso = Xiso::open(BufReader::new(std::fs::File::open(image)?)).map_err(disc_err)?;
+    let entries = iso.entries().map_err(disc_err)?;
+    let found = maps(&entries).into_iter().find(|e| map_stem(e).eq_ignore_ascii_case(stem));
+    let entry = found.ok_or_else(|| Error::Disc(format!("no map {stem} on the disc")))?;
+    crate::H1Map::from_bytes(&iso.read(&entry).map_err(disc_err)?)
 }
 
 /// Copies `r` to `w`, returning the byte count and the SHA-256 of the bytes.

@@ -220,6 +220,27 @@ fn a_take_applies_where_the_tag_is_lacking_and_lowers_to_a_take_file() {
 }
 
 #[test]
+fn a_taken_vehicles_physics_are_in_its_file() {
+    let take = |tag: &str, drive: &str| {
+        let mut p = Patch::take("p-0001", tag, "halo1_bloodgulch", None, names(&["zanzibar"])).unwrap();
+        p.take.as_mut().unwrap().drive = Some(drive.into());
+        p
+    };
+    let jeep = take("vehi:halo1\\jeep", "vehi:v\\warthog");
+    jeep.check().unwrap();
+    let again = parse(&patches::text(std::slice::from_ref(&jeep)).unwrap()).unwrap();
+    assert_eq!(again[0].take, jeep.take);
+    assert!(take(BR, "vehi:v\\warthog").check().unwrap_err().contains("physics"), "a weapon has none");
+    assert!(take("vehi:halo1\\jeep", BR).check().unwrap_err().contains("physics"));
+
+    let read = |text: &str| crate::tagitem::taken(text.as_bytes());
+    let taken = read("take: 'halo1_bloodgulch'\ndrive: 'vehi:v\\warthog'\n").unwrap().unwrap();
+    assert_eq!(taken.drive.unwrap().path, "v\\warthog");
+    assert!(read("take: 'halo1_bloodgulch'\ndrive: 'weap:v\\gun'\n").unwrap().is_err());
+    assert!(read("like: 'vehi:v\\warthog'\n").is_none());
+}
+
+#[test]
 fn a_take_from_a_map_without_the_tag_as_main_content_is_skipped_with_why() {
     let from = |m: &str| Patch::take("p-0001", BR, m, None, names(&["zanzibar"])).unwrap();
     let why = |m: &str| match resolve(&from(m), &world(), &mut guard).unwrap().maps["zanzibar"].clone() {

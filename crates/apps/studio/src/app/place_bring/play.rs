@@ -19,6 +19,7 @@ use ::content::store::write_atomic;
 use ::tags::defs::fourcc_text;
 use ::tags::repo::TagKey;
 use ::workspace::assets::Takes;
+use ::workspace::edits::key_text;
 use ::workspace::{Loaded, Report, TagEdit, Target, edits_text};
 use content_hash::Sha256;
 use map::{Map, TagId};
@@ -27,6 +28,7 @@ use scenario_edit::marker_view::game_markers::record::tail_len;
 
 use super::super::tag_doc::Brought;
 use super::super::{App, creatures, edit_lines};
+use super::Coming;
 
 /// A tag the build over a play copy adds.
 struct Add {
@@ -36,8 +38,9 @@ struct Add {
 }
 
 enum What {
-    /// As this map has it.
-    Taken(String),
+    /// As the map `from` has it. `drive` is the Halo 2 vehicle whose
+    /// physics it runs, when not its own.
+    Taken { from: String, drive: Option<String> },
     /// All of it, in lines.
     Whole(TagEdit),
     /// The model of a mesh file, and what is changed in its tags.
@@ -91,7 +94,13 @@ fn package(map: &str, adds: &[Add], docs: Vec<(Kind, String)>) -> Result<Loaded,
         let source = format!("{n}/added.{}.yaml", add.group);
         let path = Some(add.path.clone());
         match &add.what {
-            What::Taken(from) => items.push((Kind::Tag, source, path, format!("take: '{from}'\n").into_bytes())),
+            What::Taken { from, drive } => {
+                let mut text = format!("take: '{from}'\n");
+                if let Some(drive) = drive {
+                    text += &format!("drive: '{drive}'\n");
+                }
+                items.push((Kind::Tag, source, path, text.into_bytes()));
+            }
             What::Mesh(glb, edits) => {
                 items.push((Kind::Model, format!("{n}/added.glb"), path, glb.to_vec()));
                 for (k, edit) in edits.iter().enumerate() {
@@ -229,7 +238,7 @@ impl App {
     /// Put what the level has from other maps, and its flocks, into the play
     /// copy `file` of `map`, which was written without. `None` when it has
     /// nothing; the copy is as it was when this fails.
-    pub fn brought_into(&self, file: &Path, map: &str) -> Result<Option<String>, String> {
+    pub fn brought_into(&mut self, file: &Path, map: &str) -> Result<Option<String>, String> {
         let placed = self.brought_placed();
         let flocks = self.session.creatures_doc().map_err(|e| format!("the flocks are not in this play copy: {e}"))?;
         if placed.is_empty() && flocks.is_none() {
@@ -255,12 +264,13 @@ impl App {
         if docs.is_empty() {
             return Ok(None);
         }
-        let mut adds: Vec<Add> = self
-            .place_bring
-            .coming
-            .iter()
-            .filter(|(id, _)| placed.contains(id))
-            .map(|(_, c)| Add { group: fourcc_text(c.key.group), path: c.key.path.clone(), what: What::Taken(c.from.clone()) })
+        let coming: Vec<Coming> = self.place_bring.coming.iter().filter(|(id, _)| placed.contains(id)).map(|(_, c)| c.clone()).collect();
+        let mut adds: Vec<Add> = coming
+            .into_iter()
+            .map(|c| {
+                let drive = self.drive_of(&c.key).as_ref().map(key_text);
+                Add { group: fourcc_text(c.key.group), path: c.key.path, what: What::Taken { from: c.from, drive } }
+            })
             .collect();
         // A copy may name the ones made before it, so all of them go in.
         let copies = if placed.iter().any(|id| self.tags.copied(*id).is_some()) { self.tags.copies() } else { Vec::new() };

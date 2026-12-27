@@ -1656,6 +1656,11 @@ impl App {
         let (group, path) = rest.split_once(':')?;
         let group = tags::defs::parse_fourcc(group)?;
         let key = tags::repo::TagKey::new(group, path.replace('/', "\\"));
+        // A Halo 1 or Halo 3 thing is in the store, not in the Index.
+        if super::cross_game::is_converted(&key) {
+            let maps: Vec<String> = self.converted_tags().clean(&key).map(super::cross_game::Provenance::map_name).collect();
+            return (!maps.is_empty()).then_some((key, maps));
+        }
         let maps = self.index_now()?.reach(&super::graph::Address::tag(&key))?;
         (!maps.is_empty()).then_some((key, maps))
     }
@@ -1676,7 +1681,7 @@ impl App {
     /// Copy a tag another map holds into the open map: one take patch in
     /// the write target, as **Bring into** writes it.
     #[cfg(feature = "native")]
-    fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
+    pub(super) fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
         let map = self.loaded_map().ok_or("no level is open")?.to_owned();
         let pkg = self.patch_package(None);
         let maps = self.bring_default_maps()?;
@@ -2005,11 +2010,17 @@ impl App {
 
     // --- Stepping out, and the Scene list's rows ---
 
-    /// [`Action::StepOut`]: leave the innermost thing. Edit mode first,
+    /// [`Action::StepOut`]: leave the innermost thing. The frame of the
+    /// level's picture first, then edit mode,
     /// then the selection (placements, a volume), then the picked BSP
     /// area, then the tool in hand: Select is under them all.
     #[cfg(feature = "native")]
     pub(super) fn step_out(&mut self) {
+        // The frame of the level's picture is over all the tools.
+        if self.map_picture.framing() {
+            let _ = self.frame_picture(false);
+            return;
+        }
         if self.path_tool.on {
             return self.desk_mut().path_step_out();
         }

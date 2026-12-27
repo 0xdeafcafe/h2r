@@ -15,7 +15,7 @@ use scenario_edit::MapSource;
 use crate::app::App;
 use crate::app::halo2_disc::source_disc;
 use crate::app::map_pack::Picture;
-use crate::app::tag_browse::bitmap_picture;
+use crate::app::flat_picture::bitmap_picture;
 
 /// Where the level's pictures are read from.
 pub(super) struct Origin {

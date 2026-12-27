@@ -536,7 +536,7 @@ and the HUD read the loaded level's record:
 |---|---|---|
 | `health::model_for_map` (`model_of`) | the entry's `health` | Halo 2's |
 | `hud::style_for_map` (`style_of`) | the entry's `hud` | Halo 2's |
-| `loaded_map::republish` into `sim_tags::formats` | the entry's `formats` | every tag Halo 2's |
+| `loaded_map::republish` into `sim_tags::formats` | the entry's `formats` | by path (`loaded_map::carry`): `halo1\` and `halo3\` tags their game's, every other Halo 2's |
 | `loaded_map::republish` into `sim_objects::movement` | the entry's `movement` | Halo 2's |
 
 `H2_HEALTH_MODEL` stays the debug override

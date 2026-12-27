@@ -240,6 +240,14 @@ front, with **Done** to put it away. Its tools open the matches and the
 superbounces in [Bots and training](training.md). **Physics** opens the
 Physics pane beside it.
 
+### The level's picture
+
+**Level picture** in the Level menu, and in the View menu over the picture, puts
+a frame over the level in the shape the game lists it by, with the Picture pane
+beside it: the game's own list and lobby with the level on them, and its name
+and description ([level-picture.md](level-picture.md)). Escape puts the frame
+away before it does anything else.
+
 ### Round
 
 A round of a clanker's training, played back in the picture. It is under the

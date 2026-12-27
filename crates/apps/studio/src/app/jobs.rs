@@ -340,6 +340,7 @@ impl App {
         self.device_build.poll();
         self.poll_rebuild();
         self.poll_palettes();
+        self.poll_other_games();
         self.poll_building();
         let mut jobs = std::mem::take(&mut self.jobs);
         for entry in &mut jobs.entries {

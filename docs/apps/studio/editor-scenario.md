@@ -265,7 +265,7 @@ official pictures are in the repository.
 | Map Pack | the installed `patch.lvl` records (below) | the record's preview |
 | Halo 1 disc (or folder) | `ui.map`'s map and level lists (`h1_convert::ui::mp_card`, `campaign_card`) | the menu's own picture in `ui.map` (`h1_convert::ui::menu_preview`: `ui\shell\bitmaps\mp_map_grafix` for the 13 multiplayer maps in `MP_ORDER`, `sp_levels` for the 10 campaign levels, each image's visible 139x113 corner), read from the source whether or not it is open or imported (`map_cards::halo1_menu_pictures`); else the rendered card (`workspace::card::destinations`, `h2 h1 cards`) |
 | Converted Halo 1 level (store, `halo1_*`) | the store entry's `info` | the store's `menu.png` the import keeps from `ui.map` (`level_store::MENU_PICTURE`, first of `PREVIEW_FILES`), else the rendered `preview.png` (`h1_store::finder`) |
-| Converted Halo 1 package | `[package] name`, `description` | its store level's `menu.png` (`map_cards::read_packages`), else `[package] image` |
+| Converted Halo 1 package | `[package] name`, `description` | a picture [set in Studio](design/level-picture.md) (`picture.png`, `picture.jpg`), else its store level's `menu.png` (`map_cards::read_packages`), else `[package] image` |
 | Halo 3 disc | the store entry's `info` | the import's `preview.jpg`, else the disc's `maps/images/<name>.blf` (`h3_map::level_info::read_picture`), else the official picture below |
 | Halo 3 DLC maps (loose `h3x/`) and any level with no `.blf` | the store entry's `info` | `content/map-images/halo3/<stem>.jpg` (`h3_map::level_info::FALLBACK_PICTURES`, `fallback_picture`, `h3_map::finder::level_picture`); `SOURCES.tsv` beside them names each picture's official URL and fetch date |
 | Packages (yours) | the package's name; `[package] description` | `[package] image`, a PNG or JPEG inside the package (`content::manifest::relative`) |
@@ -978,7 +978,9 @@ the level is not opened again: it names the tag as one to come
 - The game does not draw a brought thing before Play: its model is not in the
   open map. World shows it with [the ghost](#the-ghost).
 - A map saved as a file of its own takes nothing in, and says so.
-- A thing whose closure holds a sound is refused.
+- A thing brings its sounds with it ([tag-workspace.md](../../tools/workspace/tag-workspace.md#sounds-of-a-take)).
+- Halo 1's and Halo 3's things come the same way, their disc converted first
+  when it must be ([other-games.md](other-games.md)).
 - A thing of another map takes the room the palettes' catalogue says it is
   wide, or its `radius` when given. With no catalogue
   ([level-palettes.md](level-palettes.md)) it takes none.

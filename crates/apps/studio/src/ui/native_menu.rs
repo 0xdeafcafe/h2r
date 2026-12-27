@@ -268,6 +268,7 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "event-tool" => Icon::Event,
         "lightmaps" => Icon::Sun,
         "level-colours" => Icon::Colour,
+        "level-picture" => Icon::Picture,
         "text" => Icon::Text,
         "play" => Icon::Play,
         "pause" => Icon::Pause,
