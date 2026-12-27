@@ -207,12 +207,7 @@ impl Strings {
         let mut sort = None;
         still(ui, "##strings-head", [room[0], size::BAND], || sort = row::table_head(ui, "strings-by", &columns, self.sorted));
         if let Some(by) = sort {
-            // Down, up, then the game's order again.
-            self.sorted = match self.sorted {
-                Some((was, true)) if was == by => Some((by, false)),
-                Some((was, false)) if was == by => None,
-                _ => Some((by, true)),
-            };
+            row::sort_by(&mut self.sorted, by);
         }
         let sheet = self.icons.sheet(cx);
         let (mut picked, mut edit, mut does) = (None, false, None);

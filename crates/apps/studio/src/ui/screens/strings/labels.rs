@@ -129,12 +129,7 @@ impl Labels {
         let mut sort = None;
         still(ui, "##labels-head", [room[0], size::BAND], || sort = row::table_head(ui, "labels-by", &columns, self.sorted));
         if let Some(by) = sort {
-            // Down, up, then the order they were placed in again.
-            self.sorted = match self.sorted {
-                Some((was, true)) if was == by => Some((by, false)),
-                Some((was, false)) if was == by => None,
-                _ => Some((by, true)),
-            };
+            row::sort_by(&mut self.sorted, by);
         }
         let mut gone = false;
         scroll(ui, "##labels", [room[0], (room[1] - size::BAND).max(size::ROW)], || {

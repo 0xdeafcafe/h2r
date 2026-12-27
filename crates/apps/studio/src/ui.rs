@@ -45,7 +45,8 @@ pub mod library;
 pub mod tag_tree;
 mod source_view;
 mod campaign_evolved_scan;
-pub(crate) mod camera_track;
+#[cfg(feature = "native")]
+pub(crate) use screens::camera_track;
 mod new_tag;
 mod new_map_dialog;
 pub mod file_dialog;
