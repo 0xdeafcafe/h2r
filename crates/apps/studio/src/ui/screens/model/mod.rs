@@ -33,7 +33,7 @@ use crate::app::model_damage::plan::{Plan, State};
 use crate::app::model_damage::damage_of;
 use crate::app::model_view::{Preset, Setup, SetupEdit, Shading};
 use crate::app::shell::Page;
-use crate::app::{Action, App, NavAction};
+use crate::app::{Action, App, Doc};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, Number};
@@ -191,7 +191,7 @@ impl Desk {
                     app.info(format!("{named} has a health of its own: place it like any other"));
                 }
                 self.hurt_next = Some(own.tag);
-                actions.push(Action::Navigate(NavAction::Go { tag: own.tag, path: None, element: None }));
+                actions.push(Action::OpenDoc(Doc::Tag(own.tag)));
             }
             Err(why) => self.said(app, &why),
         }

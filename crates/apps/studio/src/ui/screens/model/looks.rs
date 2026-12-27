@@ -30,7 +30,7 @@ use crate::ui::kit::words::paragraph;
 use crate::ui::controls;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
-use crate::app::{Action, App, NavAction};
+use crate::app::{Action, App, Doc};
 
 pub(super) const PART_W: f32 = 136.0;
 pub(super) const HEALTH_W: f32 = 88.0;
@@ -301,7 +301,7 @@ impl Table {
                     let note = if of.times > 1 { format!("{}, {} times", of.how.words(), of.times) } else { of.how.words().to_owned() };
                     let id = format!("model-look-use-{n}");
                     if Row::new(&id, short(&of.name)).list().note(&note).does("Leaves the look and opens this").show(ui).clicked {
-                        cx.actions.push(Action::Navigate(NavAction::Go { tag: of.tag, path: None, element: None }));
+                        cx.actions.push(Action::OpenDoc(Doc::Tag(of.tag)));
                         answer = Some(false);
                     }
                 }
