@@ -3,8 +3,9 @@
 Local English F5-TTS v1 Base and Vocos on Burn. The binary reads local files,
 and the library exposes `Model::load`, `Model::synthesize`, `Model::train`
 and `Model::load_adapter`. No server, language runtime or Studio process is
-needed for training or synthesis. Studio runs the binary as a process of its
-own ([Answer requests](#answer-requests)) and doesn't link the model.
+needed for training or synthesis. Another program can run the binary as a
+process of its own ([Answer requests](#answer-requests)) without linking the
+model.
 
 ## Build
 
@@ -22,8 +23,7 @@ Use the Metal feature on macOS. This enables native MSL matrix kernels.
 The generic WGSL path can request 40 KiB of workgroup memory on a device
 with a 32 KiB limit. Use `--release` for sustained CPU work.
 
-Studio says and learns voices with a release build of it, which it looks for
-beside its own program, then on the `PATH`, then in Cargo's `bin` folder:
+On a Mac, this is the build to teach and to listen with:
 
 ```sh
 cargo build --release -p voice-f5 --no-default-features --features metal
