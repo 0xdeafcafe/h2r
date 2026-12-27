@@ -76,6 +76,30 @@ fn placed_object_samples_the_nearest_floor_across_bsps() {
 }
 
 #[test]
+fn an_object_s_light_is_the_texel_the_game_reads_and_not_the_one_drawn() {
+    // A swizzled image's texels in the order they are stored.
+    let square: Vec<[u32; 2]> = (0..6).map(|i| super::unswizzled(i, [4, 4])).collect();
+    assert_eq!(square, [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [3, 0]]);
+    let wide: Vec<[u32; 2]> = (3..9).map(|i| super::unswizzled(i, [8, 2])).collect();
+    assert_eq!(wide, [[1, 1], [2, 0], [3, 0], [2, 1], [3, 1], [4, 0]]);
+    assert_eq!(super::unswizzled(4, [2, 4]), [0, 2]);
+
+    // Each texel its own column and row.
+    let rgba = (0..16u8).flat_map(|i| [i % 4, i / 4, 0, 255]).collect();
+    let page = Image::from_levels(vec![(4, 4, rgba)]).unwrap();
+    let at = |x: f32, y: f32| {
+        let [r, g, _] = super::game_texel(&page, [(x + 0.5) / 4.0, (y + 0.5) / 4.0]);
+        [r, g]
+    };
+    // The first row is the block at the corner, then the one beside it.
+    assert_eq!([at(0.0, 0.0), at(1.0, 0.0), at(2.0, 0.0), at(3.0, 0.0)], [[0, 0], [1, 0], [0, 1], [1, 1]]);
+    assert_eq!(at(0.0, 1.0), [2, 0]);
+    assert_eq!(at(3.0, 3.0), [3, 3]);
+    // Past the edge it goes round.
+    assert_eq!(at(4.0, 0.0), at(0.0, 0.0));
+}
+
+#[test]
 fn a_page_is_read_at_the_surface_that_faces_the_right_way() {
     let mut builder = WorldBuilder::new();
     let mut section = quad(0, 0.0, true);

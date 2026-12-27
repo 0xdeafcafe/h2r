@@ -135,7 +135,10 @@ simulation gives it its pose and its function values.
 The game's rule reads the lightmap's texel and the base map's under the
 middle of the object (`LevelLights::sample`), as they are stored. A crate, a
 piece of scenery and a vehicle on the same floor differ only in how much
-light is around them. The base maps are the sketches' coarse ones. Studio's
+light is around them. The texel is the one the game reads, which is not the one
+drawn there: the game takes a swizzled page's bytes for rows (`game_texel`), so
+an object in a shadow can take the light of a lit place. The base maps are the
+sketches' coarse ones. Studio's
 own viewport and the Pose stage have a rule of their own
 (`host::floor_light`).
 
@@ -286,7 +289,7 @@ at normal priority: they do not let a process raise it again.
 | Edit | To `level-view` | To the game |
 |---|---|---|
 | Moving, adding, removing a placement | `level.place`: the whole list, newest wins | the live link, as today |
-| Time of day, sun, clouds, Lighting look | `level.look` | `render.*`, as today |
+| Time of day, sun, clouds, Lighting look | `level.look`. Clouds only `content/sky` has are left out until the level is built with them or they are edited, as the game has none before (`clouds::in_the_game`) | `render.*`, as today |
 | Layers | `level.look` | the viewport's own |
 | The ground's shape and paint | `level.ground`: the blocks that changed, in the next frame | `world.patch.set` |
 | A paint stroke | `level.image`: the first image's pixels, in the next frame | `pair.preview` |
