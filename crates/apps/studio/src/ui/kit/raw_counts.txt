@@ -18,7 +18,6 @@
 1 ui/changes_page.rs
 4 ui/changes_page/history.rs
 3 ui/cinematic_drafts.rs
-18 ui/clouds_editor.rs
 1 ui/console/ask.rs
 1 ui/console/director.rs
 4 ui/console/terminal.rs

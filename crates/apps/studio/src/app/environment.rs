@@ -219,9 +219,6 @@ pub struct EnvState {
     /// What of the sky the viewport last picked (the sun handle, the sky,
     /// the clouds), for the inspector's Sky panels.
     pub picked: Option<SkyPick>,
-    /// The Clouds editor's window is open (`ui::clouds_editor`; opened by
-    /// `app::clouds::open_editor`).
-    pub clouds_editor: bool,
     /// The kept skies a level's bodies can be from (`app::sky_presets`).
     pub sky_picker: crate::app::sky_presets::Picker,
     /// The `clouds.<field>` overrides Studio wrote to the renderer's cloud state for

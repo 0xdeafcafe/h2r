@@ -141,10 +141,11 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
     Ok(t)
 }
 
-/// Opens the Clouds editor's page (`ui::clouds_editor`): the Sky tool's
-/// Clouds band and a double-click on the clouds in the viewport.
-pub fn open_editor(app: &mut App) {
-    app.pairing.environment.clouds_editor = true;
+/// Opens the clouds' pane in the World with them picked: a double-click on the
+/// clouds in the viewport, and the Clouds tab of their tag.
+pub fn open_editor(app: &mut App) -> Result<(), String> {
+    app.open_world()?;
+    app.sky_pick_volume()
 }
 
 /// Forgets what [`find`] read, so the next call reads the package again.
@@ -381,7 +382,7 @@ fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, label: &str, begin: bool) 
 }
 
 /// Puts `layer` in the process-global cloud state the renderer reads
-/// (`sky_clouds::set`; the game's frame graph, the Clouds editor's picture
+/// (`sky_clouds::set`; the game's frame graph, the pictures of the clouds' pane
 /// and the World viewport's clouds all take it from `sky_clouds::get`), so
 /// an edit shows the same frame with no engine process
 /// (docs/apps/studio/clouds-editor.md, "In the viewport"). Every edit

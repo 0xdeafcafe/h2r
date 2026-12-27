@@ -296,7 +296,7 @@ pub mod method {
     pub const CLOUDS_SET: &str = "clouds.set";
     // The cloud layer's save into the map's `clds` tag source.
     pub const CLOUDS_SAVE: &str = "clouds.save";
-    // The Clouds editor (docs/apps/studio/clouds-editor.md): a style put
+    // The clouds with depth (docs/apps/studio/clouds-editor.md): a style put
     // on the map's `clds` tag, and its 3D picture written as a PNG.
     pub const CLOUDS_STYLE: &str = "clouds.style";
     pub const CLOUDS_RENDER: &str = "clouds.render";

@@ -509,7 +509,7 @@ impl Studio {
                 self.cinematics_document(ui, app, gpu, body, actions);
             }
             Body::Bench => self.bench(ui, app, gpu, body, actions),
-            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, body, actions),
+            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, body, actions),
             Body::Page(page) => self.page(ui, app, gpu, page, body),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
