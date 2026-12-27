@@ -15,7 +15,7 @@ use crate::ui::kit::things::{self, Dot, Grid};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::shell::Cx;
+use crate::ui::shell::{Cx, level_drag};
 
 /// Whose levels are shown, all or those of one way to play.
 const GROUPS: [(Option<Group>, &str, &str); 3] = [
@@ -23,6 +23,7 @@ const GROUPS: [(Option<Group>, &str, &str); 3] = [
     (Some(Group::Campaign), "Campaign", "The levels of its story"),
     (Some(Group::Multiplayer), "Multiplayer", "The levels people play against each other in"),
 ];
+pub(super) const SHUT: &str = "It opens once it is converted";
 const KEPT: &str = "The ones you had stay open while the new ones are made";
 /// The room there is for it beside the switch.
 const KEPT_ROOM: f32 = 680.0;
@@ -170,12 +171,16 @@ impl Games {
         let does = match (&level.why, level.state) {
             (Some((why, _)), _) => why.as_str(),
             (_, LevelState::InGame) => "The game plays it. ick does not open it",
-            (_, LevelState::Waits) => "It opens once it is converted",
-            _ => "Double-click opens it",
+            (_, LevelState::Waits) => SHUT,
+            _ => "Double-click opens it, and so does letting it go on the tabs over the page",
         };
         let picture = picture(cx, row, level);
         let card = things::Level { id: &id, tip: Tip::new(&level.title, does), picture, icon: Icon::Level, dot, state: words };
         let hit = card.show(ui, grid, on);
+        level_drag::carry(ui, &hit, &level.title, picture.map(|p| p.0), || {
+            let shut = if level.state == LevelState::InGame { "The game plays it. ick does not open it" } else { SHUT };
+            cx.app.games_open(row, &level.stem).ok_or_else(|| shut.to_owned())
+        });
         let open = || Ask::Open(row.id.clone(), Some(level.stem.clone()));
         let mut ask = None;
         if hit.clicked || (hit.asks_menu(ui) && !on) {
@@ -186,7 +191,7 @@ impl Games {
             ask = Some(open());
         }
         if let Some(_menu) = menu::context(ui, &id, &hit) {
-            let shut = cx.app.games_open(row, &level.stem).is_none().then_some("It opens once it is converted");
+            let shut = cx.app.games_open(row, &level.stem).is_none().then_some(SHUT);
             if MenuRow::new("games-level-open", "Open").icon(Icon::Level).does("Opens the level").key(Bound::Own("Return")).off(shut).show(ui) {
                 ask = Some(open());
             }

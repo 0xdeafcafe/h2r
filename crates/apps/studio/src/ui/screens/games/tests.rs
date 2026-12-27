@@ -111,6 +111,27 @@ fn a_press_picks_a_game_and_the_arrows_go_on_to_its_levels() {
 }
 
 #[test]
+fn a_level_let_go_on_the_tabs_opens_and_one_that_waits_does_not() {
+    page("games-drag", three(), |h, app, ids| {
+        let drag = |h: &mut Headless, app: &mut App, level: usize, to: &str| {
+            for step in [Step::Hover(format!("###games-level-{level}")), Step::Down, Step::Move(to.into()), Step::Up, Step::Wait(2)] {
+                h.step(app, &step).unwrap();
+            }
+        };
+        drag(h, app, 1, LIST);
+        assert!(app.recent_levels().is_empty(), "the list takes nothing");
+        drag(h, app, 1, "win:##document-tabs");
+        let opened: Vec<String> = app.recent_levels().iter().map(|r| r.with.to_json_pub()["map"].to_string()).collect();
+        assert!(opened.len() == 1 && opened[0].contains("lockout"), "{opened:?}");
+        app.open_page("games").unwrap();
+        frames(h, app, 3);
+        press(h, app, &format!("###games-row-{}", ids[2]), Button::Left);
+        drag(h, app, 0, "win:##document-tabs");
+        assert_eq!(app.recent_levels().len(), 1, "it opens once it is converted");
+    });
+}
+
+#[test]
 fn a_search_finds_a_level_and_its_game() {
     page("games-find", three(), |h, app, ids| {
         app.imports.query = "zanzi".into();

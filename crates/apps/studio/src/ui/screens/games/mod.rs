@@ -351,7 +351,7 @@ impl Games {
         let Some(stem) = stem.or_else(|| cx.app.games_first(&row)) else { return };
         match cx.app.games_open(&row, &stem) {
             Some(action) => cx.actions.push(action),
-            None => cx.app.info("It opens once it is converted"),
+            None => cx.app.info(levels::SHUT),
         }
     }
 

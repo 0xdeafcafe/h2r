@@ -15,7 +15,7 @@ next: level = change one of the levels; playing = play one; packages = where you
 
 ## Things people do first
 1. *Add a game*: Press *Add a game...* and pick the .iso, or drop it on the page. *Look in a folder...* lists every game in one.
-2. *Open a level*: Pick its game and double-click its picture.
+2. *Open a level*: Pick its game and double-click its picture, or drag it onto the tabs over the page.
 3. *Convert Halo or Halo 3*: Press *Convert* in its row, or `U`. It is done once, and you can work while it runs.
 4. *Convert one level*: Pick its picture and press *Convert it*, or `U`.
 5. *See what went wrong*: Press `N` for the next game that needs you. *Details* says why, and what to do about it.

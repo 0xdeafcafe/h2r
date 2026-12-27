@@ -19,7 +19,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, fill, scroll};
 use crate::ui::kit::{feedback, field, find};
-use crate::ui::shell::{Cx, Screen, Status};
+use crate::ui::shell::{Cx, Screen, Status, level_drag};
 use crate::web::shell::DiscMap;
 use crate::web::start::Ask;
 
@@ -271,6 +271,7 @@ impl Maps {
                 if on.clicked {
                     to = Some(m.path.clone());
                 }
+                level_drag::carry(ui, &on, &m.name, None, || busy(app).map_or_else(|| Ok(Ask::Map(m.path.clone())), |why| Err(why.to_owned())));
             }
         });
         self.picked = to.or(self.picked.take());

@@ -305,8 +305,8 @@ Cinematics if they are open, Tags, the link pages in the order they opened,
 then the other tabs (`App::strip_pages`). The switch draws the same order. Tabs of
 one name are told apart by the nearest part of their key that differs
 (`kit · test` beside `kit · other`, `told_apart` in
-`app/shell.rs`).
-
+`app/shell.rs`). A level dragged from Games opens when it is let go on the strip
+(`ui::shell::level_drag`).
 
 **Deep links.** Every link to a page or an item resolves in one place,
 `App::go` (`Dest` in `app/shell/view.rs`; `Action::Go` queues one), so the

@@ -6,13 +6,14 @@
 
 use dear_imgui_rs::Ui;
 
-use super::{Go, Shell, row, tab_menu, tab_words as words};
+use super::{Go, Shell, level_drag, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::controls::popup_anchor;
 use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Tool};
+use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::{self, DocTab, TabHit};
@@ -132,6 +133,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, focused: bool, actions: &mut
             let hit = doc_tab(e, Some(i) == front, focused).show(ui, widths[i]);
             asked = hit.map(|hit| (i, hit)).or(asked);
             let area = popup_anchor::Rect { min: [left, y], max: [left + widths[i], y + size::TAB] };
+            // A level that rests on the World's tab is let go in the World.
+            let tab = touch::Touch { min: area.min, max: area.max, id: i as u32, ..Default::default() };
+            if e.page == Page::World && Some(i) != front && level_drag::carrying() && drag::sprung(ui, &tab) {
+                asked = Some((i, TabHit::Show));
+            }
             if let Some(Doc::Tag(id)) = document(e.page)
                 && let Some(tag) = app.tags.tag(id)
             {
@@ -164,6 +170,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, focused: bool, actions: &mut
         });
         ui.set_cursor_screen_pos([x, y + size::TAB]);
         tabs::doc_line(ui, w, focused);
+        if let Some(open) = level_drag::land(ui, r.pos, [x + w, top + h]) {
+            level_drag::open(app, actions, open);
+        }
         done = asked.map(|(i, hit)| Asked { page: entries[i].page, preview: entries[i].preview, hit });
     });
     done

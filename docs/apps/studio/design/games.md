@@ -58,6 +58,7 @@ places are looked in at the start and every 5 seconds.
 | A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, convert it again, its log, show it in Finder, take it off |
 | The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
 | A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, convert it by itself, what was left out, leave it out |
+| A level, dragged | Onto the tabs over the page: opens it. Onto the World's tab: brings the World in front after 0.6 s, where letting go opens it too. The card says why one can't be opened | |
 | A red line of the log | Picks its level | |
 | **Take it off the list...** | Asks, then takes the game off | Its disc, the levels converted from it and the packages stay. A line at the end of the list puts back what was taken off |
 
@@ -191,7 +192,6 @@ levels share the store's.
 |---|---|
 | Taking away what was converted | The tag store has no way to remove one game's levels |
 | **Start a level from it** | No command makes a new level on another's ground |
-| Dragging a level on to the tabs | The strip takes no levels |
 | Copying a missing `bitmaps.map` in | The banner names the file and the folder it belongs in |
 | Choosing which games of a folder to list | All are listed, and each can be taken off |
 
