@@ -43,6 +43,11 @@ impl App {
         if self.browsing().is_some() { Vec::new() } else { self.textures.painted() }
     }
 
+    /// Whether a picture is painted on right now.
+    pub(in crate::app) fn is_painting(&self) -> bool {
+        self.textures.stroke.is_some()
+    }
+
     /// [`App::shown_raw_files`] with what was painted on the level's
     /// pictures over them. One that is new, of another size or can't be
     /// written is as it is stored: its save says why.
