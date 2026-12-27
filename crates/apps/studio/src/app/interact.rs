@@ -1638,6 +1638,11 @@ impl App {
                 }
                 let mut does = Vec::new();
                 for file in files {
+                    if let Some(mix) = self.drops_into(file) {
+                        let name = file.file_name().unwrap_or_default().to_string_lossy();
+                        does.push(format!("add {name} to {}", self.doc_title(super::shell::Doc::Sound(mix))));
+                        continue;
+                    }
                     does.push(match FileDrop::of(file) {
                         FileDrop::Mesh => self.mesh_drop_does(file)?,
                         other => other.does(file)?,
@@ -1773,6 +1778,13 @@ impl App {
                     _ => None,
                 };
                 for file in files {
+                    // Into the sound in front, on a track of its own where it
+                    // plays from.
+                    if let Some(mix) = self.drops_into(file) {
+                        let at = self.mix_head(mix);
+                        self.run(Action::Mix(super::mixes::MixAction::Import { mix, file: file.clone(), track: None, at }));
+                        continue;
+                    }
                     match FileDrop::of(file) {
                         FileDrop::Item(_) | FileDrop::Source => self.run(Action::DropFile {
                             file: file.clone(),

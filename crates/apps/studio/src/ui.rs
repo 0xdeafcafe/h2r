@@ -596,6 +596,7 @@ impl Studio {
         app.poll_cards();
         app.poll_live();
         app.poll_voice_batch();
+        app.poll_mixes();
         app.poll_new_lines();
         app.poll_bot_nav();
         app.poll_light_probe();
@@ -646,6 +647,7 @@ impl Studio {
         app.poll_cards();
         app.poll_live();
         app.poll_voice_batch();
+        app.poll_mixes();
         app.poll_new_lines();
         app.poll_bot_nav();
         app.poll_light_probe();
