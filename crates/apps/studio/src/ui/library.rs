@@ -114,6 +114,7 @@ pub struct LibraryUi {
     /// Only visible rows ask the live document about changed bytes.
     level_tags: HashMap<String, map::TagId>,
     level_rev: Option<u64>,
+    level_count: usize,
     #[cfg(feature = "native")]
     package_marks: Option<PackageMarks>,
     /// The changed tags: those your own packages change or add and those
@@ -246,8 +247,9 @@ impl LibraryUi {
     pub(super) fn read_marks(&mut self, app: &mut App, held: bool) -> usize {
         let name = address_of;
         let level = level_rev(app);
-        if self.level_rev != Some(level) || self.level_tags.len() != app.tags.tags().len() {
+        if self.level_rev != Some(level) || self.level_count != app.tags.tags().len() {
             app.sync_tags();
+            self.level_count = app.tags.tags().len();
             self.level_tags = app.tags.tags().iter().map(|t| (name(t), t.id)).collect();
             self.level_rev = Some(level);
         }
@@ -337,7 +339,7 @@ impl LibraryUi {
             #[cfg(not(feature = "native"))]
             LibraryScope::Everything => query["every"] = json!(app.every_map.rev()),
             LibraryScope::Changed => query["changed"] = json!(self.changed_reads),
-            LibraryScope::Scenario => query["level"] = json!(self.level_rev),
+            LibraryScope::Scenario => query["level"] = json!([self.level_rev, self.level_count]),
             LibraryScope::Favourites => {
                 let doc = app.shown_tags();
                 let found = app.saved_tags(false).into_iter().filter_map(|id| doc.tag(id)).map(address_of);
@@ -348,6 +350,11 @@ impl LibraryUi {
         }
         if self.read.as_ref().is_some_and(|(q, r)| *q == query && r.is_ok()) {
             return;
+        }
+        if let Some((old, Ok(View::Things(_)))) = &self.read
+            && home.by_thing && old["things"] != query["things"] && self.reveal.is_none() && tk.text.is_empty()
+        {
+            self.reveal.clone_from(&self.selected);
         }
         self.thing_cursor = None;
         let tag_type = query["type"].as_str();

@@ -1,5 +1,8 @@
 //! Exercise the real layouts and the same arrangement the socket asks for.
-use super::{Headless, ONE_CONTEXT, tagdata_1::{disc_map, find_tag}};
+use super::{
+    Headless, ONE_CONTEXT,
+    tagdata_1::{disc_map, find_tag},
+};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
 
@@ -10,11 +13,9 @@ fn library_by_thing_on_the_disc() -> Result<()> {
     let disc = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
     let out = super::frame_shots::out_dir().join("by-thing");
     std::fs::create_dir_all(&out)?;
-    for (level, group, leaf) in [
-        ("lockout", *b"weap", "sniper_rifle"),
-        ("coagulation", *b"vehi", "warthog"),
-        ("05a_deltaapproach", *b"bipd", "elite"),
-    ] {
+    for (level, group, leaf) in
+        [("lockout", *b"weap", "sniper_rifle"), ("coagulation", *b"vehi", "warthog"), ("05a_deltaapproach", *b"bipd", "elite")]
+    {
         let (_temp, mut app) = disc_map(&disc, level);
         app.wait_loads();
         app.sync_tags();
@@ -24,13 +25,24 @@ fn library_by_thing_on_the_disc() -> Result<()> {
         h.frames(&mut app, 1)?;
         super::tagdata_1::open_data(&mut h, &mut app, id, false)?;
         let mut api = crate::api::Api::new();
-        api.call(&mut app, "chain.layout", json!({
-            "library":{"open":true, "scope":"scenario", "width":360},
-            "tags":{"group_by":"thing"}
-        })).map_err(|e| anyhow!("{e}"))?;
-        let thing = api.call(&mut app, "library.thing", json!({
-            "scope":"scenario", "address":address.to_string()
-        })).map_err(|e| anyhow!("{e}"))?;
+        api.call(
+            &mut app,
+            "chain.layout",
+            json!({
+                "library":{"open":true, "scope":"scenario", "width":360},
+                "tags":{"group_by":"thing"}
+            }),
+        )
+        .map_err(|e| anyhow!("{e}"))?;
+        let thing = api
+            .call(
+                &mut app,
+                "library.thing",
+                json!({
+                    "scope":"scenario", "address":address.to_string()
+                }),
+            )
+            .map_err(|e| anyhow!("{e}"))?;
         eprintln!("{level}: {address} (incomplete: {})", thing["incomplete"]);
         let parts = thing["parts"].as_array().unwrap();
         for part in parts {
