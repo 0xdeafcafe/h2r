@@ -15,7 +15,6 @@ name: iOS
 # them. No signing: nothing is installed or archived.
 
 on:
-  # CI schedules the shared test builds before the device builds.
   workflow_call:
     inputs:
       checked:

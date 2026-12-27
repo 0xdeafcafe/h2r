@@ -64,16 +64,16 @@ jobs:
   # Live selects this exact job even if documentation fails on a push.
   linux:
     name: Linux
-    needs: [changes, types, archives]
-    if: "!cancelled() && (github.event_name == 'push' || (github.event_name != 'schedule' && needs.archives.result == 'success'))"
+    needs: [changes, repo]
+    if: "!cancelled() && (github.event_name == 'push' || (github.event_name != 'schedule' && needs.repo.result == 'success'))"
     uses: ./.github/workflows/linux.yml
     with:
       preflight: true
 
   pages:
     name: Pages
-    needs: [changes, types, archives]
-    if: "!cancelled() && needs.changes.outputs.pages == 'true' && (github.event_name == 'push' || needs.archives.result == 'success')"
+    needs: [changes, repo]
+    if: "!cancelled() && needs.changes.outputs.pages == 'true' && (github.event_name == 'push' || needs.repo.result == 'success')"
     uses: ./.github/workflows/pages.yml
     with:
       preflight: true
@@ -83,20 +83,20 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        check: ${{ fromJSON(github.event_name == 'push' && '["features","wasm"]' || '["features","wasm","cli","studio","clippy","windows","ios"]') }}
+        check: ${{ fromJSON(github.event_name == 'push' && '["features","wasm"]' || '["features","wasm","cli","studio","clippy","ios"]') }}
     name: Types (${{ matrix.check }})
     concurrency:
       group: ci-types-${{ matrix.check }}-${{ github.ref }}
       cancel-in-progress: false
-    runs-on: ${{ matrix.check == 'windows' && 'windows-latest' || (matrix.check == 'cli' || matrix.check == 'wasm') && 'ubuntu-latest' || 'macos-latest' }}
+    runs-on: ${{ (matrix.check == 'cli' || matrix.check == 'wasm') && 'ubuntu-latest' || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/setup
         with:
           lfs: ${{ matrix.check != 'features' && matrix.check != 'wasm' }}
-          platform: ${{ matrix.check == 'cli' && 'linux' || matrix.check == 'windows' && 'windows' || '' }}
-          rust: ${{ matrix.check == 'wasm' && '--target wasm32-unknown-unknown' || matrix.check == 'clippy' && 'clippy' || matrix.check == 'windows' && '--target x86_64-pc-windows-msvc' || '' }}
+          platform: ${{ matrix.check == 'cli' && 'linux' || '' }}
+          rust: ${{ matrix.check == 'wasm' && '--target wasm32-unknown-unknown' || matrix.check == 'clippy' && 'clippy' || '' }}
           sccache: ${{ matrix.check == 'cli' }}
       - name: Compare h2 and h2studio features
         if: matrix.check == 'features'
@@ -111,9 +111,6 @@ jobs:
         run: |
           cargo check --locked -p cli
           cargo check --locked -p cli --no-default-features --features host
-      - name: Check workspace and tests
-        if: matrix.check == 'windows'
-        run: cargo check --locked --workspace --tests --keep-going
       - name: Check Apple builds
         if: matrix.check == 'ios' || matrix.check == 'studio'
         env: *clang
@@ -133,66 +130,55 @@ jobs:
 
   studio:
     name: Studio
-    needs: [changes, types]
+    needs: [changes, repo]
     if: github.event_name == 'push' && needs.changes.outputs.studio == 'true'
     uses: ./.github/workflows/studio.yml
     with:
       preflight: true
 
-  # Native fail-fast spans the test compilers on all three systems.
-  archives:
-    needs: [changes, types]
+  # Each suite starts its parts as soon as its own build succeeds.
+  # A red part must never cancel tests on this or another system.
+  tests:
+    needs: [changes, repo]
     if: github.event_name != 'push'
     strategy:
-      fail-fast: true
-      matrix: &suites
+      fail-fast: false
+      matrix:
         include:
-          - {suite: workspace, parts: 10, docs: true}
-          - {suite: studio, parts: 4, docs: true}
-          - {suite: mac, parts: 2, docs: true}
-          - {suite: windows, parts: 3, docs: false}
+          - {suite: workspace, parts: 10}
+          - {suite: studio, parts: 4}
+          - {suite: mac, parts: 2}
     uses: ./.github/workflows/tests.yml
     with:
       suite: ${{ matrix.suite }}
       parts: ${{ matrix.parts }}
-      docs: ${{ matrix.docs }}
       preflight: true
-      stage: build
       all: ${{ needs.changes.outputs.full == 'true' }}
 
-  tests:
-    needs: archives
-    strategy:
-      fail-fast: false
-      matrix: *suites
-    uses: ./.github/workflows/tests.yml
-    with:
-      suite: ${{ matrix.suite }}
-      parts: ${{ matrix.parts }}
-      docs: ${{ matrix.docs }}
-      stage: run
-
   buck:
-    needs: [types, archives]
-    if: "!cancelled() && needs.types.result == 'success' && (github.event_name == 'push' || needs.archives.result == 'success')"
+    needs: repo
     uses: ./.github/workflows/buck.yml
     with:
       preflight: true
 
   windows:
-    needs: archives
+    needs: [changes, repo]
+    if: github.event_name != 'push'
     uses: ./.github/workflows/windows.yml
     with:
-      studio-tested: true
+      preflight: true
+      all: ${{ needs.changes.outputs.full == 'true' }}
 
   ios:
-    needs: archives
+    needs: repo
+    if: github.event_name != 'push'
     uses: ./.github/workflows/ios.yml
     with:
       checked: true
 
   xbox:
-    needs: archives
+    needs: repo
+    if: github.event_name != 'push'
     uses: ./.github/workflows/xbox.yml
     with:
       preflight: true

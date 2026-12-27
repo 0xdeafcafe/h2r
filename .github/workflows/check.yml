@@ -80,10 +80,8 @@ jobs:
       commit: ${{ inputs.commit }}
 
   tests:
-    needs: [repo, types]
-    if: >-
-      !cancelled() && inputs.packages != '-' && needs.repo.result == 'success' &&
-      (needs.types.result == 'success' || (!inputs.errors && !inputs.wasm))
+    needs: repo
+    if: inputs.packages != '-'
     uses: ./.github/workflows/tests.yml
     with:
       suite: branch

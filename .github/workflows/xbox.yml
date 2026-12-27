@@ -12,7 +12,6 @@ name: Xbox
 # off the repository. Nothing is packed or signed.
 
 on:
-  # CI schedules the shared test builds before the device builds.
   workflow_call:
     inputs:
       preflight:

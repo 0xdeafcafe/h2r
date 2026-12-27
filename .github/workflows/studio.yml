@@ -68,32 +68,21 @@ jobs:
     if: "!inputs.preflight"
     uses: ./.github/workflows/preflight.yml
 
-  archives:
-    needs: check
+  tests:
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
     strategy:
-      fail-fast: true
-      matrix: &suites
+      fail-fast: false
+      matrix:
         include:
           - {suite: studio, parts: 4}
           - {suite: apple, parts: 1}
     uses: ./.github/workflows/tests.yml
     with:
-      stage: build
       suite: ${{ matrix.suite }}
       parts: ${{ matrix.parts }}
       preflight: true
       all: ${{ inputs.all || startsWith(github.ref, 'refs/heads/checks/studio/') }}
-
-  tests:
-    needs: archives
-    strategy:
-      fail-fast: false
-      matrix: *suites
-    uses: ./.github/workflows/tests.yml
-    with:
-      stage: run
-      suite: ${{ matrix.suite }}
-      parts: ${{ matrix.parts }}
 
   check:
     name: Native launcher and web
