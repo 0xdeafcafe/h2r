@@ -259,8 +259,16 @@ fn main() {
     let mut forms = Forms::new();
     read(Path::new("src"), &mut forms, None);
     // The command crates hold most commands' usage tables (docs/dev/crate-structure.md).
-    for krate in ["cmd", "cmd-h1", "cmd-host", "cmd-live", "cmd-drive", "cmd-dev"] {
-        read(&Path::new("..").join(krate).join("src"), &mut forms, None);
+    // Buck discovers build inputs from complete relative path literals.
+    for source in [
+        "../cmd/src",
+        "../cmd-h1/src",
+        "../cmd-host/src",
+        "../cmd-live/src",
+        "../cmd-drive/src",
+        "../cmd-dev/src",
+    ] {
+        read(Path::new(source), &mut forms, None);
     }
     // `main.rs` declares the tools' modules. Watch it and the completion
     // inputs individually so the tools' implementation-only edits can leave
