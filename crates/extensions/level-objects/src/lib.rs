@@ -61,6 +61,7 @@ pub mod host;
 pub mod layers;
 mod loading;
 mod models;
+pub mod object_light;
 mod pass;
 pub mod plan;
 pub mod plants;

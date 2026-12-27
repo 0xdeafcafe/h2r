@@ -53,5 +53,7 @@ retail maps). Read: the converted level had no leaf runs, so the lighting
 ray's structure hit (`0x0014ac60`) found no triangle, every direction
 failed, and every object kept the default grey lighting: the Warthog's
 `(0.09, 0.12, 0.09)` in the first table. The scenario's `gldf` reference
-(`scnr +0x338`) is null on all four maps, so the light build takes its
-default arm on retail maps too.
+(`scnr +0x338`) is null on all four maps. Correction, 2026-12-27: the light
+build then takes the `gldf` the globals name (`matg +0x180`), which every
+retail map has, so retail maps do not take the default arm
+([native-objects-host.md](../../../engine/native-render/objects/native-objects-host.md#the-light-over-a-floor)).

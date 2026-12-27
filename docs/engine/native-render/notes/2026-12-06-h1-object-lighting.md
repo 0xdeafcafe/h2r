@@ -88,6 +88,13 @@ arm with `b ≈ (0.57, 0.53, 0.46)`, `l ≈ 1.5` and `a ≈ (0.6, 0.51, 0.46)`
 Halo 1 incident length (at most 1): where the sample vector's length
 comes from on a converted level is open.
 
+Correction, 2026-12-27: the default arm is not what lights these maps. The
+scenario's `gldf` is null and the globals' (`matg +0x180`) is not, so the
+build takes that tag's entry
+([native-objects-host.md](../objects/native-objects-host.md#the-light-over-a-floor)).
+The fit above is of the wrong rule. It has not been made again with the
+right one.
+
 ### Not done
 
 Matching needs Halo 1's `0x91660` in place of the default arm on a

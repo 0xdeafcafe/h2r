@@ -113,7 +113,7 @@ impl SceneLayer for Whole {
             key: OBJECT,
             definition: self.definition,
             placement: frame_scene::NodeMatrix::IDENTITY,
-            light: Some(self.light),
+            light: Some(self.light.into()),
             nodes: None,
             colours: self.objects.change_colours(self.definition),
         };

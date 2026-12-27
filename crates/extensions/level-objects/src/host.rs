@@ -18,6 +18,7 @@ use scene_extract::layout::sky_rows::{self, Matrix, TagPose};
 pub use scene_extract::layout::sky_rows::SkyConstants;
 pub use map::{MapReader, NativeMap};
 pub use engine::render::level_light::ObjectLight;
+pub use crate::object_light::{Cast, FloorTexels, HostLight, LightRules};
 pub use engine::sim_objects::functions::library::{BodyEmblem, HostEmblem};
 
 /// The `sky ` tag's placement (`0x0003ebd0`): its scale (`+0x14`), the
@@ -446,16 +447,19 @@ pub fn tag_word(o: &Opened, tag: TagId, offset: u32) -> Result<u32, String> {
     Ok(u32::from_le_bytes(bytes.try_into().expect("four bytes")))
 }
 
-/// What a definition's tags give its object shadow, as the shadow list
-/// reads them of a live object (`scene_extract::layout::nearby_casters`):
-/// the type (`obje +0`), the shadow policy (`obje +0x18`, `0x0003d84c`)
-/// and its model's last LOD distance (`hlmt +0x28`, the count at `+0x4c`,
-/// `0x0004baf0`).
+/// What a definition's tags give its light and its object shadow. The
+/// shadow list reads them of a live object
+/// (`scene_extract::layout::nearby_casters`): the type (`obje +0`), the
+/// shadow policy (`obje +0x18`, `0x0003d84c`) and its model's last LOD
+/// distance (`hlmt +0x28`, the count at `+0x4c`, `0x0004baf0`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShadowTags {
     pub object_type: u8,
     pub policy: i16,
     pub last_lod: f32,
+    /// The middle of its bounding sphere from its root node (`obje +0x8`,
+    /// `0x000bdef0`): what the level's light is sampled under.
+    pub middle: [f32; 3],
 }
 
 impl ShadowTags {
@@ -471,7 +475,9 @@ impl ShadowTags {
             let range = 4 - (tag_word(o, model, 0x4c)? & 0xffff) as i32;
             if range <= 0 { f32::MAX } else { f32::from_bits(tag_word(o, model, 0x34 + range.min(4) as u32 * 4)?) }
         };
-        Ok(Self { object_type: head as u16 as u8, policy, last_lod })
+        let along = |axis: u32| Ok::<_, String>(f32::from_bits(tag_word(o, definition, 8 + axis * 4)?));
+        let middle = [along(0)?, along(1)?, along(2)?];
+        Ok(Self { object_type: head as u16 as u8, policy, last_lod, middle })
     }
 
     /// The facts the eligibility weighs for an object of these tags at
@@ -489,19 +495,15 @@ impl ShadowTags {
 
 /// A placement's lighting sample as the shadow list reads it of a lit
 /// object (`nearby_casters`, `0x00032493`): its light's `+0xc` negated
-/// and made unit, towards the light, and the light's strength `+0x1c`,
-/// as the level light build writes them (`level_words`). With no light,
-/// the build's own fallback (a light of nothing): straight down at
-/// strength 1.
-pub fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -> Option<([f32; 3], f32)> {
-    let none = engine::render::level_light::ObjectLight {
-        ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
-    };
-    let words = engine::render::object_lighting::light::level_words(light.unwrap_or(&none));
-    let word = |offset: u32| words.iter().find(|(o, _)| *o == offset).map(|&(_, v)| v);
-    let dir = [word(0xc)?, word(0x10)?, word(0x14)?];
+/// and made unit, towards the light, and the light's strength `+0x1c`
+/// ([`host_lighting`]). With no light, the build's own fallback (a light
+/// of nothing): straight down at strength 1.
+pub fn shadow_sample(light: Option<&HostLight>) -> Option<([f32; 3], f32)> {
+    let record = host_lighting(light);
+    let word = |offset: u32| f32::from_bits(record.word(LIGHT_IN_LIGHTING + offset));
+    let dir = [word(0xc), word(0x10), word(0x14)];
     let len = dir[0].hypot(dir[1]).hypot(dir[2]);
-    let strength = word(0x1c)?;
+    let strength = word(0x1c);
     (len.is_finite() && len > 0.0 && strength.is_finite()).then(|| (dir.map(|x| -x / len), strength))
 }
 
@@ -509,7 +511,7 @@ pub fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -
 /// it: `floor`'s, a colour and the way toward it as the lightmap under the
 /// object has them (`NativeLoad::level_light`), else `sun`'s, the sky's own
 /// sun. `None` with neither. A caller with the floor's stored texels takes
-/// the game's own rule ([`sampled_light`]).
+/// the game's own rule ([`HostObjects::light_over`]).
 ///
 /// The key comes from the floor's way, at least 15 degrees up, or from
 /// above and to one side with none; a way from below is taken as one from
@@ -553,52 +555,6 @@ pub fn floor_light(floor: Option<([f32; 3], [f32; 3])>, sun: Option<([f32; 3], [
     })
 }
 
-/// The light the game gives an object over a floor (`0x000d4080`, the arm
-/// of a level with no lighting tag of its own, which every retail level is):
-/// `page` and `base` are the lightmap's and the base map's texels under the
-/// object as they are stored, and `way` the floor's lighting vector, longer
-/// the more of the light comes from one way. A `unit` (a biped, a vehicle or
-/// a weapon) has more light around it on a bright floor.
-///
-/// It is the game's sum and not its registers' last bit
-/// (docs/engine/native-render/notes/2026-12-06-h1-object-lighting.md).
-pub fn sampled_light(page: [f32; 3], base: [f32; 3], way: [f32; 3], unit: bool) -> ObjectLight {
-    let length = way[0].hypot(way[1]).hypot(way[2]);
-    let toward = if length > 0.0 { way.map(|v| v / length) } else { [0.0, 0.0, 1.0] };
-    let toward = off_vertical(toward);
-    let base = base.map(|c| c.clamp(0.25, 0.75));
-    let brightness = 0.299 * page[0] + 0.587 * page[1] + 0.114 * page[2];
-    let lifted = if unit { 0.48 } else { 0.05 };
-    let around = (0.4 - 0.1 * length) * (0.7 + lifted * brightness);
-    let one_way = length * length;
-    let bounced = std::array::from_fn(|c| {
-        (1.0 - one_way) * page[c] + one_way * (2.0 * base[c] * page[c]).clamp(0.0, 1.0)
-    });
-    let lit = |colour: [f32; 3], share: f32| colour.map(|c| (c * share).clamp(0.0, 1.0));
-    // The light from the floor comes up at the other side, 5 degrees round.
-    let (sin, cos) = 5f32.to_radians().sin_cos();
-    ObjectLight {
-        ambient: lit(page, around),
-        primary: lit(page, 0.4 + 0.05 * length),
-        primary_direction: toward.map(|v| -v),
-        secondary: lit(bounced, 0.4 - 0.05 * length),
-        secondary_direction: [toward[0] * cos - toward[1] * sin, toward[0] * sin + toward[1] * cos, toward[2]],
-    }
-}
-
-/// `way`, a unit vector, no nearer to straight up or down than 15 degrees.
-fn off_vertical(way: [f32; 3]) -> [f32; 3] {
-    let limit = 15f32.to_radians().cos();
-    if way[2].abs() <= limit {
-        return way;
-    }
-    let flat = way[0].hypot(way[1]);
-    let (x, y) = if flat > 0.0 { (way[0] / flat, way[1] / flat) } else { (1.0, 0.0) };
-    let z = limit.copysign(way[2]);
-    let out = (1.0 - z * z).sqrt();
-    [x * out, y * out, z]
-}
-
 /// A placement as a root of the shadow list: at rest under its placement
 /// (`rest`'s nodes and sphere), its tags' facts, its light's sample.
 pub fn host_root(p: &HostPlacement, rest: &RestModel, tags: &ShadowTags) -> scene_extract::layout::nearby_casters::HostRoot {
@@ -613,6 +569,13 @@ pub fn host_root(p: &HostPlacement, rest: &RestModel, tags: &ShadowTags) -> scen
         sample: shadow_sample(p.light.as_ref()),
         nodes: world_nodes(&pose, &at),
     }
+}
+
+/// The middle of an object's bounding sphere under `placement`, from its
+/// root node.
+fn middle_of(rest: &RestModel, tags: &ShadowTags, placement: &Matrix) -> [f32; 3] {
+    let root = rest.pose.rest.first().map_or(*placement, |root| placement.times(root));
+    root.times(&Matrix { position: tags.middle, ..Matrix::IDENTITY }).position
 }
 
 /// The world node matrices of `pose` under `placement`: each node's the
@@ -646,6 +609,23 @@ pub fn level_lighting(light: &engine::render::level_light::ObjectLight) -> frame
     frame_scene::Lighting { words, root: None, functions: Default::default() }
 }
 
+/// The lighting copy of a placement's light: [`level_lighting`], and how
+/// its shadow falls where the light says. A light of nothing with none.
+fn host_lighting(light: Option<&HostLight>) -> frame_scene::Lighting {
+    let none = ObjectLight {
+        ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
+    };
+    let mut record = level_lighting(light.map_or(&none, |l| &l.light));
+    if let Some(cast) = light.and_then(|l| l.cast) {
+        let mut set = |offset: u32, value: f32| record.words[((LIGHT_IN_LIGHTING + offset) / 4) as usize] = value.to_bits();
+        for (axis, value) in (0..).zip(cast.direction) {
+            set(0xc + axis * 4, value);
+        }
+        set(0x1c, cast.strength);
+    }
+    record
+}
+
 /// One placed object for [`HostObjects::place`].
 #[derive(Clone, Debug)]
 pub struct HostPlacement {
@@ -657,7 +637,7 @@ pub struct HostPlacement {
     pub placement: frame_scene::NodeMatrix,
     /// Its light; `None` draws it with the game's default lighting (the
     /// inputs' defaults), as an object with no lighting record.
-    pub light: Option<engine::render::level_light::ObjectLight>,
+    pub light: Option<HostLight>,
     /// Its pose: one model-space matrix per render model node, each the
     /// node's world matrix under the identity placement (what an animation
     /// composes, `scenario_edit::native_view::posed_nodes`), drawn in place
@@ -671,7 +651,7 @@ pub struct HostPlacement {
 }
 
 /// The lighting copy a placement draws with (`frame_scene::Lighting`):
-/// its light's words ([`level_lighting`]) and its change colours packed
+/// its light's words ([`host_lighting`]) and its change colours packed
 /// into colour slots 0 to 3 at `+0x64`, their count at `+0x74`, as
 /// `0x0003dd10` packs the body's (`engine::render::object_lighting::colours_at`,
 /// each channel times 255 to a byte, `0x00RRGGBB`), and the function values
@@ -679,15 +659,12 @@ pub struct HostPlacement {
 /// [`HostObjects::set_emblem`]). `None` with none of them: the inputs'
 /// defaults.
 pub fn lighting_record(
-    light: Option<&engine::render::level_light::ObjectLight>, colours: Option<&[[f32; 3]; 4]>, functions: frame_scene::FunctionValues,
+    light: Option<&HostLight>, colours: Option<&[[f32; 3]; 4]>, functions: frame_scene::FunctionValues,
 ) -> Option<frame_scene::Lighting> {
     if light.is_none() && colours.is_none() && functions.is_empty() {
         return None;
     }
-    let none = engine::render::level_light::ObjectLight {
-        ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
-    };
-    let mut record = level_lighting(light.unwrap_or(&none));
+    let mut record = host_lighting(light);
     if let Some(colours) = colours {
         let byte = |c: f32| if c.is_finite() { (c.clamp(0.0, 1.0) * 255.0).round() as u32 } else { 0 };
         for (slot, [r, g, b]) in colours.iter().enumerate() {
@@ -1070,9 +1047,19 @@ impl HostObjects {
     /// Offers the loaded definitions' sun caster models for scenes of map
     /// `map_epoch`, as the game's object load does for its map
     /// (`sun_casters::set_models`): the Dynamic cascades skin the scene's
-    /// casters from them.
+    /// casters from them. With the ground they stand on
+    /// ([`Self::stand_on`]), which the frame graph's object shadows fall on
+    /// in the other lightings.
     pub fn offer_casters(&self, map_epoch: u64) {
         native_render::sun_casters::set_models(map_epoch, self.models.sun_models.as_ref());
+        if self.ground.is_some() {
+            native_render::sun_casters::set_world(map_epoch, self.ground.as_ref());
+        }
+    }
+
+    /// Gives the objects the level their shadows fall on.
+    pub fn stand_on(&mut self, ground: ShadowGround) {
+        self.ground = Some(Arc::new(ground));
     }
 
     /// Places `placements` ([`Self::place`]) and plans their layer-3 draws
@@ -1444,6 +1431,10 @@ pub struct HostObjects {
     /// draw ([`load_definition`]'s `None`): placed, they draw nothing, as
     /// in the game.
     pub drawless: HashSet<u32>,
+    /// What lights the map's objects ([`Self::light_over`]).
+    pub lights: LightRules,
+    /// The level the objects' shadows fall on ([`Self::stand_on`]).
+    pub ground: Option<native_render::sun_casters::SharedWorld>,
     /// What of the objects does not draw here, each named.
     pub gaps: Vec<String>,
 }
@@ -1570,9 +1561,13 @@ impl HostObjects {
                 })
                 .collect()
         };
+        let lights = LightRules::read(&mut o).unwrap_or_else(|why| {
+            gaps.push(why);
+            LightRules::default()
+        });
         let multiplayer = o.map.scenario().map(|s| s.id).is_some_and(|s| tag_word(&o, s, 0x10).is_ok_and(|w| w & 0xffff != 0));
         Ok(Self {
-            models: Arc::new(models), rest, shadow, colours, names, exported, multiplayer, emblem: None, ranking: Mutex::default(), drawless, gaps,
+            models: Arc::new(models), rest, shadow, colours, names, exported, multiplayer, emblem: None, ranking: Mutex::default(), drawless, lights, ground: None, gaps,
         })
     }
 
@@ -1621,12 +1616,18 @@ impl HostObjects {
     }
 
     /// Where the game samples the level's light for `definition` at
-    /// `placement` (the middle of it), and whether it is one of the units
-    /// of [`sampled_light`]; `None` when it did not load.
-    pub fn light_point(&self, definition: TagId, placement: &frame_scene::NodeMatrix) -> Option<([f32; 3], bool)> {
+    /// `placement`: the middle of its bounding sphere (body `+0x30`,
+    /// `0x000bdef0`), which its tag puts and not its model's box. `None`
+    /// when it did not load.
+    pub fn light_point(&self, definition: TagId, placement: &frame_scene::NodeMatrix) -> Option<[f32; 3]> {
         let (_, rest) = self.rest.get(&definition.0)?;
-        let unit = self.shadow.get(&definition.0).is_some_and(|tags| tags.object_type <= 2);
-        Some((rest.placed_sphere(&matrix(placement)).0, unit))
+        let tags = self.shadow.get(&definition.0)?;
+        Some(middle_of(rest, tags, &matrix(placement)))
+    }
+
+    /// The light the game gives `definition` over `floor`.
+    pub fn light_over(&self, definition: TagId, floor: &FloorTexels) -> HostLight {
+        self.lights.over(floor, self.shadow.get(&definition.0).map_or(u8::MAX, |tags| tags.object_type))
     }
 
     /// The render model of `definition` and its nodes at rest in its own
@@ -1855,31 +1856,6 @@ mod tests {
         assert_eq!(floor_light(None, None), None);
     }
 
-    /// The game's own light over a floor: its lights are the texel's colour
-    /// at every strength of it, and its two directions are never upright.
-    #[test]
-    fn a_floors_texels_light_an_object_as_the_game_has_them() {
-        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
-        // All of the light from one way, 45 degrees up.
-        let half = 0.5f32.sqrt();
-        let page = [0.5, 0.25, 0.125];
-        let bright = 0.299 * 0.5 + 0.587 * 0.25 + 0.114 * 0.125;
-        let lit = sampled_light(page, [0.1, 0.5, 1.0], [half, 0.0, half], true);
-        assert!(near(lit.ambient, page.map(|c| c * 0.3 * (0.7 + 0.48 * bright))), "{lit:?}");
-        assert!(near(lit.primary, page.map(|c| c * 0.45)), "{lit:?}");
-        assert!(near(lit.primary_direction, [-half, 0.0, -half]), "{lit:?}");
-        // The floor's own colour, held to its middle half, twice over.
-        assert!(near(lit.secondary, [0.25, 0.25, 0.1875].map(|c| c * 0.35)), "{lit:?}");
-        assert!(lit.secondary_direction[2] > 0.0 && lit.secondary_direction[1] > 0.0, "{lit:?}");
-
-        // Light from everywhere: no bounce, and a way 15 degrees off upright.
-        let flat = sampled_light(page, [0.5; 3], [0.0; 3], false);
-        assert!(near(flat.ambient, page.map(|c| c * 0.4 * (0.7 + 0.05 * bright))), "{flat:?}");
-        assert!(near(flat.primary, flat.secondary), "{flat:?}");
-        let tilt = 15f32.to_radians();
-        assert!(near(flat.primary_direction, [-tilt.sin(), 0.0, -tilt.cos()]), "{flat:?}");
-    }
-
     /// A model's variants share out the function input `variant`, and an
     /// object's function is off where its curve is 0 unless its flags keep
     /// it on.
@@ -1914,7 +1890,7 @@ mod tests {
         let rest = rest_model();
         let at = Matrix { position: [6.0, 0.0, 3.0], ..Matrix::IDENTITY };
         let placement = HostPlacement { key: 7, definition: TagId(0xe001_0002), placement: node_matrix(at), light: None, nodes: None, colours: None };
-        let scenery = ShadowTags { object_type: 6, policy: 2, last_lod: f32::MAX };
+        let scenery = ShadowTags { object_type: 6, policy: 2, last_lod: f32::MAX, middle: [0.0; 3] };
         let camera = frame_scene::Camera {
             position: [0.0, 0.0, 2.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.2, projection_xy: None,
             viewport: [0, 0, 480, 640], near: 0.1, far: 500.0,
@@ -1947,14 +1923,27 @@ mod tests {
         assert!(none.is_empty(), "a policy-0 scenery object is not admitted");
     }
 
+    /// The level's light is sampled under the middle the object's own tag
+    /// puts from its root node, turned and scaled with it.
+    #[test]
+    fn an_objects_middle_goes_with_its_placement() {
+        let tags = ShadowTags { object_type: 1, policy: 0, last_lod: 0.0, middle: [1.0, 0.0, 0.5] };
+        let at = Matrix { scale: 2.0, forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], position: [5.0, 6.0, 7.0] };
+        assert_eq!(middle_of(&rest_model(), &tags, &at), [5.0, 8.0, 8.0]);
+    }
+
     /// The sample a placement's shadow takes: its level light's direction
-    /// towards the light, strength 1; with no light, straight up.
+    /// towards the light, strength 1, or what its light says of the shadow;
+    /// with no light, straight up.
     #[test]
     fn a_placements_shadow_sample_is_its_lights() {
         assert_eq!(shadow_sample(None), Some(([0.0, 0.0, 1.0], 1.0)));
         let light = engine::render::level_light::ObjectLight {
             ambient: [0.0; 3], primary: [0.5; 3], primary_direction: [1.0, 0.0, 0.0], secondary: [0.0; 3], secondary_direction: [0.0; 3],
         };
+        let mut light = HostLight::from(light);
         assert_eq!(shadow_sample(Some(&light)), Some(([-1.0, 0.0, 0.0], 1.0)));
+        light.cast = Some(Cast { direction: [0.0, 0.0, -1.0], strength: 0.25 });
+        assert_eq!(shadow_sample(Some(&light)), Some(([0.0, 0.0, 1.0], 0.25)));
     }
 }

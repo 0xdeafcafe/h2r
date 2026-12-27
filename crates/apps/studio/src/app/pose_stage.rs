@@ -184,7 +184,7 @@ impl SceneLayer for CharacterLayer {
             key: CHARACTER,
             definition: self.definition,
             placement: frame_scene::NodeMatrix::IDENTITY,
-            light: Some(self.light),
+            light: Some(self.light.into()),
             nodes: (!self.at_rest).then(|| self.nodes.clone()),
             colours: self.objects.change_colours(self.definition),
         };
