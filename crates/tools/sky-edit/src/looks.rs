@@ -23,15 +23,7 @@ pub struct Look {
     painted: bool,
 }
 
-pub static LOOKS: [Look; 5] = [
-    Look {
-        name: "moonlit graveyard",
-        about: "One huge orange moon in a violet sky, torn cloud before it, and green mist on the ground",
-        sky: "harvest moon",
-        clouds: "moonlit",
-        mist: Some("graveyard"),
-        painted: true,
-    },
+pub static LOOKS: [Look; 4] = [
     Look {
         name: "clear noon",
         about: "A high sun, blue sky and heaps of white cloud",

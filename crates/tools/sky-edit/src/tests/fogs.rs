@@ -201,8 +201,7 @@ fn a_map_is_built_with_the_air_of_its_start() {
     assert!(built.by_depth && built.airs.len() == 1 && built.mists.is_empty());
 }
 
-/// The look of `ref-moonlit-graveyard`: nothing over its height, whole on the
-/// ground, and as thick all over the level.
+/// The mist reaches the ground and has the same thickness across the level.
 #[test]
 fn a_level_mist_lies_under_its_height_and_thins_out_upwards() {
     let plane = Plane { height: 3.0, deep: 2.0, sight: 10.0, ..Plane::over(0.0) };

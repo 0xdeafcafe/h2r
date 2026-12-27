@@ -179,11 +179,11 @@ mod tests {
     };
 
     const FP: (u32, u16) = (MXCSR, X87_CONTROL);
-    const MIST: [f32; 3] = [0.308, 0.389, 0.244];
+    const MIST: [f32; 3] = [0.2, 0.6, 0.4];
+    const MIST_DENSITY: f32 = 0.8;
 
     fn view(tint: Option<SkyTint>) -> ScreenView {
-        // The moonlit graveyard's own air.
-        let air = frame_scene::SkyFog { colour: [0.289, 0.187, 0.209], density: 0.82, start: 12.0, opaque: 190.0 };
+        let air = frame_scene::SkyFog { colour: [0.2, 0.4, 0.6], density: 0.75, start: 10.0, opaque: 200.0 };
         ScreenView { sky: SkyScreen { fog_a: Some(air), fog_b: None, tint }, near: 0.0625, far: 1024.0, size: (640, 480) }
     }
 
@@ -193,7 +193,7 @@ mod tests {
         let mut mem = ScreenMemory::new(image);
         ViewBlock::of_sky(image, &view.sky).write(&mut mem).unwrap();
         view.write(&mut mem).unwrap();
-        let density = 0.95 * share;
+        let density = MIST_DENSITY * share;
         for (lane, c) in MIST.into_iter().enumerate() {
             mem.set_f32(word(at::COLOUR + 4 * lane as u32), c * density).unwrap();
             if mode == 5 {
@@ -202,12 +202,12 @@ mod tests {
         }
         mem.set_f32(word(at::DENSITY), density).unwrap();
         mem.set_u8(word(at::OVER_SKY), u8::from(density > 0.0)).unwrap();
-        mem.set_f32(word(at::PLANE), 0.95).unwrap();
+        mem.set_f32(word(at::PLANE), MIST_DENSITY).unwrap();
         mem.set_f32(word(at::PLANE_SHARE), share).unwrap();
         if mode == 5 {
-            mem.set_f32(word(at::FOG_B), 0.95).unwrap();
+            mem.set_f32(word(at::FOG_B), MIST_DENSITY).unwrap();
             mem.set_f32(word(0x44), 0.0).unwrap();
-            mem.set_f32(word(0x48), 18.0).unwrap();
+            mem.set_f32(word(0x48), 25.0).unwrap();
         }
         mem.set_u32(pf::global::MODE, mode).unwrap();
         mem
@@ -227,7 +227,7 @@ mod tests {
             let want = alone(&clear, view.rect(), FP).unwrap();
             let Some(Laid::Other(strip)) = &want else { panic!("the sky's air is a strip: {want:?}") };
             assert!(!strip.plate && strip.depth_test, "it leaves the sky");
-            assert_eq!(strip.combiner[11] >> 24, 209, "0.82 of the air");
+            assert_eq!(strip.combiner[11] >> 24, 191, "0.75 of the air on a 255 scale");
             assert_eq!(strip.combiner[19] >> 24, 0, "and none of a second fog");
             for (mode, share) in [(3, 0.0), (3, 0.33), (5, 1.0)] {
                 let mem = with_plane(&image, &view, mode, share);

@@ -708,7 +708,7 @@ fn a_sky_is_taken_whole_or_in_part_in_place_of_a_levels_own() {
     assert_eq!(hills.layers, opened.sky.layers[1..]);
     assert!(hills.light.keeps_level && hills.fog.is_empty());
 
-    let now = sky_edit::presets::named("harvest moon").unwrap();
+    let now = sky_edit::presets::named("golden evening").unwrap();
     let over = in_place(&opened, &some, Some(&now)).unwrap();
     assert_eq!((&over.day, &over.sun, &over.light, &over.fog), (&now.day, &now.sun, &now.light, &now.fog));
     assert!(over.layers == opened.sky.layers[1..] && over.backdrop == opened.sky.backdrop);
@@ -720,7 +720,7 @@ fn a_sky_is_taken_over_the_one_there_is_and_each_piece_is_seen_where_it_was() {
     use crate::take::{Bring, on_top};
     let (mut disc, mut cutter) = (foggy_harbour(), Cutter::default());
     let opened = open::open(&mut cutter, &mut disc, "harbour", SKY).unwrap();
-    let mut now = sky_edit::presets::named("harvest moon").unwrap();
+    let mut now = sky_edit::presets::named("golden evening").unwrap();
     now.turn = 50.0;
     now.day = sky_edit::Day { clock: sky_edit::Clock::Still { hour: 21.0 }, ..now.day };
     let (ops, notes) = on_top(&opened, &Bring::ALL, &now).unwrap();

@@ -273,13 +273,11 @@ double click on the bar adds one, up to 8 between the ends, and Delete takes one
 
 ## Ready-made looks
 
-The first band of **Sky** here and of the World's Sky tool. A look is a sky,
-clouds with depth and mist that go together. A press gives the level all of it
-as one step of Undo (`App::look_give`).
+The first band of **Sky** here and of the World's Sky tool. A look sets the sky,
+clouds with depth and fog in one step of Undo (`App::look_give`).
 
 | Look | Sky | Clouds with depth | Air and mist |
 |---|---|---|---|
-| Moonlit graveyard | Harvest moon | Moonlit | Graveyard |
 | Clear noon | Clear day, at 12:00 | Cumulus | a thin haze, no mist |
 | Golden dusk | Golden evening | Torn | the sky's haze, no mist |
 | Overcast | grey, one deck of painted cloud | Overcast | a grey haze, no mist |
@@ -294,8 +292,8 @@ as one step of Undo (`App::look_give`).
   dusk hide the painted ones. So does a map made here: with no such clouds yet
   it gets new ones, which its next build puts in. Any other level with none gets
   the painted ones.
-- The mist over the whole ground is the look's. Each mist that was placed
-  stays, which the band says.
+- A ready-made look clears mist over the whole ground. Each mist that was
+  placed stays, which the band says.
 - A map saved as a file of its own takes none, since its fog has nowhere to be
   kept. The cards say so.
 

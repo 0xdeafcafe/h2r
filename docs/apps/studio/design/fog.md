@@ -218,7 +218,6 @@ pane say when a running day keeps keys from being changed.
 |---|---|
 | dawn mist | pale mist in the low places, thickest at 6.5 and gone by 11 |
 | marsh | dull green, knee high, with murk behind |
-| graveyard | green mist on the ground, thinning upwards, under a brown haze over what is far |
 | blizzard | white all round |
 | dust | warm air and torn sheets |
 | Flood spores | dim yellow, in patches at the floor |
@@ -227,24 +226,6 @@ pane say when a running day keeps keys from being changed.
 A preset is a picture of itself over a small invented valley
 (`sky_edit::fogs::picture`). A press gives the level its air and its mist, on
 the ground players start on, as one step of Undo.
-
-### The moonlit graveyard
-
-Three ready-made parts are made for each other. **Moonlit graveyard** among the
-[ready-made looks](skybox.md#ready-made-looks) gives a level all three at once,
-and each can be picked by itself:
-
-| Part | Pick | From |
-|---|---|---|
-| Sky | Harvest moon | `sky_edit::presets`: violet overhead, a warm horizon, a huge low moon with a glow |
-| Clouds | Moonlit | `clouds_style::STYLES`: torn banks lit from behind by that moon |
-| Fog | Graveyard | `sky_edit::fogs`: low green mist the moon shines into, and a brown haze far off |
-
-The sky's moon lights the clouds and the mist, whichever clouds are picked
-([clouds.md](../../../engine/native-render/post/clouds.md#a-sky-of-the-levels-own)).
-**Moonlit** also brings a moon's colour and strength of its own, for a level
-that has no sky document. The moon is dim, so the mist takes five times the
-light its colour says and glows a little, and the trees' shade shows in it.
 
 ## Handles in the picture
 

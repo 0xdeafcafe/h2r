@@ -70,6 +70,10 @@ impl App {
             let names: Vec<&str> = LOOKS.iter().map(|look| look.name).collect();
             format!("There is no look {name:?}: pick one of {}", names.join(", "))
         })?;
+        self.give_look(look)
+    }
+
+    fn give_look(&mut self, look: &Look) -> Result<(), String> {
         if let Some(why) = self.look_off() {
             return Err(why);
         }
