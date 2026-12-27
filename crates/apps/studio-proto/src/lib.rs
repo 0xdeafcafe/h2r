@@ -1411,6 +1411,7 @@ pub mod method {
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
     pub const HUD_KIT_READ: &str = "hud.kit.read";
     pub const HUD_KIT_SET: &str = "hud.kit.set";
+    pub const HUD_KIT_REVERT: &str = "hud.kit.revert";
     pub const HUD_KIT_NEW: &str = "hud.kit.new";
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";

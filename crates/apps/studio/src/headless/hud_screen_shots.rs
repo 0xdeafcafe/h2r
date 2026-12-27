@@ -1,6 +1,7 @@
 //! The HUD and menu screen (docs/apps/studio/design/hud-ui.md) as pictures:
 //! a HUD of the invented map with a piece picked and moved, the drawing
-//! without the edits, the split screen's shape, and a screen of ours. One
+//! without the edits, the split screen's shape, a package's HUD and a
+//! screen of ours. One
 //! PNG each in `<temp>/studio-frame-shots/` (`hud-screen-*.png`).
 use super::*;
 use crate::app::frame::{Link, Scope};
@@ -73,7 +74,36 @@ fn a_hud_opens_on_its_picture_and_a_piece_is_picked_and_nudged() {
 }
 
 #[test]
+fn a_packages_hud_opens_on_the_same_screen() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("h2studio-package-hud-shot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let huds = dir.join("content/ui/huds");
+    std::fs::create_dir_all(&huds).unwrap();
+    std::fs::write(dir.join("content/ui/package.toml"), include_str!("../../../../../content/ui/package.toml")).unwrap();
+    let text = include_str!("../../../../../content/superbounce/huds/superbounce.hud.yaml");
+    std::fs::write(huds.join("superbounce.hud.yaml"), text).unwrap();
+    let mut app = App::new();
+    app.ui_screens.edit.ours.set_checkout(Some(dir.clone()));
+    h.frames(&mut app, 2).unwrap();
+    hop(&mut h, &mut app, Address::Other { kind: "hud".into(), rest: "ui/superbounce".into() });
+    assert!(h.scene.find("win:###screen-hud").is_ok(), "a package's HUD opens on it");
+    let front = app.flat_front().expect("it is in front");
+    let pieces = app.pieces(&front).unwrap_or_else(|| panic!("{:?}", app.package_why()));
+    let picked = pieces.iter().find(|p| p.drawn && p.stays.is_none()).expect("one of them moves").id.clone();
+    app.dispatch(App::piece_pick(&front, Some(&picked)));
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, "package");
+    assert_eq!(std::fs::read_to_string(huds.join("superbounce.hud.yaml")).unwrap(), text, "looking at it writes nothing");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_screen_of_ours_opens_on_its_picture() {
+
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;

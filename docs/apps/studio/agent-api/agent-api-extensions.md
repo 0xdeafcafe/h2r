@@ -376,7 +376,8 @@ the window and the API stay one path.
   element, field, value}` (a dotted path as `at.full` or `why`; the file is
   read as a kit HUD before it is written, so a value the kit refuses is
   `REFUSED` and the file stays; the comment lines at the top of the file are
-  kept, comments between elements are not), `hud.kit.new {hud, id, template,
+  kept, comments between elements are not), `hud.kit.revert {hud, element}` (the
+  element as it was when Studio opened its HUD), `hud.kit.new {hud, id, template,
   kind?, package?}` (an element made from the template `<hud>:<widget>`,
   copying its anchor, offsets and registration; no blank element; a new HUD
   needs `package` and is listed as a `hud` item of its manifest) and
@@ -385,8 +386,10 @@ the window and the API stay one path.
   Each element reports the translated offset for the selected mode,
   anchor, rectangle, text and visibility. A HUD over the score plate
   (`firefight`) is drawn with a stand-in of the plate under it, its second
-  score row and time left faint (`hud_kit_core::plate`). The HUD editor's **Extra HUD
-  fields** selector shows the same named states. Use `base` with
+  score row and time left faint (`hud_kit_core::plate`). The HUD and menu screen
+  ([hud-ui.md](../design/hud-ui.md), "A package's HUD") shows the same named states,
+  and a `set` or a `revert` is a step of its Undo: `doc.undo` takes it back while
+  the HUD is in front. Use `base` with
   `superbounce` for records or `superbounce-all` with `3-primed-targets`
   for the combined fullscreen guide. The synthetic preview translates
   added fields and keeps its reference backdrop. The game supplies its

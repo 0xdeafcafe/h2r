@@ -269,8 +269,6 @@ pub struct Studio {
     films: films::FilmsUi,
     pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
-    /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
-    stage_image: frame::stage_lens::StageImage,
     pub textures: textures::TexturesUi,
     inspector: inspector::InspectorState,
     modeling: modeling::ModelingPanel,
@@ -477,7 +475,6 @@ impl Studio {
             films: films::FilmsUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
-            stage_image: Default::default(),
             textures: textures::TexturesUi::default(),
             inspector: inspector::InspectorState::default(),
             modeling: modeling::ModelingPanel::default(),
