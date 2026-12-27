@@ -1,11 +1,24 @@
-//! A bitmap of the map as one flat picture: what a thumbnail, a preview and
-//! a hover card show of it.
+//! Flat pictures: one of RGBA rows, and a bitmap of the map as a thumbnail,
+//! a preview and a hover card show it.
 
 use std::io::{Read, Seek};
+use std::sync::Arc;
 
 use map::{Map, TagId};
 
 use super::map_pack::Picture;
+
+/// A picture from RGBA rows, `None` when empty or not `width` x `height`.
+pub fn picture(width: u32, height: u32, rgba: Vec<u8>) -> Option<Arc<Picture>> {
+    let ok = width > 0 && height > 0 && rgba.len() == (width * height * 4) as usize;
+    ok.then(|| {
+        Arc::new(Picture {
+            width,
+            height,
+            rgba,
+        })
+    })
+}
 
 /// Bitmap tag `id`'s image `image` at its base level, as RGBA.
 pub(crate) fn bitmap_picture<R: Read + Seek>(

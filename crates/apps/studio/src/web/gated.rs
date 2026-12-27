@@ -44,9 +44,9 @@ pub const GATED: &[Gated] = &[
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "A building in a level",
-        why: "it is made of pieces of every level on the disc",
-        instead: "the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad, Geometry and Event",
+        name: "Standing a building in a level",
+        why: "it stands in a map made in h2studio, which builds that map again out of the whole disc",
+        instead: "Building makes one, changes it and keeps its file, or downloads it for h2studio",
     },
     Gated {
         name: "The clouds with depth, and a sky put in a map",

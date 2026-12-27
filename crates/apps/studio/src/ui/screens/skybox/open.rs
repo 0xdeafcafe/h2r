@@ -321,7 +321,7 @@ impl Open {
             let id = format!("skybox-open-{}", place.map);
             let selected = self.picked.as_ref() == Some(&place.map);
             let note = counted(cx.app, &place.map);
-            let tip = Tip::new(&place.name, "Shows what its sky is made of. A double click uses it for this level").key(Bound::Own("Return"));
+            let tip = Tip::new(&place.name, "Shows what its sky is made of. A double click uses it for this level").key(Bound::Focused("Return"));
             let shot = Shot { id: &id, tip, note: &note, picture, icon: Icon::Level, off: None };
             let draw = || shot.pick(ui, wide, selected, "");
             let on = if n == stop { draw() } else { past_tab(ui, draw) };
@@ -600,7 +600,7 @@ fn things(count: usize) -> String {
 fn tick(ui: &Ui, id: &str, words: &str, does: &str, on: &mut bool) {
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::ICON, y]);
-    button::check(ui, id, &Tip::new(words, does).key(Bound::Own("Space")), on, false, None);
+    button::check(ui, id, &Tip::new(words, does).key(Bound::Focused("Space")), on, false, None);
     end_at(ui, [x, y + size::BUTTON]);
 }
 

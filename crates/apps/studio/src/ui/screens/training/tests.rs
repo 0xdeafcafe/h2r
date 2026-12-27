@@ -105,7 +105,7 @@ fn the_steps_are_gone_along_and_one_is_kept() {
 fn numbers_have_the_digits_their_range_needs() {
     let of = |key: &str, v: f64| number(sim_bench::clanker::move_of(key).unwrap(), v);
     assert_eq!(of("reaction", 12.0), "12");
-    assert_eq!(of("error", 0.0345), "0.034");
+    assert_eq!(of("error", 0.0345), "0.035");
     assert_eq!(of("caution", 0.5), "0.50");
     assert_eq!(measure("accuracy", 0.42), "42 %");
     assert_eq!(measure("objective_ticks", 300.0), "10 s");

@@ -207,7 +207,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::GAME_TYPE_SAVE,
-        "Save the game type page: rules and presets are one file, saved together to `package` or the edit target as a rules item (the numbers typed in the Presets lens committed first); map-setup saves the open map's map variant to `package` or the edit target. REFUSED with the lens's reason (game_type.status's save_refused). Answers {lens, package, path}",
+        "Save the game type page: rules and presets are one file, saved together to `package` or the edit target as a rules item; map-setup saves the open map's map variant to `package` or the edit target. REFUSED with the lens's reason (game_type.status's save_refused). Answers {lens, package, path}",
         r#"{"lens":"rules|presets|map-setup","package?":"string"}"#,
         r#"{"lens":"string","path":"string","package":"string"}"#,
         r#"{"lens":"rules","package":"rules-example"}"#,
@@ -221,7 +221,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::GAME_TYPE_PRESET_OPEN,
-        "Show preset `name` in the Presets lens, the page brought to that lens. Answers its form: name, about, values, the record's settings by page (each with its `id`, title, value, text, whether the preset `set`s it, the game type's own value as `default`, the text being typed and the `choices` the game offers), the script's options (index, name, label, value, text, default, set), the `issues` the game would reject, and `refused` when its values make no game variant",
+        "Show preset `name` in the Presets lens, the page brought to that lens. Answers its form: name, about, values, the record's settings by page (each with its `id`, title, value, text, whether the preset `set`s it, the game type's own value as `default` and the `choices` the game offers), the script's options (index, name, label, value, text, default, set), the `issues` the game would reject, and `refused` when its values make no game variant",
         r#"{"name":"string"}"#,
         r#"{"name":"string","about":"string|null","values":"integer","refused":"string|null","issues":"[string]","pages":"[{title,settings:[{id,title,value,text,set,default,typed,choices}]}]","options":"[{index,name,label,value,text,default,set}]"}"#,
         r#"{"name":"Pro"}"#,
@@ -835,7 +835,6 @@ fn game_type_save(app: &mut App, p: &P) -> Reply {
     }
     let mut out = match lens {
         Lens::Rules | Lens::Presets => {
-            app.presets_flush().map_err(refused)?;
             save(app, p, |app, target| app.save_rules_item(target).map(|path| path.display().to_string()))?
         }
         Lens::MapSetup => match app.game_type_info().map_mode {
@@ -851,9 +850,12 @@ fn game_type_save(app: &mut App, p: &P) -> Reply {
 
 // ---- a game type's presets ----
 
-/// Runs one edit of the Presets lens, as its controls do.
+/// Runs one edit of the Presets lens, as its controls do. Each is a step of
+/// its own.
 fn preset(app: &mut App, e: crate::app::game_setup::presets::PresetEdit) -> Result<String, agent_proto::RpcError> {
-    app.preset_apply(e).map_err(refused)
+    let said = app.preset_apply(e).map_err(refused);
+    app.game_setup.presets.seal();
+    said
 }
 
 /// Shows preset `name` (when given) on the Presets lens.

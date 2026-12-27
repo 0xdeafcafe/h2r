@@ -44,6 +44,7 @@ pub mod bsp_build;
 pub mod bsp_edit;
 pub mod bsp_surgery;
 pub mod bsp_whole;
+pub(crate) mod building;
 pub mod byte_place;
 #[path = "browser/clouds.rs"]
 pub mod clouds;
@@ -53,6 +54,7 @@ mod desk;
 mod editing;
 pub(crate) mod edited_map;
 pub mod edit_lines;
+pub mod effect_edit;
 pub mod encounters;
 pub mod encounters_live;
 pub mod env_tab;
@@ -65,6 +67,7 @@ pub mod field_range;
 pub mod field_units;
 pub(crate) mod flat_picture;
 pub mod frame;
+pub mod fx;
 /// The game type page: its lenses, and where its script is saved.
 pub mod game_setup {
     pub mod game_type;
@@ -119,6 +122,7 @@ pub mod package_doc {
     pub use map_patch::{kept_map_patch, put_map_patch};
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
+pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
 pub mod panes;
@@ -140,6 +144,11 @@ pub mod shared_refs;
 pub mod shortcuts;
 pub mod slug;
 pub mod string_ids;
+/// Why a building's call came to nothing.
+pub mod structure {
+    mod error;
+    pub use error::StructureError;
+}
 pub mod tag_api;
 pub mod tag_changes;
 pub mod tag_doc;
@@ -301,6 +310,8 @@ pub enum Action {
     /// What is done to the picked mist.
     Fog(mist_places::FogAction),
     Mix(mixes::MixAction),
+    /// What is done to an effect, or to a particle's own curves.
+    Effect(effect_edit::EffectAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
@@ -343,6 +354,8 @@ enum Steps {
     /// The rectangles of `app::water`.
     Water,
     Ground,
+    /// The building in hand.
+    Building,
     /// The level's own sky, light and water.
     Environment,
 }
@@ -367,6 +380,7 @@ pub struct App {
     pub world: world_tool::WorldState,
     /// Ground and Paint.
     pub terrain: terrain::TerrainTool,
+    pub(crate) building: building::BuildingTool,
     /// Water.
     pub water: water::Water,
     /// Light.
@@ -432,7 +446,13 @@ pub struct App {
     pub mixes: mixes::Mixes,
     /// The sound read last, and what plays.
     pub audition: audition::Audition,
+    /// What was copied of an effect.
+    pub(crate) effect_clip: Option<::effect_edit::Clip>,
+    /// What the last edit of an effect made, for its screen to pick.
+    pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     pub(crate) art_reads: art_reads::ArtReads,
+    /// What moves by itself in the pictures of an object goes by this.
+    pub(crate) object_clock: object_clock::Clock,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
@@ -464,6 +484,7 @@ impl App {
             tool_options: ToolOptions::default(),
             world: Default::default(),
             terrain: Default::default(),
+            building: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
             fog: Default::default(),
@@ -505,7 +526,10 @@ impl App {
             unkept: None,
             mixes: Default::default(),
             audition: Default::default(),
+            effect_clip: None,
+            effect_made: None,
             art_reads: Default::default(),
+            object_clock: Default::default(),
             disc_waits: Default::default(),
             model_view: Default::default(),
             tables: Default::default(),
@@ -584,12 +608,16 @@ impl App {
         if self.terrain.takes_undo() {
             chain.push(Steps::Ground);
         }
+        if self.world_tool() == world_tool::WorldTool::Building {
+            chain.push(Steps::Building);
+        }
         if self.environment_takes_undo() {
             chain.push(Steps::Environment);
         }
         chain.into_iter().find(|steps| match steps {
             Steps::Water => if undo { self.water.can_undo() } else { self.water.can_redo() },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
+            Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
             Steps::Environment => self.environment_can_undo(undo),
         })
     }
@@ -600,6 +628,11 @@ impl App {
                 self.desk_mut().water_undo_redo(undo);
             }
             Steps::Ground => self.desk_mut().terrain_undo_redo(undo),
+            Steps::Building => {
+                if let Err(why) = self.building_undo_redo(undo) {
+                    self.error(why.to_string());
+                }
+            }
             Steps::Environment => {
                 self.environment_undo_redo(undo);
             }
@@ -805,6 +838,7 @@ impl App {
                 self.fog_said(done);
             }
             Action::Mix(action) => self.run_mix(action),
+            Action::Effect(action) => self.run_effect(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
                     self.error(why);
@@ -873,6 +907,7 @@ impl App {
             layers: &self.layers,
             filter: &self.filter,
             terrain: &self.terrain,
+            building: &self.building,
             water: &self.water,
             areas: &self.areas,
             bsp: &self.bsp,
@@ -902,6 +937,7 @@ impl App {
             filter: &self.filter,
             loaded_map: self.map.as_deref(),
             terrain: &mut self.terrain,
+            building: &mut self.building,
             water: &mut self.water,
             areas: &mut self.areas,
             bsp: &mut self.bsp,

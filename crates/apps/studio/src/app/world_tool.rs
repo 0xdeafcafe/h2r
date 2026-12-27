@@ -296,10 +296,19 @@ impl App {
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Fog | WorldTool::Light | WorldTool::Squad | WorldTool::Event | WorldTool::Geometry => (!self.session.is_open()).then(|| "Open a level first".into()),
+            WorldTool::Place
+            | WorldTool::Volume
+            | WorldTool::Ground
+            | WorldTool::Paint
+            | WorldTool::Sky
+            | WorldTool::Fog
+            | WorldTool::Light
+            | WorldTool::Squad
+            | WorldTool::Event
+            | WorldTool::Geometry
+            | WorldTool::Building => (!self.session.is_open()).then(|| "Open a level first".into()),
             WorldTool::Water => self.water_off(),
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
-            WorldTool::Building => Some("Not in the browser: a building is made of pieces of every level on the disc, and stands in a map made in h2studio".into()),
             _ => Some("Not in the browser".into()),
         }
     }

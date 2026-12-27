@@ -399,9 +399,9 @@ fn edits_rebuild_name_offsets_preserve_payloads_and_checksum_physical_tail() {
     }
 }
 
-/// Added string IDs follow the map's own: the tables are rewritten at the
-/// end of the file with every old entry first, the old bytes stay, and the
-/// values encode index and length.
+/// Added string IDs follow the map's own: the tables are rewritten (at the
+/// end of this file, which takes no raw data) with every old entry first,
+/// the old bytes stay, and the values encode index and length.
 #[test]
 fn added_string_ids_follow_the_maps_own() {
     let bytes = fixture();
@@ -654,6 +654,44 @@ fn engine_size_limits_apply_to_source_and_edited_output() {
     let mut edit = map.edit();
     edit.rename_tag(id(0), "x").unwrap();
     assert!(edit.write_to(&mut Cursor::new(Vec::new())).is_err());
+}
+
+/// New strings on a map whose metadata ends the file: their tables go
+/// before the index, so the metadata still ends it and the result takes
+/// another edit.
+#[test]
+fn a_map_with_new_strings_can_still_grow() {
+    let mut map = parse(fixture_at_end()).unwrap();
+    let old = map.strings().to_vec();
+    let mut edit = map.edit();
+    edit.add_string("brand_new").unwrap();
+    assert_eq!(edit.append_metadata(&[1; 5], 16).unwrap(), META + 0x600);
+    edit.patch_metadata(META + 0x20, &[9]).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    edit.write_to(&mut out).unwrap();
+    let mut reread = parse(out.into_inner()).unwrap();
+    reread.validate_checksum().unwrap();
+    assert_eq!(reread.raw_append_refusal(), None);
+    let mut want = old.clone();
+    want.push(Some("brand_new".to_owned()));
+    assert_eq!(reread.strings(), &want[..]);
+    let at = reread.file_offset(META + 0x600, 5).unwrap();
+    assert_eq!(reread.read_file_range(at, 5).unwrap(), [1; 5]);
+    assert_eq!(reread.read_tag_bytes(id(1)).unwrap()[0], 9);
+    for (a, b) in reread.tags().iter().zip(map.tags()) {
+        assert_eq!((a.index_address, &a.name), (b.index_address, &b.name));
+    }
+
+    let mut edit = reread.edit();
+    edit.add_string("another").unwrap();
+    let at = edit.append_metadata(&[2; 3], 16).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    edit.write_to(&mut out).unwrap();
+    let mut again = parse(out.into_inner()).unwrap();
+    want.push(Some("another".to_owned()));
+    assert_eq!(again.strings(), &want[..]);
+    let at = again.file_offset(at, 3).unwrap();
+    assert_eq!(again.read_file_range(at, 3).unwrap(), [2; 3]);
 }
 
 /// The fixture with its ordinary metadata ending the file, as in retail maps.

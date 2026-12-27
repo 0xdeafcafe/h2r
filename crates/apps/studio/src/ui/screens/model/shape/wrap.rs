@@ -327,7 +327,9 @@ mod tests {
         m.apply(&MeshOp::SelectNone).unwrap();
         let laid = laid(&m).unwrap();
         assert!(laid.picked.is_empty() && laid.middle.is_none() && !laid.mixed);
-        assert_eq!(laid.edges.len(), 24);
+        // Each side of the cube has a material of its own.
+        assert_eq!(laid.material, m.face_material(m.face_ids().next().unwrap()));
+        assert_eq!(laid.edges.len(), 4);
         assert!(super::laid(&Mesh::new()).is_none());
     }
 

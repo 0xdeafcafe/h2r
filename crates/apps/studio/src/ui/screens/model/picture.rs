@@ -15,7 +15,7 @@ use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::Piece;
 
 #[cfg(not(feature = "native"))]
-use super::browser::laid::{Shown, Skinned};
+use super::browser::laid::{Shown, Skinned, stretch_inks};
 use super::bumps;
 use super::lay::Lay;
 use super::parts::{short, thousands, tidy};
@@ -25,7 +25,7 @@ use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::model_damage::hit::Blow;
 #[cfg(feature = "native")]
-use crate::app::model_view::laid::{Shown, Skinned};
+use crate::app::model_view::laid::{Shown, Skinned, stretch_inks};
 use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::raster::Canvas;
 use crate::app::model_view::{self, Garment, Orbit, Posed, SetupEdit, Shading, ViewState};
@@ -46,6 +46,12 @@ use crate::viewport::Gpu;
 
 /// Where the pictures drawn on the CPU are kept.
 const KEPT: &str = "model-screen";
+const BENEATH: &str = "model-beneath";
+/// While nothing is drawn.
+pub(super) const NOT_YET: &str = "The model is not drawn yet";
+/// How far from the picture's sides the line between two ways to see the
+/// model stays: there it can be taken again.
+const LINE_ENDS: [f32; 2] = [0.03, 0.97];
 /// The cells an outline is found on, across the picture's longer side.
 const CELLS: f32 = 160.0;
 /// A hit takes this much of the health until a weapon is picked.
@@ -105,6 +111,7 @@ struct Drawn {
     /// How its pictures lie, drawn in place of the model's own look.
     lies: Option<Shown>,
     posed: Posed,
+    orbit: Orbit,
     camera: Camera,
     aspect: f32,
     /// Found when something asks where a part is.
@@ -146,10 +153,19 @@ impl Drawn {
     /// The face at `at` and its material, where nothing the look carries is
     /// before it.
     fn face_at(&mut self, at: [f32; 2]) -> Option<(u32, u16)> {
-        let (camera, aspect) = (self.camera, self.aspect);
-        let (face, material, far) = self.faces().at(&camera, aspect, at)?;
-        let before = pick::at(self.things(), &camera, aspect, at).is_some_and(|(_, thing)| thing < far);
+        self.face_from(&self.camera.clone(), self.aspect, at)
+    }
+
+    /// The same, seen by another camera.
+    fn face_from(&mut self, camera: &Camera, aspect: f32, at: [f32; 2]) -> Option<(u32, u16)> {
+        let (face, material, far) = self.faces().at(camera, aspect, at)?;
+        let before = pick::at(self.things(), camera, aspect, at).is_some_and(|(_, thing)| thing < far);
         (!before).then_some((face, material))
+    }
+
+    /// The part at `at`, seen by another camera.
+    fn part_from(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, camera: &Camera, aspect: f32, at: [f32; 2]) -> Option<String> {
+        pick::at(self.shapes(cx, tag), camera, aspect, at).map(|(s, _)| s.region.clone())
     }
 
     /// What is at `at`, 0 to 1 from the top left.
@@ -197,6 +213,28 @@ struct Small {
     tried: usize,
 }
 
+/// The model once more, its stretch at the left of a line and the squares at
+/// its right.
+struct Beneath {
+    key: String,
+    texture: Texture,
+    camera: Camera,
+    aspect: f32,
+    faces: Skinned,
+}
+
+/// Where the line stands, and whether it is held.
+struct Split {
+    at: f32,
+    held: bool,
+}
+
+impl Default for Split {
+    fn default() -> Self {
+        Self { at: 0.46, held: false }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct View {
     key: String,
@@ -204,6 +242,8 @@ pub(super) struct View {
     /// The same by the game's renderer, and whether that is what shows.
     whole: ObjectPicture,
     lit: bool,
+    beneath: Option<Beneath>,
+    split: Split,
     /// What the pointer is over.
     over: Option<Under>,
     small: BTreeMap<(String, String), Small>,
@@ -238,6 +278,11 @@ fn made_of(cx: &Cx<'_, '_>, f: &Facts, state: &ViewState, size: [u32; 2]) -> Str
 }
 
 impl View {
+    /// How long what moves by itself in its materials takes to come round.
+    pub(super) fn swing(&self) -> Option<f64> {
+        self.whole.swing().filter(|_| self.lit)
+    }
+
     /// What is drawn, as it was last read.
     pub(super) fn piece(&self) -> Option<Arc<Piece>> {
         self.drawn.as_ref()?.as_ref().ok().map(|d| d.posed.piece.clone())
@@ -297,6 +342,7 @@ impl View {
                 tag: f.tag,
                 texture: None,
                 lies,
+                orbit: state.orbit,
                 camera,
                 aspect: size[0] as f32 / size[1].max(1) as f32,
                 posed,
@@ -313,10 +359,11 @@ impl View {
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
         let shaping = bench == Bench::Shape;
-        let faces = lay.picks(ui, bench);
+        let faces = bench == Bench::Wrap;
         let size = texels(ui, room);
         self.redraw(cx, f, size, shaping && shape.holds(), lay);
-        let facts = self.over.is_some() || desk.part.is_some() || desk.point.is_some();
+        // The Wrap bench says what is picked at the top.
+        let facts = !faces && (self.over.is_some() || desk.part.is_some() || desk.point.is_some());
         let Some(drawn) = &mut self.drawn else { return };
         let (picture, why) = match drawn {
             Ok(d) => {
@@ -346,7 +393,7 @@ impl View {
         };
         let does = match bench {
             Bench::Shape => "Click to pick, drag round what to pick. Alt and drag turns the picture, scroll goes nearer",
-            _ if faces => "Click a face to see where it lies on its picture. Drag to turn it, scroll to go nearer",
+            Bench::Wrap => "Click a face to pick it, again for the whole piece it is in. Drag to turn it, scroll to go nearer",
             Bench::Damage => "Click a part to hit it, Shift and click to mend it. Drag to turn it, scroll to go nearer",
             Bench::Bumps => "Click a line to pick what it is of. Drag to turn it, scroll to go nearer",
             _ => "Click a part to pick it. Drag to turn it, scroll to go nearer",
@@ -374,15 +421,33 @@ impl View {
         let mouse = ui.io().mouse_pos();
         let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
         let looks = hit.touch.hovered && !hit.touch.held;
-        self.over = looks.then(|| drawn.at(cx, f.tag, uv)).flatten();
-        lay.over((looks && faces).then(|| drawn.face_at(uv)).flatten());
-        if lay.near.is_some()
-            && let Some(near) = lay.looks_at(drawn.faces())
-        {
-            let orbit = &mut cx.app.model_view.state.orbit;
-            (orbit.on, orbit.zoom) = (near, 1.0);
-        }
+        self.over = (looks && !faces).then(|| drawn.at(cx, f.tag, uv)).flatten();
         let over = Over::new(corner, room);
+        if faces {
+            if looks {
+                lay.over(drawn.face_at(uv));
+            }
+            if let Some(at) = hit.at {
+                let (camera, aspect) = (drawn.camera, drawn.aspect);
+                desk.pick(drawn.part_from(cx, f.tag, &camera, aspect, at));
+                lay.press(drawn.face_at(at), desk.part.as_deref());
+            }
+            if lay.near
+                && let Some(near) = lay.looks_at(drawn.faces())
+            {
+                let orbit = &mut cx.app.model_view.state.orbit;
+                (orbit.on, orbit.zoom) = (Some(near), 1.0);
+            }
+            let (camera, aspect) = (drawn.camera, drawn.aspect);
+            lay.on_model(&over, drawn.faces(), &camera, aspect);
+            if let Some((name, words)) = lay.named() {
+                over.title(ui, &name, &words);
+            }
+            if let Some((words, once)) = lay.also().filter(|_| why.is_empty()) {
+                over.said(ui, if once { Icon::Done } else { Icon::Mirror }, &words);
+            }
+            return end_at(ui, [corner[0], corner[1] + room[1]]);
+        }
         if shaping {
             // What is under the pointer as it is let go of is what was.
             let under = match &self.over {
@@ -413,23 +478,13 @@ impl View {
             }
             let eye = Eye { camera: drawn.camera, aspect: drawn.aspect, corner, room, bounds: drawn.posed.bounds };
             bumps.draw(cx, desk, &eye, &drawn.posed.nodes, &hit, &over);
-            if lay.live(ui) {
-                lay.on_model(ui, &over, drawn.faces(), &eye.camera, eye.aspect);
-            }
             return end_at(ui, [corner[0], corner[1] + room[1]]);
         }
         if let Some(at) = hit.at {
-            let face = faces.then(|| drawn.face_at(at)).flatten();
             match drawn.at(cx, f.tag, at) {
-                // With the way its picture lies in sight a press hits nothing.
-                Some(Under::Part(part)) if faces => desk.pick(Some(part)),
-                None if faces => desk.pick(None),
                 Some(Under::Thing(point)) => desk.pick_point(point),
                 Some(Under::Part(part)) => pressed(cx, f, desk, bench, Some(part)),
                 None => pressed(cx, f, desk, bench, None),
-            }
-            if faces {
-                lay.pick(face, desk.part.as_deref());
             }
         }
         if hit.touch.asks_menu(ui) {
@@ -445,15 +500,11 @@ impl View {
         let state = &cx.app.model_view.state;
         let (bones, points) = (state.bones, state.markers || desk.point.is_some());
         let picked = desk.part.clone().map(Under::Part).or_else(|| desk.point.clone().map(Under::Thing));
-        if let Some(what) = self.over.clone().filter(|w| !faces && picked.as_ref() != Some(w)) {
+        if let Some(what) = self.over.clone().filter(|w| picked.as_ref() != Some(w)) {
             over.outline(drawn.round(cx, f.tag, &what), true);
         }
         if let Some(what) = &picked {
             over.outline(drawn.round(cx, f.tag, what), false);
-        }
-        if lay.live(ui) {
-            let (camera, aspect) = (drawn.camera, drawn.aspect);
-            lay.on_model(ui, &over, drawn.faces(), &camera, aspect);
         }
         if bones {
             let (camera, aspect) = (&drawn.camera, drawn.aspect);
@@ -470,7 +521,7 @@ impl View {
             if desk.tags {
                 health(cx, f, desk, drawn, &over);
             }
-            over.hint(ui, if faces { "Click a face to see where it lies. Close Wrap to hit a part." } else { "Click a part to hit it. Shift and click mends it." });
+            over.hint(ui, "Click a part to hit it. Shift and click mends it.");
         }
         // The line at its foot is the picture's own note when it has one.
         if why.is_empty() {
@@ -486,6 +537,58 @@ impl View {
             Some(Asked::All) => desk.edit(cx.app, f, SetupEdit::Reset),
             None => {}
         }
+    }
+
+    /// The model again under itself, seen from the same place: its stretch
+    /// at the left of a line, the squares at its right.
+    pub(super) fn beneath(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lay: &mut Lay) {
+        let ui = cx.ui;
+        let (room, corner) = (cx.room, ui.cursor_screen_pos());
+        let end = [corner[0], corner[1] + room[1]];
+        let Some(Ok(drawn)) = &mut self.drawn else { return end_at(ui, end) };
+        let size = texels(ui, room);
+        if let Some((lies_as, shown)) = lay.both(cx) {
+            let key = format!("{}|{lies_as}|{}|{size:?}", self.key, self.split.at.to_bits());
+            if self.beneath.as_ref().is_none_or(|b| b.key != key) {
+                if let Some(was) = self.beneath.take() {
+                    was.texture.free(cx.gpu, &mut cx.studio.map_list, BENEATH);
+                }
+                let camera = model_view::camera_for(&drawn.posed, &drawn.orbit, size);
+                let texture = Texture::of(shown.split(&drawn.posed, &camera, size, self.split.at));
+                self.beneath = Some(Beneath { key, texture, camera, aspect: size[0] as f32 / size[1].max(1) as f32, faces: drawn.faces().again() });
+            }
+        }
+        let picture = self.beneath.as_ref().and_then(|b| b.texture.id(cx.gpu, &mut cx.studio.map_list, BENEATH));
+        let tip = Tip::new("Stretch and squares", "Drag the line to see more of one. Click a face to pick it. Drag beside the line to turn the model");
+        let stage = Stage { id: BENEATH, tip, picture, icon: Icon::Picture, words: "", busy: false };
+        let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: None }));
+        let Some(beneath) = &self.beneath else { return end_at(ui, end) };
+
+        let over = Over::new(corner, room);
+        let mouse = ui.io().mouse_pos();
+        let was_held = self.split.held;
+        let on_line = hit.touch.hovered && over.on_line(self.split.at, mouse);
+        self.split.held = hit.touch.held && (was_held || hit.touch.pressed && on_line);
+        if self.split.held {
+            self.split.at = over.along(mouse).clamp(LINE_ENDS[0], LINE_ENDS[1]);
+        } else if hit.moved() && !was_held {
+            let orbit = &mut cx.app.model_view.state.orbit;
+            orbit.slide(drawn.posed.bounds, room, hit.slid);
+            orbit.turn(hit.turn, hit.nearer);
+        }
+        let (camera, aspect) = (beneath.camera, beneath.aspect);
+        if hit.touch.hovered && !hit.touch.held && !on_line {
+            let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
+            lay.over(drawn.face_from(&camera, aspect, uv));
+        }
+        if let Some(at) = hit.at.filter(|_| !was_held) {
+            desk.pick(drawn.part_from(cx, f.tag, &camera, aspect, at));
+            lay.press(drawn.face_from(&camera, aspect, at), desk.part.as_deref());
+        }
+        lay.on_model(&over, &beneath.faces, &camera, aspect);
+        over.divide(ui, self.split.at, ["Stretch", "Squares"], on_line || self.split.held);
+        over.scale(ui, ["Coarse", "Sharp"], &stretch_inks());
+        end_at(ui, end);
     }
 
     /// A version's card let go of over the picture: the look wears it.
@@ -512,7 +615,8 @@ impl View {
         let of = {
             use std::hash::{Hash, Hasher};
             let mut of = std::hash::DefaultHasher::new();
-            (cx.app.shown_tags().rev(), cx.app.model_view_revision(), lit, cx.app.light_key()).hash(&mut of);
+            let at = cx.app.object_clock.held().to_bits();
+            (cx.app.shown_tags().rev(), cx.app.model_view_revision(), lit, cx.app.light_key(), at).hash(&mut of);
             of.finish()
         };
         let key = (region.to_owned(), name.to_owned());

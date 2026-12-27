@@ -10,10 +10,13 @@ use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Top};
+use crate::ui::kit::drag::{self, Cargo, Carried};
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::{icon, touch};
-use crate::ui::{Studio, about};
+use crate::ui::kit::touch;
+use crate::ui::{Studio, about, interact};
 use crate::viewport::Gpu;
 
 /// The room the system's lights take at the title's left. The row is as
@@ -92,7 +95,22 @@ impl Studio {
             touch::text(ui, &theme::paint(), left, y, h, at - left - space::WORD, t::LABEL, &title(app.front_tab_name().as_deref()));
             ui.set_cursor_screen_pos([at, touch::mid(y, h, size::SEARCH)]);
             let tip = Tip::new("Search or run anything", "Goes to a tag, a level or a setting, and runs any command").key(Bound::Shell(K::CommandBar));
-            self.chrome.find |= bar::find(ui, "bar-studio", "Search or run anything", &tip, find, self.palette.is_open(ui));
+            let on = bar::find(ui, "bar-studio", "Search or run anything", &tip, find, self.palette.is_open(ui));
+            self.chrome.find |= on.clicked;
+            if let Some(_menu) = menu::context(ui, "bar-studio", &on) {
+                // One line of it: a search has no more.
+                let words = interact::system_text(ui).and_then(|text| text.lines().next().map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned));
+                let why = words.is_none().then_some("Copy a name first");
+                if MenuRow::new("paste-search", "Paste and search").does("Searches for what was copied").icon(Icon::Paste).off(why).show(ui) {
+                    self.palette.open_on(words.unwrap_or_default());
+                }
+            }
+            let takes = |c: &Carried| matches!(c.what, Cargo::Tag { .. }).then(|| Ok("List what uses it".to_owned()));
+            if let Some(Carried { what: Cargo::Tag { path, class }, .. }) = drag::land(ui, on.min, on.max, takes)
+                && let Some(class) = ::tags::defs::parse_fourcc(&format!("{class:4}"))
+            {
+                self.palette.open_users(::tags::repo::TagKey::new(class, path.replace('/', "\\")));
+            }
             self.chrome.free = Some([[x, y], [at - space::WORD, y + h]]);
         });
     }

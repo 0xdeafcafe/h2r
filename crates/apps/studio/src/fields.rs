@@ -376,6 +376,17 @@ pub(crate) struct CopyTo {
     pub to: std::collections::BTreeSet<TagId>,
 }
 
+/// A number outside its field's range that was typed and not taken: the row
+/// menu writes it all the same. `number` goes `from` bytes into the value.
+#[derive(Clone, Debug)]
+struct Keep {
+    tag: TagId,
+    address: u32,
+    from: usize,
+    number: Vec<u8>,
+    words: String,
+}
+
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
@@ -450,6 +461,8 @@ pub struct PanelState {
     /// The labels the pick dialog lists this frame (every one, clipped or
     /// not): what `tag.choices` returns.
     pub listed: Vec<String>,
+    /// The number a row refused for its range, while the row says so.
+    keep: Option<Keep>,
     /// Why the last typed value was not taken.
     pub problem: Option<String>,
     focus_target: Option<(TagId, u32)>,
@@ -1153,7 +1166,7 @@ impl Cx<'_, '_> {
         // release, a frame after the click) keeps the row in edit while it
         // is active, so Tab and Escape are the row's.
         if self.form && self.st.cursor.field(a) {
-            let typed = r.read_only.is_none() && typed && ui.is_item_active();
+            let typed = r.read_only.is_none() && typed && (ui.is_item_active() || self.st.cursor.typing);
             let cursor = &mut self.st.cursor;
             if typed && !cursor.by_keys {
                 cursor.editing = true;
@@ -1223,12 +1236,20 @@ impl Cx<'_, '_> {
             let got = self.boxed(r, row::axis(f, i), each, along, |w| {
                 sheet::integer(ui, &format!("##v{i}"), *x, w, 0.2, lo, hi, None)
             });
+            self.part(r, i, run_at(start, i, columns, each), each);
             if let Some(taken) = got.taken {
                 out[i] = taken;
                 changed = true;
             }
             if got.refused.is_some() {
                 sheet::refused_edge(ui);
+            }
+            // One the storage cannot hold is not offered.
+            if let Some(over) = got.over
+                && row::int_range(&f.kind).is_none_or(|(lo, hi)| (lo..=hi).contains(&over))
+            {
+                let number = over.to_le_bytes()[..n].to_vec();
+                self.st.keep = Some(Keep { tag: self.tag, address: r.address, from: i * n, number, words: sheet::grouped(over) });
             }
             refused = refused.or(got.refused);
             seal |= ui.is_item_deactivated_after_edit() || theme::number_settled();
@@ -1243,7 +1264,21 @@ impl Cx<'_, '_> {
         if seal {
             self.actions.push(Action::Tag(TagAction::Seal));
         }
-        refused.map(|why| (why, theme::ERROR))
+        self.refused(r, refused)
+    }
+
+    /// The note of a number row that refused what was typed. The row menu
+    /// writes it all the same while the note stands ([`Keep`]).
+    fn refused(&mut self, r: &Row, why: Option<String>) -> Option<(String, [f32; 4])> {
+        let here = self.st.keep.as_ref().is_some_and(|k| k.tag == self.tag && k.address == r.address);
+        let Some(why) = why else {
+            if here {
+                self.st.keep = None;
+            }
+            return None;
+        };
+        let how = if here { format!(" {} can keep it anyway.", theme::key_glyphs("Alt+Enter")) } else { String::new() };
+        Some((format!("{why}{how}"), theme::ERROR))
     }
 
     /// A fixed text field (`char[n]`): one box of its characters,
@@ -1336,6 +1371,8 @@ impl Cx<'_, '_> {
                 let stored = if degrees { shown.to_radians() } else { shown };
                 let verdict = changed.then(|| match field_range::outside(f, &[f64::from(stored)]) {
                     Some(x) => {
+                        let number = stored.to_le_bytes().to_vec();
+                        self.st.keep = Some(Keep { tag: self.tag, address: a, from: 4 * i, number, words: x.to_string() });
                         Err(format!("{x} is out of range: must be {}.", field_range::words(f).unwrap_or_default()))
                     }
                     None => Ok(()),
@@ -1349,6 +1386,7 @@ impl Cx<'_, '_> {
                 }
                 refused = refused.or(sheet::checked(ui, verdict));
                 self.after();
+                self.part(r, i, run_at(start, i, columns, each), each);
             }
         }
         if let Some(room) = steer {
@@ -1357,8 +1395,8 @@ impl Cx<'_, '_> {
         if run {
             self.view_as_popover(a, f, &v, chosen, open_math);
         }
-        if let Some(why) = refused {
-            return Some((why, theme::ERROR));
+        if let Some(note) = self.refused(r, refused) {
+            return Some(note);
         }
         let range = v.len() == 2 && (hint == Hint::Bounds || f.axes == ["min", "max"]);
         if range { sheet::bounds_note(v[0], v[1]).map(|text| (text, theme::WARN)) } else { None }
@@ -1404,7 +1442,9 @@ impl Cx<'_, '_> {
         }
         self.after();
         ui.set_cursor_screen_pos([x + w + RUN_GAP, y]);
-        if show_as.show(ui) {
+        let pressed = show_as.show(ui);
+        self.part(r, 1, [x + w + RUN_GAP, y], show_as.natural(ui));
+        if pressed || self.part_pressed(r) == Some(1) {
             self.open_picker(r, picker::What::ShowAs);
         }
     }

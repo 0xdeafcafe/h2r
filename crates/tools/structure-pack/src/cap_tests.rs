@@ -186,8 +186,119 @@ fn an_outline_with_nothing_solid_round_it_is_not_covered() {
             })
             .collect()
     };
-    let slabs = fill(&square, &round(false)).unwrap();
+    let all = [0, 1, 2, 3];
+    let slabs = fill(&square, &round(false), &all).unwrap();
     assert_eq!(slabs.len(), 1);
     assert!((slabs[0].area() - 4.0).abs() < 1e-5);
-    assert_eq!(fill(&square, &round(true)), None);
+    assert_eq!(fill(&square, &round(true), &all), None);
+}
+
+/// The open edges round a rectangle of the plane x = 0, `low` to `high` in y
+/// and z, with something solid in it, or round it for a corridor. `but` one.
+fn ring(low: [f32; 2], high: [f32; 2], corridor: bool, but: Option<usize>) -> Vec<OpenEdge> {
+    let ([y, z], [v, w]) = (low, high);
+    let p = [[0.0, y, z], [0.0, v, z], [0.0, v, w], [0.0, y, w]];
+    let out = [
+        [0.0, 0.0, -1.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.0, -1.0, 0.0],
+    ];
+    let sides = (0..4).filter(|i| Some(*i) != but);
+    sides
+        .map(|i| OpenEdge {
+            face: 0,
+            ends: [p[i], p[(i + 1) % 4]],
+            uv: [[0.0; 2]; 2],
+            normal: scale(out[i], if corridor { -1.0 } else { 1.0 }),
+            facing: [1.0, 0.0, 0.0],
+            across: Across::Cut(NOWHERE),
+            door: None,
+        })
+        .collect()
+}
+
+fn section(edges: &[OpenEdge]) -> Section {
+    let on: Vec<u32> = (0..edges.len() as u32).collect();
+    let plane = Plane::new([1.0, 0.0, 0.0], 0.0);
+    Section::new(plane, &on, edges, &[], &Foot::default())
+}
+
+fn solid(section: &Section) -> f32 {
+    section.slabs.iter().map(|(s, _)| s.area()).sum()
+}
+
+#[test]
+fn an_outline_that_does_not_close_leaves_the_others_as_they_are() {
+    let mut edges = ring([0.0, 0.0], [4.0, 4.0], false, None);
+    // Beside it, open at one side.
+    edges.extend(ring([9.0, 0.0], [11.0, 2.0], false, Some(3)));
+    let found = section(&edges);
+    assert!((solid(&found) - 16.0).abs() < 1e-3);
+    let open: Vec<u32> = found.open.iter().map(|(e, _)| *e).collect();
+    assert_eq!(open, [4, 5, 6]);
+    assert!(matches!(found.open[0].1, Unclosed::Ends(far) if (far - 2.0).abs() < 1e-3));
+}
+
+#[test]
+fn what_is_round_a_corridor_that_does_not_close_is_not_covered() {
+    let wall = |hole: Vec<OpenEdge>| {
+        let mut edges = ring([0.0, 0.0], [4.0, 4.0], false, None);
+        edges.extend(hole);
+        section(&edges)
+    };
+    let corridor = wall(ring([1.0, 1.0], [3.0, 3.0], true, Some(0)));
+    assert_eq!((solid(&corridor), corridor.open.len()), (0.0, 7));
+    // Too low to go through: a strip of trim in the wall.
+    let trim = wall(ring([1.0, 1.0], [3.0, 1.2], true, Some(0)));
+    assert!((solid(&trim) - 16.0).abs() < 1e-3);
+    assert_eq!(trim.open.len(), 3);
+}
+
+#[test]
+fn a_hole_in_one_plane_faces_out() {
+    // The top of a box, which its four walls leave open.
+    let p = [
+        [0.0, 0.0, 3.0],
+        [2.0, 0.0, 3.0],
+        [2.0, 2.0, 3.0],
+        [0.0, 2.0, 3.0],
+    ];
+    let out = [
+        [0.0, -1.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [-1.0, 0.0, 0.0],
+    ];
+    let edge = |i: usize, normal: Vec3, facing: Vec3| OpenEdge {
+        face: 0,
+        ends: [p[(i + 1) % 4], p[i]],
+        uv: [[0.0; 2]; 2],
+        normal,
+        facing,
+        across: Across::Open,
+        door: None,
+    };
+    let area_of = |edges: &[OpenEdge]| {
+        let on: Vec<u32> = (0..edges.len() as u32).collect();
+        let plane = flat(&edges.iter().collect::<Vec<_>>()).unwrap();
+        let found = Section::new(plane, &on, edges, &[], &Foot::default());
+        (plane.n, solid(&found))
+    };
+    let top: Vec<OpenEdge> = (0..4).map(|i| edge(i, out[i], [0.0, 0.0, 1.0])).collect();
+    let (n, size) = area_of(&top);
+    assert!(
+        n == [0.0, 0.0, 1.0] && (size - 4.0).abs() < 1e-3,
+        "{n:?} {size}"
+    );
+    // A hole in a roof: the faces round it lie in its plane.
+    let up = [0.0, 0.0, 1.0];
+    let within = |i: usize| edge(i, up, scale(out[i], -1.0));
+    let (n, size) = area_of(&(0..4).map(within).collect::<Vec<_>>());
+    assert!(n == up && (size - 4.0).abs() < 1e-3, "{n:?} {size}");
+    // One corner off it.
+    let mut bent = top;
+    bent[0].ends[0][2] += 0.4;
+    bent[1].ends[1][2] += 0.4;
+    assert!(flat(&bent.iter().collect::<Vec<_>>()).is_none());
 }

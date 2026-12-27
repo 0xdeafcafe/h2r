@@ -341,3 +341,93 @@ fn a_format_that_was_asked_for_goes_into_the_patch_and_stays() {
     assert_eq!(inputs(&mut app), [""; 0]);
     assert!(!t.has("sources/floor.stored.toml"));
 }
+
+/// One of the level's own, made larger: it is painted as fine as it is then,
+/// the open map shows that at the size it has, and all of it is undone.
+#[test]
+fn a_larger_picture_is_painted_as_fine_and_the_map_s_copy_follows() {
+    let t = Temp::new("larger");
+    let src = fixture::fixture_with_textured_bsp();
+    let (mut app, ..) =
+        tag_tests::app_with_registry(&t.0, src, tags::registry::Registry::builtin());
+    app.packages_changed();
+    app.picture_open(FLOOR, LayerId::default(), None).unwrap();
+    let id = tag_api::find_tag(app.shown_tags(), FLOOR).unwrap();
+    let on_map = |app: &App| {
+        let layer = app.textures.open[&id].bitmap.layer(LayerId::default());
+        layer.unwrap().canvas.clone()
+    };
+    let was = on_map(&app);
+    assert_eq!((was.width(), was.height()), (4, 4));
+
+    app.picture_resize([8, 8]).unwrap();
+    app.pixels.brush = Brush {
+        size: 1.0,
+        hardness: 1.0,
+        color: RED,
+    };
+    app.pixels_pen(Pen::Brush, &[[7.5, 7.5]]).unwrap();
+    assert_eq!(seen(&app, 7, 7), RED);
+    assert_ne!(seen(&app, 6, 6), RED);
+    let now = on_map(&app);
+    assert_eq!((now.width(), now.height()), (4, 4));
+    assert_ne!(now.pixel(3, 3), was.pixel(3, 3));
+
+    // The map's save and a package's have it as large as it is painted.
+    let wanted = app.textures.wanted(id, 0).unwrap();
+    assert_eq!((wanted.width, wanted.height), (8, 8));
+    assert_eq!(app.picture_saved_size(), Some([8, 8]));
+    assert!(app.textures.edited(&app.textures.open[&id]));
+    let cost = app.bitmap_save_cost(id, 0, None).unwrap();
+    assert!(cost.asked > cost.stored);
+    app.pixels_save(Some("mine"), None).unwrap();
+    assert_eq!(t.pixel("sources/floor.png", [7, 7]), RED);
+
+    assert!(app.pixels_undo(false).unwrap() && app.pixels_undo(false).unwrap());
+    assert_eq!(app.picture_whole(), Some((4, 4)));
+    assert_eq!(on_map(&app).to_rgba(), was.to_rgba());
+    assert!(app.textures.wanted(id, 0).is_none());
+    assert!(app.pixels_undo(true).unwrap());
+    assert_eq!(app.picture_whole(), Some((8, 8)));
+    assert!(app.textures.wanted(id, 0).is_some());
+}
+
+/// What is painted is for the open level until every level is asked for. What
+/// the package holds already goes with the choice.
+#[test]
+fn a_picture_is_changed_in_one_level_or_in_every_one() {
+    use content::package::{MapScope, Maps};
+    let t = Temp::new("levels");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.packages_changed();
+    crate::app::package_doc::edit_target(&app.data_root(), Some("mine"), false).unwrap();
+    app.show_level_for_test("lockout");
+    let png = bitmap_edit::encode_png(4, 4, &GREY.repeat(16)).unwrap();
+    app.pixels_import(FLOOR, &png, None).unwrap();
+    let held = |app: &mut App| {
+        let (package, _) = app.pixels_save(None, None).unwrap();
+        assert_eq!(package, "mine");
+        let list = app.patches_read(&package).unwrap();
+        list.into_iter().map(|p| p.maps).collect::<Vec<_>>()
+    };
+    let only = Maps::Names(vec!["lockout".to_owned()]);
+    let every = Maps::Scope(MapScope::All);
+    let is = app.picture_changes(FLOOR).unwrap();
+    assert_eq!(
+        (is.everywhere, is.level.as_deref()),
+        (false, Some("lockout"))
+    );
+    assert_eq!(held(&mut app), [only.clone()]);
+
+    app.picture_change_in(FLOOR, true).unwrap();
+    let now = app.patches_read("mine").unwrap();
+    assert_eq!((now.len(), &now[0].maps), (1, &every));
+    assert_eq!(held(&mut app), [every.clone()]);
+    // With nothing chosen it goes on as the package has it.
+    app.pixels.levels.clear();
+    assert!(app.picture_changes(FLOOR).unwrap().everywhere);
+    assert_eq!(held(&mut app), [every]);
+    app.picture_change_in(FLOOR, false).unwrap();
+    assert_eq!(held(&mut app), [only]);
+}

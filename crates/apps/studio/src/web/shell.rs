@@ -86,6 +86,17 @@ impl DiscMap {
     }
 }
 
+/// The buildings cut out of one level of the visitor's disc
+/// (`level_read::chunks::cut`).
+#[derive(Debug)]
+pub struct Cut {
+    pub bytes: Vec<u8>,
+    /// The browser had them from an earlier cut.
+    pub kept: bool,
+    /// Why it does not have them for the next visit.
+    pub unkept: Option<String>,
+}
+
 /// What the page hands the shell.
 #[derive(Debug)]
 pub enum Incoming {
@@ -111,6 +122,12 @@ pub enum Incoming {
     /// The patch asked for by [`Request::Patch`] of the map `file`: the
     /// SHA-256 of the map and the patch, or why there is none.
     Patched { file: String, got: Result<(String, Vec<u8>), String> },
+    /// How far the cut of a level's buildings is: `done` of `of`, 0 while that
+    /// is not known.
+    Cutting { level: String, doing: String, done: usize, of: usize },
+    /// The buildings of a level asked for by [`Request::Cut`], or why there
+    /// are none. A cut that was stopped sends nothing.
+    Cut { level: String, got: Result<Cut, String> },
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -160,6 +177,12 @@ pub enum Request {
     PickScript,
     /// Show the picker for a sound (`.wav`, `.flac`).
     PickSound,
+    /// Cut the buildings out of this level of the disc, unless the browser
+    /// has them from before (docs/apps/studio-web/web-editor.md,
+    /// "Buildings").
+    Cut(String),
+    /// End the cut that runs, which then sends nothing.
+    StopCut,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Keep a file of the tools' own for the next visit, or drop it when it
@@ -202,6 +225,20 @@ pub fn file_too_big(name: &str, held: u64, memory: u64) -> Option<String> {
     (held > most).then(|| {
         format!(
             "{name} is too big to open in the browser: it is {} MiB, and the most is {} MiB. h2studio opens it.",
+            held.div_ceil(1 << 20),
+            most >> 20
+        )
+    })
+}
+
+/// Why the buildings of `level` are not taken into a module of `memory`
+/// bytes: they are read out of the page's copy, and held twice while the
+/// style's other levels are cut.
+pub fn cut_too_big(level: &str, held: u64, memory: u64) -> Option<String> {
+    let most = memory / 8;
+    (held > most).then(|| {
+        format!(
+            "the buildings of {level} are too much for the browser: they take {} MiB, and the most is {} MiB",
             held.div_ceil(1 << 20),
             most >> 20
         )
@@ -284,6 +321,8 @@ impl WebStudio {
                 self.read();
                 self.editor.geometry_patched(&file, got);
             }
+            Incoming::Cutting { level, doing, done, of } => self.editor.building_heard(&level, &doing, done, of),
+            Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
@@ -575,6 +614,8 @@ impl WebStudio {
                 Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
+                Ask::Cut(level) => self.requests.push(Request::Cut(level)),
+                Ask::StopCut => self.requests.push(Request::StopCut),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }

@@ -12,7 +12,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
-use super::shell::Tone;
+use super::shell::{Cut, Tone};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
 use crate::app::material::MaterialAction;
@@ -178,6 +178,17 @@ impl Editor {
         self.app.saved_geometry(file)
     }
 
+    /// How far the cut of a level's buildings is.
+    pub fn building_heard(&mut self, level: &str, doing: &str, done: usize, of: usize) {
+        self.app.building_heard(level, doing, done, of);
+    }
+
+    /// The buildings of a level that were asked for, or why there are none.
+    pub fn building_cut(&mut self, level: &str, got: Result<Cut, String>) {
+        let got = got.as_ref().map(|cut| (&cut.bytes[..], cut.kept, cut.unkept.clone()));
+        self.app.building_cut(level, got.map_err(Clone::clone));
+    }
+
     /// Whether a save may write a level's geometry.
     pub fn unverified_geometry(&self) -> bool {
         self.app.modeling.allow_unverified
@@ -337,6 +348,7 @@ impl Editor {
         self.app.read_tables();
         self.app.poll_mixes();
         self.app.poll_reads();
+        self.app.poll_building();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.
             self.studio.picture.close(gpu);

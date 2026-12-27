@@ -10,7 +10,7 @@ use crate::app::environment::level_docs;
 use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::shell::{CloseBatch, Doc, LinkPage, Page};
-use crate::app::shortcuts::{self, Command, Context};
+use crate::app::shortcuts::{self, Command, Context, Run};
 use crate::app::sky_list::SkyAction;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, EncounterAction, NavAction};
@@ -20,6 +20,8 @@ use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
 
 pub mod kit;
+/// What can be made and the first steps, for Home.
+mod guide;
 pub(crate) mod interact;
 pub mod library;
 pub mod map_list;
@@ -179,6 +181,7 @@ impl Studio {
             _ => Context::Global,
         };
         interact::set_context(context);
+        interact::offer_keys(ui, context, answers);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
             if let Some(go) = go {
@@ -293,6 +296,16 @@ impl Studio {
                     if app.world_tool() == WorldTool::Fog && app.mist_step_out() {
                         continue;
                     }
+                    // Building: an opening being added first, then the work that runs.
+                    if app.world_tool() == WorldTool::Building {
+                        if app.building.adding().is_some() {
+                            app.building.add_next(None);
+                            continue;
+                        }
+                        if app.building_stop() {
+                            continue;
+                        }
+                    }
                     if app.desk().encounter_in_hand().is_some() {
                         actions.push(Action::Encounter(EncounterAction::Select(None)));
                     } else if !app.world_tool().arranges() {
@@ -327,6 +340,57 @@ pub(crate) fn snap_to_ground_action(app: &App) -> Action {
     match app.desk().encounter_in_hand() {
         Some(target @ (Target::Start(..) | Target::Position(..))) => Action::Encounter(EncounterAction::Ground(target)),
         _ => Action::SnapToGround { align: None },
+    }
+}
+
+/// Whether the browser has an answer to a row of the shortcut table: what
+/// [`Studio::keys`] runs, and what the page (`web/shell.rs`), the form and
+/// the level's tools read themselves. The rest are the game's, the Mac's or
+/// screens' the browser does not have.
+fn answers(place: Context, run: Run) -> bool {
+    use Command as C;
+    match run {
+        Run::Panel => !matches!(place, Context::Global | Context::Viewport),
+        Run::Shell(command) => matches!(
+            command,
+            C::OpenSource
+                | C::Save
+                | C::Undo
+                | C::Redo
+                | C::CheatSheet
+                | C::Home
+                | C::Find
+                | C::Document
+                | C::Pane(_)
+                | C::NextPart
+                | C::PreviousPart
+                | C::FoldPanes
+                | C::SearchLeft
+                | C::NextPage
+                | C::PreviousPage
+                | C::ClosePage
+                | C::CloseOthers
+                | C::ReopenClosed
+                | C::ToggleAside
+                | C::ChainBack
+                | C::ChainForward
+                | C::NavBack
+                | C::NavForward
+                | C::Copy
+                | C::Cut
+                | C::Paste
+                | C::Duplicate
+                | C::Delete
+                | C::Take(_)
+                | C::Along(_)
+                | C::DuplicateGrab
+                | C::StepOut
+                | C::LocalAxes
+                | C::Frame
+                | C::FrameAll
+                | C::SnapToGround
+                | C::Row("skybox")
+        ),
     }
 }
 

@@ -115,6 +115,8 @@ impl Pane {
         let id = cx.app.path_tool.id.clone();
         let mut lines: Vec<(Level, String)> = Vec::new();
         let (mut off, mut note) = (None, String::new());
+        // The pane asks for itself: the viewport draws nothing with no picture.
+        cx.app.desk_mut().path_preview();
         match cx.app.path_tool.preview_made() {
             None => lines.push((Level::Info, "Press on the ground to put its first point down".to_owned())),
             Some(made) => {

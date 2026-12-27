@@ -123,8 +123,10 @@ game on this machine is being played.
 
 **Turret** and the like stand over the preview when the model takes parts, and
 **Lit from** under them: the spot of the open level the model is lit from
-([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). The card
-over a tag shows its model in the same light.
+([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). A model
+whose materials move has **Run** and the time to drag under that
+([level-lights.md](../level-lights.md#what-moves-in-it)). The card
+over a tag shows its model in the same light at the same time.
 
 **Levels it is for** gives a saved change to the open level, every level with
 the tag, the multiplayer or campaign ones, or those ticked in a list with a
@@ -190,7 +192,7 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 |---|---|
 | Loading | The tab and the bar at once, then the form. The preview says which part it is loading |
 | No preview for this kind | No Preview pane. Changes takes its room |
-| A value out of range | A red edge, the range in the tooltip and the status bar. ⌥Return keeps it anyway |
+| A value out of range | It is not taken: a red edge, why under the row, and the range in the tooltip. ⌥Return opens the row's menu, whose first row is **Keep 1.5 anyway** |
 | A tag that is gone | The reference is red with its old path. Its search opens on near names |
 | A tag from another level | A line over the form: "From zanzibar. Not in coagulation." **Bring it in** |
 | A list that is full | Add is grey, and its tooltip gives the most the game holds |

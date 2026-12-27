@@ -62,6 +62,7 @@ pub(crate) struct Row<'a> {
     swatch: Option<[f32; 4]>,
     of: &'a str,
     note: &'a str,
+    note_yields: bool,
     depth: usize,
     open: Option<bool>,
     list: bool,
@@ -114,6 +115,13 @@ impl<'a> Row<'a> {
     /// Words at its right: a count, a class.
     pub(crate) fn note(mut self, note: &'a str) -> Self {
         self.note = note;
+        self
+    }
+
+    /// The note has only the room the whole name leaves, for rows that are
+    /// told apart by their names.
+    pub(crate) fn name_first(mut self) -> Self {
+        self.note_yields = true;
         self
     }
 
@@ -233,10 +241,15 @@ impl<'a> Row<'a> {
             at = x + space::EDGE;
         }
         let end = x + w - trail - space::ICON;
-        // The name keeps at least half of the row.
-        let note = theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0));
-        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
+        // The name keeps at least half of the row, or all it needs.
+        let note = if self.note_yields {
+            let left = (end - at - ui.calc_text_size(&shown)[0] - space::WORD).floor();
+            if left < size::ROW { String::new() } else { theme::fit(ui, self.note, left) }
+        } else {
+            theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0))
+        };
+        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
         // Its whole name is in its tip.
         let room = (end - note_w - at).max(0.0);
         cut_to(&shown, &theme::fit(ui, &shown, room));
@@ -384,7 +397,7 @@ pub(crate) fn table_row_with(
     let _off = theme::off(ui, off);
     let w = ui.content_region_avail()[0];
     let words = cells.first().copied().unwrap_or("");
-    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW], &Tip::new(words, cells.get(1).copied().unwrap_or("")).key(Bound::Own("Return"))));
+    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW], &Tip::new(words, cells.get(1).copied().unwrap_or("")).key(Bound::Focused("Return"))));
     let dl = theme::paint();
     fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     let lit = selected && focused;
@@ -437,7 +450,7 @@ impl ChoiceRow<'_> {
         let words = self.cells.first().copied().unwrap_or("");
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
-            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Own("Return"))))
+            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Focused("Return"))))
         };
         let mut on = part(id, 0.0, from);
         if from + wide < w {

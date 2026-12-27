@@ -400,8 +400,8 @@ pub fn build_with(
     let mut output = links::device_groups(output.into_inner(), &device_groups)?;
     let mut reserves = Vec::new();
     if needs_kit {
-        // The writer places new string tables after the metadata. Finish
-        // the kit's metadata growth before writing those tables.
+        // The writer may place new string tables after the metadata, which
+        // cannot grow then. Finish the kit's growth before those tables.
         (output, reserves) = kit::reserve(output, &new_strings)?;
     }
     // The ground is built over the materialised map, from the marks the

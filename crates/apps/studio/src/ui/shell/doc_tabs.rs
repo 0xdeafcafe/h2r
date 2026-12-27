@@ -6,7 +6,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::{Shell, row, tab_menu, tab_words as words};
+use super::{Go, Shell, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, Doc};
 use crate::theme;
@@ -209,6 +209,7 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
             None => {}
         },
         (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, asked.preview)),
+        (TabHit::Fill, _) => shell.go(Go::Fold),
         (TabHit::Pin | TabHit::Menu, _) => {}
     }
 }
@@ -278,7 +279,7 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
 /// What a link page is for.
 fn link_tip(link: LinkPage) -> &'static str {
     match link {
-        LinkPage::Home => "Opens a level or a package, and what you had open last",
+        LinkPage::Home => "Where you were, the ways in and what needs you",
         LinkPage::Vr => "Poses and the headset view of the running game",
         LinkPage::Session => "The running game's level, process, code and players",
         LinkPage::Rendering => "The running game's passes, frame timing and GPU memory",

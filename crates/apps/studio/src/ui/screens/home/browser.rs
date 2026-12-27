@@ -1,0 +1,253 @@
+//! The page in the browser (docs/apps/studio-web/viewport-desk.md, "The
+//! shell"): a disc image or a game folder to open, and the levels of the
+//! one that is open.
+
+use dear_imgui_rs::{Key, MouseButton, Ui};
+
+use super::parts::{self, LEFT, Pen, RIGHT, WIDE};
+use crate::app::App;
+use crate::app::shell::{LinkPage, Page};
+use crate::app::shortcuts::Command;
+use crate::theme;
+use crate::ui::guide;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::{self, Column};
+use crate::ui::kit::start::{self, INSET, Link, STEP_WORDS, Stage};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, fill, scroll};
+use crate::ui::kit::{feedback, field, find};
+use crate::ui::shell::{Cx, Screen, Status};
+use crate::web::shell::DiscMap;
+use crate::web::start::Ask;
+
+/// The search over the levels, and the least it is.
+const FIND: [f32; 2] = [180.0, 80.0];
+
+/// The ways to give it a disc: the id, the icon, the words, what it does
+/// and what it asks the page for.
+const WAYS: [(&str, Icon, &str, &str, Ask); 3] = [
+    ("start-disc", Icon::Disc, "A disc image\u{2026}", "An .iso or .xiso of Halo 2", Ask::Disc),
+    ("start-folder", Icon::FolderOpen, "A game folder\u{2026}", "A folder with the game's maps in it", Ask::Folder),
+    ("start-files", Icon::Level, "Map files\u{2026}", "One or more .map files, with their shared maps beside them", Ask::Files),
+];
+
+/// What there is to do here, from the disc to what somebody takes away.
+const STEPS: [(&str, &str); 4] = [
+    ("Add your Halo 2 disc", "A disc image, or a folder with the game's maps in it. It is read where it is, a few kilobytes at a time, and never changed."),
+    ("Open a level", "Its tags open first, then the level itself."),
+    ("Change something", "Pick a rock and drag it, or change a field of a tag."),
+    ("Take your copy", "File, then Save patched copy, downloads the map with your changes in it."),
+];
+
+const FACTS: [&str; 3] =
+    ["Your disc stays on this computer. Nothing is uploaded.", "Nothing you change goes into it.", "Sounds, packages and playing the game are in ick for the computer."];
+
+#[derive(Default)]
+pub(in crate::ui::screens) struct Home {
+    find: String,
+    /// The map picked, by its path.
+    picked: Option<String>,
+}
+
+/// A map's size, in the units a disc is sold in.
+fn megabytes(bytes: u64) -> String {
+    format!("{} MB", bytes.div_ceil(1_000_000))
+}
+
+fn busy(app: &App) -> Option<&'static str> {
+    app.start.reading.is_some().then_some("Something is being read")
+}
+
+impl Screen for Home {
+    fn id(&self) -> &'static str {
+        "home"
+    }
+
+    fn shows(&self, _app: &App, page: Page) -> bool {
+        page == Page::Link(LinkPage::Home)
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let [w, h] = cx.room;
+        let beside = w >= WIDE;
+        let right = if beside { RIGHT } else { 0.0 };
+        {
+            let dl = theme::paint();
+            fill(&dl, [x, y], [x + LEFT - 1.0, y + h], t::PANE);
+            fill(&dl, [x + LEFT - 1.0, y], [x + LEFT, y + h], t::LINE);
+            if beside {
+                fill(&dl, [x + w - right, y], [x + w, y + h], t::PANE);
+                fill(&dl, [x + w - right, y], [x + w - right + 1.0, y + h], t::LINE);
+            }
+        }
+        scroll(ui, "##home-ways", [LEFT - 1.0, h], || ways(ui, cx.app));
+        ui.set_cursor_screen_pos([x + LEFT, y]);
+        let focused = cx.focused;
+        scroll(ui, "##home-page", [(w - LEFT - right).max(1.0), h], || {
+            let mut pen = Pen::here(ui);
+            let left = pen.x;
+            reading(ui, cx.app, &mut pen);
+            if cx.app.start.disc.is_some() {
+                self.maps(ui, cx.app, &mut pen, focused);
+            } else {
+                first(ui, cx.app, &mut pen);
+            }
+            if !beside {
+                parts::good_to_know(ui, &mut pen, &FACTS);
+            }
+            end_at(ui, [left, pen.y]);
+        });
+        if beside {
+            ui.set_cursor_screen_pos([x + w - right + 1.0, y]);
+            scroll(ui, "##home-side", [right - 1.0, h], || {
+                let mut pen = Pen::here(ui);
+                let left = pen.x;
+                parts::good_to_know(ui, &mut pen, &FACTS);
+                end_at(ui, [left, pen.y]);
+            });
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let hint = match (&app.start.disc, &app.start.file) {
+            (None, _) => "Open your Halo 2 disc or its folder, or drop it on the window.",
+            (Some(_), None) => "Pick a level, then press Return to open it.",
+            (Some(_), Some(_)) => "The level that is open stays open while another is picked.",
+        };
+        Status { hint: hint.to_owned(), cells: Vec::new() }
+    }
+}
+
+/// The ways in, at the left.
+fn ways(ui: &Ui, app: &mut App) {
+    let busy = busy(app);
+    let mut pen = Pen::here(ui);
+    let left = pen.x;
+    let mut asked = None;
+    pen.put(ui, |w| start::section_note(ui, "Open", "", w));
+    let mut list = pen.inside(INSET);
+    list.gap(space::ICON);
+    if let Some(name) = &app.start.remembered {
+        let words = format!("{name} again");
+        let tip = Tip::new(&words, "Opens the disc or folder this site remembers");
+        if list.put(ui, |w| Link::new("start-last", Icon::Refresh, tip).off(busy).show(ui, w)) {
+            asked = Some(Ask::Last);
+        }
+    }
+    for (id, icon, words, does, ask) in WAYS {
+        let key = if ask == Ask::Disc { Bound::Shell(Command::OpenSource) } else { Bound::None };
+        if list.put(ui, |w| Link::new(id, icon, Tip::new(words, does).key(key)).off(busy).show(ui, w)) {
+            asked = Some(ask);
+        }
+    }
+    pen.y = list.y + space::WORD;
+    pen.put(ui, |w| start::section_note(ui, "Read", "", w));
+    let mut list = pen.inside(INSET);
+    list.gap(space::ICON);
+    if list.put(ui, |w| Link::new("home-guide", Icon::Help, Tip::new("The guide", "Opens it in another tab")).show(ui, w)) {
+        guide::read(ui, guide::GUIDE);
+    }
+    let tip = Tip::new("Every key", "Every key, and where it works").key(Bound::Shell(Command::CheatSheet));
+    if list.put(ui, |w| Link::new("start-keys", Icon::Key, tip).show(ui, w)) {
+        app.open_tool_page(LinkPage::Shortcuts);
+    }
+    end_at(ui, [left, list.y + space::WORD]);
+    if let Some(ask) = asked {
+        app.start.ask(ask);
+    }
+}
+
+/// What is being read, over the rest of the page.
+fn reading(ui: &Ui, app: &App, pen: &mut Pen) {
+    let Some(name) = &app.start.reading else { return };
+    let mut inner = Pen { y: pen.y + INSET, ..pen.inside(INSET) };
+    inner.put(ui, |w| start::outcome(ui, Icon::Refresh, &format!("Reading {name}"), "", w));
+    inner.gap(space::WORD);
+    inner.put(ui, |w| feedback::progress(ui, w, None));
+    pen.y = inner.y + INSET;
+    pen.put(ui, |w| start::rule(ui, w));
+}
+
+/// Before there is a disc: what to do, the first step open, and what can
+/// be made.
+fn first(ui: &Ui, app: &mut App, pen: &mut Pen) {
+    pen.put(ui, |w| start::section_note(ui, "Getting started", "", w));
+    pen.put(ui, |w| start::step_open(ui, 0, Stage::Next, STEPS[0].0, STEPS[0].1, w));
+    let mut inner = Pen { x: pen.x + STEP_WORDS, w: (pen.w - STEP_WORDS - INSET).max(1.0), ..*pen };
+    let ids = WAYS.each_ref().map(|(id, ..)| format!("{id}-step"));
+    let buttons: Vec<Button<'_>> = WAYS
+        .iter()
+        .zip(&ids)
+        .enumerate()
+        .map(|(n, ((_, _, words, does, _), id))| Button::new(id, words, does).tone(if n == 0 { Tone::Primary } else { Tone::Plain }).off(busy(app)))
+        .collect();
+    if let Some(n) = inner.buttons(ui, &buttons) {
+        app.start.ask(WAYS[n].4.clone());
+    }
+    pen.y = inner.y + INSET;
+    pen.put(ui, |w| start::rule(ui, w));
+    for (n, (name, about)) in STEPS.iter().enumerate().skip(1) {
+        pen.put(ui, |w| start::step(ui, n, Stage::Later, name, about, w));
+    }
+    pen.put(ui, |w| start::section_note(ui, "What can be made", "", w));
+    if let Some(topic) = parts::topics(ui, pen, |_| None) {
+        guide::read(ui, topic.page);
+    }
+}
+
+impl Home {
+    /// The disc's levels.
+    fn maps(&mut self, ui: &Ui, app: &mut App, pen: &mut Pen, focused: bool) {
+        let Some(disc) = &app.start.disc else { return };
+        let shown: Vec<&DiscMap> = disc.maps.iter().filter(|m| find::fits(&format!("{} {} {}", m.name, m.file(), m.kind), &self.find).is_some()).collect();
+        let picked = shown.iter().find(|m| Some(&m.path) == self.picked.as_ref());
+        let words = picked.map_or_else(|| "Open".to_owned(), |m| format!("Open {}", m.name));
+        let why = busy(app).or(picked.is_none().then_some("Pick a level first"));
+        let open = Button::new("start-open", &words, "Reads the level's tags, then the level").tone(Tone::Primary).off(why);
+        let open_w = open.natural(ui);
+        let title = format!("{}, {} levels", disc.name, disc.maps.len());
+        let find_w = (pen.w - start::title_width(ui, &title) - open_w - 3.0 * INSET - space::WORD).clamp(FIND[1], FIND[0]);
+        let mut ask = pen.put(ui, |w| {
+            start::section(ui, &title, w, [find_w + space::WORD + open_w, size::SEARCH], || {
+                let [x, y] = ui.cursor_screen_pos();
+                let tip = Tip::new("Find a level", "Lists only those with these words in their name or kind");
+                field::search(ui, "start-find", tip, "Find a level", &mut self.find, find_w);
+                ui.set_cursor_screen_pos([x + find_w + space::WORD, y]);
+                open.beside_field().show(ui).then(|| picked.map(|m| m.path.clone())).flatten()
+            })
+        });
+        if shown.is_empty() {
+            const TALL: f32 = 200.0;
+            let foot = pen.y + TALL;
+            pen.put(ui, |w| feedback::empty(ui, "start-none", Icon::Search, "No level matches", "Try part of its name", None, [w, TALL]));
+            pen.y = foot;
+            return;
+        }
+        let columns = [("Level", 0.0), ("File", 180.0), ("Kind", 110.0), ("Size", 72.0)].map(|(title, width)| Column { title, width, right: title == "Size" });
+        let mut to = None;
+        pen.put(ui, |_| {
+            row::table_head(ui, "start-maps", &columns, None);
+            for m in &shown {
+                let here = app.start.file.as_deref() == Some(m.file());
+                let icon = if here { Icon::Done } else { Icon::Level };
+                let bytes = megabytes(m.bytes);
+                let cells = [m.name.as_str(), m.file(), m.kind.as_str(), bytes.as_str()];
+                let on = row::table_row_with(ui, &format!("start-map-{}", m.path), Some(icon), &columns, &cells, self.picked.as_ref() == Some(&m.path), focused, None);
+                if (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || on.key(ui, Key::Enter) {
+                    ask = Some(m.path.clone());
+                }
+                if on.clicked {
+                    to = Some(m.path.clone());
+                }
+            }
+        });
+        self.picked = to.or(self.picked.take());
+        if let Some(path) = ask.filter(|_| app.start.reading.is_none()) {
+            app.start.ask(Ask::Map(path));
+        }
+    }
+}

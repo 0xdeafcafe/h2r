@@ -1,7 +1,7 @@
 //! What Device builds offers to pick instead of typing: the devices the
 //! Mac can see and the game content it holds. A worker thread runs the
 //! lookups; the window and `devices.list` read the last result.
-//! See docs/apps/studio/home.md#device-builds and
+//! See docs/apps/studio/design/devices.md and
 //! docs/apps/studio/agent-api/agent-api-workspace.md.
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};

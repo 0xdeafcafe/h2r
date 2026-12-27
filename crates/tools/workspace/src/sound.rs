@@ -11,9 +11,10 @@
 //! none). The sidecar's `edits` (`sound-edit`) are applied to the decoded
 //! WAV first; the WAV file is never rewritten. With `replace: true` in the
 //! sidecar the item writes over the map's `snd!` at `tag` in place
-//! ([`crate::import::replace`]): the WAV is the first permutation, the
-//! sidecar's `permutations` the others, each with its gain, skip fraction
-//! and mouth curve; a `raw` patch of a `snd!` lowers to such an item. The
+//! ([`crate::import::replace`]); a `raw` patch of a `snd!` lowers to such an
+//! item. Either way the WAV is the first permutation and the sidecar's
+//! `permutations` the others, each with its gain, skip fraction and mouth
+//! curve, and written over a sound of the map also its pitch range. The
 //! sidecar's `distance` and `pitch_cents` are written into the sound's own
 //! playback row either way ([`Heard`]). Its `subtitle` is shown where the
 //! map's scripts play the sound ([`crate::cinematic::subtitle`]).
@@ -189,7 +190,7 @@ fn stem(path: &str) -> String {
     leaf.rsplit_once('.').map_or(leaf, |(s, _)| s).to_owned()
 }
 
-/// The permutations a `replace: true` item writes: the source WAV (already
+/// The permutations an item writes: the source WAV (already
 /// edited) first, then each of the sidecar's `permutations`, each through
 /// its own edits, with its gain, skip fraction and mouth curve.
 fn parts_of(
@@ -200,6 +201,7 @@ fn parts_of(
     let source = job.item.source.as_deref().unwrap_or_default();
     let mut parts = vec![crate::import::Part {
         name: stem(source),
+        range: 0,
         mouth: doc.mouth.bytes(ticks(&first)),
         clip: first,
         gain_db: 0.0,
@@ -214,6 +216,7 @@ fn parts_of(
         let clip = through(clip, &p.edits).map_err(|e| format!("{}: {e}", p.file))?;
         parts.push(crate::import::Part {
             name: stem(&p.file),
+            range: p.range,
             mouth: p.mouth.bytes(ticks(&clip)),
             clip,
             gain_db: p.gain_db,
@@ -235,12 +238,8 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
         let doc = doc_of(job)?;
         class_of(&doc)?;
         let clip = edited(clip, &doc)?;
-        if doc.replace {
-            for part in parts_of(job, &doc, clip)? {
-                crate::import::encode(&part.clip).map_err(|e| format!("{}: {e}", part.name))?;
-            }
-        } else {
-            crate::import::encode(&clip)?;
+        for part in parts_of(job, &doc, clip)? {
+            crate::import::encode(&part.clip).map_err(|e| format!("{}: {e}", part.name))?;
         }
     } else {
         // A clip a feature plays: its edits still have to apply.
@@ -263,15 +262,14 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
             let doc = doc_of(job)?;
             let class = class_of(&doc)?;
             let clip = edited(clip, &doc)?;
+            let parts = parts_of(job, &doc, clip)?;
             if doc.replace {
                 // Over the map's sound in place: it keeps its own class
                 // unless the sidecar names one.
-                let parts = parts_of(job, &doc, clip)?;
                 let class = doc.class.is_some().then_some(class);
                 crate::import::replace(cx, path, &parts, class, Heard::of(&doc))?;
             } else {
-                let mouth = doc.mouth.bytes(ticks(&clip));
-                crate::import::install(cx, path, &clip, class, mouth, Heard::of(&doc))?;
+                crate::import::install(cx, path, &parts, class, Heard::of(&doc))?;
             }
             if let Some(text) = &doc.subtitle {
                 crate::cinematic::subtitle::show(cx, path, text)?;

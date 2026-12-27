@@ -585,6 +585,9 @@ has are refused. Studio's play copies use it for the tags a package has yet
 to add ([level-lights.md](../../apps/studio/level-lights.md), "New lights").
 Test: offline, on invented maps; no game has loaded such a copy.
 
+New string IDs with no new tag (`add_string`) have their tables put there
+too, on a map that takes raw data.
+
 ### Inserting raw data
 
 `append_raw(bytes, align)` (`crates/formats/map/src/writer.rs`) queues new

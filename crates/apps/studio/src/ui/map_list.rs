@@ -56,6 +56,11 @@ impl MapListUi {
         self.texture(gpu, key, pic)
     }
 
+    /// The picture on the GPU under `key`, if there is one.
+    pub fn held(&self, key: &str) -> Option<TextureId> {
+        self.textures.get(key).map(|t| t.id.texture_id())
+    }
+
     /// Drop the pictures whose key starts with `prefix`: a window whose
     /// rows changed frees what it uploaded (the Browser's thumbnails).
     pub fn forget(&mut self, gpu: &mut Gpu<'_>, prefix: &str) {

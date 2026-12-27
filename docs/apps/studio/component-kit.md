@@ -176,7 +176,18 @@ and, for several things, a count.
 Holding **⌥** alone for 300 ms puts a small label on every control in view that
 has a shortcut. A toolbar's plate is under its icon, a tool strip's and a
 pane title's beside it, and none covers an icon. Letting go, or pressing anything else, hides them. The labels
-come from the shortcut table, so they are right after a key is changed.
+come from the shortcut table, so they are right after a key is changed. Keys a
+part answers only while it has the ring (`Bound::Focused`: Return, Space, the
+arrows) are shown on that part alone.
+
+Every other key that works where the keyboard is stands on one card at the
+foot of the window (`ui/kit/works.rs`), under the name of its place, the
+nearest first: a pane's own keys, then those that work everywhere. A label the
+card would cover is on the card instead. While text is typed the card has the
+field's keys and the few the window still answers. The shell offers the rows
+(`interact::offer_keys`, from `shortcuts::here`), in the browser only those the
+browser runs (`ui/browser.rs`); a menu that is open shows its own keys, so there
+is no card over it.
 
 ## Tooltips
 
@@ -187,7 +198,8 @@ come from the shortcut table, so they are right after a key is changed.
 | 3 | Its shortcut, its limits and unit, or why it is off |
 
 A tag reference's tooltip adds a picture and the full path. A list row cut
-short shows its whole name.
+short shows its whole name. `tips::last` gives one to an item the kit did not
+draw.
 
 ## The parts
 
@@ -200,7 +212,7 @@ short shows its whole name.
 | Web link (`button::web_link`) | Opens the page in the browser; its tooltip is the address | | Return |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
-| Find box | Opens the command pane, and is lit while it is open; the typing happens there | | ⌘K |
+| Find box | Opens the command pane, and is lit while it is open; the typing happens there. A right press has **Paste and search**, and a tag dropped on it lists what uses it | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
 | Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
@@ -221,13 +233,14 @@ short shows its whole name.
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Message (`feedback::message`, `feedback::explain`) | An icon for how bad it is and its words: one line, or as many as it needs | | |
+| State (`feedback::state`) | How the thing before it stands, in a thin box: **Sent**, **Waiting**. It takes no press and no key; its tooltip says why | | |
 | Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
 | Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |
 | Table with a choice in each row: `row::ChoiceRow` and `Combo::cell`. A row that still asks for its choice is gold | On the choice opens its list, elsewhere selects the row | Into the list picks where it is let go | Return selects, then Tab goes to the choice; Up and Down step it |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
-| Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
+| Document tab | Shows it; middle click closes. Double click keeps a preview's tab, and fills the window with any other or puts the panes back | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Pane tools (`bar::pane_tools`) | One row under a pane's title: what acts on what is picked at the left, what acts on all of it at the right. `bar::said` puts dim words among them | | Tab |
 | Tools of a bar (`bar::tools`) | What does not stand whole in the left end is left out, and an arrow after the rest opens all of it under the bar | | Tab |
@@ -249,13 +262,17 @@ short shows its whole name.
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
+| Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
+| Card of hardware (`Card::drawn`): the same, with a drawing in the place of its icon (`kit::portrait`), under the head of who makes it (`portrait::maker`) | Picks it | | Return, and the screen's own number |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
-| Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
-| What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
-| Under way (`start::work`): its words, how far, a 4 point bar, and a cross when it can be stopped | The cross stops it | | Tab |
-| Source (`start::source`, under `start::sources_head`): how it stands, its cells, and one link | The link does it | | Tab |
-| Steps (`start::steps`), and the splash (`splash::Splash`, 620 by 330) | | | |
+| Section line of a page (`start::section`, `section_note`, `section_link`): a title on a band, with a note, a link or tools at the right | The link does it | | Tab |
+| What waits for an answer (`start::Want`): an icon, its words, a note, its button and a second, quieter one | The button does it | | Tab |
+| Under way (`start::Running`): its words, how far, a bar, and a cross when it can be stopped | Shows it; the cross stops it | | Tab |
+| Something that was open (`start::Was`): a small picture or an icon, its name and kind, what was changed, its package and when | Picks it | | Return, Up and Down |
+| A step (`start::step_open`): its number or a tick, its words, and what it asks for under them | | | |
+| What is new (`start::news`): its name, a line, one link and a dot until it was looked at | The link does it | | Tab |
+| The splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
@@ -310,11 +327,12 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `skeleton` | A character's bones, each a long white diamond from the joint that turns it, 1.25 thick. A joint is 7 across and 20 to hit, filled once it has moved. The picked one is in the accent |
 | `handle`, `held` | A diamond 10 across on a line to what turns to it, 20 to hit. A gold square round a hand or a foot that stays |
 | `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE` and one pixel of the screen wide, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
-| `wash` | Faces filled in one colour, so that the picture shows through |
+| `wash`, `dashed` | Faces filled in one colour, so that the picture shows through. The lines round what else lies where the picked faces do, in dashes of 4 |
 | `arms`, `rings` | Three arms or rings in the axes' colours, 2 thick and 14 to hit, the one taken in gold. Arrows move, square ends size. `arm_at` and `ring_at` say which is there |
 | `trace`, `square` | A line through places, broken where one is out of sight: a way something goes, or dashed the edge of what fades. A square to pull a size by |
 | `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own: `tokens::BUMP_BODY` for what a thing moves by, `tokens::BUMP_SKIN` for what shots hit. `off_lines` says how near they are to a place |
-| `divide`, `scale`, `title` | Two pictures of one thing with a line between them, 3 wide and 14 to hit, and the name of each at its top: `on_line` says whether the pointer takes it, `along` where to. What a picture's colours go from and to, in a chip at the foot on the left. What it is a picture of, at the top on the left |
+| `said` | A line about what is picked, after an icon, in a chip at the foot on the left |
+| `divide`, `level`, `scale`, `title` | Two pictures of one thing with a line between them, 3 wide and 14 to hit: upright with the name of each at its top, or level with the name of the lower one on it. `on_line` and `on_level` say whether the pointer takes it, `along` and `down` where to. On an easel the lower picture is `easel::Mark::Under`. What a picture's colours go from and to, in a chip at the foot on the left. What it is a picture of, at the top on the left |
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
@@ -651,13 +669,15 @@ under its picture and facts, and only what it takes is there:
 | ⌘Return | opens it beside what is in front |
 | ⌥Return | shows it in its tree |
 | Tab | searches inside it. Escape, or Backspace with nothing typed, goes back |
+| ⌘U | lists the tags that use it, in any level (`command.list {users_of}`). Escape and Backspace go back the same way |
 | ⇧⌘C | copies its path |
 | ⌘Y | plays it, or stops it |
 | Up and Down, Page Up and Page Down | the next result, the next group |
 
 A press picks a result and a press on the picked one opens it. One that is off
-can be picked, and says why. Closing the pane puts the focus back where it
-was.
+can be picked, and says why. With nothing to search inside it, Tab goes on from
+the picked result to its actions, past the other results. Closing the pane puts
+the focus back where it was.
 
 The picture is made off the window's thread, so typing never waits for one
 (`App::tag_picture`, [level-palettes.md](level-palettes.md#pictures)):

@@ -1,7 +1,7 @@
 # The picture document, painting and developing
 
 Status: Partly built. Studio's [Picture](../../apps/studio/design/picture.md) screen paints it, flat and on the model; developing and the format output have no tool yet.
-Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `mesh/stripe.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
+Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `mesh/{stripe,over}.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
 Tests: `crates/tools/bitmap-edit/tests/{document,selection,painting}.rs`, `src/{mesh,pad,develop}_tests.rs`, `src/mesh/stripe_tests.rs`; `workspace::picture_output::tests`.
 Switch: none.
 
@@ -76,7 +76,10 @@ one, or what the picture shows (`CopyFrom`).
 ## On a model
 
 The caller casts the ray. It gives the faces (`MeshFace`: corners and UVs)
-and the place that was hit (`MeshHit`: a face and its barycentrics).
+and the place that was hit (`MeshHit`: a face and its barycentrics). The
+other way round, `MeshMap::hits_at` has every place that wears a pixel, and
+`MeshMap::worn` how many wear the middle of each face: two on a mirrored
+model.
 
 ```
    model                         picture
@@ -117,7 +120,22 @@ resizing the picture leaves it a stripe.
 
 `MeshMap::stripe` answers the pixels and the faces, and
 `MeshMap::stripe_lines` the lines round the bands, each on the picture and on
-the model.
+the model. `MeshMap::way_on` is how far along a way a pixel goes on one face,
+which is how a band is dragged on the picture.
+
+### Onto another model of the same thing
+
+`MeshMap::taken_to` takes paint to the picture of another model that stands in
+the same place, such as the small one a thing has from far away. Each pixel
+there has the mean of what is painted on the nearest part of this model that
+looks its way.
+
+## Its size
+
+`Document::resize` makes every layer another size as one step. When the alpha
+is a channel of its own, the lowest layer's colour is not weighed by it, so a
+part with no shine keeps its colour. `resample_part` does the same to a part of
+a picture: the open map's copy of a larger one follows a stroke with it.
 
 ## How it lies on a model
 

@@ -88,8 +88,8 @@ pub(crate) trait Hand {
 /// Every tool there is. The strip orders them by `WorldTool::ALL`.
 pub(super) fn all() -> Vec<Box<dyn Hand>> {
     #[cfg(feature = "native")]
-    use super::{building, creatures};
-    use super::{arrange, events, place};
+    use super::creatures;
+    use super::{arrange, building, events, place};
     let mut all: Vec<Box<dyn Hand>> = Vec::new();
     for tool in arrange::all() {
         all.push(Box::new(tool));
@@ -105,11 +105,9 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(super::light::Light::default()));
     all.push(Box::new(super::squads::Squads::default()));
     all.push(Box::new(super::geometry::Geometry::default()));
+    all.push(Box::new(building::Building::default()));
     #[cfg(feature = "native")]
-    {
-        all.push(Box::new(building::Building::default()));
-        all.push(Box::new(creatures::Creatures::default()));
-    }
+    all.push(Box::new(creatures::Creatures::default()));
     all.push(Box::new(events::Events::default()));
     #[cfg(not(feature = "native"))]
     for away in AWAY {
@@ -130,8 +128,7 @@ pub(super) struct Away {
 
 /// The words are the native tools' own (`tests::the_browser_names_the_tools_it_lacks`).
 #[cfg(any(test, not(feature = "native")))]
-pub(super) const AWAY: [Away; 2] = [
-    Away { tool: WorldTool::Building, icon: Icon::Building, name: "Building", does: "Makes whole buildings, pulls them into shape and stands them in the level" },
+pub(super) const AWAY: [Away; 1] = [
     Away { tool: WorldTool::Creature, icon: Icon::Creature, name: "Creature", does: "Puts flocks and herds in the level, and says how they go about" },
 ];
 

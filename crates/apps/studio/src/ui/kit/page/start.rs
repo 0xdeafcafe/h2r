@@ -1,81 +1,173 @@
-//! What the Start Page and the splash are made of.
+//! What Home and the splash are made of.
 
 use dear_imgui_rs::Ui;
 
-use super::{State, heading, states};
-use crate::theme::{self, Fonts};
+use super::{COLUMN, State, heading, states};
+use crate::theme::Fonts;
 use crate::ui::kit::art::Art;
-use crate::ui::kit::card::{Shot, cover};
+use crate::ui::kit::button::Button;
+use crate::ui::kit::card::Shot;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Column;
 use crate::ui::kit::splash::Splash;
-use crate::ui::kit::start::{self, Link, Want};
-use crate::ui::kit::tabs;
+use crate::ui::kit::start::{self, Found, Link, Running, Topic, Want, Was};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, scroll};
+use crate::ui::kit::touch::end_at;
 
-const HEAD: [(&str, &str); 3] = [("Levels", "The levels you had open"), ("Learn", "Guides to each part"), ("What's new", "What changed in this version")];
+/// The room beside the first column of specimens, and where the second is.
+const LIST: f32 = 304.0;
+const SECOND: f32 = 340.0;
+const WIDE: f32 = 760.0;
 
-pub(super) fn draw(ui: &Ui, fonts: &Fonts, tab: &mut usize) {
+pub(super) fn draw(ui: &Ui, fonts: &Fonts) {
+    let one = COLUMN - 8.0;
     states(ui, "##kit-start", |row| {
         row("Link row", &mut |state| {
-            let tip = Tip::new("Open a level", "Lists every level").key(Bound::Own("Cmd+O"));
-            Link::new("link", Icon::Open, tip).off(state.off()).show(ui, 140.0);
-        });
-        row("Guide", &mut |state| {
-            Link::new("guide", Icon::Help, Tip::new("Make a level", "Opens the guide")).line("Ground, buildings, light").off(state.off()).show(ui, 140.0);
+            let tip = Tip::new("Level", "Asks for a name and what to begin with").key(Bound::Own("Cmd+N"));
+            Link::new("link", Icon::Level, tip).off(state.off()).show(ui, one);
         });
         row("Level", &mut |state| {
-            Shot { id: "shot", tip: Tip::new("Ascension", "Opens the level"), note: "Yesterday", picture: Art::Ring.picture(), icon: Icon::Level, off: state.off() }.show(ui, 140.0);
+            Shot { id: "shot", tip: Tip::new("Ascension", "Opens the level"), note: "Yesterday", picture: Art::Splash.picture(), icon: Icon::Level, off: state.off() }
+                .show(ui, one);
         });
         row("Picture to pick", &mut |state| {
-            let shot = Shot { id: "pick", tip: Tip::new("Ascension", "Opens the film"), note: "Slayer, 14:32", picture: Art::Ring.picture(), icon: Icon::Film, off: state.off() };
+            let shot = Shot { id: "pick", tip: Tip::new("Ascension", "Opens the film"), note: "Slayer, 14:32", picture: Art::Splash.picture(), icon: Icon::Film, off: state.off() };
             shot.pick(ui, 140.0, state == State::Selected, "10:12");
         });
         row("No picture", &mut |state| {
-            let on = state != State::Selected;
-            Shot { id: "bare", tip: Tip::new("my_canyon", "Opens the level"), note: "Yours, 9 December", picture: None, icon: Icon::Level, off: state.off() }.show(ui, if on { 140.0 } else { 100.0 });
+            Shot { id: "bare", tip: Tip::new("my_canyon", "Opens the level"), note: "Yours, 9 December", picture: None, icon: Icon::Level, off: state.off() }
+                .show(ui, one);
+        });
+        row("Card", &mut |state| {
+            let tip = Tip::new("A sound", "A sound of your own, on tracks");
+            start::topics(ui, &[Topic { id: "card", tip, about: "Cut, mix, hear it", picture: None, icon: Icon::Sound, selected: state.on() }], one);
         });
     });
-    heading(ui, "Tabs over the ring");
-    let [x, y] = ui.cursor_screen_pos();
-    let end = [x + 900.0, y + 146.0];
-    fill(&theme::paint(), [x, y], end, t::SPACE);
-    if let Some(ring) = Art::Ring.picture() {
-        cover(ui, ring, [x, y], end, [0.5, 0.6]);
-    }
-    ui.set_cursor_screen_pos([x + 24.0, end[1] - tabs::HEAD]);
-    if let Some(n) = tabs::head_tabs(ui, "kit-head", &HEAD, *tab) {
-        *tab = n;
-    }
-    end_at(ui, [x, end[1]]);
     let [x, y] = ui.cursor_screen_pos();
     heading(ui, "What waits for an answer");
-    start::wants(
+    start::section_note(ui, "Needs you", "3", LIST);
+    let row = Want {
+        id: "kit-want-0",
+        icon: Level::Error.icon(),
+        words: "A player start is inside a wall",
+        note: "beavercreek",
+        why: "Whoever starts there cannot move. Goes to it",
+        act: ("Show", "Goes to it"),
+        other: None,
+        off: None,
+    };
+    row.show(ui, LIST);
+    let text = Want {
+        id: "kit-want-1",
+        icon: Icon::Text,
+        words: "\u{201c}The gate is open\u{201d} was not saved",
+        note: "warthog.unicode, 20 minutes ago",
+        why: "ick stopped before it was kept",
+        act: ("Put back", "Makes it unsaved text again"),
+        other: Some(("Discard", "Throws the text away")),
+        off: None,
+    };
+    text.show(ui, LIST);
+    Want {
+        id: "kit-want-2",
+        icon: Icon::Refresh,
+        words: "Halo 3 was read by an older ick",
+        note: "33 levels",
+        act: ("Update", "Reads it again"),
+        off: Some("Wait for what is running"),
+        ..row
+    }
+    .show(ui, LIST);
+    heading(ui, "Under way");
+    Running { id: "kit-running-0", words: "Baking light in lake_temple", step: "", amount: "62%", done: Some(0.62), stops: None }.show(ui, LIST);
+    Running { id: "kit-running-1", words: "Reading halo2.iso", step: "Old Mombasa", amount: "11 of 27", done: None, stops: Some("Stops reading it") }.show(ui, LIST);
+    heading(ui, "What's new");
+    start::section_link(ui, "What's new", &Button::new("kit-news-all", "All of it", "Opens every change"), LIST);
+    start::news(ui, "kit-news-0", "Paint on a model", "The picture and the thing side by side. Paint on either.", ("Show me", "Opens it"), true, LIST);
+    start::news(ui, "kit-news-1", "Sounds on tracks", "Cut, fade and mix, and hear it where it is in the level.", ("Show me", "Opens it"), false, LIST);
+    let foot = ui.cursor_screen_pos()[1];
+
+    ui.set_cursor_screen_pos([x + SECOND, y]);
+    ui.group(|| second(ui, fonts));
+    end_at(ui, [x, foot.max(ui.item_rect_max()[1])]);
+}
+
+fn second(ui: &Ui, fonts: &Fonts) {
+    heading(ui, "Where you were");
+    start::section_note(ui, "Where you were", "", WIDE);
+    let row = Was {
+        id: "kit-was-0",
+        tip: Tip::new("warthog.vehicle", "Double click opens it where you left it"),
+        picture: Art::Splash.picture(),
+        icon: Icon::Vehicle,
+        kind: "Vehicle",
+        unsaved: true,
+        said: "Orange stripe on the hull. Two parts break off sooner",
+        package: "Canyon night",
+        when: "25 min ago",
+        selected: true,
+        focused: true,
+    };
+    row.show(ui, WIDE);
+    let sound = Was {
+        id: "kit-was-1",
+        tip: Tip::new("door_open", "A sound"),
+        picture: None,
+        icon: Icon::Sound,
+        kind: "Sound",
+        unsaved: false,
+        said: "Nothing changed",
+        when: "Yesterday",
+        ..row
+    };
+    sound.show(ui, WIDE);
+    Was { id: "kit-was-2", selected: false, ..sound }.show(ui, 400.0);
+    start::fact(ui, Icon::Sky, "The moon is larger and lower, and the clouds are lit from under", WIDE);
+    heading(ui, "Steps");
+    let steps = [("Add your disc", "Goes to it"), ("Open a level", "Goes to it"), ("Change something", "Goes to it")];
+    let done = [true, false, false];
+    start::steps(ui, "kit-step", &steps, &done);
+    start::step(ui, 1, start::stage(&done, 1), "Open a level", "Beaver Creek is a good first one: small, with a bit of everything.", WIDE);
+    start::step(ui, 2, start::stage(&done, 2), "Change something", "Drag a rock, or the sun. It is kept in a package of your own.", WIDE);
+    heading(ui, "What can be made");
+    let card = |id, name, about, icon, selected| Topic { id, tip: Tip::new(name, "Opens Getting started at it"), about, picture: None, icon, selected };
+    start::topics(
         ui,
         &[
-            Want { id: "kit-want-0", icon: Level::Error.icon(), words: "A player start is inside a wall", note: "coagulation", act: ("Show", "Goes to it"), other: None, off: None },
-            Want { id: "kit-want-1", icon: Icon::Text, words: "Strings typed in warthog.unicode were not saved", note: "", act: ("Restore", "Puts them back"), other: Some(("Discard", "Throws them away")), off: None },
+            card("kit-topic-0", "A level", "Ground, bases, starts", Icon::Level, false),
+            card("kit-topic-1", "A model or a vehicle", "Shape, damage, drive", Icon::Vehicle, true),
+            card("kit-topic-2", "Colours and textures", "Recolour, or paint", Icon::Paint, false),
         ],
-        280.0,
+        WIDE,
     );
-    ui.dummy([1.0, space::EDGE]);
-    heading(ui, "Under way");
-    start::work(ui, "kit-work-0", "Lighting coagulation", "62%", Some(0.62), None, 280.0);
-    start::work(ui, "kit-work-1", "Opening halo2.iso", "", None, Some("Stops opening it"), 280.0);
-    heading(ui, "Sources");
-    let columns = [("", 32.0), ("Game", 120.0), ("Where", 0.0), ("Has", 80.0), ("", 100.0)].map(|(title, width)| Column { title, width, right: false });
-    scroll(ui, "##kit-sources", [560.0, size::BAND + 2.0 * size::ROW], || {
-        start::sources_head(ui, &columns);
-        start::source(ui, "kit-source-0", Icon::Done, &columns, &["Halo 2, Xbox", "Downloads / halo2.iso", "30 levels"], "Use this", "Reads its levels", None);
-        start::source(ui, "kit-source-1", Icon::Info, &columns, &["Halo, Xbox", "Downloads / halo.iso", "24 levels"], "Bring in later", "Its levels can be converted", None);
-    });
-    heading(ui, "Steps");
-    start::steps(ui, &["Reads the tags", "Opens Coagulation"], 280.0);
-    let foot = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + 600.0, y + space::EDGE]);
+    heading(ui, "Games found");
+    start::found(
+        ui,
+        "Found on this Mac",
+        &[
+            Found {
+                id: "kit-found-0",
+                icon: Icon::Done,
+                game: "Halo 2 for Xbox",
+                place: "Downloads / halo2.iso",
+                has: "27 levels",
+                act: ("Use this", "Reads its levels"),
+                off: None,
+            },
+            Found {
+                id: "kit-found-1",
+                icon: Icon::Disc,
+                game: "Halo for Xbox",
+                place: "Downloads / halo1.iso",
+                has: "23 levels",
+                act: ("Later, in Games", "Its levels can be converted there"),
+                off: None,
+            },
+        ],
+        540.0,
+    );
+    ui.dummy([1.0, 8.0]);
+    start::outcome(ui, Level::Error.icon(), "holiday.iso is not a Halo disc", "It opened, but there are no maps in it.", 540.0);
+    heading(ui, "The splash");
     Splash { picture: Art::Splash.picture(), light: Some(fonts.hero), step: "Reading halo2.iso: 38,412 tags", done: Some(0.63), version: "0.9   3a1f2c0" }.show(ui);
-    end_at(ui, foot);
 }

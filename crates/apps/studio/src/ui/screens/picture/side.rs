@@ -109,6 +109,8 @@ struct Is {
     was_format: PixelFormat,
     /// A cube's sides are square.
     square: bool,
+    /// One flat picture, which is painted at the size it is to have.
+    flat: bool,
 }
 
 impl Is {
@@ -117,9 +119,9 @@ impl Is {
         let info = app.textures.open.get(&tag)?.images.get(image)?;
         let source = info.source.as_ref()?;
         let was = [source.dimensions[0], source.dimensions[1]].map(u32::from);
-        let asked = app.textures.reshape.get(&(tag, image));
+        let asked = app.textures.wanted(tag, image);
         let (size, format) = asked.map_or((was, source.format), |r| ([r.width, r.height], r.format));
-        Some(Is { tag, image, size, was, format, was_format: source.format, square: info.kind == "Cube" })
+        Some(Is { tag, image, size, was, format, was_format: source.format, square: info.kind == "Cube", flat: info.kind == "D2" })
     }
 
     fn ask(&self, size: Option<[u32; 2]>, format: Option<PixelFormat>) -> Action {
@@ -138,7 +140,7 @@ fn side(ui: &Ui, id: &str, name: &str, now: u32, w: f32, bad: bool, off: Option<
     let names: Vec<String> = SIDES.iter().map(u32::to_string).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let at = SIDES.iter().position(|s| *s == nearest(now)).unwrap_or(0);
-    let combo = Combo::new(id, Tip::new(name, "The picture is made this large when it is saved"), &shown, w).off(off);
+    let combo = Combo::new(id, Tip::new(name, "Makes the picture this large. What is painted from then on is as fine"), &shown, w).off(off);
     let combo = if bad { combo.ink(t::ERROR) } else { combo };
     combo.choose(ui, &names, at).map(|n| SIDES[n])
 }
@@ -167,6 +169,9 @@ fn size_row(ui: &Ui, now: [u32; 2], was: [u32; 2], square: bool, wrong: Option<S
     });
     if hit.reset {
         to = Some(is_was);
+    }
+    if !same {
+        words_in(ui, &format!("Was {} by {} on the disc", is_was[0], is_was[1]));
     }
     if let Some(why) = wrong {
         let [x, y] = ui.cursor_screen_pos();
@@ -247,8 +252,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, n
     match tag.and_then(|tag| Is::of(cx.app, tag)) {
         None if tag.is_none() => own(ui, cx.app, off),
         Some(is) => {
-            let size = size_row(ui, is.size, is.was, is.square, wrong(is.size), fixed);
-            cx.actions.extend(size.map(|size| is.ask(Some(size), None)));
+            let still = fixed.or(on_full_size(cx.app).filter(|_| is.flat));
+            match size_row(ui, is.size, is.was, is.square, wrong(is.size), still) {
+                Some(size) if is.flat => {
+                    if let Err(why) = cx.app.picture_resize(size) {
+                        cx.app.info(why);
+                    }
+                }
+                size => cx.actions.extend(size.map(|size| is.ask(Some(size), None))),
+            }
             cx.actions.extend(kept_row(ui, cx.app, &is, fixed));
             takes(ui, cx.app, &is);
         }

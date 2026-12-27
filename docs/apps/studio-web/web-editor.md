@@ -100,8 +100,8 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 
 | Direction | Form | Kinds |
 |---|---|---|
-| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array, laid}` (`laid`: with its saved geometry), `unlaid {file, why}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `patched {file, sha256, patch: Uint8Array}` or `patched {file, why}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickScript`, `pickSound`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
+| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array, laid}` (`laid`: with its saved geometry), `unlaid {file, why}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `patched {file, sha256, patch: Uint8Array}` or `patched {file, why}`, `cutting {level, doing, done, of}`, `cut {level, bytes: Uint8Array, kept, unkept?}` or `cut {level, why}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickScript`, `pickSound`, `cut` (a level), `stopCut`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -139,6 +139,16 @@ sequenceDiagram
 - Bytes come in parts of 64 KiB and are kept up to `max_kept_bytes` (32 MiB in the 512 MiB module). The ones used longest ago go first. A read that needs more than that says so.
 - Two reads run in a frame at most, so a list of thumbnails fills in while the page answers.
 - A read that nobody asks for during 30 frames gives its bytes up, and asks for them again when somebody does.
+
+## Buildings
+
+The Building tool makes buildings of the structures of the disc's levels ([the tool](../studio/building-tool.md#in-the-browser)). `cut` asks for those of one level:
+
+- `web/src/halo2/studio/buildings.ts` runs the cut in a worker of its own (`web/src/halo2/side.ts`), over the same `h2-web.wasm` (`crates/apps/h2-web/src/buildings.rs`, `level_read::chunks::cut`). The disc's worker answers Studio meanwhile, and the memory a cut takes is given back when it ends.
+- What is cut is kept in this browser alone, in the IndexedDB `h2studio-from-your-disc`, one record a level, marked "built from your disc". It is the game's own geometry: nothing sends it, and no download or saved copy of Studio's holds it. Dropping that database loses nothing but the time.
+- The record's key has the map's header, the recipes and the cutter (`level_read::chunks::cut_key`), so another disc's level is cut again.
+- `stopCut`, or another disc, ends the worker at once, and nothing is sent of that cut.
+- A level whose buildings take more than an eighth of the module's memory is refused (`cut_too_big`).
 
 ## How a sound plays
 
@@ -190,6 +200,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 | Water that is placed | `packages/scratch/water/<map>.water.yaml` |
 | Water that is drawn | `packages/scratch/sources/<map>/water.json`, and what the game reads of it, `packages/scratch/water/<map>-document.water.yaml` |
 | A sky of the level's own | `packages/scratch/sources/<map>/sky.json`, with the pictures it uses beside it |
+| A building, once it is saved | `packages/scratch/sources/<map>/<name>.building.yaml` |
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
 | The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
 
@@ -234,7 +245,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 |---|---|---|
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
 | Block-out, cinematics, creatures and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
-| A building in a level | it is made of pieces of every level on the disc | the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad, Geometry and Event |
+| Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | a texture is painted in the Picture editor's documents, and the panel is `h2studio`'s older one | Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
 | The clouds with depth, and a sky put in a map | the clouds are a tag that `h2studio` puts in the map, as the sky itself is | the Skybox has all else of a sky, the pieces of every level's sky on your disc among it, and keeps it for `h2studio` to build |

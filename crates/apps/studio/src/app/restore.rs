@@ -309,9 +309,9 @@ impl App {
         self.show_home();
     }
 
-    /// After [`Self::load_session_snapshot`], with the Start Page turned off
+    /// After [`Self::load_session_snapshot`], with Home turned off
     /// ([`super::frame::Frame::start_hidden`]): carry on with the last
-    /// session at once. The Start Page shows all the same after a run that
+    /// session at once. Home shows all the same after a run that
     /// did not end, and when the session does not check out. Whether it was
     /// opened.
     pub fn open_last_session(&mut self) -> bool {
@@ -480,7 +480,7 @@ impl App {
         }
         let held = self.frame.held_session.as_mut().expect("checked above");
         held.continuing = false;
-        held.failed = Some("The last session did not reopen. The log says why; choose Continue to try again or pick something else.".to_owned());
+        held.failed = Some("The last session did not reopen. The log says why; press Carry on to try again, or open something else.".to_owned());
         self.show_home();
         true
     }
@@ -946,7 +946,7 @@ mod tests {
         assert!(app.continue_check().is_none());
     }
 
-    /// The session a start with the Start Page turned off opens by itself.
+    /// The session a start with Home turned off opens by itself.
     #[test]
     fn with_the_start_page_off_the_last_session_opens_by_itself() {
         let data = tempfile::tempdir().unwrap();

@@ -46,6 +46,13 @@ use super::App;
 use super::side_reads::{Kind, Then, Want};
 use super::texture_editor::Clip;
 
+/// A picture that is painted at another size than the map has it.
+struct OwnSize {
+    canvas: bitmap_edit::Canvas,
+    /// It is not in a package as it is.
+    made: bool,
+}
+
 /// Why an export is refused inside a Git checkout.
 const GIT_REFUSAL: &str =
     "maps and renders from your disc stay out of repositories; pick a path outside it";
@@ -436,6 +443,8 @@ pub struct Textures {
     /// `bitmap.image.resize`), which the save writes whole. An undo step;
     /// [`BitmapAction::Revert`] drops it.
     pub reshape: HashMap<(TagId, usize), Reshape>,
+    /// The pictures the Picture page has at another size than the map's.
+    sized: HashMap<(TagId, usize), OwnSize>,
     reshape_rev: u64,
     /// The images whose size or format was asked about since the map was
     /// opened: one with nothing asked now is to be as it is stored.
@@ -473,6 +482,7 @@ impl Default for Textures {
             last: None,
             for_rev: None,
             reshape: HashMap::new(),
+            sized: HashMap::new(),
             asked: HashSet::new(),
             reshape_rev: 0,
             pushed: HashMap::new(),
@@ -490,7 +500,62 @@ impl Textures {
 
     /// Bitmap `o` differs from how it was read.
     pub fn edited(&self, o: &OpenBitmap) -> bool {
-        o.bitmap.is_edited() || o.grown() || self.reshape.keys().any(|(t, _)| *t == o.tag)
+        o.bitmap.is_edited() || o.grown() || self.reshaped(o.tag)
+    }
+
+    /// Whether a picture of bitmap `tag` is to be another size or format.
+    pub(crate) fn reshaped(&self, tag: TagId) -> bool {
+        let sized = self.sized.iter().any(|((t, _), s)| *t == tag && s.made);
+        sized || self.reshape.keys().any(|(t, _)| *t == tag)
+    }
+
+    /// The size and format image `image` of bitmap `tag` is written in, when
+    /// they are not the stored ones: what was asked for, else the size it is
+    /// painted at.
+    pub(crate) fn wanted(&self, tag: TagId, image: usize) -> Option<Reshape> {
+        let asked = self.reshape.get(&(tag, image)).copied();
+        let Some(sized) = self.sized.get(&(tag, image)) else {
+            return asked;
+        };
+        let src = self.open.get(&tag)?.images.get(image)?.source.as_ref()?;
+        let was = (u32::from(src.dimensions[0]), u32::from(src.dimensions[1]));
+        match asked {
+            Some(r) if (r.width, r.height) != was => Some(r),
+            _ => Some(Reshape {
+                width: sized.canvas.width(),
+                height: sized.canvas.height(),
+                format: asked.map_or(src.format, |r| r.format),
+            }),
+        }
+    }
+
+    /// Image `image` of bitmap `tag` as it is painted, when that is at another
+    /// size than the map's copy of it.
+    pub(super) fn at_its_size(&self, tag: TagId, image: usize) -> Option<&bitmap_edit::Canvas> {
+        self.sized.get(&(tag, image)).map(|s| &s.canvas)
+    }
+
+    /// Image `image` of bitmap `tag` is painted at another size than the
+    /// map's, as `canvas`; none says it is not. `made` when that is not saved
+    /// yet.
+    pub(super) fn size_is(&mut self, tag: TagId, image: usize, canvas: Option<bitmap_edit::Canvas>, made: bool) {
+        let was = self.sized.get(&(tag, image));
+        let made = made || was.is_some_and(|w| w.made);
+        let same = match (was, &canvas) {
+            (None, None) => true,
+            (Some(w), Some(c)) => {
+                w.made == made && (w.canvas.width(), w.canvas.height()) == (c.width(), c.height()) && w.canvas.changed_rect(c).is_empty()
+            }
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        match canvas {
+            Some(canvas) => self.sized.insert((tag, image), OwnSize { canvas, made }),
+            None => self.sized.remove(&(tag, image)),
+        };
+        self.reshape_rev += 1;
     }
 
     /// An edit counter for a bitmap: its pixels' revision and the shape
@@ -580,6 +645,7 @@ impl Textures {
         self.generation += 1;
         self.open.clear();
         self.reshape.clear();
+        self.sized.clear();
         self.asked.clear();
         self.pushed.clear();
         self.kept.clear();
@@ -911,9 +977,10 @@ impl App {
                 continue;
             }
             for info in &open.images {
-                let reshape = self.textures.reshape.get(&(tag, info.index)).copied();
+                let reshape = self.textures.wanted(tag, info.index);
+                let full = self.textures.at_its_size(tag, info.index);
                 let image_at = open.images_at + IMAGE_LEN as u32 * info.index as u32;
-                match plan_for(open, info, reshape, image_at, &mut files) {
+                match plan_for(open, info, full, reshape, image_at, &mut files) {
                     Ok(None) => {}
                     Ok(Some(plan)) => {
                         c.raw_patches.extend(plan.raw.into_iter().map(|w| RawPatch {
@@ -962,9 +1029,10 @@ impl App {
         let mut raw = Vec::new();
         let mut patches = Vec::new();
         for info in &open.images {
-            let reshape = self.textures.reshape.get(&(open.tag, info.index)).copied();
+            let reshape = self.textures.wanted(open.tag, info.index);
+            let full = self.textures.at_its_size(open.tag, info.index);
             let image_at = layout.images_at + IMAGE_LEN as u32 * info.index as u32;
-            let Some(plan) = plan_for(open, info, reshape, image_at, files)? else {
+            let Some(plan) = plan_for(open, info, full, reshape, image_at, files)? else {
                 continue;
             };
             patches.extend(plan.raw.into_iter().map(|w| RawPatch {
@@ -1025,7 +1093,7 @@ impl App {
             ));
         }
         let src = info.source.as_ref().ok_or("the image has no record")?;
-        let (data, depth) = plane_data(open, info, None)?;
+        let (data, depth) = plane_data(open, info, None, None)?;
         let refs: Vec<&[u8]> = data.iter().map(Vec::as_slice).collect();
         let planes = Planes {
             width: u32::from(src.dimensions[0]),
@@ -1057,7 +1125,7 @@ impl App {
         size: Option<(u32, u32)>,
     ) -> Result<PixelFormat, String> {
         self.ensure_bitmap(tag)?;
-        let asked = self.textures.reshape.get(&(tag, image)).copied();
+        let asked = self.textures.wanted(tag, image);
         let open = &self.textures.open[&tag];
         let info = open
             .images
@@ -1076,7 +1144,8 @@ impl App {
             height: h,
             format: current,
         };
-        let (data, depth) = plane_data(open, info, Some(to))?;
+        let full = self.textures.at_its_size(tag, image);
+        let (data, depth) = plane_data(open, info, full, Some(to))?;
         let refs: Vec<&[u8]> = data.iter().map(Vec::as_slice).collect();
         Ok(assets::write::suggest_format(
             &Planes {
@@ -1811,6 +1880,7 @@ impl App {
                 self.textures.generation += 1;
                 self.textures.open.insert(tag, original);
                 self.textures.reshape.retain(|(t, _), _| *t != tag);
+                self.textures.sized.retain(|(t, _), _| *t != tag);
                 let pushed = self.textures.pushed.remove(&tag).is_some();
                 self.textures.kept.remove(&tag);
                 let name = super::pixels::tag_text(&self.textures.open[&tag].name);
@@ -1994,10 +2064,12 @@ pub(crate) fn tight_changes(l: &bitmap_edit::Layer) -> Vec<Rect> {
 }
 
 /// An image's layers as RGBA planes in `(face, slice)` order, resampled to
-/// the new size when `reshape` has one, and the volume depth.
+/// the new size when `reshape` has one, and the volume depth. `full` is a
+/// flat image as it is painted, at a size of its own.
 fn plane_data(
     open: &OpenBitmap,
     info: &ImageInfo,
+    full: Option<&bitmap_edit::Canvas>,
     reshape: Option<Reshape>,
 ) -> Result<(Vec<Vec<u8>>, u32), String> {
     let src = info.source.as_ref().ok_or("the image has no record")?;
@@ -2013,9 +2085,11 @@ fn plane_data(
         1
     };
     let mut data = Vec::with_capacity(layers.len());
+    let full = full.filter(|_| reshape.is_some() && layers.len() == 1);
     for l in layers {
-        let (lw, lh) = (l.canvas.width(), l.canvas.height());
-        let rgba = l.canvas.to_rgba();
+        let canvas = full.unwrap_or(&l.canvas);
+        let (lw, lh) = (canvas.width(), canvas.height());
+        let rgba = canvas.to_rgba();
         data.push(match reshape {
             Some(r) if (r.width, r.height) != (lw, lh) => {
                 resample(&rgba, lw, lh, r.width, r.height).map_err(|e| e.to_string())?
@@ -2033,6 +2107,7 @@ fn plane_data(
 fn plan_for(
     open: &OpenBitmap,
     info: &ImageInfo,
+    full: Option<&bitmap_edit::Canvas>,
     reshape: Option<Reshape>,
     image_at: u32,
     files: &mut assets::ResourceFiles,
@@ -2057,7 +2132,7 @@ fn plan_for(
     if let Some(why) = info.locked.as_ref().or(info.error.as_ref()) {
         return Err(format!("image {}: not written: {why}", info.index));
     }
-    let (data, depth) = plane_data(open, info, reshape)?;
+    let (data, depth) = plane_data(open, info, full, reshape)?;
     let refs: Vec<&[u8]> = data.iter().map(Vec::as_slice).collect();
     let (width, height) = reshape.map_or(
         (u32::from(src.dimensions[0]), u32::from(src.dimensions[1])),

@@ -46,7 +46,7 @@ fn the_lenses_change_what_is_in_front_and_take_the_scripts_panes_away() {
     frames(&mut h, &mut app, 4);
     click(&mut h, &mut app, "tools-game-type>###game-type-lens-1");
     assert_eq!(lens(&app), Lens::Presets);
-    assert!(GameType::default().panes(&app).is_empty());
+    assert_eq!(GameType::default().panes(&app).iter().map(|p| p.id).collect::<Vec<_>>(), ["presets"]);
     assert!(h.scene.find("tools-game-type>##rules-new").is_err());
     click(&mut h, &mut app, "tools-game-type>###game-type-lens-0");
     assert_eq!(lens(&app), Lens::Rules);

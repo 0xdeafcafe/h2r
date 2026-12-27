@@ -18,6 +18,26 @@ fn open(name: &str) -> (Temp, App) {
     (t, app)
 }
 
+/// An invented level of one creature in the layout of a retail map, which a
+/// build over a play copy takes apart. The fixture's own is not that.
+fn retail_map() -> Vec<u8> {
+    use ::map::build::{Block, TagPayload, TagSet};
+    use ::map::{CacheType, FourCC};
+    let mut set = TagSet::new(CacheType::Multiplayer, "example", r"levels\test\example\example");
+    // The first string of a map is the empty one.
+    set.strings.push(Some(String::new()));
+    let mut add = |group: &[u8; 4], name: &str, size: usize| {
+        set.add_group(FourCC(*group), None, None);
+        set.add_tag(FourCC(*group), name, TagPayload::Built(Block::zeroed(size))).unwrap()
+    };
+    let globals = add(b"matg", r"globals\globals", 0x40);
+    let scenario = add(b"scnr", r"levels\test\example\example", 0x3e0);
+    add(b"crea", r"objects\test\kit", 0x180);
+    set.globals = globals;
+    set.scenario = scenario;
+    set.build().unwrap().0
+}
+
 fn ground(x: f32) -> Frame {
     Frame { origin: [x, 0.0, 0.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], size: [12.0, 10.0, 2.0] }
 }
@@ -148,7 +168,10 @@ fn a_creatures_document_that_does_not_open_is_left_alone() {
 
 #[test]
 fn a_play_copy_has_the_flocks() {
-    let (t, mut app) = open("creatures-play");
+    let t = Temp::with("creatures-play", &retail_map());
+    let mut app = t.open();
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.sync_tags();
     app.creatures_copied();
     assert!(!app.play_creatures_changed());
     put(&mut app, 0.0);

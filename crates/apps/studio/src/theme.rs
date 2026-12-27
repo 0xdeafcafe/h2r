@@ -40,7 +40,7 @@ pub const TITLE_SIZE: f32 = 15.0;
 pub const PANE_TITLE_SIZE: f32 = 12.0;
 /// Chip and badge text and key caps, Medium.
 pub const MICRO_SIZE: f32 = 11.0;
-/// The Start Page's name and the Agent's setup only: one per screen.
+/// Home's name and the Agent's setup only: one per screen.
 pub const HERO_SIZE: f32 = 30.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
@@ -87,7 +87,7 @@ pub struct Fonts {
     pub pane_title: FontId,
     /// Selawik at [`MICRO_SIZE`]: chip and badge text, key caps.
     pub micro: FontId,
-    /// Selawik Semilight at [`HERO_SIZE`]: the Start Page's name, the Agent's setup.
+    /// Selawik Semilight at [`HERO_SIZE`]: Home's name, the Agent's setup.
     pub hero: FontId,
     /// The Lucide icons on their own (Inter merged in after them), for
     /// glyphs at sizes other than 13 through `push_font_with_size`; its
@@ -2845,27 +2845,6 @@ pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, si
     clicked
 }
 
-/// An [`icon_button_sized`] whose glyph is three dots: the button that
-/// opens a row's menu of its other commands.
-pub fn more_button(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
-    let label = format!("{ELLIPSIS}##{id}");
-    let (clicked, hovered, held) = press_box(ui, &label, [size, size]);
-    let open = ui.is_popup_open(&format!("##{id}-menu"));
-    let colour = if open { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected: open, hovered, held });
-    let (cx, cy) = (x + size * 0.5, y + size * 0.5);
-    for dx in [-5.0, 0.0, 5.0] {
-        dl.add_circle([(cx + dx).round(), cy.round()], 1.6, ink(colour)).build();
-    }
-    nav_ring(ui);
-    if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
-    }
-    clicked
-}
-
 /// A rail: a column of icon tabs down an edge of the window, whichever
 /// side (the World's tools, the Pose page's tools). Its width.
 pub const RAIL_W: f32 = 40.0;
@@ -3389,26 +3368,6 @@ pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
     let text = shown(label);
     if text.is_empty() { 16.0 } else { 24.0 + ui.calc_text_size(text)[0] }
 }
-
-/// A [`checkbox`]'s 16 pt box at `at`, painted on `dl` for a box whose hit
-/// area is its caller's (a card's on box): `hover` and `held` from it.
-pub(crate) fn paint_tick(dl: &Paint, at: [f32; 2], on: bool, hovered: bool, held: bool) {
-    let [x, top] = at;
-    let h = if hovered { 1.0 } else { 0.0 };
-    let p = if held { 1.0 } else { 0.0 };
-    if on {
-        let fill = motion::blend(motion::blend(PRIMARY, PRIMARY_HOVER, h), PRIMARY_PRESS, p);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CONTROL_R).filled(true).build();
-        let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
-        dl.add_polyline(tick, ink(PRIMARY_INK)).thickness(1.75).build();
-    } else {
-        let fill = motion::blend(motion::blend(INPUT, WELL_HOVER, h), INPUT, p);
-        let border = motion::blend(BOX_HOVER, DIM, h);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CONTROL_R).filled(true).build();
-        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CONTROL_R).build();
-    }
-}
-
 
 /// Draw the focus stroke inside the hit area so it fits tight rows.
 pub(crate) fn focus_ring(ui: &Ui) {
@@ -5037,7 +4996,7 @@ pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     ui.text_colored(colour.unwrap_or(DIM), text);
 }
 
-/// A hero line: the Start Page's name and the Agent's setup only
+/// A hero line: Home's name and the Agent's setup only
 /// (one per screen).
 pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.hero);
@@ -6629,11 +6588,6 @@ mod visual_tool_tests {
     }
 
 }
-
-/// A gold skull's tier colour (Game setup's skull cards).
-pub const SKULL_GOLD: [f32; 4] = [0.93, 0.76, 0.32, 1.0];
-/// A silver skull's tier colour.
-pub const SKULL_SILVER: [f32; 4] = [0.78, 0.81, 0.86, 1.0];
 
 // The rule that a disabled control says why, held over the sources.
 #[cfg(test)]

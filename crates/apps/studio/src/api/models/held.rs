@@ -8,8 +8,8 @@ use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use scenario_edit::native_view::{invert, rest_nodes};
 use tags::object::Context;
 
-use super::{FIRST_PERSON_SIZE, WEAP_FIRST_PERSON, elements, fp_pose, player_hands, tag_data, tag_ref, weapon_entry};
-use crate::app::tag_browse::ShownMap;
+use super::{FIRST_PERSON_SIZE, WEAP_FIRST_PERSON, elements, fp_pose, player_count, player_hands, tag_data, tag_ref, weapon_entry};
+use crate::app::tag_browse::{AnyMap, ShownMap};
 
 /// The clips a weapon rests in, the first of them the graph has.
 const IDLE: [&str; 3] = ["first_person:idle", "first_person:idle:var0", "first_person:idle:var1"];
@@ -71,25 +71,41 @@ impl Held {
 pub(crate) fn read(map: ShownMap, weapon: &str) -> Result<Held, String> {
     let (mut map, mut files) = map.open()?;
     let ctx = Context::read(&mut map).map_err(|e| e.to_string())?;
+    read_as(&mut map, &mut files, &ctx, weapon, None)
+}
+
+/// The players that have a first-person model of the weapon whose tag data is
+/// `data`, the ones [`read`] looks at first before the rest.
+pub(super) fn players(ctx: &Context, data: &[u8]) -> Vec<usize> {
+    let entries = elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE);
+    let mut all = PLAYERS.to_vec();
+    all.extend((0..player_count(ctx)).filter(|p| !PLAYERS.contains(p)));
+    all.retain(|&p| entries.get(weapon_entry(p)).is_some_and(|e| tag_ref(e, 0).is_some()));
+    all
+}
+
+/// [`read`] of a map that is open, as `player` holds it.
+pub(super) fn read_as(map: &mut AnyMap, files: &mut ResourceFiles, ctx: &Context, weapon: &str, player: Option<usize>) -> Result<Held, String> {
     let same = |name: &str| name.eq_ignore_ascii_case(weapon);
     let found = ctx.catalog.tags.values().find(|t| t.group == FourCC(*b"weap") && t.name.as_deref().is_some_and(same));
     let called = weapon.rsplit('\\').next().unwrap_or(weapon);
     let id = found.ok_or_else(|| format!("This level has no {called}. Open one that has it to see it held"))?.id;
-    let data = tag_data(&ctx, id).ok_or("the weapon has no tag data")?;
-    let entries = elements(&ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE);
-    let player = PLAYERS.into_iter().find(|&p| entries.get(weapon_entry(p)).is_some_and(|e| tag_ref(e, 0).is_some()));
+    let data = tag_data(ctx, id).ok_or("the weapon has no tag data")?;
+    let entries = elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE);
+    let has = players(ctx, data);
+    let player = has.iter().copied().find(|p| player.is_none_or(|asked| asked == *p));
     let player = player.ok_or_else(|| format!("The {called} has no first-person model to show"))?;
     let entry = entries[weapon_entry(player)];
     let mode = tag_ref(entry, 0).ok_or("the weapon has no first-person model")?;
-    let gun = preview::render_model(&mut map, &mut files, mode)?;
-    let hands = player_hands(&ctx, player).ok_or_else(|| "This level has no first-person hands".to_owned());
-    let hands = hands.and_then(|id| preview::render_model(&mut map, &mut files, id).map_err(|e| format!("The hands do not read: {e}")));
+    let gun = preview::render_model(map, files, mode)?;
+    let hands = player_hands(ctx, player).ok_or_else(|| "This level has no first-person hands".to_owned());
+    let hands = hands.and_then(|id| preview::render_model(map, files, id).map_err(|e| format!("The hands do not read: {e}")));
 
     let still = |pieces: &[(Piece, Matrix)], files: &mut ResourceFiles| -> Result<Vec<Vec<Matrix>>, String> {
         let graph = tag_ref(entry, 8).ok_or("The weapon has no first-person animations")?;
         let mut why = String::new();
         for clip in IDLE {
-            match fp_pose::sample(&ctx, files, graph, clip, 0, pieces) {
+            match fp_pose::sample(ctx, files, graph, clip, 0, pieces) {
                 Ok(nodes) => return Ok(nodes),
                 Err(e) if why.is_empty() => why = e,
                 Err(_) => {}
@@ -104,7 +120,7 @@ pub(crate) fn read(map: ShownMap, weapon: &str) -> Result<Held, String> {
     match hands {
         Ok(hands) => {
             let pieces = [(gun, Matrix::IDENTITY), (hands, Matrix::IDENTITY)];
-            let posed = still(&pieces, &mut files);
+            let posed = still(&pieces, files);
             let [(gun, _), (hands, _)] = pieces;
             match posed.map(<[Vec<Matrix>; 2]>::try_from) {
                 Ok(Ok([g, h])) => Held::new((gun, g), Some((hands, h)), None),
@@ -115,7 +131,7 @@ pub(crate) fn read(map: ShownMap, weapon: &str) -> Result<Held, String> {
         }
         Err(why) => {
             let pieces = [(gun, Matrix::IDENTITY)];
-            let posed = still(&pieces, &mut files).ok().and_then(|mut n| n.pop());
+            let posed = still(&pieces, files).ok().and_then(|mut n| n.pop());
             let [(gun, _)] = pieces;
             let gun = match posed {
                 Some(nodes) => (gun, nodes),

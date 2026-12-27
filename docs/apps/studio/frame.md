@@ -1,10 +1,10 @@
 # The frame: Content, Chain, Bench
 
-The [Start Page](home.md#home) stays pinned first in the strip. Studio opens there on
+[Home](home.md#home) stays pinned first in the strip. Studio opens there on
 an ordinary launch. From it you can open a level, start a scenario,
 continue a session or open Devices, Packages, Game content or Games.
 
-**Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens it. **View > Start page** (Cmd+1) brings it forward while the map and its edits remain open.
+**Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens it. **View > Home** (Cmd+1) brings it forward while the map and its edits remain open.
 
 Four rows stand over every page and one under it (`ui/shell/`). Between them
 is the document in front, a [screen](screens.md) or an old page of
@@ -28,7 +28,7 @@ The words, one each across the window and the guide:
  | FILE EDIT VIEW LEVEL TAG GAME ANIMATE TOOLS WINDOW HELP                   |  menus
  | <- v ->  New v Open Save Save all | Undo Redo | > v || [] () # [Unsorted v] |  toolbar
  +------------+-------------------------------------------------+------------+
- | Level    v | Start| coagulation* | warthog.vehicle x       v | Properties |  documents
+ | Level    v | Home | coagulation* | warthog.vehicle x       v | Properties |  documents
  |            +=================================================+            |
  |            |                                                 |            |
  |  a pane    |               the document in front             |  a pane    |
@@ -50,8 +50,8 @@ The words, one each across the window and the guide:
 | Status | `ui/shell/foot.rs` | what the next press does, then the work running, the newest unseen error, the screen's own cells and the game ([The status bar](#the-status-bar)) |
 
 The **Window** menu ends with the panes of the page in front, ticked while
-they show. **View > Layout** has **Lock layout**, which keeps every pane where
-it is and as wide as it is, and **Reset layout**. Its other rows and
+they show. **View > Layout** has **Fold the panes away**, **Lock layout**, which
+keeps every pane where it is and as wide as it is, and **Reset layout**. Its other rows and
 **View > Panels** are for the side panel of a page with no screen yet
 ([The World's dock](#the-worlds-dock)).
 
@@ -168,8 +168,8 @@ catalogue ──► the window's menus, and the system's on macOS
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
 | File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Imports..., Save, Save all, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
-| View | Back, Forward, Start page (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
-| Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Skybox (⌥⌘K), Lightmaps (⌥⌘L), Change colours together (⌥⌘R), Level picture (⌥⌘I), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
+| View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Chat, Layout ▸ (Fold the panes away (F11), Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
+| Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Skybox (⌥⌘K), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
 | Tag | Library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, Physics, Profiler, VR) |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
@@ -187,7 +187,7 @@ before resolves to one place.
 
 ### Documents
 
-The tabs over the document (`ui/shell/doc_tabs.rs`) are Start, the open level,
+The tabs over the document (`ui/shell/doc_tabs.rs`) are Home, the open level,
 its Scripts and Cinematics once they have been opened, the link pages and the
 documents, in the order of [Pages and focus](#pages-and-focus). **World** is
 the level's tab and carries its name. The tabs are as wide as the document,
@@ -199,7 +199,7 @@ joins.
 | Icon and name | what the document is; tabs of one name are told apart by the nearest part of their key |
 | `*` | unsaved work |
 | Pin | turned on its side for the preview tab: a press keeps it ([Opening tags](#opening-tags)) |
-| Cross | closes the tab, asking about its edits. Start and the level have none |
+| Cross | closes the tab, asking about its edits. Home and the level have none |
 | Tooltip | where a tag's edits land (one map, or every map that uses it), and what is unsaved |
 | The arrow at the end | every open document, the hidden ones among them |
 
@@ -221,24 +221,24 @@ app state ──► App::front_page ──► App::page_body ──► ui/frame.
 
 | # | When | Page |
 |---|---|---|
-| 1 | the chain is on a link page's link | that link page, Start (`home`) among them |
+| 1 | the chain is on a link page's link | that link page, Home (`home`) among them |
 | 2 | a library tag is open with no tab and no level | Tag, a page of its own that shows only while in front |
 | 3 | the map's tab is in front, or none with a level open | World, or Scripts, Cinematics or Sky while the level's tools are in front on that tab |
 | 4 | another tab is in front | that document |
-| 5 | nothing else is open | Start |
+| 5 | nothing else is open | Home |
 
-The Start Page is a permanent link page (`LinkPage::Home`). **View > Start
-page** (Cmd+1) brings it forward.
+Home is a permanent link page (`LinkPage::Home`). **View > Home** (Cmd+1) brings
+it forward.
 The rows over the page and the foot stay in place. Opening a level, a
-package or a file brings it in front of the Start Page.
+package or a file brings it in front of Home.
 
 | Page | Key | Body it draws |
 |---|---|---|
-| Start | `home` | its own page (`page:home`, `ui::screens::start`): the last level and those before it, the ways in, and [what needs an answer](home.md#needs-attention) |
-| World | `world` | the dock. Pinned after Start while a level is open. The map's tab is this page |
+| Home | `home` | its own page (`page:home`, `ui::screens::home`): where you were, the ways in, and [what needs an answer](home.md#needs-attention) |
+| World | `world` | the dock. Pinned after Home while a level is open. The map's tab is this page |
 | Scripts, Cinematics, Sky | `scripts:<map>`, `cinematics:<map>`, `sky:<map>` (`scripts`, `cinematics`, `sky` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`, `ui::screens::skybox`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
-| Devices | `devices` | its own page (`page:devices`): device builds |
+| Devices | `devices` | its own screen (`page:devices`): [Devices](design/devices.md) |
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
@@ -260,14 +260,14 @@ tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 `shell.open` open, and the tools' `tool:<key>`. The inspector shows a game face
 (`game:face/...`) on the Bench of the page in front.
 
-Start is always in the strip. Each other link page joins the strip the
+Home is always in the strip. Each other link page joins the strip the
 first time its link comes to the front (`App::sync_pages`). Selecting
 its tab returns to the link it was left on.
 
 Middle-click or **Close page** removes an unpinned link page. When it
 was in front, Studio shows the front document, then the newest remaining
-link page, then Start (`App::close_link_page`). Closing the last tag or
-tool tab with no level open also returns to Start.
+link page, then Home (`App::close_link_page`). Closing the last tag or
+tool tab with no level open also returns to Home.
 
 Link pages draw outside the dock. The Inspect pages, Devices, Imports,
 Pose, Extract and the tool pages draw their own page. The others use
@@ -284,9 +284,9 @@ of each page; opening one that is open brings it forward.
 | Game > VR | `vr` | no headset: the VR page's own state |
 | Tag > UI screens | `ui` | no screen: the tab shows all of them ([design/ui-screens.md](design/ui-screens.md)) and stays until it is closed |
 | Tag > HUD | `hud` | no HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
-| Tools > Devices | `devices` | no device: the Devices panel says what is missing |
+| Tools > Devices | `devices` | no device: the page says what is missing |
 | File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
-| Animate > Pose | `pose` | with no map the page offers **Open the Start page**, with no character the list of them (`ui::screens::rig`) |
+| Animate > Pose | `pose` | with no map the page offers **Open Home**, with no character the list of them (`ui::screens::rig`) |
 | Tag > Extract | `extract` | no map in front: the list says there is nothing to extract |
 | Tag > Library | `tags` | shows the [Library](#the-library) beside the page in front and focuses its search. Indexing or empty, the Library says so |
 | Tag > Strings, Fonts; Animate > Captures | `strings`, `fonts`, `films` | their own empty states |
@@ -342,9 +342,9 @@ the tab in front, the map for World, Scripts, Cinematics and Sky. Strings
 saves the drafts of the map, language and package it lists
 (`Action::SaveStrings`; its **Save all** writes the rest), and Fonts
 saves the open font as its header's Save does (`Action::SaveFont`);
-Start and the other link pages have no Save, and the menu says so.
+Home and the other link pages have no Save, and the menu says so.
 With a font open, Undo and Redo on Fonts step the font alone
-(`EditOwner::Font`). Undo and Redo on Start or another link page take no
+(`EditOwner::Font`). Undo and Redo on Home or another link page take no
 step from the editor hidden behind it in place: the editor comes
 forward first, then the step runs (`App::edit_run`).
 
@@ -364,22 +364,22 @@ The tab store keeps the order tabs were last in front (`Tabs::history`):
 | Event | Front |
 |---|---|
 | A tab comes to the front | it is the most recently used; a tab opened twice is one tab, in the history once |
-| An action opens a tool's document | its tab comes to the front; Start gives way to it |
+| An action opens a tool's document | its tab comes to the front; Home gives way to it |
 | A level lands after another page came to the front | its tab opens behind that page (`Tabs::opening`, the page in front once its open started) |
-| The front tab closes | the most recently used tab left open, then World; with neither, Start |
+| The front tab closes | the most recently used tab left open, then World; with neither, Home |
 | A tab behind the front closes | the front stays |
-| A tab closes while Start is in front | Start stays |
-| Close Start | Start stays pinned first and the front page stays in place |
+| A tab closes while Home is in front | Home stays |
+| Close Home | Home stays pinned first and the front page stays in place |
 | The unsaved-changes prompt is cancelled | nothing changes, the history included |
 
-**Closing.** Start and World have no close button. Middle-click, the cross
+**Closing.** Home and World have no close button. Middle-click, the cross
 and **Close page** close the others (`ui/shell/doc_tabs.rs`).
 **File > Close scenario** closes the level after checking for unsaved
 edits. Agents close the scenario with `shell.close {doc: "map"}`.
 
 `shell.close {doc: "scripts"}`, `"cinematics"` and `"sky"` close those tabs of the open
 level. Closing `home` or `world` through `shell.close` is refused. A chain
-close that would drop Start is also refused (`chain.close`).
+close that would drop Home is also refused (`chain.close`).
 
 A setup tab asks first in the pending-edits
 list (Cancel, Discard, Save and close), named in it ("closing the Skulls tab"),
@@ -471,6 +471,7 @@ takes no room, and the document takes it.
 | Put it away | the pin, or **Hide**: every pane of its place goes to the window's edge, as words over bars |
 | Look at one put away | press its word: it slides out over the page. Escape, or a press elsewhere, sends it back. The pin keeps it open |
 | Close it | the cross. The **Window** menu brings it back where it was |
+| Fold every pane away | F11, or a double click on the document's tab: all of them go to the window's edge, on every page, and the arrangement is kept. The same again brings them back, and so does asking for any one of them |
 
 One part of the page has the keyboard (`ui/shell/focus.rs`). A pane that has
 it has a title of the accent, and every other title is grey; the front
@@ -482,6 +483,7 @@ that part as it was.
 | ⌥1 to ⌥4 | the first to the fourth place with a pane docked: left, right, below, foot |
 | ⌥0, Escape | the document |
 | ⌥F6, ⇧⌥F6 | the next part, or the one before |
+| ⌘; | the search of the pane at the left, or its rows when it has none (`field::seeking`) |
 
 The arrow keys are a pane's rows' as soon as it has the keyboard; in the
 World's document they stay the camera's.
@@ -580,7 +582,7 @@ stack use the full work area. A pane docked at the foot takes its height from th
 | an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI screens (`sync::brought_by`). Picking another screen gives the tab back to all of them (`App::leave_screen`) |
 | the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtest) | at Here, the scenario, or a placement in a level |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
-| Start in place of the Bench | nothing open |
+| Home in place of the Bench | nothing open |
 
 The [Library](#the-library) on **This level** lists the tags of the current map
 (`ui::frame::show_map_tags`). **Tag > Library** and Cmd+L show it while the page
@@ -607,11 +609,11 @@ The window keeps what a restart and the next start show in
 | Last good copy | Each write first copies the readable `session.json` it replaces to `session.last-good.json` |
 | Damaged file | A `session.json` that is not JSON is logged and the last good copy is read in its place |
 | Run marker | `running.marker` (the process id) is written when a window run starts (`App::begin_run`) and removed at its clean close (`App::end_run`). A marker left by a process that is gone means the run did not end; one whose process is alive belongs to another Studio and is left alone |
-| Ordinary start | The session is read and held, not applied: the Start Page shows over the default layout and no game starts. **Carry on** names what it reopens and checks it first (`App::continue_check`, `App::continue_session`); see [The Start Page](home.md#home). With the page turned off (`Frame::start_hidden`) a session that checks out opens at once (`App::open_last_session`) |
-| Safe start | After a run that did not end, the Start Page also warns that the run did not end and offers **Start safe** (keep the defaults, drop the held session). The dropped session is kept as `session.before-safe-start.json`: while no session is held, the page offers **The session before Start safe** with **Reopen** (hold it again for Continue; its file goes, `App::reopen_before_safe_start`) and **Forget**. **Continue** is the restore: it shows what it brings back and is checked like any Continue (`App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
+| Ordinary start | The session is read and held, not applied: Home shows over the default layout and no game starts. **Carry on** names what it reopens and checks it first (`App::continue_check`, `App::continue_session`); see [Home](home.md#home). With the page turned off (`Frame::start_hidden`) a session that checks out opens at once (`App::open_last_session`) |
+| Safe start | After a run that did not end, Home also warns that the run did not end and offers **Start safe** (keep the defaults, drop the held session). The dropped session is kept as `session.before-safe-start.json`: while no session is held, the page offers **The session before Start safe** with **Reopen** (hold it again for Continue; its file goes, `App::reopen_before_safe_start`) and **Forget**. **Continue** is the restore: it shows what it brings back and is checked like any Continue (`App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
 | While held | The session on disk is not rewritten while it is held and the user has opened nothing else, so quitting from the page keeps it. Saving is never off otherwise: once the user opens a level, a package, the repository or a document, that is the session saved, and a safe start with nothing held or one the user moved on from is withdrawn (`App::settle_continue`) |
 
-A start that names a document (`--map`, `--tool`, ...) opens in front of Start and
+A start that names a document (`--map`, `--tool`, ...) opens in front of Home and
 does not read the session; a `--restore` file (a restart) applies at once.
 
 ## Controls
@@ -694,7 +696,7 @@ Halo 2 tab only, no import cards or shared maps, the chosen level marked, and
 | Source card | a source detected in the disc folder that is **not imported** (or out of date) is one card, **Import** (**Update**), whose click starts the install job (`Action::InstallContent`, as the Games page's). A source Studio opens (a Halo 2 disc, a Halo 1 Xbox disc, a Custom Edition folder, the Map Pack, DLC maps) lists its levels as well. A source Studio cannot read lists its levels dimmed once installed (the card's tooltip says why), and one nothing imports (Halo 2 PC maps) is one dimmed card saying so. A **Halo 3** level opens from the imported store (`app::store_levels`: the Halo 2 map the game builds for it, read-only in the sense that Save writes a new package); one the store lacks reads `import to open` and its click imports the disc, then opens it; while that runs it is dimmed and reads `importing` ([Halo 3 in Studio](../../games/h3/import.md#in-studio)) |
 | Close level | closes the level and stands in Content |
 
-The sources are the disc folder's (`app::content_sources`, the Start Page's folder),
+The sources are the disc folder's (`app::content_sources`, Home's folder),
 named by each game's finder through the registry
 ([Level sources](../../dev/multi-game.md#level-sources)); a level's name
 comes from its game's cards once its source is the open one, else it
@@ -823,7 +825,7 @@ Studio saves the last tool for each level in the session
 
 The central document strip keeps the level available beside open tags.
 Scripts, Cinematics and Sky use the document area, each in a tab from the time you
-open it (**Level > Scripts**, **Level > Cinematics**, **Level > Skybox**). **World** returns to the level. **Devices** stays available on the Start Page and displays the active
+open it (**Level > Scripts**, **Level > Cinematics**, **Level > Skybox**). **World** returns to the level. **Devices** stays available on Home and displays the active
 build status while you work.
 
 Pick a tag in the [Library](#the-library) to preview it.

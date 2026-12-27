@@ -383,7 +383,7 @@ impl Headless {
         write_png(path, &out, x1 - x0, y1 - y0)
     }
 
-    fn frames(&mut self, app: &mut App, n: usize) -> Result<()> {
+    pub(crate) fn frames(&mut self, app: &mut App, n: usize) -> Result<()> {
         for _ in 0..n {
             self.frame(app, 1.0 / 60.0)?;
         }
@@ -682,6 +682,9 @@ mod tagdata_3;
 
 #[cfg(all(test, unix))]
 mod tagdata_4;
+
+#[cfg(all(test, unix))]
+mod wrap_disc;
 
 #[cfg(all(test, unix))]
 mod tag_bsp_shots;
@@ -1358,6 +1361,7 @@ mod tests {
             ("theme/", "the tokens"),
             ("ui/kit/tokens.rs", "the kit's tokens"),
             ("app/rig.rs", "a quaternion"),
+            ("app/training/watch.rs", "how fast a round is watched"),
             ("ui/screens/rig/bench.rs", "a quaternion"),
             ("viewport.rs", "the viewport overlay"),
             ("app/pose.rs", "a quaternion"),
@@ -2065,6 +2069,31 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert!(app.home_front());
         assert!(h.scene.find("win:###palette").is_err());
+    }
+
+    /// What was copied is searched for from the find box's menu: the first
+    /// line of it.
+    #[test]
+    fn the_find_box_pastes_and_searches() {
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        struct Copied;
+        impl dear_imgui_rs::ClipboardBackend for Copied {
+            fn get(&mut self) -> Option<String> {
+                Some(">shell.front\nand more".to_owned())
+            }
+            fn set(&mut self, _: &str) {}
+        }
+        h.ctx.set_clipboard_backend(Copied);
+        h.step(&mut app, &Step::Click("##title-row>###bar-studio".into(), Button::Right)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Click("###paste-search".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        // Return runs the first row of that search: the method's form.
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("arg-tab").expect("it searched for the first line");
     }
 
     #[test]
@@ -2825,6 +2854,57 @@ mod tests {
         (app, dir, world)
     }
 
+    /// The keys that work here and that are not on screen, with Option held
+    /// for longer than the labels take.
+    #[cfg(unix)]
+    fn keys_option_leaves_out(h: &mut Headless, app: &mut App) -> (crate::app::shortcuts::Context, Vec<String>) {
+        use crate::app::shortcuts;
+        use crate::ui::interact;
+        use dear_imgui_rs::Key;
+        h.hold(Key::ModAlt, true);
+        h.frames(app, 30).unwrap();
+        let (at, drawn) = (interact::context(), crate::ui::kit::keys::drawn());
+        h.hold(Key::ModAlt, false);
+        h.frames(app, 2).unwrap();
+        assert!(crate::ui::kit::keys::drawn().is_empty(), "letting go takes them away");
+        let rows = shortcuts::here(at, false, |_, _| true).into_iter().flat_map(|(_, rows)| rows);
+        (at, rows.map(|(keys, _)| crate::theme::key_glyphs(&keys)).filter(|k| !drawn.contains(k)).collect())
+    }
+
+    /// Option held shows every key that works where the keyboard is: on the
+    /// parts that have one, and the rest on the card
+    /// (docs/apps/studio/component-kit.md, "Hold ⌥ for shortcuts").
+    #[cfg(unix)]
+    #[test]
+    fn option_shows_every_key_that_works_here() {
+        use crate::app::shortcuts::Context;
+        let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Global, Vec::new()), "the start page");
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-option", None);
+        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Viewport, Vec::new()), "the World");
+    }
+
+    /// Cmd and ; types into the Level pane's search, from folded away too.
+    #[cfg(unix)]
+    #[test]
+    fn the_left_panes_search_has_a_key() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-seek", None);
+        h.step(&mut app, &Step::Key(Key::F11, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("##find-in-level").is_err(), "F11 folds it away");
+        h.hold(Key::ModCtrl, true);
+        h.step(&mut app, &Step::Key(Key::Semicolon, 1)).unwrap();
+        h.hold(Key::ModCtrl, false);
+        h.frames(&mut app, 6).unwrap();
+        h.step(&mut app, &Step::Type("crate".into())).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.filter, "crate");
+    }
+
     /// G, R and S take their tool over the game's picture, and an axis key
     /// then runs it from the keyboard (`viewport/modal.rs`): a click keeps
     /// a move, Esc takes a turn back.
@@ -3318,10 +3398,10 @@ mod tests {
             assert!(app.home_front());
             assert_eq!(app.frame.body_drawn, Some("page:home"));
             h.scene.find("##document-tabs>###page-home").unwrap();
-            h.scene.find("win:screen-start").unwrap();
+            h.scene.find("win:screen-home").unwrap();
             h.scene.find("###get-started-open").unwrap();
-            // The library does not stand beside the Start Page until it is asked for.
-            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-start-library")), "the library does not stand beside the Start Page");
+            // The library does not stand beside Home until it is asked for.
+            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-home-library")), "the library does not stand beside Home");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
             h.scene.find("###library-scope").unwrap();
@@ -3584,11 +3664,11 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
-        // Nothing is open, so the Start Page is in front, with the Library
+        // Nothing is open, so Home is in front, with the Library
         // beside it only while it is asked for.
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:pane-start-library").unwrap();
+        h.scene.find("win:pane-home-library").unwrap();
         assert_eq!(
             shown(&h),
             [
