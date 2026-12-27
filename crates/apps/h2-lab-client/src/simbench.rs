@@ -25,7 +25,7 @@ pub const SUMMARY_JSON: &str = "sim-summary.json";
 
 // ---- the command line ----
 
-pub(crate) static HELP_SIM: Help = Help {
+pub static HELP_SIM: Help = Help {
     name: "h2 lab sim",
     usage: &["h2 lab sim <FILE> [OPTIONS]"],
     summary: "Benchmark `h2 sim run` or `h2 sim batch` on the host's image, one run after another, or run an `h2 sim sweep`.",
@@ -402,6 +402,7 @@ pub fn bot_data(maps: &[String], root: &Path) -> Result<BTreeMap<String, String>
 /// root `shared` linked in (but its `bots/`), and the uploaded `bots/` files
 /// written. `h2 sim --data <dir>` then finds the driver's meshes, and
 /// everything else it needs, where it always looked.
+#[cfg(unix)]
 pub fn stage_data(dir: &Path, shared: &Path, data: &BTreeMap<String, String>) -> Result<()> {
     let _ = fs::remove_dir_all(dir);
     fs::create_dir_all(dir.join("bots"))?;
@@ -410,11 +411,8 @@ pub fn stage_data(dir: &Path, shared: &Path, data: &BTreeMap<String, String>) ->
             if e.file_name() == "bots" {
                 continue;
             }
-            #[cfg(unix)]
             std::os::unix::fs::symlink(e.path(), dir.join(e.file_name()))
                 .with_context(|| format!("linking {}", e.path().display()))?;
-            #[cfg(not(unix))]
-            bail!("a sim job's data needs a unix host");
         }
     }
     for (key, hex) in data {
@@ -527,7 +525,7 @@ pub fn collect_reports(step: &Path) -> (BTreeMap<String, Report>, Vec<String>) {
             } else if t.is_file() && e.file_name() == "report.json" {
                 let key = path
                     .strip_prefix(root)
-                    .map(|p| p.to_string_lossy().into_owned())
+                    .map(|p| p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
                     .unwrap_or_default();
                 match fs::read(&path)
                     .map_err(anyhow::Error::from)
@@ -1362,6 +1360,7 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_maps_meshes_and_grids_are_uploaded_and_staged_beside_the_hosts_data() {
         let d = scratch("stage");

@@ -512,7 +512,7 @@ pub fn check_film_name(s: &str) -> Result<()> {
 /// The input log's file name inside a recording.
 pub const INPUT_FILE: &str = "input.bin";
 
-pub(super) const CURRENT_JOB: &str = "current";
+pub const CURRENT_JOB: &str = "current";
 
 /// The one state `wait --until` waits for.
 pub const WAIT_RUNNING: &str = "running";
@@ -843,7 +843,7 @@ pub fn validate(r: &Request) -> Result<()> {
     }
 }
 
-pub(super) fn check_log_id(id: &str) -> Result<()> {
+pub fn check_log_id(id: &str) -> Result<()> {
     if id == CURRENT_JOB {
         return Ok(());
     }
@@ -1511,7 +1511,7 @@ pub fn pgo_from(env: &BTreeMap<String, String>) -> Result<Option<&str>> {
     env.get("H2_PGO").map_or(Ok(None), |v| pgo_name(v))
 }
 
-pub(super) fn check_job_id(id: &str) -> Result<()> {
+pub fn check_job_id(id: &str) -> Result<()> {
     check_name("id", id)?;
     ensure!(id.bytes().all(|b| b.is_ascii_digit()), "invalid job id");
     Ok(())
