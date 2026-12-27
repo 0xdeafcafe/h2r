@@ -73,9 +73,11 @@ impl SharedPane for Library {
         }
         #[cfg(feature = "native")]
         self.sides(cx);
-        // What the browser places comes with the World screen.
+        // The browser lists no pieces: Place has its new entries, and a tag
+        // here is dragged into the picture.
         #[cfg(not(feature = "native"))]
         {
+            cx.app.world.pieces_asked = false;
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::FIELD)]);
             scope(cx, cx.room[0] - 2.0 * space::ICON);

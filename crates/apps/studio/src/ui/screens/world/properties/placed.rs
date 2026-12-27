@@ -13,9 +13,13 @@ use scenario_edit::{BlockKind, Scenario, TagRef, Value};
 use super::{Steps, area, shown};
 use crate::app::props as said;
 use crate::app::{Action, App, Doc, tag_api};
+#[cfg(feature = "native")]
 use crate::play::Apply;
+#[cfg(feature = "native")]
 use crate::play::issues::Kind;
+#[cfg(feature = "native")]
 use crate::play::live_object;
+#[cfg(feature = "native")]
 use crate::play::pair::Request;
 use crate::theme;
 use crate::ui::inspector::{self, axis_component, degrees, merge_key};
@@ -141,6 +145,7 @@ struct Asked {
     /// A field, its new value and whose undo step it is part of.
     edits: Vec<(&'static str, FieldEdit, &'static str)>,
     actions: Vec<Action>,
+    #[cfg(feature = "native")]
     fix: Option<Apply>,
     say: Option<String>,
 }
@@ -320,10 +325,12 @@ impl Sheet<'_> {
         } else if let Some(value) = hit.copied.filter(|_| f.editable).and_then(|words| self.read(f, &words)) {
             self.set(f, value);
         }
+        #[cfg(feature = "native")]
         self.problems(f);
     }
 
     /// What the running game says is wrong with the field.
+    #[cfg(feature = "native")]
     fn problems(&mut self, f: &FieldDef) {
         let ui = self.ui;
         for &(k, i) in self.all {
@@ -650,10 +657,12 @@ impl Placed {
         if let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
             edited |= area::draw(cx, *index, &mut self.open[4]);
         }
+        #[cfg(feature = "native")]
         self.in_the_game(cx);
         if let Some(why) = asked.say {
             cx.app.info(why);
         }
+        #[cfg(feature = "native")]
         if let Some(fix) = asked.fix {
             cx.app.pairing.requests.push(Request::Apply(fix));
         }
@@ -713,6 +722,7 @@ impl Placed {
     }
 
     /// What it is doing in the running game.
+    #[cfg(feature = "native")]
     fn in_the_game(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(object) = live_object::selected(cx.app) else { return };

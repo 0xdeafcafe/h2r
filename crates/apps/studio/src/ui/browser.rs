@@ -18,8 +18,21 @@ use crate::viewport::{Gpu, ViewportView};
 
 pub mod kit;
 pub(crate) mod interact;
+/// What the inspectors' rows read and step a value by.
+pub mod inspector {
+    mod values;
+    pub(crate) use values::{area_merge_key, axis_component, merge_key};
+    pub use values::{degrees, is_flags};
+}
 pub mod library;
 pub mod map_list;
+/// How a level's rows are named, found and picked.
+pub mod outliner {
+    mod rows;
+    pub(in crate::ui) use rows::{instance_columns, matches};
+    pub(crate) use rows::placement_matches;
+    pub use rows::{Click, click, folds};
+}
 pub(crate) mod screens;
 pub(crate) mod shell;
 mod tag_explorer;
@@ -210,7 +223,7 @@ impl Studio {
                     }
                 }
                 Command::StepOut => {
-                    if app.world_tool() == WorldTool::Volume {
+                    if !app.world_tool().arranges() {
                         let _ = app.take_world_tool(WorldTool::Select);
                     } else {
                         actions.push(Action::Select(None));
@@ -221,10 +234,17 @@ impl Studio {
                 Command::FrameAll => actions.push(Action::FrameAll),
                 Command::Duplicate if app.session.selected().is_some() => actions.push(Action::Duplicate),
                 Command::Delete => actions.push(Action::Delete),
+                Command::SnapToGround => actions.push(snap_to_ground_action(app)),
                 _ => {}
             }
         }
     }
+}
+
+/// What End and the bar's Drop do: the native window's also rest a squad's
+/// place on the ground, which the browser does not have.
+pub(crate) fn snap_to_ground_action(_app: &App) -> Action {
+    Action::SnapToGround { align: None }
 }
 
 /// Back or forward along the chain: its links, else the tags walked.

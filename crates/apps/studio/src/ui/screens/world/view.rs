@@ -4,11 +4,13 @@
 use scenario_edit::BlockKind;
 use scenario_edit::layers::{LayerId, Layers, Preset};
 use scenario_edit::marker_view::game_markers::Style;
+#[cfg(feature = "native")]
 use scenario_edit::native_view::Lighting;
 
 use crate::app::Action;
 use crate::app::shortcuts::Command;
 use crate::camera;
+#[cfg(feature = "native")]
 use crate::play::engine;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -24,7 +26,10 @@ pub(in crate::ui::screens) const SHOW_W: f32 = 68.0;
 const MODE_W: f32 = 72.0;
 
 /// How wide [`light`] is.
+#[cfg(feature = "native")]
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL + bar::NEXT + MODE_W;
+#[cfg(not(feature = "native"))]
+pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL;
 /// How wide it all is.
 pub(super) const WIDTH: f32 = VIEW_W + bar::NEXT + SHOW_W + bar::GAP + LIGHT_W;
 
@@ -62,6 +67,7 @@ pub(in crate::ui::screens) fn show(cx: &mut Cx<'_, '_>) {
 }
 
 /// The lamp, and which light.
+#[cfg(feature = "native")]
 pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let lit = cx.app.lighting == Lighting::Game;
@@ -78,6 +84,13 @@ pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
     if let Some(n) = Combo::new("world-lighting", tip, words[on], MODE_W).bar().off(off).choose(ui, &words, on) {
         cx.app.pairing.engine.choose_lighting(modes[n]);
     }
+}
+
+/// The browser's lamp: its picture has no light to turn off.
+#[cfg(not(feature = "native"))]
+pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
+    let off = "Not in the browser: the page is not sent the level's light";
+    Tool::new("world-light", Icon::Light, "Light", "The game's light, or the level's plain colours").off(Some(off)).show(cx.ui);
 }
 
 fn view_rows(cx: &mut Cx<'_, '_>) {
@@ -187,16 +200,20 @@ fn show_rows(cx: &mut Cx<'_, '_>) {
         if MenuRow::new("show-areas", "Areas as in the game").does(does).check(in_game).show(ui) {
             layers.area_style = if in_game { Style::Simple } else { Style::InGame };
         }
-        let app = &mut *cx.app;
-        if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan.draft_of(m)).is_some() {
-            let show = &mut app.plan.show;
-            if MenuRow::new("show-plan", "Plan").does("The marks a block-out may be made from").check(*show).show(ui) {
-                *show = !*show;
+        // A plan and a block-out are the native build's.
+        #[cfg(feature = "native")]
+        {
+            let app = &mut *cx.app;
+            if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan.draft_of(m)).is_some() {
+                let show = &mut app.plan.show;
+                if MenuRow::new("show-plan", "Plan").does("The marks a block-out may be made from").check(*show).show(ui) {
+                    *show = !*show;
+                }
             }
-        }
-        let guides = &mut app.blockout.show_gauges;
-        if MenuRow::new("show-guides", "Size guides").does("A player and a vehicle beside a block-out, for its size").check(*guides).show(ui) {
-            *guides = !*guides;
+            let guides = &mut app.blockout.show_gauges;
+            if MenuRow::new("show-guides", "Size guides").does("A player and a vehicle beside a block-out, for its size").check(*guides).show(ui) {
+                *guides = !*guides;
+            }
         }
     });
     if layers != cx.app.layers {

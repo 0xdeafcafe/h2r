@@ -126,7 +126,7 @@ File > Save patched copy (Ctrl or Cmd S) sends the changes to the disc worker, w
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
-| The level | the picture, the gizmo, picking, the camera, undo, duplicate, delete, volumes ([viewport-desk.md](viewport-desk.md#the-shell)) |
+| The level | the native World screen: picking, Move, Rotate, Size, Place and Volume, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
 
@@ -155,6 +155,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 |---|---|---|
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
 | Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
+| Water, sky, ground, paint, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place and Volume |
 | Pictures and sounds of a tag | the page is not sent the raw data they are made of ([viewport-desk.md](viewport-desk.md#what-the-page-is-sent)) | the form, the bytes and what uses the tag |
 | HUD editor | its picture needs the game's textures, which the page is not sent; `hud-edit` itself builds for wasm32 | the HUD's tags |
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and the open map's file has only the bytes the tag and scenario documents read ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags |

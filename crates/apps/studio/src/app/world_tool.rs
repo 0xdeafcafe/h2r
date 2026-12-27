@@ -280,13 +280,18 @@ impl App {
     }
 
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
-        (!tool.arranges() && tool != WorldTool::Volume).then(|| "This tool is not in the browser yet".into())
+        match tool {
+            tool if tool.arranges() => None,
+            WorldTool::Place | WorldTool::Volume => (!self.session.is_open()).then(|| "Open a level first".into()),
+            _ => Some("This tool is not in the browser yet".into()),
+        }
     }
 
     pub fn take_world_tool(&mut self, tool: WorldTool) -> Result<(), String> {
         if let Some(why) = self.world_tool_off(tool) {
             return Err(why);
         }
+        self.world.pieces_asked |= tool == WorldTool::Place && self.world.hand != tool;
         self.world.hand = tool;
         Ok(())
     }

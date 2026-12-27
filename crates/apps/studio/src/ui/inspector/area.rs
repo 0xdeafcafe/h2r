@@ -17,18 +17,13 @@ use scenario_edit::marker_view::game_markers::{Area, Shape};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 
-/// The merge key of area edits to flag `index`: a drag is one undo step.
-pub(crate) fn merge_key(index: usize) -> u64 {
-    0xa7ea_0000_0000 | index as u64
-}
-
 /// Stores `next` for flag `index` when it validates, else says why not.
 fn store(app: &mut App, index: usize, next: Result<Area, String>, merge: bool) {
     match next {
         Ok(area) => app.dispatch(Action::SetArea {
             index,
             area: Some(area),
-            merge: merge.then(|| merge_key(index)),
+            merge: merge.then(|| super::area_merge_key(index)),
         }),
         Err(why) => app.error(why),
     }

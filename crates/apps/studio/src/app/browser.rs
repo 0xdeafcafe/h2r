@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use scenario_edit::layers::Layers;
 use scenario_edit::marker_view::game_markers::Area;
 use scenario_edit::nav_view::NavPick;
-use scenario_edit::session::{SlideOffsets, SlideOpts};
-use scenario_edit::volumes::Frame;
-use scenario_edit::{BlockKind, LabelKind, Session, geometry};
+use scenario_edit::session::{FieldEdit, SlideOffsets, SlideOpts};
+use scenario_edit::volumes::{BspSwitch, Frame, VolumeKind};
+use scenario_edit::{BlockKind, LabelKind, Session, Value, geometry};
 
 use crate::viewport::StageAction;
 use crate::viewport::desk::{Desk, DeskMut};
@@ -46,12 +46,14 @@ pub mod level_values {
 }
 pub mod live;
 pub mod log;
+mod map_facts;
 pub mod map_tags;
 mod map_undo;
 pub mod mesh_tool;
 pub mod navigation;
 pub mod package_journal;
 pub mod panes;
+pub mod props;
 pub mod shared_refs;
 pub mod shortcuts;
 pub mod string_ids;
@@ -69,6 +71,7 @@ pub mod tags_side {
     mod folder;
     pub use folder::{SideView, TagsSide};
 }
+pub(crate) mod word_match;
 pub mod world_tool;
 
 /// Which of the open map's documents an edit is of.
@@ -106,6 +109,7 @@ pub mod map_pack {
 }
 
 use log::{Log, LogLine};
+pub use map_facts::MapFacts;
 pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
 pub(crate) use navigation::SelectionRevision;
 pub use shell::Doc;
@@ -118,6 +122,7 @@ pub enum Action {
     Redo,
     Select(Option<(BlockKind, usize)>),
     ToggleSelect((BlockKind, usize)),
+    SelectMany(Vec<(BlockKind, usize)>),
     SelectVolume(Option<usize>),
     SelectSurface(Option<usize>),
     SelectNav(Option<NavPick>),
@@ -131,12 +136,27 @@ pub enum Action {
     EndGesture,
     SetArea { index: usize, area: Option<Area>, merge: Option<u64> },
     SealEdit,
+    SetField { block: BlockKind, index: usize, field: String, value: Value, merge: Option<u64> },
+    EditSelection { field: String, edit: FieldEdit, merge: u64 },
+    ConvertHill(usize),
+    SnapToGround { align: Option<bool> },
+    FacePoint(Option<[f32; 3]>),
     AddVolume { frame: Option<Frame>, kill: bool },
+    SetVolumeFrame { index: usize, frame: Frame, merge: Option<u64> },
+    RemoveVolume(VolumeKind, usize),
+    LinkBsp(BspSwitch),
+    /// Let a full list of the level grow.
+    SetAllowGrowth(bool),
+    /// A new entry where the camera looks.
+    Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
     PlaceLabelAt { kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16 },
     Delete,
     Duplicate,
+    DeleteEntry(BlockKind, usize),
+    DuplicateEntry(BlockKind, usize),
     SetFlySpeed(f32),
+    SetCameraFov(f32),
     SetLayers(Layers),
     Tag(TagAction),
     Structure(tag_structure::Command),
@@ -198,6 +218,9 @@ pub struct App {
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
     log: Log,
     fly_speed: f32,
+    camera_fov: f32,
+    /// What the Level pane finds rows by.
+    pub filter: String,
     /// The open map's tags and their edits.
     pub tags: TagDoc,
     /// Each tag tab's view: its search, its open lists, its scroll.
@@ -233,6 +256,8 @@ impl App {
             highlighted: BTreeSet::new(),
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
+            camera_fov: crate::camera::DEFAULT_FOV,
+            filter: String::new(),
             tags: TagDoc::new(tags::registry::Registry::builtin()),
             tag_views: Default::default(),
             tag_fields: Default::default(),
@@ -315,6 +340,23 @@ impl App {
         }
     }
 
+    /// The camera's lens: horizontal degrees across 4:3.
+    pub fn camera_fov(&self) -> f32 {
+        self.camera_fov
+    }
+
+    pub(crate) fn set_camera_fov(&mut self, fov: f32) {
+        if fov.is_finite() {
+            self.camera_fov = fov.clamp(crate::camera::MIN_FOV, crate::camera::MAX_FOV);
+            self.apply_camera_lens();
+        }
+    }
+
+    /// Puts the lens on the camera, once a frame: a framing keeps it.
+    pub(crate) fn apply_camera_lens(&mut self) {
+        crate::camera::apply_lens(self.session.camera_mut(), self.camera_fov);
+    }
+
     /// Runs one command. A failure is the log's.
     pub fn dispatch(&mut self, action: Action) {
         match action {
@@ -330,6 +372,7 @@ impl App {
             }
             Action::Select(entry) => self.pick_entry(entry),
             Action::ToggleSelect(entry) => self.toggle_entry(entry),
+            Action::SelectMany(all) => self.session.select_many(all),
             Action::SelectVolume(index) => self.pick_volume(index),
             Action::SelectSurface(index) => self.pick_surface(index),
             Action::SelectNav(pick) => self.pick_nav(pick),
@@ -345,12 +388,45 @@ impl App {
             Action::EndGesture => self.session.end_gesture(),
             Action::SetArea { index, area, merge } => self.set_area(index, area, merge),
             Action::SealEdit => self.session.seal(),
+            Action::SetField { block, index, field, value, merge } => self.set_field(block, index, &field, value, merge),
+            Action::EditSelection { field, edit, merge } => {
+                if let Err(e) = self.session.edit_selection(&field, edit, merge) {
+                    self.error(e.to_string());
+                }
+            }
+            Action::ConvertHill(index) => self.convert_hill(index),
+            Action::SnapToGround { align } => self.snap_to_ground(align),
+            Action::FacePoint(point) => self.face_point(point),
             Action::AddVolume { frame, kill } => self.add_volume(frame, kill),
+            Action::SetVolumeFrame { index, frame, merge } => {
+                let r = self.session.edit_volume_frame(index, &frame, merge);
+                self.ok_or_log(r);
+            }
+            Action::RemoveVolume(kind, i) => self.remove_volume(kind, i),
+            Action::LinkBsp(link) => {
+                let r = self.session.link_bsp(link);
+                if self.ok_or_log(r).is_some() {
+                    self.info(format!("Linked BSP {} to {}", link.from, link.to));
+                }
+            }
+            Action::SetAllowGrowth(allow) => {
+                self.session.set_allow_growth(allow);
+                self.tags.allow_growth = allow;
+            }
+            Action::Add(kind) => {
+                let r = self.session.add_entry(kind, None);
+                if let Some(n) = self.ok_or_log(r) {
+                    self.info(format!("added {kind:?} {n}"));
+                }
+            }
+            Action::DeleteEntry(kind, i) => self.delete_entry(kind, i),
+            Action::DuplicateEntry(kind, i) => self.duplicate_entry(kind, i),
             Action::PlaceAt(kind, like, at) => self.place_at(kind, like, at),
             Action::PlaceLabelAt { kind, at, facing, team, phase } => self.place_label_at(kind, at, facing, team, phase),
             Action::Delete => self.delete_picked(),
             Action::Duplicate => self.duplicate_picked(),
             Action::SetFlySpeed(speed) => self.set_fly_speed(speed),
+            Action::SetCameraFov(fov) => self.set_camera_fov(fov),
             Action::SetLayers(layers) => self.layers = layers,
             Action::Tag(action) => self.run_map_tag(action),
             Action::Structure(command) => self.run_structure(command),
@@ -419,7 +495,7 @@ impl App {
     }
 
     pub(crate) fn desk(&self) -> Desk<'_> {
-        Desk { session: &self.session, highlighted: &self.highlighted, layers: &self.layers, tool_options: &self.tool_options }
+        Desk { session: &self.session, highlighted: &self.highlighted, layers: &self.layers, tool_options: &self.tool_options, filter: &self.filter }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
@@ -428,6 +504,7 @@ impl App {
             session: &mut self.session,
             highlighted: &self.highlighted,
             layers: &self.layers,
+            filter: &self.filter,
             tool_options: &mut self.tool_options,
             log: &mut self.log,
         }

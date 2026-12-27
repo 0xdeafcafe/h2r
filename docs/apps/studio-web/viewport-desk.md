@@ -103,7 +103,9 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | `browser_world`, which stands in: the picture, the viewport, five tools of the strip (Select, Move, Rotate, Scale, Volume) with their keys, undo, redo, go to, duplicate, delete. `App::world_tool_off` refuses the rest. The native World screen takes its place once it builds here |
+| World | the native one, with the tools of `world::hand::all` that need only the level: Select, Move, Rotate, Size, Place and Volume. `App::world_tool_off` refuses the rest. `World::picture` draws the page's own picture ("The picture") |
+| the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
+| Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `browser_start` |
 | Tag | the native one: the form, Bytes, Changes, History and Links. A part that needs a picture, a sound, the running game or a package says "Not in the browser" where it would show |
 | the Library pane | the native one, over the open map's tags and the changed ones |
@@ -115,7 +117,11 @@ What each waits for:
 | the shell's rows | the title, the menus and the account (`ui/shell/chrome.rs`) read the native `App`'s catalogue, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s. The document tabs, the toolbar's row, the docks and the foot are the native files |
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
-| World | the screen itself (`ui/screens/world`): its `Hand` tools name the native `App`'s water, palettes and level tabs, and each pane needs its document (the outliner and Properties read `TagDoc`, the Library reads files and packages) |
+| World: water, sky, light, ground, paint, building, geometry, squads, events, Path | each tool's document is the native `App`'s, with files beside the map |
+| World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
+| World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
+| World: Light, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
+| Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
 | the squads tool | `App::frame_selection` (`app/editing.rs`) frames the squad in hand in the native build alone: `encounter_in_hand` and `run_encounter` are the native `App`'s. They edit the scenario, which the browser has, so they belong in both |
 | a tag's picture and sound | the page is not sent the raw data they are made of ("What the page is sent") |
 
@@ -284,7 +290,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 
 ## The picture
 
-`viewport/edit_picture.rs` (`EditPicture`) is the browser's. It keeps a `scenario_edit::render::Viewport` and a `LevelPicture` for the open level, draws them once a frame into one texture and answers its id; `BrowserWorld` puts it on screen as the item the viewport reads. It uploads again when the session's `markers_rev` or `placement_rev`, or the layers, change.
+`viewport/edit_picture.rs` (`EditPicture`) is the browser's. It keeps a `scenario_edit::render::Viewport` and a `LevelPicture` for the open level, draws them once a frame into one texture and answers its id; `World::picture` (`ui/screens/world/mod.rs`) puts it on screen as the item the viewport reads. It uploads again when the session's `markers_rev` or `placement_rev`, or the layers, change.
 
 | Part | Drawn |
 |---|---|
@@ -342,7 +348,7 @@ Callers that hold only `&App` pass the piece a function reads.
 | Need | Where | Change |
 |---|---|---|
 | the gizmo (built) | `viewport.rs`, `lighting`, `camera_keys`, `gizmo_look` | `dear-imguizmo` with its `wasm` feature under Studio's `web`; the provider's build (dear-imgui-rs 0.23.0, `xtask`) compiles ImGuizmo in and exports it |
-| `ui::controls::{begin_popup_below, open_popup_from, popup_anchor, fit_text, card_keep_out, record_overlay, CHEVRON}`, `ui::interact::{viewport, drop_target}`, `ui::outliner::placement_matches` | several | built under both features by the component kit's lane |
+| `ui::controls::{begin_popup_below, open_popup_from, popup_anchor, fit_text, card_keep_out, record_overlay, CHEVRON}`, `ui::interact::{viewport, drop_target}`, `ui::outliner::placement_matches` (`ui/outliner/rows.rs`) | several | built under both features |
 | the clock (built) | `viewport.rs`, `daylight`, `app/environment.rs`, `app/sky_pick.rs` | `timeline::host_clock::Instant`, which `play::presence` takes too (`placements.show`, `gizmo.show`) |
 | the level's load | `level` (`Loading::start`) | `background::spawn_load` |
 | the features (built) | `Cargo.toml`, `lib.rs` | `scenario-edit` with `native-preview`, `level-picture`, `gfx`, `editor-core` and `geometry-edit` for both; `viewport`, `camera`, `perf` and `theme` under `any(native, web)`, `app` and `ui` from the browser's files. A test of the web build alone leaves them out: their tests draw through the native headless frame |

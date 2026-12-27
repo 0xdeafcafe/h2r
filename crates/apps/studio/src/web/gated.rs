@@ -39,6 +39,11 @@ pub const GATED: &[Gated] = &[
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
+        name: "Water, sky, ground, paint, building and geometry in a level",
+        why: "each works on the level's art or on files beside the map",
+        instead: "the World's Select, Move, Rotate, Size, Place and Volume",
+    },
+    Gated {
         name: "HUD editor",
         why: "it draws the HUD with the game's textures, which the page does not read",
         instead: "the HUD's tags open from the Library",

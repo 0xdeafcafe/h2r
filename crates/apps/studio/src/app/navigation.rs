@@ -190,6 +190,16 @@ impl NavHistory {
 }
 
 impl App {
+    /// The open map's tag named `name`, of `group` when given.
+    pub(crate) fn tag_named(&mut self, name: &str, group: Option<[u8; 4]>) -> Option<TagId> {
+        self.sync_tags();
+        self.tags
+            .tags()
+            .iter()
+            .find(|t| t.name.eq_ignore_ascii_case(name) && group.is_none_or(|g| t.group.0 == g))
+            .map(|t| t.id)
+    }
+
     /// Changes to any source of the inspector's selection, without cloning its history.
     pub(crate) fn selection_revision(&self) -> SelectionRevision {
         SelectionRevision {
