@@ -55,6 +55,20 @@ fn a_sculpted_level_written_whole_gives_the_discs_corners_planes_and_faces() {
     // The room over the floor is as it was, so its ceiling is there.
     assert!(h.vertices.count >= 4 && h.planes.count >= 5 && h.faces.count >= 1, "{h}");
     assert!(h.bytes() <= h.given && h.is_the_discs(), "{h}");
+    // The disc's map has them where it is said to.
+    let part = |map: &[u8], from: u64, n: u64| map[from as usize..(from + n) as usize].to_vec();
+    assert!(h.known.len() >= h.vertices.count, "{} known", h.known.len());
+    for k in &h.known {
+        let n = k.at.end - k.at.start;
+        assert_eq!(part(&edited, k.at.start, n), part(&base, k.from, n), "{k:?}");
+    }
+    // A patch that copies them gives none of them.
+    let mut left = given(&base, &edited);
+    for k in &h.known {
+        left = left.into_iter().flat_map(|r| [r.start..r.end.min(k.at.start), r.start.max(k.at.end)..r.end]).filter(|r| r.start < r.end).collect();
+    }
+    let short = measured(&base, &edited, &left);
+    assert!(short.known.is_empty() && short.bytes() < h.bytes() && short.vertices.count == 0, "{h}; {short}");
     // One that copies all of it holds none.
     assert_eq!(measured(&base, &edited, &[]), Held::default());
 
