@@ -167,6 +167,8 @@ pub struct OpenBitmap {
     /// The tag's sequences as stored, so an edit to one (its label, range
     /// or sprites) is known by comparison.
     pub stored_sequences: Vec<Sequence>,
+    /// What the tag says it is used for (`bitmap_preview::USAGES`).
+    pub usage: Option<u16>,
 }
 
 /// Bitmap `tag` of `source`, named `name`, every image decoded. Touches no
@@ -190,6 +192,7 @@ pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String) -> Resu
         Parts::split(&bytes, address)
     })()
     .map_err(|why| format!("{name} cannot be laid out again: {why}"));
+    let usage = map.read_tag_bytes(tag).ok().and_then(|b| Some(u16::from_le_bytes([*b.get(4)?, *b.get(5)?])));
     let mut bitmap = Bitmap::new();
     let mut images = Vec::new();
     for (i, img) in b.images.iter().enumerate() {
@@ -254,6 +257,7 @@ pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String) -> Resu
         parts,
         new_sequences: Vec::new(),
         stored_sequences,
+        usage,
     })
 }
 
@@ -345,12 +349,20 @@ enum EditKind {
     Pixels(TagId),
     /// A change to the bitmap's shape.
     Shape(TagId, Shape),
+    /// An edit of the layers of one of its pictures, in that document's own
+    /// history ([`super::pixels`]). `painted` when it changed the bitmap's
+    /// pixels too: then it is a step of the bitmap's history as well.
+    Picture {
+        tag: TagId,
+        at: LayerId,
+        painted: bool,
+    },
 }
 
 impl Step {
     fn tag(&self) -> TagId {
         match &self.kind {
-            EditKind::Pixels(t) | EditKind::Shape(t, _) => *t,
+            EditKind::Pixels(t) | EditKind::Shape(t, _) | EditKind::Picture { tag: t, .. } => *t,
         }
     }
 }
@@ -453,6 +465,9 @@ pub struct Textures {
     /// ([`Textures::stamp`]): the tool is unsaved while the bitmap differs
     /// from it, or the map holds changes it has not written.
     pushed: HashMap<TagId, (u64, u64)>,
+    /// What each bitmap was when a package was last given all of it
+    /// ([`App::save_pictures`]).
+    pub(super) kept: HashMap<TagId, (u64, u64)>,
 }
 
 impl Default for Textures {
@@ -492,6 +507,7 @@ impl Default for Textures {
             reshape: HashMap::new(),
             reshape_rev: 0,
             pushed: HashMap::new(),
+            kept: HashMap::new(),
         }
     }
 }
@@ -512,6 +528,14 @@ impl Textures {
     /// changes' (reshapes, images and sequences added).
     pub(crate) fn stamp(&self, o: &OpenBitmap) -> (u64, u64) {
         (o.bitmap.rev(), self.reshape_rev)
+    }
+
+    /// The edited bitmaps no package was given as they are.
+    pub(super) fn not_kept(&self) -> Vec<TagId> {
+        let open = self.open.values().filter(|o| self.edited(o) && self.kept.get(&o.tag) != Some(&self.stamp(o)));
+        let mut tags: Vec<TagId> = open.map(|o| o.tag).collect();
+        tags.sort_by_key(|t| t.0);
+        tags
     }
 
     /// The tool has edits the map's save has not been handed, or the map
@@ -535,7 +559,8 @@ impl Textures {
     pub fn last_step(&self) -> Option<TagId> {
         match &self.history.last()?.kind {
             EditKind::Pixels(t) => Some(*t),
-            EditKind::Shape(..) => None,
+            EditKind::Picture { tag, painted: true, .. } => Some(*tag),
+            EditKind::Shape(..) | EditKind::Picture { .. } => None,
         }
     }
 
@@ -587,6 +612,7 @@ impl Textures {
         self.open.clear();
         self.reshape.clear();
         self.pushed.clear();
+        self.kept.clear();
         self.selected = None;
         self.image = 0;
         self.face = 0;
@@ -1129,6 +1155,25 @@ impl App {
             self.textures.redo.clear();
         }
         self.textures.last = Some((tag, applied));
+    }
+
+    /// Puts `steps` edits of the layers of picture `at` of bitmap `tag` into
+    /// the undo list. `applied` is what they changed of the bitmap's own
+    /// pixels; without a step it is an edit of those alone.
+    pub(super) fn note_picture(&mut self, tag: TagId, at: LayerId, steps: u64, applied: Option<Applied>) {
+        let applied = applied.filter(|a| !a.dirty.is_empty());
+        for left in (0..steps).rev() {
+            let kind = EditKind::Picture { tag, at, painted: left == 0 && applied.is_some() };
+            self.textures.history.push(Step { serial: self.tags.next_step(), kind });
+        }
+        if steps > 0 {
+            self.textures.redo.clear();
+        }
+        match applied {
+            Some(a) if steps == 0 => self.note_edit(tag, a),
+            Some(a) => self.textures.last = Some((tag, a)),
+            None => {}
+        }
     }
 
     /// What an applied op leaves beside its pixels: the colour it painted
@@ -1799,6 +1844,9 @@ impl App {
                 self.textures.open.insert(tag, original);
                 self.textures.reshape.retain(|(t, _), _| *t != tag);
                 let pushed = self.textures.pushed.remove(&tag).is_some();
+                self.textures.kept.remove(&tag);
+                let name = super::pixels::tag_text(&self.textures.open[&tag].name);
+                self.pixels.forget(&name);
                 if self.textures.last.as_ref().is_some_and(|(last, _)| *last == tag) {
                     self.textures.last = None;
                 }
@@ -1912,6 +1960,18 @@ impl App {
                     serial: step.serial,
                     kind: EditKind::Shape(tag, other),
                 }
+            }
+            EditKind::Picture { at, painted, .. } => {
+                let bitmap = self.textures.open.get_mut(&tag).filter(|_| painted).map(|o| &mut o.bitmap);
+                let applied = bitmap.and_then(|b| if undo { b.undo() } else { b.redo() });
+                if painted && applied.is_none() {
+                    return false;
+                }
+                if let Some(applied) = applied {
+                    self.textures.last = Some((tag, applied));
+                }
+                self.picture_step(tag, at, undo);
+                Step { serial: step.serial, kind: EditKind::Picture { tag, at, painted } }
             }
             EditKind::Pixels(_) => {
                 let applied = self.textures.open.get_mut(&tag).and_then(|o| {

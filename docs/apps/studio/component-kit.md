@@ -324,6 +324,8 @@ says what may be dropped. It never draws its own.
 | `66508c` | The face |
 | `4d5f87` | A part of a model |
 
+A clip with no length is a moment, and its name is beside it. A track's
+curves have one colour, or one each: X, Y and Z of a turn or a place.
 Keys are gold diamonds, a picked one white. The playhead is one white line
 through every track. Picked clips have a white edge.
 

@@ -554,6 +554,7 @@ pub mod method {
     // The Pixels bench's paint document over a bitmap tag (api/pixels.rs).
     pub const PIXELS_IMPORT: &str = "pixels.import";
     pub const PIXELS_STROKE: &str = "pixels.stroke";
+    pub const PIXELS_LAYER: &str = "pixels.layer";
     pub const PIXELS_MIPS: &str = "pixels.mips";
     pub const PIXELS_SAVE: &str = "pixels.save";
     // The Pixels bench's 3D preview: the bitmap on an object that uses

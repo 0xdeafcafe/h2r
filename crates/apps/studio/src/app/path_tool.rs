@@ -501,12 +501,15 @@ impl App {
 
     /// What of the open map only a save of the whole map keeps: the
     /// scenario's own ([`scenario_edit::Session::edits_beyond_lines`]) and
-    /// its paths' recipes, less what the level document holds
-    /// ([`super::level_file`]).
+    /// its paths' recipes, less what the level document
+    /// ([`super::level_file`]) and the package's pictures
+    /// ([`Self::save_pictures`]) hold.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let mut beyond = self.session.edits_beyond_lines();
         if self.level_goes_to_package() {
-            beyond.retain(|kind| !matches!(*kind, "placements" | "plants"));
+            // A package was given the pictures as they are.
+            let pictures = self.textures.not_kept().is_empty();
+            beyond.retain(|kind| !matches!(*kind, "placements" | "plants") && !(pictures && *kind == "bitmaps"));
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
         }

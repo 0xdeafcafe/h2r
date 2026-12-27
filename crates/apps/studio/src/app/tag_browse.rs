@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 use editor_core::MapSource;
 use editor_core::tag_bundle;
+use game_render::native_objects_glue::host::{MapReader, NativeMap};
 use map::{Map, ResourceFile, TagId};
 use serde_json::{Value, json};
 
@@ -196,9 +197,15 @@ type Reader = (Box<dyn ReadSeek>, Option<(u64, u64)>, String);
 
 /// The map `reader` opens with `patches` laid over it, by address.
 fn open_edited(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, Vec<u8>)>) -> Result<AnyMap, String> {
+    let (r, region, name) = edited_reader(reader, patches)?;
+    open_reader(r, region, &name)
+}
+
+/// The reader [`open_edited`] opens the map from.
+fn edited_reader(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, Vec<u8>)>) -> Result<Reader, String> {
     let (r, region, name) = reader()?;
     if patches.is_empty() {
-        return open_reader(r, region, &name);
+        return Ok((r, region, name));
     }
     let plain = open_reader(r, region, &name)?;
     let base = region.map_or(0, |(at, _)| at);
@@ -211,7 +218,7 @@ fn open_edited(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, V
         runs.push((base + at, bytes));
     }
     let (r, region, name) = reader()?;
-    open_reader(Box::new(Patched::new(r, runs)), region, &name)
+    Ok((Box::new(Patched::new(r, runs)), region, name))
 }
 
 enum At {
@@ -228,17 +235,32 @@ pub(crate) struct ShownMap {
 impl ShownMap {
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
+        let ((r, region, name), files) = self.reader()?;
+        Ok((open_reader(r, region, &name)?, files))
+    }
+
+    /// The same, for the game's own loader.
+    pub(crate) fn open_native(self) -> Result<(NativeMap, assets::ResourceFiles), String> {
+        let ((r, region, name), files) = self.reader()?;
+        let r: Box<dyn MapReader> = Box::new(r);
+        let map = match region {
+            None => Map::from_reader(r),
+            Some((base, len)) => Map::from_region(r, base, len),
+        };
+        Ok((map.map_err(|e| format!("{name}: {e}"))?, files))
+    }
+
+    fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
         match self.at {
             At::File { path, region, files } => {
                 let reader = || Ok((file_reader(&path)?, region, path.display().to_string()));
-                Ok((open_edited(reader, self.patches)?, files))
+                Ok((edited_reader(reader, self.patches)?, files))
             }
             At::Open(source) => {
-                let reader = || session_reader(&source);
-                let map = open_edited(reader, self.patches)?;
+                let reader = edited_reader(|| session_reader(&source), self.patches)?;
                 let mut files = assets::ResourceFiles::new();
                 scenario_edit::scene::set_resource_files(&mut files, &source).map_err(|e| e.to_string())?;
-                Ok((map, files))
+                Ok((reader, files))
             }
         }
     }
@@ -595,8 +617,7 @@ impl App {
 
     /// Map `map` of the source opened for the game's loader (read on a
     /// worker thread), as the Tags tool's browse opens the shown map.
-    pub(crate) fn source_native_map(&self, map: &str) -> Result<game_render::native_objects_glue::host::NativeMap, String> {
-        use game_render::native_objects_glue::host::MapReader;
+    pub(crate) fn source_native_map(&self, map: &str) -> Result<NativeMap, String> {
         let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
         let (path, region) = src.location(map).map_err(|e| format!("{e:#}"))?;
         let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;

@@ -178,6 +178,7 @@ pub mod films;
 pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
+pub(crate) mod object_picture;
 pub(crate) mod art_reads;
 pub mod material;
 pub mod shader_edit;
@@ -3186,6 +3187,15 @@ impl App {
                 Err(e) => missed.push(format!("the level geometry ({e})")),
             }
             self.push_geometry_changes();
+        }
+        if self.edits.uses_target() {
+            let (kept, not) = self.save_pictures(id);
+            match kept.as_slice() {
+                [] => {}
+                [one] => held.push(format!("the picture {one}")),
+                many => held.push(format!("{} pictures", many.len())),
+            }
+            missed.extend(not);
         }
         // What the level places of other maps goes in before the level,
         // which names it.

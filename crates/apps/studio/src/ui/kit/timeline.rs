@@ -52,7 +52,7 @@ pub(crate) enum Clock {
     Millis,
 }
 
-/// A bar.
+/// A bar. One that ends where it starts is a moment: its name is beside it.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Clip<'a> {
     /// Its number, unlike any other bar's of the timeline.
@@ -99,6 +99,10 @@ pub(crate) struct Track<'a> {
     /// Its curve as times and heights, 0 to 1. With two, the space between
     /// them is filled.
     pub lines: Vec<Vec<[f32; 2]>>,
+    /// The colour of each of `lines`, for curves that are not one value's
+    /// least and most: the space between them is not filled. Empty: all of
+    /// them have the one colour.
+    pub inks: &'a [[f32; 4]],
     /// The numbers at the top and the foot of its curve.
     pub ends: Option<[&'a str; 2]>,
     /// The loudness of its sound over the time of its first bar, 0 to 1.
@@ -1145,6 +1149,11 @@ impl Timeline<'_> {
         for c in &track.clips {
             let on = clips.iter().find(|(id, _)| *id == c.id).map(|(_, on)| on);
             self.paint_clip(ui, dl, c, row, across, on, track, span, faint);
+            if c.to <= c.from {
+                let (_, end) = clip_at(c, row, across);
+                let room = beside(track, c, across, b[0]) - end[0] - space::ICON;
+                text(ui, dl, end[0] + space::ICON, row.top, row.high, room, theme::faded(t::TEXT, faint), c.name);
+            }
         }
         self.paint_lines(dl, track, row, across, faint);
         for k in &track.keys {
@@ -1234,8 +1243,10 @@ impl Timeline<'_> {
                 x += 1.0;
             }
         }
-        let left = a[0].max(ui.window_pos()[0]);
-        text(ui, dl, left + space::ICON, a[1], b[1] - a[1], b[0] - left - 2.0 * space::ICON, theme::faded(t::ON_SELECTED, faint), c.name);
+        if c.to > c.from {
+            let left = a[0].max(ui.window_pos()[0]);
+            text(ui, dl, left + space::ICON, a[1], b[1] - a[1], b[0] - left - 2.0 * space::ICON, theme::faded(t::ON_SELECTED, faint), c.name);
+        }
         if picked {
             dl.add_rect(a, b, theme::ink(t::ON_SELECTED)).thickness(1.5).build();
         }
@@ -1247,13 +1258,14 @@ impl Timeline<'_> {
     /// A track's curve, or its two with the space between them.
     fn paint_lines(&self, dl: &Paint, track: &Track<'_>, row: &Row, across: &Across, faint: f32) {
         let place = |p: &[f32; 2]| [across.x(p[0]), height_of(p[1], row)];
-        if let [a, b, ..] = &track.lines[..] {
+        if let ([a, b, ..], true) = (&track.lines[..], track.inks.is_empty()) {
             for (p, q) in a.windows(2).zip(b.windows(2)) {
                 dl.add_poly(&[place(&p[0]), place(&p[1]), place(&q[1]), place(&q[0])], theme::ink(theme::faded(t::LINK, 0.18 * faint)));
             }
         }
-        for l in &track.lines {
-            dl.add_polyline(l.iter().map(place).collect(), theme::ink(theme::faded(t::LINK, faint))).thickness(1.5).build();
+        for (n, l) in track.lines.iter().enumerate() {
+            let ink = track.inks.get(n).copied().unwrap_or(t::LINK);
+            dl.add_polyline(l.iter().map(place).collect(), theme::ink(theme::faded(ink, faint))).thickness(1.5).build();
         }
     }
 }
@@ -1298,6 +1310,13 @@ fn clip_at(c: &Clip<'_>, row: &Row, across: &Across) -> ([f32; 2], [f32; 2]) {
     ([x, row.top + 2.0], [across.x(c.to).max(x + LEAST), row.top + row.high - 2.0])
 }
 
+/// How far across the name of the moment `c` goes: to the next bar of its
+/// track, or to `end`.
+fn beside(track: &Track<'_>, c: &Clip<'_>, across: &Across, end: f32) -> f32 {
+    let next = track.clips.iter().filter(|o| o.id != c.id && o.from >= c.from).map(|o| across.x(o.from));
+    next.fold(end, f32::min)
+}
+
 fn height_of(value: f32, row: &Row) -> f32 {
     row.top + 4.0 + (1.0 - value.clamp(0.0, 1.0)) * (row.high - 8.0)
 }
@@ -1334,6 +1353,16 @@ mod tests {
         // A 60th of a second across 800 points.
         assert_eq!(steps(Clock::Millis, 48_000.0).0, 0.002);
         assert_eq!([(0.012, 0.002), (0.0125, 0.000_5), (0.000_25, 0.000_05)].map(|(at, step)| said(Clock::Millis, at, step)), ["12 ms", "12.5 ms", "0.25 ms"]);
+    }
+
+    /// A moment's name goes up to the next bar, whichever order the bars
+    /// are in, and to the end of the row after the last.
+    #[test]
+    fn a_moments_name_stops_at_the_next_bar() {
+        let track = Track { id: 1, clips: vec![clip(1, 1.5, 1.5), clip(2, 0.5, 0.5), clip(3, 0.0, 0.2)], ..Track::default() };
+        let across = Across { x: 100.0, from: 0.0, per: 200.0 };
+        let to = |n: usize| beside(&track, &track.clips[n], &across, 640.0);
+        assert_eq!([to(1), to(0), to(2)], [400.0, 640.0, 200.0]);
     }
 
     #[test]
