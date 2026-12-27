@@ -1,7 +1,7 @@
 # Mist: fog as a volume the light falls into
 
-Status: Partial. The frame graph draws a level's mist when one is put in force (`mist::set`); nothing puts one, so no game shows it.
-Code: `crates/engine/native-render/src/mist.rs` (`Level`, `Volume`, `Mists::apply`), `mist.wgsl` (`cs_shade`, `cs_light`, `cs_gather`, `fs_mist`), `frame_graph.rs` (`Walk::mist`).
+Status: Partial. The frame graph draws the mist of a map made here from its fog document. Not seen in a running game.
+Code: `crates/engine/native-render/src/mist.rs` (`Level`, `Volume`, `Mists::apply`), `mist.wgsl` (`cs_shade`, `cs_light`, `cs_gather`, `fs_mist`), `frame_graph.rs` (`Walk::mist`); `crates/engine/level-light/src/level_mist.rs` (`LevelMists`); `crates/extensions/game-render/src/level_mist.rs`.
 Switch: none.
 
 Under Evolve a level's mist is a volume in front of the camera, lit by the
@@ -25,6 +25,23 @@ and none of this, whatever is in force (`mist::drawn_with`).
 | Colour | the clouds' exposure (`EXPOSURE`), over the scene's display values, so cloud, haze and mist store one light alike |
 | Place in the frame | after the clouds and before the view's transparents, one set of cells for each game view |
 
+## From the fog document
+
+```text
+ fog.toml ─► content Volumes::at(hour) ─► LevelMists::at ─► mist::set ─► the frame graph   (the game)
+                                                        └─► Mists::apply                   (an editor's view)
+```
+
+| Part | How |
+|---|---|
+| When | the document is read once a map load (`level_mist::ensure`); its mists are put in force again when the clock's hour or the level's light set changes (`level_mist::frame`). With no clock it is noon |
+| Lamps | the level's baked lights (`ClusterSet::lights`), which shine all round |
+| The plane of the same mist | a build writes the whole level's mist as a plane of fog too (`fog_doc::MIST_TAG`). The planar layer draws nothing while the volume stands in for it (`stands_in`), and draws as ever under Retail. A map made here has no other plane |
+| A plan | keeps its memory while the document's is the same, so it goes to the GPU once |
+
+Not read by the game: a disc map's own fog document in a package of the
+content set, and the lights the game moves or switches.
+
 ## Rules and limits
 
 - At most 33 mists: the whole level's and 32 placed. The 16 lamps that matter
@@ -34,9 +51,6 @@ and none of this, whatever is in force (`mist::drawn_with`).
 - Glass and particles draw after the mist and are not dimmed by it.
 - Mist past the volume's reach is not drawn.
 - Lamps have no shadows in the mist.
-- The game's plane of fog that a build writes from the same document
-  (`fog_doc::MIST_TAG`) is left out where this draws, or the mist is there
-  twice.
 - The air by distance is the sky tag's two ramps and is not lit here.
 
 ## Related
