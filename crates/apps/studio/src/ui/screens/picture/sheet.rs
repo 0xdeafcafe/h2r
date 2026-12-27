@@ -12,8 +12,10 @@ use dear_imgui_rs::{Key, Ui};
 
 use super::hand::{Hand, Hold, On, Seen, Source};
 use super::inter::Inter;
+use super::laid::Laid;
 use super::see::{See, Shown};
 use crate::app::App;
+use crate::app::texture_editor::Clip;
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::easel::{Easel, EaselHit, Lies, Mark, View};
@@ -74,6 +76,9 @@ pub(super) struct Sheet {
     size: [u32; 2],
     lies: Lies,
     drag: Drag,
+    /// What was put on whole and is not put down yet, with the tool that was
+    /// in hand.
+    laid: Option<(Laid, Hold)>,
     /// Where the last stroke ended.
     last: Option<[f32; 2]>,
     /// The selection its edges were found for.
@@ -216,7 +221,7 @@ fn edges(m: &Mask) -> Vec<[[f32; 2]; 2]> {
 }
 
 /// Where layer `id` has anything on it.
-fn covered(d: &Document, id: NodeId) -> Rect {
+pub(super) fn covered(d: &Document, id: NodeId) -> Rect {
     let clear = Canvas::new(d.width(), d.height(), [0; 4]);
     match (d.node(id).and_then(|n| n.canvas()), clear) {
         (Some(c), Ok(clear)) => c.changed_rect(&clear),
@@ -227,7 +232,58 @@ fn covered(d: &Document, id: NodeId) -> Rect {
 impl Sheet {
     /// A stroke is under way, or something is dragged.
     pub(super) fn busy(&self) -> bool {
-        self.drag != Drag::None
+        self.drag != Drag::None || self.laid.as_ref().is_some_and(|(l, _)| l.is_held())
+    }
+
+    /// Something is on the picture that is not put down yet.
+    pub(super) fn laying(&self) -> bool {
+        self.laid.is_some()
+    }
+
+    /// Puts `clip` on, with its corners to drag.
+    pub(super) fn lay(&mut self, app: &mut App, hand: &Hand, name: &str, clip: &Clip, corners: Option<[[f32; 2]; 4]>, run: &mut Run) -> Result<(), String> {
+        self.put_down(run);
+        self.laid = Some((Laid::new(app, name, clip, corners, run)?, hand.hold));
+        Ok(())
+    }
+
+    /// Leaves what was put on as it is.
+    fn put_down(&mut self, run: &mut Run) {
+        if self.laid.take().is_some() {
+            run.dragged(true);
+        }
+    }
+
+    /// The keys of what is put on: whether they were its.
+    pub(super) fn laid_keys(&mut self, ui: &Ui, app: &mut App, run: &mut Run) -> bool {
+        let on = |keys: &[Key]| keys.iter().any(|k| ui.is_key_pressed_with_repeat(*k, false));
+        if self.laid.is_none() {
+            return false;
+        }
+        if on(&[Key::Enter, Key::KeypadEnter]) {
+            self.put_down(run);
+            return true;
+        }
+        if !on(&[Key::Escape, Key::Delete, Key::Backspace]) {
+            return false;
+        }
+        if let Some((laid, _)) = self.laid.take()
+            && let Err(why) = laid.off(app, run)
+        {
+            app.info(why);
+        }
+        true
+    }
+
+    /// What is put on follows the tool's options, and is down when another
+    /// tool is in hand or its layer has gone.
+    fn follow_laid(&mut self, app: &mut App, hand: &Hand, run: &mut Run) {
+        let Some((laid, with)) = &mut self.laid else { return };
+        if *with != hand.hold || !laid.there(app) {
+            self.put_down(run);
+        } else if let Err(why) = laid.follow(app, hand, run) {
+            app.info(why);
+        }
     }
 
     /// Another picture is in front.
@@ -235,7 +291,7 @@ impl Sheet {
         if mem::take(&mut self.drag) == Drag::Stroke {
             let _ = app.picture_end();
         }
-        (self.last, self.over) = (None, None);
+        (self.last, self.over, self.laid) = (None, None, None);
         self.view = View::default();
     }
 
@@ -246,6 +302,7 @@ impl Sheet {
     /// Draws it over the page, and works on it with the tool in hand.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, hand: &mut Hand, how: &How<'_>, run: &mut Run) -> EaselHit {
         let ui = cx.ui;
+        self.follow_laid(cx.app, hand, run);
         let picture = self.shown.picture(cx.gpu, cx.app, how.see, how.copy);
         if let Some((_, size)) = picture {
             self.size = size;
@@ -263,6 +320,8 @@ impl Sheet {
         };
         let (drag, edges, tag) = (&self.drag, if how.copy == 0 { &self.edges[..] } else { &[] }, (cx.app.pixels.tag.as_deref(), cx.app.pixels.at));
         let straight = ui.io().key_shift();
+        let laid = self.laid.as_ref().map(|(l, _)| l);
+        let sides = laid.map(Laid::sides).unwrap_or_default();
         let marks = |hit: &EaselHit| {
             let mut marks = Vec::new();
             if !edges.is_empty() {
@@ -271,7 +330,10 @@ impl Sheet {
             if !rough.is_empty() {
                 marks.push(Mark::Dashes(&rough));
             }
-            if !hit.moving && how.off.is_none() && (hit.touch.hovered || hit.touch.held) {
+            if let Some(laid) = laid {
+                marks.push(Mark::Dashes(&sides));
+                marks.extend(laid.corners.iter().enumerate().map(|(n, at)| Mark::Corner { at: *at, held: laid.held_corner() == Some(n) }));
+            } else if !hit.moving && how.off.is_none() && (hit.touch.hovered || hit.touch.held) {
                 drag_marks(drag, hand, straight, hit, &mut marks);
                 tool_marks(hand, tag, hit, &mut marks);
             }
@@ -348,7 +410,15 @@ impl Sheet {
             _ => Combine::Replace,
         };
         self.drag = Drag::None;
+        if let Some((laid, _)) = &mut self.laid {
+            let lies = self.lies;
+            if !laid.press(at, |corner, p| lies.on_corner(corner, p)) {
+                self.put_down(run);
+            }
+            return Ok(());
+        }
         match hand.hold {
+            Hold::Decal => self.laid = Some((Laid::mark(app, hand, at, run)?, hand.hold)),
             Hold::Copy if alt => {
                 let tag = app.pixels.tag.clone().unwrap_or_default();
                 hand.from = Some(Source { tag, image: app.pixels.at, at, off: None });
@@ -376,6 +446,10 @@ impl Sheet {
 
     fn go(&mut self, ui: &Ui, app: &mut App, hand: &mut Hand, how: &How<'_>, run: &mut Run, at: [f32; 2]) -> Result<(), String> {
         let shift = ui.io().key_shift();
+        if let Some((laid, _)) = &mut self.laid {
+            laid.go(app, at, shift, run);
+            return Ok(());
+        }
         match &mut self.drag {
             Drag::Stroke => {
                 self.last = Some(at);
@@ -410,6 +484,9 @@ impl Sheet {
 
     fn let_go(&mut self, ui: &Ui, app: &mut App, hand: &mut Hand, how: &How<'_>, run: &mut Run, at: [f32; 2]) -> Result<(), String> {
         let shift = ui.io().key_shift();
+        if let Some((laid, _)) = &mut self.laid {
+            laid.let_go();
+        }
         let still = |from: [f32; 2]| (at[0] - from[0]).hypot(at[1] - from[1]) * self.lies.zoom < STILL;
         match mem::take(&mut self.drag) {
             Drag::None | Drag::Pick => {}

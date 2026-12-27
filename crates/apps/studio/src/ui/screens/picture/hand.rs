@@ -8,6 +8,7 @@ use bitmap_edit::{
     Across, Align, BlendMode, Channels, Content, CopyFrom, Document, Ink, LayerId, Node, NodeId, Paint, PaintBrush, Pressure, Target, Text, Tip,
 };
 
+use super::laid::Decal;
 use crate::ui::kit::icon::Icon;
 
 /// The narrowest and the widest brush, in pixels.
@@ -68,7 +69,7 @@ pub(super) const FACES: [&[Face]; 3] = [
         face(Hold::Smooth, "picture-smooth", Icon::Smooth, "Smooth", "R", "Softens what it goes over", "Drag to soften. [ and ] change the size."),
     ],
     &[
-        face(Hold::Decal, "picture-decal", Icon::Decal, "Decal", "D", "Puts a mark on: a number, a stripe, an emblem", "Choose a mark, then drag its corners to bend it to the panel. Return puts it down."),
+        face(Hold::Decal, "picture-decal", Icon::Decal, "Decal", "D", "Puts a mark on: a number, a stripe, an emblem", "Press where the mark goes, then drag its corners to bend it to the panel."),
         face(Hold::Text, "picture-text", Icon::Text, "Text", "T", "Writes on the picture", "Press where the words start. A drag moves them."),
         face(Hold::Line, "picture-line", Icon::Path, "Line", "P", "Paints a straight line", "Drag a straight line. Shift keeps it level, upright or half way between."),
     ],
@@ -234,6 +235,10 @@ pub(super) struct Hand {
     pub unlike: f32,
     pub joined: bool,
     pub from: Option<Source>,
+    /// The mark the Decal tool puts on, and what it says when it is a
+    /// number.
+    pub decal: Decal,
+    pub number: String,
     /// What the text tool writes, and how high, in pixels.
     pub words: String,
     pub letters: f32,
@@ -254,6 +259,8 @@ impl Default for Hand {
             unlike: 0.1,
             joined: true,
             from: None,
+            decal: Decal::default(),
+            number: "7".to_owned(),
             words: "Text".to_owned(),
             letters: 32.0,
         }

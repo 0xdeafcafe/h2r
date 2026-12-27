@@ -193,6 +193,12 @@ pub struct Pixels {
     pub size: [i32; 2],
     /// What the last action said.
     pub status: String,
+    /// Files dropped on the picture in front, for its page to put on.
+    pub dropped: Vec<PathBuf>,
+    /// Whether a picture is in front in this frame, and was in the last.
+    takes: [bool; 2],
+    /// The system pasteboard's count after the last copy made here.
+    pub(super) pasteboard: Option<isize>,
     /// The points of the drag in progress, in pixels; the stroke is made
     /// when the button is released.
     pub drag: Vec<[f32; 2]>,
@@ -225,6 +231,9 @@ impl Default for Pixels {
             path: String::new(),
             size: [0, 0],
             status: String::new(),
+            dropped: Vec::new(),
+            takes: [false; 2],
+            pasteboard: None,
             drag: Vec::new(),
             shown: None,
         }
@@ -232,6 +241,21 @@ impl Default for Pixels {
 }
 
 impl Pixels {
+    /// A frame begins: the page that drew a picture in the last one is what a
+    /// dropped file goes to.
+    pub fn begin_frame(&mut self) {
+        self.takes = [false, self.takes[0]];
+    }
+
+    /// The page in front has a picture that files can go on.
+    pub fn take_files(&mut self) {
+        self.takes[0] = true;
+    }
+
+    pub(super) fn takes_files(&self) -> bool {
+        self.takes[1]
+    }
+
     /// The bitmaps with edits no package has, each once, the one in front
     /// first.
     pub(crate) fn unsaved(&self) -> impl Iterator<Item = &str> {

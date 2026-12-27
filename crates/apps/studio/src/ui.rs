@@ -612,6 +612,7 @@ impl Studio {
         // The Bitmaps canvas drawn in the frame before is the one a PNG
         // dropped now goes into (`Textures::png_drop`).
         app.textures.canvas_frame();
+        app.pixels.begin_frame();
         // What the frame before held back behind its notice.
         self.run_held(app);
         // A level read on its worker, made the open level once it is in.
@@ -864,6 +865,9 @@ impl Studio {
         }
         if screens::clip::has_keys(app) {
             return Context::Clip;
+        }
+        if screens::picture::has_keys(app) {
+            return Context::Picture;
         }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
@@ -1342,7 +1346,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
-            && !matches!(context, Context::Cinematic | Context::Sound | Context::Voice | Context::Clip)
+            && !matches!(context, Context::Cinematic | Context::Sound | Context::Voice | Context::Clip | Context::Picture)
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);

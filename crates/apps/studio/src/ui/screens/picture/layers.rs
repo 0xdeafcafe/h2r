@@ -22,7 +22,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tile::{LAYER, Layer};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at};
+use crate::ui::kit::touch::{Touch, end_at, scroll};
 use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;
 
@@ -81,7 +81,9 @@ impl Layers {
         *self = Self::default();
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, run: &mut Run, off: Option<&str>) {
+    /// The tools and the picked layer's mix, over the layers and `under`,
+    /// which go up and down together.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, run: &mut Run, off: Option<&str>, under: impl FnOnce(&mut Cx<'_, '_>)) {
         let Some(nodes) = doc(cx.app).map(|d| d.nodes().to_vec()) else { return };
         self.small.retain(|id, _| nodes.iter().any(|n| n.id == *id));
         self.more.retain(|id| nodes.iter().any(|n| n.id == *id));
@@ -91,8 +93,14 @@ impl Layers {
         }
         let disc = is_disc(cx.app);
         let mut ask = self.tools(cx.ui, &nodes, now, disc, off);
+        let y = cx.ui.cursor_screen_pos()[1];
         self.laid(cx, &nodes, now, run, disc, off);
-        ask = self.rows(cx, &nodes, now, disc, off).or(ask);
+        let went = size::PANE_TOOLS + cx.ui.cursor_screen_pos()[1] - y;
+        let ui = cx.ui;
+        scroll(ui, "##picture-layers", [cx.room[0], (cx.room[1] - went).max(1.0)], || {
+            ask = self.rows(cx, &nodes, now, disc, off).or(ask.take());
+            under(cx);
+        });
         if let Some(ask) = ask
             && let Err(why) = self.answer(cx.app, ask)
         {

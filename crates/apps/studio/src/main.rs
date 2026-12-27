@@ -1662,6 +1662,8 @@ impl ApplicationHandler for Runner {
                 // (`Textures::png_drop`, docs/apps/studio/texture-editor.md).
                 if let Some(action) = studio::app::films::opens(&path) {
                     self.app.dispatch(action);
+                } else if self.app.picture_drop(&path) {
+                    // A picture is put on the one in front.
                 } else if let Some(import) = self.app.textures.png_drop(&path) {
                     self.app.dispatch(Action::Bitmap(import));
                 } else if let Some(import) = self.app.mix_file_drop(&path) {

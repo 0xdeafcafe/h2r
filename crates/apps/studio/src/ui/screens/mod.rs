@@ -26,7 +26,7 @@ mod parts;
 #[cfg(feature = "native")]
 mod pick;
 #[cfg(feature = "native")]
-mod picture;
+pub(in crate::ui) mod picture;
 #[cfg(feature = "native")]
 mod profiler;
 #[cfg(feature = "native")]

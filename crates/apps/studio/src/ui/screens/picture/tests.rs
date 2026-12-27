@@ -3,10 +3,12 @@
 
 use std::path::PathBuf;
 
+use dear_imgui_rs::Key;
 use scenario_edit::fixture;
 
 use super::hand::Hold;
 use super::*;
+use crate::app::textures::BitmapAction;
 use crate::app::{tag_api, tag_tests};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button as Mouse, Step};
@@ -158,6 +160,73 @@ fn a_fill_stays_in_the_box_that_is_selected() {
     click(&mut h, &mut app, "strip-picture>##picture-box");
     click(&mut h, &mut app, &pixel(&h, 3.0, 3.0));
     assert!(app.pixels.doc.as_ref().unwrap().picture().selection().is_none());
+}
+
+#[test]
+fn a_file_dropped_on_the_page_is_a_layer_with_corners() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("drop");
+    let (mut app, mut h) = opened(&dir);
+    let file = dir.0.join("moss.png");
+    std::fs::write(&file, bitmap_edit::encode_png(2, 2, &[10, 200, 30, 255].repeat(4)).unwrap()).unwrap();
+    assert!(app.picture_drop(&file));
+    frames(&mut h, &mut app, 4);
+    let moss = [10, 200, 30, 255];
+    assert_eq!(names(&app)[1..], ["moss"]);
+    assert_eq!((shown(&app, [1, 1]), shown(&app, [2, 2]), shown(&app, [0, 0])), (moss, moss, WAS), "in the middle, at its own size");
+
+    // Its lower right corner goes out to the picture's.
+    let (from, to) = (pixel(&h, 2.5, 2.5), pixel(&h, 3.5, 3.5));
+    drag(&mut h, &mut app, &from, &to);
+    assert!(shown(&app, [2, 2])[1] > 150);
+    assert_eq!(names(&app).len(), 2, "it is one layer all along");
+    step(&mut h, &mut app, &Step::Key(Key::Enter, 1));
+    frames(&mut h, &mut app, 2);
+    // All of it is one step.
+    app.pixels_undo(false).unwrap();
+    assert_eq!((names(&app).len(), shown(&app, [1, 1])), (1, WAS));
+}
+
+#[test]
+fn a_mark_is_put_on_and_escape_takes_it_off() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("mark");
+    let (mut app, mut h) = opened(&dir);
+    click(&mut h, &mut app, "strip-picture>##picture-decal");
+    let at = pixel(&h, 1.0, 1.0);
+    click(&mut h, &mut app, &at);
+    assert_eq!(names(&app)[1..], ["Number"]);
+    step(&mut h, &mut app, &Step::Key(Key::Escape, 1));
+    frames(&mut h, &mut app, 2);
+    assert_eq!(names(&app).len(), 1);
+}
+
+#[test]
+fn what_is_selected_is_copied_and_put_down_where_it_was() {
+    let dir = Temp::new("copy-paste");
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
+    app.pixels_open(FLOOR, None).unwrap();
+    let part = bitmap_edit::Select::Rectangle { rect: bitmap_edit::Rect::new(1, 1, 2, 1) };
+    app.picture_edit(None, |d| d.select(&part, bitmap_edit::Combine::Replace, 0.0)).unwrap();
+    let clip = bring::copied(&app).unwrap();
+    assert_eq!((clip.width, clip.height, clip.rgba.clone()), (2, 1, WAS.repeat(2)));
+    assert_eq!(bring::place(&app, &clip), Some([[1.0, 1.0], [3.0, 1.0], [3.0, 2.0], [1.0, 2.0]]));
+}
+
+#[test]
+fn a_size_is_asked_for_and_put_back() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("size");
+    let (mut app, mut h) = opened(&dir);
+    let tag = app.pixels.live.unwrap().0;
+    assert!(h.scene.find("pane-picture-layers>###picture-across").is_ok(), "the band is open");
+    let size = BitmapAction::Reshape { tag, image: 0, width: Some(8), height: Some(8), format: None };
+    app.dispatch(crate::app::Action::Bitmap(size));
+    frames(&mut h, &mut app, 2);
+    let asked = app.textures.reshape[&(tag, 0)];
+    assert_eq!((asked.width, asked.height), (8, 8));
+    assert!(app.bitmap_save_cost(tag, 0, None).unwrap().asked > app.bitmap_save_cost(tag, 0, None).unwrap().stored);
+    assert_eq!(shown(&app, [0, 0]), WAS, "it is painted at the size it has");
 }
 
 #[test]

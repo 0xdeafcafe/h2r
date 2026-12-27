@@ -5,11 +5,14 @@
 use bitmap_edit::{BlendMode, Combine, Document, Error, NodeId, Select, Text};
 use dear_imgui_rs::{Key, Ui};
 
+use super::bring;
 use super::hand::{FACES, Hand, Hold, SIZES, mix_words};
+use super::laid::Decal;
 use super::layers::is_disc;
 use super::see::{See, copies};
-use super::sheet::{How, ink, picked, put_words, shift_layer};
+use super::sheet::{How, Sheet, ink, picked, put_words, shift_layer};
 use crate::app::App;
+use crate::app::picture_files;
 use crate::app::pixels::Alpha;
 use crate::theme;
 use crate::ui::kit::bar;
@@ -19,7 +22,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::touch::{fill, line, touch};
+use crate::ui::kit::touch::{fill, line, over, touch};
 use crate::ui::screens::model::free;
 use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;
@@ -109,6 +112,17 @@ pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>
             let tip = Tip::new("Selection", "What can be done with what is selected, or to it");
             Combo::new("picture-selection", tip, words, SELECT_W).bar().list(ui, || selection_rows(ui, app, hand));
         }
+        Hold::Decal => {
+            bar::word(ui, "Mark");
+            let words = hand.decal.words().to_owned();
+            Combo::new("picture-mark", Tip::new("Mark", "What a press puts on the picture"), &words, MIX_W).bar().list(ui, || decal_rows(ui, app, hand));
+            if hand.decal == Decal::Number {
+                bar::next(ui);
+                bar::word(ui, "Number");
+                let field = TextField::new("picture-number", Tip::new("Number", "What the mark says"), "7", NUMBER_W);
+                bar::centred(ui, size::FIELD, || field.show(ui, &mut hand.number));
+            }
+        }
         Hold::Text => {
             bar::word(ui, "Words");
             let field = TextField::new("picture-words", Tip::new("Words", "What it says"), "Text", WORDS_W);
@@ -117,6 +131,27 @@ pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>
             pixels(ui, "picture-letters", "Height", "How high the letters are, in pixels", [4.0, 512.0], &mut hand.letters);
         }
         _ => repeats(ui, hand),
+    }
+}
+
+fn decal_rows(ui: &Ui, app: &mut App, hand: &mut Hand) {
+    for mark in Decal::MADE {
+        if MenuRow::new(&format!("mark-{}", mark.words()), mark.words()).radio(hand.decal == mark).show(ui) {
+            hand.decal = mark;
+        }
+    }
+    menu::rule(ui);
+    if let Decal::Own(name, _) = &hand.decal {
+        MenuRow::new("mark-own", name).radio(true).show(ui);
+    }
+    let from = MenuRow::new("mark-file", "From a file\u{2026}").icon(Icon::Open).does("An emblem of your own: a PNG, JPG, TGA, PSD or DDS");
+    if from.show(ui)
+        && let Some(path) = bring::ask()
+    {
+        match picture_files::open(&path) {
+            Ok((name, clip)) => hand.decal = Decal::Own(name, std::sync::Arc::new(clip)),
+            Err(why) => app.error(why),
+        }
     }
 }
 
@@ -184,19 +219,25 @@ pub(super) fn sees(ui: &Ui, app: &App, see: &mut See, copy: &mut u32) {
 
 /// The strip: every tool, and the two colours under them. Whether a colour
 /// was asked for.
-pub(super) fn strip(ui: &Ui, hand: &mut Hand, off: Option<&str>) -> bool {
+pub(super) fn strip(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>) -> bool {
     for (n, group) in FACES.iter().enumerate() {
         if n > 0 {
             bar::strip_gap(ui);
         }
         for face in *group {
             let tool = Tool::new(face.id, face.icon, face.name, face.does).key(Bound::Own(face.key)).on(hand.hold == face.hold && off.is_none()).off(off);
+            let [x, y] = ui.cursor_screen_pos();
             let hit = if face.hold == Hold::Brush { tool.more().answer(ui) } else { tool.answer(ui) };
             if hit.is_some() {
                 hand.hold = face.hold;
             }
             if face.hold == Hold::Brush {
-                button::fly_out(ui, BRUSHES, hit == Some(ToolHit::More), || brush_rows(ui, hand));
+                button::fly_out(ui, BRUSHES, hit == Some(ToolHit::More), || brush_rows(ui, app, hand));
+                if off.is_none() && !app.pixels.dropped.is_empty() && over(ui, [x, y], [x + size::TOOL, y + size::TOOL]) {
+                    for path in std::mem::take(&mut app.pixels.dropped) {
+                        add_brush(app, hand, &path);
+                    }
+                }
             }
         }
     }
@@ -231,7 +272,19 @@ fn swatches(ui: &Ui, hand: &mut Hand, off: Option<&str>) -> bool {
     asked
 }
 
-fn brush_rows(ui: &Ui, hand: &mut Hand) {
+/// The picture at `path` in the list of brushes, and in hand.
+fn add_brush(app: &mut App, hand: &mut Hand, path: &std::path::Path) {
+    match bring::brush(path) {
+        Ok(brush) => {
+            hand.brushes.push(brush);
+            hand.take(hand.brushes.len() - 1);
+            hand.hold = Hold::Brush;
+        }
+        Err(why) => app.error(why),
+    }
+}
+
+fn brush_rows(ui: &Ui, app: &mut App, hand: &mut Hand) {
     for n in 0..hand.brushes.len() {
         let brush = &hand.brushes[n];
         if MenuRow::new(&format!("brush-{n}"), &brush.name).does(brush.does).radio(n == hand.brush).show(ui) {
@@ -240,6 +293,13 @@ fn brush_rows(ui: &Ui, hand: &mut Hand) {
                 hand.hold = Hold::Brush;
             }
         }
+    }
+    menu::rule(ui);
+    let from = MenuRow::new("brush-file", "From a picture\u{2026}").icon(Icon::Open).does("Dark parts of it paint and light parts do not. A picture dropped on the brush does the same");
+    if from.show(ui)
+        && let Some(path) = bring::ask()
+    {
+        add_brush(app, hand, &path);
     }
 }
 
@@ -251,7 +311,7 @@ pub(super) fn ask_menu(ui: &Ui) {
 /// The menu at the pointer: the brushes, or what is selected.
 pub(super) fn at_pointer(ui: &Ui, app: &mut App, hand: &mut Hand) {
     let Some(_menu) = menu::here(ui, MENU) else { return };
-    if hand.hold.strokes() { brush_rows(ui, hand) } else { selection_rows(ui, app, hand) }
+    if hand.hold.strokes() { brush_rows(ui, app, hand) } else { selection_rows(ui, app, hand) }
 }
 
 fn edit(app: &mut App, f: impl FnOnce(&mut Document) -> Result<(), Error>) {
@@ -324,13 +384,35 @@ fn clear(app: &mut App) {
     edit(app, |d| d.clear(id).map(drop));
 }
 
+/// Copies what is selected of the picked layer, and with `cut` takes it off.
+fn copy(app: &mut App, cut: bool, system: bool) {
+    match bring::copied(app) {
+        Ok(clip) => {
+            app.picture_copy(clip, system);
+            if cut {
+                clear(app);
+            }
+        }
+        Err(why) => app.info(why),
+    }
+}
+
+/// Puts what was copied on as a new layer.
+fn put_on(app: &mut App, hand: &Hand, sheet: &mut Sheet, run: &mut Run, system: bool) {
+    let Some(clip) = app.picture_copied(system) else { return app.info("No picture is copied") };
+    let corners = bring::place(app, &clip);
+    if let Err(why) = sheet.lay(app, hand, "Pasted", &clip, corners, run) {
+        app.info(why);
+    }
+}
+
 fn pressed(ui: &Ui, key: Key) -> bool {
     ui.is_key_pressed_with_repeat(key, false)
 }
 
 /// The keys of the page. The arrows move what is in hand only while the
 /// picture does not have the ring: then they move the picture.
-pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, how: &How<'_>, run: &mut Run) {
+pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &mut Sheet, how: &How<'_>, run: &mut Run) {
     const TOOLS: [Key; 12] = [Key::V, Key::M, Key::L, Key::I, Key::B, Key::E, Key::S, Key::G, Key::R, Key::D, Key::T, Key::P];
     const FLOW: [Key; 10] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5, Key::Key6, Key::Key7, Key::Key8, Key::Key9, Key::Key0];
     let ui = cx.ui;
@@ -346,6 +428,19 @@ pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, how: &How<'_>, run: &mu
         if pressed(ui, Key::A) && !shift {
             edit(cx.app, |d| d.select(&Select::All, Combine::Replace, 0.0));
         }
+        if shift {
+            return;
+        }
+        let system = cx.studio.dialogs;
+        if pressed(ui, Key::C) || pressed(ui, Key::X) {
+            copy(cx.app, pressed(ui, Key::X), system);
+        }
+        if pressed(ui, Key::V) {
+            put_on(cx.app, hand, sheet, run, system);
+        }
+        return;
+    }
+    if sheet.laid_keys(ui, cx.app, run) {
         return;
     }
     for (key, by) in [(Key::LeftBracket, -1), (Key::RightBracket, 1)] {

@@ -2,12 +2,17 @@
 //! the disc's own ([`sheet`], [`layers`]), with the tool in hand
 //! ([`hand`], [`tools`]).
 
+mod bring;
 mod hand;
 mod inter;
+mod laid;
 mod layers;
 mod see;
 mod sheet;
+mod side;
 mod tools;
+
+use std::path::Path;
 
 use bitmap_edit::LayerId;
 use map::{FourCC, TagId};
@@ -21,14 +26,13 @@ use super::parts::Run;
 use super::tag;
 use crate::app::pixels::tag_text;
 use crate::app::shell::Page;
-use crate::app::{App, Doc, frame};
+use crate::app::{App, Doc, frame, picture_files};
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -62,6 +66,12 @@ fn front(app: &App, page: Page) -> Option<Front> {
     its_own.then(|| tag::entry(app).map_or(Front::Missing, |t| Front::Picture(t.id)))
 }
 
+/// Whether the keys are the page's: a picture is in front, and no list or
+/// form beside it holds the focus.
+pub(in crate::ui) fn has_keys(app: &App) -> bool {
+    front(app, app.front_page()).is_some() && !matches!(interact::focused(), Some(interact::Panel::Outliner | interact::Panel::TagData | interact::Panel::Library))
+}
+
 /// Whether the picture can be worked on.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum State {
@@ -91,6 +101,11 @@ pub(in crate::ui) struct Picture {
     state: State,
     /// Why it cannot be painted.
     off: Option<String>,
+    /// The Picture band is folded.
+    folded: bool,
+    /// The frame files were dropped in: the brush in the strip takes them
+    /// before the page does.
+    dropped: Option<usize>,
     /// Its changes, its links and its history, as every tag has them.
     beside: tag::side::Panes,
     ready: Option<(usize, Front)>,
@@ -120,11 +135,22 @@ impl Picture {
         if self.state == State::Open && self.seen != Some((tag, self.at)) {
             self.seen = Some((tag, self.at));
             self.sheet.other(cx.app);
+            self.run.dragged(true);
             self.layers.other();
             Layers::forget(cx);
             (self.see, self.copy) = (tools::first_see(cx.app), 0);
         }
         self.off = self.why_not(cx.app, tag);
+        if self.state == State::Open && self.off.is_none() {
+            cx.app.pixels.take_files();
+        } else {
+            cx.app.pixels.dropped.clear();
+        }
+        if cx.app.pixels.dropped.is_empty() {
+            self.dropped = None;
+        } else if self.dropped.is_none() {
+            self.dropped = Some(frame);
+        }
         self.run.settle(cx.ui);
         if self.state == State::Open {
             tools::follow_words(cx.app, &mut self.hand, &mut self.said, &mut self.run);
@@ -152,17 +178,29 @@ impl Picture {
         if self.state != State::Open {
             return Some("There is no picture to work on yet".to_owned());
         }
-        let image = app.textures.open.get(&tag).and_then(|o| o.images.get(self.at.image as usize));
-        if let Some(why) = image.and_then(|i| i.locked.clone()) {
+        if let Some(why) = side::locked(app, tag) {
             return Some(why);
         }
         (self.copy > 0).then(|| "This is a smaller copy. Paint on the full size".to_owned())
+    }
+
+    /// Puts the picture at `path` on, with its corners to drag.
+    fn bring(&mut self, app: &mut App, path: &Path) {
+        let done = picture_files::open(path).and_then(|(name, clip)| self.sheet.lay(app, &self.hand, &name, &clip, None, &mut self.run));
+        if let Err(why) = done {
+            app.error(why);
+        }
     }
 
     /// The picture over the page, with the tool in hand at work on it.
     fn paint(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
+        if self.dropped.is_some_and(|f| f < ui.frame_count()) {
+            for path in std::mem::take(&mut cx.app.pixels.dropped) {
+                self.bring(cx.app, &path);
+            }
+        }
         let how = How {
             see: self.see,
             copy: self.copy,
@@ -173,7 +211,7 @@ impl Picture {
             off: self.off.as_deref(),
         };
         if !self.sheet.busy() {
-            tools::keys(cx, &mut self.hand, &how, &mut self.run);
+            tools::keys(cx, &mut self.hand, &mut self.sheet, &how, &mut self.run);
         }
         let hit = self.sheet.draw(cx, &mut self.hand, &how, &mut self.run);
         if hit.touch.asks_menu(ui) && how.off.is_none() {
@@ -226,8 +264,12 @@ impl Screen for Picture {
         match pane {
             "layers" if self.state == State::Open => {
                 let off = self.off.clone();
-                let room = cx.room;
-                scroll(cx.ui, "##picture-layers", room, || self.layers.draw(cx, &mut self.run, off.as_deref()));
+                let (mut open, copy, mut from) = (!self.folded, self.copy, None);
+                self.layers.draw(cx, &mut self.run, off.as_deref(), |cx| from = side::draw(cx, tag, copy, &mut open, off.as_deref()));
+                self.folded = !open;
+                if let Some(path) = from {
+                    self.bring(cx.app, &path);
+                }
             }
             "layers" => super::parts::words_in(cx.ui, "There is no picture yet"),
             _ => {
@@ -274,7 +316,7 @@ impl Screen for Picture {
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
         if self.ready(cx).and_then(Front::tag).is_some() {
-            tools::strip(cx.ui, &mut self.hand, self.off.as_deref());
+            tools::strip(cx.ui, cx.app, &mut self.hand, self.off.as_deref());
         }
     }
 
@@ -312,6 +354,7 @@ impl Screen for Picture {
         }
         let hint = match &self.off {
             Some(why) => format!("{why}."),
+            None if self.sheet.laying() => "Drag its corners to bend it, with Shift to keep its shape. Return puts it down, Escape takes it off.".to_owned(),
             None => self.hand.hold.face().hint.to_owned(),
         };
         Status { hint, cells }
