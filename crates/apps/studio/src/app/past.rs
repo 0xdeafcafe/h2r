@@ -8,6 +8,8 @@
 //!
 //! | Module | |
 //! |---|---|
+//! | `kept` | a journal as it was read last, and the entries it is |
+//! | `pages` | the journals read on a thread, the newest changes first |
 //! | `read` | the book read from the packages' journals, what waits, what is not saved, the save points and the commits |
 //! | `says` | what was done, in a sentence |
 //! | `detail` | what an entry changed, before and after |
@@ -25,7 +27,10 @@ mod alone;
 #[cfg(feature = "native")]
 mod commits;
 mod detail;
+mod kept;
 mod play;
+#[cfg(feature = "native")]
+mod pages;
 mod points;
 mod read;
 pub mod rows;
@@ -173,28 +178,58 @@ impl Entry {
     }
 }
 
-/// Everything that was done, the newest first.
+/// Everything that was done, the newest first. What is asked of it every
+/// frame is found once, as it is made.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Book {
-    pub entries: Vec<Entry>,
+    entries: Vec<Arc<Entry>>,
+    /// The place of each entry, by its key.
+    places: HashMap<String, usize>,
+    packages: Vec<String>,
+    /// How many wait, are not saved, and are saved.
+    pub waiting: usize,
+    pub unsaved: usize,
+    pub saved: usize,
+    /// Older entries are still being read.
+    pub more: bool,
 }
 
 impl Book {
-    pub fn entry(&self, key: &str) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.key == key)
+    pub fn new(entries: Vec<Arc<Entry>>) -> Self {
+        let places = entries.iter().enumerate().map(|(n, e)| (e.key.clone(), n)).collect();
+        let mut packages: Vec<String> = Vec::new();
+        let [mut waiting, mut unsaved, mut saved] = [0; 3];
+        for entry in &entries {
+            if !entry.package.is_empty() && !packages.contains(&entry.package) {
+                packages.push(entry.package.clone());
+            }
+            match entry.stands {
+                Stands::Waiting => waiting += 1,
+                Stands::Unsaved => unsaved += 1,
+                Stands::Kept | Stands::Undone => saved += 1,
+                Stands::Point { .. } => {}
+            }
+        }
+        packages.sort_unstable();
+        Self { entries, places, packages, waiting, unsaved, saved, more: false }
     }
 
-    /// How many entries stand as `what` says.
-    pub fn count(&self, what: impl Fn(Stands) -> bool) -> usize {
-        self.entries.iter().filter(|e| what(e.stands)).count()
+    pub fn entries(&self) -> &[Arc<Entry>] {
+        &self.entries
+    }
+
+    /// Where the entry of `key` is among them.
+    pub fn place(&self, key: &str) -> Option<usize> {
+        self.places.get(key).copied()
+    }
+
+    pub fn entry(&self, key: &str) -> Option<&Entry> {
+        Some(&self.entries[self.place(key)?])
     }
 
     /// The names of the packages in it, in the order of the alphabet.
-    pub fn packages(&self) -> Vec<&str> {
-        let mut out: Vec<&str> = self.entries.iter().map(|e| e.package.as_str()).filter(|p| !p.is_empty()).collect();
-        out.sort_unstable();
-        out.dedup();
-        out
+    pub fn packages(&self) -> &[String] {
+        &self.packages
     }
 }
 
@@ -349,6 +384,9 @@ impl Filter {
             || self.package.as_ref().is_some_and(|p| *p != entry.package)
         {
             return false;
+        }
+        if self.find.is_empty() {
+            return true;
         }
         let all = format!("{} {} {} {}", entry.words, entry.package, entry.who_words(), entry.kind.words()).to_lowercase();
         self.find.to_lowercase().split_whitespace().all(|word| all.contains(word))
@@ -569,7 +607,7 @@ mod tests {
     fn another_entry_picked_in_the_past_is_looked_at_as_it_was_then() {
         let waits = Entry { stands: Stands::Waiting, ..entry("c", Who::Assistant, Kind::Level) };
         let entries = vec![waits, entry("b", Who::You, Kind::Sky), entry("a", Who::You, Kind::Level)];
-        let mut past = Past { book: Some(Book { entries }.into()), ..Past::default() };
+        let mut past = Past { book: Some(Book::new(entries.into_iter().map(Arc::new).collect()).into()), ..Past::default() };
         past.look(Some("a".into()));
         past.pick(Some("b".into()));
         assert_eq!((past.page.then.as_deref(), past.shown_key("b").as_str()), (Some("b"), "then:b"));

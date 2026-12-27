@@ -36,8 +36,14 @@ pub(crate) struct Tick<'a> {
 
 pub(crate) struct When<'a> {
     pub id: &'a str,
-    /// The oldest first.
-    pub ticks: &'a [Tick<'a>],
+    /// How many there are.
+    pub count: usize,
+    /// Each of them, the oldest first. Only those that are drawn are asked
+    /// for.
+    pub tick: &'a dyn Fn(usize) -> Tick<'a>,
+    /// Those that are always drawn, in their order: the first of each day,
+    /// and the save points.
+    pub always: &'a [usize],
     /// When is looked at: after this one, or now where it is their number.
     pub at: usize,
     /// The one that is picked.
@@ -66,6 +72,12 @@ impl Scale {
         self.now - (self.count - n.min(self.count)) as f32 * self.step
     }
 
+    /// Those that are drawn of the rest, where they stand closer than a
+    /// point: so many apart, so no more than there are points.
+    fn drawn(&self) -> impl Iterator<Item = usize> + use<> {
+        (0..self.count).step_by((1.0 / self.step).ceil().max(1.0) as usize)
+    }
+
     /// The one nearest to `x`. Past the last half step it is now.
     fn near(&self, x: f32) -> usize {
         let back = ((self.now - x) / self.step).round().max(0.0);
@@ -77,7 +89,7 @@ impl When<'_> {
     /// Draw it across `width`. When to look at, where that changed.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<usize> {
         let [x, y] = ui.cursor_screen_pos();
-        let count = self.ticks.len();
+        let count = self.count;
         let scale = Scale::new(x, width, count);
         let mouse = ui.io().mouse_pos();
         let over = scale.near(mouse[0]);
@@ -90,7 +102,7 @@ impl When<'_> {
     }
 
     fn steer(&self, ui: &Ui, on: &Touch, over: usize) -> Option<usize> {
-        let last = self.ticks.len();
+        let last = self.count;
         if on.pressed || on.held {
             return Some(over);
         }
@@ -115,34 +127,19 @@ impl When<'_> {
         let ground = y + GROUND;
         fill(&dl, [x, ground], [end, ground + 1.0], t::BUTTON_LINE);
         let _clip = dl.clip(on.min, on.max);
-        let count = self.ticks.len();
+        let count = self.count;
         let half = (scale.step * 0.5 - 1.0).clamp(0.5, 2.0);
-        let mut words_end = x;
-        let mut drawn = f32::MIN;
-        for (n, tick) in self.ticks.iter().enumerate() {
-            let at = scale.at(n);
-            if !tick.day.is_empty() {
-                let edge = (at - scale.step * 0.5).round().max(x);
-                let _small = theme::push_caption(ui);
-                let w = ui.calc_text_size(tick.day)[0];
-                if edge >= words_end && edge + w + space::WORD < scale.now {
-                    fill(&dl, [edge, y + 5.0], [edge + 1.0, ground], t::LINE);
-                    text(ui, &dl, edge + space::ICON + 1.0, y + 2.0, DAY, w + 1.0, t::DIM, tick.day);
-                    words_end = edge + w + 2.0 * space::WORD;
-                }
-            }
-            let later = n > self.at;
+        let hot = Some(over).filter(|n| on.hovered && *n < count);
+        // The one under the pointer and the one picked are over the rest.
+        for n in scale.drawn().chain(self.picked).chain(hot) {
+            let tick = (self.tick)(n);
             if tick.point {
-                diamond(&dl, [at.round(), ground], 5.0, theme::faded(t::GOLD, if later { 0.4 } else { 1.0 }));
                 continue;
             }
+            let at = scale.at(n);
+            let later = n > self.at;
             let picked = self.picked == Some(n);
-            let hot = on.hovered && over == n;
-            // Marks closer than a point are one mark.
-            if at - drawn < 1.0 && !picked && !hot {
-                continue;
-            }
-            drawn = at;
+            let hot = hot == Some(n);
             let tall = TALL[0] + (TALL[1] - TALL[0]) * tick.much.clamp(0.0, 1.0);
             let ink = match (picked, hot) {
                 (true, _) => t::LINK,
@@ -150,6 +147,30 @@ impl When<'_> {
                 _ => theme::faded(t::LABEL, if later { 0.35 } else { 0.8 }),
             };
             fill(&dl, [at - half, ground - tall], [at + half, ground], ink);
+        }
+        // Where the last name of a day ends, and where the last point stands.
+        let (mut words_end, mut stood) = (x, f32::MIN);
+        for n in self.always.iter().copied() {
+            let at = scale.at(n);
+            let edge = (at - scale.step * 0.5).round().max(x);
+            // One that has no room is not looked at.
+            if at - stood < 1.0 && edge < words_end {
+                continue;
+            }
+            let tick = (self.tick)(n);
+            if !tick.day.is_empty() && edge >= words_end {
+                let _small = theme::push_caption(ui);
+                let w = ui.calc_text_size(tick.day)[0];
+                if edge + w + space::WORD < scale.now {
+                    fill(&dl, [edge, y + 5.0], [edge + 1.0, ground], t::LINE);
+                    text(ui, &dl, edge + space::ICON + 1.0, y + 2.0, DAY, w + 1.0, t::DIM, tick.day);
+                    words_end = edge + w + 2.0 * space::WORD;
+                }
+            }
+            if tick.point {
+                diamond(&dl, [at.round(), ground], 5.0, theme::faded(t::GOLD, if n > self.at { 0.4 } else { 1.0 }));
+                stood = at;
+            }
         }
         self.mark(ui, on, scale, count);
     }
@@ -184,5 +205,8 @@ mod tests {
         assert_eq!((few.near(few.at(2) + 3.0), few.near(995.0), few.near(-50.0)), (2, 4, 0));
         let many = Scale::new(0.0, 1000.0, 5000);
         assert!(many.at(0) >= 0.0 && many.near(many.at(1234)) == 1234);
+        assert_eq!(few.drawn().count(), 4);
+        let drawn = Scale::new(0.0, 1000.0, 20_000).drawn().count();
+        assert!((400..=1000).contains(&drawn), "{drawn} marks on a thousand points");
     }
 }

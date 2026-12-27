@@ -305,6 +305,8 @@ holds nothing else but the zoom and what is being typed. Every press is an
 | File | Does |
 |---|---|
 | `app/past/read.rs` | Reads the book when something in it changed, a journal only when that journal did. Changes of one save, within 3 seconds, are one entry |
+| `app/past/kept.rs` | A journal as it was read last: its changes, the entries they are, and what the file was known by |
+| `app/past/pages.rs` | Reads long journals on a thread, from the newest change back |
 | `app/past/says.rs` | Writes the sentence from the rows |
 | `app/past/detail.rs` | Makes the things and their values from the rows. A field changed twice is one value, from the first to the last |
 | `app/past/act.rs` | Does what a press asks for |
@@ -328,8 +330,21 @@ puts rows back in it, and writes what is different as one change. The files
 and the manifest are written together or not at all. No change is ever taken
 out of a journal.
 
-`rows::of` makes the list's rows from the book, the filter and the hour. They
-are made again when one of those changes. Only the rows in sight are drawn.
+### Thousands of entries
+
+| | |
+|---|---|
+| Journals of 128 KB or less together | read as the page asks for them |
+| Longer ones | read on a thread, 200 changes of each package first, then twice as many each time. The list shows what there is, and the status says "so far" until all of it is |
+| A journal that got longer | only the new changes are read from their text. The others are known by the mark of theirs |
+| A save | puts its change after the others. It reads none of them |
+| The rows | `rows::of` makes them from the book, the filter and the hour, again when one of those changes. Only those in sight are drawn |
+| The strip of time | draws no more entries than it has points across, and always the first of a day and the save points |
+
+The browser has no other thread and reads a journal whole. Two tests hold
+this with 20,000 entries: one counts the changes that are read
+(`app/past/pages.rs`), one the entries that are on the page
+(`headless/past_shots.rs`).
 
 ## Not built
 
@@ -337,7 +352,6 @@ are made again when one of those changes. Only the rows in sight are drawn.
   and after. Its values show.
 - **Look at it then** shows what is different. The open level itself stays as
   it is now.
-
 - An import makes no save point of its own.
 - A package cannot be put in a repository from its Properties. The Git page
   does that.

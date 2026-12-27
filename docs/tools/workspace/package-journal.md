@@ -55,6 +55,20 @@ change, or by one row of it. `journal::back` does that without the files:
 | `wrote_since(journal, change, row)` | The last change that wrote the same place later |
 | `State::files_to_write` | The files that are different from the folder's, each with its `file` row |
 
+A long journal is read from its end. `journal::pages` cuts the text into its
+changes at the lines that begin one, and reads only those that are asked
+for:
+
+| Part | Does |
+|---|---|
+| `Pages::open(dir)` | Finds where each change begins, and reads none |
+| `Pages::older(most, known)` | The next `most` changes back. One whose text `known` has is not read again |
+| `last_id(dir)` | The id of the newest change |
+
+`record` puts its change after the text of the others, and `rename` writes
+one change's text again. A journal that somebody laid out in another way is
+read and written whole.
+
 ## The format
 
 ```yaml

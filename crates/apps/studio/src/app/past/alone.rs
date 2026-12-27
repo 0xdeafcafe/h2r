@@ -1,12 +1,34 @@
 //! What History does not have in the browser: other agents, and Git.
 
+use std::collections::VecDeque;
+
 use super::act::Verdict;
+use super::kept::{Kept, Of, Reader};
 use super::read::Source;
 use super::{Art, Detail, Entry};
 use crate::App;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Commits;
+
+/// Journals read as they are asked for: there is no other thread.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Coming(VecDeque<(String, Result<Kept, String>)>);
+
+impl Coming {
+    pub fn read(&mut self, list: Vec<Of>) -> Result<(), String> {
+        self.0 = list.into_iter().map(|of| (of.package.clone(), Reader::new(of).step(usize::MAX))).collect();
+        Ok(())
+    }
+
+    pub fn take(&mut self) -> Vec<(String, Result<Kept, String>)> {
+        self.0.drain(..).collect()
+    }
+
+    pub fn wait(&mut self) -> Option<(String, Result<Kept, String>)> {
+        self.0.pop_front()
+    }
+}
 
 const NOTHING: &str = "Nothing waits here";
 

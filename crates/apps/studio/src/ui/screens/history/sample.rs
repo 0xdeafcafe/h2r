@@ -277,7 +277,7 @@ fn past(entries: Vec<Entry>, details: &[(&str, Detail)], picked: &str) -> Past {
         };
         past.small.insert(entry.key.clone(), art.clone());
     }
-    past.book = Some(Arc::new(Book { entries }));
+    past.book = Some(Arc::new(Book::new(entries.into_iter().map(Arc::new).collect())));
     past.details = details.iter().map(|(key, detail)| ((*key).to_owned(), Arc::new(detail.clone()))).collect();
     past.pick(Some(picked.to_owned()));
     past
@@ -405,6 +405,14 @@ pub(crate) fn clash() -> Past {
 pub(crate) fn found(find: &str) -> Past {
     let mut past = months();
     past.page.filter.find = find.into();
+    past
+}
+
+/// Twenty thousand entries, an edit every hour or so.
+pub(crate) fn thousands() -> Past {
+    let entry = |n: u64| Arc::new(Entry { key: format!("many-{n}"), words: format!("Edit {n}"), at: NOW - n * 4_000_000, package: "Reach BR".into(), edits: 1, ..Entry::default() });
+    let mut past = Past::invented(NOW);
+    past.book = Some(Arc::new(Book::new((0..20_000).map(entry).collect())));
     past
 }
 

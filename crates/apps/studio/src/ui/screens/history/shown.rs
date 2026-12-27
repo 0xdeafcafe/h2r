@@ -588,19 +588,24 @@ impl History {
         }
 
         let page = &cx.app.past.page;
-        let entries = &self.book.entries;
-        let place = |key: &Option<String>| key.as_ref().and_then(|key| self.line.iter().position(|n| entries[*n].key == *key));
-        let ticks: Vec<Tick<'_>> = self
-            .line
-            .iter()
-            .zip(&self.days)
-            .map(|(n, day)| Tick { much: (entries[*n].edits as f32).min(MOST) / MOST, day, point: entries[*n].is_point() })
-            .collect();
+        let entries = self.book.entries();
+        // The line has the book's places from the last to the first.
+        let place = |key: &Option<String>| {
+            let place = self.book.place(key.as_deref()?)?;
+            self.line.binary_search_by(|n| place.cmp(n)).ok()
+        };
+        let tick = |n: usize| {
+            let entry = &entries[self.line[n]];
+            let day = self.days.binary_search_by_key(&n, |(at, _)| *at).map_or("", |at| self.days[at].1.as_str());
+            Tick { much: (entry.edits as f32).min(MOST) / MOST, day, point: entry.is_point() }
+        };
         let said = |n: usize| {
             let entry = &entries[self.line[n]];
             [entry.words.clone(), format!("{}, {}", entry.who_words(), date_line(entry.at))]
         };
-        let strip = When { id: "history-when", ticks: &ticks, at: place(&page.then).unwrap_or(ticks.len()), picked: place(&page.picked), said: &said };
+        let count = self.line.len();
+        let at = place(&page.then).unwrap_or(count);
+        let strip = When { id: "history-when", count, tick: &tick, always: &self.always, at, picked: place(&page.picked), said: &said };
         ui.set_cursor_screen_pos([x + MOMENTS + PAD, y]);
         if let Some(to) = strip.show(ui, (wide - MOMENTS - PAD).max(1.0)) {
             self.asks.push(Ask::Look(self.line.get(to).map(|n| entries[*n].key.clone())));

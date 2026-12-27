@@ -30,7 +30,7 @@ impl App {
             self.past.reading.tried.clear();
         }
         self.past.reading.tried.insert(key.clone());
-        let Some(source) = self.past.reading.sources.get(&key).cloned() else { return };
+        let Some(source) = self.past.reading.source(&key) else { return };
         let art = match source {
             Source::Changes { package, ids } => self.past_kept_picture(&package, &ids),
             Source::Review(id) => self.past_review_picture(id),
