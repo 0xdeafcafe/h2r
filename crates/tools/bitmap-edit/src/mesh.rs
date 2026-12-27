@@ -27,6 +27,7 @@
 //! are painted together, as the picture has one place for both.
 
 mod copy;
+mod stripe;
 
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +42,7 @@ use crate::rect::Rect;
 use crate::tiles::check_size;
 
 pub(crate) use copy::{Carry, Taken};
+pub use stripe::{Around, BandLine, Banded, Stripe};
 
 /// How far a face may be turned from the surface under the brush and still
 /// be painted.
