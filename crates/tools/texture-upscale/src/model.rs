@@ -203,3 +203,10 @@ mod tests {
         assert!(verify(&[0; 16]).is_err());
     }
 }
+
+pub fn cached(root: &Path) -> bool {
+    root.join("models")
+        .join(FILE)
+        .metadata()
+        .is_ok_and(|m| m.len() == BYTES)
+}

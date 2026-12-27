@@ -136,6 +136,10 @@ impl Pack {
             selection,
         }))
     }
+    pub fn contains(&self, map: &str, tag: &str, image: u32) -> bool {
+        !self.selection.excluded.contains(&tag_key(tag))
+            && self.index.entries.contains_key(&key(map, tag, image))
+    }
     pub fn lookup_checked(
         &self,
         map: &str,
