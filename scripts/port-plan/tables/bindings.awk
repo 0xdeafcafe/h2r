@@ -46,9 +46,9 @@ function extent(addr,w,    i){
     if(addr<1 || w<1 || addr+w>4294967296)fail("global extent")
     for(i=addr;i<addr+w;i++)if(taken[i]++)fail("overlapping global " addr)
 }
-function root(key,t,    src,slot){
+function root(key,t,slot,    src){
     if(!(key in address) || !(t in known))fail("unresolved global " key " -> " t)
-    src=location[key];slot=t "Root"
+    src=location[key];if(slot=="")slot=t "Root"
     extent(address[key],4)
     owner(slot,"",4,dest[t],domain[t],"global",src)
     field(slot,"value",0,"u32",t,src)
@@ -66,6 +66,7 @@ BEGIN{
     hk="crates/engine/sim-havok/src/layout.rs"
     guest="crates/hooking/guest-layout/src/global.rs"
     net="crates/apps/boot/src/simulation_records.rs:1187-1215,1563-1583"
+    layouts()
     link("Kpcr","self_pcr",28,"Kpcr",kernel)
     link("Kpcr","prcb",32,"ProcessorControlBlock",kernel)
     link("Kpcr","current_thread",40,"KernelThread",kernel)
@@ -74,6 +75,7 @@ BEGIN{
 FILENAME==ARGV[1]{
     if(NF!=8)fail("owner schema")
     if(FNR>1){
+        applyLayout($1)
         if($2 in alias && alias[$2]!=$1)fail("ambiguous alias " $2)
         alias[$2]=$1;known[$1]=1;size[$1]=$3;dest[$1]=$4;domain[$1]=$5
     }
@@ -140,8 +142,10 @@ FILENAME==ARGV[9]{
     }
     next
 }
+FILENAME==ARGV[10] && /^const (TRANSPORT_CHANNELS|RELIABLE_QUEUES): u32 = /{split($0,b,/[ :;]+/);constant(b[2],b[5])}
 END{
     if(bad)exit 1
+    platformRecords();networkRecords()
     owner("ProcessorControlBlock","","","kernel","platform","embedded",kernel)
     field("ProcessorControlBlock","current_thread",0,"u32","KernelThread",kernel)
     for(k in target)if(k in names)needed[target[k]]=1

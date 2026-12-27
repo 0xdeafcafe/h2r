@@ -392,7 +392,7 @@ func TestPointerBindings(t *testing.T) {
 		return string(b)
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
-	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr") {
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice") {
 		owners += name + "\t" + name + "\t\tsim-core\tshared\tfixture\t\t\n"
 	}
 	write("owners", owners)
@@ -415,5 +415,14 @@ func TestPointerBindings(t *testing.T) {
 	if !strings.Contains(read("globals"), "004d87f8\t4\tReplicationAllocatorHolderRoot\tvalue\tpointer\t\t\tReplicationAllocatorHolder\t") ||
 		!strings.Contains(read("fields"), "Kpcr\tprcb\t32\t4\tu32\tProcessorControlBlock\t") {
 		t.Fatal("missing pointer binding")
+	}
+	for _, row := range []string{
+		"NetworkObserver\tchannels\t168\t19800\t[NetworkObserverChannel; 15]",
+		"NetworkObserverChannel\ttransport_index\t12\t4\tu32",
+		"D3dCDevice\tput\t0\t4\tu32\tD3dPushWord",
+	} {
+		if !strings.Contains(read("fields"), row) {
+			t.Fatalf("missing layout %s", row)
+		}
 	}
 }

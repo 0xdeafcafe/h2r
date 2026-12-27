@@ -456,7 +456,10 @@ declared fields stop generation.
 links fields to their pointee records, and represents arrays of pointers
 with a separate slot type. Overlapping globals, conflicting field widths
 and missing target records stop generation before publication.
-The D3D namespace is excluded from object types.
+The D3D namespace itself is excluded from object types. The concrete
+device record uses the documented push-buffer layout. Network session
+and observer arrays carry their element type, base offset and full extent.
+The observer's 15 channels start at byte 168 with a stride of 1320 bytes.
 
 The `storage` and `capacity` columns describe existing storage. Unknown
 values stay blank. A field's `pointee` identifies the referenced record
