@@ -295,6 +295,65 @@ Each is one lane of a day or less. A slice lands when its proof row passes; 11 w
 
 Slices 0 to 2 run together. 4 follows 0; 6 and 7 follow 2; 5, 8 and 9 follow 1.
 
+## Independent operation inside Studio
+
+Design target. Studio hosts both subsystems. Its existing
+[World viewport](../../apps/studio/frame.md) draws a level through
+`native_render::Renderer` in `crates/apps/studio/src/viewport/level.rs`.
+That path is the starting point for independent operation.
+
+| Running in Studio | What the user can do | What stays unloaded |
+|---|---|---|
+| Renderer only | Inspect and edit a map or the last published scene, change camera and preview rendering changes | Simulation, tick scheduler and network session |
+| Simulation only | Step, play, inspect, edit and replay state without drawing a world frame | World renderer, its GPU resources and presentation waits |
+| Both | Play while editing either side and reload one without restarting the other | Neither |
+| Neither | Edit the project or restore a checkpoint before starting either side | Both |
+
+Studio owns the document, edit history and session checkpoints. Each
+subsystem owns its working state. The simulation publishes immutable,
+versioned scenes through a bounded handoff using the existing
+`frame_scene::FrameScene` contract. A slow viewport can skip superseded
+frames. It cannot stall a tick. The renderer keeps the last complete scene
+while the simulation is stopped. Ordered commands, gameplay events and
+edit acknowledgements use a separate reliable path. They cannot be lost
+when a frame is skipped.
+
+At a tick boundary, capture the tick, random streams, ordered pending
+commands, timers, object slots, salts and allocation cursors. Keep
+renderer settings, camera, selected passes, asset revisions and any
+history needed to resume the effect chain independently. Rebuild GPU
+resources from their descriptions. Do not retain pointers into unloaded
+code. Validate a replacement against the checkpoint schema and document
+revision before switching. If migration or shader compilation fails,
+keep the last working version and show the error in Studio.
+
+### Dedicated server and batch simulation
+
+Use the same simulation entry point for Studio, the dedicated server
+and batch runs. A server keeps its network and real-time pacing. A batch
+worker advances a fixed simulation timestep without wall-clock sleeps.
+Neither path constructs a scene or requires a graphics device. Run
+independent worlds in parallel with separate mutable state and random
+streams. Preserve the order of work within each world.
+
+### Acceptance checks
+
+- Build the simulation and renderer independently. Check their transitive
+  dependencies in both directions. Run the server without a graphics
+  device and Studio's viewport without starting a simulation.
+- Stall presentation, pause each subsystem, and unload and reload each
+  while the other runs. Verify tick progress, retained scene revision,
+  camera, edits and object identity. Exercise an incompatible checkpoint
+  and a broken shader to check rollback.
+- Use the same snapshot and input tape for Studio, server and batch.
+  Compare the per-tick hashes in [the proof](#the-proof) across 1,800 ticks,
+  including a reload. For a state edit, apply the same command at the same
+  tick in the reference run.
+- Measure server tick latency at the 95th and 99th percentiles and missed
+  deadlines under equal load. Measure batch ticks per second per core
+  and total throughput at fixed worker counts. Record memory per world.
+  Report performance gains only for runs that preserve the reference hashes.
+
 ## End state
 
 | Thing | State |
