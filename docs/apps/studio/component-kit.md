@@ -305,7 +305,7 @@ says what may be dropped. It never draws its own.
 
 | Size | Points |
 |---|---|
-| Names | 240, drags 160 to 480 |
+| Names | 240, drags 120 to 480 by their edge, in the ruler or at any track; a double click puts them back |
 | A track, a clip in it | 20, 16 |
 | A curve or a wave opened | 44, drags 20 to 240 |
 | A key | 10, with 20 to hit |

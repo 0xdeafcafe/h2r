@@ -1,8 +1,7 @@
 //! A card's picture of an effect, a particle or a decal. Its own clock
 //! leaves every screen as it was.
-use native_render::particle_system::Spawn;
-
 use super::*;
+use crate::app::fx::render::{Batch, Look};
 use crate::theme::icon;
 use crate::ui::map_list::MapListUi;
 
@@ -49,7 +48,7 @@ impl FxUi {
             }
             Ok(Read::Particle(p)) => {
                 let spacing = strip_spacing(p);
-                self.picture(ui, app, gpu, &[(tag, render::strip(LIVES, 1.0, spacing))], Framing::Strip { spacing }, size);
+                self.picture(ui, app, gpu, &[Batch { particle: tag, look: Look::ONE, births: render::strip(LIVES, 1.0, spacing) }], Framing::Strip { spacing }, size);
             }
             Ok(Read::Decal(d)) => {
                 let tint = sky::tinted(sky::lerp3(d.colour_lower, d.colour_upper, 0.5), d.opacity(0.0));
@@ -71,10 +70,10 @@ impl FxUi {
         }
     }
 
-    /// `draws` (each particle's births) by the game's particle draw
+    /// `draws` by the game's particle draw
     /// (`app::fx::render`), and under it what it leaves out. Its room is a
     /// dummy, so the card takes no input.
-    fn picture(&mut self, ui: &Ui, app: &App, gpu: &mut Gpu<'_>, draws: &[(TagId, Vec<Spawn>)], framing: Framing, room: [f32; 2]) {
+    fn picture(&mut self, ui: &Ui, app: &App, gpu: &mut Gpu<'_>, draws: &[Batch], framing: Framing, room: [f32; 2]) {
         let [x, y] = ui.cursor_screen_pos();
         ui.dummy(room);
         let size = picture_size(room);
@@ -91,7 +90,7 @@ impl FxUi {
                 }
             }
         }
-        let tags: Vec<TagId> = draws.iter().map(|(t, _)| *t).collect();
+        let tags = render::particles(draws);
         self.build(app, &tags);
         let rev = app.shown_tags().rev();
         let Some(r) = self.rendered.as_mut() else {
@@ -115,10 +114,7 @@ impl FxUi {
         // It is drawn again only when what it shows is another thing.
         let mut key: Vec<u32> = vec![rev as u32, (rev >> 32) as u32];
         key.extend(camera.position.iter().chain(&camera.forward).map(|f| f.to_bits()));
-        for (t, births) in draws {
-            key.extend([t.0, births.len() as u32]);
-            key.extend(births.iter().take(64).flat_map(|b| [b.age.to_bits(), b.position[0].to_bits()]));
-        }
+        draws.iter().for_each(|b| b.key(&mut key));
         if r.drawn.as_ref() != Some(&key) {
             r.stage.draw(gpu.device, gpu.queue, &camera, BACKGROUND, draws);
             r.drawn = Some(key);

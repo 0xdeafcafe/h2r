@@ -115,10 +115,35 @@ fn births_are_grouped_by_the_particle_their_system_draws() {
     ]);
     let dots = [dot(1, 0, 0.1), dot(0, 0, 0.2), dot(0, 1, 0.3), dot(1, 1, 0.4), dot(5, 0, 0.5)];
     let by = births_by_particle(&e, &dots, 1.0);
-    let tags: Vec<TagId> = by.iter().map(|(t, _)| *t).collect();
-    assert_eq!(tags, [SPARK, SMOKE], "first named first; no particle and no event are skipped");
-    let ages: Vec<f32> = by[1].1.iter().map(|s| s.age).collect();
-    assert_eq!(ages, [0.2, 0.4], "both of smoke's systems are one GPU system");
+    assert_eq!(particles(&by), [SPARK, SMOKE], "first named first; no particle and no event are skipped");
+    let ages: Vec<f32> = by[1].births.iter().map(|s| s.age).collect();
+    assert_eq!(ages, [0.2, 0.4], "both of smoke's systems are one draw");
+    assert_eq!(by[1].look, Look::ONE);
+}
+
+#[test]
+fn looks_a_hair_apart_are_drawn_as_one() {
+    let look = |alpha, size| Look { alpha, size };
+    assert!(look(0.5, 2.0).apart(look(0.52, 2.05)) <= 1.0);
+    assert!(look(0.5, 2.0).apart(look(0.6, 2.0)) > 1.0, "a tenth of the alpha is seen");
+    assert!(look(0.5, 2.0).apart(look(0.5, 2.5)) > 1.0);
+    assert!(look(1.0, 0.0).apart(look(1.0, 0.0)) <= 1.0, "nothing across is no trouble");
+}
+
+#[test]
+fn a_batch_s_key_is_another_one_for_another_look_or_tint() {
+    let key = |b: &Batch| {
+        let mut out = Vec::new();
+        b.key(&mut out);
+        out
+    };
+    let one = Batch { particle: SMOKE, look: Look::ONE, births: vec![birth(&dot(0, 0, 0.5), 0.0, 1)] };
+    let mut other = one.clone();
+    assert_eq!(key(&one), key(&other));
+    other.births[0].tint = 0x0000_80ff;
+    assert_ne!(key(&one), key(&other));
+    let fainter = Batch { look: Look { alpha: 0.5, size: 1.0 }, ..one.clone() };
+    assert_ne!(key(&one), key(&fainter));
 }
 
 #[test]
