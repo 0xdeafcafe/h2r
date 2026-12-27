@@ -16,6 +16,8 @@ pub use workspace::Told;
 
 pub mod away;
 pub mod discovery;
+pub mod disk_room;
+pub mod keep;
 pub mod prepare;
 pub mod vista;
 

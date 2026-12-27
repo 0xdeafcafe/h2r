@@ -6,7 +6,7 @@ use std::path::Path;
 use dear_imgui_rs::{StyleVar, Ui};
 
 use super::list::{AGAIN, DELETE, OFF, REVEAL, converting};
-use super::{Ask, Games, evolved, levels};
+use super::{Ask, Games, Keep, evolved, levels};
 use crate::app::App;
 use crate::app::films::size_line;
 use crate::app::frame::plural;
@@ -240,6 +240,9 @@ impl Games {
             if row.kind.is_some() && row.store.is_some() && !matches!(row.state, State::New | State::Gone) {
                 ask = self.converted(cx, &row).or(ask.take());
             }
+            if row.deletes() {
+                ask = self.kept(cx).or(ask.take());
+            }
             if level.is_none() && row.store.is_some() && row.levels.iter().any(|l| l.left_out > 0) {
                 ask = self.few_left_out(cx, &row, None).or(ask.take());
             }
@@ -271,6 +274,33 @@ impl Games {
         }
         let gone = (row.state == State::Gone).then_some("It is not there");
         buttons(ui, &[Button::new("games-reveal-it", REVEAL, "Shows it outside ick").off(gone)]).map(|_| Ask::Reveal(row.path.clone()))
+    }
+
+    /// The folder the converted levels are in, and the way to another.
+    fn kept(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
+        let ui = cx.ui;
+        if !band(ui, &mut self.shut, "games-kept", "Where converted levels are", "") {
+            return None;
+        }
+        let place = cx.app.games_kept();
+        fact(ui, "games-kept-in", "In", "The one folder that holds what ick converted of every game", &place.path.display().to_string());
+        let off = cx.app.games_keep_off();
+        let no_window = (!cx.studio.dialogs).then_some(NO_WINDOW);
+        let choose = Button::new(
+            "games-keep",
+            "Keep them elsewhere\u{2026}",
+            "Picks another folder, such as one on a bigger disk, and moves what is there. Each file is copied and checked before it is removed",
+        )
+        .off(off.or(no_window));
+        let home = Button::new("games-keep-home", "Keep them with ick again", "Moves them back to ick's own folder").off(off);
+        let gone = (!place.there).then_some("It is not there");
+        let reveal = Button::new("games-kept-reveal", REVEAL, "Shows it outside ick").off(gone);
+        let all = [reveal, choose, home];
+        buttons(ui, if place.elsewhere { &all } else { &all[..2] }).map(|n| match n {
+            0 => Ask::Reveal(place.path.clone()),
+            1 => Ask::Keep(Keep::Choose),
+            _ => Ask::Keep(Keep::Home),
+        })
     }
 
     /// When it was converted, how much of it, and the way to do it again.

@@ -18,7 +18,7 @@ use crate::app::imports;
 
 pub struct GamesApi;
 
-const LIST: &str = r#"{"games":"[{id,game,kind,name,path,bytes,state,says,next,needs_you,levels:[{map,title,group,state,left_out,why,lacks,can_come_back}]}]","picked":"string|null","adding":"string|null","making_room":"boolean","waiting":"[string]","time_left":"string|null","taken_off":"[string]","said":"string|null"}"#;
+const LIST: &str = r#"{"games":"[{id,game,kind,name,path,bytes,state,says,next,needs_you,levels:[{map,title,group,state,left_out,why,lacks,can_come_back}]}]","picked":"string|null","adding":"string|null","making_room":"boolean","kept":{"path":"string","elsewhere":"boolean","there":"boolean","moving":"{to,runs,done,total,clearing,time_left,why}|null"},"waiting":"[string]","time_left":"string|null","taken_off":"[string]","said":"string|null"}"#;
 
 impl Provider for GamesApi {
     fn methods(&self) -> Vec<MethodDef> {
@@ -64,6 +64,13 @@ impl Provider for GamesApi {
                 r#"{"id":"string","from":"path"}"#,
                 r#"{"games":[],"copying":"string?","said":"string?"}"#,
                 r#"{"id":"ce:/discs/custom","from":"/Volumes/HALO"}"#,
+            ),
+            def(
+                m::GAMES_KEEP,
+                "Keep everything ick converted, of every game, in another folder: `in` moves it to a folder made in that one, `do` is `home` (back to the data root), `stop`, `go_on` (from where it stopped, also after ick was closed) or `leave` (what was copied goes, and all stays where it was). Each file is copied, read back and only then removed. `found` says where the folder is now when it was renamed or its disk has another name. It is done beside the page: `kept` of games.list has where they are and how far it is. Levels open meanwhile, and none is converted or deleted. REFUSED while a game is converted, and for a folder that will not do",
+                r#"{"in?":"path","do?":"home|stop|go_on|leave","found?":"path"}"#,
+                LIST,
+                r#"{"in":"/Volumes/Big"}"#,
             ),
             def(
                 m::GAMES_ROOM,
@@ -118,6 +125,7 @@ impl Provider for GamesApi {
             m::GAMES_CONVERT => convert(app, &p),
             m::GAMES_LEAVE_ALONE => leave_alone(app, &p),
             m::GAMES_COPY_IN => copy_in(app, &p),
+            m::GAMES_KEEP => keep(app, &p),
             m::GAMES_DELETE => delete(app, &p),
             m::GAMES_UNDO_DELETE => undo_delete(app, &p),
             m::GAMES_FREE_ROOM => p.str("id").and_then(|id| app.games_free_room(id).map_err(|why| err(code::REFUSED, why))),
@@ -152,6 +160,22 @@ fn convert(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
 
 fn copy_in(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
     app.games_copy_in(p.str("id")?, &PathBuf::from(p.str("from")?)).map_err(|why| err(code::REFUSED, why))
+}
+
+fn keep(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
+    let done = match (p.opt_str("in")?, p.opt_str("found")?, p.opt_str("do")?) {
+        (Some(folder), None, None) => app.games_keep_in(Some(&PathBuf::from(folder))),
+        (None, Some(folder), None) => app.games_keep_found(&PathBuf::from(folder)),
+        (None, None, Some("home")) => app.games_keep_in(None),
+        (None, None, Some("go_on")) => app.games_keep_on(),
+        (None, None, Some("leave")) => app.games_keep_leave(),
+        (None, None, Some("stop")) => {
+            app.games_keep_stop();
+            Ok(())
+        }
+        _ => return Err(err(code::INVALID_PARAMS, "one of in, found and do, which is home, stop, go_on or leave")),
+    };
+    done.map_err(|why| err(code::REFUSED, why))
 }
 
 /// The row `id`, and those of its levels that `maps` names.
@@ -234,6 +258,8 @@ mod tests {
         assert_eq!(after["taken_off"], json!([folder]));
         let why = call(&mut app, m::GAMES_TAKE_OFF, json!({"id": "nothing"})).unwrap_err();
         assert_eq!(why.code, code::REFUSED);
+        assert_eq!(call(&mut app, m::GAMES_KEEP, json!({"do": "nothing"})).unwrap_err().code, code::INVALID_PARAMS);
+        assert_eq!(call(&mut app, m::GAMES_KEEP, json!({"do": "go_on"})).unwrap_err().code, code::REFUSED);
         for method in [m::GAMES_ROOM, m::GAMES_DELETE, m::GAMES_UNDO_DELETE, m::GAMES_FREE_ROOM] {
             assert_eq!(call(&mut app, method, json!({"id": "nothing"})).unwrap_err().code, code::REFUSED, "{method}");
         }

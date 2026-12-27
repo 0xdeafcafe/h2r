@@ -333,6 +333,7 @@ impl App {
         self.take_level_pictures();
         self.poll_games_shared();
         self.poll_games_away();
+        self.poll_games_keep();
         let ended = self.content.install.as_ref().and_then(|p| {
             let p = p.lock().unwrap_or_else(|e| e.into_inner());
             p.finished.clone().map(|r| (p.source.clone(), r))
@@ -501,6 +502,9 @@ impl App {
     fn content_check(&self, id: &str, what: &What) -> Result<Source, String> {
         if let Some(p) = self.content_progress() {
             return Err(format!("{} is installing (job {})", p.source, p.job));
+        }
+        if let Some(why) = self.games_store_off() {
+            return Err(why);
         }
         let s = self.content_source(id)?;
         if s.kind.status() == Status::Unsupported {

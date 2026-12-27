@@ -133,6 +133,23 @@ enum Ask {
     Heard,
     /// Bring the one level of Campaign Evolved in.
     Evolved(evolved::Ask),
+    /// What is done with the folder of converted levels.
+    Keep(Keep),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keep {
+    /// Pick another folder for them.
+    Choose,
+    /// Have them in ick's own folder again.
+    Home,
+    GoOn,
+    Stop,
+    Leave,
+    /// Look whether their folder is there again.
+    Look,
+    /// Say where their folder is now.
+    Find,
 }
 
 /// Something that is asked about before it is done.
@@ -402,6 +419,27 @@ impl Games {
             Ask::Everything => (cx.app.imports.show, cx.app.imports.query) = (Show::All, String::new()),
             Ask::Heard => cx.app.games.said = None,
             Ask::Evolved(ask) => evolved::answer(cx, ask),
+            Ask::Keep(ask) => {
+                let folder = |title: &str| picker.then(|| FileDialog::new().set_title(title).pick_folder()).flatten();
+                let done = match ask {
+                    Keep::Choose => folder("Choose the folder to keep converted levels in").map_or(Ok(()), |f| cx.app.games_keep_in(Some(&f))),
+                    Keep::Home => cx.app.games_keep_in(None),
+                    Keep::GoOn => cx.app.games_keep_on(),
+                    Keep::Leave => cx.app.games_keep_leave(),
+                    Keep::Find => folder("Where are the converted levels now?").map_or(Ok(()), |f| cx.app.games_keep_found(&f)),
+                    Keep::Stop => {
+                        cx.app.games_keep_stop();
+                        Ok(())
+                    }
+                    Keep::Look => {
+                        cx.app.games_keep_look();
+                        Ok(())
+                    }
+                };
+                if let Err(why) = done {
+                    cx.app.games.said = Some(crate::app::games::Said::Refused(why));
+                }
+            }
         }
     }
 

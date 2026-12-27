@@ -2,9 +2,10 @@
 
 use dear_imgui_rs::{Key as K, MouseButton, StyleVar, Ui};
 
-use super::{Ask, Games};
+use super::{Ask, Games, Keep};
 use crate::app::films::size_line;
 use crate::app::games::{Next, Row, Said, Show, State, What};
+use crate::app::games_keep::Keeping;
 use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
@@ -85,7 +86,8 @@ impl Games {
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let mut ask = said(cx);
+        let kept = kept(cx);
+        let mut ask = said(cx).or(kept);
         let top = ui.cursor_screen_pos()[1];
         let room = [cx.room[0], (cx.room[1] - (top - y)).max(1.0)];
         ui.set_cursor_screen_pos([x, top]);
@@ -288,6 +290,53 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
             banner.show(ui, width).map(|_| Ask::Heard)
         }
     }
+}
+
+/// How a move of the converted levels stands, and that their folder can't
+/// be reached.
+fn kept(cx: &mut Cx<'_, '_>) -> Option<Ask> {
+    let ui = cx.ui;
+    let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
+    let (level, words, amount, bar, about, acts) = match cx.app.games_keeping() {
+        Keeping::Still => return None,
+        Keeping::Moving { to, far, left, stopping } => {
+            let words = if far.clearing { "Removing the converted levels from where they were" } else { "Moving the converted levels" };
+            let amount = if far.total == 0 { String::new() } else { format!("{} of {}", size_line(far.done), size_line(far.total)) };
+            let share = (far.total > 0).then(|| (far.done as f64 / far.total as f64) as f32);
+            let left = left.map_or_else(String::new, |l| format!("{l}. "));
+            let about = format!("{left}They go to {}. You can keep working, and they open meanwhile. Nothing is converted or deleted until it is done.", to.display());
+            let stop = Button::new("games-keep-stop", "Stop", "Stops after the file it is on. It can go on from there")
+                .off(stopping.then_some("It stops after the file it is on"));
+            (Meant::Info, words, amount, Some(share), about, vec![(stop, Keep::Stop)])
+        }
+        Keeping::Paused { to, why, cleared } => {
+            let rest = if cleared {
+                format!("They are in {} and open from there. Some files are left where they were, and go when you go on.", to.display())
+            } else {
+                format!("They were going to {}. They still open from where they were, and what was copied is kept.", to.display())
+            };
+            let (level, about) = why.map_or((Meant::Info, rest.clone()), |why| (Meant::Warning, format!("{}. {rest}", why.trim_end_matches('.'))));
+            let mut acts = vec![(Button::new("games-keep-on", "Go on", "Moves the rest, from where it was").tone(Tone::Primary), Keep::GoOn)];
+            if !cleared {
+                acts.push((Button::new("games-keep-leave", "Leave them where they were", "Removes what was copied. The converted levels stay as they are"), Keep::Leave));
+            }
+            (level, "Moving the converted levels has stopped", String::new(), None, about, acts)
+        }
+        Keeping::Away(path) => {
+            let about = format!(
+                "They are kept in {}. Connect its disk, or say where the folder is now. None of them opens until then, and nothing is converted.",
+                path.display()
+            );
+            let acts = vec![
+                (Button::new("games-keep-look", "Look again", "Looks whether the folder is there").tone(Tone::Primary), Keep::Look),
+                (Button::new("games-keep-find", "Find it\u{2026}", "Picks the folder they are in now").off(off), Keep::Find),
+            ];
+            (Meant::Warning, "The converted levels can't be reached", String::new(), None, about, acts)
+        }
+    };
+    let buttons: Vec<Button<'_>> = acts.iter().map(|a| a.0).collect();
+    let banner = Banner { level, words, amount: &amount, bar, about: &about, note: "", acts: &buttons };
+    banner.show(ui, cx.room[0]).and_then(|n| acts.get(n)).map(|a| Ask::Keep(a.1))
 }
 
 /// The end of the list, where some were taken off it.

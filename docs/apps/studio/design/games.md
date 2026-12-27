@@ -1,7 +1,7 @@
 # Games
 
 Status: Built. One list of every disc and folder there is, with what is in it, whether it opens, and what it needs next. "Not built" lists what is left.
-Code: `crates/apps/studio/src/app/games.rs` (the list and what is done to it), `ui/screens/games/` (the page; `browser.rs` in the browser), `ui/kit/things.rs` (the rows, the banner and the level cards), `app/content_sources.rs` (the look in each place), `app/imports.rs` (what was converted), `api/games.rs` (`games.*`), `crates/tools/level-sources/src/facts.rs`, `crates/apps/ark-install/src/discovery.rs`. Tests: `app/games_tests.rs`, `app/games_start_tests.rs`, `app/games_away_tests.rs`, `ui/screens/games/tests.rs`, `api/games.rs`.
+Code: `crates/apps/studio/src/app/games.rs` (the list and what is done to it), `ui/screens/games/` (the page; `browser.rs` in the browser), `ui/kit/things.rs` (the rows, the banner and the level cards), `app/content_sources.rs` (the look in each place), `app/imports.rs` (what was converted), `api/games.rs` (`games.*`), `crates/tools/level-sources/src/facts.rs`, `crates/apps/ark-install/src/discovery.rs`. Tests: `app/games_tests.rs`, `app/games_start_tests.rs`, `app/games_away_tests.rs`, `app/games_keep_tests.rs`, `ui/screens/games/tests.rs`, `api/games.rs`.
 Switch: none.
 
 **File > Sources > Games** opens the page (`LinkPage::Games`, key `games`, body
@@ -177,6 +177,32 @@ a name or a folder ([asset-store.md](../../../games/h1/asset-store.md#deleting-a
 The room is worked out from the files, which takes a while the first time:
 the page says so until then.
 
+## Keeping converted levels elsewhere
+
+What ick converted, of every game, is in one folder: `<data>/tags`. **Keep them
+elsewhere...** in the details picks another, such as one on a bigger disk, and
+moves what is there. **Keep them with ick again** moves it back.
+
+| Step | |
+|---|---|
+| Copies | each file under another name, reads it back, and gives it its own name once it is the same. Too little room is said before the first |
+| Turns | to the new folder, once all of it is there. What changed meanwhile is copied first |
+| Removes | the files that were copied, from where they were |
+
+| While it moves | |
+|---|---|
+| Levels | open and play |
+| Converting, deleting | wait until it is done |
+| **Stop** | after the file it is on. **Go on** starts where it stopped, also after ick was closed |
+| **Leave them where they were** | removes the copies, until ick has turned to the new folder |
+
+When the folder can't be reached, the page says where it was, nothing is
+converted, and nothing is written in its place. **Look again** is for a disk
+that was connected, **Find it...** for a folder that has another name.
+
+The light and the texture lists of Halo 3 levels, and the levels as the game
+built them, stay in the data root (`lightmaps`, `materials`, `store`).
+
 ## A failure
 
 The banner at the top of the details says what failed, why in one sentence, and
@@ -247,8 +273,9 @@ App::games_rows() -> ui::screens::games
 | `App::games_convert`, `games_leave_alone`, `games_open` | what is done with a game or a level |
 | `App::games_start` (`app/games_start.rs`) | a level of one's own from another |
 | `App::games_copy_in` (`app/games_shared.rs`), `h1_store::shared_maps` | a missing file, looked for, checked and copied |
+| `App::games_keep_in`, `games_keeping` (`app/games_keep.rs`), `ark_install::keep` | the folder of the converted levels |
 | `App::games_delete`, `games_undo_delete`, `games_free_room`, `games_room` (`app/games_away.rs`), `ark_install::away` | converted levels deleted, had back and removed, and their room |
-| `games.list`, `games.add`, `games.take_off`, `games.convert`, `games.leave_alone`, `games.start_level`, `games.copy_in`, `games.room`, `games.delete`, `games.undo_delete`, `games.free_room` | the same as [socket calls](../agent-api/agent-api-workspace.md#games) |
+| `games.list`, `games.add`, `games.take_off`, `games.convert`, `games.leave_alone`, `games.start_level`, `games.copy_in`, `games.keep`, `games.room`, `games.delete`, `games.undo_delete`, `games.free_room` | the same as [socket calls](../agent-api/agent-api-workspace.md#games) |
 | `content.sources`, `content.install`, `content.list` | the disc folder and the package cards ([The disc folder](../agent-api/agent-api-workspace.md#the-disc-folder)) |
 
 A source's id is its kind's slug and its path (`ce:/disc/ce`); a kind's slug

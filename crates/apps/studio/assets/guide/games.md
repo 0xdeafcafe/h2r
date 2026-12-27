@@ -22,7 +22,7 @@ next: level = change one of the levels; playing = play one; packages = where you
 6. *See what went wrong*: Press `N` for the next game that needs you. *Details* says why, and what to do about it.
 7. *Copy in a missing file*: Press *Copy it in...* and pick the folder or the disc of Halo for Windows. ick checks the file first, then tries the level again.
 8. *Tell ick where a disc has gone*: Press *Find* in its row. What was converted from it still opens until you do.
-9. *Make room*: Press `D` and tick the converted levels you don't need. *Undo* has them back until ick needs the room.
+9. *Make room*: Press `D` and tick the converted levels you don't need. *Undo* has them back until ick needs the room. Or press *Keep them elsewhere...* in *Details* and pick a folder on a bigger disk.
 
 ## What is kept
 - *What was converted*: Stays when you take the game off the list or move the disc.

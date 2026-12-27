@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 use super::content_sources::{Found, Places, Progress, by_level, opens, source_id};
 use super::frame::plural;
 use super::games_away::Away;
+use super::games_keep::Keep;
 use super::games_shared::Copying;
 use super::imports::{GameRead, MapRow, kind_name, stem_in, store_game};
 use super::imports_titles::{Group, title_of};
@@ -530,6 +531,8 @@ pub struct Games {
     pub(super) copying: Option<Copying>,
     /// The levels that were deleted, and the room they take.
     pub(crate) away: Away,
+    /// The folder the converted levels are in, and a move to another.
+    pub(super) keep: Keep,
     /// Goes up as anything above changes.
     rev: u64,
     read: Option<Read>,
@@ -544,7 +547,19 @@ impl Default for Games {
 
 impl Games {
     fn with(list: Kept<List>) -> Self {
-        Self { list, pick: Pick::First, queue: Vec::new(), adding: None, said: None, copying: None, away: Away::default(), rev: 0, read: None, left_out: None }
+        Self {
+            list,
+            pick: Pick::First,
+            queue: Vec::new(),
+            adding: None,
+            said: None,
+            copying: None,
+            away: Away::default(),
+            keep: Keep::default(),
+            rev: 0,
+            read: None,
+            left_out: None,
+        }
     }
 
     pub(super) fn at(root: &Path) -> Self {
@@ -638,7 +653,7 @@ fn time_left(p: &Progress, stem_of: impl Fn(&str) -> String, now: Instant) -> Op
 }
 
 /// `left` in words, no finer than it can be known.
-fn left_words(left: Duration) -> String {
+pub(super) fn left_words(left: Duration) -> String {
     match left.as_secs().div_ceil(60) {
         0 => "Nearly done".to_owned(),
         1 => "About a minute left".to_owned(),
@@ -1280,7 +1295,7 @@ impl App {
     /// Start the first conversion that waits, once nothing runs and there
     /// is room for it.
     pub(super) fn games_next(&mut self) {
-        while !self.games.queue.is_empty() && self.content_progress().is_none() && !self.games_room_first() {
+        while !self.games.queue.is_empty() && self.content_progress().is_none() && !self.games_moving() && !self.games_room_first() {
             let next = self.games.queue.remove(0);
             self.games.rev += 1;
             if let Err(why) = self.content_install_with(&next.id, &next.what) {
@@ -1372,6 +1387,7 @@ impl App {
             "adding": self.games.adding,
             "copying": self.games_copying(),
             "making_room": self.games_freeing(),
+            "kept": self.games_keep_json(),
             "waiting": self.games.queue.iter().map(|w| &w.id).collect::<Vec<_>>(),
             "time_left": self.games_time_left(),
             "taken_off": self.games.list.now().away,

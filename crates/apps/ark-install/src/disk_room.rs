@@ -2,10 +2,11 @@
 
 use std::path::Path;
 
-/// The bytes free for ick on the disk `path` is on, or on that of the
+/// The bytes free on the disk `path` is on, or on that of the
 /// nearest folder over it that is there. None where that can't be told.
 #[cfg(unix)]
-pub(super) fn free(path: &Path) -> Option<u64> {
+#[allow(clippy::unnecessary_cast)]
+pub fn free(path: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let there = path.ancestors().find(|p| p.exists())?;
     let there = std::ffi::CString::new(there.as_os_str().as_bytes()).ok()?;
@@ -16,12 +17,11 @@ pub(super) fn free(path: &Path) -> Option<u64> {
     }
     // SAFETY: statvfs succeeded, so it filled `st`.
     let st = unsafe { st.assume_init() };
-    #[allow(clippy::unnecessary_cast)]
     Some((st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
 }
 
 #[cfg(not(unix))]
-pub(super) fn free(_: &Path) -> Option<u64> {
+pub fn free(_: &Path) -> Option<u64> {
     None
 }
 

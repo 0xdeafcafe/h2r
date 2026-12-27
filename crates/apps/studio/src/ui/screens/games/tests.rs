@@ -268,6 +268,33 @@ fn converted_levels_are_deleted_and_had_back() {
 }
 
 #[test]
+fn a_move_of_the_converted_levels_is_gone_on_with_from_the_page() {
+    let ready = |t: &Temp, app: &mut App| {
+        let data = t.0.join("data");
+        std::fs::create_dir_all(data.join("tags")).unwrap();
+        std::fs::write(data.join("tags/repo.txt"), "h2 tag repository\n").unwrap();
+        std::fs::create_dir_all(t.0.join("big")).unwrap();
+        app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources: three(), unknown: vec![] }, vec![]).with_state(Kind::Halo2Xbox, Install::UpToDate));
+        ark_install::keep::begin(&data, Some(&t.0.join("big"))).unwrap();
+        t.0.join("big")
+    };
+    with("games-keep-page", ready, |h, app, big| {
+        assert!(has(h, "###games-keep-on") && has(h, "###games-keep-leave"), "it was begun, and ick was closed");
+        press(h, app, "###games-keep-on", Button::Left);
+        app.wait_games_keep();
+        frames(h, app, 3);
+        assert!(!has(h, "###games-keep-on") && app.games_kept().elsewhere);
+        std::fs::rename(&big, big.with_file_name("away")).unwrap();
+        app.games_keep_look();
+        frames(h, app, 3);
+        assert!(has(h, "###games-keep-look") && has(h, "###games-keep-find"));
+        std::fs::rename(big.with_file_name("away"), &big).unwrap();
+        press(h, app, "###games-keep-look", Button::Left);
+        assert!(!has(h, "###games-keep-look"));
+    });
+}
+
+#[test]
 fn try_again_is_only_what_failed() {
     let t = Temp::new("games-again");
     let mut app = App::new();

@@ -199,6 +199,29 @@ that names a level converts it, and `Store::add_level` strikes it from the
 list. `ark_install::away::free` holds the store's lock while it runs; an import
 does not take that lock, so nothing may convert meanwhile.
 
+### Keeping the store elsewhere
+
+The store is `<data>/tags` to everything that reads it. Kept in another
+folder, `<data>/tags` is a link to `<folder>/ick converted levels` (a junction
+on Windows), so no path in the code or in the store's files changes.
+`ark_install::keep` moves it:
+
+| Stage | Does | Stopped here |
+|---|---|---|
+| `copy` | copies each file to `<name>.ick-part`, compares its SHA-256 as read back, sets its time and renames it. A file that is there with the same length and time was copied before | goes on with the rest |
+| `switch` | under the store's lock, copies what changed and removes copies of what has gone; then renames the old store to `<data>/tags-leaving` and makes the link | is done again |
+| `clear` | copies what was written in the moment before the switch, then removes the old files | removes the rest |
+
+| File in the data root | Holds |
+|---|---|
+| `tags-move.txt` | the stage, the new folder and the old one, until the move is done |
+| `tags-move-copied.txt` | each file that was copied. Nothing else in the new folder is removed |
+| `tags-coming` | the copies on their way back to the data root |
+
+An import does not take the store's lock, so none may run while the store
+moves. A link to a folder that is not there makes every write to the store
+fail, so nothing is converted into the data root by mistake.
+
 ## Conversion memo
 
 A shader or an object met in several maps is converted once. Before

@@ -12,12 +12,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-use ark_install::away;
+use ark_install::{away, disk_room};
 use h1_store::Weights;
 use h1_store::key::Game as StoreGame;
 
 use super::App;
-use super::disk_room;
+
 use super::films::size_line;
 use super::frame::plural;
 use super::games::{Level, LevelState, Row, Said};
@@ -31,6 +31,8 @@ const LOW: u64 = 20 << 30;
 const FULL: u64 = 5 << 30;
 /// How often the disk is looked at while deleted levels are on it.
 const LOOK: Duration = Duration::from_secs(30);
+
+const MOVING: &str = "The converted levels are being moved. That comes first";
 
 /// How much room some levels take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +122,9 @@ impl App {
         if self.games_freeing() {
             return Some("ick is making room now");
         }
+        if self.games_moving() {
+            return Some(MOVING);
+        }
         (row.open() == 0).then_some("None of its levels is converted")
     }
 
@@ -175,6 +180,9 @@ impl App {
         if self.games_freeing() {
             return Err("ick is making room now, and it can't stop part way".to_owned());
         }
+        if self.games_moving() {
+            return Err(MOVING.to_owned());
+        }
         away::undo(&self.data_root(), game, stems)?;
         self.games.away.relist = true;
         self.games_away_changed();
@@ -217,6 +225,9 @@ impl App {
     pub fn games_free_off(&self) -> Option<&'static str> {
         if self.content_progress().is_some() {
             return Some("A game is being converted. Room is made once that is done");
+        }
+        if self.games_moving() {
+            return Some(MOVING);
         }
         self.games_freeing().then_some("ick is making room now")
     }
@@ -282,7 +293,7 @@ impl App {
     pub(super) fn poll_games_away(&mut self) {
         if self.games.away.looked.is_none_or(|at| at.elapsed() >= LOOK) {
             self.games.away.looked = Some(Instant::now());
-            if self.content_progress().is_none() && self.games_disk().is_some_and(|free| free < FULL) {
+            if self.content_progress().is_none() && !self.games_moving() && self.games_disk().is_some_and(|free| free < FULL) {
                 self.games_make_room();
             }
         }
@@ -296,7 +307,7 @@ impl App {
                 self.games_away_done(work, came);
             }
         }
-        let converts = self.content_progress().is_some();
+        let converts = self.content_progress().is_some() || self.games_moving();
         let away = &mut self.games.away;
         let (game, levels, revision) = if let Some((game, levels)) = away.free.take_if(|_| !converts) {
             // The list is made again with it.

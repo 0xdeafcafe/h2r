@@ -39,6 +39,7 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:sha2-0_10",
         "//crates/apps/boot:boot",
         "//crates/apps/cmd-dev:cmd-dev",
         "//crates/apps/cmd-drive:cmd-drive",
@@ -57,7 +58,15 @@ workspace_library(
         "//crates/games/h3-map:h3-map",
         "//crates/tools/level-sources:level-sources",
         "//crates/tools/workspace:workspace",
-    ],
+    ] + select({
+        "config//os:linux": [
+            "//build/third-party/rust:libc",
+        ],
+        "config//os:macos": [
+            "//build/third-party/rust:libc",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -71,6 +80,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:tempfile",
         "//crates/apps/boot:boot",
         "//crates/apps/cmd-dev:cmd-dev",
@@ -91,5 +101,13 @@ workspace_test(
         "//crates/games/h3-map:h3-map",
         "//crates/tools/level-sources:level-sources",
         "//crates/tools/workspace:workspace",
-    ],
+    ] + select({
+        "config//os:linux": [
+            "//build/third-party/rust:libc",
+        ],
+        "config//os:macos": [
+            "//build/third-party/rust:libc",
+        ],
+        "DEFAULT": [],
+    }),
 )
