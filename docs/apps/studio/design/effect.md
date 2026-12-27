@@ -9,7 +9,7 @@ Tests: `ui::screens::effect`, `api::effect::tests`, `app::fx`, `crates/tools/eff
 Switch: none.
 
 ```text
- add | start play repeat  Speed [0.25x] | Fired from [battle_rifle] again   [Show] | behind it [Dark] | [Timeline|Form]
+ add | start play repeat  Speed [0.25x] | Fired from [battle_rifle] again   [Show] | Backdrop [Grid] | [Timeline|Form]
 +---------------------------------------------------------------+  +---------------+
 | the effect, drawn by the game's own code                      |  | what is picked|
 +---------------------------------------------------------------+  | how many      |
@@ -20,7 +20,14 @@ Switch: none.
 +---------------------------------------------------------------+  +---------------+
 ```
 
-One screen for effects, particles, decals, flares and lights. One of these
+The rendered Effect screen and the Tag preview use the shared **Backdrop**
+setting. Grid draws before the particles so their blends and distortion
+sample it. Plain uses the effect tool's solid background. The Level
+backdrop is available for model previews. The Tag preview's particle draw
+also runs in the browser.
+
+#{'One screen for effects, particles, decals, flares and lights.'}
+ One of these
 opened alone has one track, with its own curves under it. **Seen in** in the
 bar of a particle plays it in an effect that has it. **Form** is the tag's
 fields by name. **Edits apply to**, first in the right pane, says whose the
