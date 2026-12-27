@@ -54,6 +54,7 @@ pub mod window_capture;
 mod favourites;
 mod kept;
 mod kept_geometry;
+mod save_to_package;
 pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod standing;
@@ -131,7 +132,11 @@ pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
+pub mod day_rows;
+mod fog_shore;
 pub mod level_fog;
+pub mod looks;
+pub mod mist_places;
 mod level_patches;
 pub mod light_hand;
 pub mod light_inspect;
@@ -144,6 +149,7 @@ pub mod profiler;
 pub mod vr_desk;
 pub mod light_sets;
 pub mod clouds;
+pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
 pub mod clouds_view;
@@ -158,7 +164,14 @@ pub mod sky_presets;
 pub mod sky_library;
 pub mod sky_list;
 pub mod sky_place;
+/// The page's, which its own build has no tests for.
+#[cfg(test)]
+#[path = "app/browser/sky_parts.rs"]
+mod sky_parts;
 pub mod sky_scene;
+pub mod sky_outside;
+pub mod sky_screen;
+pub mod sky_shelf;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
@@ -259,6 +272,8 @@ pub mod patch_store;
 pub mod picture_files;
 mod picture_copies;
 pub(crate) mod picture_levels;
+pub(crate) mod picture_material;
+mod picture_press;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod recolour;
@@ -976,6 +991,9 @@ pub enum Action {
     /// skies apart, copy, paste, duplicate, take out
     /// (docs/apps/studio/design/skybox.md, "The list").
     Sky(sky_list::SkyAction),
+    /// Copy, cut, paste, duplicate or take out the picked mist
+    /// (docs/apps/studio/design/fog.md, "Mist in one place").
+    Fog(mist_places::FogAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -1430,6 +1448,7 @@ pub struct App {
     pub textures: textures::Textures,
     /// The picture being painted (`app::pixels`).
     pub pixels: pixels::Pixels,
+    pub(crate) picture_material: picture_material::PictureMaterial,
     /// The picture's 3D preview: the bitmap on an object that uses it
     /// (`app::bitmap_preview`).
     pub bitmap_preview: bitmap_preview::BitmapPreview,
@@ -1453,8 +1472,14 @@ pub struct App {
     pub sky_library: sky_library::SkyLibrary,
     /// What is in the level's sky as a list, and what of it is picked.
     pub sky_list: sky_list::State,
+    /// The ready-made look that is pointed at (`app::looks`).
+    looks: looks::Looks,
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
+    /// Where the Skybox screen looks from, and what it has hold of.
+    pub sky_screen: sky_screen::State,
+    /// The pieces of every sky on the disc, as they are read.
+    pub sky_shelf: sky_shelf::State,
     /// The skies the maker kept (`app::sky_place`).
     my_skies: sky_place::Mine,
     /// The New map dialog and the popups agents open (`app::dialogs`).
@@ -1585,8 +1610,11 @@ impl App {
             env_tab: Default::default(),
             sky_library: Default::default(),
             sky_list: Default::default(),
+            looks: Default::default(),
             my_skies: Default::default(),
             sky_scene: Default::default(),
+            sky_screen: Default::default(),
+            sky_shelf: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
@@ -1753,6 +1781,7 @@ impl App {
             look: Default::default(),
             textures: Default::default(),
             pixels: Default::default(),
+            picture_material: Default::default(),
             bitmap_preview: Default::default(),
             recolours: Default::default(),
             ai: Default::default(),
@@ -2772,6 +2801,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::Fog(a) => {
+                let done = self.fog_act(&a);
+                self.fog_said(done);
+            }
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
@@ -3231,6 +3264,7 @@ impl App {
                 self.loads.supersede("another source was opened");
                 self.source = Some(source);
                 self.forget_skies();
+                self.forget_sky_shelf();
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();
                 // Another source: its maps are not the browsed ones, whose
@@ -3351,140 +3385,6 @@ impl App {
             SaveTarget::Nothing => self.error("open an editable map first"),
         }
         self.bake_after_save();
-    }
-
-    /// File > Save for a map with no home of its own: the tags' draft is
-    /// filed as patches in package `id` (`App::save_tags`), the level
-    /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
-    /// "Saving") and the placements as its level document
-    /// (`App::save_level`), the plants as theirs (`App::save_plants`), the
-    /// flocks as theirs (`App::save_creatures`) and the fog as its own
-    /// (`App::save_fog`). The other edits ([`App::edits_beyond_lines`])
-    /// are none of these, so Save names them as not saved and
-    /// asks the window for Export map... The map counts as saved only when
-    /// the package holds every edit: the tag edits counted are those the
-    /// package's build receipt applies on the map, not the lines asked for;
-    /// a line its guard skips, that is off or misses the map, and a change
-    /// no line can say are named as not saved and stay in the draft.
-    fn save_to_edit_target(&mut self, id: &str) {
-        let mut held = Vec::new();
-        let mut missed = Vec::new();
-        let mut elsewhere = Vec::new();
-        let map = self.session.map_name().unwrap_or("the map").to_owned();
-        if !self.edits.uses_target() {
-            // A test's document: its changes go to no package.
-            if !edit_lines::of_doc(&self.tags).changed.is_empty() {
-                missed.push("the tag changes (edits do not go to a package here)".to_owned());
-            }
-        } else {
-            match self.save_tags(edit_target::TagsOf::Open, id, None, None) {
-                Ok(r) => {
-                    if r.applied > 0 {
-                        held.push(edit_target::tag_edits(r.applied));
-                    }
-                    missed.extend(r.skipped.iter().map(|s| format!("{s} (in {id})")));
-                    missed.extend(r.failed.iter().cloned());
-                    elsewhere.extend(r.elsewhere.iter().cloned());
-                    if let Some(why) = r.needs_export.first() {
-                        missed.push(format!(
-                            "a tag change no edit line can say ({why}): Export map... writes it with the whole map"
-                        ));
-                        // The map stays unsaved: the whole map is the one
-                        // file that holds the change.
-                        self.offer_export();
-                    }
-                }
-                Err(e) => missed.push(format!("the tag edits ({e})")),
-            }
-        }
-        if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
-            match self.save_bsp(Some(id)) {
-                Ok(saved) => held.push(format!("the level geometry ({})", saved.patch.unwrap_or(saved.to))),
-                Err(e) => missed.push(format!("the level geometry ({e})")),
-            }
-            self.push_geometry_changes();
-        }
-        if self.edits.uses_target() {
-            let (kept, not) = self.save_pictures(id);
-            match kept.as_slice() {
-                [] => {}
-                [one] => held.push(format!("the picture {one}")),
-                many => held.push(format!("{} pictures", many.len())),
-            }
-            missed.extend(not);
-        }
-        // What the level places of other maps goes in before the level,
-        // which names it.
-        let brought = if self.level_goes_to_package() {
-            self.save_brought(id).unwrap_or_else(|e| {
-                missed.push(format!("other maps' things ({e})"));
-                None
-            })
-        } else {
-            None
-        };
-        let level = if self.level_goes_to_package() {
-            self.save_level(id).unwrap_or_else(|e| {
-                missed.push(e);
-                None
-            })
-        } else {
-            None
-        };
-        let plants = if self.level_goes_to_package() {
-            self.save_plants(id).unwrap_or_else(|e| {
-                missed.push(e);
-                None
-            })
-        } else {
-            None
-        };
-        let fog = if self.level_goes_to_package() {
-            self.save_fog(id).unwrap_or_else(|e| {
-                missed.push(e);
-                None
-            })
-        } else {
-            None
-        };
-        let creatures = if self.level_goes_to_package() {
-            self.save_creatures(id).unwrap_or_else(|e| {
-                missed.push(e);
-                None
-            })
-        } else {
-            None
-        };
-        let beyond = self.edits_beyond_lines();
-        let mut said = Vec::new();
-        if !held.is_empty() {
-            said.push(format!("saved {} in {id}", held.join(" and ")));
-        }
-        said.extend(brought);
-        said.extend(level);
-        said.extend(plants);
-        said.extend(fog);
-        said.extend(creatures);
-        said.extend(elsewhere);
-        if beyond.is_empty() && missed.is_empty() {
-            self.session.mark_saved();
-            return self.info(if said.is_empty() {
-                format!("{map} has no edits to save")
-            } else {
-                said.join("; ")
-            });
-        }
-        let mut not = missed;
-        if !beyond.is_empty() {
-            not.push(format!(
-                "{map}'s {}: {id} holds {}, so Export map... writes them with the whole map",
-                beyond.join(", "),
-                self.package_holds()
-            ));
-            self.offer_export();
-        }
-        let wrote = if said.is_empty() { String::new() } else { format!("{}. ", said.join("; ")) };
-        self.error(format!("{wrote}Not saved: {}", not.join("; ")));
     }
 
     /// Save the open map as a map package, as the scenario crate writes it

@@ -62,7 +62,7 @@ enum Front {
 fn front(app: &App, page: Page) -> Option<Front> {
     match page {
         Page::Doc(Doc::Material(id)) => return app.shader_graphs.get(id).is_ok().then_some(Front::Graph(id)),
-        Page::Link(_) | Page::Scripts | Page::Cinematics => return None,
+        Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky => return None,
         _ => {}
     }
     let (link, key) = tag::front(app)?;

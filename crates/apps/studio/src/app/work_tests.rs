@@ -56,6 +56,21 @@ fn a_level_is_kept_with_its_camera_as_home_comes_forward_and_opens_there_again()
 }
 
 #[test]
+fn a_levels_sky_is_kept_and_opens_on_its_own_page_again() {
+    let t = Temp::new("work-sky");
+    let mut app = opened(&t);
+    app.open_page("sky").unwrap();
+    app.note_work_at(100);
+    let sky = app.work_list().into_iter().find(|i| i.kind == Kind::Sky).expect("the sky's page was in front");
+    assert_eq!(sky.words(), format!("Sky of {}", sky.map));
+
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    app.dispatch(Action::OpenWork { id: sky.id(), landed: false });
+    app.wait_loads();
+    assert_eq!(app.front_page(), Page::Sky);
+}
+
+#[test]
 fn a_restart_has_the_same_list_and_a_tools_page_is_never_on_it() {
     let t = Temp::new("work-restart");
     let mut app = opened(&t);

@@ -1161,7 +1161,7 @@ impl GeometrySession {
     /// `ops` run on a copy of an open target's mesh: the result and what
     /// the last op did, with the refusals that hold before any write.
     fn stage(&self, t: Target, ops: &[MeshOp]) -> Result<(Mesh, OpResult), Error> {
-        if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvPlace { .. } | MeshOp::UvSeam { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvSelectIsland | MeshOp::UvUnwrap { .. })) {
+        if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvPlace { .. } | MeshOp::UvSeam { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvPinCorners { .. } | MeshOp::UvSelectIsland | MeshOp::UvUnwrap { .. })) {
             let opened = self.find(t).ok_or_else(|| Error::NotOpen(t.id()))?;
             let section = match &opened.source {
                 Source::Structure { section, .. } => Some(section),

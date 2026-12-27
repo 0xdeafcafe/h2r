@@ -40,7 +40,7 @@ const STEPS: [(&str, &str); 4] = [
     ("Add your Halo 2 disc", "A disc image, or a folder with the game's maps in it. It is read where it is, a few kilobytes at a time, and never changed."),
     ("Open a level", "Its tags open first, then the level itself."),
     ("Change something", "Pick a rock and drag it, or change a field of a tag."),
-    ("Take your copy", "File, then Save patched copy, downloads the map with your changes in it."),
+    ("Save it", "Ctrl or Cmd S keeps your changes in a package in this browser. File, then Save patched copy, downloads the map with them in it."),
 ];
 
 const FACTS: [&str; 3] =

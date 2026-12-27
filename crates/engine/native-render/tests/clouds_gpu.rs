@@ -103,13 +103,13 @@ fn nearest(bytes: &[u8], n: u32, p: &[f32]) -> [f32; 4] {
     std::array::from_fn(|k| f32::from(bytes[index * 4 + k]) / 255.0)
 }
 
-/// Both kinds of item on the noise the GPU makes: Halo 2's veils (Delta
+/// Both kinds of item on the noise the GPU makes: Halo 2's (Delta
 /// Halo's and the ones over skies with painted cloud layers: Coagulation's,
 /// Zanzibar's, Headlong's, Burial Mounds', Containment's) and Halo 3's
 /// cumulus (Valhalla's). The coverage remap leaves clear sky between the
 /// clouds (well over 30% of the columns over a weather tile have no cloud)
-/// and some cloud; the cloudy columns are see-through (their mean optical
-/// depth under the full column's, `opacity`); below the base and above the
+/// and some cloud; a cloudy column's mean optical depth is
+/// under the full column's where the item sets that (`opacity`); below the base and above the
 /// top there is none.
 #[test]
 fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
@@ -162,10 +162,11 @@ fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
         // Below the base (and above the top) the densest weather, shape and
         // detail make no cloud.
         let layer = light::layer_of(&look);
-        let (w, s, d) = ([1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
-        assert!(light::cloud(w, s, 1.0, Some(d), layer, 0.2).0 > 0.5, "{name}: inside the layer it is dense");
+        // (A cloud of type 0 stands on the layer's own base.)
+        let (w, s, d) = ([1.0, 0.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        assert!(light::cloud(w, s, s, Some(d), layer, 0.2).0 > 0.5, "{name}: inside the layer it is dense");
         for h in [-2.0, -0.01, 0.0, 1.0, 1.3] {
-            assert_eq!(light::cloud(w, s, 1.0, Some(d), layer, h).0, 0.0, "{name}: {h}");
+            assert_eq!(light::cloud(w, s, s, Some(d), layer, h).0, 0.0, "{name}: {h}");
         }
     }
 }
@@ -205,6 +206,11 @@ fn draw(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, store
 
 /// [`draw`] of the layer `look`.
 fn draw_look(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, stored: f32, look: &SkyClouds) -> Vec<u8> {
+    draw_under(ctx, clouds, camera, stored, look, Sun::Fallback(look.fallback_sun()))
+}
+
+/// [`draw_look`] lit by `sun`.
+fn draw_under(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, stored: f32, look: &SkyClouds, sun: Sun) -> Vec<u8> {
     let texture = |format, usage| {
         ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -247,11 +253,35 @@ fn draw_look(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, 
     let rect = [0.0, 0.0, W as f32, H as f32];
     let arena = gfx::ring::UploadPool::default().begin();
     let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, encoder: &mut enc, arena: &arena };
-    let passes = clouds.apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, camera, look, Sun::Fallback(look.fallback_sun()), clock);
+    let passes = clouds.apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, camera, look, sun, clock);
     assert!(passes >= 3);
     arena.flush(&ctx.queue);
     ctx.queue.submit([enc.finish()]);
     read(ctx, &colour)
+}
+
+/// A wall close by, under a full deck and the level's own sun, is darker than
+/// the wall itself, and its blue the least. Clear sky, a sun of the layer's
+/// own and clouds that do not cast leave it as it was.
+#[test]
+fn the_clouds_shade_the_level_under_its_own_sun() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let sun = Sun::Fixed([0.0, 0.0, 1.0]);
+    let wall = |casting: fn() -> bool, look: &SkyClouds, sun: Sun| {
+        draw_under(&ctx, &mut Clouds::new(&ctx.device).casting(casting), &camera(0.0), 0.005, look, sun)
+    };
+    let deck = SkyClouds { coverage: 1.0, deck: 1.0, shafts: 0.0, ..look() };
+    let bare = wall(|| false, &deck, sun);
+    let under = wall(|| true, &deck, sun);
+    let mean = |pixels: &[u8], c: usize| pixels.chunks(4).map(|p| f64::from(p[c])).sum::<f64>() / (pixels.len() / 4) as f64;
+    let kept = [0, 1, 2].map(|c| mean(&under, c) / mean(&bare, c).max(1.0));
+    assert!(kept[2] < 0.9 && kept[0] < kept[2], "{kept:?}");
+    assert_eq!(wall(|| true, &deck, Sun::Fallback([0.0, 0.0, 1.0])), wall(|| false, &deck, Sun::Fallback([0.0, 0.0, 1.0])));
+    let clear = SkyClouds { coverage: 0.0, deck: 0.0, cirrus: 0.0, shafts: 0.0, ..look() };
+    assert!(mean_difference(&wall(|| true, &clear, sun), &wall(|| false, &clear, sun)) < 0.01);
 }
 
 /// The mean distance of `pixels` from the sky's colour, per channel in 0..1.
@@ -900,7 +930,7 @@ fn a_headless_frame_with_clouds_on_records_the_cloud_passes() {
     };
     use native_render::options::Clouds as Row;
     let size = (160, 120);
-    let on = native_render::RenderOptions { clouds: Row::On, ..Default::default() };
+    let on = native_render::RenderOptions { lighting: native_render::lighting::Lighting::Dynamic, clouds: Row::On, ..Default::default() };
     let off = native_render::RenderOptions { clouds: Row::Off, ..on };
     sky_clouds::set(Some(look()));
     let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -908,6 +938,22 @@ fn a_headless_frame_with_clouds_on_records_the_cloud_passes() {
     let with = renderer.capture_frame_with(&mut cloud_frame(Some(told.clone())), size, on);
     let lines = told.lock().unwrap().clone();
     let without = native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(None), size, off);
+    // Fast: the same passes from a smaller march, and clouds all the same.
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let quick = native_render::RenderOptions { clouds: Row::Fast, ..on };
+    let quick = native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(Some(told.clone())), size, quick);
+    let quick_lines = told.lock().unwrap().clone();
+    // Retail, the row On all the same: no cloud stage and the same frame.
+    let retail = |clouds: Row| {
+        let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let options = native_render::RenderOptions { lighting: native_render::lighting::Lighting::Retail, clouds, ..Default::default() };
+        let frame = native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(Some(told.clone())), size, options);
+        let lines: Vec<String> = told.lock().unwrap().clone();
+        (frame.rgba, lines)
+    };
+    let (retail_on, retail_lines) = retail(Row::On);
+    assert!(retail_lines.iter().any(|l| l == "stage world") && !retail_lines.iter().any(|l| l == "stage clouds"), "{retail_lines:#?}");
+    assert_eq!(retail_on, retail(Row::Off).0, "Retail draws the same frame whatever the row says");
     sky_clouds::set(None);
 
     let at = |line: &str| lines.iter().position(|l| l == line).unwrap_or_else(|| panic!("{line:?} in {lines:#?}"));
@@ -918,11 +964,16 @@ fn a_headless_frame_with_clouds_on_records_the_cloud_passes() {
     assert_eq!(named.len() as u64, NOISE_PASSES + native_render::clouds::PASSES, "{named:#?}");
     assert!(named[..NOISE_PASSES as usize].iter().all(|l| l.starts_with("draw clouds Clouds noise")), "{named:#?}");
     let frame_passes: Vec<String> = named[NOISE_PASSES as usize..].iter().map(|l| l["draw clouds ".len()..].to_string()).collect();
-    for (told, (label, _)) in frame_passes.iter().zip(native_render::clouds::frame_passes(size, native_render::clouds::march_scale(&look()))) {
+    for (told, (label, _)) in frame_passes.iter().zip(native_render::clouds::frame_passes(size, native_render::clouds::march_scale(&look(), false))) {
         assert!(told.starts_with(&format!("{label} ")), "{told} is {label}");
     }
     assert!(frame_passes.last().is_some_and(|l| l.ends_with(&format!("{}x{} {:?}", size.0, size.1, COLOUR_FORMAT))), "the composite draws the scene: {frame_passes:#?}");
 
     let difference = mean_difference(&with.rgba, &without.rgba);
     assert!(difference > 0.02, "the capture holds the layer: {difference}");
+    let (apart, drawn) = (mean_difference(&quick.rgba, &with.rgba), mean_difference(&quick.rgba, &without.rgba));
+    assert!(drawn > 0.02 && apart < drawn * 0.5, "a fast layer is the same layer: {drawn} from none, {apart} from the full one");
+    let marched = native_render::clouds::frame_passes(size, 3)[2].1.expect("the march has a target").0;
+    let line = quick_lines.iter().find(|l| l.starts_with("draw clouds Clouds march ")).expect("a march");
+    assert!(line.contains(&format!("{}x{}", marched.0, marched.1)), "{line} is of {marched:?}");
 }

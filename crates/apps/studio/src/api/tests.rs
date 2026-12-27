@@ -1282,6 +1282,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::MODEL_GRIP_DRAFT | m::PIXELS_SEEN => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
+        // The invented floor that glows.
+        m::PIXELS_MATERIAL => {
+            super::models::tests::open_court(app, &t.path("glow.map"), &scenario_edit::fixture::fixture_with_glow());
+        }
         // The sweep's invented kit (a biped, four weapons), as court.map;
         // the result's example reads sweep 1.
         m::CHECK_SWEEP | m::CHECK_SWEEP_RESULT => {
@@ -4430,7 +4434,7 @@ fn outputs_stay_out_of_git_and_off_the_source() {
     // placement is no edit line, so scratch refuses it and names Export map...
     // (`App::save_to_edit_target`); the map stays unsaved.
     let e = api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"})).unwrap_err();
-    assert!(e.message.contains("scratch holds tag edits and level geometry only"), "{}", e.message);
+    assert!(e.message.contains("Unsorted holds tag edits and level geometry only"), "{}", e.message);
     assert!(app.doc_dirty(crate::app::Doc::Map));
     assert!(!app.data_root().starts_with(env!("CARGO_MANIFEST_DIR")));
     assert_eq!(std::fs::read(t.path("example.map")).unwrap(), fixture::fixture());

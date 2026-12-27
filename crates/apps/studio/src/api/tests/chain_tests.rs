@@ -293,7 +293,7 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     }
     call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": "", "level_tab": "cinematics"}));
     assert_eq!(
-        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Sky"}))),
+        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Weather"}))),
         code::INVALID_PARAMS,
     );
     assert_eq!(

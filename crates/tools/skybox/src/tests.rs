@@ -765,3 +765,28 @@ fn a_flat_piece_is_turned_to_look_at_the_eye_and_says_how_large_it_is() {
     assert!((0..2).all(|i| (there[i] - stays[i]).abs() < 0.5), "{stays:?}");
     assert!(faced(&mut cutter, &mut disc, &sky, "nobody", true, 0.0).is_err());
 }
+
+#[test]
+fn what_a_map_does_not_have_is_asked_of_it_once_and_a_map_that_is_not_there_again() {
+    let mut disc = harbour();
+    let mut cutter = Cutter::default();
+    let lacks = cutter.model(&mut disc, "harbour", "nobody").unwrap_err();
+    assert!(cutter.model(&mut disc, "elsewhere", "nobody").is_err());
+    // With a disc that has no map at all, what was found out is still known,
+    // and so it is to a clone.
+    struct Gone;
+    impl Sources for Gone {
+        fn map(&mut self, map: &str) -> Result<&mut dyn TagSource> {
+            Err(Error(format!("{map} is asked for")))
+        }
+        fn mesh(&mut self, name: &str) -> Result<Mesh> {
+            Err(Error(name.to_owned()))
+        }
+        fn picture(&mut self, name: &str) -> Result<Picture> {
+            Err(Error(name.to_owned()))
+        }
+    }
+    let mut other = cutter.clone();
+    assert_eq!(other.model(&mut Gone, "harbour", "nobody").unwrap_err(), lacks);
+    assert_eq!(other.model(&mut Gone, "elsewhere", "nobody").unwrap_err(), Error("elsewhere is asked for".into()));
+}

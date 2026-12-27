@@ -1,6 +1,6 @@
 //! What a level with no sky of its own still has of one: the sun it was made
-//! with, the ring, the planet and the moon behind it, its clouds, and what it
-//! stands on. A sky of the level's own has its parts in place of these.
+//! with, the ring, the planet and the moon behind it, and what it stands
+//! on. A sky of the level's own has its parts in place of these.
 
 use serde_json::json;
 use sky_light::environment::SkyChoice;
@@ -10,7 +10,7 @@ use timeline::host_clock::Instant;
 
 use super::number;
 use crate::app::environment::{self as env, CycleKind};
-use crate::app::{App, clouds, sky_presets, sky3d, world_tag};
+use crate::app::{App, sky_presets, sky3d, world_tag};
 use crate::play::sun::SCALE_MAX;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
@@ -22,9 +22,6 @@ use crate::ui::screens::world::{gauges, land, swatch};
 use crate::ui::shell::Cx;
 
 const DEGREES: &str = "\u{b0}";
-
-/// How much of the sky is cloud, by name.
-const COVERS: [(&str, f32); 4] = [("Clear", 0.0), ("Scattered", 0.3), ("Broken", 0.6), ("Overcast", 1.0)];
 
 /// A row of the world: the value's name, its own, what it does, how far it
 /// goes and its unit.
@@ -40,7 +37,7 @@ const WORLD: [(&str, &str, &str, [f32; 2], &str); 6] = [
 /// The value whose drag goes on: only the first of its changes begins a step
 /// of Undo.
 #[derive(Default)]
-pub(super) struct Own {
+pub(in crate::ui::screens) struct Own {
     dragged: Option<&'static str>,
 }
 
@@ -50,85 +47,10 @@ impl Own {
     }
 
     /// Before anything of a frame is drawn: what was let go of is done.
-    pub(super) fn settle(&mut self, held: bool) {
+    pub(in crate::ui::screens) fn settle(&mut self, held: bool) {
         if !held {
             self.dragged = None;
         }
-    }
-
-    pub(super) fn clouds(&mut self, cx: &mut Cx<'_, '_>) -> Result<(), String> {
-        let ui = cx.ui;
-        let tag = match clouds::find(cx.app) {
-            Ok(tag) => tag,
-            Err(why) => {
-                land::say(ui, Level::Info, &why);
-                return Ok(());
-            }
-        };
-        if let Some(why) = &tag.problem {
-            land::say(ui, Level::Warning, why);
-        }
-        shared(cx, tag.item.as_ref().and_then(|item| item.shared(&tag.map)).as_deref());
-        let mut done = Ok(());
-        if let Some((cover, changed)) = clouds::cover(cx.app).filter(|_| tag.found()) {
-            let mut share = cover * 100.0;
-            let tip = Tip::new("Cover", "How much of the sky is cloud. The sun is dimmer under more of it");
-            let mut moved = false;
-            let back = land::property(ui, "sky-cover", tip, changed.then_some("what is saved"), |w| {
-                moved = Number::new("sky-cover", tip, w).step(0.0, 0).ends([0.0, 100.0]).unit("%").show(ui, &mut share);
-            });
-            if back {
-                done = clouds::set_cover(cx.app, None, true).map(drop);
-            } else if moved {
-                let begins = self.begins("sky-cover");
-                done = clouds::set_cover(cx.app, Some(share / 100.0), begins).map(drop);
-            }
-            land::acts(ui, |w| {
-                let each = ((w - 3.0 * space::ICON) / 4.0).floor();
-                for (n, (name, cover)) in COVERS.into_iter().enumerate() {
-                    if n > 0 {
-                        ui.same_line_with_spacing(0.0, space::ICON);
-                    }
-                    let id = format!("sky-cover-{}", name.to_ascii_lowercase());
-                    if Button::new(&id, name, &format!("{:.0} % of the sky is cloud", cover * 100.0)).width(each).show(ui) {
-                        done = clouds::set_cover(cx.app, Some(cover), true).map(drop);
-                    }
-                }
-            });
-        } else if tag.item.is_none() {
-            land::say(ui, Level::Info, "This level has no clouds");
-        } else {
-            land::say(ui, Level::Info, "The clouds are in the level the next time it is built");
-        }
-        let over = clouds::overrides(cx.app).len();
-        if over > 0 {
-            land::say(ui, Level::Warning, &format!("{over} of their numbers are set over what the level keeps"));
-            let mut clear = false;
-            land::acts(ui, |w| clear = Button::new("sky-clouds-let-go", "Let go of them", "The clouds are as the level keeps them again").width(w).show(ui));
-            if clear {
-                clouds::clear_overrides(cx.app);
-            }
-        }
-        land::acts(ui, |w| {
-            let half = land::half(w);
-            let none = (!tag.found()).then_some("The level has no clouds to open");
-            if Button::new("sky-clouds-open", "Open the clouds", "Their look, their height and their wind").width(half).off(none).show(ui) {
-                clouds::open_editor(cx.app);
-            }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            if tag.item.is_none() {
-                if Button::new("sky-clouds-add", "Add clouds", "Gives the level clouds of its own, for you to change").width(half).show(ui) {
-                    done = clouds::add(cx.app).map(|said| cx.app.info(said));
-                }
-                return;
-            }
-            let off = clouds::plan_remove(cx.app).err();
-            let does = "Takes them out of the level. Adding clouds brings the same ones back";
-            if Button::new("sky-clouds-remove", "Remove", does).tone(Tone::Danger).width(half).off(off.as_deref()).show(ui) {
-                done = clouds::remove(cx.app).map(|said| cx.app.info(said));
-            }
-        });
-        done
     }
 
     pub(super) fn world(&mut self, cx: &mut Cx<'_, '_>) -> Result<(), String> {
@@ -210,14 +132,14 @@ impl Own {
 }
 
 /// Whose a change is too, when other levels read the same.
-fn shared(cx: &Cx<'_, '_>, others: Option<&str>) {
+pub(super) fn shared(cx: &Cx<'_, '_>, others: Option<&str>) {
     if let Some(others) = others {
         land::say(cx.ui, Level::Warning, &format!("{others} has this too: a change is there as well"));
     }
 }
 
 /// Where the sun is and how strong it is.
-pub(super) fn sun(cx: &mut Cx<'_, '_>) -> Result<(), String> {
+pub(in crate::ui::screens) fn sun(cx: &mut Cx<'_, '_>) -> Result<(), String> {
     let ui = cx.ui;
     if let Some(why) = super::held(cx.app) {
         land::say(ui, Level::Info, why);
@@ -255,7 +177,7 @@ pub(super) fn sun(cx: &mut Cx<'_, '_>) -> Result<(), String> {
 }
 
 /// The ring, the planet and the moon: as they are painted, or in the round.
-pub(super) fn bodies(cx: &mut Cx<'_, '_>) -> Result<(), String> {
+pub(in crate::ui::screens) fn bodies(cx: &mut Cx<'_, '_>) -> Result<(), String> {
     let ui = cx.ui;
     let round = cx.app.pairing.environment.draft.sky == SkyChoice::Threed;
     let tip = Tip::new("Are", "Painted on the level's sky, or in the round, where the sun lights them and passes behind them");
@@ -377,7 +299,7 @@ fn one(cx: &Cx<'_, '_>, n: usize, body: &Body, far: (f32, f32)) -> Option<serde_
 }
 
 /// Whether the day runs or a script has it, for the note of the sun's band.
-pub(super) fn sun_note(app: &App) -> &'static str {
+pub(in crate::ui::screens) fn sun_note(app: &App) -> &'static str {
     let draft = &app.pairing.environment.draft;
     match draft.kind {
         CycleKind::Scripted => "a script's",
@@ -401,12 +323,6 @@ mod tests {
         assert!(own.begins("day"), "another number");
         own.settle(false);
         assert!(own.begins("day"), "the next drag of it");
-    }
-
-    #[test]
-    fn the_covers_go_from_clear_to_overcast() {
-        assert_eq!((COVERS[0].1, COVERS[3].1), (0.0, 1.0));
-        assert!(COVERS.windows(2).all(|w| w[0].1 < w[1].1));
     }
 
     #[test]

@@ -88,7 +88,7 @@ const PLAIN: [(&str, &str); 3] = [("Model", "The model as it is. 1"), BENCHES[2]
 
 /// The pane a bench works in.
 fn pane_of(bench: Bench) -> &'static str {
-    ["looks", "damage", "wrap", "properties", "bumps"][bench as usize]
+    ["looks", "damage", "properties", "properties", "bumps"][bench as usize]
 }
 
 /// The model as it is this frame.
@@ -342,6 +342,10 @@ impl Model {
             self.was = bench;
             self.desk.go = true;
             cx.show_pane(pane_of(bench));
+            #[cfg(feature = "native")]
+            {
+                self.lay.goes_to = self.shape.opens.take().filter(|_| bench == Bench::Wrap);
+            }
         }
         // An agent's call changes it too.
         #[cfg(feature = "native")]
@@ -598,9 +602,6 @@ impl Screen for Model {
         if whole && bench != Bench::Wrap {
             panes.extend([foot("looks", "Looks", Icon::Star), foot("damage", "Damage", Icon::Effect), foot("bumps", "Bumps", Icon::Collide)]);
         }
-        if bench == Bench::Shape {
-            panes.push(foot("wrap", "Wrap", Icon::Picture));
-        }
         if bench != Bench::Wrap {
             panes.extend([foot("clips", "Clips", Icon::Film), foot("port", "Bring clips", Icon::Download)]);
         }
@@ -658,14 +659,6 @@ impl Screen for Model {
                     self.bumps.look(cx, f);
                 }
                 self.bumps.table(cx, f, &mut self.desk);
-            }
-            "wrap" => {
-                let material = self.shape.wrapped(cx, &mut self.lay.ways.look);
-                self.lay.beside(cx, f, &self.desk, self.view.piece(), material);
-                #[cfg(feature = "native")]
-                {
-                    cx.app.model_view.wearing.look = self.lay.ways.look;
-                }
             }
             "clips" => self.clips.draw(cx, f),
             "port" => self.port.draw(cx, f),
@@ -820,7 +813,7 @@ mod tests {
 
     #[test]
     fn each_bench_has_its_words_and_its_pane() {
-        assert_eq!(Bench::ALL.map(pane_of), ["looks", "damage", "wrap", "properties", "bumps"]);
+        assert_eq!(Bench::ALL.map(pane_of), ["looks", "damage", "properties", "properties", "bumps"]);
         for (n, bench) in Bench::ALL.into_iter().enumerate() {
             assert_eq!(bench as usize, n);
         }

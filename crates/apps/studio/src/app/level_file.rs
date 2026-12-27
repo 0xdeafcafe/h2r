@@ -15,11 +15,13 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use ::content::creatures_doc;
 use ::content::level_doc::{self, LevelDoc};
 use ::content::package::{Kind, Maps};
 use ::workspace::patches::Patch;
 use scenario_edit::{BlockKind, Command};
 
+use super::patch_store::package_label;
 use super::{App, level_patches, package_doc};
 use crate::viewport::desk::ToolStore as _;
 
@@ -30,12 +32,17 @@ pub struct LevelFile {
     pub package: Option<String>,
     /// Why that document is not the level shown. Save leaves it alone.
     pub unread: Option<String>,
+    /// That document, as it was read or last written.
+    pub text: Option<String>,
     /// The placement patches read into the level and still in their
     /// packages: each package, and its patches' ids with their text then.
     pub patches: Vec<(String, BTreeMap<String, String>)>,
     /// Where its plants are kept ([`super::plants`]).
+    #[cfg(feature = "native")]
     pub plants: super::plants::PlantsFile,
-    /// Where its fog is kept ([`super::level_fog`]).
+    /// Where its fog is kept ([`super::level_fog`]). The page keeps it as it
+    /// is changed.
+    #[cfg(feature = "native")]
     pub fog: super::level_fog::FogFile,
     /// Where its flocks are kept ([`super::creatures::file`]).
     pub creatures: super::creatures::file::CreaturesFile,
@@ -76,19 +83,13 @@ impl App {
     /// What package saves hold, for the messages that name what they do
     /// not.
     pub fn package_holds(&self) -> &'static str {
-        if self.level_goes_to_package() {
+        if cfg!(not(feature = "native")) {
+            "tag edits, placements, creatures and level geometry only"
+        } else if self.level_goes_to_package() {
             "tag edits, pictures, placements, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
-    }
-
-    /// The level documents the enabled local packages have for `map`, in
-    /// load order: each one's package, and the document or why it does not
-    /// read.
-    fn level_docs(&self, map: &str) -> Vec<(String, Result<LevelDoc, String>)> {
-        let items = self.level_items(map, Kind::Level).into_iter();
-        items.map(|(pkg, text)| (pkg, text.and_then(|t| LevelDoc::parse(&t)))).collect()
     }
 
     /// The text of each item of `kind` the enabled local packages have for
@@ -123,22 +124,31 @@ impl App {
     pub(super) fn open_saved_level(&mut self) {
         self.level_file = LevelFile::default();
         self.lighting_tool.coming.clear();
-        self.lighting_tool.in_play = Default::default();
-        self.fog = Default::default();
-        self.creatures.forget_copy();
-        self.forget_brought();
+        #[cfg(feature = "native")]
+        {
+            self.lighting_tool.in_play = Default::default();
+            self.fog = Default::default();
+            self.creatures.forget_copy();
+            self.forget_brought();
+        }
         // What the packages give the map is without the patches read here.
         self.edits.level_index = None;
         if !self.level_goes_to_package() {
             return;
         }
+        // The page has no build to give the map a tag it does not hold: a
+        // level that places one is said not to be shown.
+        #[cfg(feature = "native")]
         if let Some(map) = self.session.map_name().map(str::to_owned) {
             self.expect_package_lights(&map);
             self.expect_package_takes(&map);
         }
         self.open_level_item();
-        self.open_plants_item();
-        self.open_fog_item();
+        #[cfg(feature = "native")]
+        {
+            self.open_plants_item();
+            self.open_fog_item();
+        }
         self.open_creatures_item();
         let keep = self.level_file.unread.as_ref().map(|_| "the saved level is not shown");
         self.read_level_patches(keep);
@@ -226,27 +236,69 @@ impl App {
         let Some(map) = self.session.map_name().map(str::to_owned) else {
             return;
         };
-        let mut docs = self.level_docs(&map).into_iter();
-        let Some((pkg, doc)) = docs.next() else {
+        // The documents the enabled local packages have for it, in load
+        // order.
+        let mut docs = self.level_items(&map, Kind::Level).into_iter();
+        let Some((pkg, text)) = docs.next() else {
             return;
         };
-        let read = doc.and_then(|d| self.session.open_level(&d).map_err(|e| e.to_string()));
+        let shown = package_label(&pkg);
+        let read = text.clone().and_then(|t| LevelDoc::parse(&t)).and_then(|d| self.session.open_level(&d).map_err(|e| e.to_string()));
         match &read {
-            Ok(()) => self.info(format!("{map}: the level saved in {pkg}")),
+            Ok(()) => self.info(format!("{map}: the level saved in {shown}")),
             Err(why) => self.notice(format!(
-                "{map}: the level saved in {pkg} is not shown ({why}). Save leaves it as it is"
+                "{map}: the level saved in {shown} is not shown ({why}). Save leaves it as it is"
             )),
         }
-        self.level_file = LevelFile {
-            package: Some(pkg.clone()),
-            unread: read.err(),
-            ..LevelFile::default()
-        };
         for (other, _) in docs {
             self.notice(format!(
-                "{map}: {other} also has a level for it. A map takes one, so {pkg}'s is used"
+                "{map}: {} also has a level for it. A map takes one, so {shown}'s is used",
+                package_label(&other)
             ));
         }
+        self.level_file = LevelFile {
+            package: Some(pkg),
+            unread: read.err(),
+            text: text.ok(),
+            ..LevelFile::default()
+        };
+    }
+
+    /// Look at where the open level's documents are now, before a save: one
+    /// may have been moved to another package, or taken out of its own.
+    pub(super) fn settle_level_home(&mut self) {
+        let Some(map) = self.session.map_name().map(str::to_owned) else {
+            return;
+        };
+        let file = &self.level_file;
+        let level = self.home_now(&map, Kind::Level, &level_doc::file(&map), file.package.as_deref(), file.text.as_deref());
+        let flocks = &file.creatures;
+        let creatures = self.home_now(&map, Kind::Creatures, &creatures_doc::file(&map), flocks.package.as_deref(), flocks.text.as_deref());
+        // One that did not open is no more in the way once it is gone.
+        if level.is_none() {
+            self.level_file.unread = None;
+        }
+        if creatures.is_none() {
+            self.level_file.creatures.unread = None;
+        }
+        self.level_file.package = level;
+        self.level_file.creatures.package = creatures;
+    }
+
+    /// The package that has the document of `kind` for `map` which was read
+    /// from `package` as `text`, or was written there: that one, or one that
+    /// has the same text for it.
+    fn home_now(&self, map: &str, kind: Kind, file: &str, package: Option<&str>, text: Option<&str>) -> Option<String> {
+        if let Some(package) = package {
+            match package_doc::item_file(&self.data_root(), package, kind, file) {
+                Ok(None) => {}
+                // A package that does not read says so in the save.
+                Ok(Some(_)) | Err(_) => return Some(package.to_owned()),
+            }
+        }
+        let text = text?;
+        let there = self.level_items(map, kind).into_iter();
+        there.filter(|(_, has)| has.as_deref() == Ok(text)).map(|(pkg, _)| pkg).next()
     }
 
     /// The recipe file of the open level's paths in its package.
@@ -312,20 +364,22 @@ impl App {
             return Ok(None);
         }
         if home.is_none()
-            && let Some((other, _)) = self.level_docs(&map).first()
+            && let Some((other, _)) = self.level_items(&map, Kind::Level).first()
         {
+            let other = package_label(other);
             return Err(format!(
                 "the placements: {other} already has a level for {map}, which is not the one shown. Open {map} again to edit it"
             ));
         }
         let pkg = home.unwrap_or_else(|| target.to_owned());
+        let shown = package_label(&pkg);
         if let Some(why) = &self.level_file.unread {
             // The level shown is the map's own: with no edits there is
             // nothing to save, and the package keeps what it has.
             return match doc {
                 None => Ok(None),
                 Some(_) => Err(format!(
-                    "the placements: {pkg} has a level for {map} that did not open ({why}), and saving would replace it. Take its level item out of {pkg} first"
+                    "the placements: {shown} has a level for {map} that did not open ({why}), and saving would replace it. Take its level item out of {shown} first"
                 )),
             };
         }
@@ -350,6 +404,7 @@ impl App {
         )
         .map_err(|e| e.to_string())?;
         self.level_file.package = Some(pkg.clone());
+        self.level_file.text = Some(text);
         if changed {
             self.packages_changed();
         }
@@ -366,14 +421,15 @@ impl App {
         }
         if did == Did::TookOut {
             self.level_file.package = None;
+            self.level_file.text = None;
         }
         if !changed && baked {
-            return Ok(Some(format!("saved {map}'s paths in {pkg}")));
+            return Ok(Some(format!("saved {map}'s paths in {shown}")));
         }
         Ok(changed.then(|| match did {
-            Did::Wrote => format!("saved {map}'s placements in {pkg}"),
+            Did::Wrote => format!("saved {map}'s placements in {shown}"),
             Did::TookOut => {
-                format!("{map}'s placements are the map's own again: took them out of {pkg}")
+                format!("{map}'s placements are the map's own again: took them out of {shown}")
             }
         }))
     }

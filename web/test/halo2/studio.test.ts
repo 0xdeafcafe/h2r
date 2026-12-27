@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Batch } from "../../src/halo2/studio/kept";
-import { askedFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
+import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
@@ -39,6 +39,22 @@ describe("levelFiles", () => {
   test("a shared cache opened as the level is not its own sibling", () => {
     const maps = [map("halo2\\maps\\shared.map")];
     expect(levelFiles(maps, maps[0]!)).toEqual([{ name: "shared.map", map: maps[0]! }]);
+  });
+});
+
+describe("discFiles", () => {
+  test("the level under its own name, then every other map of the disc in small letters", () => {
+    const maps = [map("/maps/Shared.map"), map("/maps/Lockout.map"), map("/maps/zanzibar.map")];
+    expect(discFiles(maps, maps[1]!)).toEqual([
+      { name: "Lockout.map", map: maps[1]! },
+      { name: "shared.map", map: maps[0]! },
+      { name: "zanzibar.map", map: maps[2]! },
+    ]);
+  });
+
+  test("a map that is there twice is there once", () => {
+    const maps = [map("/maps/zanzibar.map"), map("/old/Zanzibar.map")];
+    expect(discFiles(maps, maps[0]!)).toEqual([{ name: "zanzibar.map", map: maps[0]! }]);
   });
 });
 

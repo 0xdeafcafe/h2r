@@ -120,7 +120,7 @@ impl Fix {
 /// words, or `otherwise`, the state's own.
 pub fn action_does<'a>(label: &str, otherwise: &'a str) -> &'a str {
     let words = label.split("##").next().unwrap_or(label);
-    Fix::ALL.into_iter().find(|f| f.label() == words).map_or(otherwise, Fix::does)
+    Fix::ALL.into_iter().find(|f| f.label() == words).map_or(otherwise, |f| f.does())
 }
 
 /// Work in progress: the step it is on, how far along when that is known,

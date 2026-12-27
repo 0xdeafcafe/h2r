@@ -1035,7 +1035,7 @@ impl CaptureOptions {
         ("anti_aliasing", &["off", "edge"]),
         ("texture_filtering", &["retail", "4x", "8x", "16x"]),
         ("glamour", &["off", "on"]),
-        ("clouds", &["off", "on"]),
+        ("clouds", &["off", "on", "fast"]),
         ("sun_glare", &["off", "on"]),
         ("lightmap_filtering", &["retail", "bicubic"]),
         ("lightmaps", &["retail", "rebaked"]),

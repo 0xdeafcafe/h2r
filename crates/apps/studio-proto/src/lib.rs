@@ -320,7 +320,7 @@ pub mod method {
     pub const CLOUDS_SET: &str = "clouds.set";
     // The cloud layer's save into the map's `clds` tag source.
     pub const CLOUDS_SAVE: &str = "clouds.save";
-    // The Clouds editor (docs/apps/studio/clouds-editor.md): a style put
+    // The clouds with depth (docs/apps/studio/clouds-editor.md): a style put
     // on the map's `clds` tag, and its 3D picture written as a PNG.
     pub const CLOUDS_STYLE: &str = "clouds.style";
     pub const CLOUDS_RENDER: &str = "clouds.render";
@@ -627,6 +627,7 @@ pub mod method {
     pub const PIXELS_STRIPE: &str = "pixels.stripe";
     pub const PIXELS_SEEN: &str = "pixels.seen";
     pub const PIXELS_LEVELS: &str = "pixels.levels";
+    pub const PIXELS_MATERIAL: &str = "pixels.material";
     // The Pixels bench's 3D preview: the bitmap on an object that uses
     // it, or on a shape (api/pixels.rs, app/bitmap_preview.rs).
     pub const BITMAP_PREVIEW: &str = "bitmap.preview";
@@ -1093,6 +1094,8 @@ pub mod method {
     pub const SKYBOX_FACE: &str = "skybox.face";
     pub const SKYBOX_TAKE: &str = "skybox.take";
     pub const SKYBOX_MINE: &str = "skybox.mine";
+    // What its screen shows (app/sky_screen.rs).
+    pub const SKYBOX_VIEW: &str = "skybox.view";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
     // The level's air and mist (api/fog.rs; docs/apps/studio/design/fog.md).
@@ -1100,6 +1103,11 @@ pub mod method {
     pub const FOG_PRESET: &str = "fog.preset";
     pub const FOG_AIR: &str = "fog.air";
     pub const FOG_MIST: &str = "fog.mist";
+    pub const FOG_PLACE: &str = "fog.place";
+    pub const FOG_FILL: &str = "fog.fill";
+    pub const FOG_BRUSH: &str = "fog.brush";
+    pub const FOG_ORDER: &str = "fog.order";
+    pub const FOG_VIEW: &str = "fog.view";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";

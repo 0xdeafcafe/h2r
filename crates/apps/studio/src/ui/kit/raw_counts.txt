@@ -14,7 +14,6 @@
 1 ui/campaign_evolved_scan.rs
 1 ui/chain_row.rs
 3 ui/cinematic_drafts.rs
-18 ui/clouds_editor.rs
 1 ui/console/ask.rs
 1 ui/console/director.rs
 4 ui/console/terminal.rs

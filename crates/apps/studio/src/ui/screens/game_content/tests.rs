@@ -35,8 +35,8 @@ fn cards(h: &Headless) -> usize {
 fn the_page_has_its_tools_its_cards_and_its_panes() {
     page(|h, app| {
         for part in [
-            "tools-game-content>###content-new",
-            "tools-game-content>###content-playtest",
+            "tools-game-content>##content-new",
+            "tools-game-content>##content-playtest",
             "tools-game-content>##content-search",
             "screen-game-content>###content-row-type:slayer",
             "pane-game-content-types>###content-from-built-in",

@@ -300,6 +300,8 @@ pub struct Targets {
     /// The cloud layer's noise, pipelines and this target set's history,
     /// made at its first use (docs/engine/native-render/post/clouds.md).
     clouds: Option<crate::clouds::Clouds>,
+    /// The mist's pipelines, plans and views, made at its first use.
+    mist: Option<crate::mist::Mists>,
     /// Reflections: Full's colour and depth copies at the scene's size,
     /// made at its first use.
     reflection: Option<((u32, u32), gfx::external::ReflectionCopies)>,
@@ -397,7 +399,7 @@ fn one_texel_copies(device: &wgpu::Device, label: &str) -> gfx::external::Reflec
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, lake_history: Default::default(), far: None, far_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, mist: None, reflection: None, glass_view: None, lake: None, lake_used: 0, lake_history: Default::default(), far: None, far_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -435,6 +437,7 @@ impl Targets {
                 smaa: self.smaa.take(),
                 glamour: self.glamour.take(),
                 clouds: self.clouds.take(),
+                mist: self.mist.take(),
                 glass_view: self.glass_view.take(),
                 copies: std::mem::take(&mut self.copies),
                 tick: self.tick,
@@ -804,7 +807,21 @@ impl Targets {
 
     /// The cloud layer, made at its first use.
     pub(crate) fn clouds(&mut self, device: &wgpu::Device) -> &mut crate::clouds::Clouds {
-        self.clouds.get_or_insert_with(|| crate::clouds::Clouds::new(device))
+        self.clouds.get_or_insert_with(|| Self::new_clouds(device))
+    }
+
+    /// They shade the level where its sun has a shadow map to say what it
+    /// reaches.
+    fn new_clouds(device: &wgpu::Device) -> crate::clouds::Clouds {
+        crate::clouds::Clouds::new(device).casting(crate::sun_world::cascades_live)
+    }
+
+    /// The mist and the cloud layer, whose shape noise tears it.
+    pub(crate) fn mist(&mut self, device: &wgpu::Device) -> (&mut crate::mist::Mists, &mut crate::clouds::Clouds) {
+        (
+            self.mist.get_or_insert_with(|| crate::mist::Mists::new(device)),
+            self.clouds.get_or_insert_with(|| Self::new_clouds(device)),
+        )
     }
 
     /// The Edge anti-aliasing stage, made at its first use.
@@ -866,7 +883,7 @@ impl Targets {
 
     /// Adds this set's live textures to `out`, by kind: `scene` (colour,
     /// previous colour, depth), `game`, `unbound_depth`, `reflection`
-    /// (and the glass view), `stereo` and `clouds`.
+    /// (and the glass view), `stereo`, `clouds` and `mist`.
     pub(crate) fn add_stats(&self, out: &mut std::collections::BTreeMap<&'static str, crate::target_stats::Kind>) {
         use crate::target_stats::{Kind, texture_bytes};
         let mut add = |kind: &'static str, bytes: u64| {
@@ -891,6 +908,9 @@ impl Targets {
         }
         if let Some(clouds) = &self.clouds {
             add("clouds", clouds.bytes());
+        }
+        if let Some(mist) = &self.mist {
+            add("mist", mist.bytes());
         }
         // A set shared from another eye's is counted there.
         if !self.probes_shared {

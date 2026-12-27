@@ -684,6 +684,9 @@ pub struct BitmapPreview {
     pub from: Option<Vec<String>>,
     /// The window's last pick for the open bitmap ([`Self::recall`]).
     remembered: Option<Subject>,
+    /// The bitmap that came in the place of another on what wears both: how
+    /// that is looked at stays.
+    stays: Option<String>,
     /// The window's last pick per bitmap (`bitm:<path>`).
     picks: HashMap<String, Subject>,
     /// The users of a bitmap in a map, read once.
@@ -752,9 +755,21 @@ impl BitmapPreview {
         self.chosen = subject;
     }
 
+    /// Bitmap `tag` comes in the place of the one in front, on `subject`,
+    /// which wears both and is looked at as it was.
+    pub(crate) fn stay(&mut self, tag: &str, subject: Subject) {
+        self.stays = Some(tag.to_owned());
+        self.chosen = Some(subject);
+    }
+
     /// A bitmap `tag` opens: nothing picked yet this visit, what the
-    /// window last picked for it remembered, the API's `from` dropped.
+    /// window last picked for it remembered, the API's `from` dropped. One
+    /// that came in another's place is as that was.
     pub fn recall(&mut self, tag: &str) {
+        if self.stays.as_deref() == Some(tag) {
+            return;
+        }
+        self.stays = None;
         self.orbit.on = None;
         self.way = None;
         self.chosen = None;
@@ -862,7 +877,7 @@ impl App {
 
     /// Whether [`Self::bitmap_users`] of `tag` is still being read, on a
     /// worker.
-    fn bitmap_users_wait(&mut self, tag: &str) -> bool {
+    pub(super) fn bitmap_users_wait(&mut self, tag: &str) -> bool {
         if !self.bitmap_preview_users_known(tag) {
             let key = (self.anim_graph_key(TagId::NULL), tag.to_owned());
             let want = tag.to_owned();
@@ -1447,6 +1462,13 @@ mod tests {
         let mut p = BitmapPreview::default();
         p.pick("bitm:a", Subject::Shape(Shape::Cube));
         assert_eq!(p.chosen, Some(Subject::Shape(Shape::Cube)));
+        p.stay("bitm:c", Subject::Shape(Shape::Cube));
+        p.recall("bitm:c");
+        assert_eq!(
+            p.chosen,
+            Some(Subject::Shape(Shape::Cube)),
+            "it came in another's place"
+        );
         p.recall("bitm:b");
         assert_eq!((&p.chosen, &p.remembered), (&None, &None));
         p.from = Some(vec!["mode:x".into()]);

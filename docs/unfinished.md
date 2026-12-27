@@ -27,6 +27,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Incursion regions](apps/studio-director/incursion-regions.md) | regions built, measured and fitted to retail archetypes offline; runs place retail ground instead (`director/live/place/ground.rs`) | something that places them in a run | M | owner |
 | [Incursion retail interiors](apps/studio-director/retail-interiors.md) | chunks and joins cut offline (`h2 playspace interiors`) | the Director laying them, AI walking through the joins | L | game |
 | [Halo 1 shared map](games/h1-runtime/shared-map.md) | the sandbox layer, as the asset store | the appendix that removes repeated raw bytes from each image | L | |
+| [Mist on disc maps](engine/native-render/post/mist.md#from-the-fog-document) | `game::level_mist::install_packaged` takes the fog documents of the packages that are on; `ensure` finds a disc map's by name at its load | one call in `crates/apps/boot/src/packages.rs`, `at_boot`, beside `game::map_variant::install_packaged` (line 158, before `set.loaded` is moved): the bytes, `l.files[item.source]`, of every `Kind::Fog` item in `set.loaded`, in the set's order. The page has the lines. `lib.rs` does not change. The browser host makes the same call. Then make `GAME_SKIPS_THE_DISCS` false in `crates/apps/studio/src/app/level_fog.rs`: until then Studio says of each placed mist that a map of the disc does not show it | S | game |
 
 ## Half built
 
@@ -216,10 +217,10 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Halo 1 Race](games/h1/multiplayer/race.md) | race on a converted level, on foot and in a vehicle | S | game |
 | [Party lobby](extensions/game/party-lobby.md) | join an Xbox Live lobby in FORGE from a second console and see it named FORGE there | S | game |
 | [Forge Firefight](extensions/forge/forge-firefight.md) | every slice is built; play a variant with its own waves | S | game |
-| [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [clouds editor](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
+| [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [the clouds' pane](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
 | [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |
 | [Voice cloning](apps/studio/voice-cloning.md) | run the whisper.cpp sidecar and tag rules against a disc | M | |
-| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first, and that a package made on the Changes page is there after a reload, with a picture picked on its own page, a tag saved into it for one level alone and a level's geometry. What is placed on a level is the one edit that no package holds there | M | browser |
+| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first, and that a package made on the Changes page is there after a reload, with a picture picked on its own page, a tag saved into it for one level alone, a level's geometry, and what was placed on it | M | browser |
 | [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
 | [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
 | [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane | S | game, hardware |

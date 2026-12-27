@@ -5,7 +5,8 @@
 //! It is the native window over one map at a time: open a disc image or
 //! game folder, which the page's disc worker reads where it is, pick a map
 //! on Home, and its tags and then its level open in the native build's own
-//! pages. File > Save patched copy downloads a copy the worker writes.
+//! pages. Save puts the edits into a package that the browser keeps, and
+//! File > Save patched copy downloads a copy the worker writes.
 //! Every native part it does not have is listed in [`gated::GATED`], and
 //! the shell names it where the native editor would offer it.
 //!

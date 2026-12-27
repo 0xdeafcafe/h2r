@@ -5241,6 +5241,7 @@ dependencies = [
  "input",
  "kernel",
  "level-light",
+ "level-mist",
  "level-objects",
  "level-packs",
  "live-proto",
@@ -7738,6 +7739,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-mist"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "native-render",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "level-objects"
 version = "0.1.0"
 dependencies = [
@@ -7873,6 +7884,7 @@ dependencies = [
  "frame-types",
  "gfx",
  "level-frame",
+ "level-mist",
  "level-objects",
  "level-picture",
  "libc",
@@ -13339,6 +13351,7 @@ dependencies = [
  "key-curves",
  "level-frame",
  "level-light",
+ "level-mist",
  "level-objects",
  "level-packs",
  "level-palettes",

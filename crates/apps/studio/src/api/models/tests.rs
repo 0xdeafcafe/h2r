@@ -102,6 +102,31 @@ pub(crate) fn with_first_person() -> Vec<u8> {
     unsc_first_person(|unsc| vec![unsc.render])
 }
 
+/// The UNSC look with nothing for the first person, and one who fights with
+/// it: by what he is as a character and by what his body carries.
+pub(crate) fn with_a_holder() -> Vec<u8> {
+    unsc_fixture(|set, unsc| {
+        let TagPayload::Built(weap) = &mut set.tag_mut(unsc.weapon).unwrap().payload else {
+            panic!("the kit builds its weap");
+        };
+        weap.fixups.retain(|f| f.offset != 0x2a8);
+        let [bipd, unit, obje, char] = [b"bipd", b"unit", b"obje", b"char"].map(|g| map::FourCC(*g));
+        set.add_group(bipd, Some(unit), Some(obje));
+        set.add_group(char, None, None);
+        let mut carried = Block::zeroed(8);
+        carried.tag_ref(0, unsc.weapon);
+        let mut body = Block::zeroed(0x340);
+        body.block(0x1c0, 1, carried);
+        let body = set.add_tag(bipd, r"objects\characters\brute\brute_tartarus", TagPayload::Built(body)).unwrap();
+        let mut fights = Block::zeroed(0xcc);
+        fights.tag_ref(4, unsc.weapon);
+        let mut who = Block::zeroed(0xec);
+        who.tag_ref(0xc, body);
+        who.block(0xcc, 1, fights);
+        set.add_tag(char, r"objects\characters\brute\ai\tartarus", TagPayload::Built(who)).unwrap();
+    })
+}
+
 fn region_budget_fixture(count: usize, first_person_only: bool) -> (Vec<u8>, String) {
     let mut name = String::new();
     let bytes = unsc_fixture(|set, unsc| {

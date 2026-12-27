@@ -60,15 +60,11 @@ pub fn memory() -> u64 {
     return u64::MAX;
 }
 
-/// The caches a map's pictures, models and sounds may be in, beside its own
-/// file.
-const SHARED_FILES: [&str; 3] = ["mainmenu.map", "shared.map", "single_player_shared.map"];
-
 /// Where the visitor's packages are, of what the tools write
 /// (`package_doc`).
 const PACKAGES: &str = "/data/packages/";
 
-/// The game's executable, beside them: the tables its materials and models
+/// The game's executable, beside the maps: the tables its materials and models
 /// are drawn with are in it (`web/src/halo2/studio/model.ts`, `EXECUTABLE`).
 pub const EXECUTABLE: &str = "default.xbe";
 
@@ -415,14 +411,15 @@ impl WebStudio {
     }
 
     /// The open map's files, the map first: what was `sent` of each, and
-    /// the shared caches of the disc that nothing was sent of.
+    /// the disc's other maps, of which nothing was. The document reads the
+    /// shared caches among them; a sky takes pieces of any.
     fn disc_bytes(&self, sent: Vec<(String, SentMap)>) -> DiscBytes {
         use hostfs::ReadOnly;
         let mut files: Vec<_> = sent.into_iter().map(|(name, map)| (name, map.size(), Some(map))).collect();
         let maps = self.editor.start().disc.iter().flat_map(|disc| &disc.maps);
         for map in maps {
             let name = map.file().to_ascii_lowercase();
-            if SHARED_FILES.contains(&name.as_str()) && !files.iter().any(|(n, ..)| n.eq_ignore_ascii_case(&name)) {
+            if !files.iter().any(|(n, ..)| n.eq_ignore_ascii_case(&name)) {
                 files.push((name, map.bytes, None));
             }
         }
@@ -587,16 +584,12 @@ impl WebStudio {
         }
     }
 
-    /// Save what is edited of the open map where it goes: the tags into the
-    /// package saves go to, and what is placed as a copy of the map.
+    /// Save what is edited of the open map, its tags and its level, into the
+    /// package saves go to.
     fn save_map(&mut self) {
-        let (level, tags) = (self.editor.level_edited(), self.editor.tags_edited());
-        if tags {
-            self.editor.save_tags();
-        }
-        if level {
-            self.save();
-        } else if !tags && let Some(file) = self.file().map(str::to_owned) {
+        if self.editor.can_save() {
+            self.editor.save_map();
+        } else if let Some(file) = self.file().map(str::to_owned) {
             self.say(Tone::Info, format!("{file} has no edits to save"));
         }
     }
@@ -749,13 +742,12 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
                 self.editor.save_sound();
             }
-            let (level, tags) = (self.editor.level_edited(), self.editor.tags_edited());
             let map_key = (!material && !script && !sound).then_some("Ctrl+S");
-            let no_tags = no_map.or((!tags).then_some("No tag has a change to save"));
-            if theme::menu_item(ui, format!("{} Save the tags into the package", icon::SAVE), map_key.filter(|_| tags), false, no_tags) {
-                self.editor.save_tags();
+            let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
+            if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
+                self.save_map();
             }
-            if theme::menu_item(ui, "Save patched copy", map_key.filter(|_| level), false, no_map) {
+            if theme::menu_item(ui, "Save patched copy", None, false, no_map) {
                 self.save();
             }
             if theme::menu_item(ui, "Close map", None, false, no_map) {
@@ -791,6 +783,9 @@ impl WebStudio {
             gated_item(ui, "HUD", "HUD editor");
             if theme::MenuEntry::new("Game type script").show(ui) {
                 self.editor.show_script();
+            }
+            if theme::MenuEntry::new("Skybox").show(ui) {
+                self.editor.show_skybox();
             }
             if theme::MenuEntry::new("Changes").icon(icon::PACKAGE).show(ui) {
                 self.editor.show_changes();

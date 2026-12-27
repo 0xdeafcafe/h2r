@@ -237,6 +237,9 @@ pub enum MeshOp {
     Bevel { width: f32 },
     UvSelectIsland,
     UvPin { pinned: bool },
+    /// The same for corners that are named, each by its face and its number
+    /// round that. It ignores the selection and keeps it.
+    UvPinCorners { corners: Vec<(u32, u32)>, pinned: bool },
     UvTransform { matrix: [[f32; 3]; 2] },
     UvProject { projection: crate::Projection },
     /// Each corner, by its face and its number round that, laid where it
@@ -526,6 +529,7 @@ impl Mesh {
             }
             MeshOp::UvSelectIsland => self.select_uv_island()?,
             MeshOp::UvPin { pinned } => self.pin_uv(*pinned)?,
+            MeshOp::UvPinCorners { corners, pinned } => self.pin_corners(corners, *pinned)?,
             MeshOp::UvTransform { matrix } => self.transform_uv(*matrix)?,
             MeshOp::UvProject { projection } => self.project_uv(*projection)?,
             MeshOp::UvPlace { corners } => self.place_uv(corners)?,

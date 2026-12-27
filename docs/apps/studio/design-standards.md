@@ -281,8 +281,8 @@ and right edges.
 ## Page head
 
 [Home](design/start.md) has a head of its own. The other full-width link
-pages that are not made from the component kit yet (Make, Clouds and
-Generate lightmaps) share the standard `controls::page_head`
+pages that are not made from the component kit yet (the tool pages
+Make, History, Kit and Generate lightmaps) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).
 
 The page, sidebar, inspector, outline and
@@ -319,7 +319,7 @@ same height on each page.
 ## Drawer panels
 
 Pages that are not made from the [component kit](component-kit.md) yet
-(the Campaign Evolved scan is one) use `ui/controls/drawer.rs`
+(the level's outline is one) use `ui/controls/drawer.rs`
 under the title the [frame](frame.md#docking) gives every pane.
 Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.

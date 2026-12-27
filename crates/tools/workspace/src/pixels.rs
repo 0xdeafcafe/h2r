@@ -411,6 +411,7 @@ impl Doc {
                 blend: l.blend,
                 lock: l.lock_alpha,
                 fourth: l.fourth,
+                relief: l.relief,
                 mask,
                 text: l.text.clone(),
                 stripe: l.stripe.clone(),
@@ -460,6 +461,7 @@ impl Doc {
                 Change::Blend(row.blend),
                 Change::LockAlpha(row.lock),
                 Change::Fourth(row.fourth),
+                Change::Relief(row.relief),
             ];
             for change in changes {
                 d.doc.set(id, change).map_err(text)?;
@@ -541,6 +543,9 @@ struct SidecarLayer {
     /// It paints the alpha.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     fourth: bool,
+    /// It is pressed into a picture of bumps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    relief: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mask: Option<SidecarMask>,
     /// What a layer of text says.

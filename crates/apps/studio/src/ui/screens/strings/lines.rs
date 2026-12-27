@@ -152,7 +152,7 @@ pub(super) fn units(text: &str) -> usize {
 }
 
 pub(super) fn many(n: usize, one: &str) -> String {
-    let words = crate::ui::library::words::grouped(n);
+    let words = crate::ui::library::grouped(n);
     if n == 1 { format!("1 {one}") } else { format!("{words} {one}s") }
 }
 

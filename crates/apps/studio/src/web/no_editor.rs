@@ -91,7 +91,11 @@ impl Editor {
         false
     }
 
-    pub fn save_tags(&mut self) {}
+    pub fn can_save(&self) -> bool {
+        false
+    }
+
+    pub fn save_map(&mut self) {}
 
     pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
         let Some(level) = self.level.as_mut().filter(|l| l.is_dirty()) else {
@@ -167,6 +171,8 @@ impl Editor {
     }
 
     pub fn show_script(&mut self) {}
+
+    pub fn show_skybox(&mut self) {}
 
     pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}
 

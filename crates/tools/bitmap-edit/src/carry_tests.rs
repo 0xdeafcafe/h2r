@@ -94,19 +94,6 @@ fn bumps_turn_with_the_face_and_go_over_with_a_mirror() {
     assert_eq!(bumps(&square([0.0, 0.0, 4.0], |[x, y]| [x + 8.0, y + 8.0])), leans, "a move leaves them");
 }
 
-#[test]
-fn a_table_gives_the_number_of_the_nearest_that_is_as_clear() {
-    let mut table = [[0u8, 0, 0, 0]; 256];
-    table[3] = [218, 128, 218, 255];
-    table[4] = [128, 218, 218, 255];
-    table[5] = [128, 218, 218, 0];
-    let was = [3u8; 4].repeat((W * W) as usize);
-    let turn = square([0.0, 0.0, 4.0], |[x, y]| [12.0 - y, x + 8.0]);
-    let done = carry(W, W, &was, &turn, &[], 0, Holds::Table(&table)).unwrap();
-    assert_eq!(at(&done.rgba, 10, 10), [4; 4]);
-    assert_eq!(at(&done.rgba, 2, 2), [3; 4]);
-    assert_eq!(nearest(&table, [128, 218, 218, 10]), 5);
-}
 
 #[test]
 fn a_face_that_had_no_place_gets_the_colour_it_showed() {

@@ -150,7 +150,7 @@ fn unit(unit: &'static str) -> (&'static str, f32, usize) {
 }
 
 /// Every dial of a sky as it is at an hour.
-pub(in crate::ui::screens::world) struct Dials<'a> {
+pub(in crate::ui::screens) struct Dials<'a> {
     pub sky: &'a Sky,
     pub hour: f32,
     /// The hour is on its way: a key would be put at another each frame.
@@ -159,12 +159,24 @@ pub(in crate::ui::screens::world) struct Dials<'a> {
 }
 
 impl<'a> Dials<'a> {
-    pub(in crate::ui::screens::world) fn new(sky: &'a Sky, hour: f32, runs: bool) -> Self {
+    pub(in crate::ui::screens) fn new(sky: &'a Sky, hour: f32, runs: bool) -> Self {
         Self { sky, hour, runs, all: sky.dials(hour) }
     }
 
+    /// Whether the dial `name` has a key at this hour.
+    pub(in crate::ui::screens) fn has_key(&self, name: &str) -> bool {
+        self.all.iter().any(|d| d.name == name && d.keys.iter().any(|k| (k - self.hour).abs() < NEAR))
+    }
+
+    /// Why a number of `part` cannot be changed now: it has keys, and the hour
+    /// is on its way.
+    pub(in crate::ui::screens) fn held(&self, part: &str) -> Option<&'static str> {
+        let keyed = |d: &Dial| !d.keys.is_empty() && d.name.rsplit_once('.').is_some_and(|(of, _)| of == part);
+        (self.runs && self.all.iter().any(keyed)).then_some(RUNS)
+    }
+
     /// The hours anything has a key at.
-    pub(super) fn keys(&self) -> Vec<f32> {
+    pub(in crate::ui::screens) fn keys(&self) -> Vec<f32> {
         let mut keys: Vec<f32> = self.all.iter().flat_map(|d| d.keys.iter().copied()).collect();
         keys.sort_by(f32::total_cmp);
         keys.dedup();
@@ -173,7 +185,7 @@ impl<'a> Dials<'a> {
 
     /// The rows of `part`, all of them or those named in `only`. What a press
     /// or a drag asked for.
-    pub(in crate::ui::screens::world) fn show(&self, cx: &Cx<'_, '_>, part: &str, only: &[&str]) -> Option<Op> {
+    pub(in crate::ui::screens) fn show(&self, cx: &Cx<'_, '_>, part: &str, only: &[&str]) -> Option<Op> {
         let mut asked = None;
         for dial in &self.all {
             let Some((of, field)) = dial.name.rsplit_once('.') else { continue };

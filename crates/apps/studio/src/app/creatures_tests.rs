@@ -4,6 +4,7 @@ use ::content::creatures_doc::{self, CreaturesDoc};
 use scenario_edit::fixture;
 
 use super::super::Action;
+use super::super::changes_rows::RowKey;
 use super::super::level_file::tests::{Temp, said};
 use super::*;
 
@@ -146,6 +147,26 @@ fn flocks_are_saved_in_the_package_and_open_again() {
     again.dispatch(Action::Save);
     assert!(!again.is_dirty(), "{}", said(&again));
     assert!(!file.exists());
+}
+
+#[test]
+fn flocks_are_saved_in_the_package_they_were_moved_to() {
+    let (t, mut app) = open("creatures-moved");
+    t.package("other");
+    app.packages_changed();
+    put(&mut app, 0.0);
+    app.dispatch(Action::Save);
+    let row = RowKey::Item(creatures_doc::file("example"));
+    let moved = app.move_rows("mine", "other", std::slice::from_ref(&row)).unwrap();
+    assert_eq!((moved.rows, moved.left.len()), (1, 0), "{moved:?}");
+    change(&mut app, Change::Name("herd".into()));
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("1 flock in other"), "{}", said(&app));
+    assert!(!app.package_rows("mine").items.iter().any(|i| i.key == row), "they have one home");
+    assert_eq!(t.open().session.flocks(), app.session.flocks());
+
+    assert_eq!(app.revert_rows("other", &[row]).unwrap(), 1);
+    assert!(t.open().session.flocks().is_empty());
 }
 
 #[test]

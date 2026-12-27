@@ -255,9 +255,8 @@ impl App {
                 info.kind
             ));
         }
-        if info.source.as_ref().is_some_and(|s| s.format == tags::PixelFormat::P8Bump) {
-            let name = px::name_of(&open.name);
-            return Err(format!("the bumps {name} holds: a package can't keep a picture of numbers, so save the level as well"));
+        if let Some(why) = &info.locked {
+            return Err(format!("image {image} is not written: {why}"));
         }
         let layer = LayerId::new(image as u32, 0, 0);
         let l = open

@@ -1,49 +1,41 @@
-# Delta Halo (docs/engine/native-render/post/clouds.md, "Levels"): a
-# late-day sky that sits in the retail sky rather than over it. A thin,
-# high, soft veil of streaks drawn out along the wind, mostly
-# see-through, its far reach running down into the painted haze and
-# mountains, which stay in view; a sheet of cirrus streaks above it. The
-# sky's light, the light from below, the haze's colour and the brightness
-# cap come from the map's sky cube; the sun is low on the painted dusk
-# glow's side (the world's sun when it notes one), dim enough that a lit
-# rim stands a little over the painted sky behind it (luma 0.19 to 0.31,
-# the 12-06 note) and never glares. The sky's own painted cloud cards
-# (`stormclouds`, `sky_stormfront`, `dcr_cloudcover`) are not listed, so
-# the procedural weather places the sheet and both draw.
+# Delta Halo (docs/engine/native-render/post/clouds.md, "Levels"): heavy
+# broken rolls under a late sun, with cirrus streaks above. The sky's
+# light, the light from below, the haze's colour and the brightness cap
+# come from the map's sky cube, so the rolls stay as dim as the painted
+# sky. The sun is low on the painted dusk glow's side, where the world
+# notes none. The sky's own painted cloud cards (`stormclouds`,
+# `sky_stormfront`, `dcr_cloudcover`) are not listed and draw behind.
 # The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
 # tag"): every field by its definition name, a field left out at its
 # default. The fields' notes are in `multiplayer.clds.yaml`.
 fields:
-  # The veil: its cover where the procedural weather places it, all of
-  # it a deck, its base, its depth (about an eighth of the base), and the
-  # opacity of its fullest column (a typical column is a quarter opaque).
-  coverage: 0.45
-  deck: 1.0
-  altitude: 1600.0
-  thickness: 200.0
-  opacity: 0.7
-
-  # The drift, the erosion, the style (0 billows, 1 wisps), the stretch
-  # along the wind and the curl.
+  # Low rolls and patches with some sky between them.
+  coverage: 0.6
+  deck: 0.7
+  altitude: 900.0
+  thickness: 700.0
+  density: 0.05
+  cloud_type: 0.35
+  style: 0.2
+  stretch: 1.5
+  curl: 0.4
   wind: [4.0, -2.4]
-  detail: 0.5
-  cloud_type: 0.2
-  style: 0.6
-  stretch: 2.0
-  curl: 1.0
 
-  # The pattern, the mottle of Halo 2's tile (eight across the dome): the
-  # shape's tile about 0.45 of the base's height, the detail a sixth of it.
-  shape_size: 750.0
-  detail_size: 125.0
-  weather_size: 32000.0
+  # How large a cloud, its billows and its weather are.
+  shape_size: 3400.0
+  detail_size: 500.0
+  weather_size: 20000.0
+  detail: 0.7
+  softness: 0.4
+  edge: 0.4
+  edge_size: 0.35
+  streak: 1.5
+  thin: 0.4
 
-  # The light is the sky's and the sun's alone. The heading is the
-  # painted dusk glow's, estimated from the in-game frames (2026-12-06-j29
-  # sky-y4.71); `render.clouds`'s `sky.cube.lobe.azimuth_deg` reads it
-  # from the sky cube. `ambient` holds where the cube is not drawn.
+  # The painted dusk glow's light, estimated from frames of the game; the
+  # sky cube lights the rest. `ambient` holds where the cube is not drawn.
   sun_tint: [1.0, 0.7, 0.55]
-  sun_strength: 0.5
+  sun_strength: 0.75
   ambient: [0.07, 0.07, 0.11]
   ambient_bottom: 0.6
   sun_azimuth_deg: 285.0
@@ -54,27 +46,11 @@ fields:
   silver: 0.4
   sky_strength: 2.0
 
-  # The reach (the coverage ends from 35% to 80% of it: 10 to 5 degrees
-  # of elevation for this base), the horizon fade, the shafts.
-  max_distance: 25000.0
+  max_distance: 40000.0
   horizon_fade_deg: 6.0
-  sky_depth: 0.999
   shafts: 0.6
 
-  # The rims: soft.
-  softness: 0.8
-  edge: 0.4
-  edge_size: 0.35
-  streak: 2.6
-  thin: 0.4
-
-  # No grade: the colour is the light's.
-  contrast: 1.0
-  paint: 0.0
-  side: 0.0
-
-  # The second layer: cirrus streaks above the veil.
   cirrus: 0.45
-  cirrus_altitude: 4000.0
-  cirrus_size: 12000.0
+  cirrus_altitude: 5800.0
+  cirrus_size: 14000.0
   cirrus_stretch: 6.0

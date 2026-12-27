@@ -80,6 +80,8 @@ pub(crate) mod wrap_edit;
 mod wrap_far;
 #[cfg(feature = "native")]
 pub(crate) mod wrap_paint;
+#[cfg(feature = "native")]
+mod wrap_pins;
 
 /// The groups the Model tab is a view of.
 pub const GROUPS: [FourCC; 5] = [
@@ -777,7 +779,7 @@ impl App {
     pub fn shows_model(&self, page: super::shell::Page) -> bool {
         use super::graph::Address;
         use super::shell::Page;
-        if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
+        if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky) {
             return false;
         }
         let Some(link) = self.frame.chain.current() else { return false };

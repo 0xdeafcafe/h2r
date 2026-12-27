@@ -197,6 +197,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::skybox::SkyboxApi));
     api.register(Box::new(super::skybox_list::SkyboxListApi));
     api.register(Box::new(super::skybox_place::SkyboxPlaceApi));
+    api.register(Box::new(super::skybox_view::SkyboxViewApi));
     api.register(Box::new(super::level_water::LevelWaterApi));
     // Its air and its mist (app::level_fog).
     api.register(Box::new(super::fog::FogApi));

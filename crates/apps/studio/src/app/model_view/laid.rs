@@ -117,7 +117,7 @@ pub fn materials(piece: &Piece) -> Vec<u16> {
 
 /// The pictures of `shader` by their names, each with its tiling. One that
 /// shows what is round the model does not lie on it.
-fn named_sheets(shader: &ShaderTag, find: impl Fn(&str) -> Option<TagId>) -> Vec<Sheet> {
+pub(crate) fn named_sheets(shader: &ShaderTag, find: impl Fn(&str) -> Option<TagId>) -> Vec<Sheet> {
     let names = shader.names();
     let each = |kind| (0..shader.slots(kind)).map(move |n| Slot::new(kind, n));
     let tiles: Vec<(String, Option<Tile>)> = each(SlotKind::Vector)
@@ -152,6 +152,7 @@ fn stand_in(path: &str) -> bool {
 
 /// The faces of one material laid over one of its pictures. A face goes by
 /// the number of its triangle in the piece.
+#[derive(Clone)]
 pub struct Laid {
     pub material: u16,
     /// The picture's, in pixels.
@@ -169,6 +170,8 @@ pub struct Laid {
     colours: HashMap<u32, [u8; 3]>,
     points: OnceLock<points::Points>,
     pub cuts: Cuts,
+    /// The corners that are pinned, in the same way.
+    pub pins: Cuts,
 }
 
 /// Where faces that lie side by side are cut apart: each by its triangle in
@@ -204,7 +207,25 @@ impl Laid {
                 stretched.push((uv.map(|p| [p[0] * size[0] as f32, p[1] * size[1] as f32]), colour));
             }
         }
-        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours, points: OnceLock::new(), cuts }
+        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours, points: OnceLock::new(), cuts, pins: Cuts::default() }
+    }
+
+    /// The same with `pins`.
+    pub fn with_pins(mut self, pins: Cuts) -> Self {
+        self.pins = pins;
+        self
+    }
+
+    /// Where a corner that is at `uv` of its own lies, in pixels.
+    pub(super) fn lies(&self, uv: [f32; 2]) -> [f32; 2] {
+        let at = self.tile.at(uv);
+        [0, 1].map(|i| at[i] * self.size[i] as f32)
+    }
+
+    /// The other way: what a corner is that lies at `at`, on that `copy` of
+    /// the picture. The picture has to lie on the material.
+    pub(super) fn own(&self, at: [f32; 2], copy: [f32; 2]) -> [f32; 2] {
+        [0, 1].map(|i| (at[i] / self.size[i] as f32 + copy[i] - self.tile.from[i]) / self.tile.times[i])
     }
 
     pub fn faces(&self) -> usize {
@@ -454,16 +475,16 @@ fn texel(picture: &Picture, uv: [f32; 2]) -> [u8; 3] {
 impl App {
     /// The materials `piece` is drawn with, and the pictures of each.
     pub fn model_materials(&self, piece: &Piece) -> Vec<Made> {
-        self.made_of(piece.mode, |_| materials(piece))
+        self.materials_of(piece.mode, |_| materials(piece))
     }
 
     /// Every material render model `mode` has, drawn or not.
     pub(super) fn all_materials(&self, mode: TagId) -> Vec<Made> {
-        self.made_of(mode, |n| (0..n).collect())
+        self.materials_of(mode, |n| (0..n).collect())
     }
 
     /// The materials of `mode` that `which` picks, told how many there are.
-    fn made_of(&self, mode: TagId, which: impl FnOnce(u16) -> Vec<u16>) -> Vec<Made> {
+    fn materials_of(&self, mode: TagId, which: impl FnOnce(u16) -> Vec<u16>) -> Vec<Made> {
         let read = tag_api::read_tag(self.shown_tags(), mode).unwrap_or_default();
         let all = &read["fields"]["materials"];
         let made = |material: u16| {

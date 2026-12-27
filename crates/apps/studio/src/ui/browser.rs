@@ -12,6 +12,7 @@ use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::shell::{CloseBatch, Doc, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context, Run};
+use crate::app::sky_list::SkyAction;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, CreatureAction, EncounterAction, NavAction};
 use crate::theme;
@@ -101,7 +102,6 @@ impl Studio {
         app.water_keep_up();
         let now = timeline::host_clock::Instant::now();
         level_docs::tick(app, now);
-        app.keep_flocks(now);
         if app.creatures_go(now) {
             crate::perf::keep_drawing("creatures");
         }
@@ -116,6 +116,10 @@ impl Studio {
         let mut actions = Vec::new();
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
+        // The Skybox stands in the level to look at its sky.
+        if page != Page::Sky {
+            screens::skybox::rest(app, &mut self.viewport.camera);
+        }
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         package_dialogs::import_dialog(ui, app);
@@ -173,9 +177,16 @@ impl Studio {
         }
         let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
+        let in_fog = world && app.world_tool() == WorldTool::Fog;
+        let day = world && app.fog.placing.day_has_keys(ui.frame_count());
+        let mist = in_fog && (day || self.viewport.hovered() && app.mist_off().is_none());
         let context = match app.front_page() {
+            Page::World if mist => Context::Fog,
+            // The day of the Sky tool answers its own, as on its page.
+            Page::World if day => Context::Skybox,
             Page::World => Context::Viewport,
-            // The Sound screen answers its own keys.
+            // The Skybox and the Sound screen answer their own keys.
+            Page::Sky => Context::Skybox,
             Page::Doc(Doc::Sound(_)) => Context::Sound,
             // And the Package screen its own.
             Page::Doc(Doc::Package) => Context::Package,
@@ -214,7 +225,11 @@ impl Studio {
                 Command::Home => app.open_tool_page(LinkPage::Home),
                 Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
                 Command::Find => {
-                    let first = if world { interact::Panel::Outliner } else { interact::Panel::TagData };
+                    let first = match context {
+                        _ if world => interact::Panel::Outliner,
+                        Context::Skybox => interact::Panel::Page,
+                        _ => interact::Panel::TagData,
+                    };
                     interact::find(interact::find_target(first));
                 }
                 Command::NextPage => app.step_page(true),
@@ -222,16 +237,24 @@ impl Studio {
                 Command::ClosePage => match app.front_page() {
                     Page::Doc(doc) => actions.push(Action::CloseDoc(doc)),
                     Page::Link(page) => app.close_link_page(page),
+                    Page::Sky => app.close_level_page(Page::Sky),
                     _ => app.info("The level stays: File > Close map closes it"),
                 },
                 Command::CloseOthers => actions.push(Action::CloseBatch(None, CloseBatch::Others)),
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Package | Context::Changes) => {
+                Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Skybox | Context::Package | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
+                // The Fog tool's keys, on the picked mist.
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
+                    if let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
+                {
+                    actions.push(Action::Fog(fog));
+                }
                 // The Sky tool's keys, on what is picked in the sky.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
                     if let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
@@ -288,6 +311,9 @@ impl Studio {
                         desk.terrain_drop() || desk.terrain_stop()
                     };
                     if ended {
+                        continue;
+                    }
+                    if app.world_tool() == WorldTool::Fog && app.mist_step_out() {
                         continue;
                     }
                     // Building: an opening being added first, then the work that runs.
@@ -390,6 +416,7 @@ fn answers(place: Context, run: Run) -> bool {
                 | C::Frame
                 | C::FrameAll
                 | C::SnapToGround
+                | C::Row("skybox")
         ),
     }
 }

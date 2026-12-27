@@ -193,6 +193,8 @@ level-objects = { path = "../../extensions/level-objects", optional = true }
 # (src/play/level_view.rs). The browser has its layers alone, without the
 # feature `process` (src/app/browser/level_objects.rs).
 level-view = { path = "../level-view", optional = true, default-features = false }
+# The mists of a level's fog document as the renderer draws them.
+level-mist = { path = "../../extensions/level-mist" }
 # The level's frame and its look, which that process and the browser draw too
 # (src/viewport/level.rs).
 level-picture = { path = "../../tools/level-picture" }

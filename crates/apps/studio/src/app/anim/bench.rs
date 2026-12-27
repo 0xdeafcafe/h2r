@@ -422,7 +422,7 @@ impl App {
     pub(crate) fn clip_in_front(&self) -> bool {
         let Some(link) = self.frame.chain.current() else { return false };
         let graph = matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"jmad");
-        let page = matches!(self.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics);
+        let page = matches!(self.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky);
         graph && !page && frame::tab_of(&link.address, &link.lens) == "animation"
     }
 

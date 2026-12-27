@@ -77,10 +77,6 @@ pub struct TagsUi {
     pub fx: fields::fx::FxUi,
     /// The picture a model's Preview pane shows (`fields::model_view`).
     pub model: fields::model_view::ModelUi,
-    /// The Clouds editor's state: the `clds` tab's and its window's
-    /// (`super::clouds_editor`).
-    #[cfg(feature = "native")]
-    pub clouds: super::clouds_editor::CloudsEditorUi,
     pub(in crate::ui) visual: preview::Visual,
     pub(in crate::ui) sound: preview::Sound,
     scopes: HashMap<(TagKey, String), Scope>,
@@ -341,9 +337,9 @@ pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mu
     st.panel.follow(app);
     let shown = fields::rich::tab(group, &st.panel.settings.tab);
     let Some(view) = fields::rich::tag_view(group, shown) else { return };
-    if view.id == super::clouds_editor::TAB {
-        // The Clouds tab draws with the app mutable: it edits the tag.
-        super::clouds_editor::tab(ui, app, id, &mut st.clouds, gpu);
+    if view.id == super::clouds_tab::TAB {
+        // The Clouds tab draws with the app mutable: it opens the World.
+        super::clouds_tab::tab(ui, app, id);
     } else {
         let mut cx = fields::rich::ViewCx {
             gpu,
