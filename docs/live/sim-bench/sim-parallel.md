@@ -100,6 +100,18 @@ params = "tuning/aggressive.toml"
   flagged or missing report makes `h2 sim batch` exit non-zero (after the
   summary, naming `verdict.txt`).
 
+### Following a run
+
+Whoever starts `h2 sim batch` can have its runs watched while they are played,
+by the environment (`Followed` in `crates/apps/cli/src/sim_cmd.rs`). Studio's
+[Playtest](../../apps/studio/playtest.md#watching-a-match) does. An `h2` that
+knows neither variable plays the batch all the same.
+
+| Variable | Value | Each run |
+|---|---|---|
+| `H2_SIM_FILMS` | run ids with commas between them, or `all` | writes `match.h2film` in its folder (`H2_FILM_OUT` of the child). It can be read up to its last whole block of 150 ticks while the run goes on |
+| `H2_SIM_SOCKETS` | a directory | opens an agent socket in it (`--socket` of the child) and names it in the file `socket` of its folder, which goes when the run ends. `match.pace` on it changes the run's pace |
+
 ### Every map, every sandbox
 
 [`all-maps-all-sandboxes.toml`](../../runtime/sim-examples/all-maps-all-sandboxes.toml)

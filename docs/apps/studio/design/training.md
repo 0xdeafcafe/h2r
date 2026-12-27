@@ -122,11 +122,14 @@ second, and who was killed when.
 | Space | Plays, holds |
 | Left, Right | Five seconds |
 | Comma, Period | A second before the last kill, or the next |
+| End | The newest there is of a match that is still played |
 | Escape | Puts the round and its marks away |
 
 A match of a playtest is watched the same way, with a row for each bot in
-place of the two sides
-([playtest.md](../playtest.md#watching-a-match)).
+place of the two sides. One that left a film has its bots, weapons and vehicles
+as they were, with their own models, and the ring, the way and the cross stay
+([playtest.md](../playtest.md#watching-a-match)). A round of training leaves no
+film.
 
 ## Two against each other
 
@@ -146,12 +149,12 @@ bots in a multiplayer match it hosts, and says why when it does not.
 
 | View | Tools | Panes |
 |---|---|---|
-| Playtest | Run (P), Stop (X), Show in the World (W) | Setup: game type, each one the level is ready for or the script in the rules editor, matches, minutes, bots |
+| Playtest | Run (P), Stop (X), Show in the World (W) | Setup: game type, each one the level is ready for or the script in the rules editor, matches, minutes, bots, which matches leave a film |
 | Superbounce | Run (P), Stop (X), Save (K) | Setup: the test, which spots, how many at a time, Spartans, pace. Spartans: what each is at |
 
 A Playtest's page is what its matches came to, in words and with how fast they
-went, then each match and those that failed and why. A press of a match goes
-over it in the World. Superbounce shows the best flight as height against time, with
+went, then those being played that can be watched, each match that ended, and
+those that failed and why. A press of a match goes over it in the World. Superbounce shows the best flight as height against time, with
 a dot where the floor launched it; Space flies it again, here and in the
 World, and a press of a spot frames it there.
 
