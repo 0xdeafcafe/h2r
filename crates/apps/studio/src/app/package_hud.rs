@@ -21,11 +21,14 @@ use hud_edit::shapes::{Sheet, Window};
 use hud_edit::{Mode, WidgetKey, WidgetKind, checks};
 use hud_kit::layout::Profile;
 use hud_kit::model::{Anchor, Art, Element, Font, Hud, HudRef, Justify, Kind, Origin};
+use hud_kit::parts::{At, Use};
 use hud_kit::{data, pieces, views};
 use serde_json::{Value as Json, json};
 
 use super::pieces::{Check, Front, Piece, SIZE, Sort, of_finding};
 use super::{App, hud_kit as kit, shapes};
+
+pub mod parts;
 
 /// The layouts a HUD can be placed by, as the files name them.
 pub const LAYOUTS: [&str; 3] = ["halo1", "halo2", "halo3"];
@@ -76,6 +79,16 @@ pub enum PackageHudAction {
     Move { pieces: Vec<String>, at: usize, copies: bool },
     /// Makes a piece before piece number `.0`.
     Add(usize, NewPiece),
+    /// Puts part `part` of the kit over the rest.
+    AddPart { part: String, at: Option<At> },
+    /// Moves the part a piece is of, in the shape of the screen shown. Steps
+    /// with the same number are one.
+    MovePart { piece: String, by: (i16, i16), run: Option<u64> },
+    /// Puts every piece of the part a piece is of where the part has it.
+    Straighten(String),
+    /// Makes a part of the kit of the pieces `ids`, in place of the one of
+    /// its name.
+    MakePart { ids: Vec<String>, part: String, words: String, does: String },
     /// Sets fields of a piece as one step. Steps with the same number are
     /// one.
     Set { piece: String, fields: Vec<(String, Json)>, run: Option<u64> },
@@ -135,6 +148,8 @@ struct Open {
     stamp: Stamp,
     text: String,
     read: Result<Read, String>,
+    /// The parts of the kit it has.
+    uses: Vec<Use>,
     /// A new number each time the text is another.
     rev: u64,
     #[cfg(feature = "native")]
@@ -167,6 +182,8 @@ struct Asked {
     state: String,
     mode: Mode,
     fonts: bool,
+    /// Its pieces say which parts they are of.
+    parts: u64,
 }
 
 /// The HUD drawn.
@@ -183,6 +200,47 @@ struct Step {
     from: String,
     to: String,
     run: Option<u64>,
+    /// What it is called, when that is not what its text changed.
+    called: Option<String>,
+    /// The files it changed with this one.
+    #[cfg(feature = "native")]
+    with: Vec<Along>,
+}
+
+/// A file a step changes with its HUD. No text is no file.
+#[cfg(feature = "native")]
+#[derive(Clone)]
+struct Along {
+    path: PathBuf,
+    from: Option<String>,
+    to: Option<String>,
+}
+
+#[cfg(feature = "native")]
+impl Along {
+    fn put(&self, on: bool) -> std::io::Result<()> {
+        let Some(text) = (if on { &self.to } else { &self.from }) else { return std::fs::remove_file(&self.path) };
+        if let Some(folder) = self.path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        kit::write(&self.path, text)
+    }
+
+    /// Changes all of them, or back with `on` off, or none of them.
+    fn go(all: &[Self], on: bool) -> Result<(), String> {
+        let as_it_was = |a: &&Self| std::fs::read_to_string(&a.path).ok() == *(if on { &a.from } else { &a.to });
+        if let Some(a) = all.iter().find(|a| !as_it_was(a)) {
+            return Err(format!("{} was changed since by something else", a.path.display()));
+        }
+        for (n, a) in all.iter().enumerate() {
+            if let Err(e) = a.put(on) {
+                let back: Vec<String> = all[..n].iter().filter_map(|b| b.put(!on).err().map(|e| format!("{}: {e}", b.path.display()))).collect();
+                let more = if back.is_empty() { String::new() } else { format!(". Not put back: {}", back.join(", ")) };
+                return Err(format!("{}: {e}{more}", a.path.display()));
+            }
+        }
+        Ok(())
+    }
 }
 
 struct History {
@@ -205,7 +263,14 @@ impl History {
         self.future.clear();
         match self.past.last_mut().filter(|last| run.is_some() && last.run == run) {
             Some(last) => last.to = to.to_owned(),
-            None => self.past.push(Step { from, to: to.to_owned(), run }),
+            None => self.past.push(Step {
+                from,
+                to: to.to_owned(),
+                run,
+                called: None,
+                #[cfg(feature = "native")]
+                with: Vec::new(),
+            }),
         }
         let over = self.past.len().saturating_sub(STEPS);
         self.past.drain(..over);
@@ -227,6 +292,7 @@ pub struct PackageHuds {
     before: Shown,
     histories: BTreeMap<String, History>,
     count: u64,
+    library: parts::Library,
 }
 
 impl Default for PackageHuds {
@@ -242,6 +308,7 @@ impl Default for PackageHuds {
             before: None,
             histories: BTreeMap::new(),
             count: 0,
+            library: parts::Library::default(),
         }
     }
 }
@@ -312,14 +379,17 @@ impl PackageHuds {
         self.histories.get(name).map_or((false, false), |h| (!h.past.is_empty(), !h.future.is_empty()))
     }
 
-    /// The file before and after each step of HUD `name`, the next one first.
-    pub fn changes(&self, name: &str, undo: bool) -> impl Iterator<Item = (&str, &str)> {
+    /// What each step of HUD `name` did, the next one first and at most
+    /// `most`: its own name, or `did` of the file before and after it.
+    pub fn steps(&self, name: &str, undo: bool, most: usize, did: impl Fn(&str, &str) -> String) -> Vec<String> {
         let stack = self.histories.get(name).map(|h| if undo { &h.past } else { &h.future });
-        stack.into_iter().flat_map(|s| s.iter().rev()).map(|s| (s.from.as_str(), s.to.as_str()))
+        let steps = stack.into_iter().flat_map(|s| s.iter().rev()).take(most);
+        steps.map(|s| s.called.clone().unwrap_or_else(|| did(&s.from, &s.to))).collect()
     }
 
     fn hold(&mut self, name: &str, path: Option<PathBuf>, text: String, read: Result<Read, String>) {
         self.count += 1;
+        let uses = read.as_ref().map(|r| hud_kit::parts::uses(&r.hud, &self.library.all)).unwrap_or_default();
         self.open = Some(Open {
             name: name.to_owned(),
             #[cfg(feature = "native")]
@@ -327,6 +397,7 @@ impl PackageHuds {
             path,
             text,
             read,
+            uses,
             rev: self.count,
             #[cfg(feature = "native")]
             looked: Instant::now(),
@@ -454,6 +525,7 @@ pub fn held_to(e: &Element, to: usize) -> Option<Vec<(String, Json)>> {
 impl App {
     /// Has the HUD `name` in hand as its file is now.
     pub fn package_follow(&mut self, name: &str) -> Result<(), String> {
+        self.hud_parts_look();
         if let Some(open) = self.package_huds.open.as_ref().filter(|o| o.name == name) {
             if open.same() {
                 return open.read.as_ref().map(drop).map_err(Clone::clone);
@@ -507,6 +579,7 @@ impl App {
             state: huds.state.clone(),
             mode: self.package_mode(name),
             fonts: self.kit_fonts(),
+            parts: huds.parts_rev(),
         };
         let kept = if before { &huds.before } else { &huds.shown };
         let fresh = kept.as_ref().is_some_and(|(of, _)| *of == asked);
@@ -585,7 +658,8 @@ impl App {
                 anchor: d.held,
                 text: d.text.clone(),
                 notes: read.departs.iter().filter(|x| x.element == e.id).map(departed).collect(),
-                part: None,
+                // Its first piece tells one of them from the others.
+                part: huds.use_of(e.id).filter(|u| u.pieces.len() > 1).map(|u| u.pieces[0].to_owned()),
             })
         };
         Some(shot.elements.iter().filter_map(piece).collect())
@@ -595,14 +669,19 @@ impl App {
     /// the pieces the package's code and the file do not both have. The rest
     /// of the kit's checks draw every state: `check.run`.
     pub(super) fn package_checks(&self, name: &str) -> Vec<Check> {
-        let Some(read) = self.package_huds.read(name) else { return Vec::new() };
+        let huds = &self.package_huds;
+        let Some(read) = huds.read(name) else { return Vec::new() };
         let found = |d: &kit::Departure| Check { warning: true, kind: "departs".into(), text: format!("{}. Its file does not say why", departed(d)), pieces: vec![d.element.clone()], ..Check::default() };
         let departs = read.departs.iter().filter(|d| read.why(&d.element).is_none()).map(found);
         let note = |text: String, pieces: Vec<String>| Check { kind: "fed".into(), text, pieces, ..Check::default() };
         let waits = read.fed.waits.iter().map(|id| note(format!("{id} is drawn in the game once the package's code gives it a value"), vec![id.clone()]));
         let lost = read.fed.lost.iter().map(|id| note(format!("The package's code gives {id} a value, and no piece has that name"), Vec::new()));
+        let drift = huds.uses().iter().flat_map(|u| &u.drift).map(|d| {
+            let text = format!("{} is {} from where its part has it", d.piece, parts::drift_words(d));
+            Check { kind: "part".into(), text, pieces: vec![d.piece.to_owned()], ..Check::default() }
+        });
         let drawn = self.package_seen(checks::check);
-        drawn.into_iter().chain(departs).chain(waits).chain(lost).collect()
+        drawn.into_iter().chain(drift).chain(departs).chain(waits).chain(lost).collect()
     }
 
     /// What `job` finds of the drawing of the HUD shown, whose pieces it
@@ -646,18 +725,15 @@ impl App {
                 let copied = self.package_huds.copied.clone();
                 self.package_insert(name, Some(at), &copied).map(drop)?;
             }
-            PackageHudAction::Duplicate(ids) => {
-                let copies = self.package_take(name, &ids)?;
-                let at = self.package_after(name, &ids);
-                self.package_insert(name, at, &copies).map(drop)?;
-            }
+            PackageHudAction::Duplicate(ids) => self.package_duplicate(name, &ids, None)?,
             PackageHudAction::Delete(ids) => self.package_delete(name, &ids)?,
-            PackageHudAction::Move { pieces, at, copies: true } => {
-                let copies = self.package_take(name, &pieces)?;
-                self.package_insert(name, Some(at), &copies).map(drop)?;
-            }
+            PackageHudAction::Move { pieces, at, copies: true } => self.package_duplicate(name, &pieces, Some(at))?,
             PackageHudAction::Move { pieces, at, copies: false } => self.package_move(name, &pieces, at)?,
             PackageHudAction::Add(at, what) => self.package_add(name, Some(at), &what).map(drop)?,
+            PackageHudAction::AddPart { part, at } => self.package_add_part(name, &part, at)?,
+            PackageHudAction::MovePart { piece, by, run } => self.package_move_part(name, &piece, by, run)?,
+            PackageHudAction::Straighten(piece) => self.package_straighten(name, &piece)?,
+            PackageHudAction::MakePart { ids, part, words, does } => self.package_make_part(name, &ids, &part, &words, &does)?,
             PackageHudAction::Layout(to) => self.package_huds.layout = to.min(LAYOUTS.len() - 1),
             PackageHudAction::State(to) => self.package_huds.state = to,
             PackageHudAction::Set { piece, fields, run } => self.package_put(name, &piece, &fields, run)?,
@@ -771,6 +847,12 @@ impl App {
         if open.text == text {
             return Ok(());
         }
+        self.package_commit(name, text, run)
+    }
+
+    /// Writes `text` as a step, though it be the same.
+    fn package_commit(&mut self, name: &str, text: String, run: Option<u64>) -> Result<(), String> {
+        let Some(open) = self.package_huds.open.as_ref() else { return Err("It is not open".into()) };
         let read = Read::of(&text)?;
         let path = open.path.clone().ok_or(TOGETHER)?;
         kit::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -791,7 +873,15 @@ impl App {
         let Some(step) = (if undo { history.past.last() } else { history.future.last() }) else { return Ok(false) };
         let text = if undo { step.from.clone() } else { step.to.clone() };
         let read = Read::of(&text)?;
-        kit::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+        #[cfg(feature = "native")]
+        let with = step.with.clone();
+        #[cfg(feature = "native")]
+        Along::go(&with, !undo)?;
+        if let Err(e) = kit::write(&path, &text) {
+            #[cfg(feature = "native")]
+            Along::go(&with, undo)?;
+            return Err(format!("{}: {e}", path.display()));
+        }
         history.now = text.clone();
         if undo {
             history.future.extend(history.past.pop());
@@ -802,6 +892,10 @@ impl App {
         huds.hold(name, Some(path), text, Ok(read));
         if let Some(was) = was {
             huds.pick_new(&was, &now);
+        }
+        #[cfg(feature = "native")]
+        if !with.is_empty() {
+            self.hud_parts_again();
         }
         Ok(true)
     }

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{MouseButton, StyleVar, TextureId, Ui};
 
 use super::fits;
+use super::hud_parts;
 use super::parts::{PARTS, Shelf};
 use crate::app::map_pack::Picture;
 use crate::app::menus::MenusAction;
@@ -39,7 +40,7 @@ use crate::ui::shell::Cx;
 
 const TABS: [(&str, &str); 3] = [
     ("Views", "Whole pages: a list with its description, a form, a message, a scoreboard and the others"),
-    ("Parts", "A few pieces drawn together, to put on a page a view leaves room on: a label and its value, a note"),
+    ("Parts", "A few pieces drawn together, to put on a page a view leaves room on, or on a HUD: a label and its value, a counter"),
     ("Icons", "Every picture and button a menu or a HUD can show, by name"),
 ];
 /// What an icon is carried as.
@@ -60,6 +61,8 @@ pub(super) struct Kit {
     /// What is searched for in each.
     typed: [String; 3],
     parts: Shelf,
+    /// The parts of a HUD, in their place while one is picked.
+    hud_parts: hud_parts::Shelf,
     /// Only the icons that go on what is open.
     fits: bool,
     /// The view picked, and the options it is tried with.
@@ -88,6 +91,7 @@ impl Default for Kit {
             tab: Tab::Views,
             typed: Default::default(),
             parts: Shelf::default(),
+            hud_parts: hud_parts::Shelf::default(),
             fits: false,
             view: views::all()[0].name,
             options: Options::new(),
@@ -194,7 +198,7 @@ pub(in crate::ui::screens) fn land(cx: &mut Cx<'_, '_>, front: &Front, over: Opt
     let dropped = drag::land(ui, a, b, |carried| {
         let Cargo::Entry { key, .. } = &carried.what else { return None };
         if part {
-            return Some(cx.app.menus_part_to(Some(front), key, Some(at)).map(|_| "Puts it there".to_owned()));
+            return Some(cx.app.menus_part_to(Some(front), key, Some(at)).map(|to| to.does().to_owned()));
         }
         let icon = icons::named(key)?;
         Some(cx.app.menus_icon_to(Some(front), over.as_deref(), Some(at), icon).map(|to| to.does().to_owned()))
@@ -212,7 +216,10 @@ impl Kit {
         let Some(name) = name else { return };
         match tab {
             Tab::Icons => self.icon = Some(name.to_owned()),
-            Tab::Parts => self.parts.go(name),
+            Tab::Parts => {
+                self.parts.go(name);
+                self.hud_parts.go(name);
+            }
             Tab::Views => {
                 if let Some(view) = views::named(name) {
                     (self.view, self.options, self.asked) = (view.name, Options::new(), true);
@@ -254,7 +261,10 @@ impl Kit {
         cx.room = [room[0], (left - foot).max(size::ROW)];
         match self.tab {
             Tab::Views => self.views(cx, front, foot),
-            Tab::Parts => self.parts.draw(cx, &mut self.typed[1], front, foot),
+            Tab::Parts => match front {
+                Some(front) if front.is_hud() => self.hud_parts.draw(cx, &mut self.typed[1], front, foot),
+                _ => self.parts.draw(cx, &mut self.typed[1], front, foot),
+            },
             Tab::Icons => self.icons(cx, glyphs, front, foot),
         }
         cx.room = room;

@@ -169,8 +169,13 @@ impl Desk {
     }
 
     fn pick(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, to: Option<usize>) {
-        let id = to.and_then(|n| f.pieces.get(n)).map(|p| p.id.as_str());
-        cx.actions.push(App::piece_pick(&f.front, id));
+        let piece = to.and_then(|n| f.pieces.get(n));
+        // A part of a HUD is picked whole. The list picks one piece of it.
+        if let (Front::Package(name), Some(p)) = (&f.front, piece.filter(|p| p.part.is_some())) {
+            let all = f.pieces.iter().filter(|q| q.part == p.part).map(|q| q.id.clone()).collect();
+            return cx.actions.push(Action::PackageHud(name.clone(), PackageHudAction::PickAll { on: p.id.clone(), all }));
+        }
+        cx.actions.push(App::piece_pick(&f.front, piece.map(|p| p.id.as_str())));
     }
 
     /// Copy the piece picked, or take it away. Of a package's, all that are

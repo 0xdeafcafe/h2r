@@ -410,6 +410,35 @@ Save writes it with the screens. A package's parts are listed and used, and chan
 the package's own file. In the browser they are kept among the page's files, and
 **Export** gives `parts.yaml` with a screen's file.
 
+#### Of a HUD
+
+With a HUD picked, the pane has the parts of a HUD in place of a page's: a counter, a
+meter, an icon with its number
+([hud-parts.md](../../../tools/hud-kit/hud-parts.md)). Each is drawn alone over the
+game's own HUD. **Put it on this HUD**, a double press, or a drag onto the picture puts
+it in the file of a package's HUD, over its other pieces.
+
+| Part | Goes |
+|---|---|
+| One held to a corner | Under the pointer or on a free place, kept in the frame and held to the nearest corner. The other shapes of the screen get the same place, by their size |
+| `counter`, `counter-wide` | After the game's own pills in the grenade row |
+| `message`, `prompt`, `banner` | Where the game puts its own |
+
+A press on a piece picks the whole part, so a drag, Cmd+D and Delete are done to all of
+it. **Pieces** picks one of them. The offsets under **Place** move that one alone; the
+checks then say how far it is from its place in the part, and **Put its pieces back**
+under **Part** moves them back.
+
+**Make one of this HUD** takes the pieces ticked, a name and what it is. It writes
+`content/ui/hud-parts/<name>.hud.yaml` at once, as a HUD's own edits are, and the HUD
+keeps its pieces. With the name of a part there is, the HUDs that have it are named over
+the button and changed with it. All of that is one step of Undo in the HUD that is open,
+and Undo does nothing once something else wrote one of those files. The browser makes
+none.
+
+The files of the checkout stand in for the parts ick comes with, and are read again when
+they change. One that is not a part is left out, and the pane says why.
+
 ### Icons
 
 By group, or by the words typed with the best match first. Each stands on black, on a
@@ -436,7 +465,7 @@ the sequences can't be put on one.
 | Section | Rows |
 |---|---|
 | View | Of a screen of ours, with no piece picked: the view it is on and its options ([Kit](#kit)) |
-| Part, Icon | Of a piece the kit put on the screen: what it is, its name in the file, and the way to it in the Kit ([Parts](#parts)) |
+| Part, Icon | Of a piece the kit put on the screen: what it is, its name in the file, and the way to it in the Kit ([Parts](#parts)). Of a package's HUD: also which pieces have moved in it, and buttons to put them back and to pick all of it |
 | Place | A HUD's: the corner it is held to, and Across and Down in pixels for each of the three shapes. A menu's: Left, Top, Width and Height in pixels. Both: the size and the [margins](#measure) |
 | Looks | The picture and the material as one line each, with the picture itself in the tooltip; which image, for each shape; mirrored |
 | Text | The string as one line; how it lines up; the font for each shape; what it writes instead of the string |
@@ -552,6 +581,7 @@ team: the colours a team gives it are worked out by its material.
 | From the game, Follow, Hold it in the game | Not there |
 | Play | With the keys |
 | A package's HUD | Its file is kept in the browser. **Download** in the bar gives it |
+| Parts of a HUD | Those ick comes with. None is made |
 | While the disc is read | The picture of before stays, or it says that it is on its way |
 
 ## Keyboard
@@ -585,7 +615,7 @@ team: the colours a team gives it are worked out by its material.
 | Movement, Play | `menus.motion`, `menus.track`, `menus.press` |
 | Faults, here and elsewhere | `menus.checks`, `menus.mend` |
 | Distances, layers | `menus.measure`, `menus.layers` |
-| The kit | `menus.views`, `menus.parts`, `menus.icons`, `menus.use`, `menus.part`; `kit` of `menus.set` brings the pane in front on one of them |
+| The kit | `menus.views`, `menus.parts`, `menus.icons`, `menus.use`, `menus.part`; `kit` of `menus.set` brings the pane in front on one of them. With a HUD picked `menus.parts`, `menus.use` and `menus.part` are of a HUD's parts |
 | A HUD | `hud.list`, `hud.read`, `hud.select`, `hud.set`, `hud.move`, `hud.anchor`, `hud.revert`, `hud.state`, `hud.check` |
 | A menu, a screen of ours | `ui.pick`, `ui.widgets`, `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.set_image`, `ui.revert`, `ui.press` |
 | A package's HUD | `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.revert`, `hud.kit.new`, `hud.kit.copy`, `hud.kit.delete`, `hud.kit.move`, `hud.kit.render` |

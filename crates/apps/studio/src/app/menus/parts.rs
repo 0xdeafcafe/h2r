@@ -2,7 +2,10 @@
 //! (docs/apps/studio/design/hud-ui.md, "Parts"): where one goes, why it does
 //! not, and what the piece picked has of one.
 
+use hud_kit::parts::At;
+
 use super::Front;
+use crate::app::package_hud::PackageHudAction;
 use crate::app::pieces::{Piece, SIZE, room};
 use crate::app::screen_kit::ui_kit::parts::{self, Part};
 use crate::app::screen_kit::ui_kit::{icons, layout};
@@ -21,6 +24,24 @@ pub struct OnScreen {
     pub icon: bool,
     /// What the part says there when the screen does not.
     pub own: Option<String>,
+}
+
+/// Where a part goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartTo {
+    /// Its corner on a page, in the kit's units from the middle.
+    Page([i16; 2]),
+    /// On a HUD, or where the game puts it when there is no place.
+    Hud(Option<At>),
+}
+
+impl PartTo {
+    pub fn does(&self) -> &'static str {
+        match self {
+            Self::Page(_) | Self::Hud(Some(_)) => "Puts it there",
+            Self::Hud(None) => "Adds it. The game says where it is",
+        }
+    }
 }
 
 /// The corner, in the kit's units from the middle, that puts a thing of
@@ -48,22 +69,34 @@ impl App {
         corner(size, free.map_or(SIZE.map(|v| v * 0.5), |[x, y]| [x + wide[0] * 0.5, y + wide[1] * 0.5]))
     }
 
-    /// The corner part `name` gets on `front`, round `at` in pixels or in a
-    /// free place, or why it can't be put there.
-    pub fn menus_part_to(&mut self, front: Option<&Front>, name: &str, at: Option<[f32; 2]>) -> Result<[i16; 2], String> {
-        let front = front.ok_or("Pick a screen first")?;
+    /// Where part `name` goes on `front`, round `at` in pixels or in a free
+    /// place, or why it can't be put there.
+    pub fn menus_part_to(&mut self, front: Option<&Front>, name: &str, at: Option<[f32; 2]>) -> Result<PartTo, String> {
+        let front = front.ok_or("Pick a screen or a HUD first")?;
+        if let Front::Package(hud) = front {
+            if let Some(why) = self.flat_refusal(front) {
+                return Err(why);
+            }
+            self.package_follow(hud)?;
+            let part = self.package_huds.part(name).cloned().ok_or_else(|| format!("there is no part {name:?}"))?;
+            return self.package_part_at(hud, &part, at).map(PartTo::Hud);
+        }
         let Front::Ours(screen) = front else {
-            return Err("Only a screen of ours is made of the kit's parts".to_owned());
+            return Err("Only a screen of ours and a HUD of a package are made of the kit's parts".to_owned());
         };
         let size = parts::named(name).ok_or_else(|| format!("there is no part {name:?}"))?.size();
         let to = at.map_or_else(|| self.menus_room(front, size), |at| corner(size, at));
         self.ui_screens.edit.ours.doc(screen)?.with_part(name, to)?;
-        Ok(to)
+        Ok(PartTo::Page(to))
     }
 
     pub(crate) fn menus_use_part(&mut self, front: &Front, name: &str, at: Option<[f32; 2]>) -> Result<(), String> {
-        let at = self.menus_part_to(Some(front), name, at)?;
-        self.dispatch(Action::UiEdit(EditAction::AddPart { part: name.to_owned(), at }));
+        let part = name.to_owned();
+        match (self.menus_part_to(Some(front), name, at)?, front) {
+            (PartTo::Hud(at), Front::Package(hud)) => return self.package_act(hud, PackageHudAction::AddPart { part, at }),
+            (PartTo::Page(at), _) => self.dispatch(Action::UiEdit(EditAction::AddPart { part, at })),
+            (PartTo::Hud(_), _) => {}
+        }
         Ok(())
     }
 
@@ -171,6 +204,7 @@ mod tests {
         let (mut app, _) = page();
         assert!(app.menus_part_to(None, "fact", None).is_err());
         assert!(app.menus_part_to(Some(&Front::Menu("a".into())), "fact", None).unwrap_err().contains("screen of ours"));
+        assert_eq!(PartTo::Hud(None).does(), "Adds it. The game says where it is");
         assert!(app.menus_part_to(Some(&Front::Ours("kit.example".into())), "fact", None).unwrap_err().contains("view"));
     }
 

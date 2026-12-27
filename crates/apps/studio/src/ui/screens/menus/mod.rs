@@ -10,6 +10,7 @@
 mod about;
 pub(in crate::ui::screens) mod kit;
 pub(in crate::ui::screens) mod pictures;
+mod hud_parts;
 mod parts;
 mod preview;
 mod shelf;

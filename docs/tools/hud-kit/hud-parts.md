@@ -1,7 +1,7 @@
 # HUD parts: pieces drawn together, by name
 
-Status: Built. Studio's picker: design.
-Code: `content/ui/hud-parts/`, `crates/tools/hud-kit/src/parts.rs`. Tests: `parts::tests`.
+Status: Built.
+Code: `content/ui/hud-parts/`, `crates/tools/hud-kit/src/parts.rs`, and Studio's in `crates/apps/studio/src/app/package_hud/parts.rs`. Tests: `parts::tests`, `app::package_hud::tests`.
 
 A HUD of ours is a list of pieces ([hud-kit.md](hud-kit.md)). A part is the
 pieces of one thing: a counter is a pill, the pill's end and its number. It is
@@ -57,11 +57,18 @@ changed text, or what to do instead; the caller writes files.
 | `put(hud, n, part, id, at)` | puts a part in before piece `n`; a taken name gets a number |
 | `uses(hud, parts)` | the parts a HUD has, by their pieces' names, kinds and places, and each piece that has drifted from its part |
 | `moved(hud, use, mode, by)` | moves a part whole, in one shape of the screen |
+| `again(hud, n, use)` | another of a part a HUD has, with its words, before piece `n` |
+| `straight(hud, use)` | every piece of a part back where the part has it |
 | `part_from(hud, ids, name, words, does)` | a part made of picked pieces |
 | `used_by(files, parts, name)`, `changes(files, parts, part)` | the HUDs that have a part; what a changed one makes of each, before it is saved |
 
 A changed part keeps each HUD's words and where it has the part, and rewrites
 only the pieces that differ.
+
+Studio's Kit puts them on a HUD, moves and copies them whole, and makes new ones
+([hud-ui.md](../../apps/studio/design/hud-ui.md#of-a-hud)). It reads every file of the
+folder. `FILES` in `parts.rs` has the ones ick comes with, so a new part that others
+are to have is added there.
 
 | Refused | Why |
 |---|---|
