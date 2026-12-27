@@ -43,10 +43,11 @@ pub fn page(ui: &Ui, app: &mut App, dialogs: bool) {
     body(ui, app, dialogs);
 }
 
-/// A field across the window, `hint` shown while it is empty.
-fn text(ui: &Ui, id: &str, hint: &str, buf: &mut String) {
+/// A field across the window, `hint` shown while it is empty and `does`
+/// its tooltip.
+fn text(ui: &Ui, id: &str, hint: &str, does: &str, buf: &mut String) {
     ui.set_next_item_width(ui.content_region_avail()[0]);
-    ui.input_text(id, buf).hint(hint).build();
+    tips::told(ui, ui.input_text(id, buf).hint(hint).build(), does);
 }
 
 fn body(ui: &Ui, app: &mut App, dialogs: bool) {
@@ -110,7 +111,7 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool) {
         }
         (MakeKind::Material, MakeRoute::Classic) => {
             controls::note(ui, cell.input, None);
-            if controls::primary_action_off(ui, "Open block-out materials", "make-blockout-materials", off) {
+            if tips::told(ui, controls::primary_action_off(ui, "Open block-out materials", "make-blockout-materials", off), "Turns block-out on and picks a brush, whose page sets a material for each face role") {
                 app.maker.ui.line = app.make_open_blockout_materials().unwrap_or_else(|why| why);
             }
         }
@@ -118,13 +119,13 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool) {
             controls::note(ui, cell.input, None);
             // The board is read and chosen in the Review panel whatever the
             // source's state; only painting it needs the source.
-            if controls::primary_action_off(ui, "Open concepts", "make-open-concepts", None) {
+            if tips::told(ui, controls::primary_action_off(ui, "Open concepts", "make-open-concepts", None), "Opens the concept board, where paintings are asked for and one is picked") {
                 app.maker.ui.line = app.make_open_concepts();
             }
         }
         (MakeKind::Shader | MakeKind::Effect, MakeRoute::Classic) => {
             let group = if kind == MakeKind::Shader { *b"shad" } else { *b"effe" };
-            if controls::action_off(ui, &format!("New {} tag", kind.label().to_lowercase()), "make-new-tag", off) {
+            if tips::told(ui, controls::action_off(ui, &format!("New {} tag", kind.label().to_lowercase()), "make-new-tag", off), "Starts a tag of this kind in a package of yours, copied from one in the game") {
                 let context = NewTagContext { group: Some(map::FourCC(group)), ..Default::default() };
                 super::new_tag::open_with(app, NewTagScope::Repository, context);
             }
@@ -142,7 +143,7 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool) {
 /// The chosen route's import: a file picked here into the window's package
 /// and tag (`App::make_import`), as the Browser's import does.
 fn import_file(ui: &Ui, app: &mut App, kind: MakeKind, label: &str, dialogs: bool, off: Option<&str>) {
-    if !controls::primary_action_off(ui, label, &format!("make-import-{}", kind.id()), off) {
+    if !tips::told(ui, controls::primary_action_off(ui, label, &format!("make-import-{}", kind.id()), off), "Picks a file on this Mac and turns it into the tag named above") {
         return;
     }
     let (title, name, exts): (&str, &str, &[&str]) = match kind {
@@ -248,7 +249,7 @@ fn codex_state(ui: &Ui, app: &mut App) -> &'static str {
         controls::same_line_if_fits(ui, "Check again");
         "Codex is signed out: Sign in"
     };
-    if controls::action(ui, "Check again", "make-codex-check") {
+    if tips::told(ui, controls::action(ui, "Check again", "make-codex-check"), "Asks Codex again who is signed in") {
         app.codex.refresh();
     }
     off
@@ -262,9 +263,9 @@ fn like_this(ui: &Ui, app: &mut App, like: Option<&(String, usize)>, off: Option
         None => ui.text_disabled("Open a picture of the level, then Make one like it. New picture makes one from words alone."),
         Some((bitmap, image)) => {
             controls::readout(ui, &format!("Like {bitmap} image {image}"), None);
-            text(ui, "##make-notes", "what it shows (optional)", &mut app.maker.ui.notes);
+            text(ui, "##make-notes", "what it shows (optional)", "Notes: what the picture shows, in your own words, for the picture maker", &mut app.maker.ui.notes);
             let off = off.or_else(|| app.imagegen.busy().then_some("A picture is being made"));
-            if controls::action_off(ui, "Make three like it", "make-like-go", off) {
+            if tips::told(ui, controls::action_off(ui, "Make three like it", "make-like-go", off), "Asks the picture maker for three new pictures in the style of this one") {
                 let notes = Some(app.maker.ui.notes.clone()).filter(|n| !n.trim().is_empty());
                 app.maker.ui.line = match app.make_like_quick(bitmap, *image, notes) {
                     Ok(id) => format!("set {id} started"),
@@ -282,7 +283,7 @@ fn target(ui: &Ui, app: &mut App) {
     destination.draw(ui, app, ui.content_region_avail()[0].max(1.0), &mut package);
     app.maker.ui.destination = destination;
     app.maker.ui.package = package;
-    text(ui, "##make-tag", "tag path, such as ui\\icons\\badge", &mut app.maker.ui.tag);
+    text(ui, "##make-tag", "tag path, such as ui\\icons\\badge", "Tag path: the folders and name the new tag gets", &mut app.maker.ui.tag);
 }
 
 /// What Keep would write for `made`, under the result it belongs to, with
@@ -318,7 +319,7 @@ fn keep_off(ui: &Ui, app: &mut App, made: Made, recipe: bool) -> Option<String> 
         return None;
     }
     controls::readout(ui, &format!("{rel}/ holds a recipe already, from another asset"), Some(theme::WARN));
-    theme::checkbox(ui, "Replace that recipe##make-replace-recipe", &mut m.replace_recipe);
+    tips::told(ui, theme::checkbox(ui, "Replace that recipe##make-replace-recipe", &mut m.replace_recipe), "Lets this one overwrite the recipe that made the other asset");
     (!m.replace_recipe).then(|| "Choose another tag, or replace the recipe there".to_owned())
 }
 
@@ -352,7 +353,7 @@ fn like_set(ui: &Ui, app: &mut App) {
         }
         "failed" => {
             crate::ui::states::failed(ui, "The comparison sheet was not made", r["sheet_error"].as_str().unwrap_or(""));
-            if controls::action(ui, "Retry preview", "make-sheet-retry") {
+            if tips::told(ui, controls::action(ui, "Retry preview", "make-sheet-retry"), "Makes the sheet again, with the original beside the candidates") {
                 app.make_like_retry_sheet(id);
             }
             Some("The comparison sheet failed: Retry preview")
@@ -396,8 +397,8 @@ fn kept(ui: &Ui, tag: &str, package: &str) {
 
 /// The script's name and path, and the two ways on.
 fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
-    text(ui, "##make-name", "name (lowercase, digits, - and _)", &mut app.maker.ui.name);
-    text(ui, "##make-script", "path of the script (.go)", &mut app.maker.ui.script);
+    text(ui, "##make-name", "name (lowercase, digits, - and _)", "Name: what the script and the thing it makes are called", &mut app.maker.ui.name);
+    text(ui, "##make-script", "path of the script (.go)", "Script: where the program is on this Mac. Run starts it", &mut app.maker.ui.script);
     if ui.is_item_edited() {
         app.maker.ui.values.clear();
         app.maker.ui.pending_run = false;
@@ -406,7 +407,7 @@ fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
     let name_off = check_code_name(&app.maker.ui.name).err();
     let script_off = app.maker.ui.script.trim().is_empty().then_some("Give the script's path");
     let ask_off = name_off.as_deref().or(script_off);
-    if controls::action_off(ui, "Ask the Chat to write it", "make-ask", ask_off) {
+    if tips::told(ui, controls::action_off(ui, "Ask the Chat to write it", "make-ask", ask_off), "Opens Chat with a request for a script that makes this") {
         let name = app.maker.ui.name.clone();
         let script = PathBuf::from(&app.maker.ui.script);
         let l = like.map(|(b, i)| (b.clone(), *i));
@@ -418,7 +419,7 @@ fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
     controls::same_line_if_fits(ui, "Run");
     let latest = app.make_code_latest(std::path::Path::new(&app.maker.ui.script));
     let running = latest.and_then(|id| app.maker.run(id)).is_some_and(|r| r.state_name() == "running");
-    if controls::action_off(ui, "Run", "make-run", ask_off.or(running.then_some("This script is running"))) {
+    if tips::told(ui, controls::action_off(ui, "Run", "make-run", ask_off.or(running.then_some("This script is running"))), "Runs the script on this Mac with the values below and shows what it makes") {
         app.maker.ui.pending_run = false;
         let script = PathBuf::from(&app.maker.ui.script);
         let values = app.maker.ui.values.clone();
@@ -444,7 +445,7 @@ fn code_run(ui: &Ui, app: &mut App, want: Made) {
     ui.text(format!("Run {id} makes a {}: {}", made_word(makes), run["state"].as_str().unwrap_or("")));
     if let Some(out) = run["output"]["path"].as_str() {
         ui.text_wrapped(out);
-        if controls::ghost(ui, "Open the output", "make-out") {
+        if tips::told(ui, controls::ghost(ui, "Open the output", "make-out"), "Opens the file it made in its own app") {
             let _ = std::process::Command::new("open").arg(out).spawn();
         }
     }
@@ -461,17 +462,17 @@ fn code_run(ui: &Ui, app: &mut App, want: Made) {
             "float" | "int" => {
                 let (lo, hi) = (p["min"].as_f64().unwrap_or(0.0) as f32, p["max"].as_f64().unwrap_or(1.0) as f32);
                 let mut v = cur.as_f64().unwrap_or(lo as f64) as f32;
-                (ui.slider_f32(&label, &mut v, lo, hi)).then(|| {
+                (tips::told(ui, ui.slider_f32(&label, &mut v, lo, hi), format!("{}. One of the script's own values, {lo} to {hi}", label.split("##").next().unwrap_or("")))).then(|| {
                     if p["type"] == "int" { Value::from(v.round() as i64) } else { Value::from(v as f64) }
                 })
             }
             "bool" => {
                 let mut v = cur.as_bool().unwrap_or(false);
-                theme::checkbox(ui, &label, &mut v).then(|| Value::from(v))
+                tips::told(ui, theme::checkbox(ui, &label, &mut v), "Turns this part of the script on or off for the next run").then(|| Value::from(v))
             }
             "choice" => {
                 let mut picked = None;
-                if let Some(_list) = theme::combo(ui, &label, cur.as_str().unwrap_or("Choose…"), ui.content_region_avail()[0] * 0.55) {
+                if let Some(_list) = tips::told(ui, theme::combo(ui, &label, cur.as_str().unwrap_or("Choose…"), ui.content_region_avail()[0] * 0.55), "The choice the script is given on the next run") {
                     for option in p["options"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                         if controls::option_row(ui, option, cur == option) {
                             picked = Some(Value::from(option));
@@ -545,7 +546,7 @@ fn code_run(ui: &Ui, app: &mut App, want: Made) {
         return;
     }
     let off = keep_off(ui, app, makes, true);
-    if controls::primary_action_off(ui, &format!("Keep the script and its {}", made_word(makes)), "make-code-keep", off.as_deref()) {
+    if tips::told(ui, controls::primary_action_off(ui, &format!("Keep the script and its {}", made_word(makes)), "make-code-keep", off.as_deref()), "Saves the script as the asset's recipe and what it made as the tag") {
         let (p, t, replace) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone(), app.maker.ui.replace_recipe);
         app.maker.ui.line = match app.make_code_keep_as(want, id, &p, &t, replace) {
             Ok(_) => String::new(),
