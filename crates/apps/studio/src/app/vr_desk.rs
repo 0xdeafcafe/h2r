@@ -154,6 +154,8 @@ pub struct VrDesk {
     reach_saved: Option<Reach>,
     pub keys: KeyMap,
     pub keys_saved: KeyMap,
+    /// The action picked to be put on another button, by its slot.
+    pub action: Option<&'static str>,
     /// The game's Video settings, as it lists them.
     pub settings: Vec<Row>,
     steps: Vec<Step>,
@@ -248,6 +250,14 @@ impl VrDesk {
         let root = self.at()?;
         self.hold.choose(&root, name)?;
         Ok(())
+    }
+
+    /// Bring the weapon of the tag at path `tag` in front.
+    pub fn choose_tag(&mut self, tag: &str) -> Result<(), String> {
+        let root = self.at()?;
+        let is = |name: &&String| hold::read(&root, name).is_ok_and(|d| d.grip.weapon.eq_ignore_ascii_case(tag));
+        let name = self.hold.names.iter().find(is).cloned();
+        self.choose_weapon(&name.ok_or("No grip in content/vr is this weapon's")?)
     }
 
     // The history.

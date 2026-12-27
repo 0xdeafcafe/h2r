@@ -159,6 +159,7 @@ impl Body {
             Body::Page(LinkPage::Rendering) => "page:rendering",
             Body::Page(LinkPage::Objects) => "page:objects",
             Body::Page(LinkPage::Profiler) => "page:profiler",
+            Body::Page(LinkPage::Vr) => "page:vr",
             Body::Page(LinkPage::Devices) => "page:devices",
             Body::Page(LinkPage::Imports) => "page:imports",
             Body::Page(LinkPage::Games) => "page:games",

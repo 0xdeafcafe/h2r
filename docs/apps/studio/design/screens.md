@@ -15,6 +15,7 @@ Switch: none.
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
+| [Profiler](profiler.md), [VR](vr.md) | How long the running game's frames take, and what a headset gets of them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -72,7 +73,8 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Package | A package | Contents, Changes, Against disc, History | Package, Changes, History, Patches |
 | Playlists | The playlist file | | Playlists |
 | Bots and training | A run, a playtest | Runs, Playtests, Director | Playtest, Simulations, Director, Incursion |
-| Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing, VR workspace |
+| VR | The headset and the weapons in it | Picture, Hold, Frames | VR workspace, VR bench |
+| Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing |
 | Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance, physics lab |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
 | Games and imports | A disc folder | Games, Imports, Take out | Games, Imports, Extract, Campaign Evolved scan |

@@ -242,7 +242,8 @@ package or a file brings it in front of Home.
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
 | Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
-| VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
+| VR | `vr` | its own page (`page:vr`): the [VR](design/vr.md) screen |
+| Captures, Packages, Strings, Fonts | `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
 | Textures | `textures` | `bench` with the bitmap list, canvas and inspector. The tab opens even with no scenario selected |
 | Playlists, Skulls, Campaigns, Game content | `playlists`, `skulls`, `campaigns`, `game-content` | `bench`: a tab of its own, open with nothing in it until it is closed |
@@ -665,7 +666,7 @@ A map's ID is its source and name (`here-h1-beavercreek`, `here-ce-3fa2-mymap`),
 
 **Open** on the toolbar and **Level > Scenarios** open the level picker
 (`chain_row::maps_popup`, under the button) (`ui/chain_row.rs`), built from
-`App::level_catalog` (`app/level_catalog.rs`). The VR workspace's scene
+`App::level_catalog` (`app/level_catalog.rs`). The VR page's scene
 control opens the same picker (`chain_row::scene_popup`, `Use::Scene`): the
 Halo 2 tab only, no import cards or shared maps, the chosen level marked, and
 **Content stage** where **Close level** is.

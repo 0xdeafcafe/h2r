@@ -423,6 +423,21 @@ One value a frame, the newest at the right, with named lines across. Code:
 With more values than there is room for, a bar is the longest of those it stands for,
 and its tooltip says of how many.
 
+## The controllers
+
+Both controllers of a headset, with what each button does beside it. Code:
+`crates/apps/studio/src/ui/kit/pads.rs`. A press on a button or on its words
+answers by its place in the list the page gave, and the page keeps what is
+picked.
+
+| Button | Means |
+|---|---|
+| Filled, blue | Picked |
+| Filled, gold | It waits for a press on the controller |
+| A white edge on its words | It was changed |
+
+Where both do not fit side by side, the right one stands under the left.
+
 ## Tag forms
 
 - One value column. Every field starts and ends at the same place, 440 wide:

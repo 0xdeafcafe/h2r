@@ -179,7 +179,23 @@ One game session per Studio instance, launched or connected locally or through a
   game, an open map or a pause returns `REFUSED` when that requirement
   is missing. The pill's **Open** action uses the normal map selection
   path (`doc.open {map}` for a map in the source).
-- **VR.** `game.vr {op}` queues one step of the Game panel's VR section
+- **VR page.** `vr.*` works on the [VR page](../design/vr.md) and what it
+  edits, by the state the page draws. The files need no game.
+
+  | Call | Does |
+  |---|---|
+  | `vr.status` | The view, the weapon, the frames shown in a few numbers, what is unsaved |
+  | `vr.show {view?, see?, weapon?, point?, run?, against?, frame?, late?, hold?, page?}` | Sets what is shown. A wrong value changes nothing |
+  | `vr.watch {seconds}` | Reads the eye frames with no page open, 600 s at most |
+  | `vr.frames {limit?, late?}`, `vr.frame {n}` | The frames shown, and one with every hop and why it was late |
+  | `vr.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?, turn_deg?, eye?, stop?}` | Runs the game's stand-in for a headset and keeps what it gives |
+  | `vr.keep`, `vr.runs`, `vr.rename {run, name}`, `vr.delete {run}`, `vr.compare {run, against}` | The measurements kept |
+  | `vr.pacing {set?, usual?}` | The stream's pacing: the page's, the file's and the game's |
+  | `vr.hold {weapon?, points?, amounts?, two_hands?}` | A weapon's points in centimetres, and its scope |
+  | `vr.setting {key, value}` | One of the game's own Video settings |
+  | `vr.undo {redo?}`, `vr.save`, `vr.discard` | The page's steps and its files |
+
+- **VR.** `game.vr {op}` queues one step of the link to the headset
   ([game-view.md](../game-view.md#enable-vr)): `enable {lan?}` and `disable`
   (`vr.stream.start`/`stop`), `pose {yaw_deg?, pitch_deg?, head?: [x, y, z],
   hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right|wide, fov_deg?, projection?, size?, level?, hud?}` (`vr.capture`; the wide settings are
@@ -202,7 +218,7 @@ One game session per Studio instance, launched or connected locally or through a
 - **Saved performance.** `vr.editor.perf {}` lists Studio's local recordings.
   Pass `{"file":"vr-perf-123.jsonl"}` to analyse the full recording with
   no game connected. See [Saved Performance records](../vr-editor.md#saved-performance-records).
-- **VR editor.** `vr.editor.*` drive the VR editor page
+- **VR editor.** `vr.editor.*` drive what is under the VR page
   ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`; all but
   the key map's file steps are `REFUSED` with no game session.
   `graphics {key?, value?}` reads the game's Video settings
@@ -221,7 +237,7 @@ One game session per Studio instance, launched or connected locally or through a
   mirror, weapons, equipped, grip, keys: {rows, listening, dirty, path,
   applied}, record: {status, last}, vr, line, error}` and needs the window or
   `--serve`.
-- **VR bench.** `vr.bench.*` queue one step of the Game panel's VR bench
+- **VR bench.** `vr.bench.*` queue one step of the VR bench
   ([game-view.md](../game-view.md#vr-bench)) and answer `{"requested":true}`;
   the controls are `REFUSED` with no game session. `give {weapon}` (a name of
   `weapons` or a `weap` tag path; `sim.give` to `player.0`), `mirror {on}`,

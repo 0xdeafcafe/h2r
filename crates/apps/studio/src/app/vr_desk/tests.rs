@@ -77,6 +77,16 @@ fn a_point_moves_in_its_own_file_and_only_the_hand_goes_to_the_game() {
 }
 
 #[test]
+fn a_weapon_is_found_by_its_tag() {
+    let (_t, mut app) = desk("vr-tag");
+    let d = &mut app.vr_desk;
+    d.choose_tag(r"Objects\weapons\rifle\smg\SMG").unwrap();
+    assert_eq!(d.hold.weapon.as_deref(), Some("smg"));
+    assert!(d.choose_tag(r"objects\weapons\melee\stick\stick").is_err());
+    assert_eq!(d.hold.weapon.as_deref(), Some("smg"));
+}
+
+#[test]
 fn a_file_changed_by_somebody_else_is_not_written_over() {
     let (t, mut app) = desk("vr-clash");
     let d = &mut app.vr_desk;

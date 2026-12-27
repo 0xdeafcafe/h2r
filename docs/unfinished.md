@@ -172,6 +172,7 @@ tables; this page does not copy them.
 | [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser | M | browser |
 | [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
 | [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
+| [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane | S | game, hardware |
 | [VR Grunt carry](extensions/game/vr-grunt-carry.md) | check the carry and its writes in a live game | M | game, hardware |
 | [Player appearance](extensions/game/player-appearance.md) | change a living player in a run | S | game |
 | [Generated nav for Forge](tools/forge-nav/forge-nav.md) | check a retail map in a running match | S | game |

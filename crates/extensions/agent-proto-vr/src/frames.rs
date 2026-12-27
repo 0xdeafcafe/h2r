@@ -333,6 +333,13 @@ impl VrSeenAt {
         }
     }
 
+    /// When the picture of `row` was seen, on the stream's clock; `None` for
+    /// one that never was.
+    pub fn time(self, row: &VrFrameRow) -> Option<f64> {
+        let end = self.hop().end(row).filter(|_| row.end.is_none_or(VrFrameEnd::shown))?;
+        Some(row.at_ms + f64::from(end))
+    }
+
     pub fn words(self) -> &'static str {
         match self {
             Self::Panel => "at the headset's panel",
@@ -471,12 +478,10 @@ pub fn judged(rows: &[VrFrameRow], refresh_hz: f32) -> VrJudged {
         return out;
     }
     let refresh = 1000.0 / refresh_hz;
-    let seen = |r: &VrFrameRow| at.hop().end(r).filter(|_| r.end.is_none_or(VrFrameEnd::shown));
     let mut before: Option<(usize, f64)> = None;
     let mut first = None;
     for (i, r) in rows.iter().enumerate() {
-        let Some(end) = seen(r) else { continue };
-        let time = r.at_ms + f64::from(end);
+        let Some(time) = at.time(r) else { continue };
         out.pictures += 1;
         first.get_or_insert(time);
         let Some((b, was)) = before.replace((i, time)) else { continue };

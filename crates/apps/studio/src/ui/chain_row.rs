@@ -103,7 +103,7 @@ pub(super) fn maps_popup(
 pub(super) enum Use<'a> {
     /// Open the level in the editor.
     Open,
-    /// Choose a VR test scene (`ui::play::vr_scene`): the host game's levels
+    /// Choose a VR test scene (`ui::screens::vr`): the host game's levels
     /// only, the stage in place of Close level, `chosen` marked (`None` is
     /// the content stage).
     Scene { chosen: Option<&'a str> },
@@ -125,7 +125,7 @@ fn popup_at(ui: &Ui, id: &str, at: [f32; 2], body: impl FnOnce() -> Option<Pick>
     body()
 }
 
-/// The popup the VR workspace's scene picker opens (`ui::play::vr_scene`).
+/// The popup the VR page's scene picker opens (`ui::screens::vr`).
 pub(super) const SCENE_POPUP: &str = "##vr-scene-picker";
 
 /// The VR scene picker, the Maps picker's own component in its scene use:

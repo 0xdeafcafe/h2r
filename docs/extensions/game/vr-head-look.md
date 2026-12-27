@@ -1063,7 +1063,7 @@ The app's `STATS` (once a second) fills `client_fps`, `client_displayed`
 and `client_dropped`; its `DONE` times fill `client_decode_ms` and
 `client_display_ms`. `display_hz` comes from OpenXR's predicted display
 period, independent of fresh pictures shown. `repeated_per_s` stays
-`null` without a count of repeated frames. Studio's Performance view charts these
+`null` without a count of repeated frames. Studio's VR page shows these
 ([game-view.md](../../apps/studio/game-view.md#enable-vr)).
 
 ### One frame at a time

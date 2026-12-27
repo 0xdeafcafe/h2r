@@ -88,11 +88,17 @@ impl Stage<'_> {
 
     /// The same, with `over` drawn over the picture.
     pub(crate) fn show_with(&self, ui: &Ui, size: [f32; 2], over: &[Over]) -> StageHit {
+        self.show_part(ui, size, over, [[0.0; 2], [1.0; 2]])
+    }
+
+    /// The same with one part of the picture, by its corners: one eye of
+    /// two that stand side by side.
+    pub(crate) fn show_part(&self, ui: &Ui, size: [f32; 2], over: &[Over], [from, to]: [[f32; 2]; 2]) -> StageHit {
         let on = touch(ui, &label("", self.id), size, &self.tip);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, t::WELL);
         match self.picture {
-            Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, [0.0; 2], [1.0; 2], theme::ink([1.0; 4])),
+            Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, from, to, theme::ink([1.0; 4])),
             None => self.nothing(ui, &on),
         }
         paint_over(ui, &on, over);

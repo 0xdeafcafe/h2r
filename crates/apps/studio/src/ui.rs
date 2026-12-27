@@ -90,8 +90,6 @@ mod pending_edits;
 mod pixels;
 mod play;
 mod play_setup;
-#[cfg(test)]
-pub(crate) use play::vr_shots;
 mod playlists;
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
