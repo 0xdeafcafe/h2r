@@ -43,9 +43,9 @@ pub const GATED: &[Gated] = &[
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "Standing a building in a level",
-        why: "it stands in a map made in h2studio, which builds that map again out of the whole disc",
-        instead: "Building makes one, changes it and keeps its file, or downloads it for h2studio",
+        name: "A structure of the game stood in a level, and a building moved by hand",
+        why: "the structures come from a pack that a program on the computer cuts",
+        instead: "Building makes one, stands it in a map made with File > New scenario, stands it elsewhere and takes it out again",
     },
     Gated {
         name: "A sky put in a level of the disc, and other clouds for a level the game gives some",

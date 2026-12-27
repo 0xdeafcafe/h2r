@@ -11,9 +11,11 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+use editor_core::MapSource;
 use hostfs::PathExt;
 use serde::{Deserialize, Serialize};
 use starter_map::disc::Folder;
+use starter_map::placed::{self, Placements};
 use starter_map::{Kind, Request, Template, progress};
 
 /// What is asked of a job.
@@ -25,6 +27,19 @@ pub enum Ask {
     New { title: String, kind: String, template: String, replace: bool },
     /// The map `name` again, out of what its package keeps now.
     Again { name: String },
+    /// The map `name` again, with exactly the structures of `placed` (a
+    /// `Placements` as TOML) standing in it.
+    Stand { name: String, placed: String, building: Option<Building> },
+}
+
+/// A building that is stood for the first time: Studio has its shape, and the
+/// pictures of its materials are found here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Building {
+    /// What it is kept under (`starter_map::placed::building`).
+    pub key: String,
+    /// The levels that have its materials.
+    pub levels: Vec<String>,
 }
 
 /// The files of a folder by their path in it, each part after a `/`.
@@ -78,6 +93,13 @@ pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize
             starter_map::write(&built, data, *replace)
         }
         Ask::Again { name } => starter_map::build::rebuild_from(data, name, None, &disc),
+        Ask::Stand { name, placed, building } => {
+            let placed = Placements::parse(placed).map_err(starter_map::Error::Structure)?;
+            if let Some(building) = building {
+                dress(building, data, maps)?;
+            }
+            starter_map::build::rebuild_from(data, name, Some(&placed), &disc)
+        }
     });
     let written = written.map_err(|e| e.to_string())?;
     let mut files = files_of(data).map_err(read)?;
@@ -86,6 +108,25 @@ pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize
     let gone = before.keys().filter(|path| !files.contains_key(*path)).cloned().collect();
     files.retain(|path, bytes| before.get(path) != Some(bytes));
     Ok(Made { name: written.name, notes, files, gone })
+}
+
+/// Gives `building` the picture of each of its materials that has none.
+fn dress(building: &Building, data: &Path, maps: &Path) -> starter_map::Result<()> {
+    let mut packed = placed::building(data, &building.key)?;
+    let bare: Vec<&str> = packed.materials.iter().filter(|m| m.picture.is_none()).map(|m| m.shader.as_str()).collect();
+    if bare.is_empty() {
+        return Ok(());
+    }
+    let source = MapSource::Folder(maps.to_owned());
+    let found = level_read::chunks::textures(&source, &building.levels, &data.join(placed::BUILDINGS), &bare);
+    let found = found.map_err(|e| starter_map::Error::Structure(format!("{e:#}")))?;
+    for look in &mut packed.materials {
+        if let Some(drawn) = found.get(&look.shader) {
+            (look.picture, look.cut_out) = (Some(drawn.file.clone()), drawn.cut_out);
+        }
+    }
+    packed.summary.missing = packed.materials.iter().filter(|m| m.picture.is_none()).map(|m| m.shader.clone()).collect();
+    placed::keep_building(data, &packed)
 }
 
 /// The map of package `name` in `data` whole, with what is saved in the
@@ -113,6 +154,10 @@ mod tests {
         let new = Ask::New { title: "High Hill".into(), kind: "multiplayer".into(), template: "ground".into(), replace: false };
         assert_eq!(read(r#"{"new":{"title":"High Hill","kind":"multiplayer","template":"ground","replace":false}}"#), new);
         assert_eq!(read(r#"{"again":{"name":"high_hill"}}"#), Ask::Again { name: "high_hill".into() });
+        let stand = |building| Ask::Stand { name: "hill".into(), placed: String::new(), building };
+        assert_eq!(read(r#"{"stand":{"name":"hill","placed":"","building":null}}"#), stand(None));
+        let building = Building { key: "k".into(), levels: vec!["lockout".into()] };
+        assert_eq!(read(r#"{"stand":{"name":"hill","placed":"","building":{"key":"k","levels":["lockout"]}}}"#), stand(Some(building)));
     }
 
     #[test]

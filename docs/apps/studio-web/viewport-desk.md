@@ -134,7 +134,7 @@ What each waits for:
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | Path: a piece's own length | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it |
-| World: standing a building in the level | it stands only in a map made in h2studio, which builds that map again out of the whole disc. A building is made, changed and kept |
+| World: a structure of the game stood in the level, and a building moved by hand | the pack that `h2 structures pack` cuts, and `app::standing`, which follows it. The Building tool stands a building in [a map made here](web-editor.md#a-map-made-here), and takes it out |
 | Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake, which works on files beside the map |
 | Event: **Try this event** | a running game |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |

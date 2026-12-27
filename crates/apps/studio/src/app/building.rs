@@ -30,10 +30,6 @@ use super::structure::StructureError::{self, Failed, Invalid, NoDocument, Refuse
 #[cfg(any(test, not(feature = "native")))]
 pub(crate) mod cuts;
 mod job;
-#[cfg(feature = "native")]
-pub(crate) mod stand;
-#[cfg(not(feature = "native"))]
-#[path = "browser/building_stand.rs"]
 pub(crate) mod stand;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -977,11 +973,14 @@ impl App {
         Ok(self.structure_package_dir(name)?.join("sources").join(name))
     }
 
-    /// The folder of the open map's building files: Unsorted's, beside its
-    /// ground.
+    /// The folder of the open map's building files: a map's own that was made
+    /// here, else Unsorted's, beside its ground.
     #[cfg(not(feature = "native"))]
     fn building_dir(&self) -> Result<PathBuf, StructureError> {
         use super::{package_doc, patch_store::SCRATCH};
+        if let Some(name) = self.opened_package() {
+            return Ok(self.structure_package_dir(name)?.join("sources").join(name));
+        }
         let map = self.session.map_name().ok_or_else(|| NoDocument("no level is open to keep a building of".into()))?;
         let dir = package_doc::local_dir(&self.data_root(), SCRATCH).map_err(|e| NoDocument(e.to_string()))?;
         Ok(dir.join("sources").join(map))
@@ -1032,7 +1031,9 @@ impl App {
         }
         // Unsorted is made by its first file.
         #[cfg(not(feature = "native"))]
-        self.save_package(None).map_err(Failed)?;
+        if self.opened_package().is_none() {
+            self.save_package(None).map_err(Failed)?;
+        }
         let dir = self.building_dir()?;
         let at = dir.join(format!("{name}{SUFFIX}"));
         if at.fs_exists() && !replace && self.building.names.file.as_ref() != Some(&name) {

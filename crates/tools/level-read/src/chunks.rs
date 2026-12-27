@@ -44,6 +44,35 @@ pub struct Ready {
     pub notes: Vec<String>,
 }
 
+/// [`Ready::textures`] of the materials `names`, by name, out of `levels`.
+pub fn textures(
+    source: &MapSource,
+    levels: &[String],
+    dir: &Path,
+    names: &[&str],
+) -> Result<BTreeMap<String, Drawn>> {
+    let mut out = BTreeMap::new();
+    for level in levels {
+        let left = |name: &&&str| !out.contains_key(**name);
+        let left: Vec<&str> = names.iter().filter(left).copied().collect();
+        if left.is_empty() {
+            break;
+        }
+        let mut looks = Looks::open(source, level)?;
+        for name in left {
+            let Some(shader) = looks.shader(name) else {
+                continue;
+            };
+            if let Some(picture) = looks.picture(shader, name) {
+                let cut_out = looks.cuts_out(shader);
+                let file = looks::keep(dir, &picture)?;
+                out.insert(name.to_owned(), Drawn { file, cut_out });
+            }
+        }
+    }
+    Ok(out)
+}
+
 impl Ready {
     /// A style's structures as they were kept in `cache`, or off the disc;
     /// `fresh` for off the disc whatever was kept.
@@ -85,27 +114,11 @@ impl Ready {
         dir: &Path,
         materials: &[u16],
     ) -> Result<BTreeMap<u16, Drawn>> {
-        let mut out = BTreeMap::new();
-        for level in &self.style.levels {
-            let left = |m: &&u16| !out.contains_key(*m);
-            let left: Vec<u16> = materials.iter().filter(left).copied().collect();
-            if left.is_empty() {
-                break;
-            }
-            let mut looks = Looks::open(source, level)?;
-            for m in left {
-                let name = &self.styled.materials[usize::from(m)].name;
-                let Some(shader) = looks.shader(name) else {
-                    continue;
-                };
-                if let Some(picture) = looks.picture(shader, name) {
-                    let cut_out = looks.cuts_out(shader);
-                    let file = looks::keep(dir, &picture)?;
-                    out.insert(m, Drawn { file, cut_out });
-                }
-            }
-        }
-        Ok(out)
+        let name = |m: &u16| self.styled.materials[usize::from(*m)].name.as_str();
+        let names: Vec<&str> = materials.iter().map(name).collect();
+        let found = textures(source, &self.style.levels, dir, &names)?;
+        let drawn = |m: &u16| Some((*m, found.get(name(m))?.clone()));
+        Ok(materials.iter().filter_map(drawn).collect())
     }
 
     /// `tries` seeds from `first` on, `at_once` together: what came of each.

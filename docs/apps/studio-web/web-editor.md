@@ -202,7 +202,8 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - The dialog and Ground's pane name the step and count it. **Stop** ends the worker, and nothing of that build is kept.
 - The package is in `/data/maps/<name>/`, as `h2studio` keeps it. Its map is made of the visitor's own game, so the page keeps it apart, marked "built from your disc", by the SHA-256 the manifest names it with. It is never sent anywhere, and **Export** has no copy of it.
 - It opens from `/data/maps/<name>/<name>.map` (`made::path_of`). The worker lays the package over it (`starter_map::package_map`) and holds the result as it holds any file of the disc. The disc must be open too: the map's pictures and sounds are in the shared maps.
-- **Build it in** in Ground builds the open map again with the ground as it is, and **Build** in the Skybox under the sky and the clouds it has. Both build the map as it is saved, and are refused while it has edits that are not. The map opens again with the same tool or page.
+- **Build it in** in Ground builds the open map again with the ground as it is, and **Build** in the Skybox under the sky and the clouds it has. Both build the map as it is saved, and are refused while it has edits that are not. The map opens again with the same tool or page, seen as before.
+- **Place** and **Update** of the Building tool stand the building in hand in the map, and **Take it out** builds the map without it. Studio keeps the building's shape in `/data/studio/buildings`, sealed as made of the disc, and the build finds its materials' pictures on the disc (`made_maps::Building`, `level_read::chunks::textures`).
 - Its clouds with depth are kept in its sky (`sky_edit::Sky::depth`), where the build reads them. In any other level they are an item of a package ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)).
 - Save puts what is edited into the package saves go to, as for a level of the disc. File > **Save patched copy** downloads the whole map, which the game plays.
 - A browser with no room keeps the map until the page is closed, and says so.
@@ -337,7 +338,7 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | A sky of the level's own | `packages/scratch/sources/<map>/sky.json`, with the pictures it uses beside it |
 | What is placed on a level, once it is saved | `packages/scratch/levels/<map>.level.toml`, and its paths' recipes, `<map>.paths.json` beside it |
 | The flocks, once they are saved | `packages/scratch/levels/<map>.creatures.toml` |
-| A building, once it is saved | `packages/scratch/sources/<map>/<name>.building.yaml` |
+| A building, once it is saved | `packages/scratch/sources/<map>/<name>.building.yaml`, or `maps/<map>/sources/<name>.building.yaml` in [a map made here](#a-map-made-here) |
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
 | A tag, once it is saved | `packages/scratch/patches.yaml` |
 | A tag, until it is saved | `drafts/<map>.yaml` |
@@ -407,7 +408,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 |---|---|---|
 | The level's art as the game draws it | the live light is the game's world, which the page does not read ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest |
 | Block-out and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
-| Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
+| A structure of the game stood in a level, and a building moved by hand | the structures come from the pack that `h2 structures pack` cuts | Building makes one, stands it in [a map made here](#a-map-made-here), stands it elsewhere and takes it out again |
 | Painting a texture on the level, and a part's own tool panel | the page draws the level with the disc's pictures, so paint on it would not show, and the panel is `h2studio`'s older one | the Picture page paints any of its textures; Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A model put together of pieces (**Build it here**) | the pieces are read by Extract, which writes files on the computer | **Bring in a model** takes one from a file, and a thing can start from one in the game |
 | A sky put in a level of the disc, and other clouds for a level the game gives some | both are tags of that level, which `h2studio` puts in it as it builds a package | [a map made here](#a-map-made-here) is built under its own sky and clouds. For any other level the Skybox makes them, with pieces of every level's sky on your disc, and this browser keeps them for `h2studio` |

@@ -5,6 +5,9 @@
 //! (`crate::web::made`). The native twin is `app/new_map.rs`, whose names these
 //! are.
 
+use scenario_edit::BlockKind;
+use scenario_edit::geometry::Camera;
+use starter_map::placed::Placements;
 use starter_map::{Kind, Template};
 use timeline::host_clock::Instant;
 
@@ -28,6 +31,7 @@ pub struct Dialogs {
 enum For {
     Ground,
     Sky,
+    Buildings,
 }
 
 impl For {
@@ -36,6 +40,7 @@ impl For {
         match self {
             For::Ground => "the ground is built",
             For::Sky => "the sky is built",
+            For::Buildings => "its buildings stand",
         }
     }
 
@@ -44,6 +49,7 @@ impl For {
         match self {
             For::Ground => "with its ground as it is",
             For::Sky => "under its own sky",
+            For::Buildings => "with its buildings where they stand",
         }
     }
 }
@@ -80,9 +86,17 @@ struct Lands {
     says: String,
 }
 
+/// A map that is built again, looked at as before.
+struct Seen {
+    package: String,
+    camera: Camera,
+    selected: Vec<(BlockKind, usize)>,
+}
+
 #[derive(Default)]
 pub(crate) struct MadeMaps {
     running: Option<Running>,
+    seen: Option<Seen>,
     error: Option<String>,
     lands: Option<Lands>,
     list: Vec<Made>,
@@ -149,11 +163,76 @@ impl App {
     /// Build the package `name` again out of what it keeps now, with the map as
     /// it was saved.
     fn start_build_again(&mut self, name: &str, what: For) -> Result<(), StructureError> {
-        if self.opened_package() == Some(name) && (self.map_edited() || self.tags_unsaved()) {
+        self.start_build_of(name, what, &serde_json::json!({ "again": { "name": name } }))
+    }
+
+    /// Build the package `name` again with exactly the structures of `to`
+    /// standing in it. `building` is one that has no pictures yet: what it is
+    /// kept under, and the levels its pictures are in.
+    pub(in crate::app) fn start_build_with(&mut self, name: &str, to: &Placements, building: Option<(String, Vec<String>)>) -> Result<(), StructureError> {
+        let building = building.map(|(key, levels)| serde_json::json!({ "key": key, "levels": levels }));
+        let ask = serde_json::json!({ "stand": { "name": name, "placed": to.to_toml(), "building": building } });
+        self.start_build_of(name, For::Buildings, &ask)
+    }
+
+    /// Has the page do `ask` to the package `name`.
+    fn start_build_of(&mut self, name: &str, what: For, ask: &serde_json::Value) -> Result<(), StructureError> {
+        if self.opened_package() == Some(name) && self.structures_unsaved() {
             return Err(Refused(format!("{name} has edits that are not saved. Save it first: it opens again once {}", what.done())));
         }
         level_docs::flush(self);
-        self.start_build(name, Some(what), &serde_json::json!({ "again": { "name": name } })).map_err(Refused)
+        self.start_build(name, Some(what), ask).map_err(Refused)?;
+        self.keep_view(name);
+        Ok(())
+    }
+
+    /// Whether the open map has edits that building it again would lose.
+    pub(crate) fn structures_unsaved(&self) -> bool {
+        self.map_edited() || self.tags_unsaved()
+    }
+
+    /// Why nothing can be stood in the open map, if nothing can.
+    pub(crate) fn replace_structure_off(&self) -> Option<&'static str> {
+        if self.new_map_running().is_some() {
+            return Some("A map is being built");
+        }
+        if self.start.disc.is_none() {
+            return Some("Open your Halo 2 disc first");
+        }
+        if self.opened_package().is_none() {
+            return Some("Only a map you made takes a building: File > New scenario makes one");
+        }
+        self.structures_unsaved().then_some("Save the map first")
+    }
+
+    /// `package` opens again after a build, looked at as now.
+    pub(super) fn keep_view(&mut self, package: &str) {
+        let seen = Seen { package: package.to_owned(), camera: *self.session.camera(), selected: self.session.selection() };
+        self.made_maps.seen = Some(seen);
+    }
+
+    /// The build came to nothing: the level is still open.
+    pub(super) fn drop_view(&mut self) {
+        self.made_maps.seen = None;
+    }
+
+    /// `package` is open: look at it as before the build.
+    fn see_again(&mut self, package: &str) {
+        let Some(seen) = self.made_maps.seen.take().filter(|s| s.package == package) else { return };
+        *self.session.camera_mut() = seen.camera;
+        let there = |(block, index): &(BlockKind, usize)| self.session.scenario().is_some_and(|s| *index < s.block(*block).len());
+        let selected: Vec<_> = seen.selected.into_iter().filter(there).collect();
+        self.session.select_many(selected);
+    }
+
+    /// The build of `r` is over, with a map or without.
+    fn build_over(&mut self, r: &Running, done: bool) {
+        if !done {
+            self.drop_view();
+        }
+        if matches!(r.again, Some((_, For::Buildings))) {
+            self.building_built(done);
+        }
     }
 
     /// Has the page do `ask`: for a new map called `title`, or for the package
@@ -192,6 +271,7 @@ impl App {
     pub(crate) fn stop_new_map(&mut self) {
         if let Some(r) = self.made_maps.running.take() {
             self.start.ask(Ask::StopBuild);
+            self.build_over(&r, false);
             self.info(format!("Stopped building {}. Nothing of it is kept", r.title));
         }
     }
@@ -210,6 +290,7 @@ impl App {
             Ok(()) => Ok(built),
             Err(e) => Err(format!("its files were not kept: {e}")),
         });
+        self.build_over(&r, kept.is_ok());
         let built = match kept {
             Ok(built) => built,
             Err(why) => {
@@ -245,6 +326,7 @@ impl App {
     pub(crate) fn poll_new_map(&mut self) {
         if let Some(r) = self.made_maps.running.take_if(|r| r.disc != self.start.discs) {
             let why = "another disc was opened".to_owned();
+            self.build_over(&r, false);
             self.error(format!("{} was not built: {why}", r.title));
             self.made_maps.error = Some(why);
         }
@@ -256,6 +338,7 @@ impl App {
 
     /// The tool stays in hand, or a new map's first step has it.
     fn land_new_map(&mut self, lands: &Lands) {
+        self.see_again(&lands.name);
         if lands.skybox {
             return match self.open_skybox(None) {
                 Ok(()) => self.info(lands.says.clone()),

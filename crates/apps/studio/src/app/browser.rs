@@ -245,6 +245,7 @@ pub mod string_ids;
 /// Why a building's call came to nothing.
 pub mod structure {
     mod error;
+    mod made;
     pub use error::StructureError;
 }
 pub mod tag_api;
