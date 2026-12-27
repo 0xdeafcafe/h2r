@@ -1037,21 +1037,7 @@ impl Studio {
         // A tag's form has its keys before anything on it is clicked.
         let form = self.tags.data_active && app.surface() == Surface::Tags && context == Context::Global;
         interact::offer_keys(ui, if form { Context::TagData } else { context }, |_, _| true);
-        use crate::app::interact::Clip;
-        interact::note_value_clip(matches!(app.clip(), Some(Clip::Field { .. } | Clip::Text(_) | Clip::TagPath(_))));
-        interact::note_fields_clip(match app.clip() {
-            Some(crate::app::interact::Clip::Fields(group)) => Some(group),
-            _ => None,
-        });
-        interact::note_elements_clip(match app.clip() {
-            Some(crate::app::interact::Clip::Element(e)) => {
-                Some(interact::ElementsClip { layout: e.layout.clone(), size: e.size, count: 1 })
-            }
-            Some(crate::app::interact::Clip::Block(b)) => {
-                Some(interact::ElementsClip { layout: b.layout.clone(), size: b.size, count: b.elements.len() })
-            }
-            _ => None,
-        });
+        interact::note_clip(app.clip());
         // The keys that move between the page's panes, from a terminal and
         // a text field too.
         let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);

@@ -258,6 +258,7 @@ impl Studio {
             _ => Context::Global,
         });
         interact::set_context(context);
+        interact::note_clip(app.clip());
         interact::offer_keys(ui, context, answers);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
@@ -327,6 +328,8 @@ impl Studio {
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
                 Command::Copy if context == Context::Browser => actions.extend(self.library.copy_tag()),
+                // The form already duplicates its cursor row, including a picked range.
+                Command::Duplicate if context == Context::TagData && self.tags.data_active => {}
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if context == Context::TagData => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }

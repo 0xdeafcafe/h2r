@@ -37,38 +37,81 @@ pub(crate) fn tag_clip(ui: &Ui, app: &App, command: Command) -> Option<Action> {
         super::ask_review(f.tag, element, group);
         return None;
     }
-    // A chunk picked on a list's element strip copies and cuts
-    // as that chunk.
-    if f.list && matches!(command, Command::Copy | Command::Cut) {
-        let indices = super::picked_elements(f.tag, &f.path);
-        if indices.len() > 1 {
-            let chunk = Source::Elements { tag: f.tag, path: f.path.clone(), indices };
-            return clip(if command == Command::Copy {
-                ClipAction::Copy(chunk)
-            } else {
-                ClipAction::Cut(chunk)
-            });
-        }
-    }
-    let field = || Source::Field { tag: f.tag, path: f.path.clone() };
-    // A list's cut and duplicate are of the element its bar
-    // shows; a value's are refused with the reason.
-    let element = || {
-        if f.list {
-            let shown = app.tag_fields.form.element(f.tag, &f.path);
-            Source::Element { tag: f.tag, path: format!("{}[{shown}]", f.path) }
+    let indices = if f.list { super::picked_elements(f.tag, &f.path) } else { Vec::new() };
+    let shown = || app.tag_fields.form.element(f.tag, &f.path);
+    let system = (command == Command::Paste).then(|| super::system_text(ui)).flatten();
+    selected_action(&f, &indices, shown, command, system).and_then(clip)
+}
+
+/// The header refers to the whole list. Picking even one entry narrows
+/// Copy to that selection and moves the insertion point beside the cursor.
+fn selected_action(
+    f: &super::FieldPick,
+    indices: &[u32],
+    shown: impl FnOnce() -> u32,
+    command: Command,
+    system: Option<String>,
+) -> Option<ClipAction> {
+    let (tag, path) = (f.tag, &f.path);
+    if command == Command::Paste {
+        let to = if indices.is_empty() {
+            PasteTo::Field { tag, path: path.clone() }
         } else {
-            field()
-        }
+            let at = shown().saturating_add(1);
+            PasteTo::Element { tag, path: format!("{path}[{at}]") }
+        };
+        return Some(ClipAction::Paste { to, system });
+    }
+    let source = match indices {
+        [] if !f.list || command == Command::Copy => Source::Field { tag, path: path.clone() },
+        [] => Source::Element { tag, path: format!("{path}[{}]", shown()) },
+        [i] => Source::Element { tag, path: format!("{path}[{i}]") },
+        _ => Source::Elements { tag, path: path.clone(), indices: indices.to_vec() },
     };
     match command {
-        Command::Copy => clip(ClipAction::Copy(field())),
-        Command::Cut => clip(ClipAction::Cut(element())),
-        Command::Duplicate => clip(ClipAction::Duplicate(element())),
-        Command::Paste => clip(ClipAction::Paste {
-            to: PasteTo::Field { tag: f.tag, path: f.path.clone() },
-            system: super::system_text(ui),
-        }),
+        Command::Copy => Some(ClipAction::Copy(source)),
+        Command::Cut => Some(ClipAction::Cut(source)),
+        Command::Duplicate => Some(ClipAction::Duplicate(source)),
         _ => None,
+    }
+}
+
+/// Both hosts enable the same field, group and entry paste menus.
+pub(crate) fn note_clip(clip: Option<&Clip>) {
+    super::note_value_clip(matches!(clip, Some(Clip::Field { .. } | Clip::Text(_) | Clip::TagPath(_))));
+    super::note_fields_clip(match clip {
+        Some(Clip::Fields(group)) => Some(group),
+        _ => None,
+    });
+    super::note_elements_clip(match clip {
+        Some(Clip::Element(e)) => Some(super::ElementsClip { layout: e.layout.clone(), size: e.size, count: 1 }),
+        Some(Clip::Block(b)) => Some(super::ElementsClip { layout: b.layout.clone(), size: b.size, count: b.elements.len() }),
+        _ => None,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::interact::FieldPick;
+
+    #[test]
+    fn header_entry_and_range_have_distinct_clipboard_targets() {
+        let tag = map::TagId(7);
+        let f = FieldPick { tag, path: "parts".into(), list: true };
+        for (indices, source, to) in [
+            (vec![], Source::Field { tag, path: f.path.clone() }, PasteTo::Field { tag, path: f.path.clone() }),
+            (vec![2], Source::Element { tag, path: "parts[2]".into() }, PasteTo::Element { tag, path: "parts[3]".into() }),
+            (vec![1, 2, 4], Source::Elements { tag, path: f.path.clone(), indices: vec![1, 2, 4] },
+                PasteTo::Element { tag, path: "parts[3]".into() }),
+        ] {
+            let action = |command| selected_action(&f, &indices, || 2, command, None);
+            assert_eq!(action(Command::Copy), Some(ClipAction::Copy(source.clone())));
+            assert_eq!(action(Command::Paste), Some(ClipAction::Paste { to, system: None }));
+            if !indices.is_empty() {
+                assert_eq!(action(Command::Cut), Some(ClipAction::Cut(source.clone())));
+                assert_eq!(action(Command::Duplicate), Some(ClipAction::Duplicate(source)));
+            }
+        }
     }
 }

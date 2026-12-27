@@ -248,6 +248,8 @@ impl Cx<'_, '_> {
         if self.form && self.st.cursor.visit(Place::Element(pair)) {
             if self.st.cursor.moved {
                 pick::pick_field(tag, &r.path, true);
+                pick::clear_rows();
+                pick::set_elements(tag, &r.path, vec![shown]);
                 self.jump_y = Some(top);
             }
             if key == Some("edit") {
