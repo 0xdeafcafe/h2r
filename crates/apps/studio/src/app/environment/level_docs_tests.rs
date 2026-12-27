@@ -108,6 +108,45 @@ fn a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in() {
 }
 
 #[test]
+fn a_level_of_the_disc_has_its_sky_as_an_item_of_the_package() {
+    let t = Temp::new("item");
+    let mut app = app(&t);
+    app.level_sky_start(Some("clear day")).unwrap();
+    // As a level with two skies has them.
+    app.pairing.environment.own.sky_tags = vec![r"skies\dawn".into(), r"skies\dusk".into()];
+    let data = t.0.join("data");
+    let items = || -> Vec<Item> {
+        let all = package_doc::manifest_of(&data, "scratch").unwrap().items;
+        all.into_iter().filter(|i| i.kind == Kind::Skybox).collect()
+    };
+    let write = |app: &mut App| {
+        flush(app);
+        app.pairing.environment.own.problem.clone()
+    };
+    assert_eq!(write(&mut app), None);
+    let [item] = &items()[..] else { panic!("one item") };
+    assert_eq!(item.source.as_deref(), Some("sources/example/sky.json"));
+    assert_eq!((item.tag.as_deref(), &item.maps), (Some(r"sky :skies\dawn"), &Maps::Names(vec!["example".into()])));
+    assert_eq!(app.level_sky_built(), level_sky::Built::Given);
+
+    // A picture it names is a file of the item, and there is no item while
+    // it is not in the package.
+    let backdrop = sky_edit::Backdrop::Picture(sky_edit::doc::Picture::new("dusk"));
+    app.level_sky_edit(&Op::Backdrop { backdrop }).unwrap();
+    assert!(write(&mut app).expect("it is said").contains("dusk.png"));
+    assert!(items().is_empty() && app.level_sky_built() == level_sky::Built::Never);
+    let file = t.0.join("dusk.png");
+    image::RgbaImage::from_pixel(64, 32, image::Rgba([90, 60, 120, 255])).save(&file).unwrap();
+    assert_eq!(app.level_sky_add_picture(&file).unwrap(), "dusk");
+    assert_eq!(write(&mut app), None);
+    assert_eq!(items()[0].inputs, ["sources/example/sky/dusk.png"]);
+
+    app.level_sky_drop().unwrap();
+    assert_eq!(write(&mut app), None);
+    assert!(items().is_empty() && !data.join("packages/scratch/sources/example/sky.json").exists());
+}
+
+#[test]
 fn undo_is_the_sky_s_while_its_pane_is_in_front() {
     let t = Temp::new("undo");
     let mut app = app(&t);

@@ -1,6 +1,5 @@
 # Raw Dear ImGui calls still made outside the kit, by file (raw.rs). Lines may
 # only fall.
-2 fields/colour.rs
 12 fields/curve.rs
 2 fields/fx.rs
 2 fields/fx/hover.rs

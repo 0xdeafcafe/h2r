@@ -24,7 +24,7 @@ type Disc = dyn Fn(&str) -> Result<Vec<u8>, String>;
 /// Reads any map of `source` by its file stem, on whatever thread it is
 /// called: the base a map is built over, the shared caches that leans on, and
 /// the levels a ground's materials are from.
-fn reader(source: &MapSource) -> Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send> {
+pub(super) fn reader(source: &MapSource) -> Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send> {
     let places: Vec<_> = source
         .map_names()
         .into_iter()

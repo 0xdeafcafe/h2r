@@ -126,7 +126,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Playlist => "Playlists",
         ItemKind::VrGrip => "VR poses",
         ItemKind::VrTuning => "VR tuning",
-        ItemKind::SkyLight | ItemKind::SkyPreset => "Sky",
+        ItemKind::SkyLight | ItemKind::SkyPreset | ItemKind::Skybox => "Sky",
         ItemKind::Material | ItemKind::MaterialLook => "Materials",
         ItemKind::Lightmap => "Lighting",
         ItemKind::Water => "Water",

@@ -40,7 +40,7 @@ native = [
     "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:guest-layout", "dep:ab_glyph",
-    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:water-edit", "dep:perf-recording", "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:level-view", "dep:game-render", "dep:frame-scene", "dep:film",
+    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:skybox", "dep:water-edit", "dep:perf-recording", "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:level-view", "dep:game-render", "dep:frame-scene", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -81,6 +81,8 @@ dear-imguizmo = { version = "0.23", default-features = false }
 wgpu = "30"
 # The wgpu instance, with the backends per host (gfx::GpuHost).
 gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"] }
+# A gradient's stops (src/ui/kit/colour/gradient.rs).
+key-curves.workspace = true
 # The host clock: the viewport's and the documents'; the web build sets it
 # from the page's.
 timeline = { path = "../../runtime/timeline" }
@@ -276,6 +278,8 @@ structure-pack = { path = "../../tools/structure-pack", optional = true }
 ground-edit = { path = "../../tools/ground-edit", optional = true }
 # The sky and the water a level has of its own (src/app/environment/level_docs.rs).
 sky-edit = { path = "../../tools/sky-edit", optional = true }
+# Its pieces: the game's own skies cut, drawn and picked (src/app/sky_scene.rs).
+skybox = { path = "../../tools/skybox", optional = true }
 water-edit = { path = "../../tools/water-edit", optional = true }
 perf-recording = { path = "../../tools/perf-recording", optional = true }
 # plan.underlay: the owner's sketch, a PNG or JPEG decoded within bounds with

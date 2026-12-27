@@ -42,6 +42,15 @@ pub enum Why {
     Broke(String),
 }
 
+/// The tags of the map `map` of `tree`, one of the game's own.
+pub(crate) fn another(tree: &Path, map: &str) -> Result<Box<dyn TagSource>, String> {
+    let repo = TagRepo::open(tree).map_err(|e| format!("this machine has no tag tree ({e})"))?;
+    if !repo.has_manifest(map) {
+        return Err(format!("the tag tree has no map {map}"));
+    }
+    Ok(Box::new(TagRepo::for_map(tree, map).map_err(|e| format!("{map}: {e}"))?))
+}
+
 /// Add `key` to `set`, the map `map`, as the map `from` of `tree` holds it;
 /// a vehicle on the physics of the Halo 2 vehicle `drive`, when one is named.
 pub(crate) fn add(

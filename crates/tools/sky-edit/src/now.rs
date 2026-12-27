@@ -57,14 +57,31 @@ pub struct Now<'a> {
     glow: f32,
     /// Light round the sun, which stays a while after it has set.
     glows: Vec3,
+    halos: Vec<Round>,
+    shines: Vec<Shine>,
     horizon: bool,
     /// The cosine and sine of the sky's turn.
     turn: [f32; 2],
     layers: Vec<Drawn<'a>>,
 }
 
+/// The light round a body.
+struct Round {
+    way: Vec3,
+    /// Half the body across and how far out the light goes, in degrees.
+    half: f32,
+    reach: f32,
+    colour: Vec3,
+}
+
+/// A moon that lights clouds.
+struct Shine {
+    way: Vec3,
+    colour: Vec3,
+}
+
 enum Behind<'a> {
-    Gradient { top: Vec3, middle: Vec3, horizon: Vec3, below: Vec3 },
+    Gradient { top: Vec3, middle: Vec3, middle_up: f32, horizon: Vec3, below: Vec3 },
     Picture { picture: &'a Panorama, turn: f32, times: Vec3 },
 }
 
@@ -116,6 +133,11 @@ struct Cover {
     height: f32,
     size: f32,
     ragged: f32,
+    stretch: f32,
+    /// The way streaks lie: north and west parts.
+    along: [f32; 2],
+    wisps: f32,
+    moonlit: f32,
     /// How far the wind has taken them.
     blown: [f32; 2],
     cover: f32,
@@ -129,6 +151,15 @@ struct Hills {
     /// Hills round the whole horizon, over a turn.
     round: f32,
     haze: f32,
+}
+
+/// Cloud one way.
+struct Puff {
+    /// Its place in the noise, and the noise there.
+    at: [f32; 2],
+    noise: f32,
+    /// 0 to 1.
+    thick: f32,
 }
 
 /// The noise changes from clear to cloud over this much.
@@ -153,6 +184,10 @@ impl Sky {
         let over = if self.horizon { smooth((sun_up + 1.0) / 2.0) } else { 1.0 };
         let behind = match &self.backdrop {
             Backdrop::Gradient(g) => gradient(g, hour, day),
+            Backdrop::Plain(colour) => {
+                let c = day::at(colour, hour);
+                Behind::Gradient { top: c, middle: c, middle_up: 30.0, horizon: c, below: c }
+            }
             Backdrop::Picture(p) => {
                 let picture =
                     pictures.backdrop.ok_or_else(|| bad("sky's picture", format!("{:?} is not loaded", p.name)))?;
@@ -162,11 +197,30 @@ impl Sky {
         };
         let painted = matches!(&self.backdrop, Backdrop::Picture(p) if p.has_sun);
         let mut through_clouds = 1.0;
-        let mut layers = Vec::new();
+        let (mut layers, mut halos, mut shines) = (Vec::new(), Vec::new(), Vec::new());
         for layer in self.layers.iter().filter(|l| !l.hidden) {
             let strength = of(&layer.strength);
             if strength <= 0.0 {
                 continue;
+            }
+            if let Kind::Moon(orb) | Kind::Planet(orb) = &layer.kind {
+                let disc = self.disc(orb, hour);
+                let up = angles(disc.way)[1] + disc.half;
+                // It is gone a while after the body is under the ground.
+                let risen = if self.horizon { smooth(up / 6.0 + 1.0) } else { 1.0 };
+                let shows = risen * disc.full(sun) * if self.horizon { 1.0 - 0.95 * day } else { 1.0 };
+                let own = scaled(day::at(&layer.tint, hour), strength * shows);
+                let glow = of(&orb.halo.strength);
+                if glow > 0.0 && shows > 0.0 {
+                    let colour = match &orb.halo.colour {
+                        Some(colour) => scaled(day::at(colour, hour), strength * shows * glow),
+                        None => scaled(own, glow),
+                    };
+                    halos.push(Round { way: disc.way, half: disc.half, reach: of(&orb.halo.reach).max(0.1), colour });
+                }
+                if shows > 0.0 && matches!(layer.kind, Kind::Moon(_)) {
+                    shines.push(Shine { way: disc.way, colour: own });
+                }
             }
             let what = match &layer.kind {
                 Kind::Stars(stars) => {
@@ -183,7 +237,8 @@ impl Sky {
                     (cover.cover > 0.0).then_some(What::Clouds(cover))
                 }
                 Kind::Far(far) => Some(What::Far(Hills::new(far, hour))),
-                Kind::Model(_) => None,
+                // A shape and not paint: the scene of the sky has them.
+                Kind::Piece(_) => None,
             };
             layers.extend(what.map(|what| Drawn { colour: scaled(day::at(&layer.tint, hour), strength), what }));
         }
@@ -199,6 +254,8 @@ impl Sky {
             disc: if painted { 0.0 } else { of(&self.sun.size) / 2.0 },
             glow: if painted { 0.0 } else { of(&self.sun.glow) },
             glows: scaled(times(colour, air), if self.horizon { day } else { 1.0 }),
+            halos,
+            shines,
             horizon: self.horizon,
             turn: [self.turn.to_radians().cos(), self.turn.to_radians().sin()],
             layers,
@@ -257,7 +314,7 @@ fn gradient(g: &Gradient, hour: f32, day: f32) -> Behind<'static> {
     let left = mix(1.0, mix(NIGHT, 1.0, day), day::at(&g.darkens, hour)) * day::at(&g.strength, hour);
     let [top, middle, horizon, below] =
         [&g.top, &g.middle, &g.horizon, &g.below].map(|c| scaled(day::at(c, hour), left));
-    Behind::Gradient { top, middle, horizon, below }
+    Behind::Gradient { top, middle, middle_up: day::at(&g.middle_up, hour), horizon, below }
 }
 
 impl Now<'_> {
@@ -273,7 +330,7 @@ impl Now<'_> {
     }
 
     /// The colour the air has that way: the sky low over the horizon, with
-    /// the light round the sun, and no layers.
+    /// the light round the sun and the moons, and no layers.
     pub fn haze(&self, to: Vec3) -> Vec3 {
         let [azimuth, _] = angles(to);
         self.air(way(azimuth, 1.0))
@@ -289,15 +346,32 @@ impl Now<'_> {
         })
     }
 
-    /// The backdrop and the light round the sun.
+    /// The backdrop and the light round the sun and the bodies.
     fn air(&self, to: Vec3) -> Vec3 {
+        plus(self.clear(to), self.round(to))
+    }
+
+    /// The light round moons and planets.
+    fn round(&self, to: Vec3) -> Vec3 {
+        let shown = if self.horizon { smooth(angles(to)[1] / 4.0 + 1.0) } else { 1.0 };
+        self.halos.iter().fold([0.0; 3], |sum, halo| {
+            let out = (apart(to, halo.way) - halo.half).max(0.0) / halo.reach;
+            // Bright by the edge, with a long soft end.
+            let near = 0.55 * (-7.0 * out).exp() + 0.45 * (-3.0 * out).exp();
+            plus(sum, scaled(halo.colour, near * shown))
+        })
+    }
+
+    /// The backdrop and the light round the sun.
+    fn clear(&self, to: Vec3) -> Vec3 {
         let up = angles(to)[1];
         let back = match &self.behind {
-            Behind::Gradient { top, middle, horizon, below } => {
-                if up >= 30.0 {
-                    mix3(*middle, *top, smooth((up - 30.0) / 60.0))
+            Behind::Gradient { top, middle, middle_up, horizon, below } => {
+                let middle_up = *middle_up;
+                if up >= middle_up {
+                    mix3(*middle, *top, smooth((up - middle_up) / (90.0 - middle_up)))
                 } else if up >= 0.0 {
-                    let t = up / 30.0;
+                    let t = up / middle_up;
                     mix3(*horizon, *middle, t * (2.0 - t))
                 } else {
                     mix3(*horizon, *below, smooth(-up / 6.0))
@@ -319,7 +393,11 @@ impl Now<'_> {
 
     fn seen(&self, to: Vec3, sun: bool) -> Vec3 {
         let [azimuth, up] = angles(to);
-        let air = self.air(to);
+        let (clear, round) = (self.clear(to), self.round(to));
+        let air = plus(clear, round);
+        // Most of the light round a body is behind it, so its picture keeps
+        // its dark places.
+        let before = plus(clear, scaled(round, 0.3));
         // What is over ground: a soft line a tenth of a degree high.
         let above = if self.horizon { smooth(up / 0.1 + 0.5) } else { 1.0 };
         // That way before the sky was turned.
@@ -341,7 +419,7 @@ impl Now<'_> {
                     // It is behind the air: its dark side is sky.
                     Some((bright, on)) => {
                         let (paint, cover) = art.map_or(([1.0; 3], 1.0), |a| disc.paint(a, to));
-                        mix3(c, plus(air, scaled(times(tint, paint), bright)), on * cover * above)
+                        mix3(c, plus(before, scaled(times(tint, paint), bright)), on * cover * above)
                     }
                     None => c,
                 },
@@ -353,13 +431,21 @@ impl Now<'_> {
                     }
                     None => c,
                 },
-                What::Clouds(cover) => match cover.at(to, self.sun) {
-                    Some((lit, on)) => {
-                        let glare = (-apart(to, self.sun) / 14.0).exp();
-                        let light = plus(
-                            scaled(self.glows, mix(0.3, 0.85, lit) + glare * (1.0 - on * 0.7)),
-                            scaled(self.air(way(azimuth, 40.0)), 0.7),
-                        );
+                What::Clouds(cover) => match cover.at(to) {
+                    Some(puff) => {
+                        // Thin cloud before a light glows with it.
+                        let on = puff.thick;
+                        let glare = |off: f32| (-off / 14.0).exp() * (1.0 - on * 0.7);
+                        let sun = mix(0.3, 0.85, cover.lit(&puff, self.sun)) + glare(apart(to, self.sun));
+                        let mut light = plus(scaled(self.glows, sun), scaled(self.air(way(azimuth, 40.0)), 0.7));
+                        for moon in &self.shines {
+                            // A moon lights what is near it, not the whole
+                            // sky as the sun does.
+                            let off = apart(to, moon.way);
+                            let near = 0.2 + 0.8 * (-off / 40.0).exp();
+                            let much = mix(0.06, 1.0, cover.lit(&puff, moon.way)) * near + glare(off);
+                            light = plus(light, scaled(moon.colour, cover.moonlit * much));
+                        }
                         mix3(c, times(tint, light), on * 0.96 * smooth((up - 0.5) / 9.0))
                     }
                     None => c,
@@ -510,8 +596,20 @@ impl Cover {
     fn new(clouds: &Clouds, hour: f32, blown: [f32; 2]) -> Cover {
         let cover = day::at(&clouds.cover, hour).clamp(0.0, 1.0);
         let height = day::at(&clouds.height, hour);
-        let mut out =
-            Cover { seed: clouds.seed, height, size: clouds.size, ragged: clouds.ragged, blown, cover, from: 0.0 };
+        let (west, north) = clouds.along.to_radians().sin_cos();
+        let mut out = Cover {
+            seed: clouds.seed,
+            height,
+            size: clouds.size,
+            ragged: clouds.ragged,
+            stretch: clouds.stretch,
+            along: [north, west],
+            wisps: clouds.wisps,
+            moonlit: day::at(&clouds.moonlit, hour),
+            blown,
+            cover,
+            from: 0.0,
+        };
         // The cover is a share of the sky, so the noise is asked how much
         // of it is over what.
         let mut some: Vec<f32> =
@@ -521,29 +619,48 @@ impl Cover {
         out
     }
 
+    /// A place or a way over the ground, as the noise has it: shorter along
+    /// the streaks, which draws the cloud out.
+    fn drawn_out(&self, p: [f32; 2]) -> [f32; 2] {
+        if self.stretch <= 1.0 {
+            return p;
+        }
+        let [n, w] = self.along;
+        [(p[0] * n + p[1] * w) / self.stretch, p[1] * n - p[0] * w]
+    }
+
     fn noise(&self, p: [f32; 2]) -> f32 {
+        let p = if self.wisps > 0.0 {
+            let by = |k: u32| self.wisps * 0.55 * fbm(self.seed.wrapping_add(k), [p[0] * 1.6, p[1] * 1.6, 0.5], 2);
+            [p[0] + by(311), p[1] + by(733)]
+        } else {
+            p
+        };
         let large = fbm(self.seed, [p[0], p[1], 0.5], 2);
         large + self.ragged * 0.55 * fbm(self.seed.wrapping_add(77), [p[0] * 4.0, p[1] * 4.0, 0.5], 3)
     }
 
-    /// How much sun it catches that way, and how thick it is, 0 to 1.
-    fn at(&self, to: Vec3, sun: Vec3) -> Option<(f32, f32)> {
+    fn at(&self, to: Vec3) -> Option<Puff> {
         if to[2] <= 0.0 {
             return None;
         }
         // Flat overhead and bent down far off, so it has an end.
         let far = self.height / (to[2] + 0.06);
-        let p = [0, 1].map(|a| (to[a] * far - self.blown[a]) / self.size);
-        let n = self.noise(p);
-        let thick = smooth((n - self.from) / EDGE + 0.5);
+        let at = self.drawn_out([0, 1].map(|a| (to[a] * far - self.blown[a]) / self.size));
+        let noise = self.noise(at);
+        // A torn edge is a soft one.
+        let thick = smooth((noise - self.from) / (EDGE * (1.0 + self.wisps)) + 0.5);
         // At either end there is none, or no gap.
         let thick = mix(thick * smooth(self.cover / 0.08), 1.0, smooth((self.cover - 0.92) / 0.08));
-        if thick <= 0.0 {
-            return None;
-        }
-        // Less cloud towards the sun: this side of it is in the light.
-        let towards = self.noise([p[0] + sun[0] * 0.18, p[1] + sun[1] * 0.18]);
-        Some(((0.6 + (n - towards) * 1.4 - thick * 0.25).clamp(0.0, 1.0), thick))
+        (thick > 0.0).then_some(Puff { at, noise, thick })
+    }
+
+    /// How much of a light that way it catches, 0 to 1.
+    fn lit(&self, puff: &Puff, light: Vec3) -> f32 {
+        // Less cloud towards the light: this side of it is in it.
+        let by = self.drawn_out([light[0] * 0.18, light[1] * 0.18]);
+        let towards = self.noise([puff.at[0] + by[0], puff.at[1] + by[1]]);
+        (0.6 + (puff.noise - towards) * 1.4 - puff.thick * 0.25).clamp(0.0, 1.0)
     }
 }
 

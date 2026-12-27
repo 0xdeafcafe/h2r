@@ -301,7 +301,7 @@ fn a_tag_and_a_row_of_the_level_can_be_carried_onto_the_picture() {
     assert!(matches!(load(&tag), Some(Load::Tag(Payload::Tag(asset))) if asset == "tag:scen:objects\\rock"));
     assert!(matches!(load(&Cargo::Thing("place:weapons:2".into())), Some(Load::Copy(BlockKind::Weapons, 2))));
     assert!(matches!(load(&Cargo::Structure("tower".into())), Some(Load::Structure(key)) if key == "tower"));
-    assert!(load(&Cargo::Colour([0.0; 3])).is_none());
+    assert!(load(&Cargo::Colour(crate::ui::kit::colour::Colour::default())).is_none());
 }
 
 #[test]

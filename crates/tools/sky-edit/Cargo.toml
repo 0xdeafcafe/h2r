@@ -1,6 +1,6 @@
 [package]
 name = "sky-edit"
-description = "Studio's sky: a panorama or layers of gradient, sun, moon, planets, ring, stars, clouds, distant ground and models, each number keyed over the day and each edit invertible; the light and the fog colour it gives the map, fog areas, rain, snow, lightning and wind, and which of it the game draws"
+description = "Studio's sky: a panorama or layers of gradient, sun, moon, planets, ring, stars, clouds, distant ground, and pieces cut from the game's own skies, each number keyed over the day and each edit invertible; the light and the fog colour it gives the map, fog areas, rain, snow, lightning and wind, and which of it the game draws"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

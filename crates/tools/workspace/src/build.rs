@@ -266,6 +266,8 @@ pub(crate) struct State {
     /// The package whose creatures document each scenario has
     /// ([`crate::creatures_item`]).
     pub(crate) creatures: BTreeMap<TagKey, String>,
+    /// The package whose sky each `sky ` tag has ([`crate::skybox_item`]).
+    pub(crate) skyboxes: BTreeMap<TagKey, String>,
 }
 
 impl State {
@@ -372,6 +374,15 @@ impl Cx<'_> {
             }
             Err(crate::take::Why::Refused(why)) => Err(self.refuse(why)),
             Err(crate::take::Why::Broke(why)) => Err(why),
+        }
+    }
+
+    /// The tags of another of the game's maps, or of this one as the disc
+    /// has it.
+    pub(crate) fn another(&mut self, map: &str) -> Result<Box<dyn tags::repo::TagSource>, String> {
+        match self.assets.as_deref_mut() {
+            Some(assets) => assets.another(map),
+            None => Err(format!("this build has no tag tree to read {map} from")),
         }
     }
 

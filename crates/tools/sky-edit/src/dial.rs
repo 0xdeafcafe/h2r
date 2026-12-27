@@ -56,6 +56,7 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
         Backdrop::Gradient(g) => {
             out.extend(colour("sky", "top", &mut g.top));
             out.extend(colour("sky", "middle", &mut g.middle));
+            out.extend(number("sky", "middle_up", &mut g.middle_up, [2.0, 80.0], "degrees"));
             out.extend(colour("sky", "horizon", &mut g.horizon));
             out.extend(colour("sky", "below", &mut g.below));
             out.extend(number("sky", "strength", &mut g.strength, bright, ""));
@@ -66,6 +67,7 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
             out.extend(number("sky", "strength", &mut p.strength, bright, ""));
             out.extend(colour("sky", "tint", &mut p.tint));
         }
+        Backdrop::Plain(value) => out.extend(colour("sky", "colour", value)),
     }
     for layer in &mut sky.layers {
         let id = &*layer.id;
@@ -80,17 +82,26 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
                 }
                 out.extend(number(id, "size", &mut orb.size, [0.01, 170.0], "degrees"));
                 out.extend(number(id, "roll", &mut orb.roll, [-360.0, 360.0], "degrees"));
+                out.extend(number(id, "glow", &mut orb.halo.strength, [0.0, 4.0], ""));
+                out.extend(number(id, "glow_reach", &mut orb.halo.reach, [0.5, 180.0], "degrees"));
+                out.extend(orb.halo.colour.as_mut().and_then(|c| colour(id, "glow_colour", c)));
             }
             Kind::Clouds(clouds) => {
                 out.extend(number(id, "cover", &mut clouds.cover, share, ""));
                 out.extend(number(id, "height", &mut clouds.height, [1.0, 100_000.0], "units"));
                 out.extend(number(id, "drift", &mut clouds.drift, [0.0, 1_000.0], "units a second"));
+                out.extend(number(id, "moonlit", &mut clouds.moonlit, [0.0, 4.0], ""));
             }
             Kind::Far(far) => {
                 out.extend(number(id, "high", &mut far.high, [0.0, 60.0], "degrees"));
                 out.extend(number(id, "haze", &mut far.haze, share, ""));
             }
-            Kind::Ring(_) | Kind::Model(_) => {}
+            Kind::Piece(piece) => {
+                for (name, value, range, unit) in piece.dials() {
+                    out.extend(number(id, name, value, range, unit));
+                }
+            }
+            Kind::Ring(_) => {}
         }
     }
     let light = &mut sky.light;
@@ -98,6 +109,7 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
     out.extend(light.above.as_mut().and_then(|c| colour("light", "above", c)));
     out.extend(light.below.as_mut().and_then(|c| colour("light", "below", c)));
     out.extend(number("light", "moon", &mut light.moon, share, ""));
+    out.extend(light.moon_colour.as_mut().and_then(|c| colour("light", "moon_colour", c)));
     for fog in &mut sky.fog {
         let id = &*fog.id;
         out.extend(number(id, "starts", &mut fog.starts, [0.0, 100_000.0], "units"));
@@ -203,6 +215,15 @@ impl Sky {
         match find(&mut sky, name)? {
             Slot::Number { value, .. } => Ok(Op::Number { value: flipped(name, value, hour)?, name: named }),
             Slot::Colour(value) => Ok(Op::Colour { value: flipped(name, value, hour)?, name: named }),
+        }
+    }
+
+    /// The colour a dial holds, with all its keys. `None` for a number and
+    /// for a name the sky does not have.
+    pub fn colour(&self, name: &str) -> Option<crate::Colour> {
+        match find(&mut self.clone(), name).ok()? {
+            Slot::Colour(value) => Some(value.clone()),
+            Slot::Number { .. } => None,
         }
     }
 

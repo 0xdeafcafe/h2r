@@ -163,7 +163,17 @@ towards west. Colours are in linear light.
 | `Ring` | a Halo one stands on: narrow overhead, wide at its feet (**Test** `a_ring_is_narrow_overhead_and_wide_at_its_foot`) |
 | `Clouds` | cover, height, drift, size, raggedness. The cover is the share of the sky that is cloud |
 | `Far` | hills round the horizon, taken into the air |
-| `Model` | a sky model or far scenery: placed, turned, sized, and held to the eye or to the map |
+| `Piece` | scenery that is a shape: a part of one of the game's skies by name, or a mesh of the map's own, placed, turned, sized and stretched. The [Skybox screen](design/skybox.md) sets them (**Test** `a_piece_goes_by_its_numbers_and_by_the_turn_of_the_whole_sky`) |
+
+`Sky::follows` is how much the whole sky goes with the eye. A sky of pieces
+over one plain colour (`Backdrop::Plain`) has no painted dome
+(`Sky::is_painted`).
+
+A body can have a halo of its own colour (`Halo`). The gradient's middle
+colour stands where `Gradient::middle_up` puts it. Clouds draw out into
+streaks (`stretch`, `along`) and tear into wisps (`wisps`), and `moonlit` is
+how much of a moon's colour they take on the side to it (**Test**
+`tests/moments.rs`). The preset `harvest moon` has all of it.
 
 ### Numbers over the day
 
@@ -185,7 +195,7 @@ and `Day::heights` the line of a day bar.
 | Light | Comes from |
 |---|---|
 | sun | its colour, reddened by the air at its height, less what clouds take |
-| moon | the first moon that is up: `light.moon`, its phase and the dark of the sky |
+| moon | the first moon that is up: `light.moon`, its phase and the dark of the sky. White moonlight is blue on the ground and a coloured moon gives its own colour, or `light.moon_colour` does |
 | above | the mean of the sky one sees, by how squarely it falls on level ground |
 | below | what the ground gives back; the lower sky when there is no horizon |
 | horizon | the sky's mean just over the horizon, for fog |
@@ -243,12 +253,15 @@ in the list leads by its share and the rest fill what is left (**Test**
 | File in `sources/<map>/` | Is |
 |---|---|
 | `sky.json` | the `Sky` |
-| `sky/<name>.png` | the pictures it names |
+| `sky/<name>.png`, `sky/<name>.glb` | the pictures and the meshes it names |
 | `sky-worn.json` | what the map was last built with; the build writes it |
 | `water.json` | the `Waters` |
 
 The folder is the open map's own package, or for a level of the disc the
-package edits go to. A file that does not read is named (`problem`) and never
+package edits go to. There the sky is an item of kind `skybox` as well
+(`level_docs::give_level`), so the game puts it in the level when it loads it.
+While the package lacks a file the sky names there is no item, and `problem`
+says which file. A file that does not read is named (`problem`) and never
 written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`).
 
 | Rule | Test |
@@ -259,6 +272,9 @@ written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`)
 | All ground under the ground's water level is under water, with no document too | `all_below_the_ground_s_water_level_is_under_water_with_no_document` |
 | A level with no height sheet takes rectangles and outlines, and names the lakes and rivers left out | `a_level_with_no_height_sheet_has_pools_and_no_lakes_or_rivers` |
 | **Build** of a map made here puts its sky in; `built` says whether the open map wears it | `a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in` |
+
+| A level of the disc has its sky as an item of the package, for as long as all of its files are there | `a_level_of_the_disc_has_its_sky_as_an_item_of_the_package` |
+| Its light is in the sky tag, so the environment file leaves it out | `a_level_of_the_disc_has_its_light_once_in_the_tag_or_in_the_file` |
 
 The calls are in [the agent API](agent-api/agent-api-extensions.md#sky-and-water-of-a-level).
 
@@ -340,8 +356,8 @@ environment has, and a script that moves the sun is said.
 | What the game does not draw is said under it, once the sky has some | `only_what_the_sky_has_and_the_game_lacks_is_said` |
 
 Fog in a part of the map has numbers and no handles in the picture. The places
-rain is kept from are the API's to put down, and a sky model has no part here
-to add one with.
+rain is kept from are the API's to put down. Pieces are added in the
+[Skybox screen](design/skybox.md).
 
 ## In Studio's picture
 
@@ -350,12 +366,11 @@ picture, in the World (`level-view`) and in Studio's viewport alike:
 
 | Part | Is | Left out |
 |---|---|---|
-| `Dome` | the whole sky as one picture: its backdrop, sun and layers. The picture a build would give the map (**Test** `a_map_made_here_shows_the_dome_a_build_would_give_it`) | clouds that drift; layers of the kind `Model` |
+| `Dome` | the whole sky as one picture: its backdrop, sun, layers and pieces. The picture a build would give the level (**Test** `a_map_made_here_shows_the_dome_a_build_would_give_it`). Pieces are cut from the open disc (`app::sky_scene`) | clouds that drift |
 | `Haze` | the fog at the eye as one ramp by depth | fog that stands beside the eye's area |
 | `Pool` | each body of water's own mesh, with its depth, foam and ripples, under the light of the level's sky | waves that move; anything but the sky in its mirror |
 
-A level of the disc keeps its own sky model, and a map that already wears its
-sky has no dome drawn over it (**Test**
+A map that already wears its sky has no dome drawn over it (**Test**
 `a_map_built_under_its_sky_has_nothing_set_over_it`). The light on the ground
 and the objects is the lightmap's, so it changes with a build. Rain, snow,
 lightning and wind are not drawn. A drag draws a smaller dome and fewer
@@ -363,22 +378,22 @@ triangles of water, and the whole follows when it rests.
 
 ## What the game draws
 
-A map made here, after a build:
+A map made here after a build, and a level of the disc whose package has a sky:
 
 | Part | Retail | Evolve | Missing |
 |---|---|---|---|
-| Backdrop, sun, stars, moon, planet, ring, hills | yes, painted on the dome | yes | they stand still |
+| Backdrop, sun, stars, moon, planet, ring, hills | yes, painted on the dome (`skybox::build`, `content_kit::stage::sky`) | yes | they stand still |
 | Clouds | yes, still | yes, still | drift |
-| Sky models (`Model`) | no | no | the map's own models in its sky |
-| Light of the sun and the sky | yes, in the lightmap and the sky's light | yes | |
+| Pieces (`Piece`) | yes, parts of the sky's model ([design/skybox.md](design/skybox.md), "In a game") | yes | they stand still, and no light falls on them |
+| Light of the sun and the sky | yes, in the lightmap and the sky's light; on a level of the disc the baked light changes colour and its shadows stay ([design/skybox.md](design/skybox.md), "The level's light") | yes | |
 | Fog | one over the whole map, by distance | the same | fog areas: the view's fog set from `Air::ramp` at the eye |
 | A day that runs | no, the hour it was built at | yes, by the game's own path of the sun | the painted sky does not go with it; the document's path; numbers read at their hour |
 | Rain, snow, lightning, wind | no | no | [below](#what-the-renderer-and-the-simulation-need) |
 | Water: level, lakes, rivers, rectangles, outlines | yes, their own mesh with shore, foam, flow and waves | yes | nothing in split screen |
 | Being in it: floating, drowning, its fog and sound | no | no | [below](#what-the-renderer-and-the-simulation-need) |
 
-A level of the disc keeps its own sky and lightmap. Of a document it takes in
-Evolve the sun's place and strength, a day that runs and the night's light
+While a game runs, Evolve can also take the sun's place and strength, a day
+that runs and the night's light of a document
 (`Sky::today`, in the names of `sky_light::environment::EnvDoc` and
 `sky_light::night::DIALS`, **Test** `every_name_is_one_the_game_has`). `today`
 also has a cover for the clouds, which no game reads. Water is the same on
@@ -394,8 +409,7 @@ marks a part where the author sets it.
 |---|---|
 | Floating, swimming, drowning, the fog and sound under water | `h3_game::level_water::load` reads imported packs only. It reads this water once its callers, `crates/apps/boot/src/lib.rs` and `crates/apps/web-runtime/src/services.rs`, give it the package's `water` items |
 | Water in split views | a pass per view |
-| A sky on a level of the disc | a sky pass that draws a panorama in place of the level's sky model |
-| Ring, planet, moon that move | the bodies of [the 3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md) on a map with no retail sky |
+| Ring, planet, moon and pieces that move | the sky draw taking a place, a tint and a strength for each part each frame |
 | Fog areas | the view's fog (`frame_scene::view_fog::ViewFog`) set from `Air::ramp` |
 | Rain and snow | the plates of `native-render/src/weather_scene.rs` from `Sky::falls`, and `Weather::falls_at` for dry places |
 | Lightning | `Sky::flash` on the sun's light, `Strike::heard` for thunder |

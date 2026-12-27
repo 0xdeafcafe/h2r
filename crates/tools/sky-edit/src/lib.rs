@@ -5,6 +5,8 @@
 //!   before it, fog, weather and wind. [`Op`] changes it, and gives the op
 //!   that undoes it.
 //! - [`dial`]: every number and colour of it by name, for a panel.
+//! - [`piece`]: [`Piece`], scenery that is a shape: cut from a sky of the
+//!   game's by name, or a mesh of the map's own, and how it stands.
 //! - [`day`]: the clock, and where the sun stands at an hour.
 //! - [`now`]: [`Now`], the sky at one moment, and its colour any way one
 //!   looks.
@@ -32,6 +34,7 @@ pub mod game;
 pub mod light;
 pub mod now;
 pub mod panorama;
+pub mod piece;
 pub mod presets;
 
 pub use air::{Air, Area, Fall, Falls, Fog, Lightning, Low, Ramp, Shape, Strike, Tint, Volume, Weather, Wind};
@@ -39,12 +42,13 @@ pub use art::{Art, Pictures, Wants};
 pub use day::{Clock, Day, Path};
 pub use dial::{Dial, Worth};
 pub use doc::{
-    Backdrop, Clouds, Far, Gradient, Kind, Layer, Lit, Model, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun,
+    Backdrop, Clouds, Far, Gradient, Halo, Kind, Layer, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun,
 };
 pub use game::{Row, Shows, Today};
 pub use light::{Lamp, Light};
 pub use now::Now;
 pub use panorama::{Found, Panorama, Patch, Stroke};
+pub use piece::{Cut, GameCut, Piece, Stands};
 
 /// A number that may change over the day, keyed by the hour.
 pub type Number = key_curves::Keyed<f32>;

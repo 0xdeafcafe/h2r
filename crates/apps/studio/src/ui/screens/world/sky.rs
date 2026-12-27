@@ -286,6 +286,7 @@ impl Sky {
         }
         match cx.app.level_sky_built() {
             Built::Never => land::say(ui, Level::Info, "Studio's picture shows it. The game keeps the sky this level was made with"),
+            Built::Given => land::say(ui, Level::Info, "The game has it the next time it loads this level"),
             Built::No => land::say(ui, Level::Info, "Studio's picture shows it. Build the map to see it in the game"),
             Built::Drawing => land::say(ui, Level::Info, "It is being drawn for the game"),
             Built::Yes => {}
@@ -377,7 +378,7 @@ impl Sky {
             let asked = layers::draw(cx, dials, &mut layer);
             self.layer = layer;
             self.edit(cx, &asked);
-            air::not_drawn(cx, sky, &[("model", "models in the sky")]);
+
         }
         let count = if sky.fog.is_empty() { "none".to_owned() } else { sky.fog.len().to_string() };
         if self.band(ui, Part::Fog, "sky-fog", "Fog", &count) {
@@ -457,12 +458,14 @@ impl Sky {
         let mut changed = false;
         let now = cx.app.level_sky_now(Some(dials.hour)).map(|now| now.light());
         let from = |of: fn(&sky_edit::Light) -> [f32; 3]| now.as_ref().map_or([0.2; 3], of);
+        let moonlight = from(|l| l.moon.map_or([0.62, 0.78, 1.0], |m| m.colour.map(|v| v / m.colour.into_iter().fold(1e-6, f32::max))));
         let sides = [
             ("sky-light-above", "From above", "The light from straight up", "above", from(|l| l.above), &mut next.above),
             ("sky-light-below", "From below", "The light the ground gives back", "below", from(|l| l.below), &mut next.below),
+            ("sky-light-moon", "Moonlight is", "The colour it has on the ground", "moon_colour", moonlight, &mut next.moon_colour),
         ];
         for (id, name, does, field, colour, side) in sides {
-            let picked = land::choice(ui, id, Tip::new(name, does), &["As the sky is", "Its own"], usize::from(side.is_some()));
+            let picked = land::choice(ui, id, Tip::new(name, does), &["As the sky has it", "Its own"], usize::from(side.is_some()));
             if side.is_some() {
                 asked.extend(dials.show(cx, "light", &[field]));
             }
@@ -471,11 +474,22 @@ impl Sky {
                 changed = true;
             }
         }
+        let made_here = cx.app.pairing.environment.own.made_here();
+        if !made_here {
+            let does = "The level is lit as it was made to be, whatever this sky has in it";
+            changed |= land::tick(ui, "sky-keeps-level", "The level", "Keeps its own light", does, &mut next.keeps_level);
+        }
+        let keeps = !made_here && next.keeps_level;
         if changed {
             asked.push(Op::Light { light: next });
         }
         self.edit(cx, &asked);
-        land::say(ui, Level::Info, "The ground and the things on it take this light when the map is built");
+        let said = match (made_here, keeps) {
+            (true, _) => "The ground and the things on it take this light when the map is built",
+            (false, false) => "In the game the level takes this light. Its shadows stay where they were baked",
+            (false, true) => "In the game the level keeps the light it was made with",
+        };
+        land::say(ui, Level::Info, said);
     }
 }
 

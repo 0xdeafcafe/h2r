@@ -6324,6 +6324,25 @@ impl Paint {
         }
     }
 
+    /// Triangles from `centre` to each two neighbours of `rim`, washed
+    /// from the middle's colour to theirs.
+    pub(crate) fn add_fan(&self, centre: [f32; 2], middle: [f32; 4], rim: &[([f32; 2], [f32; 4])]) {
+        let Some(count) = i32::try_from(rim.len().saturating_sub(1) * 3).ok().filter(|n| *n > 0) else { return };
+        let middle = u32_colour(middle);
+        // SAFETY: draws on the frame's live draw list, which is given room
+        // for just the corners written, each with its own index.
+        unsafe {
+            let white = dear_imgui_rs::sys::igGetFontTexUvWhitePixel();
+            dear_imgui_rs::sys::ImDrawList_PrimReserve(self.0, count, count);
+            for pair in rim.windows(2) {
+                dear_imgui_rs::sys::ImDrawList_PrimVtx(self.0, v2(centre), white, middle);
+                for (at, colour) in pair {
+                    dear_imgui_rs::sys::ImDrawList_PrimVtx(self.0, v2(*at), white, u32_colour(*colour));
+                }
+            }
+        }
+    }
+
     /// A rectangle filled with one colour at each corner: top left, top
     /// right, bottom right, bottom left.
     pub(crate) fn add_gradient(&self, a: [f32; 2], b: [f32; 2], corners: [[f32; 4]; 4]) {

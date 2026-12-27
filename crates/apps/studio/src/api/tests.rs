@@ -115,8 +115,10 @@ mod level_picture_tests;
 mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
+mod colour_tests;
 mod level_sky_tests;
 mod level_water_tests;
+mod skybox_tests;
 mod terrain_tests;
 mod water_tests;
 mod update_tests;
@@ -343,13 +345,17 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A sky of the level's own, and a picture to give it
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
+        // A sky with a piece in it, and the mesh it is (api/tests/skybox_tests.rs).
+        n if n.starts_with("skybox.") && n != m::SKYBOX_LIBRARY => skybox_tests::setup(api, app, t),
         // A ground with two layers, and materials to look like something with
         // (api/tests/terrain_tests.rs).
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A folder with every map in it, as far as its names go.
-        m::PALETTES_READ => palettes_tests::disc(t),
+        m::PALETTES_READ | m::COLOUR_READ_GAME => palettes_tests::disc(t),
+        // A set to change (api/tests/colour_tests.rs).
+        m::COLOUR_CHANGE => colour_tests::setup(api, app),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).
         n if n.starts_with("palettes.") => palettes_tests::catalogue(t),
         // A level to nudge over and drop onto, a spawn point selected and
@@ -772,7 +778,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
-        m::TAG_COLOURS => {
+        m::TAG_COLOURS | m::COLOUR_FOUND | m::COLOUR_SHIFT => {
             // A map whose weapon tag has an invented colour field of
             // every form.
             let map = t.path("colour.map");
@@ -2747,6 +2753,10 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, m::TERRAIN_TAKE_PLATE | m::TERRAIN_BUILD)
                     && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // The invented level has no sky tag to open, and its piece is a
+            // mesh of its own (`skybox::edit`'s tests split one of a sky).
+            (None, Err(e))
+                if matches!(d.name, m::SKYBOX_OPEN | m::SKYBOX_SPLIT) && e.code == code::REFUSED => {}
             // A mesh file is read from the caller's path, a structure read
             // from the open map (api/structure.rs; `structure_tests`).
             (None, Err(e))

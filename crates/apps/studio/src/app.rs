@@ -149,6 +149,7 @@ pub mod sky_pick;
 pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
+pub mod sky_scene;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
@@ -180,6 +181,7 @@ pub mod rules_view;
 pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
+pub(crate) mod colours;
 pub mod creatures;
 pub mod encounters;
 pub mod events;
@@ -1363,6 +1365,8 @@ pub struct App {
     /// The 3D sky's preset library: the drafts `sky.*` edits and the root
     /// its local packages live under (`app::sky_library`).
     pub sky_library: sky_library::SkyLibrary,
+    /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
+    sky_scene: sky_scene::State,
     /// The New map dialog and the popups agents open (`app::dialogs`).
     pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
@@ -1386,6 +1390,9 @@ pub struct App {
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
+    /// The sets of colours, and many colours changed together
+    /// (`app::colours`).
+    pub(crate) colours: colours::Colours,
     /// Each tag tab's view: the one in front and the parked ones
     /// (`app::tag_view`).
     pub tag_views: tag_view::TagViews,
@@ -1481,6 +1488,7 @@ impl App {
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
             sky_library: Default::default(),
+            sky_scene: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
@@ -1648,6 +1656,7 @@ impl App {
             maker: Default::default(),
             reference: Default::default(),
             tag_fields: Default::default(),
+            colours: Default::default(),
             tag_views: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
@@ -3050,6 +3059,7 @@ impl App {
                 // A level still loading from the source before is dropped.
                 self.loads.supersede("another source was opened");
                 self.source = Some(source);
+                self.forget_skies();
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();
                 // Another source: its maps are not the browsed ones, whose

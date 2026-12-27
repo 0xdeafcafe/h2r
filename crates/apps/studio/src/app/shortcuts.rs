@@ -401,6 +401,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt("4"), X::Global, C::Pane(4), "The fourth pane docked"),
     shell(alt("F6"), X::Global, C::NextPart, "The next pane, then the document"),
     shell(shift_alt("F6"), X::Global, C::PreviousPart, "The pane before"),
+    panel(shift("I"), X::Global, crate::ui::kit::colour::dropper::KEYS),
     shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a scenario, or close the open one"),
     shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
     shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),

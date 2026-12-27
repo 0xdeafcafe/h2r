@@ -272,7 +272,9 @@ pub fn build_with(
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
     let started = timeline::host_clock::Instant::now();
-    let (template, sky) = &template.prepared(req.kind, disc)?;
+    let (mut template, sky) = template.prepared(req.kind, disc)?;
+    template.cut_sky(req.kind, &req.name, disc)?;
+    let (template, sky) = (&template, &sky);
     let common = template.common(req.kind);
     let base_bytes = disc(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
@@ -1179,7 +1181,8 @@ fn rebuild(
     let (kind, template) = own_template(&package.dir, name, &report)?;
     let eye = template.eye(kind);
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
-    let (template, _) = template.with_sky(worn).prepared(kind, disc)?;
+    let (mut template, _) = template.with_sky(worn).prepared(kind, disc)?;
+    template.cut_sky(kind, name, disc)?;
     let ground = template.ground_ready()?;
 
     let had = load_placed(&package.dir, name)?;

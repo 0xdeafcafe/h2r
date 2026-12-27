@@ -35,49 +35,45 @@ const fn row(part: &'static str, shows: Shows, how: &'static str, needs: &'stati
 }
 
 /// Every part of a sky and what the game does with it.
-pub const ROWS: [Row; 18] = [
+pub const ROWS: [Row; 19] = [
     row(
         "day",
         Shows::Partly,
-        "a map made here is built at one hour; Evolve can run a day over it",
+        "a level's sky is built at one hour; Evolve can run a day over it",
         "the painted sky and its sun going with the day, and the sun's own path: the game walks its own",
     ),
     row(
         "sun",
         Shows::Partly,
-        "painted in the sky, and in the light and shadow, of a map made here; its place, and its strength up to 2, on any level in Evolve",
-        "its colour, size and glow on a level of the disc",
+        "painted in the sky, and in the light of the level; its place, and its strength up to 2, as the game runs in Evolve",
+        "the shadows baked for a level of the disc, which stay where they lie",
     ),
-    row("gradient", Shows::Partly, "painted on the sky of a map made here", "a level of the disc wearing it"),
-    row("picture", Shows::Partly, "painted on the sky of a map made here", "a level of the disc wearing it"),
+    row("gradient", Shows::Yes, "painted on the level's sky", ""),
+    row("picture", Shows::Yes, "painted on the level's sky", ""),
     row(
         "light",
         Shows::Partly,
-        "built into a map made here; on any level, the sky's light at night and how strong moonlight is",
-        "the light from above and below by day on a level of the disc",
+        "built into a map made here; a level of the disc has its baked light taken to its colour and strength",
+        "the light from above and from below told apart on a level of the disc",
+    ),
+    row("stars", Shows::Partly, "painted on the level's sky", "twinkling"),
+    row("moon", Shows::Partly, "painted on the level's sky, and in the light of the level", "one that moves"),
+    row("planet", Shows::Yes, "painted on the level's sky", ""),
+    row("ring", Shows::Yes, "painted on the level's sky", ""),
+    row("clouds", Shows::Partly, "painted, and still, on the level's sky", "clouds that drift"),
+    row("far", Shows::Yes, "painted on the level's sky", ""),
+    row(
+        "plain",
+        Shows::Yes,
+        "what the view is cleared to, or the painted sky's colour when anything is painted",
+        "",
     ),
     row(
-        "stars",
+        "piece",
         Shows::Partly,
-        "painted on the sky of a map made here",
-        "a level of the disc wearing them, and twinkling",
+        "a part of the sky's own model, where it stands at the hour the sky is built at",
+        "a place, a tint and a strength for each part of a sky, taken every frame",
     ),
-    row(
-        "moon",
-        Shows::Partly,
-        "painted on the sky of a map made here; its light, and its way when it is across from the sun, on any level",
-        "its disc on a level of the disc, and one that moves",
-    ),
-    row("planet", Shows::Partly, "painted on the sky of a map made here", "a level of the disc wearing it"),
-    row("ring", Shows::Partly, "painted on the sky of a map made here", "a level of the disc wearing it"),
-    row(
-        "clouds",
-        Shows::Partly,
-        "painted, and still, on the sky of a map made here",
-        "clouds that drift, and a level of the disc wearing them",
-    ),
-    row("far", Shows::Partly, "painted on the sky of a map made here", "a level of the disc wearing them"),
-    row("model", Shows::No, "nothing", "models of the map's own in its sky"),
     row(
         "fog",
         Shows::Partly,
@@ -187,7 +183,7 @@ impl Sky {
                     Kind::Ring(_) => "ring",
                     Kind::Clouds(_) => "clouds",
                     Kind::Far(_) => "far",
-                    Kind::Model(_) => "model",
+                    Kind::Piece(_) => "piece",
                 }
             })
         };
@@ -198,6 +194,7 @@ impl Sky {
         let has = |part: &str| match part {
             "gradient" => matches!(self.backdrop, Backdrop::Gradient(_)),
             "picture" => matches!(self.backdrop, Backdrop::Picture(_)),
+            "plain" => matches!(self.backdrop, Backdrop::Plain(_)),
             "fog" => self.fog.iter().any(|f| !f.hidden),
             "rain" => falls(&self.weather.rain.amount),
             "snow" => falls(&self.weather.snow.amount),

@@ -2071,6 +2071,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "skybox",
  "tag-defs-data",
  "tag-repo-build",
  "tag-writers",
@@ -10696,6 +10697,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "skybox"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "h1-assets",
+ "h1-convert",
+ "h1-map",
+ "map",
+ "serde",
+ "sky-edit",
+ "tag-defs-data",
+ "tag-repo-build",
+ "tag-writers",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11088,6 +11107,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sky-edit",
+ "skybox",
  "starter-templates",
  "structure-import",
  "structure-pack",
@@ -11254,6 +11274,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "skybox",
  "tags",
  "thiserror 2.0.21",
  "timeline",
@@ -11371,6 +11392,7 @@ dependencies = [
  "input",
  "jma",
  "js-sys",
+ "key-curves",
  "level-frame",
  "level-light",
  "level-packs",
@@ -11410,6 +11432,7 @@ dependencies = [
  "sky-clouds",
  "sky-edit",
  "sky-light",
+ "skybox",
  "sound-clips",
  "sound-edit",
  "starter-map",
@@ -14079,8 +14102,11 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "shader-edit",
+ "sky-edit",
  "sky-light",
+ "skybox",
  "sound-edit",
+ "structure-import",
  "tag-defs-data",
  "tag-repo-build",
  "tag-writers",

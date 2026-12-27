@@ -29,6 +29,8 @@ ground-edit = { path = "../ground-edit" }
 assets.workspace = true
 # The map's own sky, drawn to the dome's picture and the lightmap's light.
 sky-edit = { path = "../sky-edit" }
+# The pieces that stand in it.
+skybox = { path = "../skybox" }
 # The structure from a mesh file: the scene, its build and its record.
 structure-import = { path = "../structure-import" }
 # The player's pack of structures, and which of them stand in a map.

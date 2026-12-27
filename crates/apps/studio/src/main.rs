@@ -892,6 +892,8 @@ impl Win {
         .map_err(imgui_err)?;
         // The exact sRGB curve on an sRGB target, as `theme::clear_colour` decodes.
         renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
+        let studio = Studio::new(fonts);
+        studio.can_read_picture();
         Ok(Self {
             #[cfg(all(target_os = "macos", feature = "rules-web"))]
             rules: Default::default(),
@@ -905,7 +907,7 @@ impl Win {
             queue,
             platform,
             renderer,
-            studio: Studio::new(fonts),
+            studio,
             pointer: [0.0; 2],
             title_press: None,
             title,
@@ -1100,8 +1102,10 @@ impl Win {
 
         // The frame's own texture, or the capture's: a capture frame is
         // drawn once, into the texture the picture is read back from, and
-        // is not shown (the next frame is).
-        let shot = capture.as_ref().map(|_| {
+        // is not shown (the next frame is). The eyedropper reads one the
+        // same way.
+        let pick = self.studio.wants_picture();
+        let shot = (pick || capture.is_some()).then(|| {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("h2studio window capture"),
                 size: wgpu::Extent3d {
@@ -1171,6 +1175,9 @@ impl Win {
             picture.after_submit(&self.queue);
         }
         drop(render);
+        if let (true, Some(shot)) = (pick, &shot) {
+            self.studio.read_picture(self.read_capture(shot));
+        }
         if let (Some(out), Some(shot)) = (capture, &shot) {
             match self.read_capture(shot) {
                 Ok((rgba, [w, h])) => {

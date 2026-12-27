@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 use crate::air::{Fog, Weather, Wind};
 use crate::day::Day;
 use crate::dial::{self, Slot};
+use crate::piece::{MAX_PIECES, Piece};
 use crate::{Colour, Number, Result, bad, within};
 
-/// The most layers a sky has.
-pub const MAX_LAYERS: usize = 32;
+/// The most layers a sky has, pieces among them.
+pub const MAX_LAYERS: usize = 32 + MAX_PIECES;
 /// The most fog areas a map has.
 pub const MAX_FOGS: usize = 64;
 /// Names the parts of a sky have, so no layer and no fog may.
@@ -25,9 +26,12 @@ pub struct Sky {
     /// the horizon. Off for a map in space.
     pub horizon: bool,
     /// Degrees everything but the sun is turned, counter-clockwise seen from
-    /// above: the picture, stars, the ring, hills, models, and bodies with a
+    /// above: the picture, stars, the ring, hills, pieces, and bodies with a
     /// place of their own. The sun and what is across from it go by the day.
     pub turn: f32,
+    /// How much of the eye's own movement the sky makes with it: 1 goes with
+    /// the eye, so nobody comes nearer to any of it; 0 stands on the level.
+    pub follows: f32,
     /// Before the backdrop and the sun, the furthest first.
     pub layers: Vec<Layer>,
     /// Changes to the light the sky gives the map.
@@ -73,6 +77,8 @@ pub enum Backdrop {
     Gradient(Gradient),
     /// One picture all round.
     Picture(Picture),
+    /// One colour, for a sky whose dome is a piece of it, or a map in space.
+    Plain(Colour),
 }
 
 /// Colours from straight up to straight down.
@@ -80,8 +86,11 @@ pub enum Backdrop {
 #[serde(default, deny_unknown_fields)]
 pub struct Gradient {
     pub top: Colour,
-    /// A third of the way up.
+    /// Part of the way up.
     pub middle: Colour,
+    /// How far up that is, in degrees. A low one keeps the horizon's colour
+    /// in a narrow band.
+    pub middle_up: Number,
     pub horizon: Colour,
     /// Under the horizon.
     pub below: Colour,
@@ -96,6 +105,7 @@ impl Default for Gradient {
         Gradient {
             top: [0.05, 0.14, 0.4].into(),
             middle: [0.16, 0.32, 0.62].into(),
+            middle_up: 30.0.into(),
             horizon: [0.5, 0.6, 0.72].into(),
             below: [0.12, 0.11, 0.1].into(),
             strength: 1.0.into(),
@@ -167,8 +177,8 @@ pub enum Kind {
     Clouds(Clouds),
     /// Hills or a skyline far off.
     Far(Far),
-    /// A model of the game's or the map's own, as a retail sky is.
-    Model(Model),
+    /// Scenery that is a shape, as a sky of the game's is made of.
+    Piece(Piece),
 }
 
 /// Stars come out as the sun goes down.
@@ -220,6 +230,36 @@ pub struct Orb {
     /// A picture of the game's or the map's own; plain when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<String>,
+    /// The light round it.
+    #[serde(default)]
+    pub halo: Halo,
+}
+
+impl Orb {
+    /// A plain body with the sun's light on it and none round it.
+    pub fn new(place: Place, size: f32) -> Orb {
+        Orb { place, size: size.into(), roll: 0.0.into(), lit: true, art: None, halo: Halo::default() }
+    }
+}
+
+/// Light in the air round a moon or a planet. It goes over the horizon and
+/// what is hazed into it, and shows as much as the body is lit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Halo {
+    /// How bright it is at the edge of the body, of the body itself.
+    pub strength: Number,
+    /// Degrees out from the edge at which it is all but gone.
+    pub reach: Number,
+    /// The body's own colour when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colour: Option<Colour>,
+}
+
+impl Default for Halo {
+    fn default() -> Halo {
+        Halo { strength: 0.0.into(), reach: 24.0.into(), colour: None }
+    }
 }
 
 pub(crate) fn yes() -> bool {
@@ -261,12 +301,33 @@ pub struct Clouds {
     pub size: f32,
     /// How ragged they are, 0 to 1.
     pub ragged: f32,
+    /// How many times longer than wide they are drawn out: 1 is heaps, 6
+    /// long streaks.
+    pub stretch: f32,
+    /// The azimuth streaks lie along. It is no matter which way the wind is.
+    pub along: f32,
+    /// How torn and curled, 0 to 1.
+    pub wisps: f32,
+    /// How much of a moon's light they take on the side to it, of what the
+    /// moon itself has.
+    pub moonlit: Number,
     pub seed: u32,
 }
 
 impl Default for Clouds {
     fn default() -> Clouds {
-        Clouds { cover: 0.35.into(), height: 240.0.into(), drift: 1.2.into(), size: 260.0, ragged: 0.6, seed: 0 }
+        Clouds {
+            cover: 0.35.into(),
+            height: 240.0.into(),
+            drift: 1.2.into(),
+            size: 260.0,
+            ragged: 0.6,
+            stretch: 1.0,
+            along: 0.0,
+            wisps: 0.0,
+            moonlit: 0.2.into(),
+            seed: 0,
+        }
     }
 }
 
@@ -289,30 +350,6 @@ impl Default for Far {
     }
 }
 
-/// A sky model, or a piece of far scenery.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Model {
-    /// Its name among the game's or the map's models.
-    pub model: String,
-    /// From the map's origin, or from the eye when it goes with it.
-    #[serde(default)]
-    pub at: [f32; 3],
-    /// Degrees about z, then y, then x.
-    #[serde(default)]
-    pub turn: [f32; 3],
-    #[serde(default = "whole")]
-    pub size: f32,
-    /// It goes where the eye goes, so nobody comes nearer to it, and it is
-    /// behind the whole map.
-    #[serde(default = "yes")]
-    pub with_eye: bool,
-}
-
-fn whole() -> f32 {
-    1.0
-}
-
 /// What the author changes in the light the sky gives ([`crate::light`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -326,11 +363,17 @@ pub struct Lit {
     pub below: Option<Colour>,
     /// How strong moonlight is, of full daylight, with a full moon.
     pub moon: Number,
+    /// The colour of moonlight, in place of the moon's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moon_colour: Option<Colour>,
+    /// A level of the disc keeps the light it was made with under this sky,
+    /// and does not take this one's.
+    pub keeps_level: bool,
 }
 
 impl Default for Lit {
     fn default() -> Lit {
-        Lit { strength: one(), above: None, below: None, moon: 0.04.into() }
+        Lit { strength: one(), above: None, below: None, moon: 0.04.into(), moon_colour: None, keeps_level: false }
     }
 }
 
@@ -349,6 +392,7 @@ impl Default for Sky {
             backdrop: Backdrop::default(),
             horizon: true,
             turn: 0.0,
+            follows: 1.0,
             layers: vec![
                 Layer::new("stars", Kind::Stars(Stars::default())),
                 Layer::new("clouds", Kind::Clouds(Clouds::default())),
@@ -379,6 +423,9 @@ pub enum Op {
     },
     Turn {
         degrees: f32,
+    },
+    Follows {
+        by: f32,
     },
     Light {
         light: Lit,
@@ -454,6 +501,17 @@ impl Sky {
         (1..).map(|k| format!("{kind}-{k}")).find(|id| self.find(id).is_err()).unwrap_or_default()
     }
 
+    /// `like` as a layer may be called: itself when it is free, and with a
+    /// number after it when not.
+    pub fn free_id(&self, like: &str) -> String {
+        let plain = |c: char| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' };
+        let mut name: String = like.trim().chars().map(plain).take(56).collect();
+        if name.is_empty() {
+            name = "piece".into();
+        }
+        if PARTS.contains(&&*name) || self.find(&name).is_ok() { self.new_id(&name) } else { name }
+    }
+
     fn find(&self, id: &str) -> Result<Found> {
         let layer = self.layers.iter().position(|l| l.id == id).map(Found::Layer);
         let fog = || self.fog.iter().position(|f| f.id == id).map(Found::Fog);
@@ -470,6 +528,7 @@ impl Sky {
             Op::Backdrop { backdrop } => Op::Backdrop { backdrop: replace(&mut next.backdrop, backdrop) },
             Op::Horizon { on } => Op::Horizon { on: replace(&mut next.horizon, on) },
             Op::Turn { degrees } => Op::Turn { degrees: replace(&mut next.turn, degrees) },
+            Op::Follows { by } => Op::Follows { by: replace(&mut next.follows, by) },
             Op::Light { light } => Op::Light { light: replace(&mut next.light, light) },
             Op::Weather { weather } => Op::Weather { weather: replace(&mut next.weather, weather) },
             Op::Wind { wind } => Op::Wind { wind: replace(&mut next.wind, wind) },
@@ -523,6 +582,10 @@ impl Sky {
         if self.layers.len() > MAX_LAYERS {
             return Err(bad("sky", format!("{} layers; it holds {MAX_LAYERS}", self.layers.len())));
         }
+        let pieces = self.layers.iter().filter(|l| matches!(l.kind, Kind::Piece(_))).count();
+        if pieces > MAX_PIECES {
+            return Err(bad("sky", format!("{pieces} pieces; it holds {MAX_PIECES}")));
+        }
         if self.fog.len() > MAX_FOGS {
             return Err(bad("fog", format!("{} areas; a map holds {MAX_FOGS}", self.fog.len())));
         }
@@ -543,6 +606,7 @@ impl Sky {
         }
         self.day.check()?;
         within("sky's turn", self.turn, -360.0, 360.0)?;
+        within("how much the sky goes with the eye", self.follows, -1.0, 1.0)?;
         dial::check(self)?;
         if let Backdrop::Picture(picture) = &self.backdrop {
             named("sky's picture", &picture.name)?;
@@ -579,15 +643,13 @@ impl Layer {
             }
             Kind::Clouds(clouds) => {
                 part("size", clouds.size, 1.0, 100_000.0)?;
-                part("raggedness", clouds.ragged, 0.0, 1.0)
+                part("raggedness", clouds.ragged, 0.0, 1.0)?;
+                part("stretch", clouds.stretch, 1.0, 20.0)?;
+                part("streaks' way", clouds.along, -360.0, 360.0)?;
+                part("wisps", clouds.wisps, 0.0, 1.0)
             }
             Kind::Far(far) => part("width", far.wide, 1.0, 180.0),
-            Kind::Model(model) => {
-                named(&format!("{}'s model", self.id), &model.model)?;
-                model.at.iter().try_for_each(|&v| part("place", v, -1e6, 1e6))?;
-                model.turn.iter().try_for_each(|&v| part("turn", v, -360.0, 360.0))?;
-                part("size", model.size, 1e-4, 1e4)
-            }
+            Kind::Piece(piece) => piece.check(&self.id),
         }
     }
 }

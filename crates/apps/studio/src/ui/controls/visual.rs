@@ -481,35 +481,13 @@ fn whole(x: f32, lo: u32, hi: u32) -> u32 {
     (x.round().max(0.0) as u32).clamp(lo, hi.max(lo))
 }
 
-/// A colour as a swatch, `control_h` square. A click opens its picker.
-/// Whether the colour changed.
+/// A colour the screen shows, as the kit's swatch: a press opens the kit's
+/// picker, and another colour can be let go on it. Whether it changed.
 pub fn swatch(ui: &Ui, id: &str, colour: &mut [f32; 3], tip: &str) -> bool {
-    let h = theme::control_h();
-    let popup = format!("##{id}-pick");
-    let (clicked, hovered, held) = theme::press_box(ui, &format!("##{id}"), [h, h]);
-    let [x, y] = ui.item_rect_min();
-    let dl = theme::paint();
-    let [r, g, b] = *colour;
-    dl.add_rect([x + 2.0, y + 2.0], [x + h - 2.0, y + h - 2.0], ink(ui, [r, g, b, 1.0]))
-        .rounding((theme::CONTROL_R - 1.0).max(0.0))
-        .filled(true)
-        .build();
-    let border = if hovered || held { theme::BOX_HOVER } else { theme::CONTROL_BORDER };
-    dl.add_rect([x + 1.5, y + 1.5], [x + h - 1.5, y + h - 1.5], ink(ui, border)).rounding(theme::CONTROL_R).build();
-    theme::nav_ring(ui);
-    if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
-    }
-    if clicked {
-        crate::ui::controls::open_popup_below(ui, &popup);
-    }
-    let style = theme::popup_style(ui);
-    let open = crate::ui::controls::begin_popup_below(ui, &popup);
-    drop(style);
-    let Some(_open) = open else {
-        return false;
-    };
-    ui.color_picker3("##picker", colour)
+    use crate::ui::kit::colour::{ColourField, Kept};
+    use crate::ui::kit::tips::Tip;
+    let (name, does) = tip.split_once(": ").unwrap_or((tip, ""));
+    ColourField::new(id, Tip::new(name, does), 0.0, Kept::Screen).show(ui, colour).changed
 }
 
 /// A colour chip, a [`swatch`]'s size: a click picks `colour` (true). The

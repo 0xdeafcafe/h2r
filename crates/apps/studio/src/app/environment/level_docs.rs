@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use content::package::{Item, Kind, Maps};
 use ground_edit::Ground;
 use level_picture::dress::Dressing;
 use sky_edit::Sky;
@@ -27,7 +28,7 @@ use water_edit::Waters;
 use super::super::environment_undo::MERGE;
 use super::super::{package_doc, sound_replace};
 use super::{level_sky, level_water};
-use crate::app::{App, light_sets};
+use crate::app::{App, light_sets, sky_scene};
 use crate::viewport::level::Worn;
 
 /// How long a document is left alone before it is drawn finely and the game
@@ -96,6 +97,11 @@ impl<T> Kept<T> {
 
     pub fn put(&mut self, doc: Option<T>) {
         self.doc = doc;
+        self.touch();
+    }
+
+    /// It is to be written and drawn again.
+    pub fn touch(&mut self) {
         self.edited = Some(Instant::now());
         self.unwritten = true;
         self.rev += 1;
@@ -104,6 +110,11 @@ impl<T> Kept<T> {
     /// Nothing changed it for so long.
     fn rests(&self, now: Instant, long: Duration) -> bool {
         self.edited.is_none_or(|at| now.saturating_duration_since(at) >= long)
+    }
+
+    /// The last change is in no file yet.
+    pub fn waits(&self) -> bool {
+        self.unwritten
     }
 
     /// The document, or why it cannot be changed.
@@ -189,8 +200,15 @@ pub struct Own {
     key: Option<Key>,
     pub(super) sky: Kept<Sky>,
     pub(super) water: Kept<Waters>,
-    /// The pictures the sky names.
+    /// The files the sky names.
     pub(super) loaded: Arc<starter_map::sky::Loaded>,
+    /// The sky tags of a level of the disc, by path, the one it opens under
+    /// first; none of a map made here.
+    sky_tags: Vec<String>,
+    /// How strong the light of the first of them is.
+    pub(super) tag_power: f32,
+    /// The package has the sky as an item, so the game puts it in the level.
+    pub(super) given: bool,
     /// The map is one made here, which a build puts under its own sky.
     pub(super) made: Option<level_sky::Made>,
     pub(super) sky_drawn: Bake<level_sky::Drawn>,
@@ -216,6 +234,27 @@ impl Own {
     /// The level's own map, which a build puts under its own sky.
     pub fn made_here(&self) -> bool {
         self.made.is_some()
+    }
+
+    pub(in crate::app) fn loaded(&self) -> &Arc<starter_map::sky::Loaded> {
+        &self.loaded
+    }
+
+    /// The sky tags of a level of the disc, by path, the one it opens under
+    /// first.
+    pub fn sky_tags(&self) -> &[String] {
+        &self.sky_tags
+    }
+
+    /// The sky's light is in the level's own sky tag once the game has it.
+    pub(super) fn tag_has_light(&self) -> bool {
+        self.made.is_none() && self.tag_power > 0.0
+    }
+
+    /// Goes up with every change of the documents, and never down while a
+    /// level is open.
+    pub(crate) fn rev(&self) -> u64 {
+        self.sky.rev + self.water.rev
     }
 
     /// Something of the documents is still being drawn.
@@ -270,16 +309,31 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
     // The light the sky sets goes over what is saved for this map.
     super::ensure(app)?;
     let sources = key.sources(&app.data_root());
+    let (tags, power) = match key.home {
+        Home::Map(_) => Default::default(),
+        Home::Edits(_) => tagged(app),
+    };
     let own = &mut app.pairing.environment.own;
+    (own.sky_tags, own.tag_power) = (tags, power);
     if let Some(sources) = &sources {
         own.sky = Kept::read(starter_map::sky::read(sources).map_err(|e| e.to_string()));
         own.water = Kept::read(level_water::read(sources));
+        own.given = own.sky.doc.is_some() && !own.sky_tags.is_empty();
         if let Home::Map(name) = &key.home {
             own.made = level_sky::Made::of(sources, name);
         }
     }
     level_sky::opened(app, sources.as_deref());
     Ok(())
+}
+
+/// The sky tags the open level has, and how strong the light of the first is.
+fn tagged(app: &mut App) -> (Vec<String>, f32) {
+    app.sync_tags();
+    let named = |id| app.tags.tag(id).map(|t| t.name.clone());
+    let tags = crate::ui::sky::sky_tags(&app.tags).into_iter().filter_map(named).collect();
+    let sun = crate::ui::sky::live_atmosphere(&app.tags).and_then(|a| a.sun);
+    (tags, sun.map_or(0.0, |s| s.power))
 }
 
 /// The next frame reads the documents again: a build wrote what the map wears.
@@ -310,10 +364,62 @@ fn write(app: &mut App) -> Result<(), String> {
         write_doc(&sources.join(level_water::FILE), own.water.doc.as_ref())?;
     }
     if sky {
-        write_doc(&sources.join(starter_map::sky::FILE), own.sky.doc.as_ref())?;
-        let map = key.map.clone();
+        let Key { map, home } = key.clone();
+        let at = sources.join(starter_map::sky::FILE);
+        let given = match home {
+            Home::Edits(package) if !own.sky_tags.is_empty() => {
+                let given = give_level(&data, &package, &map, &sources, own);
+                app.packages_changed();
+                given
+            }
+            _ => write_doc(&at, own.sky.doc.as_ref()),
+        };
         level_sky::keep_light(app, &map)?;
+        given?;
     }
+    Ok(())
+}
+
+/// Writes the sky of a level of the disc, and has the package say that the
+/// game is to put it in the level: an item of kind `skybox` with the sky's own
+/// files. A package that names a file it lacks is none, so the item is there
+/// for no longer than all of its files are.
+fn give_level(data: &Path, package: &str, map: &str, sources: &Path, own: &mut Own) -> Result<(), String> {
+    let folder = format!("sources/{map}");
+    let (at, source) = (sources.join(starter_map::sky::FILE), format!("{folder}/{}", starter_map::sky::FILE));
+    let item = |item| package_doc::keep_item(data, package, Kind::Skybox, &source, item).map_err(|e| e.to_string());
+    own.given = false;
+    let Some(sky) = &own.sky.doc else {
+        // Before the file it names goes, and again to lock what is left.
+        item(None)?;
+        write_doc::<Sky>(&at, None)?;
+        return item(None).map(drop);
+    };
+    let files = sky_scene::own_files(sources, sky)?;
+    let lacks = files.iter().find(|f| !f.is_file()).and_then(|f| f.file_name());
+    if let Some(name) = lacks {
+        let why = format!("The game does not have this sky: its package lacks {}", name.to_string_lossy());
+        item(None)?;
+        write_doc(&at, Some(sky))?;
+        item(None)?;
+        return Err(why);
+    }
+    write_doc(&at, Some(sky))?;
+    let named = |f: &PathBuf| f.strip_prefix(sources).ok().map(|f| format!("{folder}/{}", f.display()));
+    // A level with one sky needs no name for it.
+    let tag = own.sky_tags.first().filter(|_| own.sky_tags.len() > 1).map(|path| format!("sky :{path}"));
+    item(Some(Item {
+        kind: Kind::Skybox,
+        source: Some(source.clone()),
+        inputs: files.iter().filter_map(named).collect(),
+        tag,
+        maps: Maps::Names(vec![map.to_owned()]),
+        replaces: None,
+        was: None,
+        like: None,
+        preset: None,
+    }))?;
+    own.given = true;
     Ok(())
 }
 
@@ -343,6 +449,8 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
         flush(app);
     }
     follow_ground(app);
+    let pieces = app.pairing.environment.own.sky.doc.as_ref().is_some_and(|s| s.pieces().next().is_some());
+    let skies = if pieces { app.skies() } else { None };
     let own = &mut app.pairing.environment.own;
     let mut new = own.sky_drawn.poll() | own.water_drawn.poll();
     let sky_rests = own.sky.rests(now, STILL);
@@ -352,7 +460,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
         let of = Of { rev: [own.sky.rev, 0], fine: sky_rests };
         if own.sky_drawn.wants(of) {
             let (sky, loaded, eye) = (sky.clone(), Arc::clone(&own.loaded), own.made.as_ref().map(|m| m.eye));
-            own.sky_drawn.start(of, move || level_sky::draw(&sky, &loaded, eye, of.fine));
+            own.sky_drawn.start(of, move || level_sky::draw(&sky, &loaded, eye, skies.as_deref(), of.fine));
         }
     } else if own.sky_drawn.out.is_some() || own.sky_drawn.of.is_some() {
         new |= own.sky_drawn.clear();
@@ -436,11 +544,11 @@ fn give_game(app: &mut App) -> Result<(), String> {
         return Ok(());
     }
     sound_replace::package_dir_in(&data, &package)?;
-    let maps = content::package::Maps::Names(vec![map.clone()]);
+    let maps = Maps::Names(vec![map.clone()]);
     let changed = package_doc::put_item_file(
         &data,
         &package,
-        content::package::Kind::Water,
+        Kind::Water,
         &level_water::item_file(&map),
         maps,
         &text,

@@ -23,7 +23,7 @@
 //! shared decoder refuses is an error naming the section.
 use crate::defs::{Defs, RawVal, Record, Str, Val, decode};
 use crate::geometry::{
-    BlockResource, Compression, GeometryBlockInfo, LoadedBlock, ResourceKind, decode_section,
+    BlockResource, Compression, GeometryBlockInfo, LoadedBlock, ResourceKind, Section, Vertices, decode_section,
 };
 use crate::model::MODEL_SECTION;
 use crate::repo::{LooseTag, RawRes};
@@ -67,18 +67,7 @@ pub fn build(rec: &Record, fetch: Fetch<'_>) -> Result<LooseModel, String> {
     let mut model = LooseModel::default();
     let mut part_no = 0u32;
     for index in visible_sections(rec, sections.len()) {
-        let section = &sections[index];
-        let info = block_info(section).map_err(|e| format!("section {index}: {e}"))?;
-        let Some(Val::Raw(RawVal::Res(res))) = section.get("block_raw") else {
-            return Err(format!("section {index} has no raw block of its own"));
-        };
-        let bytes = fetch(res).map_err(|e| format!("section {index}: {e}"))?;
-        let loaded = LoadedBlock::parse(&info, bytes).map_err(|e| format!("section {index}: {e}"))?;
-        let count = usize::try_from(int(section.get("vertex_count"))).unwrap_or(0);
-        let geometry =
-            decode_section(loaded, &MODEL_SECTION, Some(count)).map_err(|e| format!("section {index}: {e}"))?;
-        let vertices = geometry
-            .vertices(compression.as_ref())
+        let (geometry, vertices) = decode_one(&sections[index], compression.as_ref(), &mut *fetch)
             .map_err(|e| format!("section {index}: {e}"))?;
         for part in geometry.parts.iter().filter(|p| p.is_drawn()) {
             part_no += 1;
@@ -105,6 +94,30 @@ pub fn build(rec: &Record, fetch: Fetch<'_>) -> Result<LooseModel, String> {
         }
     }
     Ok(model)
+}
+
+/// Section `index` of the decoded record of a `mode` tag, whole: its parts
+/// with their materials, and its vertices in model space.
+pub fn section(rec: &Record, index: usize, fetch: Fetch<'_>) -> Result<(Section, Vertices), String> {
+    let sections = block(rec, "sections");
+    let one = sections.get(index).ok_or_else(|| format!("the model has {} sections, not {}", sections.len(), index + 1))?;
+    decode_one(one, compression_of(rec).as_ref(), fetch).map_err(|e| format!("section {index}: {e}"))
+}
+
+fn decode_one(
+    section: &Record,
+    compression: Option<&Compression>,
+    fetch: Fetch<'_>,
+) -> Result<(Section, Vertices), String> {
+    let info = block_info(section)?;
+    let Some(Val::Raw(RawVal::Res(res))) = section.get("block_raw") else {
+        return Err("no raw block of its own".into());
+    };
+    let loaded = LoadedBlock::parse(&info, fetch(res)?).map_err(|e| e.to_string())?;
+    let count = usize::try_from(int(section.get("vertex_count"))).unwrap_or(0);
+    let geometry = decode_section(loaded, &MODEL_SECTION, Some(count)).map_err(|e| e.to_string())?;
+    let vertices = geometry.vertices(compression).map_err(|e| e.to_string())?;
+    Ok((geometry, vertices))
 }
 
 const IDENTITY: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];

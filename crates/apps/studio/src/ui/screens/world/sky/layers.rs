@@ -21,11 +21,10 @@ use crate::ui::shell::Cx;
 const ADDS: [(&str, &str); 6] = [("Clouds", "clouds"), ("Hills far off", "hills"), ("A moon", "moon"), ("A planet", "planet"), ("The ring", "ring"), ("Stars", "stars")];
 
 fn new(word: &str) -> Kind {
-    let orb = |place, size: f32| Orb { place, size: size.into(), roll: 0.0.into(), lit: true, art: None };
     match word {
         "hills" => Kind::Far(Far::default()),
-        "moon" => Kind::Moon(orb(Place::AcrossSun { on: 0.0 }, 2.0)),
-        "planet" => Kind::Planet(orb(Place::At { azimuth: 40.0.into(), up: 30.0.into() }, 18.0)),
+        "moon" => Kind::Moon(Orb::new(Place::AcrossSun { on: 0.0 }, 2.0)),
+        "planet" => Kind::Planet(Orb::new(Place::At { azimuth: 40.0.into(), up: 30.0.into() }, 18.0)),
         "ring" => Kind::Ring(Ring::default()),
         "stars" => Kind::Stars(Stars::default()),
         _ => Kind::Clouds(Clouds::default()),
@@ -38,7 +37,7 @@ fn near(kind: &Kind) -> u8 {
         Kind::Stars(_) => 0,
         Kind::Ring(_) | Kind::Moon(_) | Kind::Planet(_) => 1,
         Kind::Clouds(_) => 2,
-        Kind::Far(_) | Kind::Model(_) => 3,
+        Kind::Far(_) | Kind::Piece(_) => 3,
     }
 }
 
@@ -55,7 +54,7 @@ fn icon(kind: &Kind) -> Icon {
         Kind::Ring(_) => Icon::Loop,
         Kind::Clouds(_) => Icon::Fog,
         Kind::Far(_) => Icon::Ground,
-        Kind::Model(_) => Icon::Mesh,
+        Kind::Piece(_) => Icon::Mesh,
     }
 }
 
@@ -102,7 +101,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, dials: &Dials<'_>, picked: &mut Option<S
     let layer = &sky.layers[n];
     asked.extend(dials.show(cx, &layer.id, &[]));
     let mut next = layer.clone();
-    if own(cx, &mut next.kind) {
+    let tint = sky_edit::day::at(&layer.tint, dials.hour);
+    if own(cx, &mut next.kind, tint) {
         asked.push(Op::PutLayer { layer: next, at: None });
     }
     land::acts(ui, |w| {
@@ -124,8 +124,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, dials: &Dials<'_>, picked: &mut Option<S
     asked
 }
 
-/// What a kind has that does not change over the day.
-fn own(cx: &mut Cx<'_, '_>, kind: &mut Kind) -> bool {
+/// What a kind has that does not change over the day. `tint` is the colour a
+/// body has now, which the light round it starts from.
+fn own(cx: &mut Cx<'_, '_>, kind: &mut Kind, tint: [f32; 3]) -> bool {
     let ui = cx.ui;
     match kind {
         Kind::Stars(stars) => {
@@ -134,8 +135,8 @@ fn own(cx: &mut Cx<'_, '_>, kind: &mut Kind) -> bool {
             stars.count = count.round() as u32;
             shuffle(cx, &mut stars.seed) || changed
         }
-        Kind::Moon(orb) => body(cx, orb, true),
-        Kind::Planet(orb) => body(cx, orb, false),
+        Kind::Moon(orb) => body(cx, orb, true, tint),
+        Kind::Planet(orb) => body(cx, orb, false, tint),
         Kind::Ring(ring) => {
             let usual = Ring::default();
             let mut changed = number(
@@ -166,22 +167,28 @@ fn own(cx: &mut Cx<'_, '_>, kind: &mut Kind) -> bool {
             let usual = Clouds::default();
             let mut changed = number(ui, "sky-cloud-size", Tip::new("Size", "How far across a large one is"), usual.size, &mut clouds.size, [1.0, 4_000.0], 2.0, "units");
             changed |= number(ui, "sky-ragged", Tip::new("Ragged", "How torn their edges are"), usual.ragged, &mut clouds.ragged, [0.0, 1.0], 0.005, "");
+            changed |= number(ui, "sky-wisps", Tip::new("Wisps", "How far they are curled and pulled thin"), usual.wisps, &mut clouds.wisps, [0.0, 1.0], 0.005, "");
+            changed |= number(ui, "sky-stretch", Tip::new("Streaks", "How many times longer than wide they are: 1 is heaps"), usual.stretch, &mut clouds.stretch, [1.0, 20.0], 0.02, "\u{d7}");
+            if clouds.stretch > 1.0 {
+                let tip = Tip::new("Lie towards", "Which way the streaks lie, whichever way the wind is: 0 is north, 90 west");
+                changed |= number(ui, "sky-along", tip, usual.along, &mut clouds.along, [-180.0, 180.0], 0.5, "\u{b0}");
+            }
             shuffle(cx, &mut clouds.seed) || changed
         }
         Kind::Far(far) => {
             let changed = number(ui, "sky-hill-width", Tip::new("Width", "How far across a hill is"), Far::default().wide, &mut far.wide, [1.0, 180.0], 0.25, "\u{b0}");
             shuffle(cx, &mut far.seed) || changed
         }
-        Kind::Model(model) => {
-            shown(ui, "sky-model", Tip::new("Model", "What it is a model of"), &model.model);
-            false
+        Kind::Piece(piece) => {
+            shown(ui, "sky-piece", Tip::new("Shape", "The sky it was cut from, or the mesh it is"), &piece.from.to_string());
+            art(cx, "sky-art", Tip::new("Picture", "One of the map's own in place of its picture"), &mut piece.art)
         }
     }
 }
 
 /// A moon, which goes with the sun unless it is put somewhere, or a planet,
 /// which stands where it was put.
-fn body(cx: &mut Cx<'_, '_>, orb: &mut Orb, moon: bool) -> bool {
+fn body(cx: &mut Cx<'_, '_>, orb: &mut Orb, moon: bool, tint: [f32; 3]) -> bool {
     let ui = cx.ui;
     let mut changed = false;
     let ways = ["Goes with the sun", "Stays in one place"];
@@ -196,6 +203,12 @@ fn body(cx: &mut Cx<'_, '_>, orb: &mut Orb, moon: bool) -> bool {
         changed |= number(ui, "sky-phase", tip, 0.0, on, [-180.0, 180.0], 0.5, "\u{b0}");
     }
     changed |= land::tick(ui, "sky-lit", "Light", "The sun lights one side", "Only the side to the sun is bright. Off, it all is", &mut orb.lit);
+    let tip = Tip::new("Its glow is", "The colour of the light round it");
+    let own = usize::from(orb.halo.colour.is_some());
+    if let Some(n) = land::choice(ui, "sky-glow-own", tip, &["Its own colour", "Another colour"], own) {
+        orb.halo.colour = (n == 1).then(|| tint.into());
+        changed = true;
+    }
     art(cx, "sky-art", Tip::new("Picture", "What is on its face"), &mut orb.art) || changed
 }
 
