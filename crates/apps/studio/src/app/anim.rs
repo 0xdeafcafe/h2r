@@ -289,7 +289,9 @@ impl Loaded {
             .map_err(|e| AnimError::Failed(e.to_string()))?;
         let nodes = posed_nodes(&piece.skeleton, &composed, &Matrix::IDENTITY)
             .map_err(AnimError::Failed)?;
-        let bounds = preview::posed_bounds(&piece, &nodes);
+        let mut points = Vec::new();
+        super::model_view::framing::visible(&piece, &nodes, &mut points);
+        let bounds = super::model_view::framing::bounds(&points).or_else(|| preview::posed_bounds(&piece, &nodes));
         let camera = preview::framing(bounds.unwrap_or(([-0.5; 3], [0.5; 3])), YAW, PITCH);
         Ok(PoseAnswer {
             animation: summary,

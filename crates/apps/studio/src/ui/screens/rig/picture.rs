@@ -225,7 +225,7 @@ impl View {
         }
     }
 
-    fn whole(&self, app: &mut App) {
+    pub(super) fn whole(&self, app: &mut App) {
         let bounds = self.face.as_ref().and_then(|f| f.pose.model.as_ref()?.bounds);
         app.pose.view.frame(bounds);
     }
@@ -423,6 +423,7 @@ impl View {
         } else if io.key_shift() || ui.is_key_down(Key::Space) {
             app.pose.view.pan_by(&seen.camera, by[0], by[1], height);
         } else {
+            app.pose.view.distance.get_or_insert(seen.camera.distance);
             app.pose.view.orbit(by[0], by[1]);
         }
     }

@@ -305,8 +305,10 @@ impl Rig {
         if ui.is_key_pressed(Key::L) {
             app.pose.light.step(shift);
         }
-        if ui.is_key_pressed(Key::Period) || ui.is_key_pressed(Key::F) {
+        if ui.is_key_pressed(Key::Period) || (shift && ui.is_key_pressed(Key::F)) {
             self.view.fit(app);
+        } else if ui.is_key_pressed(Key::F) {
+            self.view.whole(app);
         }
         for (key, angle) in [Key::Key1, Key::Key2, Key::Key3, Key::Key4].into_iter().zip(Angle::ALL) {
             if ui.is_key_pressed(key) {

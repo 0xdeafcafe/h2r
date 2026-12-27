@@ -39,7 +39,14 @@ pub(crate) fn visible(piece: &Piece, nodes: &[Matrix], points: &mut Vec<[f32; 3]
         if let Some(seen) = seen.get_mut(i)
             && !std::mem::replace(seen, true)
         {
-            let p = model.skin(&model.vertices[i], nodes);
+            let vertex = &model.vertices[i];
+            let p = if model.inverse_binds.is_empty() {
+                nodes
+                    .first()
+                    .map_or(vertex.position, |node| node.point(vertex.position))
+            } else {
+                model.skin(vertex, nodes)
+            };
             if p.iter().all(|v| v.is_finite()) {
                 points.push(p);
             }
@@ -197,9 +204,12 @@ pub(crate) fn navigate(
     let old = camera.basis();
     let offset = std::array::from_fn(|i| camera.target[i] - centre[i]);
     camera.orbit(-turn[0], turn[1]);
-    let [_, right, up] = camera.basis();
+    let [forward, right, up] = camera.basis();
     camera.target = std::array::from_fn(|i| {
-        centre[i] + right[i] * dot(offset, old[1]) + up[i] * dot(offset, old[2])
+        centre[i]
+            + forward[i] * dot(offset, old[0])
+            + right[i] * dot(offset, old[1])
+            + up[i] * dot(offset, old[2])
     });
     let span = extent(bounds);
     // Keep the eye on this side of the nearest possible surface.
