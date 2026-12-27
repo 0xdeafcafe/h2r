@@ -181,6 +181,21 @@ pub(crate) fn work(ui: &Ui, id: &str, words: &str, amount: &str, done: Option<f3
     stopped
 }
 
+/// The head over [`source`]s. They come in the order they were found, so
+/// nothing in it can be pressed.
+pub(crate) fn sources_head(ui: &Ui, columns: &[Column<'_>]) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let dl = theme::paint();
+    fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
+    for (c, (cx, cw)) in columns.iter().zip(super::row::columns_at(columns, w)) {
+        cell(ui, c, [x + cx, y], cw, size::BAND, t::LABEL, c.title);
+        fill(&dl, [x + cx + cw - 1.0, y + 3.0], [x + cx + cw, y + size::BAND - 3.0], t::LINE);
+    }
+    fill(&dl, [x, y + size::BAND - 1.0], [x + w, y + size::BAND], t::LINE);
+    end_at(ui, [x, y + size::BAND]);
+}
+
 /// A row of a table of sources: an icon for how it stands, a cell for each
 /// of `columns`, and in the last the one thing to do about it as a link.
 /// Whether that was pressed.

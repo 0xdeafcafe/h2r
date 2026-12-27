@@ -58,7 +58,7 @@ pub(crate) mod new_map;
 pub(crate) mod share_map;
 pub mod structure;
 pub mod history;
-mod restore;
+pub(crate) mod restore;
 pub mod hud;
 pub mod hud_doc;
 pub mod pieces;

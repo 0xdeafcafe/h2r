@@ -770,7 +770,51 @@ pub fn doc_drop_check(doc: &TagDoc, payload: &Payload, target: &Target) -> Resul
     }
 }
 
+/// A disc image, a map or a folder: what the Start Page's question takes.
+#[cfg(feature = "native")]
+fn is_source(path: &Path) -> bool {
+    path.is_dir() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["iso", "xiso", "map"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
 impl App {
+    /// A file dropped on the window, or picked on the Start Page. A disc is
+    /// the Start Page's answer while it asks for one. A film opens in the
+    /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
+    /// PNG over the Bitmaps canvas replaces its image, or the selection
+    /// (docs/apps/studio/texture-editor.md); a sound goes on a track of the
+    /// one in front, a clip into the graph in front, a camera animation into
+    /// the cinematic in front. Any
+    /// other source file (a WAV, a PNG, a model YAML) goes into the package
+    /// the Packages page shows, else the edit target; a map, a disc image or
+    /// a folder opens as the source; what nothing takes is refused with the
+    /// reason (`drop.apply`).
+    #[cfg(feature = "native")]
+    pub fn take_file(&mut self, path: PathBuf) {
+        if self.frame.disc_asked && self.home_front() && is_source(&path) {
+            self.frame.disc_dropped = Some(path);
+            return;
+        }
+        if let Some(action) = super::films::opens(&path) {
+            self.dispatch(action);
+        } else if let Some(import) = self.textures.png_drop(&path) {
+            self.dispatch(Action::Bitmap(import));
+        } else if let Some(import) = self.mix_file_drop(&path) {
+            self.dispatch(import);
+        } else if self.clip_file_drop(&path) {
+            // A clip out of another tool is one of the graph in front.
+        } else if let Some(shot) = self.cinematic_file_drop(&path) {
+            for action in shot {
+                self.dispatch(action);
+            }
+        } else {
+            let package = match self.frame.chain.current().map(|l| &l.address) {
+                Some(super::graph::Address::Other { kind, rest }) if kind == "pkg" => Some(rest.clone()),
+                _ => None,
+            };
+            self.dispatch(Action::Drop { payload: Payload::Files(vec![path]), target: Target::Window { package } });
+        }
+    }
+
     /// What the clipboard holds.
     pub fn clip(&self) -> Option<&Clip> {
         self.interact.clip()

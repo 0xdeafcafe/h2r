@@ -243,7 +243,7 @@ short shows its whole name.
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
 | What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
 | Under way (`start::work`): its words, how far, a 4 point bar, and a cross when it can be stopped | The cross stops it | | Tab |
-| Source (`start::source`): how it stands, its cells, and one link | The link does it | | Tab |
+| Source (`start::source`, under `start::sources_head`): how it stands, its cells, and one link | The link does it | | Tab |
 | Steps (`start::steps`), and the splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |

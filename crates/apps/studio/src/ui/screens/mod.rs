@@ -28,6 +28,8 @@ mod rig;
 mod shortcuts;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod sound;
+#[cfg(feature = "native")]
+mod start;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
@@ -38,6 +40,7 @@ use super::shell::{Screen, SharedPane};
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
+        Box::new(start::Start::default()),
         Box::new(world::World::default()),
         Box::new(cinematic::Cinematic::default()),
         Box::new(shortcuts::Shortcuts::default()),

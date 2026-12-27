@@ -524,6 +524,8 @@ impl Shell {
                     cx.studio.show_window_pane(cx.app, next);
                 }
             }
+            // Beside a page that has it only when it is asked for, it goes.
+            _ if pane == LIBRARY && cx.app.frame.library.overlay => cx.app.frame.library.fold(),
             _ => {
                 cx.app.frame.panes.edit(id).shut.insert(pane.to_owned());
             }

@@ -14,8 +14,8 @@ The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`
 is the window title (`<front tab> — ick · <commit>`, the front tab named as the
 strip shows it, `App::front_tab_name`, `brand::title`; the desktop window
 adds the build's short commit, `window_title` in `crates/apps/studio/src/main.rs`), the macOS app
-menu, the About window, the process name, the browser tab, Home's
-wordmark (`theme::wordmark`) and `h2 studio --help`. The docs call it
+menu, the About window, the process name, the browser tab, the Start
+Page's heading and `h2 studio --help`. The docs call it
 Studio.
 
 **About.** The app menu's About ick opens ick's own About window on every

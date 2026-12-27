@@ -21,6 +21,7 @@ pub(crate) mod forge_palette;
 mod forge_thumbnails;
 mod game_view;
 pub mod game_window;
+pub mod splash;
 pub(crate) mod frame;
 mod campaign_evolved;
 pub(crate) mod content_rows;
