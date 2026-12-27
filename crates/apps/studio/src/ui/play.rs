@@ -623,6 +623,13 @@ impl PlayUi {
             && !(app.level_colours_open() && app.colours_no_picture().is_none())
     }
 
+    /// The World's picture as it was last drawn, the game's or the
+    /// renderer's. Nothing is asked of either.
+    pub(super) fn last_picture(&self, app: &App) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
+        let (game, level) = (self.game_view.last_picture(), self.level_view.last_picture());
+        if self.show_engine_picture(app) { game.or(level) } else { level.or(game) }
+    }
+
     /// Both World and the cinematic stage show the same editor game.
     pub(super) fn prepare_world(&mut self, app: &mut App) {
         let asked = app.frame.world.asked;

@@ -18,6 +18,7 @@ use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::shell::{LinkPage, Page};
+use crate::app::split::Side;
 use crate::app::{Action, Doc, Refused};
 
 /// The name the Home tab answers to.
@@ -327,6 +328,22 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 app.move_tab(Page::Doc(doc), slot);
             }
             answer(app, doc, log)
+        }
+        m::SHELL_SPLIT => {
+            if p.bool("end")? {
+                app.split_end();
+            } else {
+                let key = p.opt_str("page")?.ok_or_else(|| err(code::INVALID_PARAMS, "page is required: a key of shell.tabs frame.strip (or end)"))?;
+                let word = p.opt_str("side")?.unwrap_or("right");
+                let side = Side::ALL.into_iter().find(|s| s.id() == word);
+                let side = side.ok_or_else(|| err(code::INVALID_PARAMS, format!("no side {word:?}: left, right, top or foot")))?;
+                app.sync_tabs();
+                let page = app.strip_pages().into_iter().find(|&page| app.page_key(page) == key);
+                let page = page.ok_or_else(|| err(code::INVALID_PARAMS, format!("no tab {key:?} is open: shell.tabs lists them under frame.strip")))?;
+                app.split_beside(page, side).map_err(|why| err(code::REFUSED, why))?;
+            }
+            let frame = app.frame_view();
+            Ok(json!({ "split": frame["split"], "front": frame["front"] }))
         }
         m::SHELL_CLOSE => {
             // World is pinned: closing the scenario is `map`'s.

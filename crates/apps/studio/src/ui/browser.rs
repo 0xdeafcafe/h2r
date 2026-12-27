@@ -105,6 +105,7 @@ impl Studio {
         self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
         let mut actions = Vec::new();
         self.keys(ui, app, &mut actions);
+        self.turn_to_half(ui, app);
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);

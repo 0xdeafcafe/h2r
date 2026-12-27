@@ -59,9 +59,9 @@ A part that can't run is grey and its tooltip says why: "Open a level first".
 |---|---|
 | Click, middle click | Shows it, closes it |
 | Double click | Keeps a preview's tab. On any other it fills the window with the document, and puts the panes back |
-| Right click | Close, close others, close saved, copy its path, show in Library, open to the side |
+| Right click | Close, close others, close saved, copy its path, show in Library, show it at a side of the document or alone again |
 | Drag along the row | Reorders |
-| Drag to a side of the document | Splits the view there, shown first |
+| Drag to a side of the document | Splits the view there: the page in front beside the one dropped ([Two documents at once](../frame.md#two-documents-at-once)) |
 | Drag out of the window | A window of its own, for a second screen |
 | A thing dragged onto a tab | Opens it after 600 ms, so the drop can go inside |
 

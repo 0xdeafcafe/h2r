@@ -136,6 +136,7 @@ pub(crate) mod shader_users;
 pub mod shared_refs;
 pub mod shortcuts;
 pub mod slug;
+pub mod split;
 pub mod string_ids;
 pub mod tag_api;
 pub mod tag_changes;

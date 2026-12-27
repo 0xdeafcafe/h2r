@@ -36,6 +36,7 @@ pub(super) mod chrome;
 pub(super) mod doc_tabs;
 mod docks;
 mod focus;
+mod halves;
 #[cfg(feature = "native")]
 mod foot;
 mod places;
@@ -210,6 +211,9 @@ pub(crate) trait SharedPane {
     fn draw(&mut self, cx: &mut Cx<'_, '_>);
 }
 
+/// Why a page has no half of its own ([`Screen::beside`]).
+pub(crate) const NOT_BESIDE: &str = "This page cannot stand beside another yet";
+
 /// One screen of the window. Only the first three are asked of every one.
 /// Everything is drawn with `ui::kit`.
 pub(crate) trait Screen {
@@ -272,6 +276,21 @@ pub(crate) trait Screen {
         Status::default()
     }
 
+    /// Whether `page` can stand beside another document (`app::split`), or
+    /// why not. The link it is on is [`App::drawn_link`].
+    fn beside(&self, app: &App, page: Page) -> Result<(), String> {
+        let _ = (app, page);
+        Err(NOT_BESIDE.to_owned())
+    }
+
+    /// Its document in the half that is not in front, over `cx.room`. It is
+    /// only seen: no key and no button reach it, and what it asks for is
+    /// dropped. It draws `cx.page` on [`App::drawn_link`], and changes
+    /// nothing the page in front has.
+    fn rest(&mut self, cx: &mut Cx<'_, '_>) {
+        let _ = cx;
+    }
+
     /// Cell `id` of its status was pressed.
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let _ = (id, cx);
@@ -312,6 +331,8 @@ pub(crate) struct Shell {
     picked: Option<&'static str>,
     /// What was done to a document's tab, until the frame is drawn.
     tab: Option<doc_tabs::Asked>,
+    /// Two documents at once.
+    halves: halves::Halves,
 }
 
 impl Default for Shell {
@@ -358,6 +379,7 @@ impl Shell {
             page: None,
             picked: None,
             tab: None,
+            halves: Default::default(),
         }
     }
 
@@ -375,6 +397,7 @@ impl Studio {
     /// Draw `page` over `r`, from the toolbar to the window's end: its
     /// document, the panes round it and the foot.
     pub(super) fn page_frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) {
+        self.follow_split(app);
         let n = self.shell.screen_of(app, page);
         // The frame is off the window while it draws, so a screen can use
         // the rest of it.

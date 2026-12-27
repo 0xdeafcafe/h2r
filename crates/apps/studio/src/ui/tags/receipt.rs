@@ -140,7 +140,7 @@ fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
 /// follow it. The tag in front, where it was reached from and the reach
 /// picked, when one was.
 fn applies_to(ui: &Ui, app: &mut App) -> Option<(::tags::repo::TagKey, Scope, Scope)> {
-    let link = app.frame.chain.current()?;
+    let link = app.drawn_link()?;
     let (address, scope) = (link.address.clone(), link.scope.clone());
     let Address::Tag { key, .. } = &address else { return None };
     let maps = app.index().ok().and_then(|ix| ix.reach(&address)).map(|m| m.len());
@@ -259,9 +259,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
     match act {
         Some(Act::Show) => {
             st.changes_view.only = Some(crate::ui::screens::tag::changes::Only::Skipped);
-            if let Some(c) = app.frame.chain.cursor
-                && let Some(link) = app.frame.chain.links.get_mut(c)
-            {
+            if let Some(link) = app.drawn_link_mut() {
                 link.lens = "changes".into();
             }
         }

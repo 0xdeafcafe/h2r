@@ -625,6 +625,10 @@ pub struct Frame {
     pub world: super::world::World,
     /// The panel layout: whether it is locked.
     pub panel: PanelLayout,
+    /// The document that rests beside the one in front (`app::split`).
+    pub split: Option<super::split::Split>,
+    /// What is being drawn, while that is not the page in front.
+    pub(super) drawing: Option<super::split::Drawing>,
     /// The drawer's open tab; `None` shows only its tab row.
     pub drawer: Option<Drawer>,
     /// The link the app was last brought to (`App::sync_bench`): a tag

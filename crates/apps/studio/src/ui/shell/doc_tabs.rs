@@ -8,6 +8,7 @@ use dear_imgui_rs::Ui;
 
 use super::{Go, Shell, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
+use crate::app::split::Side;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::controls::popup_anchor;
@@ -110,12 +111,36 @@ enum Did {
     Hit(TabHit),
     /// Put in this gap of the strip.
     Move(usize),
+    /// Stood at a side of the document, the page in front beside it.
+    Beside(Side),
+    /// Shown with no other beside it.
+    Alone,
+}
+
+impl Asked {
+    /// The tab of `page` is pressed, by another part of the page.
+    pub(super) fn show(page: Page) -> Self {
+        Self { page, preview: false, did: Did::Hit(TabHit::Show) }
+    }
+
+    pub(super) fn beside(page: Page, side: Side) -> Self {
+        Self { page, preview: false, did: Did::Beside(side) }
+    }
+
+    pub(super) fn alone(page: Page) -> Self {
+        Self { page, preview: false, did: Did::Alone }
+    }
+}
+
+/// The page whose tab is carried as `key`.
+pub(super) fn carried(app: &App, key: &str) -> Option<Page> {
+    entries(app).into_iter().find(|e| e.id == key).map(|e| e.page)
 }
 
 /// Draw the strip over `r`, [`HEIGHT`] tall, for a document with the
 /// keyboard or without. What was done to a tab: [`answer`] does it, once
 /// the page the tab may change is drawn.
-pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
+pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
     let mut done = None;
     row(ui, "##document-tabs", r, || {
         let ([x, top], [w, h]) = (r.pos, r.size);
@@ -156,7 +181,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, focused: bool, actions: &mut
                 popup_anchor::open_popup_from(ui, &list, area);
             }
             if let Some(_menu) = menu::popup(ui, &list)
-                && let Some(did) = menu_rows(ui, app, &entries, i, actions)
+                && let Some(did) = menu_rows(ui, shell, app, &entries, i, actions)
             {
                 asked = Some((i, did));
             }
@@ -200,7 +225,7 @@ fn doc_tab(e: &Entry, on: bool, focused: bool) -> DocTab<'_> {
 }
 
 /// The right-click menu of the `i`th tab: what it asks of the strip.
-fn menu_rows(ui: &Ui, app: &App, entries: &[Entry], i: usize, actions: &mut Vec<Action>) -> Option<Did> {
+fn menu_rows(ui: &Ui, shell: &Shell, app: &mut App, entries: &[Entry], i: usize, actions: &mut Vec<Action>) -> Option<Did> {
     let e = &entries[i];
     let closes = close_from_strip(e.page).is_some();
     let close = match document(e.page) {
@@ -216,12 +241,29 @@ fn menu_rows(ui: &Ui, app: &App, entries: &[Entry], i: usize, actions: &mut Vec<
     let last = i + 1 == entries.len();
     let left = MenuRow::new("move-left", "Move left").does("Puts it before the tab at its left").off(stays.or(first.then_some("It is the first"))).show(ui);
     let right = MenuRow::new("move-right", "Move right").does("Puts it after the tab at its right").off(stays.or(last.then_some("It is the last"))).show(ui);
-    match (close, left, right) {
+    let mut did = match (close, left, right) {
         (true, ..) => Some(Did::Hit(TabHit::Close)),
         (_, true, _) => Some(Did::Move(i - 1)),
         (.., true) => Some(Did::Move(i + 2)),
         _ => None,
+    };
+    menu::rule(ui);
+    for (side, id, words, does) in [
+        (Side::Left, "beside-left", "Show at the left", "Stands it at the left of the document, the page in front beside it"),
+        (Side::Right, "beside-right", "Show at the right", "Stands it at the right of the document, the page in front beside it"),
+        (Side::Top, "beside-top", "Show at the top", "Stands it over the document, the page in front under it"),
+        (Side::Foot, "beside-foot", "Show at the bottom", "Stands it under the document, the page in front over it"),
+    ] {
+        let off = shell.split_off(app, e.page, side).err();
+        if MenuRow::new(id, words).does(does).off(off.as_deref()).show(ui) {
+            did = Some(Did::Beside(side));
+        }
     }
+    let alone = app.split().is_none().then_some("No two documents are shown");
+    if MenuRow::new("beside-none", "Show alone").does("Gives it all the room. The other stays open in its tab").off(alone).show(ui) {
+        did = Some(Did::Alone);
+    }
+    did
 }
 
 /// Do what was done to a tab while the frame drew.
@@ -230,6 +272,19 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
     let hit = match asked.did {
         Did::Hit(hit) => hit,
         Did::Move(slot) => return app.move_tab(asked.page, slot),
+        Did::Beside(side) => {
+            if let Err(why) = app.split_beside(asked.page, side) {
+                app.error(why);
+            }
+            return;
+        }
+        Did::Alone => {
+            app.split_end();
+            if asked.page == app.front_page() {
+                return;
+            }
+            TabHit::Show
+        }
     };
     match (hit, asked.page) {
         (TabHit::Show, Page::Doc(doc)) => actions.push(Action::FocusDoc(doc)),
