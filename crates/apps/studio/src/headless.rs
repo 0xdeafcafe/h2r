@@ -1188,6 +1188,7 @@ mod tests {
 
     #[test]
     fn laptop_world_keeps_its_bar_in_one_row_and_its_right_end_whole() {
+        use crate::script::{Button, Step};
         let Some((_turn, mut h)) = headless_sized([900.0, 740.0]) else { return };
         let source = crate::app::map_cards_tests::Temp::new("laptop-world");
         let path = source.0.join("invented.map");
@@ -1203,13 +1204,22 @@ mod tests {
         for tab in &tabs[1..] {
             assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
         }
-        let row = ["##world-snap", "###world-grid", "###world-view", "###world-show", "##world-light", "###world-lighting"]
+        let row = ["##world-more", "###world-view", "###world-show", "##world-light", "###world-lighting"]
             .map(|id| h.scene.find(&format!("tools-world>{id}")).unwrap().0);
         let bar = h.scene.find("win:tools-world").unwrap().0;
         for pair in row.windows(2) {
             assert!(pair[0][2] <= pair[1][0], "{row:?}");
         }
-        assert!(row[5][2] <= bar[2], "the right end of the bar is whole: {row:?} {bar:?}");
+        assert!(row[4][2] <= bar[2], "the right end of the bar is whole: {row:?} {bar:?}");
+        // What has no room is under the arrow, and works there.
+        assert!(h.scene.find("tools-world>###world-angle").is_err(), "no tool is cut in half");
+        h.step(&mut app, &Step::Click("tools-world>##world-more".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        for id in ["###world-grid", "###world-angle", "###world-axes"] {
+            assert!(h.scene.find(id).is_ok(), "{id} is not under the arrow");
+        }
+        h.step(&mut app, &Step::Click("##world-snap".into(), Button::Left)).unwrap();
+        assert!(h.studio.viewport.snap.grid && h.studio.viewport.snap.angle);
     }
 
     #[test]
@@ -1229,7 +1239,7 @@ mod tests {
         app.dispatch(Action::Area(AreaAction::Edit(target)));
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         h.frames(&mut app, 4).unwrap();
-        h.step(&mut app, &click("###viewport-mesh-Face")).unwrap();
+        h.step(&mut app, &click("pane-world-geometry>###mesh-mode-Face")).unwrap();
         let mesh = app.modeling.session.mesh(target).unwrap();
         assert_eq!(mesh.selection().mode(), SelectMode::Face);
         let original = mesh.vert_count();
@@ -1237,7 +1247,7 @@ mod tests {
             app.dispatch(action);
         }
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("###viewport-mesh-Extrude")).unwrap();
+        h.step(&mut app, &click("pane-world-geometry>###mesh-tool-Extrude")).unwrap();
         assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
     }
 
@@ -1342,6 +1352,7 @@ mod tests {
             ("theme/", "the tokens"),
             ("ui/kit/tokens.rs", "the kit's tokens"),
             ("app/rig.rs", "a quaternion"),
+            ("ui/screens/rig/bench.rs", "a quaternion"),
             ("viewport.rs", "the viewport overlay"),
             ("app/pose.rs", "a quaternion"),
             ("api/pose/mod.rs", "a quaternion"),
@@ -3515,13 +3526,16 @@ mod tests {
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
         // A plain click opens the primary editor. Here that editor is the field form.
         assert_eq!(link.lens, "primary");
+        // The tag's screen has the library as a pane; over Home it has the
+        // tool that goes to the open tag.
+        app.dispatch(Action::ShowHome);
+        app.show_library(None);
+        h.frames(&mut app, 4).unwrap();
         h.step(&mut app, &Step::Click("##tag-explorer-reveal".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(!app.frame.tags_home.by_type, "the tree it reveals in is by folder");
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
         assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the tree row is drawn");
-        h.scene.find("win:bench-head").unwrap();
-
     }
 
     /// The Problems panel lists the rows it was given, and a double-click

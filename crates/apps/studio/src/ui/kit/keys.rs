@@ -122,6 +122,14 @@ pub(super) fn begin(ui: &Ui) {
         }
         crate::perf::keep_drawing("keys");
     }
+    // Dear ImGui sends Tab to the next text field of the window even while
+    // nobody steers. A page's own Tab is the page's, so it goes there only
+    // from a field or in a menu.
+    if !steering() && !popup && !ui.io().want_text_input() {
+        // SAFETY: names the key's owner on the UI thread's context; it holds
+        // until the key is let go.
+        unsafe { sys::igSetKeyOwner(Key::Tab as sys::ImGuiKey, ui.get_id("##keys-tab").raw(), 0) };
+    }
     hold(ui, clicked);
 }
 

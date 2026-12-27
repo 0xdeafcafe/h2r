@@ -145,6 +145,7 @@ mod tests {
         let (at, n) = (|x: f32, y: f32| [x, y, 0.0], [0.0, 0.0, 1.0]);
         app.session.set_world_for_tests(vec![Tri { p: [at(-1e2, -1e2), at(1e2, -1e2), at(1e2, 1e2)], n }, Tri { p: [at(-1e2, -1e2), at(1e2, 1e2), at(-1e2, 1e2)], n }]);
         let tag = app.session.scenario().unwrap().block(BlockKind::Weapons).palette[0].id;
+        app.sync_tags();
         app.world.piece = app.tags.tags().iter().find(|t| t.id == tag).map(|t| format!("tag:weap:{}", t.name));
         assert!(app.world.piece.is_some());
         app

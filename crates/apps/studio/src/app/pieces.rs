@@ -159,9 +159,10 @@ pub fn id_of(key: WidgetKey) -> String {
     format!("{kind}:{}", key.index)
 }
 
-/// The first words of `text`, on one line.
+/// The first words of `text`, on one line, without the pictures of buttons
+/// the game's own font has in the private use area.
 fn words(text: &str) -> Option<String> {
-    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !('\u{e000}'..='\u{f8ff}').contains(c)).take(WORDS).collect();
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !(0xe000..=0xf8ff).contains(&u32::from(*c))).take(WORDS).collect();
     (!line.trim().is_empty()).then_some(line)
 }
 
@@ -195,7 +196,8 @@ fn of_view(view: &View, was: Option<&View>, ours: bool) -> Vec<Piece> {
         let plain = if ours { w.id.clone() } else { number.map_or_else(|| w.id.clone(), |n| format!("{} {}", sort.words().0, n + 1)) };
         let [stays, keeps] = match ours {
             false => held_menu(&w.id),
-            true if w.id.starts_with("row.") => [None, Some("Its list sets the size of a row")],
+            true if matches!(w.id.as_str(), "title" | "legend") => [Some("The layout of its menu says where it is"); 2],
+            true if w.id.starts_with("row.") => [Some("Its list says where a row is"), Some("Its list sets the size of a row")],
             true => [None, None],
         };
         let text = w.text().map(str::to_owned);
@@ -491,20 +493,25 @@ mod tests {
         let front = Front::Ours(SCREEN.into());
         let pieces = app.pieces(&front).unwrap();
         assert!(!pieces.is_empty() && pieces.iter().all(|p| !p.changed));
-        let title = pieces.iter().find(|p| p.id == "title").expect("it has a title").clone();
-        assert_eq!(app.piece_put(&front, &title, title.at, None, false), None, "it is there already");
-        let mut to = title.at;
+        assert!(pieces.iter().any(|p| p.id == "title"));
+        let laid = |p: &&Piece| matches!(p.id.as_str(), "title" | "legend") || p.id.starts_with("row.");
+        for piece in pieces.iter().filter(laid) {
+            assert!(piece.stays.is_some() && piece.keeps.is_some(), "the layout has {}", piece.id);
+        }
+        let words = pieces.iter().find(|p| p.id == "description").expect("it has a description").clone();
+        assert_eq!(app.piece_put(&front, &words, words.at, None, false), None, "it is there already");
+        let mut to = words.at;
         (to[1], to[3]) = (to[1] + 5.0, to[3] + 5.0);
-        let put = app.piece_put(&front, &title, to, None, false).unwrap();
+        let put = app.piece_put(&front, &words, to, None, false).unwrap();
         app.dispatch(put);
         assert_eq!(app.ui_screens.edit.last_error, None);
         let now = app.pieces(&front).unwrap();
-        let moved = now.iter().find(|p| p.id == "title").unwrap();
+        let moved = now.iter().find(|p| p.id == "description").unwrap();
         assert_eq!((moved.at, moved.changed), (to, true));
         let back = App::piece_put_back(&front, moved).unwrap();
         app.dispatch(back);
         let now = app.pieces(&front).unwrap();
-        assert_eq!(now.iter().find(|p| p.id == "title"), Some(&title));
+        assert_eq!(now.iter().find(|p| p.id == "description"), Some(&words));
     }
 
     #[test]
