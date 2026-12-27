@@ -15,7 +15,7 @@ use super::game_setup::firefight::{FirefightEdit, FirefightTool};
 use super::game_setup::siege::{SiegeEdit, SiegeTool};
 use super::game_setup::campaign::{CampaignEdit, CampaignEditor};
 use super::game_setup::skulls::{SkullsEdit, SkullsPage};
-use super::game_setup::{MapMode, Replace, Resolve, SaveAs, Saved};
+use super::game_setup::{MapMode, Replace, Resolve, SaveAs, Saved, game_content};
 use super::map_setup::Sums;
 use super::package_doc::{self, Refusal};
 use super::patch_store::package_label;
@@ -43,6 +43,14 @@ pub struct GameSetup {
     /// The mode whose places are beside the level's picture.
     pub shown: Option<MapMode>,
     pub(super) sums: Sums,
+    /// What the list of game types is found by, and which of it is picked.
+    pub content_query: String,
+    pub content_origin: Option<game_content::Origin>,
+    pub content_selected: Option<String>,
+    /// Its rows, and what the packages were when they were read
+    /// (`package_set::Cache::rev`).
+    pub rows: Option<Vec<game_content::Row>>,
+    pub(super) rows_rev: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +82,14 @@ pub enum SetupAction {
     OpenMode(MapMode),
     /// Test the setup as it is ([`MapMode::playtest_note`]).
     Playtest(MapMode),
+    /// The game types of one place alone, or all.
+    ContentOrigin(Option<game_content::Origin>),
+    /// Read them again.
+    ContentRefresh,
+    /// Run a row's action ([`App::game_content_open`]).
+    ContentOpen { id: String, act: game_content::RowAction },
+    /// Open a row on one of its presets ([`App::game_content_preset`]).
+    ContentPreset { id: String, preset: String },
 }
 
 impl App {
@@ -100,6 +116,16 @@ impl App {
             SetupAction::Save(what) => self.save_setup(what),
             SetupAction::OpenMode(mode) => self.open_map_mode(mode),
             SetupAction::Playtest(mode) => self.playtest_map_mode(mode).map(|said| self.info(said)),
+            SetupAction::ContentOrigin(origin) => {
+                self.game_setup.content_origin = origin;
+                Ok(())
+            }
+            SetupAction::ContentRefresh => {
+                self.game_setup.rows = None;
+                Ok(())
+            }
+            SetupAction::ContentOpen { id, act } => self.game_content_open(&id, act, None, false).map(|said| self.info(said)),
+            SetupAction::ContentPreset { id, preset } => self.game_content_preset(&id, &preset).map(|said| self.info(said)),
         };
         if let Err(why) = done {
             self.error(why);

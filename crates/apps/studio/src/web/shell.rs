@@ -972,6 +972,9 @@ impl WebStudio {
             if theme::menu_item(ui, "HUD", None, false, self.editor.screens_off()) {
                 self.editor.show_hud();
             }
+            if theme::MenuEntry::new("Game types").show(ui) {
+                self.editor.show_game_types();
+            }
             if theme::MenuEntry::new("Game type script").show(ui) {
                 self.editor.show_script();
             }

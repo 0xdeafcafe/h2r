@@ -12,6 +12,8 @@ pub mod engine {
     pub use page::Engine;
 }
 pub mod local;
+/// The scripts the game has of its own, by what a start would name them.
+pub mod mode;
 pub mod sun;
 
 /// The marks a game's answers put on the form's rows: none come here.

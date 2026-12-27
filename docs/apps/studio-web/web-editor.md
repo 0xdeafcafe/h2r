@@ -327,7 +327,7 @@ Save patched copy sends the changes to the disc worker, which has the map's byte
 
 A material of the visitor's own is a file, not a part of the map. File > New material and Open material (`.h2shader`) put one in a tab, Ctrl or Cmd S with it in front downloads it under its own name (`App::save_material` in `crates/apps/studio/src/app/browser/materials.rs`), and it stays open while maps come and go. Closing one with unsaved changes warns; closing it again drops them.
 
-The game type script (Tools > Game type script, or File > Open game type script for a `.rules` file) stays open while maps come and go too. Its Save writes `rules/<name>.rules` in Unsorted, which the page keeps, and its **Open** lists the scripts there (`crates/apps/studio/src/app/browser/game_type.rs`). **Export** downloads it.
+**Tools > Game types** lists every game type: the game's own, the examples and those of the packages the page keeps ([game-setup.md](../studio/game-setup.md#in-a-browser)). The game type script (Tools > Game type script, or File > Open game type script for a `.rules` file) stays open while maps come and go too. Its Save writes `rules/<name>.rules` in Unsorted, which the page keeps, and its **Open** lists the scripts there (`crates/apps/studio/src/app/browser/game_type.rs`). **Export** downloads it.
 
 What Firefight or Siege has on a map is a map variant, which names its map by the SHA-256 of the whole file. The page holds a part of the map, so the first Save on a map asks the worker for the sum (`doc.sum`, `scenario-core`'s `carry::sum`), which reads the map through once, and the save goes on when it is here (`crates/apps/studio/src/app/browser/map_setup.rs`). With a worker module the browser kept from an older visit the save says to reload the page (`TWO_VERSIONS` in `web/src/halo2/protocol.ts`). The page keeps the sum while that map is open.
 
@@ -414,7 +414,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign, Save the playlists or Download the font while they are in front, Save into the package, Save patched copy, Export map for the original Xbox, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game type script, Skulls, Campaigns, Playlists, Fonts, Skybox, Changes, Scripts, Cinematics, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign, Save the playlists or Download the font while they are in front, Save into the package, Save patched copy, Export map for the original Xbox, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game types, Game type script, Skulls, Campaigns, Playlists, Fonts, Skybox, Changes, Scripts, Cinematics, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, Settings, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
@@ -482,7 +482,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Films and pictures of a game | a game on the computer takes them, and keeps them in a folder | none |
 | Tags written out as files | Extract fills a folder with files | a picture, a sound and a screen are downloaded from their own pages |
 | A picture or a sound made by a script | a script runs as a process of its own | the Picture and the Sound pages take a file |
-| A character's bones, a camera's track and the list of every game type | their editors are native only (`ui/screens/mod.rs`) | `h2studio`, and **Tools > Game type script** for one game type at a time |
+| A character's bones and a camera's track | their editors are native only (`ui/screens/mod.rs`) | `h2studio` |
 | Word of a job that ends while the tab is hidden | a browser stops drawing a hidden tab | a window in view behind another is told, and [Settings](../studio/notices.md) says of which jobs |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
 | Console | `portable-pty` | none |

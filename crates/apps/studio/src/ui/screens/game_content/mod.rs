@@ -244,8 +244,11 @@ impl GameContent {
         bar::next(ui);
         tool(cx, RowAction::MapSetup, Icon::Settings, "Map setup", "What the open map has for it", Bound::None);
         bar::gap(ui);
-        tool(cx, RowAction::Reveal, Icon::Folder, "Show the file", "Shows its file in its folder", Bound::None);
-        bar::next(ui);
+        #[cfg(feature = "native")]
+        {
+            tool(cx, RowAction::Reveal, Icon::Folder, "Show the file", "Shows its file in its folder", Bound::None);
+            bar::next(ui);
+        }
         if Tool::new("content-refresh", Icon::Refresh, "Read them again", "Looks for game types that were added or changed outside Studio").show(ui) {
             send(cx, SetupAction::ContentRefresh);
         }
@@ -342,5 +345,5 @@ impl Screen for GameContent {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests;

@@ -159,9 +159,9 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture and the Sound pages take a file",
     },
     Gated {
-        name: "A character's bones, a camera's track and the list of every game type",
+        name: "A character's bones and a camera's track",
         why: "their editors are not made for the page yet",
-        instead: "h2studio has them, and Tools > Game type script opens one game type at a time",
+        instead: "h2studio has them",
     },
     Gated {
         name: "Word of a job that ends while the tab is hidden",
@@ -232,7 +232,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler => "What a running game is doing",
         LinkPage::Vr => "VR",
         LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
-        LinkPage::Pose => "A character's bones, a camera's track and the list of every game type",
+        LinkPage::Pose => "A character's bones and a camera's track",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
         LinkPage::Strings => "Words typed over a menu or a HUD of the game",

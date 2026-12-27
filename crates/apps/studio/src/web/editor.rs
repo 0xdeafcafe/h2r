@@ -442,6 +442,11 @@ impl Editor {
         self.app.dispatch(Action::OpenDoc(Doc::Campaigns));
     }
 
+    /// Every game type there is, in front.
+    pub fn show_game_types(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::GameContent));
+    }
+
     /// The playlists, in front.
     pub fn show_playlists(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::Playlists));

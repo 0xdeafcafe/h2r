@@ -298,6 +298,8 @@ impl Editor {
 
     pub fn show_campaigns(&mut self) {}
 
+    pub fn show_game_types(&mut self) {}
+
     pub fn show_playlists(&mut self) {}
 
     pub fn playlists_in_front(&self) -> bool {

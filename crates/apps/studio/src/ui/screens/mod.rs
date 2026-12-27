@@ -24,7 +24,6 @@ pub(in crate::ui) mod fonts;
 /// What it draws is drawn by the game's own code, as the menus are.
 #[cfg(any(feature = "native", feature = "web-screens"))]
 mod hud;
-#[cfg(feature = "native")]
 mod game_content;
 pub(in crate::ui) mod game_type;
 #[cfg(feature = "native")]
@@ -163,6 +162,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(menus::Menus::default()),
         Box::new(fonts::Fonts::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),
         Box::new(setup::Skulls::default()),
