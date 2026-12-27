@@ -14,6 +14,7 @@ use crate::app::graph::Index;
 use crate::app::edit_target::{DraftNotes, EditState};
 use crate::app::tag_doc::TagDoc;
 use crate::app::tag_run::TagsOf;
+use crate::web::shell::Unsaved;
 use crate::web::start::Ask;
 
 /// How many tags the picker offers as opened of late.
@@ -61,10 +62,20 @@ impl App {
         }
     }
 
-    /// Whether a tag, a bitmap's pixels or a mesh has edits that no package
-    /// has.
+    /// Whether a tag, a bitmap's pixels, a mesh or a clip has edits that no
+    /// package has.
     pub(crate) fn tags_unsaved(&self) -> bool {
-        self.tags.has_edits() || self.pictures_edited() || self.meshes_unsaved()
+        self.tags.has_edits() || self.pictures_edited() || self.meshes_unsaved() || !self.clips_unsaved().is_empty()
+    }
+
+    /// What the open map has that is saved nowhere, by kind.
+    pub(crate) fn unsaved(&self) -> Unsaved {
+        Unsaved {
+            placed: self.map_edited(),
+            shapes: self.meshes_unsaved(),
+            clips: !self.clips_unsaved().is_empty(),
+            tags: self.tags.has_edits() || self.pictures_edited(),
+        }
     }
 
     /// Whether the tags differ from the disc's, saved or not.
@@ -79,11 +90,11 @@ impl App {
             || self.pictures_changed()
     }
 
-    /// Save what is changed of the tags into the package saves go to, and
-    /// the meshes as a patch of the map, which the disc's worker makes.
+    /// Save what is changed of the tags and the clips into the package saves
+    /// go to, and the meshes as a patch of the map, which the disc's worker makes.
     pub(crate) fn save_map_tags(&mut self) -> Result<(), String> {
         if !self.tags_unsaved() {
-            self.info("No tag and no mesh is changed");
+            self.info("No tag, clip or mesh is changed");
             return Ok(());
         }
         let package = self.save_package(None)?;
@@ -91,6 +102,7 @@ impl App {
         if self.pictures_edited() {
             left.extend(self.keep_pictures(&package));
         }
+        left.extend(self.save_clips(&package));
         if self.tags.has_edits() {
             let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
             let line = receipt.line_to(&self.package_name(&package));
@@ -194,6 +206,7 @@ impl App {
         self.audition.close_map();
         self.mixes.wait_for_none();
         self.model_view = Default::default();
+        self.anim = Default::default();
         self.close_tabs();
     }
 

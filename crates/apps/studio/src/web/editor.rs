@@ -12,7 +12,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
-use super::shell::{Cut, Tone};
+use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
 use crate::app::material::MaterialAction;
@@ -122,9 +122,9 @@ impl Editor {
         self.app.map_edited()
     }
 
-    /// Whether a mesh has edits no package has.
-    pub fn meshes_edited(&self) -> bool {
-        self.app.meshes_unsaved()
+    /// What the open map has that is saved nowhere.
+    pub fn unsaved(&self) -> Unsaved {
+        self.app.unsaved()
     }
 
     /// Whether a tag, a picture or a mesh has edits no package has.
@@ -344,6 +344,12 @@ impl Editor {
     /// front, or opened.
     pub fn sound_dropped(&mut self, name: &str, bytes: &[u8]) {
         self.app.sound_dropped(name, bytes);
+    }
+
+    /// The file of a clip, asked for or dropped: a new clip of the graph in
+    /// front.
+    pub fn clip_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.clip_came(name, bytes);
     }
 
     /// Save the sound in front. Whether there is one.

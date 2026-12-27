@@ -1,10 +1,7 @@
 //! What the Model screen has in the browser where the native build makes a
-//! model of a file, or clips of another's: each says that it is not here,
-//! and why.
+//! model of a file: it says that it is not here, and why.
 
-use super::{Desk, Facts};
-use crate::ui::kit::feedback;
-use crate::ui::kit::icon::Icon;
+use super::Desk;
 use crate::ui::shell::Cx;
 
 /// Bringing in a model of a file, which `App::mesh_refusal` rests.
@@ -24,19 +21,4 @@ pub(super) mod bring {
     }
 
     pub(in super::super) fn draw(_: &mut Cx<'_, '_>, _: &mut Desk, _: TagId) {}
-}
-
-/// The Bring clips pane.
-pub(super) mod port {
-    use super::{Cx, Facts, Icon, feedback};
-
-    #[derive(Default)]
-    pub(in super::super) struct Ports;
-
-    impl Ports {
-        pub(in super::super) fn draw(&mut self, cx: &mut Cx<'_, '_>, _: &Facts) {
-            let why = "The clips it makes are new tags, which a package's build adds to a level";
-            feedback::empty(cx.ui, "model-port-none", Icon::Download, "Not in the browser", why, None, cx.room);
-        }
-    }
 }

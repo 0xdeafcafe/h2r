@@ -5,8 +5,9 @@
 //! loader reads it from the shown map with its unsaved edits laid over it,
 //! its object stage plans every part (the opaque ones, the lights' and the
 //! sorted ones), and the frame goes through the game's renderer and its post
-//! chain into a picture of its own. It stands at rest, in its own colours,
-//! in the light of the level's sun and sky ([`level_light`]).
+//! chain into a picture of its own. It stands at rest, or as an animation
+//! has its bones ([`Stood::nodes`]), in its own colours, in the light of the
+//! level's sun and sky ([`level_light`]).
 //!
 //! An edit reads the object again, one read at a time. The picture stays as
 //! it was until the new object has all its pipelines, which the read builds:
@@ -14,8 +15,8 @@
 //! loads leaves them next to nothing. The last few objects are kept, so one
 //! that is gone back to is there at once.
 //!
-//! It draws the first object asked for alone, at rest. A model posed, or in
-//! another look, is drawn plainly ([`ObjectPicture::model`]).
+//! It draws the first object asked for alone, in its own look. A model in
+//! another is drawn plainly ([`ObjectPicture::model`]).
 
 use std::sync::{Arc, Mutex};
 
@@ -28,6 +29,7 @@ use native_render::debug_mode::DebugMode;
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::geometry::Camera;
+use scenario_edit::native_view::preview::Matrix;
 use scenario_edit::render::lock;
 
 use super::App;
@@ -60,6 +62,8 @@ struct Whole {
     defaults: Option<frame_scene::Defaults>,
     device: wgpu::Device,
     light: ObjectLight,
+    /// Its pose, a matrix a node; none is at rest.
+    nodes: Option<Vec<Matrix>>,
     /// Where the materials' clock stands.
     seconds: f64,
     /// What came of the last frame: why it drew nothing, whether some of
@@ -76,7 +80,7 @@ impl Whole {
             definition: self.definition,
             placement: frame_scene::NodeMatrix::IDENTITY,
             light: Some(self.light.into()),
-            nodes: None,
+            nodes: self.nodes.clone(),
             colours: self.objects.change_colours(self.definition),
         }
     }
@@ -178,6 +182,7 @@ fn load(
             defaults,
             device,
             light,
+            nodes: None,
             seconds: 0.0,
             error: None,
             warming: false,
@@ -249,7 +254,7 @@ pub(crate) struct ObjectPicture {
     target: Option<Target>,
     id: Option<ExternalTextureId>,
     /// What the picture shows; none before the object's first.
-    shows: Option<(u64, Shot)>,
+    shows: Option<(u64, Shot, Option<Vec<Matrix>>)>,
     /// How long what moves in it takes to come round, in seconds.
     swing: Option<f64>,
 }
@@ -337,7 +342,7 @@ impl ObjectPicture {
     /// The picture, taken again when it is not of `shot`. None before the
     /// object has drawn once, or when the object stage refuses it, which the
     /// next [`Self::follow`] says.
-    pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, _: &[Stood]) -> Option<TextureId> {
+    pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let (Some((rev, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else {
             return None;
         };
@@ -352,12 +357,14 @@ impl ObjectPicture {
         // One in which nothing moves is the same at any time.
         let seconds = self.swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));
         let shot = Shot { seconds: Some(seconds), ..shot };
-        if self.shows != Some((rev, shot)) {
+        let nodes = stood.first().and_then(|one| one.nodes.as_ref());
+        if !self.shows.as_ref().is_some_and(|(of, taken, posed)| (*of, *taken) == (rev, shot) && posed.as_ref() == nodes) {
             let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
             {
                 let mut whole = lock(whole);
                 whole.light = if shot.flat { by_its_colours() } else { level_light(app) };
                 whole.seconds = seconds;
+                whole.nodes = nodes.cloned();
             }
             let options = RenderOptions::default();
             let renderer = self.renderer.get_or_insert_with(|| {
@@ -394,7 +401,7 @@ impl ObjectPicture {
                 crate::perf::keep_drawing("object pipelines");
             } else {
                 self.keep(gpu, view, &Background::colour(clear), [w, h]);
-                self.shows = Some((rev, shot));
+                self.shows = Some((rev, shot, nodes.cloned()));
             }
         }
         self.id

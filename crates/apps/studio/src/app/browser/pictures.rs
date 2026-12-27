@@ -236,6 +236,15 @@ impl App {
         }
     }
 
+    /// The file of a clip came: it is a new clip of the graph in front.
+    pub(crate) fn clip_came(&mut self, name: &str, bytes: &[u8]) {
+        match self.picked_file(name, bytes) {
+            Ok(path) if self.clip_file_drop(&path) => {}
+            Ok(_) => self.error(format!("{name}: open an animation first, and drop it there")),
+            Err(why) => self.error(why),
+        }
+    }
+
     /// Gives the visitor `png` as the file `name`.
     pub(crate) fn download_picture(&mut self, name: &str, png: Vec<u8>) {
         let name = format!("{name}.png");

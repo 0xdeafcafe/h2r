@@ -212,13 +212,6 @@ impl Chain {
             .collect()
     }
 
-    /// Whether the model's own graph inherits (the package builder writes
-    /// no clip into such a graph).
-    pub fn inherits(&self) -> bool {
-        let own = &self.graphs[0].graph;
-        own.parent.id != TagId::NULL || !own.inheritance.is_empty()
-    }
-
     /// The entry named `name`.
     pub fn find(&self, name: &str) -> Option<usize> {
         self.animations.iter().position(|a| a.name == name)

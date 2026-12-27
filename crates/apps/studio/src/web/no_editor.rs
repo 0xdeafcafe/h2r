@@ -13,7 +13,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
-use super::shell::{Cut, Tone};
+use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 
 /// The GPU, which nothing here uses.
@@ -87,8 +87,8 @@ impl Editor {
         self.level.as_ref().is_some_and(Session::is_dirty)
     }
 
-    pub fn meshes_edited(&self) -> bool {
-        false
+    pub fn unsaved(&self) -> Unsaved {
+        Unsaved { placed: self.level_edited(), ..Unsaved::default() }
     }
 
     pub fn tags_edited(&self) -> bool {
@@ -209,6 +209,8 @@ impl Editor {
     pub fn sound_came(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn sound_dropped(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn clip_came(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn save_sound(&mut self) -> bool {
         false

@@ -53,7 +53,7 @@ pub use shell::{DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio};
 mod tests {
     use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
     use super::shell::{
-        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, WebStudio, cut_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
+        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, Unsaved, WebStudio, cut_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
     };
     use super::start::Lay;
     use map::build::{Block, TagPayload, TagSet};
@@ -319,16 +319,16 @@ mod tests {
 
     #[test]
     fn a_map_left_with_edits_says_which_are_lost_and_which_are_offered_again() {
-        let said = |level, tags| left_behind("zanzibar.map", "/maps/lockout.map", level, tags, false);
-        assert_eq!(said(false, false), None);
-        assert!(said(true, false).unwrap().contains("is lost"));
-        let tags = said(false, true).unwrap();
+        let said = |unsaved| left_behind("zanzibar.map", "/maps/lockout.map", unsaved);
+        assert_eq!(said(Unsaved::default()), None);
+        let placed = said(Unsaved { placed: true, ..Unsaved::default() }).unwrap();
+        assert!(placed.contains("lost: what you placed") && !placed.contains("offered"), "{placed}");
+        let tags = said(Unsaved { tags: true, ..Unsaved::default() }).unwrap();
         assert!(tags.contains("offered when it opens again") && !tags.contains("lost"), "{tags}");
-        let both = said(true, true).unwrap();
-        assert!(both.contains("offered when it opens again") && both.contains("is lost"), "{both}");
-        // A mesh is no part of a draft: its edits go with the page.
-        let shapes = left_behind("zanzibar.map", "/maps/lockout.map", false, true, true).unwrap();
-        assert!(shapes.contains("Shapes you changed") && shapes.contains("are lost"), "{shapes}");
+        // A mesh and a clip are no part of a draft: their edits go with the page.
+        let all = said(Unsaved { placed: true, shapes: true, clips: true, tags: true }).unwrap();
+        assert!(all.contains("lost: what you placed, the shapes you changed, the clips you changed"), "{all}");
+        assert!(all.contains("offered when it opens again"), "{all}");
     }
 
     #[test]

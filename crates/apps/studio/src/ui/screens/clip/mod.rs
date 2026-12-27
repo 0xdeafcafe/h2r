@@ -132,11 +132,18 @@ fn advance(app: &mut App, dt: f32, frames: usize) {
 }
 
 /// Ask for a file and bring its clip in.
+#[cfg(feature = "native")]
 fn bring(app: &mut App) {
     let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Bring in a clip").add_filter("Animation", &["glb", "gltf", "GLB", "GLTF"]);
     if let Some(file) = dialog.pick_file() {
         act(app, &Act::Bring { file });
     }
+}
+
+/// Ask the page for a file, whose clip comes in once it is picked.
+#[cfg(not(feature = "native"))]
+fn bring(app: &mut App) {
+    app.start.ask(crate::web::start::Ask::Clip);
 }
 
 /// Whether the keyboard is the Clip's: it is in front, and none of the panes

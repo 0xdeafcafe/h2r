@@ -63,8 +63,8 @@ describe("askedFiles", () => {
 });
 
 describe("droppedOwn", () => {
-  test("sounds and packages are handed to Studio when nothing else was dropped", () => {
-    const own = [{ name: "a.wav" }, { name: "B.FLAC" }, { name: "mine.h2pkg" }];
+  test("sounds, clips and packages are handed to Studio when nothing else was dropped", () => {
+    const own = [{ name: "a.wav" }, { name: "B.FLAC" }, { name: "wave.glb" }, { name: "mine.h2pkg" }];
     expect(droppedOwn(own)).toEqual(own);
     expect(droppedOwn([...own, { name: "a.map" }])).toEqual([]);
     expect(droppedOwn([])).toEqual([]);

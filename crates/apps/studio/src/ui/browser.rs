@@ -26,6 +26,8 @@ pub(crate) mod interact;
 pub mod library;
 pub mod map_list;
 mod package_dialogs;
+#[path = "browser/pose.rs"]
+mod pose;
 /// How a level's rows are named, found and picked.
 pub mod outliner {
     mod rows;
@@ -69,6 +71,8 @@ pub(crate) struct Studio {
     chrome: shell::chrome::Chrome,
     /// The tags' form and its panes.
     pub(crate) tags: tags::TagsUi,
+    /// The character of the Clip page.
+    pub(crate) pose: pose::PoseUi,
     /// The names of the level, and what uses each.
     string_ids: string_ids::StringIds,
     /// The page has pickers of its own, so a button that opens one is live.
@@ -89,6 +93,7 @@ impl Studio {
             shell: shell::Shell::new(),
             chrome: Default::default(),
             tags: Default::default(),
+            pose: Default::default(),
             string_ids: Default::default(),
             dialogs: true,
             card: Default::default(),
@@ -187,6 +192,7 @@ impl Studio {
             // And the Package screen its own.
             Page::Doc(Doc::Package) => Context::Package,
             _ if screens::picture::has_keys(app) => Context::Picture,
+            _ if screens::clip::has_keys(app) => Context::Clip,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,

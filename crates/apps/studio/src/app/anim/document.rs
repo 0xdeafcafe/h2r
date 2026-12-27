@@ -13,6 +13,10 @@ pub(super) mod transfer;
 pub(super) mod rig;
 #[path = "clip.rs"]
 pub(super) mod clip;
+#[cfg(not(feature = "native"))]
+#[path = "kept.rs"]
+pub(super) mod kept;
+#[cfg(feature = "native")]
 #[path = "mouth.rs"]
 pub(super) mod mouth;
 
@@ -565,6 +569,7 @@ impl App {
         if let Some(doc) = self.anim_opened(id, index) {
             return Ok(self.anim_doc(doc)?.sample(frame));
         }
+        self.clips_here([index])?;
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
