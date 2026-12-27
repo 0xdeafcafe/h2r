@@ -8,6 +8,7 @@ What links a binary: the composition root, the desktop shell, the `h2` command l
 | [`app-icon`](app-icon/) | The dock icon for the unbundled Mac windows. |
 | [`boot`](boot/) | The composition root: runs a built module with the kernel, the hooks and every feature attached. |
 | [`cli`](cli/) | The `h2` binary and all its commands. |
+| [`device-play`](device-play/) | Playing on a person's own iPhone, iPad, Apple TV, Quest or Xbox, and following the game there. |
 | [`h2host`](h2host/) | The Rust half of the tvOS and iOS apps. |
 | [`level-view`](level-view/) | One level drawn by the renderer in a process of its own, with no game: Studio's World before the game is up. |
 | [`live-mirror`](live-mirror/) | The editor's live object and player stream from a paired game: sample store and interpolation. |
