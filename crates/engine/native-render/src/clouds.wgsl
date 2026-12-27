@@ -198,13 +198,18 @@ const SHAPE_CURL: f32 = 0.1;
 // Beyond DETAIL_REACH of the march's reach the detail is its mean (no
 // fetch); it fades to that over the last quarter.
 const DETAIL_REACH: f32 = 0.8;
-// The sky's light at a point is shaded by the cloud AMBIENT_PROBE world
-// units above it, by `e^(-AMBIENT_OCC c)`; a cloud's own base takes
+// The sky's light at a point is shaded by the cloud above it: it falls as
+// `e^(-SKY_ATTEN d)` of the optical depth `d` up to the cloud's top (it
+// comes from the whole sky and scatters on, so far slower than the sun's),
+// to SKY_FLOOR of itself, which finds its way in from the sides. The cloud
+// AMBIENT_PROBE of the way to the top stands for the way up. A cloud's own
+// base takes
 // OWN_BASE of the sky's light, rising to all of it at its top; the light
 // bounced up from the ground and the lake is BOUNCE of the sky cube's
 // horizon ring at the layer's base, none at its top.
-const AMBIENT_PROBE: f32 = 150.0;
-const AMBIENT_OCC: f32 = 0.8;
+const AMBIENT_PROBE: f32 = 0.4;
+const SKY_ATTEN: f32 = 0.22;
+const SKY_FLOOR: f32 = 0.18;
 const OWN_BASE: f32 = 0.6;
 // The sky's light on a cloud is LOCAL_SKY of the sky cube's own light
 // about the cloud (the cube at LOCAL_LEVEL, 2 texels a face, along the ray
@@ -332,6 +337,11 @@ fn powder_dim(c: f32, d: f32, cos_sun: f32, amount: f32) -> f32 {
 // (`hn`, the height in its own cloud: OWN_BASE at its base).
 fn ambient_share(hl: f32, hn: f32, bottom: f32) -> f32 {
     return mix(bottom, 1.0, clamp(hl, 0.0, 1.0)) * mix(OWN_BASE, 1.0, clamp(hn, 0.0, 1.0));
+}
+
+// The share of the sky's light left under optical depth `d` of cloud.
+fn sky_occlusion(d: f32) -> f32 {
+    return mix(SKY_FLOOR, 1.0, exp(-SKY_ATTEN * d));
 }
 
 // The light bounced up from the ground, the lake and the lower sky at
@@ -1119,9 +1129,12 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             // The sky's light, darker low in the layer, in a cloud's base
             // and under the cloud above; and the ground's bounce from below.
             let hl = height_of(w.z);
-            let above = cloud_in(w + vec3f(0.0, 0.0, AMBIENT_PROBE), wc, large, SHAPE, 4.0 * foot, 0.0).x;
+            // The way up to this cloud's top, and how full it is.
+            let rise = (hl / max(c.y, 1e-3) - hl) * (cp.layer.y - cp.layer.x);
+            let above = cloud_in(w + vec3f(0.0, 0.0, AMBIENT_PROBE * rise), wc, large, SHADE, max(foot, 0.25 * rise), 0.0).x;
+            let roof = 0.5 * (c.x + above) * rise * cp.layer.w;
             let lift = bounce(hl, cp.light2.z);
-            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * exp(-AMBIENT_OCC * min(above, 1.0)) + ground * lift;
+            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * sky_occlusion(roof) + ground * lift;
             let s = sun_light * sun + ambient;
             let open_light = open_sun + open_sky + ground_luma * lift;
             // Never below the floor: a wisp stays see-through.

@@ -461,12 +461,15 @@ pub mod light {
     /// The share of the march's reach past which the detail is its mean
     /// (`DETAIL_REACH`).
     pub const DETAIL_REACH: f32 = 0.8;
-    /// The cloud above that shades the sky's light: how far above, world
-    /// units, and how strongly (`AMBIENT_PROBE`, `AMBIENT_OCC`); the sky's
-    /// share at a cloud's own base (`OWN_BASE`). The ground's bounce at the
+    /// The cloud above that shades the sky's light: how far up the way to
+    /// the cloud's top it is read (`AMBIENT_PROBE`), how fast the light
+    /// falls with the optical depth of that way and the share that is
+    /// always left (`SKY_ATTEN`, `SKY_FLOOR`); the sky's share at a cloud's
+    /// own base (`OWN_BASE`). The ground's bounce at the
     /// layer's base is the item's `bounce`.
-    pub const AMBIENT_PROBE: f32 = 150.0;
-    pub const AMBIENT_OCC: f32 = 0.8;
+    pub const AMBIENT_PROBE: f32 = 0.4;
+    pub const SKY_ATTEN: f32 = 0.22;
+    pub const SKY_FLOOR: f32 = 0.18;
     pub const OWN_BASE: f32 = 0.6;
     /// The sky's own light about a cloud (`sky_light_at`, `ground_light_at`
     /// in `clouds.wgsl`): `LOCAL_SKY` of the light from above is the sky
@@ -728,10 +731,10 @@ pub mod light {
         amount * (1.0 - hl.clamp(0.0, 1.0))
     }
 
-    /// The sky's light under the cloud `above` (`AMBIENT_PROBE` above the
-    /// point): `e^(-AMBIENT_OCC above)`.
-    pub fn sky_occlusion(above: f32) -> f32 {
-        (-AMBIENT_OCC * above).exp()
+    /// The share of the sky's light left under optical depth `d` of cloud:
+    /// `e^(-SKY_ATTEN d)`, falling to `SKY_FLOOR`.
+    pub fn sky_occlusion(d: f32) -> f32 {
+        mix(SKY_FLOOR, 1.0, (-SKY_ATTEN * d).exp())
     }
 
     /// Light to the stored colour: `1 - e^(-EXPOSURE x)`.
@@ -2656,7 +2659,8 @@ mod tests {
             ("SHAPE_CURL", SHAPE_CURL),
             ("DETAIL_REACH", DETAIL_REACH),
             ("AMBIENT_PROBE", AMBIENT_PROBE),
-            ("AMBIENT_OCC", AMBIENT_OCC),
+            ("SKY_ATTEN", SKY_ATTEN),
+            ("SKY_FLOOR", SKY_FLOOR),
             ("OWN_BASE", OWN_BASE),
             ("LOCAL_LEVEL", LOCAL_LEVEL),
             ("LOCAL_SKY", LOCAL_SKY),
@@ -2951,7 +2955,7 @@ mod tests {
         assert_eq!(large_scale([1.0; 4]), LARGE_HIGH);
         assert!(large_scale([0.6; 4]) < large_scale([0.8; 4]));
         assert_eq!(sky_occlusion(0.0), 1.0);
-        assert!(sky_occlusion(1.0) < 0.5 && sky_occlusion(0.5) > sky_occlusion(1.0));
+        assert!(sky_occlusion(8.0) < 0.5 && sky_occlusion(4.0) > sky_occlusion(8.0));
         assert_eq!((bounce(0.0, 0.35), bounce(1.0, 0.35)), (0.35, 0.0));
         assert!(bounce(0.2, 0.35) > bounce(0.8, 0.35));
     }
@@ -3054,7 +3058,12 @@ mod tests {
         let belly = ambient_share(0.0, 0.0, delta.ambient_bottom);
         assert!((0.25..=0.5).contains(&belly), "{belly}");
         assert!(bounce(0.0, delta.bounce) > 0.2 && bounce(1.0, delta.bounce) == 0.0);
-        assert!(sky_occlusion(1.0) > 0.4, "{}", sky_occlusion(1.0));
+        // Under the whole of its fullest column a veil keeps most of the
+        // sky's light; under a towering cloud most of it is gone, never all.
+        let veil = density_of(&delta) * delta.thickness * FULL_COLUMN;
+        assert!(sky_occlusion(veil) > 0.75, "{veil}: {}", sky_occlusion(veil));
+        assert!(sky_occlusion(20.0) < 0.25 && sky_occlusion(1e3) >= SKY_FLOOR);
+        assert_eq!(sky_occlusion(0.0), 1.0);
         let top = ambient_share(1.0, 1.0, delta.ambient_bottom);
         assert!(top > 2.0 * belly && top < 4.0 * belly, "{top} {belly}");
     }
