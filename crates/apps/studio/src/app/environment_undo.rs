@@ -15,6 +15,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use ::content::fog_doc::LevelFog;
 use map::TagId;
 use sky_light::world::SkyWorld;
 use timeline::host_clock::Instant;
@@ -64,6 +65,8 @@ pub struct ManyBefore {
     serial: u64,
     sky: Option<env::level_sky::Before>,
     water: Option<env::level_water::Before>,
+    /// The mist of a map made here ([`crate::app::level_fog`]).
+    fog: Option<LevelFog>,
     tags: Vec<TagBytes>,
 }
 
@@ -72,6 +75,7 @@ impl ManyBefore {
     fn join(&mut self, later: ManyBefore) {
         self.sky = self.sky.take().or(later.sky);
         self.water = self.water.take().or(later.water);
+        self.fog = self.fog.take().or(later.fog);
         for write in later.tags {
             let same = |b: &TagBytes| (b.0, b.1, b.2.len()) == (write.0, write.1, write.2.len());
             if !self.tags.iter().any(same) {
@@ -102,6 +106,7 @@ impl Step {
             Step::Clouds => "the clouds".into(),
             Step::LevelSky(_) => "the level's sky".into(),
             Step::LevelWater(_) => "the level's water".into(),
+            Step::LevelColours(many) if many.fog.is_some() => "the level's fog".into(),
             Step::LevelColours(_) => "the level's colours".into(),
         }
     }
@@ -321,9 +326,32 @@ impl App {
         if !tags_were.is_empty() {
             self.push_tag_patches();
         }
-        let before = ManyBefore { run, serial: 0, sky: sky_was, water: water_was, tags: tags_were };
+        let before = ManyBefore { run, serial: 0, sky: sky_was, water: water_was, fog: None, tags: tags_were };
         if before.sky.is_some() || before.water.is_some() || !before.tags.is_empty() {
             let clock = self.tags.step_clock();
+            self.pairing.environment.history.note_many(before, &clock, Instant::now());
+        }
+        Ok(())
+    }
+
+    /// Changes the air of a map made here, which is its sky's, and its mist as
+    /// one step of Undo. Both are done, or neither.
+    pub(super) fn level_fog_change(&mut self, sky: &[sky_edit::Op], fog: LevelFog) -> Result<(), String> {
+        let sky_was = env::level_sky::unlisted(self, sky)?;
+        let fog_was = match self.session.swap_fog(fog) {
+            Ok(was) => Some(was).filter(|was| self.session.fog() != Some(was)),
+            Err(why) => {
+                if let Some(was) = sky_was {
+                    was.put_back(self)?;
+                }
+                return Err(why.to_string());
+            }
+        };
+        if sky_was.is_some() || fog_was.is_some() {
+            let clock = self.tags.step_clock();
+            // No other change has this number, so none joins it.
+            let run = clock.load(Ordering::Relaxed);
+            let before = ManyBefore { run, serial: 0, sky: sky_was, water: None, fog: fog_was, tags: Vec::new() };
             self.pairing.environment.history.note_many(before, &clock, Instant::now());
         }
         Ok(())
@@ -420,17 +448,19 @@ impl App {
             }
             Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
             Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),
-            Step::LevelColours(ManyBefore { run, serial, sky, water, tags }) => {
-                // The one part that can be refused goes first.
+            Step::LevelColours(ManyBefore { run, serial, sky, water, fog, tags }) => {
+                // The parts that can be refused go first. No step has both.
                 let tags = self.tags.write_unlisted(COLOURS, tags)?;
                 if !tags.is_empty() {
                     self.push_tag_patches();
                 }
+                let fog = fog.map(|before| self.session.swap_fog(before)).transpose().map_err(|e| e.to_string())?;
                 Step::LevelColours(ManyBefore {
                     run,
                     serial,
                     sky: sky.map(|before| before.put_back(self)).transpose()?,
                     water: water.map(|before| before.put_back(self)),
+                    fog,
                     tags,
                 })
             }

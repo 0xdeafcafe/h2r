@@ -24,6 +24,8 @@ mod geometry;
 #[cfg(feature = "native")]
 mod ground;
 mod hand;
+#[cfg(feature = "native")]
+mod keyed;
 pub(super) mod land;
 #[cfg(feature = "native")]
 mod lay;

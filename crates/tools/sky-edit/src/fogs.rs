@@ -146,26 +146,62 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
     })
 }
 
-/// A preset's mist over a whole level, as it is at the hour there is most of
-/// it: a level's mist is the same all day.
-pub fn plane(name: &str, on: &Ground) -> Result<(Plane, Moves)> {
-    let (_, mist) = made(name, on).ok_or_else(|| unknown(name))?;
-    let hour = mist.amount.curve().map_or(12.0, |c| {
-        let most = c.keys().iter().max_by(|a, b| a.value.total_cmp(&b.value));
-        most.map_or(12.0, |k| k.at as f32)
-    });
-    let height = day::at(&mist.up, hour);
-    let Moves { torn, size, speed, .. } = mist.moves;
-    let plane = Plane {
-        height,
-        colour: day::at(&mist.colour, hour),
-        thickest: 0.95 * day::at(&mist.amount, hour).clamp(0.0, 1.0),
-        sight: day::at(&mist.sight, hour),
-        // It is whole some way under the lowest ground.
-        deep: (mist.soft * (height - on.low + 2.0)).max(0.2),
+/// A preset's mist over a whole level, all day long.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Daily {
+    pub height: Number,
+    /// In linear light.
+    pub colour: Colour,
+    pub sight: Number,
+    /// 0 is none of it, 1 all of it. Less of it is mist one sees further in.
+    pub amount: Number,
+    pub thickest: f32,
+    pub deep: f32,
+    pub sheets: Option<Sheets>,
+    pub moves: Moves,
+}
+
+impl Daily {
+    /// The hour there is most of it.
+    fn fullest(&self) -> f32 {
+        self.amount.curve().map_or(12.0, |c| {
+            let most = c.keys().iter().max_by(|a, b| a.value.total_cmp(&b.value));
+            most.map_or(12.0, |k| k.at as f32)
+        })
+    }
+}
+
+/// A preset's mist, laid on a ground.
+pub fn mist(name: &str, on: &Ground) -> Result<Daily> {
+    let (_, lies) = made(name, on).ok_or_else(|| unknown(name))?;
+    let Moves { torn, size, speed, .. } = lies.moves;
+    let mut mist = Daily {
+        height: lies.up,
+        colour: lies.colour,
+        sight: lies.sight,
+        amount: lies.amount,
+        thickest: 0.95,
+        deep: 0.0,
         sheets: (torn >= 0.5).then_some(Sheets { amount: 0.6 * torn, far: 2.0 * size, speed }),
+        moves: lies.moves,
     };
-    Ok((plane, mist.moves))
+    // It is whole some way under the lowest ground.
+    mist.deep = (lies.soft * (day::at(&mist.height, mist.fullest()) - on.low + 2.0)).max(0.2);
+    Ok(mist)
+}
+
+/// A preset's mist as it is at the hour there is most of it.
+pub fn plane(name: &str, on: &Ground) -> Result<Plane> {
+    let mist = mist(name, on)?;
+    let hour = mist.fullest();
+    Ok(Plane {
+        height: day::at(&mist.height, hour),
+        colour: day::at(&mist.colour, hour),
+        thickest: mist.thickest,
+        sight: day::at(&mist.sight, hour),
+        deep: mist.deep,
+        sheets: mist.sheets,
+    })
 }
 
 /// A preset's air.
@@ -207,7 +243,7 @@ pub fn picture(name: &str, hour: f32, width: usize, height: usize) -> Result<Vec
     for op in give(&sky, name)? {
         sky.apply(&op)?;
     }
-    shown(&sky, &plane(name, &VALLEY)?.0, hour, width, height)
+    shown(&sky, &plane(name, &VALLEY)?, hour, width, height)
 }
 
 /// The valley under a sky's own fog and a level mist.

@@ -10,8 +10,10 @@ use content::fog_doc::{DriftSheets, LevelMist};
 use sky_edit::{Fog as SkyFog, Op, Ramp, Ramps, Sky, Tint};
 
 use super::hand::Hand;
+use super::keyed::Hour;
+use super::land;
 use super::sky::Dials;
-use super::{land, swatch};
+use crate::app::environment as env;
 use crate::app::level_fog::{self, Air, NO_SKY, Whose};
 use crate::app::world_tool::WorldTool;
 use crate::app::{App, pools, tag_api};
@@ -147,9 +149,6 @@ impl Fog {
                 let done = cx.app.fog_preset(name);
                 self.told(done);
             }
-            if cx.app.fog_in_sky() {
-                land::say(ui, Level::Info, "A map made here takes the air of one, and not its mist");
-            }
         }
         let air = cx.app.level_air();
         let note = match air.whose {
@@ -160,7 +159,7 @@ impl Fog {
         if self.band(ui, Part::Air, "fog-air", "The air", note) {
             self.air(cx, &air, refusal.as_deref());
         }
-        let note = cx.app.level_mist().map_or_else(|| "none".to_owned(), |m| format!("{:.2} high", m.height));
+        let note = cx.app.mist_now().map_or_else(|| "none".to_owned(), |m| format!("{:.2} high", m.height));
         if self.band(ui, Part::Mist, "fog-mist", "Mist on the ground", &note) {
             self.mist(cx);
         }
@@ -336,7 +335,8 @@ impl Fog {
         let volumes = level_fog::no_volumes(cx.app.pairing.engine.lighting_shown());
         let mut now = was.clone();
         let usual = cx.app.usual_mist();
-        lies(ui, &usual, &mut now, volumes.is_some());
+        let hour = Hour { at: cx.app.mist_hour(), runs: cx.app.pairing.environment.playing(), keys: volumes.is_none() };
+        lies(ui, &usual, &mut now, hour);
         match volumes {
             // The game's own fog planes, which have sheets.
             Some(_) => sheets(ui, &cx.app.drifting_fogs(), &mut now),
@@ -352,11 +352,18 @@ impl Fog {
             let done = cx.app.set_level_mist(None);
             self.told(done);
         }
+        if cx.app.mist_waits_for_build() {
+            land::say(ui, Level::Info, "Studio's picture shows it. Build the map to see it in the game");
+        }
         if let Some(why) = volumes {
+            if was.is_keyed() {
+                land::say(ui, Level::Info, &format!("It is the same all day in the game, as it is at {}", env::clock(hour.at)));
+            }
             land::say(ui, Level::Info, &format!("Mist in one place, a glow, and patches that drift are not here: {}", lower(why)));
         }
     }
 }
+
 
 fn lower(words: &str) -> String {
     let mut out = words.to_owned();
@@ -367,18 +374,20 @@ fn lower(words: &str) -> String {
 }
 
 /// What both the game's plane and a volume take of a mist.
-fn lies(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist, plane: bool) {
+fn lies(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist, hour: Hour) {
     let tip = Tip::new("Lies up to", "Everything lower than this is in it. It is the arrow in the picture");
-    land::number(ui, "fog-height", tip, usual.height, &mut mist.height, |n| n.step(0.05, 2).unit("units"));
-    let mut colour = content::fog_doc::linear(mist.colour);
-    if swatch::colour(ui, "fog-colour", Tip::new("Colour", "What it is seen in. The game has none brighter than white"), &mut colour, 1.0) {
-        mist.colour = level_fog::shown(colour);
-    }
+    hour.number(ui, "fog-height", tip, &mut mist.height, |n| n.step(0.05, 2).unit("units"));
+    hour.colour(ui, "fog-colour", Tip::new("Colour", "What it is seen in. The game has none brighter than white"), &mut mist.colour);
     let tip = Tip::new("One sees", "How far off a thing is gone, for one who stands in it");
-    number(ui, "fog-in-sight", tip, usual.sight, &mut mist.sight, [0.5, 200.0], 0.05, "units");
+    hour.number(ui, "fog-in-sight", tip, &mut mist.sight, |n| n.ends([0.5, 200.0]).step(0.05, 2).unit("units"));
+    if hour.keys {
+        let tip = Tip::new("How much", "0 is none of it, 1 all of it. Keys make it come and go over the day");
+        hour.number(ui, "fog-amount", tip, &mut mist.amount, |n| n.ends([0.0, 1.0]).step(0.005, 2));
+    }
     let tip = Tip::new("Thins over", "It is whole this far under its height, and thins out from there up. More is a softer top");
     number(ui, "fog-deep", tip, usual.deep, &mut mist.deep, [0.05, 40.0], 0.02, "units");
-    if plane {
+    if !hour.keys {
+        // A volume hides by how much of it one looks through alone.
         let tip = Tip::new("Hides", "How much of a thing it hides at the most");
         number(ui, "fog-thickest", tip, usual.thickest, &mut mist.thickest, [0.0, 1.0], 0.005, "");
     }
@@ -410,7 +419,10 @@ fn body(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist) {
     let (was, body) = (&usual.body, &mut mist.body);
     let tip = Tip::new("Glow", "The light it gives by itself, over the light that falls on it");
     number(ui, "fog-glow", tip, was.glow, &mut body.glow, [0.0, 4.0], 0.01, "");
-    land::tick(ui, "fog-shafts", "Shafts", "Light shows in it", "Light and shadow fall through it as shafts", &mut body.shafts);
+    let tip = Tip::new("Takes the light", "How much of the light that falls on it it gives back. 1 is as mist does");
+    number(ui, "fog-takes-light", tip, was.takes, &mut body.takes, [0.0, 4.0], 0.01, "");
+    let tip = Tip::new("Towards the light", "0 is as bright from every side, and more is brighter where one looks towards the sun or the moon");
+    number(ui, "fog-towards-light", tip, was.towards, &mut body.towards, [0.0, 0.9], 0.005, "");
     let tip = Tip::new("Torn", "0 is even, 1 patches with clear air between them");
     number(ui, "fog-torn", tip, was.patches.torn, &mut body.patches.torn, [0.0, 1.0], 0.005, "");
     if body.patches.torn > 0.0 {
@@ -479,12 +491,12 @@ impl Hand for Fog {
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
-        let mist = app.level_mist().map(|m| format!(", mist up to {:.2}", m.height)).unwrap_or_default();
+        let mist = app.mist_now().map(|m| format!(", mist up to {:.2}", m.height)).unwrap_or_default();
         Some(("The air".to_owned(), format!("{}{mist}", sight_words(app))))
     }
 
     fn status(&self, app: &App) -> Status {
-        let hint = match (app.level_sight().is_some(), app.level_mist().is_some()) {
+        let hint = match (app.level_sight().is_some(), app.mist_now().is_some()) {
             (true, true) => "Drag the ring to set how far one sees, and the arrow for how high the mist lies.",
             (true, false) => "Drag the ring to set how far one sees.",
             (false, true) => "Drag the arrow for how high the mist lies.",

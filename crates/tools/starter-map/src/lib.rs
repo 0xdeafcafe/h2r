@@ -18,6 +18,8 @@
 //!    structure, under whatever else stands there ([`ground`]).
 //!    A map with a sky document of its own ([`sky`]) has it on the dome, and
 //!    its light in place of the bay's.
+//!    A map with a fog document of its own ([`fog`]) has its mist laid over
+//!    all of it, as it is at the hour its sky is built at.
 //!    A campaign map first empties the base's AI, script and object-name
 //!    blocks the template lists, and gets one squad, one zone of firing
 //!    positions and an order ([`ai`]).
@@ -48,6 +50,7 @@ tag_defs_data::install_for_tests!();
 pub mod ai;
 pub mod build;
 pub mod coverage;
+pub mod fog;
 pub mod ground;
 pub mod incursion;
 pub mod navigation;
@@ -68,7 +71,7 @@ pub use placed::load_placed;
 pub use template::{FlagKind, Kind, Mode, Template, Volume};
 
 /// The starter map's build version: part of every build key.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 
 /// Test-only features `h2 play --level incursion --incursion-force` can turn on.
 pub const INCURSION_FORCES: [&str; 7] = ["pelican", "warthog", "marine", "island", "causeway", "carrier", "delta"];
@@ -97,6 +100,9 @@ pub enum Error {
     /// The map's ground, or the levels its materials are from.
     #[error("new map ground: {0}")]
     Ground(String),
+    /// The map's own mist.
+    #[error("new map fog: {0}")]
+    Fog(String),
     /// The block-out pieces did not install.
     #[error("new map pieces: {0}")]
     Pieces(String),

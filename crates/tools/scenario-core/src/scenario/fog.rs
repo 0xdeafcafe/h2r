@@ -27,8 +27,8 @@ impl Scenario {
 
     /// Make the level's own fog `next`, and return what it was, for an undo.
     /// Refused, with [`LevelFog::problem`]'s sentence, for one no build
-    /// writes.
-    pub(crate) fn set_fog(&mut self, next: LevelFog) -> Result<LevelFog> {
+    /// writes. A change with an undo of its own is [`crate::edit::Op::Fog`].
+    pub fn set_fog(&mut self, next: LevelFog) -> Result<LevelFog> {
         if let Some(why) = next.problem() {
             return Err(Error::Declined(why));
         }
@@ -83,10 +83,12 @@ mod tests {
 
     fn mist(height: f32) -> LevelFog {
         let mist = LevelMist {
-            height,
-            colour: [0.4, 0.6, 0.2],
+            hidden: false,
+            height: height.into(),
+            colour: [0.4, 0.6, 0.2].into(),
             thickest: 0.75,
-            sight: 9.0,
+            sight: 9.0.into(),
+            amount: 1.0.into(),
             deep: 2.5,
             sheets: None,
             body: Default::default(),

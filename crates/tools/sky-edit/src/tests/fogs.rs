@@ -244,9 +244,12 @@ fn every_preset_gives_air_and_mist_and_leaves_the_sky() {
         veils(&sky, 6.5).check().expect(name);
         undo.iter().rev().for_each(|op| drop(sky.apply(op).expect("undo")));
         assert_eq!(sky, was, "{name}");
-        let (plane, _) = fogs::plane(name, &ground).expect(name);
+        let plane = fogs::plane(name, &ground).expect(name);
         plane.check().expect(name);
         assert!(plane.height > ground.low && plane.thickest > 0.5, "{name} is there at its best hour");
+        let day = fogs::mist(name, &ground).expect(name);
+        assert_eq!((day.thickest, day.deep, day.sheets), (plane.thickest, plane.deep, plane.sheets), "{name}");
+        assert_eq!(day.amount.is_keyed(), ["dawn mist", "marsh", "dust"].contains(&name), "{name}");
     }
     assert!(fogs::give(&Sky::default(), "soup").is_err());
 }

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use key_curves::Keyed;
 use serde::{Deserialize, Serialize};
 
-use super::{Held, colour};
+use super::keys::{Held, at, colours, each, out_of_range, round, round_keyed};
+use super::level::FAR;
 
 /// The most of them a level has.
 pub const MAX_PLACES: usize = 32;
@@ -212,6 +213,12 @@ pub struct Body {
     /// The light it gives by itself, in its own colour: 0 is none, and at 1
     /// mist one cannot see through is as bright as its colour on a screen.
     pub glow: f32,
+    /// How much of the light that falls on it comes back, as a multiple of
+    /// its colour.
+    pub takes: f32,
+    /// How much brighter it is towards the light than away from it: 0 is the
+    /// same all round.
+    pub towards: f32,
     /// Light and shadow show as shafts in it.
     pub shafts: bool,
     pub patches: Patches,
@@ -222,6 +229,8 @@ impl Default for Body {
     fn default() -> Self {
         Self {
             glow: 0.0,
+            takes: 1.0,
+            towards: 0.5,
             shafts: true,
             patches: Patches {
                 torn: 0.35,
@@ -240,6 +249,8 @@ impl Body {
     pub(super) fn held(&self) -> Vec<Held> {
         vec![
             ("glow", self.glow, 0.0, 64.0),
+            ("light it takes", self.takes, 0.0, 16.0),
+            ("light towards the sun", self.towards, 0.0, 0.9),
             ("tear", self.patches.torn, 0.0, 1.0),
             ("size of a patch", self.patches.size, 0.1, 1e4),
             ("way", self.drift.towards, -360.0, 360.0),
@@ -250,6 +261,8 @@ impl Body {
     pub(super) fn numbers(&mut self) -> Vec<&mut f32> {
         vec![
             &mut self.glow,
+            &mut self.takes,
+            &mut self.towards,
             &mut self.patches.torn,
             &mut self.patches.size,
             &mut self.drift.towards,
@@ -330,14 +343,19 @@ impl Plan {
 
     /// One made of an amount for each cell's middle, as a share of the box.
     fn of(amount: impl Fn([f32; 2]) -> f32) -> Self {
+        Self::cells(|i| amount(middle(i)))
+    }
+
+    /// One made of an amount for each cell.
+    pub(super) fn cells(amount: impl Fn(usize) -> f32) -> Self {
         Self(Arc::new(
-            (0..SIDE * SIDE).map(|i| byte(amount(middle(i)))).collect(),
+            (0..SIDE * SIDE).map(|i| byte(amount(i))).collect(),
         ))
     }
 }
 
 /// The middle of a cell as a share of the box.
-fn middle(i: usize) -> [f32; 2] {
+pub(super) fn middle(i: usize) -> [f32; 2] {
     [i % SIDE, i / SIDE].map(|k| (k as f32 + 0.5) / SIDE as f32)
 }
 
@@ -464,6 +482,10 @@ pub struct Place {
     pub id: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// It is no mist: it keeps the others out of its shape, as a room the
+    /// mist does not come in. Its amount is how much of them it keeps out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keeps_out: bool,
     /// It lies from this height up to that one, in world units. With
     /// [`Place::ground`] they are over the ground at each place.
     pub floor: Number,
@@ -498,6 +520,7 @@ impl Place {
         Self {
             id: id.into(),
             hidden: false,
+            keeps_out: false,
             floor: Keyed::Fixed(floor),
             ceiling: Keyed::Fixed(ceiling),
             edge: if painted {
@@ -598,8 +621,31 @@ impl Place {
     /// Its floor and its ceiling at an hour. Keys that cross leave it a
     /// sliver.
     pub fn heights(&self, hour: f32) -> [f32; 2] {
-        let floor = self.floor.at(f64::from(hour));
-        [floor, self.ceiling.at(f64::from(hour)).max(floor + 0.01)]
+        let floor = at(&self.floor, hour);
+        [floor, at(&self.ceiling, hour).max(floor + 0.01)]
+    }
+
+    pub(super) fn round(&mut self) {
+        round_keyed(&mut self.colour);
+        for number in [
+            &mut self.floor,
+            &mut self.ceiling,
+            &mut self.sight,
+            &mut self.amount,
+        ] {
+            round_keyed(number);
+        }
+        let mut alone = vec![&mut self.edge, &mut self.soft];
+        alone.extend(self.body.numbers());
+        match &mut self.shape {
+            Shape::Rectangle { at, size, turn } | Shape::Round { at, size, turn } => {
+                alone.extend(at.iter_mut().chain(size));
+                alone.push(turn);
+            }
+            Shape::Painted { at, size } => alone.extend(at.iter_mut().chain(size)),
+            Shape::Outline { points } => alone.extend(points.iter_mut().flatten()),
+        }
+        alone.into_iter().for_each(round);
     }
 
     /// Why it cannot be drawn.
@@ -615,33 +661,19 @@ impl Place {
         if let Some(why) = self.shape.problem() {
             return Some(named(why));
         }
-        let each = |name: &'static str, n: &Number, lo: f32, hi: f32| -> Vec<Held> {
-            values(n).into_iter().map(|v| (name, v, lo, hi)).collect()
-        };
         let held = [
             each("floor", &self.floor, -1e5, 1e5),
             each("ceiling", &self.ceiling, -1e5, 1e5),
-            each("sight", &self.sight, 0.1, 1e4),
+            each("sight", &self.sight, 0.1, FAR),
             each("amount", &self.amount, 0.0, 1.0),
             vec![
                 ("soft edge", self.edge, 0.0, 1e4),
                 ("soft top", self.soft, 0.0, 1e4),
             ],
-            values(&self.colour).into_iter().flat_map(colour).collect(),
+            colours(&self.colour),
             self.body.held(),
         ];
-        let out = held
-            .into_iter()
-            .flatten()
-            .find(|(_, v, lo, hi)| !(*lo..=*hi).contains(v));
+        let out = out_of_range(held.into_iter().flatten().collect());
         out.map(|(what, v, lo, hi)| named(format!("its {what} is {v}, and goes from {lo} to {hi}")))
-    }
-}
-
-/// Every value a number has: its one, or its keys'.
-fn values<V: key_curves::Value>(n: &Keyed<V>) -> Vec<V> {
-    match n {
-        Keyed::Fixed(v) => vec![*v],
-        Keyed::Curve(c) => c.keys().iter().map(|k| k.value).collect(),
     }
 }

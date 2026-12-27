@@ -1,5 +1,6 @@
 //! A level's mist as a renderer's fog volume takes it: every number at one
 //! hour, in linear light, with nothing left to look up.
+use super::keys::at;
 use super::place::{Body, Drift, Frame, Patches, Place, Plan, Shape, Under};
 use super::{LevelFog, LevelMist};
 
@@ -14,7 +15,8 @@ const DOWN: f32 = 2000.0;
 /// thick * plan * min(1, (ceiling - z) / soft)        (as patches tear it)
 /// ```
 ///
-/// from its floor up to its ceiling, and none elsewhere.
+/// from its floor up to its ceiling, and none elsewhere. One that
+/// [`FogVolume::keeps_out`] thins the others.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FogVolume {
     /// Where it lies, seen from above; `None` is the whole level.
@@ -27,12 +29,20 @@ pub struct FogVolume {
     /// What a world unit takes of what is behind it, as an exponent.
     pub thick: f32,
     /// The share of the light on it that it gives back, by colour, linear.
+    /// It can be over 1.
     pub colour: [f32; 3],
     /// The light it gives by itself where one cannot see through it, linear:
     /// its colour times its glow. A place in it gives `gives * (1 - exp(-t))`
     /// for a thickness `t`.
     pub gives: [f32; 3],
+    /// How much brighter it is towards the light than away from it, 0 to
+    /// 0.9: the `g` of a phase function.
+    pub towards: f32,
     pub shafts: bool,
+    /// It is no mist, and gives no light: [`FogVolume::thick_at`] is the
+    /// share of every other mist it takes away at a place, 0 to 1
+    /// ([`thick_among`]).
+    pub keeps_out: bool,
     pub patches: Patches,
     /// World units a second along x and y.
     pub blown: [f32; 2],
@@ -89,7 +99,7 @@ impl Volumes {
 
     /// Every mist there is at an hour, the whole level's first.
     pub fn at(&self, hour: f32) -> Vec<FogVolume> {
-        let whole = self.mist.iter().map(LevelMist::volume);
+        let whole = self.mist.iter().filter_map(|m| m.volume(hour));
         let placed = self
             .places
             .iter()
@@ -109,7 +119,7 @@ fn made(
     colour: [f32; 3],
     body: &Body,
 ) -> FogVolume {
-    let colour = linear(colour);
+    let shown = linear(colour);
     let Drift { towards, speed } = body.drift;
     let (s, c) = towards.to_radians().sin_cos();
     FogVolume {
@@ -118,8 +128,10 @@ fn made(
         ceiling,
         soft: 0.0,
         thick: 0.0,
-        colour,
-        gives: colour.map(|v| v * body.glow),
+        colour: shown.map(|v| v * body.takes),
+        gives: shown.map(|v| v * body.glow),
+        towards: body.towards,
+        keeps_out: false,
         shafts: body.shafts,
         patches: body.patches,
         blown: [c * speed, s * speed],
@@ -127,43 +139,58 @@ fn made(
 }
 
 impl LevelMist {
-    /// It as a fog volume, for a renderer that draws one in place of the
-    /// game's own plane of fog.
-    pub fn volume(&self) -> FogVolume {
-        FogVolume {
-            soft: self.deep,
-            thick: GONE / self.sight.max(0.01),
+    /// It at an hour as a fog volume, for a renderer that draws one in place
+    /// of the game's own plane of fog; `None` when there is none of it then.
+    pub fn volume(&self, hour: f32) -> Option<FogVolume> {
+        let now = self.at(hour)?;
+        Some(FogVolume {
+            soft: now.deep,
+            thick: GONE / now.sight,
             ..made(
                 None,
-                [self.height - DOWN, self.height],
-                self.colour,
+                [now.height - DOWN, now.height],
+                now.colour,
                 &self.body,
             )
-        }
+        })
     }
 }
 
 impl Place {
     /// It at an hour; `None` when there is none of it then.
     pub fn volume(&self, plan: &Plan, hour: f32) -> Option<FogVolume> {
-        let at = f64::from(hour);
-        let thick = GONE / self.sight.at(at).max(0.01) * self.amount.at(at);
+        let amount = at(&self.amount, hour);
+        let thick = if self.keeps_out {
+            amount
+        } else {
+            GONE / at(&self.sight, hour).max(0.01) * amount
+        };
         let empty =
             matches!(self.shape, Shape::Painted { .. }) && plan.bytes().iter().all(|v| *v == 0);
-        (thick > 0.0 && !empty).then(|| FogVolume {
+        if thick <= 0.0 || empty {
+            return None;
+        }
+        let over = Over {
+            frame: self.shape.frame(),
+            plan: plan.clone(),
+            ground: self.ground.clone(),
+        };
+        let mut out = FogVolume {
             soft: self.soft,
             thick,
             ..made(
-                Some(Over {
-                    frame: self.shape.frame(),
-                    plan: plan.clone(),
-                    ground: self.ground.clone(),
-                }),
+                Some(over),
                 self.heights(hour),
-                self.colour.at(at),
+                at(&self.colour, hour),
                 &self.body,
             )
-        })
+        };
+        if self.keeps_out {
+            out.keeps_out = true;
+            out.gives = [0.0; 3];
+            out.patches.torn = 0.0;
+        }
+        Some(out)
     }
 }
 
@@ -194,4 +221,14 @@ impl FogVolume {
         };
         self.thick * over * top
     }
+}
+
+/// What a world unit takes at a place of all the mists together, before
+/// patches tear them, with what [`FogVolume::keeps_out`] taken away.
+pub fn thick_among(volumes: &[FogVolume], p: [f32; 3]) -> f32 {
+    let of = |out: bool| {
+        let these = volumes.iter().filter(move |v| v.keeps_out == out);
+        these.map(|v| v.thick_at(p))
+    };
+    of(false).sum::<f32>() * of(true).map(|share| 1.0 - share.min(1.0)).product::<f32>()
 }

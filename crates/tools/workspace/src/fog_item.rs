@@ -11,17 +11,25 @@
 //!
 //! The air goes in each sky that has a fog, and in every one when none has.
 //! A cluster that has a planar fog of its own keeps it: a cluster takes one.
-//! Built over a map that has the mist already, the new one takes its place.
+//! Built over a map that has the mist already, the new one takes its place, and
+//! a document with none, or with a hidden one, takes it off: the tag and the
+//! planes stay, and no cluster names them. The tags hold no hours, so mist
+//! with keys lies as it does at the hour there is most of it.
 //! A map takes one fog document.
-use content::fog_doc::{AirFog, FogDoc, LevelAir, LevelMist, MIST_TAG, SUFFIX};
+use std::collections::{BTreeMap, BTreeSet};
+
+use content::fog_doc::{AirFog, FogDoc, LevelAir, MIST_TAG, MistNow, SUFFIX, file};
+use content::package::{Header, Item, Kind, Lock, Manifest, Maps, PACKAGE_FORMAT, Package};
+use content_hash::Sha256;
 use map::build::{Block, Fixup, FixupKind};
 use map::{FourCC, TagId};
 use tags::repo::TagKey;
 
-use crate::build::{Cx, Failure};
+use crate::build::{Cx, Failure, Loaded, Target};
 use crate::builders::Job;
 use crate::edits::parse_key;
 use crate::level_item::{elements, put_array};
+use crate::onto::BuiltMap;
 use crate::structures::{FOG_PLANES, Structure, structures};
 
 const FOG: FourCC = FourCC(*b"fog ");
@@ -103,12 +111,61 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         let scenario = cx.read_owned_block(id)?;
         fill(cx, &scenario, air)?;
     }
-    if let Some(mist) = &doc.fog.mist {
-        lay(cx, id, &key, mist, &doc.map)?;
+    let mist = doc.fog.mist.as_ref();
+    match mist.and_then(|m| m.at(m.fullest())) {
+        Some(mist) => lay(cx, id, &key, &mist, &doc.map)?,
+        None => lift(cx, id, &key)?,
     }
     let package = cx.package.to_owned();
     cx.state.fogs.insert(key, package);
     Ok(())
+}
+
+/// `base`, a map's file, with the air and the mist of `doc` laid over it as
+/// this item does it in a package's build; `None` when nothing of the map
+/// changes.
+pub fn lay_fog(base: &[u8], doc: &FogDoc) -> Result<Option<BuiltMap>, String> {
+    const ID: &str = "level-fog";
+    let source = file(&doc.map);
+    let item = Item {
+        kind: Kind::Fog,
+        source: Some(source.clone()),
+        inputs: Vec::new(),
+        tag: None,
+        maps: Maps::Names(vec![doc.map.clone()]),
+        replaces: None,
+        was: None,
+        like: None,
+        preset: None,
+    };
+    let info = Header {
+        format: PACKAGE_FORMAT,
+        id: ID.into(),
+        name: "The level's own fog".into(),
+        description: None,
+        image: None,
+        requires: Vec::new(),
+        after: Vec::new(),
+        features: Vec::new(),
+        built_from_disc: false,
+    };
+    let files = BTreeMap::from([(source, doc.to_toml()?.into_bytes())]);
+    let sums = files.iter().map(|(n, b)| (n.clone(), Sha256::of(b)));
+    let manifest = Manifest {
+        package: info,
+        credit: Default::default(),
+        items: vec![item],
+    };
+    let package = Package::new(manifest, Lock::new(sums.collect())).map_err(|e| e.to_string())?;
+    let target = Target {
+        name: &doc.map,
+        scope: crate::scope_of_bytes(base).ok_or("the map's header does not read")?,
+    };
+    let strict = BTreeSet::from([ID.to_owned()]);
+    let packages = [Loaded { package, files }];
+    let built = crate::build_map_settled(base, &packages, &target, &strict, None)?;
+    let changed = !built.report.added.is_empty() || !built.report.changed.is_empty();
+    Ok(changed.then_some(built))
 }
 
 /// Whether a tag has an array at `at`.
@@ -169,13 +226,7 @@ fn sky_fog(fog: &AirFog) -> Vec<u8> {
 }
 
 /// Lay `mist` over the map.
-fn lay(
-    cx: &mut Cx<'_>,
-    id: TagId,
-    key: &TagKey,
-    mist: &LevelMist,
-    map: &str,
-) -> Result<(), Failure> {
+fn lay(cx: &mut Cx<'_>, id: TagId, key: &TagKey, mist: &MistNow, map: &str) -> Result<(), Failure> {
     let folder = key.path.rsplit_once('\\').map_or("", |(folder, _)| folder);
     let drift = match &mist.sheets {
         Some(sheets) => {
@@ -226,6 +277,27 @@ fn lay(
     Ok(())
 }
 
+/// Take the mist an earlier build laid off the map.
+fn lift(cx: &mut Cx<'_>, id: TagId, key: &TagKey) -> Result<(), Failure> {
+    let folder = key.path.rsplit_once('\\').map_or("", |(folder, _)| folder);
+    let Some(fog) = cx.find(&Cx::key(FOG, &format!("{folder}\\{MIST_TAG}"))) else {
+        return Ok(());
+    };
+    let scenario = cx.read_owned_block(id)?;
+    let list = elements(&scenario, PALETTE.0, PALETTE.1)?;
+    let Some(place) = place_of(&list, fog) else {
+        return Ok(());
+    };
+    let mut lay = false;
+    for (i, mut level) in structures(cx, &scenario)?.into_iter().enumerate() {
+        lay |= take_off(cx, &mut level, place).map_err(|e| format!("structure {i}: {e}"))?;
+    }
+    if lay {
+        cx.note_changed(key.clone());
+    }
+    Ok(())
+}
+
 /// `block` as the tag of `group` this item adds beside the scenario, in the
 /// place of the one an earlier build added.
 fn put_tag(cx: &mut Cx<'_>, group: FourCC, folder: &str, block: Block) -> Result<TagId, Failure> {
@@ -241,7 +313,7 @@ fn put_tag(cx: &mut Cx<'_>, group: FourCC, folder: &str, block: Block) -> Result
 }
 
 /// The game's tag for `mist`, with the sheets `drift` has the wind of.
-fn fog(mist: &LevelMist, drift: Option<TagId>) -> Block {
+fn fog(mist: &MistNow, drift: Option<TagId>) -> Block {
     /// Only what is under the plane is drawn with it, as the game's own.
     const FLAGS: u16 = 1;
     let mut out = Block::zeroed(0x60);
@@ -281,18 +353,23 @@ fn put_colour(block: &mut Block, at: usize, colour: [f32; 3]) {
     }
 }
 
-/// Where `fog` is in the scenario's list, and whether it was put there.
-fn listed(scenario: &mut Block, fog: TagId) -> Result<(u16, bool), String> {
-    let (at, stride) = PALETTE;
-    let list = elements(scenario, at, stride)?;
+/// Where `fog` is in the scenario's list of planar fogs.
+fn place_of(list: &[(Vec<u8>, Vec<Fixup>)], fog: TagId) -> Option<u16> {
     let names = |(bytes, fixups): &(Vec<u8>, Vec<Fixup>)| {
         fixups
             .iter()
             .any(|f| f.offset == ENTRY_TAG && matches!(f.kind, FixupKind::TagRef(id) if id == fog))
             || bytes[ENTRY_TAG as usize + 4..][..4] == fog.0.to_le_bytes()
     };
-    if let Some(i) = list.iter().position(names) {
-        return Ok((i as u16, false));
+    list.iter().position(names).map(|i| i as u16)
+}
+
+/// Where `fog` is in the scenario's list, and whether it was put there.
+fn listed(scenario: &mut Block, fog: TagId) -> Result<(u16, bool), String> {
+    let (at, stride) = PALETTE;
+    let list = elements(scenario, at, stride)?;
+    if let Some(there) = place_of(&list, fog) {
+        return Ok((there, false));
     }
     let place = list.len();
     let mut entry = Block::zeroed(stride as usize);
@@ -317,9 +394,12 @@ fn listed(scenario: &mut Block, fog: TagId) -> Result<(u16, bool), String> {
     Ok((place as u16, true))
 }
 
-/// Lay the scenario's fog `place` in a BSP up to `height`. Whether any of it
-/// is that low.
-fn lie(cx: &mut Cx<'_>, level: &mut Structure, place: u16, height: f32) -> Result<bool, String> {
+/// A cluster: the bottom and the top of its box, and the fog planes it lies
+/// in and sees.
+type Cluster = ([f32; 2], [u8; 2]);
+
+/// A BSP's fog planes and its clusters.
+fn fogs_of(level: &Structure) -> Result<(Vec<Vec<u8>>, Vec<Cluster>), String> {
     let said = |e: tags::Error| e.to_string();
     let view = level.view();
     let root = view.at(0, CLUSTERS + 8).map_err(said)?;
@@ -331,7 +411,7 @@ fn lie(cx: &mut Cx<'_>, level: &mut Structure, place: u16, height: f32) -> Resul
         .collect();
     let float =
         |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().expect("four bytes"));
-    let clusters: Vec<([f32; 2], [u8; 2])> = view
+    let clusters = view
         .block(root, CLUSTERS, CLUSTER)
         .map_err(said)?
         .iter()
@@ -342,7 +422,40 @@ fn lie(cx: &mut Cx<'_>, level: &mut Structure, place: u16, height: f32) -> Resul
             )
         })
         .collect();
-    let was = planes.iter().position(|p| p[..2] == place.to_le_bytes());
+    Ok((planes, clusters))
+}
+
+/// Which of a BSP's planes is of the scenario's fog `place`.
+fn plane_of(planes: &[Vec<u8>], place: u16) -> Option<usize> {
+    planes.iter().position(|p| p[..2] == place.to_le_bytes())
+}
+
+/// Take the scenario's fog `place` off a BSP's clusters. Whether any lay in
+/// it or saw it.
+fn take_off(cx: &mut Cx<'_>, level: &mut Structure, place: u16) -> Result<bool, String> {
+    let (planes, clusters) = fogs_of(level)?;
+    let Some(n) = plane_of(&planes, place) else {
+        return Ok(false);
+    };
+    let mut lay = false;
+    for (i, (_, named)) in clusters.into_iter().enumerate() {
+        let off = named.map(|v| {
+            let ours = v != NONE && v & !THROUGH == n as u8;
+            if ours { NONE } else { v }
+        });
+        if off != named {
+            level.patch(cx, CLUSTERS, i * CLUSTER + LIES_IN, &off)?;
+            lay = true;
+        }
+    }
+    Ok(lay)
+}
+
+/// Lay the scenario's fog `place` in a BSP up to `height`. Whether any of it
+/// is that low.
+fn lie(cx: &mut Cx<'_>, level: &mut Structure, place: u16, height: f32) -> Result<bool, String> {
+    let (planes, clusters) = fogs_of(level)?;
+    let was = plane_of(&planes, place);
     let n = was.unwrap_or(planes.len());
     if n >= MOST_PLANES {
         return Err(format!("it has {n} planar fogs, the most the game takes"));

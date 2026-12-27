@@ -2,7 +2,7 @@
 //! built whole, laid over the file of a built map, and laid again.
 use std::io::Cursor;
 
-use content::fog_doc::{Body, DriftSheets, LevelFog, file};
+use content::fog_doc::{Body, DriftSheets, LevelFog, LevelMist, by_hours, file};
 use map::Map;
 use map::build::{BspField, TagPayload, TagSet};
 use tags::decorators::read_bsp;
@@ -87,10 +87,12 @@ fn level_set() -> (TagSet, TagId) {
 
 fn mist(height: f32) -> LevelMist {
     LevelMist {
-        height,
-        colour: [0.4, 0.6, 0.2],
+        hidden: false,
+        height: height.into(),
+        colour: [0.4, 0.6, 0.2].into(),
         thickest: 0.75,
-        sight: 9.0,
+        sight: 9.0.into(),
+        amount: 1.0.into(),
         deep: 2.5,
         sheets: None,
         body: Body::default(),
@@ -239,6 +241,51 @@ fn a_mist_is_laid_over_a_maps_own_file_and_takes_the_place_of_its_last() {
     assert_eq!(twice.planes, [(0, -8.0), (1, -6.0)]);
     let lie_in: Vec<u8> = twice.clusters.iter().map(|c| c[0]).collect();
     assert_eq!(lie_in, [THROUGH | 1, NONE, NONE, THROUGH]);
+
+    // A document with no mist takes it off, and so does one that is hidden.
+    let hidden = LevelMist {
+        hidden: true,
+        ..mist(2.0)
+    };
+    for package in [gives("mine", LevelFog::default()), lays("mine", hidden)] {
+        let bare = build_map(&once, &[package], &target()).unwrap().0;
+        let bare = lies(&bare, bsp).clusters;
+        assert_eq!(bare, [[NONE; 2], [NONE; 2], [NONE; 2], [THROUGH, 0]]);
+    }
+}
+
+#[test]
+fn a_mist_with_keys_lies_all_day_as_when_there_is_most_of_it() {
+    let dawn = LevelMist {
+        height: by_hours(&[(5.0, 2.0), (12.0, 9.0)]),
+        amount: by_hours(&[(5.0, 1.0), (12.0, 0.0), (20.0, 0.0)]),
+        ..mist(0.0)
+    };
+    let (mut set, bsp) = level_set();
+    build(&mut set, &[lays("mine", dawn)], &target(), None).unwrap();
+    assert_eq!(lies(&set.build().unwrap().0, bsp), up_to_two());
+}
+
+#[test]
+fn a_map_s_file_takes_a_document_by_itself() {
+    let (set, bsp) = level_set();
+    let original = set.build().unwrap().0;
+    let doc = |fog: LevelFog| FogDoc {
+        map: "tiny".into(),
+        scenario: format!("scnr:{SCENARIO}"),
+        fog,
+    };
+    let none = doc(LevelFog::default());
+    assert!(lay_fog(&original, &none).unwrap().is_none());
+    let lain = doc(LevelFog {
+        mist: Some(mist(2.0)),
+        ..LevelFog::default()
+    });
+    let built = lay_fog(&original, &lain).unwrap().unwrap();
+    assert_eq!(lies(&built.bytes, bsp), up_to_two());
+    let off = lay_fog(&built.bytes, &none).unwrap().unwrap();
+    assert_eq!(lies(&off.bytes, bsp).clusters[0], [NONE; 2]);
+    assert!(lay_fog(&off.bytes, &none).unwrap().is_none());
 }
 
 #[test]

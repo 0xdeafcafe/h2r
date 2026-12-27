@@ -32,8 +32,15 @@ const MAX_TITLE: usize = 64;
 const MAX_DISCS: usize = 64;
 
 /// The documents a recipe may hold.
-pub const TEXTS: [&str; 6] =
-    ["blockout.yaml", "placed.toml", "sky.json", "structure.yaml", "terrain.json", "water.json"];
+pub const TEXTS: [&str; 7] = [
+    "blockout.yaml",
+    crate::fog_doc::MADE_FILE,
+    "placed.toml",
+    "sky.json",
+    "structure.yaml",
+    "terrain.json",
+    "water.json",
+];
 /// What the file of a building of the player's ends in.
 pub const BUILDING: &str = ".building.yaml";
 /// The most documents a recipe holds, buildings and all.

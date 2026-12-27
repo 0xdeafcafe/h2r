@@ -64,6 +64,25 @@ fn a_preset_and_its_changes_are_each_a_step() {
 }
 
 #[test]
+fn mist_goes_by_the_hour_and_can_be_hidden() {
+    let (_t, mut api, mut app) = open("fog-hours");
+    let laid = call(&mut api, &mut app, m::FOG_MIST, json!({"height": 1.0, "sight": 8.0}));
+    assert_eq!(laid["mist"]["height"], json!(1.0));
+    let one = call(&mut api, &mut app, m::FOG_MIST, json!({"at": 6.0, "height": 2.0, "amount": 1.0}));
+    assert_eq!(one["mist"]["height"]["keys"].as_array().unwrap().len(), 1, "{one}");
+    assert_eq!(one["mist"]["sight"], json!(8.0), "what is not given stays");
+    let two = call(&mut api, &mut app, m::FOG_MIST, json!({"at": 12.0, "height": 4.0, "amount": 0.25}));
+    let keys = two["mist"]["height"]["keys"].as_array().unwrap();
+    assert_eq!(keys.iter().map(|k| (&k["at"], &k["value"])).collect::<Vec<_>>(), [(&json!(6.0), &json!(2.0)), (&json!(12.0), &json!(4.0))]);
+    assert_eq!(two["mist_hour"], json!(6.0), "the hour there is most of it");
+    let all_day = call(&mut api, &mut app, m::FOG_MIST, json!({"height": 3.0, "hidden": true}));
+    assert_eq!((&all_day["mist"]["height"], &all_day["mist"]["hidden"]), (&json!(3.0), &json!(true)));
+    for bad in [json!({"at": 25, "height": 1}), json!({"at": 6, "height": "high"}), json!({"height": {"keys": []}})] {
+        assert_eq!(code_of(api.call(&mut app, m::FOG_MIST, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+}
+
+#[test]
 fn what_is_taken_away_is_gone_and_the_level_can_have_its_own_again() {
     let (_t, mut api, mut app) = open("fog-off");
     let came = call(&mut api, &mut app, m::FOG_STATE, json!({}));

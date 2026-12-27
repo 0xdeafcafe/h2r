@@ -5,25 +5,31 @@
 //!
 //! ```text
 //!  a level of the disc:  its air and its mist ─► the fog document
-//!  a map made here:      its air ─► its sky document, with keys by the hour
+//!  a map made here:      its air ─► its sky document
+//!                        its mist ─► a fog document beside it
 //!                                          │
 //!            Studio's picture ◄── Veils ◄──┴── either
 //! ```
+//!
+//! Mist has keys by the hour. The game's own tags hold one hour, so where they
+//! are what is drawn it is shown and changed at that one ([`App::mist_hour`]).
 //!
 //! An air is two ramps by distance whichever it is kept in ([`Ramps`]), so
 //! one curve and one set of numbers change both.
 use std::sync::Arc;
 
 use ::content::fog_doc::{
-    self, AirFog, Body, DRAWS_VOLUMES, Drift, DriftSheets, FogDoc, LevelAir, LevelFog, LevelMist, Patches,
+    self, AirFog, Body, DRAWS_VOLUMES, Drift, DriftSheets, FogDoc, LevelAir, LevelFog, LevelMist, MistNow, Patches,
 };
 use ::content::package::{Kind, Maps};
 use scenario_edit::edit::Op;
 use scenario_edit::{BlockKind, Command};
+use key_curves::{Curve, Key, Keyed};
 use sky_edit::fogs::{self, Ground};
-use sky_edit::{Fog, Op as SkyOp, Plane, Ramp, Ramps, Sheets, Sight, Standing, Veils};
+use sky_edit::{Fog, Op as SkyOp, Plane, Ramp, Ramps, Sheets, Sight, Standing, Veils, day};
 use timeline::host_clock::Instant;
 
+use super::environment::level_docs;
 use super::{App, package_doc, patch_store};
 use crate::play::engine::Lighting;
 use crate::viewport::fog_tool::Drag;
@@ -111,8 +117,15 @@ fn ramp(fog: &AirFog) -> Ramp {
     Ramp { colour: fog_doc::linear(fog.colour), starts: fog.starts, full: fog.full, thickest: fog.thickest }
 }
 
+/// [`shown`] of a colour with its keys.
+fn shown_all_day(colour: &Keyed<[f32; 3]>) -> Keyed<[f32; 3]> {
+    let Some(curve) = colour.curve() else { return shown(colour.at(0.0)).into() };
+    let keys = curve.keys().iter().map(|k| Key::eased(k.at, shown(k.value), k.ease)).collect();
+    Curve::new(keys).map_or_else(|_| shown(colour.at(0.0)).into(), Keyed::Curve)
+}
+
 /// The level's mist as a plane of it is drawn.
-fn plane(mist: &LevelMist) -> Plane {
+fn plane(mist: &MistNow) -> Plane {
     let sheets = mist.sheets.as_ref().map(|s| Sheets { amount: s.amount, far: s.far, speed: s.speed });
     Plane {
         height: mist.height,
@@ -124,23 +137,30 @@ fn plane(mist: &LevelMist) -> Plane {
     }
 }
 
+/// What goes by in a preset's mist.
+fn body(moves: fogs::Moves) -> Body {
+    Body {
+        glow: moves.glow,
+        patches: Patches { torn: moves.torn, size: moves.size, seed: 0 },
+        drift: Drift { towards: moves.towards, speed: moves.speed },
+        ..Body::default()
+    }
+}
+
 /// A preset's mist, whose sheets have the look of `like`: one of the map's own
 /// drifting fogs, or there are none.
-fn laid((plane, moves): (Plane, fogs::Moves), like: Option<String>) -> LevelMist {
-    let sheets = plane.sheets.zip(like);
+fn laid(mist: fogs::Daily, like: Option<String>) -> LevelMist {
+    let sheets = mist.sheets.zip(like);
     LevelMist {
-        height: plane.height,
-        colour: shown(plane.colour),
-        thickest: plane.thickest,
-        sight: plane.sight,
-        deep: plane.deep,
+        hidden: false,
+        colour: shown_all_day(&mist.colour),
+        height: mist.height,
+        thickest: mist.thickest,
+        sight: mist.sight,
+        amount: mist.amount,
+        deep: mist.deep,
         sheets: sheets.map(|(s, like)| DriftSheets { like, amount: s.amount, far: s.far, speed: s.speed }),
-        body: Body {
-            glow: moves.glow,
-            shafts: true,
-            patches: Patches { torn: moves.torn, size: moves.size, seed: 0 },
-            drift: Drift { towards: moves.towards, speed: moves.speed },
-        },
+        body: body(mist.moves),
     }
 }
 
@@ -156,7 +176,8 @@ pub fn no_volumes(lighting: Lighting) -> Option<&'static str> {
 }
 
 impl App {
-    /// The air is the sky document's: the level is a map made here.
+    /// The air is the sky document's: the level is a map made here, whose mist
+    /// is in a document of its own beside it.
     pub fn fog_in_sky(&self) -> bool {
         self.pairing.environment.own.made_here()
     }
@@ -167,7 +188,7 @@ impl App {
         if !self.session.is_open() {
             return Some(NO_LEVEL.into());
         }
-        if !self.kept_in_package() {
+        if !self.fog_in_sky() && !self.kept_in_package() {
             return Some(OWN_FILE.into());
         }
         let file = &self.level_file.fog;
@@ -190,6 +211,27 @@ impl App {
     /// The hour the level's sky stands at.
     pub fn fog_hour(&self) -> f32 {
         self.pairing.environment.hour_now(Instant::now()).rem_euclid(24.0)
+    }
+
+    /// The one hour the game's own tags have mist for: a map made here is
+    /// built for the hour its sky starts at, and a map of the disc for the
+    /// hour there is most of it.
+    pub fn tag_hour(&self) -> f32 {
+        if self.fog_in_sky() {
+            return self.level_sky().map_or(starter_map::fog::NOON, |sky| sky.day.hour(0.0));
+        }
+        self.level_mist().map_or_else(|| self.fog_hour(), LevelMist::fullest)
+    }
+
+    /// The hour the level's mist is shown and changed at: the sky's where
+    /// volumes draw it, which go by the hour, and else the tags'.
+    pub fn mist_hour(&self) -> f32 {
+        let hour = match no_volumes(self.pairing.engine.lighting_shown()) {
+            Some(_) => self.tag_hour(),
+            None => self.fog_hour(),
+        };
+        // As a key's hour is written.
+        (hour * 100.0).round() / 100.0
     }
 
     /// The colour low over the horizon, which fog of the sky's colour has.
@@ -242,6 +284,19 @@ impl App {
     /// The mist that lies over the whole level.
     pub fn level_mist(&self) -> Option<&LevelMist> {
         self.session.fog()?.mist.as_ref()
+    }
+
+    /// It as it lies at [`Self::mist_hour`]; `None` while there is none.
+    pub fn mist_now(&self) -> Option<MistNow> {
+        self.level_mist()?.at(self.mist_hour())
+    }
+
+    /// The built map has another mist than the level: a map made here takes
+    /// what is laid over it when it is built.
+    pub fn mist_waits_for_build(&self) -> bool {
+        let own = &self.pairing.environment.own;
+        let now = self.session.fog().filter(|fog| !fog.is_empty());
+        own.made_here() && own.built_mist() != now
     }
 
     /// The key steps of `what` join by while it is dragged.
@@ -343,8 +398,18 @@ impl App {
 
     /// Mist to start from, on this level's ground.
     pub fn usual_mist(&self) -> LevelMist {
-        let still = fogs::Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0 };
-        laid((Plane::over(self.fog_ground().low), still), None)
+        let plane = Plane::over(self.fog_ground().low);
+        LevelMist {
+            hidden: false,
+            height: plane.height.into(),
+            colour: shown(plane.colour).into(),
+            thickest: plane.thickest,
+            sight: plane.sight.into(),
+            amount: 1.0.into(),
+            deep: plane.deep,
+            sheets: None,
+            body: body(fogs::Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0 }),
+        }
     }
 
     /// The look of the sheets that can drift in the mist here: the map's own.
@@ -369,19 +434,20 @@ impl App {
     }
 
     /// Gives the level a preset's air and mist ([`fogs::NAMES`]), as one step
-    /// of Undo. A map made here takes its air alone.
+    /// of Undo.
     pub fn fog_preset(&mut self, name: &str) -> Result<(), String> {
-        if let Some(why) = self.air_refusal() {
+        if let Some(why) = self.air_refusal().or_else(|| self.fog_refusal()) {
             return Err(why);
         }
         self.fog_let_go();
+        let mist = fogs::mist(name, &self.fog_ground()).map_err(|e| e.to_string())?;
+        let mist = laid(mist, self.drifting_fogs().into_iter().next());
         if self.fog_in_sky() {
             let ops = fogs::give(self.level_sky().ok_or(NO_SKY)?, name).map_err(|e| e.to_string())?;
-            return self.level_sky_edit_all(&ops);
+            let fog = LevelFog { mist: Some(mist), ..self.session.fog().cloned().ok_or(NO_LEVEL)? };
+            return self.level_fog_change(&ops, fog.rounded());
         }
         let air = fogs::air(name).map_err(|e| e.to_string())?.ramps_at(self.fog_hour(), self.horizon());
-        let mist = fogs::plane(name, &self.fog_ground()).map_err(|e| e.to_string())?;
-        let mist = laid(mist, self.drifting_fogs().into_iter().next());
         let done = self.fog_edit("the fog", |fog| {
             let shafts = fog.air.as_ref().is_some_and(|a| a.shafts);
             fog.air = Some(LevelAir { near: air.near.map(kept), beyond: air.beyond.map(kept), shafts });
@@ -402,7 +468,7 @@ impl App {
     }
 
     fn veils_now(&self) -> Option<Veils> {
-        let mists: Vec<_> = self.level_mist().map(|m| plane(m).veil()).into_iter().collect();
+        let mists: Vec<_> = self.mist_now().map(|m| plane(&m).veil()).into_iter().collect();
         if let Some(built) = self.pairing.environment.own.built_air().filter(|_| self.fog_in_sky()) {
             return Some(Veils { mists, ..built.clone() });
         }
@@ -438,10 +504,28 @@ impl App {
         }
     }
 
+    /// Gives the map just opened, one made here, the mist its package keeps.
+    pub(super) fn open_made_mist(&mut self) {
+        let Some(sources) = level_docs::made_sources(self) else { return };
+        let read = FogDoc::made_here(&sources).and_then(|doc| match doc {
+            Some(doc) => self.session.open_fog(&doc).map_err(|e| e.to_string()),
+            None => Ok(()),
+        });
+        if let Err(why) = &read {
+            self.notice(format!("The mist of this map is not shown ({why}). Mend the file or take it away, then open the map again"));
+        }
+        self.level_file.fog = FogFile { package: self.opened_package().map(str::to_owned), unread: read.err() };
+        level_docs::mist_opened(self);
+    }
+
     /// Save the open level's fog: in the package that has it, else in
     /// `target`. Answers what to say of it; none when there was nothing to
     /// write.
     pub(super) fn save_fog(&mut self, target: &str) -> Result<Option<String>, String> {
+        if self.fog_in_sky() {
+            // It is written as it is changed (`level_docs`).
+            return Ok(None);
+        }
         let map = self.session.map_name().ok_or("no map is open")?.to_owned();
         let doc = self.session.fog_doc().map_err(|e| format!("the fog ({e})"))?;
         let home = self.level_file.fog.package.clone();
@@ -481,12 +565,15 @@ impl App {
 /// The two handles in the picture ([`crate::viewport::fog_tool`]).
 impl Fogs for App {
     fn mist_height(&self) -> Option<f32> {
-        self.level_mist().map(|m| m.height)
+        self.mist_now().map(|m| m.height)
     }
 
     fn set_mist_height(&mut self, z: f32) {
-        if let Some(mist) = self.level_mist().cloned() {
-            let done = self.set_level_mist(Some(LevelMist { height: z, ..mist }));
+        let hour = self.mist_hour();
+        if let Some(mist) = self.level_mist().cloned()
+            && let Some(height) = day::turned(&mist.height, hour, z)
+        {
+            let done = self.set_level_mist(Some(LevelMist { height, ..mist }));
             self.fog_said(done);
         }
     }

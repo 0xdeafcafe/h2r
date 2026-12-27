@@ -4,8 +4,11 @@
 
 use agent_proto::RpcError;
 use content::fog_doc::{LevelMist, linear};
+use key_curves::Keyed;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-use sky_edit::{Ramp, Ramps, fogs};
+use sky_edit::{Ramp, Ramps, day, fogs};
 use studio_proto::{code, method as m};
 
 use super::level_sky::{level, refused, written};
@@ -13,11 +16,11 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::level_fog::{no_volumes, shown};
 
-const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","mist_hour":"number","mist_waits_for_build":"boolean","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null"}"#;
 
 const STATE: MethodDef = def(
     m::FOG_STATE,
-    "The fog in the open level's air and the mist over it. `air` has one or two fogs by distance, `near` and `beyond` it: none up to `starts`, and `thickest` (0 to 1) from `full` on, in world units. `whose` is level (as it came), document (the level's fog document has it) or sky (a map made here: it is part of level_sky.state's sky, and is given as it is at `hour`). `sight` is how far one sees: where 0.9 of a thing is hidden, or the most there is. `mist` lies over all the level up to `height`: `sight` is how far one sees in it, `deep` how far under its height it is whole, `sheets` what drifts by in it. `like` are the drifting fogs the level came with, which sheets look like. `ground` is how low and how high players start. The three refusals say why the air, the mist and mist's `body` cannot be changed. NO_DOCUMENT with no level open",
+    "The fog in the open level's air and the mist over it. `air` has one or two fogs by distance, `near` and `beyond` it: none up to `starts`, and `thickest` (0 to 1) from `full` on, in world units. `whose` is level (as it came), document (the level's fog document has it) or sky (a map made here: it is part of level_sky.state's sky, and is given as it is at `hour`). `sight` is how far one sees: where 0.9 of a thing is hidden, or the most there is. `mist` lies over all the level up to `height`: `sight` is how far one sees in it, `amount` how much of it there is, `deep` how far under its height it is whole, `sheets` what drifts by in it; what changes over the day is {keys:[{at,value}]}. `mist_hour` is the hour the mist is shown at: the game's own fog holds one, and has it all day. `mist_waits_for_build` says that the built map of a map made here has another mist. `like` are the drifting fogs the level came with, which sheets look like. `ground` is how low and how high players start. The three refusals say why the air, the mist and mist's `body` cannot be changed. NO_DOCUMENT with no level open",
     r#"{}"#,
     STATE_RESULT,
     r#"{}"#,
@@ -25,7 +28,7 @@ const STATE: MethodDef = def(
 
 const PRESET: MethodDef = def(
     m::FOG_PRESET,
-    "Give the level a preset's air and mist, as one step of Undo (doc.undo; level_sky.undo on a map made here). `name` is one fog.state lists. It takes the place of the air and the mist there is. A map made here takes the air alone. INVALID_PARAMS for a name there is not, REFUSED where neither can be kept",
+    "Give the level a preset's air and mist, as one step of Undo (doc.undo). `name` is one fog.state lists. It takes the place of the air and the mist there is. INVALID_PARAMS for a name there is not, REFUSED where they cannot be kept: a map made here needs a sky first",
     r#"{"name":"string"}"#,
     STATE_RESULT,
     r#"{"name":"graveyard"}"#,
@@ -41,8 +44,8 @@ const AIR: MethodDef = def(
 
 const MIST: MethodDef = def(
     m::FOG_MIST,
-    "Lay mist over the whole level, or change it, as one step of Undo. What is given is changed and the rest stays; with none yet the rest is thin mist over the lowest ground. `height` is how high it lies, `sight` how far one sees in it, `deep` how far under its height it is whole (more is a softer top), `thickest` the most it hides, `colour` 0 to 1 as a screen shows it. `sheets` {like, amount, far, speed} drift by in it, false for none; `like` is one of fog.state's. `body` {glow, shafts, patches, drift} is what a fog volume draws. `off` takes the mist away. REFUSED on a map saved as a file of its own, for sheets on a level with no drifting fog, and for `body` while the game draws no volumes",
-    r#"{"height?":"number","colour?":"[r,g,b]","sight?":"number","deep?":"number","thickest?":"number","sheets?":"{like?,amount?,far?,speed?}|false","body?":"object","off?":"boolean"}"#,
+    "Lay mist over the whole level, or change it, as one step of Undo. What is given is changed and the rest stays; with none yet the rest is thin mist over the lowest ground. `height` is how high it lies, `sight` how far one sees in it, `amount` how much of it there is (0 to 1), `deep` how far under its height it is whole (more is a softer top), `thickest` the most it hides, `colour` 0 to 1 as a screen shows it. Height, colour, sight and amount are one value for all day, or {keys:[{at,value}]} by the hour; with `at` (an hour) those given as one value are a key at that hour among the others. The game's own fog has them as they are at fog.state's `mist_hour`. `hidden` keeps the mist and shows none of it. `sheets` {like, amount, far, speed} drift by in it, false for none; `like` is one of fog.state's. `body` {glow, takes, towards, patches, drift} is what a fog volume draws. `off` takes the mist away. REFUSED on a map saved as a file of its own, for sheets on a level with no drifting fog, and for `body` while the game draws no volumes",
+    r#"{"height?":"number|{keys}","colour?":"[r,g,b]|{keys}","sight?":"number|{keys}","amount?":"number|{keys}","at?":"number","hidden?":"boolean","deep?":"number","thickest?":"number","sheets?":"{like?,amount?,far?,speed?}|false","body?":"object","off?":"boolean"}"#,
     STATE_RESULT,
     r#"{"height":1.5,"colour":[0.4,0.58,0.29],"sight":9,"deep":3}"#,
 );
@@ -97,6 +100,8 @@ fn state(app: &App) -> Value {
         "presets": fogs::NAMES,
         "hour": app.fog_hour(),
         "air_refused": app.air_refusal(),
+        "mist_hour": app.mist_hour(),
+        "mist_waits_for_build": app.mist_waits_for_build(),
         "mist_refused": app.fog_refusal(),
         "volumes_refused": no_volumes(app.pairing.engine.lighting_shown()),
     })
@@ -171,6 +176,30 @@ fn air(app: &mut App, p: &P) -> Result<(), RpcError> {
     app.set_level_air(to).map_err(refused)
 }
 
+/// Makes each of `changes` that is one value, and can have keys, a key at the
+/// hour `at` of what `was` has.
+fn keys_at(changes: &mut Map<String, Value>, was: &LevelMist, at: f32) -> Result<(), RpcError> {
+    if !(0.0..=24.0).contains(&at) {
+        return Err(invalid("at: an hour, 0 to 24"));
+    }
+    fn put<V>(changes: &mut Map<String, Value>, name: &str, was: &Keyed<V>, at: f32) -> Result<(), RpcError>
+    where
+        V: key_curves::Value + Serialize + DeserializeOwned,
+        Keyed<V>: Serialize,
+    {
+        let Some(given) = changes.get(name).filter(|v| !v.is_object()) else { return Ok(()) };
+        let to: V = serde_json::from_value(given.clone()).map_err(|e| invalid(format!("{name}: {e}")))?;
+        let keyed = if was.is_keyed() { Some(was.clone()) } else { day::flipped(was, at) };
+        let next = keyed.and_then(|k| day::turned(&k, at, to)).ok_or_else(|| invalid(format!("{name}: not a number")))?;
+        changes.insert(name.to_owned(), serde_json::to_value(next).map_err(|e| refused(e.to_string()))?);
+        Ok(())
+    }
+    put(changes, "height", &was.height, at)?;
+    put(changes, "sight", &was.sight, at)?;
+    put(changes, "amount", &was.amount, at)?;
+    put(changes, "colour", &was.colour, at)
+}
+
 /// Puts what `given` has over `on`, part by part.
 fn over(on: &mut Value, given: &Value) {
     match (on, given) {
@@ -201,7 +230,11 @@ fn mist(app: &mut App, p: &P) -> Result<(), RpcError> {
     }
     let was = app.level_mist().cloned().unwrap_or_else(|| app.usual_mist());
     let mut to = serde_json::to_value(&was).map_err(|e| refused(e.to_string()))?;
-    let mut changes: Map<String, Value> = given.into_iter().filter(|(k, v)| k != "off" && !v.is_null()).collect();
+    let mut changes: Map<String, Value> =
+        given.into_iter().filter(|(k, v)| !["off", "at"].contains(&k.as_str()) && !v.is_null()).collect();
+    if let Some(at) = p.opt_f32("at")? {
+        keys_at(&mut changes, &was, at)?;
+    }
     match changes.get("sheets") {
         Some(Value::Bool(false)) => {
             changes.remove("sheets");

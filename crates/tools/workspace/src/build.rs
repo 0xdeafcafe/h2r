@@ -382,6 +382,12 @@ impl Cx<'_> {
         self.state.report.images.extend(images);
     }
 
+    /// Note a tag an item changed with no block of its own written: arrays of
+    /// it patched where they are.
+    pub(crate) fn note_changed(&mut self, key: TagKey) {
+        self.state.report.changed.insert(key);
+    }
+
     /// Note an item that did nothing, and why.
     pub fn note_skipped(&mut self, why: String) {
         self.state.report.skipped.push(why);

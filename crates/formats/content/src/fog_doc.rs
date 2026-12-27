@@ -16,6 +16,8 @@
 //!
 //! [mist]
 //! height = 1.5
+//! # amount, and other numbers of a mist, may have keys over the day:
+//! # amount = { keys = [{ at = 5.0, value = 1.0 }, { at = 11.0, value = 0.0 }] }
 //! colour = [0.4, 0.58, 0.29]
 //! thickest = 0.85
 //! sight = 9.0
@@ -50,13 +52,21 @@
 //!
 //! The build writes the middle column in the map's tags. A renderer draws the
 //! volume from the document, by [`Volumes`].
+use keys::{Held, colour, out_of_range, round};
 use serde::{Deserialize, Serialize};
 
+mod hollow;
+mod keys;
+mod level;
+mod made;
 pub mod place;
 mod volumes;
 
+pub use keys::by_hours;
+pub use level::{LevelMist, MistNow};
+pub use made::MADE_FILE;
 pub use place::{Body, Dab, Drift, Frame, Number, Patches, Place, Plan, Shape, Under};
-pub use volumes::{FogVolume, Over, Volumes, linear};
+pub use volumes::{FogVolume, Over, Volumes, linear, thick_among};
 
 /// The version this build writes, and the newest it reads.
 pub const VERSION: u32 = 1;
@@ -106,27 +116,6 @@ pub struct LevelAir {
     pub shafts: bool,
 }
 
-/// Mist over a whole level: everything lower than a height is in it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LevelMist {
-    /// It lies up to here, in world units.
-    pub height: f32,
-    /// As [`AirFog::colour`].
-    pub colour: [f32; 3],
-    /// How much it hides at the most, 0 to 1.
-    pub thickest: f32,
-    /// How far one sees in it, in world units.
-    pub sight: f32,
-    /// How far under its height it is whole; it thins out from there up.
-    pub deep: f32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sheets: Option<DriftSheets>,
-    /// What a fog volume draws of it besides.
-    #[serde(default, skip_serializing_if = "is_plain")]
-    pub body: Body,
-}
-
 fn is_plain(body: &Body) -> bool {
     *body == Body::default()
 }
@@ -158,17 +147,6 @@ pub struct LevelFog {
     pub places: Vec<Place>,
 }
 
-/// A number of the document: its name, what it is and how far it goes.
-type Held = (&'static str, f32, f32, f32);
-
-fn colour(c: [f32; 3]) -> [Held; 3] {
-    [
-        ("red", c[0], 0.0, 1.0),
-        ("green", c[1], 0.0, 1.0),
-        ("blue", c[2], 0.0, 1.0),
-    ]
-}
-
 impl AirFog {
     fn held(&self) -> Vec<Held> {
         let mut out = colour(self.colour).to_vec();
@@ -187,61 +165,22 @@ impl AirFog {
     }
 }
 
-impl LevelMist {
-    fn held(&self) -> Vec<Held> {
-        let mut out = colour(self.colour).to_vec();
-        out.extend([
-            ("height", self.height, -1e5, 1e5),
-            ("thickest", self.thickest, 0.0, 1.0),
-            ("sight", self.sight, 0.1, 1e4),
-            ("deep", self.deep, 0.01, 1e3),
-        ]);
-        if let Some(s) = &self.sheets {
-            out.extend([
-                ("sheets' amount", s.amount, 0.0, 1.0),
-                ("sheets' far", s.far, 0.1, 1e4),
-                ("sheets' speed", s.speed, 0.0, 100.0),
-            ]);
-        }
-        out.extend(self.body.held());
-        out
-    }
-
-    fn numbers(&mut self) -> Vec<&mut f32> {
-        let mut out: Vec<&mut f32> = self.colour.iter_mut().collect();
-        out.extend([
-            &mut self.height,
-            &mut self.thickest,
-            &mut self.sight,
-            &mut self.deep,
-        ]);
-        if let Some(s) = &mut self.sheets {
-            out.extend([&mut s.amount, &mut s.far, &mut s.speed]);
-        }
-        out.extend(self.body.numbers());
-        out
-    }
-}
-
 impl LevelFog {
     /// The level's fog is all its own.
     pub fn is_empty(&self) -> bool {
         self.air.is_none() && self.mist.is_none() && self.places.is_empty()
     }
 
-    /// It as the file keeps it: every number of the air and of the level's
-    /// mist to a thousandth.
+    /// It as the file keeps it: every number to a thousandth.
     #[must_use]
     pub fn rounded(mut self) -> Self {
         let air = self
             .air
             .iter_mut()
             .flat_map(|a| [&mut a.near, &mut a.beyond]);
-        let mut numbers: Vec<&mut f32> = air.flatten().flat_map(AirFog::numbers).collect();
-        numbers.extend(self.mist.iter_mut().flat_map(LevelMist::numbers));
-        for v in numbers {
-            *v = (*v * 1000.0).round() / 1000.0 + 0.0;
-        }
+        air.flatten().flat_map(AirFog::numbers).for_each(round);
+        self.mist.iter_mut().for_each(LevelMist::round);
+        self.places.iter_mut().for_each(Place::round);
         self
     }
 
@@ -256,11 +195,7 @@ impl LevelFog {
             .collect();
         parts.extend(self.mist.iter().map(|m| ("mist", m.held())));
         for (part, held) in parts {
-            // Something that is no number is in no range.
-            let out = held
-                .into_iter()
-                .find(|(_, v, lo, hi)| !(*lo..=*hi).contains(v));
-            if let Some((what, v, lo, hi)) = out {
+            if let Some((what, v, lo, hi)) = out_of_range(held) {
                 return Some(format!(
                     "the {part}'s {what} is {v}, and goes from {lo} to {hi}"
                 ));
@@ -376,10 +311,12 @@ mod tests {
             thickest: 0.8,
         };
         let mist = LevelMist {
-            height: 1.0 / 3.0,
-            colour: [0.4, 0.58, 0.29],
+            hidden: false,
+            height: (1.0 / 3.0).into(),
+            colour: [0.4, 0.58, 0.29].into(),
             thickest: 0.85,
-            sight: 9.0,
+            sight: 9.0.into(),
+            amount: 1.0.into(),
             deep: 2.0,
             sheets: Some(DriftSheets {
                 like: r"fpch:drift".into(),
@@ -408,7 +345,7 @@ mod tests {
     #[test]
     fn a_level_s_fog_reads_back_as_it_was_saved() {
         let mut doc = doc();
-        assert_eq!(doc.fog.mist.as_ref().unwrap().height, 0.333);
+        assert_eq!(doc.fog.mist.as_ref().unwrap().height, Number::Fixed(0.333));
         assert_eq!(FogDoc::parse(&doc.to_toml().unwrap()).unwrap(), doc);
         // Clear air is not the level's own air.
         doc.fog = LevelFog {
@@ -434,7 +371,7 @@ mod tests {
     fn mist_that_stands_somewhere_reads_back_with_its_keys_and_its_brush() {
         use key_curves::{Curve, Key, Keyed};
         let mut place = placed();
-        let keys = vec![Key::new(5.0, 1.0), Key::new(11.0, 0.0)];
+        let keys = vec![Key::new(5.0, 1.0), Key::new(11.0, 0.0), Key::new(20.0, 0.0)];
         place.amount = Keyed::Curve(Curve::new(keys).unwrap());
         place.body.glow = 2.5;
         let place = place
@@ -476,10 +413,53 @@ mod tests {
         assert!((v.thick_at([7.5, 0.0, 0.0]) - 0.15).abs() < 0.02);
         assert_eq!(v.thick_at([0.0, 0.0, 4.5]), 0.0);
         assert_eq!(v.thick_at([11.0, 0.0, 1.0]), 0.0);
-        let over = doc().fog.mist.unwrap().volume();
+        let over = doc().fog.mist.unwrap().volume(12.0).unwrap();
         assert!(over.over.is_none() && over.thick_at([900.0, 0.0, -30.0]) > 0.3);
         assert_eq!(over.thick_at([0.0, 0.0, 0.4]), 0.0);
         assert_eq!(over.gives, [0.0; 3]);
+    }
+
+    #[test]
+    fn the_level_s_mist_lies_at_dawn_and_lifts_by_noon() {
+        let mut doc = doc();
+        let mist = doc.fog.mist.as_mut().unwrap();
+        mist.height = by_hours(&[(5.0, 1.0), (10.0, 4.00049)]);
+        mist.amount = by_hours(&[(5.0, 1.0), (10.0, 0.5), (12.0, 0.0), (20.0, 0.0)]);
+        doc.fog = doc.fog.rounded();
+        assert_eq!(FogDoc::parse(&doc.to_toml().unwrap()).unwrap(), doc);
+        let mist = doc.fog.mist.as_mut().unwrap();
+        assert_eq!(mist.fullest(), 5.0);
+        let now = |hour: f32| mist.at(hour).map(|m| (m.height, m.sight));
+        assert_eq!(now(5.0), Some((1.0, 9.0)));
+        assert_eq!(
+            now(10.0),
+            Some((4.0, 18.0)),
+            "half of it is seen twice as far in"
+        );
+        assert_eq!(now(13.0), None);
+        mist.hidden = true;
+        assert!(mist.at(5.0).is_none() && mist.volume(5.0).is_none());
+        mist.height = by_hours(&[(5.0, 1.0), (25.0, 4.0)]);
+        assert!(doc.to_toml().unwrap_err().contains("key's hour is 25"));
+    }
+
+    #[test]
+    fn a_room_the_mist_is_kept_out_of_has_none_in_it() {
+        let room = Place {
+            keeps_out: true,
+            edge: 0.0,
+            soft: 0.0,
+            ..placed()
+        };
+        let mut fog = doc().fog;
+        fog.places = vec![room];
+        fog.mist.as_mut().unwrap().height = 10.0.into();
+        let among = |fog: &LevelFog, p| thick_among(&Volumes::of(fog).at(12.0), p);
+        assert_eq!(among(&fog, [0.0, 0.0, 1.0]), 0.0);
+        assert!(among(&fog, [0.0, 0.0, 6.0]) > 0.3 && among(&fog, [50.0, 0.0, 1.0]) > 0.3);
+        fog.places[0].amount = 0.5.into();
+        let half = among(&fog, [0.0, 0.0, 1.0]) / among(&fog, [50.0, 0.0, 1.0]);
+        assert!((half - 0.5).abs() < 1e-3, "{half}");
     }
 
     #[test]
@@ -552,8 +532,11 @@ mod tests {
             let said = doc.to_toml().unwrap_err();
             assert!(said.contains(why), "{said}");
         };
-        refuse(&|_, m| m.colour[1] = 1.5, "mist's green is 1.5");
-        refuse(&|_, m| m.sight = f32::NAN, "sight");
+        refuse(
+            &|_, m| m.colour = [0.0, 1.5, 0.0].into(),
+            "mist's green is 1.5",
+        );
+        refuse(&|_, m| m.sight = f32::NAN.into(), "sight");
         refuse(&|a, _| a.near.as_mut().unwrap().full = 12.0, "no further");
         refuse(
             &|_, m| m.sheets.as_mut().unwrap().like = "bitm:x".into(),

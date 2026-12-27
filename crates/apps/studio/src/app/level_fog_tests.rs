@@ -100,6 +100,7 @@ fn the_handles_move_the_sight_and_the_mist() {
     app.set_mist_height(4.5);
     app.hold(None);
     assert_eq!((app.mist_height(), app.held()), (Some(4.5), None));
+    assert!(!app.level_mist().unwrap().height.is_keyed(), "one height is all day's");
     app.dispatch(Action::Undo);
     app.dispatch(Action::Undo);
     assert_eq!(app.session.fog().cloned(), laid, "each drag is one step");
@@ -116,6 +117,29 @@ fn the_picture_has_the_air_and_the_mist_of_the_document() {
     let veils = app.level_veils().expect("both");
     assert!(!veils.air_is_drawn && veils.airs.len() == 1 && veils.check().is_ok());
     assert!(Arc::ptr_eq(&veils, &app.level_veils().unwrap()), "the same is drawn once");
+}
+
+#[test]
+fn mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it() {
+    let (_t, mut app) = open("fog-keys");
+    app.fog_preset("dawn mist").unwrap();
+    let laid = app.level_mist().cloned().unwrap();
+    assert!(laid.is_keyed() && laid.amount.is_keyed() && laid.colour.is_keyed());
+    // The tags hold no hours: it is as it is when there is most of it.
+    assert_eq!((app.tag_hour(), app.mist_hour()), (6.5, 6.5));
+    let low = app.fog_ground().low;
+    let height = app.mist_height().unwrap();
+    assert!((height - low - 1.8).abs() < 1e-3, "{height} over {low}");
+    assert_eq!(app.level_veils().unwrap().mists.len(), 1);
+    app.set_mist_height(low + 3.0);
+    let now = app.level_mist().unwrap();
+    assert_eq!(now.height.curve().unwrap().keys().len(), laid.height.curve().unwrap().keys().len(), "its key moved");
+    assert!((now.at(6.5).unwrap().height - low - 3.0).abs() < 1e-3);
+    assert_eq!(now.at(19.0), laid.at(19.0));
+
+    app.set_level_mist(Some(LevelMist { hidden: true, ..laid })).unwrap();
+    assert!(app.mist_now().is_none() && app.mist_height().is_none());
+    assert!(app.level_veils().is_none_or(|v| v.mists.is_empty()), "a hidden one is not drawn");
 }
 
 #[test]

@@ -717,8 +717,12 @@ impl App {
         if self.tool == tool {
             self.tool = ToolKind::Scenario;
         }
+        // What was changed of a map made here is written before its session goes.
+        super::environment::level_docs::flush(self);
         self.forget_library_state();
         self.rocks_left();
+        // A play copy and a drag are of the level that was open.
+        self.fog = Default::default();
         self.building_left(match open {
             Open::Derived { key, .. } => Some(key.as_str()),
             _ => None,
@@ -826,6 +830,7 @@ impl App {
                 if self.session.package_dir().is_none() {
                     self.open_saved_level();
                 }
+                self.open_made_mist();
             }
         }
         self.accept_opening_camera(fitted_aspect);

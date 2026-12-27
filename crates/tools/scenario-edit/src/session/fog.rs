@@ -25,6 +25,21 @@ impl Session {
         doc.saved_fog = doc.scenario.fog().clone();
         Ok(())
     }
+
+    /// The fog as it is now is in a file: what else was changed stays
+    /// unsaved.
+    pub fn mark_fog_saved(&mut self) {
+        if let Some(doc) = self.doc.as_mut() {
+            doc.saved_fog = doc.scenario.fog().clone();
+        }
+    }
+
+    /// Make the map's own fog `next` and answer what it was, for a step that
+    /// is kept elsewhere with more than the fog in it.
+    pub fn swap_fog(&mut self, next: LevelFog) -> Result<LevelFog> {
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        doc.scenario.set_fog(next)
+    }
 }
 
 #[cfg(test)]
@@ -61,6 +76,12 @@ mod tests {
         assert!(!ed.is_dirty());
         assert!(ed.undo());
         assert!(ed.is_dirty(), "the package still has it");
+        ed.mark_fog_saved();
+        assert!(!ed.is_dirty());
+        let was = ed.swap_fog(clear.clone()).unwrap();
+        assert!(was.is_empty() && ed.fog() == Some(&clear) && ed.is_dirty());
+        assert_eq!(ed.swap_fog(was).unwrap(), clear);
+        assert!(!ed.undo(), "it is no step of the map's own");
 
         ed.open(MapSource::file(&path)).unwrap();
         assert!(ed.fog().unwrap().is_empty());

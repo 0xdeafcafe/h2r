@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
 
-use ::content::fog_doc::{self, FogDoc};
+use ::content::fog_doc::{FogDoc, LevelFog};
 use ::content::{creatures_doc, level_doc};
 use ::content::package::{Header, Item, Kind, Lock, Manifest, Maps, PACKAGE_FORMAT, Package};
 use ::content::store::write_atomic;
@@ -41,8 +41,20 @@ enum What {
 
 /// The package the build over the copy is of. It is written nowhere.
 const PACKAGE: &str = "brought";
-/// The one the level's own fog is of.
-const FOG: &str = "level-fog";
+
+/// The play copy `file`: its map, and the flag areas it keeps after that.
+fn read_copy(file: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let mut map = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let tail = tail_len(&mut Cursor::new(&map), map.len() as u64) as usize;
+    let areas = map.split_off(map.len() - tail);
+    Ok((map, areas))
+}
+
+/// The map `built` as the play copy `file`, with its flag areas after it.
+fn write_copy(file: &Path, mut built: Vec<u8>, areas: &[u8]) -> Result<(), String> {
+    built.extend_from_slice(areas);
+    write_atomic(file, &built).map_err(|e| format!("{}: {e}", file.display()))
+}
 
 /// `packages` built over the play copy `file` of `map`, other maps' tags
 /// read from `tree`. `strict` are the ones that stop it when they are
@@ -57,28 +69,12 @@ pub(in crate::app) fn build_over(
     tree: &Path,
 ) -> Result<Report, String> {
     let level = packages.iter().flat_map(|p| &p.package.manifest.items).any(|i| i.kind == Kind::Creatures);
-    build_when(file, map, packages, strict, tree, |r| !r.added.is_empty() || (level && !r.changed.is_empty()))
-}
-
-/// [`build_over`], where `writes` says whether the copy takes what was built.
-fn build_when(
-    file: &Path,
-    map: &str,
-    packages: &[Loaded],
-    strict: &BTreeSet<String>,
-    tree: &Path,
-    writes: impl FnOnce(&Report) -> bool,
-) -> Result<Report, String> {
-    let at = |e: std::io::Error| format!("{}: {e}", file.display());
-    let copy = std::fs::read(file).map_err(at)?;
-    let tail = tail_len(&mut Cursor::new(&copy), copy.len() as u64) as usize;
-    let (base, areas) = copy.split_at(copy.len() - tail);
-    let scope = ::workspace::scope_of_bytes(base).ok_or_else(|| format!("{}: the header does not read", file.display()))?;
+    let (base, areas) = read_copy(file)?;
+    let scope = ::workspace::scope_of_bytes(&base).ok_or_else(|| format!("{}: the header does not read", file.display()))?;
     let target = Target { name: map, scope };
-    let mut built = ::workspace::build_map_settled(base, packages, &target, strict, Some(&mut Takes(tree.to_owned())))?;
-    if writes(&built.report) {
-        built.bytes.extend_from_slice(areas);
-        write_atomic(file, &built.bytes).map_err(at)?;
+    let built = ::workspace::build_map_settled(&base, packages, &target, strict, Some(&mut Takes(tree.to_owned())))?;
+    if !built.report.added.is_empty() || (level && !built.report.changed.is_empty()) {
+        write_copy(file, built.bytes, &areas)?;
     }
     Ok(built.report)
 }
@@ -102,13 +98,13 @@ fn package(map: &str, adds: &[Add], docs: Vec<(Kind, String)>) -> Result<Loaded,
         let source = if kind == Kind::Creatures { creatures_doc::file(map) } else { level_doc::file(map) };
         items.push((kind, source, None, text));
     }
-    of_items(PACKAGE, "What the level has beside its placements", map, items)
+    of_items(map, items)
 }
 
 /// An item: its kind, the file it is of, the tag it names, and the file.
 type Held = (Kind, String, Option<String>, String);
 
-fn of_items(id: &str, name: &str, map: &str, held: Vec<Held>) -> Result<Loaded, String> {
+fn of_items(map: &str, held: Vec<Held>) -> Result<Loaded, String> {
     let mut files = BTreeMap::new();
     let mut items = Vec::new();
     for (kind, source, tag, text) in held {
@@ -127,8 +123,8 @@ fn of_items(id: &str, name: &str, map: &str, held: Vec<Held>) -> Result<Loaded, 
     }
     let info = Header {
         format: PACKAGE_FORMAT,
-        id: id.into(),
-        name: name.into(),
+        id: PACKAGE.into(),
+        name: "What the level has beside its placements".into(),
         description: None,
         image: None,
         requires: Vec::new(),
@@ -183,16 +179,28 @@ impl App {
         }
     }
 
-    /// Answers what of it the build left out, and why.
+    /// Answers what of it the build left out, and why. A map made here has its
+    /// last build's mist in it, and takes the mist it has now as its next
+    /// build would.
     fn fog_into(&self, file: &Path, map: &str) -> Result<Vec<String>, String> {
-        let doc = self.session.fog_doc().map_err(|e| e.to_string())?;
-        let Some(doc) = doc else { return Ok(Vec::new()) };
-        let doc = FogDoc { map: map.to_owned(), ..doc };
-        let item = (Kind::Fog, fog_doc::file(map), None, doc.to_toml()?);
-        let package = of_items(FOG, "The level's own fog", map, vec![item])?;
-        let strict = BTreeSet::from([FOG.to_owned()]);
-        let writes = |r: &Report| !r.added.is_empty() || !r.changed.is_empty();
-        Ok(build_when(file, map, &[package], &strict, &self.tags_root(), writes)?.skipped)
+        let level = self.session.scenario().ok_or("no map is open")?;
+        let own = &self.pairing.environment.own;
+        let (fog, mut left) = if own.made_here() {
+            let (mist, left) = starter_map::fog::at_hour(level.fog(), self.tag_hour());
+            (LevelFog { mist, ..LevelFog::default() }, left)
+        } else {
+            (level.fog().clone(), Vec::new())
+        };
+        if fog.is_empty() && own.built_mist().is_none() {
+            return Ok(left);
+        }
+        let doc = FogDoc { map: map.to_owned(), scenario: level.level_tag().map_err(|e| e.to_string())?, fog };
+        let (base, areas) = read_copy(file)?;
+        if let Some(built) = ::workspace::lay_fog(&base, &doc)? {
+            left.extend(built.report.skipped);
+            write_copy(file, built.bytes, &areas)?;
+        }
+        Ok(left)
     }
 
     /// Put what the level has from other maps, and its flocks, into the play

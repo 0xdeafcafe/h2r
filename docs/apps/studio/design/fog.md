@@ -26,12 +26,15 @@ mist on its ground. It shows no control that the chosen lighting ignores.
 | Level | Its air | Its mist |
 |---|---|---|
 | of the disc | the [fog document](../../../tools/scenario-edit/fog-document.md) of a package | the same |
-| made here | its sky document's fog, with keys over the day | not kept: the tool says so |
+| made here | its sky document's fog, with keys over the day | `sources/<map>/fog.toml` in its own package, with keys, [built into the map](../../../tools/scenario-edit/fog-document.md#on-a-map-made-here) |
 
 A level that was never changed has its own tags' air, and the tool shows that:
 the first change makes a document from it. **As it came** takes the air out of
 the document again. With a file or a map package of its own a level has no fog
-document, and the tool is off with the reason.
+document, and the tool is off with the reason. The mist of a map made here is
+written half a second after its last change, as its sky is
+(**Test** `the_mist_of_a_map_made_here_is_written_as_it_goes_and_a_preset_is_one_step`),
+and the pane says so while its built map has another.
 
 The Sky pane has no fog of its own. Its **Fog** band says how far one sees,
 lists a sky's fogs with an eye each, and opens this tool.
@@ -63,18 +66,24 @@ Everything lower than one height is in it, over the whole level.
 | Lies up to | its height. The arrow in the picture |
 | Colour | what one sees in it |
 | One sees | how far, for one who stands in it |
+| How much | 0 is none of it, 1 all of it. A volume's own |
 | Thins over | how far under its height it is whole. More is a softer top |
 | Hides | the most it hides. Retail's own |
 | Sheets | torn sheets that drift by, with the look of a drifting fog the level came with. Off with none |
 
 ## By the hour
 
-A map made here has keys on every number of its air. On a level of the disc
-the air and the mist are the same all day: its tags hold one of each.
+A map made here has keys on every number of its air. Mist can have keys on its
+height, its colour, how far one sees and how much of it there is
+(`ui/screens/world/keyed.rs`). A volume goes by them. The game's own tags hold
+one hour, so while they are what is drawn the picture and the pane have the
+mist as it is at that hour, without the keys: the hour there is most of it, or
+the one a map made here is built at (`App::mist_hour`, **Test**
+`mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it`).
 
 | Preset | Is |
 |---|---|
-| dawn mist | pale mist in the low places, thickest at 6.5 and gone by 11 where the day can change it |
+| dawn mist | pale mist in the low places, thickest at 6.5 and gone by 11 |
 | marsh | dull green, knee high, with murk behind |
 | graveyard | green mist on the ground, thinning upwards, under a brown haze over what is far |
 | blizzard | white all round |
@@ -84,8 +93,7 @@ the air and the mist are the same all day: its tags hold one of each.
 
 A preset is a picture of itself over a small invented valley
 (`sky_edit::fogs::picture`). A press gives the level its air and its mist, on
-the ground players start on, as one step of Undo. A level's mist is the
-preset's at the hour there is most of it. A map made here takes the air alone.
+the ground players start on, as one step of Undo.
 
 ## Handles in the picture
 
@@ -116,7 +124,8 @@ multiplies a ramp by distance with one by depth.
 | Mist: height, colour, how far one sees, how it thins | a `fog ` tag on a plane of each BSP | the volume, or that plane while there is none | tags and document |
 | Mist: the most it hides | the `fog ` tag | not read by the volume | tags |
 | Mist: sheets | `patchy_fog` with one of the level's `fpch` | not read by the volume | tags |
-| Mist: glow, shafts, patches, drift | none | the volume | document |
+| Mist: how much, by the hour | the one hour | the volume | document |
+| Mist: glow, how it takes the light, patches, drift | none | the volume | document |
 | Air: shafts | none | the volume | document |
 | Mist in one place: box, round, outline, painted, on the ground | none | the volume | document |
 
@@ -150,17 +159,17 @@ that a level takes one.
 | `fog.state` | the air, whose it is, how far one sees; the mist; what sheets can look like; why any of them cannot be changed |
 | `fog.preset {name}` | a preset's air and mist |
 | `fog.air {near?, beyond?, sight?, as_it_came?}` | changes the fogs, scales them to a distance, or gives the level its own again |
-| `fog.mist {height?, colour?, sight?, deep?, thickest?, sheets?, body?, off?}` | lays mist, changes it, or takes it away |
+| `fog.mist {height?, colour?, sight?, amount?, at?, hidden?, deep?, thickest?, sheets?, body?, off?}` | lays mist, changes it, or takes it away. With `at` a value is a key at that hour |
 
 Each is one step of Undo (`doc.undo`; `level_sky.undo` for the air of a map
-made here).
+made here by itself).
 
 ## Not built
 
 - The ways to put mist in one place, their handles and the brushes. The
   document has them (`fog_doc::Place`), and nothing draws one.
-- Mist on a map made here: `starter-map` builds no fog document into its map.
-- `starter_map::sky::dress` builds one hour of the air. The game reads no keys.
+- `starter_map::sky::dress` and `starter_map::fog` build one hour of the air
+  and of the mist. The game reads no keys.
 
 ## Not verified
 

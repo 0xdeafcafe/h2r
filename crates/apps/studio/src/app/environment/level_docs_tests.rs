@@ -79,6 +79,51 @@ fn a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own() {
 }
 
 #[test]
+fn the_mist_of_a_map_made_here_is_written_as_it_goes_and_a_preset_is_one_step() {
+    let t = Temp::new("mist");
+    let mut app = app(&t);
+    let sources = made(&t, &mut app, "mine");
+    tick(&mut app, Instant::now());
+    assert_eq!((app.fog_in_sky(), app.fog_refusal()), (true, None));
+    assert!(app.fog_preset("marsh").is_err(), "its air is part of a sky, and it has none");
+    app.level_sky_start(Some("clear day")).unwrap();
+    let air = app.level_sky().unwrap().fog.clone();
+    app.fog_preset("marsh").unwrap();
+    assert!(app.level_mist().is_some() && app.level_sky().unwrap().fog != air);
+    assert!(app.mist_waits_for_build());
+    tick(&mut app, Instant::now() + MERGE);
+    assert_eq!(starter_map::fog::read(&sources).unwrap().as_ref(), app.session.fog());
+    assert!(!app.session.is_dirty(), "what is written is saved");
+
+    app.dispatch(Action::Undo);
+    assert!(app.level_mist().is_none() && app.level_sky().unwrap().fog == air, "the air and the mist are one step");
+    flush(&mut app);
+    assert_eq!(starter_map::fog::read(&sources).unwrap(), None);
+    app.dispatch(Action::Redo);
+    let laid = app.session.fog().cloned();
+    flush(&mut app);
+
+    // The map opens again.
+    app.dispatch(Action::OpenSource(t.0.join("example.map")));
+    made(&t, &mut app, "mine");
+    app.open_made_mist();
+    assert_eq!(app.session.fog().cloned(), laid);
+    assert!(!app.session.is_dirty());
+
+    // A file that does not read is left as it is.
+    let file = sources.join(content::fog_doc::MADE_FILE);
+    std::fs::write(&file, "version = 99").unwrap();
+    app.dispatch(Action::OpenSource(t.0.join("example.map")));
+    made(&t, &mut app, "mine");
+    app.open_made_mist();
+    tick(&mut app, Instant::now());
+    assert!(app.fog_refusal().is_some_and(|why| why.contains("99")));
+    assert!(app.set_level_mist(None).is_err());
+    tick(&mut app, Instant::now() + MERGE);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "version = 99");
+}
+
+#[test]
 fn a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in() {
     let t = Temp::new("made");
     let mut app = app(&t);
