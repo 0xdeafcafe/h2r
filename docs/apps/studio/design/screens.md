@@ -74,7 +74,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Script | A level's scripts | Script, Events | Scripts tab |
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
-| Text | Strings and names the game matches by | Strings, Names | Strings, map notes, string IDs |
+| [Text](strings.md) | The words of a level, a string table | Strings, Map labels | Strings, map notes |
 | Package | A package | Contents; Changes, History, Levels | Package, Changes, History, Patches |
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
@@ -179,7 +179,7 @@ and the file of the same name.
 | Skulls, Campaigns | built: `screens/setup/` |
 | Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
 | UI screens | built: `screens/ui_screens/` |
-| Text | `text.rs` |
+| Text | built: `screens/strings/` |
 | Package | `screens/package/`, `screens/changes/`, `patches.rs`, `history.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `training/`; the Director is still `console/director.rs` |

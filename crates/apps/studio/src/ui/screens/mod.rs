@@ -49,6 +49,9 @@ mod shortcuts;
 pub(in crate::ui) mod sound;
 #[cfg(feature = "native")]
 mod start;
+/// The browser build has no packages to write a string to.
+#[cfg(feature = "native")]
+mod strings;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
@@ -89,6 +92,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
         Box::new(lips::Lips::default()),
+        Box::new(strings::Strings::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),

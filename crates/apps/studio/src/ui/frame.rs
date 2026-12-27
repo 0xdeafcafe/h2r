@@ -865,11 +865,6 @@ impl Studio {
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"scnr" && !repository(app) => {
                 self.scenario_window(ui, app, gpu, r, actions)
             }
-            // A string table is text: the string table of the map.
-            (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
-                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
-            }
             // The structure BSP's World lens is a summary; the form is Tag data.
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"sbsp" => {
                 let window = pinned(ui.window("Structure###bench-bsp"), r, WindowFlags::empty());
@@ -912,10 +907,6 @@ impl Studio {
             (Address::Other { kind, rest }, _) if kind == "article" => {
                 let window = pinned(ui.window("Article###bench-article"), r, WindowFlags::empty());
                 window.build(|| self.article.draw(ui, app, &self.fonts, rest));
-            }
-            (Address::Other { kind, .. }, _) if kind == "text" => {
-                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());

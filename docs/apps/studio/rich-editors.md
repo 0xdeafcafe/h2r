@@ -1107,9 +1107,7 @@ locale table of each changed language is re-encoded
 the new text), placed as two raw resources, and pointed at by that
 language's `matg` descriptor. Rows keep their places, so no `unic` span
 moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
-`.discard` hold edits in the app until they are saved. The Text page is the view, a
-list and a detail on the data-view kit: **Content** > **Text**
-([frame-content.md](frame-content.md#content)).
+`.discard` hold edits in the app until they are saved. [Strings](design/strings.md) is the view.
 
 ### Effects, particles, decals and sky
 
