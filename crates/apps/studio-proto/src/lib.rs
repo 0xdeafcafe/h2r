@@ -956,6 +956,10 @@ pub mod method {
     pub const PALETTES_FAVOURITE: &str = "palettes.favourite";
     pub const PALETTES_SAVED: &str = "palettes.saved";
     pub const PALETTES_READ: &str = "palettes.read";
+    // What Halo 1 and Halo 3 have to place (api/other_games.rs;
+    // docs/apps/studio/other-games.md).
+    pub const OTHER_GAMES_LIST: &str = "other_games.list";
+    pub const OTHER_GAMES_TAKE: &str = "other_games.take";
     // The Water tool (api/water.rs; docs/apps/studio/water.md).
     pub const WATER_TOOL: &str = "water.tool";
     pub const WATER_LIST: &str = "water.list";

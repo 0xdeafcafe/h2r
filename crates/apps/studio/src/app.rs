@@ -23,7 +23,9 @@ pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
 pub mod pose_stage;
+pub mod other_games;
 pub(crate) mod piece_models;
+pub(crate) mod store_models;
 pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
@@ -1169,6 +1171,8 @@ pub struct App {
     pub(crate) palettes: palettes::Palettes,
     /// The models of the pieces Place shows in the level.
     pub(crate) piece_models: piece_models::PieceModels,
+    /// What Halo 1 and Halo 3 have to place.
+    pub(crate) other_games: other_games::OtherGames,
     pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
     /// The ready-made structures of the open map, moved by hand.
@@ -1543,6 +1547,7 @@ impl App {
             place_bring: Default::default(),
             palettes: Default::default(),
             piece_models: Default::default(),
+            other_games: Default::default(),
             building: Default::default(),
             structure_shelf: Default::default(),
             standing: Default::default(),

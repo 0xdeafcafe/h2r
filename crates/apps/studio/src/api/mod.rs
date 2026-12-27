@@ -119,6 +119,7 @@ mod profiler;
 mod environment;
 mod sky;
 mod path;
+mod other_games;
 mod palettes;
 mod place;
 mod level_sky;

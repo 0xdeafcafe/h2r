@@ -60,7 +60,7 @@ pub(crate) struct PlaceBring {
 }
 
 /// The tag `asset` names, `tag:<group>:<path>` with or without the `tag:`.
-fn key_of(asset: &str) -> Option<TagKey> {
+pub(super) fn key_of(asset: &str) -> Option<TagKey> {
     let (group, path) = asset.strip_prefix("tag:").unwrap_or(asset).split_once(':')?;
     Some(TagKey::new(parse_fourcc(group)?, path.replace('/', "\\")))
 }
@@ -131,10 +131,12 @@ impl App {
         coming.map_or_else(|| self.desk().brush_radius(item), |c| self.catalogue_radius(&c.key))
     }
 
-    /// How much floor `key` takes by the catalogue, 0 when it does not say.
+    /// How much floor `key` takes by the catalogue, else by its model (a
+    /// Halo 1 or Halo 3 thing is not in the catalogue); 0 when neither says.
     pub(crate) fn catalogue_radius(&self, key: &TagKey) -> f32 {
-        let entry = self.palettes.known().and_then(|c| c.get(&format!("tag:{}", key_text(key))));
-        entry.map_or(0.0, level_palettes::Entry::footprint)
+        let id = format!("tag:{}", key_text(key));
+        let entry = self.palettes.known().and_then(|c| c.get(&id));
+        entry.map(level_palettes::Entry::footprint).or_else(|| self.piece_reach(&id)).unwrap_or(0.0)
     }
 
     /// A take of each of `keys` into the open level, counted. Nothing is

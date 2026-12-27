@@ -1591,6 +1591,11 @@ impl App {
         let (group, path) = rest.split_once(':')?;
         let group = tags::defs::parse_fourcc(group)?;
         let key = tags::repo::TagKey::new(group, path.replace('/', "\\"));
+        // A Halo 1 or Halo 3 thing is in the store, not in the Index.
+        if super::cross_game::is_converted(&key) {
+            let maps: Vec<String> = self.converted_tags().clean(&key).map(super::cross_game::Provenance::map_name).collect();
+            return (!maps.is_empty()).then_some((key, maps));
+        }
         let maps = self.index_now()?.reach(&super::graph::Address::tag(&key))?;
         (!maps.is_empty()).then_some((key, maps))
     }
@@ -1610,7 +1615,7 @@ impl App {
 
     /// Copy a tag another map holds into the open map: one take patch in
     /// the write target, as **Bring into** writes it.
-    fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
+    pub(super) fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
         let map = self.loaded_map().ok_or("no level is open")?.to_owned();
         let pkg = self.patch_package(None);
         let maps = self.bring_default_maps()?;
