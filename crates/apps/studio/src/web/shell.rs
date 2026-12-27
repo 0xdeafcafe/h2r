@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, Ui};
+use h2_web::on_demand::{self, DiscBytes};
 use h2_web::ranges::{Ranges, SentMap};
 use h2_web::scenario::{self, Session};
 
@@ -41,6 +42,14 @@ pub fn max_level_bytes(memory: u64) -> u64 {
     memory.saturating_sub(RESERVED) / 6
 }
 
+/// The most kept of the pictures, models and sounds a page has shown, in a
+/// module of `memory` bytes, beside the open map's documents: 16 MiB of
+/// 256 MiB, and 32 MiB of 512 MiB (docs/apps/studio-web/web-editor.md,
+/// "Bytes read on demand").
+pub fn max_kept_bytes(memory: u64) -> u64 {
+    (memory / 16).clamp(16 << 20, 64 << 20)
+}
+
 /// The module's memory, which `scripts/studio-web.sh` sets and which does
 /// not grow. A native test has no such limit.
 pub fn memory() -> u64 {
@@ -49,6 +58,14 @@ pub fn memory() -> u64 {
     #[cfg(not(target_arch = "wasm32"))]
     return u64::MAX;
 }
+
+/// The caches a map's pictures, models and sounds may be in, beside its own
+/// file.
+const SHARED_FILES: [&str; 3] = ["mainmenu.map", "shared.map", "single_player_shared.map"];
+
+/// The game's executable, beside them: the tables its materials and models
+/// are drawn with are in it (`web/src/halo2/studio/model.ts`, `EXECUTABLE`).
+pub const EXECUTABLE: &str = "default.xbe";
 
 /// One map of the open disc image or game folder, as the disc worker
 /// reported it (`web/src/halo2/report.ts`, `MapReport`).
@@ -77,18 +94,23 @@ impl DiscMap {
 pub enum Incoming {
     /// Something is being read: its name.
     Reading(String),
-    /// A disc image or game folder is open: its name and its maps.
-    Disc { name: String, maps: Vec<DiscMap> },
+    /// A disc image or game folder is open: its name, its maps and the size
+    /// of its `default.xbe`, 0 with none.
+    Disc { name: String, maps: Vec<DiscMap>, executable: u64 },
     /// A map's document, as the byte ranges the disc worker's load read
     /// (`h2_web::ranges::Ranges::encode`): its file name and the buffer.
     Opened { file: String, ranges: Vec<u8> },
     /// The open map's scenario document, as the parts of its files the disc
     /// worker's read of it touched (`h2_web::scenario::encode`).
     Scenario { file: String, files: Vec<u8> },
+    /// The answer to a [`Request::ReadBytes`], or why there is none.
+    Bytes { id: u32, got: Result<Vec<u8>, String> },
     /// The disc worker wrote the patched map and the browser downloads it.
     Saved { name: String, bytes: u64 },
-    /// A file of the visitor's own that was picked: a material.
+    /// A file of the visitor's own that was picked: a material or a sound.
     File { name: String, bytes: Vec<u8> },
+    /// A sound of the visitor's own that was dropped on the window.
+    Dropped { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
     Remembered(Option<String>),
@@ -111,6 +133,8 @@ pub enum Request {
     OpenMap(String),
     /// Read the scenario document of the map opened last.
     OpenScenario,
+    /// Read parts of the open map's files (`h2_web::on_demand`).
+    ReadBytes(on_demand::Ask),
     /// Write the open map with these changes (a level's,
     /// `h2_web::scenario::save_carried`, or the tag document's alone,
     /// `h2_web::ranges::encode_patches`) from the disc and download it as
@@ -118,6 +142,8 @@ pub enum Request {
     Save { name: String, patches: Vec<u8> },
     /// Show the picker for a material saved before (`.h2shader`).
     PickMaterial,
+    /// Show the picker for a sound (`.wav`, `.flac`).
+    PickSound,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Go to another page of the site.
@@ -148,11 +174,32 @@ pub fn level_too_big(file: &str, held: u64, memory: u64) -> Option<String> {
     })
 }
 
+/// Why a file of the visitor's own is not opened in a module of `memory`
+/// bytes. A sound is held as it came and as it is worked on, at three times
+/// its size and more: 256 MiB takes one of 16 MiB, a minute and a half of
+/// stereo.
+pub fn file_too_big(name: &str, held: u64, memory: u64) -> Option<String> {
+    let most = memory / 16;
+    (held > most).then(|| {
+        format!(
+            "{name} is too big to open in the browser: it is {} MiB, and the most is {} MiB. h2studio opens it.",
+            held.div_ceil(1 << 20),
+            most >> 20
+        )
+    })
+}
+
 /// The download name for an edited copy of `file`: `zanzibar.map` gives
 /// `zanzibar.edited.map`, so it never replaces the source by name alone.
 pub fn edited_name(file: &str) -> String {
     let stem = file.strip_suffix(".map").unwrap_or(file);
     format!("{stem}.edited.map")
+}
+
+/// Whether the file `name` is a sound's.
+fn is_sound(name: &str) -> bool {
+    let end = name.rsplit_once('.').map_or("", |(_, end)| end);
+    ["wav", "flac"].iter().any(|s| end.eq_ignore_ascii_case(s))
 }
 
 /// How a log line reads.
@@ -194,15 +241,22 @@ impl WebStudio {
     pub fn incoming(&mut self, event: Incoming) {
         match event {
             Incoming::Reading(name) => self.editor.start_mut().reading = Some(name),
-            Incoming::Disc { name, maps } => self.open_disc(name, maps),
+            Incoming::Disc { name, maps, executable } => self.open_disc(Disc { name, maps, executable }),
             Incoming::Opened { file, ranges } => self.open_ranges(file, ranges),
             Incoming::Scenario { file, files } => self.open_scenario(file, files),
+            Incoming::Bytes { id, got } => {
+                if let Some(disc) = &self.editor.start().bytes {
+                    disc.landed(id, got.as_deref().map_err(Clone::clone));
+                }
+            }
             Incoming::Saved { name, bytes } => {
                 self.read();
                 self.editor.saved(bytes);
                 self.say(Tone::Info, format!("Saved {name}: {bytes} bytes. Your browser downloads it"));
             }
+            Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } => self.editor.open_material(&name, &bytes),
+            Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::Failed(why) => {
                 self.read();
@@ -218,11 +272,13 @@ impl WebStudio {
 
     /// A disc image or game folder is open: list its maps on Home. The map
     /// open before, if any, stays open until another is picked.
-    pub fn open_disc(&mut self, name: String, maps: Vec<DiscMap>) {
+    pub fn open_disc(&mut self, disc: Disc) {
         self.read();
         self.switch_to = None;
-        self.say(Tone::Info, format!("Opened {name}: {} maps", maps.len()));
-        self.editor.start_mut().disc = Some(Disc { name, maps });
+        self.say(Tone::Info, format!("Opened {}: {} maps", disc.name, disc.maps.len()));
+        let start = self.editor.start_mut();
+        start.disc = Some(disc);
+        start.discs += 1;
         self.editor.show_home();
     }
 
@@ -237,14 +293,16 @@ impl WebStudio {
         // The decoded ranges are the copy that is kept.
         drop(sent);
         let loaded = loaded.and_then(|map| {
-            let (files, path) = self.files.with_map(&file, map).map_err(|e| e.to_string())?;
-            let level = self.editor.open_tags(&files, &path)?;
-            Ok((files, level))
+            let bytes = self.disc_bytes(vec![(file.clone(), map)]);
+            let files = self.files.with_disc(&bytes).map_err(|e| e.to_string())?;
+            let level = self.editor.open_tags(&files, &scenario::maps_path(&file))?;
+            Ok((files, bytes, level))
         });
         match loaded {
-            Ok((files, level)) => {
+            Ok((files, bytes, level)) => {
                 files.install();
                 self.files = files;
+                self.editor.start_mut().bytes = Some(bytes);
                 self.say(Tone::Info, format!("Opened {file}: {} tags", self.editor.tags()));
                 self.editor.start_mut().file = Some(file);
                 if level {
@@ -253,6 +311,25 @@ impl WebStudio {
             }
             Err(e) => self.say(Tone::Bad, format!("{file}: {e}")),
         }
+    }
+
+    /// The open map's files, the map first: what was `sent` of each, and
+    /// the shared caches of the disc that nothing was sent of.
+    fn disc_bytes(&self, sent: Vec<(String, SentMap)>) -> DiscBytes {
+        use hostfs::ReadOnly;
+        let mut files: Vec<_> = sent.into_iter().map(|(name, map)| (name, map.size(), Some(map))).collect();
+        let maps = self.editor.start().disc.iter().flat_map(|disc| &disc.maps);
+        for map in maps {
+            let name = map.file().to_ascii_lowercase();
+            if SHARED_FILES.contains(&name.as_str()) && !files.iter().any(|(n, ..)| n.eq_ignore_ascii_case(&name)) {
+                files.push((name, map.bytes, None));
+            }
+        }
+        let executable = self.editor.start().disc.as_ref().map_or(0, |disc| disc.executable);
+        if executable > 0 {
+            files.push((EXECUTABLE.to_owned(), executable, None));
+        }
+        DiscBytes::new(files, max_kept_bytes(memory()))
     }
 
     /// Ask the page for the open map's scenario document.
@@ -288,14 +365,16 @@ impl WebStudio {
                 .into_iter()
                 .map(|(name, r)| Ok((name, SentMap::new(r)?)))
                 .collect::<Result<Vec<_>, String>>()?;
-            let files = self.files.with_files(maps).map_err(|e| e.to_string())?;
+            let bytes = self.disc_bytes(maps);
+            let files = self.files.with_disc(&bytes).map_err(|e| e.to_string())?;
             let level = scenario::open(Arc::clone(files.fs()), &scenario::maps_path(&file))?;
-            Ok((files, level))
+            Ok((files, bytes, level))
         });
         match loaded {
-            Ok((files, level)) => {
+            Ok((files, bytes, level)) => {
                 files.install();
                 self.files = files;
+                self.editor.start_mut().bytes = Some(bytes);
                 self.say(Tone::Info, format!("Read the level {file}: {}", level.status()));
                 self.editor.open_level(level);
             }
@@ -359,6 +438,11 @@ impl WebStudio {
         &self.files
     }
 
+    /// The open map's files, for what is read of them when it is needed.
+    pub fn bytes(&self) -> Option<&DiscBytes> {
+        self.editor.start().bytes.as_ref()
+    }
+
     /// The window's title: the map, after `* ` while it has edits.
     pub fn title(&self) -> String {
         match self.file() {
@@ -375,6 +459,7 @@ impl WebStudio {
         self.switch_to = None;
         if let Some(file) = self.editor.start_mut().file.take() {
             self.editor.close();
+            self.editor.start_mut().bytes = None;
             self.files = self.files.without_map();
             self.files.install();
             self.say(Tone::Info, format!("Closed {file}"));
@@ -406,6 +491,7 @@ impl WebStudio {
         self.menu_bar(ui);
         let area = ui.main_viewport();
         self.editor.frame(ui, gpu, area.work_pos(), area.work_size());
+        self.ask_bytes();
         for ask in self.editor.start_mut().take() {
             match ask {
                 Ask::Disc => self.requests.push(Request::PickDisc),
@@ -413,9 +499,16 @@ impl WebStudio {
                 Ask::Files => self.requests.push(Request::PickMap),
                 Ask::Last => self.requests.push(Request::ContinueLast),
                 Ask::Map(path) => self.ask_map(&path),
+                Ask::Sound => self.requests.push(Request::PickSound),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
+    }
+
+    /// Ask the page for the parts of the disc the pages found missing.
+    pub fn ask_bytes(&mut self) {
+        let asks = self.editor.start().bytes.as_ref().map(DiscBytes::take_asks).unwrap_or_default();
+        self.requests.extend(asks.into_iter().map(Request::ReadBytes));
     }
 
     /// The keys of the menu bar. The rest are the pages'.
@@ -430,7 +523,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_sound() {
             self.save();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -466,6 +559,12 @@ impl WebStudio {
             if theme::MenuEntry::new("Open material...").show(ui) {
                 self.requests.push(Request::PickMaterial);
             }
+            if theme::MenuEntry::new("New sound").icon(icon::SOUND).show(ui) {
+                self.editor.new_sound();
+            }
+            if theme::MenuEntry::new("Open a sound...").show(ui) {
+                self.editor.pick_sound();
+            }
             if let Some(name) = self.editor.start().remembered.clone()
                 && theme::MenuEntry::new(&format!("Continue with {name}")).show(ui)
             {
@@ -485,7 +584,13 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the material", material.then_some("Ctrl+S"), false, no_material) {
                 self.editor.save_material();
             }
-            if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), (!material).then_some("Ctrl+S"), false, no_map) {
+            let sound = self.editor.sound_in_front();
+            let no_sound = (!sound).then_some("Open a sound first");
+            if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
+                self.editor.save_sound();
+            }
+            let map_key = (!material && !sound).then_some("Ctrl+S");
+            if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), map_key, false, no_map) {
                 self.save();
             }
             if theme::menu_item(ui, "Close map", None, false, no_map) {

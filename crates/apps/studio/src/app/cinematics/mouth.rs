@@ -189,9 +189,9 @@ impl App {
     /// whether it is shaped by the words: the subtitle, or what the level's
     /// strings say for the sound.
     fn cinematic_line_mouth(&mut self, l: &Line) -> Result<(u32, MouthKeys, bool), String> {
-        let id = crate::app::music::sound_named(self.shown_tags(), &l.sound).ok_or("the level does not have the sound")?;
+        let id = crate::app::audition::sound_named(self.shown_tags(), &l.sound).ok_or("the level does not have the sound")?;
         let clip = self.sound_clip(id, 0, 0).map_err(crate::app::lips::refused)?;
-        let wave = crate::app::lipsync::wave_of(&clip);
+        let wave = crate::app::audition::wave_of(&clip);
         let ticks = lipsync::ticks(wave.frames(), wave.rate);
         let mut text = l.subtitle.trim().to_owned();
         if text.is_empty() {

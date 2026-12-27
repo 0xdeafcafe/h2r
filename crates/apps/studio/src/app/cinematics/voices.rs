@@ -130,7 +130,7 @@ impl App {
         if let Some(had) = voices.sounds.get(path) {
             return had.clone();
         }
-        let clip = match crate::app::music::sound_named(self.shown_tags(), path) {
+        let clip = match crate::app::audition::sound_named(self.shown_tags(), path) {
             Some(id) => self.sound_clip(id, 0, 0).map_err(|e| e.to_string()),
             None => Err("the level hasn't got it".into()),
         };

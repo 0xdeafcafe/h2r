@@ -13304,6 +13304,7 @@ dependencies = [
  "js-sys",
  "level-frame",
  "level-light",
+ "level-objects",
  "level-packs",
  "level-palettes",
  "level-picture",

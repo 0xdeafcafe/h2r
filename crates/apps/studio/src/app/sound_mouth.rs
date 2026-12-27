@@ -793,7 +793,7 @@ impl App {
             })?;
         }
         if package == self.write_target_name()
-            && let Some(id) = super::music::sound_named(self.shown_tags(), &tag)
+            && let Some(id) = super::audition::sound_named(self.shown_tags(), &tag)
         {
             let (key, ..) = self.sound_key(id);
             self.audition.mouth.forget_given(&key, id);

@@ -8,65 +8,37 @@
 //!
 //! An edit reads the object again, one read at a time. The picture stays as
 //! it was until the new object has all its pipelines.
+//!
+//! The browser's draws the same: its page has no game to answer the stage's
+//! questions of a running one ([`SEAMS`]).
 
 use std::sync::{Arc, Mutex};
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
+#[cfg(feature = "native")]
 use game_render::native_objects_glue::SEAMS;
-use game_render::native_objects_glue::host::{self, HostObjects, HostPlacement, ObjectLight};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
+use level_objects::host::{HostObjects, HostPlacement, ObjectLight};
 use map::TagId;
 use native_render::debug_mode::DebugMode;
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::preview::{Lamp, ShapeLight};
 use scenario_edit::render::lock;
 
 use super::App;
-use super::art_reads::MapKey;
-use super::pose_backdrop_gpu::{self as backdrop, Scene};
+use super::art_reads::{Again, MapKey};
+use super::object_light::level_light;
+use super::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use super::pose_background::Background;
-use super::pose_stage::stage_view;
-use super::stage_light::Rig;
 use crate::viewport::Gpu;
-use crate::viewport::level::Loading;
+
+#[cfg(not(feature = "native"))]
+const SEAMS: level_objects::Seams = level_objects::Seams::ALONE;
 
 /// The scene key of the object: the frame holds it alone.
 const OBJECT: u32 = 0x6d74_0001;
-
-/// The sun of a map with none, or of one that is only browsed: a bright
-/// late morning.
-const SUN: ([f32; 3], [f32; 3]) = ([1.0, 0.95, 0.87], [0.45, -0.45, 0.77]);
-
-/// The light of the open level's sun and sky on an object in the open, as
-/// the World lights one with no floor under it.
-pub(crate) fn level_light(app: &App) -> ObjectLight {
-    let open = app.browsing().is_none();
-    let sun = app
-        .session
-        .scene()
-        .filter(|_| open)
-        .and_then(|s| s.atmosphere.sun);
-    let light = host::floor_light(None, Some(sun.map_or(SUN, |s| s.light())));
-    light.unwrap_or_else(|| Rig::default().object_light(&Camera::default()))
-}
-
-/// The same on a shape that is not an object.
-pub(crate) fn shape_light(light: &ObjectLight) -> ShapeLight {
-    let lamp = |colour, from: [f32; 3]| Lamp {
-        colour,
-        toward: from.map(|v| -v),
-    };
-    ShapeLight {
-        ambient: light.ambient,
-        lamps: [
-            lamp(light.primary, light.primary_direction),
-            lamp(light.secondary, light.secondary_direction),
-        ],
-    }
-}
 
 /// The object as the game's object stage draws it, the one layer of its
 /// frame.
@@ -229,8 +201,8 @@ struct Target {
 #[derive(Default)]
 pub(crate) struct ObjectPicture {
     of: Option<(MapKey, TagId)>,
+    load: Again<Whole>,
     /// The count of the document's changes each was read at.
-    load: Option<(u64, Loading<Whole>)>,
     whole: Option<(u64, Arc<Mutex<Whole>>)>,
     refused: Option<(u64, String)>,
     renderer: Option<Box<Renderer>>,
@@ -253,35 +225,29 @@ impl ObjectPicture {
         let of = (app.art_map(), object);
         if self.of.as_ref() != Some(&of) {
             self.of = Some(of);
-            (self.load, self.whole, self.refused, self.shows) = (None, None, None, None);
+            (self.whole, self.refused, self.shows) = (None, None, None);
+            self.load = Again::default();
         }
         let now = app.shown_tags().rev();
-        if let Some((rev, loading)) = &mut self.load
-            && let Some(done) = loading.poll()
-        {
+        // Twice, so the next is started in the frame the last comes in.
+        for _ in 0..2 {
+            let read = self
+                .whole
+                .as_ref()
+                .map(|w| w.0)
+                .or(self.refused.as_ref().map(|r| r.0));
+            let wanted = read != Some(now) && app.tables_in();
+            let done = self.load.poll(app, now, wanted, || {
+                let ctx = ctx.ok_or_else(|| "there is no renderer".to_owned())?;
+                load(app, object, ctx)
+            });
             match done {
-                Ok(whole) => (self.whole, self.refused) = (Some((*rev, Arc::clone(whole))), None),
-                Err(why) => (self.whole, self.refused) = (None, Some((*rev, why.clone()))),
+                Some((rev, Ok(whole))) => (self.whole, self.refused) = (Some((rev, whole)), None),
+                Some((rev, Err(why))) => (self.whole, self.refused) = (None, Some((rev, why))),
+                None => break,
             }
-            self.load = None;
         }
-        let read = self
-            .whole
-            .as_ref()
-            .map(|w| w.0)
-            .or(self.refused.as_ref().map(|r| r.0));
-        if self.load.is_none() && read != Some(now) {
-            let started = match ctx
-                .ok_or_else(|| "there is no renderer".to_owned())
-                .and_then(|ctx| load(app, object, ctx))
-            {
-                Ok(load) if app.aside() => Loading::start(load),
-                Ok(load) => Loading::Done(load().map(|w| Arc::new(Mutex::new(w)))),
-                Err(why) => Loading::Done(Err(why)),
-            };
-            self.load = Some((now, started));
-        }
-        if self.load.is_some() {
+        if self.load.busy() {
             crate::perf::keep_drawing("object read");
         }
         match (&self.whole, &self.refused) {
@@ -439,23 +405,6 @@ impl ObjectPicture {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// With no level open an object is lit as by day, from above, and a
-    /// shape takes the very same light.
-    #[test]
-    fn with_no_level_it_is_a_bright_morning() {
-        let light = level_light(&App::new());
-        let shape = shape_light(&light);
-        let brightest = shape.lamps[0];
-        assert!(brightest.toward[2] > 0.2, "{brightest:?} is above");
-        let whole =
-            |c: usize| shape.ambient[c] + shape.lamps.iter().map(|l| l.colour[c]).sum::<f32>();
-        assert!(
-            (0..3).all(|c| whole(c) > 0.4 && whole(c) < 1.0),
-            "{shape:?} draws the base map near whole"
-        );
-        assert_eq!(shape.ambient, light.ambient);
-    }
 
     #[test]
     fn an_object_with_no_map_is_refused_and_says_why() {

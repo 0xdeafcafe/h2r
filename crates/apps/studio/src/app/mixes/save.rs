@@ -17,10 +17,11 @@ use sound_edit::mixdown::mixdown_of;
 use sound_edit::{SoundDoc, Target};
 use tags::repo::TagKey;
 
-use super::super::music::{sound_named, write_file};
+use super::super::audition::sound_named;
+use super::super::music::write_file;
 use super::super::sound_replace::{NewTake, Placing};
 use super::super::{App, package_doc};
-use super::open::{mix_beside, parts_of};
+use super::files::{mix_beside, parts_of};
 
 /// What a save wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -68,7 +69,7 @@ impl App {
         let target = match &mix.project().target {
             Some(target) => target.clone(),
             None => {
-                let new = Target::new(&format!("sounds\\{}", super::super::edit_target::slug_of(&mix.title())));
+                let new = Target::new(&format!("sounds\\{}", super::super::slug::slug_of(&mix.title())));
                 mix.step("Goes into", None, |p| {
                     p.target = Some(new.clone());
                     Ok(())

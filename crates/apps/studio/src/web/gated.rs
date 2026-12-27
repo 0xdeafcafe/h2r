@@ -15,10 +15,10 @@ pub struct Gated {
 }
 
 /// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 7] = ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation", "Sound"];
+pub const TOOLS: [&str; 6] = ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation"];
 
 /// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools";
+pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling and Animation tools";
 
 /// The level's art, the HUD editor and every other part the web build
 /// leaves out. The order is the pane's.
@@ -29,9 +29,14 @@ pub const GATED: &[Gated] = &[
         instead: "the level's shape in grey, with its placements, volumes and gizmo",
     },
     Gated {
-        name: "Pictures and sounds of a tag",
-        why: "the page reads the map's tags, not the texture, model and sound data beside them",
-        instead: "the tag's form, its bytes and what uses it",
+        name: "A picture and an animation on their own pages",
+        why: "their editors are not built for the page yet",
+        instead: "the tag's form, its bytes and what uses it, with a picture in its Preview pane",
+    },
+    Gated {
+        name: "A model's Shape and Bring clips",
+        why: "what they make is kept in a package",
+        instead: "the Model page's Looks, Damage and Clips",
     },
     Gated {
         name: "Block-out, cinematics, encounters, creatures and lighting in a level",
@@ -44,18 +49,13 @@ pub const GATED: &[Gated] = &[
         instead: "the World's Select, Move, Rotate, Size, Place and Volume",
     },
     Gated {
-        name: "A material of the disc drawn on something",
-        why: "the page has neither its pictures nor the models it is on",
-        instead: "its form, its nodes and its code; a material of your own is drawn, its pictures grey",
-    },
-    Gated {
         name: "HUD editor",
-        why: "it draws the HUD with the game's textures, which the page does not read",
+        why: "its page is not built for the browser yet",
         instead: "the HUD's tags open from the Library",
     },
     Gated {
         name: TOOLS_ROW,
-        why: "each reads the map's textures, models, animation or sound, or files on the computer, and the page has only the map's tags",
+        why: "each keeps its work in files on the computer, or its page is not built for the browser yet",
         instead: "their tags open from the Library",
     },
     Gated {
@@ -99,9 +99,14 @@ pub const GATED: &[Gated] = &[
         instead: "the Log pane shows what was said and done",
     },
     Gated {
-        name: "Sound audition",
-        why: "the page reads no sound data",
-        instead: "none",
+        name: "Every take of a sound, its levels and its lip movements",
+        why: "their page is not built for the browser yet",
+        instead: "a sound's Preview pane plays its first take, and Edit on tracks opens it",
+    },
+    Gated {
+        name: "A sound put into the game",
+        why: "it is kept in a package",
+        instead: "File > Save the sound downloads the finished WAV",
     },
     Gated {
         name: "Announcer voice and image generation",

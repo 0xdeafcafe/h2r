@@ -639,7 +639,7 @@ impl App {
             }
             // Its header says how long it is, without the game's codec.
             Err(_) => {
-                let id = crate::app::music::sound_named(self.shown_tags(), path)?;
+                let id = crate::app::audition::sound_named(self.shown_tags(), path)?;
                 let ms = self.sound_info(id).ok()?.max_play_time_ms;
                 (ms > 0).then(|| Heard { ticks: ticks_of(u64::from(ms)), wave: Vec::new() })
             }

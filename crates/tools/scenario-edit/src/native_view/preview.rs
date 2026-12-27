@@ -364,6 +364,12 @@ impl Pickable {
         self.geo.sections.len()
     }
 
+    /// Reads the pictures again from the next [`Self::piece`] on: the files
+    /// they were read from were not all here.
+    pub fn forget_decoded(&mut self) {
+        self.decoded.clear();
+    }
+
     /// Draw `edits` in place of the map's sections from the next
     /// [`Self::piece`] on; an empty list draws the map's again. A section
     /// that cannot be drawn edited keeps the map's, and its reason is

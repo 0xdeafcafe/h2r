@@ -29,7 +29,7 @@ use tags::sound::MOUTH_HZ;
 use crate::app::App;
 use crate::app::anim::ShapeFrom;
 use crate::app::anim::player::{Chain, remap, rest};
-use crate::app::music::sound_named;
+use crate::app::audition::sound_named;
 use crate::app::piece_models::Model;
 use crate::app::tag_api::find_tag;
 

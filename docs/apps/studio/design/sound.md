@@ -2,7 +2,7 @@
 
 Status: Built. One sound as tracks of waveforms: cut it, mix it, put it into
 a sound of the game and hear it there.
-Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,open,play,save}.rs`, `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
+Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,files,open,play,save}.rs`, `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
 Tests: `crates/apps/studio/src/ui/screens/sound/tests.rs`, `crates/apps/studio/src/app/mixes_tests.rs`, `crates/apps/studio/src/api/tests/mix_tests.rs`.
 Switch: none.
 
@@ -25,6 +25,10 @@ A sound opens here from its tag, a take at a time, from a package's sound
 (**Edit on tracks** on either) and from a file. The file is never written
 over: a change is a line in a list, and the sound is made again from the file
 each time.
+
+In the browser the screen is the same, and Save downloads the finished sound
+as a WAV: there is no package to keep its tracks in, and no running game to
+hear it in ([web-editor.md](../../studio-web/web-editor.md#saving)).
 
 ## Hands on it
 

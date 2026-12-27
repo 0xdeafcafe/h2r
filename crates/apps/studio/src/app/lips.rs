@@ -28,8 +28,8 @@ use sound_edit::words::{self, Amounts, Shape, Word};
 use tags::localization::{Language, Localization};
 
 use super::anim::GraphKey;
-use super::audition::{Clip, SoundError};
-use super::lipsync::{AutoSource, TOLERANCE, wave_of};
+use super::audition::{Clip, SoundError, wave_of};
+use super::lipsync::{AutoSource, TOLERANCE};
 use super::lipsync_face::{Actor, ActorSource, FaceView, leaf};
 use super::shell::Page;
 use super::{App, frame, package_doc};

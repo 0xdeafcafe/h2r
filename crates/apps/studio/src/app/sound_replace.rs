@@ -34,7 +34,7 @@ use sound_edit::lipsync::{self, AutoOptions};
 use sound_edit::{Edit, Permutation, SoundDoc, Wave};
 
 use super::App;
-use super::lipsync::wave_of;
+use super::audition::wave_of;
 use super::music::write_file;
 
 /// What [`App::sound_replace`] wrote.

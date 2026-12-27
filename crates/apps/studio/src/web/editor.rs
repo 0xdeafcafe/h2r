@@ -15,6 +15,7 @@ use super::files::Files;
 use super::shell::Tone;
 use super::start::Start;
 use crate::app::material::MaterialAction;
+use crate::app::mixes::MixAction;
 use crate::app::shell::{Doc, LinkPage, Page};
 use crate::app::{Action, App};
 use crate::theme;
@@ -187,6 +188,41 @@ impl Editor {
         front.is_some()
     }
 
+    /// Whether a sound is in front.
+    pub fn sound_in_front(&self) -> bool {
+        self.app.front_sound().is_some()
+    }
+
+    /// An empty sound, in front.
+    pub fn new_sound(&mut self) {
+        self.app.dispatch(Action::Mix(MixAction::New));
+    }
+
+    /// Ask the page for a sound's file, to open as one of its own.
+    pub fn pick_sound(&mut self) {
+        self.app.pick_sound(None);
+    }
+
+    /// The file of a sound that was asked for.
+    pub fn sound_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.sound_came(name, bytes);
+    }
+
+    /// A sound's file that was dropped on the window: into the sound in
+    /// front, or opened.
+    pub fn sound_dropped(&mut self, name: &str, bytes: &[u8]) {
+        self.app.sound_dropped(name, bytes);
+    }
+
+    /// Save the sound in front. Whether there is one.
+    pub fn save_sound(&mut self) -> bool {
+        let front = self.app.front_sound();
+        if let Some(id) = front {
+            self.app.dispatch(Action::Mix(MixAction::Save(id)));
+        }
+        front.is_some()
+    }
+
     pub fn can_undo(&self) -> bool {
         self.app.can_step().0
     }
@@ -230,11 +266,14 @@ impl Editor {
 
     /// One frame over the window from `pos`, `size` big.
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, pos: [f32; 2], size: [f32; 2]) {
+        self.app.read_tables();
+        self.app.poll_mixes();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.
             self.studio.picture.close(gpu);
         }
         self.studio.frame(ui, &mut self.app, gpu, Rect::new(pos[0], pos[1], size[0], size[1]));
+        self.app.feed_sound();
     }
 
     /// The rows of the Window menu: the panes round the page in front,
