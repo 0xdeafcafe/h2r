@@ -81,3 +81,11 @@ test("the worker copies bounded chunks and stops before flushing on cancel", asy
   }, controller.signal, () => controller.abort())).rejects.toHaveProperty("name", "AbortError");
   expect(writes).toEqual([0]);
 });
+
+test("readers ignore incomplete copies without mutating storage under a shared lock", async () => {
+  const store = fake();
+  await store.write(image);
+  expect(await savedImage(store, false)).toBeNull();
+  expect(await store.file()).toBe(image);
+  expect(store.calls).toEqual(["write"]);
+});

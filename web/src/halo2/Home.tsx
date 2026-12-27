@@ -1476,10 +1476,10 @@ export function Home(props: { where: Accessor<Where> }) {
         </Show>
         <Show when={inRoom(phase()) && !driving() && placeControls().note}>
           <div class="land-disc-choice">
-            <Show when={placeControls().load}>
+            <Show when={live() && placeControls().load}>
               {(label) => <button type="button" class="land-music" onClick={() => { const r = choice(); if (r) void resume(r); }}>{label()}</button>}
             </Show>
-            <For each={placeControls().isos}>
+            <For each={live() ? placeControls().isos : []}>
               {(path) => <button type="button" class="land-music" onClick={() => { const r = choice(); if (r) void resume(r, path); }}>{path}</button>}
             </For>
             <span>{placeControls().note}</span>

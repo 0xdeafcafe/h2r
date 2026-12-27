@@ -129,8 +129,9 @@ export function gameFolder(input: readonly File[]): GameFolder {
     ...(relative.has("MAPS/SHARED.MAP") ? [] : ["shared.map"]),
     ...([...relative].some((key) => key.startsWith("MAPS/FONTS/")) ? [] : ["fonts in maps/fonts"]),
   ];
-  const note = [...relative].some((key) => key.startsWith("BINK/"))
-    ? "" : "No movies were found in bink/.";
+  const note = relative.has("BINK/INTRO_60.BIK") ? ""
+    : [...relative].some((key) => key.startsWith("BINK/"))
+      ? "No intro movie was found at bink/intro_60.bik." : "No movies were found in bink/.";
   const name = root?.path.split("/").filter(Boolean).at(-1) ?? "Halo 2";
   const image = root
     ? folderImage(name, underRoot.map(({ path, file }) => ({ path: path.slice(mapRoot.length), file })))

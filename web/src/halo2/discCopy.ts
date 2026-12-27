@@ -26,14 +26,16 @@ interface CopyStore {
   write(image: File, signal: AbortSignal, progress: (bytes: number) => void): Promise<void>;
 }
 
-export async function savedImage(store: CopyStore) {
+export async function savedImage(store: CopyStore, removeIncomplete = true) {
   const record = await store.record();
   const file = await store.file();
   if (record && file?.size === record.size) {
     return { record, file: new File([file], record.name, { lastModified: record.modified }) };
   }
-  if (record) await store.clear();
-  if (file) await store.remove();
+  if (removeIncomplete) {
+    if (record) await store.clear();
+    if (file) await store.remove();
+  }
   return null;
 }
 
@@ -108,15 +110,23 @@ const store: CopyStore = {
   clear: clearCopy,
   file: async () => (await opfs()).getFileHandle(COPY_FILE).then((h) => h.getFile()).catch(missing),
   remove: async () => { await (await opfs()).removeEntry(COPY_FILE).catch(missing); },
-  estimate: () => navigator.storage.estimate(),
-  persist: () => navigator.storage.persist(),
+  estimate: async () => (await navigator.storage.estimate?.()) ?? {},
+  persist: async () => (await navigator.storage.persist?.()) ?? false,
   write: writeImage,
 };
 
 export async function keptImage() {
   if (!canKeepCopy()) return null;
   try {
-    return await navigator.locks.request(COPY_LOCK, { ifAvailable: true }, (lock) => lock && savedImage(store));
+    // The Settings summary and startup resolver can both read the copy.
+    // Only publication, removal and orphan cleanup need exclusive access.
+    const copy = await navigator.locks.request(COPY_LOCK, { mode: "shared", ifAvailable: true },
+      (lock) => lock ? savedImage(store, false) : undefined);
+    if (copy === null) {
+      void navigator.locks.request(COPY_LOCK, { ifAvailable: true },
+        (lock) => lock && savedImage(store)).catch(() => {});
+    }
+    return copy ?? null;
   } catch {
     return null;
   }
@@ -125,7 +135,7 @@ export async function keptImage() {
 async function changeCopy(change: () => Promise<void>) {
   if (!canKeepCopy()) throw new Error("This browser cannot keep a disc copy.");
   await navigator.locks.request(COPY_LOCK, { ifAvailable: true }, async (lock) => {
-    if (!lock) throw new Error("Another tab is changing the disc copy. Try again when it finishes.");
+    if (!lock) throw new Error("The disc copy is being checked or changed. Try again in a moment.");
     await change();
   });
 }
