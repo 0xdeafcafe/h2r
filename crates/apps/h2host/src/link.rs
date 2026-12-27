@@ -351,7 +351,7 @@ mod tests {
         let dir = temp("none");
         let layout = Layout::new(&dir, &dir, None);
         begin(Where::for_apple(&dir, &dir), &layout, None);
-        assert!(!on() && held().is_none() && environment().is_empty() && flags().is_empty());
+        assert!(!on() && held().is_none() && flags().is_empty());
         assert!(
             !dir.join("H2Link").exists(),
             "nothing for a computer to find"

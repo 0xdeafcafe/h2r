@@ -289,9 +289,11 @@ impl Boards {
         ]
         .into_iter()
         .enumerate()
-        .map(|(n, (input, name, words))| Pad { input, name, words, does: "Press it to pick it", picked: self.pad == Some(n), waits: n == 1, changed: n == 8 })
+        .map(|(n, (input, name, words))| Pad { input, name, words, does: "Press it to pick it", picked: self.pad == Some(n), waits: n == 1, changed: n == 8, clash: n == 3, carries: (n < 9).then_some((input, words)) })
         .collect();
-        if let Some(n) = pads::show(ui, "kit-pads", &pads, w) {
+        let high = pads::high_in([w, 260.0], 160.0);
+        let hit = pads::show(ui, "kit-pads", &pads, [w, high], &|n, _| Ok(format!("Puts it on {}", pads[n].name)));
+        if let Some(n) = hit.pressed {
             self.pad = (self.pad != Some(n)).then_some(n);
         }
     }

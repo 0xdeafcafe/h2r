@@ -56,7 +56,7 @@ pub(super) fn refused(cx: &mut Cx<'_, '_>) {
 pub(super) fn read(_app: &mut App) {}
 
 /// How many playlists are not as Live has them, once that was read.
-pub(super) fn differ(app: &App) -> Option<usize> {
+pub(super) fn differ(app: &mut App) -> Option<usize> {
     app.playlist_live.read().then(|| app.playlist_changes().len())
 }
 

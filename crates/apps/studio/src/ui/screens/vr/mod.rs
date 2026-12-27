@@ -82,7 +82,7 @@ const MOVES: [(&str, &str); 4] = [
 
 /// A key of the screen, the view it works in where it is one view's, and
 /// what it does. The tools and their tooltips name the same ones.
-const KEYS: [(Key, Option<View>, Does); 34] = [
+const KEYS: [(Key, Option<View>, Does); 35] = [
     (Key::Key1, None, Does::View(View::Look)),
     (Key::Key2, None, Does::View(View::Weapons)),
     (Key::Key3, None, Does::View(View::Controls)),
