@@ -40,7 +40,7 @@ use super::tags_side::{Job, Located, Thumb, ThumbCache, ThumbKey};
 use draw::{Skin, Tri};
 
 /// Goes up when a thing is drawn another way, so the kept ones are not used.
-const RULES: u32 = 1;
+const RULES: u32 = 2;
 /// Pictures the worker has waiting at once.
 const WAITING: usize = 6;
 /// Pictures held before the store starts again (they are on disk).
@@ -440,7 +440,18 @@ fn model<R: Read + Seek>(
         }
         _ => preview::object(map, ctx, files, id, None)?,
     };
-    let through = preview::see_through_maps(map, files, &piece).unwrap_or_default();
+    thumbnail(map, files, &piece, leafy, size)
+}
+
+/// A model at rest in Studio light, using the base textures of its materials.
+pub(crate) fn thumbnail<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    piece: &preview::Piece,
+    leafy: bool,
+    size: [u32; 2],
+) -> Result<Picture, String> {
+    let through = preview::see_through_maps(map, files, piece).unwrap_or_default();
     let model = &piece.model.model;
     let (mut tris, mut skins) = (Vec::new(), Vec::new());
     let mut known: HashMap<(u16, bool), Option<usize>> = HashMap::new();

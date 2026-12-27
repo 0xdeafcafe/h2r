@@ -629,12 +629,10 @@ impl View {
             self.small_of = Some(of);
             self.forget_small(cx);
         }
-        let lit = cx.app.lit();
         let of = {
             use std::hash::{Hash, Hasher};
             let mut of = std::hash::DefaultHasher::new();
-            let at = cx.app.object_clock.held().to_bits();
-            (cx.app.shown_tags().rev(), cx.app.model_view_revision(), lit, cx.app.light_key(), at).hash(&mut of);
+            (cx.app.shown_tags().rev(), cx.app.model_view_revision()).hash(&mut of);
             of.finish()
         };
         let key = (region.to_owned(), name.to_owned());
@@ -678,7 +676,7 @@ impl View {
                     // The last picture stays until there is another.
                     small.lit = drawn || small.lit && !refused;
                     if !small.lit && small.texture.is_none() {
-                        small.texture = Some(Texture::new(cx.gpu, posed, Shading::Textured, camera, size, lit, None, cx.app.model_view.backdrop));
+                        small.texture = Some(Texture::new(cx.gpu, posed, Shading::Textured, camera, size, true, None, crate::app::pose_background::Backdrop::Plain));
                     }
                     if drawn || refused {
                         small.to_draw = None;

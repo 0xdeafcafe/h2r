@@ -236,6 +236,17 @@ impl Models {
         }
     }
 
+    /// A Forge palette picture, drawn by the lightweight thumbnail renderer.
+    pub(crate) fn thumbnail(&mut self, app: &mut App, params: &Value, size: [u32; 2]) -> Result<crate::app::map_pack::Picture, RpcError> {
+        let p = P(params);
+        self.ensure(app, &p)?;
+        let Drawn { mut map, mut files, .. } = self.open.as_mut().expect("ensure opened a map").read_drawn(app)?;
+        let ctx = self.open().drawn();
+        let object = find_tag(ctx, p.str("tag")?)?;
+        let piece = ground_piece(ctx, &mut map, &mut files, object, None)?;
+        crate::app::thing_pictures::thumbnail(&mut map, &mut files, &piece, false, size).map_err(failed)
+    }
+
     /// Opens the map `p` asks for, unless it is the one open. `pogo`
     /// left out keeps the open map's choice.
     fn ensure(&mut self, app: &App, p: &P) -> Result<(), RpcError> {

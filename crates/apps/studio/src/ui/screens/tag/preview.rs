@@ -402,7 +402,7 @@ fn picture(cx: &mut Cx<'_, '_>, key: &TagKey, [_, h]: [f32; 2]) {
     let studio = &mut *cx.studio;
     // What it covers stands on a line of its own under it.
     let tall = (h - size::ROW - space::ICON).max(size::ROW);
-    studio.tags.visual.draw_in_well(cx.ui, cx.app, key, cx.gpu, &mut studio.map_list, "tag-form", tall);
+    studio.tags.visual.draw_in_well(cx.ui, cx.app, key, cx.gpu, &mut studio.map_list, "tag-form", tall, false);
 }
 
 fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
