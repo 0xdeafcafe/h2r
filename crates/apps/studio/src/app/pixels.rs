@@ -828,7 +828,7 @@ impl App {
             // One that is gone from here has nothing in front.
             if cfg!(feature = "native") {
                 let from = self.picture_package(&tag, at);
-                let _ = self.picture_put_back((&tag, at, copy), from.as_deref());
+                let _ = self.picture_copy_put_back((&tag, at, copy), from.as_deref());
             }
             return;
         }
@@ -1203,7 +1203,7 @@ impl App {
         let done = f(self);
         if let Some((tag, at, copy)) = front.filter(|_| !there) {
             let from = self.picture_package(&tag, at);
-            self.picture_put_back((&tag, at, copy), from.as_deref())?;
+            self.picture_copy_put_back((&tag, at, copy), from.as_deref())?;
             self.pixels.active = active;
         }
         done
@@ -1424,7 +1424,7 @@ impl App {
         let back = match front {
             Some(f) if self.pixels.front().as_ref() != Some(&f) => {
                 let from = self.picture_package(&f.0, f.1);
-                self.picture_put_back((&f.0, f.1, f.2), from.as_deref())
+                self.picture_copy_put_back((&f.0, f.1, f.2), from.as_deref())
             }
             _ => Ok(()),
         };

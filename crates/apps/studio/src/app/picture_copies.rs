@@ -450,7 +450,7 @@ impl App {
 
     /// [`App::picture_open_copy`] of what was in front a moment ago, which may
     /// be one that is painted on no more.
-    pub(super) fn picture_put_back(
+    pub(super) fn picture_copy_put_back(
         &mut self,
         (tag, at, copy): (&str, LayerId, u32),
         package: Option<&str>,
