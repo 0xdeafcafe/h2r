@@ -134,6 +134,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Level => "Levels",
         ItemKind::Plants => "Plants",
         ItemKind::Creatures => "Creatures",
+        ItemKind::Colours => "Colours",
         ItemKind::MapVariant => super::forge_variants::VARIANTS_KIND,
         _ => "Other",
     }

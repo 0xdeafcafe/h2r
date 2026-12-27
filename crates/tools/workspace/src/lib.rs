@@ -155,6 +155,8 @@ mod sandbox_weapon_icon;
 pub mod sandbox_source;
 mod level_item;
 mod creatures_item;
+pub mod colours;
+pub mod stored_colours;
 mod plants_item;
 mod structures;
 pub mod level_sandbox;

@@ -845,10 +845,11 @@ fn run(
         let mut ran = 0;
         // A level places the tags its package adds, wherever they are in the
         // manifest: it runs after them, and its plants and its creatures
-        // after it.
+        // after it. A level's pictures are recoloured as the package leaves
+        // them.
         let order = |(_, item): &(usize, &Item)| match item.kind {
             Kind::Level => 1,
-            Kind::Plants | Kind::Creatures => 2,
+            Kind::Plants | Kind::Creatures | Kind::Colours => 2,
             _ => 0,
         };
         let mut items: Vec<_> = manifest.items.iter().enumerate().collect();
