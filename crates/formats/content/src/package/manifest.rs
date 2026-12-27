@@ -114,7 +114,8 @@ pub struct Item {
 }
 
 impl Item {
-    pub(super) fn files(&self) -> impl Iterator<Item = &str> {
+    /// The files of the package it is made from: its source, then its inputs.
+    pub fn files(&self) -> impl Iterator<Item = &str> {
         self.source
             .as_deref()
             .into_iter()
