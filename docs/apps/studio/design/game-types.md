@@ -18,7 +18,7 @@ Switch: none.
 |                | Points for each kill         |                |  |  Sun moves   ( ) Off          |
 |                +------------------------------+                |  |  A day lasts   As the Map     |
 +----------------------------------------------------------------+  +-------------------------------+
-| Problems | Scenarios  1 failed | In the game                    |
+| Script problems | Scenarios  1 failed | In the game             |
 | [run all] [+] 1 of 2 failed                                     |
 |  v x ctf capture        failed, 1 missed | 1  tick 30: 2 calls  |
 |       player 0 scored 3, not 1   line 24 | 2    score(0, 3)     |
@@ -110,7 +110,7 @@ line.
 
 **Copy its SHA-256** copies the name a host knows the build by.
 
-## Problems
+## Script problems
 
 A row each, errors first: what, where and in which handler. A press goes to
 it. The last column puts it right when the language knows how, and the row's
@@ -194,7 +194,7 @@ Every action has a call on the same script
 | The list, the hover, the fixes | `rules.at`, `rules.fix` |
 | Rename | `rules.rename` |
 | Options, Time of day | `rules.options`, `rules.option.set`, `rules.setting.set` |
-| Check, Problems | `rules.get` |
+| Check, Script problems | `rules.get` |
 | Scenarios | `rules.scenarios`, `rules.scenarios.run`, `rules.scenarios.keep` |
 | Reload | `rules.reload` |
 | What the game says | `rules.get`'s `reload` and `game` |
@@ -208,7 +208,7 @@ go through `hostfs`.
 
 | Part | In a browser |
 |---|---|
-| The script, its list at the caret, Options, Check, Problems, Scenarios | the same |
+| The script, its list at the caret, Options, Check, Script problems, Scenarios | the same |
 | Save | `rules/<name>.rules` in Unsorted, which the page keeps. A new script never takes the place of one of its name |
 | Open | a `.rules` file of the visitor's own, or one of the scripts the page keeps |
 | Export | downloads |

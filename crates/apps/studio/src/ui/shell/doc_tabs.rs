@@ -347,7 +347,8 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
 fn doc_icon(app: &App, doc: Doc) -> Icon {
     match doc {
         Doc::Map => Icon::Level,
-        Doc::Playlists | Doc::Skulls | Doc::Campaigns => Icon::Flag,
+        Doc::Playlists | Doc::Campaigns => Icon::Flag,
+        Doc::Skulls => Icon::Skull,
         Doc::Ui | Doc::Hud => Icon::Picture,
         Doc::Rules | Doc::GameContent => Icon::Script,
         Doc::Voice => Icon::Mic,
