@@ -119,6 +119,7 @@ pub mod look;
 pub mod inspect;
 pub mod level_file;
 mod level_patches;
+pub mod light_hand;
 pub mod light_inspect;
 mod lit;
 pub mod lighting;

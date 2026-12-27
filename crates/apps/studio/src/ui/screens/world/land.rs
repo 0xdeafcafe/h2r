@@ -90,6 +90,14 @@ pub(in crate::ui::screens) fn choice(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&
     picked.filter(|n| *n != on)
 }
 
+/// One of a few, with none of them the usual one. The other one that was
+/// picked.
+pub(super) fn one_of(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
+    let mut picked = None;
+    property(ui, id, tip, None, |w| picked = Combo::new(id, tip, words.get(on).copied().unwrap_or(""), w).choose(ui, words, on));
+    picked.filter(|n| *n != on)
+}
+
 /// Buttons under the fields, in their column. `draw` has the column's width.
 pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();

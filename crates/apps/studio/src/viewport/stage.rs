@@ -87,6 +87,12 @@ pub(crate) trait Stage {
     fn move_light(&mut self, _id: &str, _to: Vec3) -> Result<(), String> {
         Err("no light can be moved here".into())
     }
+    /// Picks the light `id`, or none.
+    fn pick_light(&mut self, _id: Option<String>) {}
+    /// Puts the Light tool's next light where `ray` met the level, `at`.
+    fn lay_light(&mut self, _at: Vec3, _ray: Vec3) -> Result<(), String> {
+        Err("no light can be put here".into())
+    }
 
     /// The Scatter tool's brush may have laid a stroke of the palettes'
     /// things: they count as used.
