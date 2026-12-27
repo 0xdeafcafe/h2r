@@ -3,6 +3,10 @@ name: Package tests
 on:
   workflow_call:
     inputs:
+      stage:
+        description: Build all platforms together before running their parts, or do both for a standalone check
+        type: string
+        default: both
       suite:
         type: string
         required: true
@@ -31,6 +35,7 @@ permissions:
 env:
   SUITE: ${{ inputs.suite }}
   PARTS: ${{ inputs.parts }}
+  STAGE: ${{ inputs.stage }}
   FILTER: ${{ inputs.filter }}
   DOCTESTS: ${{ inputs.docs }}
   CARGO_BUILD_JOBS: 4
@@ -45,6 +50,7 @@ env:
 jobs:
   plan:
     name: Plan
+    if: inputs.stage != 'run'
     runs-on: &runner ${{ inputs.suite == 'windows' && 'windows-latest' || (inputs.suite == 'mac' || inputs.suite == 'apple') && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 20
     outputs:
@@ -84,15 +90,32 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "target/debug/$tool" "$dir/$tool"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.plan.outputs.packages != '' && inputs.filter == ''
         with:
           name: ${{ inputs.suite }}-plan
           path: |
+            ${{ runner.temp }}/proof/selection.txt
             ${{ runner.temp }}/proof/plan.json
             ${{ runner.temp }}/proof/xtask*
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+
+  selection:
+    name: Read the build plan
+    if: inputs.stage == 'run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      packages: ${{ steps.read.outputs.packages }}
+      matrix: ${{ steps.read.outputs.matrix }}
+    steps:
+      - &proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ inputs.suite }}-plan
+          path: ${{ runner.temp }}/proof
+      - id: read
+        run: cat "$RUNNER_TEMP/proof/selection.txt" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build and test
@@ -129,11 +152,11 @@ jobs:
             'CXX=clang++' >> $env:GITHUB_ENV
           }
       - name: Compile once
-        if: inputs.parts > 1
+        if: inputs.parts > 1 || inputs.stage == 'build'
         shell: bash
         run: scripts/ci/test-packages.sh archive
       - id: archive
-        if: inputs.parts > 1
+        if: inputs.parts > 1 || inputs.stage == 'build'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ inputs.suite }}-tests
@@ -142,9 +165,10 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - *proof
       - id: run
         name: Run tests
-        if: inputs.parts == 1
+        if: inputs.parts == 1 && inputs.stage == 'both'
         shell: bash
         env:
           H2_STUDIO_SHOT_DIR: ${{ runner.temp }}/shots
@@ -153,7 +177,14 @@ jobs:
         name: Keep the test report
         if: "!cancelled() && steps.run.outcome != 'skipped'"
         shell: bash
-        run: cp target/nextest/xtask/junit.xml "$RUNNER_TEMP/part-$PART.xml"
+        run: |
+          report="$RUNNER_TEMP/part-$PART.xml"
+          cp target/nextest/xtask/junit.xml "$report"
+          dir="$RUNNER_TEMP/proof"
+          tool=xtask
+          if [[ $RUNNER_OS == Windows ]]; then tool=xtask.exe; fi
+          chmod +x "$dir/$tool"
+          "$dir/$tool" ci-summary "$report" "$dir/plan.json"
       - &report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: "!cancelled() && steps.run.outcome != 'skipped'"
@@ -184,7 +215,7 @@ jobs:
       # Reuse the builder's target directory for doctests, even after a failure.
       - id: docs
         name: Doctests
-        if: "!cancelled() && inputs.docs && env.DOCS != ''"
+        if: inputs.docs && env.DOCS != ''
         shell: bash
         run: scripts/ci/test-packages.sh docs
       - name: Cache statistics
@@ -193,14 +224,14 @@ jobs:
 
   test:
     name: tests (${{ matrix.part }} of ${{ inputs.parts }})
-    needs: [plan, build]
-    if: "!cancelled() && needs.build.outputs.archive != ''"
+    needs: [plan, selection, build]
+    if: "!cancelled() && (needs.selection.outputs.packages != '' || (inputs.stage == 'both' && needs.build.outputs.archive != ''))"
     runs-on: *runner
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        part: ${{ fromJSON(needs.selection.outputs.matrix || needs.plan.outputs.matrix) }}
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -217,6 +248,7 @@ jobs:
         with:
           name: ${{ inputs.suite }}-tests
           path: ${{ runner.temp }}
+      - *proof
       - id: run
         name: Run tests
         env:
@@ -229,15 +261,12 @@ jobs:
 
   record:
     name: Verify the ledger
-    needs: [plan, build, test]
-    if: "!cancelled() && needs.plan.result == 'success' && needs.plan.outputs.packages != '' && inputs.filter == ''"
+    needs: [plan, selection, build, test]
+    if: "!cancelled() && inputs.filter == '' && (needs.selection.outputs.packages != '' || (inputs.stage == 'both' && needs.plan.outputs.packages != ''))"
     runs-on: *runner
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ${{ inputs.suite }}-plan
-          path: ${{ runner.temp }}/proof
+      - *proof
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: ${{ inputs.suite }}-junit-*

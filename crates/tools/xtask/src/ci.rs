@@ -178,8 +178,9 @@ pub fn plan(ws: &Workspace, args: &[String]) -> Result<()> {
     summary(&rows)?;
     let docs = crate::doc_packages(ws, &run);
     let matrix: Vec<_> = (1..=parts).collect();
-    let mut out = fs::OpenOptions::new().append(true).open(std::env::var("GITHUB_OUTPUT")?)?;
-    writeln!(out, "packages={}\ndocs={}\nmatrix={}", joined(&run), joined(&docs), serde_json::to_string(&matrix)?)?;
+    let output = format!("packages={}\ndocs={}\nmatrix={}\n", joined(&run), joined(&docs), serde_json::to_string(&matrix)?);
+    fs::write(dir.join("selection.txt"), &output)?;
+    fs::OpenOptions::new().append(true).open(std::env::var("GITHUB_OUTPUT")?)?.write_all(output.as_bytes())?;
     fs::write(dir.join("plan.json"), serde_json::to_vec(&Plan { previous, keys, parts })?)?;
     Ok(())
 }
@@ -206,6 +207,26 @@ fn finish(mut plan: Plan, reports: &[Vec<report::Case>], complete: bool, run: &s
         }
     }
     plan.previous
+}
+
+// Each part reports as it finishes, before its siblings and the final merge.
+pub fn failure_summary(args: &[String]) -> Result<()> {
+    let [path, plan] = args else { bail!("ci-summary JUNIT PLAN"); };
+    let plan: Plan = serde_json::from_slice(&fs::read(plan)?)?;
+    let cases = report::junit_cases(&xml::parse(&fs::read_to_string(path)?)?);
+    let mut out = fs::OpenOptions::new().append(true).open(std::env::var("GITHUB_STEP_SUMMARY")?)?;
+    for case in cases.iter().filter(|c| c.failed) {
+        writeln!(out, "### {} {}\n", case.package, case.name)?;
+        if let Some(pass) = plan.previous.passed.get(&case.package)
+            && plan.keys.get(&case.package) == Some(&pass.key) {
+            writeln!(out, "**Ledger contradiction. Passed in run {} on the same inputs.**\n", pass.run)?;
+        }
+        for line in case.output.lines().take(24) {
+            writeln!(out, "    {}", line.chars().take(500).collect::<String>())?;
+        }
+        writeln!(out)?;
+    }
+    Ok(())
 }
 
 pub fn record(args: &[String]) -> Result<()> {

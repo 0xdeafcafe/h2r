@@ -216,9 +216,10 @@ fn parse_args(args: &[String]) -> Result<Opts> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if matches!(args.first().map(String::as_str), Some("ci-plan" | "ci-record" | "backtest")) {
+    if matches!(args.first().map(String::as_str), Some("ci-plan" | "ci-record" | "ci-summary" | "backtest")) {
         let result = match args[0].as_str() {
             "ci-plan" => load_workspace().and_then(|ws| ci::plan(&ws, &args[1..])),
+            "ci-summary" => ci::failure_summary(&args[1..]),
             "backtest" => load_workspace().and_then(|ws| backtest::run(&ws, &args[1..])),
             _ => ci::record(&args[1..]),
         };

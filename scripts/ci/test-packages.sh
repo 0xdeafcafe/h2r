@@ -44,7 +44,7 @@ case $1 in
         if [[ -n $FILTER ]]; then
             opts+=(-E "$FILTER" --status-level pass --final-status-level pass)
         fi
-        if [[ $PARTS == 1 ]]; then
+        if [[ $PARTS == 1 && $STAGE == both ]]; then
             packages "$PACKAGES"
             opts+=(--locked --timings "${flags[@]}")
         else
