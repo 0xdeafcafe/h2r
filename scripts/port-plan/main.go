@@ -157,7 +157,12 @@ func main() {
 	tables := flag.String("tables", "", "private ownership tables")
 	signatures := flag.String("signatures", "", "raw symbol signatures")
 	targets := flag.String("targets", "", "target entry list")
+	subset := flag.Bool("subset", false, "install host-free entries in small export crates only")
 	flag.Parse()
+	if *subset && *install == "" {
+		fmt.Fprintln(os.Stderr, "-subset requires -install")
+		os.Exit(2)
+	}
 	if *clean != "" || *tables != "" || *signatures != "" || *targets != "" {
 		if *clean == "" || *tables == "" || *signatures == "" || *targets == "" || *out == "" || *d != "" || *e != "" || *b != "" || *install != "" || *verify != "" || flag.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "clean intake requires only -clean DIR -tables DIR -signatures FILE -targets FILE -out NEW_DIR")
@@ -181,7 +186,7 @@ func main() {
 		return
 	}
 	if *install != "" {
-		if err := generate(*d, *e, *install, *out); err != nil {
+		if err := generateInstall(*d, *e, *install, *out, *subset); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

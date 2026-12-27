@@ -371,3 +371,32 @@ func TestCoverageInstallExplicitESP(t *testing.T) {
 		})
 	}
 }
+
+func TestHostFreeSubset(t *testing.T) {
+	c := coverageFixture()
+	c.export["index.tsv"] = strings.ReplaceAll(c.export["index.tsv"], "\tgame\t", "\tshared\t")
+	discovery, export, tree, out := c.write(t)
+	for _, name := range []string{"runtime", "shared"} {
+		path := filepath.Join(export, "crates", name)
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "Cargo.toml"), []byte("[package]\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := generateInstall(discovery, export, tree, out, true); err != nil {
+		t.Fatal(err)
+	}
+	ledger := coverageRead(t, filepath.Join(out, "bindings.tsv"))
+	if !strings.Contains(ledger, "00001000\tretained\tgame::lookup\toutside host-free subset") || !strings.Contains(ledger, "00003000\tinstalled\tplain\t") {
+		t.Fatal(ledger)
+	}
+	lib := coverageRead(t, filepath.Join(out, "subset", "src", "lib.rs"))
+	if lib != "pub use ::ox_runtime::*;\npub use ::ox_shared::*;\n" {
+		t.Fatal(lib)
+	}
+	if subsetCrate("group_00012000") || subsetCrate("../shared") {
+		t.Fatal("unexpected package")
+	}
+}

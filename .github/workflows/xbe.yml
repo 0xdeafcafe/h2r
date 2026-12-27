@@ -16,7 +16,7 @@ on:
       job:
         description: Jobs to run
         type: choice
-        options: [all, oxidise]
+        options: [all, oxidise, oxidise-subset]
         default: all
 
 permissions:
@@ -30,7 +30,7 @@ env:
 jobs:
   xbe:
     name: emit, clang build, boot (XBE only)
-    if: github.event_name != 'workflow_dispatch' || inputs.job != 'oxidise'
+    if: github.event_name != 'workflow_dispatch' || inputs.job == 'all'
     runs-on: macos-latest
     timeout-minutes: 120
     env:
@@ -84,9 +84,9 @@ jobs:
   oxidise:
     name: 0xidise runtime and image differentials
     if: github.event_name == 'workflow_dispatch'
-    # A newer dispatch on the same branch replaces the running export.
+    # Keep the host-free run independent of the full export.
     concurrency:
-      group: xbe-oxidise-${{ github.ref }}
+      group: xbe-oxidise-${{ github.ref }}${{ inputs.job == 'oxidise-subset' && '-subset' || '' }}
       cancel-in-progress: true
     runs-on: macos-latest
     timeout-minutes: 360
@@ -135,7 +135,7 @@ jobs:
         shell: bash
         run: |
           export_dir="$RUNNER_TEMP/oxidised"
-          go -C scripts/port-plan run . -discover "$RUNNER_TEMP/discovery" -oxidise "$export_dir" -install "$GITHUB_WORKSPACE" -out "$RUNNER_TEMP/bindings" > "$RUNNER_TEMP/install.log"
+          go -C scripts/port-plan run . -discover "$RUNNER_TEMP/discovery" -oxidise "$export_dir" -install "$GITHUB_WORKSPACE" -subset=${{ inputs.job == 'oxidise-subset' }} -out "$RUNNER_TEMP/bindings" > "$RUNNER_TEMP/install.log"
       - name: Publish aggregate install counts before compilation
         if: ${{ !cancelled() }}
         run: |

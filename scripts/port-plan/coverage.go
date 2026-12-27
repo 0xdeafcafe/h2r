@@ -96,7 +96,7 @@ func writeCoverage(out io.Writer, entries map[string][]string, bindings []byte) 
 // can contain details that belong in the private ledger.
 func coverageRetainedReason(reason string) string {
 	switch reason {
-	case "missing or inconsistent index", "no isolated return contract", "unresolved host call",
+	case "outside host-free subset", "missing or inconsistent index", "no isolated return contract", "unresolved host call",
 		"unknown declaration", "unknown argument", "unknown result register", "unknown return type":
 		return strings.ReplaceAll(reason, " ", "_")
 	default:

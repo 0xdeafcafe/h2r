@@ -93,12 +93,22 @@ desktop discovery. It passes that file to `--entries` with
 `scripts/port-plan/max-budget.toml`, hooks and learned reconstruction.
 The list follows the build’s remaining functions as typed ports land.
 
-The dispatch input `job` is `all` (the default, both jobs) or `oxidise`,
-which runs the export alone and never queues the clang boot job:
+The dispatch input `job` defaults to `all`. Both export modes skip the clang
+boot job when selected individually.
 
 ```sh
 gh workflow run xbe.yml --ref port/zero -f job=oxidise
+gh workflow run xbe.yml --ref port/zero -f job=oxidise-subset
 ```
 
-The export job has a concurrency group per branch, so a newer dispatch
-cancels the one running. Scheduled runs take only the clang boot job.
+The subset passes `-subset` to the installer. It registers only compatible
+host-free entries from the small packages listed in
+`scripts/port-plan/subset.go`. A private Cargo package re-exports those
+packages and the converter runtime so unrelated large address groups
+stay out of the build. Discovery, fingerprints, graph verification and
+disc suites use the same checks as the full job. The ledger records
+excluded entries as retained.
+
+Full and subset exports have separate concurrency groups per branch.
+A newer dispatch replaces the running export in its group. Scheduled
+runs take only the clang boot job.
