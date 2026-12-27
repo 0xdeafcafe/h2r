@@ -537,7 +537,56 @@ pub fn run_hosted_with_publisher(
     live: &LiveConfig,
     publisher: Option<HostPublisher>,
 ) -> Result<RunReport> {
-    run_configured(xbe_bytes, dylib, opts, host, (live, publisher), None, None)
+    run_configured(xbe_bytes, dylib, opts, host, (live, publisher), Start::Hosted, None)
+}
+
+enum Start<'a> {
+    Hosted,
+    Match(sim_glue::Sim, Option<telemetry::TelemetryConfig>),
+    CampaignLight(&'a str),
+}
+
+/// Validate before the CLI prepares data or the hosted entry creates a runtime.
+pub fn check_campaign_light(
+    level: &str,
+    system_link: bool,
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<()> {
+    anyhow::ensure!(!level.trim().is_empty(), "--campaign-light needs a level name");
+    anyhow::ensure!(!system_link, "--campaign-light runs offline, remove --system-link");
+    for key in ["H2_SIM", "H2_LEVEL", "H2_HOST_MODULE", "H2_BOOT_GFX"] {
+        anyhow::ensure!(
+            env(key).is_none_or(|value| value.is_empty()),
+            "--campaign-light conflicts with {key}"
+        );
+    }
+    Ok(())
+}
+
+/// Run a local campaign with the light frame and audio paths. A dedicated
+/// lobby and a benchmark match have their own map selection and networking.
+pub fn run_campaign_light(
+    xbe_bytes: &[u8],
+    dylib: &Path,
+    opts: &RunOpts,
+    host: Host,
+    level: &str,
+) -> Result<RunReport> {
+    anyhow::ensure!(
+        !host.host_light && !host.host_bots && host.level.is_none() && host.before_map.is_none()
+            && editor_bots::requested().is_none(),
+        "light campaign requires one local level and no lobby or editor bots"
+    );
+    check_campaign_light(level, false, |key| std::env::var_os(key))?;
+    run_configured(
+        xbe_bytes,
+        dylib,
+        opts,
+        host,
+        (&LiveConfig::default(), None),
+        Start::CampaignLight(level),
+        None,
+    )
 }
 
 /// Runs a prepared headless match, optionally capturing it in Live.
@@ -554,7 +603,7 @@ pub fn run_sim(
         opts,
         Host::default(),
         (&LiveConfig::default(), None),
-        Some((sim, upload)),
+        Start::Match(sim, upload),
         None,
     )
 }
@@ -575,7 +624,7 @@ pub fn run_theater(
     anyhow::ensure!(host.level.is_none(), "a film plays the level its options name");
     host.level = Some(level_boot::Request::recorded(&start.options)?);
     let lan = LiveConfig::default();
-    run_configured(xbe, image, opts, host, (&lan, None), None, Some((replay, child_started)))
+    run_configured(xbe, image, opts, host, (&lan, None), Start::Hosted, Some((replay, child_started)))
 }
 
 /// A film played from its game start has the guest's storage writes go to a
@@ -637,7 +686,7 @@ fn run_configured(
     opts: &RunOpts,
     mut host: Host,
     (live, publisher): (&LiveConfig, Option<HostPublisher>),
-    sim: Option<(sim_glue::Sim, Option<telemetry::TelemetryConfig>)>,
+    start: Start<'_>,
     replay: Option<(theater::Replay, Instant)>,
 ) -> Result<RunReport> {
     // The games the engine hosts and their capability answers, Halo 2
@@ -664,17 +713,19 @@ fn run_configured(
     };
     // H2_SIM and the CLI sim entry share the dedicated profile. The explicit
     // switch off supplies a stock headless control for the same roster.
-    let (sim_mode, upload) = match sim {
-        Some((sim, upload)) => (Some(sim), upload),
-        None if replay.is_some() => (None, None),
-        None => (sim_glue::from_env()?, None),
+    let (sim_mode, upload, campaign) = match start {
+        Start::Match(sim, upload) => (Some(sim), upload, None),
+        Start::CampaignLight(name) => (None, None, Some(name)),
+        Start::Hosted if replay.is_some() => (None, None, None),
+        Start::Hosted => (sim_glue::from_env()?, None, None),
     };
+    let campaign_light = campaign.is_some();
     let switches = hooks::Switches::from_env().map_err(anyhow::Error::msg)?;
     let host_light =
-        host.host_light || (sim_mode.is_some() && switches.feature("host-light", true));
+        host.host_light || campaign_light || (sim_mode.is_some() && switches.feature("host-light", true));
     #[cfg(not(feature = "desktop-runtime"))]
     anyhow::ensure!(host_light, "the host binary requires the light host profile");
-    let coalesce_host_ticks = host_light && switches.feature("host-light.tick-pacing", false);
+    let coalesce_host_ticks = host_light && !campaign_light && switches.feature("host-light.tick-pacing", false);
     // `store-maps`: the disc's maps served from the tag store at
     // <data>/tags (docs/tools/workspace/asset-store.md, AS2); off until AS2 is
     // accepted. A disc with no maps of its own (`<data>/disc/`, the copy of
@@ -785,6 +836,10 @@ fn run_configured(
         "tier: running the {} module {}",
         tier.name(),
         dylib.display()
+    );
+    anyhow::ensure!(
+        !campaign_light || tier == tier::Tier::Clang,
+        "light campaign requires the full clang module"
     );
     let running_stamp = || match tier {
         tier::Tier::Host => slim_stamp.as_ref().expect("validated host stamp").clone(),
@@ -1426,6 +1481,19 @@ fn run_configured(
     };
     // Prepare the picker ahead of Campaign Options, including on Halo 2 alone.
     let campaigns = campaigns.map(|c| campaign_menu::prepare(c, host.settings.clone()));
+    if let Some(name) = campaign {
+        let level = level_boot::from_vars(
+            &opts.disc,
+            Some(&opts.data_root),
+            Some(name),
+            std::env::var("H2_DIFFICULTY").ok().as_deref(),
+        )?.context("light campaign needs a level name")?;
+        anyhow::ensure!(
+            level.is_campaign_mission(),
+            "light campaign needs a campaign mission, got {}", level.name
+        );
+        host.level = Some(level);
+    }
     let level = match (host.level.take(), &sim_mode) {
         (Some(l), _) => Some(l),
         (None, Some(s)) => {
@@ -2128,6 +2196,7 @@ fn run_configured(
                 })
             })
         };
+        a.agent.set_snapshot_source(theater::snapshot_picture);
         if !replaying
             && !host.embedded_live
             && _live.as_ref().is_some_and(|h| h.config().server_url.is_some())
@@ -2304,7 +2373,7 @@ fn run_configured(
     }
     if let Some(a) = &agent {
         host_metrics::install(&mut features, &a.agent, host_light)?;
-        host_lobby::install(&mut features, &a.agent, host_light, opts, _live.clone())?;
+        host_lobby::install(&mut features, &a.agent, host_light && !campaign_light, opts, _live.clone())?;
     }
     #[cfg(feature = "gpu")]
     if opts.d3d
@@ -2333,6 +2402,14 @@ fn run_configured(
             let m = s.matched();
             m.bots.len() > 1 && m.config.train.is_none() && !m.superbounce
         });
+    // Only offline simulations expose pacing. A dedicated network host
+    // keeps its real-time deadlines, even when an agent is connected.
+    let campaign_pace = campaign_light
+        .then(|| sim_glue::PaceControl::new(sim_bench::clock::Pace::Realtime));
+    if let (Some(control), Some(a)) = (&campaign_pace, &agent) {
+        control.install(&a.agent);
+    }
+    let pace_control = sim_mode.as_ref().map(|s| s.pace_control()).or(campaign_pace.as_deref());
     // Sim match metrics and match.* on the agent.
     if let Some(s) = &sim_mode {
         let playback = film.as_ref().filter(|f| f.has_engine_track()).map(|_| replaying);
@@ -2511,6 +2588,14 @@ fn run_configured(
     if host_light && let Some(why) = installed.off_reason(sim_bridge::sim_frame::ID) {
         anyhow::bail!("light host needs sim-frame: {why}");
     }
+    if campaign_light {
+        for id in ["level-boot", "level-boot-menu"] {
+            anyhow::ensure!(plan.is_on(id), "light campaign requires {id}");
+            if let Some(why) = installed.off_reason(id) {
+                bail!("light campaign needs {id}: {why}");
+            }
+        }
+    }
     if let Some(a) = &agent {
         #[cfg(feature = "gpu")]
         if let Some(why) = scene_camera_off.or_else(|| {
@@ -2657,10 +2742,11 @@ fn run_configured(
     } else {
         None
     };
-    if coalesce_host_ticks
-        && let Some(pacer) = m.pacer.as_mut()
-        && pacer.ticks_per_second == kernel::clock::Clock::FREQUENCY
-    {
+    let configure_host_ticks = |current: &mut Option<kernel::pacer::Pacer>| -> Result<()> {
+        let Some(pacer) = current.as_mut() else { return Ok(()) };
+        if !coalesce_host_ticks || pacer.ticks_per_second != kernel::clock::Clock::FREQUENCY {
+            return Ok(());
+        }
         let phase = std::env::var_os("H2_HOST_TICK_PHASE_NS")
             .map(|value| value.to_string_lossy().parse::<u64>())
             .transpose()
@@ -2670,7 +2756,9 @@ fn run_configured(
         pacer.coalesce_host_ticks(phase, move |timeout| {
             live.as_ref().is_some_and(|hle| hle.wait_for_network_input(timeout))
         });
-    }
+        Ok(())
+    };
+    configure_host_ticks(&mut m.pacer)?;
     eprintln!("entry {:#010x}, running", loaded.cpu.eip);
     let t = Instant::now();
     // One slice at a time so XAPI's input pump runs between slices
@@ -2768,6 +2856,11 @@ fn run_configured(
     let first_slice = 0;
     let mut next_slice = 0;
     while next_slice < opts.max_slices {
+        if let Some(control) = pace_control
+            && control.update_pacer(&mut m.pacer)
+        {
+            configure_host_ticks(&mut m.pacer)?;
+        }
         let slice = next_slice;
         next_slice += 1;
         if let Some(f) = &film {

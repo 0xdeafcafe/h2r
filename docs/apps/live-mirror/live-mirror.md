@@ -1,5 +1,22 @@
 # Live mirror: the running game in the editor, and edits back into it
 
+## One picture on demand
+
+Call `live.snapshot` with `{}` on the local game agent for a single owned
+picture at a tick boundary. No subscription or graphics device is needed.
+The result carries `map`, `epoch`, `tick`, the SPEC object's parent, pose,
+node matrices, permutations and other fields in `objects`, and `players`.
+`clipped_nodes` counts objects above the film node limit. Events, effect
+starts and sound starts are empty. This picture cannot restore a game.
+Protected Live games and runs without a local tick reader refuse the call.
+
+`live.status.snapshot` in the status reply reports source availability,
+attempted `extractions` and successful `snapshots` since agent startup.
+Adjacent requests served together share one extraction. A command between
+them invalidates the picture, as does leaving the boundary. Idle ticks
+perform no picture extraction. The counters exclude film recording and
+the independent subscription stream.
+
 Status: Partly built. Live object streaming, the game's cameras (the
 `camera` layer, frustums, Follow, Through its eyes and Game camera), pause
 and step, a windowless paired editor, conditional tag edits, live object

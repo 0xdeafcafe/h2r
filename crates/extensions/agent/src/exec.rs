@@ -365,6 +365,7 @@ struct Shared {
 #[derive(Default)]
 struct State {
     live: crate::live::Mirror,
+    snapshot: mirror::Snapshot,
     /// `render.picture`'s open pictures (`exec/picture.rs`).
     pictures: Arc<crate::picture::Pictures>,
     /// The `camera` layer's source ([`Agent::set_camera_source`]), and why
@@ -1561,13 +1562,18 @@ impl State {
             let req = &queued.request;
             if self.conns.get(&conn).is_none_or(|c| c.streaming) { continue; }
             if defer_world
-                && (req.method.starts_with("world.") || matches!(req.method.as_str(), agent_proto::live::SUBSCRIBE | agent_proto::live::STATUS)
+                && (req.method.starts_with("world.") || matches!(req.method.as_str(), agent_proto::live::SUBSCRIBE | agent_proto::live::STATUS | agent_proto::live::SNAPSHOT)
                     || self.game_methods.contains_key(&req.method))
             {
                 keep.push_back(queued);
                 continue;
             }
             let id = req.id.clone();
+            // A command between two requests can edit the world without a new tick.
+            if self.snapshot.cached.is_some() && !matches!(req.method.as_str(),
+                agent_proto::live::SNAPSHOT | agent_proto::live::STATUS) {
+                self.snapshot.cached = None;
+            }
             let out = self.handle(conn, queued.request, reader);
             if let (Some(id), Some(out)) = (id, out) {
                 let r = match out {
@@ -1577,6 +1583,7 @@ impl State {
                 self.send(conn, r);
             }
         }
+        self.snapshot.cached = None;
         self.pending = keep;
     }
 

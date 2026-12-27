@@ -16,8 +16,20 @@ on:
       job:
         description: Jobs to run
         type: choice
-        options: [all, oxidise, oxidise-subset]
+        options: [all, oxidise, oxidise-subset, converter]
         default: all
+      converter_sha:
+        description: Full 0xidise main commit for converter checks
+        type: string
+      profile:
+        description: Profile under scripts/port-plan
+        type: string
+        default: max-budget.toml
+      typing:
+        description: Converter check inputs
+        type: choice
+        options: [unsigned, signatures, owners, inputs]
+        default: unsigned
 
 permissions:
   contents: read
@@ -87,9 +99,59 @@ jobs:
         if: ${{ env.HAVE_KEY == 'true' && !cancelled() }}
         run: scripts/ci/xbe-boot.sh target/play/h2 disc/default.xbe "$RUNNER_TEMP/xbe"
 
+  converter:
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'converter'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      REV: ${{ inputs.converter_sha }}
+      PROFILE: ${{ inputs.profile }}
+      TYPING: ${{ inputs.typing }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate inputs
+        run: scripts/ci/converter-check.sh validate
+      - name: Check existing private symbol inputs
+        if: inputs.typing != 'unsigned'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.H2_CI_R2_SECRET_ACCESS_KEY }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: scripts/ci/converter-check.sh symbols
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: inputs.typing != 'inputs'
+        with:
+          repository: 0xdeafcafe/0xidise
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: .converter
+      - name: Build verified main revision
+        if: inputs.typing != 'inputs'
+        run: scripts/ci/converter-check.sh prepare
+      - name: Fetch private inputs
+        if: inputs.typing != 'inputs'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.H2_CI_R2_SECRET_ACCESS_KEY }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: scripts/ci/converter-check.sh fetch
+      - name: Export, check wiring and type-check every crate
+        if: inputs.typing != 'inputs'
+        run: scripts/ci/converter-check.sh check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && !cancelled()
+        with:
+          name: converter-counts
+          path: ${{ runner.temp }}/converter-counts.tsv
+          if-no-files-found: ignore
+          retention-days: 7
+
   oxidise:
     name: 0xidise runtime and image differentials
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.job != 'converter'
     # Keep the host-free run independent of the full export.
     concurrency:
       group: xbe-oxidise-${{ github.ref }}${{ inputs.job == 'oxidise-subset' && '-subset' || '' }}
@@ -148,7 +210,7 @@ jobs:
         run: |
           if test -s "$RUNNER_TEMP/install.log"; then
             echo "### Installation decisions before compilation" >> "$GITHUB_STEP_SUMMARY"
-            awk '/^coverage / {print "    " $0}' "$RUNNER_TEMP/install.log" >> "$GITHUB_STEP_SUMMARY"
+            awk '/^coverage / {print "    " $0}' "$RUNNER_TEMP/install.log" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - name: Build h2 with the exported functions
         run: |
@@ -156,11 +218,24 @@ jobs:
           echo 'CARGO_BUILD_JOBS=2' >> "$GITHUB_ENV"
           cargo build -j 2 -p cli --bin h2
       - name: Confirm installed entries leave the lifted image
+        id: verified
         run: |
           target/debug/h2 graph discover disc/default.xbe "$RUNNER_TEMP/converted"
           go -C scripts/port-plan run . -baseline "$RUNNER_TEMP/discovery" -discover "$RUNNER_TEMP/converted" -verify-bindings "$RUNNER_TEMP/bindings/bindings.tsv" > "$RUNNER_TEMP/verified.log"
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/verified.log"
+      - name: Boot the converted clang image without a DVD
+        timeout-minutes: 90
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          if ! scripts/ci/xbe-boot.sh target/debug/h2 disc/default.xbe "$RUNNER_TEMP/converted-boot" > "$RUNNER_TEMP/converted-boot.log" 2>&1; then
+            echo "::error::Converted clang boot failed before the present limit"
+            exit 1
+          fi
+          grep '^xbe-boot: booted to present ' "$RUNNER_TEMP/converted-boot.log"
       - name: Exercise boot registration and image differentials
+        if: ${{ !cancelled() && steps.verified.outcome == 'success' }}
         env:
           H2_CENSUS_OUT: ${{ runner.temp }}/census.tsv
           H2_DECLARED_OUT: ${{ runner.temp }}/declared.tsv

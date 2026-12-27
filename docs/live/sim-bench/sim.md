@@ -174,7 +174,13 @@ paced or not (`crates/runtime/kernel/src/pacer.rs`). So a paced and an unpaced r
 of the same match are the same match. `sim::clock` holds the parsing and
 the arithmetic (tested); boot sets `Machine::pacer` from it. Pass
 `--pace realtime` to `h2 sim run` or `h2 sim batch` to override the match
-file for this invocation.
+file for this invocation. During a socket-enabled run, use
+`h2 agent match.pace '{"pace":"x4"}'` to change the wall-clock cap.
+The next scheduler slice uses the latest accepted rate. Changing it
+resets the wall-clock origin and preserves the simulation tick, random
+streams and fixed timestep. Repeating the same rate keeps its origin.
+`match.status.pace` shows the requested cap. The report retains the
+launch configuration and measures speed over the whole run.
 
 A real-time light host can group its wall waits
 on the pack slot’s 30 Hz phase. Socket readiness releases the grouped wait
@@ -213,7 +219,7 @@ What it changes (**Code**, `crates/extensions/game-core/src/sim_glue.rs`,
    input and leaves the controller ports free.
 5. **Unpaced** unless the match says otherwise (above).
 6. **The agent API keeps working**, and gets `match.status`,
-   `match.report` and `match.stop` (below). `session.pause` and
+   `match.report`, `match.pace` and `match.stop` (below). `session.pause` and
    `session.step N` work as in any run: step N ticks of a sim match.
 7. **The match ends the run**: at the game's end latch, at the match's
    tick limit, or at its wall-clock limit, the boot loop's
@@ -345,6 +351,7 @@ Host methods while `H2_SIM` is on (`boot::sim_glue::Sim::add_methods`,
 |---|---|---|
 | `match.status` | read | the match file, phase (`waiting`, `binding`, `playing`, `over`), lobby setup step and session state, ticks, game seconds, wall seconds and speed-up so far, the end reason once over |
 | `match.report` | read | the report as it would be written now (players, kills so far) |
+| `match.pace` | act | Set the wall-clock cap using `{"pace":"unpaced"}`, `"realtime"` or a factor such as `"x4"`. |
 | `match.stop` | act | end the match at the next slice boundary, with `"end": "stopped"` |
 | `sim.guest_census` | read | the guest census read now (`now`) and the report's `guest_census` block so far (`match`), §6 |
 

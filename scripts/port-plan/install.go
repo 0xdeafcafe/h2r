@@ -212,6 +212,18 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 	if err := printCoverage(entries, ledger.Bytes()); err != nil {
 		return err
 	}
+	// Export discovery also includes functions outside the game's graph.
+	// Account separately for every graph entry absent from the binding ledger.
+	var missing, skipped int
+	for _, va := range order {
+		if entries[va] == nil {
+			missing++
+		} else if entries[va][1] == "skipped" {
+			skipped++
+		}
+	}
+	fmt.Printf("coverage graph=%d missing=%d skipped=%d retained=%d installed=%d\n",
+		len(order), missing, skipped, len(order)-missing-skipped-count, count)
 	if count == 0 {
 		return fmt.Errorf("no compatible entries")
 	}

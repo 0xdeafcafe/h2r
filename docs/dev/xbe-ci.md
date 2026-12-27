@@ -79,7 +79,10 @@ The job builds the converter before h2, then runs
 The generated Rust workspace and its boot registrations exist only in
 the runner checkout. The job builds the game with those registrations
 and compares a second discovery against the bindings ledger before
-running the boot and simulation bridge differential suites. A separate
+booting that same converted executable with the clang tier to 2,000
+presents without a DVD. The boot and simulation bridge differential
+suites run after graph verification even if this smoke check fails.
+Either failure fails the job. A separate
 comparison runs generated integer returns against the original image
 and fails if no matching entry runs. This job requires the R2 secrets.
 
@@ -107,8 +110,9 @@ pinned export supplies integer results only in its proof table, so
 indirect bindings stay disabled.
 The list follows the build’s remaining functions as typed ports land.
 
-The dispatch input `job` defaults to `all`. Both export modes skip the clang
-boot job when selected individually.
+The dispatch input `job` defaults to `all`. Both export modes skip the
+separate unmodified boot job when selected individually. Each checks
+its own converted image. A no-DVD boot does not exercise level play.
 
 ```sh
 gh workflow run xbe.yml --ref port/zero -f job=oxidise
@@ -130,3 +134,31 @@ excluded entries as retained.
 Full and subset exports have separate concurrency groups per branch.
 A newer dispatch replaces the running export in its group. Scheduled
 runs take only the clang boot job.
+
+## Converter-only checks
+
+Dispatch the converter job with the full SHA of a commit reachable from
+0xidise main. The job runs independently of the game build and other
+dispatches. Select a checked-in profile from `scripts/port-plan/`.
+
+```sh
+gh workflow run xbe.yml --ref port/zero -f job=converter -f converter_sha="$SHA" -f profile=max-budget.toml
+```
+
+With no typing option, the converter discovers its own entries. This
+population differs from the game target list produced by `h2 graph discover`.
+Use `-f typing=inputs` to check availability of the matching signature file
+and count possible linker maps without building. `-f typing=signatures`
+requires the verified demangled signatures in read-only storage.
+`-f typing=owners` first exports with signatures, ranks the entries in that
+export, runs `scripts/port-plan/tables/generate.sh` against repository layouts
+and exports again with the resulting tables. This omits the optional local
+knowledge and annotation inputs. Typed jobs fail explicitly when the
+signature file is unavailable. No table upload is required.
+
+`scripts/ci/converter-check.sh` runs the export, `oxidise check` and an
+offline workspace type-check with one Cargo job. The Actions summary
+and the seven-day `converter-counts` artifact contain aggregate counts,
+compiler error codes and the Cargo exit status. Source excerpts, paths,
+the image and diagnostic text stay on the runner. Passing this check
+does not exercise the game or compare behavior with the original image.

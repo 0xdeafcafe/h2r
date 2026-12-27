@@ -596,10 +596,17 @@ The `sim.*` methods above are a different thing: simulated players added to
 an ordinary run. `sim.guest_census` is the one `sim.*` method of a sim
 match.
 
+The offline light campaign also exposes `match.pace` and starts in real
+time. A dedicated network host does not expose this control. The cap
+limits speed without changing the simulation timestep. When several
+changes arrive before a scheduler slice, the last accepted one wins.
+On a sim match, `match.status.pace` gives the requested cap.
+
 | Method | Access | What |
 |---|---|---|
 | `match.status` | read | `match` (the file), `map`, `game_type`, `bots`, `phase` (`waiting` until the match's game starts, `binding` until every distributed seat has a player and unit, `playing`, `over`), `lobby` (startup progress, below), `bound_seats` (logical seat to player index for a distributed match), `ticks` (game ticks counted since the start), `max_ticks`, `game_seconds`, `wall_s` (since the boot), `match_s` (since the first tick), `speedup` (game over match wall time), `frames` (`skipped` world frames, `rendered_world` by `render_every`, `other` menu and loading frames, `stub_faults`), `end` (`game_over`, `tick_limit`, `wall_limit`, `stopped`; `null` while it plays), `drops` (a [seam drops](../../live/sim-bench/sim.md#seam-drops) match's `planned` and `done` drops, its `control` (`off`, `running`, `passed`, `failed`) and its `error`; `null` without a `[drops]` table), `bounces` (a [bounce search](../../live/bots/training/bounce-search-fork.md)'s `planned` and `done` trials, `sites`, `batches`, where it is (`phase`, `batch`, `variant`), its forks (`captures`, `restores`, `waves`, `busy`, and `last_busy`, what the last busy answer named) and its `error`; `null` without a `[bounces]` table) |
 | `match.report` | read | the report as it would be written now (`h2-sim-report/1`, sim.md section 6): players, kills so far, a note while the match has not ended (its `result.end` is then `aborted`) |
+| `match.pace` | act | `{"pace":"x2"}` sets the cap for the next scheduler slice. Accepts the [sim pace](../../live/sim-bench/sim.md) syntax including `realtime` and `unpaced`. Returns `pace` and `ticks_per_second` (100 ns kernel units per wall second, null when unpaced). |
 | `match.stop` | act | end the match: `end` becomes `stopped` (unless it had ended), the boot loop stops at the next slice and the report is written. `{stopping, end, already_over}` |
 | `sim.guest_census` | read | no parameters (any other is `INVALID_PARAMS`). `{now, match}`: `now` is the guest census read at this boundary, `{local_users, local_visibility_empty, arrays: {effect, particle_system, particles, decals, lights}}`, each `null` where the read failed (`null` as a whole with no guest); `match` is the report's `guest_census` block so far (`ticks`, `local_users`, `local_visibility`, `arrays` with `samples`, `mean`, `peak`), `null` before the match's first counted tick. sim.md section 6 names every address (`game::sim_census`) |
 
