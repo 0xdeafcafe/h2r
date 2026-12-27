@@ -179,6 +179,11 @@ thread_local! {
     static SAMPLE: RefCell<Sample> = RefCell::default();
 }
 
+/// A window that holds the whole of the page's longest part: what is past a
+/// window's foot is not drawn, and a test finds nothing there.
+#[cfg(test)]
+pub(crate) const WHOLE: [f32; 2] = [1500.0, 3600.0];
+
 /// Bring part `n` of the page to the front.
 #[cfg(test)]
 pub(crate) fn show_part(n: usize) {

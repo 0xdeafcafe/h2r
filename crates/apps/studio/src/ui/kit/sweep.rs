@@ -8,6 +8,8 @@
 use dear_imgui_rs::{Key, MouseButton, Ui, sys};
 
 use super::chart::Step;
+use super::grid::popup_open;
+use super::keys;
 use super::plot::{round_step, stepped};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
@@ -73,6 +75,15 @@ pub(crate) struct SweepHit {
     pub turned: f32,
     /// The menu of the place that is picked is asked for.
     pub menu: bool,
+    /// It has the keyboard: the ring is on it, or it was pressed last.
+    keys: bool,
+}
+
+impl SweepHit {
+    /// A key pressed while the picture has the keyboard.
+    pub(crate) fn key(&self, ui: &Ui, key: Key) -> bool {
+        if self.touch.focused { self.touch.key(ui, key) } else { self.keys && ui.is_key_pressed(key) }
+    }
 }
 
 /// A place held from its press to its release.
@@ -88,9 +99,14 @@ struct Held {
     moving: bool,
 }
 
-/// The place the pointer has hold of. The page keeps it.
+/// The place the pointer has hold of, and whether the picture was the last
+/// thing pressed. The page keeps it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Grip(Option<Held>);
+pub(crate) struct Grip {
+    held: Option<Held>,
+    /// Its keys work with no ring on it, until a press somewhere else.
+    keys: bool,
+}
 
 /// Where the places are on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -159,7 +175,7 @@ impl Sweep<'_> {
         let on = on.filter(|i| *i < self.places.len());
         let a = ui.cursor_screen_pos();
         let b = [a[0] + size[0], a[1] + size[1]];
-        let view = grip.0.map_or_else(|| View::fit(self.places, a, b), |held| held.view);
+        let view = grip.held.map_or_else(|| View::fit(self.places, a, b), |held| held.view);
         let mouse = ui.io().mouse_pos();
         let under = view.near(self.places, mouse);
         let said = under.map(|i| (self.said)(i)).unwrap_or_default();
@@ -168,7 +184,9 @@ impl Sweep<'_> {
         let mut hit = SweepHit { touch: part, ..SweepHit::default() };
         if theme::posed().is_none() {
             self.pointer(ui, &mut hit, view, under, on, grip);
-            self.keys(ui, &mut hit, view, on, grip.0.is_some());
+            let free = !keys::steering() && !ui.io().want_text_input() && !popup_open(ui);
+            hit.keys = part.focused || (grip.keys && free);
+            self.keys(ui, &mut hit, view, on, grip.held.is_some());
         }
         self.paint(ui, view, a, b, on, under.filter(|_| part.hovered));
         part.ring(ui, &theme::paint(), false);
@@ -179,20 +197,23 @@ impl Sweep<'_> {
         let part = hit.touch;
         let mouse = ui.io().mouse_pos();
         hit.menu = part.asks_menu(ui) && on.is_some();
+        if ui.is_mouse_clicked(MouseButton::Left) && !popup_open(ui) {
+            grip.keys = part.hovered;
+        }
         if part.hovered && ui.is_mouse_clicked(MouseButton::Right) {
             hit.menu = under.is_some();
             hit.picked = under.map(Some);
         }
         if part.pressed {
             hit.picked = Some(under);
-            grip.0 = under.map(|i| Held::new(view, self.places, i, mouse));
+            grip.held = under.map(|i| Held::new(view, self.places, i, mouse));
         }
-        if let Some(held) = &mut grip.0 {
+        if let Some(held) = &mut grip.held {
             if part.held && held.index < self.places.len() {
                 hit.moved = held.follow(mouse).map(|at| (held.index, at));
             } else {
                 hit.done = held.moving;
-                grip.0 = None;
+                grip.held = None;
             }
         }
         if part.hovered {
@@ -206,10 +227,9 @@ impl Sweep<'_> {
     /// Left and Right go from place to place, Up and Down on through them,
     /// and Shift with an arrow moves the one picked.
     fn keys(&self, ui: &Ui, hit: &mut SweepHit, view: View, on: Option<usize>, held: bool) {
-        let part = hit.touch;
         let shift = ui.io().key_shift();
         for (key, way) in [(Key::LeftArrow, [-1.0, 0.0]), (Key::RightArrow, [1.0, 0.0]), (Key::UpArrow, [0.0, 1.0]), (Key::DownArrow, [0.0, -1.0])] {
-            if !part.key(ui, key) || held {
+            if !hit.key(ui, key) || held {
                 continue;
             }
             match on {
@@ -224,7 +244,7 @@ impl Sweep<'_> {
             }
         }
         for (key, to) in [(Key::Home, Step::First), (Key::End, Step::Last)] {
-            if part.key(ui, key) && !held {
+            if hit.key(ui, key) && !held {
                 hit.picked = stepped(self.places.len(), on, to).map(Some);
             }
         }

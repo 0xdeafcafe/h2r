@@ -25,7 +25,7 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::screens::parts::opens;
 use crate::ui::shell::Cx;
 
@@ -193,7 +193,7 @@ fn control(cx: &Cx<'_, '_>, p: &Param, now: &Value) -> Option<Value> {
             to = Combo::new(&id, tip, shown, w).choose(ui, &names, at).map(|n| Value::from(names[n]));
         }
         "color" => {
-            let [r, g, b, _] = now.as_str().and_then(crate::fields::colour::parse_hex).unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            let [r, g, b, _] = now.as_str().and_then(crate::fields::colour::parse_hex).unwrap_or(t::BLACK);
             let mut rgb = [r, g, b];
             if ColourField::new(&id, tip, w, Kept::Screen).show(ui, &mut rgb).changed {
                 to = Some(Value::from(Colour::plain(rgb).hex().to_lowercase()));

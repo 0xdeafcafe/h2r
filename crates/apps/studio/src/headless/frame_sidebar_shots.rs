@@ -446,14 +446,21 @@ fn the_library_is_one_pane_beside_every_page() {
             let left = |h: &Headless| h.scene.find(&format!("win:screen-{key}")).unwrap().0[0];
             assert_eq!(library_of(&h, key), None, "{key} is without it");
             let whole = left(&h);
+            // Devices has a pane of its own at the left: the Library comes in
+            // that place, in front of it, so the page starts past a pane
+            // before and after.
+            let own = |h: &Headless| h.scene.find(&format!("win:###pane-{key}-{key}")).is_ok();
+            let had = own(&h);
+            assert_eq!(had, key == "devices", "{key}");
             app.show_library(None);
             snap(&mut h, &mut app, &mut found, &format!("beside-{key}"));
             let end = library_of(&h, key).unwrap_or_else(|| panic!("shown beside {key}"));
-            assert!(left(&h) >= end - 0.5 && left(&h) > whole, "{key} starts where the Library ends");
+            assert!(left(&h) >= end - 0.5 && (had || left(&h) > whole), "{key} starts where the Library ends");
+            assert!(!own(&h), "{key}: the Library is in front");
             assert!(app.library_open() && app.frame.panes.rect("library").is_some());
             app.close_library();
             snap(&mut h, &mut app, &mut found, &format!("closed-{key}"));
-            assert_eq!((library_of(&h, key), left(&h)), (None, whole));
+            assert_eq!((library_of(&h, key), left(&h), own(&h)), (None, whole, had));
         }
 
         // A tag tool starts with it, and closed there it stays closed there.

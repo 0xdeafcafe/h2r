@@ -9,7 +9,7 @@ use crate::ui::kit::colour::{Along, ColourField, Gradient, Kept, Stop, Upright};
 use crate::ui::kit::field::Change;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{sample, space};
 use crate::ui::kit::touch::scroll;
 
 pub(super) struct Colours {
@@ -32,16 +32,16 @@ fn along<V: key_curves::Value>(keys: impl IntoIterator<Item = Key<V>>) -> Option
 impl Default for Colours {
     fn default() -> Self {
         let day = [(0.0, [0.01, 0.015, 0.04]), (6.5, [0.9, 0.32, 0.12]), (12.0, [0.25, 0.5, 1.0]), (18.5, [1.4, 0.35, 0.1])];
-        let fog = [(0.0, [0.4, 0.5, 0.6, 0.0]), (120.0, [0.4, 0.5, 0.6, 0.6]), (400.0, [0.7, 0.75, 0.8, 1.0])];
-        let glow = [(0.0, [1.0, 0.9, 0.5, 1.0]), (1.0 / 3.0, [1.0, 0.5, 0.1, 1.0]), (2.0 / 3.0, [0.5, 0.1, 0.05, 1.0]), (1.0, [0.1, 0.1, 0.1, 0.0])];
+        let fog = [0.0, 120.0, 400.0].into_iter().zip(sample::FOG);
+        let glow = [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0].into_iter().zip(sample::GLOW);
         let white = Keyed::Fixed([1.0; 3]);
         Self {
             armour: [0.0, 0.48, 0.8],
             lamp: [6.0, 3.4, 1.2],
-            smoke: [0.5, 0.45, 0.4, 0.6],
+            smoke: sample::SMOKE,
             day: along(day.map(|(at, v)| Key::eased(at, v, Ease::Smooth))).unwrap_or(white),
             fog: along(fog.map(|(at, v)| Key::new(at, v))).unwrap_or(Keyed::Fixed([1.0; 4])),
-            glow: along(glow.map(|(at, v)| Key::new(at, v))).unwrap_or(Keyed::Fixed([1.0; 4])),
+            glow: along(glow.map(|(at, v)| Key::new(at, v.map(f64::from)))).unwrap_or(Keyed::Fixed([1.0; 4])),
             sky: vec![(90.0, [0.05, 0.12, 0.35]), (30.0, [0.2, 0.4, 0.75]), (0.0, [0.85, 0.6, 0.4])],
             mark: 0,
         }

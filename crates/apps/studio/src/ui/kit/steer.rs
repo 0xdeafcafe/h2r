@@ -170,7 +170,7 @@ const RINGS: [(&str, &str); 3] = [
 ];
 
 /// What Left, Right, Up and Down do to each ring.
-const KEYS: [[f32; 4]; 3] = [[-1.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 1.0], [1.0, -1.0, 0.0, 0.0]];
+const KEYS: [[i8; 4]; 3] = [[-1, 1, 0, 0], [0, 0, -1, 1], [1, -1, 0, 0]];
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rig<'a> {
@@ -344,8 +344,8 @@ impl Rig<'_> {
         for (n, knob) in grips.knobs.iter().enumerate() {
             let Some(knob) = knob else { continue };
             for (key, sign) in ARROWS.into_iter().zip(KEYS[n]) {
-                if knob.key(ui, key) && sign != 0.0 {
-                    asked = Some(Moved::Turn(self.rings()[n].axis, sign * TURN * finer));
+                if knob.key(ui, key) && sign != 0 {
+                    asked = Some(Moved::Turn(self.rings()[n].axis, f32::from(sign) * TURN * finer));
                 }
             }
         }

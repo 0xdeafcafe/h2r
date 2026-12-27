@@ -469,7 +469,7 @@ mod tests {
     use crate::app::App;
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button, Step};
-    use crate::ui::kit::page::{sample_bytes, show_part};
+    use crate::ui::kit::page::{WHOLE, sample_bytes, show_part};
 
     #[test]
     fn a_press_finds_its_byte_in_the_bytes_and_in_the_text() {
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn the_keys_move_the_caret_and_type_over_its_byte() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Headless::new([1500.0, 2200.0], 1.0).unwrap();
+        let mut h = Headless::new(WHOLE, 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
         show_part(4);

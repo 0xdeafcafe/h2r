@@ -659,18 +659,17 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
         }
         // A page that is still an old one, so a recorder that keeps nothing
         // cannot pass every check.
-        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
+        app.open_page("generate-lightmaps").unwrap();
         h.frames(&mut app, 6).unwrap();
-        assert!(!h.studio.has_screen(&app), "UI screens is a screen now: show an old page here");
-        assert!(h.controls.iter().any(|d| d.label.contains("new-screen-tag")), "{scenario:?}: the old page's controls are recorded");
+        assert!(!h.studio.has_screen(&app), "Generate lightmaps is a screen now: show an old page here");
+        assert!(h.controls.iter().any(|d| d.label.contains("lq-generate")), "{scenario:?}: the old page's controls are recorded");
     }
     assert!(found.is_empty(), "{found:#?}");
 }
 
 /// Exercise the convention even for dialogs the workspace fixtures do
-/// not open. Raw primitives in the probe's deliberately broken fixtures,
-/// in the theme and in the list of them `kit/raw.rs` counts are outside
-/// this scan.
+/// not open. Raw primitives in the probe's deliberately broken fixtures
+/// and in the theme are outside this scan.
 #[test]
 fn studio_commands_use_the_shared_controls() {
     use std::path::Path;
@@ -682,11 +681,10 @@ fn studio_commands_use_the_shared_controls() {
                     check(&entry.path(), found);
                 }
             }
-        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("ui/kit/raw.rs") {
-            for (i, line) in std::fs::read_to_string(path).unwrap().lines().enumerate() {
-                let code = line.split("//").next().unwrap_or_default();
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            for (i, line) in crate::source_scan::code(&std::fs::read_to_string(path).unwrap()).lines().enumerate() {
                 if ["ui.button(", "ui.small_button(", "ui.button_with_size(", "ui.checkbox("]
-                    .iter().any(|raw| code.contains(raw))
+                    .iter().any(|raw| line.contains(raw))
                 {
                     found.push(format!("{}:{}", path.display(), i + 1));
                 }

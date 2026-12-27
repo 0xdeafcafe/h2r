@@ -2,7 +2,7 @@ use super::*;
 use crate::app::App;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
-use crate::ui::kit::page::{cells::Table, sample_cells, show_part};
+use crate::ui::kit::page::{WHOLE, cells::Table, sample_cells, show_part};
 
 const COLS: [usize; 2] = [8, 5];
 
@@ -61,8 +61,7 @@ fn a_dragged_number_goes_by_its_step_and_keeps_its_ends() {
 }
 
 fn page() -> (Headless, App) {
-    // Tall enough for the whole part: the grid is at its foot.
-    let mut h = Headless::new([1500.0, 2200.0], 1.0).unwrap();
+    let mut h = Headless::new(WHOLE, 1.0).unwrap();
     let mut app = App::new();
     app.open_page("kit").unwrap();
     show_part(4);

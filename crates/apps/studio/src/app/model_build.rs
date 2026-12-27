@@ -23,6 +23,7 @@ use super::extract::model::pieces::{self, Parts};
 use super::mesh_model::Reading;
 use super::model_view::raster::Canvas;
 use super::model_view::{BACKGROUND, Orbit, Preset, project};
+use crate::ui::kit::tokens::NO_MATERIAL as PLAIN;
 
 /// The most corners an outline has.
 const CORNERS: usize = 64;
@@ -31,8 +32,6 @@ const ROOM: (Vec3, Vec3) = ([-0.5, -0.5, 0.0], [0.5, 0.5, 0.5]);
 /// What a size may be, and how tall something drawn is.
 pub(crate) const SIZES: [f32; 2] = [0.01, 100.0];
 pub(crate) const TALL: [f32; 2] = [0.001, 100.0];
-/// What something drawn is made of until it is given a material.
-const PLAIN: [f32; 4] = [0.6, 0.6, 0.6, 1.0];
 
 /// An outline on the ground, pulled up.
 #[derive(Clone, Debug, PartialEq)]

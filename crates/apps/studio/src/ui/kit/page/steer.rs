@@ -113,13 +113,15 @@ mod tests {
     fn tab_to(h: &mut Headless, app: &mut App, parts: &[(u32, String)], name: &str) {
         let (id, _) = parts.iter().find(|(_, n)| n == name).expect(name);
         for _ in 0..parts.len() * 2 + 8 {
-            // Until it has been drawn with the ring the arrows are still
-            // Tab's, and move the ring on.
             if roll::ringed() == *id {
-                h.step(app, &Step::Wait(1)).unwrap();
                 return;
             }
-            h.step(app, &Step::Key(Key::Tab, 1)).unwrap();
+            // The Tab that begins steering is sent again (`keys::begin`), a
+            // press each frame, and the ring is drawn the frame after it
+            // moves: only then are the arrows the part's.
+            for step in [Step::Key(Key::Tab, 1), Step::Wait(4)] {
+                h.step(app, &step).unwrap();
+            }
         }
         panic!("Tab never reaches {name}");
     }

@@ -1354,7 +1354,6 @@ mod tests {
             ("headless/", "the shots' widths and speeds"),
             ("viewport/", "the viewport overlay"),
             ("api/blockout.rs", "block-out material colours, content"),
-            ("api/ui_rules.rs", "`rgb(` in a message"),
             ("app/in_hands/fp_pose.rs", "a quaternion"),
             ("play/vr.rs", "a quaternion"),
             ("play/stage_act.rs", "time scales"),
@@ -1377,14 +1376,7 @@ mod tests {
             {
                 return;
             }
-            let source = std::fs::read_to_string(file).unwrap();
-            let source = source.split("#[cfg(test)]\nmod ").next().unwrap();
-            let source = source.split("#[cfg(all(test, feature = \"native\"))]\nmod ").next().unwrap();
-            let code = source
-                .lines()
-                .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
-                .collect::<Vec<_>>()
-                .join("\n");
+            let code = crate::source_scan::shipped(&std::fs::read_to_string(file).unwrap());
             for value in code.split('[').filter_map(|s| s.split_once(']').map(|(v, _)| v)) {
                 let numbers: Vec<_> = value.split(',').map(str::trim).filter(|v| !v.is_empty()).collect();
                 let float = |n: &&str| n.contains('.') && n.trim_end_matches("_f32").parse::<f32>().is_ok();
@@ -1421,16 +1413,11 @@ mod tests {
                 return;
             }
             if file.extension().and_then(|e| e.to_str()) != Some("rs")
-                || matches!(file.file_name().and_then(|n| n.to_str()), Some("theme.rs" | "headless.rs"))
+                || file.ends_with("src/theme.rs")
             {
                 return;
             }
-            let source = std::fs::read_to_string(file).unwrap();
-            let code = source
-                .lines()
-                .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
-                .collect::<Vec<_>>()
-                .join("\n");
+            let code = crate::source_scan::code(&std::fs::read_to_string(file).unwrap());
             assert!(
                 !code.contains("collapsing_header"),
                 "{} calls collapsing_header; use theme::fold",
@@ -1462,10 +1449,8 @@ mod tests {
             if file.ends_with("ui/kit/touch.rs") {
                 return;
             }
-            let source = std::fs::read_to_string(file).unwrap();
-            for (n, line) in source.lines().enumerate() {
-                let code = line.split_once("//").map_or(line, |(code, _)| code);
-                if code.contains("child_window(") {
+            for (n, line) in crate::source_scan::code(&std::fs::read_to_string(file).unwrap()).lines().enumerate() {
+                if line.contains("child_window(") {
                     found.push(format!("{}:{}", file.display(), n + 1));
                 }
             }
@@ -1992,7 +1977,7 @@ mod tests {
         h.ctx.set_clipboard_backend(Copied);
         h.step(&mut app, &Step::Click("##title-row>###bar-studio".into(), Button::Right)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &Step::Click("###paste-search".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###menu-paste-search".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         // Return runs the first row of that search: the method's form.
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
@@ -2785,7 +2770,7 @@ mod tests {
         let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
-        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Global, Vec::new()), "the start page");
+        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Home, Vec::new()), "the start page");
         let (mut app, _dir, _world) = over_the_world(&mut h, "world-option", None);
         assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Viewport, Vec::new()), "the World");
     }
@@ -2876,7 +2861,9 @@ mod tests {
                     h.button(dear_imgui_rs::MouseButton::Middle, true);
                     h.frames(&mut app, 1).unwrap();
                     h.button(dear_imgui_rs::MouseButton::Middle, false);
-                    h.frames(&mut app, 2).unwrap();
+                    // The pie stands round the pointer once it has been
+                    // measured, which takes a frame it is not seen in.
+                    h.frames(&mut app, 5).unwrap();
                     h.step(&mut app, &Step::Click(slot.into(), Button::Left)).unwrap();
                 } else {
                     h.step(&mut app, &Step::Key(key, 1)).unwrap();
@@ -3435,26 +3422,15 @@ mod tests {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
+            let code = crate::source_scan::code(&source);
             for call in ["set_item_tooltip(", "tooltip_text(", "tips::says(", "tips::told(", "tips::says_key(", "tips::told_key("] {
-                for (at, _) in source.match_indices(call) {
+                for (at, _) in code.match_indices(call) {
                     // The call's arguments, to its closing bracket.
                     let rest = &source[at + call.len()..];
                     let mut depth = 1;
                     let mut end = rest.len();
-                    let mut quoted = false;
-                    let mut escaped = false;
-                    for (i, c) in rest.char_indices() {
-                        if quoted {
-                            match c {
-                                _ if escaped => escaped = false,
-                                '\\' => escaped = true,
-                                '"' => quoted = false,
-                                _ => {}
-                            }
-                            continue;
-                        }
+                    for (i, c) in code[at + call.len()..].char_indices() {
                         match c {
-                            '"' => quoted = true,
                             '(' => depth += 1,
                             ')' => depth -= 1,
                             _ => {}
