@@ -6,7 +6,7 @@ use dear_imgui_rs::Ui;
 use crate::ui::kit::chart::{Bar, Chart, Rule};
 use crate::ui::kit::curve::CurveField;
 use crate::ui::kit::field::Change;
-use crate::ui::kit::flat::{self, Flat, Mark};
+use crate::ui::kit::easel::{self, Easel, Mark};
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::{Health, Joint, Over};
@@ -41,7 +41,7 @@ pub(super) struct Boards {
     size_open: bool,
     bare: Span,
     /// The flat picture, and the pixel it was last pressed on.
-    flat: flat::View,
+    flat: easel::View,
     pixel: Option<[f32; 2]>,
     /// The bar picked in the strip.
     bar: Option<u64>,
@@ -77,7 +77,7 @@ impl Default for Boards {
             size_was: None,
             size_open: false,
             bare: Span::bare(),
-            flat: flat::View::default(),
+            flat: easel::View::default(),
             pixel: None,
             bar: Some(70),
             wave: (0..400).map(|n| n as f32 / 400.0).map(|t| (1.0 - t) * (0.4 + 0.5 * (t * 40.0).sin().abs())).map(|v| [-v, v]).collect(),
@@ -207,7 +207,7 @@ impl Boards {
     fn flat(&mut self, ui: &Ui, size: [f32; 2]) {
         let tip = Tip::new("Flat picture", "The wheel zooms on the pointer");
         let edges = [[[8.0, 8.0], [40.0, 8.0]], [[40.0, 8.0], [40.0, 24.0]], [[40.0, 24.0], [8.0, 24.0]], [[8.0, 24.0], [8.0, 8.0]]];
-        let sheet = Flat { id: "kit-flat", tip, picture: None, size: [64, 32], around: false, grid: Some(16.0) };
+        let sheet = Easel { id: "kit-flat", tip, picture: None, size: [64, 32], around: false, grid: Some(16.0) };
         let hit = sheet.show(ui, size, &mut self.flat, |hit| {
             let brush = Mark::Ring { at: if hit.touch.hovered { hit.at } else { [48.0, 16.0] }, across: 12.0, whole: 0.5 };
             vec![Mark::Dashes(&edges), Mark::Corner { at: [8.0, 8.0], held: false }, brush]

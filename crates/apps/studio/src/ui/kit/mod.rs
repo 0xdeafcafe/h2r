@@ -12,6 +12,7 @@ pub(crate) mod code;
 pub(crate) mod curve;
 pub(crate) mod day;
 pub(crate) mod drag;
+pub(crate) mod easel;
 pub(crate) mod feedback;
 pub(crate) mod field;
 pub(crate) mod find;
