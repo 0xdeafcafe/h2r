@@ -125,6 +125,8 @@ pub mod sim_spike;
 mod platform_tests;
 #[cfg(all(test, feature = "native"))]
 pub(crate) mod source_scan;
+#[cfg(feature = "native")]
+pub mod stop;
 pub mod theme;
 #[cfg(feature = "native")]
 pub mod ui;

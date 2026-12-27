@@ -5687,6 +5687,7 @@ dependencies = [
  "vr-tuning",
  "web-sys",
  "wgpu 30.0.2",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -6805,6 +6806,7 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "windows 0.62.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

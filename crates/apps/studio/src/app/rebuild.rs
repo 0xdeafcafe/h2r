@@ -388,7 +388,8 @@ impl Plan {
         let admit = self.root.join("scripts/agent-build");
         let mut cmd = match builder {
             Some(program) => Command::new(program),
-            None if admit.is_file() => {
+            // A shell script, which Windows does not run.
+            None if host_shell::host() != host_shell::Host::Windows && admit.is_file() => {
                 let mut cmd = Command::new(admit);
                 cmd.arg("cargo");
                 cmd

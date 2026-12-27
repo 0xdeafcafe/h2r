@@ -493,7 +493,7 @@ impl GameViewUi {
 }
 
 /// The pair's surfaces as textures Studio samples.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn surface_textures(pair: &SurfacePair, device: &wgpu::Device) -> Result<[wgpu::Texture; 3], String> {
     let usage = wgpu::TextureUsages::TEXTURE_BINDING;
     Ok([
@@ -503,9 +503,9 @@ fn surface_textures(pair: &SurfacePair, device: &wgpu::Device) -> Result<[wgpu::
     ])
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn surface_textures(_: &SurfacePair, _: &wgpu::Device) -> Result<[wgpu::Texture; 3], String> {
-    Err("shared surfaces are macOS only".into())
+    Err("no surface can be shared on this system".into())
 }
 
 /// The frame drawn from the game's camera and the editor camera now, when

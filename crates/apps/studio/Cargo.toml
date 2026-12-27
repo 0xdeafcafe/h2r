@@ -409,7 +409,8 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
 
 [target.'cfg(unix)'.dependencies]
-# Check the lifetime of a discovered game after a deliberate Unpair.
+# Signals (src/stop.rs), the terminal's two ends and a watched game's
+# priority.
 libc = { workspace = true }
 
 [dev-dependencies]

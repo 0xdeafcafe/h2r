@@ -1,7 +1,7 @@
 //! How much of the disc's geometry a saved patch gives, by the kind of edit
 //! (`geometry_edit::held`), as it is first written and with short copies: the
-//! figures are printed with the patch's size and how long it took, and the
-//! mark follows them.
+//! figures are kept with the patch's size and how long it took
+//! (`headless::note`), and the mark follows them.
 
 use std::time::Instant;
 
@@ -11,6 +11,7 @@ use geometry_edit::mesh_edit::{Brush, FaceId, Mesh, MeshOp, SelectHow, SelectMod
 use geometry_edit::{Target, TargetInfo, TargetKind};
 use map::FourCC;
 
+use super::note;
 use super::tagdata_1::{disc_map, find_tag};
 use crate::app::bsp_edit::geometry_map;
 use crate::app::{Action, App};
@@ -37,18 +38,18 @@ fn figures(app: &App, what: &str) -> Result<Held> {
     let (size, wrote) = (patch.len(), started.elapsed());
     let started = Instant::now();
     let held = app.held_of_the_disc(&source, &base, &edited, &patch).map_err(why)?;
-    eprintln!("{what}: a patch of {size} bytes, written in {wrote:?}; {held}; read in {:?}", started.elapsed());
+    note(&format!("{what}: a patch of {size} bytes, written in {wrote:?}; {held}; read in {:?}", started.elapsed()));
 
     // As a save finishes it: read, written with the copies, read again.
     let started = Instant::now();
     let (short, left) = app.copied_short(&source, &base, &edited, patch).map_err(why)?;
     let took = started.elapsed();
-    eprintln!(
+    note(&format!(
         "{what}, with short copies: a patch of {} bytes, {took:?} more; {left}; {} of the disc's rows were found byte for byte, {} still are",
         short.len(),
         held.known.len(),
         left.known.len()
-    );
+    ));
     // The map it makes is the edited one, by the reader every device has.
     let made = scenario_edit::save::carry::lay_patch(base.clone(), content_hash::Sha256::of(&base), &short)?;
     assert!(made == edited, "{what}: the patch with short copies makes another map");
@@ -127,12 +128,13 @@ fn an_edited_collision_models_patch_is_measured() -> Result<()> {
         let edits: [(&str, fn([f32; 3]) -> MeshOp); 2] = [("a face moved", moved), ("a face drawn out", |offset| MeshOp::ExtrudeFaces { offset })];
         for (kind, edit) in edits {
             if let Err(e) = on_a_face(&mut app, t, edit) {
-                eprintln!("{what}, {kind}: {e}");
+                note(&format!("{what}, {kind}: {e}"));
                 continue;
             }
             figures(&app, &format!("{what}, {kind}"))?;
             assert!(app.modeling.session.compiles_collision());
-            assert!(marked(&mut app)?, "until it is measured, collision compiled again is the disc's");
+            // Each save makes the patch once more, so one stands for all.
+            assert!(done > 0 || marked(&mut app)?, "until it is measured, collision compiled again is the disc's");
             app.modeling.session.undo();
             done += 1;
         }

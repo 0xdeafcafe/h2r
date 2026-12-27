@@ -47,7 +47,7 @@ recipe and lists the keys it takes.
 | `mac [iso=]` | `cargo h2 build`: the game module for this Mac, in `$TMPDIR/h2boot` | Rust (the pinned version), clang |
 | `mac-play [iso= mappack= out= profile= perf= timings=]` | Builds and runs `h2 play` in the checkout's Cargo target. Imports a map pack kept elsewhere first. | as `mac` |
 | `mac-install [iso=]` | `ship/platform/macos/install.sh` packages the installed `h2` executable and the disc path in `~/Applications/Halo 2.app` and registers Live session links with macOS | macOS, the desktop CLI on PATH, the player's disc |
-| `install-studio [dir= app_dir=]` | `cargo h2-all --release`, then `h2` and `h2studio` into `dir` (default `~/.cargo/bin`) and, on macOS, `h2 update --app-only` for [`ick.app`](#ick-in-the-dock) in `app_dir` (default `~/Applications`) | Rust, clang |
+| `install-studio [dir= app_dir=]` | `cargo h2-all --release`, then `h2`, `h2studio` and `level-view` into `dir` (default `~/.cargo/bin`) and, on macOS, `h2 update --app-only` for [`ick.app`](#ick-in-the-dock) in `app_dir` (default `~/Applications`) | Rust, clang |
 | `mac-studio-dock [dir= app_dir=]` | `h2 update --app-only --dock`: writes `ick.app`, then adds it to the Dock once | macOS, `h2` and `h2studio` installed in `dir` |
 | `ios`, `iphone`, `ipad`, `tvos` | Release app (unsigned unless `team=` is supplied) in `ship/platform/<ios or tvos>/DerivedData/Build/Products` | Xcode, device SDK, rust-src |
 | `quest`, `quest-viewer` | Standalone APK and disc pack, or streaming viewer APK | [Android tools](../h2host/quest.md) |
@@ -288,7 +288,7 @@ to run and installed, doing only what changed
 `cargo install --path crates/apps/cli`: it builds in the checkout's own
 target folder, so only what changed recompiles, and installs `h2studio`
 beside `h2`. Run it from the `h2` you already have; the first time, run
-`just update` in the checkout (or `cargo build --profile play -p cli -p studio --bin h2 --bin h2studio`, then `target/play/h2 update`). Plain `cargo h2 update` works but builds the shared crates twice: once for `h2` alone with cli's features, then again for both with Studio's added.
+`just update` in the checkout (or `cargo build --profile play -p cli -p studio -p level-view --bin h2 --bin h2studio --bin level-view`, then `target/play/h2 update`). Plain `cargo h2 update` works but builds the shared crates twice: once for `h2` alone with cli's features, then again for both with Studio's added.
 
 ```sh
 h2 update --pull              # pull, build what changed, update the image

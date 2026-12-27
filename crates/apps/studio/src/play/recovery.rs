@@ -575,7 +575,10 @@ pub fn how(code: Option<i32>, signal: Option<i32>) -> Option<String> {
             Some(n) => format!("signal {s} ({n})"),
             None => format!("signal {s}"),
         }),
-        (Some(c), None) => Some(format!("code {c}")),
+        (Some(c), None) => Some(match exit::crash_name(c) {
+            Some(n) => format!("code {c:#010x} ({n})"),
+            None => format!("code {c}"),
+        }),
         (None, None) => None,
     }
 }

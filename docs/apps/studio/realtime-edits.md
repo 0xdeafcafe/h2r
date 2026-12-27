@@ -825,7 +825,7 @@ reads the new bytes and writes its own copy at the same boundary.
 | Edit | Live path | Shows | Fallback |
 |---|---|---|---|
 | Move vertices of a cluster, definition or `mode` section | `raw` + bounds `writes` | next frame | none needed |
-| Change a section's topology | append, `writes`, `evict` | a few frames | reload when the section is bucket-lit or a sky |
+| Change a section's topology | append, `writes`, `evict` | a few frames | reload when the section is a bucket-lit definition or a sky |
 | New material, section, cluster, tag | none, or `moves` for a material | | reload |
 | Instance placement, marker, any other field of the loaded BSP or its lightmap | `writes` | next frame; the native world after its rebuild | |
 | A field of another BSP | `raw` with a `{bsp}` owner | at the switch | |

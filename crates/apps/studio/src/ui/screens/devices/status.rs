@@ -106,11 +106,13 @@ fn android() -> Prereq {
         .filter_map(std::env::var_os)
         .map(|d| PathBuf::from(d).join("platform-tools"))
         .collect();
-    if let Some(home) = std::env::var_os("HOME") {
-        dirs.push(PathBuf::from(home).join("Library/Android/sdk/platform-tools"));
+    if host_shell::host() == host_shell::Host::Windows {
+        dirs.extend(std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Android").join("Sdk").join("platform-tools")));
+    } else if let Some(home) = std::env::home_dir() {
+        dirs.push(home.join("Library/Android/sdk/platform-tools"));
     }
     dirs.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths));
-    if dirs.iter().any(|d| d.join("adb").is_file()) {
+    if host_shell::program::find("adb", &dirs, Path::is_file).is_some() {
         Prereq::Found("Android SDK found".into())
     } else {
         Prereq::Missing("Android SDK (adb) not found".into())

@@ -20,14 +20,19 @@ fn days(year: i64, month: u32, day: u32) -> i64 {
 /// The local calendar day and time of Unix milliseconds: `(year, month 1-12,
 /// day, hour, minute)`. `None` where the time zone can't be asked for.
 pub fn local(ms: u64) -> Option<(i64, u32, u32, u32, u32)> {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         let t = libc::time_t::try_from(ms / 1000).ok()?;
-        // SAFETY: a tm is plain numbers and a pointer, all zero before
-        // localtime_r writes the whole of it.
+        // SAFETY: a tm is plain numbers and a pointer, all zero before the
+        // call below writes the whole of it.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         // SAFETY: both point at what they say, for the call.
-        if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+        #[cfg(unix)]
+        let read = !unsafe { libc::localtime_r(&t, &mut tm) }.is_null();
+        // SAFETY: as above.
+        #[cfg(windows)]
+        let read = unsafe { libc::localtime_s(&mut tm, &t) } == 0;
+        if !read {
             return None;
         }
         Some((i64::from(tm.tm_year) + 1900, (tm.tm_mon + 1) as u32, tm.tm_mday as u32, tm.tm_hour as u32, tm.tm_min as u32))
@@ -37,9 +42,25 @@ pub fn local(ms: u64) -> Option<(i64, u32, u32, u32, u32)> {
         let at = js_sys::Date::new(&(ms as f64).into());
         Some((i64::from(at.get_full_year()), at.get_month() + 1, at.get_date(), at.get_hours(), at.get_minutes()))
     }
-    #[cfg(not(any(unix, target_arch = "wasm32")))]
+    #[cfg(not(any(unix, windows, target_arch = "wasm32")))]
     {
         let _ = ms;
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_are_counted_from_the_start_of_1970() {
+        assert_eq!([days(1970, 1, 1), days(1969, 12, 31), days(2000, 3, 1), days(2026, 12, 27)], [0, -1, 11_017, 20_814]);
+    }
+
+    #[test]
+    fn a_time_zone_is_within_a_day_of_utc() {
+        let ahead = ahead(1_798_329_600);
+        assert!(ahead.abs() <= 14 * 3600 && ahead % 900 == 0, "{ahead}");
     }
 }

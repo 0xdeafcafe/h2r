@@ -11,9 +11,10 @@
 //! nobody polls costs the game nothing (it stops copying frames a second
 //! after the newest one went unread).
 //!
-//! On a Mac the picture asks first for the game's **shared surfaces**
-//! (`transport: "surface"`): the game copies each frame on the GPU into
-//! one of two IOSurfaces, [`Picture::poll`] holds the newest one's slot
+//! On a Mac and on Windows the picture asks first for the game's **shared
+//! surfaces** (`transport: "surface"`): the game copies each frame on the
+//! GPU into one of three IOSurfaces, or Direct3D 12 textures
+//! (`gfx::surface`), [`Picture::poll`] holds the newest one's slot
 //! and the panel samples it as a texture, with no copy
 //! ([`SurfaceFrame`]). The slot it showed before is released once
 //! Studio's GPU has finished with it ([`Picture::after_submit`]). A game
@@ -84,7 +85,7 @@ pub struct Frame {
 pub struct SurfacePair {
     pub generation: u64,
     pub size: (u32, u32),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub surfaces: [gfx::surface::SharedSurface; agent_proto::picture_surface::SURFACES],
 }
 
@@ -281,26 +282,21 @@ impl Drop for Surfaces {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn open_pair(wire: agent_proto::picture_surface::Pair) -> Result<SurfacePair, String> {
     use gfx::surface::SharedSurface;
-    let surfaces = [SharedSurface::lookup(wire.ids[0])?, SharedSurface::lookup(wire.ids[1])?, SharedSurface::lookup(wire.ids[2])?];
-    for s in &surfaces {
-        if s.size() != wire.size {
-            return Err("its size is not the one the game gave".to_owned());
-        }
-    }
-    Ok(SurfacePair { generation: wire.generation, size: wire.size, surfaces })
+    let open = |slot: usize| SharedSurface::lookup(wire.ids[slot], wire.size);
+    Ok(SurfacePair { generation: wire.generation, size: wire.size, surfaces: [open(0)?, open(1)?, open(2)?] })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn open_pair(_: agent_proto::picture_surface::Pair) -> Result<SurfacePair, String> {
-    Err("shared surfaces are macOS only".into())
+    Err("no surface can be shared on this system".into())
 }
 
 /// Whether Studio asks the game for shared surfaces first.
 fn wants_surface() -> bool {
-    cfg!(target_os = "macos")
+    cfg!(any(target_os = "macos", windows))
 }
 
 /// A game's picture, held by the pairing.
@@ -462,7 +458,7 @@ impl Picture {
     }
 
     /// Opens the picture of the game at `endpoint`, on a connection and a
-    /// thread of its own: shared surfaces first on a Mac, else (or when
+    /// thread of its own: shared surfaces first where there are any, else (or when
     /// the game refuses them) the ring. The answer is read by
     /// [`Picture::poll`].
     pub fn open(endpoint: Endpoint) -> Picture {
@@ -860,10 +856,13 @@ impl Picture {
     pub fn snapshot(&mut self, now: Instant) -> Option<&Frame> {
         self.poll(now);
         let frame = self.frame.as_mut()?;
-        if frame.rgba.is_empty()
-            && let Some(rgba) = surface_pixels(frame)
-        {
-            frame.rgba = rgba;
+        if frame.rgba.is_empty() && frame.surface.is_some() {
+            match surface_pixels(frame) {
+                Some(rgba) => frame.rgba = rgba,
+                // On Windows a surface nobody drew is not open, and only a
+                // device opens it: the ring has pixels for a still.
+                None => self.import_failed("its pixels cannot be read here"),
+            }
         }
         self.frame.as_ref()
     }
@@ -872,12 +871,12 @@ impl Picture {
 /// A surface frame's pixels, read on the CPU while its slot is held.
 fn surface_pixels(frame: &Frame) -> Option<Vec<u8>> {
     let surface = frame.surface.as_ref()?;
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         let rgba = surface.pair.surfaces[surface.slot].read_rgba().ok()?;
         (rgba.len() == frame.width as usize * frame.height as usize * 4).then_some(rgba)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = surface;
         None

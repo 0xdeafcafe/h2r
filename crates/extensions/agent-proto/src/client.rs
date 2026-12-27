@@ -12,7 +12,7 @@ use timeline::host_clock::Instant;
 
 use serde_json::Value;
 
-use crate::{Endpoint, Event, Request, RpcError, ServerLine};
+use crate::{Endpoint, Event, Progress, Request, RpcError, ServerLine};
 
 /// The connection under a [`Client`].
 enum Conn {
@@ -122,7 +122,11 @@ pub struct Client {
     events: VecDeque<Event>,
     /// The longest request line written ([`Client::limit_lines`]).
     max_line: Option<usize>,
+    progress: Option<Told>,
 }
+
+/// Who is told what a slow call is doing.
+type Told = Box<dyn FnMut(&Progress) + Send + Sync>;
 
 fn connect_tcp(address: &str, timeout: Duration) -> std::io::Result<TcpStream> {
     use std::io::{Error, ErrorKind};
@@ -196,7 +200,15 @@ impl Client {
             next_id: 0,
             events: VecDeque::new(),
             max_line: None,
+            progress: None,
         })
+    }
+
+    /// Asks for word of what a call that takes long is doing: `told` gets
+    /// each, and [`Self::set_timeout`]'s time starts again from it. A server
+    /// that sends none is as before.
+    pub fn on_progress(&mut self, told: impl FnMut(&Progress) + Send + Sync + 'static) {
+        self.progress = Some(Box::new(told));
     }
 
     /// No answer within `t` is an I/O error (`None`: wait forever).
@@ -228,7 +240,8 @@ impl Client {
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, CallError> {
         self.next_id += 1;
         let id = self.next_id;
-        let line = serde_json::to_string(&Request::new(id, method, params))
+        let request = Request { progress: self.progress.is_some(), ..Request::new(id, method, params) };
+        let line = serde_json::to_string(&request)
             .map_err(|e| CallError::Protocol(e.to_string()))?;
         if let Some(max) = self.max_line
             && line.len() + 1 > max
@@ -279,14 +292,22 @@ impl Client {
     }
 
     fn read(&mut self) -> Result<ServerLine, CallError> {
-        let mut line = String::new();
-        if self.lines.read_line(&mut line)? == 0 {
-            return Err(CallError::Io(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "the game closed the connection",
-            )));
+        loop {
+            let mut line = String::new();
+            if self.lines.read_line(&mut line)? == 0 {
+                return Err(CallError::Io(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "the game closed the connection",
+                )));
+            }
+            if let Some(told) = &mut self.progress
+                && let Some(progress) = Progress::of_line(&line)
+            {
+                told(&progress);
+                continue;
+            }
+            return serde_json::from_str(&line).map_err(|e| CallError::Protocol(format!("{e}: {line}")));
         }
-        serde_json::from_str(&line).map_err(|e| CallError::Protocol(format!("{e}: {line}")))
     }
 }
 
@@ -333,6 +354,42 @@ mod slow_reply_tests {
         assert!(first.is_timeout(), "{first}");
         assert_eq!(c.call("two", Value::Null).unwrap(), Value::from("two"));
         server.join().unwrap();
+        let _ = std::fs::remove_file(&dir);
+    }
+
+    /// Word of what a slow call is doing starts the time again, so the call
+    /// lives past the timeout. One that did not ask sends no flag.
+    #[test]
+    fn word_of_a_slow_call_keeps_it_waiting() {
+        let dir = std::env::temp_dir().join(format!("told-reply-{}", timeline::process_id()));
+        let _ = std::fs::remove_file(&dir);
+        let listener = UnixListener::bind(&dir).unwrap();
+        let server = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let mut out = s.try_clone().unwrap();
+            let mut lines = BufReader::new(s);
+            let [mut plain, mut asked] = [String::new(), String::new()];
+            lines.read_line(&mut plain).unwrap();
+            out.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"progress\"}\n").unwrap();
+            lines.read_line(&mut asked).unwrap();
+            for n in 0..6 {
+                std::thread::sleep(Duration::from_millis(100));
+                writeln!(out, "{}", Progress::new(Value::from(2), "reading the model", n).line()).unwrap();
+            }
+            out.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"drawn\"}\n").unwrap();
+            [plain, asked]
+        });
+        let mut c = Client::connect(&dir).unwrap();
+        assert_eq!(c.call("one", Value::Null).unwrap(), Value::from("progress"));
+        c.set_timeout(Some(Duration::from_millis(400))).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        c.on_progress(move |p| tx.send(p.clone()).unwrap());
+        assert_eq!(c.call("two", Value::Null).unwrap(), Value::from("drawn"));
+        let told: Vec<Progress> = rx.try_iter().collect();
+        assert_eq!(told.len(), 6);
+        assert_eq!(told[5], Progress::new(Value::from(2), "reading the model", 5));
+        let [plain, asked] = server.join().unwrap();
+        assert!(!plain.contains("progress") && asked.contains("\"progress\":true"), "{plain}{asked}");
         let _ = std::fs::remove_file(&dir);
     }
 

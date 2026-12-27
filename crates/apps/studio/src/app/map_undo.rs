@@ -253,7 +253,7 @@ impl App {
     }
 
     /// Whether a model's page can undo, and redo.
-    pub(super) fn model_can(&self) -> (bool, bool) {
+    pub(crate) fn model_can(&self) -> (bool, bool) {
         (self.model_next(true).is_some(), self.model_next(false).is_some())
     }
 

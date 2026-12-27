@@ -5,7 +5,8 @@
 //!
 //! Each platform is one file with the same functions (`mac.rs`,
 //! `windows.rs`, `linux.rs`, `web.rs`, `other.rs`), and nothing else in the
-//! crate but `machine.rs`, `process.rs` and `clock.rs` differs between them.
+//! crate but `machine.rs`, `process.rs`, `random.rs` and `clock.rs` differs
+//! between them.
 
 #[cfg(all(feature = "dialogs", not(target_arch = "wasm32")))]
 pub mod dialog;
@@ -19,7 +20,10 @@ pub mod notice;
 pub mod power;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod process;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod program;
 pub mod progress;
+mod random;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vault;
 pub mod words;
@@ -47,6 +51,7 @@ mod dbus;
 
 pub use look::{Look, look};
 pub use machine::{Machine, Memory, Power, Pressure, machine};
+pub use random::random;
 
 /// Where the app runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,8 +134,9 @@ fn offered(host: Host, offer: Offer) -> Result<(), &'static str> {
         (Offer::Dialogs, Browser) => Err("The page asks the browser for files"),
         (Offer::Dialogs, Other) => Err("This system has no file dialogs"),
         (Offer::OpenFile | Offer::Reveal | Offer::Dialogs, _) => Ok(()),
-        (Offer::CopyPicture, Windows | Linux | Browser | Other) => Err("Pictures are copied to other apps on a Mac only"),
-        (Offer::Vault, _) => Err("The sign-in is kept in the macOS Keychain, which this computer lacks"),
+        (Offer::CopyPicture | Offer::Vault, Windows) => Ok(()),
+        (Offer::CopyPicture, _) => Err("Pictures are copied to other apps on a Mac and on Windows only"),
+        (Offer::Vault, _) => Err("ick keeps secrets in the macOS Keychain or Windows Credential Manager, and this computer has neither"),
         (Offer::MenuBar, _) => Err("The menus are in the window here"),
     }
 }
@@ -157,10 +163,14 @@ mod tests {
     /// differ between platforms.
     #[test]
     fn the_platforms_are_told_apart_in_their_own_files() {
-        let own = ["lib.rs", "machine.rs", "process.rs", "clock.rs", "mac.rs", "windows.rs", "linux.rs", "web.rs", "other.rs", "dbus.rs"];
+        let own = ["lib.rs", "machine.rs", "process.rs", "random.rs", "clock.rs", "mac.rs", "windows.rs", "linux.rs", "web.rs", "other.rs", "dbus.rs"];
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for file in std::fs::read_dir(src).unwrap().flatten() {
             let name = file.file_name().into_string().unwrap();
+            // Windows' own parts have a folder.
+            if name == "windows" {
+                continue;
+            }
             let text = std::fs::read_to_string(file.path()).unwrap();
             let told = text.contains("target_os") || text.contains("target_arch") || text.contains("cfg(unix)") || text.contains("cfg(windows)");
             assert!(!told || own.contains(&name.as_str()), "{name} names a platform");

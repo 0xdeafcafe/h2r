@@ -25,7 +25,7 @@ mem-watch = { workspace = true }
 # Every desktop's own dialogs (MIT).
 rfd = { version = "0.18", optional = true }
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(any(unix, windows))'.dependencies]
 libc = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -51,6 +51,8 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# The plain C calls: Credential Manager, the clipboard, jobs, random bytes.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_SystemServices", "Win32_System_Threading"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2.130"

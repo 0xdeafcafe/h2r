@@ -52,7 +52,7 @@ fn cameras(bounds: ([f32; 3], [f32; 3])) -> [Camera; 2] {
 }
 
 impl Models {
-    pub(super) fn grip_draft(&mut self, p: &P) -> Result<Value, RpcError> {
+    pub(super) fn grip_draft(&mut self, app: &mut App, p: &P) -> Result<Value, RpcError> {
         let grip: VrGripDoc = serde_json::from_value(p.get("grip").cloned().ok_or_else(|| {
             err(
                 code::INVALID_PARAMS,
@@ -74,8 +74,10 @@ impl Models {
             None => VIEW,
         };
         let [w, h] = view_size;
+        let o = self.open.as_mut().expect("ensure opened a map");
+        let drawn = o.read_drawn(app)?;
         let o = self.open();
-        let weapon = find_tag(&o.ctx, p.str("tag")?)?;
+        let weapon = find_tag(o.drawn(), p.str("tag")?)?;
         let stem = grip_stem(&grip.weapon);
         let out = match p.opt_str("out")? {
             Some(o) => PathBuf::from(o),
@@ -85,7 +87,7 @@ impl Models {
         };
         super::super::docs::outside_git(&out)?;
         // The model and the cameras, before any GPU is asked for.
-        let scene = o.scene(p, weapon, scene_view, view_size)?;
+        let scene = o.scene(drawn, p, weapon, scene_view, view_size)?;
         let identity = Matrix::IDENTITY;
         // The grip's frame is the weapon's root: where the model is placed
         // (a biped's hand, for third person), the grip's points go with it.
@@ -173,7 +175,7 @@ impl Models {
         if model_pixels == 0 {
             notes.push("the weapon's model is not in either picture".to_owned());
         }
-        let ctx = &self.open().ctx;
+        let ctx = self.open().drawn();
         Ok(json!({
             "path": out.display().to_string(),
             "width": total[0],

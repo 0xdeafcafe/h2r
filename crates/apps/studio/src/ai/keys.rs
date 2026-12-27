@@ -1,9 +1,9 @@
-//! Keys, read from the macOS Keychain when a request is sent. A key is
+//! Keys, read from the macOS Keychain or Windows Credential Manager when a
+//! request is sent. A key is
 //! held in a [`Secret`] that prints as `[key]`, is never cached to disk
 //! and never goes into an error, a log or a provenance record.
 
 use std::collections::BTreeMap;
-use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
 pub use crate::voice::key::Secret;
@@ -24,46 +24,28 @@ pub trait KeyStore: Send + Sync {
 
 /// What a missing key says.
 pub fn missing(service: &str) -> AiError {
-    AiError::Unauthenticated(format!(
-        "no key in the Keychain (service {service}): add one with `security add-generic-password -s {service} -a \"$USER\" -w`"
-    ))
+    AiError::Unauthenticated(if cfg!(windows) {
+        format!("no key in Windows Credential Manager ({service}): add one with `cmdkey /generic:{service} /user:me /pass`")
+    } else {
+        format!(
+            "no key in the Keychain (service {service}): add one with `security add-generic-password -s {service} -a \"$USER\" -w`"
+        )
+    })
 }
 
-/// The login Keychain, through `/usr/bin/security`.
+/// The system's store of secrets (`host_shell::vault`).
 pub struct Keychain;
-
-fn security(service: &str) -> Command {
-    let mut c = Command::new("/usr/bin/security");
-    c.args(["find-generic-password", "-s", service])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-    c
-}
 
 impl KeyStore for Keychain {
     fn present(&self, service: &str) -> bool {
-        cfg!(target_os = "macos")
-            && security(service)
-                .stdout(Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success())
+        host_shell::vault::has(service).unwrap_or(false)
     }
 
     fn get(&self, service: &str) -> Result<Secret, AiError> {
-        let output = security(service)
-            .arg("-w")
-            .output()
-            .map_err(|_| missing(service))?;
-        let value = std::str::from_utf8(&output.stdout)
-            .map_err(|_| missing(service))?
-            .trim();
-        if !output.status.success()
-            || value.is_empty()
-            || !value.bytes().all(|b| b.is_ascii_graphic())
-        {
-            return Err(missing(service));
+        match host_shell::vault::find(service) {
+            Ok(Some(value)) if value.bytes().all(|b| b.is_ascii_graphic()) => Ok(Secret::new(value)),
+            _ => Err(missing(service)),
         }
-        Ok(Secret::new(value))
     }
 }
 

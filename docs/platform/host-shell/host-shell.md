@@ -17,10 +17,12 @@ or `can(offer)` for a service, and one of the platform files answers.
 | `files::reveal` | `open -R` | Explorer, with the file picked | the file manager, or its folder | none: a download shows itself |
 | `dialog` (feature `dialogs`) | rfd | rfd | rfd | none: the page has its own pickers |
 | `look()`: reduced motion, dark, accent | yes | yes | the desktop portal | motion and dark |
-| `clipboard`: a PNG | the pasteboard | none | none | none |
-| `vault`: a secret by service and account | the login Keychain | none | none | none |
-| `process`: a child and all it started | process group | process group | process group | none |
-| `clock`: the local date, time and zone | `localtime_r` | none | `localtime_r` | `Date` |
+| `clipboard`: a PNG | the pasteboard | the clipboard's `PNG` | none | none |
+| `vault`: this app's secret, or a key the user put there | the login Keychain | Credential Manager, a generic credential named for the service | none | none |
+| `process`: a child and all it started, a command that runs after everything else | process group, `nice` | job object, idle priority | process group, `nice` | none |
+| `program`: a program by name | `NAME` | `NAME.exe`, then `NAME.cmd` | `NAME` | none |
+| `random` | `/dev/urandom` | `BCryptGenRandom` | `/dev/urandom` | none |
+| `clock`: the local date, time and zone | `localtime_r` | `localtime_s` | `localtime_r` | `Date` |
 | `words` | Finder, Cmd, Option, this Mac | Explorer, Ctrl, Alt, this PC | file manager, Ctrl, Alt, this computer | the visitor's keys, this computer |
 
 `can(offer)` answers `Ok(())`, or why not in words that fit a tooltip. A
@@ -52,7 +54,8 @@ three hand back what they were given.
 `Machine` is plain values, read on the calling thread once a second at most,
 with no process and no thread. `None` and `Pressure::Unknown` mean the
 platform doesn't say, which is never a reason to wait. Memory pressure and
-the memory's size come from `mem_watch`. Deciding what to do about a busy
+the memory's size come from `mem_watch`; on Windows the pressure is high with
+nine tenths of the memory in use. Deciding what to do about a busy
 machine belongs to the caller.
 
 ## Rules

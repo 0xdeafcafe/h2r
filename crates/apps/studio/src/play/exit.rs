@@ -64,7 +64,10 @@ impl Exited {
         let tail = tail(text, TAIL);
         let how = match (code, signal) {
             (_, Some(s)) => format!("The game was stopped by signal {s}{}", signal_name(s).map(|n| format!(" ({n})")).unwrap_or_default()),
-            (Some(c), None) => format!("The game exited with code {c}"),
+            (Some(c), None) => match crash_name(c) {
+                Some(n) => format!("The game crashed with code {c:#010x} ({n})"),
+                None => format!("The game exited with code {c}"),
+            },
             (None, None) => "The game exited".to_owned(),
         };
         // An h2 older than Studio refused a `--set`: one sentence, not its
@@ -176,6 +179,21 @@ pub fn tail(text: &str, n: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(n)..].iter().map(|l| (*l).to_owned()).collect()
 }
 
+/// What Windows calls the exit code of a process it stopped: the exception
+/// nobody handled. No program exits with one of its own accord.
+pub(crate) fn crash_name(code: i32) -> Option<&'static str> {
+    Some(match code as u32 {
+        0xc000_0005 => "access violation",
+        0xc000_001d => "illegal instruction",
+        0xc000_0094 => "integer division by zero",
+        0xc000_00fd => "stack overflow",
+        0xc000_0374 => "heap corruption",
+        0xc000_0409 => "abort",
+        0x8000_0003 => "breakpoint",
+        _ => return None,
+    })
+}
+
 pub(crate) fn signal_name(s: i32) -> Option<&'static str> {
     Some(match s {
         4 => "SIGILL",
@@ -192,6 +210,13 @@ pub(crate) fn signal_name(s: i32) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reason_names_the_exception_windows_stopped_it_for() {
+        let e = Exited::new(Some(0xc000_0005_u32 as i32), None, "", None);
+        assert_eq!(e.why, "The game crashed with code 0xc0000005 (access violation)");
+        assert_eq!(Exited::new(Some(101), None, "", None).why, "The game exited with code 101");
+    }
 
     #[test]
     fn the_reason_names_the_signal_and_the_logs_last_line() {

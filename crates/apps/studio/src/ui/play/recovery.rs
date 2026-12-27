@@ -710,7 +710,8 @@ fn open_failed_line(path: &Path, why: &str) -> String {
 }
 
 fn crashed_head(ui: &Ui, c: &Crashed, compact: bool, width: f32) {
-    let heading = if c.signal.is_some() { "The game crashed" } else { "The game stopped" };
+    let crashed = c.signal.is_some() || c.code.and_then(exit::crash_name).is_some();
+    let heading = if crashed { "The game crashed" } else { "The game stopped" };
     title(ui, theme::ERROR, heading);
     why(ui, crash_reason(&c.why), compact, width);
     let mut meta = Vec::new();

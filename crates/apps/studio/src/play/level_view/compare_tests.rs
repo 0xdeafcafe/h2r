@@ -49,7 +49,7 @@ fn frame(shades: [u8; 8], camera: Option<PictureCamera>) -> Frame {
 /// and on show in the renderer's process.
 fn rig(tag: &str) -> (Temp, App, Pose, Instant) {
     let t = Temp::new(tag);
-    let mut app = crate::play::tests::editor(&t);
+    let mut app = crate::play::testing::editor(&t);
     let pose = Pose::of(app.session.camera(), 2.0).unwrap();
     app.pairing.published = Some(json!({"state": "connected", "socket": "/tmp/h2s-compare.sock", "map": "example"}));
     app.pairing.held = true;

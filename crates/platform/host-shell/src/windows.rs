@@ -175,9 +175,22 @@ impl Drop for Awake {
 
 // ---------- files ----------
 
+/// `path` as Explorer takes it: absolute, with backslashes alone and no
+/// `\\?\` in front.
+fn for_explorer(path: &Path) -> String {
+    let full = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let text = full.to_string_lossy().replace('/', "\\");
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned(),
+    }
+}
+
 pub(crate) fn open(target: &str) -> Result<(), String> {
+    let link = target.starts_with("https://") || target.starts_with("http://");
+    let target = if link { target.to_owned() } else { for_explorer(Path::new(target)) };
     // SAFETY: the strings outlive the call.
-    let done = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, SW_SHOWNORMAL) };
+    let done = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target.as_str()), None, None, SW_SHOWNORMAL) };
     // Its answer is a number, not a handle: 32 and under are errors, and 31
     // is "no app for this kind".
     match done.0 as usize {
@@ -192,37 +205,48 @@ pub(crate) fn reveal(path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Err("The file is gone".into());
     }
-    // Explorer reads its own command line, quotes and all, and its status
-    // says nothing.
-    let picked = format!("/select,\"{}\"", path.display());
+    // Explorer reads its line itself: the quotes go round the path and not
+    // round the whole argument, as `arg` would put them. Its status says
+    // nothing.
+    let picked = format!("/select,\"{}\"", for_explorer(path));
     std::process::Command::new("explorer").raw_arg(picked).spawn().map(|_| ()).map_err(|e| format!("Explorer did not run: {e}"))
 }
 
-pub(crate) mod pictures {
-    pub(crate) fn count() -> Option<isize> {
-        None
+#[path = "windows/job.rs"]
+pub(crate) mod job;
+#[path = "windows/pictures.rs"]
+pub(crate) mod pictures;
+#[path = "windows/secrets.rs"]
+mod secrets;
+
+/// A credential has the service for its name, and no account.
+pub(crate) mod vault {
+    use super::secrets;
+
+    pub(crate) fn read(service: &str, _: &str) -> Option<String> {
+        secrets::get(service).ok()?
     }
 
-    pub(crate) fn put(_: &[u8]) -> Option<isize> {
-        None
+    pub(crate) fn find(service: &str, _: bool) -> Result<Option<String>, String> {
+        secrets::get(service).map_err(|e| format!("Windows Credential Manager: {e}"))
     }
 
-    pub(crate) fn take() -> Option<Vec<u8>> {
-        None
+    pub(crate) fn keep(service: &str, _: &str, secret: &str) -> Result<(), String> {
+        secrets::set(service, secret).map_err(|e| format!("Could not keep the sign-in in Windows Credential Manager: {e}"))
+    }
+
+    pub(crate) fn forget(service: &str, _: &str) -> Result<(), String> {
+        secrets::clear(service).map_err(|e| format!("Could not remove the sign-in from Windows Credential Manager: {e}"))
     }
 }
 
-/// Nothing is kept: [`crate::Offer::Vault`] is not offered.
-pub(crate) mod vault {
-    pub(crate) fn read(_: &str, _: &str) -> Option<String> {
-        None
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    pub(crate) fn keep(_: &str, _: &str, _: &str) -> Result<(), String> {
-        Err("There is no place to keep a sign-in here".into())
-    }
-
-    pub(crate) fn forget(_: &str, _: &str) -> Result<(), String> {
-        Ok(())
+    #[test]
+    fn explorer_gets_plain_paths() {
+        assert_eq!(for_explorer(Path::new(r"\\?\C:\a b/c.txt")), r"C:\a b\c.txt");
+        assert_eq!(for_explorer(Path::new(r"\\?\UNC\host\share\c.txt")), r"\\host\share\c.txt");
     }
 }

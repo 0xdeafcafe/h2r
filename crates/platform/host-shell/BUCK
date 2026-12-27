@@ -41,21 +41,19 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:libc",
         "//build/third-party/rust:rfd",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
     ] + select({
-        "config//os:linux": [
-            "//build/third-party/rust:libc",
-        ],
         "config//os:macos": [
             "//build/third-party/rust:block2",
-            "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",
         ],
         "config//os:windows": [
             "//build/third-party/rust:windows",
+            "//build/third-party/rust:windows-sys",
         ],
         "DEFAULT": [],
     }),
@@ -74,21 +72,19 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:libc",
         "//build/third-party/rust:rfd",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
     ] + select({
-        "config//os:linux": [
-            "//build/third-party/rust:libc",
-        ],
         "config//os:macos": [
             "//build/third-party/rust:block2",
-            "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",
         ],
         "config//os:windows": [
             "//build/third-party/rust:windows",
+            "//build/third-party/rust:windows-sys",
         ],
         "DEFAULT": [],
     }),

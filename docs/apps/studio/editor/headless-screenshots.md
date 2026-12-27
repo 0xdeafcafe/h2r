@@ -16,6 +16,11 @@ test's thread:
 H2_STUDIO_SHOT_DIR=shots cargo xtask test -p studio -E 'test(/headless/)'
 ```
 
+A test that measures something writes its figures there too, as
+`<test>.txt` (`headless::note`), since a runner drops what a passing test
+prints. Without that folder they go to `studio-figures` in `$RUSH_KEEP`, else
+in the temporary folder.
+
 The flags that set the scene up:
 
 | Flag | Effect |

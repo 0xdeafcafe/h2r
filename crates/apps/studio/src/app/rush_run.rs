@@ -74,17 +74,11 @@ pub fn system_runner() -> Runner {
 /// one a shell on this Mac runs, not whichever install the app's PATH lists
 /// first (a Studio opened from Finder has a short PATH).
 pub fn find_rush() -> Result<PathBuf, String> {
-    let name = format!("rush{}", std::env::consts::EXE_SUFFIX);
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    rush_bin::search_dirs(&path, home.as_deref())
-        .into_iter()
-        .map(|d| d.join(&name))
-        .find(|p| p.is_file())
-        .ok_or_else(|| {
-            "no rush in /opt/homebrew/bin, ~/.local/bin, PATH, /usr/local/bin or ~/.cargo/bin"
-                .to_owned()
-        })
+    let dirs = rush_bin::search_dirs(&path, std::env::home_dir().as_deref());
+    host_shell::program::find("rush", &dirs, Path::is_file).ok_or_else(|| {
+        "no rush in /opt/homebrew/bin, ~/.local/bin, PATH, /usr/local/bin or ~/.cargo/bin".to_owned()
+    })
 }
 
 /// PATH with rush's folder first, so rush finds its agents as the shell would.

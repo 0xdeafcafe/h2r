@@ -145,6 +145,11 @@ impl ShownMap {
         Self { shapes, ..self }
     }
 
+    /// Whether nothing is laid over the map as it is on the disc.
+    pub(crate) fn is_bare(&self) -> bool {
+        self.patches.is_empty() && self.models.is_none() && self.shapes.is_none() && self.painting.is_empty()
+    }
+
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
         let ((r, region, name), files) = self.reader()?;

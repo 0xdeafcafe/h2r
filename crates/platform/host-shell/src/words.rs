@@ -126,10 +126,12 @@ fn say_on(text: &str, host: Host, apple: bool) -> Cow<'_, str> {
     let this = computer(host);
     let capital = this.replacen('t', "T", 1);
     let places = [("Show in Finder", shows(host)), ("the Finder", manager(host)), ("this Mac", this), ("This Mac", &capital)];
+    let secrets = [("the Keychain", "Windows Credential Manager"), ("your Keychain", "Windows Credential Manager")];
+    let secrets = secrets.into_iter().filter(|_| host == Host::Windows);
     let named = [("Cmd", "Ctrl"), ("Option", "Alt")];
     let places = places.into_iter().filter(|_| host != Host::Mac);
     let mut out = Cow::Borrowed(text);
-    for (mac, here) in places.chain(named.into_iter().filter(|_| !apple)) {
+    for (mac, here) in places.chain(secrets).chain(named.into_iter().filter(|_| !apple)) {
         if whole(&out, mac).next().is_some() {
             out = Cow::Owned(put(&out, mac, here));
         }
@@ -186,6 +188,7 @@ mod tests {
         assert_eq!(say_on(text, Host::Mac, true), text);
         assert_eq!(say_on(text, Host::Windows, false), "Shows it in Explorer of this PC. Ctrl and a click pick several, Alt shows the keys");
         assert_eq!(say_on(text, Host::Linux, false), "Shows it in the file manager of this computer. Ctrl and a click pick several, Alt shows the keys");
+        assert_eq!(say_on("It stays in your Keychain", Host::Windows, false), "It stays in Windows Credential Manager");
         // A visitor with a Mac has its keys, and its browser no Finder.
         assert_eq!(say_on("Cmd and this Mac's files", Host::Browser, true), "Cmd and this computer's files");
     }

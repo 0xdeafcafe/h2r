@@ -575,20 +575,9 @@ fn hex(b: &[u8]) -> String {
 
 /// `N` bytes from the OS's random source.
 fn random<const N: usize>() -> std::io::Result<[u8; N]> {
-    #[cfg(unix)]
-    {
-        use std::io::Read;
-        let mut b = [0u8; N];
-        std::fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
-        Ok(b)
-    }
-    #[cfg(not(unix))]
-    {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "no OS random source here for an agent grant",
-        ))
-    }
+    let mut b = [0u8; N];
+    host_shell::random(&mut b)?;
+    Ok(b)
 }
 
 /// What the agent listener's connection thread does with a request.

@@ -377,6 +377,24 @@ pub(crate) mod vault {
         (out.status.success() && !text.is_empty() && text.bytes().all(|b| b.is_ascii_graphic())).then(|| text.to_owned())
     }
 
+    /// `security`'s status for "the item could not be found".
+    const NOT_FOUND: i32 = 44;
+
+    /// The item's secret, or no text when `secret` is not asked for.
+    pub(crate) fn find(service: &str, secret: bool) -> Result<Option<String>, String> {
+        let mut command = security();
+        command.args(["find-generic-password", "-s", service]);
+        if secret {
+            command.arg("-w").stdout(Stdio::piped());
+        }
+        let out = command.output().map_err(|e| format!("could not run `security` ({:?})", e.kind()))?;
+        match out.status.code() {
+            Some(0) => Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned())),
+            Some(NOT_FOUND) => Ok(None),
+            code => Err(format!("`security find-generic-password -s {service}` exited with {}", code.map_or_else(|| "a signal".to_owned(), |c| c.to_string()))),
+        }
+    }
+
     pub(crate) fn keep(service: &str, account: &str, secret: &str) -> Result<(), String> {
         let failed = || "Could not keep the sign-in in the Keychain".to_owned();
         let mut child = security().arg("-i").stdin(Stdio::piped()).spawn().map_err(|_| failed())?;

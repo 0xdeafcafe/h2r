@@ -367,6 +367,10 @@ pub(crate) mod vault {
         None
     }
 
+    pub(crate) fn find(_: &str, _: bool) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
     pub(crate) fn keep(_: &str, _: &str, _: &str) -> Result<(), String> {
         Err("There is no place to keep a sign-in here".into())
     }

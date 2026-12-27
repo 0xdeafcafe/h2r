@@ -4,9 +4,10 @@
 //! Three transports share one set of params and one per-frame stamp
 //! ([`PictureEvent`]):
 //!
-//! - **surface**: a pair of IOSurfaces the game copies each frame into on
-//!   the GPU, opened by a client on the same Mac as textures: no frame
-//!   crosses the CPU ([`crate::picture_surface`]). A game that cannot
+//! - **surface**: three IOSurfaces (Direct3D 12 textures on Windows) the
+//!   game copies each frame into on the GPU, opened by a client on the same
+//!   machine as textures: no frame crosses the CPU
+//!   ([`crate::picture_surface`]). A game that cannot
 //!   share surfaces refuses it with `UNAVAILABLE` and the client opens a
 //!   ring.
 //! - **ring**: a memory-mapped file of [`SLOTS`] RGBA slots under the cache
@@ -152,7 +153,7 @@ pub enum Transport {
     Ring,
     /// JPEG frames on this connection, after the reply.
     Stream,
-    /// A pair of shared GPU surfaces: same Mac only
+    /// Shared GPU surfaces: same machine only, a Mac or Windows
     /// ([`crate::picture_surface`]).
     Surface,
 }
@@ -409,6 +410,29 @@ pub struct SlotMeta {
     pub height: u32,
     /// The camera the frame was drawn with, when the source knows it.
     pub camera: Option<PictureCamera>,
+}
+
+/// Makes the folder pictures' files are in. On Windows it also clears what
+/// earlier pictures left: a file cannot be deleted while anyone has it
+/// mapped, so the one that made it often cannot. One still in use stays.
+pub fn files_dir(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    if cfg!(windows) {
+        // Longer than a reader takes from the reply to its mapping.
+        sweep(dir, std::time::Duration::from_secs(60));
+    }
+    Ok(())
+}
+
+/// Removes the pictures' files in `dir` made longer ago than `age`; one that
+/// will not go is left.
+fn sweep(dir: &Path, age: std::time::Duration) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = || Some(entry.metadata().ok()?.created().ok()?.elapsed().ok()? >= age);
+        if entry.file_name().to_string_lossy().starts_with("picture-") && old() == Some(true) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// A picture's ring, mapped: the game creates it ([`Ring::create`]), a
@@ -995,6 +1019,22 @@ mod tests {
         assert_eq!(reader.read_newest(&mut out), Some(meta(4, None)));
         drop((ring, reader));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_sweep_takes_old_pictures_and_nothing_else() {
+        let dir = scratch("sweep");
+        let (picture, other) = (dir.join("picture-1-1.rgba"), dir.join("notes.txt"));
+        std::fs::write(&picture, b"x").unwrap();
+        std::fs::write(&other, b"x").unwrap();
+        sweep(&dir, std::time::Duration::from_secs(3600));
+        assert!(picture.exists(), "a new picture stays");
+        if std::fs::metadata(&picture).unwrap().created().is_ok() {
+            sweep(&dir, std::time::Duration::ZERO);
+            assert!(!picture.exists());
+        }
+        assert!(other.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

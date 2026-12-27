@@ -63,7 +63,11 @@ pub fn machine() -> Machine {
     {
         return machine;
     }
-    let pressure = match mem_watch::pressure() {
+    #[cfg(windows)]
+    let pressed = sys::pressed();
+    #[cfg(not(windows))]
+    let pressed = mem_watch::pressure();
+    let pressure = match pressed {
         None => Pressure::Unknown,
         Some(false) => Pressure::Normal,
         Some(true) => Pressure::High,
@@ -206,11 +210,20 @@ mod sys {
         None
     }
 
-    pub(super) fn free(_: Option<u64>) -> Option<u64> {
+    fn memory() -> Option<MEMORYSTATUSEX> {
         let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
         // SAFETY: the structure has the size its first field says.
         unsafe { GlobalMemoryStatusEx(&mut status) }.ok()?;
-        Some(status.ullAvailPhys)
+        Some(status)
+    }
+
+    pub(super) fn free(_: Option<u64>) -> Option<u64> {
+        memory().map(|m| m.ullAvailPhys)
+    }
+
+    /// Nine tenths of the machine's memory is in use.
+    pub(super) fn pressed() -> Option<bool> {
+        memory().map(|m| m.dwMemoryLoad >= 90)
     }
 
     pub(super) fn power() -> Power {

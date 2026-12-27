@@ -117,7 +117,7 @@ fn an_edited_copy_is_the_same_level() {
 fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
     use agent_proto::picture::{Opened, Ring, SlotMeta, Transport};
     let t = Temp::new("level-view-reads");
-    let mut app = super::super::tests::editor(&t);
+    let mut app = super::super::testing::editor(&t);
     let world = app.session.world_rev();
     let now = Instant::now();
     let path = t.0.join("picture");
@@ -223,6 +223,22 @@ fn the_program_beside_studio_comes_before_the_one_beside_h2() {
 }
 
 #[test]
+fn a_missing_program_is_said_in_words_once() {
+    let t = Temp::new("level-view-missing");
+    let mut app = super::super::testing::editor(&t);
+    let mut view = LevelView { enabled: true, ..Default::default() };
+    let now = Instant::now();
+    view.step(&mut app, None, || None, now);
+    assert_eq!(view.failure(), Some(missing().as_str()), "the World says it");
+    assert_eq!(app.unseen_error(), Some(missing().as_str()), "and the footer");
+    app.error_seen();
+    view.restart();
+    view.step(&mut app, None, || None, now);
+    assert!(view.failure().is_some());
+    assert_eq!(app.unseen_error(), None, "the footer does not say it again");
+}
+
+#[test]
 fn only_a_start_nobody_waits_for_is_quiet() {
     let quiet = Start { idle: true, drawn: true, asked: false, loaded: false, shown: false };
     assert!(quiet.quiet());
@@ -271,7 +287,7 @@ fn a_game_is_lowered_once_and_raised_once() {
 #[test]
 fn a_waiting_play_is_of_its_level_and_ends_with_its_start() {
     let t = Temp::new("level-view-due");
-    let mut app = super::super::tests::editor(&t);
+    let mut app = super::super::testing::editor(&t);
     let mut play = Play::default();
     let now = Instant::now();
     let world = app.session.world_rev();
@@ -305,7 +321,7 @@ fn a_waiting_play_is_of_its_level_and_ends_with_its_start() {
 #[test]
 fn never_refuses_what_starts_a_game() {
     let t = Temp::new("level-view-never");
-    let mut app = super::super::tests::editor(&t);
+    let mut app = super::super::testing::editor(&t);
     let play = Play::default();
     app.pairing.set_game_start(GameStart::Never);
     let mut link = play.link_view(&app);
