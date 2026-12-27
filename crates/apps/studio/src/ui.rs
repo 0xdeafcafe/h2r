@@ -953,7 +953,7 @@ impl Studio {
         }
         // A tag's form has its keys before anything on it is clicked.
         let form = self.tags.data_active && app.surface() == Surface::Tags && context == Context::Global;
-        interact::offer_keys(ui, if form { Context::TagData } else { context });
+        interact::offer_keys(ui, if form { Context::TagData } else { context }, |_, _| true);
         use crate::app::interact::Clip;
         interact::note_value_clip(matches!(app.clip(), Some(Clip::Field { .. } | Clip::Text(_) | Clip::TagPath(_))));
         interact::note_fields_clip(match app.clip() {
@@ -1120,7 +1120,11 @@ impl Studio {
                     let go = crate::app::commands::catalogue::keyed(command);
                     match go.and_then(|d| crate::app::commands::catalogue::off(app, d)) {
                         Some(why) => app.info(why),
-                        None => actions.extend(go.and_then(|d| crate::app::commands::catalogue::action(app, d))),
+                        None => {
+                            if let Some(d) = go {
+                                self.run_command(ui, app, d.id, actions);
+                            }
+                        }
                     }
                 }
                 C::NavBack | C::NavForward => {

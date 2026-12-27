@@ -2854,7 +2854,7 @@ mod tests {
         h.hold(Key::ModAlt, false);
         h.frames(app, 2).unwrap();
         assert!(crate::ui::kit::keys::drawn().is_empty(), "letting go takes them away");
-        let rows = shortcuts::here(at, false).into_iter().flat_map(|(_, rows)| rows);
+        let rows = shortcuts::here(at, false, |_, _| true).into_iter().flat_map(|(_, rows)| rows);
         (at, rows.map(|(keys, _)| crate::theme::key_glyphs(&keys)).filter(|k| !drawn.contains(k)).collect())
     }
 
@@ -2871,6 +2871,25 @@ mod tests {
         assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Global, Vec::new()), "the start page");
         let (mut app, _dir, _world) = over_the_world(&mut h, "world-option", None);
         assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Viewport, Vec::new()), "the World");
+    }
+
+    /// Cmd and ; types into the Level pane's search, from folded away too.
+    #[cfg(unix)]
+    #[test]
+    fn the_left_panes_search_has_a_key() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-seek", None);
+        h.step(&mut app, &Step::Key(Key::F11, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("##find-in-level").is_err(), "F11 folds it away");
+        h.hold(Key::ModCtrl, true);
+        h.step(&mut app, &Step::Key(Key::Semicolon, 1)).unwrap();
+        h.hold(Key::ModCtrl, false);
+        h.frames(&mut app, 6).unwrap();
+        h.step(&mut app, &Step::Type("crate".into())).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.filter, "crate");
     }
 
     /// G, R and S take their tool over the game's picture, and an axis key

@@ -435,9 +435,25 @@ pub(super) fn line_edit(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut
     (typed, typing)
 }
 
+thread_local! {
+    /// The next search box drawn takes the keyboard ([`seeking`]).
+    static SEEK: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Draw something whose first search box takes the keyboard. Whether it
+/// had one.
+pub(crate) fn seeking(draw: impl FnOnce()) -> bool {
+    SEEK.set(true);
+    draw();
+    !SEEK.replace(false)
+}
+
 /// A search box: its glass at the right, a cross in its place once it
 /// holds something. Escape clears it.
 pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, width: f32) -> bool {
+    if SEEK.replace(false) {
+        ui.set_keyboard_focus_here();
+    }
     let at = ui.cursor_screen_pos();
     let look = Input { id, tip, hint, width, height: size::SEARCH, trail: size::SEARCH, secret: false, change: Change::None };
     let mut changed = input(ui, &look, value);

@@ -338,7 +338,7 @@ The directory appears under the package name when the two differ. The
 same dialog lists your local packages above, with or without a map open.
 
 **As a whole `.map` file.** Choose **File > Export map...**
-(Shift+Cmd+S) and pick the destination in your system's save window. The
+(Shift+Cmd+E) and pick the destination in your system's save window. The
 file is for use outside the game's package set. It is a copy: **Save**
 keeps writing where it did before.
 

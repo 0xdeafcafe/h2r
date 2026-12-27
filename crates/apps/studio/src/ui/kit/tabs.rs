@@ -17,6 +17,8 @@ pub(crate) enum TabHit {
     Show,
     Close,
     Pin,
+    /// A double click: the document fills the window, or the panes come back.
+    Fill,
     /// A right click, or the menu key: its menu is asked for.
     Menu,
 }
@@ -61,7 +63,7 @@ impl DocTab<'_> {
     }
 
     /// Draw it `width` wide. A middle click closes it, and a double click
-    /// pins it.
+    /// pins one that is not pinned and fills the window with another.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<TabHit> {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + width, y + size::TAB]);
@@ -92,8 +94,8 @@ impl DocTab<'_> {
         if self.closes && on.hovered && ui.is_mouse_clicked(MouseButton::Middle) {
             hit = Some(TabHit::Close);
         }
-        if self.pinned == Some(false) && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-            hit = Some(TabHit::Pin);
+        if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            hit = Some(if self.pinned == Some(false) { TabHit::Pin } else { TabHit::Fill });
         }
         if on.asks_menu(ui) {
             hit = Some(TabHit::Menu);

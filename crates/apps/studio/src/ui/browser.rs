@@ -9,7 +9,7 @@ use dear_imgui_rs::{PopupQueryFlags, Ui};
 use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::shell::{CloseBatch, LinkPage, Page};
-use crate::app::shortcuts::{self, Command, Context};
+use crate::app::shortcuts::{self, Command, Context, Run};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, NavAction};
 use crate::theme;
@@ -156,7 +156,7 @@ impl Studio {
             _ => Context::Global,
         };
         interact::set_context(context);
-        interact::offer_keys(ui, context);
+        interact::offer_keys(ui, context, answers);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
             if let Some(go) = go {
@@ -244,6 +244,56 @@ impl Studio {
                 _ => {}
             }
         }
+    }
+}
+
+/// Whether the browser has an answer to a row of the shortcut table: what
+/// [`Studio::keys`] runs, and what the page (`web/shell.rs`), the form and
+/// the level's tools read themselves. The rest are the game's, the Mac's or
+/// screens' the browser does not have.
+fn answers(place: Context, run: Run) -> bool {
+    use Command as C;
+    match run {
+        Run::Panel => !matches!(place, Context::Global | Context::Viewport),
+        Run::Shell(command) => matches!(
+            command,
+            C::OpenSource
+                | C::Save
+                | C::Undo
+                | C::Redo
+                | C::CheatSheet
+                | C::Home
+                | C::Find
+                | C::Document
+                | C::Pane(_)
+                | C::NextPart
+                | C::PreviousPart
+                | C::FoldPanes
+                | C::SearchLeft
+                | C::NextPage
+                | C::PreviousPage
+                | C::ClosePage
+                | C::CloseOthers
+                | C::ReopenClosed
+                | C::ToggleAside
+                | C::ChainBack
+                | C::ChainForward
+                | C::NavBack
+                | C::NavForward
+                | C::Copy
+                | C::Cut
+                | C::Paste
+                | C::Duplicate
+                | C::Delete
+                | C::Take(_)
+                | C::Along(_)
+                | C::DuplicateGrab
+                | C::StepOut
+                | C::LocalAxes
+                | C::Frame
+                | C::FrameAll
+                | C::SnapToGround
+        ),
     }
 }
 

@@ -185,8 +185,9 @@ foot of the window (`ui/kit/works.rs`), under the name of its place, the
 nearest first: a pane's own keys, then those that work everywhere. A label the
 card would cover is on the card instead. While text is typed the card has the
 field's keys and the few the window still answers. The shell offers the rows
-(`interact::offer_keys`, from `shortcuts::here`); a menu that is open shows its
-own keys, so there is no card over it.
+(`interact::offer_keys`, from `shortcuts::here`), in the browser only those the
+browser runs (`ui/browser.rs`); a menu that is open shows its own keys, so there
+is no card over it.
 
 ## Tooltips
 
@@ -235,7 +236,7 @@ short shows its whole name.
 | Table with a choice in each row: `row::ChoiceRow` and `Combo::cell`. A row that still asks for its choice is gold | On the choice opens its list, elsewhere selects the row | Into the list picks where it is let go | Return selects, then Tab goes to the choice; Up and Down step it |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
-| Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
+| Document tab | Shows it; middle click closes. Double click keeps a preview's tab, and fills the window with any other or puts the panes back | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Pane tools (`bar::pane_tools`) | One row under a pane's title: what acts on what is picked at the left, what acts on all of it at the right. `bar::said` puts dim words among them | | Tab |
 | Tools of a bar (`bar::tools`) | What does not stand whole in the left end is left out, and an arrow after the rest opens all of it under the bar | | Tab |

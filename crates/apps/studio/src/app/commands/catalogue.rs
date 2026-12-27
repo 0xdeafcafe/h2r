@@ -220,7 +220,7 @@ impl Def {
     /// command pane lists it as a setting, with which way it stands.
     pub fn switch(&self) -> bool {
         matches!(self.group, "Write rules" | "Snapping" | "Switches" | "Start the game")
-            || matches!(self.id, "overlay" | "lock-layout" | "side-panel" | "local-axes")
+            || matches!(self.id, "overlay" | "fold-panes" | "lock-layout" | "side-panel" | "local-axes")
     }
 
     /// Shown in menus and found by the command pane and `shell.menus`.
@@ -413,7 +413,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("show-all", M::Studio, "Hide", i::EYE, "Show All", "Show every app's windows", R::System(System::ShowAll)),
     def("quit", M::Studio, "Quit", i::CLOSE, concat!("Quit ", crate::product!()), "Close ick, asking about unsaved edits", R::Command(MenuCommand::Quit)).key(K::Quit),
     // File: new, open, save, export, Close scenario.
-    def("new-map", M::File, "New", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)),
+    def("new-map", M::File, "New", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)).key(K::Row("new-map")),
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-asset", M::File, "New", i::IMAGE, "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
     def("new-material", M::File, "New", i::PALETTE, "New material", "Build a material by joining parts", R::Act(new_material)),
@@ -424,7 +424,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("games", M::File, "Sources", i::DISC, "Games", "The discs and games in your disc folder", R::Row(Row::Games)),
     def("imports", M::File, "Sources", i::DRIVE, "Imports...", "Halo 1, 3 and Evolved conversions and gaps", R::Page("imports")),
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
-    def("save-all", M::File, "Save", i::SAVE, "Save all", "Save every document with unsaved work", R::Act(save_all)).when(unsaved),
+    def("save-all", M::File, "Save", i::SAVE, "Save all", "Save every document with unsaved work", R::Act(save_all)).key(K::Row("save-all")).when(unsaved),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
     def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
     def("import-png", M::File, "Import", i::FOLDER_OPEN, "Bring in a picture...", "Put a picture's file on the one in front", R::Window(W::ImportPng)),
@@ -465,6 +465,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("light-lens", M::View, "Show", i::SPARKLES, "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
     def("review", M::View, "Show", i::CHECK, "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
     def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
+    def("fold-panes", M::View, "Layout", i::MAXIMIZE, "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
     def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
     def("side-panel", M::View, "Layout", i::SLIDERS, "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
     def("dock-side", M::View, "Layout", i::MOVE, "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
@@ -780,7 +781,10 @@ mod tests {
         // The gizmo's hints are the keys that run it.
         assert_eq!(get("scale-gizmo").shortcut(), "S");
         assert_eq!(get("local-axes").shortcut(), "Alt+X");
-        assert_eq!(get("export-map").shortcut(), "Shift+Cmd+S");
+        assert_eq!(get("export-map").shortcut(), "Shift+Cmd+E");
+        assert_eq!(get("save-all").shortcut(), "Shift+Cmd+S");
+        assert_eq!(get("new-map").shortcut(), "Cmd+N");
+        assert_eq!(get("fold-panes").shortcut(), "F11");
         assert_eq!(get("play").shortcut(), "F5");
         assert_eq!(get("home").label, "Start page");
         assert_eq!(get("home").shortcut(), "Cmd+1");

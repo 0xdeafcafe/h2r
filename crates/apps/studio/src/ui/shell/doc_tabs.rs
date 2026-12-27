@@ -6,7 +6,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::{Shell, row, tab_menu, tab_words as words};
+use super::{Go, Shell, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, Doc};
 use crate::theme;
@@ -208,6 +208,7 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
             None => {}
         },
         (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, asked.preview)),
+        (TabHit::Fill, _) => shell.go(Go::Fold),
         (TabHit::Pin | TabHit::Menu, _) => {}
     }
 }
