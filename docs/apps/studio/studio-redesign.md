@@ -378,7 +378,10 @@ keys are the kit's ([component-kit.md](component-kit.md#command-pane)).
 
 - **Order.** With a tag open (the Tags tool or a tag document in front) its
   fields come first, then the other kinds by their best row. Recent places
-  and commands that ran rise among fuzzy matches; with several words, each
+  and commands that ran rise among fuzzy matches. Tags that match as well
+  as each other come by what they are (`quick_open::standing`): vehicles,
+  weapons and characters, then other objects, then models, then the rest.
+  With several words, each
   must start a word of the row (fields and tags keep their own matching).
 - **Field rows** (`fields::find`, the field panel's search). Words match
   the label, the name, the path, the description, the type words, choice
