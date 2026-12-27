@@ -240,7 +240,6 @@ pub(crate) fn editor_key(ui: &Ui, app: &App) -> Option<Action> {
     Some(action)
 }
 
-#[cfg(feature = "native")]
 pub(crate) fn model_edit(command: Command, ask: bool) -> bool {
     if !matches!(command, Command::Copy | Command::Cut | Command::Paste) {
         return false;

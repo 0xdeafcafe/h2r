@@ -262,6 +262,37 @@ impl Studio {
     /// The window's keys and the level's, from the one table (`app::shortcuts`), as the
     /// native window's `Studio::shortcuts` runs them. Undo and Redo are the
     /// page's (`web/shell.rs`), which has the tags' too.
+    /// Edit's clipboard rows use the same focused destination as the keys.
+    pub(crate) fn edit_clipboard(&self, ui: &Ui, app: &mut App, command: Command) {
+        if interact::text_active(ui) || interact::model_edit(command, true) {
+            return;
+        }
+        let context = interact::context();
+        let action = interact::editor_clip(ui, app, command)
+            .or_else(|| match context {
+                Context::Browser if command == Command::Copy => self.library.copy_tag(),
+                Context::TagData => interact::tag_clip(ui, app, command),
+                _ if app.front_page() == Page::World => {
+                    let system = || interact::system_text(ui);
+                    let fog = (context != Context::Outliner).then(|| app.fog_key(command, system)).flatten();
+                    let sky = (context != Context::Outliner).then(|| app.sky_key(command, system)).flatten();
+                    fog.map(Action::Fog).or_else(|| sky.map(Action::Sky)).or_else(|| {
+                        let clip = match command {
+                            Command::Copy if !app.session.selection().is_empty() => ClipAction::Copy(Source::Selection),
+                            Command::Cut if !app.session.selection().is_empty() => ClipAction::Cut(Source::Selection),
+                            Command::Paste => ClipAction::Paste { to: PasteTo::Cursor(None), system: system() },
+                            _ => return None,
+                        };
+                        Some(Action::Clipboard(clip))
+                    })
+                }
+                _ => None,
+            });
+        if let Some(action) = action {
+            app.dispatch(action);
+        }
+    }
+
     fn keys(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         // A tool's key held for long only lent the tool.
         if let Some(key) = app.world_tool_pressed().and_then(WorldTool::chord).and_then(|c| interact::key_of(c.key))

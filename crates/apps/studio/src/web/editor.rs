@@ -786,6 +786,10 @@ impl Editor {
         front.is_some()
     }
 
+    pub(super) fn edit_clipboard(&mut self, ui: &Ui, command: crate::app::shortcuts::Command) {
+        self.studio.edit_clipboard(ui, &mut self.app, command);
+    }
+
     pub fn can_undo(&self) -> bool {
         self.app.can_step().0
     }

@@ -28,7 +28,6 @@ use crate::app::shortcuts::{Context, Typing};
 use crate::theme;
 
 pub(crate) use clip::{clipboard_key, copy_cursor_row, copy_row, copy_model, editor_key, model_command, note_clip, paste_model, sound_clip, tag_clip, take_row_copy};
-#[cfg(feature = "native")]
 pub(crate) use clip::{editor_clip, model_edit};
 #[cfg(feature = "native")]
 pub(crate) use keys::press;

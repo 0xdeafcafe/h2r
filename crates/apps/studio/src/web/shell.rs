@@ -1220,6 +1220,21 @@ impl WebStudio {
             if theme::menu_item(ui, format!("{} Redo", icon::REDO), Some("Ctrl+Shift+Z"), false, no_redo) {
                 self.editor.redo();
             }
+            #[cfg(not(any(feature = "native", test)))]
+            {
+                use crate::app::shortcuts::{self, Command};
+                ui.separator();
+                for (command, label, tip) in [
+                    (Command::Cut, "Cut", "Cut from the focused panel"),
+                    (Command::Copy, "Copy", "Copy from the focused panel"),
+                    (Command::Paste, "Paste", "Paste into the focused panel"),
+                ] {
+                    let key = shortcuts::text(command);
+                    if crate::ui::kit::tips::told(ui, theme::menu_item(ui, label, Some(&key), false, None), tip) {
+                        self.editor.edit_clipboard(ui, command);
+                    }
+                }
+            }
             ui.separator();
             let allowed = self.editor.unverified_geometry();
             if theme::menu_item(ui, "Allow unverified geometry writes", None, allowed, None) {
