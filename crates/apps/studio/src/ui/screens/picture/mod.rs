@@ -3,6 +3,7 @@
 //! ([`hand`], [`tools`]).
 
 mod bring;
+mod colour;
 mod frames;
 mod hand;
 mod inter;
@@ -18,6 +19,7 @@ use std::path::Path;
 use bitmap_edit::LayerId;
 use map::{FourCC, TagId};
 
+use self::colour::Colour;
 use self::frames::Frames;
 use self::hand::Hand;
 use self::layers::{Layers, is_disc};
@@ -35,6 +37,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -89,6 +92,7 @@ pub(in crate::ui) struct Picture {
     hand: Hand,
     sheet: Sheet,
     layers: Layers,
+    colour: Colour,
     frames: Frames,
     said: Said,
     run: Run,
@@ -142,6 +146,7 @@ impl Picture {
             self.sheet.other(cx.app);
             self.run.dragged(true);
             self.layers.other();
+            self.colour = Colour::default();
             Layers::forget(cx);
             (self.see, self.copy) = (tools::first_see(cx.app), 0);
         }
@@ -256,7 +261,7 @@ impl Screen for Picture {
         if front(app, app.front_page()).and_then(Front::tag).is_none() {
             return Vec::new();
         }
-        let mut panes = vec![Pane::new("layers", "Layers", Icon::Layers, Place::Below), Pane::new("frames", "Frames", Icon::Film, Place::Below)];
+        let mut panes = vec![Pane::new("layers", "Layers", Icon::Layers, Place::Below), Pane::new("colour", "Colour", Icon::Colour, Place::Below), Pane::new("frames", "Frames", Icon::Film, Place::Below)];
         for pane in tag::side::panes(BITM, false) {
             if pane.id == "preview" {
                 panes.insert(0, Pane { size: PREVIEW_H, ..pane });
@@ -291,12 +296,17 @@ impl Screen for Picture {
                     self.bring(cx.app, &path);
                 }
             }
+            "colour" if self.state == State::Open => {
+                let off = self.off.clone();
+                let (ui, room, disc) = (cx.ui, cx.room, is_disc(cx.app));
+                scroll(ui, "##picture-colour", room, || self.colour.draw(cx, &mut self.hand, &mut self.run, disc, off.as_deref()));
+            }
             "frames" if self.state == State::Open => {
                 if let Some(to) = self.frames.pane(cx, tag, self.at) {
                     self.at = to;
                 }
             }
-            "layers" | "frames" => super::parts::words_in(cx.ui, "There is no picture yet"),
+            "layers" | "colour" | "frames" => super::parts::words_in(cx.ui, "There is no picture yet"),
             _ => {
                 if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
                     self.beside.draw(pane, cx, &entry);
@@ -340,8 +350,8 @@ impl Screen for Picture {
     }
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
-        if self.ready(cx).and_then(Front::tag).is_some() {
-            tools::strip(cx.ui, cx.app, &mut self.hand, self.off.as_deref());
+        if self.ready(cx).and_then(Front::tag).is_some() && tools::strip(cx.ui, cx.app, &mut self.hand, self.off.as_deref()) {
+            cx.show_pane("colour");
         }
     }
 

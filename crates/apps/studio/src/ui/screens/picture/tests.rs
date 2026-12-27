@@ -244,7 +244,7 @@ fn a_part_of_a_run_is_dragged_by_its_corner() {
         return;
     }
     app.dispatch(Action::Bitmap(BitmapAction::SetSprite { tag, sequence: 0, sprite: None, image: None, bounds: Some([0.0, 0.5, 0.0, 0.5]), registration: None }));
-    click(&mut h, &mut app, "###picture-below-1");
+    click(&mut h, &mut app, "###picture-below-2");
     frames(&mut h, &mut app, 3);
     click(&mut h, &mut app, "pane-picture-frames>###frames-part-0-0");
     click(&mut h, &mut app, "strip-picture>##picture-move");
@@ -253,6 +253,30 @@ fn a_part_of_a_run_is_dragged_by_its_corner() {
     let v = app.textures.open[&tag].sprite(0, 0).unwrap();
     assert_eq!([v.left, v.right, v.top, v.bottom], [0.0, 0.75, 0.0, 1.0]);
     assert_eq!(names(&app).len(), 1, "no pixel went with it");
+}
+
+#[test]
+fn a_layers_colours_change_in_one_step() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("colours");
+    let (mut app, mut h) = opened(&dir);
+    // The colour that paints opens the pane.
+    click(&mut h, &mut app, "strip-picture>##picture-colour-front");
+    frames(&mut h, &mut app, 3);
+    let slider = "pane-picture-colour>##colour-saturation-is";
+    let ([a, b, _, d], _) = h.scene.find(slider).unwrap();
+    let left = format!("{},{}", a + 5.0, (b + d) * 0.5);
+    drag(&mut h, &mut app, slider, &left);
+    let [r, g, b, _] = shown(&app, [0, 0]);
+    assert!(r == g && g == b, "no colour is left");
+    assert_eq!(names(&app)[1..], ["New colours"], "the disc's is as it was");
+    // Another slider goes on from there.
+    let light = "pane-picture-colour>##colour-light-is";
+    let ([_, y, x1, y1], _) = h.scene.find(light).unwrap();
+    drag(&mut h, &mut app, light, &format!("{},{}", x1 - 60.0, (y + y1) * 0.5));
+    assert_eq!(names(&app).len(), 2);
+    app.pixels_undo(false).unwrap();
+    assert_eq!((shown(&app, [0, 0]), names(&app).len()), (WAS, 1));
 }
 
 #[test]
