@@ -63,7 +63,6 @@ fn state(app: &mut App) -> Reply {
         .collect();
     let mut looks = waters.looks.clone();
     looks.extend(Look::presets().into_iter().filter(|p| !waters.looks.iter().any(|l| l.name == p.name)));
-    let history = &app.pairing.environment.history;
     Ok(json!({
         "map": crate::app::light_sets::map_of(app),
         "level": laid.ground.water(),
@@ -74,8 +73,8 @@ fn state(app: &mut App) -> Reply {
         "water": waters,
         "drawing": app.pairing.environment.own.drawing(),
         "problem": app.level_water_problem().or(app.pairing.environment.own.problem()),
-        "can_undo": history.can_undo(),
-        "can_redo": history.can_redo(),
+        "can_undo": app.environment_can_undo(true),
+        "can_redo": app.environment_can_undo(false),
     }))
 }
 

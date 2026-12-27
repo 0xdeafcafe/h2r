@@ -11,13 +11,15 @@
 //! (`game_core::sky_tag_store::written`). A drag merges into one undo
 //! step. With no tag in the open map (a map not built with its item yet)
 //! the edit is kept in the environment's draft (`EnvState::draft.clouds`)
-//! over the source's layer. [`save`] writes the fields that differ from
+//! over the source's layer, and is a step of the Sky tool's list
+//! (`app::environment_undo`). [`save`] writes the fields that differ from
 //! the source into the source's `fields` lines, in place; [`add`] gives a
 //! map with no `clds` tag its own item and source from the defaults.
 //!
 //! The game's `clouds.<field>` `render.param` overrides (`clouds.set`) are
 //! a private tuning layer over the tag and are not written here.
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 
 use map::TagId;
 use serde_json::{Value, json};
@@ -27,6 +29,7 @@ use sky_clouds::tag::{FLAGS, LAYOUT, OFFSET, PAINTED_BLOCK, SIZE};
 use self::source::{yaml_key, yaml_value};
 use crate::app::App;
 use crate::app::environment as env;
+use crate::app::environment_undo;
 use crate::app::sky_tags::{self, CLDS, Item};
 use crate::play::look::SavePlan;
 
@@ -35,6 +38,8 @@ mod edits;
 #[cfg(test)]
 mod shipped;
 mod source;
+#[cfg(test)]
+mod undo_tests;
 mod weather;
 
 pub use edits::*;
@@ -119,15 +124,19 @@ pub fn known(app: &App) -> bool {
     app.pairing.environment.clouds_tag.as_ref().is_some_and(CloudTag::found)
 }
 
-/// Begins a step of Undo that goes back to `before`.
-fn note(app: &mut App, before: SkyClouds) {
-    app.pairing.environment.cloud_undo.push(before);
-    super::environment_undo::note_clouds(app);
+/// An edit of `before` begins. One of the tag is a step of the tag document's
+/// when it is written; one of the draft is the Sky tool's.
+fn note(app: &mut App, t: &CloudTag, before: SkyClouds) {
+    let made = app.tags.step_clock().load(Ordering::Relaxed);
+    app.pairing.environment.cloud_began = Some((before, made));
+    if t.doc.is_none() {
+        environment_undo::note_clouds(app, before);
+    }
 }
 
-/// The layer the last step goes back to: the one a drag began on.
+/// The layer the last edit began on.
 fn before_drag(app: &App) -> Option<SkyClouds> {
-    app.pairing.environment.cloud_undo.last().copied()
+    app.pairing.environment.cloud_began.map(|(before, _)| before)
 }
 
 /// Why there is nothing to edit: the map has no `clds` tag.
@@ -216,7 +225,7 @@ pub fn discard_draft(app: &mut App) -> Result<(), String> {
         return Ok(());
     }
     let before = now(app, &t).unwrap_or(saved);
-    note(app, before);
+    note(app, &t, before);
     put(app, &t, saved, How::Step("revert clouds", true)).map(|_| ())
 }
 
@@ -274,12 +283,30 @@ fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, how: How<'_>) -> Result<Wr
         None => Wrote::Draft,
     };
     let saved = t.saved.unwrap_or_default();
-    app.pairing.environment.draft.clouds =
-        changed(&saved, &layer).into_iter().filter_map(|f| Some((f.to_owned(), layer.field(f)?))).collect();
+    keep_draft(app, &saved, &layer);
     let moved = before.map_or_else(|| sky_clouds::FIELDS.iter().map(|f| f.0).collect(), |b| changed(&b, &layer));
     mirror(app, &moved, &layer, &saved, wrote);
     publish(Some(layer));
     Ok(wrote)
+}
+
+/// Keeps the draft as the fields `layer` differs from the source in.
+fn keep_draft(app: &mut App, saved: &SkyClouds, layer: &SkyClouds) {
+    app.pairing.environment.draft.clouds =
+        changed(saved, layer).into_iter().filter_map(|f| Some((f.to_owned(), layer.field(f)?))).collect();
+}
+
+/// Keeps the draft with the open map's tag once that was edited: the map's
+/// Undo and Redo change the tag and know of no draft.
+fn follow(app: &mut App) {
+    let Ok(t) = find(app) else { return };
+    let (Some(_), Some(saved)) = (t.doc, t.saved) else { return };
+    let edited = |undo| app.tags.group_steps(undo, 0, |group| group == CLDS.word).next().is_some();
+    if (edited(true) || edited(false))
+        && let Some(layer) = now(app, &t)
+    {
+        keep_draft(app, &saved, &layer);
+    }
 }
 
 /// Whether Studio's own game has [`drawn`]'s layer from its map: the open
@@ -343,12 +370,23 @@ pub fn reset_live(app: &mut App) {
     }
 }
 
-/// Takes back the last cloud edit (a whole drag), in the tag too.
-/// `false` when there is nothing to undo.
-pub fn undo(app: &mut App) -> bool {
-    let Some(before) = app.pairing.environment.cloud_undo.pop() else { return false };
-    let Ok(t) = find(app) else { return false };
-    put(app, &t, before, How::Step("undo clouds", true)).is_ok()
+/// Takes the edit that was begun last (a whole drag) back and forgets it, so
+/// that no Undo or Redo has it. One that changed nothing in the tag made no
+/// step, and the step before it stays.
+pub(in crate::app) fn take_back(app: &mut App) -> Result<(), String> {
+    let t = find(app)?;
+    let Some((before, began)) = app.pairing.environment.cloud_began.take() else { return Ok(()) };
+    if t.doc.is_none() {
+        return match environment_undo::take_clouds(app) {
+            Some(_) => put(app, &t, before, How::Unlisted).map(drop),
+            None => Ok(()),
+        };
+    }
+    if app.tags.step_clock().load(Ordering::Relaxed) > began && sky_tags::take_back(app, CLDS) {
+        keep_draft(app, &t.saved.unwrap_or_default(), &before);
+        publish(Some(before));
+    }
+    Ok(())
 }
 
 /// `text` (a `clds` source) with every field `now` changes from `saved`
