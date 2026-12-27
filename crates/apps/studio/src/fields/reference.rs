@@ -344,6 +344,7 @@ impl Cx<'_, '_> {
         let Some(bytes) = self.doc.read(self.tag, r.address, r.field.kind.width()) else { return };
         let Some(id) = datum(&r.field.kind, &bytes) else { return };
         let doc = self.doc;
+        #[cfg(feature = "native")]
         let target = doc.tag(TagId(id));
         let mut b = buttons(self.doc, r.read_only, id);
         #[cfg(not(feature = "native"))]

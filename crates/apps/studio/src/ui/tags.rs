@@ -458,7 +458,7 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         #[cfg(feature = "native")]
         &mut inspector::tag_field_marks(ui, issues, &mut resolution),
         #[cfg(not(feature = "native"))]
-        &mut |_| {},
+        &mut |_, _| {},
     );
     #[cfg(feature = "native")]
     if let Some(action) = resolution {

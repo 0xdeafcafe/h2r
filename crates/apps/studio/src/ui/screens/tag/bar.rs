@@ -218,6 +218,7 @@ pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id:
         .change(if only { Change::Level } else { Change::None })
         .off(off)
         .choose(ui, &options, on);
+    #[cfg_attr(not(feature = "native"), allow(unused_variables))]
     let (reach, to) = match (picked, level) {
         (Some(0), _) => (Reach::Everywhere, Scope::Everywhere),
         (Some(_), Some(map)) => (Reach::Level, Scope::Level(map)),

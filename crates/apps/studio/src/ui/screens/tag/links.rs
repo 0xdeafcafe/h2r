@@ -458,6 +458,7 @@ fn row_menu(ui: &Ui, id: &str, at: &crate::ui::kit::touch::Touch, item: &Item) -
 /// Open what a row of the tag at `from` goes to, in a tab `beside` the
 /// front one or a tab of its own. A level opens with the tag in front, but
 /// from the scenario it is the level itself.
+#[cfg_attr(not(feature = "native"), allow(unused_variables))]
 fn open(app: &mut App, from: &Address, target: &Target, beside: bool, actions: &mut Vec<Action>) {
     #[cfg(feature = "native")]
     if let (Target::Node(Address::Map(map)), Address::Tag { key, .. }) = (target, from)

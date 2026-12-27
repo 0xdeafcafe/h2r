@@ -223,6 +223,7 @@ fn from_elsewhere(ui: &Ui, app: &mut App, t: &TagEntry) {
 
 /// The open level names the tag and does not hold it: why, and the level
 /// that does.
+#[cfg_attr(not(feature = "native"), allow(unused_variables))]
 pub(super) fn elsewhere(cx: &mut Cx<'_, '_>, t: &TagEntry, why: &str) {
     #[cfg(feature = "native")]
     let act = t.elsewhere.as_ref().map(|map| format!("Show it in {map}"));

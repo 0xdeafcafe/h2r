@@ -359,6 +359,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
 
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
     tools(ui, cx.app, view, id, &mine, &shown, &counts, cx.actions);
+    #[cfg_attr(not(feature = "native"), allow(unused_mut))]
     let mut top = y + size::PANE_TOOLS;
     end_at(ui, [x, top]);
     #[cfg(feature = "native")]
