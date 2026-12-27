@@ -18,6 +18,7 @@ pub(super) fn icon(id: &str) -> Icon {
         guide::KEYS => Icon::Key,
         "level" => Icon::Level,
         "geometry" => Icon::Mesh,
+        "ground" => Icon::Ground,
         "building" => Icon::Building,
         "sky" => Icon::Sky,
         "model" => Icon::Vehicle,

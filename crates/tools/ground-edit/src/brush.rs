@@ -21,6 +21,8 @@ pub const MAX_RADIUS: f32 = 64.0;
 pub const MAX_POINTS: usize = 4_096;
 /// The most a stroke may raise or lower, in world units: a block's range.
 pub const MAX_BY: f32 = 127.0;
+/// The steepest a flattening leans, up for each unit along: about 76 degrees.
+pub const MAX_LEAN: f32 = 4.0;
 
 /// Which ground a flattening moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,7 +72,8 @@ pub enum Brush {
         amount: f32,
     },
     /// Moves each sample toward one height: `to`, or the height where the
-    /// stroke began.
+    /// stroke began. With a `lean` that is the height where it began, and the
+    /// rest is one slope through it.
     Flatten {
         #[serde(default)]
         to: Option<f32>,
@@ -78,6 +81,9 @@ pub enum Brush {
         amount: f32,
         #[serde(default)]
         side: Side,
+        /// How far up it goes for each unit east, and for each north.
+        #[serde(default)]
+        lean: [f32; 2],
     },
     /// Cuts down to a flat floor, `depth` below where the stroke began. The
     /// soft edge is the pit's wall.
@@ -167,8 +173,11 @@ impl Stroke {
         match self.brush {
             Brush::Raise { by } => within("raise", by, -MAX_BY, MAX_BY).map(drop),
             Brush::Smooth { amount } => within("smooth", amount, 0.0, 1.0).map(drop),
-            Brush::Flatten { to, amount, .. } => {
+            Brush::Flatten { to, amount, lean, .. } => {
                 within("flatten", amount, 0.0, 1.0)?;
+                for part in lean {
+                    within("flatten's lean", part, -MAX_LEAN, MAX_LEAN)?;
+                }
                 to.map_or(Ok(()), |z| within("flatten to", z, -4_096.0, 4_096.0).map(drop))
             }
             Brush::CutOut { depth } => within("cut out", depth, 0.0, MAX_BY).map(drop),
@@ -246,8 +255,10 @@ impl Stroke {
                 let reach = (f64::from(self.radius) / CELL / 4.0).round().max(1.0).min(6.0) as usize;
                 toward(average(base, c, r, reach), Side::Both, f64::from(amount))
             }
-            Brush::Flatten { to, amount, side } => {
-                toward(to.map_or(start, |z| f64::from(z) * Z_UNITS), side, f64::from(amount))
+            Brush::Flatten { to, amount, side, lean } => {
+                let from = self.path[0].map(f64::from);
+                let up = f64::from(lean[0]) * (p[0] - from[0]) + f64::from(lean[1]) * (p[1] - from[1]);
+                toward(to.map_or(start, |z| f64::from(z) * Z_UNITS) + up * Z_UNITS, side, f64::from(amount))
             }
             Brush::CutOut { depth } => toward(start - f64::from(depth) * Z_UNITS, Side::Cut, 1.0),
             Brush::Noise { by, scale, octaves, seed, ridged } => {

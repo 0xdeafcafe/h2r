@@ -696,6 +696,30 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
             app.pairing.environment.own.problem = Some(why);
         }
     }
+    shores(app);
+}
+
+/// The ground paints its shores round the level's lakes, rivers and pools
+/// once they rest, as it does round its own water level.
+fn shores(app: &mut App) {
+    let own = &app.pairing.environment.own;
+    let drawn = &own.water_drawn;
+    if own.ground.is_none() || own.water.unread.is_some() || drawn.out.is_some() || drawn.failed.is_some() {
+        return;
+    }
+    let now = Of { rev: [own.water.rev, own.grounds], fine: true };
+    if drawn.of.map_or(drawn.made.is_some(), |of| of != now) {
+        return;
+    }
+    let stands = drawn.made.as_ref().map_or(&[][..], level_water::Drawn::stands);
+    if app.terrain.sheet().is_none_or(|s| s.recipe().pools == stands) {
+        return;
+    }
+    let stands = stands.to_vec();
+    if let Err(why) = app.desk_mut().terrain_pools(stands) {
+        app.error(format!("The ground has no shores round the level's water: {why}"));
+        app.pairing.environment.own.water_drawn.failed = Some(why);
+    }
 }
 
 /// The ground water lies on: the level's height sheet, once it is whole.

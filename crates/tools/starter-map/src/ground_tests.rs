@@ -13,7 +13,7 @@ fn no_disc(stem: &str) -> std::result::Result<Vec<u8>, String> {
 /// One block with a hill in the middle of it.
 fn hill() -> Recipe {
     let raise = Op::Stroke(Stroke::new(Brush::Raise { by: 4.0 }, vec![[16.0, 16.0]], 10.0));
-    Recipe { at: [0, 0], blocks: [1, 1], z: 0.5, steps: vec![Step::new("Hill", vec![raise])] }
+    Recipe { at: [0, 0], blocks: [1, 1], z: 0.5, steps: vec![Step::new("Hill", vec![raise])], pools: Vec::new() }
 }
 
 /// `recipe` with a plain picture for every material that shows.

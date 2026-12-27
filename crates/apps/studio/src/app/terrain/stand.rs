@@ -7,7 +7,7 @@
 use blockout_build::{Brush, Document, Form};
 #[cfg(feature = "native")]
 use forge_shapes::Shape;
-use ground_edit::{Edit, Ground};
+use ground_edit::{Edit, Ground, Look};
 
 #[cfg(feature = "native")]
 use super::sheet::Recipe;
@@ -161,7 +161,7 @@ impl App {
     pub(crate) fn terrain_lay_first(&mut self, take_plate: bool) -> Result<(), String> {
         self.terrain_see_plates()?;
         let take = take_plate && !self.terrain_plates().is_empty();
-        let first = self.terrain_first_sheet(take);
+        let first = self.terrain_first_sheet(take).dressed(Look::FIRST).map_err(|e| e.to_string())?;
         self.desk_mut().terrain_lay(first)?;
         if take {
             self.terrain_take_plates()?;
@@ -184,7 +184,7 @@ impl App {
 
     pub(crate) fn terrain_lay_first(&mut self, _take_plate: bool) -> Result<(), String> {
         let mut desk = self.desk_mut();
-        let first = desk.terrain_first();
+        let first = desk.terrain_first().dressed(Look::FIRST).map_err(|e| e.to_string())?;
         desk.terrain_lay(first)
     }
 }

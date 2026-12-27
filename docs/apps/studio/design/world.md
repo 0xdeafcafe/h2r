@@ -182,8 +182,8 @@ picture does not have its model, so the ghost shows it where it stands.
 
 ### Ground
 
-Twelve tools: raise, dig, smooth, flatten, ramp, roughen, erode, copy, pull
-up, slice, mirror, lock. Size, strength and soft edge are in the options bar;
+Sixteen tools: raise, dig, cut out, cliff, smooth, flatten, ramp, roughen, erode, new land, copy, pull
+up, slice, mirror, water, lock. Size, strength and soft edge are in the options bar;
 `[` and `]` change the size, with ⇧ the strength. ⌃ digs and ⇧ smooths while
 held.
 
@@ -321,7 +321,7 @@ Xbox, or the level is over it.
 |---|---|
 | Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
-| Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
+| Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.adjust`, `terrain.again`, `terrain.stop`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
 | Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
 | Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
 | Fog | `fog.state`, `fog.preset`, `fog.air`, `fog.mist`, `fog.place`, `fog.order`, `fog.view` |

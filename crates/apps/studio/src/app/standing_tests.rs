@@ -325,7 +325,7 @@ fn on_ground(app: &mut App) -> (Placements, u32) {
         joints: Vec::new(),
     };
     starter_map::placed::keep_building(&app.data_root(), &temple).unwrap();
-    let ground = ground_edit::Recipe { at: [-1, -1], blocks: [2, 2], z: 0.0, steps: Vec::new() };
+    let ground = ground_edit::Recipe { at: [-1, -1], blocks: [2, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() };
     app.desk_mut().terrain_lay(ground).unwrap();
     while app.terrain.opening().is_some() {
         app.desk_mut().terrain_tick();
