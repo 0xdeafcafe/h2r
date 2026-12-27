@@ -14,8 +14,8 @@ use collision_build::from_render::{FromRender, from_render};
 use editor_core::UndoStack;
 use map::{AddressSpace, FourCC, Map, RawPointer, ResourceFile, TagId};
 use mesh_edit::{Export, Mesh, MeshError, MeshOp, OpResult, PolygonFace, dirty, face_flags};
-use tags::geometry::{Compression, RawSource, TagView};
-use tags::geometry_write::{SectionData, changed_runs};
+use tags::geometry::{Compression, RawSource, TagView, VertexKind};
+use tags::geometry_write::{SectionData, changed_runs, quantize};
 use tags::model::{MODEL_SECTION, RenderModelGeometry};
 use tags::structure::{
     BUCKET_FLAG_PATCHED, InstancedGeometryDefinition, InstancedGeometryInstance, Lightmap,
@@ -45,6 +45,9 @@ pub(crate) const MODEL_BLOCK_INFO: usize = 0x38;
 /// LOD section indices at `+4`).
 pub(crate) const MODEL_SECTION_RECORD: usize = 0x5c;
 const PERMUTATION_RECORD: usize = 0x10;
+/// The texture coordinates' part of a render model's compression box, after
+/// the positions' (`render_model_compression_info`).
+const BOX_TEXCOORD: u32 = 0x18;
 /// The sky tag's render model reference datum (`sky +0x4`).
 const SKY_MODEL_DATUM: usize = 0x4;
 
@@ -141,7 +144,7 @@ pub struct RegionWrite {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawWrite {
     /// The section whose block this is: a live write's owner (a model's
-    /// requantised sections name their own section, not the edited one).
+    /// sections quantised again name their own section, not the edited one).
     pub owner: Target,
     pub block: RawPointer,
     pub block_size: u32,
@@ -1734,7 +1737,7 @@ impl GeometrySession {
                         export,
                         &grow::Options {
                             compression: None,
-                            requantise: false,
+                            was: None,
                             sky: false,
                             visibility: true,
                             skin: None,
@@ -1755,7 +1758,7 @@ impl GeometrySession {
                         &export.positions,
                         Some(&export.corners),
                         None,
-                        false,
+                        None,
                     )?;
                     raw_writes(o.target, section, block_runs(section, &data)?, &mut p.raw);
                 }
@@ -1806,8 +1809,9 @@ impl GeometrySession {
     }
 
     /// One model's patches: each edited section in place or grown. The
-    /// compression box grows to hold the edited sections' vertices, and
-    /// then every section of the model is requantised into it (each at its
+    /// compression box grows to hold the edited sections' vertices and
+    /// their places on the pictures, and
+    /// then every section of the model is quantised into it (each at its
     /// own size, or grown). A section in another cache is copied into this
     /// map as it is written ([`own_writes`]).
     fn model_patches(
@@ -1828,7 +1832,19 @@ impl GeometrySession {
         let no_append = no_append.flatten();
         let old = model.compression.unwrap_or_default();
         let mut grown = old.position;
-        for (_, e, _) in edited {
+        let mut laid = old.texcoord;
+        for (s, e, _) in edited {
+            let boxed = model.compression.is_some()
+                && model.sections.get(*s).and_then(Option::as_ref).is_some_and(|src| src.streams.iter().any(|t| t.kind == VertexKind::CompressedTexcoord));
+            for c in e.corners.iter().filter(|c| boxed && c.dirty & dirty::UV != 0) {
+                for k in 0..2 {
+                    // A place that rounds into the box leaves it alone.
+                    if quantize(c.uv[k], old.texcoord[2 * k], old.texcoord[2 * k + 1]).is_none() {
+                        laid[2 * k] = laid[2 * k].min(c.uv[k]);
+                        laid[2 * k + 1] = laid[2 * k + 1].max(c.uv[k]);
+                    }
+                }
+            }
             for (i, c) in e.corners.iter().enumerate() {
                 if c.dirty & dirty::POSITION == 0 {
                     continue;
@@ -1839,7 +1855,7 @@ impl GeometrySession {
                 }
             }
         }
-        let regrown = grown != old.position;
+        let regrown = grown != old.position || laid != old.texcoord;
         if regrown && model.box_at.is_none() {
             return Err(refuse(
                 edited[0].0,
@@ -1848,8 +1864,9 @@ impl GeometrySession {
         }
         let boxed = Compression {
             position: grown,
-            texcoord: old.texcoord,
+            texcoord: laid,
         };
+        let was = regrown.then_some(&old);
         let compression = if regrown {
             Some(&boxed)
         } else {
@@ -1888,7 +1905,7 @@ impl GeometrySession {
                         e,
                         &grow::Options {
                             compression,
-                            requantise: regrown,
+                            was,
                             sky: model.sky,
                             visibility: false,
                             skin: skin.as_ref(),
@@ -1901,13 +1918,13 @@ impl GeometrySession {
                         .map_err(|r| refuse(s, r))?;
                 }
                 Some((_, e, _)) => {
-                    let mut data = rewrite(src, &e.positions, Some(&e.corners), compression, regrown)
+                    let mut data = rewrite(src, &e.positions, Some(&e.corners), compression, was)
                         .map_err(|r| refuse(s, r))?;
                     skin::rewrite(src, &mut data, e).map_err(|r| refuse(s, r))?;
                     same_size(&data, &e.corners).map_err(|r| refuse(s, r))?;
                 }
                 None => {
-                    let data = rewrite(src, &src.positions, None, compression, true)
+                    let data = rewrite(src, &src.positions, None, compression, was)
                         .map_err(|r| refuse(s, r))?;
                     same_size(&data, &[]).map_err(|r| refuse(s, r))?;
                 }
@@ -1915,6 +1932,7 @@ impl GeometrySession {
         }
         if regrown && let Some(at) = model.box_at {
             field_writes(at, &old.position, &grown, &mut out.tags);
+            field_writes(FieldAt { address: at.address + BOX_TEXCOORD, ..at }, &old.texcoord, &laid, &mut out.tags);
         }
         Ok(())
     }
@@ -1951,7 +1969,8 @@ impl GeometrySession {
 
     /// What a save writes: every open target's patches, in place or
     /// grown. A model's compression box grows to hold its edited sections'
-    /// vertices, and then every section of the model is requantised into
+    /// vertices and their places on the pictures, and then every section of
+    /// the model is quantised into
     /// it ([`Self::model_patches`]); a section used for lower LODs points
     /// its permutations' lower levels at itself. Refused whole, naming the
     /// target, when an edit cannot be written.

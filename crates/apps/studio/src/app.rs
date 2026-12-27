@@ -573,6 +573,10 @@ pub enum Action {
     /// `doc.undo`).
     UndoIn(ToolKind),
     RedoIn(ToolKind),
+    /// Undo (`undo`) or redo the last step of the models: their meshes', with
+    /// what was painted with it, their tags' and their pictures', as their
+    /// page does, whatever is in front (the agent API's `doc.undo`).
+    StepModel { undo: bool },
     /// Set one field of a placement, checked by the scenario first. Edits
     /// with the same merge key in a row are one undo step (a drag).
     SetField {
@@ -2531,6 +2535,11 @@ impl App {
             Action::RedoDoc(doc) => self.undo_redo_doc(doc, false),
             Action::UndoIn(tool) => self.undo_redo(tool, true),
             Action::RedoIn(tool) => self.undo_redo(tool, false),
+            Action::StepModel { undo } => {
+                if !self.model_step(undo) {
+                    self.edit_nothing(undo);
+                }
+            }
             Action::SetField {
                 block,
                 index,

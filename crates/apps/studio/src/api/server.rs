@@ -19,6 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
 
+#[cfg(any(unix, windows))]
+use agent_proto::Progress;
 use agent_proto::{Request, Response, RpcError};
 use serde_json::Value;
 use studio_proto::code;
@@ -29,6 +31,11 @@ use super::scope::{self, Grants};
 /// Longest request line accepted (16 MiB: a variant's text or a long
 /// script line); longer closes the connection.
 const MAX_LINE: u64 = 16 << 20;
+
+/// How often a client that asked for progress is told what a slow call is
+/// doing ([`super::doing`]).
+#[cfg(any(unix, windows))]
+const TELL: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 20 } else { 5000 });
 
 #[cfg(any(unix, windows))]
 static PENDING_REQUESTS: mem_watch::Counter =
@@ -341,6 +348,7 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>, door: Door) {
                 } else {
                     let (rtx, rrx) = mpsc::channel();
                     let _pending = PENDING_REQUESTS.track(1);
+                    let told = request.id.clone().filter(|_| request.progress);
                     if tx
                         .send(Incoming {
                             request,
@@ -352,9 +360,19 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>, door: Door) {
                         return;
                     }
                     wake();
-                    match rrx.recv() {
-                        Ok(r) => r,
-                        Err(_) => return,
+                    loop {
+                        match rrx.recv_timeout(TELL) {
+                            Ok(r) => break r,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                            Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        }
+                        // A step says that it is under way, not that Studio
+                        // hangs, so the client goes on waiting for it.
+                        if let (Some(id), Some((what, since))) = (&told, super::doing::now())
+                            && send(&mut out, &Progress::new(id.clone(), what, since.as_secs())).is_err()
+                        {
+                            return;
+                        }
                     }
                 }
             }
@@ -367,6 +385,12 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>, door: Door) {
     }
 }
 
+/// Tells a client what its call waits for.
+#[cfg(any(unix, windows))]
+fn send(out: &mut UnixStream, progress: &Progress) -> std::io::Result<()> {
+    out.write_all(format!("{}\n", progress.line()).as_bytes())
+}
+
 /// Writes one answer line.
 #[cfg(any(unix, windows))]
 fn write(out: &mut UnixStream, r: &Response) -> std::io::Result<()> {
@@ -375,6 +399,57 @@ fn write(out: &mut UnixStream, r: &Response) -> std::io::Result<()> {
     text.push('\n');
     let _reply_buffer = REPLY_BYTES.track(text.capacity() as u64);
     out.write_all(text.as_bytes())
+}
+
+#[cfg(all(test, unix))]
+mod progress_tests {
+    use std::sync::mpsc::channel;
+
+    use super::*;
+    use crate::api::doing::doing;
+
+    /// A client that asks is told what its call waits for, and one that
+    /// doesn't gets its answer alone. A step inside another ends into it.
+    #[test]
+    fn a_client_is_told_what_its_slow_call_is_doing() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("s.sock");
+        let (_listener, rx) = listen(&sock).unwrap();
+        let (tx, told) = channel();
+        let client = thread::spawn(move || {
+            let mut c = studio_proto::cli::connect(&sock).unwrap();
+            let plain = c.call("one", Value::Null).unwrap();
+            c.on_progress(move |p| {
+                let _ = tx.send(p.clone());
+            });
+            [plain, c.call("two", Value::Null).unwrap()]
+        });
+        let answer = |inc: Incoming, text: &str| {
+            let id = inc.request.id.clone().unwrap();
+            inc.answer(Some(Response::ok(id, Value::from(text))));
+        };
+
+        let one = rx.recv().unwrap();
+        let step = doing("reading a test's model");
+        thread::sleep(TELL * 4);
+        answer(one, "a");
+
+        let two = rx.recv().unwrap();
+        // Other tests' calls have steps of their own between these.
+        let hears = |what: &str| {
+            let mut told = std::iter::from_fn(|| told.recv_timeout(std::time::Duration::from_secs(30)).ok());
+            let p = told.by_ref().take(1000).find(|p| p.doing == what).unwrap_or_else(|| panic!("nobody said {what}"));
+            assert_eq!(Some(p.id), two.request.id);
+        };
+        hears("reading a test's model");
+        let inner = doing("making its pipelines");
+        hears("making its pipelines");
+        drop(inner);
+        hears("reading a test's model");
+        drop(step);
+        answer(two, "b");
+        assert_eq!(client.join().unwrap(), [Value::from("a"), Value::from("b")]);
+    }
 }
 
 #[cfg(all(test, unix))]

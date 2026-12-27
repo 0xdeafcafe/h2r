@@ -16,6 +16,7 @@ use crate::App;
 use crate::app::map_cards::MapEntry;
 use crate::app::edit_owner::EditOwner;
 use crate::app::step_names::LISTED;
+use crate::app::textures::on_the_model;
 use crate::app::{Action, Doc, SaveTarget, ToolKind};
 
 /// A `doc` param as a tool (default: the tool shown).
@@ -56,6 +57,27 @@ pub fn doc_name(t: ToolKind) -> &'static str {
         ToolKind::Textures => "bitmaps",
         ToolKind::Package => "package",
     }
+}
+
+/// The `doc` of `doc.undo` and `doc.redo` that is the models' own steps, as
+/// their page takes them. It is no document: it has nothing to save.
+const MODEL: &str = "model";
+
+/// What one step of the models did.
+fn step_model(app: &mut App, undo: bool) -> Reply {
+    let before = app.model_can();
+    let log = run(app, Action::StepModel { undo }, false)?;
+    let (u, r) = app.model_can();
+    Ok(json!({ "done": if undo { before.0 } else { before.1 }, "can_undo": u, "can_redo": r, "log": log }))
+}
+
+/// A picture's step that only the model's page takes says which call does.
+fn or_on_the_model(mut e: RpcError, undo: bool) -> RpcError {
+    if e.message.contains(on_the_model(undo)) {
+        e.code = code::REFUSED;
+        e.message += &format!(": doc.{} {{\"doc\":\"{MODEL}\"}}", if undo { "undo" } else { "redo" });
+    }
+    e
 }
 
 fn is_open(app: &App, t: ToolKind) -> bool {
@@ -236,6 +258,9 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::DOC_DIFF => diff(app, map_for_tags(doc_kind(app, p)?)),
         m::DOC_UNDO | m::DOC_REDO => {
             let undo = method == m::DOC_UNDO;
+            if p.opt_str("doc")? == Some(MODEL) {
+                return step_model(app, undo);
+            }
             if let Some(doc) = tag_tab(app, p)? {
                 let before = app.doc_can(doc);
                 let action = if undo {
@@ -244,7 +269,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     Action::RedoDoc(doc)
                 };
                 let log = app.perform(action, false).map_err(|r| match r {
-                    crate::app::Refused::Failed(e) => err(code::REFUSED, e),
+                    crate::app::Refused::Failed(e) => or_on_the_model(err(code::REFUSED, e), undo),
                     other => refused(other),
                 })?;
                 let done = if undo { before.0 } else { before.1 };
@@ -264,7 +289,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 (false, true) => Action::UndoIn(t),
                 (false, false) => Action::RedoIn(t),
             });
-            let log = run(app, action, false)?;
+            let log = run(app, action, false).map_err(|e| or_on_the_model(e, undo))?;
             let done = if undo { before.0 } else { before.1 };
             let (u, r) = now(app);
             let mut said = json!({ "done": done, "can_undo": u, "can_redo": r, "log": log });

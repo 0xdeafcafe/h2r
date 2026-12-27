@@ -281,7 +281,8 @@ only (above). Rewriting bucket streams is deferred.
   ([structure-import.md](../../apps/studio/structure-import.md#in-studio)).
 - **Write, in place.** Requantised positions and coordinates, and weights
   whose bones the section's node map and row type hold. A vertex
-  outside the compression box grows the box (`ModeCompression`, patched)
+  outside the compression box, or a texture coordinate outside its UV
+  box, grows that box (`ModeCompression`, patched)
   and then every section of the model is requantised, each still its own
   size.
 - **Write, grown.** The section through `encode_section`, keeping the

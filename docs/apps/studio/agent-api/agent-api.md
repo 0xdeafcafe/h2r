@@ -51,7 +51,13 @@ Two ways to have an editor to talk to:
   `--hopper`, ...), so a run can begin with a map open. Between requests
   it runs the game link as the window does between frames, so it holds
   the one game session, and answers `game.*` and
-  `mirror.*`. It runs until killed.
+  `mirror.*`. Opening a level starts that level's game, an
+  `h2 play --editor` process that waits hidden until something asks for it.
+  Studio runs until SIGTERM, SIGINT or SIGHUP. It says on stderr which it was
+  and what call that cut short, then ends the game and the level view and
+  removes its socket (`studio::stop`). A call has 3 seconds to finish, and a
+  second signal ends Studio at once. The game closes itself when Studio is
+  gone some other way.
 
 The socket is `--socket`, else `$H2_STUDIO`, else `studio.sock` in the
 game's cache directory beside `agent.sock`. The editor accepts local AF_UNIX
@@ -78,6 +84,28 @@ A call is a method and JSON params, or a short form (`h2 studio --help`
 lists them). Results print as pretty JSON, one compact line per call in a
 `-` script. An error prints to stderr as JSON (`{"code", "message",
 "data"}`) and exits 1; a script stops at its first error.
+
+### A call that takes long
+
+One thread answers every call, in turn, and most take milliseconds. One that
+takes long says what it is doing (`api/doing.rs`), and `h2 studio` prints it on
+stderr every 5 seconds:
+
+```
+h2studio: reading the object for the game's renderer (35 s)
+```
+
+| | |
+|---|---|
+| A client asks for it | `"progress": true` beside `"id"` in the request (`agent_proto::Request::progress`, `Client::on_progress`) |
+| It gets, before the answer | `{"jsonrpc": "2.0", "method": "progress", "params": {"id", "doing", "seconds"}}`, `seconds` being how long that step has run |
+| `--timeout` (default 120 s) | starts again with each |
+| A call queued behind the slow one | is told the same |
+| A step that says nothing | the call ends at `--timeout`; Studio goes on with it and answers the next call after it |
+
+`model.render` says its steps. A tool that ends commands after a time of its
+own ends a Studio that it started too: start `h2studio --serve` apart from the
+command that calls it.
 
 ### The agent socket
 
@@ -249,7 +277,7 @@ What goes through actions, from both sides:
 | Show or hide viewport layers | `SetLayers`, `SetOverlay` | World’s View menu, View > Halo 1 overlay | `view.layers` |
 | Choose what the level is drawn with | `SetLighting` (a look of the game's renderer: Game, Flat, Lightmap only, Collision; it applies to whichever picture shows) | the View menu's Shading rows | `view.lighting {lit?, mode?}` |
 | Navigate tag fields | `Navigate` | inspector links and breadcrumbs | `nav.go`, `nav.back`, `nav.forward` |
-| Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)`, `Steps { undo, count }` | Edit menu, keys, every editor's Undo and Redo button, the lists held behind the toolbar's | `doc.undo`, `doc.redo` |
+| Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)`, `StepModel { undo }`, `Steps { undo, count }` | Edit menu, keys, every editor's Undo and Redo button, the lists held behind the toolbar's | `doc.undo`, `doc.redo` |
 | Save | `Save`, `SaveMapAs`, `SaveHopper(As)` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |
 | Open as Tag data | `OpenFields {asset, map}` | a Browser tag row's menu, **Tag data** in Edit's **Open with** | `shell.open {asset, tab: "data"}` |
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
@@ -315,6 +343,7 @@ Each tab has its own undo stack:
 - **Refusal.** An undo is `REFUSED` while a later edit of another tag writes the same bytes, or both added strings; that one is undone first.
 - **Which stack.** Undo and Redo in the window, and every editor's Undo and Redo button, take the front tab's stack while the Tags tool shows its tag, or the picture's own while one is in front; else the tool's.
 - **The map.** `{"doc": "map"}` and `{"doc": "tags"}` name one stack: the placement edits and the tag edits of the open map in the order they were made, by the same rule. While a map is browsed, `"tags"` is the browsed draft's own stack.
+- **The models.** `{"doc": "model"}` is what a model's page steps, whatever is in front (`Action::StepModel`, `App::model_step`): the edits of the meshes (`model.wrap.set`, `mesh.op`), the map's and the pictures', in the order they were made. A wrap edit and what it painted are one step. `{"doc": "bitmaps"}` and a picture's own tab take that step back too while it is the meshes' newest, and are `REFUSED` with this call named when it is not. There is nothing to save by that name.
 - **Names.** `doc.undo` and `doc.redo` without a `doc` answer the names of the steps left each way, `undo` and `redo`, the next one first and at most 15. `steps` takes that many at once and stops at one that is refused.
 - **Closing.** Closing a tag tab keeps its edits: they are the map's, saved or dropped with it.
 

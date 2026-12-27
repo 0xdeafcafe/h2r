@@ -146,22 +146,30 @@ fn on_a_model(t: &Temp) -> App {
     app
 }
 
-/// What was repainted with a mesh's step goes back and again with it, from
-/// the model's page and from the picture's, and what was painted on it since
-/// goes back before it.
-#[test]
-fn a_repainted_picture_goes_with_the_step_of_its_mesh() {
-    use super::super::model_view::wrap_paint::Repainted;
-    use super::super::modeling::ModelAction;
-    use super::super::textures::{BitmapAction, OpenBitmap};
-    use bitmap_edit::{Bitmap, BitmapOp, Canvas, LayerId};
-    use geometry_edit::mesh_edit::{MeshOp, SelectMode};
-    use geometry_edit::{Target, TargetKind};
-    use scenario_edit::fixture;
+/// The mesh of [`on_a_model`]'s model.
+fn its_mesh() -> geometry_edit::Target {
+    geometry_edit::Target::new(geometry_edit::TargetKind::Coll, scenario_edit::fixture::id(6), 0)
+}
 
-    let t = Temp::new("map-undo-paint");
-    let mut app = on_a_model(&t);
-    let (target, tag, layer) = (Target::new(TargetKind::Coll, fixture::id(6), 0), map::TagId(0x7001_0001), LayerId::new(0, 0, 0));
+/// Moves the whole of it up, one step of Undo.
+fn lift(app: &mut App) {
+    use super::super::modeling::ModelAction;
+    use geometry_edit::mesh_edit::{MeshOp, SelectMode};
+    let up = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]];
+    let ops = vec![MeshOp::Mode { mode: SelectMode::Face }, MeshOp::SelectAll, MeshOp::Transform { matrix: up, pivot: None }];
+    app.inline(|app| {
+        app.dispatch(Action::Model(ModelAction::Open(its_mesh())));
+        app.dispatch(Action::Model(ModelAction::Apply { target: its_mesh(), ops, merge: None }));
+    });
+}
+
+/// [`lift`], with a picture of two pixels painted all 9 in the same step.
+fn lift_and_paint(app: &mut App) -> (map::TagId, bitmap_edit::LayerId) {
+    use super::super::model_view::wrap_paint::Repainted;
+    use super::super::textures::OpenBitmap;
+    use bitmap_edit::{Bitmap, Canvas, LayerId};
+
+    let (tag, layer) = (map::TagId(0x7001_0001), LayerId::new(0, 0, 0));
     let mut bitmap = Bitmap::new();
     bitmap.add_layer(layer, Canvas::from_rgba(2, 1, &[0; 8]).unwrap(), Some("numbers".into()));
     app.sync_textures();
@@ -177,17 +185,74 @@ fn a_repainted_picture_goes_with_the_step_of_its_mesh() {
         usage: None,
         far_shared: Vec::new(),
     });
-    let pixels = |app: &App| app.textures.open[&tag].bitmap.layer(layer).unwrap().canvas.to_rgba();
-    let lifted = |app: &App| !app.modeling.session.ops(target).is_empty();
-    let up = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]];
-    let ops = vec![MeshOp::Mode { mode: SelectMode::Face }, MeshOp::SelectAll, MeshOp::Transform { matrix: up, pivot: None }];
-    app.inline(|app| {
-        app.dispatch(Action::Model(ModelAction::Open(target)));
-        app.dispatch(Action::Model(ModelAction::Apply { target, ops, merge: None }));
-    });
+    lift(app);
     let serial = app.modeling.session.step_serial().unwrap();
     app.repaint_with(serial, vec![(tag, layer, Repainted::Flat(vec![9; 8]))]).unwrap();
-    assert_eq!((pixels(&app), app.textures.step_serial(tag)), (vec![9; 8], Some(serial)));
+    assert_eq!((painted(app, tag, layer), app.textures.step_serial(tag)), (vec![9; 8], Some(serial)));
+    (tag, layer)
+}
+
+fn painted(app: &App, tag: map::TagId, layer: bitmap_edit::LayerId) -> Vec<u8> {
+    app.textures.open[&tag].bitmap.layer(layer).unwrap().canvas.to_rgba()
+}
+
+/// `doc.undo {"doc": "model"}` takes a painted step of a mesh back in one
+/// call, whatever is in front, and the picture's own Undo names it when a
+/// newer step of the mesh is on top.
+#[cfg(feature = "native")]
+#[test]
+fn an_agent_takes_a_painted_step_of_a_mesh_back_with_one_call() {
+    use crate::api::Api;
+    use studio_proto::{code, method as m};
+
+    let t = Temp::new("map-undo-agent");
+    let (mut app, mut api) = (on_a_model(&t), Api::new());
+    let (tag, layer) = lift_and_paint(&mut app);
+    let ops = |app: &App| app.modeling.session.ops(its_mesh()).len();
+    let once = ops(&app);
+    app.dispatch(Action::ShowHome);
+
+    let back = api.call(&mut app, m::DOC_UNDO, json!({"doc": "bitmaps"})).unwrap();
+    assert_eq!((&back["done"], painted(&app, tag, layer), ops(&app)), (&json!(true), vec![0; 8], 0), "{back}");
+    let again = api.call(&mut app, m::DOC_REDO, json!({"doc": "model"})).unwrap();
+    assert_eq!((&again["done"], &again["can_undo"], &again["can_redo"]), (&json!(true), &json!(true), &json!(false)));
+    assert_eq!((painted(&app, tag, layer), ops(&app)), (vec![9; 8], once));
+
+    // The mesh is moved again, and nothing painted with it.
+    lift(&mut app);
+    let twice = ops(&app);
+    assert!(twice > once);
+    let e = api.call(&mut app, m::DOC_UNDO, json!({"doc": "bitmaps"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{}", e.message);
+    assert!(e.message.ends_with(r#"doc.undo {"doc":"model"}"#), "{}", e.message);
+    assert_eq!((painted(&app, tag, layer), ops(&app)), (vec![9; 8], twice), "a refusal takes nothing back");
+
+    let one = api.call(&mut app, m::DOC_UNDO, json!({"doc": "model"})).unwrap();
+    assert_eq!((painted(&app, tag, layer), ops(&app)), (vec![9; 8], once), "{one}");
+    let two = api.call(&mut app, m::DOC_UNDO, json!({"doc": "model"})).unwrap();
+    assert_eq!((painted(&app, tag, layer), ops(&app)), (vec![0; 8], 0), "{two}");
+    assert_eq!((&two["done"], &two["can_undo"], &two["can_redo"]), (&json!(true), &json!(false), &json!(true)));
+    let none = api.call(&mut app, m::DOC_UNDO, json!({"doc": "model"})).unwrap();
+    assert_eq!(none["done"], false);
+
+    // It is no document to save.
+    assert_eq!(api.call(&mut app, m::DOC_DIFF, json!({"doc": "model"})).unwrap_err().code, code::INVALID_PARAMS);
+}
+
+/// What was repainted with a mesh's step goes back and again with it, from
+/// the model's page and from the picture's, and what was painted on it since
+/// goes back before it.
+#[test]
+fn a_repainted_picture_goes_with_the_step_of_its_mesh() {
+    use super::super::modeling::ModelAction;
+    use super::super::textures::BitmapAction;
+    use bitmap_edit::{Bitmap, BitmapOp, Canvas};
+
+    let t = Temp::new("map-undo-paint");
+    let mut app = on_a_model(&t);
+    let (tag, layer) = lift_and_paint(&mut app);
+    let pixels = |app: &App| painted(app, tag, layer);
+    let lifted = |app: &App| !app.modeling.session.ops(its_mesh()).is_empty();
 
     app.dispatch(Action::Undo);
     assert_eq!((pixels(&app), lifted(&app)), (vec![0; 8], false), "one step, though the picture can't be painted by hand");

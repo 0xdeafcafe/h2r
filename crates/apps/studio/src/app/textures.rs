@@ -60,6 +60,16 @@ struct OwnSize {
 /// Its canvas has those, and what it is written by has the table.
 pub(crate) use ::workspace::bumps::Table as BumpTable;
 
+/// Why a picture that was painted with the faces of a model can't be stepped
+/// from its own page: the model's next step is another.
+pub(crate) fn on_the_model(undo: bool) -> &'static str {
+    if undo {
+        "This was painted when its faces were moved, and the model was changed since. Take it back on the model's page"
+    } else {
+        "This was painted when its faces were moved, and the model has another step to redo first. Redo it on the model's page"
+    }
+}
+
 /// Why an export is refused inside a Git checkout.
 #[cfg(feature = "native")]
 const GIT_REFUSAL: &str =
@@ -1545,7 +1555,7 @@ impl App {
         let mesh = &self.modeling.session;
         let next = if undo { mesh.step_serial() } else { mesh.redo_serial() };
         if next != Some(serial) {
-            self.error("This was painted when its faces were moved, and the model was changed since. Take it back on the model's page");
+            self.error(on_the_model(undo));
             return false;
         }
         self.run_model(if undo { ModelAction::Undo } else { ModelAction::Redo });

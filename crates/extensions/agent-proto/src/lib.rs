@@ -504,6 +504,49 @@ pub struct Request {
     pub method: String,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub params: Value,
+    /// The client takes [`Progress`] lines before the answer. A server that
+    /// sends none ignores it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub progress: bool,
+}
+
+/// What a call that takes long is doing, sent before its answer to a client
+/// that asked ([`Request::progress`]). It is a notification of its own and
+/// no [`Event`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    /// The call's.
+    pub id: Value,
+    /// Words that follow "it is": `reading the model`.
+    pub doing: String,
+    /// How long it has been doing that.
+    pub seconds: u64,
+}
+
+impl Progress {
+    /// The notification's method.
+    pub const METHOD: &'static str = "progress";
+
+    pub fn new(id: Value, doing: impl Into<String>, seconds: u64) -> Progress {
+        Progress { id, doing: doing.into(), seconds }
+    }
+
+    /// It as a line, with no newline.
+    pub fn line(&self) -> String {
+        serde_json::json!({ "jsonrpc": "2.0", "method": Self::METHOD, "params": self }).to_string()
+    }
+
+    /// The one that `line` is.
+    pub fn of_line(line: &str) -> Option<Progress> {
+        #[derive(Deserialize)]
+        struct Line {
+            method: String,
+            params: Progress,
+        }
+        // Most lines are answers, some of them large.
+        let start = line.get(..line.len().min(200)).unwrap_or(line);
+        start.contains("\"progress\"").then(|| serde_json::from_str::<Line>(line).ok())?.filter(|l| l.method == Self::METHOD).map(|l| l.params)
+    }
 }
 
 fn two() -> String {
@@ -517,6 +560,7 @@ impl Request {
             id: Some(Value::from(id)),
             method: method.into(),
             params,
+            progress: false,
         }
     }
 }
