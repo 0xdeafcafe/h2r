@@ -33,6 +33,8 @@ const BONE_HIT: f32 = 6.0;
 /// A handle, and how near the pointer takes it.
 const HANDLE: f32 = 5.0;
 const HANDLE_HIT: f32 = 10.0;
+/// How far a kept part's corner runs along its two edges.
+const CORNER: f32 = 16.0;
 /// A health tag, and the bar in it.
 const TAG_H: f32 = 20.0;
 const TAG_BAR: [f32; 2] = [40.0, 4.0];
@@ -208,6 +210,33 @@ impl Over {
     pub(crate) fn on_handle(&self, at: [f32; 2], p: [f32; 2]) -> bool {
         let at = self.at(at);
         (p[0] - at[0]).abs().max((p[1] - at[1]).abs()) <= HANDLE_HIT
+    }
+
+    /// The part of the picture that is kept, left, top, right and bottom:
+    /// the rest is dark, and its corners are handles. The corner `hot` and
+    /// the edge, when `near`, are bright.
+    pub(crate) fn frame(&self, [left, top, right, bottom]: [f32; 4], hot: Option<usize>, near: bool) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let (a, b) = (self.at([left, top]), self.at([right, bottom]));
+        for (from, to) in [
+            (self.min, [self.max[0], a[1]]),
+            ([self.min[0], b[1]], self.max),
+            ([self.min[0], a[1]], [a[0], b[1]]),
+            ([b[0], a[1]], [self.max[0], b[1]]),
+        ] {
+            fill(&dl, from, to, t::LABEL_SHADE);
+        }
+        let ink = theme::ink(if near { t::LINK } else { t::ACCENT });
+        dl.add_rect(a, b, ink).thickness(EDGE).build();
+        // Each corner is an angle that runs along the two edges it is on.
+        let long = CORNER.min((b[0] - a[0]) * 0.3).min((b[1] - a[1]) * 0.3);
+        let turns = [(a, [1.0, 1.0]), ([b[0], a[1]], [-1.0, 1.0]), (b, [-1.0, -1.0]), ([a[0], b[1]], [1.0, -1.0])];
+        for (n, ([x, y], [dx, dy])) in turns.into_iter().enumerate() {
+            let ink = theme::ink(if hot == Some(n) { t::LINK } else { t::ACCENT });
+            let wide = if hot == Some(n) { LINE + 2.0 } else { LINE + 1.0 };
+            dl.add_polyline(vec![[x + dx * long, y], [x, y], [x, y + dy * long]], ink).thickness(wide).build();
+        }
     }
 
     /// A hand or a foot that stays at `at`.

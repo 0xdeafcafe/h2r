@@ -206,7 +206,7 @@ mod ui_setting;
 mod ui_screens;
 mod menu;
 mod view;
-pub(crate) use view::preview_picture;
+pub(crate) use view::{preview_picture, still};
 mod voice;
 mod voice_clone;
 #[cfg(test)]

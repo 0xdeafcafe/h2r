@@ -94,6 +94,7 @@ pub mod level_catalog;
 pub(crate) mod campaign_evolved_scan;
 pub mod store_levels;
 pub mod map_cards;
+pub(crate) mod map_picture;
 mod map_facts;
 pub use map_facts::MapFacts;
 pub(crate) use map_facts::placed_now;
@@ -1184,6 +1185,8 @@ pub struct App {
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
     /// The ready-made structures of the open map, moved by hand.
     pub(crate) standing: standing::Standing,
+    /// The open level's picture as the game lists it.
+    pub(crate) map_picture: map_picture::MapPicture,
     pub(crate) thing_pictures: thing_pictures::ThingPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
@@ -1570,6 +1573,7 @@ impl App {
             building: Default::default(),
             structure_shelf: Default::default(),
             standing: Default::default(),
+            map_picture: Default::default(),
             thing_pictures: Default::default(),
             water: Default::default(),
             terrain: Default::default(),

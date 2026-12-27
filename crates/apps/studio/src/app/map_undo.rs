@@ -2,8 +2,9 @@
 //! save and live apply"): the placement edits of
 //! [`scenario_edit::Session`], the tag edits of the open map's
 //! [`super::TagDoc`], the edits of the level's events
-//! ([`super::events`]) and the moves of its ready-made structures
-//! ([`super::standing`]), newest first wherever each was made. All number
+//! ([`super::events`]), the moves of its ready-made structures
+//! ([`super::standing`]) and the changes of its picture and words
+//! ([`super::map_picture`]), newest first wherever each was made. All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
 //! and no stack knows of another.
@@ -26,6 +27,9 @@ enum Stack {
     /// Where the ready-made structures stand ([`super::standing`]).
     #[cfg(feature = "native")]
     Structures,
+    /// The level's picture and words ([`super::map_picture`]).
+    #[cfg(feature = "native")]
+    Picture,
 }
 
 impl App {
@@ -38,6 +42,8 @@ impl App {
             (Stack::Events, self.events_newest()),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
+            #[cfg(feature = "native")]
+            (Stack::Picture, self.picture_newest()),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -55,6 +61,8 @@ impl App {
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
+            #[cfg(feature = "native")]
+            (Stack::Picture, self.picture_undone(floor)),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -102,6 +110,14 @@ impl App {
                     self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
                 }
                 label.is_some()
+            }
+            #[cfg(feature = "native")]
+            Stack::Picture => {
+                match self.picture_step(undo) {
+                    Ok(label) => self.info(format!("{} {label}", if undo { "undid" } else { "redid" })),
+                    Err(why) => self.error(why),
+                }
+                true
             }
             Stack::Tags => {
                 let step = if undo { self.tags.undo_step(serial) } else { self.tags.redo_step(serial) };

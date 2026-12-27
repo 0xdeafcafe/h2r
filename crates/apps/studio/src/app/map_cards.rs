@@ -22,7 +22,8 @@
 //!   them for the Open level picker from any Halo 1 source.
 //! - **Packages** (yours and converted Halo 1 maps): a converted map's
 //!   store `menu.png` (`h1_store::MENU_PICTURE`), else the manifest's
-//!   `[package] image` and `description` ([`read_packages`]).
+//!   `[package] image` and `description` ([`read_packages`]). A picture set
+//!   in Studio ([`super::map_picture`]) comes ahead of the store's.
 //! - **Store levels** (converted Halo 1 and Halo 3 levels): the store
 //!   entry's name and description and the picture the picker reads
 //!   ([`App::store_level_card`]), for the World panel's level card.
@@ -135,6 +136,9 @@ impl Cards {
     }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+    fn put(&mut self, key: &str, card: Card) {
+        self.0.insert(key.to_ascii_lowercase(), card);
     }
     /// Adds `card` under `key` unless the key has one already.
     fn add(&mut self, key: &str, card: Card) {
@@ -545,6 +549,11 @@ impl App {
     pub(crate) fn name_of_map(&self, name: &str) -> String {
         self.halo2_card(name).map_or_else(|| name.to_owned(), |card| card.name.clone())
     }
+    /// Shows `card` for map `name`: what the edits make of the disc's
+    /// ([`super::map_picture`]).
+    pub(super) fn set_halo2_card(&mut self, name: &str, card: Card) {
+        self.h2_cards.cards.put(name, card);
+    }
     /// Whether the Halo 2 source's cards are still being read.
     pub fn halo2_cards_loading(&self) -> bool {
         self.h2_cards.loading()
@@ -623,6 +632,7 @@ impl App {
         let menus: Vec<(String, PathBuf)> = self
             .packages
             .iter()
+            .filter(|e| !e.image.as_deref().is_some_and(super::map_picture::set_here))
             .filter_map(|e: &PackageEntry| {
                 let map = &e.halo1.as_ref()?.map;
                 (!map.is_empty()).then(|| (e.dir.clone(), h1_store::level_dir(&store, map).join(h1_store::MENU_PICTURE)))

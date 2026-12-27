@@ -28,6 +28,7 @@ pub mod edit;
 pub mod ingame;
 pub mod menu;
 pub mod scene;
+mod level;
 mod scene_stage;
 
 /// What the tool shows.
