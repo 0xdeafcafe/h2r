@@ -182,10 +182,11 @@ const EXPOSURE: f32 = 1.6;
 const TONE_CAP: f32 = 3.0;
 const TONE_FLOOR: f32 = 1.0;
 const TONE_KNEE: f32 = 0.85;
-// The most of a far cloud the haze takes, and the share of the march's
-// reach at which it has taken 63% of that: that share of its colour goes
-// to the sky cube's along the ray, and of its cover to the painted sky.
-const HAZE: f32 = 0.9;
+// The most of a far cloud's colour the haze takes to the painted sky's
+// along the ray, and the share of the march's reach at which it has taken
+// 86% of that. Its cover stays: the haze is in front of the cloud,
+// and the sun, the ring and the stars are behind it.
+const HAZE: f32 = 0.99;
 const HAZE_REACH: f32 = 0.4;
 // The coverage ends with distance: full to COVER_FADE_START of the march's
 // reach (world units across the ground from the eye), none from
@@ -447,12 +448,11 @@ fn tone_capped(c: vec3f, dir: vec3f, white: f32) -> vec3f {
 
 // The haze's share of a cloud `dist` world units away, for a march
 // reaching `reach`: aerial perspective. It takes that share of the cloud's
-// colour to the sky cube's along the ray, and that share of its cover
-// away, so a far cloud thins into the painted sky behind it. It goes by the
-// square of the distance: a cloud overhead stays white.
+// colour to the painted sky's along the ray. It goes by the square of the
+// distance: a cloud overhead stays white.
 fn haze(dist: f32, reach: f32) -> f32 {
     let x = dist / max(HAZE_REACH * reach, 1.0);
-    return HAZE * (1.0 - exp(-x * x));
+    return HAZE * (1.0 - exp(-2.0 * x * x));
 }
 
 // The share of the coverage kept `dist` world units across the ground
@@ -1384,23 +1384,25 @@ fn marched(light: vec3f, lit: f32, front: f32, trans: f32, dir: vec3f, len: f32,
         return nothing();
     }
     let reach = cp.depth.z;
-    let cover = 1.0 - trans;
-    let front_t = front / max(cover, 1e-4);
+    // What the ray gathered, and the cover: whole where the march stopped at
+    // its floor, so nothing behind a thick cloud shows through it.
+    let gathered = max(1.0 - trans, 1e-4);
+    let cover = min(gathered / (1.0 - cp.march.y), 1.0);
+    let front_t = front / gathered;
     let dist = front_t * len;
     // The cloud's own colour (the light over its cover) through the
     // exposure and under the painted sky's cap, its luma squeezed towards
     // the middle tone's by the item's `contrast`; blended by the item's
     // `paint` to the painted tones at its place on the ramp. The haze takes
-    // its share of that colour to the painted sky along the ray and of its
-    // cover away, so a far cloud thins into the sky behind it.
+    // its share of that colour to the painted sky along the ray.
     let h = haze(dist, reach);
-    let volumetric = squeeze(tone_capped(tone(light / max(cover, 1e-4)), dir, white), luma_of(cp.mid_tone.rgb), cp.light3.z);
-    let graded = mix(volumetric, painted(ramp_at(lit / max(cover, 1e-4)), dir, cos_sun), cp.light3.w);
+    let volumetric = squeeze(tone_capped(tone(light / gathered), dir, white), luma_of(cp.mid_tone.rgb), cp.light3.z);
+    let graded = mix(volumetric, painted(ramp_at(lit / gathered), dir, cos_sun), cp.light3.w);
     let colour = mix(graded, haze_colour(dir), h);
     // The cover also fades below the fade's elevation at the horizon, so
     // the painted horizon (its haze and mountains) stays, and over a sky
     // with painted cloud layers below the blend band, where they draw.
-    let alpha = cover * (1.0 - h) * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z)) * volume_share(dir.z);
+    let alpha = cover * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z)) * volume_share(dir.z);
     if alpha <= 1e-4 {
         return nothing();
     }
@@ -1463,7 +1465,7 @@ fn cirrus(d: vec3f, stop: f32) -> Cirrus {
     let bands = smoothstep(CIRRUS_LOW, CIRRUS_HIGH, a.r * 0.6 + wide.r * 0.4);
     let strands = smoothstep(0.25, 0.85, wide.b * 0.4 + fine.g * 0.25 + fine.a * 0.35);
     let deep = sheet * (CIRRUS_VEIL * sheet + bands * (0.25 + CIRRUS_STRANDS * strands * strands));
-    var alpha = CIRRUS_ALPHA * (1.0 - exp(-deep)) * fade;
+    let alpha = CIRRUS_ALPHA * (1.0 - exp(-deep)) * fade;
     if alpha <= 1e-4 {
         return none;
     }
@@ -1474,7 +1476,6 @@ fn cirrus(d: vec3f, stop: f32) -> Cirrus {
     let white = white_of(luma_of(sun_colour()), luma_of(sky_lit), 0.0);
     let h = haze(dist, reach);
     let colour = mix(tone_capped(tone(light), dir, white), haze_colour(dir), h);
-    alpha *= 1.0 - h;
     return Cirrus(colour, alpha, t);
 }
 

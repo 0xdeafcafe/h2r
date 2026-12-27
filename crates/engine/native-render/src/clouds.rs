@@ -15,8 +15,8 @@
 //! of Beer's law and a two-lobe phase, a powder term, the sky's light from
 //! above shaded by the cloud above and lifted by the ground's bounce,
 //! energy-conserving steps, an exposure curve capped by the painted sky's
-//! brightness and aerial haze that thins a far cloud into the painted sky
-//! ([`light`]); a quarter of the pixels marched, blended with last frame's
+//! brightness and aerial haze that takes a far cloud's colour to the painted
+//! sky's ([`light`]); a quarter of the pixels marched, blended with last frame's
 //! result reprojected, the sun's shafts blurred from the clear sky round
 //! it, then upsampled over the scene with the W-buffer's depth hiding what
 //! a surface stands in front of.
@@ -449,7 +449,7 @@ pub mod light {
     pub const TONE_KNEE: f32 = 0.85;
     /// The haze's most and its reach's share of the march's (`HAZE`,
     /// `HAZE_REACH`).
-    pub const HAZE: f32 = 0.9;
+    pub const HAZE: f32 = 0.99;
     pub const HAZE_REACH: f32 = 0.4;
     /// The shares of the march's reach, across the ground, from which the
     /// coverage fades and at which it is gone (`COVER_FADE_START`,
@@ -819,12 +819,11 @@ pub mod light {
     }
 
     /// The haze's share of a cloud `dist` away for a march reaching `reach`:
-    /// the share of its colour taken to the painted sky along the ray, and
-    /// of its cover taken away. By the square of the distance: a cloud
-    /// overhead stays white.
+    /// the share of its colour taken to the painted sky along the ray. By the
+    /// square of the distance: a cloud overhead stays white.
     pub fn haze(dist: f32, reach: f32) -> f32 {
         let x = dist / (HAZE_REACH * reach).max(1.0);
-        HAZE * (1.0 - (-x * x).exp())
+        HAZE * (1.0 - (-2.0 * x * x).exp())
     }
 
     /// The share of the coverage kept `dist` world units across the ground
@@ -3242,7 +3241,7 @@ mod tests {
         assert!(tone(50.0) <= 1.0 && tone(-1.0) == 0.0);
         assert_eq!(haze(0.0, 9000.0), 0.0);
         assert!(haze(1000.0, 9000.0) < haze(5000.0, 9000.0) && haze(1e9, 9000.0) <= HAZE);
-        assert!(haze(2500.0, 40_000.0) < 0.03, "a cloud overhead stays white: {}", haze(2500.0, 40_000.0));
+        assert!(haze(2500.0, 40_000.0) < 0.05, "a cloud overhead stays white: {}", haze(2500.0, 40_000.0));
     }
 
     /// The sun models a cloud under a bright sky and a dim one alike: from
