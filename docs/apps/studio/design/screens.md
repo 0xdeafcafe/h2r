@@ -16,6 +16,7 @@ Switch: none.
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
 | [Package](package.md) | What is in a package, its words, and sharing it |
+| [Playlists](playlists.md) | What Xbox Live's playlists play, how many play them, and serving them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -71,7 +72,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
 | Text | Strings and names the game matches by | Strings, Names | Strings, map notes, string IDs |
 | Package | A package | Contents, Changes, Against disc, History | Package, Changes, History, Patches |
-| Playlists | The playlist file | | Playlists |
+| Playlists | The playlists, Live's or a file's | | Playlists |
 | Bots and training | A run, a playtest | Runs, Playtests, Director | Playtest, Simulations, Director, Incursion |
 | Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing, VR workspace |
 | Profiler | The running game | Frame, Drawing, Objects, Physics, Memory | Engine pages, render passes, performance, physics lab |
@@ -173,7 +174,7 @@ and the file of the same name.
 | Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
 | Text | `text.rs` |
 | Package | `screens/package/`, `changes_page/*`, `patches.rs`, `history.rs` |
-| Playlists | `playlists.rs`, `playlist_table.rs` |
+| Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `playtest/*`, `simulation.rs`, `console/director.rs` |
 | Devices | `workspace/devices/*`, `workspace/devices.rs`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
 | Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `perf_overlay.rs`, `physics_lab.rs`, `bench.rs` |

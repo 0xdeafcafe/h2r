@@ -4998,7 +4998,7 @@ fn the_hud_window_and_the_api_make_identical_documents() {
 
 /// The viewport gizmo's drag (its actions, as `viewport.rs` dispatches
 /// them) and `scenario.move` make the same map, one undo step each; the
-/// playlist text fields' edits (`PlaylistEdit`, as `ui/playlists.rs`
+/// playlist text fields' edits (`PlaylistEdit`, as the Playlists screen
 /// applies them) and `playlist.set` the same playlists.
 #[test]
 fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {

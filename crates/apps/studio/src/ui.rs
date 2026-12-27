@@ -93,7 +93,6 @@ mod play;
 mod play_setup;
 #[cfg(test)]
 pub(crate) use play::vr_shots;
-mod playlists;
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
@@ -267,7 +266,6 @@ pub struct Studio {
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
     pub game_setup: game_setup::GameSetupUi,
-    playlists: playlists::PlaylistsUi,
     text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
@@ -475,7 +473,6 @@ impl Studio {
             imgui_errors_seen: std::collections::HashSet::new(),
             states: Vec::new(),
             game_setup: game_setup::GameSetupUi::default(),
-            playlists: playlists::PlaylistsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
@@ -876,6 +873,9 @@ impl Studio {
         }
         if screens::package::has_keys(app) {
             return Context::Package;
+        }
+        if screens::playlists::has_keys(app) {
+            return Context::Playlists;
         }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
@@ -1433,21 +1433,6 @@ impl Studio {
     fn game_content_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect, actions: &mut Vec<Action>) {
         frame::pinned(ui.window("Game content###game-content"), r, WindowFlags::empty())
             .build(|| game_content::page(ui, app, actions));
-    }
-
-    fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let dialogs = self.dialogs;
-        let keys = &self.keys.playlists;
-        let st = &mut self.playlists;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || playlists::list(ui, app, st, fonts, dialogs, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
-            .build(|| {
-                playlists::entries(ui, app, fonts, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || playlists::inspector(ui, app, st, fonts, dialogs, actions));
     }
 
     fn ui_screen_windows(

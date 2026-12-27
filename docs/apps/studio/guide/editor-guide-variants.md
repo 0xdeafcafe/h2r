@@ -263,113 +263,70 @@ the page.
 
 ### Open a file
 
-Open the tool with **Live > Playlists...**, then **Open...** above the
-list and pick
-a `multiplayer_hopper.dat`. Both forms work: the raw file the console
-keeps, and the compressed download a Live server publishes. The editor
-saves it back in the same form. With no file at hand, click **New** for
-an empty one, or **Default lineup** for the playlists a Live server
-serves before anything is published.
+Open the page with **Playlists** in the Live menu, and pick where they come
+from: **On Live now**, **The built-in ones** (what a Live server serves before
+anything is published), **A file** or **Blank**. A file is a
+`multiplayer_hopper.dat`, either the raw one the console keeps or the
+compressed download a Live server publishes; the editor saves it back in the
+same form.
 
-![The Playlists tool with the default lineup's Team Slayer playlist: the 16 playlists on the left, its entries in the middle, presets and variant sources on the right](../../../images/editor/hopper-playlist.jpg)
-
-- **Playlists** (left): **New**, **Default lineup**, **Open...**,
-  the file's path (hover it for how the file is stored), then the 16
-  playlists. Hover over one for its type and number of entries; one that
-  wouldn't save has a warning mark.
-
-  ![The Playlists panel: New, Default lineup, Open..., Save, Save as..., not saved yet (download envelope), then playlists 1 Rumble Pit, 2 Team Slayer (selected), 3 Team Skirmish and on to 16 (untitled)](../../../images/editor/hopper-list.png)
-  
-  *The default lineup's 16 playlists, Team Slayer selected.*
-- **Entries** (middle): the playlist's **Title** (at most 15 bytes, shown beside it)
-  and **Description** (at most 127), then one row per entry: its **Map**,
-  its **Game variant**, its **Weight** and the
-  resulting **Chance**, then buttons to move it up or down, duplicate it
-  and remove it. **Add an entry** adds a copy of the last.
-
-  ![The Entries panel for Playlist 2, Team Slayer: eight entries from Lockout to Zanzibar, each Team Slayer - Slayer - teams, with Weight, Chance and the row buttons](../../../images/editor/hopper-entries.png)
-  
-  *Team Slayer's entries: map, game variant, weight and chance.*
-- **Inspector** (right): **Start from a preset**, **Variants for the
-  entries** (more variants to pick from, below) and **Advanced: raw
-  fields** (every raw number of the playlist and its entries; leave these
-  alone unless you know what they mean).
-
-  ![The Inspector with Advanced: raw fields open: the playlist's name, type, status and other numbers, then a table of each entry's raw values](../../../images/editor/hopper-raw.png)
-  
-  ***Advanced: raw fields**, opened.*
-
-Map names come from your disc. Without a disc, maps show as numbers
-(`map id 3`) and presets can't fill a playlist: the Inspector says so under
-the preset list, with **Open a disc or scenario...**.
+The 16 playlists stand at the left, with a warning on one that wouldn't save.
+The page shows what the picked one plays, a map a row with its picture. The
+**Playlist** pane at the right has the picked map and the playlist's words and
+sizes, and the **Live** pane beside it compares them with what Live serves.
 
 ### Edit a playlist
 
-1. Click the playlist on the left.
-2. Change its **Title** and **Description**.
-3. For each entry, pick the **Map** from its list, and set its **Weight**
-   (1 to 1000). An entry's chance of coming up is its weight divided by
-   the playlist's total, shown under **Chance**.
+1. Click the playlist on the left. On an unused one, pick what kind to make.
+2. Press **Add a map** (N) and pick levels. The list stays open, so several
+   can go in one after another. Each is played as the one before it.
+3. Click a map to change its **Level** (L), its **Game type** (G) or its
+   **Weight** (1 to 1000) in the pane. How often it is drawn is its weight
+   divided by the playlist's total, shown beside it. Players don't vote.
 
-   ![The second entry's Map list open over the table: Ascension, Beaver Creek, Burial Mounds, Coagulation, Colossus, Ivory Tower, Foundation, Headlong](../../../images/editor/hopper-map-picker.png)
-   
-   *An entry's **Map** list, open.*
-   When there is a Forge map variant of that map (in a package that is on,
-   saved in the game or fetched from Live), a second list under the map
-   picks it, or **No map variant** for the map as it is. Publish the
-   variant on Live first: the server refuses a playlist that names one it
-   does not list.
-4. Reorder entries with the arrows, copy one, or remove one. A playlist
-   has between 1 and 100 entries.
-5. Click **Save** (Cmd+S) in the document header to write a playlist
-   item. Use the command pane's **Export playlist file...** for a standalone
-   copy.
+   When there is a Forge map of that level (in a package that is on, saved in
+   the game or fetched from Live), **Forge map** picks it. Publish it on Live
+   first: the server refuses a playlist that names one it does not list.
+4. Move a map with Alt+Up and Alt+Down, copy it with Cmd+D, or take it out
+   with Delete. A playlist has between 1 and 100.
+5. Set its **Title** (at most 15 bytes), its **Description** (127), its
+   **Kind** and how many **Players** it takes.
+6. Click **Save** (Cmd+S) to write a playlist item in your package. **Export**
+   writes a file of its own.
 
-If something isn't valid (an empty title, say), it's listed in red under
-the entries, and saving is refused until it's fixed.
+If something isn't valid (an empty title, say), it's listed over the maps, and
+saving is refused until it's fixed.
 
-![The Entries panel with the Title box emptied, and in red under the table: Playlist 2: the playlist needs a title](../../../images/editor/hopper-error.png)
-
-*An empty title, reported under the entries.*
-
-**Start from a preset** offers lineups from Halo 2's Live years. Pick one
-in **Choose a historical playlist...**: the inspector lists the games it
-would add, marking those your disc or file can't provide as unavailable.
-Click **Fill playlist N with M entries** to replace the open playlist's
-entries with them.
-
-![A preset resolved against the disc: the Rumble Pit lineup with the games it would add](../../../images/editor/hopper-preset.jpg)
-
-*A preset picked for playlist 1.*
-
-![The Inspector with the Rumble Pit (launch) - 2004 launch preset: its description, the games it adds such as Slayer on Lockout and Oddball on Midship, two marked unavailable, and the Fill playlist 1 with 11 entries button](../../../images/editor/hopper-preset-panel.png)
-
-*Close up: the preset's games, two of them unavailable, and the **Fill playlist 1 with 11 entries** button.*
+**Fill it from an old playlist** has lineups from Halo 2's Live years. Pick one
+to see the games it would add, and which your disc or file can't provide.
+**Fill it with 11 maps** replaces the open playlist's words, sizes and maps with
+them. It needs your disc open.
 
 ### Give an entry another game variant
 
-Click the entry's **Game variant**. The list has these groups:
+Pick the map and open its **Game type** (G). The list has these groups:
 
 - **Matchmaking**: the variants of the default lineup, each the record of
   a script.
 - **Firefight**: the Firefight sets.
-- **Saved**: variants from the game's save storage that run a script.
-  Use **Refresh saved** to update this list.
-- **Files**: `.h2variant` files you loaded this session that run a script:
-  type a path under **Variants for the entries** and click **Load**, or
-  click **Browse...**.
+- **Saved in the game**: variants from the game's save storage that run a
+  script.
+- **From files**: `.h2variant` files you loaded this session that run a script.
+  Load one with **Add one from a file** under **Game types** in the pane.
+  **Read them again** there finds what was saved since.
 
-A hopper plays only variants that run a rules script, so the game's
-built-in variants from your disc are not in the list. Pick one, and the
-entry shows it with `(picked)` after it. A variant the game would refuse
-is greyed out; hover over it to see why. To give an entry a script you
-are writing, make its variant with **Export game variant...** in the
-script editor and load the file, or call `playlist.entry_variant` with
-`script` (`open` for the script in the editor, or a starter's name).
+A playlist plays only game types that run a rules script, so the game's
+built-in variants from your disc are not in the list. One the game would refuse
+is greyed out; hover over it to see why. To give a map a script you are writing,
+make its variant with **Export game variant...** in the script editor and load
+the file, or call `playlist.entry_variant` with `script` (`open` for the script
+in the editor, or a starter's name).
 
 ### Publish it
 
-Save the file, then on your Live server's machine run:
+In the **Live** pane, press **Compare**: it says what would change for
+everyone, playlist by playlist. **Publish** then serves them, and **Put the last
+ones back** undoes it. From a saved file, on your Live server's machine:
 
 ```sh
 h2 live hopper import <file>

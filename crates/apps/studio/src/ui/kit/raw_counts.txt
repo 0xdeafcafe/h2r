@@ -88,7 +88,6 @@
 9 ui/play/vr_perf.rs
 1 ui/play_setup.rs
 1 ui/playlist_table.rs
-15 ui/playlists.rs
 1 ui/pose/background.rs
 3 ui/pose/lighting.rs
 3 ui/pose/picker.rs

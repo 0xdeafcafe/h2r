@@ -551,7 +551,7 @@ impl HopperSession {
     pub fn catalog_note(&self) -> Option<String> {
         match &self.catalog {
             CatalogState::None => {
-                Some("Presets cannot fill a playlist and maps show as numbers until a disc is open.".to_string())
+                Some("An old playlist can fill this one once your disc is open.".to_string())
             }
             CatalogState::Failed(_, e) => Some(format!("No map list from the disc ({e}).")),
             CatalogState::Loaded(..) => None,

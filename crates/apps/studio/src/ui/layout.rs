@@ -62,7 +62,6 @@ pub(super) struct Keys {
     pub bench: WindowKey,
     pub cinematics: WindowKey,
     pub bytes: WindowKey,
-    pub playlists: ToolWindows,
     pub screens: ToolWindows,
     pub hud: ToolWindows,
     pub textures: ToolWindows,
@@ -83,11 +82,6 @@ impl Keys {
             bench: key("bench", icon::RUN, "Bench"),
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
             bytes: key("bench-bytes", icon::INFO, "Bytes"),
-            playlists: ToolWindows::new(
-                ("playlists-list", "Playlists"),
-                ("playlists-entries", "Entries"),
-                "playlists-inspector",
-            ),
             screens: ToolWindows::new(
                 ("screens-list", "Screens"),
                 ("screens-preview", "Preview"),
@@ -127,7 +121,7 @@ mod tests {
                 assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
             }
         }
-        let tools = [&keys.playlists, &keys.screens, &keys.hud, &keys.textures];
+        let tools = [&keys.screens, &keys.hud, &keys.textures];
         let own = [
             &keys.scripts,
             &keys.playtest,

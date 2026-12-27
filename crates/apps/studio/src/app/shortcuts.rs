@@ -41,6 +41,8 @@ pub enum Context {
     Sound,
     /// The Package screen: what is in a package, and its words.
     Package,
+    /// The Playlists screen: what Xbox Live's playlists play.
+    Playlists,
     /// The Textures canvas.
     Textures,
     /// The UI Screens canvas.
@@ -57,7 +59,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 16] = [
+    pub const ALL: [Context; 17] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -69,6 +71,7 @@ impl Context {
         Context::Cinematic,
         Context::Sound,
         Context::Package,
+        Context::Playlists,
         Context::Textures,
         Context::UiScreens,
         Context::Script,
@@ -87,6 +90,7 @@ impl Context {
             | Context::Cinematic
             | Context::Sound
             | Context::Package
+            | Context::Playlists
             | Context::Textures
             | Context::UiScreens
             | Context::Script
@@ -129,6 +133,7 @@ impl Context {
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
             Context::Package => "package",
+            Context::Playlists => "playlists",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -151,6 +156,7 @@ impl Context {
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
             Context::Package => "Package",
+            Context::Playlists => "Playlists",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -592,6 +598,14 @@ pub const TABLE: &[Shortcut] = &[
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),
+    // The Playlists screen (`ui::screens::playlists`).
+    panel(key("N"), X::Playlists, "Add a map"),
+    panel(key("L"), X::Playlists, "Another level for the map picked"),
+    panel(key("G"), X::Playlists, "Another game type for the map picked"),
+    panel(cmd("D"), X::Playlists, "Copy the map after itself"),
+    panel(alt("Up"), X::Playlists, "Move the map up"),
+    panel(alt("Down"), X::Playlists, "Move the map down"),
+    panel(key("Delete"), X::Playlists, "Take the map out"),
     // The Textures canvas (`ui::textures`).
     panel(key("B"), X::Textures, "Brush"),
     panel(key("E"), X::Textures, "Eraser"),

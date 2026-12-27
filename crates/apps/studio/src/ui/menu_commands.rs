@@ -3,7 +3,8 @@
 //! (`native_menu`), the bar's popovers and `shell.menu` reach them through
 //! the command catalogue (`app::commands::catalogue`); requests from the
 //! socket are serviced on the window thread.
-use super::{Studio, frame, hud, interact, playlists, textures};
+use super::screens::playlists;
+use super::{Studio, frame, hud, interact, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
