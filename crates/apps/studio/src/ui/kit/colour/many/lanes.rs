@@ -1,0 +1,321 @@
+//! Dark to light: a gradient for each group of pictures, and one for the
+//! colours, so that leaves can turn while the rock behind them stays. A row
+//! has what the ticked ones are from dark to light beside what they are to
+//! be, and the row last used has how much of them is that dark under it.
+
+use dear_imgui_rs::{MouseButton, Ui};
+use key_curves::{Curve, Ease, Key as Stop, Keyed};
+
+use super::changes::{curve, ready, share};
+use super::shift::{BRIGHTEST, Ramp, Shift, Stuff, luminance};
+use super::{Item, Open};
+use crate::theme::{self, Paint};
+use crate::ui::kit::colour::gradient::{Along, Gradient};
+use crate::ui::kit::colour::value::display;
+use crate::ui::kit::colour::wheel::whole;
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, fill, line, mid, over, text, tight, touch};
+
+/// The lane of what is no picture.
+const COLOURS: &str = "Colours";
+/// How fine the lightness of a picture is counted.
+const HILLS: usize = 32;
+/// Less than this share of a picture is no part of its gradient.
+const FEW: f32 = 0.004;
+/// Stops made out of a picture, at the most.
+const MADE: usize = 5;
+/// A row, its name, and the hills under the rows.
+const ROW: f32 = 24.0;
+const NAME_W: f32 = 76.0;
+const HILLS_H: f32 = 52.0;
+/// Pieces a bar is painted in.
+const PIECES: usize = 16;
+
+/// A picture's colours by how light they are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Tones {
+    /// How much is that light, all of it 1.
+    hills: [f32; HILLS],
+    /// That much of the colour there.
+    sums: [[f32; 3]; HILLS],
+}
+
+impl Tones {
+    /// Of a picture's pixels.
+    pub(crate) fn of(pixels: impl Iterator<Item = [u8; 3]>) -> Self {
+        let (mut out, mut many) = (Self::default(), 0.0f32);
+        for p in pixels {
+            out.add(p.map(|v| f32::from(v) / 255.0), 1.0);
+            many += 1.0;
+        }
+        if many > 0.0 {
+            out.hills.iter_mut().for_each(|h| *h /= many);
+            out.sums.iter_mut().flatten().for_each(|s| *s /= many);
+        }
+        out
+    }
+
+    fn add(&mut self, c: [f32; 3], much: f32) {
+        let n = ((display(luminance(c)) * HILLS as f32) as usize).min(HILLS - 1);
+        self.hills[n] += much;
+        for (sum, v) in self.sums[n].iter_mut().zip(c) {
+            *sum += v * much;
+        }
+    }
+
+    fn join(&mut self, other: &Tones) {
+        self.hills.iter_mut().zip(other.hills).for_each(|(a, b)| *a += b);
+        self.sums.iter_mut().flatten().zip(other.sums.iter().flatten()).for_each(|(a, b)| *a += b);
+    }
+
+    /// Its own colours as a gradient; black to white with next to none.
+    fn gradient(&self) -> Keyed<[f32; 3]> {
+        let all: f32 = self.hills.iter().sum();
+        let there: Vec<usize> = (0..HILLS).filter(|n| self.hills[*n] > all * FEW).collect();
+        if there.len() < 2 {
+            return plain_ramp();
+        }
+        let mut picks: Vec<usize> = (0..MADE).map(|k| there[k * (there.len() - 1) / (MADE - 1)]).collect();
+        picks.dedup();
+        let stop = |n: usize| Stop::eased((n as f64 + 0.5) / HILLS as f64 * BRIGHTEST, self.sums[n].map(|s| s / self.hills[n]), Ease::Linear);
+        Curve::new(picks.into_iter().map(stop).collect()).map_or_else(|_| plain_ramp(), Keyed::Curve)
+    }
+}
+
+/// Black to white: laid all the way it is the brightness alone.
+pub(super) fn plain_ramp() -> Keyed<[f32; 3]> {
+    let keys = [(0.0, [0.0; 3]), (BRIGHTEST, [1.0; 3])].map(|(at, c)| Stop::eased(at, c, Ease::Linear));
+    Curve::new(keys.to_vec()).map_or(Keyed::Fixed([1.0; 3]), Keyed::Curve)
+}
+
+/// One group's gradient.
+#[derive(Clone, Debug)]
+pub(super) struct Lane {
+    pub name: String,
+    stuff: Stuff,
+    /// None until one is made: the bar has the group's own colours.
+    ramp: Option<Keyed<[f32; 3]>>,
+    far: f32,
+}
+
+impl Lane {
+    pub(super) fn clear(&mut self) {
+        (self.ramp, self.far) = (None, 0.0);
+    }
+
+    pub(super) fn laid(&self) -> Ramp {
+        self.ramp.as_ref().filter(|_| self.far > 0.0).map_or_else(Ramp::default, |k| Ramp::along(k, self.far))
+    }
+
+    fn wear(&mut self, ramp: &Ramp) {
+        (self.ramp, self.far) = (Some(curve(ramp)), ramp.how_far);
+    }
+}
+
+/// What is done to the ticked ones: the same to all, but for the gradient
+/// of each one's lane.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Wear {
+    pub shift: Shift,
+    ramps: Vec<(String, Ramp)>,
+}
+
+impl Wear {
+    /// What is done to `item`.
+    pub(super) fn of(&self, item: &Item) -> Shift {
+        let name = lane_of(item);
+        let ramp = self.ramps.iter().find(|(n, _)| n == name).map(|(_, ramp)| ramp.clone()).unwrap_or_default();
+        Shift { ramp, ..self.shift.clone() }
+    }
+}
+
+fn lane_of(item: &Item) -> &str {
+    if item.picture { &item.group } else { COLOURS }
+}
+
+/// `k` over `a`..`b`.
+fn bar(dl: &Paint, a: [f32; 2], b: [f32; 2], k: &Keyed<[f32; 3]>) {
+    let part = |n: usize| n as f32 / PIECES as f32;
+    let ink = |n: usize| whole(k.at(f64::from(part(n)) * BRIGHTEST));
+    let x = |n: usize| a[0] + (b[0] - a[0]) * part(n);
+    for n in 0..PIECES {
+        dl.add_rect_across([x(n), a[1]], [x(n + 1), b[1]], ink(n), ink(n + 1));
+    }
+    line(dl, a, b, t::FIELD_LINE);
+}
+
+impl Open {
+    /// Every group of the sheet has a lane.
+    pub(super) fn lanes_follow(&mut self) {
+        for item in &self.items {
+            let name = lane_of(item);
+            if !self.lanes.iter().any(|l| l.name == name) {
+                self.lanes.push(Lane { name: name.to_owned(), stuff: item.stuff, ramp: None, far: 0.0 });
+            }
+        }
+        // The new ones do nothing yet: that is not to be told.
+        self.last.0 = self.worn();
+    }
+
+    /// What is done to them, with ready-made gradients `trying` in place of
+    /// theirs.
+    pub(super) fn wear(&self, trying: Option<usize>) -> Wear {
+        let laid = |l: &Lane| trying.map_or_else(|| l.laid(), |n| ready(n, l.stuff, l.far));
+        Wear { shift: self.shift.clone(), ramps: self.lanes.iter().map(|l| (l.name.clone(), laid(l))).collect() }
+    }
+
+    /// Every lane gets its own of ready-made `n`.
+    pub(super) fn wear_ready(&mut self, n: usize) {
+        for lane in &mut self.lanes {
+            lane.wear(&ready(n, lane.stuff, lane.far));
+        }
+    }
+
+    /// The bars set to what a picture was recoloured with.
+    pub(super) fn take_up(&mut self, mut kept: Shift) {
+        let ramp = std::mem::take(&mut kept.ramp);
+        for lane in &mut self.lanes {
+            if ramp.stops.is_empty() { lane.clear() } else { lane.wear(&ramp) }
+        }
+        self.shift = kept;
+    }
+
+    /// The colours of the ticked ones in lane `n`; none with none ticked.
+    fn lane_tones(&self, n: usize) -> Option<Tones> {
+        let name = &self.lanes[n].name;
+        let mut out = None;
+        for (item, _) in self.items.iter().zip(&self.on).filter(|(i, on)| **on && i.off.is_none() && lane_of(i) == name) {
+            let tones = out.get_or_insert_with(Tones::default);
+            match &item.tones {
+                Some(own) => tones.join(own),
+                None => tones.add(item.colour.shown, 1.0),
+            }
+        }
+        out
+    }
+
+    /// The rows, and the hills under the one last used.
+    pub(super) fn gradients(&mut self, ui: &Ui) {
+        let [x, y] = ui.cursor_screen_pos();
+        let left = x + space::EDGE;
+        let wide = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+        let rows: Vec<(usize, Tones)> = (0..self.lanes.len()).filter_map(|n| Some((n, self.lane_tones(n)?))).collect();
+        let Some(first) = rows.first().map(|(n, _)| *n) else {
+            text(ui, &theme::paint(), left, y, ROW, wide, t::DIM, "Tick something to lay a gradient over it");
+            end_at(ui, [x, y + ROW]);
+            return;
+        };
+        if !rows.iter().any(|(n, _)| *n == self.lane) {
+            self.lane = first;
+        }
+        const ARROW: f32 = size::ICON + 2.0 * space::ICON;
+        let long = ((wide - NAME_W - ARROW) * 0.5).floor().max(1.0);
+        for (i, (n, tones)) in rows.iter().enumerate() {
+            let y = y + i as f32 * ROW;
+            self.lane_row(ui, *n, tones, [left, y], long);
+            if ui.is_mouse_clicked(MouseButton::Left) && over(ui, [left, y], [left + wide, y + ROW]) && theme::posed().is_none() {
+                self.lane = *n;
+            }
+        }
+        let y = y + rows.len() as f32 * ROW + space::ICON;
+        if let Some((_, tones)) = rows.iter().find(|(n, _)| *n == self.lane) {
+            self.hills(ui, tones, [left, y], wide);
+        }
+        end_at(ui, [x, y + HILLS_H + space::ICON]);
+        let lane = &mut self.lanes[self.lane];
+        let mut far = lane.far;
+        let name = format!("How far, {}", lane.name);
+        share(ui, "colour-many-ramp-far", Tip::new("How far", "From not at all to these colours alone").note(&name), &mut far, 0.0, None);
+        if far > 0.0 && lane.ramp.is_none() {
+            lane.ramp = rows.iter().find(|(n, _)| *n == self.lane).map(|(_, tones)| tones.gradient());
+        }
+        lane.far = far;
+    }
+
+    /// What lane `n` is, and beside it what it is to be.
+    fn lane_row(&mut self, ui: &Ui, n: usize, tones: &Tones, [x, y]: [f32; 2], long: f32) {
+        let on = self.lane == n;
+        let lane = &mut self.lanes[n];
+        let own = tones.gradient();
+        let dl = theme::paint();
+        let bars = x + NAME_W;
+        let does = "What the ticked ones are, from the darkest to the lightest. Press it for how much of them is that dark";
+        let was = tight(ui, || touch(ui, &format!("##colour-many-lane-{n}"), [NAME_W + long, ROW], &Tip::new(&lane.name, does)));
+        text(ui, &dl, x, y, ROW, NAME_W - space::ICON, if on { t::TEXT } else { was.ease(t::LABEL, t::TEXT, t::TEXT) }, &lane.name);
+        bar(&dl, [bars, y + 5.0], [bars + long, y + ROW - 5.0], &own);
+        was.ring(ui, &dl, false);
+        icon::draw(ui, Icon::Forward, [bars + long + space::ICON, mid(y, ROW, size::ICON)]);
+        ui.set_cursor_screen_pos([bars + long + size::ICON + 2.0 * space::ICON, mid(y, ROW, size::FIELD)]);
+        let along = Along { name: "Lightness", ends: [0.0, BRIGHTEST], unit: "%", step: 1.0, decimals: 0, clock: false };
+        let tip = Tip::new(&lane.name, "What the darkest, the lightest and those between become. Drag it on to another row to give that the same");
+        let id = format!("colour-many-gradient-{n}");
+        let mut ramp = lane.ramp.clone().unwrap_or(own);
+        if (Gradient { along, ..Gradient::new(&id, tip, long) }).show(ui, &mut ramp).changed {
+            lane.ramp = Some(ramp);
+            if lane.far == 0.0 {
+                // It began as what is there: all of it is what was changed.
+                lane.far = 1.0;
+            }
+        }
+        ui.set_cursor_screen_pos([x, y + ROW]);
+    }
+
+    /// How much of the ticked ones is how light, each place in the colour
+    /// it becomes.
+    fn hills(&self, ui: &Ui, tones: &Tones, [x, y]: [f32; 2], wide: f32) {
+        let lane = &self.lanes[self.lane];
+        let own = tones.gradient();
+        let ramp = lane.ramp.as_ref().unwrap_or(&own);
+        let dl = theme::paint();
+        let (a, b) = ([x, y], [x + wide, y + HILLS_H]);
+        ui.set_cursor_screen_pos(a);
+        let tip = Tip::new(&lane.name, "How much of the ticked ones is how light: dark at the left, light at the right");
+        let on = tight(ui, || touch(ui, "##colour-many-hills", [wide, HILLS_H], &tip));
+        fill(&dl, a, b, t::WELL);
+        let most = tones.hills.iter().copied().fold(0.0, f32::max).max(1e-6);
+        let each = wide / HILLS as f32;
+        for (n, hill) in tones.hills.iter().enumerate().filter(|(_, h)| **h > 0.0) {
+            let left = x + n as f32 * each;
+            let tall = ((HILLS_H - 6.0) * hill / most).max(1.0);
+            let ink = whole(ramp.at((n as f64 + 0.5) / HILLS as f64 * BRIGHTEST));
+            // The darkest would not be seen on the pane.
+            fill(&dl, [left, b[1] - tall - 1.0], [left + each - 1.0, b[1]], t::DIM);
+            fill(&dl, [left, b[1] - tall], [left + each - 1.0, b[1]], ink);
+        }
+        line(&dl, a, b, t::FIELD_LINE);
+        on.ring(ui, &dl, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_s_gradient_goes_through_its_own_colours() {
+        let (dark, light) = ([20u8, 30, 60], [230u8, 220, 180]);
+        let tones = Tones::of((0..400).map(|n| if n < 300 { dark } else { light }));
+        assert!((tones.hills.iter().sum::<f32>() - 1.0).abs() < 1e-3);
+        let Keyed::Curve(k) = tones.gradient() else { panic!() };
+        let ends = [k.keys()[0].value, k.keys()[k.keys().len() - 1].value];
+        for (end, want) in ends.into_iter().zip([dark, light]) {
+            assert!(end.into_iter().zip(want).all(|(a, b)| (a * 255.0 - f32::from(b)).abs() < 0.5), "{end:?}");
+        }
+        assert!(k.keys()[0].at < k.keys()[1].at);
+        let one = Tones::of(std::iter::repeat_n([90; 3], 9));
+        assert_eq!(one.gradient(), plain_ramp(), "one colour is no gradient");
+        assert_eq!(Tones::of(std::iter::empty()).gradient(), plain_ramp());
+    }
+
+    #[test]
+    fn a_lane_does_nothing_until_it_goes_somewhere() {
+        let mut lane = Lane { name: "Rock".into(), stuff: Stuff::Rock, ramp: Some(plain_ramp()), far: 0.0 };
+        assert_eq!(lane.laid(), Ramp::default());
+        lane.wear(&ready(0, lane.stuff, 0.0));
+        assert_eq!(lane.laid().stops, ready(0, Stuff::Rock, 0.0).stops);
+        lane.clear();
+        assert_eq!(lane.laid(), Ramp::default());
+    }
+}

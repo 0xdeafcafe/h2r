@@ -450,7 +450,7 @@ fn materials(app: &App, r: &Read, o: &Options, out: &mut Vec<Out>) -> Result<(Ve
             };
             let wanted = role != live::BitmapRole::Other && !found.iter().any(|(r, i): &(live::BitmapRole, Option<live::Image>)| i.is_some() && *r == role);
             let image = if wanted {
-                match crate::app::tag_browse::bitmap_picture(&mut map, &mut files, id, 0) {
+                match crate::app::flat_picture::bitmap_picture(&mut map, &mut files, id, 0) {
                     Ok(p) => Some(live::Image { width: p.width, height: p.height, rgba: p.rgba }),
                     Err(e) => {
                         out.push(Out::Note(format!("{name}: {bname}: {e}")));

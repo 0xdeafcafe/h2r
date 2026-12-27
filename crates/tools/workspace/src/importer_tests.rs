@@ -86,6 +86,15 @@ fn the_wav_importer_makes_a_sound_item_and_says_what_the_build_writes() {
         loud.sidecar,
         Some(("sounds/boing.sound.yaml".into(), "class: weapon_fire\n".into()))
     );
+    assert_eq!(loud.summary["mouth"], false);
+    // A line somebody says has the mouth heard in it too.
+    let said = WavImporter
+        .import(Path::new("hello.wav"), &wav, &options("sounds\\hello", Some("mission_dialog")))
+        .unwrap();
+    assert_eq!(said.summary["mouth"], true);
+    let doc = sound_edit::SoundDoc::from_yaml(&said.sidecar.unwrap().1).unwrap();
+    assert_eq!(doc.class.as_deref(), Some("mission_dialog"));
+    assert!(!doc.mouth.is_none());
 }
 
 #[test]

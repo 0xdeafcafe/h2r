@@ -8,30 +8,22 @@
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::{MouseButton, Ui};
-use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, Operation};
+use dear_imguizmo::{GuizmoExt, Mode, Operation};
 use scenario_edit::{BlockKind, geometry};
 
 use super::desk::Desk;
+use super::geometry_tool::{editing_mesh, objects};
 use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
-    GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, path_tool,
-    picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
+    GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
+    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, path_tool,
+    picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
-use crate::app::bsp_areas::{AreaAction, AreaMode};
-use crate::app::bsp_edit::BspAction;
-use crate::app::bsp_whole::{WholeAction, WholeShape};
 use crate::app::environment::SkyPick;
 use crate::app::interact::{Payload, Target};
-use crate::app::mesh_tool as app_mesh;
-use crate::app::modeling::ModelAction;
 use crate::app::sky_pick;
-
-/// The merge key of a component gizmo drag's steps
-/// (`ModelAction::Apply`'s `merge`): one drag is one undo step.
-const MESH_GIZMO_MERGE: u64 = 0x6d65_7368_6769_7a6d;
 
 /// What the tools keep between frames.
 #[derive(Default)]
@@ -61,6 +53,8 @@ pub(crate) struct ToolView {
     pub(crate) squad: encounters::SquadInput,
     /// The Creature tool's press ([`creatures`]).
     pub(crate) creature: creatures::CreatureInput,
+    /// The Sky tool's press ([`sky_tool`]).
+    pub(super) sky: sky_tool::SkyInput,
     /// What is not placed yet ([`ghost`]).
     pub(crate) ghost: ghost::Ghosts,
 }
@@ -78,7 +72,7 @@ impl ToolView {
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.whole.under_way()
+        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -110,16 +104,6 @@ impl ToolView {
         structures::world(desk, marks);
         physics_trail(desk.physics_lab, desk.session.map_name(), frame, marks);
     }
-}
-
-/// The pointer is for the placements, not the level's areas.
-pub(super) fn objects(desk: &Desk<'_>) -> bool {
-    desk.areas.mode == AreaMode::Objects
-}
-
-/// A mesh is in edit mode: the pointer is for its elements.
-pub(super) fn editing_mesh(desk: &Desk<'_>) -> bool {
-    mesh_tool::mesh_target(desk.modeling).is_some()
 }
 
 /// No tool has the selection's place: its label may name it.
@@ -202,12 +186,6 @@ pub(super) fn setup_pick(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, live: bool, 
     cinematics::setup_pick(ui, desk, over.camera, over.rect(), live, actions)
 }
 
-/// What edits the level's area under `ray`, where there is one.
-pub(super) fn area_at(stage: &mut dyn Stage, ray: &geometry::Ray) -> Option<StageAction> {
-    let target = stage.desk_mut().area_at(ray)?;
-    Some(StageAction::Area(AreaAction::Edit(target)))
-}
-
 /// A double-click on nothing of the level. On the clouds it is the one
 /// click that opens their editor.
 pub(super) fn focus_sky(stage: &mut dyn Stage, ray: &geometry::Ray) {
@@ -274,6 +252,8 @@ impl ViewportView {
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         pool_tool::overlay(ui, stage, camera, origin, size);
+        // The Fog tool's ring and arrow.
+        fog_tool::overlay(ui, stage, camera, origin, size);
         // The Light tool's dots, and how far the picked light reaches.
         light_tool::overlay(ui, &*stage, camera, origin, size);
         // Ground's and Paint's ring, and the last hill's arrow.
@@ -359,8 +339,17 @@ impl ViewportView {
         if pool_tool::input(ui, stage, pointer, Press { double, ..press }, free, size) {
             return true;
         }
+        // (viewport/fog_tool.rs)
+        if fog_tool::input(ui, stage, pointer, press, free, size) {
+            return true;
+        }
         // (viewport/light_tool.rs)
         if self.light_input(ui, stage, pointer, press, free, size) {
+            return true;
+        }
+        // (viewport/sky_tool.rs)
+        let open = free && self.tools.sky_hover.is_some();
+        if !self.tool_armed() && self.tools.sky_input(ui, stage, pointer, press, open, size) {
             return true;
         }
         // Ground and Paint draw on the level's height sheet
@@ -397,34 +386,6 @@ impl ViewportView {
         let took = place_tools::input(ui, &mut stage.desk_mut(), pointer, press, free, size);
         stage.brush_laid();
         took
-    }
-
-    /// The pointer on the level's geometry, not its placements: an open
-    /// mesh's elements in edit mode; on the viewport the BSP area under it,
-    /// in the geometry mode or the level editor's BSP tab
-    /// (viewport/bsp_area.rs).
-    pub(super) fn geometry_takes(
-        &mut self,
-        stage: &mut dyn Stage,
-        surface: GizmoSurface,
-        pointer: &Pointer,
-        press: Press,
-        actions: &mut Vec<StageAction>,
-    ) -> bool {
-        if self.tool_armed() {
-            return false;
-        }
-        if let Some(target) = mesh_tool::mesh_target(stage.desk().modeling) {
-            self.mesh_input(&stage.desk(), target, surface, pointer, press, actions);
-            return true;
-        }
-        if surface == GizmoSurface::Viewport
-            && (stage.desk().areas.mode == AreaMode::Geometry || bsp_area::bsp_tab(&stage.desk()))
-        {
-            self.area_input(&mut stage.desk_mut(), pointer, press, actions);
-            return true;
-        }
-        false
     }
 
     /// The handles of a tool that has the gizmo's place over the World: a
@@ -525,141 +486,6 @@ impl ViewportView {
         Some(r)
     }
 
-    /// The gizmo on the level's geometry being edited, in the placements'
-    /// place.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn geometry_gizmo(
-        &mut self,
-        ui: &Ui,
-        stage: &mut dyn Stage,
-        gizmo: &GizmoUi<'_>,
-        at: &GizmoAt,
-        view: &[f32; 16],
-        proj: &[f32; 16],
-        mode: Mode,
-        snap: &Snap,
-    ) -> Option<(bool, bool)> {
-        // Edit mode: the same gizmo, on the selected vertices' centre. A
-        // drag keeps its matrix on its surface, and each frame's change of
-        // it is one `MeshOp::Transform` of a merged step, sealed when no
-        // surface holds the drag.
-        if let Some(target) = mesh_tool::mesh_target(stage.desk().modeling) {
-            let centre = stage
-                .desk()
-                .modeling
-                .session
-                .mesh(target)
-                .and_then(|m| app_mesh::selection_centre(m));
-            let slot = at.surface.index();
-            let (mut over, mut using) = (false, false);
-            if let Some(centre) = centre {
-                let before = self.tools.mesh.gizmo[slot].unwrap_or_else(|| app_mesh::gizmo_model(centre));
-                let mut model = before;
-                let mut config = gizmo
-                    .manipulate_config(view, proj, &mut model)
-                    .operation(volume_gizmo_operation(self.op))
-                    .mode(mode);
-                if let Some(snap) = gizmo_snap(self.op, snap) {
-                    config = config.snap(snap);
-                }
-                let changed = config.build();
-                (over, using) = (gizmo.is_over(), gizmo.is_using());
-                self.decorate(ui, gizmo, at, &before, &model, volume_gizmo_operation(self.op), snap);
-                // Alt held as a drag starts in the Geometry tool: BSP
-                // surgery's copy. The mesh stays; the release places the
-                // copy where the gizmo was left (docs/apps/studio/bsp-surgery.md).
-                let starts = changed && !self.tools.mesh.dragging && self.tools.mesh.copy_drag.is_none();
-                if starts && ui.io().key_alt() && bsp_area::bsp_tab(&stage.desk()) {
-                    self.tools.mesh.copy_drag = Some((before, model));
-                } else if changed && let Some((_, to)) = self.tools.mesh.copy_drag.as_mut() {
-                    *to = model;
-                } else if changed && let Some(delta) = app_mesh::gizmo_delta(&before, &model) {
-                    stage.dispatch(StageAction::Model(ModelAction::Apply {
-                        target,
-                        ops: vec![app_mesh::transform_op(delta)],
-                        merge: Some(MESH_GIZMO_MERGE),
-                    }));
-                    self.tools.mesh.dragging = true;
-                }
-                self.tools.mesh.gizmo[slot] = using.then_some(model);
-            } else {
-                self.tools.mesh.gizmo[slot] = None;
-            }
-            self.holds.set(at.surface, using);
-            if !using {
-                self.drag[slot] = None;
-            }
-            if !self.holds.any() && self.tools.mesh.dragging {
-                self.tools.mesh.dragging = false;
-                stage.dispatch(StageAction::Model(ModelAction::Seal));
-            }
-            if !self.holds.any()
-                && let Some((from, to)) = self.tools.mesh.copy_drag.take()
-            {
-                let pivot = stage.desk().modeling.session.mesh(target).and_then(|m| m.snip_pivot().ok());
-                if let Some(matrix) = pivot.and_then(|c| mesh_tool::about_pivot(&from, &to, c)) {
-                    use crate::app::bsp_surgery::SurgeryAction;
-                    stage.dispatch(StageAction::Bsp(BspAction::Surgery(SurgeryAction::Snip {
-                        to: geometry_edit::SnipKind::Structure { copy: true },
-                        matrix,
-                        role: None,
-                        landmark: false,
-                    })));
-                }
-            }
-            return Some((over, using));
-        }
-        // The whole BSP: the gizmo on the whole selection's centre. Its
-        // drag is a live one (`WholeAction::Drag`): each frame sends the
-        // whole change since it began, the surround following by the
-        // proportional falloff, and the release keeps it.
-        // An operation being tried has the pointer, so there is none then.
-        if stage.desk().bsp.whole.is_some() && stage.desk().whole_trying().is_none() && at.surface == GizmoSurface::Viewport {
-            let (mut over, mut using) = (false, false);
-            let centre = match self.tools.whole.gizmo {
-                Some((_, now)) => Some([now[12], now[13], now[14]]),
-                None => stage.desk().whole_frame().1,
-            };
-            if let Some(centre) = centre {
-                let before = self.tools.whole.gizmo.map_or_else(|| app_mesh::gizmo_model(centre), |g| g.1);
-                let mut model = before;
-                let mut config = gizmo
-                    .manipulate_config(view, proj, &mut model)
-                    .operation(volume_gizmo_operation(self.op))
-                    .mode(mode);
-                if let Some(snap) = gizmo_snap(self.op, snap) {
-                    config = config.snap(snap);
-                }
-                let changed = config.build();
-                (over, using) = (gizmo.is_over(), gizmo.is_using());
-                self.decorate(ui, gizmo, at, &before, &model, volume_gizmo_operation(self.op), snap);
-                let start = self.tools.whole.gizmo.map_or(before, |g| g.0);
-                if using {
-                    self.tools.whole.gizmo = Some((start, model));
-                }
-                if changed && let Some(delta) = app_mesh::gizmo_delta(&start, &model) {
-                    let tools = &stage.desk().bsp.whole_tools;
-                    let shape = WholeShape::Transform {
-                        matrix: delta,
-                        pivot: None,
-                        radius: tools.drag_radius(),
-                        falloff: tools.falloff,
-                    };
-                    stage.dispatch(StageAction::Bsp(BspAction::Whole(WholeAction::Drag(shape))));
-                }
-            }
-            if !using && self.tools.whole.gizmo.take().is_some() {
-                stage.dispatch(StageAction::Bsp(BspAction::Whole(WholeAction::DragEnd { cancel: false })));
-            }
-            self.holds.set(at.surface, using);
-            if !using {
-                self.drag[at.surface.index()] = None;
-            }
-            return Some((over, using));
-        }
-        None
-    }
-
     /// The gizmo on the camera point picked in the Cinematics panel
     /// (docs/apps/studio/cinematics.md, slice 2): the shared camera-keys
     /// gizmo ([`camera_keys`]) moves or turns the point, a whole drag as one
@@ -684,75 +510,5 @@ impl ViewportView {
         let before = stage.desk().cinematics.level()?.points.get(index)?.clone();
         let key = cinematics::PointKey { index, before, op: self.op };
         Some(self.camera_key_gizmo(ui, stage, &key, self.op, origin, size, view, proj))
-    }
-    /// The gizmo on the spawn or firing position selected with the Squad
-    /// tool (docs/apps/studio/encounters.md): it moves either and turns a
-    /// spawn, a whole drag as one undo step.
-    fn encounter_gizmo(
-        &mut self,
-        ui: &Ui,
-        stage: &mut dyn Stage,
-        origin: [f32; 2],
-        size: [f32; 2],
-        view: &[f32; 16],
-        proj: &[f32; 16],
-    ) -> Option<(bool, bool)> {
-        use crate::app::EncounterAction;
-        use scenario_edit::encounters::{self as enc, Target, Val};
-        let target = stage.desk().encounter_in_hand()?;
-        let raw = stage.desk().session.encounters()?.now.raw(target)?;
-        let (position, yaw, turns) = match target {
-            Target::Start(..) => (enc::start_position(raw), enc::start_facing(raw)[0], true),
-            Target::Position(..) => (enc::position_at(raw), 0.0, false),
-            _ => return None,
-        };
-        let mut model = encounters::matrix(position, yaw);
-        let start = model;
-        let gizmo = ui.guizmo();
-        gizmo.set_drawlist_window();
-        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
-        gizmo.set_orthographic(false);
-        let slot = GizmoSurface::Viewport.index();
-        gizmo_look::begin(&gizmo, size, self.handle[slot]);
-        // A firing position has no facing: the gizmo moves it under Rotate too.
-        let kind = if self.op == GizmoOp::Rotate && turns { GizmoOp::Rotate } else { GizmoOp::Translate };
-        let op = match kind {
-            GizmoOp::Rotate => Operation::ROTATE_Z,
-            _ => Operation::TRANSLATE,
-        };
-        let mode = if self.local { Mode::Local } else { Mode::World };
-        let snap = self.snap_now(ui);
-        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
-        if let Some(snap) = gizmo_snap(kind, &snap) {
-            config = config.snap(snap);
-        }
-        let changed = config.build();
-        let r = (gizmo.is_over(), gizmo.is_using());
-        let at = GizmoAt {
-            surface: GizmoSurface::Viewport,
-            camera: *stage.desk().session.camera(),
-            origin,
-            size,
-            aspect: size[0] / size[1].max(1.0),
-        };
-        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
-        if !r.1 {
-            self.drag[slot] = None;
-        }
-        if changed {
-            let (at, facing) = encounters::moved(kind, position, yaw, &model);
-            let fields = if turns && facing != yaw {
-                vec![("facing".to_owned(), Val::Float(facing))]
-            } else {
-                vec![("position".to_owned(), Val::Vec3(at))]
-            };
-            stage.dispatch(StageAction::Encounter(EncounterAction::Gesture { target, fields }));
-            self.tools.squad.handles = true;
-        }
-        // Its own drag only: the pane and the pointer drag too.
-        if !r.1 && std::mem::take(&mut self.tools.squad.handles) {
-            stage.dispatch(StageAction::Encounter(EncounterAction::EndGesture));
-        }
-        Some(r)
     }
 }

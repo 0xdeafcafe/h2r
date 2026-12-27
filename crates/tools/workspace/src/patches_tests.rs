@@ -220,6 +220,27 @@ fn a_take_applies_where_the_tag_is_lacking_and_lowers_to_a_take_file() {
 }
 
 #[test]
+fn a_taken_vehicles_physics_are_in_its_file() {
+    let take = |tag: &str, drive: &str| {
+        let mut p = Patch::take("p-0001", tag, "halo1_bloodgulch", None, names(&["zanzibar"])).unwrap();
+        p.take.as_mut().unwrap().drive = Some(drive.into());
+        p
+    };
+    let jeep = take("vehi:halo1\\jeep", "vehi:v\\warthog");
+    jeep.check().unwrap();
+    let again = parse(&patches::text(std::slice::from_ref(&jeep)).unwrap()).unwrap();
+    assert_eq!(again[0].take, jeep.take);
+    assert!(take(BR, "vehi:v\\warthog").check().unwrap_err().contains("physics"), "a weapon has none");
+    assert!(take("vehi:halo1\\jeep", BR).check().unwrap_err().contains("physics"));
+
+    let read = |text: &str| crate::tagitem::taken(text.as_bytes());
+    let taken = read("take: 'halo1_bloodgulch'\ndrive: 'vehi:v\\warthog'\n").unwrap().unwrap();
+    assert_eq!(taken.drive.unwrap().path, "v\\warthog");
+    assert!(read("take: 'halo1_bloodgulch'\ndrive: 'weap:v\\gun'\n").unwrap().is_err());
+    assert!(read("like: 'vehi:v\\warthog'\n").is_none());
+}
+
+#[test]
 fn a_take_from_a_map_without_the_tag_as_main_content_is_skipped_with_why() {
     let from = |m: &str| Patch::take("p-0001", BR, m, None, names(&["zanzibar"])).unwrap();
     let why = |m: &str| match resolve(&from(m), &world(), &mut guard).unwrap().maps["zanzibar"].clone() {
@@ -591,4 +612,29 @@ fn save_files_block_lines_then_sets_and_takes_resets_out() {
     assert_eq!(filed.reset, resets);
     // The file reads back whole: one op per patch.
     assert_eq!(parse(&text(&list).unwrap()).unwrap().len(), 4);
+}
+
+/// A mesh file is a model item, and a patch after it may change any tag it is
+/// made of, on the maps that get it.
+#[test]
+fn a_mesh_brought_in_lowers_to_a_model_and_takes_the_patches_after_it() {
+    let new = Patch::bring("p-0001", r"hlmt:mine\crate", "models/crate.glb", names(&["lockout"])).unwrap();
+    let on = |id: &str, tag: &str| {
+        let mut p = patch(id, names(&["lockout", "midship"]));
+        p.tag = tag.to_owned();
+        p
+    };
+    let list = [new.clone(), on("p-0002", r"mode:mine\crate"), on("p-0003", r"shad:mine\crate\wood"), on("p-0004", r"shad:mine\crates\wood")];
+    let (lowered, receipt) = lower(&list, &world(), &mut guard).unwrap();
+    assert_eq!(receipt.maps["lockout"].applies, ["p-0001", "p-0002", "p-0003"]);
+    assert_eq!(receipt.maps["lockout"].lacks, ["p-0004"]);
+    assert_eq!(receipt.maps["midship"].applies, Vec::<String>::new());
+    let first = &lowered.items[0];
+    assert_eq!((first.kind, first.source.as_deref(), first.tag.as_deref()), (Kind::Model, Some("models/crate.glb"), Some(r"mine\crate")));
+    assert!(patches::is_lowered(&list, first));
+    // The file is the package's own: the lowering writes none for it.
+    assert!(!lowered.files.contains_key("models/crate.glb"));
+
+    assert!(Patch::bring("p-0001", r"mode:mine\crate", "models/crate.glb", Maps::default()).is_err());
+    assert!(Patch::bring("p-0001", r"hlmt:mine\crate", "models/crate.fbx", Maps::default()).is_err());
 }

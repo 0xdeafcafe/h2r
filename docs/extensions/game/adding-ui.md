@@ -53,7 +53,7 @@ dependencies and load order").
 | list the set in load order | the **Packages** root | `package.list` |
 | make a package | the **Packages** root | `package.new {id, name}` |
 | open the `ui` package | the **Packages** root, `ui` | `package.read {id: "ui"}` |
-| list our screens and retail screens | the UI Screens tree | `ui.screens` |
+| list our screens and retail screens | the UI screens page | `ui.screens` |
 
 ### 2. Change a retail screen
 

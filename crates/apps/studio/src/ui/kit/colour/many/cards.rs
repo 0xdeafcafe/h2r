@@ -1,0 +1,214 @@
+//! The pictures of the sheet as cards: each as it is to be, with a corner as
+//! it was, and under it its name, its size and how many other levels have
+//! the same one.
+
+use std::sync::Arc;
+
+use dear_imgui_rs::{TextureId, Ui};
+
+use super::{Faces, Open, Own, Told, tell};
+use crate::theme;
+use crate::ui::kit::button::tick;
+use crate::ui::kit::colour::swatches;
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, fill, line, mid, text, tight, touch};
+
+/// A card is this wide at the least, and its picture this many times as wide
+/// as it is tall.
+const LEAST: f32 = 98.0;
+const SHAPE: f32 = 1.6;
+const APART: f32 = 8.0;
+/// A line of its words.
+const WORDS: f32 = 16.0;
+/// How far the corner that stays as it was goes along the top and down the
+/// side, as shares of the card's picture.
+const CORNER: [f32; 2] = [0.72, 0.96];
+/// Levels a tooltip names.
+const NAMED: usize = 12;
+
+/// What a card shows.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Face {
+    /// As it is to be, but for the corner ([`in_corner`]).
+    pub card: Option<TextureId>,
+    /// All of it as it is to be.
+    pub now: Option<TextureId>,
+    /// The other levels that have the picture.
+    pub elsewhere: Arc<Vec<String>>,
+}
+
+/// The part of a picture with sides `size` that a card shows: its left, top,
+/// right and bottom, 0 to 1.
+fn shown([w, h]: [u32; 2]) -> [f32; 4] {
+    let shape = w.max(1) as f32 / h.max(1) as f32;
+    if shape > SHAPE {
+        let out = (1.0 - SHAPE / shape) * 0.5;
+        [out, 0.0, 1.0 - out, 1.0]
+    } else {
+        let out = (1.0 - shape / SHAPE) * 0.5;
+        [0.0, out, 1.0, 1.0 - out]
+    }
+}
+
+/// Whether `at`, 0 to 1 from the left and the top of a picture with sides
+/// `size`, is in the corner of its card that stays as it was.
+pub(crate) fn in_corner([u, v]: [f32; 2], size: [u32; 2]) -> bool {
+    let [left, top, right, bottom] = shown(size);
+    (u - left) / (right - left) / CORNER[0] + (v - top) / (bottom - top) / CORNER[1] < 1.0
+}
+
+/// `512`, or `512 by 256`.
+fn sides([w, h]: [u32; 2]) -> String {
+    match (w, h) {
+        (0, _) | (_, 0) => String::new(),
+        _ if w == h => w.to_string(),
+        _ => format!("{w} by {h}"),
+    }
+}
+
+fn named(levels: &[String]) -> String {
+    let some = levels.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
+    match levels.len().saturating_sub(NAMED) {
+        0 => some,
+        more => format!("{some} and {more} more"),
+    }
+}
+
+impl Open {
+    /// `here` as cards, as many to a row as there is room for.
+    pub(super) fn cards(&mut self, ui: &Ui, here: &[usize], faces: &mut Faces<'_>) {
+        let [x, y] = ui.cursor_screen_pos();
+        let room = (ui.content_region_avail()[0] - APART).max(1.0);
+        let across = ((room / (LEAST + APART)).floor() as usize).max(1);
+        let wide = (room / across as f32).floor();
+        let picture = ((wide - APART) / SHAPE).floor().max(1.0);
+        let tall = picture + 2.0 * WORDS + space::ICON + APART;
+        for (i, n) in here.iter().enumerate() {
+            let at = [x + APART + (i % across) as f32 * wide, y + APART + (i / across) as f32 * tall];
+            // Off the screen it takes its room and no more.
+            if ui.is_rect_visible_min_max(at, [at[0] + wide, at[1] + tall]) {
+                self.card(ui, *n, at, [(wide - APART).max(1.0), picture], faces);
+            }
+        }
+        end_at(ui, [x, y + APART + here.len().div_ceil(across) as f32 * tall]);
+    }
+
+    fn card(&mut self, ui: &Ui, n: usize, [x, y]: [f32; 2], [w, h]: [f32; 2], faces: &mut Faces<'_>) {
+        let item = self.items[n].clone();
+        let face = faces(&item.key);
+        let now = self.to_be(n, &self.last.0);
+        let picked = self.picked == Some(n);
+        let foot = y + h + 2.0 * WORDS + space::ICON;
+        let dl = theme::paint();
+        fill(&dl, [x, y], [x + w, foot], if picked { t::SELECTED } else { t::WINDOW });
+        let end = [x + w, y + h];
+        match face.card {
+            Some(card) => {
+                fill(&dl, [x, y], end, t::WELL);
+                let [left, top, right, bottom] = shown(item.size);
+                icon::part(ui, card, [x, y], end, [left, top], [right, bottom]);
+            }
+            None => fill(&dl, [x, y], end, now.ink()),
+        }
+        if self.moves(n, &self.last.0) {
+            dl.add_line([x + w * CORNER[0], y], [x, y + h * CORNER[1]], theme::ink(t::MARK)).build();
+        }
+        if item.off.is_some() {
+            fill(&dl, [x, y], end, theme::faded(t::WINDOW, 0.6));
+        }
+
+        // What stands on the card takes the pointer before the card does.
+        let at = [end[0] - size::CHECK - space::ICON, y + space::ICON];
+        fill(&dl, at, [at[0] + size::CHECK, at[1] + size::CHECK], t::POPUP);
+        ui.set_cursor_screen_pos([at[0], at[1] - ((size::BUTTON - size::CHECK) * 0.5).floor()]);
+        let tip = Tip::new(&item.name, "Whether it changes with the others");
+        tight(ui, || tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref()));
+        if self.own[n] != Own::With {
+            self.own_mark(ui, n, [end[0] - size::FIELD, end[1] - size::FIELD]);
+        }
+        let mut words_w = w - 2.0 * space::ICON;
+        let second = y + h + WORDS;
+        let quiet = if picked { t::ON_SELECTED_NOTE } else { t::DIM };
+        if !face.elsewhere.is_empty() {
+            let words = format!("+{}", face.elsewhere.len());
+            let wide = ui.calc_text_size(&words)[0].ceil() + size::ICON + space::ICON;
+            let left = x + w - space::ICON - wide;
+            ui.set_cursor_screen_pos([left, second]);
+            let names = named(&face.elsewhere);
+            let tip = Tip::new("In other levels too", &names).note("They keep the picture they have");
+            let on = tight(ui, || touch(ui, &format!("##colour-many-also-{n}"), [wide, WORDS], &tip));
+            icon::draw(ui, Icon::Level, [left, mid(second, WORDS, size::ICON)]);
+            text(ui, &dl, left + size::ICON + space::ICON, second, WORDS, wide, quiet, &words);
+            on.ring(ui, &dl, picked);
+            words_w -= wide + space::ICON;
+        }
+
+        ui.set_cursor_screen_pos([x, y]);
+        let does = item.off.as_deref().unwrap_or("Press to see where it is in the level. The corner is as it was");
+        let tip = Tip::new(&item.name, does).note(&item.note).picture(face.now);
+        let on = tight(ui, || touch(ui, &format!("##colour-many-card-{n}"), [w, foot - y], &tip));
+        let ink = match (picked, item.off.is_some()) {
+            (true, _) => t::ON_SELECTED,
+            (_, true) => t::DIM,
+            _ => t::TEXT,
+        };
+        text(ui, &dl, x + space::ICON, y + h, WORDS, w - 2.0 * space::ICON, ink, &item.name);
+        text(ui, &dl, x + space::ICON, second, WORDS, words_w, quiet, &sides(item.size));
+        line(&dl, [x, y], [x + w, foot], if picked { t::ACCENT } else { on.ease(t::LINE, t::TEXT, t::ACCENT) });
+        on.ring(ui, &dl, picked);
+        if on.clicked {
+            self.picked = Some(n);
+            tell(Told::Flash(item.key.clone()));
+        }
+        swatches::carry(ui, &on, now);
+        self.menu(ui, n, &item, now, &[&on]);
+    }
+
+    /// The gold mark of one that does not go with the others, at `at`.
+    pub(super) fn own_mark(&mut self, ui: &Ui, n: usize, at: [f32; 2]) {
+        ui.set_cursor_screen_pos(at);
+        let tip = Tip::new("On its own", "It does not go with the others. Press to have it go with them again");
+        let mark = tight(ui, || touch(ui, &format!("##colour-many-own-{n}"), [size::FIELD; 2], &tip));
+        let at = [mid(mark.min[0], size::FIELD, size::MARKER), mid(mark.min[1], size::FIELD, size::MARKER)];
+        let dl = theme::paint();
+        fill(&dl, at, [at[0] + size::MARKER, at[1] + size::MARKER], t::GOLD);
+        mark.ring(ui, &dl, false);
+        if mark.clicked {
+            self.own[n] = Own::With;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_card_shows_the_middle_of_a_picture_of_any_shape() {
+        assert_eq!(shown([160, 100]), [0.0, 0.0, 1.0, 1.0]);
+        let [left, top, right, bottom] = shown([512, 512]);
+        assert!(left == 0.0 && right == 1.0 && (bottom - top - 1.0 / SHAPE).abs() < 1e-6 && (top + bottom - 1.0).abs() < 1e-6);
+        let [left, top, right, _] = shown([1024, 256]);
+        assert!(top == 0.0 && (right - left - SHAPE / 4.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_corner_is_the_card_s_and_not_the_picture_s() {
+        for size in [[512, 512], [1024, 256], [160, 100]] {
+            let [left, top, right, bottom] = shown(size);
+            let at = |x: f32, y: f32| in_corner([left + (right - left) * x, top + (bottom - top) * y], size);
+            assert!(at(0.1, 0.1) && at(0.7, 0.01) && at(0.01, 0.9), "{size:?}");
+            assert!(!at(0.8, 0.1) && !at(0.5, 0.5), "{size:?}");
+        }
+    }
+
+    #[test]
+    fn a_size_and_the_other_levels_are_in_words() {
+        assert_eq!([sides([512, 512]), sides([512, 256]), sides([0, 0])], ["512", "512 by 256", ""]);
+        let levels: Vec<String> = (0..14).map(|n| format!("L{n}")).collect();
+        assert_eq!(named(&levels[..2]), "L0, L1");
+        assert!(named(&levels).ends_with("L11 and 2 more"));
+    }
+}

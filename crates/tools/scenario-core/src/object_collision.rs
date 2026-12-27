@@ -349,9 +349,7 @@ fn model_collision<R: Read + Seek>(
                 let own: Vec<StringId> = phmo.nodes.iter().map(|n| n.name).collect();
                 for body in &phmo.rigid_bodies {
                     let node = node_of(i32::from(body.node), &own, &names);
-                    let mut shapes = Vec::new();
-                    leaf_shapes(&phmo, body.shape, 0, &mut shapes);
-                    for (kind, index, lines) in shapes {
+                    for (kind, index, lines) in body_shapes(&phmo, body.shape) {
                         let lines: Vec<[Vec3; 2]> = lines
                             .into_iter()
                             .map(|l| l.map(|p| pose(node, p)))
@@ -382,7 +380,17 @@ fn model_collision<R: Read + Seek>(
     out
 }
 
-type Leaf = (ShapeKind, usize, Vec<[Vec3; 2]>);
+/// One drawable shape of a rigid body: what it is, its index in its own
+/// `phmo` block and its wire edges, in the body's space.
+pub type Leaf = (ShapeKind, usize, Vec<[Vec3; 2]>);
+
+/// The drawable shapes of the rigid body whose shape is `r`, through its
+/// lists and MOPPs.
+pub fn body_shapes(phmo: &PhysicsModel, r: ShapeRef) -> Vec<Leaf> {
+    let mut out = Vec::new();
+    leaf_shapes(phmo, r, 0, &mut out);
+    out
+}
 
 /// The drawable shapes under `r`, in the rigid body's space.
 fn leaf_shapes(phmo: &PhysicsModel, r: ShapeRef, depth: usize, out: &mut Vec<Leaf>) {

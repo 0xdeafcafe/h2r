@@ -66,6 +66,13 @@ impl Browse {
         }
     }
 
+    /// Whether `other` is this folder or one inside it.
+    pub fn holds(&self, other: &Browse) -> bool {
+        self.root == other.root
+            && (self.folder.is_empty()
+                || other.folder.strip_prefix(&self.folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')))
+    }
+
     /// [`Browse::path`] read back, `None` for an unknown root.
     pub fn parse(path: &str) -> Option<Browse> {
         let (root, folder) = path.split_once('/').unwrap_or((path, ""));
@@ -464,6 +471,17 @@ mod tests {
         assert_eq!(stripped, "ui/screens/a");
         assert_eq!(names(&one), [r"ui\screens\a\x"]);
         assert!(retail(&[]).0.is_empty());
+    }
+
+    #[test]
+    fn a_folder_holds_itself_and_what_is_inside_it() {
+        let at = |path| Browse::parse(path).unwrap();
+        assert!(at("ours").holds(&at("ours/forge")));
+        assert!(at("retail/a").holds(&at("retail/a")));
+        assert!(at("retail/a").holds(&at("retail/a/b")));
+        assert!(!at("retail/a").holds(&at("retail/ab")));
+        assert!(!at("retail/a/b").holds(&at("retail/a")));
+        assert!(!at("ours").holds(&at("retail")));
     }
 
     /// Everything under a folder, in sections titled by their path.

@@ -11,19 +11,29 @@ use std::path::Path;
 use std::sync::Arc;
 
 use level_packs::water_sheets::Mirror;
-use level_picture::dress::{Dome, Haze};
-use sky_edit::{Clock, Day, Now, Op, Sky};
+use level_picture::dress::Dome;
+use sky_edit::{Clock, Day, Now, Op, Sky, Veils};
+use skybox::Picture;
 use starter_map::sky as built;
 
 use super::level_docs::{self, Own};
 use super::{CycleKind, Dragged, EnvDoc, PATH_SNAP_DEGREES, Sent};
 use crate::app::App;
 use crate::app::environment_undo::Step;
+use crate::app::sky_scene::{self, Skies};
 
-/// Rows of the picture while a control is dragged.
-const ROWS_DRAGGED: usize = 256;
-/// Rows once it rests: a build's own. An unoptimised test draws few.
-pub(super) const ROWS_AT_REST: usize = if cfg!(test) { 64 } else { built::ROWS };
+/// Rows of the picture while a control is dragged. The page draws it in the
+/// frame that asks.
+const ROWS_DRAGGED: usize = if cfg!(feature = "native") { 256 } else { 64 };
+/// Rows once it rests: a build's own, but in the page, which builds none. An
+/// unoptimised test draws few.
+pub(super) const ROWS_AT_REST: usize = if cfg!(test) {
+    64
+} else if cfg!(feature = "native") {
+    built::ROWS
+} else {
+    512
+};
 /// Texels a side of a face of what water mirrors.
 const MIRROR: u32 = 32;
 /// The furthest a map's light may be from the one it was baked under and
@@ -33,7 +43,7 @@ const SAME_WAY: f32 = 0.5;
 const STRONGEST: f32 = 2.0;
 
 /// Why a level with none has nothing to change.
-const NONE: &str = "This level has no sky of its own yet: start one from a preset first";
+pub(crate) const NONE: &str = "This level has no sky of its own yet: start one from a preset first";
 
 /// What a map made here says of itself.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,7 +68,8 @@ impl Made {
 pub(super) struct Drawn {
     /// Over the level's own sky; only where a build can put it there.
     pub dome: Option<Dome>,
-    pub fog: Option<Haze>,
+    /// The air as a build gives it to a map made here.
+    pub air: Option<Veils>,
     /// What the map would be built under.
     pub key: Option<String>,
     /// The light level ground gets, linear.
@@ -67,27 +78,52 @@ pub(super) struct Drawn {
     pub notes: Vec<String>,
 }
 
-/// Draws `sky` as it stands when the map starts. `eye` is a map's that a build
-/// can put under it.
-pub(super) fn draw(sky: &Sky, loaded: &built::Loaded, eye: Option<[f32; 3]>, fine: bool) -> Result<Drawn, String> {
-    let now = sky.drawn(sky.day.hour(0.0), 0.0, loaded.pictures()).map_err(|e| e.to_string())?;
+/// Draws `sky` as it stands when the map starts. `eye` is a map's that was
+/// made here; a level of the disc has none, and its fog document has its air
+/// (`app::level_fog`). `skies` is what
+/// its pieces are cut from, while a disc is open.
+pub(super) fn draw(
+    sky: &Sky,
+    loaded: &built::Loaded,
+    eye: Option<[f32; 3]>,
+    skies: Option<&Skies>,
+    fine: bool,
+) -> Result<Drawn, String> {
+    let hour = sky.day.hour(0.0);
+    let now = sky.drawn(hour, 0.0, loaded.pictures()).map_err(|e| e.to_string())?;
     let light = now.light();
     let mirror = Mirror::new(MIRROR, &faces(MIRROR, |to| now.colour_without_sun(to)), light.casts().map(|l| l.way))?;
     let on_level = light.on([0.0, 0.0, 1.0]);
-    let Some(eye) = eye else {
-        return Ok(Drawn { dome: None, fog: None, key: None, on_level, mirror, notes: Vec::new() });
-    };
     let rows = if fine { ROWS_AT_REST } else { ROWS_DRAGGED };
-    let built::Dressed { dome, worn, notes } = built::dress(sky, loaded, eye, rows).map_err(|e| e.to_string())?;
-    let fog = dome.fog.map_or(Haze::CLEAR, |f| Haze {
-        colour: f.colour,
-        starts: f.starts,
-        full: f.full,
-        thickest: f.thickest,
-    });
-    let picture = Arc::unwrap_or_clone(dome.picture);
-    let dome = Dome { width: picture.width, height: picture.height, rgba: picture.pixels };
-    Ok(Drawn { dome: Some(dome), fog: Some(fog), key: fine.then_some(worn.key), on_level, mirror, notes })
+    let (picture, air, key, mut notes) = match eye {
+        Some(eye) => {
+            let built::Dressed { dome, worn, notes, .. } =
+                built::dress(sky, loaded, eye, rows).map_err(|e| e.to_string())?;
+            let picture = Arc::unwrap_or_clone(dome.picture);
+            let picture = Picture { width: picture.width, height: picture.height, rgba: picture.pixels };
+            (picture, Some(now.as_built(eye)), fine.then_some(worn.key), notes)
+        }
+        None => {
+            let round = now.panorama(rows, true).map_err(|e| e.to_string())?;
+            let picture =
+                Picture { width: round.width() as u32, height: round.height() as u32, rgba: round.to_rgba8() };
+            (picture, None, None, loaded.missing.clone())
+        }
+    };
+    let picture = match skies {
+        _ if sky.pieces().next().is_none() => picture,
+        Some(skies) => {
+            let (picture, left_out) = skies.over(sky, &loaded.files, hour, &picture);
+            notes.extend(left_out);
+            picture
+        }
+        None => {
+            notes.push(format!("the pieces are not drawn: {}", sky_scene::NO_DISC));
+            picture
+        }
+    };
+    let dome = Dome { width: picture.width, height: picture.height, rgba: picture.rgba };
+    Ok(Drawn { dome: Some(dome), air, key, on_level, mirror, notes })
 }
 
 /// The six faces of a cube, +x -x +y -y +z -z, rows from the top, as the
@@ -126,9 +162,21 @@ impl Light {
             Some([from, minutes]) => (doc.kind, doc.start_hour, doc.period_minutes) = (CycleKind::Cycle, from, minutes),
             None => doc.sun = today.sun.map(|[yaw, pitch]| [yaw.rem_euclid(360.0), pitch]),
         }
+        let hour = sky.day.hour(0.0);
+        // A level of the disc has it in its sky tag, or keeps its own.
+        if own.tag_has_light() {
+            if sky.light.keeps_level {
+                (doc.kind, doc.sun, doc.strength) = (CycleKind::Static, None, 1.0);
+            } else if let Ok((lamp, _)) = built::lamp(sky, hour, own.loaded.pictures()) {
+                doc.strength = (lamp.power / own.tag_power).clamp(0.0, STRONGEST);
+                if doc.kind == CycleKind::Static {
+                    doc.sun = Some([lamp.azimuth.rem_euclid(360.0), lamp.up]);
+                }
+            }
+            return Light(doc);
+        }
         // A map that was built under this sky has its light already: only
         // what moved since is set over it.
-        let hour = sky.day.hour(0.0);
         if let Some(worn) = own.made.as_ref().and_then(|m| m.worn.as_ref())
             && let Ok((lamp, _)) = built::lamp(sky, hour, own.loaded.pictures())
         {
@@ -149,6 +197,12 @@ impl Light {
         let period_minutes = if kind == CycleKind::Cycle { period_minutes } else { doc.period_minutes };
         EnvDoc { kind, hour, sun, period_minutes, start_hour, strength, night, ..doc.clone() }
     }
+}
+
+/// `doc` as the game is to read it: the sky tag a level of the disc gets has
+/// the sun and how strong it is, so the file says neither again.
+pub(super) fn for_game(own: &Own, doc: EnvDoc) -> EnvDoc {
+    if own.sky.doc.is_some() && own.tag_has_light() { EnvDoc { sun: None, strength: 1.0, ..doc } } else { doc }
 }
 
 /// The environment's draft follows the sky. `by_hand`: an edit, which Dynamic
@@ -178,7 +232,7 @@ pub(super) fn keep_light(app: &mut App, map: &str) -> Result<(), String> {
     let env = &mut app.pairing.environment;
     let shown = env.own.sky.doc.is_none() && env.map.as_deref() == Some(map);
     let light = if shown { Light(env.draft.clone()) } else { Light::of(&env.own) };
-    let doc = light.over(&saved.clone().unwrap_or_default());
+    let doc = for_game(&env.own, light.over(&saved.clone().unwrap_or_default()));
     if saved.is_none() && doc == EnvDoc::default() {
         return Ok(());
     }
@@ -202,8 +256,10 @@ pub(super) fn opened(app: &mut App, sources: Option<&Path>) {
 
 /// The sky is `sky` from here on.
 fn put(app: &mut App, sky: Option<Sky>) -> Option<Sent> {
-    let had = app.pairing.environment.own.sky.doc.as_ref().map(Sky::wants);
-    let others = had != sky.as_ref().map(Sky::wants);
+    // With no piece in the sky its files are not read as a piece takes them.
+    let files = |sky: &Sky| (skybox::files::named(sky), sky.pieces().next().is_some());
+    let had = app.pairing.environment.own.sky.doc.as_ref().map(files);
+    let others = had != sky.as_ref().map(files);
     if let Some(sky) = sky.as_ref().filter(|_| others) {
         load_pictures(app, sky);
     }
@@ -214,8 +270,8 @@ fn put(app: &mut App, sky: Option<Sky>) -> Option<Sent> {
 }
 
 fn load_pictures(app: &mut App, sky: &Sky) {
-    // The folder is made to put a picture in, not to look for none.
-    let sources = (sky.wants() != sky_edit::Wants::default()).then(|| level_docs::folder(app).ok()).flatten();
+    // The folder is made to put a file in, not to look for none.
+    let sources = (!skybox::files::named(sky).is_empty()).then(|| level_docs::folder(app).ok()).flatten();
     let loaded = sources.map(|sources| built::load(&sources, sky)).unwrap_or_default();
     app.pairing.environment.own.loaded = Arc::new(loaded);
 }
@@ -271,6 +327,7 @@ fn control(sky: &Sky, op: &Op) -> Option<String> {
         Op::Sun { .. } => Some("sun".into()),
         Op::Backdrop { .. } => Some("backdrop".into()),
         Op::Turn { .. } => Some("turn".into()),
+        Op::Follows { .. } => Some("follows".into()),
         Op::Light { .. } => Some("light".into()),
         Op::Weather { .. } => Some("weather".into()),
         Op::Wind { .. } => Some("wind".into()),
@@ -280,7 +337,8 @@ fn control(sky: &Sky, op: &Op) -> Option<String> {
 
 fn note(app: &mut App, control: Option<String>) {
     let step = Step::LevelSky(Before::now(app, control));
-    app.pairing.environment.history.note(step, timeline::host_clock::Instant::now());
+    let at = app.session.step_serial();
+    app.pairing.environment.history.note_sky(step, timeline::host_clock::Instant::now(), at);
 }
 
 /// Does `op`, a step of Undo. Answers what the renderer was told.
@@ -290,6 +348,11 @@ fn edit(app: &mut App, op: &Op) -> Result<Option<Sent>, String> {
 
 /// Does all of `ops` or none, as one step of Undo.
 fn edit_all(app: &mut App, ops: &[Op]) -> Result<Option<Sent>, String> {
+    edit_as(app, ops, |sky| if let [op] = ops { control(sky, op) } else { None })
+}
+
+/// The same, as a step of what `of` names.
+fn edit_as(app: &mut App, ops: &[Op], of: impl FnOnce(&Sky) -> Option<String>) -> Result<Option<Sent>, String> {
     level_docs::follow(app)?;
     let sky = app.pairing.environment.own.sky.open()?.ok_or(NONE)?;
     let mut next = sky.clone();
@@ -299,9 +362,29 @@ fn edit_all(app: &mut App, ops: &[Op]) -> Result<Option<Sent>, String> {
     if next == *sky {
         return Ok(None);
     }
-    let control = if let [op] = ops { control(sky, op) } else { None };
+    let control = of(sky);
     note(app, control);
     Ok(put(app, Some(next)))
+}
+
+/// Does all of `ops` or none, and answers the sky before: the caller has it
+/// in a step of its own. `None` when nothing changed.
+pub(in crate::app) fn unlisted(app: &mut App, ops: &[Op]) -> Result<Option<Before>, String> {
+    if ops.is_empty() {
+        return Ok(None);
+    }
+    level_docs::follow(app)?;
+    let sky = app.pairing.environment.own.sky.open()?.ok_or(NONE)?;
+    let mut next = sky.clone();
+    for op in ops {
+        next.apply(op).map_err(|e| e.to_string())?;
+    }
+    if next == *sky {
+        return Ok(None);
+    }
+    let was = Before::now(app, None);
+    put(app, Some(next));
+    Ok(Some(was))
 }
 
 fn day(app: &App) -> Result<Day, String> {
@@ -391,8 +474,11 @@ pub(super) fn let_go(app: &mut App) -> Result<Option<Sent>, String> {
 /// How the level's own sky stands to the map as it was last built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Built {
-    /// The level is not one made here: no build can give it a sky.
+    /// The level has no sky tag to change, so the game keeps what it has.
     Never,
+    /// A level of the disc: its package has the sky, and the game puts it in
+    /// when it loads the level.
+    Given,
     /// The map in the package has it.
     Yes,
     /// The map in the package has another, or none: building it again gives it
@@ -429,6 +515,14 @@ impl App {
                 format!("There is no sky preset {name:?}: pick one of {}", names.join(", "))
             })?,
         };
+        self.level_sky_wear(sky)
+    }
+
+    /// Gives the level `sky` as its own, in place of the one it has. One step
+    /// of Undo.
+    pub fn level_sky_wear(&mut self, sky: Sky) -> Result<(), String> {
+        level_docs::follow(self)?;
+        self.pairing.environment.own.sky.open()?;
         note(self, None);
         put(self, Some(sky));
         Ok(())
@@ -458,6 +552,12 @@ impl App {
         edit_all(self, ops).map(drop)
     }
 
+    /// The same while something is dragged: all of the drag `number` is one
+    /// step.
+    pub(in crate::app) fn level_sky_drag(&mut self, ops: &[Op], number: u64) -> Result<(), String> {
+        edit_as(self, ops, |_| Some(format!("drag {number}"))).map(drop)
+    }
+
     /// The pictures the sky names and the package lacks, and why.
     pub fn level_sky_missing(&self) -> &[String] {
         &self.pairing.environment.own.loaded.missing
@@ -466,9 +566,17 @@ impl App {
     /// Puts the picture `from` (PNG or JPEG) in the package, for the sky to
     /// name: its backdrop, or the art on a moon, a planet or a ring. Answers
     /// the name.
+    #[cfg(feature = "native")]
     pub fn level_sky_add_picture(&mut self, from: &Path) -> Result<String, String> {
+        let bytes = std::fs::read(from).map_err(|e| format!("{}: {e}", from.display()))?;
+        self.level_sky_take_picture(from, &bytes)
+    }
+
+    /// [`Self::level_sky_add_picture`] of a file that was read: `from` names
+    /// it, `bytes` are what it holds.
+    pub fn level_sky_take_picture(&mut self, from: &Path, bytes: &[u8]) -> Result<String, String> {
         let said = |e: &dyn std::fmt::Display| format!("{}: {e}", from.display());
-        let picture = image::load_from_memory(&std::fs::read(from).map_err(|e| said(&e))?).map_err(|e| said(&e))?;
+        let picture = image::load_from_memory(bytes).map_err(|e| said(&e))?;
         let picture = picture.to_rgba8();
         let most = sky_edit::art::MAX_SIDE as u32;
         if picture.width() > most || picture.height() > most {
@@ -476,31 +584,19 @@ impl App {
         }
         let mut png = Vec::new();
         picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| said(&e))?;
-        let stem = from.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let sources = level_docs::folder(self)?;
-        for name in names(&stem) {
-            let at = built::picture_file(&sources, &name).map_err(|e| e.to_string())?;
-            match std::fs::read(&at) {
-                Ok(there) if there == png => return Ok(name),
-                Ok(_) => {}
-                Err(_) => {
-                    content::store::write_atomic(&at, &png).map_err(|e| format!("{}: {e}", at.display()))?;
-                    // A sky that named it before it was there has it now.
-                    if let Some(sky) = self.level_sky().cloned() {
-                        load_pictures(self, &sky);
-                        self.pairing.environment.own.sky.rev += 1;
-                    }
-                    return Ok(name);
-                }
-            }
-        }
-        Err(said(&"the package has too many pictures of that name"))
+        keep_file(self, from, "png", &png)
     }
 
     /// Whether the open map was built under the sky it has now.
     pub fn level_sky_built(&self) -> Built {
         let own = &self.pairing.environment.own;
-        let Some(made) = &own.made else { return Built::Never };
+        let Some(made) = &own.made else {
+            return match own.given {
+                _ if own.sky.waits() && !own.sky_tags().is_empty() => Built::Drawing,
+                true => Built::Given,
+                false => Built::Never,
+            };
+        };
         let worn = made.worn.as_ref().map(|w| w.key.as_str());
         if own.sky.doc.is_none() {
             return if worn.is_none() { Built::Yes } else { Built::No };
@@ -532,7 +628,33 @@ impl App {
     }
 }
 
-/// `stem` as a picture's name, then with a number after it.
+/// Puts `bytes`, made of the file `from`, among the sky's own files. Answers
+/// the name the sky calls it by: that of the same file when it is there.
+pub(crate) fn keep_file(app: &mut App, from: &Path, ending: &str, bytes: &[u8]) -> Result<String, String> {
+    let stem = from.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let sources = level_docs::folder(app)?;
+    for name in names(&stem) {
+        let at = if ending == "glb" { built::mesh_file(&sources, &name) } else { built::picture_file(&sources, &name) };
+        let at = at.map_err(|e| e.to_string())?;
+        match hostfs::read(&at) {
+            Ok(there) if there == bytes => return Ok(name),
+            Ok(_) => {}
+            Err(_) => {
+                content::store::write_atomic(&at, bytes).map_err(|e| format!("{}: {e}", at.display()))?;
+                // A sky that named it before it was there has it now, and so
+                // does the package's item for it.
+                if let Some(sky) = app.level_sky().cloned() {
+                    load_pictures(app, &sky);
+                    app.pairing.environment.own.sky.touch();
+                }
+                return Ok(name);
+            }
+        }
+    }
+    Err(format!("{}: the package has too many files of that name", from.display()))
+}
+
+/// `stem` as a file's name, then with a number after it.
 fn names(stem: &str) -> impl Iterator<Item = String> {
     let plain: String = stem
         .chars()

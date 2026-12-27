@@ -859,3 +859,64 @@ fn every_vehicle_type_of_every_game_ends_filled_claimed_or_named() {
     // Halo 1's five vehicles under two gameplays, Halo 2's and Halo 3's six.
     assert_eq!(seen, 5 * 2 + 6 * 2 + 6 * 2);
 }
+
+/// A converted vehicle at `halo1\<name>` and its models, and Halo 2's
+/// vehicles `v\warthog` and `v\cart`, as a tag tree has them.
+fn taken(name: &str) -> (TagKey, Vec<LooseTag>, Vec<LooseTag>) {
+    let path = format!("halo1\\{name}");
+    let key = k(b"vehi", &path);
+    let hlmt = k(b"hlmt", &path);
+    let mut own = vec![tag(b"vehi", &key, TagFormat::Halo1, |r| r.set("unit.obje.model", reference(&hlmt)).unwrap())];
+    own.extend(model(&path, 1.0));
+    let mut halo2 = Vec::new();
+    for path in [r"v\warthog", r"v\cart"] {
+        halo2.push(donor(&k(b"vehi", path), &k(b"hlmt", path)));
+        halo2.extend(model(path, DONOR_MASS));
+    }
+    (key, own, halo2)
+}
+
+/// `drive:` of a taken vehicle: it runs the named Halo 2 vehicle's drive at
+/// its own mass and points, with no sandbox, and the donor is not brought.
+#[test]
+fn a_taken_vehicle_runs_the_halo_2_vehicle_its_file_names() {
+    use crate::sandbox_source::refit::Refit;
+    let (jeep, own, halo2) = taken("jeep");
+    let warthog = k(b"vehi", r"v\warthog");
+    let keys: BTreeSet<TagKey> = own.iter().map(|t| t.key.clone()).collect();
+    let mut refit = Refit::new(Mem(own.clone()), Mem(halo2.clone()), &jeep, &warthog, readers()).unwrap();
+    assert_eq!(refit.keys().into_iter().collect::<BTreeSet<_>>(), keys);
+    assert!(refit.read(&warthog).unwrap().is_none(), "the donor stays Halo 2's");
+    let out = rec(&refit.read(&jeep).unwrap().unwrap());
+    assert_eq!(f32_at(&out, "engine_moment"), 1000.0 * OWN_MASS / DONOR_MASS);
+    assert_eq!(block(&out, "friction_points").len(), 4);
+    let phmo = rec(&refit.read(&k(b"phmo", r"halo1\jeep")).unwrap().unwrap());
+    assert_eq!(f32_at(&phmo, "mass"), OWN_MASS);
+
+    let why = |vehicle: &TagKey, on: &TagKey, tags: &[LooseTag]| {
+        Refit::new(Mem(tags.to_vec()), Mem(halo2.clone()), vehicle, on, readers()).err().expect("it is refused").to_string()
+    };
+    assert!(why(&jeep, &jeep, &own).contains("one of Halo 2's vehicles"));
+    assert!(why(&k(b"vehi", r"v\cart"), &warthog, &own).contains("as it is"));
+    let (ghost, floats, _) = taken("ghost");
+    assert!(why(&ghost, &warthog, &floats).contains("not vehicles of one type"));
+}
+
+/// The Halo 2 vehicle a converted one is offered: its role's, else its
+/// type's, else none with the reason.
+#[test]
+fn the_physics_a_taken_vehicle_is_offered_are_its_roles_then_its_types() {
+    use crate::sandbox_source::refit::donor_among;
+    let halo2 = "roles:\n  vehicle.warthog: { group: vehi, path: 'v\\warthog' }\n  vehicle.cart: { group: vehi, path: 'v\\cart' }\n\
+                 donors:\n  vehicle.type1: vehicle.warthog\n";
+    let halo1 = "roles:\n  vehicle.cart: { group: vehi, path: 'halo1\\jeep' }\n";
+    let set = [sandbox("halo2", "", "halo2", halo2), sandbox("halo1", r"halo1\", "halo1", halo1)];
+    let offered = |name: &str| {
+        let (key, mut tags, halo2) = taken(name);
+        tags.extend(halo2);
+        donor_among(Mem(tags), &set, &key, readers())
+    };
+    assert_eq!(offered("jeep").unwrap(), k(b"vehi", r"v\cart"));
+    assert_eq!(offered("buggy").unwrap(), k(b"vehi", r"v\warthog"), "it has no role");
+    assert!(offered("ghost").unwrap_err().to_string().contains("no vehicle of its type"));
+}

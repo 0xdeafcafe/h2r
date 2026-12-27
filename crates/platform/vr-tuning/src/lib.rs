@@ -20,6 +20,9 @@ use std::sync::RwLock;
 
 use serde::{Deserialize, Serialize};
 
+pub mod pacing;
+pub use pacing::Pacing;
+
 /// The first and only `vr-tuning` format.
 pub const FORMAT: u32 = 1;
 
@@ -48,6 +51,7 @@ pub struct VrTuning {
     pub middle_finger: MiddleFinger,
     pub menu: Menu,
     pub stream: Stream,
+    pub pacing: Pacing,
 }
 
 impl Default for VrTuning {
@@ -73,6 +77,7 @@ impl Default for VrTuning {
             middle_finger: MiddleFinger::default(),
             menu: Menu::default(),
             stream: Stream::default(),
+            pacing: Pacing::default(),
         }
     }
 }
@@ -92,6 +97,7 @@ impl VrTuning {
         if self.format != FORMAT {
             return Err(format!("format {} is not {FORMAT}", self.format));
         }
+        self.pacing.check()?;
         let a = &self.hand_aim;
         let s = &self.snap;
         let positive = [

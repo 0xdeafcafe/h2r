@@ -16,10 +16,13 @@ use geometry_edit::areas::{self, AreaGeom, BspGroup};
 use geometry_edit::{Target, TargetKind};
 use map::TagId;
 use scenario_edit::Session;
+#[cfg(feature = "native")]
 use scenario_edit::geometry::RawFiles;
 
 use super::App;
-use super::modeling::{ModelAction, structure_targets};
+use super::modeling::ModelAction;
+#[cfg(feature = "native")]
+use super::modeling::structure_targets;
 
 /// What the viewport's click does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,8 +80,10 @@ pub enum AreaAction {
     /// Switch the paired game's rendered BSP to this index of the
     /// scenario's structure BSP block, then frame the camera on it
     /// (`super::rendered_bsp`). Selection is left alone.
+    #[cfg(feature = "native")]
     Render(u16),
     /// Whether a held game follows the editor camera into another BSP.
+    #[cfg(feature = "native")]
     Follow(bool),
 }
 
@@ -98,6 +103,7 @@ pub struct BspAreas {
     pub selected: Option<Target>,
     /// The BSP the paired game renders, and the switch to another; kept
     /// across World revisions.
+    #[cfg(feature = "native")]
     pub rendered: super::rendered_bsp::RenderedBsp,
     /// The `World rev` the state below is for.
     rev: Option<u64>,
@@ -155,6 +161,7 @@ pub fn framing(min: [f32; 3], max: [f32; 3]) -> ([f32; 3], f32) {
 }
 
 /// Every cluster's triangles, read from the open map.
+#[cfg(feature = "native")]
 fn read_geoms(session: &Session) -> Vec<AreaGeom> {
     let Some(source) = session.source().cloned() else {
         return Vec::new();
@@ -173,14 +180,36 @@ impl BspAreas {
     pub(super) fn sync(&mut self, session: &Session) {
         let rev = Some(session.world_rev());
         if self.rev != rev {
+            #[cfg(feature = "native")]
             let rendered = std::mem::take(&mut self.rendered);
-            *self = BspAreas { rev, rendered, ..BspAreas::default() };
+            *self = BspAreas {
+                rev,
+                #[cfg(feature = "native")]
+                rendered,
+                ..BspAreas::default()
+            };
         }
+    }
+
+    /// Whether the areas of the open map are read.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn have(&self, session: &Session) -> bool {
+        self.rev == Some(session.world_rev()) && self.geoms.is_some()
+    }
+
+    /// What a page read of the open map (`super::side_reads`). Until then
+    /// the map has no area.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn keep(&mut self, session: &Session, groups: Vec<BspGroup>, geoms: Vec<AreaGeom>) {
+        self.sync(session);
+        self.groups = Some(Arc::new(groups));
+        self.geoms = Some(Arc::new(geoms));
     }
 
     /// The open map's BSPs with their clusters and instanced definitions.
     pub fn groups(&mut self, session: &Session) -> Arc<Vec<BspGroup>> {
         self.sync(session);
+        #[cfg(feature = "native")]
         if self.groups.is_none() {
             let list = structure_targets(session).unwrap_or_default();
             self.groups = Some(Arc::new(areas::groups(&list)));
@@ -191,6 +220,7 @@ impl BspAreas {
     /// Every cluster's triangles, read the first time a hover needs them.
     pub fn geoms(&mut self, session: &Session) -> Arc<Vec<AreaGeom>> {
         self.sync(session);
+        #[cfg(feature = "native")]
         if self.geoms.is_none() {
             self.geoms = Some(Arc::new(read_geoms(session)));
         }
@@ -231,7 +261,9 @@ impl App {
     pub(super) fn run_area(&mut self, a: AreaAction) {
         self.areas.sync(&self.session);
         match a {
+            #[cfg(feature = "native")]
             AreaAction::Render(index) => self.render_bsp(index, super::rendered_bsp::Why::Picked),
+            #[cfg(feature = "native")]
             AreaAction::Follow(on) => self.areas.rendered.follow = on,
             AreaAction::Mode(mode) => {
                 self.areas.mode = mode;
@@ -259,6 +291,10 @@ impl App {
                 }
             }
             AreaAction::Select(Some(t)) | AreaAction::Edit(t) => {
+                #[cfg(not(feature = "native"))]
+                if self.areas_wait(super::Action::Area(a.clone())) {
+                    return;
+                }
                 let groups = self.bsp_groups();
                 let row = groups.iter().flat_map(|group| group.clusters.iter().chain(&group.instances))
                     .find(|row| row.target == t);

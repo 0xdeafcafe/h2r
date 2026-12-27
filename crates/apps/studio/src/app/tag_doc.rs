@@ -58,8 +58,12 @@ use tags::repo::TagFormat;
 
 use super::live::{Change, Class};
 
+#[cfg(feature = "native")]
+mod brought;
 mod copies;
 pub mod strings;
+#[cfg(feature = "native")]
+pub(crate) use brought::{Brought, BroughtMap};
 
 #[cfg(test)]
 thread_local! {
@@ -284,9 +288,25 @@ pub enum TagAction {
         bytes: Vec<u8>,
         label: String,
     },
+    /// Write fields of one or of several tags as one undo step (see
+    /// [`TagDoc::write_many`]).
+    WriteMany(ManyWrites),
     /// End the current merge run.
     Seal,
 }
+
+/// Writes that belong together: the ticked colours of one drag.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ManyWrites {
+    /// The undo step's name.
+    pub label: String,
+    /// One change, over all its frames. Its later writes join its step.
+    pub run: u64,
+    pub writes: Vec<TagBytes>,
+}
+
+/// Bytes at an address in a tag's own region.
+pub type TagBytes = (TagId, u32, Vec<u8>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Region {
@@ -447,6 +467,10 @@ struct Loaded {
     left: BTreeMap<u32, (u32, u32)>,
     /// The tags a package adds: copies of the map's own ([`copies`]).
     copies: BTreeMap<TagId, copies::Copied>,
+    /// The models brought in as mesh files, and the map they are drawn from
+    /// ([`brought`]).
+    #[cfg(feature = "native")]
+    brought: Option<Arc<BroughtMap>>,
 }
 
 /// The elements of a grown list where they lie in `Loaded::ext`.
@@ -911,6 +935,8 @@ impl TagDoc {
             allocs: BTreeMap::new(),
             left: BTreeMap::new(),
             copies: BTreeMap::new(),
+            #[cfg(feature = "native")]
+            brought: None,
         });
         self.rev += 1;
         self.shape_rev += 1;
@@ -1334,6 +1360,82 @@ impl TagDoc {
             self.shared_ok.remove(&tag);
         }
         done
+    }
+
+    /// The writes that change something, checked before any is made, with
+    /// where each goes and what is there now.
+    fn checked(&mut self, writes: Vec<TagBytes>) -> Result<Vec<(TagId, (Region, u32), Vec<u8>, Vec<u8>)>, String> {
+        let mut out = Vec::new();
+        for (tag, address, bytes) in writes {
+            let len = u32::try_from(bytes.len()).map_err(|_| "too long")?;
+            let region = self.check(tag, address, len)?;
+            let before = self.read_in(region, address, len).expect("checked");
+            if before != bytes {
+                out.push((tag, (region, address), before, bytes));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Writes fields of one or of several tags, all or none, as one undo
+    /// step. More of the same run joins that step while it is the newest.
+    pub fn write_many(&mut self, many: ManyWrites) -> Result<(), String> {
+        let ManyWrites { label, run, writes } = many;
+        let writes = self.checked(writes)?;
+        if writes.is_empty() {
+            return Ok(());
+        }
+        if !self.is_newest_run(run) {
+            let serial = self.next_step();
+            self.undo.push(Step { label: label.clone(), merge: Some(run), tag: Some(writes[0].0), serial, ..Step::default() });
+        }
+        for (tag, at, before, after) in writes {
+            self.put(at, &after);
+            self.changed(Class::Field, Some(tag), vec![(at.1, after.len() as u32)], &label);
+            let step = self.undo.last_mut().expect("pushed");
+            if step.tag != Some(tag) {
+                step.tag = None;
+            }
+            match step.writes.iter_mut().find(|(a, b, _)| *a == at && b.len() == after.len()) {
+                Some((_, _, last)) => *last = after,
+                None => step.writes.push((at, before, after)),
+            }
+        }
+        self.forget_redo_against_last();
+        self.sealed = true;
+        Ok(())
+    }
+
+    /// Whether `run` made the newest step of the map. A field let go of
+    /// elsewhere does not end it.
+    fn is_newest_run(&self, run: u64) -> bool {
+        self.undo.last().is_some_and(|last| last.merge == Some(run) && last.serial == self.steps.load(Ordering::Relaxed))
+    }
+
+    /// Undoes the step of `run` and forgets it. Whether it was the newest:
+    /// one that is not is left.
+    pub fn take_back(&mut self, run: u64) -> bool {
+        let newest = self.is_newest_run(run);
+        if newest {
+            self.undo();
+            self.redo.pop();
+        }
+        newest
+    }
+
+    /// Writes with no undo step here: another history has them in a step of
+    /// its own (`app::environment_undo`). Answers what was there.
+    pub(crate) fn write_unlisted(&mut self, label: &str, writes: Vec<TagBytes>) -> Result<Vec<TagBytes>, String> {
+        let writes = self.checked(writes)?;
+        self.sealed = true;
+        Ok(writes
+            .into_iter()
+            .map(|(tag, at, before, after)| {
+                self.put(at, &after);
+                self.changed(Class::Field, Some(tag), vec![(at.1, after.len() as u32)], label);
+                (tag, at.1, before)
+            })
+            .collect())
     }
 
     /// Apply disjoint, fixed-size words as a single tag edit.
@@ -1962,8 +2064,11 @@ impl TagDoc {
         }
         self.changed_step(&step);
         if let Some(l) = self.loaded.as_mut() {
-            let keep = l.new_strings.len().saturating_sub(step.strings.len());
-            l.new_strings.truncate(keep);
+            // They stay when a package's tags took theirs after them: a
+            // string's value is its place.
+            if l.new_strings.ends_with(&step.strings) {
+                l.new_strings.truncate(l.new_strings.len() - step.strings.len());
+            }
             for (t, _) in step.made.iter().rev() {
                 l.drop_copy(t.id);
             }
@@ -1999,7 +2104,9 @@ impl TagDoc {
         }
         self.changed_step(&step);
         if let Some(l) = self.loaded.as_mut() {
-            l.new_strings.extend(step.strings.iter().cloned());
+            if !step.strings.iter().all(|s| l.new_strings.contains(s)) {
+                l.new_strings.extend(step.strings.iter().cloned());
+            }
         }
         if !step.strings.is_empty() || !step.made.is_empty() {
             self.rev += 1;

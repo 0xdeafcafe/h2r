@@ -24,7 +24,7 @@ use sound_edit::Wave;
 use sound_edit::lipsync::{self, Auto, AutoOptions, Key, Shape};
 
 use super::App;
-use super::audition::{Clip, SoundError};
+use super::audition::{SoundError, wave_of};
 use super::sound_mouth::MouthWrite;
 
 /// The keys a curve reads as by default: within 2% of full scale.
@@ -52,15 +52,6 @@ pub enum AutoSource {
     Line(u64),
 }
 
-/// The decoded clip as a wave.
-pub fn wave_of(clip: &Clip) -> Wave {
-    Wave {
-        channels: clip.channels,
-        rate: clip.rate,
-        pcm: clip.pcm.to_vec(),
-    }
-}
-
 /// Each tick's shape.
 pub fn shapes(curve: &[u8]) -> Vec<Shape> {
     curve.iter().map(|&b| lipsync::shape_of(f32::from(b) / 255.0)).collect()
@@ -75,7 +66,7 @@ pub(crate) fn read_wave(path: &Path) -> Result<Wave, SoundError> {
 impl App {
     /// The curve of permutation `permutation` of range `range` of sound
     /// `id` as keys within `tolerance` ([`TOLERANCE`] with none). Refused
-    /// for an unvoiced permutation.
+    /// for a permutation with none, and why it can have none if so.
     pub fn lipsync_read(
         &mut self,
         id: TagId,
@@ -87,9 +78,10 @@ impl App {
         if !(0.0..=1.0).contains(&tolerance) {
             return Err(SoundError::Refused("tolerance: 0 to 1".into()));
         }
-        let curve = self
-            .sound_mouth(id, range, permutation)?
-            .ok_or_else(|| SoundError::Refused("this permutation is unvoiced: it has no mouth curve".into()))?;
+        let Some(curve) = self.sound_mouth(id, range, permutation)? else {
+            self.sound_mouth_room(id, range, permutation)?;
+            return Err(SoundError::Refused("this take has no mouth yet: draw one, from the sound or from keys".into()));
+        };
         Ok(Lipsync {
             keys: lipsync::keys_from_curve(&curve, tolerance),
             shapes: shapes(&curve),
@@ -98,8 +90,8 @@ impl App {
         })
     }
 
-    /// Redraw the curve from `keys` (straight lines between them, the
-    /// stored length): one mouth redraw.
+    /// Redraw the curve from `keys` (straight lines between them, as long as
+    /// it is or as the sound is): one mouth redraw.
     pub fn lipsync_set(
         &mut self,
         id: TagId,
@@ -107,16 +99,13 @@ impl App {
         permutation: usize,
         keys: &[Key],
     ) -> Result<MouthWrite, SoundError> {
-        let ticks = self
-            .sound_mouth(id, range, permutation)?
-            .ok_or_else(|| SoundError::Refused("this permutation is unvoiced: it has no mouth curve".into()))?
-            .len();
+        let ticks = self.sound_mouth_ticks(id, range, permutation)?;
         let curve = lipsync::curve_from_keys(keys, ticks).map_err(SoundError::Refused)?;
         self.sound_mouth_write(id, range, permutation, &curve)
     }
 
-    /// Draw the curve from `source`'s audio at the stored length: one mouth
-    /// redraw, and what **Auto** made of each tick.
+    /// Draw the curve from `source`'s audio, as long as it is or as the
+    /// sound is: one mouth redraw, and what **Auto** made of each tick.
     pub fn lipsync_auto(
         &mut self,
         id: TagId,
@@ -125,10 +114,7 @@ impl App {
         source: &AutoSource,
         options: &AutoOptions,
     ) -> Result<(MouthWrite, Auto), SoundError> {
-        let ticks = self
-            .sound_mouth(id, range, permutation)?
-            .ok_or_else(|| SoundError::Refused("this permutation is unvoiced: it has no mouth curve to draw".into()))?
-            .len();
+        let ticks = self.sound_mouth_ticks(id, range, permutation)?;
         let wave = self.lipsync_wave(id, range, permutation, source)?;
         let auto = lipsync::auto(&wave, ticks, options).map_err(SoundError::Refused)?;
         let wrote = self.sound_mouth_write(id, range, permutation, &auto.curve)?;

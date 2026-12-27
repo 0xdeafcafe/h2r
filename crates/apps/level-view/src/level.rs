@@ -12,7 +12,7 @@
 //! ```
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use agent_proto::picture::PictureCamera;
@@ -43,6 +43,9 @@ use crate::wire::State;
 pub const NEAR: f32 = 0.05;
 pub const FAR: f32 = 4000.0;
 
+/// Mist drifts from here, whichever level is on show.
+static DRIFTS_SINCE: LazyLock<Instant> = LazyLock::new(Instant::now);
+
 /// The height sheet, which is the client's and no part of the read.
 type SharedGround = Arc<Mutex<Ground>>;
 
@@ -65,6 +68,9 @@ struct Loaded {
     laid: Vec<String>,
     /// The last frame wore a sky of the map's own ([`Wanted::dressing`]).
     own_sky: bool,
+    /// The last frame wore an air of the map's own in the place of the
+    /// level's fog ([`Wanted::air`]).
+    own_air: bool,
     /// The screen fog, which comes with the game's own worlds.
     fog: Option<Part<Fog>>,
     /// What the read could not bring.
@@ -180,10 +186,11 @@ impl Loaded {
         self.laid = laid;
     }
 
-    /// The screen fog, when `look` draws it: a debug view has none.
+    /// The screen fog, when `look` draws it and the map wears no air that
+    /// stands in for it: a debug view has none.
     fn fog_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Fog>>> {
         let fog = self.fog.as_ref()?.as_ref().ok()?;
-        (look.fog && look.view == Lighting::Game).then_some(fog)
+        (look.fog && !self.own_air && look.view == Lighting::Game).then_some(fog)
     }
 
     /// The layers of the frame's scene in `look`, over the level's `ground`,
@@ -326,6 +333,7 @@ impl Loaded {
             lock(plants).lay(&wanted.plants, &wanted.built);
         }
         self.own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
+        self.own_air = wanted.air.as_ref().is_some_and(|air| !air.air_is_drawn);
         // A map built with a ground of its own is drawn without it while
         // the sheet it was built from lies there.
         let laid = !lock(ground).is_empty();
@@ -351,6 +359,7 @@ impl Loaded {
             fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
             camera,
             dressing: wanted.dressing.clone(),
+            air: wanted.air.clone().map(|air| (air, DRIFTS_SINCE.elapsed().as_secs_f32())),
             scene,
         };
         let frame = picture.draw(ctx, level, &look, size).frame;

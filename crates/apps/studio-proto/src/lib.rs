@@ -222,9 +222,12 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
-    // The Changes page (docs/apps/studio/changes-page.md; api/change_rows.rs).
+    // The Changes page (docs/apps/studio/design/changes.md; api/change_rows.rs,
+    // api/change_page.rs).
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";
+    pub const CHANGE_PAGE: &str = "change.page";
+    pub const CHANGE_DISC: &str = "change.disc";
     // A package's journal: its changes, named, renamed and reverted
     // (api/changes.rs; docs/tools/workspace/package-journal.md).
     pub const CHANGE_LIST: &str = "change.list";
@@ -480,6 +483,16 @@ pub mod method {
     // Colour fields of a tag (api/colours.rs).
     pub const TAG_COLOURS: &str = "tag.colours";
 
+    // Sets of colours, and many colours changed together
+    // (api/colour_sets.rs; docs/apps/studio/design/colour.md).
+    pub const COLOUR_SETS: &str = "colour.sets";
+    pub const COLOUR_MAKE: &str = "colour.make";
+    pub const COLOUR_CHANGE: &str = "colour.change";
+    pub const COLOUR_READ_GAME: &str = "colour.read_game";
+    pub const COLOUR_FOUND: &str = "colour.found";
+    pub const COLOUR_SHIFT: &str = "colour.shift";
+    pub const COLOUR_PICTURES: &str = "colour.pictures";
+
     // The effects family's tabs (api/fx.rs; docs/apps/studio/rich-editors.md,
     // "Effects, particles, decals and sky").
     pub const FX_READ: &str = "fx.read";
@@ -549,14 +562,17 @@ pub mod method {
     pub const MIX_PLAY: &str = "mix.play";
     pub const MIX_STOP: &str = "mix.stop";
     pub const MIX_PICK: &str = "mix.pick";
+    pub const MIX_LOOK: &str = "mix.look";
     pub const MIX_CLIP: &str = "mix.clip";
     pub const MIX_RANGE: &str = "mix.range";
     pub const MIX_CHANGE: &str = "mix.change";
     pub const MIX_TRACK: &str = "mix.track";
     pub const MIX_EFFECT: &str = "mix.effect";
+    pub const MIX_LINE: &str = "mix.line";
     pub const MIX_MARK: &str = "mix.mark";
     pub const MIX_TARGET: &str = "mix.target";
     pub const MIX_MEASURE: &str = "mix.measure";
+    pub const MIX_RECORD: &str = "mix.record";
     // The music editor over looping sounds (api/lsnd.rs, app/music.rs).
     pub const LSND_READ: &str = "lsnd.read";
     pub const LSND_SET: &str = "lsnd.set";
@@ -886,6 +902,24 @@ pub mod method {
     pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
     pub const VR_EDITOR_PAUSE_MENU: &str = "vr.editor.pause_menu";
     pub const VR_EDITOR_PERF: &str = "vr.editor.perf";
+    // The VR page (docs/apps/studio/design/vr.md; api/vr_desk.rs).
+    pub const VR_STATUS: &str = "vr.status";
+    pub const VR_SHOW: &str = "vr.show";
+    pub const VR_WATCH: &str = "vr.watch";
+    pub const VR_FRAMES: &str = "vr.frames";
+    pub const VR_FRAME: &str = "vr.frame";
+    pub const VR_MEASURE: &str = "vr.measure";
+    pub const VR_KEEP: &str = "vr.keep";
+    pub const VR_RUNS: &str = "vr.runs";
+    pub const VR_RENAME: &str = "vr.rename";
+    pub const VR_DELETE: &str = "vr.delete";
+    pub const VR_COMPARE: &str = "vr.compare";
+    pub const VR_PACING: &str = "vr.pacing";
+    pub const VR_HOLD: &str = "vr.hold";
+    pub const VR_SETTING: &str = "vr.setting";
+    pub const VR_UNDO: &str = "vr.undo";
+    pub const VR_SAVE: &str = "vr.save";
+    pub const VR_DISCARD: &str = "vr.discard";
     pub const GAME_SETTINGS: &str = "game.settings";
     pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
@@ -946,6 +980,7 @@ pub mod method {
     pub const VIEW_CAMERA: &str = "view.camera";
     pub const VIEW_LAYERS: &str = "view.layers";
     pub const VIEW_LIGHTING: &str = "view.lighting";
+    pub const VIEW_OBJECT_LIGHT: &str = "view.object_light";
     pub const VIEW_PICK: &str = "view.pick";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     // The renderer alone against the game (docs/apps/studio/level-view.md).
@@ -980,6 +1015,18 @@ pub mod method {
     pub const PALETTES_FAVOURITE: &str = "palettes.favourite";
     pub const PALETTES_SAVED: &str = "palettes.saved";
     pub const PALETTES_READ: &str = "palettes.read";
+    // What Halo 1 and Halo 3 have to place (api/other_games.rs;
+    // docs/apps/studio/other-games.md).
+    pub const OTHER_GAMES_LIST: &str = "other_games.list";
+    pub const OTHER_GAMES_TAKE: &str = "other_games.take";
+    pub const OTHER_GAMES_PHYSICS: &str = "other_games.physics";
+    // What the game lists the open level by (api/level_picture.rs;
+    // docs/apps/studio/design/level-picture.md).
+    pub const LEVEL_PICTURE_GET: &str = "level.picture.get";
+    pub const LEVEL_PICTURE_FRAME: &str = "level.picture.frame";
+    pub const LEVEL_PICTURE_SET: &str = "level.picture.set";
+    pub const LEVEL_PICTURE_WORDS: &str = "level.picture.words";
+    pub const LEVEL_PICTURE_RENDER: &str = "level.picture.render";
     // The Water tool (api/water.rs; docs/apps/studio/water.md).
     pub const WATER_TOOL: &str = "water.tool";
     pub const WATER_LIST: &str = "water.list";
@@ -996,8 +1043,39 @@ pub mod method {
     pub const LEVEL_SKY_DROP: &str = "level_sky.drop";
     pub const LEVEL_SKY_PICTURE: &str = "level_sky.picture";
     pub const LEVEL_SKY_UNDO: &str = "level_sky.undo";
+    // Its pieces, and the game's own skies (api/skybox.rs;
+    // docs/apps/studio/design/skybox.md).
+    pub const SKYBOX_LIBRARY: &str = "skybox.library";
+    pub const SKYBOX_OPEN: &str = "skybox.open";
+    pub const SKYBOX_PIECES: &str = "skybox.pieces";
+    pub const SKYBOX_ADD: &str = "skybox.add";
+    pub const SKYBOX_SPLIT: &str = "skybox.split";
+    pub const SKYBOX_MESH: &str = "skybox.mesh";
+    pub const SKYBOX_RENDER: &str = "skybox.render";
+    pub const SKYBOX_PICK: &str = "skybox.pick";
+    pub const SKYBOX_CHECK: &str = "skybox.check";
+    // Its list, as the Sky tool has it (app/sky_list.rs).
+    pub const SKYBOX_LIST: &str = "skybox.list";
+    pub const SKYBOX_SELECT: &str = "skybox.select";
+    pub const SKYBOX_ARRANGE: &str = "skybox.arrange";
+    pub const SKYBOX_TURN: &str = "skybox.turn";
+    pub const SKYBOX_COPY: &str = "skybox.copy";
+    pub const SKYBOX_PASTE: &str = "skybox.paste";
+    // One layer by its numbers, and a sky taken whole or in part
+    // (app/sky_place.rs).
+    pub const SKYBOX_LAYER: &str = "skybox.layer";
+    pub const SKYBOX_PUT: &str = "skybox.put";
+    pub const SKYBOX_SIZE: &str = "skybox.size";
+    pub const SKYBOX_FACE: &str = "skybox.face";
+    pub const SKYBOX_TAKE: &str = "skybox.take";
+    pub const SKYBOX_MINE: &str = "skybox.mine";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
+    // The level's air and mist (api/fog.rs; docs/apps/studio/design/fog.md).
+    pub const FOG_STATE: &str = "fog.state";
+    pub const FOG_PRESET: &str = "fog.preset";
+    pub const FOG_AIR: &str = "fog.air";
+    pub const FOG_MIST: &str = "fog.mist";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";
@@ -1303,6 +1381,8 @@ pub mod method {
     pub const CINE_PICK: &str = "cine.pick";
     pub const CINE_MINE: &str = "cine.mine";
     pub const CINE_SHOT_HERE: &str = "cine.shot.here";
+    pub const CINE_MOUTH: &str = "cine.mouth";
+    pub const CINE_PEOPLE: &str = "cine.people";
     // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
     // editor's selection and pitch, and the paired game's preview
     // (docs/apps/studio/camera-tracks.md).
@@ -1329,7 +1409,10 @@ pub mod method {
     pub const FILMS_CLIPS_OPEN: &str = "films.clips.open";
     pub const FILMS_CLIPS_ADD: &str = "films.clips.add";
     pub const FILMS_CLIPS_RENAME: &str = "films.clips.rename";
+    pub const FILMS_CLIPS_TRIM: &str = "films.clips.trim";
     pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
+    // The Captures page (docs/apps/studio/design/captures.md).
+    pub const FILMS_PAGE: &str = "films.page";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";
@@ -1458,6 +1541,14 @@ pub mod method {
     pub const MODEL_DAMAGE_HIT: &str = "model.damage.hit";
     pub const MODEL_LOOK_OWN_HEALTH: &str = "model.look.own_health";
     pub const MODEL_LOOK_USERS: &str = "model.look.users";
+    pub const MODEL_WRAP_READ: &str = "model.wrap.read";
+    pub const MODEL_VIEW: &str = "model.view";
+    pub const MODEL_NEEDS: &str = "model.needs";
+    pub const MODEL_START: &str = "model.start";
+    pub const MODEL_FILE_READ: &str = "model.file.read";
+    pub const MODEL_FILE_TAKE: &str = "model.file.take";
+    pub const MODEL_BUMPS_READ: &str = "model.bumps.read";
+    pub const MODEL_BUMPS_MAKE: &str = "model.bumps.make";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";
@@ -1481,6 +1572,9 @@ pub mod method {
     pub const HUD_KIT_SET: &str = "hud.kit.set";
     pub const HUD_KIT_REVERT: &str = "hud.kit.revert";
     pub const HUD_KIT_NEW: &str = "hud.kit.new";
+    pub const HUD_KIT_COPY: &str = "hud.kit.copy";
+    pub const HUD_KIT_DELETE: &str = "hud.kit.delete";
+    pub const HUD_KIT_MOVE: &str = "hud.kit.move";
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";
     pub const MODEL_READ: &str = "model.read";

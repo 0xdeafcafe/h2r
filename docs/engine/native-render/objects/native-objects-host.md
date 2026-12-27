@@ -82,10 +82,11 @@ no layer-3 program is left out and named
 draws them ([the sorted layer](#the-sorted-layer)).
 
 The game samples the lightmap under each object to light it; that sample
-runs on guest memory. A host gives a level's light (`HostPlacement::light`,
-the level-light seam's `ObjectLight`), which lands where the light build
-leaves its fields, or none: the object then draws with the game's default
-lighting, the inputs' defaults, as an object with no lighting record does.
+runs on guest memory. A host gives a light (`HostPlacement::light`, a
+`HostLight`: the level-light seam's `ObjectLight` and how the shadow falls),
+which lands where the light build leaves its fields, or none: the object then
+draws with the game's default lighting, the inputs' defaults, as an object
+with no lighting record does.
 
 An object's change colours live in its lighting record too: colour slots 0
 to 3 at `+0x64`, their count at `+0x74`, packed as `0x0003dd10` packs the
@@ -110,6 +111,18 @@ answers from `bab40`. A host's record carries those values
 Then each name the definition's shaders read (`shader_function_names`)
 that `bab40` answers at the base level's emblem callout (`bc970`) takes
 the value a new profile's emblem gives, and name 0 takes 0.
+
+`HostObjects::load_to_dress` keeps each definition's render geometry after
+the load, and `HostObjects::dress` makes its parts again from it with the
+permutations the caller picks (Studio's Model screen, a look at a time).
+`HostObjects::undress` puts back the look it was read in. A host caches a
+definition's shadow by its placement's key, so what is dressed takes a new
+key.
+
+A definition of that load can also be a model (`hlmt`, in its first variant)
+or a render model (`mode`, each region in its first permutation) that no
+object need have. It has no object's exports or change colours, and shadows as
+a piece of scenery does (`ShadowTags::ALONE`).
 
 A name the definition exports itself (`obje +0x64`) has its value at rest
 where that is known, with an emblem or without one (`exports_at_rest`):
@@ -214,6 +227,44 @@ and the order within each slot. The World view supplies a level light
 from the BSP floor under each placement or the sky sun when available
 ([World lighting](../../../apps/studio/frame-world.md)).
 
+## The light over a floor
+
+`HostObjects::light_over` gives an object the light the game's build
+(`0x000d4080`) makes of the floor under it (`object_light.rs`):
+
+```text
+ scnr +0x338, else matg +0x180 --> gldf --> the last variable of the kind
+ page texel, base texel, lighting vector -----------+--> HostLight
+```
+
+The point sampled is the middle of the bounding sphere its tag gives
+(`obje +0x8`, from the root node; body `+0x30`): `HostObjects::light_point`.
+A floor with no lighting vector is lit from straight up.
+
+A `gldf` is a block of `0x90`-byte variables. A variable names the kinds of
+object it is for by bit `kind + 1`, and bit 0 is every kind.
+
+| Field | Offset | Retail, all but bipeds and creatures |
+|---|---|---|
+| kinds | `+0` | `0x1ffc` |
+| added to the texel | `+4` | 0 |
+| first light: least and most, degrees off upright, share by the vector's length `l` | `+0x8`, `+0x20`, `+0x24` | 0 to 1, 0, 0.57 to 0.62 |
+| second light: least and most | `+0x2c` | 0 to 1 |
+| the floor's own colour: least and most | `+0x44` | 0.25 to 0.75 |
+| second light: degrees turned, share by `l` | `+0x5c`, `+0x60` | 5, 0.55 to 0.50 |
+| around it: least and most, share by the texel's brightness | `+0x68`, `+0x80` | 0.06 to 1, 1.0 to 0.3 |
+| the shadow's strength by twice the texel's grey | `+0x88` | 0 to 0.6 |
+
+The light around the object is also scaled by `1.4 (0.4 - 0.1 l)`. Every
+retail map's globals name `globals\global_lighting_default`, so this is what
+retail's objects are lit by. Its least of 0.06 keeps an object in the shade
+from going black.
+
+A map that names none has the built-in rule (`0x000d41cf`), and a converted
+Halo 1 level Halo 1's (`light::halo1`). The arithmetic is the game's, not its
+registers' last bit. Not built: the five-ray average some objects ask for
+(`obje` flags) and the ray's length.
+
 ## Shadows
 
 The placed objects cast through the game's own shadow list and its sun
@@ -240,10 +291,18 @@ world's sun frame skins the scene's casters into the cascades under
 Dynamic (`GameWorldDraw::casters`). The objects receive the cascades
 through their own programs (`LitObjects::set_sun_live`).
 
+In the other lightings the frame graph draws the game's object shadows onto
+the ground the map offers (`sun_casters::set_world`). A host with a level
+gives its BSPs with `HostObjects::stand_on` (`ShadowGround`), and
+`offer_casters` offers them beside the models. A picture of one object gives
+`ShadowGround::flat`, a square at its foot. The offer is the process's one slot,
+so `offer_casters` sets the ground of its own frame each time, and takes away
+the last one's when it has none.
+
 | Input | Game | Host |
 |---|---|---|
 | roots | the pool's objects in the view's reach | the placements in the view's reach |
 | policy, type | the definition in memory, the object header | the same words of the tags |
 | detail | the camera's distance, scaled; the model's LOD distances | the camera's distance; the same LOD distances from the tags |
-| sample | the object's lighting copy, `+0x10 + 0xc` and `+0x1c` | the placement's level light; with none, the light build's own (down, strength 1) |
+| sample | the object's lighting copy, `+0x10 + 0xc` and `+0x1c` | the placement's light and its shadow (`HostLight::cast`); with none, the light build's own (down, strength 1) |
 | depth row, pixel scale | the view globals | the camera's forward row and its vertical pixels per projection unit |

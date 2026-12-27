@@ -23,7 +23,7 @@ use super::pane::{self, Splitter, Title};
 use super::row::{self, Column, Row};
 use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
-use super::tile::{Layer, Small, Tile};
+use super::tile::{Layer, Plate, Small, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
@@ -36,13 +36,14 @@ mod boards;
 mod bytes;
 pub(super) mod cells;
 mod choices;
+mod colours;
 mod start;
 mod steer;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 11] = [
+pub(crate) const PARTS: [&str; 12] = [
     "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",
-    "Start and splash", "Steer in 3D",
+    "Start and splash", "Colour", "Steer in 3D",
 ];
 
 /// A state a specimen is held in.
@@ -111,6 +112,7 @@ struct Sample {
     angle: f32,
     vector: [f32; 3],
     colour: [f32; 3],
+    colours: colours::Colours,
     slider: f32,
     flags: u32,
     string: String,
@@ -147,6 +149,7 @@ impl Default for Sample {
             angle: 90.0,
             vector: [0.0, -1.8, 0.9],
             colour: [0.0, 0.48, 0.8],
+            colours: colours::Colours::default(),
             slider: 0.6,
             flags: 0b10_0101,
             string: "driver".into(),
@@ -213,6 +216,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
             9 => start::draw(ui, fonts, &mut s.head),
+            10 => colours::draw(ui, &mut s.colours),
             _ => steer::draw(ui, &mut s.steer),
         }
     });
@@ -673,6 +677,10 @@ fn rows(ui: &Ui, s: &mut Sample) {
             let tip = Tip::new("Picture 3", "Works on this one").note("64 \u{d7} 64");
             Small { id: "small", tip, picture: None, size: [64, 64], on: state.on() }.show(ui, 44.0);
         });
+        row("Picture tile", &mut |state| {
+            let tip = Tip::new("account", "Shows it at the right. A double press opens it");
+            Plate { id: "plate", tip, picture: None, nothing: "Being drawn", mark: Some((Icon::Warning, "2")), selected: state.on() }.show(ui, 120.0);
+        });
         row("Card row", &mut |state| {
             let tip = Tip::new("Coagulation", "Opens the level");
             Card { id: "level", tip, note: "multiplayer", picture: None, icon: Icon::Level, selected: state.on(), off: state.off() }.row(ui, COLUMN - 8.0);
@@ -709,7 +717,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
     ui.dummy([1.0, space::EDGE]);
     tabs::scope_tabs(ui, "kit-scope", &[("All tags", None), ("coagulation", None), ("Changed 2", None)], 1, Some(1), 284.0);
     ui.dummy([1.0, space::EDGE]);
-    tabs::foot_tabs(ui, "kit-foot", &["Tag Explorer", "Level Explorer", "Package"], 0, 284.0);
+    tabs::foot_tabs(ui, "kit-foot", &["Library", "Level", "Package"], 0, 284.0);
     ui.dummy([1.0, space::EDGE]);
     tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
     heading(ui, "What a search found");
@@ -802,7 +810,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
         let w = if n == 0 { s.split } else { 520.0 - s.split };
         ui.set_cursor_screen_pos([left, py]);
         let (id, words) = if focused { ("kit-pane-a", "Level Explorer") } else { ("kit-pane-b", "Properties") };
-        Title { id, words, focused, pinned: true, closes: true, moves: true, fills: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
+        Title { id, words, focused, pin: pane::Pin::Hide, menu: true, closes: true, moves: true, fills: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
         pane::ground(ui, [w, 100.0], false);
         pane::dock_guide(ui, [left, py + size::PANE_TITLE], [left + w, py + size::PANE_TITLE + 100.0], "dock", |_| true);
     }

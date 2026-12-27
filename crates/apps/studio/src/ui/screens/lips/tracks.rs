@@ -193,7 +193,10 @@ impl Tracks {
             (_, n) => format!("{n} not heard"),
         };
         let keys = app.lips.keys_shown(s);
-        let count = if sheet.by == By::Sound { "as it came".to_owned() } else { plural(keys.len(), "key", "keys") };
+        let count = match sheet.by {
+            By::Sound | By::Missing => sheet.by.words().to_owned(),
+            _ => plural(keys.len(), "key", "keys"),
+        };
         let bar = |bar: Bar, name, does, from: f64, to: f64, colour| Clip {
             id: bar.id(),
             from: lips::secs(from),

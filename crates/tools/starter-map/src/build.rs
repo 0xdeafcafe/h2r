@@ -133,6 +133,8 @@ pub struct Built {
     /// The sky the template starts it under, for the package to keep. `None`
     /// when the sky is the package's already, or there is none.
     pub sky: Option<sky_edit::Sky>,
+    /// Its own mist, by the hour, for the package to keep.
+    pub fog: Option<content::fog_doc::LevelFog>,
     /// The ground it was built with, for the package to keep.
     pub land: Option<crate::ground::Recipe>,
 }
@@ -272,7 +274,9 @@ pub fn build_with(
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
     let started = timeline::host_clock::Instant::now();
-    let (template, sky) = &template.prepared(req.kind, disc)?;
+    let (mut template, sky) = template.prepared(req.kind, disc)?;
+    template.cut_sky(req.kind, &req.name, disc)?;
+    let (template, sky) = (&template, &sky);
     let common = template.common(req.kind);
     let base_bytes = disc(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
@@ -351,6 +355,13 @@ fn shared_from(
     Ok(shared)
 }
 
+/// What of a template's own mist its map is built with: the same mist at
+/// another hour is another map.
+fn fog_key(template: &Template) -> String {
+    let fog = template.fog.as_ref().map(|f| (f, crate::fog::hour_of(template)));
+    fog.map(|f| serde_json::to_string(&f).unwrap_or_default()).unwrap_or_default()
+}
+
 /// The build key (see [`Report::key`]).
 pub fn build_key(template: &Template, req: &Request, base: &Base) -> String {
     let mut text = Vec::new();
@@ -370,6 +381,7 @@ pub fn build_key(template: &Template, req: &Request, base: &Base) -> String {
     if let Some(sky) = &template.worn {
         text.extend_from_slice(sky.worn.key.as_bytes());
     }
+    text.extend_from_slice(fog_key(template).as_bytes());
     tags::repo::hex(&tags::repo::sha256(&text))
 }
 
@@ -617,6 +629,8 @@ pub fn build_over_with(
         (bytes, pieces, installed.report.tag_memory)
     };
 
+    let (bytes, fog_notes) = crate::fog::lay(bytes, template, &req.name, &scenario)?;
+
     // The pictures of its ground are the disc's, and its mesh may be.
     let of_the_disc = template.land.is_some() || mesh.is_some_and(|m| m.of_the_disc);
     let bytes = if of_the_disc { placed::marked(&bytes)? } else { bytes };
@@ -645,6 +659,7 @@ pub fn build_over_with(
             let mut notes = placed.notes;
             notes.extend(mesh_notes);
             notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| format!("sky: {n}"))));
+            notes.extend(fog_notes);
             notes
         },
         structure: structure.as_ref().and_then(|(_, r)| r.clone()),
@@ -664,6 +679,7 @@ pub fn build_over_with(
         mesh: settled,
         worn: template.worn.as_ref().map(|w| w.worn.clone()),
         sky: None,
+        fog: template.fog.clone(),
         land: template.land.as_ref().map(crate::ground::Land::recipe).transpose()?,
     })
 }
@@ -951,6 +967,9 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
     if let Some(sky) = &built.sky {
         crate::sky::write(&sources, sky).map_err(io)?;
     }
+    let fog = crate::fog::doc_of(&req.name, &built.report.scenario, built.fog.as_ref());
+    crate::fog::write(&sources, fog.as_ref())?;
+    crate::fog::keep_built(&sources, fog.as_ref())?;
     crate::ground::keep(&sources, built.land.as_ref()).map_err(io)?;
     crate::ground::keep_built(&sources, built.land.as_ref()).map_err(io)?;
     // Nor are the structures that stood in it ([`write_again`] keeps them).
@@ -1179,7 +1198,9 @@ fn rebuild(
     let (kind, template) = own_template(&package.dir, name, &report)?;
     let eye = template.eye(kind);
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
-    let (template, _) = template.with_sky(worn).prepared(kind, disc)?;
+    let (mut template, _) = template.with_sky(worn).prepared(kind, disc)?;
+    template.fog = crate::fog::read(&package.dir.join("sources").join(name))?;
+    template.cut_sky(kind, name, disc)?;
     let ground = template.ground_ready()?;
 
     let had = load_placed(&package.dir, name)?;
@@ -1203,6 +1224,7 @@ fn rebuild(
     text.extend_from_slice(&bytes);
     // The source the package keeps, made once: the key and the package share it.
     text.extend_from_slice(template.worn.as_ref().map_or("", |w| w.worn.key.as_str()).as_bytes());
+    text.extend_from_slice(fog_key(&template).as_bytes());
     let kept = match &own {
         Own::Mesh(mesh) => Some(mesh.source()?),
         Own::Brushes(_) | Own::Ground => None,
@@ -1302,7 +1324,8 @@ fn rebuild(
 
     let mesh_is = matches!(&own, Own::Mesh(mesh) if mesh.of_the_disc);
     let of_the_disc = !structures.is_empty() || template.land.is_some() || mesh_is;
-    let floor_bytes = if of_the_disc { placed::marked(&floor.bytes)? } else { floor.bytes };
+    let (floor_bytes, fog_notes) = crate::fog::lay(floor.bytes, &template, name, &base.scenario.path)?;
+    let floor_bytes = if of_the_disc { placed::marked(&floor_bytes)? } else { floor_bytes };
 
     // The package saved in place: the new map its first layer, and what the
     // structures bring its only edits.
@@ -1338,6 +1361,8 @@ fn rebuild(
     crate::sky::keep(&sources, template.worn.as_ref().map(|w| &w.worn)).map_err(io)?;
     let land = template.land.as_ref().map(crate::ground::Land::recipe).transpose()?;
     crate::ground::keep_built(&sources, land.as_ref()).map_err(io)?;
+    let fog = crate::fog::doc_of(name, &base.scenario.path, template.fog.as_ref());
+    crate::fog::keep_built(&sources, fog.as_ref())?;
     if let (Some(mesh), Some(kept)) = (change.mesh, &kept) {
         keep_mesh(&sources, mesh, kept, &io)?;
     }
@@ -1360,7 +1385,9 @@ fn rebuild(
         if change.mesh.is_some() {
             notes.push(RESTRUCTURED.into());
         }
-        notes.retain(|n| !n.as_str().is_some_and(|n| n.starts_with("sky: ") || n.starts_with("ground: ")));
+        let again = ["sky: ", "ground: ", crate::fog::SAID];
+        notes.retain(|n| !n.as_str().is_some_and(|n| again.iter().any(|a| n.starts_with(a))));
+        notes.extend(fog_notes.into_iter().map(serde_json::Value::from));
         notes.extend(ground.map(|g| serde_json::Value::from(g.note())));
         notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| serde_json::Value::from(format!("sky: {n}")))));
     }

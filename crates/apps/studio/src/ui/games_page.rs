@@ -1182,8 +1182,7 @@ fn typed(ui: &Ui) -> String {
 }
 
 fn sidebar_has_keys(app: &App) -> bool {
-    let library = &app.frame.library;
-    library.showing() && (library.inside || library.focus)
+    app.frame.library.inside || app.frame.library.focus
 }
 
 /// The keys of the page, on the rows and cards of the last frame.

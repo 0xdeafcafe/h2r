@@ -146,6 +146,9 @@ The rows and refusals are in
 - A placement's edits reach the game when the level loads again. The
   game makes a placed light once, at load, from the scenario, so a moved
   placement does not move its light in the running game.
+- In the browser a press puts down only a light the level has, and nothing
+  is baked, switched off or read from a game
+  ([viewport-desk.md](../studio-web/viewport-desk.md#the-shell)).
 - An emitter is read-only here. A structure glow comes from its shader.
 - Flicker is taken off here. A new light is made with one
   ([level-lights.md](level-lights.md#new-lights)). A tag's brightness

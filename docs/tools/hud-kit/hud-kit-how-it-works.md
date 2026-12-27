@@ -39,6 +39,9 @@ loads, so a package of HUDs alone leaves every map unchanged
 (`workspace::changes_map`). `workspace::huds` lists a set's HUDs.
 `hud-kit-core/src/expected.rs` keeps the Rust each HUD was built with and
 `data_tests.rs` holds the YAML to it element by element.
+`crates/tools/hud-kit/src/pieces.rs` sets an element's fields, puts elements in a
+file, takes them away and puts them in another order: it cuts the file at its elements, so each keeps its own
+lines and the comment over it, and the rest stays letter for letter.
 
 ```rust
 pub struct Hud { pub name: &'static str, pub elements: Vec<Element> }

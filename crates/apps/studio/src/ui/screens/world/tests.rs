@@ -8,6 +8,7 @@ use scenario_edit::layers::LayerId;
 use super::*;
 use crate::app::environment::SkyPick;
 use crate::app::game_setup::MapMode;
+use crate::app::level_fog::Whose;
 use crate::app::world_tool;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
@@ -301,7 +302,18 @@ fn a_tag_and_a_row_of_the_level_can_be_carried_onto_the_picture() {
     assert!(matches!(load(&tag), Some(Load::Tag(Payload::Tag(asset))) if asset == "tag:scen:objects\\rock"));
     assert!(matches!(load(&Cargo::Thing("place:weapons:2".into())), Some(Load::Copy(BlockKind::Weapons, 2))));
     assert!(matches!(load(&Cargo::Structure("tower".into())), Some(Load::Structure(key)) if key == "tower"));
-    assert!(load(&Cargo::Colour([0.0; 3])).is_none());
+    assert!(load(&Cargo::Colour(crate::ui::kit::colour::Colour::default())).is_none());
+}
+
+/// `hand::AWAY` stands in the browser's strip for tools that are native alone.
+#[test]
+fn the_browser_names_the_tools_it_lacks() {
+    let all = hand::all();
+    for away in hand::AWAY {
+        let own = all.iter().find(|h| h.tool() == away.tool()).expect("a tool of the strip");
+        assert!(own.icon() == away.icon(), "{}", away.name());
+        assert_eq!((own.name(), own.does()), (away.name(), away.does()));
+    }
 }
 
 #[test]
@@ -417,23 +429,22 @@ fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
 #[test]
 fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
     // High enough for the whole pane to be there without scrolling.
-    world_of([1440.0, 2600.0], "world-sky", |h, app| {
+    world_of([1440.0, 2800.0], "world-sky", |h, app| {
         press(h, app, "strip-world>##sky");
         for part in ["pane-world-sky>###sky-start-clear-day", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-at-dusk", "tools-world>##sky-run"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
-        assert!(h.scene.find("pane-world-sky>###sky-fog").is_err(), "a level with no sky of its own has no parts of one");
+        assert!(h.scene.find("pane-world-sky>###sky-layers").is_err(), "a level with no sky of its own has no parts of one");
         press(h, app, "pane-world-sky>###sky-start-golden-evening");
-        let fogs = |app: &App| app.level_sky().map(|s| s.fog.len());
-        assert_eq!(fogs(app), Some(1));
+        let hour = |app: &App| app.level_sky().map(|s| s.day.hour(0.0));
+        let evening = hour(app);
         press(h, app, "pane-world-sky>###sky-at-dawn");
-        assert_eq!(app.level_sky().map(|s| s.day.hour(0.0)), Some(6.5));
-        press(h, app, "pane-world-sky>###sky-fog-add");
-        assert_eq!(fogs(app), Some(2));
-        assert!(h.scene.find("pane-world-sky>###sky-fog-fog-1").is_ok(), "with two there is a list");
+        assert_eq!(hour(app), Some(6.5));
         app.dispatch(Action::Undo);
         frames(h, app, 2);
-        assert_eq!(fogs(app), Some(1), "Undo is the sky's while its tool is in hand");
+        assert_eq!(hour(app), evening, "Undo is the sky's while its tool is in hand");
+        app.dispatch(Action::Redo);
+        frames(h, app, 2);
         press(h, app, "pane-world-sky>###sky-drop");
         assert!(app.level_sky().is_none());
         app.dispatch(Action::Undo);
@@ -443,19 +454,19 @@ fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
 
 #[test]
 fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
-    world_of([1440.0, 2600.0], "world-day", |h, app| {
+    world_of([1440.0, 2800.0], "world-day", |h, app| {
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-start-clear-day");
         // The middle of the line is noon.
         press(h, app, "pane-world-sky>##sky-day-line");
         let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
         assert!((hour(app) - 12.0).abs() < 0.2, "{}", hour(app));
-        press(h, app, "pane-world-sky>###sky-fog-add");
-        press(h, app, "pane-world-sky>##sky-fog-1-thickest-key");
-        let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "fog-1.thickest").unwrap().keys.len();
+        press(h, app, "pane-world-sky>###sky-sun");
+        press(h, app, "pane-world-sky>##sky-sun-glow-key");
+        let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "sun.glow").unwrap().keys.len();
         assert_eq!(keys(app), 1);
         press(h, app, "pane-world-sky>###sky-at-night");
-        press(h, app, "pane-world-sky>##sky-fog-1-thickest-key");
+        press(h, app, "pane-world-sky>##sky-sun-glow-key");
         assert_eq!(keys(app), 2, "another hour, another key");
         press(h, app, "tools-world>##sky-run");
         assert!(matches!(app.level_sky().unwrap().day.clock, sky_edit::Clock::Runs { .. }));
@@ -465,8 +476,35 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
 }
 
 #[test]
+fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
+    world_of([1440.0, 2600.0], "world-fog", |h, app| {
+        app.edits_to_target();
+        // The Sky pane shows the way to it.
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-fog-open");
+        assert_eq!(app.world_tool(), WorldTool::Fog);
+        let came = app.level_air();
+        assert_eq!(came.whose, Whose::Level);
+        press(h, app, "pane-world-fog>###fog-start-graveyard");
+        assert_eq!(app.level_air().whose, Whose::Document);
+        let mist = app.level_mist().cloned().expect("a preset has both");
+        for part in ["##fog-curve", "##fog-colours", "###fog-sight", "###fog-near-full", "###fog-height", "###fog-deep", "###fog-lift"] {
+            assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "the game draws none");
+        app.dispatch(Action::Undo);
+        frames(h, app, 2);
+        assert_eq!((app.level_air(), app.level_mist()), (came, None), "one press is one step");
+        press(h, app, "pane-world-fog>###fog-lay");
+        assert!(app.level_mist().is_some_and(|m| *m != mist));
+        press(h, app, "pane-world-fog>###fog-lift");
+        assert!(app.level_mist().is_none());
+    });
+}
+
+#[test]
 fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
-    world_of([1440.0, 2600.0], "world-sky-layers", |h, app| {
+    world_of([1440.0, 2800.0], "world-sky-layers", |h, app| {
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-start-night-under-the-ring");
         let names = |app: &App| app.level_sky().unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
@@ -485,7 +523,7 @@ const SKY: &str = "pane-world-sky";
 
 #[test]
 fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
-    world_of([1440.0, 2600.0], "world-sky-made-with", |h, app| {
+    world_of([1440.0, 2800.0], "world-sky-made-with", |h, app| {
         press(h, app, "strip-world>##sky");
         let there = |h: &Headless, part: &str| h.scene.find(&format!("{SKY}>###{part}")).is_ok();
         for part in ["sky-sun", "sky-far", "sky-clouds", "sky-world", "sky-air", "sky-night", "sky-eye"] {
@@ -500,7 +538,7 @@ fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
 
 #[test]
 fn the_night_is_changed_put_back_and_reverted_from_the_pane() {
-    world_of([1440.0, 2600.0], "world-sky-night", |h, app| {
+    world_of([1440.0, 2800.0], "world-sky-night", |h, app| {
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-night");
         let night = |app: &App| app.pairing.environment.draft.night.clone();
@@ -518,7 +556,7 @@ fn the_night_is_changed_put_back_and_reverted_from_the_pane() {
 
 #[test]
 fn a_part_that_is_asked_for_opens_in_the_tool_that_has_it() {
-    world_of([1440.0, 2600.0], "world-part-asked", |h, app| {
+    world_of([1440.0, 2800.0], "world-part-asked", |h, app| {
         app.env_tab_show("world").unwrap();
         frames(h, app, 4);
         assert_eq!(app.world_tool(), WorldTool::Sky);
@@ -822,13 +860,48 @@ fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
     });
 }
 
+#[test]
+fn the_library_lists_another_game_and_says_what_is_missing() {
+    world("world-other-games", |h, app| {
+        let discs = app.data_root().join("discs");
+        std::fs::create_dir_all(&discs).unwrap();
+        let store = app.tags_root().join("halo1");
+        std::fs::create_dir_all(store.join("levels")).unwrap();
+        std::fs::write(store.join("index"), "weap\thalo1\\weapons\\pistol\\pistol\t00\tdisc\tbloodgulch\t61\t-\n").unwrap();
+        std::fs::write(
+            store.join("levels/bloodgulch.toml"),
+            "stem = \"bloodgulch\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo1\"\nscenario = 'scnr:halo1\\levels\\test\\bloodgulch\\bloodgulch'\n",
+        )
+        .unwrap();
+        app.set_content_for_shot(crate::app::content_sources::Found::for_test(discs, Default::default(), Vec::new()));
+        app.edits_to_target();
+        press(h, app, "strip-world>##place");
+        let pick = |h: &mut Headless, app: &mut App, n: usize| {
+            press(h, app, "pane-world-library>###library-game");
+            press(h, app, &format!("###library-game-{n}"));
+            app.other_games_wait_for_test();
+            frames(h, app, 3);
+        };
+        pick(h, app, 1);
+        press(h, app, "pane-world-library>###weapons");
+        press(h, app, "pane-world-library>###tag:weap:halo1\\weapons\\pistol\\pistol");
+        assert_eq!(app.world.piece.as_deref(), Some("tag:weap:halo1\\weapons\\pistol\\pistol"));
+        assert_eq!(app.world_tool(), WorldTool::Place);
+        pick(h, app, 2);
+        assert!(h.scene.find("pane-world-library>###other-again").is_ok(), "there is no Halo 3, and a way to look again");
+        assert!(h.scene.find("pane-world-library>###weapons").is_err());
+        pick(h, app, 0);
+        assert!(h.scene.find("pane-world-library>###new-entries").is_ok(), "Halo 2's own again");
+    });
+}
+
 const LAMP: &str = r"ligh:objects\test\kit";
 const LIGHT: &str = "pane-world-light";
 
 /// `test` with Light in hand over a level that has one light tag and no light.
 fn lit(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut h = Headless::new([1440.0, 2600.0], 1.0).unwrap();
+    let mut h = Headless::new([1440.0, 2800.0], 1.0).unwrap();
     let dir = Temp::new(name);
     let map = dir.map("example");
     std::fs::write(&map, scenario_edit::fixture::fixture_with_spare(*b"ligh")).unwrap();
@@ -901,5 +974,40 @@ fn the_playtest_pane_checks_the_level_and_leads_to_the_matches() {
         press(h, app, "pane-world-playtest>##playtest-spots");
         assert_eq!(app.training.view, crate::app::training::View::Superbounce);
         assert!(h.scene.find("win:screen-training").is_ok());
+    });
+}
+
+#[test]
+fn the_levels_picture_is_framed_in_the_world_and_escape_puts_the_frame_away() {
+    world("world-picture", |h, app| {
+        let form = app.session.form_defaults();
+        app.save_map_package(&form);
+        frames(h, app, 3);
+        press(h, app, "tools-world>###world-view");
+        press(h, app, "###menu-view-picture");
+        frames(h, app, 3);
+        assert!(app.map_picture.framing());
+        for part in ["##aside-leave", "###picture-use", "###picture-file", "###picture-back", "###picture-none", "###picture-game", "###picture-words"] {
+            assert!(h.scene.find(&format!("pane-world-picture>{part}")).is_ok(), "{part}");
+        }
+        // The frame first, then the tool.
+        app.dispatch(Action::StepOut);
+        frames(h, app, 3);
+        assert!(!app.map_picture.framing() && app.map_picture.open());
+        assert!(h.scene.find("pane-world-picture>###picture-frame").is_ok(), "the way to bring it back");
+        press(h, app, "pane-world-picture>###picture-frame");
+        assert!(app.map_picture.framing());
+        press(h, app, "pane-world-picture>##aside-leave");
+        assert!(h.scene.find("win:pane-world-picture").is_err() && !app.map_picture.framing());
+    });
+}
+
+#[test]
+fn a_level_with_nowhere_to_keep_a_picture_says_so() {
+    world("world-picture-none", |h, app| {
+        // The invented map is a file with no main menu beside it.
+        app.dispatch(Action::LevelPicture);
+        frames(h, app, 3);
+        assert!(h.scene.find("win:pane-world-picture").is_err() && !app.map_picture.open());
     });
 }

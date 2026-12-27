@@ -183,42 +183,56 @@ fn close(app: &mut App, p: &P) -> Reply {
     Ok(json!({"cursor": app.frame.chain.cursor, "links": app.frame.chain.links.len(), "bench": bench_json(app, ix.as_deref())}))
 }
 
-/// `library: {open?, width?, scope?}`: show or fold the sidebar, size it, set its scope.
-fn read_library(app: &App, v: &Value) -> Result<frame::LibraryState, RpcError> {
+/// What `library: {open?, width?, scope?}` asks: the Library opened or
+/// closed on the page in front, its width there, and what it lists.
+struct LibraryAsk {
+    scope: Option<frame::LibraryScope>,
+    width: Option<Option<f32>>,
+    open: Option<bool>,
+}
+
+impl LibraryAsk {
+    fn apply(self, app: &mut App) {
+        if let Some(scope) = self.scope {
+            app.set_library_scope(scope);
+        }
+        if let Some(width) = self.width {
+            app.set_library_width(width);
+        }
+        match self.open {
+            Some(true) => app.open_library(),
+            Some(false) => app.close_library(),
+            None => {}
+        }
+    }
+}
+
+fn read_library(app: &App, v: &Value) -> Result<LibraryAsk, RpcError> {
     let fields = v.as_object().ok_or_else(|| err(code::INVALID_PARAMS, "library: an object {open?, width?, scope?}"))?;
     if let Some(key) = fields.keys().find(|k| !matches!(k.as_str(), "open" | "width" | "scope")) {
         return Err(err(code::INVALID_PARAMS, format!("library: unknown field {key:?}")));
     }
-    let mut library = app.frame.library.clone();
-    if let Some(value) = fields.get("scope") {
-        library.scope = value.as_str().and_then(frame::LibraryScope::parse)
-            .ok_or_else(|| err(code::INVALID_PARAMS, "library.scope: scenario, all, changed or favourites"))?;
-        if library.scope == frame::LibraryScope::Scenario && !app.session.is_open() {
-            return Err(err(code::REFUSED, "library.scope: open a scenario first"));
-        }
+    let scope = fields.get("scope").map(|value| {
+        value.as_str().and_then(frame::LibraryScope::parse)
+            .ok_or_else(|| err(code::INVALID_PARAMS, "library.scope: scenario, all, changed or favourites"))
+    }).transpose()?;
+    if scope == Some(frame::LibraryScope::Scenario) && !app.session.is_open() {
+        return Err(err(code::REFUSED, "library.scope: open a scenario first"));
     }
-    if let Some(width) = super::layout::size(&P(v), "width")? {
-        if app.frame.panel.locked {
-            return Err(err(code::REFUSED, "the layout is locked: unlock it in View → Layout first"));
-        }
-        match width {
-            Some(w) => library.set_width(w),
-            None => library.width = None,
-        }
+    let width = super::layout::size(&P(v), "width")?;
+    if width.is_some() && app.frame.panel.locked {
+        return Err(err(code::REFUSED, "the layout is locked: unlock it in View → Layout first"));
     }
-    match fields.get("open") {
-        Some(Value::Bool(true)) => library.show_beside(app.library_beside()),
-        Some(Value::Bool(false)) => library.fold(),
-        Some(_) => return Err(err(code::INVALID_PARAMS, "library.open: true or false")),
-        None => {}
-    }
-    Ok(library)
+    let open = fields.get("open").map(|value| {
+        value.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "library.open: true or false"))
+    }).transpose()?;
+    Ok(LibraryAsk { scope, width, open })
 }
 
-/// The tag library sidebar: whether it shows, its width, scope and overlay.
+/// The Library on the page in front: whether it shows, the width it was
+/// given (null for its usual one) and what it lists.
 pub(super) fn library_json(app: &App) -> Value {
-    let l = &app.frame.library;
-    json!({"open": l.showing(), "width": l.open_width(), "scope": app.library_scope().id(), "overlay": l.overlay})
+    json!({"open": app.library_open(), "width": app.library_width(), "scope": app.library_scope().id()})
 }
 
 /// The frame's home, the Map home's tool, the divider, the drawer and the
@@ -230,15 +244,15 @@ fn layout_json(app: &App) -> Value {
         "level_tab": app.level_tab().map(|tab| tab.id()),
         "here_by": crate::app::bench_share::by(app),
         "drawer": app.frame.drawer.map(frame::Drawer::id),
-        "tags": sidebar_tags_json(app),
+        "tags": tags_json(app),
     })
 }
 
-/// The Map tags list's filters, and its groups when the open map's tags
-/// are read: what the list shows (`app::map_tags`).
-fn sidebar_tags_json(app: &App) -> Value {
-    let mut v = sidebar_groups_json(app);
-    // How the Tag Explorer arranges and narrows its tags, the same state its controls use.
+/// The filters `tags` set on the open map's tags, and the groups they
+/// leave when its tags are read (`app::map_tags`).
+fn tags_json(app: &App) -> Value {
+    let mut v = groups_json(app);
+    // How the Library arranges and narrows its tags, the same state its controls use.
     let home = &app.frame.tags_home;
     v["maps"] = json!(home.maps);
     v["mode"] = json!(if home.shared { "shared_by" } else { "only_in" });
@@ -247,7 +261,7 @@ fn sidebar_tags_json(app: &App) -> Value {
     v
 }
 
-fn sidebar_groups_json(app: &App) -> Value {
+fn groups_json(app: &App) -> Value {
     use crate::app::map_tags;
     let view = &app.frame.map_tags;
     if !app.session.is_open() || !app.tags.is_open() {
@@ -271,7 +285,7 @@ fn sidebar_groups_json(app: &App) -> Value {
 fn layout(app: &mut App, p: &P) -> Reply {
     let tab = p.opt_str("level_tab")?.map(|label| {
         crate::app::level_tab::LevelTab::parse(label)
-            .ok_or_else(|| err(code::INVALID_PARAMS, if matches!(label.to_ascii_lowercase().as_str(), "tags" | "scenario tags") { format!("level_tab {label:?}: the scenario tags are the tag library sidebar; set library: {{scope: \"scenario\"}}") } else { format!("unknown level tab {label:?}: outliner, environment, geometry, playtest, scripts or cinematics") }))
+            .ok_or_else(|| err(code::INVALID_PARAMS, if matches!(label.to_ascii_lowercase().as_str(), "tags" | "scenario tags") { format!("level_tab {label:?}: the scenario tags are what the Library lists; set library: {{scope: \"scenario\"}}") } else { format!("unknown level tab {label:?}: outliner, environment, geometry, playtest, scripts or cinematics") }))
     }).transpose()?;
     let split = p.get("here").filter(|v| !v.is_null()).map(|v| {
         v.as_u64().and_then(frame::Split::from_percent)
@@ -289,14 +303,14 @@ fn layout(app: &mut App, p: &P) -> Reply {
     if let Some(filter) = p.get("tags") {
         let filter = P(filter);
         if !filter.0.is_object() {
-            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, view?, anchor?, uses?, maps?, mode?, group_by?, results?}"));
+            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, uses?, maps?, mode?, group_by?, results?}"));
         }
         if let Some(types) = filter.get("types") {
             let ids = types.as_array().and_then(|a| a.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
                 .ok_or_else(|| err(code::INVALID_PARAMS, "tags.types: an array of type ids"))?;
             tags.set_classes(ids).map_err(|e| err(code::INVALID_PARAMS, format!("tags.types: {e}")))?;
         }
-        // How the Tag Explorer arranges and narrows its tags.
+        // How the Library arranges and narrows its tags.
         if let Some(maps) = filter.get("maps") {
             home_tags.maps = maps
                 .as_array()
@@ -327,30 +341,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
         if let Some(text) = filter.opt_str("text")? {
             text.clone_into(&mut tags.text);
         }
-        if let Some(name) = filter.opt_str("view")? {
-            let arrange = crate::app::map_tags::Arrange::ALL.into_iter()
-                .find(|a| a.label().eq_ignore_ascii_case(name))
-                .ok_or_else(|| err(code::INVALID_PARAMS, "tags.view: type, path, related or similar"))?;
-            if arrange.anchored() && !tags.arrange.anchored() {
-                tags.anchor = None;
-            }
-            tags.arrange = arrange;
-        }
-        match filter.0.get("anchor") {
-            None => {}
-            Some(Value::Null) => tags.anchor = None,
-            Some(want) => {
-                if !app.session.is_open() {
-                    return Err(err(code::REFUSED, "tags.anchor: open a level first"));
-                }
-                app.sync_tags();
-                let id = crate::app::tag_api::lookup(&app.tags, want)
-                    .map_err(|e| err(code::INVALID_PARAMS, format!("tags.anchor: {e}")))?;
-                let entry = app.tags.tag(id).ok_or_else(|| err(code::INVALID_PARAMS, "tags.anchor: unknown tag"))?;
-                tags.anchor = Some(::tags::repo::TagKey::new(entry.group, &entry.name));
-            }
-        }
-        // Find uses: a tag of the open map, or null to show every tag again.
+        // A tag of the open map, or null to show every tag again.
         match filter.0.get("uses") {
             None => {}
             Some(Value::Null) => tags.uses_of = None,
@@ -375,10 +366,10 @@ fn layout(app: &mut App, p: &P) -> Reply {
     if let Some(drawer) = drawer {
         app.frame.drawer = drawer;
     }
-    if let Some(l) = library {
-        app.frame.library = l;
+    if let Some(ask) = library {
+        ask.apply(app);
     }
-    // Find uses outlines the placements that reach the tag, as the list does.
+    // `uses` outlines the placements that reach the tag.
     if tags.uses_of != app.frame.map_tags.uses_of {
         let placements = tags.uses_of.map_or_else(Vec::new, |id| {
             crate::app::tag_api::uses(&app.tags, app.session.scenario(), id)

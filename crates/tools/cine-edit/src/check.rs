@@ -252,12 +252,12 @@ impl Timeline {
                 })
             }
             What::Fade(f) => finite("colour", &f.colour),
+            What::Face(f) => {
+                let mouth = f.mouth.as_ref().map_or(Ok(()), |m| m.check());
+                mouth.map_err(|e| format!("the mouth's {e}"))
+            }
             // `flatten` looks the sequence up.
-            What::Sequence(_)
-            | What::Move(_)
-            | What::Face(_)
-            | What::Title(_)
-            | What::TimeOfDay(_) => Ok(()),
+            What::Sequence(_) | What::Move(_) | What::Title(_) | What::TimeOfDay(_) => Ok(()),
         }
     }
 

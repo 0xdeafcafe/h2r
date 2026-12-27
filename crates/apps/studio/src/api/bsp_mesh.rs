@@ -20,6 +20,7 @@ use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::bsp_edit::{BspAction, BspStatus, mode_name};
 use crate::app::bsp_surgery::{SealStatus, SurgeryAction};
+use crate::app::bsp_whole::box_ids;
 use geometry_edit::mesh_edit::seal::Seal;
 use geometry_edit::{SnipKind, move_matrix};
 use crate::app::modeling::ModelAction;
@@ -497,20 +498,6 @@ fn select_how(p: &P) -> Result<SelectHow, RpcError> {
         "toggle" => SelectHow::Toggle,
         other => return Err(err(code::INVALID_PARAMS, format!("op: {other:?} is not set, add, remove or toggle"))),
     })
-}
-
-/// The elements of `mode`'s kind inside the world box `lo` to `hi`: a
-/// vertex inside it, an edge or a face with every vertex inside.
-pub fn box_ids(mesh: &geometry_edit::mesh_edit::Mesh, mode: SelectMode, lo: [f32; 3], hi: [f32; 3]) -> Vec<u32> {
-    let inside = |v| {
-        let q = mesh.position(v);
-        (0..3).all(|k| q[k] >= lo[k].min(hi[k]) && q[k] <= lo[k].max(hi[k]))
-    };
-    match mode {
-        SelectMode::Vert => mesh.vert_ids().filter(|&v| inside(v)).map(|v| v.0).collect(),
-        SelectMode::Edge => mesh.edge_ids().filter(|&e| mesh.edge_verts(e).into_iter().all(inside)).map(|e| e.0).collect(),
-        SelectMode::Face => mesh.face_ids().filter(|&f| mesh.face_verts(f).into_iter().all(inside)).map(|f| f.0).collect(),
-    }
 }
 
 /// `bsp.mesh.op`'s params as MeshOps.

@@ -4,7 +4,7 @@ Status: Built. What it draws and does not do is in [Limits](#limits). The drawin
 Code: `crates/apps/studio/src/ui/screens/lips/` (the screen), `crates/apps/studio/src/app/lips.rs` (what it shows and does), `crates/apps/studio/src/app/sound_mouth.rs` (the curve and its steps), `crates/apps/studio/src/app/lipsync.rs` and `crates/apps/studio/src/app/lipsync_face.rs` (the curve from a sound, the face), `crates/apps/studio/src/api/lips.rs` (`lips.view`, `lips.do`, `lips.lines`), `crates/tools/sound-edit/src/words.rs` (the words). Tests: `app/lips_tests.rs`, `api/lips_tests.rs`, `ui/screens/lips/tests.rs` and in its parts, `crates/tools/sound-edit/src/words_tests.rs`.
 Switch: none.
 
-A `snd!` that has a mouth opens with **Wave** and **Lips** at its top. Lips
+A `snd!` that is speech opens with **Wave** and **Lips** at its top. Lips
 shows the face of who says the line over its words, the shape for each part
 of them and the curve the game plays.
 
@@ -31,7 +31,9 @@ flowchart LR
   B --> S["Sheet<br/>words, shapes, what drew the curve"]
   S --> C["the curve<br/>one byte a tick"]
   S -->|Save| F["lips/*.yaml in the package"]
-  C -->|Export map| M["the sound's extra info"]
+  C -->|"it came with one: Export map"| M["the sound's extra info"]
+  C -->|"it came without: Save"| Y["sources/mouths/*.mouth.yaml<br/>and a patch, in the package"]
+  Y -->|the level's build| M
 ```
 
 ## What is kept
@@ -41,11 +43,38 @@ words and their shapes are Studio's own (`Sheet`).
 
 | Part | Kept in | Reaches the game |
 |---|---|---|
-| The curve | the open map's sound, at the length it came with (`App::sound_mouth_put`) | with the map that is exported |
+| The curve of a line that came with one | the open map's sound, at the length it came with (`App::sound_mouth_put`) | with the map that is exported |
+| The curve of a line that came without | `sources/mouths/<sound>.mouth.yaml` of the package that is saved to, and a `raw` patch of the sound, on Save (`App::mouths_keep`) | with the level that is built. The sound's audio is not touched |
+| The curve of a line whose mouth is in a shared cache | the same file and patch, with a copy of every mouth the sound has (`whole: true`). Drawn back to what the sound came with, the copy goes on the next Save | with the level that is built. The shared cache is not written, so other levels keep the mouth they have |
 | The words, their shapes, the gain | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they do not |
 
 One change is one step of the sound's own Undo, with the words and the curve
-in it. A drag is one step however long it is (`Bench::run`).
+in it. A drag is one step however long it is (`Bench::run`). Undo works past a
+Save: the next one writes the package again, and takes the patch out of it
+when no take of the sound has a mouth any more.
+
+## A line without a mouth
+
+It opens shut, for as long as it lasts, with every tool ready. The first thing
+that draws it, **From the words**, **From the sound** or a key, gives it a
+mouth. A line that is made or put in place of another has one from the start:
+
+| Line | Its mouth |
+|---|---|
+| A take kept in Voice | from its words, unless **Lips** there says from the sound, or shut |
+| A file put in place of a line | from the sound, when the line's kind speaks |
+| A mix put in place of a line | the same |
+
+A few sounds can have none. Lips says which rule it is where the line would be,
+and a call is refused with the same words (`App::sound_mouth_never`):
+
+| Sound | Why |
+|---|---|
+| An effect, music, a menu's sound | the game moves a mouth only to a [class that speaks](../../formats/tags/sound.md#giving-a-sound-a-mouth) |
+| One with `dont_use_lipsync_data` on | the game is told not to |
+| One with more than 128 takes, or longer than 18 minutes | the game cannot count further |
+| One the package puts other audio in place of | that audio brings its own mouth |
+| One whose length cannot be read | its audio does not decode here |
 
 ## What draws the curve
 
@@ -54,6 +83,7 @@ The curve is what was drawn, opened further and softened
 
 | From | Is | A change to a word |
 |---|---|---|
+| None yet | shut | leaves it |
 | The sound came with it | the disc's curve | leaves it |
 | **From the words** | each shape's part of the jaw | draws it again |
 | **From the sound** | how loud the line is, or a file, or the new line a voice said | leaves it |
@@ -62,6 +92,7 @@ The curve is what was drawn, opened further and softened
 - A key on a curve that was drawn takes the curve as it is seen: its gain and
   softness are then in the keys.
 - **The mouth it came with** puts the disc's curve back and leaves the words.
+  For a line that came without one it is **The mouth as it was saved**.
 - A curve another call draws (`sound.mouth`, `lipsync.set`) keeps the words.
 
 ## The words
@@ -137,8 +168,8 @@ Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.m
 | **Looks at**, **Brows**, **Blinks** | not there: the sound's facial sequence is neither read nor written |
 | **Between keys** | straight lines, a byte a tick |
 | A slower line | not there: it plays at the speed it has |
-| A mouth for a line that came without one | refused. The curve keeps the length it came with |
-| A line of a shared map, or one split over several sounds | shown, and refused when it is changed |
+| Another length | not there: a curve is as long as its line |
+| A line whose mouth is in a shared cache | changed for the level that is open, not for every level at once. Most lines of the campaign are |
 | The words the level shows | not changed by what is typed here. Its strings are |
 | Other languages | words are taken apart as English is spelt |
 

@@ -9,6 +9,51 @@ pub mod method {
     pub const MARKS: &str = "editor.marks";
     /// Opens the game's own pause menu (a Start press the editor gate lets through).
     pub const PAUSE_MENU: &str = "editor.pause_menu";
+    /// Takes the controller from the game, or gives it back.
+    pub const CONTROLLER: &str = "editor.controller";
+}
+
+/// Whether the editor has this machine's controller (`editor.controller`):
+/// it flies the editor's camera over a game that would read the same one.
+/// The pad gate hides every controller from the guest meanwhile. The editor
+/// says so again while it has it, so an editor that is gone never leaves the
+/// game without one.
+pub mod controller {
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use timeline::host_clock::Instant;
+
+    /// How long the editor has it after it last said so.
+    pub const LAPSE: Duration = Duration::from_secs(3);
+
+    static TAKEN: Mutex<Option<Instant>> = Mutex::new(None);
+
+    /// The editor takes it, or gives it back.
+    pub fn take(editor: bool) {
+        *TAKEN.lock().unwrap_or_else(|e| e.into_inner()) = editor.then(Instant::now);
+    }
+
+    /// The editor has it.
+    pub fn taken() -> bool {
+        TAKEN.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|at| at.elapsed() < LAPSE)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_editor_has_it_until_it_gives_it_back_or_stops_saying_so() {
+            assert!(!taken());
+            take(true);
+            assert!(taken());
+            take(false);
+            assert!(!taken());
+            *TAKEN.lock().unwrap() = Some(Instant::now() - LAPSE - Duration::from_millis(1));
+            assert!(!taken(), "an editor that is gone");
+        }
+    }
 }
 
 /// A request for the game's own pause menu in an editor-mode game, where

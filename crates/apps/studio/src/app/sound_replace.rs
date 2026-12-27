@@ -16,9 +16,10 @@
 //! The replaced permutation is the imported file, kept whole, with a trim
 //! to `start_ms`..`end_ms` in the sidecar; the others are the map's audio,
 //! decoded (so a codec stream needs the source's executable, like playing
-//! it), with their gain and skip fraction. A voiced permutation keeps its
-//! mouth curve; a replaced voiced one gets a new curve at its new length
-//! from `sound_edit::lipsync::auto`. A sound with more than one pitch range
+//! it), with their gain and skip fraction. A permutation with a mouth curve
+//! keeps it, whether the map or the package gave it one; a replaced one gets
+//! a new curve at its new length from `sound_edit::lipsync::auto`, and so
+//! does one that had none when the sound's class moves a mouth. A sound with more than one pitch range
 //! is refused by name: the builder writes one.
 //!
 //! The replacement plays here at once ([`App::sound_replacement`]); a
@@ -33,7 +34,7 @@ use sound_edit::lipsync::{self, AutoOptions};
 use sound_edit::{Edit, Permutation, SoundDoc, Wave};
 
 use super::App;
-use super::lipsync::wave_of;
+use super::audition::wave_of;
 use super::music::write_file;
 
 /// What [`App::sound_replace`] wrote.
@@ -47,7 +48,7 @@ pub struct Replaced {
     pub permutations: usize,
     /// The new permutation's length, ms, after the trim.
     pub duration_ms: u64,
-    /// Ticks of the new mouth curve; none for an unvoiced permutation.
+    /// Ticks of the new mouth curve; none for a sound that moves none.
     pub mouth_ticks: Option<usize>,
 }
 
@@ -219,6 +220,11 @@ impl App {
         let (pkg, dir) = self.package_dir_for(package)?;
         let stem = stem_of(&tag, &leaf, &self.patches_read(&pkg)?);
         let (earlier, said) = written(&dir, &stem, perms.len()).unzip();
+        let class = new.placing.as_ref().or(said.as_ref()).and_then(|p| p.class.as_deref());
+        let speaks = match class {
+            Some(class) => self.sound_class_speaks(::workspace::import::class_of(class)?),
+            None => self.sound_speaks(id),
+        };
         // Every take, the replaced one new.
         let mut takes = Vec::new();
         let mut mouth_ticks_new = None;
@@ -232,15 +238,15 @@ impl App {
                 ..Permutation::new(&format!("{stem}-{i}.wav"))
             };
             takes.push(if i == permutation {
-                let curve = match old_mouth {
-                    Some(_) => {
+                let curve = match old_mouth.is_some() || speaks {
+                    true => {
                         let ticks = mouth_ticks(trimmed.duration_ms()).max(1);
                         let opts = AutoOptions { gain: 1.0, smoothing: 0.3, phonemes: true };
                         let auto = lipsync::auto(&trimmed, ticks, &opts)?;
                         mouth_ticks_new = Some(auto.curve.len());
                         auto.curve
                     }
-                    None => Vec::new(),
+                    false => Vec::new(),
                 };
                 (new.wave.clone(), settings(new.edits.clone(), curve))
             } else if let Some(take) = earlier.as_ref().and_then(|e: &Vec<(Wave, Permutation)>| e.get(i)) {
@@ -310,6 +316,8 @@ impl App {
             });
             Ok(())
         })?;
+        // What is given to the sound's own audio is in these files now.
+        self.mouths_leave(&pkg, &path)?;
         let key = self.sound_key(id);
         let duration_ms = trimmed.duration_ms();
         self.audition

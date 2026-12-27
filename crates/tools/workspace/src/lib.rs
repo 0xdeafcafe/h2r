@@ -90,6 +90,7 @@ pub(crate) fn register_games() {
 mod animation;
 pub mod assets;
 pub mod base;
+pub mod brought;
 pub mod authored;
 mod bitmap;
 mod bitmap_images;
@@ -133,6 +134,7 @@ pub mod rename;
 pub mod pogo_kit;
 mod primitives;
 pub mod vr_grip;
+pub mod vr_sight;
 pub mod vr_tuning;
 pub mod sky_light;
 pub mod material;
@@ -158,6 +160,9 @@ mod level_item;
 mod creatures_item;
 pub mod colours;
 pub mod stored_colours;
+mod fog_item;
+mod baked_light;
+mod skybox_item;
 pub mod stored_picture;
 mod plants_item;
 mod structures;
@@ -171,7 +176,8 @@ mod skins;
 pub mod strings;
 pub mod slot_art;
 mod tagitem;
-mod take;
+pub mod take;
+mod take_sounds;
 mod unpin;
 
 #[cfg(test)]
@@ -264,6 +270,7 @@ pub use convert::{
 pub use delta::{image, unimage};
 pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, hex_bytes, hex_text, parse_edits};
 pub use firefight_sets::sets as wave_sets;
+pub use fog_item::lay_fog;
 pub use game::{
     CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,
     read_loose,

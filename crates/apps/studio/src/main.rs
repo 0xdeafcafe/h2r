@@ -894,6 +894,8 @@ impl Win {
         .map_err(imgui_err)?;
         // The exact sRGB curve on an sRGB target, as `theme::clear_colour` decodes.
         renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
+        let studio = Studio::new(fonts);
+        studio.can_read_picture();
         Ok(Self {
             #[cfg(all(target_os = "macos", feature = "rules-web"))]
             rules: Default::default(),
@@ -907,7 +909,7 @@ impl Win {
             queue,
             platform,
             renderer,
-            studio: Studio::new(fonts),
+            studio,
             pointer: [0.0; 2],
             title_press: None,
             pads: studio::pads::Pads::default(),
@@ -992,6 +994,7 @@ impl Win {
             return;
         }
         self.studio.play.update(app);
+        self.pads.hold(self.game.as_ref().is_some_and(|g| g.side.window.has_focus()), studio::pads::side(app));
         self.draw_game(app);
     }
 
@@ -1043,6 +1046,17 @@ impl Win {
         r
     }
 
+    /// The controller for the frame about to be drawn, with this window in
+    /// `front` of the others or not.
+    fn feed_pads(&mut self, app: &mut App, front: bool) -> Result<()> {
+        let io = main_ctx(&mut self.ctx)?.io_mut();
+        let over = self.pads.feed(front, studio::pads::side(app), |key, down, v| {
+            io.add_key_analog_event(key, down, v);
+        });
+        app.pairing.hands.fed(over);
+        Ok(())
+    }
+
     fn draw_frame(
         &mut self,
         app: &mut App,
@@ -1076,13 +1090,16 @@ impl Win {
             // Covered: the window draws nothing, but the game link and
             // the document tabs keep their turn, so an agent's calls
             // reach the game with the window behind another.
+            // Nothing is flown in it either: a game gets its controller back.
+            if self.covered {
+                self.feed_pads(app, false)?;
+            }
             self.studio.service_hidden(app);
             return Ok(false);
         }
-        let io = main_ctx(&mut self.ctx)?.io_mut();
-        self.pads.feed(self.window.has_focus(), studio::pads::taken(app), |key, down, v| {
-            io.add_key_analog_event(key, down, v);
-        });
+        let front = self.window.has_focus();
+        self.pads.hold(front || self.game.as_ref().is_some_and(|g| g.side.window.has_focus()), studio::pads::side(app));
+        self.feed_pads(app, front)?;
         self.platform
             .prepare_frame(main_ctx(&mut self.ctx)?, &self.window)
             .map_err(imgui_err)?;
@@ -1107,8 +1124,10 @@ impl Win {
 
         // The frame's own texture, or the capture's: a capture frame is
         // drawn once, into the texture the picture is read back from, and
-        // is not shown (the next frame is).
-        let shot = capture.as_ref().map(|_| {
+        // is not shown (the next frame is). The eyedropper reads one the
+        // same way.
+        let pick = self.studio.wants_picture();
+        let shot = (pick || capture.is_some()).then(|| {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("h2studio window capture"),
                 size: wgpu::Extent3d {
@@ -1178,6 +1197,9 @@ impl Win {
             picture.after_submit(&self.queue);
         }
         drop(render);
+        if let (true, Some(shot)) = (pick, &shot) {
+            self.studio.read_picture(self.read_capture(shot));
+        }
         if let (Some(out), Some(shot)) = (capture, &shot) {
             match self.read_capture(shot) {
                 Ok((rgba, [w, h])) => {

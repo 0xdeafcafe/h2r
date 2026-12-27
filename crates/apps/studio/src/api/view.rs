@@ -20,6 +20,7 @@ use super::params::vec3;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::app::object_lights::Light as ObjectLight;
 use crate::viewport::StageAction;
 
 /// A wgpu device for offscreen renders, made on the first.
@@ -401,21 +402,45 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
 /// picture is drawn smaller until it fits). The renderer is made on the
 /// first and kept for the next. Returns where the picture is.
 pub(crate) fn preview_picture(app: &mut App) -> Result<PathBuf, String> {
-    use live_proto::map_variants::MAX_PREVIEW;
+    with_renderer(|gpu| fitted_preview(gpu, app))
+}
+
+/// Runs `draw` with the renderer the pictures a page asks for are drawn
+/// with: made on the first and kept for the next.
+fn with_renderer<T>(draw: impl FnOnce(&Gpu) -> Result<T, String>) -> Result<T, String> {
     thread_local! {
         static GPU: std::cell::RefCell<Option<Gpu>> = const { std::cell::RefCell::new(None) };
     }
-    let out = studio_proto::output_dir()
-        .join("forge-preview")
-        .join(format!("{}.png", app.loaded_map().unwrap_or("map")));
     let gpu = match GPU.with(|g| g.borrow_mut().take()) {
         Some(g) => g,
         None => Gpu::new().map_err(|e| format!("No renderer here: {e:#}"))?,
     };
+    let done = draw(&gpu);
+    GPU.with(|g| *g.borrow_mut() = Some(gpu));
+    done
+}
+
+/// The open level alone from the World's camera at `size`, as RGBA with
+/// its width and height: none of Studio's marks, layers or labels
+/// (`app::map_picture`).
+pub(crate) fn still(app: &mut App, size: [u32; 2]) -> Result<(u32, u32, Vec<u8>), String> {
+    let mut cam = *app.session.camera();
+    cam.ortho = None;
+    with_renderer(|gpu| {
+        let (w, h, rgba, _) = draw_pixels(gpu, app, &cam, size, Shown::Level, None).map_err(|e| e.message)?;
+        Ok((w, h, rgba))
+    })
+}
+
+fn fitted_preview(gpu: &Gpu, app: &mut App) -> Result<PathBuf, String> {
+    use live_proto::map_variants::MAX_PREVIEW;
+    let out = studio_proto::output_dir()
+        .join("forge-preview")
+        .join(format!("{}.png", app.loaded_map().unwrap_or("map")));
     let mut result = Err("The view's picture is over the preview's size".to_owned());
     for size in [[960, 540], [640, 360], [480, 270], [320, 180]] {
         let params = json!({"size": size, "out": out.display().to_string()});
-        if let Err(e) = snapshot(&gpu, app, &P(&params)) {
+        if let Err(e) = snapshot(gpu, app, &P(&params)) {
             result = Err(e.message);
             break;
         }
@@ -431,7 +456,6 @@ pub(crate) fn preview_picture(app: &mut App) -> Result<PathBuf, String> {
             }
         }
     }
-    GPU.with(|g| *g.borrow_mut() = Some(gpu));
     result
 }
 
@@ -517,11 +541,40 @@ fn draw_framed(
     marks: bool,
     bar: Option<(f32, f32)>,
 ) -> Result<(u32, u32, Option<crate::viewport::level::Drawn>), agent_proto::RpcError> {
-    let cam = *cam;
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
     }
+    let shown = if marks { Shown::Marks } else { Shown::Layers };
+    let (w, h, rgba, picture) = draw_pixels(gpu, app, cam, size, shown, bar)?;
+    crate::headless::write_png(out, &rgba, w, h).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
+    Ok((w, h, picture))
+}
+
+/// What a picture drawn offscreen shows over the level.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    /// Nothing.
+    Level,
+    /// The edit view's layers.
+    Layers,
+    /// And the labels and the live game's players.
+    Marks,
+}
+
+type Pixels = (u32, u32, Vec<u8>, Option<crate::viewport::level::Drawn>);
+
+/// [`draw_framed`]'s picture before it is written: its width, height and
+/// RGBA.
+fn draw_pixels(
+    gpu: &Gpu,
+    app: &mut App,
+    cam: &Camera,
+    size: [u32; 2],
+    shown: Shown,
+    bar: Option<(f32, f32)>,
+) -> Result<Pixels, agent_proto::RpcError> {
+    let cam = *cam;
     let live = crate::viewport::mirror::Scene::shown(app);
     let session = &app.session;
     let mut vp = Viewport::new(&gpu.device);
@@ -533,7 +586,7 @@ fn draw_framed(
     let native = session.native_world().map_or(&[][..], |n| n.as_slice());
     vp.set_lighting(app.lighting);
     vp.set_native(&gpu.device, &gpu.queue, native);
-    vp.set_overlays(true);
+    vp.set_overlays(shown != Shown::Level);
     crate::viewport::follow_paint(&mut vp, &gpu.queue, &app.desk());
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
@@ -573,16 +626,14 @@ fn draw_framed(
         .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
     let mut rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, texture)
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    if marks {
+    if shown == Shown::Marks {
         crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &placements.labels);
         live.snapshot(&mut rgba, size, &cam);
     }
     if let Some((len, per_px)) = bar {
         draw_bar(&mut rgba, texture.width(), texture.height(), (len / per_px).round() as u32);
     }
-    crate::headless::write_png(out, &rgba, texture.width(), texture.height())
-        .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    Ok((texture.width(), texture.height(), picture))
+    Ok((texture.width(), texture.height(), rgba, picture))
 }
 
 /// The Halo 1 source of an open converted map: its triangles and markers.
@@ -644,6 +695,22 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
         "mode": app.lighting.id(),
         "modes": Lighting::ALL.map(Lighting::id),
         "debug_modes": Lighting::ALL.into_iter().filter(|l| l.is_debug()).map(Lighting::id).collect::<Vec<_>>(),
+    }))
+}
+
+/// `view.object_light`: the light the pictures of an object are in
+/// (`app::object_lights`), and every one they can be in. `name` picks one;
+/// null is the level's own first.
+pub fn object_light(app: &mut App, p: &P) -> Reply {
+    let _ = m::VIEW_OBJECT_LIGHT;
+    app.follow_object_lights();
+    if p.0.get("name").is_some() {
+        app.pick_object_light(p.opt_str("name")?).map_err(|why| err(code::INVALID_PARAMS, why))?;
+    }
+    Ok(json!({
+        "light": app.object_light().name,
+        "lights": app.object_light_choices().iter().map(ObjectLight::json).collect::<Vec<_>>(),
+        "waiting": app.object_lights_wait(),
     }))
 }
 

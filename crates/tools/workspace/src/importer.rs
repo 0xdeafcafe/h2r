@@ -19,7 +19,7 @@ use map::FourCC;
 use serde_json::{Value, json};
 use tags::repo::TagKey;
 
-use crate::import::{DEFAULT_CLASS, class_of, encode, read_wav, sidecar_path};
+use crate::import::{DEFAULT_CLASS, class_of, encode, heard, read_wav, sidecar_path, speaks};
 use crate::picture_output::format_name;
 use crate::stored_picture::{Stored, bytes_of, shape, with_planes};
 
@@ -172,9 +172,19 @@ impl Importer for WavImporter {
         let clip = read_wav(bytes).map_err(|e| Refused(format!("{}: {e}", file.display())))?;
         let encoded = encode(&clip).map_err(|e| Refused(format!("{}: {e}", file.display())))?;
         let source = format!("sounds/{}.wav", file_stem(&tag, "sound"));
+        let spoken = class.as_ref().is_some_and(|(_, n)| speaks(*n));
         let sidecar = class
             .as_ref()
-            .map(|(name, _)| (sidecar_path(&source), format!("class: {name}\n")));
+            .map(|(name, n)| -> Result<_, ImportRefusal> {
+                // A line somebody says comes with the mouth heard in it.
+                let mouth = match speaks(*n) {
+                    true => heard(&clip).map_err(|e| Refused(format!("{}: {e}", file.display())))?,
+                    false => sound_edit::Mouth::default(),
+                };
+                let doc = sound_edit::SoundDoc { class: Some(name.clone()), mouth, ..Default::default() };
+                Ok((sidecar_path(&source), doc.to_yaml()))
+            })
+            .transpose()?;
         Ok(Imported {
             key: TagKey::new(FourCC(*b"snd!"), tag.clone()),
             kind: ItemKind::Sound,
@@ -188,6 +198,7 @@ impl Importer for WavImporter {
                 "frames": encoded.frames,
                 "duration_ms": encoded.frames as u64 * 1000 / u64::from(encoded.rate),
                 "bytes": encoded.adpcm.len(),
+                "mouth": spoken,
             }),
             sidecar,
         })

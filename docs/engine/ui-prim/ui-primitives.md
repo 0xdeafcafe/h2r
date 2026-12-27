@@ -325,7 +325,7 @@ the check compares lists item for item:
 | See it live | `ui.stack` gains `kit.primitive.<id>`: rect, state, values drawn, shapes | extended |
 | Preview on a game | `game.preview {what: "ui", screen}` and `{what: "hud"}`, with `samples:` or the feature's live values | extended |
 
-The Studio UI Screens tool shows primitives in its Selected section: parts
+Studio's HUD and menu screen shows primitives in its Properties: parts
 as a tree, points with their bound names, and a state picker that draws
 each sample. Methods are documented in [agent-api.md](../../apps/studio/agent-api/agent-api.md).
 

@@ -105,7 +105,7 @@ impl WorkingCopy {
             .map_or(1, |d| d.line + 1)
     }
 
-    /// One line for the log and the Scripts tab.
+    /// One line for the log and the Scripts page.
     pub fn summary(&self) -> String {
         let file = self
             .path
@@ -120,10 +120,7 @@ impl WorkingCopy {
         if self.changes.is_empty() {
             format!("{file}: as the map has it{problems}")
         } else {
-            format!(
-                "{file}: {}{problems}. Writing scripts into the map needs the script compiler, which is not built yet",
-                self.changes.describe()
-            )
+            format!("{file}: {}{problems}", self.changes.describe())
         }
     }
 }

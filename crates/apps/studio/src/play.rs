@@ -70,6 +70,7 @@ pub(crate) mod possession;
 pub mod vr;
 pub mod vr_perf;
 pub mod vr_bench;
+mod vr_desk;
 pub mod vr_editor;
 pub mod vr_keys;
 pub mod vr_scene;
@@ -342,6 +343,8 @@ struct ScriptPreview {
 pub struct Play {
     /// The threads that read the game for the Profiler (`play::profiler`).
     profiling: profiler::Profiling,
+    /// The VR page's reads (`play::vr_desk`).
+    vr_desk: vr_desk::State,
     link: Option<Link>,
     closing_links: Vec<link::ClosingLink>,
     /// The endpoint to retry after the link drops.
@@ -558,6 +561,7 @@ impl Play {
     pub fn new() -> Self {
         Self {
             profiling: Default::default(),
+            vr_desk: Default::default(),
             link: None,
             closing_links: Vec::new(),
             retry: None,
@@ -1208,6 +1212,7 @@ impl Play {
                     // reach it only as the write target package's items.
                     app.sky_takes_for_store(&document)?;
                 }
+                app.fog.in_play = app.session.fog().cloned();
             } else if let Some(document) = app.session.map_name().map(look::bare) {
                 // The copy is exact (the package rewrite leaves it alone), so
                 // the tags a 3D sky pick copied into the map's package (its
@@ -1218,6 +1223,7 @@ impl Play {
                     app.info(said);
                 }
                 app.brought_to_play(&copy, &document);
+                app.fog_to_play(&copy, &document);
             }
             (data, map_dir, level, from_store)
         };
@@ -2228,6 +2234,7 @@ impl Play {
         self.drive_pane_size(app);
         self.drive_level_view(app, now);
         self.drive_input(app);
+        self.drive_hands(app, now);
         self.engine_pump(app, now);
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
@@ -2238,6 +2245,7 @@ impl Play {
         self.vr_tick(now);
         self.bench_tick(app, now);
         self.editor_tick(app, now);
+        self.vr_desk_pump(app, now);
         self.remember_place(app);
         self.maybe_spawn(app);
         self.continue_playtest(app);
@@ -3001,6 +3009,7 @@ impl Play {
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),
             (Purpose::VrEditor, result) => self.editor_answer(app, method, result),
+            (Purpose::VrDesk(what), result) => self.vr_desk_answer(app, what, result),
             (Purpose::RenderPasses, result) => self.render_passes_answer(app, method, result),
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
@@ -3015,6 +3024,14 @@ impl Play {
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}
             (Purpose::Other, Ok(v)) if method == agent_proto::method::MAPS_RESCAN => {
                 app.info(custom_maps_line(&v));
+            }
+            (Purpose::Control("controller"), Err(e)) => {
+                // Asked again within the second. A game that does not let go
+                // of it keeps it, or both would go by the same stick.
+                if !Self::quiet_refusal(&e) {
+                    app.pairing.hands.refused();
+                    self.feedback.problem(app, format!("The game keeps the controller: {e}"));
+                }
             }
             (Purpose::Control("camera"), Err(e)) => {
                 // Sent again once the game can place it (`drive_camera`).
@@ -3538,7 +3555,7 @@ pub(crate) fn spartan_eye(app: &App) -> Option<camera::Pose> {
 /// with one every few milliseconds. Capture and release say so once
 /// (`play::input`).
 pub(crate) fn quiet_control(what: &str) -> bool {
-    matches!(what, "overlays" | "input" | "size" | "live" | "fill" | "environment" | "shading")
+    matches!(what, "overlays" | "input" | "controller" | "size" | "live" | "fill" | "environment" | "shading")
 }
 
 /// The World's one quiet line until the game's first frame of the level.

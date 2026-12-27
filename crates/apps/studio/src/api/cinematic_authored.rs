@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use agent_proto::RpcError;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use ::workspace::cinematic::{Change, timeline::Kind};
+use ::workspace::cinematic::{Change, timeline::Kind, walk::Mouth};
 use studio_proto::{code, method as m};
 
 use super::cinematics::refusal;
@@ -19,6 +19,7 @@ use super::{MethodDef, P, Reply, def, err};
 use crate::App;
 use crate::app::cinematics::authored::{self, Edit, Pick, Template};
 use crate::app::cinematics::line;
+use crate::app::cinematics::troupe::Acted;
 
 const NEW: MethodDef = def(
     m::CINE_NEW,
@@ -156,9 +157,25 @@ const SHOT_HERE: MethodDef = def(
     r#"{"cinematic":"the_arrival","tick":30}"#,
 );
 
-pub(super) const METHODS: [MethodDef; 17] = [
+const MOUTH: MethodDef = def(
+    m::CINE_MOUTH,
+    "Shape a mouth by what is said (Shift L on the Cinematic screen). clip is a line (dialogue), whose speaker gets a face clip as long as it, or a face clip, which takes every line of its actor's under it. The shapes are the words' where they are said: the subtitle, or what the level's strings say for the sound. by_sound names the lines nothing has the words of, whose shapes follow the sound. The build lays them over the animation the Body track plays. REFUSED when nobody says the line, nothing is said under the face, or a sound can't be decoded. One undo step, and the face clip is picked",
+    r#"{"cinematic?":"string (default the shown one)","clip":"integer (an id)"}"#,
+    r#"{"clip":"integer (the face clip)","actor":"string","by_sound":"[string]","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","clip":4}"#,
+);
+
+const PEOPLE: MethodDef = def(
+    m::CINE_PEOPLE,
+    "The cast of the shown package cinematic at a tick, as Studio's picture draws them: where each is, whether it has a pose to draw, and what moves its mouth. by is face (a Face clip), sound (the mouth the sound of a line has, which opens the jaw alone) or shut; clip is that line. notes is what the picture has not got of somebody, and why. Models are read in the background: reading is true until they are in",
+    r#"{"tick?":"integer (default the one shown)"}"#,
+    r#"{"tick":"integer","reading":"boolean","people":"[{actor,object,position,drawn,mouth:{by,clip?,sound?,shapes:{name: 0 to 1}},notes}]"}"#,
+    r#"{"tick":30}"#,
+);
+
+pub(super) const METHODS: [MethodDef; 19] = [
     NEW, SAVE, SHOT_IMPORT, POINT_ADD, POINT_REMOVE, FLAG_ADD, FLAG_SET, FLAG_REMOVE, TITLE_SET, TITLE_REMOVE, TIMELINE, EDIT, ABOUT,
-    FILL, PICK, MINE, SHOT_HERE,
+    FILL, PICK, MINE, SHOT_HERE, MOUTH, PEOPLE,
 ];
 
 pub(super) fn call(app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -181,6 +198,8 @@ pub(super) fn call(app: &mut App, method: &str, params: &Value) -> Option<Reply>
         m::CINE_PICK => pick(app, p),
         m::CINE_MINE => mine(app, p),
         m::CINE_SHOT_HERE => shot_here(app, p),
+        m::CINE_MOUTH => mouth(app, p),
+        m::CINE_PEOPLE => people(app, p),
         _ => return None,
     })
 }
@@ -447,6 +466,46 @@ fn shot_here(app: &mut App, p: &P) -> Reply {
     let at = at.unwrap_or(app.cinematics.playhead);
     let clip = app.cinematic_shot_here(Some(&name), at).map_err(refusal)?;
     answer(app, &name, json!({"clip": clip}))
+}
+
+fn mouth(app: &mut App, p: &P) -> Reply {
+    let clip = p.opt_u64("clip")?.ok_or_else(|| err(code::INVALID_PARAMS, "clip: the id of a line or a face (cine.timeline has them)"))?;
+    let name = named(app, p, "cinematic")?;
+    let made = app.cinematic_mouth(Some(&name), clip).map_err(refusal)?;
+    answer(app, &name, json!({"clip": made.clip, "actor": made.actor, "by_sound": made.by_sound}))
+}
+
+fn people(app: &mut App, p: &P) -> Reply {
+    let tick = tick(p, "tick")?;
+    open(app)?;
+    if app.cinematics.shown_authored().is_none() {
+        return Err(err(code::REFUSED, "the shown cutscene is not a package cinematic: cine.mine copies one of the level's own"));
+    }
+    let tick = tick.unwrap_or_else(|| app.cinematics.shown_tick());
+    let people = app.cinematic_people(tick);
+    let mouth = |him: &Acted| {
+        let shapes: Value = him.amounts.iter().map(|(shape, by)| (shape.name().to_owned(), json!(by))).collect::<serde_json::Map<_, _>>().into();
+        match &him.mouth {
+            Mouth::Shut => json!({"by": "shut", "shapes": shapes}),
+            Mouth::Shapes(_) => json!({"by": "face", "shapes": shapes}),
+            Mouth::Sound { line, sound, .. } => json!({"by": "sound", "clip": line, "sound": sound, "shapes": shapes}),
+        }
+    };
+    let cast: Vec<Value> = people
+        .cast
+        .iter()
+        .map(|him| {
+            json!({
+                "actor": him.actor,
+                "object": him.object,
+                "position": him.position,
+                "drawn": him.piece.is_some(),
+                "mouth": mouth(him),
+                "notes": him.notes,
+            })
+        })
+        .collect();
+    Ok(json!({"tick": tick, "reading": people.reading, "people": cast}))
 }
 
 /// `cinematic.point.set` on the shown package cinematic's point (`index`

@@ -158,7 +158,7 @@ pub(crate) const PANELS: &[Panel] = &[
         "Forge variant",
         Location::Document(Doc::Forge),
     ),
-    Panel::new("browser", "Tag library", Shared),
+    Panel::new("browser", "Library", Shared),
     Panel::new("packages", "Packages", Shared),
     Panel::new("vr-poses", "VR poses", Shared),
     Panel::new("live-vr-poses", "Live VR controls", Shared),

@@ -173,11 +173,14 @@ impl crate::app::App {
     /// Start (from the playhead, or from 0 at the end) or stop Studio's
     /// own play of the shown cutscene. Play moves the playhead in real
     /// time ([`Self::cinematic_preview_tick`]); with follow or
-    /// look-through on, the viewport looks through its camera.
+    /// look-through on, the viewport looks through its camera. The lines
+    /// and the sounds of a package cinematic are heard
+    /// ([`super::voices`]).
     pub fn cinematic_preview(&mut self, on: bool) -> Result<(), Refusal> {
         self.sync_cinematics();
         if !on {
             // A pause lands the own game on the playhead, held.
+            self.cinematic_hush();
             if self.cinematics.preview.take().is_some() {
                 self.cinematic_seek_follow(false);
             }
@@ -195,6 +198,8 @@ impl crate::app::App {
         }
         // The own game lands on the play's start and runs on with it.
         self.cinematic_seek_play(from);
+        self.cinematic_hush();
+        self.cinematic_heard_at(Instant::now());
         Ok(())
     }
 
@@ -214,12 +219,13 @@ impl crate::app::App {
     /// to it (`timeline::play_at`).
     /// The panel calls it each frame.
     pub fn cinematic_preview_tick(&mut self, now: Instant) {
-        let Some((started, from)) = self.cinematics.preview else {
+        if self.cinematics.preview.is_none() {
             return;
-        };
-        let Some(row) = self.cinematics.row() else {
+        }
+        let heard = self.cinematic_heard_at(now);
+        let (Some((started, from)), Some(row)) = (self.cinematics.preview, self.cinematics.row()) else {
             self.cinematics.preview = None;
-            return;
+            return self.cinematic_hush();
         };
         let (ticks, looping) = (
             self.cinematics.length().max(1),
@@ -228,9 +234,14 @@ impl crate::app::App {
         let elapsed = now.saturating_duration_since(started).as_secs_f64()
             * f64::from(hs::cinematic::TICKS_PER_SECOND)
             * f64::from(self.cinematics.view.speed);
-        let (tick, on) = super::timeline::play_at(from, elapsed, self.cinematics.view.range, ticks, looping);
+        let (tick, on) = match heard {
+            // It ends, or goes round, by itself.
+            Some(at) => (at as u32, true),
+            None => super::timeline::play_at(from, elapsed, self.cinematics.view.range, ticks, looping),
+        };
         if !on {
             self.cinematics.preview = None;
+            self.cinematic_hush();
         }
         // Round again (Loop, a continuous script): the game starts over too.
         let wrapped = on && tick < self.cinematics.playhead;

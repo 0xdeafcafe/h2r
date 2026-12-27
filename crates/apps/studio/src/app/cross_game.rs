@@ -146,7 +146,12 @@ pub struct Discovery {
 
 /// Whether `key` is a converted game's tag, by its path.
 pub fn is_converted(key: &TagKey) -> bool {
-    Game::ALL.into_iter().any(|g| prefixed(&key.path, g))
+    game_of(key).is_some()
+}
+
+/// The converted game `key` is a tag of, by its path.
+pub fn game_of(key: &TagKey) -> Option<Game> {
+    Game::ALL.into_iter().find(|g| prefixed(&key.path, *g))
 }
 
 fn prefixed(path: &str, game: Game) -> bool {
@@ -328,6 +333,17 @@ impl Converted {
             }
         }
         (Availability::Blocked, first.unwrap_or_default())
+    }
+
+    /// The levels holding `key` cleanly.
+    pub fn clean<'a>(&'a self, key: &'a TagKey) -> impl Iterator<Item = &'a Provenance> {
+        let held = self.tags.get(key).map(Vec::as_slice).unwrap_or_default();
+        held.iter().filter(move |p| self.fault(p, key).is_none())
+    }
+
+    /// Whether the store holds `game`'s level `stem`, its conversion done.
+    pub fn holds_level(&self, game: Game, stem: &str) -> bool {
+        self.levels.contains_key(&(game.dir(), stem.to_ascii_lowercase()))
     }
 
     /// The level `from` names (`guardian` or `halo3_guardian`) among those

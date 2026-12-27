@@ -19,6 +19,7 @@ use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui, sys};
 
 use super::bar;
 use super::icon::{self, Icon};
+use super::pad::{over, seconds};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, fill, text, touch};
@@ -53,11 +54,8 @@ const STEP: f32 = 0.05;
 const TURN: f32 = std::f32::consts::PI / 36.0;
 /// What Shift makes of a drag and of a key.
 const FINER: f32 = 0.1;
-/// The controller: world units and radians a second with a stick over.
-const PAD_MOVE: f32 = 1.5;
+/// The controller: radians a second with a stick over.
 const PAD_TURN: f32 = 1.6;
-/// How far a stick is over before it counts.
-const DEAD: f32 = 0.12;
 
 /// Where the thing stands in the picture's space, and its forward, left and
 /// up.
@@ -472,30 +470,40 @@ impl Pad {
     }
 }
 
-/// How far a key of the controller is over, 0 to 1.
-fn over(key: Key) -> f32 {
-    // SAFETY: reads the UI thread's own input state.
-    let v = unsafe { (*sys::igGetKeyData_Key(key as sys::ImGuiKey)).AnalogValue };
-    if v.is_finite() && v > DEAD { (v.min(1.0) - DEAD) / (1.0 - DEAD) } else { 0.0 }
-}
-
-/// The controller as Dear ImGui has it: the left stick goes ahead and to
-/// the sides, the triggers down and up, the right stick turns and tilts, the
-/// bumpers lean. A keeps, B goes back. All still where none is connected.
-pub(crate) fn pad(ui: &Ui) -> Pad {
+/// The controller while the dialog has it ([`super::pad::want`]): the left
+/// stick goes ahead and to the sides, the triggers down and up, the right
+/// stick turns and tilts, the bumpers lean. A keeps, B goes back. With the
+/// left stick full over it goes `pace` world units a second. All still where
+/// none is connected.
+pub(crate) fn pad(ui: &Ui, pace: f32) -> Pad {
     if theme::posed().is_some() {
         return Pad::default();
     }
-    // A long frame is no leap.
-    let dt = ui.io().delta_time().clamp(0.0, 0.1);
+    let dt = seconds(ui);
     let axis = |more: Key, less: Key| over(more) - over(less);
     let go = [axis(Key::GamepadLStickUp, Key::GamepadLStickDown), axis(Key::GamepadLStickLeft, Key::GamepadLStickRight), axis(Key::GamepadR2, Key::GamepadL2)];
     let turn = [axis(Key::GamepadRStickLeft, Key::GamepadRStickRight), axis(Key::GamepadRStickDown, Key::GamepadRStickUp), axis(Key::GamepadR1, Key::GamepadL1)];
-    Pad {
-        go: go.map(|v| v * PAD_MOVE * dt),
+    let pad = Pad {
+        go: go.map(|v| v * pace * dt),
         turn: turn.map(|v| v * PAD_TURN * dt),
         keep: ui.is_key_pressed_with_repeat(Key::GamepadFaceDown, false),
         leave: ui.is_key_pressed_with_repeat(Key::GamepadFaceRight, false),
+    };
+    if pad.moves() {
+        crate::perf::keep_drawing("controller");
+    }
+    pad
+}
+
+/// Keep `keys` from moving the keyboard's ring while they steer.
+pub(crate) fn claim(keys: &[Key]) {
+    // SAFETY: claims keys on the UI thread's context, inside a window, for
+    // the frame to come.
+    unsafe {
+        let owner = sys::igGetID_Str(c"steer-keys".as_ptr());
+        for key in keys {
+            sys::igSetKeyOwner(*key as sys::ImGuiKey, owner, 0);
+        }
     }
 }
 

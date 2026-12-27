@@ -1,0 +1,328 @@
+//! The screen picked: how it moves, what it is, the states it can be in,
+//! what the checks found, the level the game shows behind it and the
+//! pictures it draws.
+
+use std::sync::Arc;
+
+use map::FourCC;
+
+use super::play::Play;
+use super::{name, open};
+use crate::app::image_gen::ImageAction;
+use crate::app::map_pack::Picture;
+use crate::app::ui_screens::edit::EditAction;
+use crate::app::ui_screens::edit::ours::SCREENS_DIR;
+use crate::app::ui_screens::scene::{Step, clock};
+use crate::app::{Action, Pick};
+use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::card::Card;
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::Number;
+use crate::ui::kit::findings::Finding;
+use crate::ui::kit::form::Property;
+use crate::ui::kit::icon::{self as icons, Icon};
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::words::Words;
+use crate::ui::screens::parts::{fact, leaf, open_tag, opens, words_in};
+use crate::ui::shell::Cx;
+
+/// What the GPU has the picture as.
+const KEY: &str = "ui-screen-shown";
+const NO_DIALOG: &str = "There is no file dialog here: ui.render takes the path";
+
+/// The bands under the picture, and whether each is open.
+struct Bands {
+    facts: bool,
+    states: bool,
+    checks: bool,
+    scene: bool,
+    draws: bool,
+}
+
+pub(super) struct About {
+    play: Play,
+    bands: Bands,
+    /// The drawing on the GPU, by its number.
+    shown: Option<(u64, Arc<Picture>)>,
+    /// The images of the drawing at rest of this number, each once.
+    draws: Option<(u64, Vec<(String, i16)>)>,
+}
+
+impl Default for About {
+    fn default() -> Self {
+        let bands = Bands { facts: true, states: true, checks: true, scene: true, draws: false };
+        Self { play: Play::default(), bands, shown: None, draws: None }
+    }
+}
+
+/// A switch in a row of its own. Whether it was turned.
+fn tick(cx: &Cx<'_, '_>, id: &str, tip: Tip<'_>, on: &mut bool) -> bool {
+    let mut turned = false;
+    Property { id, tip, fixed: true, ..Property::default() }.show(cx.ui, |_, _| {
+        turned = button::check(cx.ui, id, &tip, on, false, None);
+    });
+    turned
+}
+
+impl About {
+    /// Another screen is picked: it stands still.
+    pub(super) fn another(&mut self) {
+        self.play.rest();
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(pick) = cx.app.ui_screens.pick.clone() else {
+            feedback::empty(ui, "ui-about-none", Icon::Picture, "No screen is picked", "Pick one to see it move", None, cx.room);
+            return;
+        };
+        let room = cx.room;
+        scroll(ui, "##ui-screen-about", room, || {
+            let step = cx.app.menu_scene_step();
+            self.picture(cx, &pick);
+            head(cx, &pick);
+            self.facts(cx, &pick);
+            self.states(cx, &pick);
+            match &pick {
+                Pick::Native { .. } => self.checks(cx, &pick),
+                Pick::Retail { .. } => self.scene(cx, step),
+            }
+            self.draws(cx);
+        });
+    }
+
+    /// The screen as it is now, with its edits. A press opens it.
+    fn picture(&mut self, cx: &mut Cx<'_, '_>, pick: &Pick) {
+        let ui = cx.ui;
+        cx.app.sync_ui_level();
+        self.play.advance(ui.io().delta_time());
+        if self.play.playing {
+            crate::perf::keep_drawing("ui-screen");
+        }
+        let ours = matches!(pick, Pick::Native { .. });
+        let shot = if ours { cx.app.ui_screens.posed(self.play.phase()) } else { cx.app.ui_screens.shot() };
+        if let Some(shot) = shot {
+            if self.shown.as_ref().is_none_or(|(rev, _)| *rev != shot.rev) {
+                let c = &shot.canvas;
+                self.shown = Some((shot.rev, Arc::new(Picture { width: c.width, height: c.height, rgba: c.rgba.clone() })));
+            }
+        } else {
+            self.shown = None;
+        }
+        let wide = ui.content_region_avail()[0];
+        if self.shown.is_none() {
+            let said = cx.app.ui_screens.last.clone().unwrap_or_default();
+            let why = said.strip_prefix("draw failed: ").unwrap_or("Nothing came back");
+            return feedback::explain(ui, Level::Error, &format!("It could not be drawn: {why}"), wide);
+        }
+        let picture = self.shown.as_ref().and_then(|(_, p)| cx.studio.map_list.picture(cx.gpu, KEY, p));
+        let tip = Tip::new(name(pick), "Opens it, to move and change its pieces");
+        let card = Card { id: "ui-screen-picture", tip, note: "", picture, icon: Icon::Picture, selected: false, off: None };
+        if card.plain(ui, [wide, (wide * 0.75).round()]).clicked {
+            open(cx, pick);
+        }
+        if ours {
+            self.play.draw(ui);
+        }
+    }
+
+    fn facts(&mut self, cx: &mut Cx<'_, '_>, pick: &Pick) {
+        let ui = cx.ui;
+        if !opens(ui, "ui-facts", "Screen", "", &mut self.bands.facts) {
+            return;
+        }
+        match pick {
+            Pick::Native { screen, .. } => {
+                if let Some(spec) = cx.app.ui_screens.spec() {
+                    fact(ui, "ui-title", "Title", "The words at its top", &spec.title);
+                    fact(ui, "ui-rows", "Rows", "How many rows its list has in this state", &spec.rows.len().to_string());
+                }
+                let edit = &cx.app.ui_screens.edit;
+                let dir = edit.ours.checkout_path().map_or_else(|| SCREENS_DIR.to_owned(), |c| c.join(SCREENS_DIR).display().to_string());
+                fact(ui, "ui-file", "File", &dir, &format!("{screen}.yaml"));
+                if edit.ours.changed_on_disk().contains(screen) {
+                    words_in(ui, "Its file was changed outside ick. Save writes over it, and Undo takes your changes back.");
+                }
+            }
+            Pick::Retail { tag, .. } => {
+                let map = cx.app.ui_screens.map_of(tag);
+                fact(ui, "ui-tag", "Tag", tag, tag);
+                fact(ui, "ui-map", "Level", "The level it is read from, and changed in", &map);
+                if map == crate::app::ui_screens::ingame::SHARED_MAP {
+                    words_in(ui, "Every level has its own copy. Open one to change the one it shows.");
+                }
+            }
+        }
+        let pieces = cx.app.ui_screens.edit_view().map_or(0, |v| v.widgets.len());
+        fact(ui, "ui-pieces", "Pieces", "The texts, pictures and lists it is made of", &pieces.to_string());
+    }
+
+    /// The states of a screen of ours, the samples of one of the game's.
+    fn states(&mut self, cx: &mut Cx<'_, '_>, pick: &Pick) {
+        let ui = cx.ui;
+        let (all, on) = cx.app.ui_screens.states();
+        if all.len() < 2 {
+            return;
+        }
+        let (words, does) = match pick {
+            Pick::Native { .. } => ("States", "Shows it like this: which row is lit, what is open"),
+            Pick::Retail { .. } => ("Samples", "Fills its lists with this"),
+        };
+        if !opens(ui, "ui-states-of", words, &all.len().to_string(), &mut self.bands.states) {
+            return;
+        }
+        for (n, state) in all.iter().enumerate() {
+            let words = state.as_deref().unwrap_or("As the disc has it");
+            let hit = Row::new(&format!("ui-state-{n}"), words).list().does(does).selected(n == on, cx.focused).show(ui);
+            let to = match pick {
+                Pick::Native { screen, .. } => Pick::Native { screen: screen.clone(), state: state.clone().unwrap_or_default() },
+                Pick::Retail { tag, .. } => Pick::Retail { tag: tag.clone(), sample: state.clone() },
+            };
+            if hit.opened {
+                open(cx, &to);
+            } else if hit.clicked && n != on {
+                cx.actions.push(Action::UiPick(to));
+            }
+        }
+    }
+
+    /// What the checks found, each with the pieces it is about.
+    fn checks(&mut self, cx: &mut Cx<'_, '_>, pick: &Pick) {
+        let ui = cx.ui;
+        let Some((found, skipped)) = cx.app.ui_screens.shot().map(|s| (s.findings.clone(), s.skipped.clone())) else { return };
+        if !opens(ui, "ui-checks", "Checks", &found.len().to_string(), &mut self.bands.checks) {
+            return;
+        }
+        if found.is_empty() {
+            words_in(ui, "Every check passes");
+        }
+        for (n, f) in found.iter().enumerate() {
+            let place = f.ids.join(", ");
+            let id = format!("ui-found-{n}");
+            let row = Finding::new(&id, Level::Error, &f.text, &place).does("Opens the screen with the piece picked");
+            if row.show(ui).0.is_some() {
+                open(cx, pick);
+                cx.actions.push(Action::UiEdit(EditAction::Select(f.ids.first().cloned())));
+            }
+        }
+        if !skipped.is_empty() {
+            words_in(ui, &format!("Not looked at without the disc: {}", skipped.join(", ")));
+        }
+    }
+
+    /// The menu's level and its characters behind one of the game's
+    /// screens (docs/apps/studio/main-menu.md).
+    fn scene(&mut self, cx: &mut Cx<'_, '_>, step: Step) {
+        let ui = cx.ui;
+        let Some(extras) = cx.app.ui_screens.menu_extras().filter(|e| !e.in_game).cloned() else { return };
+        if !opens(ui, "ui-scene", "3D scene", "", &mut self.bands.scene) {
+            return;
+        }
+        let mut on = cx.app.ui_screens.scene.on;
+        if tick(cx, "ui-scene-on", Tip::new("Show it", "Draws the main menu's level behind the screen, and its characters"), &mut on) {
+            cx.app.ui_screens.set_scene_on(on);
+        }
+        if !on {
+            return;
+        }
+        let scene = &mut cx.app.ui_screens.scene;
+        if let Some(end) = scene.ticks() {
+            let does = format!("Where the menu's camera is on its flight, at {} of {}", clock(scene.tick()), clock(end));
+            let (mut at, tip) = (scene.tick() as f32, Tip::new("Camera", &does));
+            let mut to = None;
+            Property { id: "ui-flight", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                to = Number::new("ui-flight", tip, w).step(1.0, 0).ends([0.0, end as f32]).unit("ticks").show(ui, &mut at).then_some(at);
+            });
+            if let Some(to) = to {
+                scene.set_tick(to.round() as u32);
+            }
+        }
+        let pane: Vec<_> = extras.shown_scenes().cloned().collect();
+        for (n, s) in pane.iter().enumerate() {
+            let words = if s.objects.is_empty() { format!("Scene {}", s.index + 1) } else { s.objects.join(", ") };
+            let mut shown = cx.app.ui_screens.scene.shown(&extras.tag, &pane, n);
+            if tick(cx, &format!("ui-scene-{}", s.index), Tip::new(&words, "Shows these characters"), &mut shown) {
+                cx.app.ui_screens.show_scene(s.index, shown);
+            }
+            if let Some(why) = cx.app.ui_screens.scene.model_error(s).filter(|_| shown) {
+                words_in(ui, why);
+            }
+        }
+        match step {
+            Step::Loading | Step::Drawing => {
+                crate::perf::keep_drawing("ui-scene");
+                words_in(ui, if step == Step::Loading { "Reading the menu's level" } else { "Drawing it" });
+            }
+            Step::Done => {
+                let scene = &cx.app.ui_screens.scene;
+                if let Some(why) = scene.error().or(scene.backdrop_error()) {
+                    feedback::explain(ui, Level::Warning, why, ui.content_region_avail()[0]);
+                } else if !pane.is_empty() {
+                    words_in(ui, "They stand at rest. The game's own script moves and lights them.");
+                }
+            }
+        }
+    }
+
+    /// The bitmaps it draws, each once.
+    fn draws(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(rev) = cx.app.ui_screens.shot().map(|s| s.rev) else { return };
+        if self.draws.as_ref().is_none_or(|(at, _)| *at != rev) {
+            let mut all: Vec<(String, i16)> = cx.app.ui_screens.menu_elements().into_iter().filter_map(|e| e.bitmap).collect();
+            all.sort();
+            all.dedup();
+            self.draws = Some((rev, all));
+        }
+        let Some((_, all)) = &self.draws else { return };
+        if all.is_empty() || !opens(ui, "ui-draws", "Pictures it draws", &all.len().to_string(), &mut self.bands.draws) {
+            return;
+        }
+        for (path, image) in all {
+            let id = format!("ui-draws-{path}-{image}");
+            let does = format!("{path}, image {image}");
+            let hit = Row::new(&id, leaf(path))
+                .list()
+                .icon(Icon::Picture)
+                .note(&image.to_string())
+                .does(&does)
+                .trail_on_hover(Icon::New, "Add one like it", "Adds an image of its size and format to the bitmap, and goes to make it")
+                .show(ui);
+            if hit.trail {
+                cx.actions.push(Action::Image(ImageAction::NewSlot { bitmap: path.clone(), like: usize::try_from(*image).unwrap_or(0) }));
+            } else if hit.opened {
+                open_tag(cx.app, FourCC(*b"bitm"), path, cx.actions);
+            }
+        }
+    }
+}
+
+/// Its name and what can be done with it.
+fn head(cx: &mut Cx<'_, '_>, pick: &Pick) {
+    let ui = cx.ui;
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+    let mut at = y + space::EDGE;
+    icons::draw(ui, Icon::Picture, [x + space::EDGE, at]);
+    ui.set_cursor_screen_pos([x + space::EDGE + size::ICON + space::ICON, at]);
+    Words::Strong.show(ui, &cx.studio.fonts(), name(pick));
+    at += size::ROW + space::ICON;
+    ui.set_cursor_screen_pos([x + space::EDGE, at]);
+    let half = ((w - space::WORD) * 0.5).floor();
+    if Button::new("ui-about-open", "Open", "Shows its pieces, to move and change them").key(Bound::Own("Return")).tone(Tone::Primary).width(half).show(ui) {
+        open(cx, pick);
+    }
+    ui.same_line_with_spacing(0.0, space::WORD);
+    let off = (!cx.studio.dialogs).then_some(NO_DIALOG);
+    let does = "Writes its picture, its pieces as JSON and a sheet of every screen into a folder outside any Git checkout";
+    if Button::new("ui-about-export", "Export\u{2026}", does).width(half).off(off).show(ui)
+        && let Some(dir) = FileDialog::new().set_title("Export the screen into a folder").pick_folder()
+    {
+        cx.actions.push(Action::UiExport(dir));
+    }
+    end_at(ui, [x, at + size::BUTTON + space::EDGE]);
+}

@@ -1,0 +1,141 @@
+//! The game type page in the browser: one script open, its Save into the
+//! package the page keeps, and a `.rules` file of the visitor's own
+//! (docs/apps/studio/design/game-types.md). What is open stays while maps
+//! come and go.
+
+use std::path::{Path, PathBuf};
+
+use content::package::{Kind, Maps};
+use hostfs::{self as fs, PathExt};
+
+use super::App;
+use super::game_setup::game_type::{GameTypePage, Lens};
+use super::package_doc::{self, Refusal};
+use super::patch_store::package_label;
+use super::rules_edit::{EXTENSION, Replacement};
+use super::shell::{Doc, Page};
+
+/// Where a script of the visitor's own is while it is open. It is not one of
+/// the files the page keeps: Save makes a copy that is.
+const OPENED: &str = "/opened";
+
+/// Said of a script that is to go into a game.
+const NO_GAME: &str = "Not in the browser: a page cannot start the game or reach one that runs";
+
+/// The page's part of the native build's game setup.
+#[derive(Default)]
+pub struct GameSetup {
+    pub game_type: GameTypePage,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SetupAction {
+    /// Show a lens of the game type page.
+    Lens(Lens),
+}
+
+impl App {
+    pub(super) fn run_game_setup(&mut self, action: SetupAction) {
+        match action {
+            SetupAction::Lens(lens) => self.game_type_lens(lens),
+        }
+    }
+
+    /// The script is in front.
+    pub(crate) fn script_in_front(&self) -> bool {
+        self.front_page() == Page::Doc(Doc::Rules)
+    }
+
+    pub(crate) fn game_paired(&self) -> bool {
+        false
+    }
+
+    /// Why `doc` cannot be seen in the game.
+    pub(crate) fn in_game_off(&self, _doc: Doc) -> Option<String> {
+        Some(NO_GAME.to_owned())
+    }
+
+    /// The asset a document is of. The page has no index of them.
+    pub fn doc_asset(&self, _doc: Doc) -> Option<String> {
+        None
+    }
+
+    /// The scripts the page keeps, by their files.
+    pub(crate) fn kept_scripts(&self) -> Vec<PathBuf> {
+        let Ok(dir) = package_doc::local_dir(&self.data_root(), &self.patch_package(None)) else { return Vec::new() };
+        let files = fs::read_dir(dir.join("rules")).into_iter().flatten().flatten().map(|e| e.path());
+        let mut out: Vec<PathBuf> = files.filter(|p| p.extension().is_some_and(|e| e == EXTENSION)).collect();
+        out.sort();
+        out
+    }
+
+    /// Opens the script of the visitor's own whose file is `name` and holds
+    /// `bytes`, once the one here has nothing to lose.
+    pub(crate) fn open_script(&mut self, name: &str, bytes: &[u8]) {
+        if let Err(why) = self.script_came(name, bytes) {
+            self.error(why);
+        }
+    }
+
+    fn script_came(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        let text = std::str::from_utf8(bytes).map_err(|_| format!("{name}: this is not a script"))?;
+        let file = Path::new(name).file_name().ok_or_else(|| format!("{name}: a file with no name"))?;
+        let path = Path::new(OPENED).join(file);
+        let wrote = fs::create_dir_all(OPENED).and_then(|()| fs::write(&path, text));
+        wrote.map_err(|e| format!("{name}: {e}"))?;
+        if self.rules_replace(Replacement::Path(path))? {
+            self.sync_tool_tabs(true);
+            self.info(format!("Opened {name}"));
+        }
+        Ok(())
+    }
+
+    /// Saves the script into `target`: over its own file when it is of that
+    /// package, else as a new one, whose name no other has.
+    pub(crate) fn save_rules_item(&mut self, target: &str) -> Result<PathBuf, Refusal> {
+        if !self.rules.opened {
+            return Err(Refusal::Refused("no script is open".into()));
+        }
+        if self.rules.text.trim().is_empty() {
+            return Err(Refusal::Refused("the script is empty".into()));
+        }
+        let data = self.data_root();
+        let dir = package_doc::local_dir(&data, target)?;
+        let place = self.rules_save_place();
+        let own = self.rules.path.is_some() && !place.copy;
+        let file = if own { place.file } else { free_name(&dir, &place.file) };
+        package_doc::put_item_file(&data, target, Kind::Rules, &file, Maps::default(), &self.rules.text)?;
+        let path = dir.join(file);
+        self.rules.mark_saved(&path);
+        Ok(path)
+    }
+
+    pub(super) fn save_rules(&mut self) {
+        let saved = self.save_package(None).and_then(|target| {
+            let path = self.save_rules_item(&target).map_err(|e| e.to_string())?;
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            Ok(format!("Saved {name} in {}, which this browser keeps. Export gives you the file", package_label(&target)))
+        });
+        match saved {
+            Ok(words) => self.info(words),
+            Err(why) => self.error(why),
+        }
+    }
+
+    /// One step of what the script's Options pane changed.
+    pub(super) fn step_rules(&mut self, undo: bool) {
+        if !self.rules.form_step(undo) {
+            self.edit_nothing(undo);
+        }
+    }
+
+    /// The file changed on disk: nothing here follows one.
+    pub(crate) fn rules_took_from_disk(&mut self) {}
+}
+
+/// `file`, or the first `<stem>-<n>.rules` there is no file of in `dir`.
+fn free_name(dir: &Path, file: &str) -> String {
+    let stem = file.strip_suffix(".rules").unwrap_or(file);
+    let mut names = std::iter::once(file.to_owned()).chain((2..).map(|n| format!("{stem}-{n}.{EXTENSION}")));
+    names.find(|name| !dir.join(name).fs_exists()).expect("there is always another number")
+}

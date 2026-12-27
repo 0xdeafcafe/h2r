@@ -6,7 +6,7 @@ use agent_proto::rules::{ReloadMode, Reloaded, State};
 
 use super::super::parts::words_in;
 use crate::app::rules_edit::ReloadState;
-use crate::app::{Action, App, Doc};
+use crate::app::{App, Doc};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, toggle};
 use crate::ui::kit::feedback::{self, Level};
@@ -37,7 +37,9 @@ pub(super) fn reload(app: &mut App) {
     if let Some(why) = off(app) {
         app.error(why);
     } else if !app.game_paired() {
-        app.dispatch(Action::PreviewInGame(Some(Doc::Rules)));
+        // `off` refuses it in the browser, which starts no game.
+        #[cfg(feature = "native")]
+        app.dispatch(crate::app::Action::PreviewInGame(Some(Doc::Rules)));
     } else if let Err(why) = app.rules.queue_reload() {
         app.error(format!("Script not reloaded: {why}"));
     }

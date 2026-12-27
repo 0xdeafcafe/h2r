@@ -101,6 +101,10 @@ icons! {
         r##"<path fill='#d0d0d0' d='M0 4h5l1.500 1.500H11V7h4l-2.500 7H0z'/><path fill='#2d2d30' d='M3 8.200h10.200l-1.500 4.600H1.500z'/><path fill='#4ea6ea' d='M9 0h5v5h-1.800V3.100L9.800 5.500 8.500 4.200 10.900 1.800H9z'/>"##
     Search "Search."
         r##"<path fill='none' stroke='#d0d0d0' stroke-width='2.4' d='M10 10l4.500 4.500'/><circle cx='6.500' cy='6.500' r='4.300' fill='none' stroke='#d0d0d0' stroke-width='1.700'/>"##
+    Dropper "Take a colour from the window."
+        r##"<path fill='#d0d0d0' d='M9.300 2.700l1.700-1.700c1.300-1.300 5.300 2.700 4 4l-1.700 1.700 1 1-1.500 1.500-6-6 1.500-1.500z'/><path fill='#4ea6ea' d='M7 5l4 4-5.500 5.500-3 .5-1.500 1-1-1 1-1.500.5-3z'/>"##
+    Square "A colour by its saturation and brightness."
+        r##"<path fill='#d0d0d0' d='M1 1h14v14H1z'/><path fill='#4ea6ea' d='M2.300 13.700L13.700 2.300v11.400z'/><path fill='#fff' d='M2.300 2.300h11.400L2.300 13.700z'/>"##
     Pin "Keep a tab or a pane."
         r##"<path fill='#d0d0d0' d='M4.500 1h7v1.200h-1V8H12v1.300H8.700V14H7.300V9.300H4V8h1.500V2.200h-1z'/><path fill='#2d2d30' d='M6.700 2.200h1.600V8H6.700z'/>"##
     Close "Close, remove."

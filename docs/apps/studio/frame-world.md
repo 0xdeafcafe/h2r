@@ -151,8 +151,8 @@ move it: after Stop the World is where the camera was before Play.
 | Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
 | Bake and the lightmaps | the **Light** tool (`ui::screens::world::light`) |
 | The sun and the day | the **Sky** tool (`ui::screens::world::sky`) |
-| Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
-| Start mode, the game's own overlays, session, bots, player, VR bench | the Changes pane's **Game** fold (`PlayUi::game_details`) |
+| Framing, fly speed, lens; in Play, Spartan or Free cam and who has the controller | the **View** list over the picture (`ui::screens::world::view`) |
+| Start mode, the game's own overlays, session, bots, player | the Changes pane's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |
 
 The Lighting looks are the game renderer's own views, applied to whichever

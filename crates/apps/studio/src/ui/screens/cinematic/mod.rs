@@ -18,10 +18,10 @@ mod tree;
 
 use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, Ui};
 
-use ::workspace::cinematic::timeline::Timeline;
+use ::workspace::cinematic::timeline::{Kind, Timeline};
 use ::workspace::cinematic::{Change, Cinematic as Document};
 
-use crate::app::cinematics::authored::Edit;
+use crate::app::cinematics::authored::{Edit, Pick};
 use crate::app::cinematics::timeline::{self as script, TimeDisplay};
 use crate::app::cinematics::words::{self, NextStep};
 use crate::app::cinematics::{See, acts};
@@ -35,7 +35,7 @@ use crate::ui::kit::keys as kit_keys;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-pub(in crate::ui) use stage::rest;
+pub(in crate::ui) use stage::away;
 pub(crate) use stage::world_menu;
 
 const TREE: &str = "cinematic";
@@ -153,6 +153,23 @@ fn shot_here(cx: &mut Cx<'_, '_>) {
     }
 }
 
+/// The mouth of the line or the face that is picked, by what is said.
+fn mouth(cx: &mut Cx<'_, '_>) {
+    if let Some(why) = fixed(cx.app) {
+        cx.app.info(why);
+        return;
+    }
+    let picked = own(cx.app).and_then(|(_, line)| {
+        let Pick::Clip(id) = cx.app.cinematics.authored.picked? else { return None };
+        let kind = line.main.clip(id).ok()?.what.kind();
+        matches!(kind, Kind::Dialogue | Kind::Face).then_some(id)
+    });
+    match picked {
+        Some(id) => cx.actions.push(act(CinematicAction::Mouth(id))),
+        None => cx.app.info("Pick a line, or the bar of somebody's face, first"),
+    }
+}
+
 /// Draw the thirds and the safe areas over the shot, or not.
 fn guides(cx: &mut Cx<'_, '_>) {
     let view = cx.app.cinematics.view;
@@ -205,6 +222,8 @@ impl Cinematic {
         if io.key_shift() {
             if pressed(ui, Key::M) {
                 tracks::mark(cx.app, cx.actions, cx.app.cinematics.playhead);
+            } else if pressed(ui, Key::L) {
+                mouth(cx);
             }
             return;
         }

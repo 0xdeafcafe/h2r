@@ -205,7 +205,8 @@ short shows its whole name.
 | Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
-| Colour | Opens the picker beside it | Onto another colour copies it | Return opens; arrows move in it |
+| Colour | Opens the [picker](design/colour.md#the-picker) beside its window. The pin docks it at the page's side, where it follows the next colour that is pressed | Onto another colour copies it | Return opens; arrows step the part last pressed, Return keeps, Escape puts back |
+| Gradient | Opens the picker with its stops | Onto another gradient copies it, stretched to that one's length | Tab goes through the stops, A adds one, Backspace takes it out |
 | Slider | Jumps there | Follows; double click resets | Arrows, Home, End |
 | Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it | Return opens the picker, ⌘Return opens the tag, Delete clears |
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back. For several things that do not agree it says **differ**, and any number typed is a change |
@@ -238,14 +239,15 @@ short shows its whole name.
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
-| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. `Mark::Wires` draws lines over it, `Mark::Tints` faces in colours |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. A screen with no tool in hand moves it on a drag (`View::slide`). `Mark::Wires` draws lines one pixel wide over it, `Mark::Rim` a line 2 wide or in dashes, `Mark::Wash` faces in one tint, `Mark::Tints` faces in colours, `Mark::Line` the line that is being drawn |
 | [What a picture lies on](#what-a-picture-lies-on) | | | |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
+| Fog as a curve (`haze::HazeLine`): how much is hidden by distance, over its colour, with a line at how far one sees | On a handle, takes it | Moves where a fog starts, or where it is full and how much it hides | The arrows move the handle in hand; Shift is finer |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
-| Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself | Opens it | | Return |
+| Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
 | Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
 | What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
@@ -305,9 +307,11 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `bones`, `points` | `tokens::BONE`, `tokens::POINT`. A point says its name when the pointer is near, or it is picked |
 | `skeleton` | A character's bones, each a long white diamond from the joint that turns it, 1.25 thick. A joint is 7 across and 20 to hit, filled once it has moved. The picked one is in the accent |
 | `handle`, `held` | A diamond 10 across on a line to what turns to it, 20 to hit. A gold square round a hand or a foot that stays |
-| `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE`, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
+| `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE` and one pixel of the screen wide, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
+| `wash` | Faces filled in one colour, so that the picture shows through |
 | `arms`, `rings` | Three arms or rings in the axes' colours, 2 thick and 14 to hit, the one taken in gold. Arrows move, square ends size. `arm_at` and `ring_at` say which is there |
-| `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own |
+| `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own: `tokens::BUMP_BODY` for what a thing moves by, `tokens::BUMP_SKIN` for what shots hit. `off_lines` says how near they are to a place |
+| `divide`, `scale`, `title` | Two pictures of one thing with a line between them, 3 wide and 14 to hit, and the name of each at its top: `on_line` says whether the pointer takes it, `along` where to. What a picture's colours go from and to, in a chip at the foot on the left. What it is a picture of, at the top on the left |
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
@@ -345,9 +349,17 @@ gives the lines in the picture's pixels, and puts `marks` on its easel.
 
 A page where a press picks a face anyway leaves `pick_tools` out.
 
-What is picked is drawn in the accent, what the pointer is on here or on the
-model in white. The page draws the same lines on its model
-(`stage::Over::Line`).
+Its lines are one pixel of the screen wide however near the picture is
+(`touch::hair`). What is picked has a tint (`tokens::MESH_FACE`) and a white
+line 2 wide round it. What the pointer is on, here or on the model, is gold
+(`MESH_UNDER`). `shares` is what else lies where the picked faces do: half the
+tint, with a dashed line. The page draws the same on its model with
+`marks::Over::wash` and `lines`.
+
+`PieceCard` (`crates/apps/studio/src/ui/kit/piece.rs`) is one piece of a wrap,
+44 wide and 62 high: cut out of the picture to its own shape, with a word under
+it in the colour the page gives, and how many lie on its place at its top right.
+One of over 600 faces shows the box it lies in. A press picks it.
 
 ## The timeline
 
@@ -471,6 +483,21 @@ Left, Right, Home and End go along it.
 
 A plot has one scale. Two measures are two plots, or a switch over one.
 
+## The controllers
+
+Both controllers of a headset, with what each button does beside it. Code:
+`crates/apps/studio/src/ui/kit/pads.rs`. A press on a button or on its words
+answers by its place in the list the page gave, and the page keeps what is
+picked.
+
+| Button | Means |
+|---|---|
+| Filled, blue | Picked |
+| Filled, gold | It waits for a press on the controller |
+| A white edge on its words | It was changed |
+
+Where both do not fit side by side, the right one stands under the left.
+
 ## Tag forms
 
 - One value column. Every field starts and ends at the same place, 440 wide:
@@ -488,20 +515,52 @@ A plot has one scale. Two measures are two plots, or a switch over one.
   click. Unnamed bits stay folded at the end.
 - A reference is one line: its kind's icon, its path, open, pick and clear.
   Pointing at it shows the picture, name, facts and what uses it.
-- A position with a direction (a camera, a marker) has **Steer in 3D**. It
+- A position with a direction (a camera, a marker, a bone, a joint) has **Steer in 3D**. It
   shows the thing from outside and through it; rings turn it and a drag or a
   controller moves it. Return keeps it, Escape goes back. The rig is
   `ui/kit/steer.rs`: it is drawn over a stage, answers how far it was moved
   or turned, and holds no value of its own. Tab goes to the thing and to a
   knob on each ring, and the arrows do what a drag does; Shift is finer. A
   thing that turns only some ways has only those rings (`Rig::turns`).
-- A controller works in the native build while Studio is the window in front.
-  The kit reads Dear ImGui's gamepad keys, which `src/pads.rs` fills while
-  something asks (`pads::want`). A game reads the controller itself, so while
-  one is being played on this machine the controller is the game's; one at
-  rest or paused leaves it to Studio.
+- Its dialog takes a [controller](#a-controller) from the pictures under it.
 - A changed field has a blue bar at its left and its old value after it. A
   click on the old value puts it back.
+
+### A controller
+
+One part flies every picture (`ui/kit/pad.rs`): the World, Cinematic, the
+Preview, Model, the clip and the rig, Effect, Material, Picture and Lips.
+
+| Input | Does |
+|---|---|
+| Left stick | Ahead, back and to the sides; in a picture that does not slide, nearer and further |
+| Right stick | Looks round |
+| Triggers | Down and up |
+| Bumpers | Slower and faster |
+| A, or Cross | Goes to what is picked, or shows it whole |
+
+- The picture in the part of the window with the keyboard has it, else the
+  one that had it, else the first (`pad::Turns`). None has it while a menu or
+  a dialog is open: **Steer in 3D** reads it for itself, there and in the World
+  (`steer::pad`).
+- Its buttons are listed at the picture's bottom right while it is used and
+  for 4 seconds after.
+- A stage answers it with the mouse: `StageHit::turn` and `nearer` have both,
+  `slid` and `picked` are the controller's. `Stage::show_as` says what it does
+  to the picture (`pad::Does`), or that it has nothing to do with it.
+- `src/pads.rs` fills Dear ImGui's gamepad keys while something asks
+  (`pad::want`), in the native build with Studio's window in front. A game
+  reads the controller itself, so while one is being played on this machine
+  the controller is the game's; one at rest or paused leaves it to Studio.
+  The browser build has none.
+- While a game is played in Studio's window with the Free cam, the controller
+  flies the camera until it is handed over, by Menu (Options, Start), by the
+  View list over the picture or by the command pane
+  ([Input](game-view.md#input)). The card then always shows who has it and
+  which button hands it over (`pad::share`).
+- A stick sends no window event. One at rest is looked at with the frame that
+  is drawn every 100 ms anyway, and one that is over draws every frame
+  ([redraw](agent-api/agent-api-perf.md#redraw)).
 
 ### Lists of entries
 
@@ -556,8 +615,8 @@ belong to that level alone.
 - A value set for one level has a gold bar and says what it is everywhere else.
   A blue bar is a change everywhere. Clicking the grey value takes the level's
   own value away again.
-- The Tag Explorer has **All tags**, the open level's own tags, and
-  **Changed**. A tag with values for this level has a gold dot in all three.
+- The Library lists every level's tags, the open level's or the changed ones.
+  A tag with values for this level has a gold dot in each.
 - The row's menu moves one value from the level to everywhere, or back.
 
 ## Command pane

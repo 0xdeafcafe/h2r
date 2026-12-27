@@ -178,6 +178,7 @@ impl Lies {
             checker: self.checker,
             picked: &self.picked,
             lit: &self.lit,
+            ..Unwrapped::default()
         };
         laid.marks(&self.ways)
     }
@@ -508,6 +509,9 @@ impl Wrap {
             orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
         }
         orbit.zoom = (orbit.zoom / hit.nearer.max(0.01)).clamp(FAR[0], FAR[1]);
+        if hit.picked {
+            *orbit = Default::default();
+        }
     }
 
     /// At its foot, where else what is painted goes: of the dot the pointer

@@ -1,7 +1,14 @@
-//! The `model` builder: a look of the Pogo Stick as the tags a map holds a
-//! model by (docs/apps/studio/studio-redesign.md, "Contents").
+//! The `model` builder: a model of the package as the tags a map holds one by
+//! (docs/apps/studio/studio-redesign.md, "Contents").
 //!
-//! The source is our primitive YAML (`content_kit::source`: nodes, markers and
+//! The source is a `.glb`, a mesh file brought in with how it is taken inside
+//! it (`structure_import::model`,
+//! docs/apps/studio/structure-import.md, "A model of its own"), or a look of
+//! the Pogo Stick. A `.glb` becomes `mode`, `coll`, `phmo` and `hlmt` at the
+//! item's `tag`, and a `bitm` and `shad` for each material under it
+//! (`content_kit::brought`).
+//!
+//! A look's source is our primitive YAML (`content_kit::source`: nodes, markers and
 //! lathes, sweeps and boxes), and the file its `atlas` names, `<atlas>.png`
 //! beside it, is the paint. The package names both (the atlas as a `data`
 //! item), so the package's identity covers both. The item's `tag` is the
@@ -22,9 +29,12 @@
 //!
 //! What the map lends (the shader template, the material) is read from it
 //! once by [`crate::build_map`]; nothing is copied from a retail tag.
+use content::disc_mark;
+use content_kit::brought;
 use content_kit::kit::{self, Models, Shared};
 use content_kit::source::{self, Source};
 use content_kit::texture::{self, Rgba};
+use structure_import::model::{self as file, Plan, Skeleton};
 
 use map::FourCC;
 
@@ -54,6 +64,56 @@ fn atlas_file(item_source: &str, atlas: &str) -> Result<String, String> {
     })
 }
 
+/// Whether an item's source is a mesh file brought in, by its first bytes.
+fn is_brought(source: &[u8]) -> bool {
+    source.starts_with(b"glTF")
+}
+
+/// The path a model item's `tag` names.
+fn path_of(job: &Job<'_>) -> Result<String, String> {
+    let tag = job.item.tag.as_deref().filter(|t| !t.is_empty());
+    Ok(tag.ok_or("a model item needs `tag`, the path of the model it adds")?.replace('/', "\\"))
+}
+
+/// The last of a tag path: what a model is called.
+pub(crate) fn leaf(path: &str) -> &str {
+    path.rsplit('\\').next().unwrap_or(path)
+}
+
+/// The mesh file `source` planned as the model at `path`, on the bones
+/// `skeleton` finds when it is taken with a game model's.
+pub(crate) fn planned(source: &[u8], path: &str, skeleton: impl FnOnce(&str) -> Result<Skeleton, String>) -> Result<(Plan, Option<Skeleton>), String> {
+    let source = file::read(source).map_err(|e| e.to_string())?;
+    let skeleton = source.take.bones.as_deref().map(skeleton).transpose()?;
+    let plan = file::plan(&source, leaf(path), skeleton.as_ref()).map_err(|e| e.to_string())?;
+    Ok((plan, skeleton))
+}
+
+/// A mesh file as the tags of a model.
+fn apply_brought(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
+    let path = path_of(job)?;
+    let (plan, skeleton) = planned(job.source, &path, |tag| {
+        let (group, at) = crate::edit::parse_group_ref(tag)?;
+        let id = cx.find(&Cx::key(group, &at)).ok_or_else(|| format!("its bones are those of {tag}, which this map does not have"))?;
+        Skeleton::of(leaf(&at), &cx.read_block(id)?).map_err(|e| e.to_string())
+    })?;
+    for (group, at) in brought::paths(&plan.model, &path) {
+        cx.check_free(&Cx::key(group, &at))?;
+    }
+    let shading = cx.shading()?;
+    kit::make_index_room(cx.set);
+    let animation = skeleton.and_then(|s| s.animation);
+    let (added, _) = brought::install(cx.set, shading, &path, &plan.model, animation).map_err(|e| format!("{path}: {e:#}"))?;
+    for (group, at, id) in added.tags {
+        cx.note_added(&Cx::key(group, &at), id);
+    }
+    // What is made of the player's disc says so, and so does its map.
+    if disc_mark::holds(job.source) {
+        cx.set.add_raw(disc_mark::MARK.to_vec(), 4);
+    }
+    Ok(())
+}
+
 struct Parts {
     path: String,
     source: Source,
@@ -61,13 +121,7 @@ struct Parts {
 }
 
 fn parts(job: &Job<'_>) -> Result<Parts, Failure> {
-    let path = job
-        .item
-        .tag
-        .as_deref()
-        .filter(|t| !t.is_empty())
-        .ok_or("a model item needs `tag`, the path of the model it adds")?
-        .replace('/', "\\");
+    let path = path_of(job)?;
     shared_path(&path)?;
     let text = std::str::from_utf8(job.source).map_err(|e| format!("not UTF-8 text: {e}"))?;
     let source = source::parse(text).map_err(|e| Failure {
@@ -88,6 +142,13 @@ fn parts(job: &Job<'_>) -> Result<Parts, Failure> {
 }
 
 pub fn check(job: &Job<'_>) -> Result<(), Failure> {
+    if is_brought(job.source) {
+        // Whose bones it has is a map's to say: its own stand in for them.
+        let mut source = file::read(job.source).map_err(|e| e.to_string())?;
+        source.take.bones = None;
+        file::plan(&source, leaf(&path_of(job)?), None).map_err(|e| e.to_string())?;
+        return Ok(());
+    }
     let p = parts(job)?;
     content_kit::mesh::build(&p.source).map_err(|e| format!("{}: {e:#}", p.source.name))?;
     let (w, h) = (u32::from(source::atlas_size().0), u32::from(source::atlas_size().1));
@@ -102,6 +163,9 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
 }
 
 pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
+    if is_brought(job.source) {
+        return apply_brought(cx, job);
+    }
     let Parts {
         path,
         source,
@@ -137,3 +201,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "model_brought_tests.rs"]
+pub(crate) mod tests;

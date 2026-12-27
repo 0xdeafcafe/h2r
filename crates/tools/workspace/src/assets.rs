@@ -35,9 +35,15 @@ pub trait Assets {
     /// for the base level.
     fn hash_of(&mut self, tag: &LooseTag) -> Result<Sha256, String>;
     /// Add `key` to `set`, the map `map`, as the map `from` holds it, with
-    /// what it names that the map lacks: a `take` item. The tags added.
-    fn take(&mut self, _set: &mut TagSet, key: &TagKey, from: &str, _map: &str) -> Result<Vec<TagKey>, take::Why> {
+    /// what it names that the map lacks: a `take` item, a vehicle on the
+    /// Halo 2 vehicle `drive`'s physics. `brought` is what the build's
+    /// earlier takes brought.
+    fn take(&mut self, _set: &mut TagSet, key: &TagKey, from: &str, _drive: Option<&TagKey>, _map: &str, _brought: &mut take::Brought) -> Result<take::Added, take::Why> {
         Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from")))
+    }
+    /// The tags of the map `map`, for what is cut out of it: a sky's pieces.
+    fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
+        Err(format!("this build has no tag tree to read {map} from"))
     }
     /// The bytes `place` (a file the levels share, where in it, and how
     /// many) that `key` names in the map `map`: a level's own copy of a
@@ -82,12 +88,16 @@ impl Assets for Takes {
         Err("the build was given no asset hashes".into())
     }
 
-    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, map: &str) -> Result<Vec<TagKey>, take::Why> {
-        take::add(&self.0, set, key, from, map)
+    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, drive: Option<&TagKey>, map: &str, brought: &mut take::Brought) -> Result<take::Added, take::Why> {
+        take::add(&self.0, set, key, from, drive, map, brought)
     }
 
     fn shared(&mut self, key: &TagKey, map: &str, place: SharedPlace) -> Result<Vec<u8>, String> {
         shared(&self.0, key, map, place)
+    }
+
+    fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
+        take::another(&self.0, map)
     }
 }
 
@@ -205,9 +215,9 @@ impl Assets for OfMap<'_> {
         self.read(|source| form_hash(source, tag))
     }
 
-    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, map: &str) -> Result<Vec<TagKey>, take::Why> {
+    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, drive: Option<&TagKey>, map: &str, brought: &mut take::Brought) -> Result<take::Added, take::Why> {
         match &self.tree {
-            Some(tree) => take::add(tree, set, key, from, map),
+            Some(tree) => take::add(tree, set, key, from, drive, map, brought),
             None => Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from"))),
         }
     }
@@ -217,6 +227,11 @@ impl Assets for OfMap<'_> {
             Some(tree) => shared(tree, key, map, place),
             None => Err(NO_TREE.into()),
         }
+    }
+
+    fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
+        let tree = self.tree.as_ref().ok_or_else(|| format!("this build has no tag tree to read {map} from"))?;
+        take::another(tree, map)
     }
 }
 

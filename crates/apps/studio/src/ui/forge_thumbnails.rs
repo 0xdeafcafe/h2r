@@ -36,7 +36,8 @@ fn render_request(row: &Value, map: Option<&str>) -> Option<(&'static str, Value
     let group = tag["group"].as_str()?;
     Some((
         method::MODEL_RENDER,
-        json!({"tag":format!("{group}:{path}"),"map":map?,"size":[64,64]}),
+        // One a frame, drawn while the palette is scrolled: the quick one.
+        json!({"tag":format!("{group}:{path}"),"map":map?,"size":[64,64],"plain":true}),
     ))
 }
 

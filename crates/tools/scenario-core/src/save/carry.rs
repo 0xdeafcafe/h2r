@@ -3,12 +3,14 @@
 //! read, and the page's disc worker writes the copy
 //! (docs/apps/studio-web/web-editor.md, "Saving").
 
+use content::patch::{Overlay, Patch};
+use content_hash::Sha256;
 use map::{AddressSpace, Map, RawPointer, TagId};
-use std::io::{Read, Seek, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use tags::decal_rows::Row;
 
 use super::{PreviewSnapshot, write_snapshot};
-use crate::scenario::{BspPatch, Changes, GeometryGrown, MovedRaw, RawAppend, RawPatch, Scenario, TagGrown, TagMove, TreeGrown};
+use crate::scenario::{BspPatch, Changes, GeometryChanges, GeometryGrown, MovedRaw, RawAppend, RawPatch, Scenario, TagGrown, TagMove, TreeGrown};
 use crate::{Error, Result};
 
 const MAGIC: &[u8; 4] = b"H2SC";
@@ -31,6 +33,69 @@ pub fn carry(scenario: &Scenario) -> Result<Vec<u8>> {
 /// not open.
 pub fn carry_changes(tag: TagId, address: u32, size: u32, changes: Changes) -> Result<Vec<u8>> {
     encode(&PreviewSnapshot { tag, address, size, changes, decals: Default::default(), area_record: None, tags: None })
+}
+
+/// The geometry writes `c` and no other edit of `scenario`, for
+/// [`patch_between`].
+pub fn carry_geometry(scenario: &Scenario, c: GeometryChanges) -> Result<Vec<u8>> {
+    if !c.moved.is_empty() {
+        return Err(Error::Declined("a texture edit moved a tag: save the textures with the map first".into()));
+    }
+    let changes = Changes {
+        patches: c.patches,
+        bsp_patches: c.bsp_patches,
+        raw_patches: c.raw_patches,
+        raw_appends: c.raw_appends,
+        geometry_grown: c.grown,
+        geometry_refusal: c.refusal,
+        ..Changes::default()
+    };
+    carry_changes(scenario.tag, scenario.address, scenario.size, changes)
+}
+
+/// The map `base` with the changes in `bytes`, whole.
+pub fn edited(base: &[u8], bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Cursor::new(Vec::new());
+    write_carried(&mut Map::from_reader(Cursor::new(base))?, bytes, &mut out)?;
+    Ok(out.into_inner())
+}
+
+/// The patch that turns the map `base` into `edited`, as a package keeps it
+/// (`content::patch`, with `what` in its description), and the SHA-256 of
+/// `base`.
+pub fn patch_between(base: &[u8], edited: &[u8], what: &str) -> (Sha256, Vec<u8>) {
+    (Sha256::of(base), content::patch::diff(base, edited, what).bytes)
+}
+
+/// The map `base` with `patch` laid over it: what [`patch_between`] was
+/// given. Refused unless `sum` is the SHA-256 of `base`, so a map that has
+/// the patch in it never gets it twice.
+pub fn lay_patch(base: Vec<u8>, sum: Sha256, patch: &[u8]) -> Result<Vec<u8>> {
+    let bad = |e: content::patch::PatchError| Error::Declined(e.to_string());
+    let patch = Patch::parse(patch).map_err(bad)?;
+    if Sha256::of(&base) != sum {
+        let why = if is_in(&base, &patch) { "this copy of the map has it already" } else { "it was made for another copy of the map" };
+        return Err(Error::Declined(why.into()));
+    }
+    let runs = match patch {
+        Patch::Bps(bps) => return bps.apply(&base).map_err(bad),
+        Patch::Ppf(ppf) => ppf.patch,
+        Patch::Ips(ips) => ips,
+    };
+    let mut over = Overlay::new(base.len() as u64);
+    over.apply(&runs).map_err(bad)?;
+    Ok(over.materialise(base))
+}
+
+/// Whether `map` is what `patch` makes.
+fn is_in(map: &[u8], patch: &Patch) -> bool {
+    let runs = match patch {
+        Patch::Bps(bps) => return content::patch::crc32(map) == bps.target_crc,
+        Patch::Ppf(ppf) => &ppf.patch,
+        Patch::Ips(ips) => ips,
+    };
+    let of = |r: &content::patch::Run| map.get(usize::try_from(r.offset).ok()?..usize::try_from(r.end()).ok()?);
+    runs.runs().iter().all(|r| of(r) == Some(&r.bytes[..]))
 }
 
 /// Stream `map` with the changes [`carry`] put in `bytes` into `out`: the

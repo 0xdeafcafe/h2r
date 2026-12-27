@@ -234,7 +234,7 @@ pub fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInputs, bu
             key: KEY_BASE + fm.item.index as u32,
             definition: fm.loaded.definition,
             placement: frame_scene::NodeMatrix { scale: pose.scale, forward: pose.forward, left: pose.left, up: pose.up, position: pose.position },
-            light,
+            light: light.map(Into::into),
             nodes: None,
             colours: None,
         };

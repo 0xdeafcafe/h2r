@@ -158,7 +158,15 @@ impl App {
             Doc::Sound(id) => {
                 let mix = self.mixes.get(id)?;
                 let target = mix.project().target.as_ref().ok_or("choose the game's sound it goes into first")?;
-                Ok(GamePreview { what: "sound", target: Some(target.tag.clone()), distance: mix.away })
+                // Of a looping one the game plays what goes round, once.
+                let path = match target.looping {
+                    Some(_) => {
+                        let sound = self.loop_round(target)?.pieces[1].and_then(|t| self.shown_tags().tag(t));
+                        sound.ok_or("the open level does not have its loop")?.name.clone()
+                    }
+                    None => target.tag.clone(),
+                };
+                Ok(GamePreview { what: "sound", target: Some(path), distance: mix.away })
             }
             Doc::SourceAsset(_) => Err("Build the package and open a scenario containing this asset".into()),
             Doc::Playlists => Err(

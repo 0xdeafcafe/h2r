@@ -81,6 +81,7 @@ mod playlists_tests;
 mod mods_tests;
 mod camera_track_tests;
 mod cinematic_authoring_tests;
+mod cinematic_people_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod changes_tests;
@@ -110,11 +111,16 @@ mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
 mod path_tests;
+mod other_games_tests;
+mod level_picture_tests;
 mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
+mod colour_tests;
 mod level_sky_tests;
+mod fog_tests;
 mod level_water_tests;
+mod skybox_tests;
 mod terrain_tests;
 mod water_tests;
 mod update_tests;
@@ -354,13 +360,19 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A sky of the level's own, and a picture to give it
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
+        // A package for the fog to be kept in (api/tests/fog_tests.rs).
+        n if n.starts_with("fog.") => fog_tests::setup(app),
+        // A sky with a piece in it, and the mesh it is (api/tests/skybox_tests.rs).
+        n if n.starts_with("skybox.") && n != m::SKYBOX_LIBRARY => skybox_tests::setup(api, app, t),
         // A ground with two layers, and materials to look like something with
         // (api/tests/terrain_tests.rs).
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A folder with every map in it, as far as its names go.
-        m::PALETTES_READ => palettes_tests::disc(t),
+        m::PALETTES_READ | m::COLOUR_READ_GAME => palettes_tests::disc(t),
+        // A set to change (api/tests/colour_tests.rs).
+        m::COLOUR_CHANGE => colour_tests::setup(api, app),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).
         n if n.starts_with("palettes.") => palettes_tests::catalogue(t),
         // A level to nudge over and drop onto, a spawn point selected and
@@ -514,7 +526,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.0}));
         }
         // Unsorted holds one patch; `br` is where a move takes it.
-        m::CHANGE_ROWS | m::CHANGE_MOVE => {
+        m::CHANGE_ROWS | m::CHANGE_MOVE | m::CHANGE_PAGE | m::CHANGE_DISC => {
             c(m::PACKAGE_NEW, json!({"id": "br", "name": "Reach BR"}));
             let patch = crate::app::patch_store::tests::guarded("p-0001", Default::default());
             app.patches_write(crate::app::patch_store::SCRATCH, &[patch]).unwrap();
@@ -783,7 +795,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
-        m::TAG_COLOURS => {
+        m::TAG_COLOURS | m::COLOUR_FOUND | m::COLOUR_SHIFT | m::COLOUR_PICTURES => {
             // A map whose weapon tag has an invented colour field of
             // every form.
             let map = t.path("colour.map");
@@ -931,6 +943,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINE_PICK
         | m::CINE_MINE
         | m::CINE_SHOT_HERE
+        | m::CINE_MOUTH
+        | m::CINE_PEOPLE
         | m::CINEMATIC_POINT_ADD
         | m::CINEMATIC_POINT_REMOVE
         | m::CINEMATIC_FLAG_ADD
@@ -1200,7 +1214,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // that are written down, and a saved clanker.
         _ if name.starts_with("train.") => training_tests::example(name, app, t),
         // The kit methods' examples meet a kit HUD of a temporary checkout.
-        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_REVERT | m::HUD_KIT_NEW | m::HUD_KIT_RENDER => {
+        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_REVERT | m::HUD_KIT_NEW | m::HUD_KIT_COPY | m::HUD_KIT_DELETE | m::HUD_KIT_MOVE | m::HUD_KIT_RENDER => {
             hud_kit_tests::kit_example(api, app, t);
         }
         m::UI_SELECT
@@ -1337,9 +1351,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
         m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::MODEL_DAMAGE_SET | m::MODEL_DAMAGE_HIT
-        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START
+        | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
-            std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
+            let bytes = match name {
+                m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START => super::anim::tests::anim_map_solid(),
+                _ => super::anim::tests::anim_map_with(true, true),
+            };
+            std::fs::write(&map, bytes).unwrap();
             if name == m::MODEL_LOOK_OWN_HEALTH {
                 app.edits_to_target();
             }
@@ -1350,6 +1369,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 app.tags.allow_growth = true;
             }
         }
+        m::MODEL_FILE_READ | m::MODEL_FILE_TAKE => super::model_file_tests::ready(app, &t.0),
         // The invented two-bone model and graph, with a document to
         // retarget or a glTF file to import.
         m::ANIM_RETARGET | m::ANIM_IMPORT => {
@@ -1435,6 +1455,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             }
         }
         n if n.starts_with("profiler.") => super::profiler::test_setup(app, &t.0, n),
+        n if super::vr_desk::reads(n) => super::vr_desk::test_setup(app, &t.0),
         n if n.starts_with("hud.") => {
             // The HUD fixture's map as the source (it has no scenario).
             let map = t.path("hudtest.map");
@@ -2623,6 +2644,17 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/imports_tests.rs checks the refusals).
                         | m::IMPORTS_CONVERT
                         | m::IMPORTS_OPEN
+                        // Nor a converted thing to take
+                        // (api/tests/other_games_tests.rs takes them).
+                        | m::OTHER_GAMES_TAKE
+                        | m::OTHER_GAMES_PHYSICS
+                        // The invented map is in no list of a main menu and
+                        // no package (api/tests/level_picture_tests.rs).
+                        | m::LEVEL_PICTURE_GET
+                        | m::LEVEL_PICTURE_FRAME
+                        | m::LEVEL_PICTURE_SET
+                        | m::LEVEL_PICTURE_WORDS
+                        | m::LEVEL_PICTURE_RENDER
                         // No candidate to keep without an owner; a script run needs
                         // the macOS sandbox (api/tests/asset_maker_tests.rs runs them).
                         | m::MAKE_LIKE_KEEP
@@ -2754,6 +2786,10 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, m::TERRAIN_TAKE_PLATE | m::TERRAIN_BUILD)
                     && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // The invented level has no sky tag to open, and its piece is a
+            // mesh of its own (`skybox::edit`'s tests split one of a sky).
+            (None, Err(e))
+                if matches!(d.name, m::SKYBOX_OPEN | m::SKYBOX_SPLIT | m::SKYBOX_TAKE) && e.code == code::REFUSED => {}
             // A mesh file is read from the caller's path, a structure read
             // from the open map (api/structure.rs; `structure_tests`).
             (None, Err(e))
@@ -2816,7 +2852,7 @@ fn every_method_in_methods_has_a_test() {
             // The clips' examples name that film too (`api/films.rs`'s
             // tests make one and its clips).
             (None, Err(e))
-                if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_DELETE)
+                if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_TRIM | m::FILMS_CLIPS_DELETE)
                     && e.code == code::INVALID_PARAMS => {}
             // The invented stickman has no brow bones (`pose_tests`).
             (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
@@ -3411,6 +3447,28 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
                 && objects["errors"].is_array()),
         "{objects}"
     );
+}
+
+/// The pictures of an object are in a light by its name, and in the level's
+/// own with none.
+#[test]
+fn view_object_light_lists_the_lights_and_picks_one() {
+    let t = Temp::new("view-object-light");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let read = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, Value::Null);
+    let first = &read["lights"][0];
+    assert_eq!((&first["name"], &first["kind"]), (&json!("Daylight"), &json!("daylight")));
+    assert_eq!(first["way"].as_array().map(Vec::len), Some(3));
+    let set = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": "daylight"}));
+    assert_eq!(set["light"], "Daylight");
+    for invalid in [json!({"name": "The moon"}), json!({"name": 3})] {
+        let reply = api.call(&mut app, m::VIEW_OBJECT_LIGHT, invalid);
+        assert_eq!(code_of(reply), code::INVALID_PARAMS);
+    }
+    assert_eq!(app.object_light().name, "Daylight");
+    let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null}));
+    assert_eq!(back["light"], read["light"]);
 }
 
 #[test]
@@ -4984,6 +5042,18 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
     assert_eq!(r["width"], 640);
     assert!(png.exists());
     assert_eq!(app.hud.state.shield, 0.5);
+    // Every shape in one picture, each cell with its place.
+    let r = call(&mut api, &mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true}));
+    let cells = r["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 9, "{r}");
+    let wide = cells.iter().find(|c| c["window"] == "16:9" && c["mode"] == "half").unwrap();
+    assert_eq!(wide["size"], json!([853, 240]));
+    assert!(r["width"].as_u64().unwrap() > 853);
+    assert_eq!(app.hud.state.mode, hud_edit::Mode::Full, "the shape shown stays");
+    assert_eq!(
+        code_of(api.call(&mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true, "before": true}))),
+        code::INVALID_PARAMS
+    );
     let inside = Path::new(env!("CARGO_MANIFEST_DIR")).join("hud.png");
     assert_eq!(
         code_of(api.call(&mut app, m::HUD_RENDER, json!({"out": inside.display().to_string()}))),

@@ -24,7 +24,7 @@ use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
 
 use super::model::free;
 use super::model::parts::short;
-use super::rig::{LIGHT_TOOLS_W, light_tools};
+use super::lit_by::{LIGHT_TOOLS_W, light_tools};
 use super::tag;
 use crate::app::anim::bench::{Act, Showing, Tool as Does};
 use crate::app::anim::node_label;
@@ -257,11 +257,17 @@ impl Clip {
             return;
         }
         if shift {
+            if pressed(ui, Key::Z) {
+                app.step_object_light(false);
+            }
             if pressed(ui, Key::K) {
                 self.tracks.ask(app.anim.bench.frame());
                 cx.show_pane(TIMELINE);
             }
             return;
+        }
+        if pressed(ui, Key::Z) {
+            cx.actions.push(app.other_light());
         }
         for (key, tool) in [(Key::Q, Does::Pick), (Key::E, Does::Turn), (Key::W, Does::Move), (Key::R, Does::Size)] {
             if pressed(ui, key) {
@@ -420,7 +426,7 @@ impl Clip {
             }
         });
         bar::gap(ui);
-        light_tools(cx, ["clip-light", "clip-lit-by"], Bound::None);
+        light_tools(cx, ["clip-light", "clip-lit-from"], [Bound::Panel("The light on, or his plain colours"), Bound::Panel("The next light")]);
         bar::next(ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
             tag::bar::whole(cx, &link, Some(s.tag));

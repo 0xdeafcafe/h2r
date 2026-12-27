@@ -11,10 +11,11 @@ use dear_imgui_rs::{TextureId, Ui};
 
 use super::bar;
 use super::button::Tool;
-use super::easel::{Mark, Tinted};
+use super::easel::{Corners, Mark, Tinted};
 use super::icon::Icon;
 use super::tips::Bound;
 use super::tokens as t;
+use crate::theme;
 
 /// What is shown of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +50,12 @@ pub(crate) struct Unwrapped<'a> {
     /// here or on the model.
     pub picked: &'a [Line],
     pub lit: &'a [Line],
+    /// The same as faces, each with a tint.
+    pub picked_faces: &'a [Corners],
+    pub lit_faces: &'a [Corners],
+    /// What else lies where the picked faces do, and the lines round it.
+    pub shares: &'a [Corners],
+    pub shares_round: &'a [Line],
 }
 
 impl<'a> Unwrapped<'a> {
@@ -64,12 +71,20 @@ impl<'a> Unwrapped<'a> {
             }
             Look::Stretch => out.push(Mark::Tints(self.stretched)),
         }
+        let half = theme::faded(t::MESH_FACE, 0.5);
+        for (faces, ink) in [(self.shares, half), (self.picked_faces, t::MESH_FACE), (self.lit_faces, t::MESH_UNDER)] {
+            if !faces.is_empty() {
+                out.push(Mark::Wash { faces, ink });
+            }
+        }
         if ways.lines {
             let lines = if ways.every { self.faces } else { self.pieces };
-            out.push(Mark::Wires { lines, ink: t::LINK });
+            out.push(Mark::Wires { lines, ink: t::MESH_EDGE });
         }
-        for (lines, ink) in [(self.picked, t::ACCENT), (self.lit, t::TEXT)] {
-            out.extend(lines.iter().map(|[from, to]| Mark::Line { from: *from, to: *to, ink }));
+        for (lines, ink, dashed) in [(self.shares_round, t::MARK, true), (self.picked, t::MARK, false), (self.lit, t::KEYFRAME, false)] {
+            if !lines.is_empty() {
+                out.push(Mark::Rim { lines, ink, dashed });
+            }
         }
         out
     }
@@ -125,14 +140,14 @@ mod tests {
     static FACES: [Line; 3] = [[[0.0, 0.0], [8.0, 0.0]], [[8.0, 0.0], [8.0, 8.0]], [[8.0, 8.0], [0.0, 0.0]]];
 
     fn laid(checker: Option<TextureId>) -> Unwrapped<'static> {
-        Unwrapped { size: [8, 4], faces: &FACES, pieces: &FACES[..2], stretched: &[([[0.0; 2]; 3], [200, 0, 0])], checker, picked: &FACES[..1], lit: &FACES[1..2] }
+        Unwrapped { size: [8, 4], faces: &FACES, pieces: &FACES[..2], stretched: &[([[0.0; 2]; 3], [200, 0, 0])], checker, picked: &FACES[..1], lit: &FACES[1..2], ..Unwrapped::default() }
     }
 
     #[test]
     fn what_is_picked_is_over_the_lines_and_the_lines_over_the_look() {
         let marks = laid(None).marks(&Ways::default());
         assert!(matches!(marks[0], Mark::Wires { lines, .. } if lines.len() == 2));
-        assert_eq!(marks[1..], [Mark::Line { from: FACES[0][0], to: FACES[0][1], ink: t::ACCENT }, Mark::Line { from: FACES[1][0], to: FACES[1][1], ink: t::TEXT }]);
+        assert_eq!(marks[1..], [Mark::Rim { lines: &FACES[..1], ink: t::MARK, dashed: false }, Mark::Rim { lines: &FACES[1..2], ink: t::KEYFRAME, dashed: false }]);
 
         let every = Ways { every: true, look: Look::Stretch, ..Ways::default() };
         let marks = laid(None).marks(&every);

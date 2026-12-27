@@ -1,7 +1,7 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in. [What each tool adds](../screens.md#the-worlds-tools)
+Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light and Geometry are in. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
@@ -33,7 +33,8 @@ click does. Everything else stays put. The frame round it is
 | T | Ground | Ground | One dab | One stroke |
 | B | Paint | Paint | One dab | One stroke |
 | W | Water | Water | Picks a sheet | A new sheet on the ground |
-| K | Sky | Sky and air | Picks the sun, moon or a cloud layer | Turns what **Drag turns** says |
+| K | Sky | Sky and air | Picks the sun, a moon, clouds or a piece; again, what is behind it | Turns what **Drag turns** says |
+| M | Fog | Fog and mist | | The ring, how far one sees. The arrow, how high the mist lies |
 | L | Light | Light | Picks a light, or puts one where there is none | Moves it |
 | H | Building | Building | Puts it down. On an arrow, shows what else fits there | Moves it. On an arrow, adds bays or storeys, or takes them away |
 | Tab | Geometry | Geometry | Picks a point, edge, face or whole piece | A box or a lasso; on a handle, moves it |
@@ -46,7 +47,10 @@ click does. Everything else stays put. The frame round it is
   mouse.
 - Holding a tool's key uses it and gives the last one back on letting go.
 - Letters are tools until the right button is held; then W A S D Q E fly and
-  the wheel sets the speed. A controller flies at any time.
+  the wheel sets the speed. A [controller](../component-kit.md#a-controller)
+  flies at any time.
+- **Steer in 3D** in Properties flies the thing instead, with the camera
+  ([Steer in 3D](../editor-scenario.md#steer-in-3d)).
 - The keyboard cursor: arrows move it over the surface, Space presses the
   tool there.
 
@@ -61,7 +65,7 @@ click does. Everything else stays put. The frame round it is
 | Hover | A thin outline and its name after 400 ms |
 | Z | Lights off and on |
 | End | Drops the selection to the surface under it |
-| Escape | The drag, then the selection, then back to Select. With the pointer over the level it is the tool's, even while a pane has the keyboard |
+| Escape | The drag, then the selection, then the outlines of a tag's uses, then back to Select. With the pointer over the level it is the tool's, even while a pane has the keyboard |
 
 | Dropped on it | Does |
 |---|---|
@@ -79,6 +83,19 @@ arrow shows only that one.
 **Light** is one button: on, the game's lighting; off, plain. Beside it is
 **Retail** or **Evolve**. There is nothing else to choose.
 
+## Where a tag is used
+
+**What uses it** in the Library and **Outline in the level** in a tag's Used
+by pane put a frame round every placement the tag is in, straight or through
+another tag. A frame shows through walls and is never too small to see.
+
+| Part | Does |
+|---|---|
+| The status bar | **2 placements of blaster outlined**. A press stops them |
+| Escape, with nothing picked | Stops them |
+| **Stop outlining in the level** | The same, in the Used by pane |
+| A pick, an edit | They stay, and follow what is added, deleted or undone |
+
 ## Level pane
 
 | Part | Does |
@@ -92,6 +109,7 @@ arrow shows only that one.
 | Vehicles, Weapons, Equipment | Its count, with what **Multiplayer items** put down beside it: **3 + 8 from items**, or **8 from items** with none placed by hand. It counts each item once, whatever game types it is for. The tooltip says where they come from. The rows of Multiplayer items are grouped by what they hold |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 | A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
+| Textures | Its count once they are read. Opens the level's pictures, to [recolour together](colour.md#change-many) |
 
 ## The tools' panes
 
@@ -169,10 +187,16 @@ Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 ### Sky and air
 
-Skies as pictures, the day as a curve with the sun on it, clouds, fog, weather,
+Skies as pictures, the day as a curve with the sun on it, clouds, weather,
 the night and the air. Dragging the sun along the curve sets the hour. **Run the day**
 plays it. **Clock** says whether it stands still, runs, or is a script's. Its
 parts: [the Sky tool](../water-and-sky.md#the-sky-tool).
+
+### Fog and mist
+
+Air and mist to start from as pictures, how thick the air is by distance as a
+curve over its colours, and the mist under one height. Its parts:
+[fog and mist](fog.md).
 
 ### Light
 
@@ -199,6 +223,13 @@ The one in hand is in the right pane, with what is wrong with it in words, and
 goes over the ground as lines until a press puts it down. Its parts:
 [the Building tool](../building-tool.md#the-tool).
 
+### Colours
+
+**Colours**, at the bottom, has the level's colours and its pictures, and
+**Change many**, at the right, changes the ticked ones together. **Shows** over
+the picture has before, now, or both with a line to drag. They are there
+until **Keep** or **Put back** ([colour.md](colour.md#change-many)).
+
 ### Playtest
 
 Whether the level can be played, game type by game type, with a link that adds
@@ -208,6 +239,14 @@ the marks the last matches left, a switch each
 front, with **Done** to put it away. Its tools open the matches and the
 superbounces in [Bots and training](training.md). **Physics** opens the
 Physics pane beside it.
+
+### The level's picture
+
+**Level picture** in the Level menu, and in the View menu over the picture, puts
+a frame over the level in the shape the game lists it by, with the Picture pane
+beside it: the game's own list and lobby with the level on them, and its name
+and description ([level-picture.md](level-picture.md)). Escape puts the frame
+away before it does anything else.
 
 ### Round
 
@@ -259,6 +298,7 @@ Xbox, or the level is over it.
 | Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
 | Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
 | Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
+| Fog | `fog.state`, `fog.preset`, `fog.air`, `fog.mist` |
 | Light | `light.list`, `light.edit`, `light.place`, `light.new`, `lighting.bake`, `world.lighting` |
 | Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |
 | Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.parts`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |

@@ -18,7 +18,14 @@ converter ─► Built::new_in / defs::encode_as ─► Store::put (stamps the g
    ─► boot on_served ─► game_core::sandbox::Built::formats
    ─► game start: loaded_map::republish ─► sim_tags::formats::install
    ─► readers: sim_tags::formats::of(datum), TagBytes::format_at(address)
+
+a map with takes ─► its tags' paths, read at game start ─► loaded_map::carry ─► the same table
 ```
+
+A Halo 2 map that took a converted tag has no entry. The tag keeps its key,
+under `halo1\` or `halo3\`, and a game's store holds every tag in that
+game's format, so `game_core::loaded_map::carry` reads the format from the
+path. What an entry says wins.
 
 | Code | `TagFormat` | Written by | Listed as |
 |---|---|---|---|

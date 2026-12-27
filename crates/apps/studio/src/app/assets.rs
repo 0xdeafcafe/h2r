@@ -126,13 +126,14 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Playlist => "Playlists",
         ItemKind::VrGrip => "VR poses",
         ItemKind::VrTuning => "VR tuning",
-        ItemKind::SkyLight | ItemKind::SkyPreset => "Sky",
+        ItemKind::SkyLight | ItemKind::SkyPreset | ItemKind::Skybox => "Sky",
         ItemKind::Material | ItemKind::MaterialLook => "Materials",
         ItemKind::Lightmap => "Lighting",
         ItemKind::Water => "Water",
         ItemKind::Cinematic => "Cinematics",
         ItemKind::Level => "Levels",
         ItemKind::Plants => "Plants",
+        ItemKind::Fog => "Fog",
         ItemKind::Creatures => "Creatures",
         ItemKind::Colours => "Colours",
         ItemKind::MapVariant => super::forge_variants::VARIANTS_KIND,
@@ -1274,7 +1275,8 @@ mod thumbs;
 mod vr_grip;
 pub use drop::DropKind;
 pub use forge::forge_items;
-pub use thumbs::{THUMB_EDGE, has_thumb, shrink};
+pub use super::flat_picture::shrink;
+pub use thumbs::{THUMB_EDGE, has_thumb};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
 pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, SourceAsset, SourceView, new_tag_offers, new_tag_path};
