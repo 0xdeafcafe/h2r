@@ -25,7 +25,7 @@ const LAYER: MethodDef = def(
 
 const PUT: MethodDef = def(
     m::SKYBOX_PUT,
-    "Put a layer of the level's sky where it is seen at `azimuth` and `up`, and `away` units off, as one step of Undo. What is left out stays as it is. A piece keeps its side to the eye, and one with a way over the day has all of it moved. REFUSED for a layer that is all round, as stars and clouds are",
+    "Put a layer of the level's sky at `azimuth` and `up`, `away` units off, as one step of Undo. What is left out stays as it is. A piece keeps its side to the eye, and one with a way over the day has all of it moved. REFUSED for a layer that is all round, as stars and clouds are",
     r#"{"id":"string","azimuth?":"number","up?":"number","away?":"number"}"#,
     ROW,
     r#"{"id":"spire","up":12}"#,
@@ -33,7 +33,7 @@ const PUT: MethodDef = def(
 
 const SIZE: MethodDef = def(
     m::SKYBOX_SIZE,
-    "Make a layer of the level's sky as `wide` and as `tall` as said, in what skybox.layer gives them in, or so many `times` as wide and as tall as it is; one step of Undo. With one of `wide` and `tall` it keeps its shape. INVALID_PARAMS with neither, REFUSED for a round thing that is to be wider than tall and for a layer with no such size",
+    "Make a layer of the level's sky larger or smaller, as one step of Undo. It is to be as `wide` and as `tall` as said, in what skybox.layer gives them in, or so many `times` as wide and as tall as it is. With one of `wide` and `tall` it keeps its shape. INVALID_PARAMS with neither, REFUSED for a round thing that is to be wider than tall and for a layer with no such size",
     r#"{"id":"string","wide?":"number","tall?":"number","times?":"[wide,tall]"}"#,
     ROW,
     r#"{"id":"spire","times":[1.5,1.5]}"#,
@@ -49,7 +49,7 @@ const FACE: MethodDef = def(
 
 const TAKE: MethodDef = def(
     m::SKYBOX_TAKE,
-    "Take one of the game's skies, or some of it: the sky tag `sky` of `map`, the open level's own with neither. `keep` is which of skybox.open's layers, by their places from 0, all with none; `light` and `fog` whether those come too (both do unless false). `to` is level (in place of the sky it has), over (on top of all that is in it), both one step of Undo, or mine (among your own skies, as `name`). `notes` says what did not come. REFUSED for a map, a sky or a place that is not there",
+    "Take one of the game's skies, or some of it. It is the sky tag `sky` of `map`, the open level's own with neither. `keep` is which of skybox.open's layers, by their places from 0, all with none; `light` and `fog` whether those come too (both do unless false). `to` is level (in place of the sky it has), over (on top of all that is in it), both one step of Undo, or mine (among your own skies, as `name`). `notes` says what did not come. REFUSED for a map, a sky or a place that is not there",
     r#"{"to":"level|over|mine","map?":"string","sky?":"string","keep?":"[integer]","light?":"boolean","fog?":"boolean","name?":"string"}"#,
     r#"{"notes":"[string]","layers":"integer"}"#,
     r#"{"to":"over","keep":[0],"light":false,"fog":false}"#,
