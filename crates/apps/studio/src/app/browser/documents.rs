@@ -62,10 +62,16 @@ impl App {
         }
     }
 
-    /// Whether a tag, a bitmap's pixels, a mesh or a clip has edits that no
-    /// package has.
+    /// Whether a tag, a bitmap's pixels, a mesh, a clip or a line's mouth has
+    /// edits that no package has.
     pub(crate) fn tags_unsaved(&self) -> bool {
-        self.tags.has_edits() || self.pictures_edited() || self.meshes_unsaved() || !self.clips_unsaved().is_empty()
+        self.tags.has_edits() || self.pictures_edited() || self.meshes_unsaved() || !self.clips_unsaved().is_empty() || self.lines_unsaved(None)
+    }
+
+    /// Whether a line of sound `id`, or of any with none, has a mouth or words
+    /// that no package has.
+    pub(super) fn lines_unsaved(&self, id: Option<map::TagId>) -> bool {
+        self.mouths_unsaved(id) || self.lips_unsaved(id)
     }
 
     /// What the open map has that is saved nowhere, by kind.
@@ -75,6 +81,7 @@ impl App {
             made: self.tags.copies().iter().any(|(_, c)| !c.filed),
             shapes: self.meshes_unsaved(),
             clips: !self.clips_unsaved().is_empty(),
+            mouths: self.lines_unsaved(None),
             tags: self.tags.has_edits() || self.pictures_edited(),
         }
     }
@@ -91,11 +98,11 @@ impl App {
             || self.pictures_changed()
     }
 
-    /// Save what is changed of the tags and the clips into the package saves
+    /// Save what is changed of the tags, the clips and the lines into the package saves
     /// go to, and the meshes as a patch of the map, which the disc's worker makes.
     pub(crate) fn save_map_tags(&mut self) -> Result<(), String> {
         if !self.tags_unsaved() {
-            self.info("No tag, clip or mesh is changed");
+            self.info("No tag, clip, line or mesh is changed");
             return Ok(());
         }
         let package = self.save_package(None)?;
@@ -104,6 +111,7 @@ impl App {
             left.extend(self.keep_pictures(&package));
         }
         left.extend(self.save_clips(&package));
+        left.extend(self.save_lines());
         if self.tags.has_edits() {
             let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
             let line = receipt.line_to(&self.package_name(&package));
@@ -113,6 +121,22 @@ impl App {
             left.extend(self.save_bsp().err());
         }
         if left.is_empty() { Ok(()) } else { Err(left.join(". ")) }
+    }
+
+    /// Save the mouths and the words of the lines. What did not save, with why.
+    fn save_lines(&mut self) -> Vec<String> {
+        let mut left = Vec::new();
+        match self.mouths_keep() {
+            Ok((0, _)) => {}
+            Ok((n, package)) => self.info(format!("saved the mouth of {} in {}", super::frame::plural(n, "line", "lines"), self.package_name(&package))),
+            Err(why) => left.push(format!("not every line's mouth was saved: {why}")),
+        }
+        match self.lips_keep() {
+            Ok(0) => {}
+            Ok(n) => self.info(format!("saved the words of {}", super::frame::plural(n, "line", "lines"))),
+            Err(why) => left.push(format!("the words of the lines were not saved: {why}")),
+        }
+        left
     }
 
     /// Show the level `session` has open beside the tags already read, with
@@ -208,6 +232,8 @@ impl App {
         self.tag_run = None;
         self.disc_waits = Default::default();
         self.audition.close_map();
+        self.lips = Default::default();
+        self.sound_for = None;
         self.mixes.wait_for_none();
         self.model_view = Default::default();
         self.anim = Default::default();

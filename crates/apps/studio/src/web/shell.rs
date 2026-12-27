@@ -857,13 +857,15 @@ pub struct Unsaved {
     pub made: bool,
     pub shapes: bool,
     pub clips: bool,
+    /// The mouths of its lines, and their words.
+    pub mouths: bool,
     pub tags: bool,
 }
 
 /// What is not saved of the open map `file` when the map at `path` takes its
 /// place, or nothing. The tags' edits are kept as a draft; the rest goes.
 pub fn left_behind(file: &str, path: &str, unsaved: Unsaved) -> Option<String> {
-    let lost = [(unsaved.placed, "what of the level only a patched copy holds"), (unsaved.made, "the tags you made"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed")];
+    let lost = [(unsaved.placed, "what of the level only a patched copy holds"), (unsaved.made, "the tags you made"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed"), (unsaved.mouths, "the mouths you drew")];
     let lost: Vec<&str> = lost.into_iter().filter(|(is, _)| *is).map(|(_, what)| what).collect();
     let mut said = Vec::new();
     if !lost.is_empty() {

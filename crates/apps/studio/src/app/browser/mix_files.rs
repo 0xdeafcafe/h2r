@@ -50,6 +50,7 @@ impl App {
     /// Asks the page for a sound's file: to put into a sound, on a track of
     /// it at a time, or to open as one of its own.
     pub(crate) fn pick_sound(&mut self, into: Option<(u64, Option<u64>, u64)>) {
+        self.sound_for = None;
         self.mixes.into = into;
         self.start.ask(Ask::Sound);
     }
@@ -57,6 +58,9 @@ impl App {
     /// The file the picker was asked for. Of several, each after the first
     /// goes on a track of its own.
     pub(crate) fn sound_came(&mut self, name: &str, bytes: &[u8]) {
+        if self.level_sound_came(name, bytes) {
+            return;
+        }
         let into = self.mixes.into;
         self.mixes.into = into.map(|(id, _, at)| (id, None, at));
         self.take_in(name, bytes, into);

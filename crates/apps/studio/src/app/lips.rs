@@ -28,7 +28,8 @@ use sound_edit::words::{self, Amounts, Shape, Word};
 use tags::localization::{Language, Localization};
 
 use super::anim::GraphKey;
-use super::audition::{Clip, SoundError, wave_of};
+use super::art_reads::is_reading;
+use super::audition::{Clip, SoundError, SoundRead, wave_of};
 use super::lipsync::{AutoSource, TOLERANCE};
 use super::lipsync_face::{Actor, ActorSource, FaceView, leaf};
 use super::shell::Page;
@@ -445,7 +446,7 @@ fn file_of(path: &str, (range, permutation): Take) -> String {
 }
 
 fn read_sheet(path: &Path) -> Option<Sheet> {
-    let sheet: Sheet = serde_yaml_ng::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let sheet: Sheet = serde_yaml_ng::from_slice(&hostfs::read(path).ok()?).ok()?;
     sheet.curve().ok()?;
     Some(sheet)
 }
@@ -460,6 +461,16 @@ impl App {
     /// The sound the bench is on.
     pub fn lips_sound(&self) -> Option<TagId> {
         self.lips.of.as_ref().map(|of| of.1)
+    }
+
+    /// Sound `id` whole, and the level's words, read before the line is shown:
+    /// what is asked of either is kept, so nothing asks while they are on their
+    /// way.
+    pub fn lips_read(&mut self, id: TagId) -> SoundRead {
+        match self.sound_read_all(id) {
+            SoundRead::Ready { .. } if !self.lips_texts_here() => SoundRead::Reading { map: self.shown_map_name().unwrap_or_default().to_owned(), ms: 0 },
+            read => read,
+        }
     }
 
     /// Put sound `id` of the shown map on the bench.
@@ -640,14 +651,24 @@ impl App {
         words::fit(&wave_of(&clip), ticks, text)
     }
 
+    /// The level's strings, read once. Whether they are here.
+    fn lips_texts_here(&mut self) -> bool {
+        let (key, ..) = self.sound_key(TagId(0));
+        if self.lips.texts.as_ref().is_some_and(|t| t.0 == key) {
+            return true;
+        }
+        let texts = match self.disc().read(("texts", 0), || texts_of(self)) {
+            Err(why) if is_reading(&why) => return false,
+            // A level whose strings do not read has none to show.
+            read => read.unwrap_or_default(),
+        };
+        self.lips.texts = Some((key, Arc::new(texts)));
+        true
+    }
+
     /// What the level shows for the line called `name`, in each language.
     pub fn lips_texts(&mut self, name: &str) -> Vec<(Language, String)> {
-        let (key, ..) = self.sound_key(TagId(0));
-        if self.lips.texts.as_ref().is_none_or(|t| t.0 != key) {
-            // A level whose strings do not read has none to show.
-            let texts = texts_of(self).unwrap_or_default();
-            self.lips.texts = Some((key, Arc::new(texts)));
-        }
+        self.lips_texts_here();
         let texts = self.lips.texts.as_ref().map(|t| t.1.clone()).unwrap_or_default();
         texts.get(&name.to_ascii_lowercase()).cloned().unwrap_or_default()
     }
@@ -943,6 +964,17 @@ impl App {
         made.map(drop)
     }
 
+    /// Whether words of a line of sound `id`, or of any with none, were changed
+    /// and no package has them.
+    pub(super) fn lips_unsaved(&self, id: Option<TagId>) -> bool {
+        let (key, ..) = self.sound_key(TagId(0));
+        let mut sheets = self.mouth_sheets().into_iter().filter(|(sound, ..)| id.is_none_or(|id| *sound == id));
+        sheets.any(|(sound, range, permutation, sheet)| {
+            let at = (key.clone(), sound, (range, permutation));
+            self.lips.kept.get(&at).is_none_or(|kept| !Arc::ptr_eq(kept, &sheet))
+        })
+    }
+
     /// Write the words that were changed into the package Studio saves to.
     pub(super) fn lips_keep(&mut self) -> Result<usize, String> {
         let (key, ..) = self.sound_key(TagId(0));
@@ -960,10 +992,10 @@ impl App {
         }
         let package = self.save_package(None)?;
         let data = self.data_root();
-        let dir = super::sound_replace::package_dir_in(&data, &package)?;
+        let dir = super::into_package::package_dir_in(&data, &package)?;
         for (_, file, sheet) in &files {
             let text = serde_yaml_ng::to_string(&**sheet).map_err(|e| e.to_string())?;
-            super::music::write_file(&dir, file, text.as_bytes())?;
+            super::into_package::write_file(&dir, file, text.as_bytes())?;
         }
         let items: Vec<_> = files.iter().map(|(_, file, _)| (Kind::Data, file.clone(), None)).collect();
         package_doc::ensure_items(&data, &package, &items).map_err(|e| e.to_string())?;

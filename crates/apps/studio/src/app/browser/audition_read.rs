@@ -26,6 +26,10 @@ pub enum SoundRead {
 
 type Key = (String, TagId);
 
+/// Takes asked of the disc at once: a take has a wait of its own, and so many
+/// are kept (`app/browser/disc_reads.rs`).
+const TAKES: usize = 16;
+
 /// The read asked for last.
 #[derive(Default)]
 pub(super) struct Reads {
@@ -47,6 +51,8 @@ impl Audition {
         self.loaded = None;
         self.tables = None;
         self.reads = Reads::default();
+        self.mouth = Default::default();
+        self.replaced.clear();
         if self.now.take().is_some()
             && let Some(output) = &self.output
         {
@@ -101,6 +107,47 @@ impl App {
                 SoundRead::Failed(why)
             }
         }
+    }
+
+    /// Sound `id` with the audio and the mouth of every take, so that what is
+    /// kept of an answer about any of them is no answer of one still being
+    /// read. Asked each frame until it is [`SoundRead::Ready`]. A take that
+    /// does not read says so where it is asked for.
+    pub fn sound_read_all(&mut self, id: TagId) -> SoundRead {
+        let key = self.sound_key(id);
+        let began = self.audition.reads.pending.as_ref().filter(|(k, _)| *k == key).map_or_else(Instant::now, |(_, at)| *at);
+        let first = self.sound_read(id);
+        if !matches!(first, SoundRead::Ready { .. }) || self.audition.loaded.as_ref().is_some_and(|l| l.whole) {
+            return first;
+        }
+        let Ok(info) = self.sound_info(id) else { return first };
+        let mut asked = 0;
+        for (range, takes) in info.ranges.iter().enumerate() {
+            for take in 0..takes.len() {
+                if asked < TAKES {
+                    let not = [self.sound_clip(id, range, take).err(), self.sound_mouth_stored(id, range, take).err()];
+                    asked += usize::from(not.iter().flatten().any(|why| is_reading(&why.to_string())));
+                }
+            }
+        }
+        // Saving one mouth of a shared sound copies them all.
+        if asked == 0 && self.sound_mouths_copied(id).is_err_and(|why| is_reading(&why.to_string())) {
+            asked = 1;
+        }
+        if asked == 0 {
+            if let Some(loaded) = &mut self.audition.loaded {
+                loaded.whole = true;
+            }
+            return first;
+        }
+        let ms = began.elapsed().as_millis() as u64;
+        self.audition.reads.pending = Some((key.clone(), began));
+        SoundRead::Reading { map: key.0, ms }
+    }
+
+    /// Every take of sound `id` with its levels and its mouth.
+    pub fn sound_rows(&mut self, id: TagId) -> Result<Vec<super::SoundRow>, SoundError> {
+        self.measured_rows(id)
     }
 
     /// Forget sound `id`'s read, failed or done, so the next ask reads it

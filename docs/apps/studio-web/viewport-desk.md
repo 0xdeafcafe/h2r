@@ -113,6 +113,8 @@ A screen builds in the browser when it names only what these two files have. The
 | Model | the native one: the picture with its parts picked in it, Looks, Damage, Shape, Bumps, Wrap, the clips it plays, Bring clips and a model made of a file, from the disc's own files, the saved meshes and the page's package (`app::model_view`, `app::anim::port`, `app::mesh_model`) |
 | Clip | the native one: a clip of a graph on the body that wears it, its keys, its bones, its moments and its check, and a GLB or glTF brought in (`app::anim`). The game's renderer draws him on the page's own device (`app/browser/object_picture.rs`). Its packages' clips come back when the graph opens (`app/anim/kept.rs`) |
 | Effect | the native one: an effect on its timeline or as its fields, and a particle, a decal, a flare or a light alone (`app::effect_edit`, `app::fx`). The page's own device draws its particles as the game's draw does (`app::fx::render`, over `level_objects::particle_templates`). **Play it there** says "Not in the browser" |
+| Wave | the native tab, drawn by the Tag screen (`ui::sound::page`). The sound is read whole before it is shown, sixteen takes at a time (`App::sound_read_all` in `crates/apps/studio/src/app/browser/audition_read.rs`). A file for a take or a mouth comes from the page's picker (`app/browser/level_sound.rs`) |
+| Lips | the native one, on the page's own device. A save reads nothing of the disc: the mouths a sound shares with other levels are read before one of them is drawn (`App::sound_mouths_copied`) |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
 | Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
 | Changes | the native one: the packages in the page's own files, what each changes, its history and the levels it reaches, with the dialogs that make and open one (`app::changes_view`, `app::package_stack`, `ui::package_dialogs`, `app/browser/{packages,pending_edits}.rs`; [web-editor.md](web-editor.md#packages)). **Show its folder** says that a page has none |
@@ -143,7 +145,7 @@ What each waits for:
 | World: Retail or Evolve light, frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in the light it came with, or in its plain colours |
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
 | Sound: its tracks saved, and a sound put into the game | `app/mixes/save.rs`, which keeps a sound's tracks beside its package, and a package's build |
-| a sound's takes, levels and lip movements | the native **Wave** tab (`ui::sound`) |
+| Lips: a new line, and the mouth drawn from one | a voice, which is a program on the computer |
 | Clip: how long a sound of it lasts | the native `app::cinematic_heard`. A sound stands where it starts, with no length |
 | Preview: Drive, Fire and Damage | the running game |
 

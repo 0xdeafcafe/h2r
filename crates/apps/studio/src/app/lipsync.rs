@@ -59,7 +59,7 @@ pub fn shapes(curve: &[u8]) -> Vec<Shape> {
 
 /// A WAV or FLAC file as a wave.
 pub(crate) fn read_wave(path: &Path) -> Result<Wave, SoundError> {
-    let bytes = std::fs::read(path).map_err(|e| SoundError::Failed(format!("{}: {e}", path.display())))?;
+    let bytes = hostfs::read(path).map_err(|e| SoundError::Failed(format!("{}: {e}", path.display())))?;
     Wave::from_audio(&bytes).map_err(|e| SoundError::Refused(format!("{}: {e}", path.display())))
 }
 
@@ -126,6 +126,9 @@ impl App {
         match source {
             AutoSource::Sound => Ok(wave_of(&*self.sound_clip(id, range, permutation)?)),
             AutoSource::File(path) => read_wave(path),
+            #[cfg(not(feature = "native"))]
+            AutoSource::Line(_) => Err(SoundError::Refused("Not in the browser: a voice says a new line in h2studio".into())),
+            #[cfg(feature = "native")]
             AutoSource::Line(row) => {
                 let file = self
                     .voices

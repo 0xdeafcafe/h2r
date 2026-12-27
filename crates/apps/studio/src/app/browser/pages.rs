@@ -73,7 +73,7 @@ fn page_off(page: LinkPage) -> Option<String> {
 /// Whether the page has the editor of the kind of tag `group` is.
 pub fn kind_here(group: map::FourCC) -> bool {
     let effect = matches!(&group.0, b"effe" | b"prt3" | b"deca" | b"lens" | b"ligh");
-    effect || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad")
+    effect || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!")
 }
 
 impl App {
@@ -196,7 +196,7 @@ impl App {
     /// The tab's document has edits the map on the disc has not.
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
-            Doc::Tag(id) => self.tags.is_changed(id) || self.picture_dirty(id) || self.clips_unsaved().iter().any(|(_, graph)| *graph == id),
+            Doc::Tag(id) => self.tags.is_changed(id) || self.picture_dirty(id) || self.clips_unsaved().iter().any(|(_, graph)| *graph == id) || self.lines_unsaved(Some(id)),
             Doc::SourceAsset(_) => self.own_picture(doc).is_some_and(|own| self.pixels.is_edited(&own.tag)),
             Doc::Map => self.map_edited(),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),

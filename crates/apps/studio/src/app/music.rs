@@ -45,6 +45,7 @@ use sound_edit::{Edit, SoundDoc, Wave};
 
 use super::audition::sound_named;
 use super::fx::{Bytes, DocBytes};
+use super::into_package::write_file;
 use super::{App, TagDoc};
 
 pub const LSND: FourCC = FourCC(*b"lsnd");
@@ -668,9 +669,6 @@ pub struct Remix {
 pub struct Music {
     pieces: HashMap<(String, TagId), Result<(Stereo, u32, f64), String>>,
     remixes: HashMap<(String, TagId), Remix>,
-    /// The sound editor's replacements, after their trim, by map, sound,
-    /// range and permutation (`app::sound_replace`).
-    pub(super) replaced: HashMap<(String, TagId, usize, usize), Arc<Wave>>,
 }
 
 /// What the sequencer made of a looping sound: its tracks' timings, the
@@ -1023,15 +1021,6 @@ pub fn stereo_of(w: &Wave) -> Stereo {
         out.push(f32::from(f[ch.min(2) - 1]) / 32768.0);
     }
     out.into()
-}
-
-/// Write `bytes` at `rel` inside the package `dir`, making its folder.
-pub(super) fn write_file(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
-    let path = dir.join(rel);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    content::store::write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(test)]

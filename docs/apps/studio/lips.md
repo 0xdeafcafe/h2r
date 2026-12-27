@@ -46,7 +46,11 @@ words and their shapes are Studio's own (`Sheet`).
 | The curve of a line that came with one | the open map's sound, at the length it came with (`App::sound_mouth_put`) | with the map that is exported |
 | The curve of a line that came without | `sources/mouths/<sound>.mouth.yaml` of the package that is saved to, and a `raw` patch of the sound, on Save (`App::mouths_keep`) | with the level that is built. The sound's audio is not touched |
 | The curve of a line whose mouth is in a shared cache | the same file and patch, with a copy of every mouth the sound has (`whole: true`). Drawn back to what the sound came with, the copy goes on the next Save | with the level that is built. The shared cache is not written, so other levels keep the mouth they have |
+| Any curve drawn in the browser, which writes no map | the same file and patch, of the takes that were drawn | with the level that is built |
 | The words, their shapes, the gain | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they do not |
+
+A curve the package has for a take is the one that is shown and drawn on,
+whatever the sound came with: the build lays it over the map's.
 
 One change is one step of the sound's own Undo, with the words and the curve
 in it. A drag is one step however long it is (`Bench::run`). Undo works past a

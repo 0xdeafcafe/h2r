@@ -27,7 +27,6 @@ pub(in crate::ui) mod home;
 mod colour;
 mod lit_by;
 mod library;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod lips;
 mod material;
 mod model;
@@ -119,6 +118,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::NewPicture::default()),
         Box::new(sound::Sound::default()),
         Box::new(clip::Clip::default()),
+        Box::new(lips::Lips::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
         Box::new(tag::Tag::default()),

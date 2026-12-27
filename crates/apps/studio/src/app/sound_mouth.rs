@@ -16,7 +16,10 @@
 //! shared cache, which the editor never writes and a build has not got: the
 //! package has a copy of every mouth of that sound, facial sequences and
 //! all ([`Mouths::whole`]), with what is drawn in it. Drawn back to what the
-//! sound came with, the copy goes.
+//! sound came with, the copy goes. A page writes no map, so there every
+//! curve goes into the package ([`IN_THE_MAP`]); one the package has a curve
+//! for goes on being the package's in h2studio too, as the build lays it over
+//! the map's.
 //!
 //! The edits live here until the map is saved; each is
 //! one step of its sound's document beside the sound's own writes, numbered
@@ -50,8 +53,8 @@ use tag_writers::sounds::mouth::MOST_PERMUTATIONS;
 use tags::sound::{MOUTH_HZ, MouthSpan};
 
 use super::audition::{Clip, SoundError};
+use super::into_package::{package_dir_in, write_file};
 use super::lips::{Sheet, file_stem, refused};
-use super::music::write_file;
 use super::tag_doc::TagDoc;
 use super::{App, edit_lines, package_doc};
 
@@ -62,6 +65,9 @@ const NO_MOUTH: u16 = 1 << 9;
 const CLASS_ROW: u32 = 0x5c;
 const SPEECH: u8 = 1 << 1;
 
+/// Whether a save writes a curve over the one the open map has.
+const IN_THE_MAP: bool = cfg!(feature = "native");
+
 /// A permutation, in the map and sound the edit belongs to.
 type Slot = (String, TagId, usize, usize);
 
@@ -71,8 +77,8 @@ pub(super) enum Place {
     /// Over the one the sound came with, where that is stored.
     Map(MouthSpan),
     /// Into the package Studio saves to: the sound came without one, and
-    /// a curve that never opens is no mouth; or it `came` with this one, in
-    /// a shared cache.
+    /// a curve that never opens is no mouth; or it `came` with this one,
+    /// which is not drawn over where it is.
     Package { ticks: usize, came: Option<Arc<[u8]>> },
 }
 
@@ -137,7 +143,7 @@ impl InPackage {
                 continue;
             }
             let read = read.entry(source.clone()).or_insert_with(|| {
-                let text = std::fs::read_to_string(dir.join(source)).map_err(|e| e.to_string());
+                let text = hostfs::read_to_string(dir.join(source)).map_err(|e| e.to_string());
                 let mouths = text.and_then(|text| Mouths::from_yaml(&text));
                 mouths.map(Arc::new).map_err(|e| format!("{source}: {e}"))
             });
@@ -222,6 +228,8 @@ pub struct Edits {
     undo: Vec<Step>,
     redo: Vec<Step>,
     package: Option<InPackage>,
+    /// Every mouth of a sound that has them in a shared cache, once read.
+    copied: BTreeMap<(String, TagId), Arc<[TakeMouth]>>,
 }
 
 impl Edits {
@@ -505,7 +513,9 @@ impl App {
         range: usize,
         permutation: usize,
     ) -> Result<Place, SoundError> {
-        if self.browsing().is_some() || !self.session.is_open() {
+        // One that goes into the package needs no level beside the tags.
+        let open = if IN_THE_MAP { self.session.is_open() } else { self.tags.is_open() };
+        if self.browsing().is_some() || !open {
             return Err(SoundError::Refused(
                 "open the map in the Scenario tool first: a mouth curve is saved with the open map".into(),
             ));
@@ -518,8 +528,8 @@ impl App {
     }
 
     /// Where the permutation's curve goes: over the one it came with, or
-    /// into the package for one that came without or has it in a shared
-    /// cache. Refused with the reason when the game would move no mouth to
+    /// into the package for one that came without, has it in a shared cache or
+    /// has another from the package. Refused with the reason when the game would move no mouth to
     /// it.
     pub(super) fn sound_mouth_room(
         &mut self,
@@ -531,7 +541,8 @@ impl App {
         if self.sound_mouth_stored(id, range, permutation)?.is_some()
             && let Some((span, _)) = self.sound_mouth_place(id, range, permutation)?
         {
-            if span.resource.file == ResourceFile::Local {
+            let here = IN_THE_MAP && span.resource.file == ResourceFile::Local;
+            if here && self.sound_mouth_given(id, range, permutation)?.is_none() {
                 return Ok(Place::Map(span));
             }
             came = Some(Arc::from(span.curve));
@@ -628,10 +639,10 @@ impl App {
     ) -> Result<Option<Arc<[u8]>>, SoundError> {
         let package = self.write_target_name();
         let kept = self.sound_kept(id, &package).map_err(SoundError::Failed)?;
+        let Some(given) = kept.mouths.get(range, permutation) else { return Ok(None) };
         // A shut one is no mouth, but for a line that would have its own.
-        let whole = kept.mouths.whole;
-        let given = kept.mouths.get(range, permutation);
-        Ok(given.filter(|c| if whole { !c.is_empty() } else { opens(c) }).map(Into::into))
+        let own = kept.mouths.whole || self.sound_mouth_stored(id, range, permutation)?.is_some();
+        Ok(Some(given).filter(|c| if own { !c.is_empty() } else { opens(c) }).map(Into::into))
     }
 
     /// The curve at `place` with nothing drawn: as the map stores it, or as
@@ -734,17 +745,20 @@ impl App {
         }
         for slot in slots {
             let Some(e) = self.audition.mouth.edits.get(slot) else { continue };
-            // Over one it came with, a shut mouth is said.
-            let said = matches!(&e.place, Place::Package { came: Some(_), .. }) || opens(&e.drawn);
+            let said = match &e.place {
+                // Over one it came with, a shut mouth is said.
+                Place::Package { came: Some(came), .. } => mouths.whole || *came != e.drawn,
+                _ => opens(&e.drawn),
+            };
             mouths.put(slot.2, slot.3, said.then_some(&*e.drawn));
         }
-        if own.is_some_and(|own| own == mouths.takes) {
+        if own.is_some_and(|own| *own == mouths.takes[..]) {
             mouths.takes.clear();
         }
         let some = !mouths.takes.is_empty();
         if some {
             mouths.check()?;
-            let dir = super::sound_replace::package_dir_in(&self.data_root(), package)?;
+            let dir = package_dir_in(&self.data_root(), package)?;
             write_file(&dir, &source, mouths.to_yaml().as_bytes())?;
         }
         let maps = self.default_maps(&tag);
@@ -773,9 +787,13 @@ impl App {
 
     /// Every mouth sound `id` has in a shared cache, with the facial
     /// sequences; none when they are in the map, or it has none.
-    fn sound_mouths_copied(&mut self, id: TagId) -> Result<Option<Vec<TakeMouth>>, SoundError> {
+    pub(super) fn sound_mouths_copied(&mut self, id: TagId) -> Result<Option<Arc<[TakeMouth]>>, SoundError> {
         if !self.sound_mouths_shared(id)? {
             return Ok(None);
+        }
+        let key = self.sound_key(id);
+        if let Some(all) = self.audition.mouth.copied.get(&key) {
+            return Ok(Some(all.clone()));
         }
         let mut all = Vec::new();
         let ranges: Vec<usize> = self.sound_info(id)?.ranges.iter().map(Vec::len).collect();
@@ -787,6 +805,8 @@ impl App {
                 }
             }
         }
+        let all: Arc<[TakeMouth]> = all.into();
+        self.audition.mouth.copied.insert(key, all.clone());
         Ok(Some(all))
     }
 
@@ -818,7 +838,7 @@ impl App {
         let Some(source) = source else { return Ok(None) };
         let file = self.data_root().join(::workspace::PACKAGES_DIR).join(package).join(&source);
         let said = |e: String| format!("{}: {e}", file.display());
-        let mut mouths = Mouths::from_yaml(&std::fs::read_to_string(&file).map_err(|e| said(e.to_string()))?).map_err(said)?;
+        let mut mouths = Mouths::from_yaml(&hostfs::read_to_string(&file).map_err(|e| said(e.to_string()))?).map_err(said)?;
         mouths.takes.retain(|t| (t.range, t.permutation) != (range, permutation));
         for take in mouths.takes.iter_mut().filter(|t| t.range == range && t.permutation > permutation) {
             take.permutation -= 1;
@@ -849,12 +869,17 @@ impl App {
         place.check(curve).map_err(SoundError::Refused)?;
         let own = self.sound_mouth_own(&place, id, range, permutation)?;
         let given = matches!(place, Place::Package { .. });
+        if given {
+            // So that a save has nothing left to read of the disc.
+            self.sound_mouths_copied(id)?;
+        }
         let key = self.sound_key(id).0;
         // Other maps' edits are gone with their map.
         self.audition.mouth.edits.retain(|s, _| s.0 == key);
         self.audition.mouth.undo.retain(|s| s.slot.0 == key);
         self.audition.mouth.redo.retain(|s| s.slot.0 == key);
         self.audition.mouth.sheets.retain(|s, _| s.0 == key);
+        self.audition.mouth.copied.retain(|s, _| s.0 == key);
         let slot = (key, id, range, permutation);
         let shown: Arc<[u8]> = self
             .audition

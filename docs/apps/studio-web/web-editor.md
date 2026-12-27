@@ -167,6 +167,8 @@ Ctrl or Cmd S saves what is edited of the open map where it goes (`WebStudio::sa
 | a clip of a character's graph, and one brought to it | the same package, as an `animation` item (`App::save_clips` in `crates/apps/studio/src/app/anim/kept.rs`) | Save the tags, shapes and clips into the package |
 | what is placed on the level | nothing to press: it is kept as it changes ([What is kept](#what-is-kept)) | Save patched copy |
 | what no package holds: squads, their orders and the lists the scenario's tag resizes | the patched copy, a download | Save patched copy |
+| the mouth of a line, and its words | the same package: `sources/mouths/*.mouth.yaml` with a `raw` patch of the sound, and `lips/*.yaml` (`App::mouths_keep`, `App::lips_keep`; [lips.md](../studio/lips.md)). The patched copy keeps the mouth the sound came with | Save the tags, shapes and clips into the package |
+| a sound's take replaced by a file | the same package, at once (`App::sound_replace`) | **Replace…** on the sound's **Wave** |
 | the level's geometry, and a mesh of a model (Shape, Bumps, Wrap) | the same package, as one patch of the map (`App::save_bsp` in `crates/apps/studio/src/app/browser/geometry.rs`), with Edit > Allow unverified geometry writes on. Geometry's **Save the geometry** saves them alone | Save the tags, shapes and clips into the package |
 
 - A map opens with what the packages that are on give its tags, laid under its edits as in `h2studio` (`App::apply_saved_baseline`). Files of the last visit that come after the map are laid when they come, unless a tag is edited already (`App::lay_what_came`).
@@ -259,7 +261,8 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage, Shape, Bumps, Wrap, Clips and Bring clips, a look with a health of its own, and a model brought in from a `.glb`, `.gltf` or `.obj` by its button or a drop. What Shape and Wrap change is drawn at once, and again from the package when the level opens. A model opens on it; a vehicle, a weapon and a character have it beside their form |
 | An animation | the native Clip screen ([animation-editor.md](../studio/animation-editor.md#in-a-browser)): one clip on the body that wears it, over its keys |
 | A picture | the native Picture screen ([picture.md](../studio/design/picture.md)): Paint, Wrap and Form for a bitmap of the disc or a picture of your own. What wears it is drawn plainly beside it, and Make says why it is empty |
-| A sound | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc or a track of a looping sound, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own, with its volume lines and spectrograms |
+| A sound of the level | its **Wave**: every take with its length, its loudness, its peak and its mouth, played and repeated, opened on tracks or replaced by a WAV or a FLAC of your own. A line has **Lips** beside it ([lips.md](../studio/lips.md)): the face of who says it, the words, their shapes and the curve |
+| A sound on tracks | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc or a track of a looping sound, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own, with its volume lines and spectrograms |
 | The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Fog, Light, Squad, Creature, Event, Building and Geometry, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
@@ -302,7 +305,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
 | Console | `portable-pty` | none |
-| Every take of a sound, its levels and its lip movements | their page is native (`ui::sound`) | the Preview pane plays the first take, and **Edit on tracks** opens it |
 | A sound put into the game | a package's build does that, and it reads the whole disc | File > Save the sound downloads the finished WAV |
 | Recording a sound | the page has no microphone | Import a WAV or a FLAC |
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |

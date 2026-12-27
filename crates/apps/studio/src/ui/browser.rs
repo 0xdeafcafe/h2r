@@ -40,6 +40,10 @@ pub mod outliner {
 pub(crate) mod screens;
 pub(crate) mod shell;
 pub mod sky;
+pub(crate) mod sound;
+/// What the sound's page says while it reads and of what went wrong.
+#[path = "browser/states.rs"]
+mod states;
 mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
@@ -75,6 +79,10 @@ pub(crate) struct Studio {
     pub(crate) tags: tags::TagsUi,
     /// The character of the Clip page.
     pub(crate) pose: pose::PoseUi,
+    /// The take of a sound that is picked, and its wave.
+    pub(crate) sound: sound::SoundUi,
+    /// The face of who says the line on the Lips screen.
+    pub(crate) lips_face: screens::lips::Portrait,
     /// The names of the level, and what uses each.
     string_ids: string_ids::StringIds,
     /// The page has pickers of its own, so a button that opens one is live.
@@ -96,6 +104,8 @@ impl Studio {
             chrome: Default::default(),
             tags: Default::default(),
             pose: Default::default(),
+            sound: Default::default(),
+            lips_face: Default::default(),
             string_ids: Default::default(),
             dialogs: true,
             card: Default::default(),
@@ -144,6 +154,7 @@ impl Studio {
             app.set_library_scope(LibraryScope::Scenario);
             app.frame.library.focus = true;
         }
+        self.lips_face.end_frame(gpu);
         kit::end_frame(ui);
         for action in actions {
             app.dispatch(action);
@@ -196,6 +207,7 @@ impl Studio {
             Page::Doc(Doc::Package) => Context::Package,
             _ if screens::picture::has_keys(app) => Context::Picture,
             _ if screens::clip::has_keys(app) => Context::Clip,
+            _ if screens::lips::has_keys(app) => Context::Lips,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,

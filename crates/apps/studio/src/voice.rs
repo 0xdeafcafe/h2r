@@ -24,6 +24,7 @@ pub mod inventory;
 pub mod key;
 pub mod maker;
 pub mod sidecar;
+mod speakers;
 
 #[cfg(test)]
 pub mod fake;

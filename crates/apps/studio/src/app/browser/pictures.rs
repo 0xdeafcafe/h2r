@@ -202,7 +202,7 @@ impl App {
 
     /// The file `name` of the visitor's own as a path to open. The ones
     /// before it go, but for those that still wait for a page to take them.
-    fn picked_file(&mut self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    pub(super) fn picked_file(&mut self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
         if self.pixels.dropped.is_empty() {
             let _ = hostfs::remove_dir_all(PICKED);
         }
