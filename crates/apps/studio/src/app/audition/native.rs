@@ -122,7 +122,7 @@ impl App {
 
     /// The curve and the facial sequence the file has for permutation
     /// `permutation` of range `range` of sound `id`: either may be empty.
-    pub(super) fn sound_mouth_held(&mut self, id: TagId, range: usize, permutation: usize) -> Result<(Vec<u8>, Vec<u8>), SoundError> {
+    pub(in crate::app) fn sound_mouth_held(&mut self, id: TagId, range: usize, permutation: usize) -> Result<(Vec<u8>, Vec<u8>), SoundError> {
         let (header, p) = self.sound_take(id, range, permutation)?;
         let mut files = self.shown_raw_files()?;
         let l = self.audition.loaded.as_ref().expect("loaded");
@@ -161,7 +161,7 @@ impl App {
     }
 
     /// The cache file sound `id` has its mouths in, when it came with any.
-    pub(super) fn sound_mouths_file(&mut self, id: TagId) -> Result<Option<map::ResourceFile>, SoundError> {
+    pub(in crate::app) fn sound_mouths_file(&mut self, id: TagId) -> Result<Option<map::ResourceFile>, SoundError> {
         self.ensure_sound(id)?;
         let l = self.audition.loaded.as_ref().expect("loaded");
         let own = l.gestalt.extra_infos.get(usize::from(l.header.extra_info));
@@ -170,7 +170,7 @@ impl App {
 
     /// The curve as the file stores it ([`Self::sound_mouth`] without the
     /// redrawn and the given ones).
-    pub(super) fn sound_mouth_stored(
+    pub(in crate::app) fn sound_mouth_stored(
         &mut self,
         id: TagId,
         range: usize,
