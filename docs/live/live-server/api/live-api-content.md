@@ -371,6 +371,11 @@ whose key signed it: a client verifies both again on install
 (`live_proto::packages::verify_answer`), and each downloaded file against
 its lock hash (`verify_file`).
 
+A package's document is kept as it was first published. The `PackageId`
+leaves out the name, description, image and `[credit]`, so a publisher's
+second document with other words has the same id: it answers 200 with the
+first one's, and nothing is recorded. No endpoint changes them.
+
 **The upload check** (`live_proto::packages::check`, one function both
 homes call over their store's `Holdings`), after the signature:
 

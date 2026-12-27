@@ -3,7 +3,7 @@
 
 use crate::app::live_account::LiveAction;
 pub(super) use crate::app::package_share::Check;
-use crate::app::package_share::{Fix, Form};
+use crate::app::package_share::{Fix, Form, OnLive, WORDS_STAY};
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
@@ -65,7 +65,8 @@ fn stands(app: &App, id: &str) -> Option<(Level, String, Option<f32>)> {
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
     let ui = cx.ui;
-    cx.app.live_account.look_at_packages();
+    cx.app.live_account.look_at_packages(check.live_id());
+    let on = cx.app.on_live(check);
     let mut mend = None;
     scroll(ui, "##package-sharing", cx.room, || {
         let [x, y] = ui.cursor_screen_pos();
@@ -92,7 +93,13 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
 
         start(below() + space::ICON);
         let refusal = check.refusal();
-        let off = if cx.app.live_account.busy() { Some("Live is busy with the last request") } else { refusal.as_deref() };
+        let off = if cx.app.live_account.busy() {
+            Some("Live is busy with the last request")
+        } else if refusal.is_none() && matches!(on, Some(OnLive::Words { .. })) {
+            Some(WORDS_STAY)
+        } else {
+            refusal.as_deref()
+        };
         let share = Button::new("package-share", "Share", "Puts it on Live, where everyone can install it");
         if share.tone(Tone::Primary).off(off).show(ui) {
             cx.app.share_start(&check.id);
@@ -108,7 +115,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
         }
         start(below());
         end_at(ui, [x, ui.cursor_screen_pos()[1]]);
-        match (&cx.app.live_account.packages, cx.app.on_live(&check.id, check.package_id.as_deref())) {
+        match (&cx.app.live_account.packages, &on) {
             (_, Some(on)) => words_in(ui, &on.words()),
             (Some(Err(why)), _) => words_in(ui, &format!("What Live has of it could not be read. {why}")),
             _ => {}

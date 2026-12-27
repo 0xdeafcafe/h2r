@@ -715,6 +715,15 @@ fn a_share_is_checked_in_words_and_sent_as_the_signed_in_account() {
     assert_eq!(sent["created"], true);
     let on = call(&mut api, &mut app, m::PACKAGE_SHARED, json!({"id": "mine"}));
     assert_eq!((on["on_live"].as_str(), &on["package_id"]), (Some("same"), &sent["package_id"]));
+
+    // Its description alone changed: that is said, and nothing is sent.
+    let better = "description = \"Better\"";
+    crate::app::package_share::tests::package(&app.data_root(), better, crate::app::package_share::tests::EDIT_ITEM);
+    let on = call(&mut api, &mut app, m::PACKAGE_SHARED, json!({"id": "mine"}));
+    assert_eq!((on["on_live"].as_str(), &on["newer"]), (Some("words"), &json!(["description"])));
+    let (c, why) = message(api.call(&mut app, m::PACKAGE_SHARE, json!({"id": "mine"})));
+    assert_eq!(c, code::REFUSED);
+    assert!(why.starts_with("Its description is newer here."), "{why}");
 }
 
 #[test]

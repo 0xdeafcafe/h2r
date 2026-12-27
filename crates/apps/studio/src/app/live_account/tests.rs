@@ -28,6 +28,10 @@ pub(crate) struct Fake {
     pub admin: Mutex<bool>,
     /// The packages it lists.
     pub packages: Mutex<Vec<PackageSummary>>,
+    /// Those in full, with the words each was first published with.
+    pub documents: Mutex<Vec<PackageAnswer>>,
+    /// How often a package was sent to it.
+    pub published: AtomicUsize,
     /// The playlists it serves.
     pub playlists: Mutex<Served>,
 }
@@ -80,6 +84,7 @@ impl LiveClient for Fake {
         let stream = packages::stream(&p.document.id().map_err(|e| e.to_string())?);
         let id = packages::check(&p.document, &stream, entry.xuid, &Arrived(p)).map_err(|e| format!("Live refused: {e}"))?;
         sent.store(p.files.len(), Ordering::Relaxed);
+        self.published.fetch_add(1, Ordering::Relaxed);
         let manifest = &p.document.manifest;
         let mut list = self.packages.lock().unwrap();
         let created = list.iter().all(|l| l.id != id);
@@ -101,12 +106,24 @@ impl LiveClient for Fake {
                 published_at: format!("2027-01-{position:02}T00:00:00Z"),
                 position,
             });
+            self.documents.lock().unwrap().push(PackageAnswer {
+                package: list.last().unwrap().clone(),
+                manifest: manifest.clone(),
+                lock: p.document.lock.clone(),
+                jws: String::new(),
+                author: entry.id.clone(),
+                position,
+            });
         }
         Ok(Published { package_id: id.to_string(), name: manifest.package.name.clone(), created })
     }
 
     fn packages(&self, _: &LocalEntry) -> Result<Vec<PackageSummary>, String> {
         Ok(self.packages.lock().unwrap().clone())
+    }
+
+    fn package(&self, _: &LocalEntry, id: &PackageId) -> Result<Option<PackageAnswer>, String> {
+        Ok(self.documents.lock().unwrap().iter().find(|a| a.package.id == *id).cloned())
     }
 
     fn playlists(&self, _: &LocalEntry) -> Result<Served, String> {

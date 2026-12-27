@@ -677,16 +677,16 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_SHARE,
-        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the Chat's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again answers `created: false`; a changed one goes beside the older one",
+        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the Chat's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again sends nothing and answers `created: false`; one with other contents goes beside the older one. REFUSED when only its title, description, picture or credit changed: Live has no call that changes those",
         r#"{"id":"string"}"#,
         r#"{"id":"string","package_id":"string","name":"string","created":"boolean"}"#,
         r#"{"id":"mine"}"#,
     ),
     def(
         m::PACKAGE_SHARED,
-        "What Live has of a package the signed-in account shared: `nothing`, the `same` as here since `at`, or only `older` ones (`count`, the last at `at`). Reads Live's list. REFUSED when signed out or Live is unreachable",
+        "What Live has of a package the signed-in account shared: `nothing`, the `same` as here since `at`, the same contents with other `words` than here (`newer`: which of `title`, `description`, `picture` and `credit`), or only `older` ones (`count`, the last at `at`). Reads Live's list. REFUSED when signed out or Live is unreachable",
         r#"{"id":"string"}"#,
-        r#"{"id":"string","package_id":"string|null","on_live":"nothing|same|older","at?":"string","count?":"integer","words":"string"}"#,
+        r#"{"id":"string","package_id":"string|null","on_live":"nothing|same|words|older","at?":"string","newer?":"[title|description|picture|credit]","count?":"integer","words":"string"}"#,
         r#"{"id":"mine"}"#,
     ),
     def(
