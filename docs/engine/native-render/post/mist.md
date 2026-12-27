@@ -41,15 +41,16 @@ and none of this, whatever is in force (`mist::drawn_with`).
 | The plane of the same mist | a build writes the whole level's mist as a plane of fog too (`fog_doc::MIST_TAG`). The planar layer draws nothing while the volume stands in for it (`stands_in`), and draws as ever under Retail. A map made here has no other plane. A disc map can have one of its own, and it goes too |
 | A plan | keeps its memory while the document's is the same, so it goes to the GPU once |
 
-Nothing calls `install_packaged` yet, so a disc map draws no mist volume. The
-boot holds the packages: in `crates/apps/boot/src/packages.rs`, `at_boot`,
+The browser host hands its packages' documents over (`web-runtime/src/content.rs`,
+`mount`). The native boot does not yet, so there a disc map draws no mist volume.
+It holds the packages: in `crates/apps/boot/src/packages.rs`, `at_boot`,
 after `install_packaged(&workspace::map_variants(&set.loaded))` and before
 `set.loaded` is moved, under the `gpu` feature:
 
 ```rust
 game::level_mist::install_packaged(set.loaded.iter().flat_map(|l| {
     let fogs = l.package.manifest.items.iter().filter(|i| i.kind == content::package::Kind::Fog);
-    fogs.filter_map(|i| l.files.get(i.source.as_deref()?))
+    fogs.filter_map(move |i| l.files.get(i.source.as_deref()?))
 }));
 ```
 
