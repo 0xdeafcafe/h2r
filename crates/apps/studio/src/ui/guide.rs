@@ -29,6 +29,7 @@ pub(super) fn icon(id: &str) -> Icon {
         "voice" => Icon::Mic,
         "cinematic" => Icon::Film,
         "hud" => Icon::Controller,
+        "headset" => Icon::Headset,
         "game-types" => Icon::Rules,
         "tags" => Icon::Label,
         "packages" => Icon::Package,

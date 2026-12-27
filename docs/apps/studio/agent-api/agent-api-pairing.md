@@ -213,13 +213,17 @@ One game session per Studio instance, launched or connected locally or through a
   | Call | Does |
   |---|---|
   | `vr.status` | The view, the weapon, the frames shown in a few numbers, what is unsaved |
-  | `vr.show {view?, see?, weapon?, point?, run?, against?, frame?, late?, hold?, page?}` | Sets what is shown. A wrong value changes nothing |
+  | `vr.look {stand?, heading_deg?, head?, walk?, hands?, rest?, sit?, centre?, shows?, both?, hud?}` | The headset that is not there: moves it, its head and its hands in the open level |
+  | `vr.comfort {set?, start?}` | Comfort, the menu, the HUD, the stand-in's lens and the edge detail, a row each; `start` begins from a named set |
+  | `vr.controls {place?, set?, both?, reset?, listen?, cancel?}` | The buttons on foot, in a vehicle or with two weapons, and the clashes. `listen` needs a game |
+  | `vr.trial {stop?}` | Measures what is saved and what is set by one motion, one against the other |
+  | `vr.show {view?, see?, weapon?, point?, from?, moves?, place?, run?, against?, frame?, late?, hold?, page?}` | Sets what is shown. A wrong value changes nothing |
   | `vr.watch {seconds}` | Reads the eye frames with no page open, 600 s at most |
   | `vr.frames {limit?, late?}`, `vr.frame {n}` | The frames shown, and one with every hop and why it was late |
-  | `vr.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?, turn_deg?, eye?, stop?}` | Runs the game's stand-in for a headset and keeps what it gives |
+  | `vr.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?, turn_deg?, eye?, motion?, stop?}` | Runs the game's stand-in for a headset and keeps what it gives. `motion` is a recording that moves the head |
   | `vr.keep`, `vr.runs`, `vr.rename {run, name}`, `vr.delete {run}`, `vr.compare {run, against}` | The measurements kept |
   | `vr.pacing {set?, usual?}` | The stream's pacing: the page's, the file's and the game's |
-  | `vr.hold {weapon?, points?, amounts?, two_hands?}` | A weapon's points in centimetres, and its scope |
+  | `vr.hold {weapon?, points?, amounts?, way?, copy_to?, new?, headset?}` | A weapon's points in centimetres, the way it is held and its scope; copies it, begins one, or has the player fit it with the headset on |
   | `vr.setting {key, value}` | One of the game's own Video settings |
   | `vr.undo {redo?}`, `vr.save`, `vr.discard` | The page's steps and its files |
 
@@ -247,23 +251,18 @@ One game session per Studio instance, launched or connected locally or through a
   Pass `{"file":"vr-perf-123.jsonl"}` to analyse the full recording with
   no game connected. See [Saved Performance records](../vr-editor.md#saved-performance-records).
 - **VR editor.** `vr.editor.*` drive what is under the VR page
-  ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`; all but
-  the key map's file steps are `REFUSED` with no game session.
+  ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`;
+  they are `REFUSED` with no game session.
   `graphics {key?, value?}` reads the game's Video settings
   (`settings.list {screen: "video"}`) or sets one (`settings.set`);
   `stream {on?, fps?}` turns the headset stream on and sets 1 to 10 frames a
   second; `orbit {on?, azimuth_deg?, distance_m?, height_m?}` turns the body
   view on and moves its camera round the player; `weapon {weapon}` gives a
-  weapon and opens its grip for `game.grip`; `keys {op: listen|cancel|bind|reset|save,
-  slot?, input?}` edits the key map (slots jump, crouch, fire, reload, melee,
-  grenade, switch_weapon, flashlight, switch_grenades, crouch_alt; inputs a, b,
-  x, y, left_grip, right_grip, left_stick, right_stick, left_trigger,
-  right_trigger; `bind`, `reset`, `cancel` and `save` need no game);
+  weapon and opens its grip for `game.grip`;
   `record {op: status|save|replay|stop, name?, file?, speed?}` saves the
   game's ring of headset samples and replays one. `status` reads
   `{graphics: {read, reading, rows}, stream: {on, fps, frames}, orbit,
-  mirror, weapons, equipped, grip, keys: {rows, listening, dirty, path,
-  applied}, record: {status, last}, vr, line, error}` and needs the window or
+  mirror, weapons, equipped, grip, keys: {listening}, record: {status, last}, vr, line, error}` and needs the window or
   `--serve`.
 - **VR bench.** `vr.bench.*` queue one step of the VR bench
   ([game-view.md](../game-view.md#vr-bench)) and answer `{"requested":true}`;

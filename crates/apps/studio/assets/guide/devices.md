@@ -3,7 +3,7 @@ Build the game and put it on an iPhone or iPad, an Apple TV, a Quest headset or 
 
 opens: *Tools > Devices*; *Open > A console, phone or headset* on Home
 keys:
-next: playing = try it on this Mac first; packages = what goes with it; wrong = when something fails
+next: playing = try it on this Mac first; headset = how it feels in a headset; packages = what goes with it; wrong = when something fails
 
 ## What is where
 - *The list*: *iPhone & iPad*, *Apple TV*, *Quest*, *Quest viewer* and *Xbox*
@@ -29,4 +29,4 @@ Nothing here is saved with `Cmd+S`. The app you build stays in its own folder.
 
 ## What ick can't do yet
 - Set up an Xbox for you. That is done on the console.
-- Move the left hand or try a new button layout in a running headset game.
+- Move the left hand on a gun in a running headset game.

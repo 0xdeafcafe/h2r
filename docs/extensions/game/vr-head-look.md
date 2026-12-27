@@ -1096,11 +1096,13 @@ row: it was never read back. `eye_frames_skipped` counts those.
 ### Measuring without a headset
 
 `vr.stream.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?,
-turn_deg?, eye?, stop?}` runs the whole stream into a stand-in for the headset
+turn_deg?, still?, eye?, stop?}` runs the whole stream into a stand-in for the headset
 (`game_vr::stand_in`, params in `crates/extensions/agent-proto-vr/src/measure.rs`).
 The stand-in posts a head that turns `turn_deg` to each side every four seconds,
 takes `/eyes/wire` over the loopback in the app's own messages, and reports on
-each frame. It opens the headset service when none is open and closes it after.
+each frame. With `still` it posts no head, so a recording (`vr.replay`) moves
+it, the same for each run. It opens the headset service when none is open and
+closes it after.
 It refuses while anything takes the stream.
 
 | What | How true it is |
@@ -1908,6 +1910,17 @@ the game runs, with no rebuild, restart or map change. The table lives in
 Studio drags the contact through the one game session
 ([the grip edit](../../apps/studio/game-view.md#the-grip-edit)).
 
+`vr.fit {on: true}` gives the edit to the player's left hand (`game_vr::vr_fit`,
+driven by the hand-aim tick). The left trigger, held, moves the gun: its contact
+goes the other way by as much as that hand goes in the drawn gun's frame
+(`input_hands::gun_aim::in_root`), pinned under the same lease. X tells the
+client where the left hand is on the gun, and Y that the last step is to go
+back.
+
+While it is on, the left hand neither steadies the gun nor makes a
+gesture, and those three buttons do nothing else outside a menu
+(`Headset::hold_fitting`). It lapses three seconds after the last call.
+
 ### Tuning is content
 
 The numbers that shape how VR feels are data, not constants: the `vr-tuning`
@@ -1988,6 +2001,7 @@ smaller. Retail's scale 1 can read as close and cramped in a headset.
 | Control | Rule |
 |---|---|
 | `vr.scale`, `vr.scale.set {scale}` | read and set it live, clamped ([agent-api-input.md](../agent/agent-api-input.md)) |
+| `vr.fit` | the left hand moves the hold with the headset on ([Editing the grip live](#editing-the-grip-live)) |
 | `vr.grip`, `vr.grip.set`, `vr.grip.reset` | read the grip table, pin or drop the right weapon's grip contact live ([Editing the grip live](#editing-the-grip-live)) |
 | `vr.world_scale` setting | percent, 50 to 200, default 100, no menu row; the setting store applies it at launch and on each change (`render_glue::render_options`), `settings.set` works while playing |
 

@@ -669,7 +669,7 @@ fn hold_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     bar::next(ui);
     let on = cx.app.vr_desk.fitting.on;
     let off = cx.studio.play.play.vr_fit_blocked(cx.app).filter(|_| !on);
-    let does = "The left hand moves the gun in the headset: trigger to take it, X for its place, Y to undo";
+    let does = "The left hand moves it there: its trigger takes the gun, X sets its place, Y undoes";
     if Tool::new("vr-worn", Icon::Hand, "Fit in the headset", does).key(Bound::Own("H")).switch(on).off(off.as_deref()).show(ui) {
         asked = Some(Does::Worn);
     }
