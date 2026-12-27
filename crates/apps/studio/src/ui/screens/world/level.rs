@@ -1061,7 +1061,8 @@ mod tests {
     #[test]
     fn what_the_items_put_down_is_counted_and_said() {
         assert_eq!(from_items(0, 8), "8 from items");
-        assert_eq!(from_items(3, 1_200), "3 + 1,200 from items");
+        assert_eq!(from_items(3, 1_200), "3 + 1200 from items");
+        assert_eq!(from_items(3, 12_000), "3 + 12,000 from items");
         let vehicles = where_from("Things to drive", 0, 8);
         assert_eq!(vehicles, "Things to drive. None is placed by hand: 8 come from Multiplayer items, each in its own game types");
         assert_eq!(where_from("Things to drive", 2, 1), "Things to drive, placed by hand. 1 more comes from Multiplayer items, each in its own game types");

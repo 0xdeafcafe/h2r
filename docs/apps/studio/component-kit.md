@@ -555,7 +555,8 @@ under its picture and facts, and only what it takes is there:
 | Up and Down, Page Up and Page Down | the next result, the next group |
 
 A press picks a result and a press on the picked one opens it. One that is off
-can be picked, and says why. Closing the pane puts the focus back where it
+can be picked, and says why. With nothing to search inside it, Tab goes on
+from the picked result to its actions, past the other results. Closing the pane puts the focus back where it
 was. `find::window` is its window and `find::title` the bar over a page it
 turns to.
 
