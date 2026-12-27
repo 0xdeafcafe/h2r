@@ -487,7 +487,7 @@ pub fn unit(f: &Field) -> Option<&'static str> {
 /// A unit as it stands in the field, in words but for a sign everyone
 /// reads. The field's tip and the API have its whole name; a fraction is
 /// shown as it is stored, and a count says so by its label.
-pub(super) fn suffix(u: Unit) -> Option<&'static str> {
+pub(crate) fn suffix(u: Unit) -> Option<&'static str> {
     match u {
         Unit::Count | Unit::Index => None,
         Unit::WorldUnits => Some("units"),

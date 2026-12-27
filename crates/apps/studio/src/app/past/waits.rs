@@ -10,6 +10,7 @@ use super::{Art, Choice, Clash, Detail, Entry, Kind, Sides, Stands, Thing, Value
 use crate::App;
 use crate::app::change_sets::{Fit, Stands as Fits, in_words};
 use crate::app::field_addr::FieldPath;
+use crate::app::field_says::{Angles, Says};
 use crate::app::frame::plural;
 use crate::app::review::{Item, Kind as Made, ReviewAction, State, Target};
 
@@ -75,15 +76,27 @@ fn of(fit: &Fit) -> says::Of {
     says::Of { id: fit.id.clone(), name: if level.name.is_empty() { FieldPath::new(fit.id.as_str()).words() } else { level.name }, kind: level.kind }
 }
 
+/// What `fit` sets, as its form names it.
+fn field_name(fit: &Fit) -> String {
+    if fit.id.contains(':') { detail::field_words(&fit.id, &fit.path) } else { FieldPath::new(fit.path.as_str()).words() }
+}
+
+/// `v`, which is what `fit` sets or was, as its form writes it. A set has
+/// angles in degrees already, as `tag.set` takes them.
+fn said(fit: &Fit, v: &serde_json::Value) -> String {
+    let says = if fit.id.contains(':') { Says::of(&fit.id, &fit.path) } else { Says::of("scnr:", &format!("{}.{}", fit.id, fit.path)) };
+    says.map_or_else(|| in_words(v), |says| says.value(v, Angles::Shown))
+}
+
 fn value(n: usize, fit: &Fit) -> Value {
-    let words = |v: &serde_json::Value| if v.is_null() { String::new() } else { in_words(v) };
+    let words = |v: &serde_json::Value| if v.is_null() { String::new() } else { said(fit, v) };
     let name = match &fit.verb {
         Some(verb) => {
             let mut letters = verb.replace('_', " ").chars().collect::<Vec<_>>();
             letters.first_mut().into_iter().for_each(|c| *c = c.to_ascii_uppercase());
             letters.into_iter().collect()
         }
-        None => FieldPath::new(fit.path.as_str()).words(),
+        None => field_name(fit),
     };
     let off = match &fit.stands {
         Fits::Moved(why) | Fits::Refused(why) => Some(why.clone()),
@@ -109,10 +122,10 @@ fn detail_of(fits: &[Fit]) -> Detail {
     });
     let clash = |(n, fit): (usize, &Fit)| {
         let of = of(fit);
-        let words = |v: &serde_json::Value, note: &str| Choice { words: in_words(v), note: note.to_owned(), picture: None };
+        let words = |v: &serde_json::Value, note: &str| Choice { words: said(fit, v), note: note.to_owned(), picture: None };
         Clash {
             id: n.to_string(),
-            name: format!("{}, {}", of.name, FieldPath::new(fit.path.as_str()).words()),
+            name: format!("{}, {}", of.name, field_name(fit)),
             kind: of.kind,
             now: words(fit.yours.as_ref().unwrap_or(&fit.was), "Yours, changed since it was made"),
             back: words(&fit.now, "The assistant's"),

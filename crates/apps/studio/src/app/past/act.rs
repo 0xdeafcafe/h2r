@@ -126,7 +126,7 @@ impl App {
     }
 
     pub(super) fn past_source(&self, key: &str) -> Result<Source, String> {
-        self.past.reading.sources.get(key).cloned().ok_or_else(|| "That is not in the history by now".to_owned())
+        self.past.reading.source(key).ok_or_else(|| "That is not in the history by now".to_owned())
     }
 
     /// Package `package`'s folder, which has a journal.
@@ -156,15 +156,16 @@ impl App {
     /// The changes of `package` that are taken back to undo the entry of
     /// `ids`, or, where it is undone, to do it again: those that undid it.
     pub(super) fn past_going(&mut self, package: &str, ids: &[String]) -> Vec<Change> {
-        let all = self.past_changes(package);
-        let gone = super::read::undone(&all);
-        let by = |id: &String| all.iter().rev().find(|c| c.reverts.as_ref() == Some(id) && !gone.contains(&c.id.as_str()));
-        let mut going: Vec<Change> = if ids.iter().all(|id| gone.contains(&id.as_str())) {
+        // What took them back came after them.
+        let all = self.past_back_to(package, ids.first());
+        let gone = super::read::undone(all.changes());
+        let by = |id: &String| all.changes().rev().find(|c| c.reverts.as_ref() == Some(id) && !gone.contains(c.id.as_str()));
+        let mut going: Vec<Change> = if ids.iter().all(|id| gone.contains(id.as_str())) {
             ids.iter().filter_map(by).cloned().collect()
         } else {
-            all.iter().filter(|c| ids.contains(&c.id)).cloned().collect()
+            all.changes().filter(|c| ids.contains(&c.id)).cloned().collect()
         };
-        going.sort_by_key(|c| all.iter().position(|a| a.id == c.id));
+        going.sort_by_key(|c| all.changes().position(|a| a.id == c.id));
         going
     }
 
@@ -196,7 +197,7 @@ impl App {
             self.past_take_back(&package, &going, &|_, _| true, &mut |id, _| chosen.get(id).copied().unwrap_or(false), note)?;
         }
         // Nothing was written where it was all back already.
-        if self.past_changes(&package).last().is_some_and(|c| c.id == last) {
+        if self.past_changes(&package).changes().next_back().is_some_and(|c| c.id == last) {
             self.info("It is as it was already");
         }
         Ok(())
@@ -308,10 +309,9 @@ impl App {
             if later.is_empty() {
                 continue;
             }
-            let all = self.past_changes(&package);
-            let dir = self.past_dir(&package)?;
+            let all = self.past_back_to(&package, later.first());
             let before = self.past_state(&package)?;
-            let journal = Journal { changes: all.to_vec(), ..journal::read(&dir)? };
+            let journal = Journal { format: journal::FORMAT, changes: all.changes().cloned().collect() };
             let (after, left) = unwind(&journal, before.clone(), |c| later.contains(&c.id));
             if let Some(why) = left.first() {
                 self.error(format!("Not all of {} went back: {why}", self.package_name(&package)));
@@ -332,20 +332,24 @@ impl App {
 
     /// The changes of `package` that came after entry `key`.
     pub(super) fn past_later(&mut self, source: &Source, key: &str, package: &str) -> Vec<String> {
-        let all = self.past_changes(package);
-        let after = |id: &String| all.iter().position(|c| c.id == *id).map_or(0, |at| at + 1);
-        let from = match source {
-            Source::Changes { package: of, ids } if of == package => ids.last().map_or(0, after),
-            Source::Point(id) => match self.past.reading.points.get(*id).and_then(|p| p.marks.get(package)) {
-                Some(mark) => after(mark),
-                None => 0,
-            },
-            _ => {
-                let at = self.past.book.as_ref().and_then(|b| b.entry(key)).map_or(0, |e| e.at);
-                all.iter().position(|c| ms_of(&c.at).unwrap_or(0) > at).unwrap_or(all.len())
-            }
+        // The change it came right after, where that is known by its id.
+        let mark = match source {
+            Source::Changes { package: of, ids } if of == package => Some(ids.last().cloned()),
+            Source::Point(id) => Some(self.past.reading.points.get(*id).and_then(|p| p.marks.get(package)).cloned()),
+            _ => None,
         };
-        all[from.min(all.len())..].iter().map(|c| c.id.clone()).collect()
+        let ids = |changes: &mut dyn Iterator<Item = &Change>| changes.map(|c| c.id.clone()).collect::<Vec<String>>();
+        if let Some(mark) = mark {
+            let all = self.past_back_to(package, mark.as_ref());
+            let from = mark.and_then(|id| all.changes().position(|c| c.id == id)).map_or(0, |at| at + 1);
+            return ids(&mut all.changes().skip(from));
+        }
+        let at = self.past.book.as_ref().and_then(|b| b.entry(key)).map_or(0, |e| e.at);
+        let later = |c: &&Change| ms_of(&c.at).unwrap_or(0) > at;
+        // One that is not later has to be there to know that all are.
+        let known = self.past.reading.journals.get(package).and_then(|k| k.changes().next().filter(|c| !later(c)).map(|c| c.id.clone()));
+        let all = self.past_back_to(package, known.as_ref());
+        ids(&mut all.changes().skip_while(|c| !later(c)))
     }
 
     /// [`take_back`] of `changes` of `package`, written as one change.
@@ -395,7 +399,7 @@ impl App {
             }
             were.push((file, held));
         }
-        let had = self.past_changes(package).len();
+        let had = self.past_changes(package).changes().len();
         if !rows.is_empty() {
             package_doc::restore(&data, package, &puts, Some(&after.manifest)).map_err(|e| e.to_string())?;
         }
@@ -410,7 +414,7 @@ impl App {
             record(package, &dir, note, rows)?;
             self.packages_changed();
         }
-        if let Some(made) = self.past_changes(package).get(had).map(|c| c.id.clone()) {
+        if let Some(made) = self.past_changes(package).changes().nth(had).map(|c| c.id.clone()) {
             self.past_made(package, &made);
         }
         Ok(true)
@@ -422,8 +426,7 @@ impl App {
         self.past.page.then = None;
         self.past.reading.forget();
         self.past_follow();
-        let of = |source: &Source| matches!(source, Source::Changes { package: of, ids } if of == package && ids.iter().any(|i| i == id));
-        let found = self.past.reading.sources.iter().find(|(_, source)| of(source)).map(|(key, _)| key.clone());
+        let found = self.past.reading.journals.get(package).and_then(|k| k.holding(id)).map(|(entry, _)| entry.key.clone());
         self.past.pick(Some(found.unwrap_or_else(|| key(package, id))));
     }
 
@@ -495,7 +498,7 @@ impl App {
         if self.past.fixed {
             return Ok(());
         }
-        self.past_follow();
+        self.past_points_read();
         let marks = self.past_marks();
         if marks.is_empty() || self.past.reading.points.all.last().is_some_and(|p| p.marks == marks) {
             return Ok(());
@@ -534,7 +537,7 @@ impl App {
     }
 
     /// What clashes with taking `changes` of `package` back.
-    pub(super) fn past_clashes(&self, package: &str, changes: &[Change], state: &State) -> Vec<Clash> {
+    pub(super) fn past_clashes(&mut self, package: &str, changes: &[Change], state: &State) -> Vec<Clash> {
         let Ok(dir) = self.past_dir(package) else { return Vec::new() };
         let mut found: Vec<(String, Row)> = Vec::new();
         let mut trial = state.clone();
@@ -547,7 +550,9 @@ impl App {
         if found.is_empty() {
             return Vec::new();
         }
-        let journal = journal::read(&dir).unwrap_or_default();
+        // Those after it are all that is looked through.
+        let all = self.past_back_to(package, changes.first().map(|c| &c.id));
+        let journal = Journal { format: journal::FORMAT, changes: all.changes().cloned().collect() };
         let clash = |(id, row): (String, Row)| {
             let of = says::of_row(&row);
             let since = id.split_once('/').and_then(|(change, _)| wrote_since(&journal, change, &row));

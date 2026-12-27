@@ -92,8 +92,11 @@ pub(in crate::ui) struct History {
     made_of: Option<(Arc<Book>, Filter, u64)>,
     /// The book's entries from the oldest, as the strip of time has them.
     line: Vec<usize>,
-    /// The name of the day at the first entry of each, "" at the others.
-    days: Vec<String>,
+    /// Where on that line each day begins, and its name.
+    days: Vec<(usize, String)>,
+    /// The places on it that the strip always draws: the first of each day,
+    /// and the save points.
+    always: Vec<usize>,
     list: list::List,
     front: shown::Front,
     pictures: MapListUi,
@@ -117,16 +120,22 @@ impl History {
         let fresh = self.made_of.as_ref().is_some_and(|(book, filter, at)| Arc::ptr_eq(book, &self.book) && *filter == past.page.filter && *at == hours);
         if !fresh {
             self.rows = rows::of(&self.book, &past.page.filter, now);
-            let stands = |n: &usize| !matches!(self.book.entries[*n].stands, Stands::Waiting | Stands::Unsaved);
-            self.line = (0..self.book.entries.len()).rev().filter(stands).collect();
+            self.list.stand(&self.rows);
+            let entries = self.book.entries();
+            let stands = |n: &usize| !matches!(entries[*n].stands, Stands::Waiting | Stands::Unsaved);
+            self.line = (0..entries.len()).rev().filter(stands).collect();
             self.days = days(&self.book, &self.line, now);
+            let points = (0..self.line.len()).filter(|n| entries[self.line[*n]].is_point());
+            self.always = self.days.iter().map(|(at, _)| *at).chain(points).collect();
+            self.always.sort_unstable();
+            self.always.dedup();
             self.made_of = Some((self.book.clone(), past.page.filter.clone(), hours));
         }
         // Something is always picked: the first of what is listed.
         if past.front().is_none()
             && let Some(first) = self.rows.iter().find_map(Row::entry)
         {
-            past.pick(Some(self.book.entries[first].key.clone()));
+            past.pick(Some(self.book.entries()[first].key.clone()));
         }
         if let Some(key) = cx.app.past.page.picked.clone() {
             cx.app.past_detail(&key);
@@ -136,7 +145,7 @@ impl History {
     /// The page's own keys, in whichever part has the keyboard.
     fn keys(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if !cx.focused || !free(ui) || ui.is_any_item_active() || self.book.entries.is_empty() {
+        if !cx.focused || !free(ui) || ui.is_any_item_active() || self.book.entries().is_empty() {
             return;
         }
         let io = ui.io();
@@ -188,10 +197,10 @@ impl History {
     fn step(&mut self, cx: &mut Cx<'_, '_>, by: isize) {
         let listed: Vec<usize> = self.rows.iter().filter_map(Row::entry).collect();
         let Some(last) = listed.len().checked_sub(1) else { return };
-        let picked = cx.app.past.page.picked.as_deref();
-        let on = listed.iter().position(|n| Some(self.book.entries[*n].key.as_str()) == picked).unwrap_or(0);
+        let picked = cx.app.past.page.picked.as_deref().and_then(|key| self.book.place(key));
+        let on = listed.iter().position(|n| Some(*n) == picked).unwrap_or(0);
         let to = listed[on.saturating_add_signed(by).min(last)];
-        cx.app.past.pick(Some(self.book.entries[to].key.clone()));
+        cx.app.past.pick(Some(self.book.entries()[to].key.clone()));
     }
 
     fn send(&mut self, cx: &mut Cx<'_, '_>) {
@@ -199,10 +208,16 @@ impl History {
     }
 }
 
-/// The name of its day for the first of `line` in it, "" for the others.
-fn days(book: &Book, line: &[usize], now: u64) -> Vec<String> {
-    let all: Vec<String> = line.iter().map(|n| dates::day_heading(book.entries[*n].at, now)).collect();
-    all.iter().enumerate().map(|(n, day)| if n > 0 && all[n - 1] == *day { String::new() } else { day.clone() }).collect()
+/// Where on `line` each day begins, and its name.
+fn days(book: &Book, line: &[usize], now: u64) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < line.len() {
+        let (day, much) = rows::day_of(book, &line[at..], now);
+        out.push((at, day));
+        at += much;
+    }
+    out
 }
 
 /// What keeps an entry that is in no package yet, or takes it in again.
@@ -250,7 +265,11 @@ impl Screen for History {
         interact::panel(cx.ui, interact::Panel::Page);
         self.ready(cx);
         self.keys(cx);
-        if self.book.entries.is_empty() {
+        if cx.app.past.book.is_none() {
+            feedback::empty(cx.ui, "history-coming", Icon::Clock, "Reading what was done\u{2026}", "The newest shows first", None, cx.room);
+            return;
+        }
+        if self.book.entries().is_empty() {
             let hint = "Every change is kept from the first one, with a picture of it before and after";
             let act = Some(("Open a level", "Shows the levels to open"));
             if feedback::empty(cx.ui, "history-first", Icon::Clock, "What you change shows here", hint, act, cx.room)
@@ -265,14 +284,14 @@ impl Screen for History {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        if app.past.book.as_ref().is_none_or(|b| b.entries.is_empty()) {
+        if app.past.book.as_ref().is_none_or(|b| b.entries().is_empty()) {
             return Vec::new();
         }
         vec![Pane::new(LIST, "History", Icon::Clock, Place::Left).size(LIST_W)]
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
-        let waits = app.past.book.as_ref()?.count(|s| s == Stands::Waiting);
+        let waits = app.past.book.as_ref()?.waiting;
         (id == LIST && waits > 0).then(|| format!("{waits} waiting"))
     }
 
@@ -293,16 +312,20 @@ impl Screen for History {
             "The arrows go from entry to entry. Drag the strip at the foot to look at an earlier time"
         };
         let mut cells = Vec::new();
-        let waits = book.count(|s| s == Stands::Waiting);
+        let waits = book.waiting;
         if waits > 0 {
             cells.push(Cell { id: "waits", words: format!("{waits} waiting for you"), does: "What an assistant made and you have not kept or discarded. Press to see it", acts: true });
         }
-        let unsaved = book.count(|s| s == Stands::Unsaved);
+        let unsaved = book.unsaved;
         if unsaved > 0 {
             cells.push(Cell { id: "unsaved", words: format!("{unsaved} not saved"), does: "Edits that are not saved. Press to save them all", acts: true });
         }
-        let kept = book.count(|s| matches!(s, Stands::Kept | Stands::Undone));
-        cells.push(Cell { id: "kept", words: plural(kept, "entry", "entries"), does: "How many saved entries there are", acts: false });
+        let kept = plural(book.saved, "entry", "entries");
+        let (words, does) = match book.more {
+            true => (format!("{kept} so far"), "Older entries are still being read"),
+            false => (kept, "How many saved entries there are"),
+        };
+        cells.push(Cell { id: "kept", words, does, acts: false });
         Status { hint: hint.to_owned(), cells }
     }
 
@@ -310,7 +333,7 @@ impl Screen for History {
         match id {
             "unsaved" => cx.actions.push(Action::SaveAll),
             "waits" => {
-                let waits = cx.app.past.book.as_ref().and_then(|b| b.entries.iter().find(|e| e.stands == Stands::Waiting));
+                let waits = cx.app.past.book.as_ref().and_then(|b| b.entries().iter().find(|e| e.stands == Stands::Waiting));
                 let key = waits.map(|e| e.key.clone());
                 cx.app.past.pick(key);
             }

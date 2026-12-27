@@ -81,6 +81,7 @@ pub mod external {
 pub mod field_addr;
 pub mod field_clip;
 pub mod field_range;
+pub mod field_says;
 pub mod field_units;
 pub(crate) mod flat_picture;
 pub mod frame;

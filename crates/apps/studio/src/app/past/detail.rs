@@ -12,6 +12,7 @@ use super::says;
 use super::{Art, KeptFile, Kind, Sides, TextRow, Thing, Value, Wave};
 use crate::app::changes_history::line_diff;
 use crate::app::field_addr::FieldPath;
+use crate::app::field_says::{self, Angles};
 use crate::app::frame::plural;
 use crate::app::map_pack::Picture;
 use crate::app::patch_store::{block_words, value_words};
@@ -71,7 +72,7 @@ pub(super) fn things(package: &str, changes: &[Change], state: Option<&State>, s
                     if let Some((first, of, value)) = fields.iter().find(|(f, of, _)| *of == at && f.patch == field.patch && f.field == field.field) {
                         let value = &mut out[*of].values[*value];
                         value.id = format!("{},{id}", value.id);
-                        value.is = value_words_of(field.after.as_ref().or(field.disc.as_ref()));
+                        value.is = said(&field.key, &field.field, field.after.as_ref().or(field.disc.as_ref()));
                         value.share = scale(first.before.as_ref().or(first.disc.as_ref()), field.after.as_ref().or(field.disc.as_ref()));
                         value.undone = undone;
                         continue;
@@ -132,6 +133,12 @@ fn value_words_of(v: Option<&serde_yaml_ng::Value>) -> String {
     v.map_or_else(String::new, value_words)
 }
 
+/// Field `path` of tag `key` as `v`, as its form writes it.
+fn said(key: &str, path: &str, v: Option<&serde_yaml_ng::Value>) -> String {
+    let Some(v) = v else { return String::new() };
+    serde_json::to_value(v).map_or_else(|_| value_words(v), |json| field_says::value(key, path, &json, Angles::Stored))
+}
+
 /// `row` as values: one of a field, one of each line of a whole patch.
 fn values(row: &Row, id: &str, undone: bool) -> Vec<Value> {
     let words = value_words_of;
@@ -141,7 +148,8 @@ fn values(row: &Row, id: &str, undone: bool) -> Vec<Value> {
             let was = f.before.as_ref().or(f.disc.as_ref());
             let is = f.after.as_ref().or(f.disc.as_ref());
             let share = scale(was, is);
-            vec![Value { share, ..one(field_words(&f.key, &f.field), words(was), words(is)) }]
+            let [was, is] = [was, is].map(|v| said(&f.key, &f.field, v));
+            vec![Value { share, ..one(field_words(&f.key, &f.field), was, is) }]
         }
         Row::Patch(p) => {
             if let (Some(a), Some(b)) = (&p.before, &p.after)
@@ -158,7 +166,8 @@ fn values(row: &Row, id: &str, undone: bool) -> Vec<Value> {
             let held = |path: &str| p.before.as_ref().and_then(|b| b.set.iter().find(|l| l.path == path)).map(|l| &l.value);
             let sets = p.after.iter().flat_map(|a| &a.set).filter(|l| held(&l.path) != Some(&l.value)).map(|l| {
                 let was = held(&l.path).or(l.from.as_ref());
-                Value { share: scale(was, Some(&l.value)), ..one(field_words(&p.key, &l.path), words(was), words(Some(&l.value))) }
+                let said = |v| said(&p.key, &l.path, v);
+                Value { share: scale(was, Some(&l.value)), ..one(field_words(&p.key, &l.path), said(was), said(Some(&l.value))) }
             });
             let mut out: Vec<Value> = blocks.chain(sets).collect();
             if out.is_empty() {
@@ -185,13 +194,19 @@ fn values(row: &Row, id: &str, undone: bool) -> Vec<Value> {
 }
 
 /// A field's path in words, without the element that is the thing itself.
+/// The field has the name its form gives it.
 pub(super) fn field_words(key: &str, path: &str) -> String {
+    let label = field_says::Says::of(key, path).map(|says| says.label());
     let of = says::of_tag(key, path);
     let path = match of.id.split_once('#') {
         Some((_, element)) => path.strip_prefix(element).unwrap_or(path).trim_start_matches('.'),
         None => path,
     };
-    FieldPath::new(path).words()
+    match (label, path.rsplit_once('.')) {
+        (Some(label), Some((lists, _))) => format!("{} \u{203a} {label}", FieldPath::new(lists).words()),
+        (Some(label), None) => label,
+        (None, _) => FieldPath::new(path).words(),
+    }
 }
 
 /// Both numbers on one scale from nothing to a little past the larger.
@@ -325,7 +340,7 @@ mod tests {
         let things = things("br", &[change("c-0001", None, 2.0), change("c-0002", Some(2.0), 4.0)], None, &|_| None);
         assert_eq!((things.len(), things[0].package.as_str(), things[0].note.as_str()), (1, "br", "1 value"));
         let value = &things[0].values[0];
-        assert_eq!((value.id.as_str(), value.was.as_str(), value.is.as_str()), ("c-0001/0,c-0002/0", "1.0", "4.0"));
+        assert_eq!((value.id.as_str(), value.was.as_str(), value.is.as_str()), ("c-0001/0,c-0002/0", "1", "4"));
         assert!((value.share.unwrap()[0] - 0.2).abs() < 0.001);
         assert!(is_of(value, "c-0002/0") && !is_of(value, "c-0002/1"));
 

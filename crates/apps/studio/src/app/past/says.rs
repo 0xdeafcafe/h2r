@@ -9,6 +9,7 @@ use serde_yaml_ng::Value;
 
 use super::Kind;
 use crate::app::field_addr::FieldPath;
+use crate::app::field_says::{self, Angles};
 use crate::app::patch_store::{block_words, tag_words, value_words};
 
 /// What a row is of: a tag, one placement of a level, or a file.
@@ -196,7 +197,8 @@ fn row_did(row: &Row) -> String {
                 || {
                     let field = FieldPath::new(f.field.as_str());
                     let words = FieldPath::new(field.last()).words().to_lowercase();
-                    match f.after.as_ref().map(value_words) {
+                    let said = |v| serde_json::to_value(v).map_or_else(|_| value_words(v), |json| field_says::value(&f.key, &f.field, &json, Angles::Stored));
+                    match f.after.as_ref().map(said) {
                         Some(is) if is.chars().count() <= 24 => format!("has {words} {is}"),
                         _ => format!("has another {words}"),
                     }
@@ -311,7 +313,7 @@ mod tests {
         assert_eq!(of(&[field(RIFLE, "barrels[0].rounds_per_second.upper", 5.0, 3.0)]).0, "Battle rifle fires slower");
         let both = [field(RIFLE, "barrels[0].damage", 5.0, 9.0), field(RIFLE, "magazines[0].rounds_loaded_maximum", 36.0, 60.0)];
         assert_eq!(of(&both), ("Battle rifle hits harder and holds more rounds".into(), Kind::Values));
-        assert_eq!(of(&[field(RIFLE, "zoom_levels", 2.0, 3.0)]).0, "Battle rifle has zoom levels 3.0");
+        assert_eq!(of(&[field(RIFLE, "zoom_levels", 2.0, 3.0)]).0, "Battle rifle has zoom levels 3");
     }
 
     #[test]

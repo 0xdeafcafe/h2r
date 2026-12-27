@@ -180,3 +180,22 @@ fn the_keyboard_goes_through_the_list_and_back_to_now() {
     h.frames(&mut app, 2).unwrap();
     assert_eq!(app.past.page.then, None);
 }
+
+/// However many entries there are, only those in sight are put on the page,
+/// at the start of the list and far along it.
+#[test]
+fn of_twenty_thousand_entries_only_those_in_sight_are_drawn() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer(SIZES[0], 1.0) else { return };
+    let mut app = App::new();
+    app.past = sample::thousands();
+    app.open_page("history").unwrap();
+    for (picked, name) in [("many-0", "thousands"), ("many-15000", "thousands-far")] {
+        app.past.pick(Some(picked.into()));
+        h.frames(&mut app, 4).unwrap();
+        let drawn = h.scene.items.iter().filter(|i| i.label.contains("###history-many-")).count();
+        assert!((5..=40).contains(&drawn), "{drawn} entries are drawn at {picked}");
+        assert!(h.scene.find(&format!("###history-{picked}")).is_ok(), "{picked} is not in sight");
+        h.screenshot(&mut app, 2, &dir().join(format!("{name}-1440.png"))).unwrap();
+    }
+}
