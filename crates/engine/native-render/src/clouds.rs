@@ -3701,7 +3701,7 @@ mod tests {
     /// A towering layer has the whole upward factor and a low, long or flat
     /// one none, and the shader works it out alike. Coagulation's layer
     /// (`multiplayer`) is the one shipped layer of towers; the rest, and a
-    /// torn bank under a moon, are read as they lie.
+    /// shallow bank, are read as they lie.
     #[test]
     fn towers_go_by_faster_upwards_and_banks_do_not() {
         for (name, look) in sheets() {
@@ -3710,9 +3710,9 @@ mod tests {
         }
         let tower = SkyClouds { thickness: 1400.0, shape_size: 3000.0, cloud_type: 0.55, stretch: 1.2, ..Default::default() };
         assert_eq!((towering(&tower), upright(&tower)), (1.0, UPRIGHT));
-        let moonlit = SkyClouds { thickness: 700.0, shape_size: 2000.0, cloud_type: 0.35, stretch: 2.2, ..Default::default() };
+        let shallow = SkyClouds { thickness: 500.0, shape_size: 2500.0, cloud_type: 0.25, stretch: 3.0, ..Default::default() };
         for bank in [
-            moonlit,
+            shallow,
             SkyClouds { thickness: 1000.0, ..tower },
             SkyClouds { cloud_type: 0.5, ..tower },
             SkyClouds { stretch: 1.8, ..tower },

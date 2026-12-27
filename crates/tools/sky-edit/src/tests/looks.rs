@@ -28,12 +28,13 @@ fn every_look_is_made_of_parts_that_are_there() {
 }
 
 #[test]
-fn a_graveyard_has_the_air_and_the_mist_of_the_fogs_preset_under_a_harvest_moon() {
-    let look = looks::named("moonlit graveyard").expect("the look");
-    let (sky, harvest) = (look.sky(true), presets::named("harvest moon").expect("the sky"));
-    assert_eq!((&sky.layers, &sky.backdrop, &sky.day), (&harvest.layers, &harvest.backdrop, &harvest.day));
-    assert_eq!(sky.fog, [fogs::air("graveyard").expect("the air")]);
-    assert_eq!(look.mist(&GROUND), fogs::mist("graveyard", &GROUND).map(Some));
+fn a_look_with_mist_uses_the_fog_presets_air_and_mist() {
+    let mut look = *looks::named("golden dusk").expect("the look");
+    look.mist = Some("marsh");
+    let (sky, evening) = (look.sky(false), presets::named("golden evening").expect("the sky"));
+    assert_eq!((&sky.layers, &sky.backdrop, &sky.day), (&evening.layers, &evening.backdrop, &evening.day));
+    assert_eq!(sky.fog, [fogs::air("marsh").expect("the air")]);
+    assert_eq!(look.mist(&GROUND), fogs::mist("marsh", &GROUND).map(Some));
 }
 
 #[test]
@@ -60,7 +61,7 @@ fn looks_have_pictures_that_differ() {
 /// none is written as it was before there were any.
 #[test]
 fn the_clouds_a_build_lays_are_fields_and_no_more() {
-    let sky = looks::named("moonlit graveyard").expect("the look").sky(true);
+    let sky = looks::named("golden dusk").expect("the look").sky(true);
     let text = serde_json::to_string(&sky).expect("JSON");
     assert!(!text.contains("depth"), "none is not written");
     let with = crate::Sky { depth: "fields:\n  coverage: 0.5\n  wind: [1.0, 2.0]\n".into(), ..sky };

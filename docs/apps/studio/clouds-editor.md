@@ -63,7 +63,7 @@ nothing at the moment has no least and most.
 
 ## Ready-made
 
-`clouds_style::STYLES` holds ten skies. The one under the pointer is in the
+`clouds_style::STYLES` holds nine styles. The one under the pointer is in the
 level until the pointer leaves (`clouds::show_now`), and nothing is changed by
 that. A press keeps it (`clouds_style::apply`, one undo step). The card of the
 one the level has is marked while its shape is exactly that
@@ -79,7 +79,6 @@ one the level has is marked while its shape is exactly that
 | Cirrus | `cirrus` | high thin streaks |
 | Stratus | `stratus` | a low flat sheet |
 | Overcast | `overcast` | one thick deck |
-| Moonlit | `moonlit` | torn banks with a low orange moon behind them |
 | Clear | `clear` | no cloud |
 
 Each sets all 24 of the `SHAPE` fields, so one replaces the last whole. It
@@ -88,12 +87,7 @@ not where the painted sky has them. It keeps the light, the wind, the slide
 and the reach, which are the level's. **Clear** sets the cover and the high
 streaks to none and `paint_shape` to 0, and keeps the rest.
 
-**Moonlit** is the one with a light of its own (`Style::light`): a dim orange
-where the others take the level's. A level with a sky of its own that stands
-still lights any of them by that sky, and this light is not seen there. The next card pressed puts daylight back
-(**Test** `a_style_made_for_a_moon_brings_its_light_and_the_next_puts_day_back`).
-It is one of three made to go together, the
-[moonlit graveyard](design/fog.md#the-moonlit-graveyard).
+A level with a sky of its own that stands still lights the clouds by that sky.
 
 ## Hour by hour
 

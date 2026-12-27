@@ -82,6 +82,24 @@ fn a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own() {
 }
 
 #[test]
+fn a_level_opens_when_its_sky_file_names_an_unknown_preset() {
+    let t = Temp::new("unknown-sky");
+    let mut app = app(&t);
+    let sources = made(&t, &mut app, "mine");
+    std::fs::create_dir_all(&sources).unwrap();
+    let file = sources.join("sky.json");
+    let text = r#"{"preset":"unlisted sky"}"#;
+    std::fs::write(&file, text).unwrap();
+
+    follow(&mut app).unwrap();
+    assert!(app.session.is_open() && app.level_sky().is_none());
+    let why = app.level_sky_start(Some("clear day")).unwrap_err();
+    assert!(why.contains("preset"), "{why}");
+    flush(&mut app);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
+
+#[test]
 fn the_air_of_a_map_made_here_has_its_keys_in_the_day() {
     use crate::app::day_rows::{Line, Move, View};
     let t = Temp::new("air-day");
@@ -366,7 +384,7 @@ fn a_build_under_a_sky_puts_the_environment_file_right() {
     let file = |app: &App| super::super::store(app).load("example").unwrap().expect("it is written");
     app.level_sky_start(Some("clear day")).unwrap();
     build(&mut app);
-    app.level_sky_start(Some("harvest moon")).unwrap();
+    app.level_sky_start(Some("night under the ring")).unwrap();
     flush(&mut app);
     let over = file(&app);
     assert!(over.sun.is_some() && over.strength < 0.9, "a moon over a map lit by day: {over:?}");
@@ -449,11 +467,11 @@ fn a_look_gives_a_map_made_here_clouds_for_its_build() {
     assert_eq!(clouds::drawn(&mut app), Some(layer));
     assert_eq!(app.look_now(), Some(look));
 
-    app.level_sky_start(Some("harvest moon")).unwrap();
+    app.level_sky_start(Some("night under the ring")).unwrap();
     assert_eq!(app.level_sky().unwrap().depth, kept.depth, "another sky leaves them");
-    app.look_give("moonlit graveyard").unwrap();
-    let moonlit = clouds::drawn(&mut app).expect("clouds");
-    assert_eq!(crate::app::clouds_style::matching(&moonlit), Some("moonlit"));
+    app.look_give("golden dusk").unwrap();
+    let dusk = clouds::drawn(&mut app).expect("clouds");
+    assert_eq!(crate::app::clouds_style::matching(&dusk), Some("torn"));
     for _ in 0..3 {
         assert!(app.environment_undo_redo(true));
     }
