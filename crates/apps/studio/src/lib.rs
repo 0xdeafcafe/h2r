@@ -84,6 +84,7 @@ pub mod app;
 pub mod camera;
 #[cfg(feature = "native")]
 pub mod concepts;
+pub mod devices;
 #[cfg(feature = "native")]
 pub mod device_build;
 #[cfg(feature = "native")]
