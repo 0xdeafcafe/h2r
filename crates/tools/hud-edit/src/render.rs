@@ -31,14 +31,7 @@ impl Canvas {
         let mut rgba = Vec::with_capacity((W * H * 4) as usize);
         for y in 0..H {
             for x in 0..W {
-                let t = y as f32 / H as f32;
-                let g = ((x / 32 + y / 32) % 2) as f32 * 4.0;
-                rgba.extend_from_slice(&[
-                    (38.0 + 20.0 * t + g) as u8,
-                    (46.0 + 18.0 * t + g) as u8,
-                    (40.0 + 8.0 * t + g) as u8,
-                    255,
-                ]);
+                rgba.extend_from_slice(&Canvas::behind(x, y));
             }
         }
         Canvas {
@@ -46,6 +39,17 @@ impl Canvas {
             height: H,
             rgba,
         }
+    }
+    /// The backdrop's pixel at `(x, y)`, on any width.
+    pub fn behind(x: u32, y: u32) -> [u8; 4] {
+        let t = y as f32 / H as f32;
+        let g = ((x / 32 + y / 32) % 2) as f32 * 4.0;
+        [
+            (38.0 + 20.0 * t + g) as u8,
+            (46.0 + 18.0 * t + g) as u8,
+            (40.0 + 8.0 * t + g) as u8,
+            255,
+        ]
     }
     /// Blends `c` over the pixel at `(x, y)`; `false` off the canvas or
     /// for a clear colour.
@@ -552,6 +556,8 @@ pub struct Placed {
     pub hud: usize,
     pub key: WidgetKey,
     pub name: String,
+    /// What holds it on a window that is not 4:3 ([`crate::shapes`]).
+    pub held: canvas_fit::Anchor,
     /// The anchor point plus the offset and any effect translation.
     pub point: Option<[f32; 2]>,
     pub rect: Option<Rect>,
@@ -586,7 +592,17 @@ impl Cover {
     pub fn overlap(&self, o: &Cover) -> u32 {
         self.0.iter().zip(&o.0).map(|(a, b)| (a & b).count_ones()).sum()
     }
-    /// Every pixel of `r` (clipped to the screen).
+    /// The number of each of its pixels, from the top left, row by row.
+    pub fn pixels(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(n, word)| {
+            let mut left = *word;
+            std::iter::from_fn(move || {
+                let bit = left.trailing_zeros() as usize;
+                left &= left.checked_sub(1)?;
+                Some(n * 64 + bit)
+            })
+        })
+    }
     /// Adds `o`'s pixels.
     pub fn add(&mut self, o: &Cover) {
         for (a, b) in self.0.iter_mut().zip(&o.0) {
@@ -596,6 +612,7 @@ impl Cover {
     pub fn is_empty(&self) -> bool {
         self.0.iter().all(|w| *w == 0)
     }
+    /// Every pixel of `r` (clipped to the screen).
     pub fn rect(r: &Rect) -> Self {
         let mut c = Cover::new();
         let [x0, y0, x1, y1] = r.pixels();
@@ -710,6 +727,7 @@ pub fn draw_answered<R: Read + Seek>(
                 hud: h,
                 key: w.key,
                 name: w.name.clone(),
+                held: crate::shapes::held_by(w.anchor(), w.flags()),
                 point,
                 rect: None,
                 shown,

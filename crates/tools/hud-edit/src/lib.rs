@@ -10,6 +10,8 @@
 //!   disc's fonts;
 //! - [`overlay`]: the same walk as ordered overlay items, what the native
 //!   renderer's overlay stage draws;
+//! - [`shapes`]: the preview in every shape of the window and of the split
+//!   screen, side by side;
 //! - [`checks`]: overlaps, art off the screen, text spilling out of its art;
 //! - [`session`]: edits, undo and redo, the patched-map save.
 //!
@@ -29,6 +31,7 @@ pub mod overlay;
 pub mod place;
 pub mod render;
 pub mod session;
+pub mod shapes;
 pub mod state;
 
 pub use layout::Mode;
