@@ -494,6 +494,14 @@ func TestPointerBindings(t *testing.T) {
 		"004f55ec\t4\tTeamRelationsRoot\tvalue\tpointer\t\t\tTeamRelations\t",
 		"005047f4\t4\tScriptGlobalsRoot\tvalue\tpointer\t\t\tScriptGlobals\t",
 		"00510c4c\t4\tHudSeatGlobalsRoot\tvalue\tpointer\t\t\tHudSeatGlobals\t",
+		"00510548\t1\tNetworkTimeOverride\tenabled\tscalar\t\t\tu8\t",
+		"0051054c\t4\tNetworkTimeOverride\tmilliseconds\tscalar\t\t\tu32\t",
+		"004e7408\t4\tRandomStreamRoot\tvalue\tpointer\t\t\tRandomStream\t",
+		"004d8ba8\t128\tStorageQueue\torder\tarray\t4\t32\tu32\t",
+		"004d8c28\t640\tStorageQueue\trequests\tarray\t20\t32\tStorageRequest\t",
+		"004f55b4\t24\tScratchPool\tbuffers\tarray\t12\t2\tScratchBuffer\t",
+		"0054e8e0\t12736\tLocalPlayerSlots\tslots\tarray\t3184\t4\tLocalPlayerSlot\t",
+		"005233f0\t192\tFlareState\tended\tarray\t4\t48\tu32\t",
 	} {
 		if !strings.Contains(read("globals"), row) {
 			t.Fatalf("missing root %q", row)
@@ -501,6 +509,12 @@ func TestPointerBindings(t *testing.T) {
 	}
 	for _, row := range []string{
 		"TeamRelations\ttimers\t4\t160\t[TeamRelationTimer; 8]",
+		"StorageQueue\trequests\t128\t640\t[StorageRequest; 32]",
+		"StorageRequest\tdata\t8\t8\t[u32; 2]",
+		"KillVolumeState\tdisabled\t0\t32\t[u32; 8]",
+		"PhysicsConstants\tvelocity_frame\t12\t12\t[f32; 3]",
+		"LocalPlayerSlot\tname\t3100\t64\t[u16; 32]",
+		"HkSingletonInitializer\tnext\t4\t4\tu32\tHkSingletonInitializer",
 		"TeamRelations\tcount\t0\t2\ti16",
 		"HudUser\tshield\t0\t4\tf32",
 		"HkClosestPointManifoldHkAgentContactPoint\tcontact_id_word\t28\t4\tu32",
