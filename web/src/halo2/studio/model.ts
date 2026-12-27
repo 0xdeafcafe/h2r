@@ -43,6 +43,8 @@ export type HostEvent =
   | { kind: "discStorage"; data: string }
   | { kind: "discNote"; text: string }
   | { kind: "kept"; path: string; bytes: Uint8Array }
+  | { kind: "startupFinished" }
+  | { kind: "openFailed"; why: string }
   | { kind: "failed"; why: string };
 
 /** The events an opened disc gives Studio: its maps, then a line for what

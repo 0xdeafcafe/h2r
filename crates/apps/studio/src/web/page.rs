@@ -115,7 +115,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             let ranges = field(e, "ranges").dyn_into::<Uint8Array>().ok()?;
             // Refused before it is copied into the shared memory.
             if let Some(why) = too_big(&file, u64::from(ranges.length())) {
-                return Some(Incoming::Failed(why));
+                return Some(Incoming::OpenFailed(why));
             }
             Incoming::Opened { file, ranges: ranges.to_vec(), laid: field(e, "laid").is_truthy() }
         }
@@ -125,7 +125,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             let files = field(e, "files").dyn_into::<Uint8Array>().ok()?;
             // Refused before it is copied into the shared memory.
             if let Some(why) = level_too_big(&file, u64::from(files.length()), memory()) {
-                return Some(Incoming::Failed(why));
+                return Some(Incoming::OpenFailed(why));
             }
             Incoming::Scenario { file, files: files.to_vec() }
         }
@@ -219,6 +219,8 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
         "discNote" => Incoming::DiscNote(string(e, "text")),
         "discStorage" => Incoming::DiscStorage(serde_json::from_str(&string(e, "data")).ok()?),
         "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
+        "startupFinished" => Incoming::StartupFinished,
+        "openFailed" => Incoming::OpenFailed(string(e, "why")),
         "failed" => Incoming::Failed(string(e, "why")),
         _ => return None,
     })
@@ -304,12 +306,19 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: None } => host_request("drop", &path, None),
+        Request::Workspace(bytes) => host_request("workspace", "", Some(Uint8Array::from(&bytes[..]))),
+        Request::WorkspaceRestored => host_request("workspaceRestored", "", None),
+        Request::BeforeLeaving(ask) => host_request("beforeLeaving", if ask { "true" } else { "false" }, None),
         Request::Navigate(href) => {
             navigate(&href);
             Ok(())
         }
     };
     sent.err().map(|e| Incoming::Failed(format!("the page's host: {}", text(e))))
+}
+
+pub fn workspace_crashed() {
+    let _ = host_request("workspaceCrashed", "", None);
 }
 
 /// Make the page's `performance.now()` and `Date.now()` the host clock

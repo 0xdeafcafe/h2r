@@ -17,6 +17,7 @@ use ::workspace::xbox::Check;
 
 use super::files::Files;
 use super::made::Built;
+use super::restart::Workspace;
 use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 
@@ -61,7 +62,7 @@ impl Editor {
         self.said.push((tone, text.to_owned()));
     }
 
-    pub fn open_tags(&mut self, files: &Files, path: &Path) -> Result<bool, String> {
+    pub fn open_tags(&mut self, files: &Files, path: &Path, _background: bool) -> Result<bool, String> {
         let tags = scenario::load_tags(files.fs(), path, tags::registry::Registry::builtin())?;
         let level = tags.tags().iter().any(|t| t.group == FourCC(*b"scnr"));
         self.close();
@@ -73,10 +74,22 @@ impl Editor {
         self.tags.as_ref().map_or(0, |t| t.tags().len())
     }
 
-    pub fn open_level(&mut self, session: Session) {
+    pub fn open_level(&mut self, session: Session, background: bool) {
         self.level = Some(session);
-        self.level_front = true;
+        self.level_front = !background;
     }
+
+    pub fn workspace(&self) -> Workspace { Workspace::default() }
+
+    pub fn prepare_workspace(&mut self, _workspace: &Workspace) {}
+
+    pub fn restore_workspace(&mut self, workspace: &Workspace, focus: bool) {
+        self.level_front |= focus && workspace.front == "world" && self.level.is_some();
+    }
+
+    pub fn cancel_restore_focus(&mut self) {}
+
+    pub fn restart_needs_save(&self) -> bool { false }
 
     pub fn close_level(&mut self) {
         self.level = None;

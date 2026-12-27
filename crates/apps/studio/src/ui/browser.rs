@@ -63,6 +63,7 @@ mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
+mod restart_scroll;
 pub mod toast;
 /// Where the faces picked take their part of the picture from.
 pub(crate) mod uv;
@@ -106,6 +107,7 @@ pub(crate) struct Studio {
     card: tags::preview::Card,
     /// A menu or a dialog was open in the frame before.
     popup: bool,
+    restart_scroll: restart_scroll::Scrolls,
 }
 
 impl Studio {
@@ -126,6 +128,7 @@ impl Studio {
             dialogs: true,
             card: Default::default(),
             popup: false,
+            restart_scroll: Default::default(),
         }
     }
 
@@ -170,6 +173,8 @@ impl Studio {
         if page != Page::Cinematics {
             screens::cinematic::away(app, &mut self.viewport.camera);
         }
+        let scroll_key = serde_json::to_string(&(app.loaded_map(), app.page_key(page))).unwrap_or_default();
+        restart_scroll::begin(scroll_key, std::mem::take(&mut self.restart_scroll));
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::dialog(ui, app);
@@ -188,9 +193,47 @@ impl Studio {
         }
         self.lips_face.end_frame(gpu);
         kit::end_frame(ui);
+        if let Some(mut scroll) = restart_scroll::end() {
+            for key in scroll.take_dropped() {
+                app.error(format!("Workspace: scroll position for {key} no longer fits"));
+            }
+            self.restart_scroll = scroll;
+        }
+        self.tags.remember_restart(app);
         for action in actions {
             app.dispatch(action);
         }
+    }
+
+    pub(crate) fn world_camera_for_restart(&self, app: &App) -> scenario_edit::geometry::Camera {
+        screens::cinematic::borrowed_world_camera(app)
+            .or_else(|| screens::skybox::borrowed_world_camera(app))
+            .unwrap_or(*app.session.camera())
+    }
+
+    pub(crate) fn restart_view(&self, app: &App) -> serde_json::Value {
+        serde_json::json!({
+            "library": self.library.restart(),
+            "tags": self.tags.restart_snapshot(app),
+            "scroll": self.restart_scroll.snapshot(),
+        })
+    }
+
+    pub(crate) fn restore_restart_view(&mut self, app: &mut App, record: &serde_json::Value) {
+        if let Ok(library) = serde_json::from_value(record["library"].clone()) {
+            self.library.restore_restart(library, app);
+        }
+        if let Ok(tags) = serde_json::from_value(record["tags"].clone()) {
+            self.tags.restore_restart(tags);
+        }
+        if let Ok(scroll) = serde_json::from_value(record["scroll"].clone()) {
+            self.restart_scroll = restart_scroll::Scrolls::restore(scroll);
+        }
+    }
+
+    pub(crate) fn cancel_restore_focus(&mut self) {
+        self.tags.cancel_restart_focus();
+        self.restart_scroll.cancel();
     }
 
     /// The fonts the page's context was made with.

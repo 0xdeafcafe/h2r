@@ -2,8 +2,7 @@
 //! runs"): winit on the page's canvas, wgpu on WebGPU, Dear ImGui through
 //! the `imgui-sys-v1` provider, and the shell's frame. It follows
 //! `h2studio`'s own loop (`src/main.rs`, `Win`) with the parts the browser
-//! changes: the device is made asynchronously, the canvas is the page's,
-//! and the layout starts from the default every visit.
+//! changes: the device is made asynchronously and the canvas is the page's.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -15,7 +14,7 @@ use gfx::context::{GfxContext, GfxError, web_instance};
 use gfx::options::GfxOptions;
 use wasm_bindgen::JsCast;
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, Ime, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
 use winit::window::{Window, WindowId};
@@ -112,6 +111,7 @@ impl Win {
         for event in page::take() {
             self.studio.incoming(event);
         }
+        page::status(self.studio.opening_workspace().then_some("Opening workspace…"));
         let size = self.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return Ok(());
@@ -202,6 +202,7 @@ impl Win {
 struct Runner {
     win: Option<Win>,
     started: bool,
+    touched_before_ready: bool,
 }
 
 impl Runner {
@@ -211,7 +212,10 @@ impl Runner {
             return;
         }
         match READY.with_borrow_mut(Option::take) {
-            Some(Ok(w)) => {
+            Some(Ok(mut w)) => {
+                if std::mem::take(&mut self.touched_before_ready) {
+                    w.studio.input();
+                }
                 page::status(None);
                 w.window.request_redraw();
                 self.win = Some(w);
@@ -263,9 +267,17 @@ impl ApplicationHandler for Runner {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         self.pick_up(event_loop);
+        let input = matches!(&event,
+            WindowEvent::MouseInput { .. } | WindowEvent::Touch(winit::event::Touch { phase: TouchPhase::Started | TouchPhase::Ended, .. })
+            | WindowEvent::Ime(Ime::Commit(_)) | WindowEvent::MouseWheel { .. }
+        ) || matches!(&event, WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed);
         let Some(win) = self.win.as_mut() else {
+            self.touched_before_ready |= input;
             return;
         };
+        if input {
+            win.studio.input();
+        }
         if let Err(e) = win.platform.handle_window_event(&mut win.ctx, id, &event) {
             web_sys::console::error_1(&format!("{}: {e}", crate::brand::PRODUCT).into());
             return;
@@ -295,6 +307,7 @@ impl ApplicationHandler for Runner {
 /// `studio-web`'s start function.
 pub fn start() {
     std::panic::set_hook(Box::new(|info| {
+        page::workspace_crashed();
         let message = format!("{} stopped: {info}", crate::brand::PRODUCT);
         web_sys::console::error_1(&message.as_str().into());
         page::status(Some(&message));

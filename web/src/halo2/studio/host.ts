@@ -45,6 +45,26 @@ let kept: DiscChoice | null = null;
 let discTurn = 0;
 let opening = false;
 
+const SESSION_FILE = "/data/studio/browser-session.json";
+const LAST_CRASH = SESSION_FILE + ".crash";
+const FAILED_RESTORES = SESSION_FILE + ".failed";
+let restoringWorkspace: string | null = null;
+let restoreFailures = 0;
+let nextWorkspace: Uint8Array | undefined;
+let askBeforeLeaving = false;
+
+function beforeLeaving(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function saveQuestion(ask: boolean) {
+  if (ask === askBeforeLeaving) return;
+  askBeforeLeaving = ask;
+  if (ask) window.addEventListener("beforeunload", beforeLeaving);
+  else window.removeEventListener("beforeunload", beforeLeaving);
+}
+
 /** Where the worker finds `map` as it is with no patch laid over it. */
 const bareOf = (disc: Opened, map: MapReport): Where => (made?.map === map ? { handle: made.handle } : disc.where(map));
 
@@ -52,6 +72,7 @@ const bareOf = (disc: Opened, map: MapReport): Where => (made?.map === map ? { h
 const whereIs = (disc: Opened, map: MapReport): Where => (laid?.map === map ? { handle: laid.handle } : bareOf(disc, map));
 
 const push = (e: HostEvent) => queue.push(e);
+const openFailed = (e: unknown) => push({ kind: "openFailed", why: (e as Error).message ?? String(e) });
 const fail = (e: unknown) => {
   // The visitor closed a picker: nothing to say.
   if (e instanceof DOMException && e.name === "AbortError") return;
@@ -64,11 +85,12 @@ function setChoice(choice: DiscChoice | null) {
   showStorage();
 }
 
-async function startDisc() {
+async function startDisc(reopen = true) {
   const turn = discTurn;
   const found = await discs.resolve();
   if (turn !== discTurn) return;
-  if (found) await openChoice(found);
+  if (found && reopen) await openChoice(found);
+  else setChoice(found);
 }
 
 async function openChoice(choice: DiscChoice) {
@@ -435,10 +457,10 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       await storage.remove(showStorage);
       break;
     case "openMap":
-      await openMap(JSON.parse(text) as MapAsk, bytes);
+      await openMap(JSON.parse(text) as MapAsk, bytes).catch(openFailed);
       break;
     case "openScenario":
-      await openScenario();
+      await openScenario().catch(openFailed);
       break;
     case "readBytes":
       await readBytes(JSON.parse(text) as BytesAsk);
@@ -516,6 +538,23 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "download":
       download(new Blob([(bytes ?? new Uint8Array()).slice()]), text);
+      break;
+    case "beforeLeaving":
+      saveQuestion(text === "true");
+      break;
+    case "workspace":
+      if (bytes) nextWorkspace = bytes.slice();
+      break;
+    case "workspaceRestored":
+      restoringWorkspace = null;
+      restoreFailures = 0;
+      sessionStorage.removeItem(FAILED_RESTORES);
+      break;
+    case "workspaceCrashed":
+      sessionStorage.setItem(LAST_CRASH, "true");
+      if (restoringWorkspace) {
+        sessionStorage.setItem(FAILED_RESTORES, JSON.stringify([restoringWorkspace, restoreFailures + 1]));
+      }
       break;
     case "keep":
       await keep(text, bytes ?? new Uint8Array());
@@ -598,8 +637,60 @@ export function install(canvas: HTMLElement) {
   };
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
-  startDisc().catch(fail);
+  window.addEventListener("pagehide", () => {
+    if (!nextWorkspace) return;
+    try {
+      sessionStorage.setItem(SESSION_FILE, new TextDecoder().decode(nextWorkspace));
+    } catch {
+      // IndexedDB already holds the last completed checkpoint.
+    }
+  });
+  void restoreStudio(discTurn);
   discs.onChange(() => { void refreshStorage(); });
   void refreshStorage();
-  keptFiles().then((files) => queue.push(...files.map((f) => ({ kind: "kept" as const, ...f })))).catch(fail);
+}
+
+async function restoreStudio(turn: number) {
+  const files = await keptFiles().catch((error: unknown) => { fail(error); return []; });
+  let workspace = files.find((file) => file.path === SESSION_FILE)?.bytes;
+  try {
+    const last = sessionStorage.getItem(SESSION_FILE);
+    if (last !== null) workspace = new TextEncoder().encode(last);
+    sessionStorage.removeItem(SESSION_FILE);
+  } catch {
+    // Use the IndexedDB checkpoint when the tab has no session storage.
+  }
+  for (const file of files) {
+    if (file.path !== SESSION_FILE) push({ kind: "kept", ...file });
+  }
+  try {
+    if (sessionStorage.getItem(LAST_CRASH) === "true") {
+      push({ kind: "discNote", text: "The previous workspace stopped unexpectedly" });
+      sessionStorage.removeItem(LAST_CRASH);
+    }
+    if (workspace) {
+      // The envelope's decimal checksum is a string here so JS never
+      // rounds the u64 that checks the payload in Studio.
+      restoringWorkspace = /"checksum":(\d+)/.exec(new TextDecoder().decode(workspace))?.[1] ?? null;
+      const previous: unknown = JSON.parse(sessionStorage.getItem(FAILED_RESTORES) ?? "null");
+      if (Array.isArray(previous) && restoringWorkspace && previous[0] === restoringWorkspace) {
+        restoreFailures = previous[1] === 1 ? 1 : previous[1] === 2 ? 2 : 0;
+      }
+    }
+  } catch {
+    // Restore works without a tab crash marker when storage is disabled.
+  }
+  if (restoreFailures >= 2) {
+    restoringWorkspace = null;
+    push({ kind: "discNote", text: "The same workspace stopped twice while opening. Started with a clean workspace" });
+  } else if (workspace) {
+    push({ kind: "kept", path: SESSION_FILE, bytes: workspace });
+  }
+  try {
+    if (turn === discTurn) await startDisc(restoreFailures < 2);
+  } catch (error) {
+    fail(error);
+  } finally {
+    push({ kind: "startupFinished" });
+  }
 }
