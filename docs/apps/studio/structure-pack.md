@@ -606,7 +606,7 @@ as do the pieces of a block-out.
 | Studio: Export map, `structure.export`, `tag.export` | Refused for the whole map | `studio/src/app/disc_mark.rs` |
 | Studio: Extract | Structures and models are refused; sounds, bitmaps and text are written | `App::extract_stays` |
 | Studio: live edits to a game on another machine | Refused, over the lab and over `tcp://` | `Play::map_refusal` |
-| `h2 lab put` | Refused | `h2-lab/src/client.rs` |
+| `h2 lab put` | Refused | `h2-lab-client/src/client.rs` |
 | `h2 lab sync` | Refused when a file in any commit it would send is marked | `transfer::check_marks` |
 | The player's own headset or Xbox | Allowed, with the mark | `Way::OwnDevice` |
 | Save and Save as on this machine | Allowed, with the mark | `App::save_map_as` |

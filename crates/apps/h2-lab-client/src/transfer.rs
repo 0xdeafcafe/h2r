@@ -1,67 +1,20 @@
 //! Bulk transfers after a JSON request on the same lab connection.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex};
 
 use anyhow::{Context, Result, ensure};
 use content::disc_mark::{self, Refused, Way};
 
-use super::proto;
+use super::{private, proto};
 
-pub(super) const FRAME_MAX: usize = 64 << 10;
-pub(super) const LOG_HEARTBEAT: &[u8] = b"\0";
+pub const FRAME_MAX: usize = 64 << 10;
+pub const LOG_HEARTBEAT: &[u8] = b"\0";
 
-#[derive(Default)]
-pub(super) struct Transfers {
-    state: Mutex<TransferState>,
-    finished: Condvar,
-}
-
-#[derive(Default)]
-struct TransferState {
-    active: usize,
-    draining: bool,
-}
-
-impl Transfers {
-    pub(super) fn begin(&self) -> Result<Transfer<'_>> {
-        let mut state = self.state.lock().unwrap();
-        ensure!(!state.draining, "the lab host is restarting");
-        state.active += 1;
-        Ok(Transfer(self))
-    }
-
-    /// Stop admitting transfers and wait for every admitted request to finish
-    /// its transfer. Called once the replacement is installed and restart follows.
-    pub(super) fn drain(&self) {
-        let mut state = self.state.lock().unwrap();
-        state.draining = true;
-        drop(
-            self.finished
-                .wait_while(state, |state| state.active != 0)
-                .unwrap(),
-        );
-    }
-}
-
-pub(super) struct Transfer<'a>(&'a Transfers);
-
-impl Drop for Transfer<'_> {
-    fn drop(&mut self) {
-        let mut state = self.0.state.lock().unwrap();
-        state.active -= 1;
-        if state.active == 0 {
-            self.0.finished.notify_all();
-        }
-    }
-}
-
-pub(super) struct TempFile {
+pub struct TempFile {
     pub file: File,
     pub path: PathBuf,
 }
@@ -72,13 +25,7 @@ impl TempFile {
         loop {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
             let path = dir.join(format!("h2-lab-{}-{n}.tmp", std::process::id()));
-            match OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&path)
-            {
+            match private::new_file(&path) {
                 Ok(file) => return Ok(Self { file, path }),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e).with_context(|| format!("creating {}", path.display())),
@@ -111,7 +58,7 @@ fn receive_frame<'a>(src: &mut impl Read, buf: &'a mut [u8; FRAME_MAX]) -> Resul
 
 /// A tar stream uses bounded frames and a zero-length terminator so the
 /// host can report tar's exit status after delivering the data.
-pub(super) fn send_archive(mut src: impl Read, mut dst: impl Write) -> Result<()> {
+pub fn send_archive(mut src: impl Read, mut dst: impl Write) -> Result<()> {
     let mut buf = [0; FRAME_MAX];
     loop {
         let n = src.read(&mut buf)?;
@@ -122,7 +69,7 @@ pub(super) fn send_archive(mut src: impl Read, mut dst: impl Write) -> Result<()
     }
 }
 
-pub(super) fn receive_archive(mut src: impl Read, mut dst: impl Write) -> Result<()> {
+pub fn receive_archive(mut src: impl Read, mut dst: impl Write) -> Result<()> {
     let mut buf = [0; FRAME_MAX];
     loop {
         let data = receive_frame(&mut src, &mut buf)?;
@@ -135,13 +82,13 @@ pub(super) fn receive_archive(mut src: impl Read, mut dst: impl Write) -> Result
 
 /// Log data frames contain one UTF-8 line ending in LF. An idle frame is
 /// one NUL byte, and an empty frame ends the stream before its JSON result.
-pub(super) fn send_log_frame(dst: &mut impl Write, data: &[u8]) -> Result<()> {
+pub fn send_log_frame(dst: &mut impl Write, data: &[u8]) -> Result<()> {
     send_frame(dst, data)?;
     dst.flush()?;
     Ok(())
 }
 
-pub(super) fn receive_logs(
+pub fn receive_logs(
     mut src: impl Read,
     mut line_received: impl FnMut(&str) -> io::Result<()>,
 ) -> Result<()> {
@@ -166,13 +113,13 @@ pub(super) fn receive_logs(
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Artifacts {
+pub enum Artifacts {
     Run,
     Memory,
 }
 
 impl Artifacts {
-    pub(super) fn member(self, id: &str) -> PathBuf {
+    pub fn member(self, id: &str) -> PathBuf {
         let run = PathBuf::from(id);
         match self {
             Self::Run => run,
@@ -180,7 +127,7 @@ impl Artifacts {
         }
     }
 
-    pub(super) fn command(self) -> &'static str {
+    pub fn command(self) -> &'static str {
         match self {
             Self::Run => "fetch",
             Self::Memory => "mem",
@@ -188,9 +135,23 @@ impl Artifacts {
     }
 }
 
+/// The system's own tar. On Windows that is bsdtar, by its full path: the
+/// one Git brings takes `C:` in a path for the name of a machine.
+pub(crate) fn tar() -> Command {
+    #[cfg(windows)]
+    let mut command = {
+        let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        Command::new(Path::new(&system).join(r"System32\tar.exe"))
+    };
+    #[cfg(not(windows))]
+    let mut command = Command::new("tar");
+    command.env("COPYFILE_DISABLE", "1");
+    command
+}
+
 /// Extract a numeric run into private staging with the platform tar's normal
 /// path protections. Publish regular files only, after checking the whole tree.
-pub(super) fn extract<T>(
+pub fn extract<T>(
     archive: &Path,
     to: &Path,
     id: &str,
@@ -200,10 +161,9 @@ pub(super) fn extract<T>(
     proto::check_job_id(id)?;
     let member = artifacts.member(id);
     let stage = to.join(format!(".fetch-{}", live_proto::sign::random_id()));
-    fs::DirBuilder::new().mode(0o700).create(&stage)?;
+    private::new_dir(&stage)?;
     let result = (|| {
-        let status = Command::new("tar")
-            .env("COPYFILE_DISABLE", "1")
+        let status = tar()
             .args(["--no-same-owner", "--no-same-permissions"])
             .arg("-C")
             .arg(&stage)
@@ -235,7 +195,7 @@ pub(super) fn extract<T>(
                     pending.push(relative);
                 } else {
                     ensure!(
-                        meta.is_file() && meta.nlink() == 1,
+                        meta.is_file() && private::links(&item.path())? == 1,
                         "expected a regular run artifact"
                     );
                     files.push(relative);
@@ -277,12 +237,11 @@ pub(super) fn extract<T>(
 /// private staging, check it holds only session directories of regular
 /// files, and publish them under `to`. Returns the session directories,
 /// newest first.
-pub(super) fn extract_sessions(archive: &Path, to: &Path) -> Result<Vec<PathBuf>> {
+pub fn extract_sessions(archive: &Path, to: &Path) -> Result<Vec<PathBuf>> {
     let stage = to.join(format!(".fetch-{}", live_proto::sign::random_id()));
-    fs::DirBuilder::new().mode(0o700).create(&stage)?;
+    private::new_dir(&stage)?;
     let result = (|| {
-        let status = Command::new("tar")
-            .env("COPYFILE_DISABLE", "1")
+        let status = tar()
             .args(["--no-same-owner", "--no-same-permissions"])
             .arg("-C")
             .arg(&stage)
@@ -312,7 +271,10 @@ pub(super) fn extract_sessions(archive: &Path, to: &Path) -> Result<Vec<PathBuf>
                     if meta.is_dir() {
                         pending.push(rel);
                     } else {
-                        ensure!(meta.is_file() && meta.nlink() == 1, "expected a regular session file");
+                        ensure!(
+                            meta.is_file() && private::links(&e.path())? == 1,
+                            "expected a regular session file"
+                        );
                         files.push(rel);
                     }
                 }
@@ -341,7 +303,7 @@ fn extract_run(archive: &Path, to: &Path, id: &str) -> Result<PathBuf> {
     extract(archive, to, id, Artifacts::Run, |_| ()).map(|(path, ())| path)
 }
 
-pub(super) fn branch_refs(branch: &str) -> Result<(String, String)> {
+pub fn branch_refs(branch: &str) -> Result<(String, String)> {
     proto::check_rev(branch)?;
     let source = format!("refs/heads/{branch}");
     let dest = format!("refs/heads/lab/{branch}");
@@ -353,7 +315,7 @@ pub(super) fn branch_refs(branch: &str) -> Result<(String, String)> {
     Ok((source, dest))
 }
 
-pub(super) fn git(repo: &Path) -> Command {
+pub fn git(repo: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(repo)
@@ -362,7 +324,7 @@ pub(super) fn git(repo: &Path) -> Command {
     command
 }
 
-pub(super) fn resolve_commit(repo: &Path, rev: &str) -> Result<Option<String>> {
+pub fn resolve_commit(repo: &Path, rev: &str) -> Result<Option<String>> {
     let out = git(repo)
         .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
         .arg(format!("{rev}^{{commit}}"))
@@ -391,7 +353,7 @@ fn revisions(repo: &Path, source: &str, bases: &[String]) -> Result<Vec<String>>
 /// Refuses a bundle of `source` when a file in any of its commits was built
 /// from the player's disc (docs/apps/studio/structure-pack.md, "Built from
 /// your disc").
-pub(super) fn check_marks(repo: &Path, source: &str, bases: &[String]) -> Result<()> {
+pub fn check_marks(repo: &Path, source: &str, bases: &[String]) -> Result<()> {
     let mut list = git(repo)
         .args(["rev-list", "--objects"])
         .args(revisions(repo, source, bases)?)
@@ -443,9 +405,8 @@ fn marks_in(mut from: impl BufRead) -> Result<()> {
     }
 }
 
-pub(super) fn make_bundle(source: &str, bases: &[String]) -> Result<TempFile> {
+pub fn make_bundle(repo: &Path, source: &str, bases: &[String]) -> Result<TempFile> {
     let bundle = TempFile::new(&std::env::temp_dir())?;
-    let repo = Path::new(".");
     let mut git = git(repo);
     git.args(["bundle", "create", "-"]).args(revisions(repo, source, bases)?);
     let status = git.stdout(bundle.file.try_clone()?).status()?;
@@ -453,7 +414,7 @@ pub(super) fn make_bundle(source: &str, bases: &[String]) -> Result<TempFile> {
     Ok(bundle)
 }
 
-pub(super) fn ensure_unchecked(repo: &Path, dest: &str) -> Result<()> {
+pub fn ensure_unchecked(repo: &Path, dest: &str) -> Result<()> {
     let out = git(repo)
         .args(["worktree", "list", "--porcelain", "-z"])
         .output()?;
@@ -472,7 +433,7 @@ pub(super) fn ensure_unchecked(repo: &Path, dest: &str) -> Result<()> {
 }
 
 /// Import objects from the advertised source ref without moving any refs.
-pub(super) fn import_bundle(repo: &Path, bundle: &Path, source: &str, commit: &str) -> Result<()> {
+pub fn import_bundle(repo: &Path, bundle: &Path, source: &str, commit: &str) -> Result<()> {
     let out = git(repo)
         .args(["bundle", "list-heads"])
         .arg(bundle)
@@ -499,8 +460,6 @@ pub(super) fn import_bundle(repo: &Path, bundle: &Path, source: &str, commit: &s
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
     use super::*;
 
     #[test]
@@ -515,7 +474,7 @@ mod tests {
         let archive = root.join("artifacts.tar");
         let pack = || {
             assert!(
-                Command::new("tar")
+                tar()
                     .arg("-cf")
                     .arg(&archive)
                     .arg("-C")
@@ -535,10 +494,19 @@ mod tests {
         pack();
         extract_run(&archive, &dest, "0001").unwrap();
         assert_eq!(fs::read_to_string(run.join("meta.json")).unwrap(), "second");
-        std::os::unix::fs::symlink("meta.json", source.join("0001/link")).unwrap();
+        // A second name for a file is refused, as is a link to one.
+        fs::hard_link(source.join("0001/meta.json"), source.join("0001/twin")).unwrap();
         pack();
         assert!(extract_run(&archive, &dest, "0001").is_err());
-        assert!(!run.join("link").exists());
+        assert!(!run.join("twin").exists());
+        #[cfg(unix)]
+        {
+            fs::remove_file(source.join("0001/twin")).unwrap();
+            std::os::unix::fs::symlink("meta.json", source.join("0001/link")).unwrap();
+            pack();
+            assert!(extract_run(&archive, &dest, "0001").is_err());
+            assert!(!run.join("link").exists());
+        }
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -553,7 +521,7 @@ mod tests {
         fs::write(source.join("0002/mem/mem-7.ndjson"), "{}\n").unwrap();
         let archive = root.join("mem.tar");
         assert!(
-            Command::new("tar")
+            tar()
                 .arg("-cf")
                 .arg(&archive)
                 .arg("-C")
@@ -669,27 +637,5 @@ mod tests {
             send_log_frame(&mut wire, b"").unwrap();
             assert!(receive_logs(wire.as_slice(), |_| Ok(())).is_err());
         }
-    }
-
-    #[test]
-    fn restart_closes_admission_and_waits_for_every_transfer() {
-        let transfers = Transfers::default();
-        std::thread::scope(|scope| {
-            let upload = transfers.begin().unwrap();
-            let download = transfers.begin().unwrap();
-            let restart = scope.spawn(|| transfers.drain());
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while !transfers.state.lock().unwrap().draining {
-                assert!(Instant::now() < deadline, "restart never closed admission");
-                std::thread::yield_now();
-            }
-
-            assert!(transfers.begin().is_err());
-            assert!(!restart.is_finished());
-            drop(upload);
-            assert!(!restart.is_finished());
-            drop(download);
-            restart.join().unwrap();
-        });
     }
 }

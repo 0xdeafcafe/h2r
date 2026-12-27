@@ -10,7 +10,7 @@ use cli_help::Help;
 
 use super::proto::{self, BtArm, BtCase, BuildtimeReq};
 
-pub(crate) static HELP_BUILDTIME: Help = Help {
+pub static HELP_BUILDTIME: Help = Help {
     name: "h2 lab buildtime",
     usage: &["h2 lab buildtime --name <TEXT> (--branch <NAME> | --rev <REV>)... [OPTIONS]"],
     summary: "Time Rust edit-loop builds on the host, one arm per revision.",
