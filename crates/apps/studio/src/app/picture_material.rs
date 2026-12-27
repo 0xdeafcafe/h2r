@@ -255,7 +255,7 @@ impl App {
     /// step.
     pub(crate) fn picture_put_under(&mut self, slot: usize, path: Option<&str>) -> Got<()> {
         let shader = self.picture_material_now()?.shader;
-        let images = path.map_or(1, |p| tag_api::bitmap_images(self.shown_tags(), p));
+        let images = path.map_or(1, |p| self.image_count(p));
         self.edit_shader(shader, &[Edit::Bitmap { slot, path: path.map(str::to_owned), images }], None)
     }
 

@@ -227,6 +227,11 @@ picked or under the pointer in one of the three views is lit in all of them.
 - The model and the flat picture show what is painted on the level's
   pictures, saved or not (`app/model_view/worn.rs`). Bumps kept as numbers
   are shown as the directions they stand for.
+- The model is drawn from the level as it will be once it is saved
+  (`App::painted_shown_map`): with what is edited in its materials and
+  bitmaps, and with images a bitmap gained, laid where a save lays them. It is
+  read again when one of those changes (`App::edits_now`), not with each
+  stroke.
 - The copies of a part that are drawn from further away go along, in the same
   step (`app/model_view/wrap_far.rs`). A face of one goes with the piece its
   middle lies on, and where several lie there with the nearest on the model.

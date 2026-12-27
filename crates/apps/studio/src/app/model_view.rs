@@ -31,6 +31,7 @@
 //!   bones and markers are overlays from the posed node matrices.
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use geometry_edit::mesh_edit::Mesh;
@@ -73,6 +74,8 @@ pub(crate) mod shape;
 pub mod users;
 #[cfg(feature = "native")]
 pub(crate) mod wearers;
+/// The browser paints no pictures (`app::browser::art`).
+#[cfg(feature = "native")]
 mod worn;
 #[cfg(feature = "native")]
 pub(crate) mod wrap_edit;
@@ -82,6 +85,14 @@ mod wrap_far;
 pub(crate) mod wrap_paint;
 #[cfg(feature = "native")]
 mod wrap_pins;
+
+#[cfg(feature = "native")]
+pub(crate) use worn::Painting;
+
+/// The groups whose edits change how a model is drawn where nothing else
+/// tells of them: a material, its pictures, and the model's own list of
+/// materials.
+const DRAWN: [[u8; 4]; 3] = [*b"shad", *b"bitm", *b"mode"];
 
 /// The groups the Model tab is a view of.
 pub const GROUPS: [FourCC; 5] = [
@@ -543,8 +554,9 @@ struct Source {
     markers: Vec<ModelMarker>,
     /// The graph chain, and how many session documents it listed.
     chain: Option<(usize, Result<Chain, String>)>,
-    /// What was painted on the level's pictures when it was read.
-    painted: Vec<(TagId, u64)>,
+    /// What was painted on the level's pictures when it was read, and what
+    /// was edited of the tags it is drawn by ([`App::edits_now`]).
+    painted: (Vec<(TagId, u64)>, u64),
     /// The piece last built.
     built: Option<Built>,
     /// The parts built one by one ([`App::model_parts`]).
@@ -577,11 +589,20 @@ fn same_meshes(a: &[(usize, Arc<Mesh>)], b: &[(usize, Arc<Mesh>)]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && Arc::ptr_eq(&a.1, &b.1))
 }
 
+/// Whether the run of `len` bytes from `at` meets one of `ranges`, which are
+/// in order, each to its end.
+fn inside(ranges: &[(u64, u64)], (at, len): (u64, u64)) -> bool {
+    let next = ranges.partition_point(|(_, end)| *end <= at);
+    ranges.get(next).is_some_and(|(start, _)| *start < at + len)
+}
+
 /// The tab's state and caches (`App::model_view`).
 #[derive(Default)]
 pub struct ModelView {
     pub state: ViewState,
     source: Option<Source>,
+    /// [`App::edits_now`] of the tags, by the map and its document's count.
+    edits: Option<((u64, Option<String>), u64)>,
     setup: Option<((GraphKey, u64, Option<usize>), Result<Setup, String>)>,
     /// The damage of the variant shown, as the document holds it.
     plan: Option<((TagId, u64, Option<usize>), Result<Arc<Plan>, String>)>,
@@ -796,9 +817,9 @@ impl App {
             return Ok(());
         }
         self.model_view.source = None;
+        let shown = self.painted_shown_map()?;
         let (target, pickable, markers) = self.disc().read(("model", u64::from(tag.0)), || {
-            let mut map = self.open_shown_map()?;
-            let mut files = self.shown_raw_files()?;
+            let (mut map, mut files) = shown.open()?;
             let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
             let target = resolve_in(self.shown_tags(), &ctx, tag)?;
             let pickable = Pickable::read(&mut map, &mut files, target.mode)?;
@@ -812,12 +833,34 @@ impl App {
             pickable,
             markers,
             chain: None,
-            painted: self.painted_now(),
+            painted: (self.painted_now(), self.edits_now()),
             built: None,
             parts: HashMap::new(),
             hung: HashMap::new(),
         });
         Ok(())
+    }
+
+    /// A number that changes when what is edited in the shown map's
+    /// materials, bitmaps and models does, or which images a bitmap has, and
+    /// not with what is painted on them ([`App::painted_now`]): what was read
+    /// from [`App::painted_shown_map`] is of another map after that.
+    pub(crate) fn edits_now(&mut self) -> u64 {
+        let doc = self.shown_tags();
+        let key = (doc.rev(), self.browsing().map(str::to_owned));
+        let kept = self.model_view.edits.as_ref().filter(|(at, _)| *at == key).map(|(_, edits)| *edits);
+        let edits = kept.unwrap_or_else(|| {
+            let of = doc.tags().iter().filter(|t| t.size > 0 && DRAWN.contains(&t.group.0));
+            let mut ranges: Vec<(u64, u64)> = of.map(|t| (u64::from(t.address), u64::from(t.address) + u64::from(t.size))).collect();
+            ranges.sort_unstable();
+            let mut hash = std::hash::DefaultHasher::new();
+            for (at, bytes) in doc.patches().iter().filter(|(at, bytes)| inside(&ranges, (u64::from(*at), bytes.len() as u64))) {
+                (at, bytes).hash(&mut hash);
+            }
+            hash.finish()
+        });
+        self.model_view.edits = Some((key, edits));
+        edits ^ self.grown_now()
     }
 
     /// A number that changes when what the picture is drawn from does: a
@@ -991,11 +1034,12 @@ impl App {
 
 
     /// The model drawn with `picks`, the unsaved geometry of its open
-    /// sections and what is painted on its pictures, built again only when
-    /// one of those changes. A stroke shows once it ends.
+    /// sections, what is painted on its pictures and what is edited in its
+    /// materials, built again only when one of those changes. A stroke shows
+    /// once it ends.
     fn model_view_piece(&mut self, picks: &[(String, Option<String>)]) -> Result<Arc<Piece>, String> {
-        let painted = self.painted_now();
-        let drawing = self.textures.stroke.is_some();
+        let painted = (self.painted_now(), self.edits_now());
+        let drawing = self.is_painting();
         let source = self.model_view.source.as_ref().ok_or("no model read")?;
         let repainted = !drawing && source.painted != painted;
         let meshes = self.model_section_meshes(source.target.mode, source.pickable.sections());
@@ -1033,8 +1077,7 @@ impl App {
             .filter(|b| b.picks == picks)
             .and_then(|b| b.framing);
         let disc = self.disc();
-        let mut map = self.open_shown_map()?;
-        let mut files = self.painted_raw_files()?;
+        let (mut map, mut files) = self.painted_shown_map()?.open()?;
         let source = self.model_view.source.as_mut().expect("read above");
         let key = source.target.tag;
         if repainted {
@@ -1897,6 +1940,14 @@ pub fn setup_json(app: &App, setup: &Setup) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edit_is_of_a_tag_it_meets() {
+        let tags = [(10, 20), (30, 40)];
+        let met = |at, len| inside(&tags, (at, len));
+        assert!(met(10, 1) && met(19, 4) && met(25, 6) && met(39, 1));
+        assert!(!met(0, 10) && !met(20, 10) && !met(40, 9));
+    }
 
     fn variant(regions: &[(&str, &[(&str, f32)])]) -> Variant {
         Variant {

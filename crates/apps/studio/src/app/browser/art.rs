@@ -89,6 +89,23 @@ impl App {
         LightKey::default()
     }
 
+    /// No picture is painted on here.
+    pub(crate) fn painted_now(&mut self) -> Vec<(TagId, u64)> {
+        Vec::new()
+    }
+
+    pub(super) fn is_painting(&self) -> bool {
+        false
+    }
+
+    pub(super) fn grown_now(&self) -> u64 {
+        0
+    }
+
+    pub(crate) fn painted_shown_map(&mut self) -> Result<ShownMap, String> {
+        self.shown_map()
+    }
+
     /// The files its raw pointers select.
     pub fn shown_raw_files(&self) -> Result<assets::ResourceFiles, String> {
         self.shown_map()?.files()

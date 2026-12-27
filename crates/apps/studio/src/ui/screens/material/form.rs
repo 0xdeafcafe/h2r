@@ -12,7 +12,7 @@ use super::disc::Disc;
 use super::{preview, words};
 use crate::app::material::MaterialAction;
 use crate::app::shader::{ShaderRead, SlotKind as ReadKind};
-use crate::app::{Action, tag_api};
+use crate::app::Action;
 use crate::ui::kit::button::{Flag, Tool, flags};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TagField, TagHit, TextField, Vector, note};
@@ -461,7 +461,7 @@ impl Form {
         // The row is marked as the most of its three.
         let most = [Change::Level, Change::Everywhere].into_iter().find_map(|c| stands.iter().find(|s| s.change == c));
         let (change, was) = most.map_or((Change::None, ""), |s| (s.change, s.was.as_str()));
-        let has = if now.is_empty() { 1 } else { tag_api::bitmap_images(cx.app.shown_tags(), now) };
+        let has = if now.is_empty() { 1 } else { cx.app.image_count(now) };
         let (mut asked, mut picked) = (None, None);
         let (mut n, mut levels) = (image as f32, softness);
         let (mut other, mut softer) = (false, false);
@@ -512,7 +512,7 @@ impl Form {
         };
         let edits = [
             to.map(|path| {
-                let images = path.as_deref().map_or(1, |p| tag_api::bitmap_images(cx.app.shown_tags(), p));
+                let images = path.as_deref().map_or(1, |p| cx.app.image_count(p));
                 Edit::Bitmap { slot: slot.index, path, images }
             }),
             other.then(|| Edit::Image { slot: slot.index, image: n.round() as i32 }),
