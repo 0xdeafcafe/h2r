@@ -53,6 +53,7 @@ describe("reading packages", () => {
     const m = parseMapSummary(wire())!;
     expect(m).toMatchObject({ map_id: ID, name: "Lockdown Remix", author: { gamertag: "Sneaky Pete" }, base: { map: "teacup", derived: false }, size: 2_516_576 });
     expect(m.layers.map((l) => l.kind)).toEqual(["patch", "pack"]);
+    expect(parseMapSummary(wire({ layers: [{ sha256: "d4".repeat(32), size: 900, kind: "recipe" }] }))!.layers[0]!.kind).toBe("recipe");
     expect("image" in m).toBe(false);
     expect("geometry" in m).toBe(false);
     expect(parseMapSummary(wire({ image: "f6".repeat(32), geometry: "07".repeat(32) }))).toMatchObject({ image: "f6".repeat(32), geometry: "07".repeat(32) });

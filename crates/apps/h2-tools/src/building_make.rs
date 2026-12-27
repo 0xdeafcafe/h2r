@@ -22,6 +22,7 @@ use level_read::chunks::Ready;
 use level_read::side_by_side;
 
 use super::building_cmd::{self, HELP};
+use super::building_hand;
 use super::building_sheet::Sheet;
 
 /// Buildings kept, and tried, unless asked otherwise.
@@ -53,12 +54,14 @@ struct Opts {
     pictures: bool,
     /// Read off the disc whatever was kept.
     fresh: bool,
+    /// Try what is changed by hand as well.
+    by_hand: bool,
 }
 
 fn parse(args: Vec<String>) -> Result<Opts> {
     let (mut style, mut out, mut disc, mut plan) = (None, None, None, None);
     let (mut count, mut tries, mut pictures) = (COUNT, TRIES, true);
-    let mut fresh = false;
+    let (mut fresh, mut by_hand) = (false, false);
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
         let mut next = |what: &str| args.next().with_context(|| format!("{a} needs {what}"));
@@ -76,6 +79,7 @@ fn parse(args: Vec<String>) -> Result<Opts> {
             "--tries" => tries = whole(next("N")?)?,
             "--no-pictures" => pictures = false,
             "--fresh" => fresh = true,
+            "--by-hand" => by_hand = true,
             s if s.starts_with('-') => return Err(HELP.unknown(s)),
             s => return Err(HELP.error(format!("make takes no {s:?}; name a --style"))),
         }
@@ -89,6 +93,7 @@ fn parse(args: Vec<String>) -> Result<Opts> {
         tries,
         pictures,
         fresh,
+        by_hand,
     })
 }
 
@@ -144,6 +149,12 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         let _ = writeln!(report, "  {n:>5}  {}", miss.says());
     }
     report += &made_here(styled, &best);
+    if o.by_hand {
+        let start = Instant::now();
+        let tried = building_hand::report(&o.out, style, styled, &ready.colours, o.pictures)?;
+        report += &tried;
+        let _ = writeln!(report, "in {:.1} s", start.elapsed().as_secs_f32());
+    }
     std::fs::write(o.out.join(format!("{}-made.txt", style.key)), &report)?;
     print!("{report}");
 
@@ -322,11 +333,11 @@ fn made_here(styled: &Styled, best: &[Made]) -> String {
 }
 
 /// A building and what to call it.
-struct Shown<'a> {
-    mass: &'a Mass,
-    front: [f32; 2],
-    seams: Vec<(Axis, f32)>,
-    lines: [String; 4],
+pub(super) struct Shown<'a> {
+    pub(super) mass: &'a Mass,
+    pub(super) front: [f32; 2],
+    pub(super) seams: Vec<(Axis, f32)>,
+    pub(super) lines: [String; 4],
 }
 
 impl Shown<'_> {
@@ -349,7 +360,7 @@ impl Shown<'_> {
     }
 }
 
-fn sheet(title: &str, shown: &[Shown], colours: &[Option<Rgb>]) -> Sheet {
+pub(super) fn sheet(title: &str, shown: &[Shown], colours: &[Option<Rgb>]) -> Sheet {
     let cell = [FRONT[0] + ABOVE[0] + 12, FRONT[1] + LABEL];
     let rows = shown.len().div_ceil(COLUMNS);
     let wide = COLUMNS * cell[0];
@@ -368,7 +379,7 @@ fn sheet(title: &str, shown: &[Shown], colours: &[Option<Rgb>]) -> Sheet {
 }
 
 /// What a building measures, in two lines for under its picture.
-fn told(j: &Judged) -> [String; 2] {
+pub(super) fn told(j: &Judged) -> [String; 2] {
     [
         format!("{}, {} triangles", metres(j.size), j.faces),
         format!(
@@ -432,7 +443,8 @@ fn draw(
             let [size, more] = told(&m.judged);
             let how: Vec<String> = m.steps.iter().map(|s| s.says()).collect();
             // Seams later steps moved are no longer where they were made.
-            let seams = m.seams.iter().map(|s| (s.axis, s.at));
+            let across = m.seams.iter().filter(|s| s.block.is_none());
+            let seams = across.map(|s| (s.axis, s.at));
             let still = seams.filter(|(axis, at)| unmet(&m.mass, *axis, *at) <= 0.05);
             Shown {
                 mass: &m.mass,

@@ -78,11 +78,13 @@ impl App {
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Pose)
             && let Some(c) = &self.pose.character
         {
-            // A change of his bones is in several tags, a step of the map's.
-            return vec![match self.pose.bench {
-                RigBench::Pose => EditOwner::Doc(Doc::Tag(c.graph)),
-                RigBench::Bones => EditOwner::Tool(ToolKind::Tags),
-            }];
+            return match self.pose.bench {
+                RigBench::Pose => vec![EditOwner::Doc(Doc::Tag(c.graph))],
+                // A change of his bones is in several tags, a step of the map's.
+                RigBench::Bones => vec![EditOwner::Tool(ToolKind::Tags)],
+                // What is picked for a bone is kept, no step.
+                RigBench::Match => Vec::new(),
+            };
         }
         if self.vr_in_front() {
             return vec![EditOwner::Vr];
@@ -209,8 +211,10 @@ impl App {
         // With a font open on the Fonts page, a step it lacks is off: it
         // never falls through to an editor behind the page (undoing another
         // document stays an explicit choice, made in that document). Nor does it from a
-        // document page holding unsaved edits it has no step for.
-        if front.is_some() || self.fonts_in_front() || self.pose_in_front() || self.vr_in_front() || self.front_doc_unstepped() {
+        // document page holding unsaved edits it has no step for, nor from a
+        // clip being matched, whose choices are no steps.
+        let own = self.fonts_in_front() || self.pose_in_front() || self.match_in_front() || self.vr_in_front() || self.front_doc_unstepped();
+        if front.is_some() || own {
             return front;
         }
         self.edit_fallback(undo).into_iter().find(can)
@@ -236,9 +240,18 @@ impl App {
     /// The Pose page is in front with a character on it to pose: Undo and
     /// Redo are its graph's document's, and a step it lacks is off.
     pub(crate) fn pose_in_front(&self) -> bool {
+        self.character_in_front(RigBench::Pose)
+    }
+
+    /// The same page, with a clip matched to him.
+    fn match_in_front(&self) -> bool {
+        self.character_in_front(RigBench::Match)
+    }
+
+    fn character_in_front(&self, bench: RigBench) -> bool {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Pose))
             && self.pose.character.is_some()
-            && self.pose.bench == RigBench::Pose
+            && self.pose.bench == bench
     }
 
     /// The VR page is in front: Undo and Redo are its own.

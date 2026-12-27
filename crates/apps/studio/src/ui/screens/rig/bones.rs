@@ -8,7 +8,7 @@ use dear_imgui_rs::StyleVar;
 use super::super::model::parts::tools;
 use super::bench::Making;
 use super::picture::View;
-use super::{Hand, may_stay, mirror, posed, stay, stays};
+use super::{Hand, matching, may_stay, mirror, posed, stay, stays};
 use crate::app::anim::{NodeFilter, parent_of, skeleton_rows};
 use crate::app::frame::plural;
 use crate::app::pose::{Character, RigBench};
@@ -38,7 +38,8 @@ impl Bones {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, view: &View, making: &mut Making) {
         let ui = cx.ui;
         let room = cx.room;
-        let changes = cx.app.pose.bench == RigBench::Bones;
+        let bench = cx.app.pose.bench;
+        let (poses, changes) = (bench == RigBench::Pose, bench == RigBench::Bones);
         tools(ui, || {
             if changes {
                 making.add_tool(cx, c, "bones-add");
@@ -49,6 +50,9 @@ impl Bones {
             let app = &mut *cx.app;
             if Tool::new("bones-show", Icon::Show, "Bones", "Shows his bones over him").key(Bound::Own("H")).switch(!app.pose.bones_hidden).show(ui) {
                 app.pose.bones_hidden = !app.pose.bones_hidden;
+            }
+            if !poses {
+                return;
             }
             bar::next(ui);
             if Tool::new("bones-mirror", Icon::Mirror, "Mirror it", "Gives the other side the same as the bone picked, or swaps the sides when none is").key(Bound::Own("M")).show(ui) {
@@ -81,11 +85,15 @@ impl Bones {
             self.folded.remove(&n);
             above = parent_of(nodes, n);
         }
-        let moved = self.moved && !changes;
+        let moved = self.moved && poses;
         let filter = if moved { NodeFilter::Keyed } else { NodeFilter::All };
         let rows = skeleton_rows(doc, &self.typed, filter, &self.folded);
         let count = plural(nodes.len(), "bone", "bones");
-        let changed = if changes { making.new_bones(cx.app, c) } else { posed(cx.app, c) };
+        let changed = match bench {
+            RigBench::Pose => posed(cx.app, c),
+            RigBench::Bones => making.new_bones(cx.app, c),
+            RigBench::Match => BTreeSet::new(),
+        };
         let folds = !moved && self.typed.trim().is_empty();
         let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
         scroll(ui, "##rig-bones", [room[0], h], || {
@@ -94,7 +102,7 @@ impl Bones {
                 let app = &mut *cx.app;
                 let on = app.pose.selected == Some(row.node);
                 let open = row.children.then(|| !folds || !self.folded.contains(&row.node));
-                let kept = !changes && stays(app, row.node);
+                let kept = poses && stays(app, row.node);
                 let note = if n == 0 { count.as_str() } else if kept { "stays" } else { "" };
                 let id = format!("rig-bone-{}", row.node);
                 let hit = Row::new(&id, &row.label)
@@ -106,6 +114,9 @@ impl Bones {
                     .dim(!row.matched)
                     .does("A press picks the bone, a double click goes to it")
                     .show(ui);
+                if bench == RigBench::Match {
+                    matching::carry(ui, &hit.at, row.node, &row.label);
+                }
                 if on && go == Some(row.node) {
                     ui.set_scroll_here_y(0.5);
                 }

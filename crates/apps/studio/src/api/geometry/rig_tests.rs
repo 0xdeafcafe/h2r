@@ -284,6 +284,6 @@ fn he_stands_at_rest_as_his_file_draws_him_while_his_bones_are_changed() {
     assert_eq!(arm(&mut api, &mut app), true);
     call(&mut api, &mut app, m::DOC_UNDO, json!({}));
     assert_eq!(arm(&mut api, &mut app), false);
-    let e = api.call(&mut app, m::POSE_PANEL, json!({"bench": "match"})).unwrap_err();
+    let e = api.call(&mut app, m::POSE_PANEL, json!({"bench": "drawer"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
 }

@@ -19,6 +19,7 @@ use cli_common::{default_disc, load_xbe, open_iso, safe_out};
 mod anim;
 mod anim_usage;
 mod building_cmd;
+mod building_hand;
 mod building_make;
 mod building_sheet;
 mod cache_cmd;
@@ -45,6 +46,7 @@ mod playspace_interiors;
 mod playspace_grounds;
 mod playspace_slopes;
 mod playspace_terrain;
+mod recipe_cmd;
 mod rules_cmd;
 mod rules_editors;
 mod rules_lsp;
@@ -105,6 +107,7 @@ fn main() -> Result<()> {
         "playspace" => playspace_cmd::run(rest),
         "building" => building_cmd::run(rest),
         "structures" => structures_cmd::run(rest),
+        "recipe" => recipe_cmd::run(rest),
         "palettes" => palettes_cmd::run(rest),
         "siege" => siege_cmd::run(rest),
         "hud" => hud_cmd::run(rest),

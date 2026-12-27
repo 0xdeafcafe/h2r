@@ -478,6 +478,17 @@ impl App {
         Ok(FacePose { drive: Drive::None, talk: String::new(), base: None, weight: 0.0, pose })
     }
 
+    /// `object`, a user of `doc`'s graph, as `pose` has him: a frame of a
+    /// clip that is no document yet.
+    pub(crate) fn anim_doc_drawn(&mut self, doc: u64, object: TagId, pose: Pose, frame: f32) -> Result<FacePose, AnimError> {
+        let id = self.anim_doc_tag(doc)?;
+        self.ensure_anim(id)?;
+        let summary = self.anim_doc_info(doc)?.clone();
+        let loaded = self.anim.loaded.as_ref().expect("loaded");
+        let pose = loaded.pose(summary, frame, pose, None, Some(&id_text(object)))?;
+        Ok(FacePose { drive: Drive::None, talk: String::new(), base: None, weight: 0.0, pose })
+    }
+
     /// Base document `doc` posed on `object` (a user of its graph) with the
     /// mouth open by `weight` (0 to 1) over it: the Pose page's picture.
     /// The mouth is [`Loaded::mouth`]'s; with none the pose is the

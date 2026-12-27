@@ -303,8 +303,8 @@ impl Doc {
             // The script editor draws over the Engine scope's surface.
             Doc::Rules => ToolKind::Playlists,
             Doc::SourceAsset(_) | Doc::Material(_) | Doc::Sound(_) => ToolKind::Tags,
-            // The voice document draws over the field panel's surface,
-            // as the sound editor does (`ui::voices::window`).
+            // The Voice screen (`ui::screens::voice`) stands on the field
+            // panel's surface.
             Doc::Voice => ToolKind::Tags,
             // Game setup's tabs draw over the Engine bench, as the script does.
             Doc::Skulls | Doc::Campaigns | Doc::GameContent => ToolKind::Playlists,
@@ -710,7 +710,7 @@ impl App {
                 .doc
                 .as_deref()
                 .and_then(|id| self.voice_status(id))
-                .map_or_else(|| "voice".to_owned(), |v| v.name.to_owned()),
+                .map_or_else(|| "voice".to_owned(), |v| v.name),
             Doc::Forge => self
                 .forge_variants
                 .open

@@ -9,7 +9,7 @@
 //! otherwise **Tick** scrubs it. A drag on the face orbits it, the wheel
 //! zooms, a double click goes back to the front. Only a take with mouth
 //! data reaches this panel. Keep a single live render target on the GPU.
-use dear_imgui_rs::{ListClipper, MouseButton, Ui};
+use dear_imgui_rs::{ListClipper, MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use tags::sound::MOUTH_HZ;
@@ -91,6 +91,26 @@ impl FaceUi {
         self.tick = 0;
         self.view = FaceView::default();
         self.shown = None;
+    }
+
+    /// `actor`'s head from the front with its mouth shut, for a picture
+    /// `side` points wide on a display of `scale`: the picture and its size
+    /// in pixels, or why it does not draw.
+    pub(super) fn portrait(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, side: f32, scale: f32) -> Result<(TextureId, [u32; 2]), String> {
+        self.visible = true;
+        self.view = FaceView::default();
+        let size = render_size(side, scale);
+        let view = [self.view.yaw.to_bits(), self.view.pitch.to_bits(), self.view.zoom.to_bits()];
+        let key = ShotKey { actor: app.anim_graph_key(actor), byte: None, view, size, lit: app.lit() };
+        if self.shown.as_ref().is_none_or(|(k, _)| *k != key) {
+            let shot = self.draw(app, gpu, actor, 0.0, size);
+            self.shown = Some((key, shot));
+        }
+        if let Some((_, Err(why))) = &self.shown {
+            return Err(why.clone());
+        }
+        let upload = self.upload.as_ref().ok_or("the picture is gone")?;
+        Ok((upload.id.texture_id(), size))
     }
 
     fn draw(

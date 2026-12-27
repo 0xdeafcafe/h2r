@@ -72,7 +72,8 @@ impl CatalogState {
         {
             return;
         }
-        if p.doc.staged_for.is_some() {
+        // An unlisted map is in no pack, so in no list of them.
+        if p.doc.staged_for.is_some() || p.doc.unlisted {
             self.mod_index.assign(map, None);
             return;
         }
@@ -226,11 +227,8 @@ impl Live {
                 || ids.iter().any(|id| {
                     s.refusal(id).is_some()
                         || s.maps.get(id).is_none_or(|p| {
-                            let m = &p.doc.manifest;
-                            m.patches
-                                .iter()
-                                .chain(&m.packs)
-                                .any(|layer| !s.servable(&layer.sha256))
+                            let sent = p.doc.manifest.travels();
+                            sent.iter().any(|layer| !s.servable(&layer.sha256))
                         })
                 }))
         {
@@ -379,6 +377,9 @@ impl Live {
                 if p.doc.staged_for.as_deref().is_some_and(|key| key != id) {
                     return Err(conflict("member was staged for another pack"));
                 }
+                if p.doc.unlisted {
+                    return Err(conflict("a member is unlisted: publish it listed first"));
+                }
                 // Moderation may have changed since this member was staged.
                 // A deleted pack's owner may restore its own members.
                 let restoring_member =
@@ -389,9 +390,8 @@ impl Live {
                 if !s.map_standing(map).is_ok()
                     || p.doc
                         .manifest
-                        .patches
+                        .travels()
                         .iter()
-                        .chain(&p.doc.manifest.packs)
                         .any(|l| !s.servable(&l.sha256))
                 {
                     return Err(gone("a member or layer is unavailable"));

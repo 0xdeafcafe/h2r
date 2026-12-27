@@ -32,11 +32,14 @@ bar shows how far it is.
 | Call | Does |
 |---|---|
 | `building.styles` | the styles of the disc at hand (`level_read::chunks::styles`) |
-| `building.offer {style?, seed?, count?, wish?, like?}` | tries 1,500 seeds and keeps the best as cards; `like` goes on from a card, or from the building in `hand`; `stop` ends it |
+| `building.offer {style?, seed?, count?, wish?, like?}` | tries 1,500 seeds and keeps the best as cards; `like` goes on from a card, or from the building in `hand`, or keeps the `shape` of that; `stop` ends it |
 | `building.open {card}` or `{file}` | puts one in hand |
 | `building.handles` | what can be pulled, which way and how far |
+| `building.parts` | its storeys with the heights they can have, its roof, its openings and its stairs |
 | `building.step {handle, times}` or `{handle, with}` | repeats or leaves out, or takes what fits; `{undo}` and `{redo}` step back and forth |
-| `building.fits {handle}` | what else goes there, with pictures |
+| `building.step {handle, height}` or `{handle, close}` | makes a storey that high; takes an opening or stairs away |
+| `building.fits {handle}` | what else goes at a handle or for a part, with pictures |
+| `building.fits {at, adds}` | the openings, or stairs, that go in the wall there |
 | `building.checks` | what is right and wrong with it, in sentences |
 | `building.place {at, turn?, id?}` | stands it in the open map |
 | `building.save {name?}` | writes its file |
@@ -57,7 +60,10 @@ calls.
 |---|---|
 | Buildings, under the picture | The style, how long and how high, **Make buildings**, how far that is, and the cards. A press on a card takes it in hand |
 | Building, at the right | Its picture, its size and triangles, its name, and what is done with it |
-| Parts | A row for each side, wing and opening: one less, one more, and **What fits** |
+| What fits | Pictures of what was asked for last. A press takes one |
+| Ends and wings | A row for each side, wing and open side: one less, one more, and **What fits** |
+| Storeys and roof | Each storey's height, dragged or typed, and what other roof fits |
+| Openings and stairs | **Add an opening**, **Add stairs**, and a row for each: take it away, and what else fits. The one under the pointer is marked on the picture |
 | Checks | Each check in a sentence, right or wrong |
 | In this map | The buildings the package has a file of. One that stands in the map comes in hand where it stands |
 | The bar over the picture | Carry, the way it faces, and snap |
@@ -73,6 +79,21 @@ Undo and Redo are the tool's while it is in hand: a card taken, a change or a
 placing is one step. Escape stops the work that runs, then puts the tool
 away.
 
+### By hand
+
+| To | Do |
+|---|---|
+| Make a storey higher or lower | Drag its height. The field goes only as far as its wall can be stretched, and one drag is one step of Undo |
+| Add a doorway or window | Press **Add an opening**, then a wall. Pick one of the pictures |
+| Add stairs or a ramp | Press **Add stairs**, then the wall they lead up to, over its foot. Pick one |
+| Take one away | Press the button at its row. The wall beside it goes on there |
+| Change the roof | **What fits** at Roof |
+| Change the style and keep the shape | Tick **Of the one in hand** under the picture, pick a style and press **Make buildings**. A card then takes the building's place, with its name, where it stands |
+
+All of it is the game's own walls and stairs, put in where they meet the
+building all the way round ([how](../../tools/building-chunks/building-chunks.md#by-hand)).
+Where nothing meets, the list is empty and the building stays as it is.
+
 ### On the picture
 
 A building in hand is drawn as lines where it would stand, and goes with the
@@ -86,6 +107,7 @@ shows its foot and its arrows alone.
 | An arrow, pressed | Shows what else fits there |
 | The building, dragged | Moves it |
 | Elsewhere on the ground | Puts it there. A building of the map stays where it is |
+| A wall, after **Add an opening** or **Add stairs** | Shows what goes in there. Escape leaves it |
 
 ### Standing one in a map
 

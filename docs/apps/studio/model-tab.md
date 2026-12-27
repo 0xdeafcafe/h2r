@@ -1,6 +1,6 @@
 # The Model tab: model setup, animation player and porting
 
-Status: Partly built. The player samples with the tags sampler, not the engine's; root motion has no movement data to play; frame shots wait on a build.
+Status: Partly built. The player samples with the tags sampler, not the engine's; the player does not use the clips' movement data; frame shots wait on a build.
 Code: `crates/apps/studio/src/app/model_view.rs` (`ModelView`, `App::model_setup`, `App::model_view_pose`, `App::model_setup_edit`), `app/model_view/raster.rs` (Shaded and Wireframe), `app/anim/player.rs` (`Chain`, `App::anim_port`), `ui/screens/model/` (the screen, [model.md](design/model.md)), `api/anim/player.rs` (the methods), `crates/tools/scenario-edit/src/native_view/preview.rs` (`Pickable`). Tests: `api/anim/player_tests.rs`, and the unit tests in `app/model_view.rs`, `app/model_view/raster.rs` and `app/anim/player.rs`.
 Switch: none.
 
@@ -220,7 +220,7 @@ map and the graph it plays from.
 It picks a source graph and its clips, and
 `App::anim_port` runs each:
 
-1. `anim_open` the source clip (the Animation window's document, with
+1. `anim_open` the source clip (the Clip screen's document, with
    its session edits);
 2. `anim_retarget` it onto the model's graph: nodes pair by name, the
    pairs changed by hand win; rest-pose rotation deltas and bone length
@@ -249,9 +249,9 @@ The methods: [agent-api-models.md](agent-api/agent-api-models.md#the-model-tab-s
 - **Sampler.** The engine's sampler (`sim-anim`) runs on the guest's
   codec function tables and floating-point state, which Studio does not
   have, so the player uses the tags sampler, the one `anim.pose` uses.
-- **Root motion.** The clips' movement data (`frame_info`) is not
-  decoded: on, a root moves only as its own channels move it; off, it is
-  held at rest.
+- **Root motion.** The player does not use the clips' movement data
+  (`frame_info`), which `tags::anim_move` decodes for the Clip screen: on,
+  a root moves only as its own channels move it; off, it is held at rest.
 - **Growth.** New adds a variant element; when the block is full it
   needs Edit > Allow growing full blocks, and so do the new element's own
   regions. With it off, New says its picks are not written.

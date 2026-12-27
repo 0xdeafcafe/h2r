@@ -21,12 +21,13 @@ use std::sync::atomic::AtomicU64;
 
 mod area;
 mod collision;
+mod flocks;
 mod ground;
 mod level;
 mod multi;
 mod names;
-mod plants;
 mod nav;
+mod plants;
 mod props;
 mod read;
 mod slide;
@@ -57,6 +58,8 @@ struct Doc {
     saved: Changes,
     /// The plants at the last save to a package: no map file has them.
     saved_plants: content::plants_doc::Plants,
+    /// The flocks at the last save to a package, as the plants.
+    saved_flocks: Vec<content::creatures_doc::Flock>,
     world: Vec<Tri>,
     /// How many BSP sections failed to load.
     world_failed: usize,
@@ -1138,7 +1141,11 @@ impl Session {
     pub fn is_dirty(&self) -> bool {
         self.doc
             .as_ref()
-            .is_some_and(|d| *d.scenario.plants() != d.saved_plants || d.scenario.changes() != d.saved)
+            .is_some_and(|d| {
+                *d.scenario.plants() != d.saved_plants
+                    || d.scenario.flocks() != d.saved_flocks
+                    || d.scenario.changes() != d.saved
+            })
     }
 
     /// [`Scenario::edits_beyond_lines`] of the open map; none with no map.
@@ -1156,6 +1163,7 @@ impl Session {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
             doc.saved_plants = doc.scenario.plants().clone();
+            doc.saved_flocks = doc.scenario.flocks().to_vec();
             doc.history.seal();
         }
     }

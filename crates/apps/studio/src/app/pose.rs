@@ -395,8 +395,10 @@ pub struct PoseStudio {
     pub space: Space,
     /// The bones' points and lines hidden on the stage (`H`).
     pub bones_hidden: bool,
-    /// Whether he is posed or his bones are changed.
+    /// What is done to him.
     pub bench: RigBench,
+    /// The clip matched to him (`app::rig::matching`).
+    pub matching: super::rig::matching::Matching,
     /// The pane to bring in front, until the screen has drawn it.
     pub asked: Option<RigPane>,
     /// The pose is to be kept (Cmd+S): its name takes the keys.
@@ -473,13 +475,15 @@ pub enum RigBench {
     Pose,
     /// Changing the bones he has. He stands at rest.
     Bones,
+    /// Matching a clip of another skeleton's to him. He plays it.
+    Match,
 }
 
 impl RigBench {
-    pub const ALL: [Self; 2] = [Self::Pose, Self::Bones];
+    pub const ALL: [Self; 3] = [Self::Pose, Self::Bones, Self::Match];
 
     pub fn id(self) -> &'static str {
-        ["pose", "bones"][self as usize]
+        ["pose", "bones", "match"][self as usize]
     }
 }
 
@@ -678,8 +682,8 @@ impl App {
         self.anim_doc_pose_mouth(doc, object, self.pose.mouth.weight)
     }
 
-    /// What the Rig screen draws: the pose, or him at rest while his bones
-    /// are changed.
+    /// What the Rig screen draws: the pose, him at rest while his bones are
+    /// changed, or him in the clip that is matched to him.
     pub(crate) fn pose_drawn(&mut self) -> Result<FacePose, AnimError> {
         match self.pose.bench {
             RigBench::Pose => self.pose_picture(),
@@ -687,6 +691,7 @@ impl App {
                 let c = self.pose_character()?;
                 self.anim_doc_at_rest(c.doc, c.object)
             }
+            RigBench::Match => self.match_picture(),
         }
     }
 
