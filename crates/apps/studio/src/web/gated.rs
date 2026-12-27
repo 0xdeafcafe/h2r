@@ -219,9 +219,9 @@ pub const GATED: &[Gated] = &[
         instead: "a tab's cross closes it, and the middle button does too",
     },
     Gated {
-        name: "The computer's clipboard",
-        why: "the page is not wired to it",
-        instead: "copying and pasting work inside the page",
+        name: "Clipboard access outside a browser command",
+        why: "the page exchanges text when the browser sends Copy, Cut or Paste",
+        instead: "focus the field or pane and use the browser’s clipboard shortcuts",
     },
     Gated {
         name: "The layout from visit to visit",
