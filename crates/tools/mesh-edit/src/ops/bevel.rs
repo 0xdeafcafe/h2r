@@ -39,6 +39,16 @@ fn without(poly: &Poly, drop: [VertId; 2]) -> Poly {
 }
 
 impl Mesh {
+    /// Whether `Bevel` takes the selected edges, or what it refuses them
+    /// for.
+    pub fn can_bevel(&self) -> Result<(), MeshError> {
+        let edges = self.selected_edges();
+        if edges.is_empty() {
+            return Err(MeshError::NothingSelected);
+        }
+        self.bevel_plans(&edges).map(drop)
+    }
+
     /// `Bevel`: each selected edge, which must have two faces that run it
     /// in opposite directions, is replaced by a strip face. At each end
     /// the two faces' other edges are cut at `width` from the end (at most

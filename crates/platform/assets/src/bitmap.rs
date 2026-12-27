@@ -231,7 +231,7 @@ pub fn stored_dxt_levels(mut w: u32, mut h: u32) -> u32 {
 }
 
 /// One decoded mip level of one face, row-major RGBA8 (`depth` slices stacked).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Level {
     /// Cube face (0 otherwise).
     pub face: u32,

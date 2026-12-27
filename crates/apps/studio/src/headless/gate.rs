@@ -645,7 +645,9 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
             app.dispatch(Action::SetTool(tool));
             app.set_scope(scope);
             h.frames(&mut app, 6).unwrap();
-            assert!(!h.controls.is_empty(), "{scenario:?} {name}: no controls recorded");
+            // The kit draws a screen; an old page's bars are `ui::controls`.
+            let screen = h.studio.has_screen(&app);
+            assert!(screen || !h.controls.is_empty(), "{scenario:?} {name}: no controls recorded");
             for f in crate::ui::controls::check(&h.scene.items, &h.controls) {
                 found.entry(f).or_default().push(format!("{scenario:?} {name}"));
             }
@@ -658,6 +660,12 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
                 found.entry(f).or_default().push(format!("{scenario:?} {name}"));
             }
         }
+        // A page that is still an old one, so a recorder that keeps nothing
+        // cannot pass every check.
+        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
+        h.frames(&mut app, 6).unwrap();
+        assert!(!h.studio.has_screen(&app), "UI screens is a screen now: show an old page here");
+        assert!(h.controls.iter().any(|d| d.label.contains("new-screen-tag")), "{scenario:?}: the old page's controls are recorded");
     }
     assert!(found.is_empty(), "{found:#?}");
 }

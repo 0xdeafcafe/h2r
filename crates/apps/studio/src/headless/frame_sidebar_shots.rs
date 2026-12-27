@@ -257,7 +257,11 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         std::fs::create_dir_all(&folder).unwrap();
         app.set_content_for_shot(crate::app::content_sources::Found::for_test(folder, Default::default(), vec![]));
         snap(&mut h, &mut app, &mut found, "home-ready");
-        let repairs = |h: &Headless| h.controls.iter().filter(|c| c.label.contains("###home-attention-") && !c.label.ends_with("-go")).count();
+        // The words of a row are a button too, and so is its other answer.
+        let repairs = |h: &Headless| {
+            let rows = h.scene.items.iter().filter(|i| i.label.contains("###home-attention-"));
+            rows.filter(|i| !i.label.ends_with("-go") && !i.label.ends_with("-other")).count()
+        };
         assert_eq!(repairs(&h), 0);
         h.scene.find("##start-disc").expect("nothing to open: the page asks for the disc");
         assert!(h.scene.find("###home-tags-setup").is_err(), "it asks once");
@@ -267,7 +271,7 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         assert_eq!(repairs(&h), 1);
         h.scene.find("##start-disc").expect("there is still no disc");
         let target = "Open Imports###home-attention-0";
-        assert!(h.controls.iter().any(|c| c.label == target));
+        assert!(h.scene.items.iter().any(|i| i.label == target));
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(app.imports_visible());

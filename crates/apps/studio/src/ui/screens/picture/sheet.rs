@@ -5,7 +5,7 @@
 use std::mem;
 
 use bitmap_edit::{
-    Bucket, Canvas, Combine, CopyFrom, Document, Error, Gradient, GradientKind, Ink, LayerId, Mask, MaskStart, MeshHit, MeshMap, NodeId, Place, Rect, Sample,
+    Bucket, Combine, CopyFrom, Document, Error, Gradient, GradientKind, Ink, LayerId, Mask, MaskStart, MeshHit, MeshMap, NodeId, Place, Rect, Sample,
     Select, Stop, Target, Text, Warp,
 };
 use dear_imgui_rs::{Key, Ui};
@@ -265,13 +265,21 @@ fn edges(m: &Mask) -> Vec<[[f32; 2]; 2]> {
     out
 }
 
-/// Where layer `id` has anything on it.
+/// Where layer `id` has anything on it, to the pixel.
 pub(super) fn covered(d: &Document, id: NodeId) -> Rect {
-    let clear = Canvas::new(d.width(), d.height(), [0; 4]);
-    match (d.node(id).and_then(|n| n.canvas()), clear) {
-        (Some(c), Ok(clear)) => c.changed_rect(&clear),
-        _ => Rect::default(),
+    let Some(c) = d.node(id).and_then(|n| n.canvas()) else { return Rect::default() };
+    let mut out = Rect::default();
+    for (tx, ty) in c.tiles_in(c.bounds()) {
+        let (part, rgba) = c.read_rect(c.tile_rect(tx, ty));
+        for (y, row) in (part.y..).zip(rgba.chunks_exact(part.w as usize * 4)) {
+            let first = row.chunks_exact(4).position(|p| p[3] > 0);
+            let last = row.chunks_exact(4).rposition(|p| p[3] > 0);
+            if let (Some(a), Some(b)) = (first, last) {
+                out = out.union(Rect::new(part.x + a as u32, y, (b - a) as u32 + 1, 1));
+            }
+        }
     }
+    out
 }
 
 impl Sheet {
@@ -864,6 +872,17 @@ mod tests {
         m.write_changed(Rect::new(3, 4, 1, 1), &[0]).unwrap();
         assert_eq!(edges(&m).len(), 8, "and round the hole in it");
         assert_eq!(edges(&Mask::new(4, 4, 255).unwrap()).len(), 4, "to the picture's own edge");
+    }
+
+    #[test]
+    fn what_a_layer_covers_is_to_the_pixel() {
+        let mut d = Document::new(300, 40).unwrap();
+        let id = d.add_layer("Paint", bitmap_edit::Place::Top).unwrap();
+        assert!(covered(&d, id).is_empty());
+        for (x, y) in [(3, 5), (290, 20)] {
+            d.write_pixels(id, Rect::new(x, y, 1, 1), &[9, 9, 9, 1]).unwrap();
+        }
+        assert_eq!(covered(&d, id), Rect::new(3, 5, 288, 16));
     }
 
     #[test]

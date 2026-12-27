@@ -47,6 +47,7 @@ fn is(kind: &str) -> Is {
         "convert" => (0, "Converted level", Icon::Level),
         "level" => (0, "What is placed", Icon::Level),
         "plants" => (0, "Plants", Icon::Scenery),
+        "creatures" => (0, "Creatures", Icon::Creature),
         "lightmap" => (0, "Baked light", Icon::Sun),
         "sky-light" => (0, "Light and air", Icon::Sun),
         "sky-preset" => (0, "Sky", Icon::Sky),

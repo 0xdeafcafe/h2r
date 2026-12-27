@@ -549,11 +549,13 @@ impl<R: Read + Seek> MapEditor<'_, R> {
     /// edited and rebuilt as its source can.
     fn place_tables(&mut self) -> Result<()> {
         let mut header = vec![0; 0x800];
-        let base = self.next_sector();
-        let names = self.rebuild_names(&mut header, base)?;
-        self.place_table(&names, base)?;
-        self.header.push((0x2c0, header[0x2c0..0x2d0].to_vec()));
-        self.names.clear();
+        if !self.names.is_empty() {
+            let base = self.next_sector();
+            let names = self.rebuild_names(&mut header, base)?;
+            self.place_table(&names, base)?;
+            self.header.push((0x2c0, header[0x2c0..0x2d0].to_vec()));
+            self.names.clear();
+        }
         if !self.strings.is_empty() {
             let base = self.next_sector();
             let strings = self.rebuild_strings(&mut header, base)?;
@@ -708,9 +710,13 @@ impl<R: Read + Seek> MapEditor<'_, R> {
     /// Add a string ID after the map's own (and those added before) and
     /// return its value (index in the low 24 bits, byte length in the top
     /// 8). On write the three string tables (the fixed 0x80-byte slots,
-    /// the offset index and the blob) are rewritten whole at the end of
-    /// the file, the source's entries first and unchanged, and the header's
-    /// `+0x160..+0x174` pointed at them; the old tables stay as dead bytes.
+    /// the offset index and the blob) are rewritten whole, the source's
+    /// entries first and unchanged, and the header's `+0x160..+0x174`
+    /// pointed at them; the old tables stay as dead bytes. The new ones go
+    /// before the index with the new raw data ([`Self::append_raw`]), so
+    /// the result can be grown and rebuilt as its source can, or at the end
+    /// of the file when the source takes no raw data
+    /// ([`Map::raw_append_refusal`]).
     /// A string the map already has is refused: use its value.
     pub fn add_string(&mut self, value: &str) -> Result<u32> {
         if value.is_empty() || value.as_bytes().contains(&0) {
@@ -734,6 +740,9 @@ impl<R: Read + Seek> MapEditor<'_, R> {
     /// Returns the byte length written, leaving the cursor at the end.
     pub fn write_to(mut self, out: &mut (impl Write + Seek)) -> Result<u64> {
         self.place_entries()?;
+        if !self.strings.is_empty() && self.map.raw_append_refusal().is_none() {
+            self.place_tables()?;
+        }
         if self.patches.is_empty()
             && self.names.is_empty()
             && self.appended.is_empty()
