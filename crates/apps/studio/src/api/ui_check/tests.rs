@@ -90,7 +90,7 @@ fn an_invented_layout_is_named_by_code() {
         })
     };
     assert!(has("ui.layout.unsafe", "stray"), "{found:?}");
-    assert!(has("ui.layout.fit", "cramped"), "{found:?}");
+    assert!(has("ui.words.cut_off", "cramped"), "{found:?}");
     assert!(has("ui.layout.text_overlap", "twin.a"), "{found:?}");
     for (f, extra) in &found {
         assert_eq!(f.area, "ui");
