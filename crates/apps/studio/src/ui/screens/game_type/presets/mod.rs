@@ -15,9 +15,11 @@ use self::lines::{Control, Count, Line, Section};
 use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::game_type::Lens;
 use crate::app::game_setup::presets::{self, PresetEdit};
+#[cfg(feature = "native")]
 use crate::app::panel_state::Fix;
 use crate::app::{Action, App};
 use crate::theme;
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool, check};
@@ -32,9 +34,17 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll, text};
 use crate::ui::screens::parts::{Held, button, says, words_in};
 use crate::ui::shell::Cx;
+#[cfg(not(feature = "native"))]
+use crate::web::start::Ask;
 
 const START: &str = "##preset-start-list";
 const FORM: &str = "presets-form";
+/// Said while the form has no disc's settings.
+#[cfg(feature = "native")]
+const BUILT_IN: &str = "These are the settings built into ick. A disc has the game's own names and ranges.";
+/// They are in the disc's main menu, and the page reads one map at a time.
+#[cfg(not(feature = "native"))]
+const BUILT_IN: &str = "These are the settings built into ick. h2studio reads the game's own names and ranges from a disc.";
 const NO_FILES: &str = "File pickers open in the window only";
 
 #[derive(Default)]
@@ -105,7 +115,12 @@ impl Presets {
             edit(cx, PresetEdit::Delete);
         }
         bar::gap(ui);
+        #[cfg(feature = "native")]
         let no_level = (!cx.app.session.is_open()).then_some("Open a level first: the game plays it there");
+        #[cfg(not(feature = "native"))]
+        let no_game = cx.app.in_game_off(crate::app::Doc::Rules);
+        #[cfg(not(feature = "native"))]
+        let no_level = no_game.as_deref();
         let play = Tool::new("preset-playtest", Icon::Play, "Play it", "Starts the game on the level that is open, with this preset");
         if play.off(none.or(no_level)).show(ui) {
             edit(cx, PresetEdit::Playtest);
@@ -176,10 +191,13 @@ impl Presets {
             }
             match cx.app.game_setup.presets.note {
                 Some(note) if note == editor_core::variant_sources::NO_DISC => {
-                    says(ui, Level::Info, "These are the settings built into ick. A disc has the game's own names and ranges.");
-                    let open = Button::new("preset-open-disc", "Open a disc or a map\u{2026}", "Reads the game's own settings from it");
-                    if button(ui, open.icon(Icon::Disc)) {
-                        crate::ui::states::press_fix(Fix::OpenSource);
+                    says(ui, Level::Info, BUILT_IN);
+                    #[cfg(feature = "native")]
+                    {
+                        let open = Button::new("preset-open-disc", "Open a disc or a map\u{2026}", "Reads the game's own settings from it");
+                        if button(ui, open.icon(Icon::Disc)) {
+                            crate::ui::states::press_fix(Fix::OpenSource);
+                        }
                     }
                 }
                 Some(note) => says(ui, Level::Info, note),
@@ -294,13 +312,31 @@ fn start_list(cx: &mut Cx<'_, '_>) {
         menu::rule(ui);
     }
     let file = MenuRow::new("preset-start-import", "A game variant file\u{2026}").icon(Icon::FolderOpen);
-    if file.does("Adds a preset with the values of a .h2variant file").off((!cx.studio.dialogs).then_some(NO_FILES)).show(ui)
-        && let Some(path) = FileDialog::new().add_filter("Game variant", &[variants::portable::EXTENSION]).pick_file()
-    {
+    if !file.does("Adds a preset with the values of a .h2variant file").off((!cx.studio.dialogs).then_some(NO_FILES)).show(ui) {
+        return;
+    }
+    #[cfg(feature = "native")]
+    if let Some(path) = FileDialog::new().add_filter("Game variant", &[variants::portable::EXTENSION]).pick_file() {
         edit(cx, PresetEdit::Import(path));
+    }
+    // It comes back through `App::variant_came`.
+    #[cfg(not(feature = "native"))]
+    cx.app.start.ask(Ask::Text(VARIANT));
+}
+
+/// What the picker shows.
+#[cfg(not(feature = "native"))]
+const VARIANT: &str = ".h2variant";
+
+#[cfg(not(feature = "native"))]
+fn export_to_file(cx: &mut Cx<'_, '_>) {
+    match cx.app.preset_bundle() {
+        Ok((name, text)) => super::files::give(cx.app, "", ("Game variant", variants::portable::EXTENSION), name, text),
+        Err(why) => cx.app.error(why),
     }
 }
 
+#[cfg(feature = "native")]
 fn export_to_file(cx: &mut Cx<'_, '_>) {
     let Some(name) = cx.app.game_setup.presets.selected.clone() else { return };
     let ending = variants::portable::EXTENSION;

@@ -1,49 +1,7 @@
 //! Palette edits validate, enter undo history and reach the own game as one batch.
 use super::*;
-use forge_doc::{Captured, FieldWrite, Group, Prefab};
-
-pub(super) fn add(
-    block: BlockKind,
-    tag: ForgeTag,
-    at: [f32; 3],
-    rotation: Option<[f32; 3]>,
-) -> Result<Edit, String> {
-    let spawner = block == BlockKind::NetgameEquipment;
-    let mut fields = vec![
-        FieldWrite {
-            field: (if spawner { "item" } else { "palette index" }).into(),
-            value: FieldValue::Tag(Some(tag)),
-        },
-        FieldWrite {
-            field: "position".into(),
-            value: position(at)?,
-        },
-    ];
-    if let Some(rotation) = rotation {
-        fields.push(FieldWrite {
-            field: (if spawner { "orientation" } else { "rotation" }).into(),
-            value: position(rotation)?,
-        });
-    }
-    if spawner {
-        let slots =
-            forge_doc::games::encode(forge_doc::games::GameSet::ALL).map_err(|e| e.to_string())?;
-        fields.extend(
-            forge::props::GAME_SLOTS
-                .into_iter()
-                .zip(slots)
-                .map(|(field, n)| FieldWrite {
-                    field: field.into(),
-                    value: FieldValue::Int(n.into()),
-                }),
-        );
-    }
-    Ok(Edit::Placement(Placement::Add {
-        block,
-        like: None,
-        fields,
-    }))
-}
+use forge_doc::{Captured, Group, Prefab};
+use super::placed::add;
 
 struct Batch {
     last: u32,

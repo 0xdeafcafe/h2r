@@ -9,6 +9,7 @@ use map::{Map, TagId};
 
 use super::App;
 use super::environment::level_docs;
+use super::game_setup::Saved;
 use crate::app::frame::LibraryScope;
 use crate::app::graph::Index;
 use crate::app::edit_target::{DraftNotes, EditState};
@@ -48,14 +49,24 @@ impl App {
 
     /// Save what is edited of the open map into the package saves go to: its
     /// tags, pictures and clips, and what is placed on its level, changed of the
-    /// meshes and made of its cinematics once that is open.
+    /// meshes, made of its cinematics and set up for Firefight and Siege once
+    /// that is open.
     pub(crate) fn save_open_map(&mut self) -> Result<(), String> {
         if !self.session.is_open() {
             return self.save_map_tags();
         }
         self.settle_pieces()?;
-        let id = self.save_package(None)?;
-        self.save_to_edit_target(&id);
+        let setups = self.modes_unsaved();
+        // With a setup alone there is nothing else to save, or to say so of.
+        if setups.is_empty() || self.map_edited() || self.tags_unsaved() || self.cinematics_edited() || self.level_changed() {
+            let id = self.save_package(None)?;
+            self.save_to_edit_target(&id);
+        }
+        for mode in setups {
+            if let Err(why) = self.save_setup(Saved::of(mode)) {
+                self.error(why);
+            }
+        }
         Ok(())
     }
 
@@ -112,6 +123,7 @@ impl App {
             clips: !self.clips_unsaved().is_empty(),
             mouths: self.lines_unsaved(None),
             cinematics: self.cinematics_unsaved(),
+            setup: !self.modes_unsaved().is_empty(),
             tags: self.tags.has_edits() || self.pictures_edited(),
         }
     }
@@ -233,6 +245,7 @@ impl App {
         self.events = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();
+        self.forget_setup();
         self.building_left();
         self.sync_tags();
         self.push_tag_patches();
@@ -256,6 +269,7 @@ impl App {
         self.level_file = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();
+        self.forget_setup();
         self.sync_tags();
         self.drop_level();
     }
@@ -310,6 +324,7 @@ impl App {
         self.events = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();
+        self.forget_setup();
         self.recent.clear();
         // Edits that were not saved stay in the map's draft, which is
         // offered when it opens again.

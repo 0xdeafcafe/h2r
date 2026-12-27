@@ -74,9 +74,9 @@ pub const GATED: &[Gated] = &[
         instead: "their tags open from the Library",
     },
     Gated {
-        name: "A game type's presets and map setup",
-        why: "the presets as forms, and Firefight's and Siege's places on a map, are kept with the packages of h2studio",
-        instead: "the script holds its presets as text, and its options, its check and its scenarios are beside it",
+        name: "Skulls and Campaigns",
+        why: "their pages are not built for the browser yet",
+        instead: "none",
     },
     Gated {
         name: "Every map's tags at once",

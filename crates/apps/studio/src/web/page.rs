@@ -100,6 +100,13 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             };
             Incoming::Patched { file: string(e, "file"), got }
         }
+        "summed" => {
+            let got = match string(e, "sha256") {
+                sum if sum.is_empty() => Err(string(e, "why")),
+                sum => Ok(sum),
+            };
+            Incoming::Summed { file: string(e, "file"), got }
+        }
         "cutting" => {
             let count = |name| field(e, name).as_f64().unwrap_or(0.0) as usize;
             Incoming::Cutting { level: string(e, "level"), doing: string(e, "doing"), done: count("done"), of: count("of") }
@@ -157,6 +164,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
         Request::Patch { text, changes } => host_request("patch", &text, Some(Uint8Array::from(&changes[..]))),
+        Request::Sum => host_request("sum", "", None),
         Request::PickMaterial => host_request("pickMaterial", "", None),
         Request::PickPicture => host_request("pickPicture", "", None),
         Request::PickScript => host_request("pickScript", "", None),

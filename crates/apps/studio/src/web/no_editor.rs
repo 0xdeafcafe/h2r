@@ -135,6 +135,8 @@ impl Editor {
         }
     }
 
+    pub fn map_summed(&mut self, _file: &str, _got: Result<String, String>) {}
+
     pub fn saved_geometry(&mut self, file: &str) -> Option<Lay> {
         self.geometry.get(file).cloned()
     }
@@ -205,6 +207,12 @@ impl Editor {
     }
 
     pub fn text_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn takes_variant(_name: &str) -> bool {
+        false
+    }
+
+    pub fn variant_came(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn show_scripts(&mut self) {}
 

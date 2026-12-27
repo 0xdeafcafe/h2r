@@ -495,6 +495,20 @@ mod editor {
         })())
     }
 
+    /// The SHA-256 of the map `h2w_doc_open` named (`scenario::sum`).
+    /// Answers `{sha256}`. The map is read whole here, and given up with the
+    /// answer.
+    ///
+    /// # Safety
+    /// The pointer and length are from `h2w_alloc`, or the length is 0.
+    #[cfg(feature = "scenario")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_doc_sum(handle: u32, path_ptr: *const u8, path_len: u32) -> u32 {
+        // SAFETY: the caller's contract.
+        let path = unsafe { path_arg(path_ptr, path_len) };
+        answer(whole(handle, &path).map(|map| scenario::sum(&map)))
+    }
+
     #[unsafe(no_mangle)]
     pub extern "C" fn h2w_saved_ptr() -> *const u8 {
         SAVED.with_borrow(|s| s.as_ptr())

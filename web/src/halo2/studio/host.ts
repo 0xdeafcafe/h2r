@@ -13,7 +13,7 @@
 // and comes out as a download.
 
 import { ask, open, type Opened, type Where } from "../disc";
-import type { DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
+import type { DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
@@ -137,6 +137,19 @@ async function patch(text: string, changes: Uint8Array) {
     push({ kind: "patched", file, sha256: r.sha256, patch: new Uint8Array(r.patch) });
   } catch (e) {
     push({ kind: "patched", file, why: (e as Error).message ?? String(e) });
+  }
+}
+
+/** The SHA-256 of the open map as the disc has it, whatever is laid over it. */
+async function sum() {
+  const m = current;
+  if (!opened || !m) throw new Error("No map is open.");
+  const file = fileName(m.path);
+  try {
+    const { sha256 } = await ask<DocSummed>({ op: "doc.sum", ...opened.where(m) });
+    push({ kind: "summed", file, sha256 });
+  } catch (e) {
+    push({ kind: "summed", file, why: (e as Error).message ?? String(e) });
   }
 }
 
@@ -264,6 +277,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "patch":
       await patch(text, bytes ?? new Uint8Array());
       break;
+    case "sum":
+      await sum();
+      break;
     default:
       throw new Error(`Studio asked for ${kind}, which this page does not do.`);
   }
@@ -274,7 +290,7 @@ async function dropOwn(files: File[]) {
   for (const file of files) push({ kind: "dropped", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
 }
 
-/** Drops on the window: a disc image, .map files, sounds, pictures, clips, models or packages. */
+/** Drops on the window: a disc image, .map files, sounds, pictures, clips, models, packages or game variants. */
 function listenForDrops(target: EventTarget) {
   target.addEventListener("dragover", (e) => {
     e.preventDefault();

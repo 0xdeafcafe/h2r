@@ -285,7 +285,7 @@ pub use game::{
 pub use ground::{GroundFile, GroundLabel, GroundMode, LabelName, Side};
 pub use hash::tag_hash;
 pub use hud::huds;
-pub use map_variants::{MapVariant, map_variants, read as read_map_variant, stem_of_source as map_variant_stem};
+pub use map_variants::{MapVariant, VARIANT_EXT as MAP_VARIANT_EXT, map_variants, read as read_map_variant, stem_of_source as map_variant_stem};
 pub use modes::{hopper_fragments, script_registry};
 pub use primitives::primitives;
 pub use layer::Layered;

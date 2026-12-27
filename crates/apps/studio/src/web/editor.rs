@@ -137,7 +137,7 @@ impl Editor {
     /// Whether the open map has something a package may lack: an edit since
     /// the last save, or a change that only a patched copy has.
     pub fn can_save(&self) -> bool {
-        self.level_edited() || self.tags_edited() || self.app.cinematics_edited() || self.app.level_changed()
+        self.level_edited() || self.tags_edited() || self.app.cinematics_edited() || !self.app.modes_unsaved().is_empty() || self.app.level_changed()
     }
 
     /// Save what is edited of the open map into the package saves go to.
@@ -189,6 +189,11 @@ impl Editor {
     /// is none.
     pub fn geometry_patched(&mut self, file: &str, got: Result<(String, Vec<u8>), String>) {
         self.app.geometry_patched(file, got);
+    }
+
+    /// The worker's answer to `Ask::Sum` for the map `file`.
+    pub fn map_summed(&mut self, file: &str, got: Result<String, String>) {
+        self.app.map_summed(file, got);
     }
 
     /// The geometry that was saved of the map `file`. One that does not read
@@ -298,6 +303,16 @@ impl Editor {
     /// Such a file was picked or dropped.
     pub fn text_came(&mut self, name: &str, bytes: &[u8]) {
         self.app.text_came(name, bytes);
+    }
+
+    /// Whether the file `name` is a game variant.
+    pub fn takes_variant(name: &str) -> bool {
+        crate::app::App::takes_variant(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn variant_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.variant_came(name, bytes);
     }
 
     /// The level's scripts, in front.

@@ -17,7 +17,7 @@
 //! `map-variants/<map>/siege.h2mapvariant` of the edit target, a labels-only
 //! document siege.rules reads as it reads a built-in layout.
 use forge_doc::BlockKind;
-use forge_doc::siege_layout::{Barrier, Plan};
+use forge_doc::siege_layout::{Barrier, Plan, SiegeFlag, SiegeMap};
 use scenario_edit::Session;
 use serde_json::{Value, json};
 
@@ -498,6 +498,28 @@ impl SiegeTool {
     }
 }
 
+/// The rows the recipe reads, from the open map's scenario as edited.
+pub(crate) fn map_of(s: &scenario_edit::Scenario) -> Result<SiegeMap, String> {
+    let flags = BlockKind::NetgameFlags;
+    let starts = BlockKind::StartingLocations;
+    let get = |kind: BlockKind, i: usize, field: &str| s.get(kind, i, field).map_err(|e| format!("{} {i}: {e}", kind.name()));
+    let mut map = SiegeMap::default();
+    for i in 0..s.block(flags).len() {
+        map.flags.push(SiegeFlag {
+            position: get(flags, i, "position")?.as_vec3().unwrap_or_default(),
+            kind: get(flags, i, "type")?.as_int().unwrap_or(-1) as u16,
+            team: get(flags, i, "team")?.as_int().unwrap_or(-1) as u16,
+        });
+    }
+    for i in 0..s.block(starts).len() {
+        map.starts.push(get(starts, i, "position")?.as_vec3().unwrap_or_default());
+    }
+    for kind in forge_doc::SOLID_BLOCKS {
+        map.counts.insert(kind, s.block(kind).len() as u32);
+    }
+    Ok(map)
+}
+
 /// Where an entry the layout names stands, for the overlay.
 pub fn position(session: &Session, block: BlockKind, index: u32) -> Option<[f32; 3]> {
     let s = session.scenario()?;
@@ -511,7 +533,8 @@ impl App {
         let map = self.session.map_name().map(str::to_owned);
         if self.game_setup.siege.map != map {
             self.game_setup.siege = SiegeTool { map: map.clone(), ..SiegeTool::default() };
-            if let (Some(map), Some(target)) = (map, self.edit_target()) {
+            if let Some(map) = map {
+                let target = self.patch_package(None);
                 let rel = variant_doc::source_of(&map, "siege");
                 if let Ok(Some(doc)) = variant_doc::open(self, &target, &rel) {
                     let parts = variant_doc::read(&doc);
@@ -529,7 +552,7 @@ impl App {
     /// Plan from map: the layout recipe over the open map as edited.
     pub fn siege_plan(&mut self, recipe: &forge_doc::siege_layout::Recipe) -> Result<(), String> {
         let scenario = self.session.scenario().ok_or("no map is open")?;
-        let map = crate::api::siege_map_of(scenario)?;
+        let map = map_of(scenario)?;
         let plan = forge_doc::siege_layout::plan(&map, recipe)?;
         self.siege_tool().apply(SiegeEdit::Layout(Box::new(Layout::of_plan(&plan))))
     }

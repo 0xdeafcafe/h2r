@@ -27,6 +27,9 @@ pub const ENGINES: [(i32, &str); 7] = [
     (9, "Assault"),
 ];
 
+/// The fields of an item spawner's four game-type slots.
+pub const GAME_SLOTS: [&str; slots::SLOT_COUNT] = ["game type 1", "game type 2", "game type 3", "game type 4"];
+
 /// A set of engines, by index.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GameSet(u16);

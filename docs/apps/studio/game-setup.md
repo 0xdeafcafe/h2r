@@ -470,6 +470,22 @@ the ground build read a Studio variant the same way as one made in Forge.
 - The Siege tool's edits name the map's own entries. An index the map
   lacks is refused.
 
+## In a browser
+
+The browser's Studio has the Presets lens and both map setups over the same
+code. Skulls and Campaigns are `h2studio`'s.
+
+| Part | In a browser |
+|---|---|
+| Save, in the pane or File > **Save into the package** | the open map's variant, in the package saves go to or in Unsorted, which the page keeps (`App::save_setup` in `crates/apps/studio/src/app/browser/map_setup.rs`) |
+| The map it is for | its SHA-256, which the first Save on a map reads the whole map for, once ([web-editor.md](../studio-web/web-editor.md)) |
+| A preset's Import and Export | the page's picker or a dropped `.h2variant`, and a download |
+| **Play it**, **Test my waves** | off, with the reason: they start the game |
+| **Walk phases** | the same: the walk is Studio's own |
+| A map setup with no level open | **Open a level** goes to Home |
+| **Open Forge** | not there |
+| Leaving with a setup not saved | the page asks, as it does for the level |
+
 ## Not verified
 
 - A preset's exported `.h2variant` has been checked by `game_type.preset.*` tests and the library's own, not played through Custom Games or a playlist from a Studio-made file.

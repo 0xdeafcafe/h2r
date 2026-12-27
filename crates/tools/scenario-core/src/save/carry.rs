@@ -61,6 +61,11 @@ pub fn edited(base: &[u8], bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
+/// What a package knows the map `base` by.
+pub fn sum(base: &[u8]) -> Sha256 {
+    Sha256::of(base)
+}
+
 /// The patch that turns the map `base` into `edited`, as a package keeps it
 /// (`content::patch`, with `what` in its description), and the SHA-256 of
 /// `base`.

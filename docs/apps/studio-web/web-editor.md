@@ -170,6 +170,7 @@ Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the 
 | the mouth of a line, and its words | `sources/mouths/*.mouth.yaml` with a `raw` patch of the sound, and `lips/*.yaml` (`App::save_lines`; [lips.md](../studio/lips.md)). A patched copy keeps the mouth the sound came with, and says so. A take replaced by a file goes in at once, by **Replace…** on the sound's **Wave** (`App::sound_replace`) |
 | what is painted on a bitmap | the picture with its layers, and the patch that puts it there (`App::save_pictures`). A picture that a package adds is a document of its own: Ctrl or Cmd S on its page saves it there |
 | its cinematics | `cinematics/<map>/<script>.cine.yaml` each (`App::save_cinematics`). **Save** in the list of what is not saved puts them there alone |
+| its setup for Firefight or Siege | a variant of the map (`App::save_setup`), as below. **Save** in its pane, or in the list of what is not saved, puts it there alone |
 | the level's geometry, and a mesh of a model (Shape, Bumps, Wrap) | one patch of the map, which the disc's worker makes (`App::save_bsp` in `crates/apps/studio/src/app/browser/geometry.rs`), with Edit > **Allow unverified geometry writes** on. Geometry's **Save the geometry** saves it alone. The shape of a model made of a file goes in that file again (`App::own_shapes`) |
 | what no package holds (`App::edits_beyond_lines`) | nothing: it is named as not saved, and File > **Save patched copy** downloads the whole map with it |
 
@@ -197,6 +198,8 @@ Save patched copy sends the changes to the disc worker, which has the map's byte
 A material of the visitor's own is a file, not a part of the map. File > New material and Open material (`.h2shader`) put one in a tab, Ctrl or Cmd S with it in front downloads it under its own name (`App::save_material` in `crates/apps/studio/src/app/browser/materials.rs`), and it stays open while maps come and go. Closing one with unsaved changes warns; closing it again drops them.
 
 The game type script (Tools > Game type script, or File > Open game type script for a `.rules` file) stays open while maps come and go too. Its Save writes `rules/<name>.rules` in Unsorted, which the page keeps, and its **Open** lists the scripts there (`crates/apps/studio/src/app/browser/game_type.rs`). **Export** downloads it.
+
+What Firefight or Siege has on a map is a map variant, which names its map by the SHA-256 of the whole file. The page holds a part of the map, so the first Save on a map asks the worker for the sum (`doc.sum`, `scenario-core`'s `carry::sum`), which reads the map through once, and the save goes on when it is here (`crates/apps/studio/src/app/browser/map_setup.rs`). The page keeps the sum while that map is open.
 
 A sound is like a material. File > New sound, Open a sound (WAV or FLAC) and a drop on the window make one, and Import and a drop with one in front put a file on its tracks. Ctrl or Cmd S downloads the finished sound as a WAV (`App::mix_save` in `crates/apps/studio/src/app/browser/mix_files.rs`), and a looping one as three: its start, its loop and its end. Its tracks are not in it: they last as long as its tab, and closing one that was changed warns first, saved or not. A file of more than a sixteenth of the module's memory (32 MiB of 512 MiB) is refused (`file_too_big`).
 
@@ -307,7 +310,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | HUD editor | its panel is native; `hud-edit` itself builds for wasm32 | the HUD's tags |
 | Playlists, UI Screens and Modeling tools | their panels are native, and some keep their work in files | their tags |
-| A game type's presets and map setup | the forms are older panels over the native `App`, and a map's places are saved in a map variant ([game-types.md](../studio/design/game-types.md#in-a-browser)) | the presets as text in the script |
+| Skulls and Campaigns | their pages are native ([game-setup.md](../studio/game-setup.md)) | none |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
 | A package built, shared or played, and projects | a build reads the whole disc, Live is reached from `h2studio`, and a project is a folder | the package's page and Tools > Changes, whose Export `h2studio` opens ([Packages](#packages)) |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |

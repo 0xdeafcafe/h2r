@@ -1,7 +1,7 @@
 # Game types
 
-Status: Built. In a browser it has the script and its panes, without the
-presets, the map setup and the game ([In a browser](#in-a-browser)).
+Status: Built. In a browser it has all three lenses, without the game
+([In a browser](#in-a-browser)).
 Code: `crates/apps/studio/src/ui/screens/game_type/mod.rs` (`GameType`), `crates/apps/studio/src/ui/kit/code.rs` (the drawn text), `crates/apps/studio/src/app/rules_edit.rs` (`RulesEditor`), `crates/apps/studio/src/app/rules_edit/form.rs`, `crates/apps/studio/src/app/rules_edit/cases.rs`, `crates/apps/studio/src/app/rules_edit/said.rs`, `crates/apps/studio/src/api/game_type_script.rs` (its calls).
 Switch: none.
 
@@ -213,7 +213,8 @@ go through `hostfs`.
 | Open | a `.rules` file of the visitor's own, or one of the scripts the page keeps |
 | Export | downloads |
 | Open in, Reload, In the game | off: a page starts no program, and no game is on the line |
-| Presets, Map setup | they say they are not there. The presets are text in the script |
+| Presets | the same forms. **Import** takes a `.h2variant` from the page's picker or a drop, **Export** downloads one, and **Play it** is off. A preset of a script based on the game's own menus shows the names Studio knows without the disc's main menu, and the pane says so (`preset_sources` in `crates/apps/studio/src/app/game_setup/presets.rs`) |
+| Map setup | the same editors of Firefight and Siege, in this lens and beside the level. Save writes the open map's variant in the package saves go to ([game-setup.md](../game-setup.md#in-a-browser)). **Test my waves** is off; **Walk phases** runs in the page |
 
 ## Not here
 
