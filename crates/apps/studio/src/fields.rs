@@ -430,6 +430,7 @@ pub struct PanelState {
     /// What each list has picked, searched and scrolled to, by the address
     /// of its `(count, address)`.
     picked: HashMap<(TagId, u32), list::Picked>,
+    table_sweep: Option<((TagId, u32), table::Sweep)>,
     /// The elements whose unnamed fields are open, by the first one's
     /// address, and the data fields open as hex.
     unnamed_open: HashSet<(TagId, u32)>,
@@ -514,6 +515,7 @@ impl PanelState {
         self.math.clear();
         self.problem = None;
         self.cursor.editing = false;
+        self.table_sweep = None;
         self.help_line.clear();
         PanelView {
             cursor: std::mem::take(&mut self.cursor),

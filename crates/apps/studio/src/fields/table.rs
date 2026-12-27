@@ -23,6 +23,7 @@
 //! ([`super::form::Shown::table`]); [`page`] is the table as data, what
 //! `tag.table` answers.
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 use dear_imgui_rs::{Key, ListClipper, TableColumnFlags, TableColumnWidth, TableFlags};
 use map::TagId;
@@ -41,6 +42,7 @@ use crate::ui::interact::{self as pick, Pick};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch;
@@ -53,6 +55,8 @@ pub const COLUMNS: usize = 4;
 const ROWS_MIN: u32 = 3;
 /// Width of a changed element's bar, in points.
 const MARK: f32 = 2.0;
+
+pub(super) type Sweep = Drag<(u32, BTreeSet<u32>)>;
 
 /// What an open list shows, by its count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -497,7 +501,9 @@ impl Cx<'_, '_> {
             view.rows
         };
         let height = (shown_rows.min(order.len().max(1) as u32) + 1) as f32 * row_h + 4.0;
-        let picked = pick::picked_elements(tag, &r.path);
+        let mut picked: BTreeSet<_> = pick::picked_elements(tag, &r.path).into_iter().collect();
+        let key = (tag, r.address);
+        let mut sweep = self.st.table_sweep.take_if(|(at, _)| *at == key).map(|(_, sweep)| sweep);
         let flags = theme::table_flags()
             .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X | TableFlags::SCROLL_Y);
         // A name-only list uses its editable name as the title column.
@@ -515,6 +521,7 @@ impl Cx<'_, '_> {
         let mut enter = keyboard && matches!(self.st.cursor.key, Some("edit" | "tab_edit"));
         let vertical = keyboard && self.st.cursor.editing && matches!(self.st.cursor.key, Some("up" | "down"));
         let mut from_cell = None;
+        let mut swept = false;
         // On the raw stack: a scrolling table is its own window scope the
         // moment it begins, where a token may not be dropped, and Dear
         // ImGui reads the padding again at every row. Held to the table's end.
@@ -566,17 +573,52 @@ impl Cx<'_, '_> {
             if let Some(i) = scroll_to.and_then(|i| order.iter().position(|&o| o == i)) {
                 ui.set_scroll_y(i as f32 * row_h);
             }
+            let [a, b] = selection::window(ui);
+            let bounds = [[a[0], a[1] + row_h], b];
+            let mut paint: Option<Bounds> = None;
+            let mut first = true;
             for k in ListClipper::new(order.len()).items_height(row_h).begin(ui).iter() {
                 let i = order[k];
                 let at = list.address + i * child.size;
                 ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::empty(), row_h);
                 ui.table_next_column();
                 let [x, y] = ui.cursor_screen_pos();
+                let top = y - k as f32 * row_h - cell[1];
+                if std::mem::take(&mut first) && let Some(mut drag) = sweep.take() {
+                    match drag.follow(ui) {
+                        Follow::Waiting => sweep = Some(drag),
+                        Follow::Click => {}
+                        Follow::Cancelled => {
+                            swept = true;
+                            to = Some(drag.before.0);
+                            picked = drag.before.1;
+                        }
+                        Follow::Box { point, done } => {
+                            swept = true;
+                            if !done {
+                                selection::scroll(ui, point, bounds);
+                            }
+                            let end = selection::clamp(point, bounds);
+                            let y = end[1] - top;
+                            let hits = selection::rows(drag.from[1], y, row_h, order.len());
+                            let before = &drag.before.1;
+                            let seed = before.is_empty().then_some(drag.before.0);
+                            let base = seed.map_or_else(|| before.clone(), |i| BTreeSet::from([i]));
+                            picked = drag.mode.apply(&base, order[hits].iter().copied());
+                            to = selection::rows(y, y, row_h, order.len()).next().map(|n| order[n])
+                                .filter(|i| picked.contains(i)).or_else(|| picked.first().copied());
+                            if !done {
+                                paint = Some(selection::bounds([a[0] + drag.from[0], top + drag.from[1]], end));
+                                sweep = Some(drag);
+                            }
+                        }
+                    }
+                }
                 if element_changed(doc, tag, at, child) {
                     let top = y - cell[1];
                     touch::fill(&theme::paint(), [x - 4.0, top], [x - 4.0 + MARK, top + row_h], theme::ACCENT);
                 }
-                let on = i == shown || picked.contains(&i);
+                let on = if swept { picked.contains(&i) } else { i == shown || picked.contains(&i) };
                 let path = format!("{}[{i}]", r.path);
                 let grip = format!("grip{i}");
                 Tool::new(&grip, Icon::Move, "Drag", "Moves this entry to where it is let go").side(grip_w).show(ui);
@@ -589,6 +631,18 @@ impl Cx<'_, '_> {
                 // Level with the row's wells: a selectable alone would sit under them.
                 theme::level_with_cell(ui);
                 let mut selected = controls::list_row(ui, &format!("{i}##row{i}"), on);
+                let begin_sweep = || {
+                    if selection::pressed(ui, [ui.item_rect_min(), ui.item_rect_max()]) {
+                        let point = ui.io().mouse_pos();
+                        Some(Drag::new(ui, [point[0] - a[0], point[1] - top], (shown, picked.clone())))
+                    } else {
+                        None
+                    }
+                };
+                sweep = begin_sweep().or(sweep);
+                if ui.is_item_hovered() {
+                    tips::says(ui, "Drag a box to pick entries");
+                }
                 if let Some(action) = pick::drop_target(ui, target, |p, t| doc_drop_check(doc, p, t)) {
                     moved = Some((action, i));
                 }
@@ -598,6 +652,7 @@ impl Cx<'_, '_> {
                     // Level with the row's wells: a selectable alone would sit under them.
                     theme::level_with_cell(ui);
                     selected |= controls::list_row(ui, &format!("{title}##title{i}"), on);
+                    sweep = begin_sweep().or(sweep);
                     if ui.is_item_hovered() {
                         tips::says(ui, &title);
                     }
@@ -638,7 +693,7 @@ impl Cx<'_, '_> {
                         selected |= controls::list_row(ui, &format!("{text}##read{i}-{}", f.offset), on);
                     }
                 }
-                if selected {
+                if selected && !swept {
                     let io = ui.io();
                     let how = if io.key_shift() {
                         Some(Pick::Range)
@@ -671,9 +726,12 @@ impl Cx<'_, '_> {
                     view.compare = self.st.settings.form.table(tag, &r.path).compare;
                 }
             }
+            if let Some(paint) = paint {
+                selection::paint(bounds, paint);
+            }
             // Enter edits a cell. Up and Down keep its column across
             // the filtered order, including a move past a clipped edge.
-            if keyboard && self.st.cursor.editing && (!ui.is_any_item_active() || from_cell.is_some()) {
+            if !swept && keyboard && self.st.cursor.editing && (!ui.is_any_item_active() || from_cell.is_some()) {
                 let io = ui.io();
                 let cmd = io.key_super() || io.key_ctrl();
                 let at = order.iter().position(|&o| o == shown);
@@ -702,6 +760,9 @@ impl Cx<'_, '_> {
                     ui.set_scroll_y(ui.scroll_y().clamp(lo.min(hi), hi));
                 }
             }
+        }
+        if let Some(sweep) = sweep {
+            self.st.table_sweep = Some((key, sweep));
         }
         // The lower edge drags the table taller or shorter.
         if !view.whole {
@@ -735,6 +796,13 @@ impl Cx<'_, '_> {
                     to = Some(i);
                 }
             }
+            pick::pick_field(tag, &r.path, true);
+        }
+        if swept {
+            self.st.cursor.choose(super::Place::Element(r.address));
+            self.st.cursor.editing = true;
+            pick::clear_rows();
+            pick::set_elements(tag, &r.path, picked.into_iter().collect());
             pick::pick_field(tag, &r.path, true);
         }
         drop(_cell_pad);

@@ -39,7 +39,7 @@ impl Studio {
             // Tab goes from the page's head into the tool.
             super::kit::touch::scroll(ui, &format!("##tool-page-{}", page.key()), [0.0, 0.0], || match page {
                 LinkPage::Kit => super::kit::page::draw(ui, &self.fonts),
-                LinkPage::GenerateLightmaps => light_dialog::page(ui, app),
+                LinkPage::GenerateLightmaps => light_dialog::page(ui, app, &mut self.light_map_sweep),
                 _ => {}
             });
         });

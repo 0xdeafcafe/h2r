@@ -197,6 +197,7 @@ pub struct Studio {
     previous_scope: Option<Scope>,
     popup_was_open: bool,
     restart_scroll: restart_scroll::Scrolls,
+    light_map_sweep: light_dialog::MapSweep,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
     /// The Library's list of pieces (`screens::world::pieces`).
@@ -416,6 +417,7 @@ impl Studio {
             previous_scope: None,
             popup_was_open: false,
             restart_scroll: Default::default(),
+            light_map_sweep: None,
             more_asked: toolbar::Asked::default(),
             pieces: Default::default(),
             native_menu: false,
@@ -1700,7 +1702,8 @@ impl Studio {
             _ => false,
         });
         let mut place = None;
-        let out = tree::draw(ui, state, &lines, reveal_at, |line, _hit| {
+        let selection = session.selection();
+        let out = tree::draw(ui, state, &lines, reveal_at, Some(&selection), |line, _hit| {
             match (&line.hit, line.eye) {
                 (Hit::Group, Some((Eye::Block(kind), _))) => {
                     if let Some(_p) = controls::context_menu(ui, &format!("outline-block-{kind:?}")) {
@@ -1747,6 +1750,10 @@ impl Studio {
             _ => (l.key == "block-ground").then_some(ListRow::Kind(BlockKind::NetgameFlags)),
         });
         self.viewport.list(slot, listed, ui.frame_count());
+        if let Some(picked) = out.swept.filter(|picked| *picked != selection) {
+            self.placement_shown[slot] = picked.first().copied();
+            actions.push(Action::SelectMany(picked));
+        }
         let mut brush_pick = None;
         let mut label_place = None;
         let by_key = out.clicked.is_none();
@@ -2362,7 +2369,7 @@ fn halo1_outliner(
         }
     }
     let lines = b.lines;
-    let out = tree::draw(ui, state, &lines, None, |_, _| {});
+    let out = tree::draw(ui, state, &lines, None, None, |_, _| {});
     if let Some(at) = out.clicked.or(out.moved)
         && let Hit::Placement(block, index) = lines[at].hit
     {
