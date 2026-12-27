@@ -652,8 +652,8 @@ impl Cx<'_, '_> {
                 }
                 menu::rule(ui);
             }
-            Kind::Flags { bytes, bits } => {
-                self.flags_menu(r, *bytes, bits);
+            Kind::Flags { bytes, .. } => {
+                self.flags_menu(r, *bytes);
                 menu::rule(ui);
             }
             Kind::StringId if self.form => {

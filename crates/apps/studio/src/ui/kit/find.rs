@@ -126,7 +126,7 @@ pub(crate) fn fits(words: &str, typed: &str) -> Option<usize> {
 }
 
 /// Where in `words` what was typed is, in order and apart.
-fn matched(words: &str, typed: &str) -> Vec<Range<usize>> {
+pub(super) fn matched(words: &str, typed: &str) -> Vec<Range<usize>> {
     // ASCII case alone keeps the places true in the words as they are.
     let lower = words.to_ascii_lowercase();
     let mut all: Vec<Range<usize>> = typed
@@ -744,7 +744,7 @@ impl CommandPane {
         // The name keeps two thirds of the row from a long note.
         let note_w = ui.calc_text_size(&f.note)[0].min((right - x) * 0.34);
         let room = right - x - note_w - 2.0 * space::WORD;
-        x += marked(ui, &dl, [x, y], room, ink, &f.words, &matched(&f.words, typed)) + space::WORD;
+        x += marked(ui, &dl, [x, y], size::row(), room, ink, &f.words, &matched(&f.words, typed)) + space::WORD;
         text(ui, &dl, x, y, size::row(), right - x - space::WORD, dim, &f.note);
         on.ring(ui, &dl, lit);
         let double = theme::posed().is_none() && lit && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
@@ -840,19 +840,20 @@ fn stop<T>(ui: &Ui, picked: bool, row: impl FnOnce() -> T) -> T {
 
 /// `words` on one line with `parts` of them in semibold, underlined.
 /// Answers the width.
-fn marked(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], room: f32, ink: [f32; 4], words: &str, parts: &[Range<usize>]) -> f32 {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn marked(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], height: f32, room: f32, ink: [f32; 4], words: &str, parts: &[Range<usize>]) -> f32 {
     let mut at = 0.0;
     let mut from = 0;
     for part in parts {
-        at += text(ui, dl, x + at, y, size::row(), room - at, ink, &words[from..part.start]);
+        at += text(ui, dl, x + at, y, height, room - at, ink, &words[from..part.start]);
         let _bold = theme::push_bold(ui);
-        let w = text(ui, dl, x + at, y, size::row(), room - at, ink, &words[part.clone()]);
-        let foot = theme::text_top(ui, y, size::row()) + ui.text_line_height();
+        let w = text(ui, dl, x + at, y, height, room - at, ink, &words[part.clone()]);
+        let foot = theme::text_top(ui, y, height) + ui.text_line_height();
         fill(dl, [x + at, foot - 1.0], [x + at + w, foot], ink);
         at += w;
         from = part.end;
     }
-    at + text(ui, dl, x + at, y, size::row(), room - at, ink, &words[from..])
+    at + text(ui, dl, x + at, y, height, room - at, ink, &words[from..])
 }
 
 #[cfg(test)]

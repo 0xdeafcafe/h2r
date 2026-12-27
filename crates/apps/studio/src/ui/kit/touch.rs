@@ -365,7 +365,7 @@ thread_local! {
 
 /// Whether the pointer is on `a`..`b`, a value of it being typed in or
 /// dragged as well, and nothing opened over it.
-fn on_row(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> bool {
+pub(super) fn on_row(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> bool {
     let flags = WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM | WindowHoveredFlags::CHILD_WINDOWS;
     ui.is_window_hovered_with_flags(flags) && ui.is_mouse_hovering_rect(a, b)
 }

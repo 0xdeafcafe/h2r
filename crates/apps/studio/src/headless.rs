@@ -415,6 +415,11 @@ impl Headless {
         self.button(dear_imgui_rs::MouseButton::Left, down);
     }
 
+    /// Queue text for the next frame, as the platform's input does.
+    pub(crate) fn type_text(&mut self, text: &str) {
+        self.ctx.io_mut().add_input_characters_utf8(text);
+    }
+
     /// Hold a key, or let it go, for the frames after: a modifier over a
     /// [`Step::Key`].
     #[cfg(test)]
@@ -488,7 +493,7 @@ impl Headless {
                 self.frames(app, 3)?;
             }
             Step::Type(text) => {
-                self.ctx.io_mut().add_input_characters_utf8(text);
+                self.type_text(text);
                 self.frames(app, 2)?;
             }
             Step::Key(k, n) => {
@@ -2259,7 +2264,7 @@ mod tests {
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // An unnamed bit, in the folded group.
-        h.step(&mut app, &click("with no name###flags-")).unwrap();
+        h.step(&mut app, &click("Show unnamed (14)###flags-")).unwrap();
         h.step(&mut app, &click("Bit 5###flags-")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 4, 2), [0x21, 0]);
         let drawn = &h.studio.tags.panel.drawn;

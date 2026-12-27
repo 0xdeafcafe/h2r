@@ -427,7 +427,7 @@ and shows while Option is held. An empty state's button takes one through
 | Button | Runs on release, if still over it | Off it cancels | Space, Return |
 | Button in red (`Tone::Danger`) | The same. Only for what Undo does not bring back | | |
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
-| Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space; arrows move |
+| Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space toggles. Arrows move through the shown flags to the fold |
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
 | Web link (`button::web_link`) | Opens the page in the browser; its tooltip is the address | | Return |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
@@ -870,8 +870,20 @@ Where both do not fit side by side, the right one stands under the left.
   Vehicle, Seats, warthog_d), stays while the form scrolls, and each step is
   a click back. A right click on a step, or the menu key or ⇧F10 on it, lists
   the ones beside it, where the screen gives it a list (`form::crumb_row`).
-- Flags are a bordered list, as Guerilla draws them, with the whole row to
-  click. Unnamed bits stay folded at the end.
+- Flags use a bordered list (`ui/kit/flags.rs`), with the whole row to
+  click and two to a line where their names fit. Up to ten named flags
+  are shown together. A longer list starts compact, with up to eight named flags
+  in definition order. Every named flag that is on or changed is included,
+  even when that takes more than eight. Turning one off keeps it in place
+  until the list is opened or closed, or the tag is left.
+- **Show all** opens the list and the count beside it includes every bit
+  that is on. **Show fewer** restores the compact view. Unnamed bits sit
+  at the end of the open list. Both states share the same top edge.
+- The open list has a search well. It marks matching words in the flags
+  and accepts bit numbers such as `bit 7`. A letter starts a search from
+  the focused list if Studio leaves the key free. Return flips the only
+  match or moves to the first of several. Escape clears the search, then
+  closes the list. The flag rows and fold stay on the same arrow path.
 - A reference is one line: its kind's icon, its path, open, pick and clear.
   Pointing at it shows the picture, name, facts and what uses it.
 - A position with a direction (a camera, a marker, a bone, a joint) has **Steer in 3D**. It
