@@ -17,6 +17,11 @@
 //! no file, is kept as a doc of its own by the name [`SHARED`]: it is
 //! edited, undone, saved and read again as a screen's is.
 //!
+//! Where the buttons of the game's own menus go while a package is on is
+//! kept the same way, by the name [`SENT`]. That file is the package's
+//! ([`Home`]) and not the checkout's: it is there only while a button goes
+//! somewhere else than the game sends it.
+//!
 //! Everything this module needs of `ui_kit::data` is in the few calls at
 //! the top ([`with_docs`], [`baked`], [`parse`], [`to_yaml`]).
 
@@ -27,6 +32,9 @@ use std::time::{Duration, SystemTime};
 use hostfs::{self as fs, PathExt};
 use timeline::host_clock::Instant;
 
+use crate::app::package_doc;
+pub use crate::app::screen_kit::ui_kit::data::game_links::SENT;
+use crate::app::screen_kit::ui_kit::data::game_links::{self, FILE};
 pub use crate::app::screen_kit::ui_kit::data::links::SHARED;
 use crate::app::screen_kit::ui_kit::data::{self, ScreenDoc};
 use crate::app::screen_kit::ui_kit::view::{Kind, Widget};
@@ -47,6 +55,9 @@ fn baked(screen: &str) -> Result<ScreenDoc, String> {
     if screen == SHARED {
         return parse(screen, &data::docs::installed().links);
     }
+    if screen == SENT {
+        return parse(screen, "");
+    }
     data::baked(screen)
         .map(|d| (*d).clone())
         .ok_or_else(|| format!("{screen}: the screen has no doc"))
@@ -57,12 +68,18 @@ fn parse(screen: &str, text: &str) -> Result<ScreenDoc, String> {
     if screen == SHARED {
         return data::links::parse_shared(text).map(|all| data::links::doc_of(&all)).map_err(|e| e.to_string());
     }
+    if screen == SENT {
+        return game_links::parse(text).map(|all| data::links::doc_named(SENT, &all)).map_err(|e| e.to_string());
+    }
     ScreenDoc::parse(screen, text, data::design()).map_err(|e| e.to_string())
 }
 
 fn to_yaml(doc: &ScreenDoc) -> String {
     if doc.screen == SHARED {
         return data::links::shared_to_yaml(&data::links::shared_of(doc));
+    }
+    if doc.screen == SENT {
+        return game_links::to_yaml(&data::links::shared_of(doc));
     }
     data::to_yaml(doc)
 }
@@ -73,9 +90,39 @@ pub const SCREENS_DIR: &str = "content/ui/screens";
 /// Where the buttons go that are on a screen with no file.
 pub const LINKS_FILE: &str = "content/ui/links.yaml";
 
-/// Screen `screen`'s file as the checkout names it.
+/// Screen `screen`'s file as the checkout names it, and the package's own
+/// for [`SENT`].
 pub fn path_of(screen: &str) -> String {
-    if screen == SHARED { LINKS_FILE.to_owned() } else { format!("{SCREENS_DIR}/{screen}.yaml") }
+    match screen {
+        SHARED => LINKS_FILE.to_owned(),
+        SENT => format!("{FILE} of the package"),
+        _ => format!("{SCREENS_DIR}/{screen}.yaml"),
+    }
+}
+
+/// The package the buttons of the game's menus are sent elsewhere by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    /// The folder `packages/` is in.
+    pub data: PathBuf,
+    pub id: String,
+}
+
+impl Home {
+    /// Its file. A package not made yet has none.
+    fn file(&self) -> Option<PathBuf> {
+        package_doc::local_dir(&self.data, &self.id).ok().map(|dir| dir.join(FILE))
+    }
+
+    /// The text of its file, when an item of the package names it.
+    fn text(&self) -> Result<Option<String>, String> {
+        package_doc::item_file(&self.data, &self.id, content::package::Kind::Links, FILE).map_err(|e| e.to_string())
+    }
+
+    fn write(&self, text: &str) -> Result<(), String> {
+        use content::package::{Kind, MapScope, Maps};
+        package_doc::put_item_file(&self.data, &self.id, Kind::Links, FILE, Maps::Scope(MapScope::All), text).map(drop).map_err(|e| e.to_string())
+    }
 }
 
 /// The package's appended images, beside the screen sources.
@@ -163,6 +210,10 @@ pub struct Ours {
     sealed: bool,
     checkout: Option<PathBuf>,
     looked: bool,
+    /// Whose file [`SENT`] is, and its path: finding it reads every package,
+    /// so it is found as the file is read and written.
+    home: Option<Home>,
+    sent: Option<PathBuf>,
     /// Screens with unsaved edits whose file changed on disk since.
     changed: BTreeSet<String>,
     polled: Option<Instant>,
@@ -213,6 +264,16 @@ fn label_row(id: &str) -> Option<&str> {
     let row = id.strip_suffix(".label")?;
     let n = row.strip_prefix("row.")?;
     n.parse::<usize>().ok().map(|_| row)
+}
+
+/// Which of the doc's `blank` texts `w` shows: what a list says in place of
+/// its rows (loading, empty, failed) is drawn as its first row and is none.
+fn stand_in(doc: &ScreenDoc, w: &Widget) -> Option<String> {
+    let Kind::Text { text: shown, .. } = &w.kind else { return None };
+    if label_row(&w.id) != Some("row.0") || doc.rows.get("row.0").is_some_and(|r| r.text == *shown) {
+        return None;
+    }
+    doc.blank.iter().find(|(_, b)| b.text == *shown).map(|(which, _)| which.clone())
 }
 
 /// The widgets of a settings dialog the `settings` component places
@@ -303,9 +364,14 @@ pub fn apply(screen: &str, doc: &mut ScreenDoc, w: &Widget, change: &Change) -> 
             if !matches!(w.kind, Kind::Text { .. }) {
                 return Err(format!("refused: {id} is art, not a text"));
             }
-            let slot = match label_row(id) {
-                Some(row) => doc.rows.get_mut(row).map(|r| Slot::Row(&mut r.text)),
-                None => match doc.widgets.get_mut(id) {
+            let stands_in = stand_in(doc, w);
+            if stands_in.is_some() && text.trim().is_empty() {
+                return Err(format!("refused: {id} says something in place of the rows"));
+            }
+            let slot = match (label_row(id), &stands_in) {
+                (_, Some(which)) => doc.blank.get_mut(which).map(|b| Slot::Row(&mut b.text)),
+                (Some(row), None) => doc.rows.get_mut(row).map(|r| Slot::Row(&mut r.text)),
+                (None, None) => match doc.widgets.get_mut(id) {
                     Some(entry) if entry.prompts.is_some() => {
                         return Err(format!(
                             "refused: {id} is made from its prompts (`prompts:` in {SCREENS_DIR}/{screen}.yaml); \
@@ -404,6 +470,8 @@ fn revert_widget(doc: &mut ScreenDoc, base: &ScreenDoc, id: &str) -> Result<(), 
     if let Some(row) = label_row(id) {
         match (doc.rows.get_mut(row), base.rows.get(row)) {
             (Some(d), Some(b)) => *d = b.clone(),
+            // What stands in for the rows, on a list with none of its own.
+            (None, None) if row == "row.0" && !base.blank.is_empty() => doc.blank = base.blank.clone(),
             _ => return Err(format!("{id} has no row entry to revert")),
         }
         return Ok(());
@@ -428,6 +496,49 @@ impl Ours {
     /// The checkout the files are read from and saved into.
     pub fn checkout_path(&self) -> Option<&Path> {
         self.checkout.as_deref()
+    }
+
+    /// The package [`SENT`] is kept in.
+    pub fn home(&self) -> Option<&Home> {
+        self.home.as_ref()
+    }
+
+    /// Takes [`SENT`] from package `home` from now on, with none of the steps
+    /// made on another's. Edits not saved are of the package they were made
+    /// for, which stays until they are. Whether it is another one now.
+    pub fn set_home(&mut self, home: Home) -> bool {
+        if self.home.as_ref() == Some(&home) || self.edited(SENT) {
+            return false;
+        }
+        self.home = Some(home);
+        self.sent = None;
+        self.docs.remove(SENT);
+        self.base.remove(SENT);
+        self.read.remove(SENT);
+        self.changed.remove(SENT);
+        self.undo.retain(|s| s.screen != SENT);
+        self.redo.retain(|s| s.screen != SENT);
+        true
+    }
+
+    /// The files a game shows in place of its own to open `screen` as it is
+    /// here: its own, and those of every screen with unsaved edits. A screen
+    /// the game was not built with has none there.
+    pub fn for_the_game(&mut self, screen: &str) -> BTreeMap<String, String> {
+        let mut names = self.dirty_screens();
+        names.push(screen.to_owned());
+        names.retain(|name| data::baked(name).is_some());
+        names.into_iter().filter_map(|name| self.look(&name).ok().map(|doc| (name, to_yaml(&doc)))).collect()
+    }
+
+    /// Whether `screen` has unsaved edits.
+    pub fn edited(&self, screen: &str) -> bool {
+        self.docs.get(screen).is_some_and(|doc| self.base.get(screen) != Some(doc))
+    }
+
+    /// Screen `screen`'s file: in the checkout, or the package's.
+    pub fn file(&self, screen: &str) -> Option<PathBuf> {
+        if screen == SENT { self.sent.clone() } else { self.checkout.as_deref().map(|c| file_of(c, screen)) }
     }
 
     /// The HUD bench and headless API can open before the first UI screen.
@@ -466,6 +577,14 @@ impl Ours {
 
     /// Screen `screen`'s doc as the checkout has it, else as baked.
     fn read(&mut self, screen: &str) -> Result<ScreenDoc, String> {
+        if screen == SENT {
+            self.sent = self.home.as_ref().and_then(Home::file);
+            let at = self.sent.as_deref().and_then(Self::mtime);
+            self.read.insert(screen.to_owned(), at);
+            let Some(home) = self.home.as_ref().filter(|_| self.sent.is_some()) else { return baked(screen) };
+            let text = home.text()?.unwrap_or_default();
+            return parse(screen, &text).map_err(|e| format!("{}: {e}", home.id));
+        }
         if let Some(c) = self.checkout() {
             let path = file_of(&c, screen);
             if path.fs_is_file() {
@@ -727,9 +846,14 @@ impl Ours {
         self.save_these(dirty)
     }
 
-    fn save_these(&mut self, dirty: Vec<String>) -> Result<Vec<PathBuf>, String> {
+    fn save_these(&mut self, mut dirty: Vec<String>) -> Result<Vec<PathBuf>, String> {
+        let mut written = Vec::new();
+        if let Some(n) = dirty.iter().position(|s| s == SENT) {
+            dirty.remove(n);
+            written.extend(self.save_sent()?);
+        }
         if dirty.is_empty() {
-            return Ok(Vec::new());
+            return Ok(written);
         }
         let Some(checkout) = self.checkout() else {
             return Err(format!(
@@ -741,7 +865,6 @@ impl Ours {
         #[cfg(feature = "native")]
         in_manifest(&checkout, &dirty)?;
 
-        let mut written = Vec::new();
         for screen in dirty {
             let doc = self.docs[&screen].clone();
             let path = file_of(&checkout, &screen);
@@ -753,6 +876,20 @@ impl Ours {
             written.push(path);
         }
         Ok(written)
+    }
+
+    /// Writes [`SENT`] into its package, or takes the file out of it when no
+    /// button goes elsewhere any more.
+    fn save_sent(&mut self) -> Result<Option<PathBuf>, String> {
+        let home = self.home.clone().ok_or("refused: no package is there to keep where the game's buttons go; the edits stay in memory")?;
+        let doc = self.docs[SENT].clone();
+        home.write(&to_yaml(&doc))?;
+        let path = home.file();
+        self.sent.clone_from(&path);
+        self.read.insert(SENT.to_owned(), path.as_deref().and_then(Self::mtime));
+        self.base.insert(SENT.to_owned(), doc);
+        self.changed.remove(SENT);
+        Ok(path)
     }
 
     /// Reads every screen read so far again from the checkout: a screen
@@ -786,12 +923,12 @@ impl Ours {
             return None;
         }
         self.polled = Some(Instant::now());
-        let checkout = self.checkout()?;
+        self.checkout()?;
         let stale: Vec<String> = self
             .docs
             .keys()
             .filter(|s| {
-                let now = Self::mtime(&file_of(&checkout, s));
+                let now = self.file(s).and_then(|path| Self::mtime(&path));
                 self.read.get(*s).is_some_and(|was| *was != now)
             })
             .cloned()
@@ -819,14 +956,13 @@ impl Ours {
     /// The edits as `ui.edits` reports them: each edited screen's file and
     /// its doc as YAML.
     pub fn edits_json(&self) -> serde_json::Value {
-        let checkout = self.checkout.as_deref();
         serde_json::Value::Array(
             self.dirty_screens()
                 .into_iter()
                 .map(|s| {
                     serde_json::json!({
                         "screen": s,
-                        "file": checkout.map(|c| file_of(c, &s).display().to_string()),
+                        "file": self.file(&s).map(|path| path.display().to_string()),
                         "yaml": to_yaml(&self.docs[&s]),
                     })
                 })

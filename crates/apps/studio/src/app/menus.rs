@@ -217,6 +217,8 @@ pub enum MenusAction {
     Design(Front),
     /// Go through these screens, one press after another.
     Walk(Vec<WalkStep>),
+    /// Open a screen in the game that runs, by its id in the map.
+    InGame(String),
     /// Go through the menus with the pad from the one picked, or stop.
     Play(bool),
     /// A press of the pad on the way.
@@ -407,6 +409,7 @@ impl App {
                 self.walk_go(front);
                 Ok(())
             }
+            MenusAction::InGame(screen) => self.flow_open(&screen),
             MenusAction::Size(size) => {
                 self.menus.size = size;
                 self.menus_now();

@@ -240,7 +240,7 @@ mod tests {
     fn a_screen_of_ours_comes_apart() {
         let mut app = App::new();
         app.ui_screens.edit.ours.set_checkout(None);
-        let front = Front::Ours("account".into());
+        let front = Front::Ours("kit.choices".into());
         app.run_menus(MenusAction::Pick(front.clone()));
         let (pieces, stack, apart) = (app.pieces(&front).unwrap(), app.menus_stack(&front).unwrap(), app.menus_apart(&front).unwrap());
         assert!(stack.sheets > 1);

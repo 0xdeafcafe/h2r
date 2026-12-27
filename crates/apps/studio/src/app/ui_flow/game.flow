@@ -126,11 +126,11 @@ link | * | event | | Back at the menu, on Xbox Live | | game:186 | code | 0x1484
 # Main menu
 link | game:6 | A | 0 | Campaign | 0x0800010b | game:218 | code | 0x2308b8 |
 link | game:6 | A | 1 | Xbox Live | 0x09000283 | game:30 | code | 0x230903 | an account is in use
-link | game:6 | A | 1 | Xbox Live, account asked for | 0x09000283 | game:20 | code | 0x230988 |
-link | game:6 | A | 1 | Xbox Live, no connection | 0x09000283 | game:7 | code | 0x2309e1 | error 0x23
+link | game:6 | A | 1:account-asked | Xbox Live, account asked for | 0x09000283 | game:20 | code | 0x230988 |
+link | game:6 | A | 1:no-connection | Xbox Live, no connection | 0x09000283 | game:7 | code | 0x2309e1 | error 0x23
 link | game:6 | A | 2 | Split screen | 0x0b000284 | game:30 | code | 0x230a42 |
 link | game:6 | A | 3 | System link | 0x0a000285 | game:30 | code | 0x230ac7 |
-link | game:6 | A | 3 | System link, no cable | 0x0a000285 | game:8 | code | 0x230af7 | error 0x3b
+link | game:6 | A | 3:no-cable | System link, no cable | 0x0a000285 | game:8 | code | 0x230af7 | error 0x3b
 link | game:6 | A | 4 | Settings | 0x08000286 | game:19 | code | 0x230b10 |
 link | game:6 | B | | Sign out? | | game:7 | code | 0x230c5a | error 0x30
 link | game:7 | A | | Sign out | | game:9 | code | 0x24ba7d | signs everybody out; the menu state opens the start screen

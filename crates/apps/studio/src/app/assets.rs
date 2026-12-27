@@ -116,7 +116,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Model => "Models",
         ItemKind::Animation => "Animations",
         ItemKind::Sound => "Sounds",
-        ItemKind::Screens | ItemKind::ScreenEdits | ItemKind::Skin => "Screens",
+        ItemKind::Screens | ItemKind::ScreenEdits | ItemKind::Skin | ItemKind::Links => "Screens",
         ItemKind::Hud => "HUDs",
         ItemKind::Strings => "Strings",
         ItemKind::Rules | ItemKind::Variant => "Game types",

@@ -129,14 +129,13 @@ pub const PAUSE: [Goal; 5] = [
 ];
 
 /// Forge's pages.
-pub const FORGE: [Goal; 11] = [
+pub const FORGE: [Goal; 10] = [
     free("forge.tools"),
     free("forge.settings"),
     free("forge.controls"),
     free("forge.variants"),
     free("forge.waves"),
     free("forge.enemy-types"),
-    free("forge.map-limits"),
     after("forge.menu", &["place:forge menu", "place:forge tools", "place:forge settings"], "the monitor in flight, with no page up"),
     after("forge.rounds", &["forge.waves rounds", "forge.waves problems", "forge.menu waves"], "the waves"),
     after("forge.wave-problems", &["forge.waves rounds", "forge.waves problems", "forge.menu waves"], "the waves"),
@@ -217,8 +216,13 @@ pub const SHARED: &str = "links";
 /// `all` as a doc of no screen: each link by the screen it is on and its
 /// id, `game:6 campaign`.
 pub fn doc_of(all: &SharedLinks) -> ScreenDoc {
+    doc_named(SHARED, all)
+}
+
+/// [`doc_of`], by the name it is kept under.
+pub fn doc_named(name: &str, all: &SharedLinks) -> ScreenDoc {
     let mut doc: ScreenDoc =
-        serde_yaml_ng::from_str(&format!("screen: {SHARED}")).expect("a doc needs no more than its name");
+        serde_yaml_ng::from_str(&format!("screen: {name}")).expect("a doc needs no more than its name");
     for (from, links) in all {
         doc.links.extend(links.iter().map(|(id, link)| (format!("{from} {id}"), link.clone())));
     }
@@ -290,7 +294,12 @@ const ABOUT: &str = "\
 
 /// `links.yaml` as text.
 pub fn shared_to_yaml(all: &SharedLinks) -> String {
-    let mut out = ABOUT.to_owned();
+    written(ABOUT, all)
+}
+
+/// `all` as a file that says `about` at its top.
+pub(super) fn written(about: &str, all: &SharedLinks) -> String {
+    let mut out = about.to_owned();
     for (from, links) in all.iter().filter(|(_, links)| !links.is_empty()) {
         let _ = writeln!(out, "\n{}:", quoted(from));
         lines(&mut out, "  ", links);

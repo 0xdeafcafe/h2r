@@ -203,7 +203,7 @@ pub fn sheet(tab: Tab, f: &Facts) -> Sheet {
         Tab::Variants => variant_rows(f),
         Tab::Waves => wave_rows(f),
         Tab::Placed => vec![placed_row_with(&f.folders, &f.placed)],
-        Tab::Limits => map_limits::sheet(&f.map_limits).rows,
+        Tab::Limits => map_limits::rows(&f.map_limits),
     };
     Sheet {
         kind: Kind::Menu,

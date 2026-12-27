@@ -273,7 +273,7 @@ impl ForgeScreen {
 
     fn inputs(&self) -> Vec<Input> {
         match self.kind {
-            Kind::Controls | Kind::MapLimits => vec![Input::Up, Input::Down, Input::B],
+            Kind::Controls => vec![Input::Up, Input::Down, Input::B],
             // Left and Right step the tabs, as LB and RB do.
             Kind::Menu => vec![
                 Input::Up,

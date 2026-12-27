@@ -4,7 +4,7 @@
 //! set are one edit of the file each (`Ours::edit_doc`), and go only where
 //! the game can open the screen from them ([`takes`]).
 
-use super::super::screen_kit::ui_kit::data::{ScreenDoc, links};
+use super::super::screen_kit::ui_kit::data::{ScreenDoc, game_links, links};
 use super::super::screen_kit::ui_kit::screens::NAMES;
 use super::Why;
 
@@ -30,12 +30,15 @@ pub enum Site {
     Cards,
     Card(String),
     Action(String),
+    /// A button of a menu of the game's own, `game:6 row.2`: an entry of a
+    /// package's `links.yaml` while it goes elsewhere, and none otherwise.
+    Game(String),
 }
 
 impl Site {
     pub fn id(&self) -> &str {
         match self {
-            Self::Link(id) | Self::Row(id) | Self::Prop(id) | Self::Card(id) | Self::Action(id) => id,
+            Self::Link(id) | Self::Row(id) | Self::Prop(id) | Self::Card(id) | Self::Action(id) | Self::Game(id) => id,
             Self::Cards => "cards",
         }
     }
@@ -44,9 +47,17 @@ impl Site {
     /// None for an entry of the screen's own file.
     pub fn on(&self) -> (Option<&str>, &str) {
         match self {
-            Self::Link(id) => id.split_once(' ').map_or((None, id), |(screen, button)| (Some(screen), button)),
+            Self::Link(id) | Self::Game(id) => id.split_once(' ').map_or((None, id), |(screen, button)| (Some(screen), button)),
             _ => (None, self.id()),
         }
+    }
+}
+
+/// The button of the game's a [`Site::Game`] is.
+fn pressed(site: &Site) -> Option<&'static game_links::Button> {
+    match (site, site.on()) {
+        (Site::Game(_), (Some(screen), id)) => game_links::find(screen, id),
+        _ => None,
     }
 }
 
@@ -137,6 +148,12 @@ pub fn takes(from: &str, site: &Site, to: &str) -> Result<(), String> {
             links::takes(screen.unwrap_or(from), button, to).map(|_| ())
         }
         Site::Prop(_) => Err(Why::Property.words().to_owned()),
+        Site::Game(id) => match pressed(site) {
+            // Where the game sends it: the package says nothing of it then.
+            Some(b) if b.opens == to => b.call.map(|_| ()).map_err(str::to_owned),
+            Some(b) => game_links::takes(b.screen, b.id, to).map(|_| ()),
+            None => Err(format!("{id} is not a button a package can send elsewhere")),
+        },
         Site::Action(_) if from == OBJECT_MENU => {
             if OBJECT_PAGES.contains(&to) { Ok(()) } else { Err(format!("An object's menu has the object's coordinates and its properties, and {to} is neither")) }
         }
@@ -148,9 +165,18 @@ pub fn takes(from: &str, site: &Site, to: &str) -> Result<(), String> {
     }
 }
 
-/// Sends the button at `site` to the screen `to`.
+/// Sends the button at `site` to the screen `to`. One of the game's that
+/// goes where the game sends it has no entry.
 pub fn set(doc: &mut ScreenDoc, site: &Site, to: &str) -> Result<(), String> {
     takes(&doc.screen, site, to)?;
+    if let Some(button) = pressed(site) {
+        if button.opens == to {
+            doc.links.shift_remove(site.id());
+        } else {
+            doc.links.insert(site.id().to_owned(), game_links::entry(button, to));
+        }
+        return Ok(());
+    }
     let to = to.to_owned();
     let found = match site {
         Site::Link(id) => {
@@ -165,6 +191,7 @@ pub fn set(doc: &mut ScreenDoc, site: &Site, to: &str) -> Result<(), String> {
             a.open = Some(to);
             a.act = None;
         }),
+        Site::Game(_) => None,
     };
     found.ok_or_else(|| format!("{} has no {}", doc.screen, site.id()))
 }

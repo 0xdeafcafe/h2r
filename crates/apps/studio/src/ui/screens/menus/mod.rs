@@ -31,7 +31,7 @@ use crate::app::pieces::Front;
 #[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
 use crate::app::shell::{Doc, Page};
-use crate::app::ui_screens::edit::ours::SHARED;
+use crate::app::ui_screens::edit::ours::{SENT, SHARED};
 use crate::app::ui_screens::menu::MAIN_MENU_TAG;
 use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
@@ -476,7 +476,7 @@ impl Screen for Menus {
                 // Where the buttons of the game's screens go is of no screen
                 // of ours: the map shows it.
                 let changed = cx.app.ui_screens.edit.dirty_screens();
-                if let Some(screen) = changed.iter().find(|s| *s != SHARED) {
+                if let Some(screen) = changed.iter().find(|s| *s != SHARED && *s != SENT) {
                     cx.actions.push(Action::Menus(MenusAction::Pick(Front::Ours(screen.clone()))));
                     cx.show_pane(PROPERTIES);
                 } else if !changed.is_empty() {

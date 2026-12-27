@@ -11,7 +11,7 @@ Switch: none.
 | v Main menu    38 |  | +--------------------------------------+ |  | v Screen             |
 |   | Main menu     |  | |                                      | |  |   Tag     main_menu  |
 |   | Settings      |  | |      the one picked, large, at       | |  |   Met     Main menu  |
-|   | Account     * |  | |      that size and in those words    | |  |   Pieces  14         |
+|   | Clankers    * |  | |      that size and in those words    | |  |   Pieces  14         |
 | > Lobby        24 |  | |                                      | |  | v States           3 |
 | > Campaign     17 |  | +--------------------------------------+ |  | v Checks           2 |
 | > Forge        12 |  | [pic] [pic] [pic] [pic] [pic] [pic]  >   |  | v 3D scene           |

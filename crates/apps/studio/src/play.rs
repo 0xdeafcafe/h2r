@@ -88,6 +88,7 @@ pub mod local;
 pub mod look;
 pub mod sun;
 pub mod inspect;
+mod menu_open;
 pub mod light_tools;
 mod world_pick;
 pub(crate) mod live_object;
@@ -2359,6 +2360,7 @@ impl Play {
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
         self.inspect_pump(app);
+        self.menu_open_pump(app);
         self.world_pick_pump(app, now);
         self.physics_lab_pump(app, now);
         self.profiler_pump(app, now);
@@ -3156,6 +3158,7 @@ impl Play {
             (Purpose::RenderPasses, result) => self.render_passes_answer(app, method, result),
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
+            (Purpose::MenuOpen, result) => self.menu_open_answer(app, method, result),
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
             (Purpose::WorldPick(serial), result) => self.world_pick_answer(app, serial, result),
             (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),

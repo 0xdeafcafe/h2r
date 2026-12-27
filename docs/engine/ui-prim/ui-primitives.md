@@ -344,7 +344,7 @@ Each slice is one lane, code and its tests. Base first, ports last.
 | E1 | `timeline` and `table` as package YAML | `content/ui/primitives/` | `ui.render` per state; table overflows to "+N" |
 | E2 | `radial`, `tabs` and `floating` as package YAML | `content/ui/primitives/` | sector focus and press tables pass; `floating` matches `kit.floating` today |
 | E3 | `hud.*`: the HUD kit's text, meter, icon, pointer and gauge as primitives | `content/ui/primitives/hud.yaml`, `hud-kit-core/src/data.rs` | the superbounce HUD renders the same in `hud.render` |
-| P1 | Forge port: `forge.menu` on `tabs`, `forge.map-limits` on `table`, the tool radial on `radial` | `content/forge/`, `content/ui/screens/forge.*.yaml`, `forge_screens/menu.rs`, `map_limits.rs` | the hand-placed `forge.menu.tab.*` widgets are gone |
+| P1 | Forge port: `forge.menu` on `tabs`, its Limits tab on `table`, the tool radial on `radial` | `content/forge/`, `content/ui/screens/forge.*.yaml`, `forge_screens/menu.rs`, `map_limits.rs` | the hand-placed `forge.menu.tab.*` widgets are gone |
 | P2 | Theater port: the bar on `timeline`, panel and scoreboard on `table`, the library on `tabs`; the film player installs the kit screens (Decision 2); `hud::rail_fraction`, the host page and its sprite go | `content/ui/screens/theater.*.yaml`, `theater_ui/`, `app/src/theater_overlay*` | the hand-placed `theater.panel.*` and `scoreboard.*` widgets are gone |
 | P3 | Floating port: Forge's object actions on `floating` with `at: forge.selected`; `ui_kit::floating`'s Rust layout and `object_menu::place` go | `ui_kit/floating.rs`, `forge_screens/object_menu.rs`, `forge_glue/editing.rs` | `ui.stack` `kit.primitive.floating` matches the Forge tests |
 

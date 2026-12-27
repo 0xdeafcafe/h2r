@@ -1766,7 +1766,6 @@ pub fn sample(name: &str, options: &Options) -> Result<ScreenSpec, String> {
 /// Our screens whose docs still place what a view has. The list only gets
 /// shorter: a new screen names a view.
 pub const BY_HAND: &[&str] = &[
-    "account",
     "browser.filters",
     "campaign-rally",
     "campaigns",
@@ -1779,7 +1778,6 @@ pub const BY_HAND: &[&str] = &[
     "forge.enemy-types",
     "forge.games",
     "forge.link",
-    "forge.map-limits",
     "forge.menu",
     "forge.object-actions",
     "forge.objects",

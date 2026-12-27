@@ -699,7 +699,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
             Strip { id: "strip", tip, note: "font 1", picture: None, nothing: "Being drawn", selected: [state.on(), true] }.show(ui);
         });
         row("Picture tile", &mut |state| {
-            let tip = Tip::new("account", "Shows it at the right. A double press opens it");
+            let tip = Tip::new("skulls", "Shows it at the right. A double press opens it");
             Plate { id: "plate", tip, picture: None, nothing: "Being drawn", mark: Some((Icon::Warning, "2")), selected: state.on() }.show(ui, 120.0);
         });
         row("Card row", &mut |state| {

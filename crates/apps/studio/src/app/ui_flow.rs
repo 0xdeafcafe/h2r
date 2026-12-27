@@ -2,7 +2,9 @@
 //! the game's own, whose links were read from its code and are kept in
 //! `ui_flow/game.flow`; what only our Rust knows, in `ui_flow/ours.flow` with
 //! a line of the file that opens it; and what the screens' files and
-//! `links.yaml` open, read from them as they are edited ([`sites`]). Each
+//! `links.yaml` open, read from them as they are edited ([`sites`]). A few
+//! buttons of the game's own menus go elsewhere while a package says so, in a
+//! `links.yaml` of its own (docs/extensions/game/ui-game-buttons.md). Each
 //! link keeps where it was
 //! read ([`How`]), and one nobody has read stays an open end ([`To::Unread`]).
 
@@ -12,11 +14,13 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use super::pieces::Front;
+use super::screen_kit::ui_kit::data::game_links::{self, SENT};
 use super::screen_kit::ui_kit::data::{self, ScreenDoc};
 use super::ui_screens::UiScreens;
 use super::ui_screens::edit::ours::{SHARED, path_of};
 
 pub mod check;
+pub mod in_game;
 pub mod layout;
 #[cfg(feature = "native")]
 pub mod made;
@@ -176,6 +180,8 @@ pub enum Why {
     Film,
     Thing,
     Ready,
+    /// A button of the game's whose press can't be another's.
+    Press(&'static str),
 }
 
 impl Why {
@@ -207,6 +213,7 @@ impl Why {
             Self::Film => "The film starts or stops with it",
             Self::Thing => "It opens the page of the thing the row stands for",
             Self::Ready => "Rust gets this screen ready as it opens it",
+            Self::Press(why) => why,
         }
     }
 }
@@ -227,8 +234,11 @@ pub struct Link {
     pub note: String,
     /// The entry of the file that says it, for one that can be set.
     pub site: Option<Site>,
-    /// Why one of ours can't be.
+    /// Why one of ours, or of the game's that was read, can't be.
     pub stays: Option<Why>,
+    /// Where the game sends a button of its own that a package sends
+    /// elsewhere.
+    pub was: Option<&'static str>,
 }
 
 impl Link {
@@ -243,6 +253,7 @@ impl Link {
             return None;
         }
         Some(match self.how {
+            How::Code if matches!(self.stays, Some(Why::Press(_))) => self.stays.map_or("", Why::words).to_owned(),
             How::Rust | How::File => {
                 let why = self.stays.unwrap_or(Why::Ready).words();
                 if self.how == How::Rust { format!("{why}. {} opens it", self.at) } else { format!("{why}. It is in {}", self.at) }
@@ -251,7 +262,7 @@ impl Link {
             How::Code | How::Guess if self.to == To::Unread => "Nobody has read what the game does here".to_owned(),
             How::Code | How::Guess => {
                 let at = if self.at.is_empty() { String::new() } else { format!(", at {}", self.at) };
-                format!("The game's code names the screen{at}. No tag holds it, so no tag or package can change it")
+                format!("The game's code names the screen{at}. No tag holds it, and this press has not been read well enough for a package to change it")
             }
         })
     }
@@ -281,11 +292,6 @@ pub struct Share {
 }
 
 impl Graph {
-    /// The graph as the screens are now, edits and all.
-    pub fn read(screens: &mut UiScreens) -> Self {
-        Self::of(&docs(screens))
-    }
-
     /// The graph of the game's screens and these of ours.
     pub fn of(docs: &BTreeMap<String, ScreenDoc>) -> Self {
         let mut graph = Self::default();
@@ -295,7 +301,7 @@ impl Graph {
         for screen in &game.screens {
             graph.add(screen.clone());
         }
-        for (name, doc) in docs.iter().filter(|(name, _)| *name != SHARED) {
+        for (name, doc) in docs.iter().filter(|(name, _)| *name != SHARED && *name != SENT) {
             graph.add(Screen { id: name.clone(), name: named(name), kind: kind(doc), area: ours.area(name), tag: None, file: true });
         }
         // One Rust draws gets a file one day: the file is it then.
@@ -312,16 +318,36 @@ impl Graph {
                 to => graph.to(to),
             };
             let stays = (row.how == How::Rust).then(|| Why::of(&row.from, &row.press, &row.to));
-            let link = Link { from, press: row.press.clone(), row: row.row.clone(), words: row.words.clone(), to, how: row.how, at: row.at.clone(), note: row.note.clone(), site: None, stays };
+            let link = Link { from, press: row.press.clone(), row: row.row.clone(), words: row.words.clone(), to, how: row.how, at: row.at.clone(), note: row.note.clone(), site: None, stays, was: None };
+            let button = row.row.as_deref().and_then(|id| game_links::find(&row.from, id));
+            let link = match button {
+                Some(button) => graph.game_button(link, button, docs.get(SENT)),
+                None => link,
+            };
             graph.links.push(link);
         }
-        for (name, doc) in docs {
+        for (name, doc) in docs.iter().filter(|(name, _)| *name != SENT) {
             for opens in sites::of(doc) {
                 graph.opens(name, opens);
             }
         }
         graph.set_aside();
         graph
+    }
+
+    /// The link of a button a package can send elsewhere, as `sent` has it:
+    /// the package's `links.yaml`.
+    fn game_button(&self, link: Link, button: &'static game_links::Button, sent: Option<&ScreenDoc>) -> Link {
+        if let Err(why) = button.call {
+            return Link { stays: Some(Why::Press(why)), ..link };
+        }
+        let id = format!("{} {}", button.screen, button.id);
+        let entry = sent.and_then(|doc| doc.links.get(&id));
+        let link = Link { site: Some(Site::Game(id)), ..link };
+        let Some(entry) = entry else { return link };
+        let was = self.at(button.opens).map_or(button.opens, |n| self.screens[n].name.as_str());
+        let note = format!("while the package is on; without it, {was}");
+        Link { to: self.to(&entry.open), how: How::File, at: path_of(SENT), note, was: Some(button.opens), ..link }
     }
 
     fn add(&mut self, screen: Screen) {
@@ -341,7 +367,7 @@ impl Graph {
             to => (self.to(to), ""),
         };
         let stays = sites::stays(&opens);
-        let link = Link { from, press: opens.press.clone(), row: Some(button.to_owned()), words: opens.words.clone(), to, how: How::File, at: path_of(name), note: note.to_owned(), site: stays.is_none().then(|| opens.site.clone()), stays };
+        let link = Link { from, press: opens.press.clone(), row: Some(button.to_owned()), words: opens.words.clone(), to, how: How::File, at: path_of(name), note: note.to_owned(), site: stays.is_none().then(|| opens.site.clone()), stays, was: None };
         self.links.push(link);
     }
 
@@ -456,7 +482,7 @@ impl Graph {
         };
         serde_json::json!({
             "from": self.screens[l.from].id, "button": l.port(), "press": l.press, "words": l.words, "to": to, "goes": goes,
-            "how": l.how, "at": l.at, "note": l.note, "fixed": l.fixed(),
+            "how": l.how, "at": l.at, "note": l.note, "fixed": l.fixed(), "was": l.was,
         })
     }
 }
@@ -490,13 +516,15 @@ impl UiScreens {
     }
 }
 
-/// The documents of our screens, and of `links.yaml` by the name [`SHARED`],
-/// as they are shown: edited, else their files, else as they were built in.
+/// The documents of our screens, of `links.yaml` by the name [`SHARED`], and
+/// of the package's by [`SENT`], as they are shown: edited, else their files,
+/// else as they were built in.
 pub fn docs(screens: &mut UiScreens) -> BTreeMap<String, ScreenDoc> {
     let mut names: BTreeSet<String> = super::screen_kit::ui_kit::screens::NAMES.iter().map(|n| (*n).to_owned()).collect();
     names.extend(data::names().into_iter().map(str::to_owned));
     names.extend(screens.made.iter().cloned());
     names.insert(SHARED.to_owned());
+    names.insert(SENT.to_owned());
     names.into_iter().filter_map(|n| screens.edit.ours.look(&n).ok().map(|doc| (n, doc))).collect()
 }
 

@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(did("None"), Did::Nothing);
         assert_eq!(did(""), Did::Nothing);
         assert_eq!(did("Focus(3)"), Did::Moved);
-        assert_eq!(did("Open(\"account\")"), Did::Opens("account".into()));
+        assert_eq!(did("Open(\"clankers\")"), Did::Opens("clankers".into()));
         assert_eq!(did("Open { card: 1, screen: Some(\"mods\") }"), Did::Opens("mods".into()));
         assert_eq!(did("Open { card: 1, screen: None }"), Did::Acts);
         assert_eq!(did("Close"), Did::Closes);

@@ -165,6 +165,8 @@ pub struct UiScreens {
     pub made: Vec<String>,
     /// How the screens link, as it was read last ([`UiScreens::flow`]).
     pub(super) flow: super::ui_flow::Kept,
+    /// The screen the game was asked to open.
+    pub in_game: super::ui_flow::in_game::InGame,
     /// The retail screen shown's model scenes, preloads and background,
     /// read once per screen ([`menu::Extras`]).
     menu: Option<menu::Extras>,
@@ -217,6 +219,7 @@ impl Default for UiScreens {
             edit: edit::UiEdit::default(),
             made: Vec::new(),
             flow: super::ui_flow::Kept::default(),
+            in_game: super::ui_flow::in_game::InGame::default(),
             menu: None,
             scene: scene::SceneView::default(),
             ingame: ingame::InGame::default(),
@@ -1000,7 +1003,7 @@ mod tests {
     #[test]
     fn export_writes_outside_git_only() {
         let mut s = UiScreens::default();
-        s.select(native("account", "focus-1")).unwrap();
+        s.select(native("kit.choices", "focus-1")).unwrap();
         let dir = std::env::temp_dir().join(format!("h2studio-ui-{}", std::process::id()));
         let written = s.export(&dir).unwrap();
         let names: Vec<String> = written
@@ -1009,7 +1012,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["account-focus-1.png", "account-focus-1.json", "sheet.png"]
+            ["kit.choices-focus-1.png", "kit.choices-focus-1.json", "sheet.png"]
         );
         assert!(dir.join("skulls-focus-0.png").exists(), "the sheet's tiles");
         std::fs::remove_dir_all(&dir).unwrap();

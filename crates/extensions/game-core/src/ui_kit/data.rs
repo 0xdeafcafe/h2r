@@ -25,6 +25,7 @@ pub mod docs;
 mod emit;
 pub mod export;
 mod lines;
+pub mod game_links;
 pub mod links;
 mod present;
 

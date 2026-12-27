@@ -110,6 +110,7 @@ pub mod edits;
 mod firefight_sets;
 pub mod fit;
 mod game;
+pub mod game_links;
 mod ground;
 mod hash;
 mod hud;
