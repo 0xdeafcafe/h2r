@@ -25,7 +25,7 @@ fn level(t: &Temp) -> (Api, App) {
 
 /// What the example of each `bsp.whole.*` method needs: the map open;
 /// for all but the open, the whole BSP open; for the edits, everything
-/// selected.
+/// selected, as faces where the example works on faces.
 pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     let map = t.path("textured.map");
     std::fs::write(&map, fixture::fixture_with_textured_level()).unwrap();
@@ -34,7 +34,7 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         return;
     }
     call(api, app, m::BSP_WHOLE_OPEN, json!({}));
-    if name == m::BSP_WHOLE_BUILD {
+    if matches!(name, m::BSP_WHOLE_BUILD | m::BSP_WHOLE_KEY) {
         call(api, app, m::BSP_WHOLE_KEY, json!({"key": "face"}));
     }
     if matches!(name, m::BSP_WHOLE_OP | m::BSP_WHOLE_SHAPE | m::BSP_WHOLE_DRAG | m::BSP_WHOLE_KEY | m::BSP_WHOLE_BUILD) {
