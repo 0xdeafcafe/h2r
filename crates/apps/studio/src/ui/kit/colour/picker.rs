@@ -330,7 +330,7 @@ fn pressed(on: &Touch) {
 /// The mark on a square or a wheel.
 fn spot(dl: &Paint, at: [f32; 2], c: [f32; 3]) {
     let [r, g, b] = c;
-    dl.add_circle(at, 6.0, t::SHADOW).build();
+    dl.add_circle(at, 6.0, theme::HANDLE_SHADOW).build();
     dl.add_circle(at, 5.0, [1.0; 4]).build();
     dl.add_circle(at, 3.5, [r, g, b, 1.0]).build();
 }

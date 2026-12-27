@@ -13,6 +13,7 @@ use dear_imgui_rs::{Key, Ui};
 
 use super::value::Colour;
 use crate::theme;
+use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::TextField;
@@ -342,7 +343,7 @@ fn chip(ui: &Ui, set: &Set, n: usize, s: &Swatch) -> bool {
     }
     if let Some(_list) = menu::here(ui, &list) {
         if MenuRow::new("copy", "Copy as #RRGGBB").icon(Icon::Copy).show(ui) {
-            ui.set_clipboard_text(s.colour.hex());
+            interact::set_system_text(ui, &s.colour.hex());
         }
         let off = (!own).then_some("Only your own sets can be changed");
         if MenuRow::new("take", "Take it out").off(off).danger().show(ui) {

@@ -17,6 +17,7 @@ use super::picker;
 use super::swatches;
 use super::value::Colour;
 use crate::theme;
+use crate::ui::interact;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, line, text};
@@ -251,7 +252,7 @@ pub(super) fn end(ui: &Ui) {
             *s.borrow_mut() = Some(if picker::give(ui, c) {
                 what
             } else {
-                ui.set_clipboard_text(c.hex());
+                interact::set_system_text(ui, &c.hex());
                 format!("{what}. It is copied, and first in Recent")
             });
         });
