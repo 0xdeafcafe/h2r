@@ -25,6 +25,8 @@ use content::{Library, Manifest, disc_mark, store};
 use content_hash::Sha256;
 use content_kit::stage::map::{Base, git_checkout};
 
+use level_packs::lightmap_bundle::{self, Basis, Bundle, EXTENSION};
+use level_packs::relight::sun_directory;
 use map::Map;
 use scenario_edit::Session;
 use serde::{Deserialize, Serialize};
@@ -474,6 +476,9 @@ pub fn share(data_root: &Path, name: &str, tools: &Tools) -> Result<Shared> {
     (tools.say)(&format!("Building {title} from your disc: what is placed on it"));
     let was = package_map(data_root, name)?;
     let mut left_out = left_out(&bytes, &was);
+    if has_baked_light(data_root, &was)? {
+        left_out.push("the light you baked: the shared map has New map's own".into());
+    }
     r.level = level_of(&bytes, was, name)?;
     // As whoever gets it reads it.
     let file = r.encode().map_err(|e| refused(e.to_string()))?;
@@ -601,6 +606,27 @@ fn left_out(bare: &[u8], working: &[u8]) -> Vec<String> {
     let differs = |lists: &[u32]| lists.iter().any(|at| !alike(&bare, list(&bare, *at), &working, list(&working, *at)));
     let line = |what: &str| format!("{what} as you changed it: the shared map has New map's own");
     APART.iter().filter(|(_, lists)| differs(lists)).map(|(what, _)| line(what)).collect()
+}
+
+/// Whether the game lights the map `bytes`, one New map made, with a bake of
+/// Studio's: one in the data directory for its structure, made of these very
+/// bytes. Another it does not draw (`level_light::relight`).
+fn has_baked_light(data_root: &Path, bytes: &[u8]) -> Result<bool> {
+    let map = Map::from_reader(Cursor::new(bytes)).map_err(|e| Error::Base(e.to_string()))?;
+    let (name, checksum) = (&map.header().name, map.header().checksum);
+    let checksum = tags::bake_lights::native_map_checksum(data_root, name, checksum);
+    // New map gives a map one structure.
+    let dir = data_root.join(lightmap_bundle::DIRECTORY).join(sun_directory(name, 0));
+    let files = match hostfs::read_dir(&dir) {
+        Ok(files) => files,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(unread(&dir, &e)),
+    };
+    let drawn = |m: lightmap_bundle::Manifest| {
+        m.basis == Basis::Halo2 && m.bsp == 0 && m.map_checksum == checksum && m.map.eq_ignore_ascii_case(name)
+    };
+    let bakes = files.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == EXTENSION));
+    Ok(bakes.filter_map(|p| Bundle::read_manifest(&p).ok()).any(drawn))
 }
 
 #[cfg(test)]
