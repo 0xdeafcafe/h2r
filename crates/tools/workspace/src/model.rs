@@ -29,6 +29,7 @@
 //!
 //! What the map lends (the shader template, the material) is read from it
 //! once by [`crate::build_map`]; nothing is copied from a retail tag.
+use content::disc_mark;
 use content_kit::brought;
 use content_kit::kit::{self, Models, Shared};
 use content_kit::source::{self, Source};
@@ -105,6 +106,10 @@ fn apply_brought(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let (added, _) = brought::install(cx.set, shading, &path, &plan.model, animation).map_err(|e| format!("{path}: {e:#}"))?;
     for (group, at, id) in added.tags {
         cx.note_added(&Cx::key(group, &at), id);
+    }
+    // What is made of the player's disc says so, and so does its map.
+    if disc_mark::holds(job.source) {
+        cx.set.add_raw(disc_mark::MARK.to_vec(), 4);
     }
     Ok(())
 }

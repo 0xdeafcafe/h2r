@@ -381,7 +381,9 @@ plans it, `content_kit::brought` writes its tags, and a package holds it as a
 
 Every change is a line of `Plan::notes`, and what can't be taken is an error
 that says why. The package's file is the source of the build: a rebuild makes
-the same tags.
+the same tags. A `.glb` taken from the disc keeps its mark in the package and in
+the built map, so neither is published
+([structure-pack.md](structure-pack.md#built-from-your-disc)).
 
 ### In Studio
 

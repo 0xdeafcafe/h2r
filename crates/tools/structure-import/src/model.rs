@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
+use content::disc_mark;
 use content_kit::brought::{self, Bone, Brought, Face, MAX_BONES, MAX_PARTS, Paint, Part, Vertex, name_of, numbered};
 use content_kit::texture::Rgba;
 use map::build::{Block, FixupKind};
@@ -135,8 +136,17 @@ impl Note {
     }
 }
 
-/// [`keep`] of the file `bytes`, whose name ends in `end`.
+/// [`keep`] of the file `bytes`, whose name ends in `end`. One made from the
+/// player's disc still says so: it is never written without.
 pub fn keep_bytes(bytes: &[u8], end: &str, dir: Option<&Path>, take: &Take) -> Result<Vec<u8>> {
+    let kept = packed(bytes, end, dir, take)?;
+    if !disc_mark::holds(bytes) {
+        return Ok(kept);
+    }
+    disc_mark::seal_glb(&kept).ok_or_else(|| Error::Write("it can't be marked as built from your disc".to_owned()))
+}
+
+fn packed(bytes: &[u8], end: &str, dir: Option<&Path>, take: &Take) -> Result<Vec<u8>> {
     match end {
         "glb" | "gltf" => {
             // One of our own says what it lost before; another's note is not ours.
@@ -158,6 +168,9 @@ pub fn read(bytes: &[u8]) -> Result<Source> {
     let Note { take, notes } = Note::of(bytes)?;
     let (mut scene, skin) = gltf::read_skinned(bytes, None)?;
     scene.notes.splice(0..0, notes);
+    if disc_mark::holds(bytes) {
+        scene.notes.insert(0, "It was taken from your disc, so a package or a map with it stays on this machine".to_owned());
+    }
     Ok(Source { scene, skin, take })
 }
 

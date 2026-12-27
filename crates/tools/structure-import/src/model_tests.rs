@@ -30,6 +30,19 @@ fn block(name: &str, lo: [f32; 3], hi: [f32; 3], material: Option<u32>) -> Mesh 
     mesh
 }
 
+#[test]
+fn a_file_from_the_disc_keeps_its_mark() {
+    let glb = glb::write(&scene(vec![block("lid", [0.0; 3], [1.0; 3], None)], Vec::new())).unwrap();
+    let marked = disc_mark::seal_glb(&glb).unwrap();
+    let kept = keep_bytes(&marked, "glb", None, &Take::default()).unwrap();
+    let again = taken_as(&kept, &Take { up: Some(Up::Z), ..Take::default() }).unwrap();
+    assert!(disc_mark::holds(&kept) && disc_mark::holds(&again), "taking it another way does not lose it");
+    let notes = read(&again).unwrap().scene.notes;
+    assert!(notes[0].contains("from your disc"), "{notes:?}");
+    let own = keep_bytes(&glb, "glb", None, &Take::default()).unwrap();
+    assert!(!disc_mark::holds(&own));
+}
+
 fn material(name: &str, picture: Option<[u32; 2]>) -> Material {
     let picture = picture.map(|[width, height]| Picture { name: name.to_owned(), width, height, rgba: vec![128; (width * height * 4) as usize] });
     Material { name: name.to_owned(), colour: [1.0; 4], picture, two_sided: false }

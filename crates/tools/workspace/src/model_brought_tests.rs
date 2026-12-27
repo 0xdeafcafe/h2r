@@ -73,6 +73,16 @@ fn it_takes_the_bones_of_a_model_the_map_has() {
 }
 
 #[test]
+fn one_from_the_disc_says_so_in_the_package_and_in_the_map() {
+    let marked = disc_mark::seal_glb(&kept(&plain())).unwrap();
+    let glb = keep_bytes(&marked, "glb", None, &plain()).unwrap();
+    assert!(disc_mark::holds(&glb));
+    let built = |glb: &[u8]| build_map(&fixture(0), &[package(&[("models/crate.glb", r"mine\crate", glb)])], &court()).unwrap().0;
+    assert!(disc_mark::holds(&built(&glb)));
+    assert!(!disc_mark::holds(&built(&kept(&plain()))), "one of the player's own does not");
+}
+
+#[test]
 fn bones_the_map_does_not_have_are_refused() {
     let glb = kept(&Take { bones: Some(r"hlmt:mine\nobody".into()), ..plain() });
     let p = package(&[("models/crate.glb", r"mine\crate", &glb)]);
