@@ -45,6 +45,7 @@ mod playspace_interiors;
 mod playspace_grounds;
 mod playspace_slopes;
 mod playspace_terrain;
+mod recipe_cmd;
 mod rules_cmd;
 mod rules_editors;
 mod rules_lsp;
@@ -105,6 +106,7 @@ fn main() -> Result<()> {
         "playspace" => playspace_cmd::run(rest),
         "building" => building_cmd::run(rest),
         "structures" => structures_cmd::run(rest),
+        "recipe" => recipe_cmd::run(rest),
         "palettes" => palettes_cmd::run(rest),
         "siege" => siege_cmd::run(rest),
         "hud" => hud_cmd::run(rest),

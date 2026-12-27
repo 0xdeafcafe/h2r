@@ -34,10 +34,32 @@ const MAX_DISCS: usize = 64;
 /// The documents a recipe may hold.
 pub const TEXTS: [&str; 6] =
     ["blockout.yaml", "placed.toml", "sky.json", "structure.yaml", "terrain.json", "water.json"];
+/// What the file of a building of the player's ends in.
+pub const BUILDING: &str = ".building.yaml";
+/// The most documents a recipe holds, buildings and all.
+const MAX_TEXTS: usize = 128;
 /// The player's own mesh.
 pub const MESHES: [&str; 2] = ["structure.glb", "structure.gltf"];
 /// The folder of the sky's own pictures.
 const PICTURES: &str = "sky/";
+
+/// Whether a document may have this name: one of [`TEXTS`], or a building.
+pub fn is_text(file: &str) -> bool {
+    TEXTS.contains(&file) || is_building(file)
+}
+
+/// Whether `file` is the name of a building's file
+/// (docs/apps/studio/building-tool.md, "In Studio").
+pub fn is_building(file: &str) -> bool {
+    file.strip_suffix(BUILDING).is_some_and(is_building_name)
+}
+
+/// Whether `name` is the plain name a building has: small letters, digits and
+/// dashes.
+pub fn is_building_name(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    (1..=64).contains(&name.len()) && !name.starts_with('-') && name.chars().all(plain)
+}
 
 /// Whether a part may have this name: a mesh, or a picture of the sky.
 pub fn is_part(file: &str) -> bool {
@@ -79,7 +101,7 @@ pub struct MapRecipe {
     pub template: String,
     /// Every map of the disc the build reads, by name.
     pub discs: BTreeMap<String, Sha256>,
-    /// The documents, by file name ([`TEXTS`]).
+    /// The documents, by file name ([`is_text`]).
     pub texts: BTreeMap<String, String>,
     /// Files that are not text, by name ([`is_part`]).
     pub parts: BTreeMap<String, Vec<u8>>,
@@ -227,7 +249,10 @@ impl MapRecipe {
         if let Some(name) = self.discs.keys().find(|n| !is_map_name(n) || **n != n.to_ascii_lowercase()) {
             return Err(bad(format!("{name:?} is not a map of the disc")));
         }
-        if let Some(file) = self.texts.keys().find(|f| !TEXTS.contains(&f.as_str())) {
+        if self.texts.len() > MAX_TEXTS {
+            return Err(bad(format!("a recipe has up to {MAX_TEXTS} documents, and this one {}", self.texts.len())));
+        }
+        if let Some(file) = self.texts.keys().find(|f| !is_text(f)) {
             return Err(bad(format!("a recipe has no document called {file:?}")));
         }
         if let Some(file) = self.parts.keys().find(|f| !is_part(f)) {
@@ -304,7 +329,18 @@ mod tests {
 
     #[test]
     fn only_the_player_s_own_files_go_in() {
-        for file in ["field.map", "../terrain.json", "sky-worn.json", "report.json"] {
+        let mut r = recipe();
+        r.texts.insert("delta-stone-1.building.yaml".into(), "format: 1\n".into());
+        assert_eq!(MapRecipe::decode(&r.encode().unwrap()).unwrap(), r);
+        for file in [
+            "field.map",
+            "../terrain.json",
+            "sky-worn.json",
+            "report.json",
+            "../hall.building.yaml",
+            ".building.yaml",
+            "Hall.building.yaml",
+        ] {
             let mut r = recipe();
             r.texts.insert(file.into(), String::new());
             assert!(r.encode().is_err(), "{file}");

@@ -1171,3 +1171,87 @@ fn a_new_map_is_ground_under_a_sky() -> Res<()> {
     write_again(&again, dir.path(), &disc)?;
     Ok(())
 }
+
+/// Cuts nothing: the map shared here has no structure in it.
+struct NoCutter;
+
+impl structure_pack::Cutter for NoCutter {
+    fn levels(&self, _: &str) -> Result<Vec<String>, String> {
+        Err("no building is in this map".into())
+    }
+    fn structures(&self, _: &std::path::Path, _: &[structure_pack::Recipe]) -> Result<(), String> {
+        Err("no structure is in this map".into())
+    }
+    fn building(
+        &self,
+        _: &std::path::Path,
+        _: &structure_pack::placed::Building,
+        _: &str,
+    ) -> Result<structure_pack::Packed, String> {
+        Err("no building is in this map".into())
+    }
+}
+
+/// A map with ground is shared as its recipe, which holds nothing of the
+/// disc, and builds to the same bytes for another player, who has none of
+/// the maker's folders.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn a_shared_map_is_the_same_for_whoever_builds_it() -> Res<()> {
+    use content::map_recipe::MapRecipe;
+    use scenario_edit::edit::Op;
+    use scenario_edit::{BlockKind, Command, Session, SetField, Value};
+    use starter_map::shared::{self, Tools};
+
+    let maps = disc_maps()?;
+    let disc = |stem: &str| read_map(&maps, stem);
+    let line = |what: &str| say!("{what}");
+    let tools = Tools { disc: &disc, cut: &NoCutter, say: &line };
+    let maker = tempfile::tempdir()?;
+    let req = Request::new("Field", Kind::Multiplayer)?;
+    let built = build_with(&Template::named(starter_map::FIRST)?, &req, &disc, None)?;
+    let written = write(&built, maker.path(), false)?;
+
+    // Built again and with a start moved, as a map someone has worked on.
+    starter_map::build_again(maker.path(), "field", &disc)?;
+    let source = scenario_edit::MapSource {
+        path: "field.map".into(),
+        region: None,
+        store: None,
+        bytes: Some(package_map(maker.path(), "field")?.into()),
+        shared: None,
+    };
+    let mut s = Session::new();
+    s.build_scenes = false;
+    s.set_data_root(maker.path());
+    s.open_derived(source, "field", Some("field".into()), "")?;
+    let start = SetField {
+        block: BlockKind::StartingLocations,
+        index: 0,
+        field: "position",
+        value: Value::Vec3([1.0, 2.0, 30.0]),
+    };
+    s.apply(Command { label: "Move".into(), ops: vec![Op::Set(start)], merge: None })?;
+    s.rewrite_package()?;
+
+    let sent = shared::share(maker.path(), "field", &tools)?;
+    say!("shared: {} bytes of recipe, left out {:?}", sent.bytes, sent.left_out);
+    assert!(sent.left_out.is_empty(), "{:?}", sent.left_out);
+    assert!(shared::copy_of(maker.path(), "field").is_some_and(|c| c.current && c.dir == sent.dir));
+    let recipe = std::fs::read(sent.dir.join("field.h2recipe"))?;
+    assert!(!content::disc_mark::holds(&recipe), "the recipe is the player's own");
+    assert!(recipe.len() < 1 << 20, "{} bytes: a picture or a face is in it", recipe.len());
+    assert!(MapRecipe::decode(&recipe)?.level.is_some(), "the start that was moved");
+    let map = std::fs::read(sent.dir.join("field.map"))?;
+    assert!(content::disc_mark::holds(&map), "the built map still says what it is");
+
+    let player = tempfile::tempdir()?;
+    let theirs = shared::build(&recipe, player.path(), &tools)?;
+    assert!(theirs == map, "{} and {} bytes, and not the same", theirs.len(), map.len());
+
+    // Shared again with nothing changed, it is the same map.
+    let again = shared::share(maker.path(), "field", &tools)?;
+    assert_eq!((again.map_id, again.recipe), (sent.map_id, sent.recipe));
+    assert!(written.dir.join("report.json").is_file(), "the working map is left alone");
+    Ok(())
+}
