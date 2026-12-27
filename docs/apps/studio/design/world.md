@@ -1,8 +1,8 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in; Water has no
-pane yet, and those of Sky and Light show the older lists. [What each tool adds](../screens.md#the-worlds-tools)
+Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in; the pane
+of Light shows the older list. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
@@ -109,13 +109,33 @@ about the level.
 
 ### Place
 
-The Library turns to **Pieces**: palettes at the top, pictures below, and the
+The Library turns to **Pieces**: palettes that fold, a picture for each thing,
+and the
 [structures of the player's own pack](../structure-pack.md#in-studios-library),
-which are dragged onto the level. The pane
-says how a piece lands (what it rests on, how far it leans, how deep it
-sinks), how each one differs (turn, size, which piece), what is like it, and
-how much room the level has. **One**, **Along a path** and **Scatter** are in
-the options bar.
+which are dragged onto the level. A press takes a piece in hand, a drag
+carries it, and a right click keeps it as a favourite. In the level the piece
+is seen where it will be before it is put down
+([the ghost](../editor-scenario.md#the-ghost)).
+
+| Options bar | Then |
+|---|---|
+| **One** | Each press puts one down |
+| **Along a path** | Takes the Path tool with the piece as what it lays |
+| **Scatter** | A drag draws a box or a circle. Every point shows its piece, and **Place n** in the pane puts them down as one step of Undo |
+
+| Band of the pane | What is there |
+|---|---|
+| The piece | Its picture, size, triangles and the levels that have it. A press goes to the Library |
+| How it lands | On the ground, with the slope, onto the marker near it. A scatter keeps its own answers and always lies on the ground |
+| Each one differs | Turn, tilt and roll; in a scatter, turn and size |
+| Scatter | Box or circle, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
+| More like this | Up to six pictures. A press takes that one |
+| Room in the level | How many of its kind there are, and the most there can be |
+
+A piece from another level is placed at once, by each of the three, and Save
+puts it in this level's package
+([From another map](../editor-scenario.md#from-another-map)). The game's
+picture does not have its model, so the ghost shows it where it stands.
 
 ### Ground
 
@@ -138,16 +158,18 @@ The facts line says what is under the pointer.
 
 ### Water
 
-**Sheet** draws a flat sheet; **Fill the ground** fills every low place to a
-height; **Stream** follows a path. Corners drag, a double click on an edge
+**Sheet** draws a flat sheet; **Fill the ground** fills the hollow that is
+pressed; **Stream** follows a path. Corners drag, a double click on an edge
 adds one, Delete takes it away. The arrow in the middle is the height. Looks
-are pictures.
+are pictures. **All low ground** in the pane is one height for the whole map.
+Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 ### Sky and air
 
 Skies as pictures, the day as a curve with the sun on it, clouds, fog, night
 and weather. Dragging the sun along the curve sets the hour. **Run the day**
-plays it. **Clock** says whether it stands still, runs, or is a script's.
+plays it. **Clock** says whether it stands still, runs, or is a script's. Its
+parts: [the Sky tool](../water-and-sky.md#the-sky-tool).
 
 ### Light
 
@@ -214,8 +236,8 @@ Xbox, or the level is over it.
 | Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
 | Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
-| Water | `water.tool`, `water.add`, `water.set`, `water.looks` |
-| Sky | `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` |
+| Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
+| Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
 | Light | `light.list`, `light.edit`, `light.place`, `lighting.bake`, `world.lighting` |
 | Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |
 | Building | `Library`, `Target` and `fits` in `crates/tools/building-kit` |
@@ -225,9 +247,9 @@ Xbox, or the level is over it.
 
 ## Not verified
 
-- Not built: the box drag on nothing, the pictures' ghost of a carried piece,
-  Group and Mirror, a row of a group's own, One, Along a path and Scatter in
-  Place, and Rooms, Buildings, Events and Cinematics in the Level pane.
+- Not built: the box drag on nothing, the ghost of a carried structure, Group
+  and Mirror, a row of a group's own, how deep a piece sinks in Place, and
+  Rooms, Buildings, Events and Cinematics in the Level pane.
 - Geometry has no operation that makes a room or a doorway, and says nothing
   of a room's sound.
 - Building has no Studio calls. The crates named above do the

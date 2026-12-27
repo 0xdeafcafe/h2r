@@ -1,0 +1,144 @@
+//! A day as a line: how high the sun is at each hour, over a sky as light as
+//! it is then, with the sun where it stands now. A press or a drag anywhere on
+//! it answers the hour there. The screen has the day; this draws it.
+
+use dear_imgui_rs::{Key, MouseCursor, Ui};
+
+use super::tips::Tip;
+use super::tokens::{self as t, size, space};
+use super::touch::{end_at, fill, finish, line, text, tight, touch};
+use crate::theme;
+
+/// How tall the day is, and the hours written under it.
+const DAY: f32 = 64.0;
+const HOURS: f32 = 24.0;
+const WRITTEN: [u32; 5] = [0, 6, 12, 18, 24];
+const SUN: f32 = 5.0;
+/// Degrees at the top of the part, at least: a low winter sun is low on it.
+const HIGH: f32 = 60.0;
+/// What a drag goes by, and a press of Left or Right.
+const FIVE_MINUTES: f32 = 1.0 / 12.0;
+const QUARTER: f32 = 0.25;
+
+const NIGHT: [f32; 3] = [0.05, 0.07, 0.13];
+const LOW: [f32; 3] = [0.72, 0.42, 0.26];
+const NOON: [f32; 3] = [0.33, 0.52, 0.76];
+const GROUND: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
+
+pub(crate) struct DayLine<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    pub width: f32,
+    /// How many degrees up the sun is, from one midnight to the next.
+    pub heights: &'a [f32],
+    pub hour: f32,
+    /// Hours to mark: where something has a key.
+    pub marks: &'a [f32],
+    pub off: Option<&'a str>,
+}
+
+impl DayLine<'_> {
+    /// The hour it was dragged to, when that is another.
+    pub(crate) fn show(&self, ui: &Ui) -> Option<f32> {
+        let _off = theme::off(ui, self.off);
+        let [x, y] = ui.cursor_screen_pos();
+        let on = tight(ui, || touch(ui, &format!("##{}", self.id), [self.width, DAY], &self.tip));
+        let wide = self.width.max(1.0);
+        let mut to = None;
+        if self.off.is_none() && theme::posed().is_none() {
+            if on.hovered || on.held {
+                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+            }
+            if on.held && !on.focused || on.pressed {
+                to = Some(hour_at((ui.io().mouse_pos()[0] - x) / wide));
+            }
+            for (key, by) in [(Key::LeftArrow, -QUARTER), (Key::RightArrow, QUARTER)] {
+                if on.key(ui, key) {
+                    to = Some((self.hour + by).rem_euclid(HOURS));
+                }
+            }
+        }
+        self.paint(ui, [x, y], [x + wide, y + DAY]);
+        finish(ui, &theme::paint(), [x, y], [x + wide, y + DAY], on.focused, false);
+        end_at(ui, [x, y + DAY + size::ROW]);
+        to.filter(|to| to != &self.hour)
+    }
+
+    fn paint(&self, ui: &Ui, a: [f32; 2], b: [f32; 2]) {
+        let dl = theme::paint();
+        let (wide, middle) = (b[0] - a[0], (a[1] + b[1]) * 0.5);
+        let most = self.heights.iter().fold(HIGH, |most, h| most.max(h.abs()));
+        let at = |hour: f32, up: f32| [a[0] + hour / HOURS * wide, middle - up / most * (DAY * 0.5 - SUN - 2.0)];
+        let each = HOURS / (self.heights.len().max(2) - 1) as f32;
+        let points: Vec<[f32; 2]> = self.heights.iter().enumerate().map(|(n, up)| at(n as f32 * each, *up)).collect();
+        for (n, pair) in self.heights.windows(2).enumerate() {
+            let [left, right] = [pair[0], pair[1]].map(air);
+            dl.add_rect_across([points[n][0], a[1]], [points[n + 1][0], b[1]], theme::ink(left), theme::ink(right));
+        }
+        fill(&dl, [a[0], middle], b, GROUND);
+        for hour in self.marks {
+            let [x, _] = at(*hour, 0.0);
+            fill(&dl, [x - 1.0, b[1] - space::EDGE], [x + 1.0, b[1]], t::GOLD);
+        }
+        dl.add_polyline(points, theme::ink(t::TEXT)).thickness(1.5).build();
+        let now = at(self.hour, up_at(self.heights, self.hour));
+        fill(&dl, [now[0], a[1]], [now[0] + 1.0, b[1]], theme::faded(t::TEXT, 0.5));
+        dl.add_circle(now, SUN + 1.5, theme::ink(t::WINDOW)).filled(true).build();
+        dl.add_circle(now, SUN, theme::ink(t::GOLD)).filled(true).build();
+        line(&dl, a, b, t::LINE);
+        for hour in WRITTEN {
+            let words = format!("{hour:02}");
+            let w = ui.calc_text_size(&words)[0].ceil();
+            let x = (at(hour as f32, 0.0)[0] - w * 0.5).clamp(a[0], b[0] - w);
+            text(ui, &dl, x, b[1], size::ROW, w + 1.0, t::DIM, &words);
+        }
+    }
+}
+
+/// The hour `along` the part, 0 to 1. The next midnight is this one.
+fn hour_at(along: f32) -> f32 {
+    let along = if along.is_finite() { along.clamp(0.0, 1.0) } else { 0.0 };
+    ((along * HOURS / FIVE_MINUTES).round() * FIVE_MINUTES).rem_euclid(HOURS)
+}
+
+/// How high the sun is at `hour`, between the two heights beside it.
+fn up_at(heights: &[f32], hour: f32) -> f32 {
+    let Some(last) = heights.len().checked_sub(1) else { return 0.0 };
+    let place = (hour / HOURS).clamp(0.0, 1.0) * last as f32;
+    let n = (place as usize).min(last);
+    let next = heights[(n + 1).min(last)];
+    heights[n] + (next - heights[n]) * (place - n as f32)
+}
+
+/// How light the sky is with the sun `up` degrees over the horizon.
+fn air(up: f32) -> [f32; 4] {
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t.clamp(0.0, 1.0)) };
+    let [r, g, b] = if up < 0.0 { mix(LOW, NIGHT, -up / 12.0) } else { mix(LOW, NOON, up / 18.0) };
+    [r, g, b, 1.0]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_along_it_is_an_hour_and_both_ends_are_midnight() {
+        assert_eq!((hour_at(0.0), hour_at(0.5), hour_at(1.0)), (0.0, 12.0, 0.0));
+        assert_eq!((hour_at(-3.0), hour_at(f32::NAN)), (0.0, 0.0), "the pointer may be anywhere");
+        assert!((hour_at(0.501) - 12.0).abs() < 1e-4, "it goes by five minutes");
+    }
+
+    #[test]
+    fn the_sun_is_on_the_line_between_two_hours() {
+        let heights = [-40.0, 0.0, 50.0, 0.0, -40.0];
+        assert_eq!((up_at(&heights, 12.0), up_at(&heights, 9.0), up_at(&heights, 24.0)), (50.0, 25.0, -40.0));
+        assert_eq!(up_at(&[], 9.0), 0.0);
+    }
+
+    #[test]
+    fn it_is_dark_at_night_and_blue_by_day() {
+        let light = |up| air(up)[..3].iter().sum::<f32>();
+        assert!(light(-40.0) < light(0.0) && light(0.0) < light(50.0));
+        assert!(air(50.0)[2] > air(50.0)[0] && air(0.0)[0] > air(0.0)[2]);
+    }
+}

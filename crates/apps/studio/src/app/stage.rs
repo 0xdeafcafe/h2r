@@ -79,6 +79,10 @@ impl Stage for App {
         Some(self)
     }
 
+    fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {
+        Some(self)
+    }
+
     fn light_position(&mut self, id: &str) -> Option<Vec3> {
         lighting::find(self, id)?.position
     }

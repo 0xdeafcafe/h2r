@@ -23,6 +23,7 @@ pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
 pub mod pose_stage;
+pub(crate) mod piece_models;
 pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
@@ -137,6 +138,8 @@ pub mod sky_library;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
+pub(crate) mod place_piece;
+pub mod pools;
 pub mod place_tools;
 pub mod plants;
 pub mod rocks;
@@ -1135,6 +1138,8 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    /// The models of the pieces Place shows in the level.
+    pub(crate) piece_models: piece_models::PieceModels,
     pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
     pub(crate) thing_pictures: thing_pictures::ThingPictures,
@@ -1499,6 +1504,7 @@ impl App {
             place_tools: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            piece_models: Default::default(),
             building: Default::default(),
             structure_shelf: Default::default(),
             thing_pictures: Default::default(),

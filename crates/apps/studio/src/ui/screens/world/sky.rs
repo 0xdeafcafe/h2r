@@ -1,0 +1,485 @@
+//! Sky and air (docs/apps/studio/water-and-sky.md, "The Sky tool"): a sky to
+//! start from, the day with the sun on it, and then each part of it. A level
+//! with no sky of its own has the day alone: the rest comes with one.
+
+mod air;
+mod dials;
+mod layers;
+mod skies;
+
+use dear_imgui_rs::Ui;
+use sky_edit::{Backdrop, Day, Gradient, Op, Path, Picture, Sky as Doc};
+use timeline::host_clock::Instant;
+
+use super::hand::Hand;
+use super::{land, parts};
+use crate::app::App;
+use crate::app::environment::level_sky::Built;
+use crate::app::environment::{self as env, CycleKind, PERIOD_MAX};
+use crate::app::level_tab::LevelTab;
+use crate::app::world_tool::WorldTool;
+use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::day::DayLine;
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::form;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::shell::{Cx, Pane, Place, Status};
+use dials::Dials;
+
+const SCRIPTED: &str = "The level's script moves its sun";
+const TIME_W: f32 = 72.0;
+/// The older list's height, in its band.
+const OLDER: f32 = 640.0;
+/// How many places of the day its line has.
+const PLACES: usize = 96;
+
+pub(super) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, ends: [f32; 2], step: f32, unit: &'static str) -> bool {
+    let decimals = if step < 0.1 { 2 } else { usize::from(step < 1.0) };
+    land::number(ui, id, tip, usual, value, |n| n.ends(ends).step(step, decimals).unit(unit))
+}
+
+/// The hour the sky stands at now.
+fn hour(app: &App) -> f32 {
+    app.pairing.environment.hour_now(Instant::now()).rem_euclid(24.0)
+}
+
+/// Why the day cannot be changed here.
+fn held(app: &App) -> Option<&'static str> {
+    (app.level_sky().is_none() && app.pairing.environment.draft.kind == CycleKind::Scripted).then_some(SCRIPTED)
+}
+
+/// The bands of the pane, by their place in [`Sky::open`].
+#[derive(Clone, Copy)]
+enum Part {
+    Skies,
+    Day,
+    Sun,
+    Behind,
+    Layers,
+    Fog,
+    Weather,
+    Wind,
+    Light,
+    /// The older list, on a level with a sky of its own.
+    Running,
+    /// The same on one with none, where it is all there is.
+    Older,
+}
+
+const PARTS: usize = Part::Older as usize + 1;
+
+pub(super) struct Sky {
+    open: [bool; PARTS],
+    skies: skies::Skies,
+    layer: Option<String>,
+    fog: Option<String>,
+    /// Why the last change was not made.
+    refused: Option<String>,
+}
+
+impl Default for Sky {
+    fn default() -> Self {
+        let mut open = [true; PARTS];
+        for part in [Part::Sun, Part::Behind, Part::Weather, Part::Wind, Part::Light, Part::Running] {
+            open[part as usize] = false;
+        }
+        Self { open, skies: Default::default(), layer: None, fog: None, refused: None }
+    }
+}
+
+impl Sky {
+    fn band(&mut self, ui: &Ui, part: Part, id: &str, words: &str, note: &str) -> bool {
+        let open = &mut self.open[part as usize];
+        form::band(ui, id, words, note, open);
+        *open
+    }
+
+    fn told(&mut self, done: Result<(), String>) {
+        self.refused = done.err();
+    }
+
+    fn edit(&mut self, cx: &mut Cx<'_, '_>, ops: &[Op]) {
+        if !ops.is_empty() {
+            let done = cx.app.level_sky_edit_all(ops);
+            self.told(done);
+        }
+    }
+
+    fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if let Some(why) = cx.app.level_sky_problem().map(str::to_owned) {
+            land::say(ui, Level::Error, &why);
+        }
+        if let Some(why) = &self.refused {
+            land::say(ui, Level::Warning, why);
+        }
+        for missing in cx.app.level_sky_missing().to_vec() {
+            land::say(ui, Level::Warning, &missing);
+        }
+        let sky = cx.app.level_sky().cloned();
+        let note = sky.as_ref().map_or_else(|| "the level's".to_owned(), |sky| self.skies.named(sky).unwrap_or_else(|| "its own".to_owned()));
+        if self.band(ui, Part::Skies, "sky-skies", "Skies", &note) {
+            self.skies(cx, sky.as_ref());
+        }
+        let now = hour(cx.app);
+        let runs = cx.app.pairing.environment.playing();
+        // What was started or taken away a moment ago is there next frame.
+        let dials = sky.as_ref().map(|sky| Dials::new(sky, now, runs));
+        if self.band(ui, Part::Day, "sky-day", "The day", &env::clock(now)) {
+            let keys = dials.as_ref().map_or_else(Vec::new, Dials::keys);
+            self.day(cx, sky.as_ref().map(|sky| sky.day), now, runs, &keys);
+        }
+        if let Some(dials) = &dials {
+            self.parts(cx, dials);
+        }
+        let (part, words) = if sky.is_some() { (Part::Running, "On a running game") } else { (Part::Older, "The level's own") };
+        if self.band(ui, part, "sky-older", words, "") {
+            let w = ui.content_region_avail()[0];
+            parts::old(ui, "##old-environment", [w, OLDER], || cx.studio.level_tool_body(ui, cx.app, cx.gpu, LevelTab::Environment, cx.actions));
+        }
+    }
+
+    fn skies(&mut self, cx: &mut Cx<'_, '_>, sky: Option<&Doc>) {
+        let ui = cx.ui;
+        if sky.is_none() {
+            land::say(ui, Level::Info, "Pick a sky for this level. All of it can be changed after");
+        }
+        if let Some(name) = self.skies.draw(cx, sky) {
+            let done = cx.app.level_sky_start(Some(name));
+            self.told(done);
+            (self.layer, self.fog) = (None, None);
+        }
+        if sky.is_none() {
+            return;
+        }
+        match cx.app.level_sky_built() {
+            Built::Never => land::say(ui, Level::Info, "Studio's picture shows it. The game keeps the sky this level was made with"),
+            Built::No => land::say(ui, Level::Info, "Studio's picture shows it. Build the map to see it in the game"),
+            Built::Drawing => land::say(ui, Level::Info, "It is being drawn for the game"),
+            Built::Yes => {}
+        }
+        for note in cx.app.level_sky_notes().to_vec() {
+            land::say(ui, Level::Warning, &note);
+        }
+        land::acts(ui, |w| {
+            let does = "The level has the sky and the light it was built with again";
+            if Button::new("sky-drop", "Take the sky away", does).tone(Tone::Danger).width(w).show(ui) {
+                let done = cx.app.level_sky_drop();
+                self.told(done);
+            }
+        });
+    }
+
+    /// The day with the sun on it, its clock, and the way the sun goes.
+    fn day(&mut self, cx: &mut Cx<'_, '_>, day: Option<Day>, now: f32, runs: bool, keys: &[f32]) {
+        let ui = cx.ui;
+        let off = held(cx.app);
+        let mut heights = match day {
+            Some(day) => day.heights(PLACES),
+            None => env::path().iter().take(24).map(|(_, pose)| pose.pitch).collect(),
+        };
+        heights.extend(heights.first().copied());
+        let [x, y] = ui.cursor_screen_pos();
+        let width = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+        let tip = Tip::new("The day", "How high the sun is at each hour. Drag to set the hour").key(Bound::Own("Left Right"));
+        let to = DayLine { id: "sky-day-line", tip, width, heights: &heights, hour: now, marks: keys, off }.show(ui);
+        let foot = ui.cursor_screen_pos()[1];
+        end_at(ui, [x, foot]);
+        if let Some(to) = to {
+            let done = env::set_hour(cx.app, to).map(drop);
+            self.told(done);
+        }
+        land::acts(ui, |w| {
+            let each = ((w - 3.0 * space::ICON) / 4.0).floor();
+            for (n, (name, hour)) in env::PRESETS.into_iter().enumerate() {
+                if n > 0 {
+                    ui.same_line_with_spacing(0.0, space::ICON);
+                }
+                let id = format!("sky-at-{}", name.to_ascii_lowercase());
+                if Button::new(&id, name, &format!("The sky at {}", env::clock(hour))).width(each).off(off).show(ui) {
+                    let done = env::set_hour(cx.app, hour).map(drop);
+                    self.told(done);
+                }
+            }
+        });
+        let scripted = off.is_some();
+        let words: &[&str] = if scripted { &["Stands still", "Runs", "Is a script's"] } else { &["Stands still", "Runs"] };
+        let tip = Tip::new("Clock", "Whether it is always this hour, or the day goes on from it while one plays");
+        let on = if scripted { 2 } else { usize::from(runs) };
+        if let Some(n) = land::choice(ui, "sky-clock", tip, words, on).filter(|n| *n != on) {
+            let kind = [CycleKind::Static, CycleKind::Cycle, CycleKind::Scripted][n];
+            let done = env::set_kind(cx.app, kind).map(drop);
+            self.told(done);
+        }
+        if runs {
+            let mut minutes = cx.app.pairing.environment.draft.period_minutes;
+            let tip = Tip::new("A day takes", "From one midnight to the next, while one plays");
+            if number(ui, "sky-minutes", tip, 24.0, &mut minutes, [0.5, PERIOD_MAX], 0.25, "minutes") {
+                let done = env::set_speed(cx.app, minutes).map(drop);
+                self.told(done);
+            }
+        }
+        if let Some(was) = day {
+            let mut next = was;
+            if path(ui, &mut next.path) {
+                self.edit(cx, &[Op::Day { day: next }]);
+            }
+        }
+    }
+
+    /// What a sky of the level's own has beside its day.
+    fn parts(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
+        let ui = cx.ui;
+        let sky = dials.sky;
+        if self.band(ui, Part::Sun, "sky-sun", "Sun", "") {
+            let asked = dials.show(cx, "sun", &[]);
+            self.edit(cx, asked.as_slice());
+        }
+        let kind = if matches!(sky.backdrop, Backdrop::Picture(_)) { "a picture" } else { "colours" };
+        if self.band(ui, Part::Behind, "sky-behind", "Behind it all", kind) {
+            self.behind(cx, dials);
+        }
+        if self.band(ui, Part::Layers, "sky-layers", "In the sky", &sky.layers.len().to_string()) {
+            let mut layer = self.layer.take();
+            let asked = layers::draw(cx, dials, &mut layer);
+            self.layer = layer;
+            self.edit(cx, &asked);
+            air::not_drawn(cx, sky, &[("model", "models in the sky")]);
+        }
+        let count = if sky.fog.is_empty() { "none".to_owned() } else { sky.fog.len().to_string() };
+        if self.band(ui, Part::Fog, "sky-fog", "Fog", &count) {
+            let mut fog = self.fog.take();
+            let asked = air::fogs(cx, dials, &mut fog);
+            self.fog = fog;
+            self.edit(cx, &asked);
+        }
+        if self.band(ui, Part::Weather, "sky-weather", "Weather", "") {
+            let asked = air::weather(cx, dials);
+            self.edit(cx, &asked);
+            air::not_drawn(cx, sky, &[("rain", "rain"), ("snow", "snow"), ("lightning", "lightning")]);
+        }
+        if self.band(ui, Part::Wind, "sky-wind", "Wind", "") {
+            let asked = dials.show(cx, "wind", &[]);
+            self.edit(cx, asked.as_slice());
+            air::not_drawn(cx, sky, &[("wind", "the wind")]);
+        }
+        if self.band(ui, Part::Light, "sky-light", "Its light", "") {
+            self.light(cx, dials);
+        }
+    }
+
+    /// The colours or the picture behind everything.
+    fn behind(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
+        let ui = cx.ui;
+        let sky = dials.sky;
+        let picture = if let Backdrop::Picture(picture) = &sky.backdrop { Some(picture) } else { None };
+        let tip = Tip::new("Is", "Colours from overhead down, or one picture all round");
+        let ways = ["Colours", "A picture"];
+        match land::choice(ui, "sky-backdrop", tip, &ways, usize::from(picture.is_some())) {
+            Some(0) if picture.is_some() => self.edit(cx, &[Op::Backdrop { backdrop: Backdrop::Gradient(Gradient::default()) }]),
+            Some(1) if picture.is_none() => self.pick_backdrop(cx, None),
+            _ => {}
+        }
+        if let Some(picture) = picture {
+            let tip = Tip::new("Picture", "Twice as wide as it is high: once round, and from straight up to straight down");
+            let mut press = false;
+            land::property(ui, "sky-picture", tip, None, |w| press = Button::new("sky-picture", &picture.name, "Picks another").width(w).beside_field().show(ui));
+            if press {
+                self.pick_backdrop(cx, Some(picture));
+            }
+            let mut painted = picture.has_sun;
+            if land::tick(ui, "sky-has-sun", "Sun", "Is on the picture", "The sun is painted on it, so none is drawn over it", &mut painted) {
+                self.edit(cx, &[Op::Backdrop { backdrop: Backdrop::Picture(Picture { has_sun: painted, ..picture.clone() }) }]);
+            }
+        }
+        let asked = dials.show(cx, "sky", &[]);
+        self.edit(cx, asked.as_slice());
+        let mut ground = sky.horizon;
+        if land::tick(ui, "sky-horizon", "Horizon", "There is ground all round", "The sun, the stars and the clouds stop at it. Off for a map in space", &mut ground) {
+            self.edit(cx, &[Op::Horizon { on: ground }]);
+        }
+        let mut turn = sky.turn;
+        let tip = Tip::new("All turned", "Turns all of the sky but the sun: the picture, stars, the ring, hills and planets");
+        if number(ui, "sky-turn", tip, 0.0, &mut turn, [-180.0, 180.0], 0.5, "\u{b0}") {
+            self.edit(cx, &[Op::Turn { degrees: turn }]);
+        }
+    }
+
+    fn pick_backdrop(&mut self, cx: &mut Cx<'_, '_>, was: Option<&Picture>) {
+        let Some(added) = picked_picture(cx) else { return };
+        match added {
+            Ok(name) => {
+                let picture = was.map_or_else(|| Picture::new(name.clone()), |was| Picture { name: name.clone(), ..was.clone() });
+                self.edit(cx, &[Op::Backdrop { backdrop: Backdrop::Picture(picture) }]);
+            }
+            Err(why) => self.refused = Some(why),
+        }
+    }
+
+    /// The light the sky gives the map, which is built into it.
+    fn light(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
+        let ui = cx.ui;
+        let mut asked: Vec<Op> = dials.show(cx, "light", &["strength", "moon"]).into_iter().collect();
+        let mut next = dials.sky.light.clone();
+        let mut changed = false;
+        let now = cx.app.level_sky_now(Some(dials.hour)).map(|now| now.light());
+        let from = |of: fn(&sky_edit::Light) -> [f32; 3]| now.as_ref().map_or([0.2; 3], of);
+        let sides = [
+            ("sky-light-above", "From above", "The light from straight up", "above", from(|l| l.above), &mut next.above),
+            ("sky-light-below", "From below", "The light the ground gives back", "below", from(|l| l.below), &mut next.below),
+        ];
+        for (id, name, does, field, colour, side) in sides {
+            let picked = land::choice(ui, id, Tip::new(name, does), &["As the sky is", "Its own"], usize::from(side.is_some()));
+            if side.is_some() {
+                asked.extend(dials.show(cx, "light", &[field]));
+            }
+            if let Some(n) = picked {
+                *side = (n == 1).then(|| colour.into());
+                changed = true;
+            }
+        }
+        if changed {
+            asked.push(Op::Light { light: next });
+        }
+        self.edit(cx, &asked);
+        land::say(ui, Level::Info, "The ground and the things on it take this light when the map is built");
+    }
+}
+
+/// A picture the author picks from their disk, put in the package. None when
+/// they picked none.
+fn picked_picture(cx: &mut Cx<'_, '_>) -> Option<Result<String, String>> {
+    let file = FileDialog::new().set_title("A picture for the sky").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file()?;
+    Some(cx.app.level_sky_add_picture(&file))
+}
+
+/// The picture a moon, a planet or the ring wears, if it has one.
+fn art(cx: &mut Cx<'_, '_>, id: &str, tip: Tip<'_>, name: &mut Option<String>) -> bool {
+    let ui = cx.ui;
+    let was = name.is_some().then_some("Plain");
+    let mut press = false;
+    let shown = name.clone().unwrap_or_else(|| "Plain".to_owned());
+    if land::property(ui, id, tip, was, |w| press = Button::new(id, &shown, "Picks a picture for it").width(w).beside_field().show(ui)) {
+        *name = None;
+        return true;
+    }
+    if !press {
+        return false;
+    }
+    match picked_picture(cx) {
+        Some(Ok(added)) => {
+            *name = Some(added);
+            true
+        }
+        Some(Err(why)) => {
+            cx.app.error(why);
+            false
+        }
+        None => false,
+    }
+}
+
+/// The way the sun goes. Whether it changed.
+fn path(ui: &Ui, path: &mut Path) -> bool {
+    let mut changed = false;
+    let still = matches!(path, Path::Fixed { .. });
+    let tip = Tip::new("The sun", "Goes across the sky with the hours, or stands where it is put. Its handle in the picture drags it");
+    if let Some(n) = land::choice(ui, "sky-path", tip, &["Goes across", "Stays in one place"], usize::from(still)).filter(|n| (*n == 1) != still) {
+        *path = if n == 0 { Day::default().path } else { Path::Fixed { azimuth: 180.0, up: 45.0 } };
+        changed = true;
+    }
+    match path {
+        Path::Arc { noon, high, rise } => {
+            let Path::Arc { noon: usual_noon, high: usual_high, rise: usual_rise } = Day::default().path else { return changed };
+            changed |= number(ui, "sky-noon", Tip::new("At noon it is", "Which way: 0 is north, 90 west, 180 south"), usual_noon, noon, [0.0, 360.0], 0.5, "\u{b0}");
+            changed |= number(ui, "sky-high", Tip::new("Height at noon", "How far up it is when it is highest"), usual_high, high, [1.0, 90.0], 0.25, "\u{b0}");
+            changed |= number(ui, "sky-rise", Tip::new("Rises at", "The hour. It sets as long after noon"), usual_rise, rise, [0.5, 11.5], 0.02, "h");
+        }
+        Path::Fixed { azimuth, up } => {
+            changed |= number(ui, "sky-azimuth", Tip::new("Towards", "Which way it is: 0 is north, 90 west, 180 south"), 180.0, azimuth, [-360.0, 360.0], 0.5, "\u{b0}");
+            changed |= number(ui, "sky-up", Tip::new("Height", "How far up it is"), 45.0, up, [-90.0, 90.0], 0.25, "\u{b0}");
+        }
+    }
+    changed
+}
+
+impl Hand for Sky {
+    fn tool(&self) -> WorldTool {
+        WorldTool::Sky
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Sky
+    }
+
+    fn name(&self) -> &'static str {
+        "Sky"
+    }
+
+    fn does(&self) -> &'static str {
+        "Sets the time of day, the sky, the clouds and the air"
+    }
+
+    fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let off = held(cx.app);
+        let runs = cx.app.pairing.environment.playing();
+        let does = "The day goes on from this hour, here and in the game. Again, it stops where it is";
+        if Tool::new("sky-run", Icon::Play, "Run the day", does).switch(runs).off(off).show(ui) {
+            let done = env::set_playing(cx.app, !runs).map(drop);
+            self.told(done);
+        }
+        bar::gap(ui);
+        let shown = env::clock(hour(cx.app));
+        let names = env::PRESETS.map(|(name, _)| name);
+        let tip = Tip::new("Time", "What time of day it is. The day in the pane has every hour");
+        if let Some(n) = Combo::new("sky-time", tip, &shown, TIME_W).bar().icon(Icon::Clock).off(off).choose(ui, &names, usize::MAX) {
+            let done = env::set_hour(cx.app, env::PRESETS[n].1).map(drop);
+            self.told(done);
+        }
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![Pane::new("sky", "Sky and air", Icon::Sky, Place::Right).size(size::RIGHT.0)]
+    }
+
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        let (ui, room) = (cx.ui, cx.room);
+        scroll(ui, "##sky-pane", room, || self.draw(cx));
+    }
+
+    fn status(&self, _app: &App) -> Status {
+        Status { hint: "Drag the sun along its path to change the hour.".to_owned(), cells: Vec::new() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sky_edit::Clock;
+
+    use super::*;
+
+    #[test]
+    fn the_first_bands_are_the_ones_a_new_map_needs() {
+        let sky = Sky::default();
+        for part in [Part::Skies, Part::Day, Part::Layers, Part::Fog] {
+            assert!(sky.open[part as usize]);
+        }
+        assert!(!sky.open[Part::Running as usize]);
+    }
+
+    #[test]
+    fn a_day_the_sun_can_make_is_what_the_pane_starts_with() {
+        let mut sky = Doc::default();
+        let day = Day { clock: Clock::Still { hour: 8.0 }, path: Path::Fixed { azimuth: 180.0, up: 45.0 } };
+        sky.apply(Op::Day { day }).unwrap();
+        sky.apply(Op::Day { day: Day { path: Day::default().path, ..day } }).unwrap();
+    }
+}

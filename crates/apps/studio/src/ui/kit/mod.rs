@@ -8,6 +8,7 @@ pub(crate) mod button;
 pub(crate) mod card;
 pub(crate) mod chart;
 pub(crate) mod curve;
+pub(crate) mod day;
 pub(crate) mod drag;
 pub(crate) mod feedback;
 pub(crate) mod field;

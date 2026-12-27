@@ -768,6 +768,22 @@ facing-only placement (a flag) has no tilt.
 Not covered: the Game panel's picture slides too (it shares the gizmo), but an
 encounter spawn's own gizmo moves on its axes; Snap to ground is its command.
 
+### The ghost
+
+Place shows a thing in the level before it is there (`viewport/ghost.rs`): its
+own model, over the game's picture and from the same camera.
+
+| Shown | Where |
+|---|---|
+| The piece in hand | Where a press would put it, turned as the press would turn it: both ask `viewport::placing::resolve` |
+| A piece carried from the Library | Upright, where it would land |
+| A scatter | One at each point, the first 400 |
+| A thing placed from another map ([From another map](#from-another-map)) | Where it stands: its model is not in the open map, so the game does not draw it |
+
+A ring and a line on the ground say where the next one goes and which way it
+faces, also for a thing with no model. The ghost is laid over the picture:
+what is nearer in the level does not hide it.
+
 ### Scatter
 
 **Scatter** (a fold in the World toolbar's **Add placement** list, under the placeable kinds, `ui/place_tools.rs`, `ui/toolbar.rs::place_body`) puts
@@ -800,6 +816,9 @@ the points; `App::scatter_commit` (`app/place_tools.rs`) adds them. Its
 | Snap to ground | Switch | Rest on the first level surface below the area's top; a point with none is left out. Off: the area's floor |
 | Avoid | Switch and a bar, 0.01 to 25 wu | Keep this far from every other placement |
 | Seed | **Re-roll**; the seed is its tooltip | The same seed makes the same points; Re-roll draws the next seed. `place.scatter` takes a `seed` |
+
+Place's **Scatter** ([design/world.md](design/world.md#place)) uses the same
+state and the same points with the piece in hand, a box or a circle.
 
 The level shows the area's outline and each point while the section is
 open. **Place N** adds every point as one undo step and selects them. A
@@ -907,7 +926,8 @@ the level is not opened again: it names the tag as one to come
 | The game's own package build | The takes are laid in with the level ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "New from this and Bring into") |
 
 - `brings` in a preview says how many tags and bytes each thing adds.
-- World draws a brought thing as its marker: its model is not in the open map.
+- The game does not draw a brought thing before Play: its model is not in the
+  open map. World shows it with [the ghost](#the-ghost).
 - A map saved as a file of its own takes nothing in, and says so.
 - A thing whose closure holds a sound is refused.
 - A thing of another map takes the room the palettes' catalogue says it is

@@ -1923,7 +1923,7 @@ impl App {
         }
         // The Water tool: the picked surface first, then the tool.
         if self.water.on {
-            if self.water.drag.take().is_some() || self.water.picker {
+            if self.water.drag.take().is_some() || self.water.pools.let_go() || self.water.picker {
                 self.water.picker = false;
             } else if !self.water.deselect() {
                 let _ = self.desk_mut().water_set_tool(false);

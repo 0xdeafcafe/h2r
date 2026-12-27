@@ -136,7 +136,7 @@ fn made_by(source: &str) -> &str {
     }
 }
 
-fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
+pub(super) fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
     land::property(ui, id, tip, None, |w| {
         Shown::new(id, tip, words, w).show(ui);
     });

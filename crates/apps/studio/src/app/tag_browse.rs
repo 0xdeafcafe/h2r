@@ -184,7 +184,7 @@ fn raw_regions(source: &MapSource, map: &str) -> Vec<(ResourceFile, PathBuf, u64
     out
 }
 
-fn source_raw_files(source: &MapSource, map: &str) -> assets::ResourceFiles {
+pub(super) fn source_raw_files(source: &MapSource, map: &str) -> assets::ResourceFiles {
     let mut files = assets::ResourceFiles::new();
     for (file, path, base, length) in raw_regions(source, map) {
         let _ = files.set(file, assets::Region { path, base, length });

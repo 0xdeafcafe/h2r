@@ -111,6 +111,12 @@ impl App {
         self.place_bring.coming.iter().find(|(_, c)| same(&c.key, &key)).map(|(id, _)| *id)
     }
 
+    /// What the palettes call tag `id` of the level, when it is to come from
+    /// another map.
+    pub(crate) fn brought_piece(&self, id: TagId) -> Option<String> {
+        self.place_bring.coming.get(&id).map(|c| format!("tag:{}", key_text(&c.key)))
+    }
+
     /// The tags the level has from other maps.
     pub fn brought(&self) -> impl Iterator<Item = &Coming> {
         self.place_bring.coming.values()

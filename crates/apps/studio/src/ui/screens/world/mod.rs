@@ -9,6 +9,7 @@ mod geometry;
 mod ground;
 mod hand;
 pub(super) mod land;
+mod lay;
 pub(super) mod level;
 mod nature;
 mod old;
@@ -17,8 +18,10 @@ pub(super) mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
 mod properties;
+mod sky;
 mod squads;
 mod structures;
+mod swatch;
 pub(super) mod view;
 mod water;
 
@@ -71,6 +74,9 @@ pub(super) struct World {
     bring: Option<&'static str>,
     /// The old tool, or the block-out part, that was in front last frame.
     old: bool,
+    /// The piece carried over the picture last frame: its model stands under
+    /// the pointer.
+    carried: Option<String>,
     properties: Properties,
 }
 
@@ -78,7 +84,7 @@ impl Default for World {
     fn default() -> Self {
         let mut hands = hand::all();
         hands.sort_by_key(|h| h.tool());
-        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false, properties: Properties::default() }
+        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false, carried: None, properties: Properties::default() }
     }
 }
 
@@ -158,6 +164,7 @@ impl World {
             crate::perf::keep_drawing("world tool");
         }
         self.op = cx.studio.viewport.op;
+        place::coming(cx, self.carried.take());
         let now = self.at(tool);
         self.hands[now].frame(cx);
     }
@@ -198,17 +205,24 @@ impl World {
     }
 
     /// Something of the window is carried over the picture.
-    fn landing(&self, cx: &mut Cx<'_, '_>, a: [f32; 2], b: [f32; 2]) {
+    fn landing(&mut self, cx: &mut Cx<'_, '_>, a: [f32; 2], b: [f32; 2]) {
         if !drag::carrying() {
             return;
         }
         let app = &*cx.app;
         let at = cx.studio.viewport.under.as_ref().and_then(|ray| app.session.surface_hit_visible(ray, &app.layers));
+        let over = &mut self.carried;
         let dropped = drag::land(cx.ui, a, b, |carried| {
             let load = load(&carried.what)?;
             let Some(at) = at else { return Some(Err("Drop it on the ground or a wall".to_owned())) };
             Some(match load {
-                Load::Tag(payload) => app.drop_check(&payload, &Target::Viewport { at }),
+                Load::Tag(payload) => {
+                    let said = app.drop_check(&payload, &Target::Viewport { at });
+                    if let (Ok(_), Payload::Tag(asset)) = (&said, payload) {
+                        *over = Some(asset);
+                    }
+                    said
+                }
                 Load::Copy(kind, _) => match app.session.add_refusal(kind) {
                     Some(why) => Err(why.to_owned()),
                     None => Ok("Puts a copy here".to_owned()),

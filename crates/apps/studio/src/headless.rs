@@ -1517,6 +1517,7 @@ mod tests {
             "##world-properties-placed",
             "##world-properties-volume",
             "##water-pane",
+            "##sky-pane",
             "##old-path",
             "##old-tools",
             "##old-environment",
@@ -2926,6 +2927,43 @@ mod tests {
         let bare = format!("{},{}", r[0] + r[2] * 0.95, r[1] + r[3] * 0.1);
         h.step(&mut app, &Step::Click(bare, Button::Left)).unwrap();
         assert_ne!(app.blockout.selected.as_deref(), Some("a"), "a click off it drops the pick");
+    }
+
+    /// "Put down a flat plane of water" is one drag, and its pane is there.
+    #[cfg(unix)]
+    #[test]
+    fn one_drag_on_the_ground_is_a_sheet_of_water() {
+        use scenario_edit::geometry::Tri;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-water", None);
+        let [a, b, c, d] = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]];
+        let n = [0.0, 0.0, 1.0];
+        app.session.set_world_for_tests(vec![Tri { p: [a, b, c], n }, Tri { p: [a, c, d], n }]);
+        *app.session.camera_mut() = scenario_edit::geometry::Camera {
+            target: [0.0, 0.0, 0.0],
+            yaw: 0.0,
+            pitch: 1.5,
+            distance: 20.0,
+            ..*app.session.camera()
+        };
+        app.take_world_tool(crate::app::world_tool::WorldTool::Water).unwrap();
+        h.frames(&mut app, 6).unwrap();
+        let r = h.studio.viewport.shown().unwrap();
+        let at = |x: f32, y: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * y));
+        for step in [at(0.4, 0.4), Step::Down, at(0.5, 0.5), at(0.6, 0.6), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        h.frames(&mut app, 3).unwrap();
+        let body = app.pool().cloned().expect("it is laid, and picked");
+        assert_eq!(body.shape.z(), Some(crate::app::pools::LIFT), "just over the ground");
+        assert!(h.scene.find("pane-world-water>###water-height").is_ok());
+        h.step(&mut app, &at(0.5, 0.5)).unwrap();
+        for step in [Step::Down, at(0.55, 0.5), at(0.6, 0.5), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.pool_count(), 1, "a drag of the picked water moves it and lays no other");
+        assert_ne!(app.pool().map(|b| b.shape.clone()), Some(body.shape), "and it did move");
     }
 
     /// P8: a click on a trigger volume in the viewport selects it in

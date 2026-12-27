@@ -9,10 +9,12 @@ use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
 use scenario_edit::{BlockKind, LabelKind, Scenario};
+use water_edit::LEVEL;
 
 use super::{parts, water};
 use crate::app::ground::GroundState;
 use crate::app::interact::{Payload, Target};
+use crate::app::pools;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::{self, WorldTool};
@@ -92,6 +94,9 @@ enum Did {
     Kind(BlockKind, bool),
     /// Work on the structure, or stop.
     Structure(bool),
+    /// Water of the level's own, by its id.
+    Pool(String),
+    /// Water `water.add` placed.
     Water(String),
     BuiltIn(String),
     Take(WorldTool),
@@ -415,10 +420,14 @@ impl Tree<'_> {
         let fits = |words: &str, look: &str| !self.finding() || outliner::matches(self.find, "Water", &format!("{words} {look}"), 0);
         let placed: Vec<_> = sheets.iter().map(|s| (water::sheet_words(&s.id), s)).filter(|(words, s)| fits(words, &s.look)).collect();
         let own: Vec<_> = app.water.built_in.iter().enumerate().map(|(n, s)| (water::own_words(n), s)).filter(|(words, s)| fits(words, &s.look)).collect();
+        let everywhere = water::everywhere(app).map(|z| (LEVEL.to_owned(), "All low ground".to_owned(), format!("{z:.2} high"), "All ground lower than this is under water".to_owned()));
+        let bodies = app.level_water().map_or(&[][..], |w| &w.bodies);
+        let pools = bodies.iter().map(|b| (b.id.clone(), pools::words(&b.id), water::note(b), format!("{}: {}", pools::kind(&b.shape), b.look)));
+        let pools: Vec<_> = everywhere.into_iter().chain(pools).filter(|(_, words, _, does)| fits(words, does)).collect();
         let (count, short) = water::count(app);
         let does = match short {
-            None => "The level's own water, and what the Water tool drew".to_owned(),
-            Some(why) => format!("What the Water tool drew. {why}"),
+            None => "The level's own water, and what the Water tool made".to_owned(),
+            Some(why) => format!("What the Water tool made. {why}"),
         };
         let group = Group {
             key: "water",
@@ -426,11 +435,18 @@ impl Tree<'_> {
             words: "Water",
             does: &does,
             count,
-            found: placed.len() + own.len(),
+            found: pools.len() + placed.len() + own.len(),
             none: if short.is_some() { "not read yet" } else { "none" },
             shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
+        for (id, words, note, does) in pools {
+            let on = app.water.pools.picked.as_ref() == Some(&id);
+            let row = format!("pool-{id}");
+            if Row::new(&row, &words).icon(Icon::Water).note(&note).tree(2, None).selected(on, self.focused).does(&does).show(ui).clicked {
+                self.did.push(Did::Pool(id));
+            }
+        }
         for (words, sheet) in placed {
             let on = app.water.selected.as_deref() == Some(sheet.id.as_str());
             let note = format!("{:.2} high", sheet.height);
@@ -782,6 +798,11 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         Did::Structure(on) => {
             if let Err(why) = app.work_on_structure(on) {
                 app.info(why);
+            }
+        }
+        Did::Pool(id) => {
+            if take(app, WorldTool::Water) {
+                app.pool_pick(Some(id));
             }
         }
         Did::Water(id) => {

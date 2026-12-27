@@ -120,8 +120,7 @@ fn the_pointers_gestures_are_the_same_edits() {
     let mut app = app(&t);
     let mut api = Api::new();
     call(&mut api, &mut app, m::WATER_TOOL, json!({"on": true}));
-    // A rectangle dragged out on the ground at height 1.
-    app.desk_mut().water_finish(Drag::Rect { from: [0.0, 0.0, 1.0], to: [4.0, 2.0, 1.0] });
+    app.desk_mut().water_add(None, [0.0, 0.0, 4.0, 2.0], 1.0, None, None).unwrap();
     let listed = call(&mut api, &mut app, m::WATER_LIST, json!({}));
     assert_eq!(listed["surfaces"][0]["rect"], json!([0.0, 0.0, 4.0, 2.0]));
     assert_eq!(listed["surfaces"][0]["height"], json!(1.0));
@@ -278,7 +277,7 @@ fn another_maps_water_state_is_dropped() {
 }
 
 #[test]
-fn a_drag_saves_its_style_and_rectangle_in_one_step() {
+fn new_water_saves_its_style_and_rectangle_in_one_step() {
     let t = Temp::new("water-new-style");
     let mut app = app(&t);
     let mut api = Api::new();
@@ -286,7 +285,7 @@ fn a_drag_saves_its_style_and_rectangle_in_one_step() {
     let file = water_file(&t, &tool);
     assert_eq!(tool["new_style"], "halo3");
     assert!(!file.exists() && !app.water.can_undo() && !app.water.reload_outbox);
-    app.desk_mut().water_finish(Drag::Rect { from: [0., 0., 1.], to: [2., 2., 1.] });
+    app.desk_mut().water_add(None, [0., 0., 2., 2.], 1., None, None).unwrap();
     let saved = on_disk(&file);
     assert_eq!(saved.styles["placed:water-1"], "halo3");
     assert_eq!(saved.surfaces.len(), 1);

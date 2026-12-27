@@ -64,6 +64,8 @@ pub(crate) mod event_tool;
 #[cfg(feature = "native")]
 mod game_setup;
 #[cfg(feature = "native")]
+pub(crate) mod ghost;
+#[cfg(feature = "native")]
 pub(crate) mod launch;
 #[cfg(feature = "native")]
 pub(crate) mod level;
@@ -93,6 +95,8 @@ mod spots_overlay;
 pub(crate) mod status_rows;
 #[cfg(feature = "native")]
 pub(crate) mod terrain_tool;
+#[cfg(feature = "native")]
+mod pool_tool;
 #[cfg(feature = "native")]
 pub(crate) mod water_tool;
 #[cfg(feature = "native")]

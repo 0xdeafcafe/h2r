@@ -1221,6 +1221,83 @@ impl Portrait {
     }
 }
 
+/// Where one of a [`Ghost`]'s models stands: which of its pieces, and the
+/// matrix that places it.
+pub type Standing = (usize, NodeMatrix);
+
+/// Models drawn over another picture of the level, seen by that picture's
+/// camera: how a thing looks where it would stand, before it is placed. The
+/// rest of the picture is clear. The models and the targets stay resident,
+/// so a pointer that moves uploads nothing.
+pub struct Ghost {
+    objects: NativeObjects,
+    models: NativeModels,
+    color: wgpu::Texture,
+    depth: wgpu::TextureView,
+}
+
+impl Ghost {
+    /// Holds `pieces`, which [`Self::render`] names by their place in the
+    /// list: two of different maps may share a tag's number.
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, pieces: &[&Piece], size: [u32; 2]) -> Self {
+        let numbered = pieces.iter().enumerate().map(|(n, piece)| {
+            let object = TagId(n as u32);
+            (object, Arc::new(NativeModel { object, ..piece.model.clone() }))
+        });
+        let models = NativeModels { models: numbered.collect(), errors: Vec::new() };
+        let mut objects = NativeObjects::new(device, queue, &models);
+        objects.gpu.debug_mode = Some(DebugMode::Lit);
+        objects.gpu.lighting.ambient = [0.53; 3];
+        objects.gpu.lighting.diffuse = 0.65;
+        let (color, depth) = preview_targets(device, size);
+        Self { objects, models, color, depth: depth.create_view(&Default::default()) }
+    }
+
+    /// A new picture `size` pixels large. The old one's texture goes.
+    pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+        let (color, depth) = preview_targets(device, size);
+        (self.color, self.depth) = (color, depth.create_view(&Default::default()));
+    }
+
+    /// The picture: the models opaque, the rest clear.
+    pub fn texture(&self) -> &wgpu::Texture {
+        &self.color
+    }
+
+    pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, standing: &[Standing], camera: &Camera) {
+        let markers: Vec<Marker> = standing
+            .iter()
+            .enumerate()
+            .map(|(index, (piece, at))| Marker {
+                block: BlockKind::Scenery,
+                index,
+                position: at.position,
+                axes: [at.forward, at.left, at.up],
+                scale: at.scale,
+                object: Some(TagId(*piece as u32)),
+            })
+            .collect();
+        self.objects.place(&self.models, &markers, &[]);
+        let view = self.color.create_view(&Default::default());
+        // The clear of [`Clear`] is opaque.
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ghost clear") });
+        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ghost clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        }));
+        queue.submit([encoder.finish()]);
+        let size = [self.color.width(), self.color.height()];
+        let clear = Clear { color: None, depth: true };
+        self.objects.render(device, queue, &view, crate::render::UI_FORMAT, &self.depth, crate::render::DEPTH_FORMAT, size, camera, clear);
+    }
+}
+
 fn preview_targets(device: &wgpu::Device, size: [u32; 2]) -> (wgpu::Texture, wgpu::Texture) {
     let extent = wgpu::Extent3d {
         width: size[0].max(1),
