@@ -228,6 +228,7 @@ short shows its whole name.
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Pane tools (`bar::pane_tools`) | One row under a pane's title: what acts on what is picked at the left, what acts on all of it at the right. `bar::said` puts dim words among them | | Tab |
 | Tools of a bar (`bar::tools`) | What does not stand whole in the left end is left out, and an arrow after the rest opens all of it under the bar | | Tab |
+| Strip of tools (`bar::strip`) | What does not stand whole in its height is left out, and an arrow under the rest opens the others beside it. The arrow is lit while one of them is in hand | | Tab |
 | Inset (`pane::inset`) | The pane's 8 points round words and buttons that are not rows | | |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
 | Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |
