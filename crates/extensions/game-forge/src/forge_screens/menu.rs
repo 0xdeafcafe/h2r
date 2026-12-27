@@ -19,7 +19,7 @@
 //!   closes the menu (`super::publish`).
 
 use super::sheet::{Act, Choice, Kind, PickSpec, Sheet, SheetRow, placed_row_with};
-use super::{Facts, map_limits, variants};
+use super::{Facts, links, map_limits, variants};
 use crate::list_class::{BUTTON_EVENT, LEFT_EVENT, Panel, PanelText, RIGHT_EVENT, TextBlock};
 use crate::mods_screen::page_layout as lobby;
 use crate::ui_kit::spec::PaneText;
@@ -224,9 +224,9 @@ fn options(f: &Facts) -> Vec<SheetRow> {
             0 => rebuild,
             n => rebuild.value(&n.to_string()),
         },
-        SheetRow::new("Tool settings...", Act::Open(Kind::Settings))
+        SheetRow::new("Tool settings...", links::act(links::SETTINGS))
             .describe("Rotation snap and the other tool settings."),
-        SheetRow::new("Controls", Act::Open(Kind::Controls))
+        SheetRow::new("Controls", links::act(links::CONTROLS))
             .describe("Every Forge control, with its button."),
         SheetRow::new("Generate nav", Act::Choose(Choice::GenerateNav))
             .describe("Build the bots' nav with the placed objects in."),
@@ -283,7 +283,7 @@ fn variant_rows(f: &Facts) -> Vec<SheetRow> {
         save,
         SheetRow::new("Save as", Act::SaveAs).describe("Save a copy under a new name."),
         load,
-        SheetRow::new("Map variants...", Act::Open(Kind::Variants))
+        SheetRow::new("Map variants...", links::act(links::VARIANTS))
             .describe("Load, rename, copy or delete this map's variants."),
     ]
 }
@@ -301,11 +301,11 @@ fn wave_rows(f: &Facts) -> Vec<SheetRow> {
     };
     std::iter::once(test)
         .chain(f.waves.is_some().then(|| {
-            SheetRow::new("Waves...", Act::Open(Kind::Waves))
+            SheetRow::new("Waves...", links::act(links::WAVES))
                 .describe("The rounds, waves and squads this map plays.")
         }))
         .chain((!f.enemy_types.is_empty()).then(|| {
-            SheetRow::new("Enemy types...", Act::Open(Kind::EnemyTypes))
+            SheetRow::new("Enemy types...", links::act(links::ENEMY_TYPES))
                 .describe("The enemies the AI ground builds.")
         }))
         .chain([

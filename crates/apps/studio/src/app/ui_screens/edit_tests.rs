@@ -148,7 +148,7 @@ fn checks_run_on_the_edited_view() {
             .unwrap()
             .findings
             .iter()
-            .any(|f| f.ids.iter().any(|i| i == "description"))
+            .any(|f| f.pieces.iter().any(|i| i == "description"))
     };
     assert!(!named(&mut app));
     // Past the title-safe area's top (204) and left (-272).
@@ -665,7 +665,7 @@ fn the_tab_names_the_edited_screen_when_another_shows() {
     let t = Temp::new("tab-title");
     let mut app = app(&t);
     edit(&mut app, EditAction::SetText { id: "title".into(), text: "Example One".into() }).unwrap();
-    assert_eq!(app.doc_title(Doc::Ui), format!("UI screens · {SCREEN} changed"));
+    assert_eq!(app.doc_title(Doc::Ui), format!("Menus and HUD · {SCREEN} changed"));
     open_link(&mut app, SCREEN);
     let edited = app.doc_title(Doc::Ui);
     assert!(edited.starts_with(&format!("{SCREEN} / ")) && !edited.contains("changed"), "the edited screen is the one open: {edited}");

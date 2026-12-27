@@ -15,13 +15,15 @@
 //! What is drawn, picked and changed is the app's (`app::pieces`), which
 //! `hud.*` and `ui.*` work on too.
 
-mod huds;
+pub(in crate::ui::screens) mod huds;
 mod list;
+mod over;
 mod package;
 mod picture;
 mod placement;
 mod state;
 mod tree;
+mod typing;
 mod values;
 
 use std::rc::Rc;
@@ -34,19 +36,19 @@ use super::parts::Run;
 use super::{model, tag};
 use crate::app::art_reads::{READING, is_reading};
 use crate::app::package_hud::PackageHudAction;
+use crate::app::menus::elsewhere::Where;
+use crate::app::menus::{MenusAction, View};
 use crate::app::pieces::{Check, Front, Piece, Show, Sort, key_of};
 #[cfg(not(feature = "native"))]
 use crate::app::shell::Dest;
 use crate::app::shell::{Doc, Page};
-use crate::app::ui_screens::browse::{Browse, Root};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App, BlockOp, frame, tag_api};
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::findings::{self, Finding};
+use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
@@ -63,18 +65,6 @@ const COPIES: &str = "Adds another piece like the one picked";
 const DELETES: &str = "Takes the piece picked away";
 /// Why a HUD of a map of the page's own has neither.
 const KEEPS: &str = "Only the HUD of an open level can have pieces added or taken away";
-
-const SHAPES: [(&str, &str); 3] = [
-    ("Full", "One player: the whole screen. 1"),
-    ("Half", "Two players: half the screen each. 2"),
-    ("Quarter", "Three or four players: a quarter each. 3"),
-];
-
-/// The game's setting HUD Position, as its two values.
-const POSITIONS: [(&str, &str); 2] = [
-    ("Edges", "HUD Position in the game's settings: out at the edges of a wide window"),
-    ("Centred", "HUD Position in the game's settings: in the 4:3 box in its middle"),
-];
 
 const SHOWS: [(&str, &str); 4] = [
     ("Now", "Studio's drawing, with the edits"),
@@ -111,10 +101,7 @@ impl Facts {
 
     /// It has a place for its pieces in each shape of the screen.
     fn shapes(&self) -> bool {
-        match &self.front {
-            Front::Package(name) => *name != hud_kit::views::superbounce_all::NAME,
-            front => front.is_hud(),
-        }
+        splits(&self.front)
     }
 
     /// Why the piece picked can't be copied or deleted.
@@ -131,6 +118,14 @@ impl Facts {
     }
 }
 
+/// `front` is drawn another way for each player of a split screen.
+pub(in crate::ui::screens) fn splits(front: &Front) -> bool {
+    match front {
+        Front::Package(name) => *name != hud_kit::views::superbounce_all::NAME,
+        front => front.is_hud(),
+    }
+}
+
 /// What the parts of the screen have in hand together.
 struct Desk {
     run: Run,
@@ -140,27 +135,18 @@ struct Desk {
     peek: bool,
     /// The values are to go to the text of the piece.
     type_it: bool,
+    /// The words of this piece are to be typed over the picture.
+    type_over: Option<String>,
     /// The pieces the check under the mouse is about.
     hot: Vec<String>,
+    /// The check that was last pressed on the picture.
+    wrong: Option<Check>,
 }
 
 impl Default for Desk {
     fn default() -> Self {
-        Self { run: Run::default(), outlines: true, peek: false, type_it: false, hot: Vec::new() }
+        Self { run: Run::default(), outlines: true, peek: false, type_it: false, type_over: None, hot: Vec::new(), wrong: None }
     }
-}
-
-/// Back to the screens this one was opened from, ours or the game's.
-fn all_screens(cx: &mut Cx<'_, '_>, front: &Front) {
-    #[cfg(feature = "native")]
-    {
-        cx.app.frame.chain.restore(None);
-        if let Err(why) = cx.app.open_page("ui") {
-            return cx.app.error(why);
-        }
-    }
-    let root = if matches!(front, Front::Ours(_)) { Root::Ours } else { Root::Retail };
-    cx.actions.push(Action::UiBrowse(Some(Browse::root(root))));
 }
 
 /// Goes to the HUD of the level that is open, in place of the page's own tab.
@@ -223,12 +209,13 @@ fn block_of(kind: WidgetKind) -> &'static str {
 }
 
 type Read = Rc<Result<Facts, String>>;
+/// Draws what the text picked says, among its values.
+pub(in crate::ui::screens) type Said<'a> = dyn FnMut(&mut Cx<'_, '_>, &Front, &Piece) + 'a;
 
 #[derive(Default)]
 pub(in crate::ui) struct Hud {
     desk: Desk,
     canvas: picture::Canvas,
-    huds: huds::Huds,
     tree: tree::Tree,
     list: list::List,
     values: values::Values,
@@ -250,7 +237,7 @@ fn front(app: &App, page: Page) -> Option<Front> {
 }
 
 /// The page itself is in front: a map of its own, or no HUD at all.
-fn alone(app: &App, page: Page) -> bool {
+pub(in crate::ui::screens) fn alone(app: &App, page: Page) -> bool {
     page == Page::Doc(Doc::Hud) && app.hud_page()
 }
 
@@ -260,9 +247,9 @@ fn of_huds(app: &App) -> bool {
     app.flat_front().is_none_or(|front| front.is_hud())
 }
 
-/// The open level has a HUD.
+/// The open level has a HUD that draws something.
 fn level_has(app: &App) -> bool {
-    app.loaded_map().is_some() && app.browsing().is_none() && app.shown_tags().tags().iter().any(|t| &t.group.0 == b"nhdt")
+    app.loaded_map().is_some() && app.browsing().is_none() && app.shown_tags().tags().iter().any(|t| &t.group.0 == b"nhdt" && app.hud_draws(&t.name))
 }
 
 impl Hud {
@@ -352,35 +339,37 @@ impl Hud {
         if ui.is_key_pressed_with_repeat(Key::O, false) {
             self.desk.outlines ^= true;
         }
+        if ui.is_key_pressed_with_repeat(Key::M, false) {
+            cx.actions.push(Action::Menus(MenusAction::Measure(!cx.app.menus.measure)));
+        }
+        if ui.is_key_pressed_with_repeat(Key::L, false) {
+            cx.actions.push(Action::Menus(MenusAction::Apart(!cx.app.menus.apart)));
+        }
         if !list && (ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false)) {
             self.desk.copy(cx, f, true);
-        }
-        if f.shapes() {
-            for (key, mode) in [Key::Key1, Key::Key2, Key::Key3].into_iter().zip(Mode::ALL) {
-                if ui.is_key_pressed(key) {
-                    shape(cx, mode);
-                }
-            }
-        }
-        if ui.is_key_pressed_with_repeat(Key::Key4, false) {
-            cx.app.shapes_flip();
         }
     }
 
     fn piece_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
-        if f.front.is_menu() {
-            if Tool::new("hud-all-screens", Icon::Back, "All screens", "Goes back to the pictures of every screen").show(ui) {
-                all_screens(cx, &f.front);
-            }
-            bar::gap(ui);
-        }
         if Tool::new("hud-snap", Icon::Snap, "Snap", "A drag stops at the edges and middles of the other pieces").key(Bound::Own("S")).on(self.canvas.view.snaps).show(ui) {
             self.canvas.view.snaps ^= true;
         }
         bar::next(ui);
         if Tool::new("hud-outlines", Icon::Tiles, "Outlines", "Draws a line round every piece").key(Bound::Own("O")).on(self.desk.outlines).show(ui) {
             self.desk.outlines ^= true;
+        }
+        bar::next(ui);
+        let measure = cx.app.menus.measure;
+        let does = "Rulers, the design's lines, what the piece really draws in its box, and how far it is from the rest. A drag shows them too, and Option, which measures to the piece under the pointer";
+        if Tool::new("hud-measure", Icon::Measure, "Measure", does).key(Bound::Own("M")).switch(measure).show(ui) {
+            cx.actions.push(Action::Menus(MenusAction::Measure(!measure)));
+        }
+        bar::next(ui);
+        let apart = cx.app.menus.apart;
+        let does = "Draws the layers apart from each other, so what covers what is seen";
+        if Tool::new("hud-apart", Icon::Layers, "Layers apart", does).key(Bound::Own("L")).switch(apart).show(ui) {
+            cx.actions.push(Action::Menus(MenusAction::Apart(!apart)));
         }
         bar::gap(ui);
         if Tool::new("hud-copy", Icon::Duplicate, "Copy", COPIES).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
@@ -390,34 +379,11 @@ impl Hud {
         if Tool::new("hud-delete", Icon::Delete, "Delete", DELETES).key(Bound::Own("Delete")).off(f.fixed()).show(ui) {
             self.desk.copy(cx, f, true);
         }
-        if f.shapes() {
+        #[cfg(not(feature = "native"))]
+        if matches!(f.front, Front::Package(_)) {
             bar::gap(ui);
-            let mode = cx.app.hud.state.mode;
-            if let Some(n) = tabs::switch(ui, "hud-shape", &SHAPES, mode as usize) {
-                shape(cx, Mode::ALL[n]);
-            }
-        }
-        bar::gap(ui);
-        let on = cx.app.shapes_shown();
-        let every = if f.shapes() { "Shows it at 4:3, 16:9 and 21:9, in each split screen" } else { "Shows it at 4:3, 16:9 and 21:9" };
-        if Tool::new("hud-every", Icon::Grid, "Every shape", every).key(Bound::Own("4")).on(on).show(ui) {
-            cx.app.shapes_flip();
-        }
-        if f.front.is_hud() {
-            if on {
-                bar::next(ui);
-                if let Some(n) = tabs::switch(ui, "hud-position", &POSITIONS, usize::from(cx.app.shapes.centred)) {
-                    cx.app.shapes.centred = n == 1;
-                }
-            }
-            bar::gap(ui);
-            packages(cx);
-            #[cfg(not(feature = "native"))]
-            if matches!(f.front, Front::Package(_)) {
-                bar::next(ui);
-                if Tool::new("hud-download", Icon::Save, "Download", "Downloads the file of this HUD, with your changes").show(ui) {
-                    cx.app.download_hud();
-                }
+            if Tool::new("hud-download", Icon::Save, "Download", "Downloads the file of this HUD, with your changes").show(ui) {
+                cx.app.download_hud();
             }
         }
     }
@@ -459,19 +425,21 @@ impl Hud {
         }
         bar::gap(ui);
         if Tool::new("hud-fit", Icon::Fit, "Fit", "Shows the whole picture").key(Bound::Own("F")).show(ui) {
-            self.canvas.view.fit();
+            self.canvas.fit(cx.app);
         }
         bar::next(ui);
         if Tool::new("hud-own-size", Icon::Scale, "Its own size", "Shows a pixel of it as a point of the window").key(Bound::Own("0")).show(ui) {
-            self.canvas.view.whole();
+            self.canvas.whole(cx.app);
         }
     }
 
     fn checks(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
         self.desk.hot.clear();
-        if f.checks.is_empty() {
-            return super::parts::words_in(ui, "Nothing was found at this state");
+        let others: Vec<(Where, Check)> = cx.app.menus.elsewhere.others(&f.checks).map(|(at, check)| (at, check.clone())).collect();
+        if f.checks.is_empty() && others.is_empty() {
+            let words = if cx.app.menus.elsewhere.done() { "Nothing was found at this state" } else { "Nothing was found here. The other sizes and languages are being looked at" };
+            return super::parts::words_in(ui, words);
         }
         findings::head(ui, "hud-checks", None);
         let room = [cx.room[0], (cx.room[1] - size::ROW).max(size::ROW)];
@@ -481,18 +449,39 @@ impl Hud {
                 let at: Vec<&Piece> = check.pieces.iter().filter_map(|id| f.pieces.iter().find(|p| p.id == *id)).collect();
                 let place = at.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
                 let on = f.piece().is_some_and(|p| check.pieces.contains(&p.id));
-                let level = if check.warning { Level::Warning } else { Level::Info };
+                let level = match check.warning {
+                    true if check.marked() => Level::Error,
+                    true => Level::Warning,
+                    false => Level::Info,
+                };
                 let id = format!("hud-check-{n}");
+                let mend = check.mends.first().filter(|_| f.off().is_none());
                 let row = Finding::new(&id, level, &check.text, &place).does("A press picks the piece it is about").selected(on, cx.focused);
+                let row = row.fix(mend.map_or("", |m| &m.words), "Puts it right, as one step of Undo. The mark on the picture has the other ways");
                 let (hit, touch) = row.show(ui);
                 if touch.hovered || touch.focused {
                     self.desk.hot.clone_from(&check.pieces);
                 }
-                if hit.is_some() && !at.is_empty() {
+                if hit == Some(FindingHit::Fix) {
+                    if let Some(to) = mend {
+                        over::mend(cx, &f.front, &mut self.desk, to);
+                    }
+                } else if hit.is_some() && !at.is_empty() {
                     // Another press goes to the next piece it names.
                     let now = f.piece().and_then(|p| at.iter().position(|a| a.id == p.id));
                     let next = at[now.map_or(0, |i| (i + 1) % at.len())];
                     cx.actions.push(App::piece_pick(&f.front, Some(&next.id)));
+                }
+            }
+            for (n, (there, check)) in others.iter().enumerate() {
+                let id = format!("hud-check-there-{n}");
+                let words = format!("{}: {}", there.words(), check.text);
+                let row = Finding::new(&id, Level::Warning, &words, &there.words()).does("It is not so at the size and in the words shown now").fix("Show it there", "Goes to that size or language, with the piece picked");
+                if row.show(ui).0.is_some() {
+                    cx.actions.push(Action::Menus(MenusAction::GoTo(*there)));
+                    if let Some(piece) = check.pieces.first() {
+                        cx.actions.push(App::piece_pick(&f.front, Some(piece)));
+                    }
                 }
             }
         });
@@ -534,26 +523,85 @@ impl Hud {
 }
 
 impl Hud {
-    /// The page with no HUD on it: it goes to the open level's, once for
-    /// each level, and says where the others are.
-    fn nothing(&mut self, cx: &mut Cx<'_, '_>) {
-        let has = level_has(cx.app);
-        let level = cx.app.loaded_map().filter(|_| has).map(str::to_owned);
-        let first = level.is_some() && self.went != level;
-        if first {
-            self.went = level;
+    /// The bar over it, `lead` at its start.
+    pub(in crate::ui::screens) fn tools_after(&mut self, cx: &mut Cx<'_, '_>, lead: impl Fn(&mut Cx<'_, '_>)) {
+        let ui = cx.ui;
+        let room = cx.room[0];
+        let facts = self.ready(cx);
+        let Some(f) = facts.as_ref().and_then(|f| f.as_ref().as_ref().ok()) else { return lead(cx) };
+        let save = if f.own { SAVE_W } else { 0.0 };
+        let right = save + tabs::switch_width(ui, shows()) + bar::GAP + size::TOOL + bar::NEXT + size::TOOL;
+        bar::tools(ui, "hud-more", room, right, |end, _| match end {
+            bar::End::Left => {
+                lead(cx);
+                self.piece_tools(cx, f);
+            }
+            bar::End::Right => {
+                #[cfg(feature = "native")]
+                if f.own {
+                    Self::save_tool(cx);
+                }
+                self.view_tools(cx);
+            }
+        });
+    }
+
+    /// The page of the HUDs with none on it goes to the open level's, once for each
+    /// level. Whether it does.
+    pub(in crate::ui::screens) fn follow_level(&mut self, cx: &mut Cx<'_, '_>) -> bool {
+        if !alone(cx.app, cx.page) {
+            self.went = None;
+            return false;
         }
-        let (words, hint, act) = match (has, cx.app.loaded_map().is_some()) {
-            (true, _) => ("No HUD is shown", "The open level has one", ("Show the level's HUD", "Goes to the HUD of the open level")),
-            (false, true) => ("This level has no HUD", if cfg!(feature = "native") { "The list at the left has those of the other maps" } else { "Open another map on Home to see its HUDs" }, ("Show the list", "Goes to the list of every HUD")),
-            _ => ("No HUD is shown", if cfg!(feature = "native") { "Open a level, or pick a map in the list at the left" } else { "Open a map on Home to see its HUDs" }, ("Show the list", "Goes to the list of every HUD")),
+        let level = cx.app.loaded_map().map(str::to_owned);
+        if self.went == level || !level_has(cx.app) {
+            return false;
+        }
+        self.went = level;
+        to_level(cx);
+        true
+    }
+
+    /// A HUD that draws nothing has no picture to show.
+    fn bare(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+        let words = match &f.front {
+            Front::Hud(name) => format!("{} has no pieces", crate::app::menus::places::name_of(&Front::Hud(name.clone()))),
+            _ => "It has no pieces".to_owned(),
         };
-        let pressed = feedback::empty(cx.ui, "hud-nothing", Icon::Picture, words, hint, Some(act), cx.room);
-        if has && (first || pressed) {
-            to_level(cx);
-        } else if pressed {
-            cx.show_pane("huds");
+        let act = Some(("Show the other HUDs", "Goes to the pictures of every HUD"));
+        if feedback::empty(cx.ui, "hud-bare", Icon::Picture, &words, "The game draws nothing for it", act, cx.room) {
+            cx.actions.push(Action::Menus(MenusAction::View(View::Screens)));
         }
+    }
+
+    /// Its pane `id`. In the values of a text `words` draws what it says.
+    pub(in crate::ui::screens) fn pane_with(&mut self, id: &str, cx: &mut Cx<'_, '_>, words: &mut Said<'_>) {
+        let facts = self.ready(cx);
+        if id == "placement" {
+            return placement::draw(cx);
+        }
+        let Some(facts) = facts else { return super::parts::words_in(cx.ui, "Pick a HUD first") };
+        if matches!(id, "changes" | "used-by" | "uses" | "history") {
+            if let Some(t) = tag::entry(cx.app).cloned() {
+                self.beside.draw(id, cx, &t);
+            }
+            return;
+        }
+        let Ok(f) = facts.as_ref() else { return };
+        self.keys(cx, f, id);
+        let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        match id {
+            "pieces" if matches!(f.front, Front::Package(_)) => self.list.draw(cx, f),
+            "pieces" => self.tree.draw(cx, f, &mut self.desk),
+            "state" => self.state.draw(cx, f),
+            "checks" => self.checks(cx, f),
+            _ => self.values.draw(cx, f, &mut self.desk, words),
+        }
+    }
+
+    /// How the picture is looked at.
+    pub(in crate::ui::screens) fn view(&self) -> &crate::ui::kit::flat::View {
+        &self.canvas.view
     }
 }
 
@@ -574,33 +622,16 @@ fn unread(app: &App, front: &Front) -> String {
     }
 }
 
-/// The shape of the screen it is drawn at.
+/// The part of a split screen it is drawn at: that of the first number of
+/// players that has it.
 fn shape(cx: &mut Cx<'_, '_>, mode: Mode) {
     if cx.app.hud.state.mode != mode {
-        let mut to = cx.app.hud.state.clone();
-        to.mode = mode;
-        cx.actions.push(Action::HudState(Box::new(to)));
-    }
-}
-
-/// The HUDs packages draw over the game's.
-fn packages(cx: &mut Cx<'_, '_>) {
-    let ui = cx.ui;
-    if Tool::new("hud-packages", Icon::Layers, "HUDs of packages", "Opens the extra fields a package draws over the HUD").more().show(ui) {
-        menu::open_below(ui, "##hud-packages-list", false);
-    }
-    let Some(_list) = menu::popup(ui, "##hud-packages-list") else { return };
-    let mut rows = crate::app::hud_kit::names(cx.app);
-    rows.push(("superbounce".to_owned(), hud_kit::views::superbounce_all::NAME));
-    for (package, name) in rows {
-        let on = matches!(cx.app.flat_front(), Some(Front::Package(front)) if front == name);
-        if MenuRow::new(&format!("hud-package-{package}-{name}"), name).does(&package).radio(on).show(ui) {
-            let address = crate::app::graph::Address::Other { kind: "hud".into(), rest: format!("{package}/{name}") };
-            #[cfg(feature = "native")]
-            crate::ui::frame::hop(cx.app, address);
-            #[cfg(not(feature = "native"))]
-            cx.actions.push(Action::Go(Dest::Key(address.to_string())));
-        }
+        let players = match mode {
+            Mode::Full => 1,
+            Mode::Half => 2,
+            Mode::Quarter => 4,
+        };
+        cx.actions.push(Action::Menus(MenusAction::Players(players)));
     }
 }
 
@@ -621,7 +652,6 @@ impl Screen for Hud {
             Pane::new("checks", "Checks", Icon::Warning, Place::Foot).size(CHECKS_H),
         ];
         if of_huds(app) {
-            panes.push(Pane::new("huds", "HUDs", Icon::List, Place::Left));
             panes.push(Pane::new("placement", "Placement", Icon::Measure, Place::Foot).size(CHECKS_H));
         }
         if let Some((_, key)) = tag::front(app) {
@@ -650,29 +680,7 @@ impl Screen for Hud {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        let facts = self.ready(cx);
-        match id {
-            "huds" => return self.huds.draw(cx),
-            "placement" => return placement::draw(cx),
-            _ => {}
-        }
-        let Some(facts) = facts else { return super::parts::words_in(cx.ui, "Pick a HUD first") };
-        if matches!(id, "changes" | "used-by" | "uses" | "history") {
-            if let Some(t) = tag::entry(cx.app).cloned() {
-                self.beside.draw(id, cx, &t);
-            }
-            return;
-        }
-        let Ok(f) = facts.as_ref() else { return };
-        self.keys(cx, f, id);
-        let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        match id {
-            "pieces" if matches!(f.front, Front::Package(_)) => self.list.draw(cx, f),
-            "pieces" => self.tree.draw(cx, f, &mut self.desk),
-            "state" => self.state.draw(cx, f),
-            "checks" => self.checks(cx, f),
-            _ => self.values.draw(cx, f, &mut self.desk),
-        }
+        self.pane_with(id, cx, &mut |_, _, _| {});
     }
 
     fn bars(&self, _app: &App) -> Bars {
@@ -680,36 +688,23 @@ impl Screen for Hud {
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        let Some(facts) = self.ready(cx) else { return };
-        let Ok(f) = facts.as_ref() else { return };
-        let ui = cx.ui;
-        let room = cx.room[0];
-        let save = if f.own { SAVE_W } else { 0.0 };
-        let right = save + tabs::switch_width(ui, shows()) + bar::GAP + size::TOOL + bar::NEXT + size::TOOL;
-        bar::ends(ui, room, right, |end| match end {
-            bar::End::Left => self.piece_tools(cx, f),
-            bar::End::Right => {
-                #[cfg(feature = "native")]
-                if f.own {
-                    Self::save_tool(cx);
-                }
-                self.view_tools(cx);
-            }
-        });
+        self.tools_after(cx, |_| {});
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         // The keys of a tag's form are for its own fields, not for these.
         interact::panel(cx.ui, interact::Panel::Page);
-        let Some(facts) = self.ready(cx) else {
-            if alone(cx.app, cx.page) {
-                return self.nothing(cx);
-            }
-            return tag::missing(cx);
-        };
+        let Some(facts) = self.ready(cx) else { return tag::missing(cx) };
         match facts.as_ref() {
             Ok(f) => {
                 self.keys(cx, f, "document");
+                if f.pieces.is_empty() && f.front.is_hud() && !cx.app.flat_reads(&f.front) {
+                    return self.bare(cx, f);
+                }
+                // One other size or language a frame, while nothing is dragged.
+                if !self.canvas.view.drags() && cx.app.menus_look(&f.front) {
+                    crate::perf::keep_drawing("other sizes and languages");
+                }
                 self.canvas.draw(cx, f, &mut self.desk);
             }
             Err(why) => self.unread(cx, why),
@@ -797,10 +792,6 @@ mod tests {
     #[test]
     fn the_switches_have_a_word_for_each() {
         assert_eq!(Show::ALL.map(|s| s as usize), [0, 1, 2, 3]);
-        assert_eq!(Mode::ALL.map(|m| m as usize), [0, 1, 2]);
-        for (n, mode) in Mode::ALL.into_iter().enumerate() {
-            assert!(SHAPES[n].1.ends_with(&format!("{}", mode as usize + 1)));
-        }
     }
 
     #[test]
@@ -811,9 +802,7 @@ mod tests {
             let start = hud.starts_on(place).unwrap();
             assert!(ids.contains(&(start, place)), "{start}");
         }
-        for pane in ["huds", "placement"] {
-            assert!(ids.iter().any(|(id, _)| *id == pane), "{pane}");
-        }
+        assert!(ids.iter().any(|(id, _)| *id == "placement"));
     }
 
     #[test]

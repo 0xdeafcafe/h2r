@@ -295,7 +295,7 @@ const OVER: f32 = 0.5;
 /// Where the player stands to get into the placement `entry`: at its left,
 /// where its driver gets in.
 pub(crate) fn beside(app: &App, (kind, index): (BlockKind, usize)) -> Option<Vec3> {
-    let marker = app.session.markers().iter().find(|m| m.kind == kind && m.index == index)?;
+    let marker = app.session.markers().iter().find(|m| m.block == kind && m.index == index)?;
     let (at, left) = (marker.position, marker.axes[1]);
     Some([at[0] + left[0] * BESIDE, at[1] + left[1] * BESIDE, at[2] + left[2] * BESIDE + OVER])
 }

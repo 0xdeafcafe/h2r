@@ -5,6 +5,7 @@
 //! started, what can be made and every key are put together from what the
 //! editor knows.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use super::App;
@@ -140,7 +141,7 @@ macro_rules! texts {
 
 texts! {
     Editors: "level", "geometry", "building", "sky", "model", "rig", "material", "effect", "picture", "sound", "voice", "cinematic", "hud", "game-types", "tags";
-    Keeping: "packages", "games", "playing", "devices", "original-xbox", "chat", "settings";
+    Keeping: "packages", "games", "playing", "devices", "original-xbox", "assistant", "settings";
     Alone: "wrong";
 }
 
@@ -179,6 +180,17 @@ pub fn title(id: &str) -> &'static str {
         KEYS => "Every key",
         _ => topic_of(id).map(|t| t.name).or_else(|| read(id).map(|t| t.title)).unwrap_or("Guide"),
     }
+}
+
+/// Every word of page `id`, as Markdown; `None` for a page that is drawn
+/// from what Studio has (its keys, the first steps).
+pub fn whole(id: &str) -> Option<Cow<'static, str>> {
+    if let Some((.., text)) = TEXTS.iter().find(|(known, ..)| *known == id) {
+        return Some(Cow::Borrowed(text));
+    }
+    let topic = topic_of(id)?;
+    let steps: String = topic.steps.iter().enumerate().map(|(i, step)| format!("{}. {step}\n", i + 1)).collect();
+    Some(Cow::Owned(format!("# {}\n\n{}\n\n{}\n\n{steps}", topic.name, topic.lead, topic.about)))
 }
 
 /// Whether what `id` says has every word of `find`.

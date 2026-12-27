@@ -36,11 +36,20 @@ for: `every_job_that_makes_something_is_of_a_kind` fails until it is.
 
 `Notices` only decides, from the keys of [`App::activity`](activity.md) and
 the voices' jobs, looked at twice a second. `Reach` belongs to the window
-(`main.rs`, `web/run.rs`) and calls the system, so a headless Studio and a test
+(`main.rs`, `src/web/run.rs`) and calls the system, so a headless Studio and a test
 show nothing.
 
 A browser stops drawing a tab that is hidden, and the page's own work waits
 with it. Its notices are for a window in view behind another.
+
+## On a Mac
+
+macOS gives notifications to an app alone, by the bundle its program is in.
+
+| Started as | When a long job ends out of sight |
+|---|---|
+| `ick.app`, from the Dock or Applications ([ick in the Dock](../cli/building.md#ick-in-the-dock)) | A notification, once **Allow notifications** was pressed in Settings |
+| `h2 studio` in a terminal, a bare `h2studio`, or ick.app when its notifications are refused | The Dock icon jumps, and the note is at the window's foot on the way back. Settings says why there is no notification |
 
 ## Settings
 
@@ -51,3 +60,8 @@ asked, **Allow notifications** asks: nothing else does in a browser.
 
 The kinds that are off are kept in `studio/notices.json` under the data root
 (`app/kept.rs`), for every window. A kind that is new is on.
+
+Under them is the assistant: its connections, **Work in a copy**
+([a copy of its own](agent-api/studio-tools.md#a-copy-of-its-own)), and its
+skills and servers of tools ([Assistant](assistant.md#skills)). A browser has
+none of these.

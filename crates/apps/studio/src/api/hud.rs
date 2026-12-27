@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use agent_proto::RpcError;
 use hud_edit::checks::Severity;
 use hud_edit::layout::{Field, Kind};
-use hud_edit::shapes::{Cell, Sheet, WINDOWS};
+use hud_edit::shapes::{Cell, Sheet};
 use hud_edit::{HudState, Mode, Value as HudValue, WidgetKey, WidgetKind};
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
@@ -28,7 +28,7 @@ use crate::app::shapes::frame_of;
 pub(super) fn cells(sheet: &Sheet, safe: Option<[f32; 4]>) -> Value {
     let cell = |c: &Cell| {
         json!({
-            "window": WINDOWS[c.window].name, "mode": mode_name(c.mode),
+            "window": c.of.name, "mode": mode_name(c.mode),
             "at": c.at, "size": c.size, "frame": frame_of(c, sheet.pinned, safe).map(|v| v.round() as i32),
         })
     };
@@ -250,7 +250,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     return Err(err(code::INVALID_PARAMS, "shapes: it is drawn with the edits, so not with `before`"));
                 }
                 let drawn = app.hud.shot().map(|s| (s.findings.len(), s.picture.fonts_found));
-                let (Some((findings, fonts)), Some((sheet, _))) = (drawn, app.hud_sheet(!p.bool("centred")?)) else {
+                let (Some((findings, fonts)), Some((sheet, _))) = (drawn, app.hud_sheet(&app.menus.windows(), &hud_edit::Mode::ALL, !p.bool("centred")?)) else {
                     return Err(err(code::FAILED, "the HUD could not be drawn"));
                 };
                 sheet.canvas.write_png(&out).map_err(|e| err(code::FAILED, format!("{}: {e:#}", out.display())))?;

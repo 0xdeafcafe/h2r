@@ -324,9 +324,7 @@ impl Studio {
             }
         }
         menu::rule(ui);
-        menu::sub(ui, "play-as", "Play it as", "This game, or the file the original Xbox gets", None, || {
-            crate::ui::xbox_dialog::play_as_rows(ui, app);
-        });
+        crate::ui::play_as::beside_play(ui, app);
         for item in [WindowItem::ExportMap, WindowItem::ExportXbox] {
             let d = item.def();
             if MenuRow::new(d.id, d.label).does(d.explain).key(bound(d)).icon(Icon::Save).off(self.item_off(item, app)).show(ui) {

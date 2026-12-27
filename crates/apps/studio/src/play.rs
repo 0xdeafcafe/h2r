@@ -13,7 +13,9 @@
 //! teleport moves. The UI (`ui::play`) only draws it and
 //! calls its methods; tests drive it against the agent crate's server.
 
+pub mod apart;
 mod as_xbox;
+pub mod bodies;
 pub mod auto;
 mod blockout_live;
 pub mod camera;
@@ -2443,7 +2445,7 @@ impl Play {
             // The newest thing asked of the game replaces what waits for it.
             let waits = link.waits(&r);
             if matches!(r, Request::Stop | Request::EndGame | Request::Unpair | Request::Mode { play: false, .. }) {
-                self.upkeep.drop_getting_in();
+                self.drop_getting_in();
             }
             if waits || r.replaces_play() {
                 app.pairing.play_due = None;

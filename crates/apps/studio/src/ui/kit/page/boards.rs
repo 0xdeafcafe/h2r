@@ -173,10 +173,10 @@ impl Boards {
                 };
                 let wrong = (*id == 3 && !joined(end(3, 0, false))).then_some("Nothing gives it a colour. Join one");
                 let icon = [Icon::Picture, Icon::Paint, Icon::Colour][(*id as usize - 1).min(2)];
-                Node { id: *id, at: *at, icon, name, does: "One of the page's nodes", picture: (*id == 1).then_some(None), takes, gives, wrong, off: false }
+                Node { id: *id, at: *at, icon, name, does: "One of the page's nodes", picture: (*id == 1).then_some(None), screen: false, takes, gives, wrong, off: false }
             })
             .collect();
-        let wires: Vec<Wire<'_>> = self.wires.iter().map(|w| Wire { from: w.0, to: w.1, bends: &w.2 }).collect();
+        let wires: Vec<Wire<'_>> = self.wires.iter().map(|w| Wire { from: w.0, to: w.1, bends: &w.2, broken: false }).collect();
         let colour = |e: End| nodes.iter().find(|n| n.id == e.node).and_then(|n| if e.gives { n.gives.get(e.row) } else { n.takes.get(e.row) }).map(|d| d.colour);
         let joins = |a: End, b: End| if a.node == b.node || colour(a) != colour(b) { Err("Those two do not go together".to_owned()) } else { Ok(()) };
         let hits = Canvas { id: "kit-graph", nodes: &nodes, wires: &wires, groups: &[], joins: &joins, off: None }.show(ui, size, &mut self.view);

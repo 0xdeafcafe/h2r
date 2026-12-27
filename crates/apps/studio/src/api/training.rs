@@ -82,7 +82,7 @@ impl Provider for TrainingApi {
                 m::TRAIN_WATCH,
                 "Watches a round of a finished step in the World, on its map, or works the one that is watched: play or pause, go to a second of it, its speed, the next or the last kill, close. A round is read, not played again.",
                 r#"{"step?":"number: watch this step's","round?":"string: this round, else the first","play?":"boolean","at?":"seconds","speed?":"0.5 to 4","kill?":"next|last","close?":"boolean"}"#,
-                r#"{"watching":"{step,round,map,at,long,playing,speed,open,bots: [{player,team,learner,at}],score: [learner's kills, rival's]}|null"}"#,
+                r#"{"watching":"{step,round,map,at,long,playing,speed,open,bots: [{player,team,learner,at}],score: [learner's kills, rival's]}|null. A playtest's match in place of a round has run and match (playtest.watch)"}"#,
                 r#"{"step":1}"#,
             ),
             def(
@@ -297,13 +297,35 @@ fn save(app: &mut App, p: &P<'_>) -> Reply {
     Ok(json!({"clanker": id, "folder": folder}))
 }
 
-fn watching(app: &App, whole: bool) -> Value {
+pub(super) fn watching(app: &App, whole: bool) -> Value {
     let Some(w) = &app.training.watching else { return Value::Null };
-    let mut out = json!({
-        "step": w.step, "round": w.round, "map": w.map, "at": w.at, "long": w.long, "playing": w.playing, "speed": w.speed,
-    });
+    let mut out = json!({"map": w.map, "at": w.at, "long": w.long, "playing": w.playing, "speed": w.speed});
+    if let Some(run) = &w.run {
+        (out["run"], out["match"]) = (json!(run), json!(w.round));
+    } else {
+        (out["step"], out["round"]) = (json!(w.step), json!(w.round));
+    }
     if whole {
         out["open"] = json!(app.training_round().is_some());
+        out["live"] = json!(w.live);
+        out["film"] = json!(app.training.reel.as_ref().map(|r| r.json()));
+        out["drawn"] = json!(app.pairing.level_view.run_count());
+        out["game"] = json!(app.training.line.as_ref().map(|line| {
+            let said = line.said();
+            json!({"tick": said.tick, "speed": said.speed, "pace": said.pace, "refused": said.refused})
+        }));
+    }
+    if whole && w.run.is_some() {
+        let at = |player: u8| w.now().find(|(t, ..)| t.player == player).map(|(_, at, _)| at);
+        out["bots"] = w
+            .tracks
+            .iter()
+            .map(|t| {
+                let (kills, deaths) = w.tally(t);
+                json!({"player": t.player, "name": t.name, "team": t.team, "at": at(t.player), "kills": kills, "deaths": deaths})
+            })
+            .collect();
+    } else if whole {
         out["bots"] = w.now().map(|(t, at, _)| json!({"player": t.player, "team": t.team, "learner": t.learner, "at": at})).collect();
         out["score"] = json!([w.score().0, w.score().1]);
     }
@@ -315,6 +337,11 @@ fn watch(app: &mut App, p: &P<'_>) -> Reply {
         let round = p.opt_str("round")?.unwrap_or_default();
         app.training_watch(u32::try_from(n).unwrap_or(u32::MAX), round).map_err(refused)?;
     }
+    work_watched(app, p)
+}
+
+/// Works what is watched, a step's round or a playtest's match, as `p` says.
+pub(super) fn work_watched(app: &mut App, p: &P<'_>) -> Reply {
     let mut ops = Vec::new();
     ops.extend(p.opt_f32("at")?.map(Op::To));
     ops.extend(match p.opt_str("kill")? {
@@ -326,6 +353,9 @@ fn watch(app: &mut App, p: &P<'_>) -> Reply {
     ops.extend(p.opt_f32("speed")?.map(Op::Speed));
     if p.has("play") {
         ops.push(Op::Play(p.bool("play")?));
+    }
+    if p.bool("newest")? {
+        ops.push(Op::Newest);
     }
     if p.bool("close")? {
         ops.push(Op::Close);

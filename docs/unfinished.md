@@ -172,11 +172,9 @@ Windows path:
 
 | Part | What happens | Where | Needs |
 |---|---|---|---|
-| A game on a lab machine (`lab://`) | the address is refused | `crates/apps/studio/src/play/link/lab.rs` | an `h2-lab` for Windows: the crate is Unix only, client and host in one, finds hosts through macOS's Bonjour, and talks to Studio over a socket pair, which Windows has not |
 | Devices | the recipe does not start. Apple's need Xcode. Quest's and Xbox's go through `just` to shell scripts (`scripts/device.sh`, `ship/platform/quest`, `ship/platform/xbox`) | `recipe`, `crates/apps/studio/src/device_build.rs` | the recipes in `xtask`. Xbox first: `xbox.yml` builds its program on Windows, and packing, signing and sending it are what is left |
-| Rebuilding while training rounds or a game from a terminal run | the build fails: both run the build's own file | `SimRounds::start`, `crates/apps/studio/src/app/training/sim.rs` | `play::running_copy::of` there; the terminal's game closed |
+| Rebuilding while a game from a terminal runs | the build fails: it runs the build's own file | `crates/apps/studio/src/play/running_copy.rs` | the terminal's game closed |
 | The Android debug key's check | it says its tool is not there: `/usr/bin/openssl` reads the key | `crates/apps/studio/src/device_build/android_key.rs` | the key read in Rust |
-| Words | the agent API's descriptions say "this Mac" and "Keychain" on every system; the window asks `host_shell::words` | `crates/apps/studio/src/api` | the same words asked for there |
 | A console window | a double click shows one for a moment, until Studio has started again without it | `crates/apps/studio/src/console_window.rs` | a second program that is no console program |
 
 ### Engine, renderer and recompiler

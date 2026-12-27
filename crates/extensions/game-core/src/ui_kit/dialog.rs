@@ -19,6 +19,7 @@
 use serde::Serialize;
 use tags::ui::Rect;
 
+use crate::list_class::ListLayout;
 use crate::ui_kit::spec::{ListPlace, RowSpec, ScreenSpec, wrap};
 use crate::ui_kit::view::{
     Art, Backing, FRAME_DIM, Geometry, Justify, Kind, Layer, ListAt, Metrics, Opener, PaneArt,
@@ -31,6 +32,8 @@ pub const LARGE_SCREEN_ID: i16 = 240;
 /// The upper-left and lower-right corner bitmap blocks in pane 0.
 pub const FRAME_CORNERS: [u16; 2] = [0, 1];
 pub const FRAME_CORNER_SIZE: u16 = 128;
+/// `confirmation_dialog`'s screen id: the small dialog.
+pub const SMALL_SCREEN_ID: i16 = 33;
 /// `dialog_live_password`'s screen id, and its first `password` cell's
 /// bitmap index in pane 0.
 pub const PASSWORD_SCREEN_ID: i16 = 21;
@@ -48,6 +51,11 @@ pub enum DialogBase {
     /// the one a screen opened in a game (the pause menus) can use.
     #[default]
     Large,
+    /// `confirmation_dialog` (screen 33): header layout 3, whose title and
+    /// legend are 244 wide, the large dialog's four panel pieces brought
+    /// together, and a two-row list at (-106, -20), under the words. In
+    /// every map that has the large one.
+    Small,
     /// `quick_options` (screen 222, the lobby's Game Setup > Quick
     /// Options): header layout 1, the full-screen `fs_dialog` panel, an
     /// eleven-row settings list (skin 2, a label and a value per row) at
@@ -69,6 +77,7 @@ impl DialogBase {
     pub fn screen_id(self) -> i16 {
         match self {
             DialogBase::Large => LARGE_SCREEN_ID,
+            DialogBase::Small => SMALL_SCREEN_ID,
             DialogBase::QuickOptions => QUICK_OPTIONS_SCREEN_ID,
             DialogBase::ValuePicker => VALUE_PICKER_SCREEN_ID,
         }
@@ -79,6 +88,34 @@ impl DialogBase {
         match self {
             Self::QuickOptions => rect(200, -272, LAYOUT1_FOOTER.bottom, 272),
             Self::Large | Self::ValuePicker => rect(109, -272, LARGE_FOOTER.bottom, 272),
+            Self::Small => rect(109, -144, SMALL_FOOTER.bottom, 139),
+        }
+    }
+
+    /// The left and right of its words: its title's.
+    pub fn words(self) -> [i16; 2] {
+        match self {
+            Self::Small => [SMALL_HEADER.left, SMALL_HEADER.right],
+            _ => [LEFT, RIGHT],
+        }
+    }
+
+    /// Its status line, when it is over the legend.
+    pub fn status(self) -> Rect {
+        let [left, right] = self.words();
+        Rect { left, right, ..STATUS }
+    }
+
+    /// Its list with `rows` answers under its words: the last row where
+    /// `confirmation_dialog` has its second, the caps level with the title.
+    pub fn answers(self, rows: i16) -> ListLayout {
+        let g = DialogGeometry::fallback_for(self);
+        let left = if self == Self::Small { g.list.anchor[0] } else { ANSWERS_LEFT };
+        ListLayout {
+            skin: g.list.skin,
+            anchor: [left, ANSWERS_LAST + g.rows.item_height as i16 * (rows - 1)],
+            bitmaps_left_of: i16::MIN,
+            visible: rows,
         }
     }
 
@@ -88,7 +125,7 @@ impl DialogBase {
     /// large dialog's one-text skin.
     pub fn style(self) -> crate::ui_kit::spec::ValueStyle {
         match self {
-            DialogBase::Large | DialogBase::ValuePicker => crate::ui_kit::spec::ValueStyle::Inline,
+            DialogBase::Large | DialogBase::Small | DialogBase::ValuePicker => crate::ui_kit::spec::ValueStyle::Inline,
             DialogBase::QuickOptions => crate::ui_kit::spec::ValueStyle::Setting,
         }
     }
@@ -100,7 +137,7 @@ impl DialogBase {
     /// (`design.yaml` `components.settings.help`, `crate::ui_kit::settings`).
     pub fn help(self) -> Option<crate::list_class::TextBlock> {
         match self {
-            DialogBase::Large | DialogBase::QuickOptions => None,
+            DialogBase::Large | DialogBase::Small | DialogBase::QuickOptions => None,
             DialogBase::ValuePicker => Some(PICKER_HELP_TEXT),
         }
     }
@@ -111,7 +148,7 @@ impl DialogBase {
     pub fn about(self) -> Option<crate::list_class::TextBlock> {
         match self {
             DialogBase::QuickOptions => Some(QUICK_HELP_TEXT),
-            DialogBase::Large | DialogBase::ValuePicker => None,
+            DialogBase::Large | DialogBase::Small | DialogBase::ValuePicker => None,
         }
     }
     /// Where a page on this base says what the window changes, beside its
@@ -120,7 +157,7 @@ impl DialogBase {
     pub fn name_line(self) -> Option<crate::list_class::TextBlock> {
         match self {
             DialogBase::QuickOptions => Some(QUICK_NAME_TEXT),
-            DialogBase::Large | DialogBase::ValuePicker => None,
+            DialogBase::Large | DialogBase::Small | DialogBase::ValuePicker => None,
         }
     }
     /// Which of the base pane's text blocks the copy reads its render
@@ -130,7 +167,7 @@ impl DialogBase {
     pub fn help_block(self) -> Option<u32> {
         match self {
             DialogBase::QuickOptions => Some(0),
-            DialogBase::Large | DialogBase::ValuePicker => None,
+            DialogBase::Large | DialogBase::Small | DialogBase::ValuePicker => None,
         }
     }
     /// The base pane's bitmaps (by block index) that are the retail
@@ -138,7 +175,7 @@ impl DialogBase {
     /// Quick Options' game type picture beside the variant's name.
     pub fn content_bitmaps(self) -> &'static [u16] {
         match self {
-            DialogBase::Large | DialogBase::ValuePicker => &[],
+            DialogBase::Large | DialogBase::Small | DialogBase::ValuePicker => &[],
             DialogBase::QuickOptions => &[1],
         }
     }
@@ -147,13 +184,13 @@ impl DialogBase {
     pub fn picture(self) -> Option<crate::list_class::PictureSpec> {
         match self {
             DialogBase::QuickOptions => Some(QUICK_PICTURE),
-            DialogBase::Large | DialogBase::ValuePicker => None,
+            DialogBase::Large | DialogBase::Small | DialogBase::ValuePicker => None,
         }
     }
     /// Whether its tag is in the game maps' interfaces (`shared.map`,
     /// `single_player_shared.map`) as well as the main menu's.
     pub fn in_game(self) -> bool {
-        self == DialogBase::Large
+        matches!(self, DialogBase::Large | DialogBase::Small)
     }
 }
 
@@ -202,6 +239,8 @@ pub struct Cells {
     pub text: Vec<String>,
     pub cursor: Option<usize>,
     pub gap_after: Option<usize>,
+    /// The cells' top edge: [`CELL_TOP`] or [`CODE_TOP`].
+    pub top: i16,
 }
 
 /// Where a dialog's parts go: the disc's ([`crate::ui_kit::preview::Disc::dialog_geometry_for`])
@@ -253,19 +292,34 @@ pub const BODY_TOP: i16 = 72;
 pub const STRIP_BOTTOM: i16 = 45;
 pub const CELL_TOP: i16 = 6;
 pub const STATUS: Rect = rect(-51, -243, -80, 255);
+/// A cell's height.
+pub const CELL_TALL: i16 = 49;
+/// The cells' top on the `code` view: `gap_small` under two lines of body.
+/// The status line is `gap_medium` under them.
+pub const CODE_TOP: i16 = 24;
+const CODE_GAP: i16 = 12;
+/// The last answer's list origin: `confirmation_dialog`'s second row,
+/// whose cap ends 6 over the legend.
+pub const ANSWERS_LAST: i16 = -42;
+/// A large dialog's answers start where `player_selected_dialog` (screen
+/// 31) has its list, its caps level with the title.
+pub const ANSWERS_LEFT: i16 = -247;
 /// Header layout 1's rectangles (`quick_options`' header), as the disc's
 /// `wigl` has them.
 pub const LAYOUT1_HEADER: Rect = rect(190, -253, 170, 30);
 pub const LAYOUT1_FOOTER: Rect = rect(-178, -200, -198, 259);
 const LARGE_FOOTER: Rect = rect(-83, -243, -103, 240);
+/// Header layout 3's rectangles, as the disc's `wigl` has them.
+const SMALL_HEADER: Rect = rect(93, -122, 73, 122);
+const SMALL_FOOTER: Rect = rect(-83, -122, -103, 110);
 /// A settings dialog's help block on Quick Options, under its rows and
 /// over the legend: the focused row's help, two lines at most
 /// (`design.yaml` `components.settings.help`, `crate::ui_kit::settings`).
 /// Its left and right are the rows' label left (-254 + 10) and value
-/// right (-254 + 500); its bottom is Game Setup's `change_map_help`
-/// bottom on the same header layout. Eight rows end at y -95, clear of
-/// it.
-pub const SETTINGS_HELP: Rect = rect(-133, -244, -173, 246);
+/// right (-254 + 500). Eight rows end at y -95 and their cap at -99: it
+/// starts `gap_medium` under that, so it reads with the rows and stays
+/// well clear of the legend (top -178).
+pub const SETTINGS_HELP: Rect = rect(-111, -244, -151, 246);
 /// [`SETTINGS_HELP`]'s text block: font 1, the pale blue, the pane's
 /// animation, as Quick Options' own help line.
 pub const SETTINGS_HELP_TEXT: crate::list_class::TextBlock = crate::list_class::TextBlock {
@@ -384,7 +438,7 @@ pub fn quick_icon(image: u16) -> PaneArt {
 }
 /// `mp_games2.bitm`'s icons (read off `mainmenu.map`, 2026-11-19, and
 /// looked at with `h2 bitmap`), by what each shows. A settings dialog's
-/// doc names one ([`icon::NAMES`], `settings.icon`), shown in Quick
+/// doc names one ([`icon::names`], `settings.icon`), shown in Quick
 /// Options' game type picture beside its header.
 pub mod icon {
     /// A Spartan standing: Slayer's.
@@ -430,6 +484,35 @@ pub mod icon {
             .map(|i| i as u16)
             .or_else(|| ours(name))
             .or_else(|| name.strip_prefix("image-")?.parse().ok())
+    }
+
+    /// Every icon a header shows, by its name in `icons.yaml`, in image
+    /// order.
+    pub fn names() -> impl Iterator<Item = &'static str> {
+        let ours = crate::ui_art::MP_GAMES2.ids.iter();
+        NAMES.into_iter().chain(ours.map(|id| id.strip_prefix("icon-").unwrap_or(id)))
+    }
+
+    /// Whether a doc may write `name` for its header's icon, and if not,
+    /// what to write: an icon has one name, and `image-N` is for a picture
+    /// added to `mp_games2` that has none.
+    pub fn check(name: &str) -> Result<(), String> {
+        if names().any(|n| n == name) {
+            return Ok(());
+        }
+        if let Some(n) = name.strip_prefix("icon-").and_then(|bare| names().find(|n| *n == bare)) {
+            return Err(format!("write icon: {n}"));
+        }
+        match name.strip_prefix("image-").and_then(|n| n.parse::<u16>().ok()) {
+            Some(image) => match names().nth(usize::from(image)) {
+                Some(n) => Err(format!("{name} is the icon {n}: write icon: {n}")),
+                None => Ok(()),
+            },
+            None => Err(format!(
+                "no icon {name:?} for a header: one of {}, or image-N for a picture added to mp_games2",
+                names().collect::<Vec<_>>().join(", ")
+            )),
+        }
     }
 
     /// One of our icons by id, with or without the `icon-` prefix.
@@ -513,6 +596,30 @@ impl DialogGeometry {
         let large = DialogGeometry::large();
         match base {
             DialogBase::Large => large,
+            DialogBase::Small => {
+                let panel = |index: u16, at: [i16; 2], size: u16| PaneArt {
+                    art: Art::Screen { screen_id: SMALL_SCREEN_ID, pane: 0, index, image: 0 },
+                    at,
+                    size: [size, size],
+                    depth: 0,
+                };
+                let list = ListAt { anchor: [-106, -20], skin: 0 };
+                DialogGeometry {
+                    screen_id: SMALL_SCREEN_ID,
+                    header: SMALL_HEADER,
+                    footer: SMALL_FOOTER,
+                    panel: vec![
+                        panel(FRAME_CORNERS[0], [-144, 109], FRAME_CORNER_SIZE),
+                        panel(FRAME_CORNERS[1], [74, -33], FRAME_CORNER_SIZE),
+                        panel(2, [-139, 104], 256),
+                        panel(3, [-117, 153], 256),
+                    ],
+                    list,
+                    list_items: 2,
+                    rows: Geometry::fallback(Self::list_place(list, 2)),
+                    ..large
+                }
+            }
             DialogBase::ValuePicker => {
                 // The large dialog's four panel blocks, as
                 // `low_level_settings` has them (same bitmaps, places and
@@ -693,17 +800,18 @@ pub fn placement(v: &View, m: &dyn Metrics) -> Vec<(String, &'static str)> {
         .widgets
         .iter()
         .filter(|w| w.id.starts_with("cell.") && w.id.ends_with(".art"));
-    let mut has_cells = false;
+    let (mut on_strip, mut under_words) = (false, false);
     for c in cells {
-        has_cells = true;
-        if c.rect[0] != CELL_TOP {
+        on_strip |= c.rect[0] == CELL_TOP;
+        under_words |= c.rect[0] == CODE_TOP;
+        if ![CELL_TOP, CODE_TOP].contains(&c.rect[0]) {
             out.push((
                 c.id.clone(),
-                "cells sit at the passcode dialog's height (top 6)",
+                "cells sit at the passcode dialog's height (top 6) or the code view's (top 24)",
             ));
         }
     }
-    if has_cells && body_ink.is_some_and(|r| r.bottom < STRIP_BOTTOM) {
+    if on_strip && body_ink.is_some_and(|r| r.bottom < STRIP_BOTTOM) {
         out.push((
             "body".into(),
             "a code page's body stays above the logo (down to 45)",
@@ -713,6 +821,7 @@ pub fn placement(v: &View, m: &dyn Metrics) -> Vec<(String, &'static str)> {
     let fits = i32::from(BODY_TOP) - 2 * lh >= i32::from(STRIP_BOTTOM);
     if let Some(st) = v.widget("status")
         && fits
+        && !under_words
         && one_line(body)
         && one_line(st)
         && ink(st, m).is_some_and(|r| r.top > BODY_TOP || r.bottom < STRIP_BOTTOM)
@@ -733,16 +842,21 @@ pub fn status_place(
     g: &DialogGeometry,
     m: &dyn Metrics,
 ) -> Rect {
+    let [left, right] = d.base.words();
+    if let Some(c) = d.cells.as_ref().filter(|c| c.top != CELL_TOP) {
+        let top = c.top - CELL_TALL - CODE_GAP;
+        return rect(top, left, LARGE_FOOTER.top + CODE_GAP, right);
+    }
     let lh = m.line_height(g.body_font);
     let top = i32::from(BODY_TOP) - lh;
     let one_line = d
         .status
         .as_ref()
-        .is_some_and(|st| m.width(g.body_font, st) <= i32::from(RIGHT - LEFT));
+        .is_some_and(|st| m.width(g.body_font, st) <= i32::from(right - left));
     if body_lines == 1 && one_line && top - lh >= i32::from(STRIP_BOTTOM) {
-        rect(top as i16, LEFT, STRIP_BOTTOM, RIGHT)
+        rect(top as i16, left, STRIP_BOTTOM, right)
     } else {
-        STATUS
+        d.base.status()
     }
 }
 
@@ -831,17 +945,18 @@ pub fn dialog_view(
         s.title.clone(),
         rgb(g.header_colour),
     ));
-    let body_bottom = if d.cells.is_some() {
-        STRIP_BOTTOM
-    } else {
-        STATUS.top + 8
+    let body_bottom = match &d.cells {
+        Some(c) if c.top == CELL_TOP => STRIP_BOTTOM,
+        Some(c) => c.top + 8,
+        None => STATUS.top + 8,
     };
-    let body = rect(BODY_TOP, LEFT, body_bottom, RIGHT);
-    let lines = wrap(&d.body, i32::from(RIGHT - LEFT), &|x| {
+    let [left, right] = d.base.words();
+    let body = rect(BODY_TOP, left, body_bottom, right);
+    let lines = wrap(&d.body, i32::from(right - left), &|x| {
         m.width(g.body_font, x)
     });
     let status_at = status_place(d, lines.len(), g, m);
-    let body = if status_at == STATUS {
+    let body = if status_at.top <= body_bottom {
         body
     } else {
         Rect {
@@ -897,9 +1012,9 @@ pub fn dialog_view(
         {
             let lit = c.cursor == Some(i);
             let r = rect(
-                CELL_TOP,
+                c.top,
                 left as i16,
-                (i32::from(CELL_TOP) - ch) as i16,
+                (i32::from(c.top) - ch) as i16,
                 (left + cw) as i16,
             );
             w.push(Widget {
@@ -912,7 +1027,7 @@ pub fn dialog_view(
                     size: g.cell.size,
                 },
             });
-            let top = i32::from(CELL_TOP) - (ch - lh) / 2;
+            let top = i32::from(c.top) - (ch - lh) / 2;
             let mut t = text(
                 &format!("cell.{i}.text"),
                 rect(top as i16, r.left, (top - lh) as i16, r.right),
@@ -983,6 +1098,7 @@ mod tests {
                 text: (0..6).map(|i| i.to_string()).collect(),
                 cursor: Some(cursor),
                 gap_after: Some(2),
+                top: CELL_TOP,
             }),
             status: status.map(String::from),
             opener: Opener::MAIN_MENU,
@@ -1017,6 +1133,13 @@ mod tests {
         assert_eq!(icon::for_mode("siege"), Some(19));
         assert_eq!(icon::for_mode("party"), Some(21));
         assert_eq!(icon::for_mode("slayer"), None);
+        // A doc writes an icon's one name.
+        for ok in ["crown", "firefight", "siege", "image-200"] {
+            assert_eq!(icon::check(ok), Ok(()), "{ok}");
+        }
+        assert_eq!(icon::check("image-3").unwrap_err(), "image-3 is the icon skull: write icon: skull");
+        assert_eq!(icon::check("icon-siege").unwrap_err(), "write icon: siege");
+        assert!(icon::check("moon").unwrap_err().starts_with("no icon \"moon\" for a header: one of spartan, crown"));
         for bad in ["moon", "image-", "image-x", "11", "image--1"] {
             assert_eq!(icon::named(bad), None, "{bad}");
         }

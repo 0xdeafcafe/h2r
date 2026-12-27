@@ -37,17 +37,30 @@ control the platform lacks is off with those words, or is not there.
 | Never a silent failure | `standing()` is `Allowed`, `Unasked`, `Refused` or `Lacking(why)`, and `show()` errs with the reason |
 | A press goes somewhere | `pressed()` answers the keys, and `on_press` wakes a loop that sleeps |
 
-macOS gives notifications to an app with a bundle identifier. A program run
-from a terminal or a build folder has none, so `standing()` is `Lacking` there;
-the Dock icon still jumps.
+macOS gives notifications to a program inside an app's bundle, whatever started
+it. `ick.app` holds its own `h2studio` for that
+([building.md](../../apps/cli/building.md#ick-in-the-dock)). One run from an
+install or build folder has no bundle, and asking macOS for its notification
+centre would raise, so `standing()` is `Lacking` there; the Dock icon still
+jumps.
 
 ## Words (`words.rs`)
 
 Text is written as a Mac says it. `keys("Shift+Cmd+Z")` is `⇧⌘Z` or
 `Shift+Ctrl+Z`. `say()` puts a sentence in this platform's words: "this Mac",
-"the Finder", "Show in Finder", and Cmd and Option where they stand as words.
-`fixed()` does it for a text of the program's own that is kept. On a Mac all
-three hand back what they were given.
+"the Finder", "Show in Finder", "the Keychain", and Cmd and Option where they
+stand as words. `fixed()` does it for a text of the program's own that is
+kept. On a Mac all three hand back what they were given. `this_computer()`,
+`secrets()`, `file_manager()` and `command()` are the words alone, for a
+sentence that is put together. `vault::add_command()` is the command that
+keeps a secret by hand.
+
+| Studio's text | Who says it |
+|---|---|
+| What a screen draws | the kit (`plain::shown`) |
+| A method's description and shapes | the table of methods, as it is made (`MethodTable::extend`, `api/mod.rs`) |
+| An answer, an error, a job's line | the line that writes it, with `fixed()` or a word alone |
+| A name written into a package ("This Mac" made a voice line) | kept as it is in the file, and said where it is shown |
 
 ## The machine (`machine.rs`)
 
@@ -66,11 +79,10 @@ machine belongs to the caller.
 - A call that is safe on one thread only says so: progress, notices and
   `stay_awake` belong to the thread that has the window.
 - Studio's own check is `platform_tests` in `crates/apps/studio/src`: a new
-  `cfg` for a platform in `ui/`, `app/` or `theme/` fails it.
+  `cfg` for a platform in `ui/`, `app/` or `theme/` fails it, and so does a
+  text outside the screens that has a Mac's word and is not said.
 
 ## Not verified
 
 - No platform's notices, progress or keep-awake have been seen on a screen.
-- Whether an installed ick has the bundle identifier macOS asks for: its
-  launcher starts the `h2studio` that is installed elsewhere.
 - Windows, Linux and the browser have been read, not run.

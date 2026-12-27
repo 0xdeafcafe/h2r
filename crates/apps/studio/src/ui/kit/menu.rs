@@ -119,6 +119,21 @@ pub(crate) fn open_here(ui: &Ui, id: &str) {
     ui.open_popup(id);
 }
 
+/// What floats over a place of the page while it is open ([`open_here`]): at
+/// `at`, `width` wide. A field over the words it changes.
+pub(crate) fn over<'ui>(ui: &'ui Ui, id: &str, at: [f32; 2], width: f32) -> Option<AnchoredPopup<'ui>> {
+    if !ui.is_popup_open(id) {
+        return None;
+    }
+    let screen = ui.io().display_size();
+    controls::next_popup_size([width, 0.0], [width, screen[1]]);
+    controls::next_popup_at([at[0].min(screen[0] - width).max(0.0), at[1].max(0.0)], ui);
+    let style = theme::popup_style(ui);
+    let open = popup_anchor::begin_placed(ui, id);
+    drop(style);
+    open
+}
+
 /// The right-click menu of the part just drawn (the menu key and Shift+F10
 /// open it while the part has the ring). Its rows are [`MenuRow`]s.
 pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> Option<AnchoredPopup<'ui>> {
@@ -136,6 +151,7 @@ pub(crate) struct MenuRow<'a> {
     does: &'a str,
     icon: Option<Icon>,
     key: Bound,
+    note: &'a str,
     checked: bool,
     picked: bool,
     lit: bool,
@@ -164,6 +180,12 @@ impl<'a> MenuRow<'a> {
 
     pub(crate) fn key(mut self, key: Bound) -> Self {
         self.key = key;
+        self
+    }
+
+    /// A few words at its end, where one with a key has that.
+    pub(crate) fn note(mut self, note: &'a str) -> Self {
+        self.note = note;
         self
     }
 
@@ -204,7 +226,7 @@ impl<'a> MenuRow<'a> {
     /// Whether it was picked. A pick closes the menu.
     pub(crate) fn show(&self, ui: &Ui) -> bool {
         let (words, letter) = mnemonic(self.words);
-        let chord = self.key.chord();
+        let chord = if self.note.is_empty() { self.key.chord() } else { self.note.into() };
         let trail = if chord.is_empty() { 0.0 } else { ui.calc_text_size(&chord)[0] + 24.0 };
         let more = if self.more { size::ICON } else { 0.0 };
         let natural = ICON_W + space::ICON + ui.calc_text_size(&words)[0] + trail + more + space::WORD;

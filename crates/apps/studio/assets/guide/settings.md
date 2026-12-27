@@ -3,12 +3,15 @@ Choose what ick tells you of while you look at something else. A long job goes o
 
 opens: *Tools > Settings*
 keys: global
-next: playing = see a change in the game; wrong = when a job fails
+next: assistant = skills and tools for the assistant; playing = see a change in the game; wrong = when a job fails
 
 ## Choose what you are told of
 1. *Open the settings*: *Tools > Settings*, or `Cmd+,`.
 2. *Allow it*: If there is a button *Allow notifications*, press it. Your browser or your system then asks you once.
 3. *Turn a kind off*: Each kind of job has a switch. All of them are on to begin with.
+
+## Choose where an AI works
+- *Work in a copy*: On, an AI changes a copy of your level, and what it made waits in *Review* until you accept it. Off, it works in the level you have open.
 
 ## When you are told
 - *Long jobs*: One that took 10 seconds or more, when it is done or has failed.
@@ -24,3 +27,4 @@ Nothing here is saved with `Cmd+S`. A switch acts at once, and is kept for the n
 - A notification never has the name of a level, a file or a person. Other people may see your screen.
 - A browser tab that is hidden stands still. Keep its window in view, and you are told there.
 - Some computers show no notifications for ick. The settings say why, and the line at the foot of the window is there all the same.
+- On a Mac, only an ick started from the Dock or the Applications folder can show them. One started in a terminal makes its Dock icon jump.

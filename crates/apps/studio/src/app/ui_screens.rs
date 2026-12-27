@@ -5,6 +5,7 @@
 //! widgets' rectangles and the layout checks' findings, and the export.
 //! docs/extensions/game/ui-builder.md, docs/apps/studio/editor.md.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 #[cfg(feature = "native")]
 use std::path::PathBuf;
@@ -16,13 +17,18 @@ use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase};
 use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::screen_kit::ui_kit::layout::Rules;
 use crate::app::screen_kit::ui_kit::page::Live;
+use crate::app::screen_kit::ui_kit::preview::motion::{self, Poses};
+use crate::app::screen_kit::ui_kit::preview::words::{Coverage, Told};
 use crate::app::screen_kit::ui_kit::preview::{self, Canvas, Disc};
 use crate::app::screen_kit::ui_kit::screens;
 use crate::app::screen_kit::ui_kit::spec::ScreenSpec;
 use crate::app::screen_kit::ui_kit::view::{Backing, Kind, View, Widget};
 use crate::app::screen_kit::{DiscFiles, ui_kit};
+use tags::localization::Language;
+use tags::say::Say;
 
 use super::art_reads::{Place, is_reading};
+use super::pieces::{Check, of_found};
 
 pub mod browse;
 #[cfg(feature = "native")]
@@ -33,7 +39,9 @@ pub use browse::{Browse, Root};
 pub use gallery::Gallery;
 pub mod edit;
 pub mod ingame;
+pub mod inspect;
 pub mod menu;
+pub mod moments;
 pub mod scene;
 #[cfg(feature = "native")]
 mod level;
@@ -68,20 +76,13 @@ impl Pick {
     }
 }
 
-/// One finding of the kit's checks, with the widgets it names.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Finding {
-    pub text: String,
-    pub ids: Vec<String>,
-}
-
 /// The picture of the current pick and what was found in it.
 pub struct Shot {
     pub canvas: Canvas,
     /// The view (none for a retail screen: only its picture is drawn).
     pub view: Option<View>,
-    /// The checks' findings (`ui_kit::findings::of_state`).
-    pub findings: Vec<Finding>,
+    /// The checks' findings (`ui_kit::findings`).
+    pub findings: Vec<Check>,
     /// A retail screen's widgets (with the map's moves), for the editing;
     /// none for ours (`view` has them) or without the disc.
     pub retail_view: Option<View>,
@@ -149,9 +150,11 @@ pub struct UiScreens {
     animation: Phase,
     /// The last press and what the page did with it.
     pub last: Option<String>,
-    /// Our screen at a moment of opening or closing, drawn for the picture
-    /// at rest of this number.
-    posed: Option<(u64, Phase, Shot)>,
+    /// The screen at a moment of it, drawn for the picture at rest of this
+    /// number.
+    posed: Option<(u64, moments::Stand, Shot)>,
+    /// Where the rows of a screen of ours stand while it is drawn so.
+    poses: Poses,
     /// The folder asked for, and the pictures of the screens.
     pub gallery: Gallery,
     /// The selection and the edits (docs/extensions/game/ui-builder.md "Editing in
@@ -160,6 +163,8 @@ pub struct UiScreens {
     /// Screens made in this session (`ui.screen.new`): doc-only pages (a
     /// floating menu or a card row) that [`screens::NAMES`] does not list.
     pub made: Vec<String>,
+    /// How the screens link, as it was read last ([`UiScreens::flow`]).
+    pub(super) flow: super::ui_flow::Kept,
     /// The retail screen shown's model scenes, preloads and background,
     /// read once per screen ([`menu::Extras`]).
     menu: Option<menu::Extras>,
@@ -167,6 +172,26 @@ pub struct UiScreens {
     pub scene: scene::SceneView,
     /// The map of the screens a level shows over the game.
     ingame: ingame::InGame,
+    /// The words every screen is drawn with.
+    say: Say,
+    /// The words typed or saved over those of a map's tables, by the map and
+    /// the string.
+    typed: Typed,
+}
+
+/// Words over those of the tables of a map, by its name and their string, in
+/// the order of `Language::ALL`.
+pub type Typed = BTreeMap<(String, u32), [Option<String>; 9]>;
+
+/// `words` with those of `over` in their place.
+pub fn over_words(words: &[Option<String>; 9], over: Option<&[Option<String>; 9]>) -> [Option<String>; 9] {
+    let mut out = words.clone();
+    for (to, new) in out.iter_mut().zip(over.into_iter().flatten()) {
+        if new.is_some() {
+            to.clone_from(new);
+        }
+    }
+    out
 }
 
 impl Default for UiScreens {
@@ -187,12 +212,16 @@ impl Default for UiScreens {
             animation: Phase::Rest,
             last: None,
             posed: None,
+            poses: Poses::new(),
             gallery: Gallery::default(),
             edit: edit::UiEdit::default(),
             made: Vec::new(),
+            flow: super::ui_flow::Kept::default(),
             menu: None,
             scene: scene::SceneView::default(),
             ingame: ingame::InGame::default(),
+            say: Say::default(),
+            typed: Typed::new(),
         }
     }
 }
@@ -249,6 +278,64 @@ impl UiScreens {
         self.before = None;
         self.redraw();
         self.stale = None;
+    }
+
+    /// The words every screen is drawn with.
+    pub fn say(&self) -> Say {
+        self.say
+    }
+
+    /// Draw them all with others from now on.
+    pub fn set_say(&mut self, say: Say) {
+        if self.say != say {
+            self.say = say;
+            self.words_changed();
+        }
+    }
+
+    /// The words typed or saved over the tables' own.
+    pub fn set_typed(&mut self, typed: Typed) {
+        if self.typed != typed {
+            self.typed = typed;
+            self.words_changed();
+        }
+    }
+
+    fn words_changed(&mut self) {
+        self.gallery.new_words();
+        self.before = None;
+        self.posed = None;
+        self.redraw();
+    }
+
+    /// The strings the retail screen shown draws, by its pieces, in every
+    /// language, as its map has them.
+    pub fn told(&mut self) -> Vec<Told> {
+        let Some(Pick::Retail { tag, sample }) = self.pick.clone() else { return Vec::new() };
+        let edits = self.edit.retail_edits(&tag);
+        let read = self.drawn(("the words of a screen", 0), |s| {
+            let Some(disc) = s.disc_of(&tag) else { return Ok(Vec::new()) };
+            disc.retail_told(&edit::retail_pick(&tag, sample.as_deref()), &edits)
+        });
+        read.and_then(Result::ok).unwrap_or_default()
+    }
+
+    /// The screens and pieces of the retail screen shown's map that draw
+    /// string `id`.
+    pub fn told_by(&mut self, id: u32) -> Vec<(String, String)> {
+        self.shown_disc().map(|disc| disc.string_screens(id)).unwrap_or_default()
+    }
+
+    /// Whether the disc's fonts draw what it says in `language`.
+    pub fn coverage(&mut self, language: Language) -> Option<Coverage> {
+        self.disc()?;
+        self.drawn(("the words of a language", language as u64), |s| Ok(s.disc().map(|disc| disc.coverage(language))))?.ok()?
+    }
+
+    /// The fonts of the disc, once it is read.
+    #[cfg(not(feature = "native"))]
+    pub fn fonts(&mut self) -> Option<&preview::Fonts> {
+        self.disc().map(|disc| &disc.fonts)
     }
 
     /// Whether a disc's files are given, read or not.
@@ -513,32 +600,6 @@ impl UiScreens {
         self.shot.as_ref()
     }
 
-    /// Our screen as it is at `phase` of opening or closing. [`Self::shot`]
-    /// stays as it is. A retail screen has no other picture than that.
-    pub fn posed(&mut self, phase: Phase) -> Option<&Shot> {
-        let of = self.shot()?.rev;
-        let Some(Pick::Native { state, .. }) = self.pick.clone().filter(|_| phase != self.animation) else {
-            return self.shot();
-        };
-        if self.posed.as_ref().is_none_or(|(at, was, _)| (*at, *was) != (of, phase)) {
-            let resting = std::mem::replace(&mut self.animation, phase);
-            self.rev += 1;
-            let drawn = self.drawn(("a screen that moves", 0), |s| s.draw_native(&state));
-            self.animation = resting;
-            match drawn {
-                Some(Ok(shot)) => self.posed = Some((of, phase, shot)),
-                // The moment before it stays until this one is here.
-                None if self.posed.as_ref().is_some_and(|(at, ..)| *at == of) => {}
-                None => return self.shot(),
-                Some(Err(e)) => {
-                    self.last = Some(format!("draw failed: {e:#}"));
-                    self.posed = None;
-                }
-            }
-        }
-        self.posed.as_ref().map(|(_, _, shot)| shot)
-    }
-
     /// The picture of the pick with no edit: ours as its file has it, a
     /// retail screen as the disc has it.
     pub fn before(&mut self) -> Option<&Shot> {
@@ -597,27 +658,16 @@ impl UiScreens {
 
     fn draw_native_with(&mut self, state: &str) -> Result<Shot> {
         let spec = self.spec().context("no page")?;
-        let rev = self.rev;
-        let phase = self.animation;
+        let (rev, phase, say, poses) = (self.rev, self.animation, self.say, self.poses.clone());
         let disc = self.disc();
         let from = match disc {
             Some(d) => preview::From::Disc(d),
             None => preview::From::Synthetic,
         };
         let src = from.source();
-        let view = from.view(&spec, state)?;
+        let (view, report) = inspect::ours(&from, &spec, state, say)?;
         let rules = Rules::for_spec(&spec);
-        // Every check's findings, as `h2 ui preview` prints them
-        // (`ui_kit::findings`).
-        let report = ui_kit::findings::of_state(&from, &spec, &view)?;
-        let findings: Vec<Finding> = report
-            .findings
-            .iter()
-            .map(|f| Finding {
-                text: f.to_string(),
-                ids: f.ids.clone(),
-            })
-            .collect();
+        let findings = report.findings.iter().map(of_found).collect();
         let view = if phase == Phase::Rest {
             view
         } else {
@@ -625,6 +675,8 @@ impl UiScreens {
             animated.seek(phase);
             animated.into_view()
         };
+        let mut view = view;
+        motion::pose_rows(&mut view, "list.0", &poses);
         Ok(Shot {
             canvas: preview::render_view(&view, src),
             view: Some(view),
@@ -646,20 +698,25 @@ impl UiScreens {
     }
 
     fn draw_retail_with(&mut self, tag: &str, sample: Option<&str>, edits: &preview::RetailEdits) -> Result<Shot> {
-        let rev = self.rev;
+        let (rev, say) = (self.rev, self.say);
         let scene = self.scene_pictures();
+        let typed = self.typed_in(tag);
         let d = self.disc_of(tag).context("retail screens need the disc")?;
+        d.set_say(say);
         let r = edit::retail_pick(tag, sample);
+        let edits = &inspect::over_typed(d, &r, edits, &typed, say)?;
         let canvas = match &scene {
             Some(scene) => d.render_retail_scene(&r, edits, scene)?,
             None => d.render_retail_edited(&r, edits)?,
         };
-        let retail_view = Some(d.retail_view_edited(&r, edits)?);
+        let retail_view = d.retail_view_edited(&r, edits)?;
+        // The text of a piece on its way is where it is at rest.
+        let findings = if edits.poses.is_empty() { inspect::games(d, &retail_view) } else { Vec::new() };
         Ok(Shot {
             canvas,
             view: None,
-            retail_view,
-            findings: Vec::new(),
+            retail_view: Some(retail_view),
+            findings,
             skipped: Vec::new(),
             rules: Rules::default(),
             from_disc: true,
@@ -827,11 +884,12 @@ mod tests {
         s.select(native("signin-code", "code")).unwrap();
         let title_alpha = |shot: &Shot| shot.view.as_ref().unwrap().widget("title").unwrap().alpha;
         let rest = s.shot().unwrap().rev;
-        assert_eq!(s.posed(Phase::Rest).unwrap().rev, rest);
-        let gone = s.posed(Phase::Out(14)).unwrap();
+        assert_eq!(s.posed(&moments::Stand::default()).unwrap().rev, rest);
+        let out = moments::Stand { phase: Phase::Out(14), ..moments::Stand::default() };
+        let gone = s.posed(&out).unwrap();
         assert_eq!(title_alpha(gone), 0);
         let rev = gone.rev;
-        assert_eq!(s.posed(Phase::Out(14)).unwrap().rev, rev, "drawn once");
+        assert_eq!(s.posed(&out).unwrap().rev, rev, "drawn once");
         assert_eq!((s.shot().unwrap().rev, s.animation()), (rest, Phase::Rest));
         assert_eq!(title_alpha(s.shot().unwrap()), 255);
     }

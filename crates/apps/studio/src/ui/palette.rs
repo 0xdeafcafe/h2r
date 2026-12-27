@@ -3,8 +3,8 @@
 //! [`CommandPane`] on the rows of `command.list`. A pick runs on the same
 //! API instance as a socket client's (`command.run`), its registered
 //! providers included. A method that asks for something first turns the
-//! pane to a form ([`form`]), and a message to the agent to a page that
-//! says how the send goes ([`ask`]).
+//! pane to a form ([`form`]), and a message goes to the assistant
+//! ([`ask`]).
 use dear_imgui_rs::{Key, MouseButton, Ui, WindowHoveredFlags};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -63,7 +63,6 @@ enum Depth {
     /// Inside a tag: its fields alone.
     Within,
     Form,
-    Sending,
 }
 
 /// What a frame's keys do. Escape steps back and closes from the results;
@@ -111,11 +110,11 @@ pub(super) struct PaletteUi {
     opening: bool,
     start: Start,
     pane: CommandPane,
-    /// `command.list`'s rows, the agent's among them.
+    /// `command.list`'s rows, the assistant's among them.
     rows: Vec<Value>,
     /// The same as results.
     found: Vec<Found>,
-    /// Where the agent's row is.
+    /// Where the assistant's row is.
     ask: Option<(usize, ask::At)>,
     /// What the rows are for: what was typed and the tag it was inside.
     listed: Option<(String, Option<(String, bool)>)>,
@@ -123,11 +122,6 @@ pub(super) struct PaletteUi {
     unread: bool,
     within: Option<Within>,
     form: Option<Form>,
-    /// The text sent to the agent: the pane says how it goes until Rush
-    /// takes it, then closes.
-    sent: Option<String>,
-    /// Opened from the Chat: its row comes first.
-    agent: bool,
     wells: Wells,
     /// The hover card every tag list offers to, drawn here because the pane
     /// draws each frame after the windows, with the GPU at hand.
@@ -169,10 +163,8 @@ impl PaletteUi {
         self.card.draw(ui, app, gpu, pictures);
         let asked = app.dialogs.take_want("command-bar");
         let mut typed = String::new();
-        let mut agent = false;
         if asked == Some(true) {
             typed = app.dialogs.command_query.take().unwrap_or_default();
-            agent = std::mem::take(&mut app.dialogs.command_agent);
         }
         let opening = asked.unwrap_or(self.opening);
         self.opening = false;
@@ -183,7 +175,6 @@ impl PaletteUi {
             }
             *self = Self {
                 pane: CommandPane::with(typed),
-                agent,
                 // What it read before outlives one opening.
                 wells: std::mem::take(&mut self.wells),
                 card: std::mem::take(&mut self.card),
@@ -198,7 +189,7 @@ impl PaletteUi {
         }
         let size = match self.depth() {
             Depth::Everything | Depth::Within => find::SIZE,
-            Depth::Form | Depth::Sending => [PAGE_W, 0.0],
+            Depth::Form => [PAGE_W, 0.0],
         };
         let open = find::window(ui, POPUP, size, || {
             let gone = asked == Some(false);
@@ -217,7 +208,6 @@ impl PaletteUi {
 
     fn depth(&self) -> Depth {
         match () {
-            () if self.sent.is_some() => Depth::Sending,
             () if self.form.is_some() => Depth::Form,
             () if self.within.is_some() => Depth::Within,
             () => Depth::Everything,
@@ -262,16 +252,6 @@ impl PaletteUi {
 
     #[allow(clippy::too_many_arguments)]
     fn page(&mut self, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, room: [f32; 2]) {
-        if let Some(typed) = &self.sent {
-            let then = ask::sending(ui, app, typed);
-            if then == Some(ask::Then::Panel) {
-                app.command_panel = Some("chat".to_owned());
-            }
-            if then.is_some() {
-                self.close(ui, api);
-            }
-            return;
-        }
         if let Some(form) = &mut self.form {
             let n = form.row;
             let row = &self.rows[n];
@@ -351,7 +331,7 @@ impl PaletteUi {
             .map(|tag| kinds::file_name(rows::split(&tag.name).1, tag.group))
             .unwrap_or_default();
         if within.is_none()
-            && let Some(at) = ask::place(&typed, &self.rows, self.agent)
+            && let Some(at) = ask::place(&typed, &self.rows)
         {
             let n = if at == ask::At::First { 0 } else { self.rows.len() };
             self.rows.insert(n, json!({"id": "agent", "kind": "agent"}));
@@ -361,8 +341,8 @@ impl PaletteUi {
         self.listed = Some((typed, within));
     }
 
-    /// What of the results changes while they stand: how the agent is, and
-    /// what was read of the picked one.
+    /// What of the results changes while they stand: where a message would
+    /// go, and what was read of the picked one.
     fn refresh(&mut self, ui: &Ui, app: &mut App) {
         if let Some((n, at)) = self.ask {
             self.found[n] = ask::row(app, &self.pane.typed, at);
@@ -379,7 +359,9 @@ impl PaletteUi {
 
     fn go(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, how: Go) {
         if self.ask.is_some_and(|(at, _)| at == n) {
-            return self.send(app);
+            let typed = self.pane.typed.trim().to_owned();
+            ask::send(app, &typed);
+            return self.close(ui, api);
         }
         let row = &self.rows[n];
         let tag = tag_parts(text(row, "id")).map(|(_, group, path)| TagKey::new(group, path));
@@ -422,17 +404,6 @@ impl PaletteUi {
         }
     }
 
-    /// What is typed, to the agent (`App::send_to_agent`): the pane then
-    /// says how it goes.
-    fn send(&mut self, app: &mut App) {
-        let typed = self.pane.typed.trim().to_owned();
-        if typed.is_empty() || ask::off(&app.chat_link).is_some() {
-            return;
-        }
-        app.send_to_agent(&typed);
-        self.sent = Some(typed);
-    }
-
     fn run(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, params: Value) {
         let call = self.of(json!({"id": self.rows[n]["id"], "query": self.pane.typed, "params": params}));
         match api.call(app, m::COMMAND_RUN, call) {
@@ -464,7 +435,7 @@ mod tests {
     #[test]
     fn escape_steps_back_and_closes_from_the_results() {
         let none = Pressed::default();
-        for depth in [Depth::Everything, Depth::Within, Depth::Form, Depth::Sending] {
+        for depth in [Depth::Everything, Depth::Within, Depth::Form] {
             assert_eq!(verdict(none, depth), Verdict::Stay);
             assert_eq!(verdict(Pressed { toggle: true, ..none }, depth), Verdict::Close);
             assert_eq!(verdict(Pressed { outside: true, ..none }, depth), Verdict::Close);
@@ -473,8 +444,6 @@ mod tests {
         assert_eq!(verdict(escape, Depth::Everything), Verdict::Close);
         assert_eq!(verdict(escape, Depth::Within), Verdict::Back);
         assert_eq!(verdict(escape, Depth::Form), Verdict::Back);
-        // The message still goes.
-        assert_eq!(verdict(escape, Depth::Sending), Verdict::Close);
         // Backspace leaves a tag, and nothing else.
         let empty = Pressed { empty: true, ..none };
         assert_eq!(verdict(empty, Depth::Within), Verdict::Back);

@@ -1,6 +1,6 @@
 //! A Studio crash releases the file lock. Another window may stop that
 //! session only when the receipt and Rush's Incursion list agree.
-use crate::app::chat_session::short_id;
+use crate::app::rush_session::short_id;
 use crate::app::rush_run::{
     Invocation, Runner, find_rush, list_args, path_env, stop_args, system_runner,
 };
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn only_unlocked_receipts_with_the_incursion_tag_are_reaped() {
-        let root = std::env::temp_dir().join(crate::app::chat_session::new_session_id());
+        let root = std::env::temp_dir().join(crate::app::rush_session::new_session_id());
         let make = |name: &str| {
             let dir = root.join(name);
             fs::create_dir_all(&dir).unwrap();

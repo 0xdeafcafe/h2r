@@ -1,7 +1,7 @@
 # One project, two games: the original Xbox
 
 Status: Partly built. The export, the check in Problems, the window and the preview are written and have tests on an invented map. No exported file has been played by a console.
-Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the window), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`, and with the disc [those on the original's loader](#tried-on-the-originals-loader).
+Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the window), `crates/apps/studio/src/ui/play_as.rs` (the choice of game, in the World's bar and beside Play), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`, and with the disc [those on the original's loader](#tried-on-the-originals-loader).
 Switch: the Original Xbox switch in Problems, and **Preview as** in the World's bar.
 
 A level made in Studio is one project with two outputs: a map for this build

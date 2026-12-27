@@ -68,7 +68,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
         let tip = Tip::new("Preview as", "Plays the level as this game has it, or the file the original Xbox gets")
             .note("Our build of the original's code, not the console itself");
         let shown = cx.app.plays_as().label();
-        Combo::new("world-plays-as", tip, shown, AS_W).bar().list(ui, || crate::ui::xbox_dialog::play_as_rows(ui, cx.app));
+        Combo::new("world-plays-as", tip, shown, AS_W).bar().list(ui, || crate::ui::play_as::rows(ui, cx.app));
     }
     bar::gap(ui);
     light(cx);

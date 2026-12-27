@@ -11,7 +11,7 @@
 //! frame draws the window's own UI, at the window's size, into a texture
 //! that is written as the PNG, covered or not. The call is parked until
 //! that frame is in ([`Api::settle_waits`](super::Api::settle_waits),
-//! [`window_answer`]). `size`, `scale`, `frames` and `chat` are for
+//! [`window_answer`]). `size`, `scale` and `frames` are for
 //! `h2studio --serve`.
 
 use std::path::PathBuf;
@@ -104,7 +104,7 @@ pub(super) fn call(
     let components = match p.opt_str("components")? {
         None => None,
         Some(_) if window => return Err(err(code::REFUSED, "components requires a serve capture")),
-        Some(_) if p.has("menu") || p.has("chat") => return Err(err(code::INVALID_PARAMS, "choose components, menu or chat")),
+        Some(_) if p.has("menu") => return Err(err(code::INVALID_PARAMS, "choose components or menu")),
         Some("compact") => Some(crate::theme::Density::Compact),
         Some("comfortable") => Some(crate::theme::Density::Comfortable),
         Some(_) => return Err(err(code::INVALID_PARAMS, "components must be compact or comfortable")),
@@ -117,9 +117,6 @@ pub(super) fn call(
             None => return Err(err(code::INVALID_PARAMS, format!("menu must be one of {}", crate::ui::native_menu::menu_titles().join(", ")))),
         },
     };
-    if menu.is_some() && p.get("chat").is_some() {
-        return Err(err(code::INVALID_PARAMS, "choose menu or chat for one capture"));
-    }
     if window {
         return ask_window(app, p);
     }
@@ -166,17 +163,6 @@ pub(super) fn call(
     let drawn = (|| -> Result<(), RpcError> {
         if let Some(density) = components {
             return h.components(density, frames, &out).map_err(|e| err(code::FAILED, format!("{e:#}")));
-        }
-        // The Chat runs `rush open` in a PTY: real time passes between
-        // frames so its view has painted before the last one.
-        let chat_wait = p.opt_u64("chat")?.map(|ms| ms.clamp(100, 20_000));
-        if let Some(ms) = chat_wait {
-            h.studio.open_chat();
-            let start = std::time::Instant::now();
-            while start.elapsed().as_millis() < u128::from(ms) {
-                h.capture(app, 1).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
         }
         if app.pairing.level_view.enabled {
             wait_for_level(&mut h, app).map_err(|e| err(code::FAILED, format!("{e:#}")))?;

@@ -138,12 +138,23 @@ impl App {
         if self.model_in_front() {
             return vec![EditOwner::Model];
         }
+        // The words of the menus and the HUDs are drafts of their strings, the
+        // rest is their documents': the one changed last goes first.
+        let words = |then: EditOwner| {
+            if !self.of_menus(self.front_page()) {
+                vec![then]
+            } else if self.menus.words_last {
+                vec![EditOwner::Strings, then]
+            } else {
+                vec![then, EditOwner::Strings]
+            }
+        };
         if self.package_hud_front().is_some() {
-            return vec![EditOwner::PackageHud];
+            return words(EditOwner::PackageHud);
         }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
-            return vec![EditOwner::Doc(doc)];
+            return words(EditOwner::Doc(doc));
         }
         let mut chain = Vec::new();
         if self.water_in_turn() {

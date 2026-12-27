@@ -205,7 +205,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::fog::FogApi));
     // Ground and Paint: the level's own height sheet (app::terrain).
     api.register(Box::new(super::terrain::TerrainApi));
-    // view.aim: where the owner looks, the Chat's context every turn.
+    // view.aim: where the owner looks, the assistant's context every turn.
     api.register(Box::new(super::aim::AimApi));
     // tag.search: tags by plain words, name, type and game, across every
     // game's tags.
@@ -295,6 +295,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
+    // Menus and HUD: the page's view, what it is drawn at, its screens and their strings.
+    api.register(Box::new(super::menus::Menus));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).
     api.register(Box::new(super::hud_kit::HudKit));
     // studio-modeling: the Modeling tool's targets, meshes, edits and check.
@@ -316,6 +318,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::image_gen::ImageGenApi));
     // Asset makers: make one like this, make with code.
     api.register(Box::new(super::asset_maker::AssetMaker));
+    // The assistant's conversations, and its questions for the owner.
+    api.register(Box::new(super::assistant::AssistantApi));
     // The link to the user's Codex account, and New asset made with it.
     api.register(Box::new(super::codex::CodexApi));
     api.register(Box::new(super::new_asset::NewAssetApi));
@@ -361,6 +365,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::ui_setting::UiSetting));
     // The Screen bench's screens, flow and the owner's three rules (api/ui_rules.rs).
     api.register(Box::new(super::ui_rules::UiRules));
+    // How every screen links to the others, the ways between two and what is
+    // wrong with them (app::ui_flow).
+    api.register(Box::new(super::ui_flow::UiFlow));
     // uik-edit: the UI Screens tool's canvas edits, undo, save and filmstrip
     // (app::ui_screens::edit).
     api.register(Box::new(super::ui_edit::UiEdit));
@@ -425,7 +432,7 @@ pub fn register(api: &mut Api) {
     // Voices: game characters cloned from the disc: datasets, the local
     // model's jobs and lines (app::voices).
     api.register(Box::new(super::voice_clone::VoiceClone));
-    // New lines: a character's clone says a line the disc lacks, the Chat
+    // New lines: a character's clone says a line the disc lacks, the assistant
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
     api.register(Box::new(super::voice_screen::VoiceScreen));

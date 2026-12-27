@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use content::package::{Kind as ItemKind, Manifest};
 use hud_edit::Mode;
+use hud_edit::shapes::WINDOWS;
 use hud_kit::model::{Element, Hud};
 use hud_kit::{Describe, Source, data, layout::Profile, pieces, preview, views};
 use serde_json::{Value, json};
@@ -486,7 +487,7 @@ fn render(app: &mut App, p: &P) -> Reply {
     let sheet = if p.bool("shapes")? {
         let modes = modes_of(&Front::Package(hud.name.to_owned()));
         let all = shoot_all(app, &hud, profile, modes, p.opt_str("state")?)?;
-        Some(of_shots(all.iter().map(|d| &d.shot), !p.bool("centred")?))
+        Some(of_shots(&WINDOWS, all.iter().map(|d| &d.shot), !p.bool("centred")?))
     } else {
         None
     };

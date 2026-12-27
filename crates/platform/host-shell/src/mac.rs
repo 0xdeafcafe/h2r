@@ -101,7 +101,9 @@ fn centre() -> Option<Retained<AnyObject>> {
 
 pub(crate) fn notices() -> Standing {
     let Some(centre) = centre() else {
-        return Standing::Lacking("macOS gives notifications only to an app in the Applications folder, and ick runs outside one");
+        return Standing::Lacking(
+            "macOS gives notifications only to an app, and this ick was not started from ick.app. A note at the foot of the window and the Dock icon tell you instead",
+        );
     };
     match ANSWERED.load(Ordering::Relaxed) {
         0 => {

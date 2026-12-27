@@ -24,7 +24,7 @@ const JOB_SHAPE: &str = r#"{"id":"integer","kind":"string","provider":"string","
 const METHODS: &[MethodDef] = &[
     def(
         "ai.providers",
-        "Every generator: its kinds, whether it runs here or in the cloud, and whether its Keychain key is there (a boolean, never the key). `codex` is always listed, with `state` (codex.status: installed, signed in, the account kind, the model, the fix when it cannot make a picture)",
+        "Every generator: its kinds, whether it runs here or in the cloud, and whether its key is in the Keychain (a boolean, never the key). `codex` is always listed, with `state` (codex.status: installed, signed in, the account kind, the model, the fix when it cannot make a picture)",
         "{}",
         r#"{"providers":"[{id,kinds,privacy,key_service,key_present,model,state?}]"}"#,
         "null",

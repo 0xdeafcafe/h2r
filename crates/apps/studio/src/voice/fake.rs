@@ -126,7 +126,7 @@ impl Launcher for FakeLauncher {
     }
 
     fn speaks(&self, _b: Backend) -> Result<(), VoiceError> {
-        if self.mute { Err(VoiceError::Setup(super::sidecar::NO_MODEL.into())) } else { Ok(()) }
+        if self.mute { Err(VoiceError::Setup(super::sidecar::no_model().into())) } else { Ok(()) }
     }
 
     fn install(&self, _b: Backend, progress: &mut dyn FnMut(&Progress)) -> Result<(), VoiceError> {

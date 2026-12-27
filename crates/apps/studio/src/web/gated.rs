@@ -28,6 +28,11 @@ pub const GATED: &[Gated] = &[
         instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
     },
     Gated {
+        name: "The assistant",
+        why: "a page cannot start the Claude or Codex on your computer, and has no safe place for a key",
+        instead: "h2studio has it, with your own Claude or Codex",
+    },
+    Gated {
         name: "A picture made from words, and a painted one as the game draws it",
         why: "a page cannot start the program that makes pictures, and the game's drawing there has the disc's pictures alone",
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
@@ -65,12 +70,17 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "The scene behind a menu, new screen tags and the sheet of every screen",
         why: "the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map",
-        instead: "UI Screens shows each screen as it moves, and Export downloads the one that is picked",
+        instead: "Menus and HUD shows each screen as it moves, and Export downloads the one that is picked",
+    },
+    Gated {
+        name: "Words typed over a menu or a HUD of the game",
+        why: "a string is written to a package on the computer",
+        instead: "Menus and HUD shows each text's words in every language, and where else it is drawn",
     },
     Gated {
         name: "A HUD beside the game's own picture of it",
         why: "both the picture and the state are taken from a game that h2studio is paired with",
-        instead: "the HUD page draws it at any state you set, and Before shows it without the edits",
+        instead: "Menus and HUD draws it at any state you set, and Before shows it without the edits",
     },
     Gated {
         name: TOOLS_ROW,
@@ -139,7 +149,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "The browser's own keys",
-        why: "the browser may keep Ctrl or Cmd W, T, N and Tab for its own tabs",
+        why: "the browser may keep the keys that open, close and change its own tabs",
         instead: "a tab's cross closes it, and the middle button does too",
     },
     Gated {

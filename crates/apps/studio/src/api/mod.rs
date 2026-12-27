@@ -89,8 +89,10 @@ mod geometry;
 mod history;
 mod hud;
 pub(crate) mod hud_kit;
+mod menus;
 mod image_gen;
 mod asset_maker;
+pub(crate) mod assistant;
 mod codex;
 mod new_asset;
 
@@ -134,6 +136,8 @@ mod skybox_list;
 mod skybox_place;
 mod skybox_view;
 mod terrain;
+pub(crate) mod tools;
+pub(crate) use tools::bring;
 mod water;
 mod inspect;
 mod world_pick;
@@ -205,7 +209,7 @@ pub(crate) mod lsnd;
 mod lips;
 mod lipsync;
 mod string_ids;
-mod strings;
+pub(crate) mod strings;
 pub(crate) mod sweep;
 pub(crate) mod sound_edit;
 mod pixels;
@@ -224,6 +228,7 @@ mod ui_browse;
 mod ui_export;
 mod ui_edit;
 mod ui_retail;
+mod ui_flow;
 mod ui_rules;
 mod ui_setting;
 mod ui_screens;
@@ -269,6 +274,15 @@ pub struct MethodDef {
     pub example: &'static str,
     /// Planned and not built: who builds it.
     pub planned: Option<&'static str>,
+}
+
+impl MethodDef {
+    /// The same with its texts as `say` has them: this system's words for
+    /// the machine, its keys and its password store
+    /// (`host_shell::words::fixed`). No field's name is one of those words.
+    pub(crate) fn said(self, say: impl Fn(&'static str) -> &'static str) -> MethodDef {
+        MethodDef { summary: say(self.summary), params: say(self.params), result: say(self.result), ..self }
+    }
 }
 
 const fn def(
@@ -679,14 +693,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_SHARE,
-        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the Chat's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again sends nothing and answers `created: false`; one with other contents goes beside the older one. REFUSED when only its title, description, picture or credit changed: package.share.words sends the first three",
+        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the assistant's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again sends nothing and answers `created: false`; one with other contents goes beside the older one. REFUSED when only its title, description, picture or credit changed: package.share.words sends the first three",
         r#"{"id":"string"}"#,
         r#"{"id":"string","package_id":"string","name":"string","created":"boolean"}"#,
         r#"{"id":"mine"}"#,
     ),
     def(
         m::PACKAGE_SHARE_WORDS,
-        "Send the title, description and picture that are newer here than on Live, for a package the signed-in account shared, and nothing else: what is in it, its id there and the day it was shared stay as they are. The owner's call, never the Chat's. `sent` is which of `title`, `description` and `picture` went, and is empty when Live has them all. The credit never goes this way. REFUSED with every reason package.share.check has, when Live does not have the package as it is here (package.share sends it), or with Live's own",
+        "Send the title, description and picture that are newer here than on Live, for a package the signed-in account shared, and nothing else: what is in it, its id there and the day it was shared stay as they are. The owner's call, never the assistant's. `sent` is which of `title`, `description` and `picture` went, and is empty when Live has them all. The credit never goes this way. REFUSED with every reason package.share.check has, when Live does not have the package as it is here (package.share sends it), or with Live's own",
         r#"{"id":"string"}"#,
         r#"{"id":"string","package_id":"string","name":"string","sent":"[title|description|picture]"}"#,
         r#"{"id":"mine"}"#,
@@ -1001,8 +1015,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CAPTURE,
-        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale` and `frames` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
+        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
         r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","panes":"[{id,place,rect}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
@@ -1274,14 +1288,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_LIVE_PUBLISH,
-        "Serve the open playlists to everyone on Live. `seen` is what playlist.live.changes answered last; REFUSED when Live serves others by now, and for what the game would not take. What it replaces is kept for playlist.live.restore. The owner's: never the Chat's",
+        "Serve the open playlists to everyone on Live. `seen` is what playlist.live.changes answered last; REFUSED when Live serves others by now, and for what the game would not take. What it replaces is kept for playlist.live.restore. The owner's: never the assistant's",
         r#"{"seen":"string"}"#,
         r#"{"seen":"string","changes":"[{playlist,title,words}]","can_put_back":"boolean","words":"string"}"#,
         r#"{"seen":"$SEEN"}"#,
     ),
     def(
         m::PLAYLIST_LIVE_RESTORE,
-        "Serve the playlists the last publish from this Mac replaced. What this replaces is kept in their place, so a second call undoes it. The owner's: never the Chat's",
+        "Serve the playlists the last publish from this Mac replaced. What this replaces is kept in their place, so a second call undoes it. The owner's: never the assistant's",
         "{}",
         r#"{"seen":"string","changes":"[{playlist,title,words}]","can_put_back":"boolean","words":"string"}"#,
         "null",
@@ -1323,9 +1337,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_COMMAND,
-        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Chat, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Chat. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
+        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the assistant, in the conversation shown or a new one, as the pane's Ask row sends it, and answers `sent` {conversation, new, queued (an answer is under way), panel}. The reply shows in the Assistant. REFUSED when no program answers there, and for the assistant's own socket. Empty text is INVALID_PARAMS",
         r#"{"text":"string"}"#,
-        r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{session,short,new,queued,panel}"}"#,
+        r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{conversation,new,queued,panel}"}"#,
         r#"{"text":"Which tags does this level use most?"}"#,
     ),
     def(
@@ -1542,6 +1556,62 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"map?":"string (a .map file)","path?":"string (a folder of them)","name":"string"}"#,
         "imports as layers (W9)",
     ),
+    def(
+        m::TOOLS_LIST,
+        "The few tools an AI uses Studio with over all of these methods, as `h2studio mcp` lists them to a client: each one's name, what it is for and the JSON Schema of its arguments, with the instructions that go before them",
+        "{}",
+        r#"{"instructions":"string","tools":"[{name,title,description,input_schema,reads_only}]"}"#,
+        "null",
+    ),
+    def(
+        m::TOOLS_CALL,
+        "Run one of the tools of tools.list. It is an assistant's call whoever makes it: what is the owner's (verdicts, publishing, what may cost money, saving over a file, deleting) is refused and says which button is theirs. `text` is what the AI reads; what was read from a level, a package or a file is in it between <studio-data> and </studio-data>, and in `data`. A tool that could not do it answers `failed` with why. `refused` is for whoever shows it: `why` is verdict, publishing, paid, saving_over, deleting, window or edit. `conversation` is the one of Studio's own assistant, and its edits are put down to it. In the window a picture of it is answered once the next frame is drawn",
+        r#"{"name":"context|find|read|change|picture|check|simulate|history|help|call","arguments?":"object (as the tool's input_schema)","conversation?":"string","set?":"object (history, do offer: copy.set's set)"}"#,
+        r#"{"text":"string","data":"any","next?":"[string]","picture?":"{path,width,height}","refused?":"{why,words,owner?:{method,params,words,where}}","failed?":"boolean"}"#,
+        r#"{"name":"context"}"#,
+    ),
+    def(
+        m::COPY_SETTING,
+        "Whether assistants work in the open level (live) or in a copy of it whose edits come back as one change set for the owner to accept (copy). `works_in` changes it, which is the owner's to do: Tools > Settings has the same switch",
+        r#"{"works_in?":"live|copy"}"#,
+        r#"{"works_in":"live|copy"}"#,
+        "{}",
+    ),
+    def(
+        m::COPY_START,
+        "Write a copy of the open level for an assistant to work in: the level as it is now, unsaved edits and all, the package saves go to and its drafted texts, in a folder of its own. Nothing here changes or counts as saved. Answers `works_in` live with why when there is no copy to make: the setting is live, no level is open, or the owner asked for an edit where they see it. h2studio mcp calls this and opens the copy in a Studio with no window",
+        "{}",
+        r#"{"works_in":"live|copy","why?":"string","id?":"string","dir?":"string","data?":"string (its --data)","shared?":"string|null (its --disc)","level?":"string"}"#,
+        "{}",
+    ),
+    def(
+        m::COPY_OPEN,
+        "Open the copy copy.start wrote in `dir`. REFUSED in a Studio with a window or with unsaved edits. What the tool `change` does from then on is the copy's change set",
+        r#"{"dir":"string"}"#,
+        r#"{"id":"string","level":"string"}"#,
+        r#"{"dir":"$OUT/copy"}"#,
+    ),
+    def(
+        m::COPY_SET,
+        "The change set of the copy this Studio holds: every edit `change` made and Undo has not taken back, each with what it was made over. `left_out` counts the steps made another way, which a set does not hold. REFUSED in a Studio that holds no copy",
+        "{}",
+        r#"{"edits":"integer","left_out":"integer","set":"object (tools.call's set)"}"#,
+        "{}",
+    ),
+    def(
+        m::COPY_READ,
+        "A change set that was offered (the history tool, do offer) and how each edit of it stands against the open level: fits, same (the level says that already), clash (the owner has changed that field since, to `owners`), moved (the list it is in has changed) or refused, both with why. Accept makes the ones that fit and the clashes the owner took",
+        r#"{"id":"string"}"#,
+        r#"{"id":"string","title":"string","level":"string","package":"string","review":"integer|null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","edits":"integer","left_out":"integer","summary?":"string","rows?":"[{row,id,path,was,now,stands,do?,owners?,why?,take?}]","not_compared?":"string"}"#,
+        r#"{"id":"example"}"#,
+    ),
+    def(
+        m::COPY_TAKE,
+        "The owner's choice on edit `row` of a change set they have changed the same field of: `take` true puts the change over theirs at Accept, false keeps theirs. An assistant is refused it",
+        r#"{"id":"string","row":"integer","take":"boolean"}"#,
+        r#"{"id":"string","summary?":"string","rows?":"[as copy.read]","state":"string"}"#,
+        r#"{"id":"example","row":0,"take":true}"#,
+    ),
 ];
 
 /// The parsed shape: field name, required.
@@ -1578,6 +1648,9 @@ impl MethodTable {
     fn extend(&mut self, definitions: impl IntoIterator<Item = MethodDef>) {
         use std::collections::hash_map::Entry;
         for d in definitions {
+            // Here, so that the list, the assistant's tools and the command pane
+            // all have it.
+            let d = d.said(host_shell::words::fixed);
             match self.index.entry(d.name) {
                 Entry::Occupied(slot) => self.ordered[*slot.get()] = d,
                 Entry::Vacant(slot) => {
@@ -1612,12 +1685,18 @@ pub struct Api {
     /// The socket's `game.wait_frame` calls with no frame yet, answered
     /// between frames ([`Self::settle_waits`]).
     frame_waits: Vec<game_wait::Parked>,
+    /// The assistant's questions the owner has yet to answer.
+    asks: Vec<assistant::Held>,
     /// `shell.capture` calls the window has yet to draw: the connection and
     /// the file it will write ([`shell_capture::window_answer`]).
     captures: Vec<(server::Incoming, String)>,
     /// The serve loop's game link, lent to `shell.capture` for one turn so
     /// the capture draws the real link and starts no game of its own.
     lent: Option<crate::play::Play>,
+    /// The changes the tools made that Undo still has ([`tools`]).
+    made: tools::Made,
+    /// The copy of the owner's level this Studio holds for an assistant.
+    copy: Option<tools::copy::Copy>,
     /// This window's agent session grants and journal, shared with its
     /// agent listener ([`scope`]).
     grants: std::sync::Arc<scope::Grants>,
@@ -1648,9 +1727,12 @@ impl Api {
             window: false,
             waits: Vec::new(),
             frame_waits: Vec::new(),
+            asks: Vec::new(),
             captures: Vec::new(),
             held: Default::default(),
             lent: None,
+            made: Default::default(),
+            copy: None,
             grants: std::sync::Arc::new(scope::Grants::new()),
             sweeps: Default::default(),
         };
@@ -1743,6 +1825,14 @@ impl Api {
             e.data = Some(json!({ "lane": lane, "method": method }));
             return Err(e);
         }
+        // An assistant's call that is the owner's to make, however it got
+        // here (`command.run` included). Before its params are looked at:
+        // mending those would not make it the assistant's.
+        if self.commands.chat
+            && let Some(e) = tools::gate::owner_refusal(app, method, &params)
+        {
+            return Err(e);
+        }
         check_params(d, &params)?;
         // In Forge mode a call that edits the scenario is refused as the
         // window's action is (`app::forge_mode`).
@@ -1790,6 +1880,8 @@ impl Api {
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
             "get_started" => get_started(app, method, &p),
+            "tools" => tools::call(self, app, method, &p),
+            "copy" => tools::copy::call(self, app, method, &p),
             "guide" => guide::call(app, method, &p),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
@@ -2139,27 +2231,29 @@ impl Api {
                 return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
             }
         }
-        // The Director's call: its three methods, and nothing the Chat's
+        // The Director's call: its three methods, and nothing the assistant's
         // `agent_gate` and `agent_watch` steps below would bound.
         if matches!(inc.actor, scope::Actor::Director)
             && let Some(e) = scope::director_refusal(&inc.request.method)
         {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
-        // The Chat's call: the owner's API, but never an owner's verdict.
+        // The assistant's call: the owner's API, but never an owner's verdict.
         let chat = matches!(inc.actor, scope::Actor::Chat);
         if chat && let Some(e) = scope::chat_call_refusal(&inc.request) {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
-        // An open Agent request bounds the Chat's edits (app::agent_edit).
-        if chat && let Err(e) = app.agent_gate(&inc.request.method, &inc.request.params) {
+        // An open Agent request bounds the assistant's edits (app::agent_edit).
+        // A tool's calls are bounded one by one ([`tools::gate`]).
+        let tool = inc.request.method.starts_with("tools.");
+        if chat && !tool && let Err(e) = app.agent_gate(&inc.request.method, &inc.request.params) {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
-        let watch = if chat { app.agent_watch() } else { None };
+        let watch = if chat && !tool { app.agent_watch() } else { None };
         let parks = matches!(inc.request.method.as_str(), m::REVIEW_WAIT | m::GAME_WAIT_FRAME);
         if !parks || inc.request.id.is_none() {
-            // `command.run` runs a row's method under the Chat's scope too.
-            self.commands.chat = chat;
+            // `command.run` runs a row's method under the assistant's scope too.
+            self.commands.chat = chat && !tool;
             // A socket call's package writes are an agent's in the journal
             // (`app::package_journal`); the window's own are the owner's.
             let by = match inc.actor {
@@ -2182,7 +2276,16 @@ impl Api {
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
                 return;
             };
-            let Some(inc) = self.park_capture(inc, r.as_ref().and_then(|x| x.result.as_ref())) else {
+            let said = r.as_ref().and_then(|x| x.result.as_ref());
+            // What a tool did is on the assistant's card.
+            if chat && inc.request.method == "tools.call" && let Some(said) = said {
+                app.assistant_ran(&inc.request.params, said);
+            }
+            let inc = match assistant::Held::take(inc, said) {
+                Ok(held) => return self.asks.push(held),
+                Err(inc) => inc,
+            };
+            let Some(inc) = self.park_capture(inc, said) else {
                 return;
             };
             return inc.answer(r);
@@ -2218,7 +2321,7 @@ impl Api {
     /// its frame is in ([`Self::settle_waits`]); any other call comes back
     /// to be answered.
     fn park_capture(&mut self, inc: server::Incoming, reply: Option<&Value>) -> Option<server::Incoming> {
-        let pending = inc.request.method == m::SHELL_CAPTURE
+        let pending = matches!(inc.request.method.as_str(), m::SHELL_CAPTURE | m::TOOLS_CALL)
             && reply.is_some_and(|v| v["pending"] == true);
         if !pending || inc.request.id.is_none() {
             return Some(inc);
@@ -2233,12 +2336,20 @@ impl Api {
     /// then steps the sweeps. The window runs this between frames and
     /// `h2studio --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
+        app.poll_assistant();
         self.waits.retain(|parked| !parked.settle(app));
         self.frame_waits.retain(|parked| !parked.settle(app));
+        self.asks.retain(|held| !held.settle(app));
+        // The owner pressed the button of a step the assistant was refused.
+        for errand in std::mem::take(&mut app.assistant.errands) {
+            let went = self.call(app, &errand.method, errand.params.clone());
+            app.assistant_errand_done(&errand, went.map(|_| ()).map_err(|e| e.message));
+        }
         if let Some((_, path)) = self.captures.first()
             && let Some(reply) = shell_capture::window_answer(app, path)
         {
             let (inc, _) = self.captures.remove(0);
+            let reply = if inc.request.method == m::TOOLS_CALL { reply.map(tools::window_picture) } else { reply };
             if let Some(id) = inc.request.id.clone() {
                 inc.answer(Some(match reply {
                     Ok(v) => Response::ok(id, v),

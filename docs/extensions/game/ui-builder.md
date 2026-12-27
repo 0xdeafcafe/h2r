@@ -289,6 +289,31 @@ The checks are `ui_kit::layout::check(view, source, rules)`.
 `ui_kit::findings::of_state` gathers every check's findings for one state
 (the spec against the disc, content, layout, and the consistency rules
 that read one view), each with its check, kind, widget ids and line.
+`of_view` does the same for a view with no spec, such as one of the game's
+own screens in another language. It adds what the layout checks leave out:
+
+| Kind | What is wrong |
+|---|---|
+| `cut_off` | a text is longer or taller than its place, by how many pixels; it stands in for `fit` |
+| `no_glyph` | its font has no picture of a character |
+| `frames_overlap` | one frame picture covers another over more than 24 pixels, and neither holds the other nor are they the same retail pane's |
+| `soft` | a picture's place is not its own size |
+| `no_back` | the legend has no `B`, nor an `A` that closes a dialog of words alone |
+
+The tests `every_screen_says_how_to_leave` and
+`every_picture_is_its_own_size_and_clear_of_the_others` (the second with the
+disc) run the last three over every state of every screen of ours. A fault
+that stands is in `ui_kit_screens::FAULTS` by screen, kind and widget, and
+the list only gets shorter.
+
+A finding says where it is (`at`, a box of `top, left, bottom, right`), how
+far past which side (`past`), and what mends it (`mends`): break the words
+over more lines, a smaller place, a move, another option of the screen's
+view, or fewer words. A move or a smaller place is offered only when it is
+clear of every edge and every other piece, and never for a piece its view
+places. `hud_edit::checks` gives a HUD's findings the same three fields, in
+pixels from the top left.
+
 `h2 ui preview` prints them per state, writes them into the state's JSON
 as `findings` (with `notes`, and each widget's footprint as `drawn`), and
 with `--strict` exits non-zero when any state has one, so a run shows

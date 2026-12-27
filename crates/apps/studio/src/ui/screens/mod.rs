@@ -5,6 +5,9 @@
 #[cfg(feature = "native")]
 pub(in crate::ui) mod captures;
 pub(in crate::ui) mod changes;
+/// The browser build starts no program that could answer.
+#[cfg(feature = "native")]
+mod assistant;
 /// The browser build has no camera tracks of a package.
 #[cfg(feature = "native")]
 pub(crate) mod camera_track;
@@ -32,6 +35,9 @@ pub(in crate::ui) mod games;
 #[cfg(not(feature = "native"))]
 #[path = "games/browser.rs"]
 mod games;
+/// Words with the game's own button pictures.
+#[cfg(any(feature = "native", feature = "web-screens"))]
+mod glyphs;
 mod guide;
 pub(in crate::ui) mod home;
 mod colour;
@@ -42,6 +48,10 @@ pub(in crate::ui) mod lips;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod maker;
 mod material;
+/// The menus are drawn by the game's own code, which the browser's build has
+/// with this feature.
+#[cfg(any(feature = "native", feature = "web-screens"))]
+mod menus;
 mod model;
 pub(in crate::ui) mod package;
 #[cfg(feature = "native")]
@@ -68,10 +78,8 @@ mod strings;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
-/// The menus are drawn by the game's own code, which the browser's build has
-/// with this feature.
 #[cfg(any(feature = "native", feature = "web-screens"))]
-mod ui_screens;
+mod ui_flow;
 /// The browser build has no folder to keep in Git.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod versions;
@@ -103,10 +111,9 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
-        Box::new(hud::Hud::default()),
+        Box::new(menus::Menus::default()),
         Box::new(fonts::Fonts::default()),
         Box::new(skybox::Skybox::default()),
-        Box::new(ui_screens::UiScreens::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
@@ -153,14 +160,12 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
         #[cfg(feature = "web-screens")]
-        Box::new(hud::Hud::default()),
+        Box::new(menus::Menus::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),
         Box::new(setup::Skulls::default()),
         Box::new(setup::Campaigns::default()),
-        #[cfg(feature = "web-screens")]
-        Box::new(ui_screens::UiScreens::default()),
     ]
 }
 
@@ -173,5 +178,11 @@ pub(crate) fn world_tools() -> Vec<crate::app::world_tool::WorldTool> {
 
 /// The panes several screens have, in the order of their tabs.
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    vec![Box::new(world::Level::default()), Box::new(library::Library::default()), Box::new(colour::Colour)]
+    vec![
+        Box::new(world::Level::default()),
+        Box::new(library::Library::default()),
+        Box::new(colour::Colour),
+        #[cfg(feature = "native")]
+        Box::new(assistant::Assistant::default()),
+    ]
 }

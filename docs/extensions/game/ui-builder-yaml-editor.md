@@ -14,7 +14,9 @@ A screen's presentation is data in `content/ui/`; its Rust is behaviour
   frame), the legend's format, and every component's preset (role, font,
   colour, justification, place, variants and specimen page).
 - `content/ui/screens/<name>.yaml` is one screen of
-  `ui_kit::screens::NAMES`: `screen`, `kind` (`list`, `dialog`,
+  `ui_kit::screens::NAMES`: `screen`, then its `view` and `options`
+  ([ui-views.md](ui-views.md)), which place everything on it; or, for a
+  screen still placed by hand, `kind` (`list`, `dialog`,
   `code_entry`, `picker`), `layout` (a list's `controls`,
   `level_select` or `moved`; a dialog's `settings` or `large`), `backing`
   (`shell`, `over` an `opener` such as `main-menu`, `screen` over a screen
@@ -25,7 +27,10 @@ A screen's presentation is data in `content/ui/`; its Rust is behaviour
   art widget's `art`), and fixed `rows` (`row.0: {text, ...}`). A
   settings dialog has a `settings:` block and its rows' `help`,
   `setting`, `bind`, `explain` and `open` ("The settings dialog").
-  A `moved` list may be a card row (`cards:`: `layout` `row` or
+  A list has `blank:` when something stands in for its rows (`loading`,
+  `empty`, `failed`: `text`, `help`), a `heading` row names the rows under
+  it, and a state's `tab` is the tab that is on ([ui-views.md](ui-views.md)).
+  A `moved` list may be a card row (`cards:`: `layout` `row`, `grid` or
   `carousel`, `bind`, `open`, and `items` `card.0: {name, stats, level,
   help, open}`; a state's `slide` is percent through the slide that
   brought its focus there) or a floating menu (`floating:`: `anchor`
@@ -34,8 +39,12 @@ A screen's presentation is data in `content/ui/`; its Rust is behaviour
   anchor's point), and then has no rows of its own
   ([ui-screens.md](ui-screens.md#cards-and-the-card-row)).
 
-Both are files of the `ui` content package (`content/ui/package.toml`,
-the `screens` item for `design.yaml` and each screen, the `settings` items
+`content/ui/icons.yaml` names every icon ([ui-icons.md](ui-icons.md)), and
+`content/ui/links.yaml` says where the buttons go that are on a screen with no
+file ([ui-screens.md](ui-screens.md#links)).
+
+All are files of the `ui` content package (`content/ui/package.toml`,
+the `screens` item for `design.yaml`, `icons.yaml`, `links.yaml` and each screen, the `settings` items
 for the settings pages), and the game reads them from the package it
 loaded, not from a copy built into the crate. Boot installs them
 (`packages::read_set`, `ui_kit::data::docs::install`) before anything
@@ -60,8 +69,8 @@ installed one through the explicit `data::reload` (validated first) until
 A doc that names what doesn't exist (a component, a glyph, a layout for
 its kind, an opener, a slot that isn't closed, a value row's current value
 past its values, an icon, a setting) or breaks a settings dialog's rules
-is a `DataError` naming the file and the field
-(`content/ui/screens/t.yaml widgets.title.component: ...`), never a quiet
+is a `DataError` naming the file, the line and the field
+(`content/ui/screens/t.yaml:9 widgets.title.component: ...`), never a quiet
 fallback; a screen without a doc is one too (`data::require`). The tests
 load every doc, so a bad one fails them by name.
 
@@ -133,14 +142,16 @@ catalogue as `ui.components` (docs/apps/studio/agent-api/agent-api.md).
 
 ## The layout gallery
 
-`layout.<name>` in `NAMES` is every layout a screen can take, with
-placeholder copy so each reads as a template: `layout.list`,
-`layout.list.description`, `layout.list.panel-edge`,
-`layout.list.level-select`, `layout.list.texts`,
-`layout.dialog.settings`, `layout.dialog.large`, `layout.dialog.message`,
-`layout.dialog.over-screen`, `layout.code-entry` and `layout.picker`
-(`ui_kit::components::specimens::PAGES`). A new screen
-starts from the one it looks like.
+`layout.<name>` in `NAMES` is a page for each view and its main options,
+with placeholder copy so each reads as a template
+(`ui_kit::components::specimens::PAGES`): `layout.list` and its
+`.description`, `.side`, `.right`, `.top`, `.table`, `.texts` and
+`.level-select`, `layout.detail`, `layout.picker`, `layout.code-entry`, and
+`layout.dialog.settings`, `.large`, `.message` and `.over-screen`. Each is
+drawn from its doc alone (`ui_kit::views::states_of`), and its `full` state
+has every row and the longest words. `layout.list.panel-edge` is placed by
+hand. A new screen starts from the view it looks like
+([ui-views.md](ui-views.md)).
 
 ## Consistency
 
@@ -180,12 +191,12 @@ findings as `ui.consistency {screen?}`.
 
 ## In the editor
 
-The **UI screens** page
+The page **Menus and HUD**
 ([ui-screens.md](../../apps/studio/design/ui-screens.md)) shows every native
 screen in every state and the disc's retail screens, drawn from the editor's
 disc (synthetic without one), with the checks' findings, how each opens and
 closes, and export of the PNG, the JSON and the sheet into a folder outside any
-Git checkout. Opening one goes to the HUD and menu screen
+Git checkout. Opening one goes to its Design view
 ([hud-ui.md](../../apps/studio/design/hud-ui.md)): its pieces outlined, their
 values, the safe area, and a pad that steps the `Page` live. The studio takes `boot` as a library
 for it: the pages step the screens' real classes, which can't leave

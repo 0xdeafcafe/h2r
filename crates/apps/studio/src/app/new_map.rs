@@ -53,12 +53,26 @@ pub struct Running {
     /// Start the GPU bake of the structure when the build is done (the
     /// window's import, `App::bake_when_built`).
     pub bake: bool,
-    /// It takes the place of whatever map had its name: nothing of that is
-    /// kept.
+    /// It has nothing of a map that had its name.
     anew: bool,
+    /// The name of the map it takes the place of, and the build that asks,
+    /// once it is done, whether that may be moved out of the way.
+    replaces: Option<(String, mpsc::Receiver<Answer>)>,
     /// It builds these structures into the map.
     pub(super) structures: Option<Stands>,
     rx: mpsc::Receiver<Result<Written, String>>,
+}
+
+/// Where a build waits for whether it may write its map, or why it may not.
+type Answer = mpsc::Sender<Result<(), String>>;
+
+/// Asks from the build's thread whether it may write its map.
+fn may_write(ask: &mpsc::Sender<Answer>) -> Result<(), String> {
+    let stopped = || "the new map's build stopped".to_owned();
+    let (answer, answered) = mpsc::channel();
+    ask.send(answer).map_err(|_| stopped())?;
+    wake();
+    answered.recv().map_err(|_| stopped())?
 }
 
 /// The structures a map is being built with.
@@ -114,8 +128,9 @@ impl App {
     }
 
     /// Start building a new map called `title` from `template`
-    /// (`map.new {template}`, the dialog's starters). `replace` overwrites a
-    /// package of the same name; without it one is refused.
+    /// (`map.new {template}`, the dialog's starters). With `replace` it takes
+    /// the place of a map of the same name, which is kept aside
+    /// (`app::replaced_map`); without it that is refused.
     pub fn start_new_map_with(
         &mut self,
         title: &str,
@@ -151,30 +166,34 @@ impl App {
         req.shared = Some(source.path().to_path_buf());
         let disc = reader(source);
         let data = self.data_root();
+        let replaces = replace && !again;
+        if replaces && let Some(why) = self.replace_refusal(&req.name) {
+            return Err(why);
+        }
+        let name = req.name.clone();
         // A map that is built again is built on the ground and under the sky
         // its package has, as they are now.
         super::environment::level_docs::flush(self);
         let sources = content::store::maps_dir(&data).join(&req.name).join("sources").join(&req.name);
         let (tx, rx) = mpsc::channel();
+        let (ask, asks) = mpsc::channel();
         std::thread::spawn(move || {
-            let dressed = if again {
-                template.of_package(&sources, kind)
-            } else if template.sky_preset.is_some() {
-                Ok(template)
-            } else {
-                starter_map::sky::from_package(&sources, template.eye(kind)).map(|worn| template.with_sky(worn))
-            };
+            let dressed = if again { template.of_package(&sources, kind) } else { Ok(template) };
             let r = dressed
                 .and_then(|template| starter_map::build_with(&template, &req, &*disc, mesh.as_ref()))
+                .map_err(|e| e.to_string())
                 .and_then(|built| {
-                    if again {
-                        starter_map::write_again(&built, &data, &*disc)
-                    } else {
-                        starter_map::write(&built, &data, replace)
+                    if replaces {
+                        may_write(&ask)?;
                     }
-                })
-                .map_err(|e| e.to_string());
+                    let written = match again {
+                        true => starter_map::write_again(&built, &data, &*disc),
+                        false => starter_map::write(&built, &data, replace),
+                    };
+                    written.map_err(|e| e.to_string())
+                });
             let _ = tx.send(r);
+            wake();
         });
         self.new_map_error = None;
         self.info(format!("building the new {} map {title}...", kind.name()));
@@ -184,6 +203,7 @@ impl App {
             started: Instant::now(),
             bake: false,
             anew: !again,
+            replaces: replaces.then_some((name, asks)),
             structures: None,
             rx,
         });
@@ -292,6 +312,7 @@ impl App {
             started: Instant::now(),
             bake: false,
             anew: false,
+            replaces: None,
             structures: None,
             rx,
         });
@@ -314,12 +335,27 @@ impl App {
         Ok(reader(source))
     }
 
+    /// Answers the build that asks to take the place of a map, `waits` for it
+    /// to ask. Whether it was answered: it ends soon after, whatever the
+    /// answer was, and no edit may come between.
+    fn answer_replacing(&mut self, waits: bool) -> bool {
+        let Some((name, asks)) = self.new_map.as_ref().and_then(|r| r.replaces.as_ref()) else {
+            return false;
+        };
+        // One that fails ends without asking.
+        let asked = if waits { asks.recv().ok() } else { asks.try_recv().ok() };
+        let Some(answer) = asked else { return false };
+        let name = name.clone();
+        let _ = answer.send(self.clear_name(&name));
+        true
+    }
+
     /// Pick up a finished new map (each frame).
     pub fn poll_new_map(&mut self) {
         if let Err(why) = self.poll_rocks() {
             self.error(why);
         }
-        let mut writes = false;
+        let mut writes = self.answer_replacing(false);
         if let Some(s) = self.new_map.as_mut().and_then(|r| r.structures.as_mut()) {
             if s.asked.is_none() {
                 s.asked = s.asks.try_recv().ok();
@@ -360,6 +396,7 @@ impl App {
                 return;
             }
         }
+        self.answer_replacing(true);
         if let Some(r) = self.new_map.as_ref() {
             let result = r
                 .rx
@@ -403,8 +440,12 @@ impl App {
                 ));
                 self.refresh_packages();
                 super::environment::level_docs::read_again(self);
+                if let Some(id) = w.replaced {
+                    self.rest_aside(&w.name, id);
+                    self.info(format!("the {} that was there is kept: File > Bring back the replaced map puts it back", w.name));
+                }
                 if r.anew {
-                    self.desk_mut().terrain_forget();
+                    self.forget_map(&w.name);
                 }
                 let key = w
                     .dir
@@ -439,5 +480,54 @@ impl App {
                 self.new_map_error = Some(msg);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::string_drafts::DraftKey;
+
+    /// A build of the map `yard` that is done and asks to take the place of
+    /// the one that is there, and what it was told.
+    fn asking(app: &mut App) -> std::thread::JoinHandle<Result<(), String>> {
+        let ((tx, rx), (ask, asks)) = (mpsc::channel(), mpsc::channel());
+        app.new_map = Some(Running {
+            title: "Yard".into(),
+            kind: Kind::Multiplayer,
+            started: Instant::now(),
+            bake: false,
+            anew: true,
+            replaces: Some(("yard".into(), asks)),
+            structures: None,
+            rx,
+        });
+        std::thread::spawn(move || {
+            let told = may_write(&ask);
+            let _ = tx.send(Err(told.clone().err().unwrap_or_else(|| "written".into())));
+            told
+        })
+    }
+
+    #[test]
+    fn a_build_asks_before_it_takes_the_place_of_a_map() {
+        let t = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.path().to_owned());
+        app.open_package_for_test("yard");
+        app.set_loaded_map("yard");
+        let build = asking(&mut app);
+        app.wait_new_map();
+        assert_eq!(build.join().unwrap(), Ok(()));
+        assert_eq!(app.new_map_error(), Some("written"));
+
+        // An edit made while it was built.
+        let key = DraftKey { map: "yard".into(), language: "English".into(), id: "x".into(), package: String::new() };
+        app.string_drafts.set(key, "words".into());
+        let build = asking(&mut app);
+        app.wait_new_map();
+        assert!(build.join().unwrap().unwrap_err().starts_with("yard has unsaved edits"));
+        assert!(app.new_map_error().unwrap().starts_with("yard has unsaved edits"));
+        assert!(app.new_map_running().is_none());
     }
 }

@@ -99,6 +99,7 @@ mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
 mod ui_bench_tests;
+mod ui_flow_tests;
 mod hud_kit_tests;
 mod ui_setting_tests;
 mod shader_tests;
@@ -127,6 +128,8 @@ mod terrain_tests;
 mod water_tests;
 mod update_tests;
 mod gate1_tests;
+mod tools_tests;
+mod copy_tests;
 
 struct Temp(PathBuf);
 impl Temp {
@@ -1009,6 +1012,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        n if n.starts_with("copy.") => copy_tests::setup(api, app, t, n),
         n if n.starts_with("mix.") => {
             // A package `mine`, and an invented tone open on a track of its
             // own with one step to undo.
@@ -1280,8 +1284,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_SETTING_LIST
         | m::UI_SCREEN_NEW
         | m::UI_FLOW
+        | m::FLOW_GRAPH
+        | m::FLOW_PATH
+        | m::FLOW_CHECK
+        | m::FLOW_LINK
         | m::UI_RULE_CHECK
         | m::UI_RULE_FIX
+        | m::MENUS_TYPE
+        | m::MENUS_MEND
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);
@@ -1297,6 +1307,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // retail screen, so their examples meet our example screen and
         // are refused with the owner.
         m::UI_HIDE
+        | m::MENUS_TRACK
         | m::UI_DUPLICATE
         | m::UI_SET_STRING
         | m::UI_SET_SKIN
@@ -2714,6 +2725,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::WORLD_MOVE
                         // No sim runner is wired to Studio's own API.
                         | m::PLAYTEST_RUN
+                        // So no match has ended (api/tests/playtest_tests.rs watches one).
+                        | m::PLAYTEST_WATCH
                         // The pick, the speed and the view mode go to a game (api/tests/inspect_tests.rs).
                         | m::INSPECT_MODE
                         | m::INSPECT_PICK
@@ -2859,6 +2872,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 if matches!(
                     d.name,
                     m::UI_HIDE
+                        | m::MENUS_TRACK
                         | m::UI_DUPLICATE
                         | m::UI_SET_STRING
                         | m::UI_SET_SKIN
@@ -2889,6 +2903,9 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                     && e.message.contains("two different BSPs") => {}
             (None, Err(e))
                 if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            // No map took the place of another
+            // (`a_map_in_place_of_another_starts_afresh_and_the_other_comes_back`).
+            (None, Err(e)) if d.name == m::MAP_BRING_BACK && e.code == code::NO_DOCUMENT => {}
             // Only a map made by map.new has a recipe
             // (`map_share_names_why_it_cannot_start`).
             (None, Err(e))
@@ -2989,7 +3006,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
-            (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
+            (None, Err(e)) if matches!(d.name, m::PLAYTEST_RUN | m::PLAYTEST_WATCH) && e.code == code::REFUSED => {}
             // A clanker is seated in a paired game (`training_tests`).
             (None, Err(e)) if d.name == m::TRAIN_PLAY && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
@@ -5223,7 +5240,7 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
     // Every shape in one picture, each cell with its place.
     let r = call(&mut api, &mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true}));
     let cells = r["cells"].as_array().unwrap();
-    assert_eq!(cells.len(), 9, "{r}");
+    assert_eq!(cells.len(), 3 * app.menus.windows().len(), "{r}");
     let wide = cells.iter().find(|c| c["window"] == "16:9" && c["mode"] == "half").unwrap();
     assert_eq!(wide["size"], json!([853, 240]));
     assert!(r["width"].as_u64().unwrap() > 853);

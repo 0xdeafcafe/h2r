@@ -12,6 +12,9 @@ pub const LIST: ListLayout = ListLayout {
 };
 const CAMPAIGN_LINES: usize = 6;
 const RESUME_LINES: usize = 8;
+/// A value's width on the campaign picker (`content/ui/screens/campaigns.yaml`);
+/// Resume's is its view's.
+const CAMPAIGN_VALUE: i32 = 112;
 
 pub fn panel(screen: &'static str) -> Panel {
     let rows = if screen == super::home::SCREEN {
@@ -59,11 +62,13 @@ pub(super) fn panel_for(screen: &'static str, cells: usize) -> Panel {
     }
 }
 
-fn columns(lines: Vec<(&str, String)>, rows: usize) -> Vec<String> {
+/// `lines` as cells, each value cut to `room`, empty past the last to
+/// `rows` lines.
+fn columns(lines: Vec<(&str, String)>, rows: usize, room: i32) -> Vec<String> {
     debug_assert!(lines.len() <= rows);
     let mut values: Vec<_> = lines
         .into_iter()
-        .flat_map(|(k, v)| [k.to_string(), text_fit::line(&v, 112)])
+        .flat_map(|(k, v)| [k.to_string(), text_fit::line(&v, room)])
         .collect();
     values.resize(2 * rows, String::new());
     values
@@ -89,12 +94,12 @@ pub fn campaign(info: &Info) -> Vec<String> {
     if let Some((year, studio)) = info.facts {
         lines.push((studio, year.to_string()));
     }
-    columns(lines, CAMPAIGN_LINES)
+    columns(lines, CAMPAIGN_LINES, CAMPAIGN_VALUE)
 }
 
 /// The columns of a campaign that cannot be played.
 pub fn refused() -> Vec<String> {
-    columns(vec![("Status", "Unplayable".into())], CAMPAIGN_LINES)
+    columns(vec![("Status", "Unplayable".into())], CAMPAIGN_LINES, CAMPAIGN_VALUE)
 }
 
 pub fn caption(info: &Info) -> String {
@@ -117,7 +122,7 @@ pub fn saved(run: &SavedRun) -> Vec<String> {
         lines.push(("Skulls on", skulls.len().to_string()));
     }
     lines.extend(crate::campaign_info::saved_selections(run));
-    columns(lines, RESUME_LINES)
+    columns(lines, RESUME_LINES, super::home::view().width("panel.1"))
 }
 
 pub fn saved_caption(run: &SavedRun) -> String {

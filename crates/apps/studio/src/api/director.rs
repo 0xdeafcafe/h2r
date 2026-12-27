@@ -17,7 +17,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, Provider, Reply, def, err};
 use crate::App;
-use crate::app::chat_session::{Accounts, Harness};
+use crate::app::rush_session::{Accounts, Harness};
 use crate::app::rush_run::{
     Invocation, Probe, Runner, list_args, path_env, stop_args, system_runner,
 };
@@ -320,7 +320,7 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
             "Resume the paired game before starting Incursion",
         ));
     }
-    config.run_id = crate::app::chat_session::new_session_id();
+    config.run_id = crate::app::rush_session::new_session_id();
     config.dir = app
         .data_root()
         .join("director")

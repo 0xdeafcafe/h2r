@@ -53,6 +53,8 @@ pub(crate) struct Tip<'a> {
     pub key: Bound,
     /// A tag reference's picture.
     pub picture: Option<TextureId>,
+    /// That is of a whole screen, 4:3.
+    pub screen: bool,
     /// It shows beside the window the part is in, level with the part, so
     /// that what is round the part stays in view.
     pub beside: bool,
@@ -82,6 +84,16 @@ impl<'a> Tip<'a> {
         self.picture = picture;
         self
     }
+
+    /// The picture of a whole screen.
+    pub(crate) fn screen(self, picture: Option<TextureId>) -> Self {
+        Self { screen: true, ..self.picture(picture) }
+    }
+
+    /// Its picture, and how high it is shown.
+    fn shown(&self) -> Option<(TextureId, f32)> {
+        self.picture.map(|p| (p, if self.screen { WIDTH * 0.75 } else { 170.0 }))
+    }
 }
 
 /// The tip under the pointer this frame.
@@ -90,7 +102,8 @@ struct Asked {
     name: String,
     does: String,
     foot: String,
-    picture: Option<TextureId>,
+    /// The picture, and how high it is shown.
+    picture: Option<(TextureId, f32)>,
     /// The sides of the window the part is in, and the part's top.
     beside: Option<([f32; 2], f32)>,
 }
@@ -237,7 +250,7 @@ pub(crate) fn says_key(ui: &Ui, does: impl AsRef<str>, key: Bound) {
     if TIPS.with(|s| s.borrow().home) != here() {
         // The Game window has no kit frame of its own.
         let (keys, does) = (key.chord(), say(does));
-        ui.set_item_tooltip(if keys.is_empty() { does.to_owned() } else { format!("{does} ({keys})") });
+        ui.set_item_tooltip(if keys.is_empty() { does.into_owned() } else { format!("{does} ({keys})") });
         return;
     }
     // SAFETY: as in [`drawn`].
@@ -351,7 +364,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         };
         ([x, x + w], min[1])
     });
-    let asked = Asked { id, name: say(tip.name).into_owned(), does: say(tip.does).into_owned(), foot, picture: tip.picture, beside };
+    let asked = Asked { id, name: say(tip.name).into_owned(), does: say(tip.does).into_owned(), foot, picture: tip.shown(), beside };
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
 }
 
@@ -420,12 +433,11 @@ pub(super) fn draw(ui: &Ui) {
 const WIDTH: f32 = 288.0;
 
 /// A tip's lines, `width` across from the cursor.
-fn face(ui: &Ui, name: &str, does: &str, foot: &str, picture: Option<TextureId>, width: f32) {
-    const PICTURE: [f32; 2] = [288.0, 170.0];
-    if let Some(picture) = picture {
+fn face(ui: &Ui, name: &str, does: &str, foot: &str, picture: Option<(TextureId, f32)>, width: f32) {
+    if let Some((picture, high)) = picture {
         let [x, y] = ui.cursor_screen_pos();
-        ui.get_window_draw_list().add_image(picture, [x, y], [x + PICTURE[0], y + PICTURE[1]], [0.0; 2], [1.0; 2], [1.0; 4]);
-        ui.dummy(PICTURE);
+        ui.get_window_draw_list().add_image(picture, [x, y], [x + WIDTH, y + high], [0.0; 2], [1.0; 2], [1.0; 4]);
+        ui.dummy([WIDTH, high]);
     }
     let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0, 2.0]));
     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
@@ -443,7 +455,7 @@ fn face(ui: &Ui, name: &str, does: &str, foot: &str, picture: Option<TextureId>,
 /// A tip drawn in place, for the kit's page.
 pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
     let foot = [tip.note, &tip.key.chord(), why].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
-    super::menu::popup_face(ui, || face(ui, tip.name, tip.does, &foot, tip.picture, WIDTH));
+    super::menu::popup_face(ui, || face(ui, tip.name, tip.does, &foot, tip.shown(), WIDTH));
 }
 
 #[cfg(test)]

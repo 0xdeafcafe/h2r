@@ -11,7 +11,10 @@
 
 pub mod cli;
 pub mod extract;
+pub mod library;
+pub mod mcp;
 mod short;
+pub mod tools;
 
 pub use short::{parse_call, split};
 
@@ -785,6 +788,8 @@ pub mod method {
     pub const GAME_TYPE_PRESET_IMPORT: &str = "game_type.preset.import";
     pub const GAME_TYPE_PRESET_PLAYTEST: &str = "game_type.preset.playtest";
     pub const MAP_NEW: &str = "map.new";
+    pub const MAP_REPLACED: &str = "map.replaced";
+    pub const MAP_BRING_BACK: &str = "map.bring_back";
     pub const MAP_COMPOSE: &str = "map.compose";
     pub const MAP_FORK: &str = "map.fork";
     /// The copy of a map others build from its recipe
@@ -822,6 +827,10 @@ pub mod method {
     pub const PLAYTEST_RESULT: &str = "playtest.result";
     pub const PLAYTEST_CANCEL: &str = "playtest.cancel";
     pub const PLAYTEST_COMPARE: &str = "playtest.compare";
+    pub const PLAYTEST_MATCHES: &str = "playtest.matches";
+    pub const PLAYTEST_WATCH: &str = "playtest.watch";
+    pub const PLAYTEST_LEVEL: &str = "playtest.level";
+    pub const PLAYTEST_KINDS: &str = "playtest.kinds";
     // Clanker training (docs/apps/studio/design/training.md; api/training.rs).
     pub const TRAIN_SETUP: &str = "train.setup";
     pub const TRAIN_START: &str = "train.start";
@@ -868,6 +877,12 @@ pub mod method {
     pub const UI_SETTING_LIST: &str = "ui.setting.list";
     pub const UI_SCREEN_NEW: &str = "ui.screen.new";
     pub const UI_FLOW: &str = "ui.flow";
+    // How the screens link together (docs/apps/studio/design/menu-flow.md;
+    // api/ui_flow.rs).
+    pub const FLOW_GRAPH: &str = "flow.graph";
+    pub const FLOW_PATH: &str = "flow.path";
+    pub const FLOW_CHECK: &str = "flow.check";
+    pub const FLOW_LINK: &str = "flow.link";
     pub const UI_RULE_CHECK: &str = "ui.rule.check";
     pub const UI_RULE_FIX: &str = "ui.rule.fix";
     pub const UI_PRESS: &str = "ui.press";
@@ -1616,6 +1631,20 @@ pub mod method {
     pub const HUD_SELECT: &str = "hud.select";
     pub const HUD_ANCHOR: &str = "hud.anchor";
     pub const HUD_REVERT: &str = "hud.revert";
+    // Menus and HUD (docs/apps/studio/design/hud-ui.md; api/menus.rs).
+    pub const MENUS_READ: &str = "menus.read";
+    pub const MENUS_SET: &str = "menus.set";
+    pub const MENUS_LIST: &str = "menus.list";
+    pub const MENUS_TEXTS: &str = "menus.texts";
+    pub const MENUS_TYPE: &str = "menus.type";
+    pub const MENUS_RENDER: &str = "menus.render";
+    pub const MENUS_MOTION: &str = "menus.motion";
+    pub const MENUS_TRACK: &str = "menus.track";
+    pub const MENUS_PRESS: &str = "menus.press";
+    pub const MENUS_CHECKS: &str = "menus.checks";
+    pub const MENUS_MEND: &str = "menus.mend";
+    pub const MENUS_MEASURE: &str = "menus.measure";
+    pub const MENUS_LAYERS: &str = "menus.layers";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
@@ -1663,6 +1692,14 @@ pub mod method {
     pub const MODEL_EMBLEM: &str = "model.emblem";
     pub const CUSTOM_LIST: &str = "custom.list";
     pub const CUSTOM_SET: &str = "custom.set";
+    pub const TOOLS_LIST: &str = "tools.list";
+    pub const TOOLS_CALL: &str = "tools.call";
+    pub const COPY_SETTING: &str = "copy.setting";
+    pub const COPY_START: &str = "copy.start";
+    pub const COPY_OPEN: &str = "copy.open";
+    pub const COPY_SET: &str = "copy.set";
+    pub const COPY_READ: &str = "copy.read";
+    pub const COPY_TAKE: &str = "copy.take";
 }
 
 #[cfg(test)]

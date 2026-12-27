@@ -302,7 +302,7 @@ h2 update --no-install        # build and update the image, install nothing
 | `rust` | `h2`, `h2studio` and `level-view` in one `cargo build --profile play`, the selection of `cargo h2-all`. On Windows a program of the build that is running, this `h2` too, is renamed first (`Aside`) and removed by a later update | the receipt (`<git dir>/h2-update`) names this commit, its binaries are still there, it was built from a clean tree, and only `docs/`, `.github/` or top-level `*.md` changed since. `--force` runs cargo anyway. |
 | `image` | the new `h2` runs Play's module check (`boot::tier::plan`, then `boot::tier::prepare`) on Play's image folder (`--out`, else `$H2_IMAGE`, else `$TMPDIR/h2boot`) | its stamp matches: `image up to date`, with no compile |
 | `install` | copies `h2`, `h2studio` and `level-view` side by side into the folder of the running `h2` when it is an installed copy, else `~/.cargo/bin`; `--install DIR` picks another. On Windows one that is running there is renamed first | `--no-install`, or the files there are already these |
-| `app` | macOS: writes [`ick.app`](#ick-in-the-dock) to `~/Applications` (`--app-dir DIR` picks another) to run the installed `h2 studio` | `--no-app`, `--no-install` |
+| `app` | macOS: writes [`ick.app`](#ick-in-the-dock), with a copy of the installed `h2studio`, to `~/Applications` (`--app-dir DIR` picks another) | the app is current, `--no-app`, `--no-install` |
 | `dock` | macOS, with `--dock` only: adds `ick.app` to the Dock | a Dock tile for that path is already there |
 
 Each step prints a line with its time and what it did or skipped, and why:
@@ -351,17 +351,22 @@ h2 update --app-dir /Applications   # put the app somewhere else
 
 ```text
 ick.app/Contents/
-  Info.plist          red.forbes.h2recomp.ick, named ick, developer tools
-  MacOS/ick           sh: exec <install dir>/h2 studio
+  Info.plist               red.forbes.h2recomp.ick, named ick, developer tools
+  MacOS/ick                a copy of the installed h2studio, signed as the app
+  Resources/start          sh: exec <install dir>/h2 studio
+  Resources/made-from      which h2, h2studio and icon the app was made from
   Resources/AppIcon.icns   ick's icon (app_icon::ick), made at install
 ```
 
 | Part | What it does |
 | --- | --- |
-| Launcher | Runs `h2 studio` from the folder `h2` was installed in. It sets the build settings the update ran with (`H2_OPT`, `H2_DEBUG`, `H2_CPU`, `H2_TIER`, `H2_DISC`, `H2_IMAGE`, `H2_DATA`, `H2_OBJ_CACHE`), which a Dock launch does not have, so Studio checks the same image as `h2 play` from the shell. It also sets `H2_STUDIO_APP`, so Studio keeps the bundle's icon. Output goes to `~/Library/Logs/ick.log`. With no `h2` there, it shows an alert. |
-| One process | The launcher execs `h2`, and `h2 studio` execs `h2studio`, so Studio runs in the process Launch Services started for `ick.app`: one Dock tile, named `ick`, with the bundle's icon. |
+| Program | macOS gives notifications only to a program inside an app, so the app holds its own `h2studio`. On APFS the copy shares the file's blocks until it is signed. The game, `level-view` and `h2-lab` are found beside the installed `h2` (`H2_BIN`). |
+| Start script | A start from the Dock has no disc and no build settings, so the program hands it to `Resources/start` (`crates/apps/studio/src/dock_start.rs`). A start with arguments does not go through it. The script runs `h2 studio` from the folder `h2` was installed in. It sets the build settings the update ran with (`H2_OPT`, `H2_DEBUG`, `H2_CPU`, `H2_TIER`, `H2_DISC`, `H2_IMAGE`, `H2_DATA`, `H2_OBJ_CACHE`), which a Dock launch does not have, so Studio checks the same image as `h2 play` from the shell. It also sets `H2_STUDIO_APP`, so Studio keeps the bundle's icon. Output goes to `~/Library/Logs/ick.log`. With no `h2` there, it shows an alert. |
+| One process | The program execs the script, that execs `h2 studio`, and that execs the app's program again (`studio_app::editor`), so Studio runs in the process Launch Services started for `ick.app`: one Dock tile, named `ick`, with the bundle's icon. |
+| An `h2studio` newer than the app's | Installed with `--no-app`, or copied by hand: the next start from the Dock writes the app again first. If that fails, the installed `h2studio` runs outside the app, and `~/Library/Logs/ick.log` says why. |
+| Outside the app | `h2 studio` from a terminal and a bare `h2studio` are no app to macOS: no notifications. [What they do instead](../studio/notices.md#on-a-mac). |
 | Icon | `app_icon::ick::png` supplies the ten sizes to `iconutil`. About, the unbundled Dock tile and the bundle share the [embedded Cortana portrait](../studio/native-menu.md#icks-mark). A personal or checkout [logo](../studio/native-menu.md#the-logo-slot) overrides it. Run `h2 update --app-only` to refresh the bundle after changing the file. |
-| Reinstall | Builds the new bundle beside the old one, signs it ad hoc (`codesign --force --deep --sign -`), then swaps it in with one `renamex_np(RENAME_SWAP)` and runs `lsregister -f`. The path never goes missing, so the Dock tile, which follows the path, stays. An app with another bundle id at that path is refused. |
+| Reinstall | An app made from the same `h2studio`, settings and icon is left alone, so an open ick is not told of an update. Else builds the new bundle beside the old one, signs it ad hoc (`codesign --force --deep --sign -`), then swaps it in with one `renamex_np(RENAME_SWAP)` and runs `lsregister -f`. The path never goes missing, so the Dock tile, which follows the path, stays. An app with another bundle id at that path is refused. |
 | `--dock` | Reads `defaults read com.apple.dock persistent-apps`. With no tile for the app's path, it adds one (`defaults write com.apple.dock persistent-apps -array-add`) and restarts the Dock (`killall Dock`). With a tile, it does nothing. Only `--dock` or `just mac-studio-dock` touches the Dock. |
 
 `just install-studio` writes the app too, after it installs both binaries.

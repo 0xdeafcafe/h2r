@@ -20,6 +20,20 @@ spacing:
   cell_half_gap: 12
   settings_rows: 8
   settings_game_rows: 3
+  gap_tight: 4
+  gap_small: 8
+  gap_medium: 12
+  gap_large: 16
+  gap_wide: 24
+  line: 20
+  heading: 26
+  page_left: -258
+  page_right: 259
+  page_top: 177
+  page_foot: -179
+  column_right: 39
+  list_right: 204
+  fact_label: 82
 alpha:
   unfocused: 100
   frame_dim: 110
@@ -75,6 +89,11 @@ components:
     justify: left
     at: [39, -30]
     size: [221, 103]
+  description.action:
+    role: "what a detail page's one action does, under the page's words"
+    font: body
+    colour: hint_blue
+    justify: left
   settings:
     role: "the shared settings dialog: a static header (icon, name, what the window is for), the rows, the focused row's help under them, the legend"
     variants: [focus-0, focus-1, focus-2]
@@ -98,7 +117,7 @@ components:
     font: body
     colour: pale_blue
     justify: left
-    at: [-244, -133]
+    at: [-244, -111]
     size: [490, 40]
   settings.game.about:
     role: "settings.about on the in-game host, under the large dialog's title"
@@ -133,6 +152,11 @@ components:
     font: body
     colour: white
     justify: right
+  text.fact:
+    role: "a fact's value beside its white label on a detail page"
+    font: body
+    colour: pale_blue
+    justify: right
   text.heading:
     role: "a heading over a panel's texts"
     font: title
@@ -143,6 +167,23 @@ components:
     font: body
     colour: white
     justify: left
+  text.alert:
+    role: "what went wrong, under the thing it is about"
+    font: body
+    colour: alert
+    justify: left
+  text.tab:
+    role: "a list's tab that is off"
+    font: body
+    colour: hint_blue
+    justify: left
+  text.tab.on:
+    role: "a list's tab that is on"
+    font: body
+    colour: white
+    justify: left
+  row.heading:
+    role: "the name of the rows under it, in capitals; the focus passes over it"
   row.action:
     role: "a row A runs"
     variants: [focused, unfocused, long]

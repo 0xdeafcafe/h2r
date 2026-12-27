@@ -613,6 +613,8 @@ impl App {
             Page::Tag | Page::Link(_) => Err("The page in front has no document to save"),
             // The same reason File > Save playlist file gives.
             Page::Doc(Doc::Playlists) if !self.hoppers.is_open() => Err(NO_PLAYLIST_FILE),
+            // Words that were typed over a menu or a HUD, and its own edits.
+            page @ Page::Doc(_) if self.of_menus(page) && self.menus_unsaved_words() > 0 => Ok(Action::Menus(super::super::menus::MenusAction::Save)),
             // Edited screens of ours with no checkout to save into.
             Page::Doc(Doc::Ui) if self.ui_save_off().is_some() => Err(self.ui_save_off().expect("checked")),
             _ => self
@@ -677,7 +679,7 @@ impl App {
     /// before, wrapping: the keyboard's way to every page, those the
     /// strip's width hides included.
     pub fn step_page(&mut self, forward: bool) -> Result<(), String> {
-        let strip = self.strip_pages();
+        let strip = self.menus_folded(self.strip_pages());
         if strip.is_empty() {
             return Err("no page is open".into());
         }
@@ -763,6 +765,11 @@ impl App {
             self.open_single(Doc::Hud);
             return Ok(());
         };
+        self.show_hud_tag(&name)
+    }
+
+    /// HUD `name` of the level that is open, on its picture.
+    pub(crate) fn show_hud_tag(&mut self, name: &str) -> Result<(), String> {
         // The level's own, whatever other map was looked in.
         self.set_browse(None);
         self.open_page_item(&format!("tag:nhdt:{name}"))?;

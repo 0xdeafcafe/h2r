@@ -1,16 +1,16 @@
 //! Processes, where there is no process group and no signal 0: a job holds a
-//! child and all it starts (as `agent_proto::process` has it for the game).
+//! child and all it starts, and a process is waited for by its handle.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::Child;
 
-use windows_sys::Win32::Foundation::{ERROR_INVALID_PARAMETER, WAIT_TIMEOUT};
+use windows_sys::Win32::Foundation::{ERROR_INVALID_PARAMETER, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject, TerminateJobObject,
 };
-use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 
 /// A handle to `pid` that can be waited on; `None` when there is no such
 /// process.
@@ -26,6 +26,17 @@ fn open(pid: u32) -> io::Result<Option<OwnedHandle>> {
     }
     // SAFETY: `OpenProcess` gave this handle to the caller.
     Ok(Some(unsafe { OwnedHandle::from_raw_handle(handle.cast()) }))
+}
+
+/// Returns once process `pid` has ended, at once when it already has. The
+/// handle is held meanwhile, so Windows gives its id to no other process.
+pub fn ended(pid: u32) -> io::Result<()> {
+    let Some(process) = open(pid)? else { return Ok(()) };
+    // SAFETY: the handle is open for the whole call.
+    match unsafe { WaitForSingleObject(process.as_raw_handle().cast(), INFINITE) } {
+        WAIT_OBJECT_0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
 }
 
 /// Whether a process with this id is running. One that may not be asked is.
@@ -81,16 +92,28 @@ mod tests {
     use super::*;
     use std::process::{Command, Stdio};
 
+    /// A program that stays for a while and is on every Windows.
+    fn stays() -> Child {
+        Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap()
+    }
+
+    #[test]
+    fn a_process_is_alive_until_it_ends() {
+        let mut child = stays();
+        let pid = child.id();
+        assert!(alive(pid) && alive(std::process::id()));
+        let seen = std::thread::spawn(move || ended(pid));
+        child.kill().unwrap();
+        seen.join().unwrap().unwrap();
+        // `child` still holds a handle: the process is there and has ended.
+        assert!(!alive(pid));
+    }
+
     #[test]
     fn a_job_ends_its_child_when_told_and_when_dropped() {
-        // A program that stays for a while and is on every Windows.
-        let stays = || Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
         let mut child = stays();
-        assert!(alive(child.id()) && alive(std::process::id()));
         Job::of(&child).unwrap().end().unwrap();
         child.wait().unwrap();
-        // `child` still holds a handle: the process is there and has ended.
-        assert!(!alive(child.id()));
         let mut child = stays();
         drop(Job::of(&child).unwrap());
         child.wait().unwrap();
