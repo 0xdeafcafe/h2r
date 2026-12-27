@@ -25,9 +25,30 @@ pub fn republish(m: &dyn GuestMemory) {
     }
 }
 
+/// The loaded map's tags in another game's format, by their paths
+/// ([`carry`]).
+static CARRIED: Mutex<tags::repo::FormatTable> = Mutex::new(tags::repo::FormatTable::new());
+
+/// Notes the formats of the loaded map's `tags` (each path and datum). A
+/// converted tag's key is under its game's prefix, and its game's store
+/// holds every tag in that game's format (`level_store::key::Game::format`),
+/// so the path tells it: a Halo 2 map that took a Halo 1 vehicle has no
+/// image entry to say so. [`republish`] installs them.
+pub fn carry<'a>(tags: impl IntoIterator<Item = (&'a str, u32)>) {
+    let table = tags
+        .into_iter()
+        .filter_map(|(path, datum)| {
+            let key = tags::repo::TagKey::new(map::FourCC(*b"\0\0\0\0"), &path.replace('/', "\\"));
+            Some((datum, level_store::key::Game::of_key(&key)?.format()))
+        })
+        .collect();
+    *CARRIED.lock().unwrap_or_else(|e| e.into_inner()) = table;
+}
+
 /// Installs the loaded map's format table for the native simulation
 /// (`sim_tags::formats`): its image's, when it is served from a built image
-/// (`crate::sandbox::loaded`); else empty, every tag Halo 2's.
+/// (`crate::sandbox::loaded`), and what its other converted tags' paths say
+/// ([`carry`]). Every other tag is Halo 2's.
 fn install_formats(m: &dyn GuestMemory, name: &str) {
     let built = crate::sandbox::loaded(name);
     // The match's movement model: its sandbox's (docs/games/h1/physics.md,
@@ -35,7 +56,10 @@ fn install_formats(m: &dyn GuestMemory, name: &str) {
     // Gameplay each vehicle runs the game of its format.
     let own_game = crate::sandbox::gameplay_is_native(&crate::sandbox::get(), crate::coop_players::is_campaign(m));
     let movement = built.as_ref().map_or_else(String::new, |b| b.movement.clone());
-    let table = built.map(|b| b.formats).unwrap_or_default();
+    let mut table = CARRIED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for (datum, format) in built.map(|b| b.formats).unwrap_or_default().iter() {
+        table.insert(datum, format);
+    }
     if !table.is_empty() {
         logging::info!(target: "sandbox", "{name}: {} tag(s) in Halo 1's or Halo 3's format", table.len());
     }
@@ -196,10 +220,12 @@ impl Feature for LoadedMap {
         // Nothing saved: a load publishes the loaded map's name again, so
         // the panel shows the snapshot's map (docs/runtime/snapshot/snapshots.md).
         b.snapshot(SnapshotPolicy::section(Vec::new, move |_, rt| {
-            republish(&*rt.memory());
+            // As at a start: the file, its tags, then what reads them.
+            publish_file(&*rt.memory());
             if let Some(vfs) = &restored {
                 publish_tags(vfs, &*rt.memory());
             }
+            republish(&*rt.memory());
             Ok(())
         }));
         Ok(())
@@ -241,6 +267,26 @@ mod tests {
         crate::sandbox::record("fmt_riverworld", None);
         republish(&g);
         assert_eq!(sim_bridge::tag_store::format_of(datum), TagFormat::Halo2, "its own file: no table");
+    }
+
+    /// A Halo 2 map that took a Halo 1 vehicle plays it as Halo 1's; the
+    /// next map's tags say nothing of the last's.
+    #[test]
+    fn a_start_reads_a_taken_tags_format_from_its_path() {
+        use tags::repo::TagFormat;
+        let _g = crate::sandbox::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = FakeGuest::new();
+        g.map(CACHE_MAP_NAME, 0x20);
+        g.put(CACHE_MAP_NAME, b"fmt_lockout\0");
+        let (cart, turret, ghost) = (0xe7a3_0051, 0xe7a3_0052, 0xe7a3_0053);
+        carry([("halo1/vehicles/cart", cart), ("halo3\\objects\\turret", turret), ("objects/vehicles/ghost", ghost)]);
+        republish(&g);
+        assert_eq!(sim_bridge::tag_store::format_of(cart), TagFormat::Halo1);
+        assert_eq!(sim_bridge::tag_store::format_of(turret), TagFormat::Halo3);
+        assert_eq!(sim_bridge::tag_store::format_of(ghost), TagFormat::Halo2);
+        carry([("objects/vehicles/ghost", ghost)]);
+        republish(&g);
+        assert_eq!(sim_bridge::tag_store::format_of(cart), TagFormat::Halo2);
     }
 
     #[test]

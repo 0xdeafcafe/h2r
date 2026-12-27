@@ -122,6 +122,10 @@ pub fn set(index: TagIndex) {
     sim_bridge::tag_names::set(index.by_path.iter().flat_map(|(path, found)| {
         found.iter().map(move |(group, datum)| (path.clone(), group.0, *datum))
     }));
+    // So does the native simulation's format of a tag from another game.
+    game_core::loaded_map::carry(index.by_path.iter().flat_map(|(path, found)| {
+        found.iter().map(move |(_, datum)| (path.as_str(), *datum))
+    }));
     *LOADED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(index));
 }
 
