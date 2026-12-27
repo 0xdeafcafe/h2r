@@ -4,7 +4,7 @@
 //! tag and opens it through `App::go`.
 use crate::theme;
 use crate::ui::kit::tips;
-use dear_imgui_rs::{InputTextCallback, Key, Ui};
+use dear_imgui_rs::{Key, Ui};
 
 use crate::app::assets::{CopyRefusal, NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, new_tag_path};
 use crate::app::new_asset::keep_words;
@@ -99,10 +99,9 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     if opening {
         ui.set_keyboard_focus_here();
     }
-    ui.set_next_item_width(width);
     // The prefilled folder stays: the caret goes after it, so the first
     // key starts the name rather than replacing the folder.
-    let enter = tips::told(ui, ui.input_text("##create-tag-path", &mut draft.path).hint("Tag path").enter_returns_true(true).callback(super::kit::field::CaretEnd(&mut draft.caret_end)).callback_flags(InputTextCallback::ALWAYS).build(), "Tag path: the folders and name of the new tag, with \\ between them");
+    let enter = crate::ui::kit::field::TextField::new("create-tag-path", crate::ui::kit::tips::Tip::new("Tag path", "The folders and name of the new tag, with \\ between them"), "Tag path", width).on_return().show_at_end(ui, &mut draft.path, &mut draft.caret_end);
     draft.destination.draw(ui, app, width, &mut draft.package);
     let path = new_tag_path(&draft.path, draft.group);
     let blocked = draft.destination.blocked(&draft.package);

@@ -116,28 +116,21 @@ impl super::PlayUi {
         self.local_games(ui);
         theme::group_header(ui, "Pair over lab");
         let lab = &mut self.lab;
-        ui.set_next_item_width(WIDTH);
-        ui.input_text("##lab-host", &mut lab.host)
-            .hint("Lab host")
-            .build();
-        tips::says(ui, "The paired Mac the game runs on");
+        use crate::ui::kit::{field::TextField, tips::Tip};
+        TextField::new("lab-host", Tip::new("Lab host", "The paired Mac the game runs on"), "Lab host", WIDTH)
+            .show(ui, &mut lab.host);
         let selected = usize::from(lab.target == Target::Player);
         if let Some(i) = controls::segmented_tips(ui, &["Run job", "Player"], &["Pairs with a game a lab job started", "Pairs with the game someone is playing on that Mac"], "lab-target", selected) {
             lab.target = if i == 0 { Target::Run } else { Target::Player };
         }
-        ui.set_next_item_width(WIDTH);
         match lab.target {
             Target::Run => {
-                ui.input_text("##lab-job", &mut lab.job)
-                    .hint("Job number, such as 0001")
-                    .build();
-                tips::says(ui, "A run job that is still running on the host");
+                TextField::new("lab-job", Tip::new("Job number", "A run job that is still running on the host"), "Job number, such as 0001", WIDTH)
+                    .show(ui, &mut lab.job);
             }
             Target::Player => {
-                ui.input_text("##lab-pid", &mut lab.pid)
-                    .hint("Process id (optional)")
-                    .build();
-                tips::says(ui, "The player's game on the host; empty when it runs just one");
+                TextField::new("lab-pid", Tip::new("Process ID", "The player's game on the host. Leave empty when it runs just one"), "Process ID (optional)", WIDTH)
+                    .show(ui, &mut lab.pid);
                 if controls::switch(ui, "Allow player controls", "lab-controls", lab.controls) {
                     lab.controls = !lab.controls;
                 }

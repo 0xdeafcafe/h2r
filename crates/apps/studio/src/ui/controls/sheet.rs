@@ -102,9 +102,10 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) {
 /// Text committed with Enter in a sheet well, including compact cells
 /// and the index boxes next to a list. A blank well shows its hint.
 pub fn entry(ui: &Ui, id: &str, text: &mut String, hint: &str, width: f32) -> bool {
-    ui.set_next_item_width(width.max(1.0));
-    let _hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::DIM);
-    theme::field_input(ui, id, || ui.input_text(id, text).hint(hint).auto_select_all(true).enter_returns_true(true).build())
+    use crate::ui::kit::{field, tips::Tip};
+    let width = width.max(1.0);
+    field::Boxed { width, tip: Tip::new("Value", "Type a value and press Return"), ..Default::default() }
+        .show(ui, |w| field::typed(ui, id, text, hint, w))
 }
 
 /// A whole number typed or dragged into an integer box, checked: a

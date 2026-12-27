@@ -122,6 +122,7 @@ struct Sample {
     switched: bool,
     choice: usize,
     text: String,
+    area: String,
     search: String,
     number: f32,
     angle: f32,
@@ -161,6 +162,7 @@ impl Default for Sample {
             switched: true,
             choice: 0,
             text: "warthog_d".into(),
+            area: "A line of text.\nA second line.".into(),
             search: String::new(),
             number: 2.4,
             angle: 90.0,
@@ -424,6 +426,11 @@ fn fields(ui: &Ui, s: &mut Sample) {
             let mut other = "warthog_d".to_owned();
             let value = if state == State::Live { &mut s.text } else { &mut other };
             TextField::new("text", Tip::new("Label", "The seat's name"), "Unnamed", W).change(state.change()).off(state.off()).show(ui, value);
+        });
+        row("Multiline text", &mut |state| {
+            let mut other = "A line of text.\nA second line.".to_owned();
+            let value = if state == State::Live { &mut s.area } else { &mut other };
+            field::area(ui, "multiline", Tip::new("Notes", "Type or copy several lines of text"), value, [W, size::FIELD * 3.0]);
         });
         row("Search", &mut |state| {
             let mut other = if state.on() { "hog".to_owned() } else { String::new() };

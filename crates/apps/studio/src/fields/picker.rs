@@ -385,7 +385,7 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
         ui.set_keyboard_focus_here();
     }
     ui.set_next_item_width(controls::dialog_width(ui, WIDTH * 0.5));
-    let entered = tips::told(ui, ui.input_text("##pick-number-text", &mut open.number).auto_select_all(true).enter_returns_true(true).build(), "Number: the value itself, for one that no name stands for");
+    let entered = crate::ui::kit::field::TextField::new("pick-number-text", crate::ui::kit::tips::Tip::new("Number", "The value itself, for one that no name stands for"), "", ui.calc_item_width()).on_return().select_all().show(ui, &mut open.number);
     let set = Button::new("pick-number-set", "Set", "Stores the number").tone(Tone::Primary).key(Bound::Own("Return"));
     if entered | set.show(ui) {
         match number(&open.number, n) {

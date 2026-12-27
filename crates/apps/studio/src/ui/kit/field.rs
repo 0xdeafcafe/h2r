@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, Key, MouseButton, MouseCursor, StyleColor, StyleVar, TextCallbackData, Ui};
+use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags, Key, MouseButton, MouseCursor, StyleColor, StyleVar, TextCallbackData, Ui};
 
 use super::button::Button;
 use super::colour::{ColourField, Kept};
@@ -464,13 +464,15 @@ pub(crate) struct TextField<'a> {
     hint: &'a str,
     width: f32,
     secret: bool,
+    enter: bool,
+    select_all: bool,
     change: Change,
     off: Option<&'a str>,
 }
 
 impl<'a> TextField<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, hint: &'a str, width: f32) -> Self {
-        Self { id, tip, hint, width, secret: false, change: Change::None, off: None }
+        Self { id, tip, hint, width, secret: false, enter: false, select_all: false, change: Change::None, off: None }
     }
 
     /// What is typed shows as dots.
@@ -489,8 +491,24 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Whether the text changed.
+    /// Report Return instead of reporting each edit.
+    pub(crate) fn on_return(mut self) -> Self {
+        self.enter = true;
+        self
+    }
+
+    pub(crate) fn select_all(mut self) -> Self {
+        self.select_all = true;
+        self
+    }
+
+    /// Whether the text changed, or Return was pressed with `on_return`.
     pub(crate) fn show(&self, ui: &Ui, value: &mut String) -> bool {
+        self.show_at_end(ui, value, &mut false)
+    }
+
+    /// Move the caret to the end once when the caller requests it.
+    pub(crate) fn show_at_end(&self, ui: &Ui, value: &mut String, end: &mut bool) -> bool {
         let _off = field_off(ui, self.off);
         if left_out(ui, [self.width, size::FIELD]).is_some() {
             return false;
@@ -504,8 +522,9 @@ impl<'a> TextField<'a> {
         let _hint = ui.push_style_color(StyleColor::TextDisabled, if well.disabled { t::DISABLED } else { t::DIM });
         let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::FIELD)]));
         ui.set_next_item_width(self.width.max(1.0));
-        let changed = bare(|| ui.input_text(format!("##{}", self.id), value).hint(self.hint).password(self.secret)
-            .callback(CaretAt(&mut 0)).callback_flags(InputTextCallback::ALWAYS).build());
+        let changed = bare(|| ui.input_text(format!("##{}", self.id), value)
+            .hint(self.hint).password(self.secret).enter_returns_true(self.enter).auto_select_all(self.select_all)
+            .callback(CaretEnd(end)).callback_flags(InputTextCallback::ALWAYS).build());
         tips::offer(ui, &self.tip, a, b);
         well.finish(ui, &dl, a, b, FieldBorder::Value(self.change), item_focused(ui));
         changed
@@ -527,15 +546,27 @@ pub(crate) fn area(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f
 /// [`area`] that keeps where its caret is, in bytes from the start, for a
 /// page that puts something in there.
 pub(crate) fn area_at(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2], caret: &mut usize) -> bool {
+    area_input(ui, id, tip, value, size, InputTextMultilineFlags::empty(), caret)
+}
+
+/// A multiline field with editing options, such as a read-only copy or literal Tab.
+pub(crate) fn area_flags(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2], flags: InputTextMultilineFlags) -> bool {
+    area_input(ui, id, tip, value, size, flags, &mut 0)
+}
+
+fn area_input(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2], flags: InputTextMultilineFlags, caret: &mut usize) -> bool {
     let [x, y] = ui.cursor_screen_pos();
-    let max = [x + size[0], y + size[1]];
+    let width = if size[0] < 0.0 { (ui.content_region_avail()[0] + size[0]).max(1.0) } else { size[0] };
+    let max = [x + width, y + size[1]];
     let dl = theme::paint();
     let well = Well::at(ui, [x, y], max);
     fill(&dl, [x, y], max, well.face());
-    let _words = ui.push_style_color(StyleColor::Text, well.input_ink());
-    theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [VALUE_PAD, VALUE_PAD]);
-    let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, size).callback(InputTextCallback::ALWAYS, CaretAt(caret)).build());
-    theme::pop_vars(1);
+    let look = theme::Around::default()
+        .colour(StyleColor::Text, well.input_ink())
+        .pair(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [VALUE_PAD, VALUE_PAD]);
+    let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, [width, size[1]]).flags(flags)
+        .callback(InputTextCallback::ALWAYS, CaretAt(caret)).build());
+    drop(look);
     tips::offer(ui, &tip, [x, y], max);
     well.finish(ui, &dl, [x, y], max, FieldBorder::Value(Change::None), item_focused(ui));
     typed

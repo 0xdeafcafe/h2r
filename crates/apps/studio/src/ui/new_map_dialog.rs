@@ -123,8 +123,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let left = ui.cursor_pos()[0];
 
     theme::section(ui, "Name (required)");
-    ui.set_next_item_width(width);
-    tips::told(ui, ui.input_text("##new-map-name", &mut form.title).hint("Hill").build(), "Name: what the map is called in the game's menus");
+    crate::ui::kit::field::TextField::new("new-map-name", crate::ui::kit::tips::Tip::new("Name", "What the map is called in the game's menus"), "Hill", width).show(ui, &mut form.title);
 
     let name = starter_map::template::map_name(&form.title);
     let there = form.look_up(&app.data_root(), name.as_deref().unwrap_or_default()).cloned();

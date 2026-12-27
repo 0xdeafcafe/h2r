@@ -148,7 +148,7 @@ pub(super) fn button(
             }
         }
         ui.set_next_item_width(420.0);
-        let entered = tips::told(ui, ui.input_text(format!("##{id}-request"), &mut draft.request).hint("Describe the change").enter_returns_true(true).build(), "Request: what the assistant is to change here, in your own words. Enter sends it");
+        let entered = crate::ui::kit::field::TextField::new(&format!("{id}-request"), crate::ui::kit::tips::Tip::new("Request", "What the assistant is to change here, in your own words. Enter sends it"), "Describe the change", ui.calc_item_width()).on_return().show(ui, &mut draft.request);
         let sent_ask = ask(&opened, subject.as_ref(), &draft.request);
         let sent = tips::told(ui, controls::action_off(ui, "Send", &format!("{id}-send"), sent_ask.as_ref().err().copied()), "Asks the assistant to make the change to what is named above");
         ui.same_line();

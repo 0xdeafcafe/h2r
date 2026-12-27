@@ -2314,14 +2314,11 @@ fn volume_menu(ui: &Ui, session: &scenario_edit::Session, actions: &mut Vec<Acti
 /// The Outliner's filter: it matches names and tags, marks the words in
 /// the rows and opens every group with a hit.
 fn placement_filter(ui: &Ui, app: &mut App) {
-    ui.set_next_item_width(-1.0);
     interact::find_here(ui, interact::Panel::Outliner);
-    tips::told_key(
-        ui,
-        ui.input_text("##outliner-filter", &mut app.filter).hint(format!("{} Filter placements", icon::SEARCH)).build(),
-        "Filter: shows only the placements whose name or tag has these words",
-        Bound::Shell(shortcuts::Command::Find),
-    );
+    let tip = kit::tips::Tip::new("Filter", "Shows only the placements whose name or tag has these words")
+        .key(Bound::Shell(shortcuts::Command::Find));
+    kit::field::TextField::new("outliner-filter", tip, &format!("{} Filter placements", icon::SEARCH), ui.content_region_avail()[0])
+        .show(ui, &mut app.filter);
 }
 
 /// The tree of a Halo 1 map shown read-only: its placements by kind.

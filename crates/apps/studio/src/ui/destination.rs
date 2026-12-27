@@ -158,8 +158,7 @@ impl PackageDraft {
 
     fn new_package(&mut self, ui: &Ui, app: &App, selected: &mut String, locals: &[Local]) {
         controls::readout(ui, "New local package", None);
-        ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
-        if tips::told(ui, ui.input_text("##destination-name", &mut self.name).hint("Package name").build(), "Package: its name, and the name of its folder in the repository")
+        if crate::ui::kit::field::TextField::new("destination-name", crate::ui::kit::tips::Tip::new("Package", "Its name, and the name of its folder in the repository"), "Package name", ui.content_region_avail()[0].max(1.0)).show(ui, &mut self.name)
         {
             self.error = None;
             self.creating = true;

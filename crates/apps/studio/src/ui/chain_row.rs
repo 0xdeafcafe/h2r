@@ -185,9 +185,8 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
     }
     let mut pick = None;
     let open_w = controls::button_width(ui, "Open");
-    ui.set_next_item_width((ui.content_region_avail()[0] - open_w - ui.clone_style().item_spacing()[0]).max(64.0));
     let before = state.source.clone();
-    let enter = tips::told(ui, ui.input_text("##here-source-path", &mut state.source).hint("Path to a disc image, map or maps folder").enter_returns_true(true).build(), "Path: a disc image, a map or a folder of maps on this Mac. Enter opens it");
+    let enter = crate::ui::kit::field::TextField::new("here-source-path", crate::ui::kit::tips::Tip::new("Path", "A disc image, a map or a folder of maps on this Mac. Enter opens it"), "Path to a disc image, map or maps folder", (ui.content_region_avail()[0] - open_w - ui.clone_style().item_spacing()[0]).max(64.0)).on_return().show(ui, &mut state.source);
     if state.source != before {
         state.source_error = None;
     }

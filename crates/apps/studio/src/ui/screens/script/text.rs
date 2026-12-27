@@ -2,7 +2,7 @@
 //! "The text"): typed in where it stands, coloured and checked as it is,
 //! over `ui::kit::code`. A name is a link with Cmd held.
 
-use dear_imgui_rs::{InputTextCallback, InputTextMultilineFlags, Key, ListClipper, MouseButton, MouseCursor, StyleColor, Ui};
+use dear_imgui_rs::{Key, ListClipper, MouseButton, MouseCursor, Ui};
 use scenario_edit::layout;
 
 use super::{Wrong, found};
@@ -192,18 +192,10 @@ impl Text {
         let (mut typed, mut want) = (None, None);
         let [x, y] = ui.cursor_pos();
         {
-            let _text = ui.push_style_color(StyleColor::Text, theme::HIDDEN_TEXT);
-            let _frame = ui.push_style_color(StyleColor::FrameBg, theme::HIDDEN_TEXT);
-            let _frame_hovered = ui.push_style_color(StyleColor::FrameBgHovered, theme::HIDDEN_TEXT);
-            let _frame_active = ui.push_style_color(StyleColor::FrameBgActive, theme::HIDDEN_TEXT);
-            let _caret = ui.push_style_color(StyleColor::InputTextCursor, theme::TEXT);
             let caret = Caret { want: &mut want, edit: &mut d.caret.edit, cursor: &mut d.caret.at, accept, accepted: &mut accepted, hold, swallow, typed: &mut typed };
             ui.set_cursor_pos([x + gutter, y]);
             let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
-            ui.input_text_multiline(id, &mut d.text, [width, height]) // tip: the word under the pointer has its own
-                .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
-                .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
-                .build();
+            crate::ui::kit::code::editor(ui, &id, &mut d.text, [width, height], caret);
         }
         d.caret.typing = ui.is_item_active();
         // Cmd+Return leaves the widget in the frame it is pressed.

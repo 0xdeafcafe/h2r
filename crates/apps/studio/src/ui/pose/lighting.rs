@@ -136,8 +136,7 @@ fn presets(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
 /// The name field and Save, under the presets while Save as is open:
 /// whether the light was saved.
 fn save_as(ui: &Ui, app: &mut App, name: &mut String) -> bool {
-    ui.set_next_item_width((ui.content_region_avail()[0] - 80.0).max(80.0));
-    tips::told(ui, ui.input_text("##pose-light-name", name).hint("Name this light").build(), "Light name: what this light is called in the list");
+    crate::ui::kit::field::TextField::new("pose-light-name", crate::ui::kit::tips::Tip::new("Light name", "What this light is called in the list"), "Name this light", (ui.content_region_avail()[0] - 80.0).max(80.0)).show(ui, name);
     ui.same_line();
     let off = name.trim().is_empty().then_some("Name the light first");
     if tips::told(ui, controls::action_off(ui, "Save", "pose-light-save-name", off), "Keeps the light under this name, to use on any character") {

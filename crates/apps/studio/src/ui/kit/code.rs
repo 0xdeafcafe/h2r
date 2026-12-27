@@ -16,7 +16,7 @@
 //! it, so the widget's `FrameBg` is cleared and [`frame`] paints
 //! `theme::SCRIPT_FRAME` itself.
 
-use dear_imgui_rs::{InputTextCallbackHandler, MouseButton, TextCallbackData, Ui, WindowFlags, sys};
+use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags, StyleColor, MouseButton, TextCallbackData, Ui, WindowFlags, sys};
 
 use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, Span};
 use crate::theme::{self, Fonts};
@@ -78,6 +78,22 @@ impl InputTextCallbackHandler for Caret<'_> {
         super::field::triple_click(&mut data);
         *self.cursor = data.cursor_pos();
     }
+}
+
+/// The input beneath the painted source. The caller offers a word-specific
+/// tooltip over symbols, and keeps the editor's undo and completion policy.
+pub(crate) fn editor(ui: &Ui, id: &str, value: &mut String, size: [f32; 2], caret: Caret<'_>) {
+    let _style = theme::Around::default()
+        .colour(StyleColor::Text, theme::HIDDEN_TEXT)
+        .colour(StyleColor::FrameBg, theme::HIDDEN_TEXT)
+        .colour(StyleColor::FrameBgHovered, theme::HIDDEN_TEXT)
+        .colour(StyleColor::FrameBgActive, theme::HIDDEN_TEXT)
+        .colour(StyleColor::InputTextCursor, theme::TEXT);
+    ui.input_text_multiline(id, value, size)
+        .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
+        .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
+        .build();
+    super::tips::last(ui, &super::tips::Tip::new("Source", "Edit the script. Move over a symbol to see what it does"));
 }
 
 /// `at`, clamped to the text and moved back to a character's start.

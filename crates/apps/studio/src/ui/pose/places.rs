@@ -175,8 +175,7 @@ pub(super) fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background
     });
     controls::field_row(ui, "Save", "", column, |w| {
         let button = 120.0;
-        ui.set_next_item_width((w - button - 8.0).max(80.0));
-        tips::told(ui, ui.input_text("##pose-spot-name", &mut app.pose.spot_name).hint("Name this spot").build(), "Spot name: what this place in the level is called in the list");
+        crate::ui::kit::field::TextField::new("pose-spot-name", crate::ui::kit::tips::Tip::new("Spot name", "What this place in the level is called in the list"), "Name this spot", (w - button - 8.0).max(80.0)).show(ui, &mut app.pose.spot_name);
         ui.same_line_with_spacing(0.0, 8.0);
         let _off = theme::off_if(ui, on.is_none() || app.pose.spot_name.trim().is_empty(), "Name the spot first");
         if controls::ghost(ui, "Save this spot", "pose-background-spot-save") {

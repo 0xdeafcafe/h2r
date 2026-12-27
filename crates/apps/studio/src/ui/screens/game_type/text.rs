@@ -3,7 +3,7 @@
 //! and its keys, over `ui::kit::code`. The World's Events pane shows the
 //! same text ([`text_alone`]).
 
-use dear_imgui_rs::{InputTextCallback, InputTextMultilineFlags, Key, MouseButton, StyleColor, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use crate::app::rules_edit::{self, LensAction, MenuKind, RulesEditor};
 use crate::app::{Action, App, Doc};
@@ -177,11 +177,6 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
     let mut accepted = false;
     let mut typed = None;
     {
-        let _text = ui.push_style_color(StyleColor::Text, theme::HIDDEN_TEXT);
-        let _frame = ui.push_style_color(StyleColor::FrameBg, theme::HIDDEN_TEXT);
-        let _frame_hovered = ui.push_style_color(StyleColor::FrameBgHovered, theme::HIDDEN_TEXT);
-        let _frame_active = ui.push_style_color(StyleColor::FrameBgActive, theme::HIDDEN_TEXT);
-        let _caret = ui.push_style_color(StyleColor::InputTextCursor, theme::TEXT);
         let caret = Caret {
             want: &mut r.want_cursor,
             edit: &mut r.edit,
@@ -194,10 +189,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
         };
         let [x, y] = ui.cursor_pos();
         ui.set_cursor_pos([x + gutter, y]);
-        ui.input_text_multiline("##rules-text", &mut r.text, [width, height]) // tip: the word under the pointer has its own
-            .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
-            .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
-            .build();
+        crate::ui::kit::code::editor(ui, "##rules-text", &mut r.text, [width, height], caret);
     }
     r.typing = ui.is_item_active();
     interact::document_text(r.typing);

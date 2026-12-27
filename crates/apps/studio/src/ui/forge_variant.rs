@@ -441,8 +441,7 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
             if draft.0 != now {
                 *draft = (now.clone(), now.clone());
             }
-            ui.set_next_item_width(width);
-            ui.input_text(format!("##{id}"), &mut draft.1).build();
+            crate::ui::kit::field::TextField::new(&id, crate::ui::kit::tips::Tip::new(field, "Type a value to store for this field"), "", width).show(ui, &mut draft.1);
             if ui.is_item_deactivated_after_edit() {
                 actions.push(Action::Forge(ForgeAction::Set {
                     target: target.to_owned(),

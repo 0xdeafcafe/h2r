@@ -147,7 +147,7 @@ fn override_box(
     };
     let mut text = start.to_owned();
     let lines = text.lines().count().clamp(4, 24) as f32;
-    tips::told(ui, ui.input_text_multiline(format!("##{id}-text"), &mut text, [-1.0, lines * ui.text_line_height_with_spacing()]).flags(InputTextMultilineFlags::ALLOW_TAB_INPUT).build(), "Shader: the program the paired game draws this with, to change here");
+    crate::ui::kit::field::area_flags(ui, &format!("{id}-text"), crate::ui::kit::tips::Tip::new("Shader", "The program the paired game draws this with, to change here"), &mut text, [-1.0, lines * ui.text_line_height_with_spacing()], InputTextMultilineFlags::ALLOW_TAB_INPUT);
     if text != start {
         actions.push(Action::ShaderOverride(ovr::OverrideAction::Edit(o.key, text.clone())));
     }
@@ -156,8 +156,7 @@ fn override_box(
         controls::note(ui, &ovr::describe(e), Some(theme::WARN));
     }
     ui.text("Game program");
-    ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
-    tips::told(ui, ui.input_text(format!("##{id}-program"), program).hint("16 hex digits from render.programs").build(), "Game program: which of the game's own programs this one replaces, as 16 hex digits");
+    crate::ui::kit::field::TextField::new(&format!("{id}-program"), crate::ui::kit::tips::Tip::new("Game program", "Which of the game's own programs this one replaces, as 16 hex digits"), "16 hex digits from render.programs", ui.content_region_avail()[0].max(1.0)).show(ui, program);
     let parsed = ovr::parse_program(program.trim());
     let edited = draft.is_some() || text != start;
     let paired = app.pairing.link.as_ref().is_some_and(|link| link.paired);
@@ -255,7 +254,7 @@ fn program(ui: &Ui, id: &str, title: &str, p: &ProgramCode) {
         // A copy each frame: the box is for reading and selecting, and
         // what is typed into it is dropped.
         let mut shown = text.clone();
-        tips::told(ui, ui.input_text_multiline(format!("##shader-{id}-{what}"), &mut shown, [-1.0, lines * ui.text_line_height_with_spacing()]).read_only(true).build(), format!("{what}: the program as text, to read and copy"));
+        crate::ui::kit::field::area_flags(ui, &format!("shader-{id}-{what}"), crate::ui::kit::tips::Tip::new(what, "The program as text, to read and copy"), &mut shown, [-1.0, lines * ui.text_line_height_with_spacing()], InputTextMultilineFlags::READ_ONLY);
     }
 }
 
