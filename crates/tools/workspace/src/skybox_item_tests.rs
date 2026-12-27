@@ -55,24 +55,49 @@ fn float(block: &Block, at: usize) -> f32 {
     f32::from_le_bytes(block.bytes[at..at + 4].try_into().unwrap())
 }
 
+/// The one block at `at` of `block`.
+fn inside(block: &Block, at: u32) -> &Block {
+    let child = block.fixups.iter().find_map(|f| match &f.kind {
+        FixupKind::Block { child, .. } if f.offset == at => Some(child),
+        _ => None,
+    });
+    child.expect("a block there")
+}
+
 #[test]
 fn the_levels_sky_tag_draws_the_document() {
     let mut set = level(&[DUSK]);
     let mine = package("mine", &Sky::default(), None);
     assert!(check_package(&mine).is_empty());
-    build(&mut set, &[mine], &target(), None).unwrap();
+    let report = build(&mut set, &[mine], &target(), None).unwrap();
     let sky = worn(&set, DUSK);
     let model = set.find(cc(b"mode"), &format!(r"{DUSK}\skybox\sky")).expect("a model of its own");
     assert!(sky.fixups.iter().any(|f| f.offset == at::MODEL && matches!(f.kind, FixupKind::TagRef(id) if id == model)));
     assert!(float(&sky, at::MODEL_SCALE) * 1_000.0 >= PAST_ANY_LEVEL * 0.99, "behind any level");
     assert_eq!(float(&sky, at::FOLLOWS), 1.0);
-    // The light it was baked under stays where it was.
     assert_eq!(float(&sky, at::ROTATION), 0.0);
-    let light = sky.fixups.iter().find_map(|f| match &f.kind {
-        FixupKind::Block { child, .. } if f.offset == at::LIGHTS => Some(child),
-        _ => None,
-    });
-    assert_eq!(float(light.unwrap(), at::LIGHT_YAW), 100.0);
+    // Its light is the document's.
+    let own = Files::default().light(&Sky::default(), Sky::default().day.hour(0.0)).unwrap();
+    let own = LevelLight::of(&own);
+    let light = inside(&sky, at::LIGHTS);
+    assert!((float(light, at::LIGHT_YAW) - own.azimuth.to_radians()).abs() < 1e-5);
+    assert!((float(inside(light, at::PARAMETERS), 0x10) - own.power).abs() < 1e-5);
+    assert!((float(&sky, at::FALLBACK) - own.fill[0].min(1.0)).abs() < 1e-5);
+    // With no tag tree nobody can tell what the level was baked under.
+    assert!(report.skipped.iter().any(|s| s.contains("baked light stays")), "{:?}", report.skipped);
+}
+
+#[test]
+fn a_level_may_keep_its_own_light() {
+    let mut set = level(&[DUSK]);
+    let mut sky = Sky::default();
+    sky.light.keeps_level = true;
+    let report = build(&mut set, &[package("mine", &sky, None)], &target(), None).unwrap();
+    let tag = worn(&set, DUSK);
+    // Turned with the sky it was turned by.
+    assert_eq!(float(inside(&tag, at::LIGHTS), at::LIGHT_YAW), 100.0);
+    assert_eq!(float(&tag, at::FALLBACK), 0.0);
+    assert!(!report.skipped.iter().any(|s| s.contains("baked light")), "{:?}", report.skipped);
 }
 
 #[test]

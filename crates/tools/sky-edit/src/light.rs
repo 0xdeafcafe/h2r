@@ -71,7 +71,7 @@ impl Light {
 
 impl Now<'_> {
     pub fn light(&self) -> Light {
-        let Lit { strength, above, below, moon, moon_colour } = &self.sky.light;
+        let Lit { strength, above, below, moon, moon_colour, .. } = &self.sky.light;
         let of = |n: &Number| day::at(n, self.hour);
         let lamp = |to: Vec3, colour: Vec3| (bright(colour) > 1e-5).then_some(Lamp { way: to, colour });
         let sun = lamp(self.sun, scaled(self.sunlight, self.through_clouds));

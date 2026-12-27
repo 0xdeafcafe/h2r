@@ -6,6 +6,7 @@ use tags::defs::Record;
 
 use crate::cut::Cutter;
 use crate::library::whole_cut;
+use crate::light::LevelLight;
 use crate::record::{block, float, floats, int, key, names, read};
 use crate::{Result, Sources, bad};
 
@@ -37,19 +38,14 @@ fn turn(degrees: f32) -> f32 {
     (degrees + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// The sky tag `path` of `map`.
-pub fn open(cutter: &mut Cutter, sources: &mut dyn Sources, map: &str, path: &str) -> Result<Opened> {
-    let tag = key(b"sky ", path);
-    let rec = read(sources.map(map)?, &tag)?;
-    let model = names(&rec, "model").ok_or_else(|| bad(format!("{tag} has no model")))?;
-    let scale = scale_of(&rec);
-    let mut notes = Vec::new();
-    let plain = if int(&rec, "flags") & CLEARS != 0 { linear(floats(&rec, "clear_color")) } else { [0.0; 3] };
-    let round = float(&rec, "rotation").to_degrees();
+/// The light the tag `rec` gives, as a document of nothing else has it. The
+/// level's lightmap was baked under it.
+fn lit(rec: &Record) -> Sky {
+    let round = float(rec, "rotation").to_degrees();
     let (mut sun, mut day) =
         (Sun { size: 0.0.into(), glow: 0.0.into(), redden: 0.0.into(), ..Sun::default() }, Day::default());
     day.clock = Clock::Still { hour: 12.0 };
-    match block(&rec, "lights").first() {
+    match block(rec, "lights").first() {
         Some(light) => {
             let azimuth = turn(float(light, "yaw").to_degrees() + round);
             day.path = Path::Fixed { azimuth, up: float(light, "pitch").to_degrees().clamp(-90.0, 90.0) };
@@ -60,17 +56,39 @@ pub fn open(cutter: &mut Cutter, sources: &mut dyn Sources, map: &str, path: &st
         }
         None => sun.strength = 0.0.into(),
     }
-    let all_round = linear(floats(&rec, "fallback_color"));
-    let mut sky = Sky {
+    let all_round = linear(floats(rec, "fallback_color"));
+    Sky {
         day,
         sun,
-        backdrop: Backdrop::Plain(plain.into()),
+        backdrop: Backdrop::Plain([0.0; 3].into()),
         horizon: false,
-        turn: turn(round),
-        follows: float(&rec, "camera_translation_scale").clamp(-1.0, 1.0),
         layers: Vec::new(),
         light: Lit { above: Some(all_round.into()), below: Some(all_round.into()), ..Lit::default() },
         ..Sky::default()
+    }
+}
+
+/// The light the level `map` was baked under, as its sky tag `path` has it.
+pub fn light(sources: &mut dyn Sources, map: &str, path: &str) -> Result<LevelLight> {
+    let rec = read(sources.map(map)?, &key(b"sky ", path))?;
+    let now = lit(&rec);
+    let light = now.at(12.0, 0.0, None).map_err(|e| bad(e.to_string()))?.light();
+    Ok(LevelLight::of(&light))
+}
+
+/// The sky tag `path` of `map`.
+pub fn open(cutter: &mut Cutter, sources: &mut dyn Sources, map: &str, path: &str) -> Result<Opened> {
+    let tag = key(b"sky ", path);
+    let rec = read(sources.map(map)?, &tag)?;
+    let model = names(&rec, "model").ok_or_else(|| bad(format!("{tag} has no model")))?;
+    let scale = scale_of(&rec);
+    let mut notes = Vec::new();
+    let plain = if int(&rec, "flags") & CLEARS != 0 { linear(floats(&rec, "clear_color")) } else { [0.0; 3] };
+    let mut sky = Sky {
+        backdrop: Backdrop::Plain(plain.into()),
+        turn: turn(float(&rec, "rotation").to_degrees()),
+        follows: float(&rec, "camera_translation_scale").clamp(-1.0, 1.0),
+        ..lit(&rec)
     };
     let read = cutter.model(sources, map, &model.path)?;
     for part in &read.parts {

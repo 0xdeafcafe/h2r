@@ -13,6 +13,8 @@
 //!   and which of them a way hits.
 //! - [`build`](mod@build): [`Prepared`], a scene ready to go into a map, and
 //!   what puts it there.
+//! - [`light`]: [`LevelLight`], a sky's light as a level of the game's has it,
+//!   and what its baked light is multiplied by for another.
 //! - [`draw`]: [`Camera`] and [`Canvas`], a sky drawn with no window.
 //!
 //! The game draws only the parts of a sky model that are transparent and
@@ -28,6 +30,7 @@ pub mod cut;
 pub mod draw;
 pub mod files;
 pub mod library;
+pub mod light;
 pub mod look;
 pub mod model;
 pub mod open;
@@ -41,6 +44,7 @@ pub use cut::{Cutout, Cutter, Mesh};
 pub use draw::{Camera, Canvas};
 pub use files::{Files, Held};
 pub use library::{Entry, Sort};
+pub use light::LevelLight;
 pub use look::Look;
 pub use model::Model;
 pub use open::Opened;

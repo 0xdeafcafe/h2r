@@ -473,11 +473,22 @@ impl Sky {
                 changed = true;
             }
         }
+        let made_here = cx.app.pairing.environment.own.made_here();
+        if !made_here {
+            let does = "The level is lit as it was made to be, whatever this sky has in it";
+            changed |= land::tick(ui, "sky-keeps-level", "The level", "Keeps its own light", does, &mut next.keeps_level);
+        }
+        let keeps = !made_here && next.keeps_level;
         if changed {
             asked.push(Op::Light { light: next });
         }
         self.edit(cx, &asked);
-        land::say(ui, Level::Info, "The ground and the things on it take this light when the map is built");
+        let said = match (made_here, keeps) {
+            (true, _) => "The ground and the things on it take this light when the map is built",
+            (false, false) => "In the game the level takes this light. Its shadows stay where they were baked",
+            (false, true) => "In the game the level keeps the light it was made with",
+        };
+        land::say(ui, Level::Info, said);
     }
 }
 

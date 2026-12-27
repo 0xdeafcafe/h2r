@@ -44,6 +44,16 @@ impl Files {
         if !sky.is_painted(hour) {
             return Ok(None);
         }
+        self.with(sky, |pictures| painted(sky, hour, rows, pictures))
+    }
+
+    /// The light `sky` gives a level at `hour`.
+    pub fn light(&self, sky: &Sky, hour: f32) -> Result<sky_edit::Light> {
+        self.with(sky, |pictures| sky.drawn(hour, 0.0, pictures).map(|now| now.light()).map_err(|e| bad(e.to_string())))
+    }
+
+    /// `f` with the pictures `sky` names, as the document takes them.
+    fn with<T>(&self, sky: &Sky, f: impl FnOnce(Pictures<'_>) -> Result<T>) -> Result<T> {
         let wants = sky.wants();
         let backdrop = match wants.backdrop {
             Some(name) => {
@@ -60,8 +70,7 @@ impl Files {
                 Art::from_rgba8(p.width as usize, p.height as usize, &p.rgba).map_err(of(name))?,
             );
         }
-        let pictures = Pictures { backdrop: backdrop.as_ref(), art: Some(&art) };
-        painted(sky, hour, rows, pictures)
+        f(Pictures { backdrop: backdrop.as_ref(), art: Some(&art) })
     }
 }
 

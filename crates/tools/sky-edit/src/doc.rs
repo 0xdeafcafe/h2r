@@ -366,11 +366,14 @@ pub struct Lit {
     /// The colour of moonlight, in place of the moon's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moon_colour: Option<Colour>,
+    /// A level of the disc keeps the light it was made with under this sky,
+    /// and does not take this one's.
+    pub keeps_level: bool,
 }
 
 impl Default for Lit {
     fn default() -> Lit {
-        Lit { strength: one(), above: None, below: None, moon: 0.04.into(), moon_colour: None }
+        Lit { strength: one(), above: None, below: None, moon: 0.04.into(), moon_colour: None, keeps_level: false }
     }
 }
 
