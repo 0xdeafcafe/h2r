@@ -4904,9 +4904,10 @@ impl Provider for Colors {
 #[test]
 fn indexed_methods_match_the_provider_overlay_in_listing_order() {
     let api = Api::new();
-    let mut expected = METHODS.to_vec();
+    let said = |d: MethodDef| d.said(host_shell::words::fixed);
+    let mut expected: Vec<_> = METHODS.iter().cloned().map(said).collect();
     for provider in &api.providers {
-        for definition in provider.methods() {
+        for definition in provider.methods().into_iter().map(said) {
             if let Some(slot) = expected.iter_mut().find(|d| d.name == definition.name) {
                 *slot = definition;
             } else {
