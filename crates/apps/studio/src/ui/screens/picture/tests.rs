@@ -273,7 +273,8 @@ fn a_fill_stays_in_the_box_that_is_selected() {
 
     // A press with the box alone selects nothing again.
     click(&mut h, &mut app, "strip-picture>##picture-box");
-    click(&mut h, &mut app, &pixel(&h, 3.0, 3.0));
+    let beside = pixel(&h, 3.0, 3.0);
+    click(&mut h, &mut app, &beside);
     assert!(app.pixels.doc.as_ref().unwrap().picture().selection().is_none());
 }
 
