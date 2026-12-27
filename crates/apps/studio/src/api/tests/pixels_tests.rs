@@ -419,7 +419,11 @@ fn the_preview_shades_the_draft_in_its_slot_and_says_what_it_is_not() {
     let mapping = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"subject": "cube", "size": size}));
     assert_eq!((mapping["mode"].as_str(), mapping["renderer"].as_str()), (Some("mapping"), Some("cpu-mapping")), "Mapping stays the default");
     assert_eq!(mapping["rendered"]["available"], false);
-    assert!(mapping["rendered"]["why"].as_str().is_some_and(|w| w.contains("object_program")));
+    assert!(mapping["rendered"]["why"].as_str().is_some_and(|w| w.contains("level")), "{mapping}");
+    // Asked for the game's all the same, it is the bench's, with why.
+    let game = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"mode": "game", "seconds": 2, "size": size}));
+    assert_eq!((&game["mode"], &game["sha"], &game["seconds"]), (&json!("mapping"), &mapping["sha"], &Value::Null));
+    assert_eq!(game["rendered"], mapping["rendered"]);
     // No map: the slot is read from the name, and this one reads as a base map.
     assert_eq!(mapping["slot"]["role"], "base");
     assert_eq!(mapping["slot"]["usage"], Value::Null);
@@ -442,7 +446,7 @@ fn the_preview_shades_the_draft_in_its_slot_and_says_what_it_is_not() {
     assert_eq!(from["from"], json!(["mode:objects\\crate\\crate"]));
     assert_eq!(from["subject"]["shape"], "plane");
     assert!(from["why"].as_str().is_some_and(|w| w.contains("nothing")));
-    for p in [json!({"mode": "rendered"}), json!({"from": 3})] {
+    for p in [json!({"mode": "rendered"}), json!({"mode": "game", "look": "checker"}), json!({"from": 3})] {
         assert_eq!(code_of(api.call(&mut app, m::BITMAP_PREVIEW, p.clone())), code::INVALID_PARAMS, "{p}");
     }
 }

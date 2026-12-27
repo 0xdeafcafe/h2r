@@ -1,5 +1,5 @@
 //! Texture coordinates live on loops so adjacent faces may have a seam.
-use crate::{LoopId, Mesh, MeshError, SelectMode, dirty};
+use crate::{FaceId, LoopId, Mesh, MeshError, SelectMode, dirty};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -100,6 +100,28 @@ impl Mesh {
         Ok(())
     }
 
+    pub(crate) fn place_uv(&mut self, corners: &[(u32, u32, [f32; 2])]) -> Result<(), MeshError> {
+        let mut round: Option<(u32, Vec<LoopId>)> = None;
+        for &(face, corner, uv) in corners {
+            if round.as_ref().is_none_or(|(f, _)| *f != face) {
+                if !self.is_face(FaceId(face)) {
+                    return Err(MeshError::Dead);
+                }
+                round = Some((face, self.face_loops(FaceId(face))));
+            }
+            let l = round
+                .as_ref()
+                .and_then(|(_, loops)| loops.get(corner as usize))
+                .copied()
+                .ok_or(MeshError::Dead)?;
+            if !uv.iter().all(|v| v.is_finite()) {
+                return Err(MeshError::BadInput("a corner has to lie somewhere".to_owned()));
+            }
+            self.set_uv(l, uv);
+        }
+        Ok(())
+    }
+
     pub(crate) fn project_uv(&mut self, projection: Projection) -> Result<(), MeshError> {
         let mut any = false;
         for f in self.face_ids().collect::<Vec<_>>() {
@@ -152,7 +174,7 @@ impl Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FaceId, MeshOp, SelectHow, fixtures};
+    use crate::{MeshOp, SelectHow, fixtures};
 
     #[test]
     fn cube_projections_preserve_neighbouring_corners() {
@@ -216,6 +238,26 @@ mod tests {
         .unwrap();
         m.apply(&MeshOp::UvSelectIsland).unwrap();
         assert_eq!(m.selection().faces().count(), 1);
+    }
+
+    #[test]
+    fn a_corner_is_laid_by_itself_and_the_picks_stay() {
+        let mut m = fixtures::grid(2, 1, 1.);
+        m.apply(&MeshOp::SelectAll).unwrap();
+        let picked = m.selection().clone();
+        let before = m.face_corners(FaceId(0));
+        let place = |corners| MeshOp::UvPlace { corners };
+        m.apply(&place(vec![(0, 2, [0.25, 0.75])])).unwrap();
+        let after = m.face_corners(FaceId(0));
+        assert_eq!(after[2].uv, [0.25, 0.75]);
+        for n in [0, 1, 3] {
+            assert_eq!(after[n], before[n]);
+        }
+        assert_eq!(m.selection(), &picked);
+        assert!(m.apply(&place(vec![(0, 4, [0., 0.])])).is_err(), "a face of four corners");
+        assert!(m.apply(&place(vec![(9, 0, [0., 0.])])).is_err());
+        assert!(m.apply(&place(vec![(0, 0, [f32::NAN, 0.])])).is_err());
+        assert_eq!(m.face_corners(FaceId(0)), after, "one that fails changes nothing");
     }
 
     #[test]

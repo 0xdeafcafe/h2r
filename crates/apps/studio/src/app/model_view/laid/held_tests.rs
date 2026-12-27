@@ -1,0 +1,102 @@
+//! Taking hold of faces on the picture, over the two invented squares of
+//! `laid_tests`.
+
+use super::tests::piece;
+use super::held::{Map, shelves};
+use super::{Laid, Tile};
+
+fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+    (0..2).all(|i| (a[i] - b[i]).abs() < 1e-3)
+}
+
+/// The corners of the mesh after `rows`, laid on the picture again.
+fn laid_again(laid: &Laid, own: [f32; 2], rows: [[f32; 3]; 2]) -> [f32; 2] {
+    let to = rows.map(|r| r[0] * own[0] + r[1] * own[1] + r[2]);
+    [0, 1].map(|i| (to[i] * laid.tile.times[i] + laid.tile.from[i]) * laid.size[i] as f32)
+}
+
+#[test]
+fn a_map_is_the_same_on_the_picture_and_in_the_corners() {
+    let tile = Tile { times: [2.0, 0.5], from: [0.25, 1.0] };
+    let laid = Laid::new(&piece(), 0, tile, [64, 32]);
+    let held = laid.hold(&[0, 1]).unwrap();
+    assert_eq!(held.parts.len(), 1);
+    let map = Map::turn(held.middle(), 30.0);
+    let rows = laid.of_corners(&map, &held.parts[0]);
+    // The corner whose own place is 1, 0.
+    let lies = |p: [f32; 2]| [0, 1].map(|i| (p[i] * tile.times[i] + tile.from[i]) * laid.size[i] as f32);
+    let copy = [0, 1].map(|i| ((lies([0.5; 2])[i]) / laid.size[i] as f32).floor() * laid.size[i] as f32);
+    let home = |p: [f32; 2]| [p[0] - copy[0], p[1] - copy[1]];
+    assert!(near(home(laid_again(&laid, [1.0, 0.0], rows)), map.at(home(lies([1.0, 0.0])))));
+    let size = Map::size([4.0, 6.0], [-1.0, 2.0]);
+    assert!(near(size.at([4.0, 6.0]), [4.0, 6.0]) && near(size.at([5.0, 7.0]), [3.0, 8.0]));
+}
+
+#[test]
+fn what_is_held_has_its_box_and_how_far_it_leans() {
+    let mut piece = piece();
+    for v in &mut piece.model.model.vertices[..4] {
+        // A square of half the picture, on the copy before this one, that
+        // leans by ten degrees.
+        let (s, c) = 10f32.to_radians().sin_cos();
+        let [x, y] = v.uv.map(|v| (v - 0.5) * 0.5);
+        v.uv = [c * x - s * y - 0.5, s * x + c * y + 0.5];
+    }
+    let laid = Laid::new(&piece, 0, Tile::default(), [128, 128]);
+    let held = laid.hold(&[0, 1]).unwrap();
+    assert!(near(held.middle(), [64.0, 64.0]), "{:?}", held.ends);
+    assert!((held.leans().unwrap() - 10.0).abs() < 0.01, "{:?}", held.leans());
+    assert!(held.has_room());
+    assert!(laid.hold(&[]).is_none() && laid.hold(&[2]).is_none(), "of another material");
+}
+
+#[test]
+fn a_piece_gets_a_place_nothing_lies_on() {
+    let mut piece = piece();
+    piece.model.model.draws[1].material = 0;
+    // Both lie on the left half of the picture, the second on its upper part.
+    for (n, v) in piece.model.model.vertices.iter_mut().enumerate() {
+        v.uv = [v.uv[0] * 0.5, if n < 4 { v.uv[1] } else { v.uv[1] * 0.5 }];
+    }
+    let laid = Laid::new(&piece, 0, Tile::default(), [256, 256]);
+    let held = laid.hold(&[2, 3]).unwrap();
+    assert!(laid.own_place(&held).is_none(), "half of it has no room for half and the gap round it");
+    let small = Map::size([0.0; 2], [0.5; 2]);
+    for v in &mut piece.model.model.vertices[4..8] {
+        v.uv = small.at(v.uv);
+    }
+    let laid = Laid::new(&piece, 0, Tile::default(), [256, 256]);
+    let held = laid.hold(&[2, 3]).unwrap();
+    let to = laid.own_place(&held).unwrap().at(held.ends[0]);
+    assert!(to[0] >= 128.0 + super::held::GAP && to[0] + held.size()[0] <= 256.0 - super::held::GAP, "{to:?}");
+    assert_eq!(to.map(f32::fract), [0.0; 2]);
+}
+
+#[test]
+fn packed_pieces_are_inside_and_those_that_share_still_do() {
+    let mut piece = piece();
+    piece.model.model.draws[1].material = 0;
+    let laid = Laid::new(&piece, 0, Tile::default(), [64, 64]);
+    let packed = laid.packed().unwrap();
+    assert_eq!(packed.len(), 1, "both lie on one place");
+    let (held, map) = &packed[0];
+    assert_eq!(held.parts.len(), 2);
+    assert!(held.corners.iter().flatten().all(|p| map.at(*p).iter().all(|v| (0.0..=64.0).contains(v))));
+    let round = Laid::new(&piece, 0, Tile { times: [2.0; 2], from: [0.0; 2] }, [64, 64]);
+    assert!(round.packed().is_err());
+}
+
+#[test]
+fn boxes_stand_on_shelves_and_shrink_only_when_they_must() {
+    let (scale, at) = shelves(&[[10.0, 10.0], [20.0, 30.0], [10.0, 5.0]], [64.0, 64.0], 4.0).unwrap();
+    assert_eq!((scale, at), (1.0, vec![[28.0, 4.0], [4.0, 4.0], [42.0, 4.0]]));
+    let of = [[60.0, 60.0]; 4];
+    let (scale, at) = shelves(&of, [64.0, 64.0], 4.0).unwrap();
+    assert!(scale < 0.5 && scale > 0.35, "{scale}");
+    for (n, a) in at.iter().enumerate() {
+        for b in &at[n + 1..] {
+            assert!((0..2).any(|i| (a[i] - b[i]).abs() >= 60.0 * scale + 3.9), "{at:?}");
+        }
+    }
+    assert!(shelves(&[[1.0; 2]; 400], [8.0, 8.0], 4.0).is_none());
+}

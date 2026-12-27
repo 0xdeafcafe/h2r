@@ -26,7 +26,7 @@ mod wrap;
 use std::path::Path;
 
 use bitmap_edit::LayerId;
-use dear_imgui_rs::{Key, Ui, sys};
+use dear_imgui_rs::{Key, MouseButton, Ui, sys};
 use map::{FourCC, TagId};
 
 use self::chip::Chip;
@@ -160,6 +160,8 @@ pub(in crate::ui) struct Picture {
     said: Said,
     run: Run,
     see: See,
+    seen: seen::Cards,
+    tap: Tap,
     /// Which of its copies is shown: 0 is the picture. The app has it in
     /// front, but for one that nobody paints on.
     copy: u32,
@@ -211,6 +213,31 @@ fn tabbed(ui: &Ui, id: u32) -> bool {
     // SAFETY: names the key's owner on the UI thread's context.
     unsafe { sys::igSetKeyOwner(Key::Tab as sys::ImGuiKey, id, 0) };
     ui.is_key_pressed_with_repeat(Key::Tab, false)
+}
+
+/// Space pressed and let go at once, which holding it to drag is not.
+#[derive(Default)]
+struct Tap(Option<f64>);
+
+impl Tap {
+    /// How long it is held at most, in seconds.
+    const LONG: f64 = 0.3;
+
+    /// Whether it was in this frame.
+    fn made(&mut self, ui: &Ui, free: bool) -> bool {
+        let used = MouseButton::Left;
+        if !free || ui.is_mouse_down(used) || ui.io().mouse_wheel() != 0.0 {
+            self.0 = None;
+            return false;
+        }
+        if ui.is_key_pressed_with_repeat(Key::Space, false) {
+            self.0 = Some(ui.time());
+        }
+        if ui.is_key_down(Key::Space) {
+            return false;
+        }
+        self.0.take().is_some_and(|since| ui.time() - since <= Self::LONG)
+    }
 }
 
 impl Picture {
@@ -441,6 +468,11 @@ impl Picture {
                 None => tools::keys(cx, &mut self.hand, &mut self.sheet, &mut self.bands, &how, &mut self.run),
             }
         }
+        let free = cx.focused && super::model::free(ui) && !ui.is_any_item_active();
+        if self.tap.made(ui, free) && self.wrap.swing().is_some() {
+            let clock = &mut cx.app.object_clock;
+            clock.run(!clock.runs());
+        }
         let foot = y + room[1];
         if sides != Sides::Flat {
             let wide = room[0] - size::PANE_GAP;
@@ -662,7 +694,7 @@ impl Screen for Picture {
                     self.at = to;
                 }
             }
-            "seen" if self.state == State::Open => seen::draw(cx),
+            "seen" if self.state == State::Open => self.seen.draw(cx),
             "layers" | "colour" | "frames" | "seen" => super::parts::words_in(cx.ui, "There is no picture yet"),
             _ => {
                 if let Some(entry) = at.tag().and_then(|tag| cx.app.shown_tags().tag(tag).cloned()) {

@@ -97,7 +97,7 @@ The picture is drawn on the CPU (`model_view::raster::Canvas::triangle_with`, pe
 |---|---|---|
 | Mapping (default) | `bitmap_preview::render`: the draft's colour on every face of a material that names it, whatever its slot; other materials their base map; flat, lit from the eye | where the bitmap lands, fast |
 | Shaded | `shading::render_shaded`: the draft in the slot it fills, every face lit by a key light above left of the camera plus ambient, vertex normals interpolated, two-sided | how a base, detail or bump edit reads on the mesh |
-| Rendered | not offered | the game's material program (`native_render::object_program`) draws an object with the pictures the map has, not with what is being painted. While `live`, the paired game draws the edit with the real material |
+| Game | `App::bitmap_in_game`, by the game's own material program (`native_render::object_program`) with what is painted on it, saved or not ([level lights](level-lights.md)) | the glow, the shine and the bumps as they are in the game, on the clock of what moves by itself. Only on the open level's objects: a plain shape, a level surface, a copy for far away or a picture the level does not have keeps the two above, and `rendered.why` says which |
 
 A cache map keeps a shader's compiled bindings, not its template's parameter names, so the slot is read from the bitmap (`shading::role_of`): its `image_usage` (`bitm +0x4`), then its name (`native_render::load::is_base_map_name`).
 
