@@ -4,12 +4,12 @@
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
+use super::button::Tool;
 use super::drag::{self, Cargo, Carried};
 use super::icon::{self, Icon};
-use super::pane::{ACTIVE_FOOT, ACTIVE_TOP, CHROME_ICON, chrome_tool};
 use super::tokens::{self as t, size, space};
 use super::tips::Tip;
-use super::touch::{cut_to, end_at, fill, finish, label, line, mid, over, text, tight, touch};
+use super::touch::{cut_to, end_at, fill, finish, label, line, mid, over, text, tight, touch, wash};
 use crate::theme;
 
 /// What was done to a [`DocTab`].
@@ -46,6 +46,7 @@ pub(crate) struct DocTab<'a> {
 /// What a tab carried is an entry of. Its key is the tab's `id`.
 pub(crate) const TAB: &str = "document-tab";
 
+const CHROME_ICON: f32 = 14.0;
 const TAB_GAP: f32 = 4.0;
 const TAB_TOOL: f32 = CHROME_ICON + TAB_GAP;
 const TAB_ACTIVE_RIGHT: f32 = 4.0;
@@ -103,7 +104,7 @@ impl DocTab<'_> {
         let dl = theme::paint();
         let accent = (self.on && self.focused) || on.held;
         if accent {
-            dl.add_rect_down(a, b, theme::ink(ACTIVE_TOP), theme::ink(ACTIVE_FOOT));
+            wash(&dl, a, b, t::ACCENT);
         } else if self.on {
             fill(&dl, a, b, t::SELECTED_IDLE);
         } else if hot {
@@ -113,7 +114,10 @@ impl DocTab<'_> {
         if let Some(icon) = self.icon.filter(|_| width >= space::TAB + CHROME_ICON) {
             icon::draw_at(ui, icon, [x + space::TAB, mid(y, size::TAB, CHROME_ICON)], CHROME_ICON, 1.0);
         }
-        text(ui, &dl, at, y, size::TAB, room, if lit { t::ON_SELECTED } else { t::TEXT }, &name);
+        if room > 0.0 {
+            let _clip = dl.clip([at, y], [at + room, b[1]]);
+            text(ui, &dl, at, y, size::TAB, room, if accent { t::ON_SELECTED } else { t::TEXT }, &name);
+        }
         on.ring(ui, &dl, lit);
         let mut hit = on.clicked.then_some(TabHit::Show);
         if self.closes && on.hovered && ui.is_mouse_clicked(MouseButton::Middle) {
@@ -144,8 +148,8 @@ impl DocTab<'_> {
             let pin = self.pinned.map(|p| (Icon::Pin, if p { "Unpin" } else { "Pin" }, "Keeps it open and first in the strip", TabHit::Pin));
             let close = self.closes.then_some((Icon::Close, "Close", "Closes the tab. A middle click does too", TabHit::Close));
             for (icon, name, says, does) in pin.into_iter().chain(close) {
-                ui.set_cursor_screen_pos([left, y]);
-                if chrome_tool(ui, &format!("{}-{name}", self.id), icon, &Tip::new(name, says), [TAB_TOOL, size::TAB], lit) {
+                ui.set_cursor_screen_pos([left, mid(y, size::TAB, TAB_TOOL)]);
+                if Tool::new(&format!("{}-{name}", self.id), icon, name, says).side(TAB_TOOL).over_accent(lit).show(ui) {
                     hit = Some(does);
                 }
                 left += TAB_TOOL;

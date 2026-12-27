@@ -3,11 +3,12 @@
 
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 
+use super::button::Tool;
 use super::drag::{self, Cargo, Carried};
-use super::icon::{self, Icon};
+use super::icon::Icon;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, mid, text, tight, touch};
+use super::touch::{end_at, fill, label, line, mid, text, tight, touch, wash};
 use crate::theme;
 
 /// What was done to a pane's title.
@@ -71,11 +72,6 @@ pub(crate) struct Title<'a> {
     pub key: Bound,
 }
 
-// The two stops of .pt and .tab.o in ick.css.
-const TITLE_TOP: [f32; 4] = [0x33 as f32 / 255.0, 0x33 as f32 / 255.0, 0x37 as f32 / 255.0, 1.0];
-pub(super) const ACTIVE_TOP: [f32; 4] = [0x14 as f32 / 255.0, 0x88 as f32 / 255.0, 0xd8 as f32 / 255.0, 1.0];
-pub(super) const ACTIVE_FOOT: [f32; 4] = [0.0, 0x74 as f32 / 255.0, 0xc4 as f32 / 255.0, 1.0];
-pub(super) const CHROME_ICON: f32 = 14.0;
 const TITLE_TOOL: f32 = 20.0;
 const TITLE_RIGHT: f32 = 2.0;
 const GRIP_GAP: f32 = 6.0;
@@ -92,8 +88,7 @@ impl Title<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let b = [x + width, y + size::PANE_TITLE];
         let dl = theme::paint();
-        let (top, foot) = if self.focused { (ACTIVE_TOP, ACTIVE_FOOT) } else { (TITLE_TOP, t::WINDOW) };
-        dl.add_rect_down([x, y], b, theme::ink(top), theme::ink(foot));
+        wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
         let pin = self.pin.words();
         let all = [
             (self.menu, Icon::Down, "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
@@ -132,8 +127,7 @@ impl Title<'_> {
         let mut left = b[0] - tools;
         for (_, icon, name, does, answer) in all.into_iter().filter(|(has, ..)| *has) {
             ui.set_cursor_screen_pos([left, mid(y, size::PANE_TITLE, TITLE_TOOL)]);
-            let tip = Tip::new(name, does);
-            if chrome_tool(ui, &format!("{}-{name}", self.id), icon, &tip, [TITLE_TOOL; 2], self.focused) {
+            if Tool::new(&format!("{}-{name}", self.id), icon, name, does).side(TITLE_TOOL).over_accent(self.focused).show(ui) {
                 hit = Some(answer);
             }
             left += TITLE_TOOL;
@@ -141,21 +135,6 @@ impl Title<'_> {
         end_at(ui, [x, b[1]]);
         hit
     }
-}
-
-/// A title's 14-point artwork with its own hit area.
-pub(super) fn chrome_tool(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, area: [f32; 2], accent: bool) -> bool {
-    let on = tight(ui, || touch(ui, &format!("##{id}"), area, tip));
-    if on.id == 0 {
-        return false;
-    }
-    let dl = theme::paint();
-    let hover = if accent { t::ON_ACCENT_HOVER } else { t::FIELD_HOVER };
-    fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, hover, t::ACCENT_PRESS));
-    let [x, y] = on.min;
-    icon::draw_at(ui, icon, [mid(x, area[0], CHROME_ICON), mid(y, area[1], CHROME_ICON)], CHROME_ICON, 1.0);
-    on.ring(ui, &dl, accent);
-    on.clicked
 }
 
 /// The 4-point tile of a dotted grip, clipped at the edge of the rail.
