@@ -445,7 +445,7 @@ mod tests {
 
     fn record(kind: &str, more: serde_json::Value) -> PickRecord {
         let mut v = serde_json::json!({
-            "id": [1, 2], "key": "1:2", "kind": kind, "label": "", "distance": 1.0, "point": [0.0, 0.0, 0.0],
+            "id": [1, 2], "key": "1:2", "kind": kind, "label": "", "distance": 1.0, "point": [0.0, 0.0, 0.0], "tested": "triangles",
         });
         v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         serde_json::from_value(v).unwrap()

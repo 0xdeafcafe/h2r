@@ -100,6 +100,11 @@ fn the_time_bar_and_the_sun_handle_change_the_sky_and_the_game_gets_what_it_can(
     call(&mut api, &mut app, m::ENV_SET, json!({"time": 16.0}));
     let day = app.level_sky().unwrap().day;
     assert_eq!(day.clock, sky_edit::Clock::Still { hour: 16.0 });
+    call(&mut api, &mut app, m::LEVEL_SKY_UNDO, json!({}));
+    assert_ne!(app.level_sky().unwrap().day.clock, day.clock, "it was one step");
+    call(&mut api, &mut app, m::LEVEL_SKY_UNDO, json!({"redo": true}));
+    let e = api.call(&mut app, m::ENV_SET, json!({"strength": 2.0})).unwrap_err();
+    assert!(e.message.contains("sun.strength"), "{e:?}");
     env::level_docs::flush(&mut app);
     let sun = game_file(&app).sun.expect("the game has where the sun stands");
     let [yaw, pitch] = sky_edit::angles(day.sun(16.0));

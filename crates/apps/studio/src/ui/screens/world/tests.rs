@@ -202,7 +202,7 @@ fn every_tool_says_what_the_next_press_does() {
 /// the invented level holds.
 fn drawn(kind: &str, more: serde_json::Value) -> agent_proto_render::PickRecord {
     let mut v = serde_json::json!({
-        "id": [1, 2], "key": format!("{kind}:1:2"), "kind": kind, "label": kind, "distance": 3.0, "point": [1.0, 2.0, 0.5],
+        "id": [1, 2], "key": format!("{kind}:1:2"), "kind": kind, "label": kind, "distance": 3.0, "point": [1.0, 2.0, 0.5], "tested": "triangles",
     });
     v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     serde_json::from_value(v).unwrap()
