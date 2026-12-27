@@ -265,7 +265,7 @@ pub(crate) struct Column<'a> {
 }
 
 /// Each column's left and width across `room`.
-fn columns_at(columns: &[Column<'_>], room: f32) -> Vec<(f32, f32)> {
+pub(super) fn columns_at(columns: &[Column<'_>], room: f32) -> Vec<(f32, f32)> {
     let fixed: f32 = columns.iter().map(|c| c.width).sum();
     let open = columns.iter().filter(|c| c.width == 0.0).count().max(1) as f32;
     let mut x = 0.0;
