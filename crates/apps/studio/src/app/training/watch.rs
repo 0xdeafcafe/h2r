@@ -225,6 +225,11 @@ fn read(dir: &Path, n: u32, round: &str, setup: &Setup) -> Result<Watching, Stri
 }
 
 impl Training {
+    /// The round that is watched, while `loaded` is its map.
+    pub fn round(&self, loaded: Option<&str>) -> Option<&Watching> {
+        self.watching.as_ref().filter(|w| loaded.is_some_and(|m| m.eq_ignore_ascii_case(&w.map)))
+    }
+
     pub(super) fn watched(&mut self, op: Op) -> Result<(), String> {
         let w = self.watching.as_mut().ok_or("no round is being watched")?;
         match op {
@@ -282,12 +287,12 @@ impl App {
 
     /// The round that is watched, while its map is the one open.
     pub fn training_round(&self) -> Option<&Watching> {
-        self.training.watching.as_ref().filter(|w| self.loaded_map().is_some_and(|m| m.eq_ignore_ascii_case(&w.map)))
+        self.training.round(self.loaded_map())
     }
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use sim_bench::metrics::KillKind;
     use sim_bench::spatial::{Header, Party, Place};
@@ -310,6 +315,11 @@ pub(super) mod tests {
         events.push(Event::Kill { tick: 420, killer: Some(party(1, 20.0)), victim: party(0, -1.0), kind: KillKind::Kill });
         let header = Header { map: map.into(), game_type: "slayer".into(), team_play: true, start_tick: 300, end_tick: 600, ..Header::default() };
         Trace { header, events }
+    }
+
+    /// The learner is blue.
+    pub(crate) fn round() -> Watching {
+        watching(Side::Both, "lockout-s1")
     }
 
     fn watching(side: Side, id: &str) -> Watching {

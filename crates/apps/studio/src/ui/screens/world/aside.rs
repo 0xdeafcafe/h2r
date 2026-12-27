@@ -1,9 +1,10 @@
 //! Work on a level that is no tool's: its block-out, what Firefight and
-//! Siege ask of it, and its playtests. Each has a pane at the right while it
-//! is in front, beside the tool in hand's.
+//! Siege ask of it, its playtests, and a round of a clanker's training that
+//! is watched. Each has a pane at the right while it is in front, beside the
+//! tool in hand's.
 
 use super::mode::Setup;
-use super::{blockout, parts};
+use super::{blockout, parts, round};
 use crate::app::App;
 use crate::app::game_setup::MapMode;
 use crate::app::level_tab::LevelTab;
@@ -18,9 +19,10 @@ pub(super) enum Aside {
     Blockout,
     Mode(MapMode),
     Playtest,
+    Round,
 }
 
-const ALL: [Aside; 4] = [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege), Aside::Playtest];
+const ALL: [Aside; 5] = [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege), Aside::Playtest, Aside::Round];
 
 impl Aside {
     pub(super) fn id(self) -> &'static str {
@@ -28,6 +30,7 @@ impl Aside {
             Aside::Blockout => blockout::ID,
             Aside::Mode(mode) => mode.word(),
             Aside::Playtest => "playtest",
+            Aside::Round => round::ID,
         }
     }
 
@@ -37,27 +40,31 @@ impl Aside {
             Aside::Mode(MapMode::Firefight) => ("Firefight", Icon::Skull),
             Aside::Mode(MapMode::Siege) => ("Siege", Icon::Flag),
             Aside::Playtest => ("Playtest", Icon::Bot),
+            Aside::Round => ("Round", Icon::Film),
         }
     }
 
     fn tab(self) -> Option<LevelTab> {
         match self {
-            Aside::Blockout => None,
+            Aside::Blockout | Aside::Round => None,
             Aside::Mode(mode) => Some(mode.tab()),
             Aside::Playtest => Some(LevelTab::Playtest),
         }
     }
 
     fn here(self, app: &App) -> bool {
-        match self.tab() {
-            Some(tab) => app.level_tab() == Some(tab),
-            None => blockout::holds(app),
+        match (self, self.tab()) {
+            (_, Some(tab)) => app.level_tab() == Some(tab),
+            (Aside::Round, _) => app.training_round().is_some(),
+            _ => blockout::holds(app),
         }
     }
 
     pub(super) fn pane(self) -> Pane {
         let (words, icon) = self.face();
-        Pane::new(self.id(), words, icon, Place::Right).size(size::RIGHT.0)
+        // The round goes on under the picture while another pane is worked in.
+        let (place, size) = if self == Aside::Round { (Place::Foot, round::TALL) } else { (Place::Right, size::RIGHT.0) };
+        Pane::new(self.id(), words, icon, place).size(size)
     }
 }
 
@@ -77,12 +84,18 @@ impl Asides {
     /// Draws the pane `id`, when it is one of these.
     pub(super) fn draw(&mut self, id: &str, cx: &mut Cx<'_, '_>) -> bool {
         let Some(aside) = ALL.into_iter().find(|a| a.id() == id) else { return false };
-        // The block-out has its own way out: it is a mode, and its pane is
-        // here for as long as that is on.
-        if aside == Aside::Blockout {
-            self.blockout.draw(cx);
-            return true;
+        // These two have their own way out: a pane is here for as long as
+        // its mode is on, or its round is watched.
+        match aside {
+            Aside::Blockout => self.blockout.draw(cx),
+            Aside::Round => round::draw(cx),
+            _ => return self.framed(aside, cx),
         }
+        true
+    }
+
+    /// One under its level's name, with a way out.
+    fn framed(&mut self, aside: Aside, cx: &mut Cx<'_, '_>) -> bool {
         let ui = cx.ui;
         let room = cx.room;
         let mut leave = false;
@@ -116,7 +129,7 @@ mod tests {
     fn each_has_a_pane_of_its_own() {
         let mut ids: Vec<&str> = ALL.iter().map(|a| a.id()).collect();
         ids.dedup();
-        assert_eq!(ids, ["blockout", "firefight", "siege", "playtest"]);
+        assert_eq!(ids, ["blockout", "firefight", "siege", "playtest", "round"]);
     }
 
     #[test]

@@ -134,6 +134,7 @@ impl App {
             filter: &self.filter,
             playtest: &self.playtest,
             readiness: &self.readiness,
+            round: self.training.round(self.loaded.as_deref()),
             tags: &self.tags,
             map_text: &self.map_text,
             textures: &self.textures,

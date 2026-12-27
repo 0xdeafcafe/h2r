@@ -22,6 +22,7 @@ pub(super) mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
 mod properties;
+mod round;
 mod sky;
 mod squads;
 mod structures;

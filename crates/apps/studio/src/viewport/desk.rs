@@ -18,7 +18,7 @@ use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
     building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
     lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, terrain::TerrainTool, textures::Textures, water::Water,
+    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, terrain::TerrainTool, training::Watching, textures::Textures, water::Water,
 };
 use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
@@ -40,6 +40,9 @@ pub(crate) struct Desk<'a> {
     /// The level check.
     #[cfg(feature = "native")]
     pub(crate) readiness: &'a Readiness,
+    /// The training round that is watched, of the open level.
+    #[cfg(feature = "native")]
+    pub(crate) round: Option<&'a Watching>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -203,6 +206,9 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) playtest: &'a Shown,
     #[cfg(feature = "native")]
     pub(crate) readiness: &'a Readiness,
+    /// The training round that is watched, of the open level.
+    #[cfg(feature = "native")]
+    pub(crate) round: Option<&'a Watching>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -280,6 +286,8 @@ impl DeskMut<'_> {
             playtest: self.playtest,
             #[cfg(feature = "native")]
             readiness: self.readiness,
+            #[cfg(feature = "native")]
+            round: self.round,
             #[cfg(feature = "native")]
             tags: self.tags,
             #[cfg(feature = "native")]
