@@ -13,7 +13,9 @@ use std::sync::Arc;
 use sky_edit::{GameCut, Kind, Layer, Op, Piece, Place, Sky, Worth, angles, day, way};
 
 use super::App;
+use super::map_pack::Picture;
 use super::sky_list::{Item, NO_PICK};
+use super::sky_outside::Outside;
 use super::sky_scene::{NO_DISC, Shown};
 
 /// How far from its level a sky is looked at from outside, in its own radii.
@@ -73,6 +75,35 @@ struct Held {
     ids: Vec<String>,
     /// What is picked while it leaves a copy.
     copies: Vec<String>,
+    /// How many times as far off the wheel took it since.
+    away: f32,
+}
+
+/// A key's hours while they are dragged, all from what there was.
+#[derive(Clone, Debug)]
+struct Rework {
+    number: u64,
+    sky: Box<Sky>,
+}
+
+/// The pictures of the sky Studio draws itself, each with what it is of
+/// ([`super::sky_outside`]).
+#[derive(Clone, Debug, Default)]
+pub(super) struct Outsides {
+    /// The paint of a sky without its pieces at an hour, so many rows of it.
+    pub paint: Option<(Sky, f32, usize, Arc<skybox::Picture>)>,
+    pub last: Option<(Arc<skybox::Picture>, Arc<Shown>, Arc<Outside>)>,
+    pub alone: Option<(Arc<skybox::Picture>, Arc<Shown>, skybox::Camera, Arc<Picture>)>,
+    pub faces: std::collections::HashMap<String, (Layer, Arc<Picture>)>,
+}
+
+/// Whether two layers have one look, wherever either stands.
+pub(super) fn same_face(a: &Layer, b: &Layer) -> bool {
+    let kinds = match (&a.kind, &b.kind) {
+        (Kind::Piece(a), Kind::Piece(b)) => (&a.from, &a.art) == (&b.from, &b.art),
+        (a, b) => a == b,
+    };
+    kinds && a.tint == b.tint
 }
 
 /// The screen's own state, for as long as the window is open.
@@ -89,12 +120,19 @@ pub struct State {
     pub far: f32,
     /// The start or the point of the level it is seen from.
     pub stand: Option<String>,
+    /// The places of a map to stand at, by name, with where each is and which
+    /// way it faces, as they were last read.
+    pub spots: (Option<String>, Vec<(String, [f32; 3], f32)>),
     /// What the pointer is over, in the list or in a picture.
     pub over: Option<Item>,
+    /// The same of a row of the list.
+    row: Option<Item>,
     held: Option<Held>,
     /// The step of Undo the field in hand is.
     run: Option<u64>,
+    rework: Option<Rework>,
     seen: Option<Seen>,
+    pub(super) outsides: Outsides,
 }
 
 impl Default for State {
@@ -107,10 +145,14 @@ impl Default for State {
             orbit: [200.0, 24.0],
             far: 2.6,
             stand: None,
+            spots: (None, Vec::new()),
             over: None,
+            row: None,
             held: None,
             run: None,
+            rework: None,
             seen: None,
+            outsides: Outsides::default(),
         }
     }
 }
@@ -128,6 +170,64 @@ pub fn between(now: &Sky, then: &Sky) -> Vec<Op> {
     let gone = now.layers.iter().filter(|l| then.layer(&l.id).is_none()).map(|l| Op::Remove { id: l.id.clone() });
     let put = then.layers.iter().enumerate().filter(|(_, l)| now.layer(&l.id) != Some(l));
     gone.chain(put.map(|(at, l)| Op::PutLayer { layer: l.clone(), at: now.layer(&l.id).is_none().then_some(at) })).collect()
+}
+
+/// The same of all of the sky that has numbers: its sun, what is behind it,
+/// its light and its air too.
+fn whole_between(now: &Sky, then: &Sky) -> Vec<Op> {
+    let mut ops = between(now, then);
+    if now.sun != then.sun {
+        ops.push(Op::Sun { sun: then.sun.clone() });
+    }
+    if now.backdrop != then.backdrop {
+        ops.push(Op::Backdrop { backdrop: then.backdrop.clone() });
+    }
+    if now.light != then.light {
+        ops.push(Op::Light { light: then.light.clone() });
+    }
+    if now.weather != then.weather {
+        ops.push(Op::Weather { weather: then.weather.clone() });
+    }
+    if now.wind != then.wind {
+        ops.push(Op::Wind { wind: then.wind.clone() });
+    }
+    let fogs = then.fog.iter().filter(|f| now.fog.iter().any(|was| was.id == f.id && was != *f));
+    ops.extend(fogs.map(|f| Op::PutFog { fog: f.clone(), at: None }));
+    ops
+}
+
+/// Whether the dial `name` has a key at `hour`.
+fn has_key(sky: &Sky, name: &str, hour: f32) -> bool {
+    /// A key this near to an hour is the one of that hour.
+    const NEAR: f32 = 0.02;
+    sky.dials(hour).iter().any(|d| d.name == name && d.keys.iter().any(|k| (k - hour).abs() < NEAR))
+}
+
+/// Takes the keys of each of `moves` from one hour to another: all of them
+/// are lifted before any is put down, so two can change places.
+fn keys_moved(sky: &mut Sky, moves: &[(Vec<String>, f32, f32)]) -> Result<(), String> {
+    let mut lifted = Vec::new();
+    for (names, from, to) in moves {
+        for dial in sky.dials(*from).into_iter().filter(|d| names.contains(&d.name)) {
+            if has_key(sky, &dial.name, *from) {
+                lifted.push((dial.name, *from, *to, dial.worth));
+            }
+        }
+    }
+    for (name, from, ..) in &lifted {
+        let op = sky.flip_key(name, *from).map_err(|e| e.to_string())?;
+        sky.apply(&op).map_err(|e| e.to_string())?;
+    }
+    for (name, _, to, worth) in lifted {
+        let to = to.clamp(0.0, 23.99);
+        if !has_key(sky, &name, to) {
+            let op = sky.flip_key(&name, to).map_err(|e| e.to_string())?;
+            sky.apply(&op).map_err(|e| e.to_string())?;
+        }
+        let op = sky.turn_dial(&name, to, worth).map_err(|e| e.to_string())?;
+        sky.apply(&op).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The number `field` of the layer `id` at `hour`, and what it may be.
@@ -264,8 +364,16 @@ impl App {
             return Err(NO_PICK.to_owned());
         }
         let (number, hour) = (self.sky_drag_next(), self.sky_hour());
-        self.sky_screen.held = Some(Held { number, hour, sky: Box::new(sky), ids, copies: Vec::new() });
+        self.sky_screen.held = Some(Held { number, hour, sky: Box::new(sky), ids, copies: Vec::new(), away: 1.0 });
         Ok(())
+    }
+
+    /// The wheel while a drag goes on: what is held is so many times as far
+    /// off, and as large to the eye, from the next [`App::sky_pull`].
+    pub fn sky_hold_away(&mut self, times: f32) {
+        if let Some(held) = &mut self.sky_screen.held {
+            held.away *= times;
+        }
     }
 
     pub fn sky_holds(&self) -> bool {
@@ -287,6 +395,9 @@ impl App {
         }
         for id in &ids {
             pulled(&mut next, id, pull, held.hour)?;
+            if held.away != 1.0 && piece(&next, id).is_some() {
+                pulled(&mut next, id, Pull::Away(held.away), held.hour)?;
+            }
         }
         self.sky_make(&next, held.number)?;
         let copies = if copy { ids.clone() } else { Vec::new() };
@@ -319,6 +430,15 @@ impl App {
         if ops.is_empty() { Ok(()) } else { self.level_sky_drag(&ops, number) }
     }
 
+    /// The same of the whole sky.
+    fn sky_make_all(&mut self, next: &Sky, number: u64) -> Result<(), String> {
+        let ops = match self.level_sky() {
+            Some(now) => whole_between(now, next),
+            None => return Err(super::environment::level_sky::NONE.to_owned()),
+        };
+        if ops.is_empty() { Ok(()) } else { self.level_sky_drag(&ops, number) }
+    }
+
     /// One pull at once, a step of Undo of its own: a key does it.
     pub fn sky_pull_by(&mut self, pull: Pull) -> Result<(), String> {
         self.sky_hold()?;
@@ -346,7 +466,80 @@ impl App {
 
     /// Nothing is in hand: the next change of a field is a step of its own.
     pub fn sky_run_over(&mut self) {
-        self.sky_screen.run = None;
+        (self.sky_screen.run, self.sky_screen.rework) = (None, None);
+    }
+
+    /// The sky as it was before the drag of keys that goes on, or as it is.
+    pub fn sky_before_rework(&self) -> Option<&Sky> {
+        self.sky_screen.rework.as_ref().map(|r| &*r.sky).or_else(|| self.level_sky())
+    }
+
+    /// Changes the sky from what there was when the drag began: each call has
+    /// all of it, until [`App::sky_run_over`].
+    fn sky_rework(&mut self, change: impl FnOnce(&mut Sky) -> Result<(), String>) -> Result<(), String> {
+        if self.sky_screen.rework.is_none() {
+            let sky = self.level_sky().cloned().ok_or(super::environment::level_sky::NONE)?;
+            let number = self.sky_drag_next();
+            self.sky_screen.rework = Some(Rework { number, sky: Box::new(sky) });
+        }
+        let Some(Rework { number, sky }) = self.sky_screen.rework.clone() else { return Ok(()) };
+        let mut next = *sky;
+        change(&mut next)?;
+        self.sky_make_all(&next, number)
+    }
+
+    /// Takes keys to other hours: for each, the dials that have it and the
+    /// hours from and to. All of a drag is one step of Undo.
+    pub fn sky_move_keys(&mut self, moves: &[(Vec<String>, f32, f32)]) -> Result<(), String> {
+        self.sky_rework(|sky| keys_moved(sky, moves))
+    }
+
+    /// Puts a key at `hour` on each of `dials`, or takes the ones there away
+    /// (`off`). One step of Undo.
+    pub fn sky_keys_at(&mut self, dials: &[(String, f32)], off: bool) -> Result<(), String> {
+        let mut next = self.level_sky().cloned().ok_or(super::environment::level_sky::NONE)?;
+        for (name, hour) in dials {
+            if has_key(&next, name, *hour) == off {
+                let op = next.flip_key(name, *hour).map_err(|e| e.to_string())?;
+                next.apply(&op).map_err(|e| e.to_string())?;
+            }
+        }
+        let number = self.sky_drag_next();
+        self.sky_make_all(&next, number)
+    }
+
+    /// What the pointer is over: a row of the list, or a thing in a picture.
+    pub fn sky_over(&self) -> Option<&Item> {
+        self.sky_screen.row.as_ref().or(self.sky_screen.over.as_ref())
+    }
+
+    pub fn sky_over_row(&mut self, row: Option<Item>) {
+        self.sky_screen.row = row;
+    }
+
+    /// What a pointer from `eye` along `to` is over, the nearest first in the
+    /// list: only what has an edge. `far`: where that look meets the paint.
+    pub fn sky_edge_under(&mut self, eye: [f32; 3], to: [f32; 3], far: Option<[f32; 3]>) -> Option<Item> {
+        let hour = self.sky_hour();
+        let shown = self.sky_seen().unwrap_or_default();
+        let hits: Vec<&String> = shown.scene.hits_from(eye, &shown.paints, to).iter().map(|(i, _)| &shown.scene.pieces[*i].id).collect();
+        let sky = self.level_sky()?;
+        let over = |l: &&Layer| match &l.kind {
+            Kind::Piece(_) => hits.contains(&&l.id),
+            Kind::Moon(orb) | Kind::Planet(orb) => {
+                let way = sky.way_to(&l.id, hour).zip(far);
+                way.is_some_and(|(at, far)| sky_edit::apart(at, far) <= day::at(&orb.size, hour) * 0.5)
+            }
+            _ => false,
+        };
+        sky.layers.iter().rev().filter(|l| !l.hidden).find(over).map(|l| Item::Layer(l.id.clone()))
+    }
+
+    /// The hour the pictures are drawn at: while the day runs, one each three
+    /// minutes of it.
+    pub(super) fn sky_hour_drawn(&self) -> f32 {
+        let hour = self.sky_hour();
+        if self.pairing.environment.playing() { (hour * 20.0).round() / 20.0 } else { hour }
     }
 
     /// The wheel over a piece that is held: nearer or further, and as large
@@ -365,7 +558,6 @@ impl App {
     /// is, or takes those keys away when all of it has them. One step of
     /// Undo.
     pub fn sky_key_here(&mut self) -> Result<(), String> {
-        const NEAR: f32 = 0.02;
         let ids = self.sky_picked().layers();
         if ids.is_empty() {
             return Err(NO_PICK.to_owned());
@@ -377,12 +569,9 @@ impl App {
             .filter_map(|id| Some((id, placed(&next.layer(id)?.kind))))
             .flat_map(|(id, fields)| fields.iter().map(move |f| format!("{id}.{f}")))
             .collect();
-        let here = |sky: &Sky, name: &str| {
-            sky.dials(hour).iter().any(|d| d.name == name && d.keys.iter().any(|k| (k - hour).abs() < NEAR))
-        };
-        let all = named.iter().all(|name| here(&next, name));
+        let all = named.iter().all(|name| has_key(&next, name, hour));
         for name in &named {
-            if here(&next, name) == all {
+            if has_key(&next, name, hour) == all {
                 let op = next.flip_key(name, hour).map_err(|e| e.to_string())?;
                 next.apply(&op).map_err(|e| e.to_string())?;
             }
@@ -426,7 +615,7 @@ impl App {
     /// The pieces of the level's own sky at the hour it stands at, cut again
     /// only when either changed.
     pub fn sky_seen(&mut self) -> Result<Arc<Shown>, String> {
-        let hour = self.sky_hour();
+        let hour = self.sky_hour_drawn();
         let sky = self.level_sky().cloned().ok_or(super::environment::level_sky::NONE)?;
         if let Some(seen) = self.sky_screen.seen.as_ref().filter(|s| s.hour == hour && s.sky == sky) {
             return Ok(Arc::clone(&seen.shown));

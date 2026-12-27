@@ -1,6 +1,6 @@
 //! Rows: a tree's and a list's, and a table's head and rows.
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 
 use super::button::Tool;
 use super::field::Change;
@@ -19,6 +19,9 @@ pub(super) fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
         _ => on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS),
     }
 }
+
+/// The picture a row may have.
+const PICTURE: [f32; 2] = [26.0, 16.0];
 
 /// The colours of a row's words and of its note.
 fn inks(lit: bool, dim: bool, change: Change) -> [[f32; 4]; 2] {
@@ -51,6 +54,7 @@ pub(crate) struct Row<'a> {
     id: &'a str,
     words: &'a str,
     icon: Option<Icon>,
+    picture: Option<TextureId>,
     of: &'a str,
     note: &'a str,
     depth: usize,
@@ -74,6 +78,12 @@ impl<'a> Row<'a> {
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A small picture of it in the place of its icon, when there is one.
+    pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
+        self.picture = picture;
         self
     }
 
@@ -179,7 +189,14 @@ impl<'a> Row<'a> {
             }
             at += size::ARROW;
         }
-        if let Some(icon) = self.icon {
+        if let Some(picture) = self.picture {
+            let faint = if self.dim && !lit { 0.4 } else { 1.0 };
+            let a = [at, mid(y, size::ROW, PICTURE[1])];
+            let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
+            ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, faint]));
+            line(&dl, a, b, t::FIELD_LINE);
+            at = b[0] + space::ICON;
+        } else if let Some(icon) = self.icon {
             let faint = if self.dim && !lit { 0.5 } else { 1.0 };
             icon::draw_at(ui, icon, [at, icon_y], size::ICON, faint);
             at += size::ICON + space::ICON;

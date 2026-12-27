@@ -151,6 +151,7 @@ pub mod sky_presets;
 pub mod sky_library;
 pub mod sky_list;
 pub mod sky_scene;
+pub mod sky_outside;
 pub mod sky_screen;
 pub mod sky_shelf;
 pub mod path_tool;

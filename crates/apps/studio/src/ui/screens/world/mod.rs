@@ -53,13 +53,13 @@ mod properties;
 #[cfg(feature = "native")]
 mod round;
 #[cfg(feature = "native")]
-mod sky;
+pub(super) mod sky;
 #[cfg(feature = "native")]
 mod squads;
 #[cfg(feature = "native")]
 mod structures;
 #[cfg(feature = "native")]
-mod swatch;
+pub(super) mod swatch;
 pub(super) mod view;
 #[cfg(feature = "native")]
 mod water;

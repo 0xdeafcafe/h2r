@@ -39,6 +39,8 @@ pub struct Looked {
     /// What of it does not come across, a line each.
     pub notes: Vec<String>,
     pub shown: Arc<Shown>,
+    /// All that is painted of it, once round.
+    pub paint: Arc<skybox::Picture>,
     /// The picture of each piece, by its id.
     pub tiles: Vec<(String, Arc<Picture>)>,
 }
@@ -103,7 +105,7 @@ pub fn sort_name(sort: Sort) -> &'static str {
 }
 
 /// A picture of the one thing in `shown`, before a dark sky.
-fn tile_of(shown: &Shown) -> Option<Picture> {
+pub(super) fn tile_of(shown: &Shown) -> Option<Picture> {
     let (piece, paint) = (shown.scene.pieces.first()?, shown.paints.first()?);
     let camera = Camera::on(&piece.shape, TILE);
     let mut canvas = Canvas::new(TILE[0], TILE[1], [0.13, 0.14, 0.17]);
@@ -188,6 +190,7 @@ fn look(skies: &Skies, map: &str, path: Option<String>) -> Result<Looked, String
     };
     let opened = skies.open(map, &path)?;
     let shown = skies.shown(&opened.sky, &Arc::default(), 12.0);
+    let paint = super::sky_outside::paint_of(&opened.sky, 12.0, sky_edit::Pictures::default(), 256)?;
     let mut notes = opened.notes;
     notes.extend(shown.scene.missing.iter().map(|(id, why)| format!("{id}: {why}")));
     let each = shown.scene.pieces.iter().zip(&shown.paints).filter_map(|(piece, paint)| {
@@ -195,7 +198,7 @@ fn look(skies: &Skies, map: &str, path: Option<String>) -> Result<Looked, String
         Some((piece.id.clone(), Arc::new(tile_of(&one)?)))
     });
     let tiles = each.collect();
-    Ok(Looked { map: map.to_owned(), path, sky: opened.sky, notes, shown: Arc::new(shown), tiles })
+    Ok(Looked { map: map.to_owned(), path, sky: opened.sky, notes, shown: Arc::new(shown), paint: Arc::new(paint), tiles })
 }
 
 /// Where a sky that is opened goes.

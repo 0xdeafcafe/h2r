@@ -904,7 +904,7 @@ impl Studio {
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
         // The picture and the Sky pane alike.
-        if matches!(context, Context::Scene | Context::Viewport)
+        if matches!(context, Context::Scene | Context::Viewport | Context::Skybox)
             && let Some(sky) = app.sky_key(command, || interact::system_text(ui))
         {
             return Some(Action::Sky(sky));

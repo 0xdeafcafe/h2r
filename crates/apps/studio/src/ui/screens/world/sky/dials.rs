@@ -118,7 +118,7 @@ fn unit(unit: &'static str) -> (&'static str, f32, usize) {
 }
 
 /// Every dial of a sky as it is at an hour.
-pub(super) struct Dials<'a> {
+pub(in crate::ui::screens) struct Dials<'a> {
     pub sky: &'a Sky,
     pub hour: f32,
     /// The hour is on its way: a key would be put at another each frame.
@@ -127,12 +127,12 @@ pub(super) struct Dials<'a> {
 }
 
 impl<'a> Dials<'a> {
-    pub(super) fn new(sky: &'a Sky, hour: f32, runs: bool) -> Self {
+    pub(in crate::ui::screens) fn new(sky: &'a Sky, hour: f32, runs: bool) -> Self {
         Self { sky, hour, runs, all: sky.dials(hour) }
     }
 
     /// The hours anything has a key at.
-    pub(super) fn keys(&self) -> Vec<f32> {
+    pub(in crate::ui::screens) fn keys(&self) -> Vec<f32> {
         let mut keys: Vec<f32> = self.all.iter().flat_map(|d| d.keys.iter().copied()).collect();
         keys.sort_by(f32::total_cmp);
         keys.dedup();
@@ -141,7 +141,7 @@ impl<'a> Dials<'a> {
 
     /// The rows of `part`, all of them or those named in `only`. What a press
     /// or a drag asked for.
-    pub(super) fn show(&self, cx: &Cx<'_, '_>, part: &str, only: &[&str]) -> Option<Op> {
+    pub(in crate::ui::screens) fn show(&self, cx: &Cx<'_, '_>, part: &str, only: &[&str]) -> Option<Op> {
         let mut asked = None;
         for dial in &self.all {
             let Some((of, field)) = dial.name.rsplit_once('.') else { continue };

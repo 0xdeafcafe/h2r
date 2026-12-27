@@ -401,7 +401,7 @@ impl App {
     /// What the key for `command` does to the sky, while the Sky tool is in
     /// hand and there is something for it. `system` is the clipboard's text.
     pub fn sky_key(&self, command: Command, system: impl FnOnce() -> Option<String>) -> Option<SkyAction> {
-        if self.world_tool() != WorldTool::Sky {
+        if self.world_tool() != WorldTool::Sky && self.level_tab() != Some(LevelTab::Sky) {
             return None;
         }
         if command == Command::Paste {

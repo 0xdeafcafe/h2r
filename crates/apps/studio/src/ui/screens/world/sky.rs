@@ -4,10 +4,10 @@
 //! place. The air, the night and the eye are the renderer's, over either.
 
 mod air;
-mod dials;
+pub(in crate::ui::screens) mod dials;
 mod game;
-mod layers;
-mod own;
+pub(in crate::ui::screens) mod layers;
+pub(in crate::ui::screens) mod own;
 mod skies;
 
 use dear_imgui_rs::Ui;
@@ -42,18 +42,18 @@ const TURNS_W: f32 = 112.0;
 /// How many places of the day its line has.
 const PLACES: usize = 96;
 
-pub(super) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, ends: [f32; 2], step: f32, unit: &'static str) -> bool {
+pub(in crate::ui::screens) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, ends: [f32; 2], step: f32, unit: &'static str) -> bool {
     let decimals = if step < 0.1 { 2 } else { usize::from(step < 1.0) };
     land::number(ui, id, tip, usual, value, |n| n.ends(ends).step(step, decimals).unit(unit))
 }
 
 /// The hour the sky stands at now.
-fn hour(app: &App) -> f32 {
+pub(in crate::ui::screens) fn hour(app: &App) -> f32 {
     app.pairing.environment.hour_now(Instant::now()).rem_euclid(24.0)
 }
 
 /// Why the day cannot be changed here.
-fn held(app: &App) -> Option<&'static str> {
+pub(in crate::ui::screens) fn held(app: &App) -> Option<&'static str> {
     (app.level_sky().is_none() && app.pairing.environment.draft.kind == CycleKind::Scripted).then_some(SCRIPTED)
 }
 
@@ -90,6 +90,8 @@ impl Part {
             ("sun", _) => Part::Sun,
             ("clouds", true) => Part::Layers,
             ("clouds", false) => Part::Clouds,
+            ("fog", true) => Part::Fog,
+            ("fog", false) => Part::Air,
             ("world", true) => Part::Day,
             ("world", false) => Part::World,
             _ => Part::Skies,
@@ -97,7 +99,10 @@ impl Part {
     }
 }
 
-pub(super) struct Sky {
+pub(in crate::ui::screens) struct Sky {
+    /// It is a tab of the Skybox screen, which has the list, the day and the
+    /// ways to the fog and the clouds elsewhere.
+    beside: bool,
     open: [bool; PARTS],
     skies: skies::Skies,
     list: layers::List,
@@ -120,11 +125,17 @@ impl Default for Sky {
         for part in [Part::Sun, Part::Behind, Part::Weather, Part::Wind, Part::Light, Part::Bodies, Part::Clouds, Part::World, Part::Air, Part::Night, Part::Eye] {
             open[part as usize] = false;
         }
-        Self { open, skies: Default::default(), list: Default::default(), on_sun: false, fog: None, refused: None, want: None, held: false, own: Default::default(), air: Default::default() }
+        Self { beside: false, open, skies: Default::default(), list: Default::default(), on_sun: false, fog: None, refused: None, want: None, held: false, own: Default::default(), air: Default::default() }
     }
 }
 
 impl Sky {
+    /// The same for the Skybox screen: what that has places of its own for is
+    /// left out.
+    pub(in crate::ui::screens) fn beside_the_list() -> Self {
+        Self { beside: true, ..Self::default() }
+    }
+
     fn band(&mut self, ui: &Ui, part: Part, id: &str, words: &str, note: &str) -> bool {
         let open = &mut self.open[part as usize];
         if self.want.take_if(|want| *want == part).is_some() {
@@ -154,7 +165,7 @@ impl Sky {
         }
     }
 
-    fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         // What is set over the level is read from its file the first time.
         let _ = env::ensure(cx.app);
@@ -195,7 +206,7 @@ impl Sky {
         let runs = cx.app.pairing.environment.playing();
         // What was started or taken away a moment ago is there next frame.
         let dials = sky.as_ref().map(|sky| Dials::new(sky, now, runs));
-        if self.band(ui, Part::Day, "sky-day", "The day", &env::clock(now)) {
+        if !self.beside && self.band(ui, Part::Day, "sky-day", "The day", &env::clock(now)) {
             let keys = dials.as_ref().map_or_else(Vec::new, Dials::keys);
             self.day(cx, sky.as_ref().map(|sky| sky.day), now, runs, &keys);
         }
@@ -395,13 +406,13 @@ impl Sky {
             self.behind(cx, dials);
         }
         let count = cx.app.sky_items().len().to_string();
-        if self.band(ui, Part::Layers, "sky-layers", "In the sky", &count) {
+        if !self.beside && self.band(ui, Part::Layers, "sky-layers", "In the sky", &count) {
             let (asked, done) = self.list.draw(cx, dials, &mut self.own);
             self.edit(cx, &asked);
             self.heard(done);
         }
         let count = if sky.fog.is_empty() { "none".to_owned() } else { sky.fog.len().to_string() };
-        if self.band(ui, Part::Fog, "sky-fog", "Fog", &count) {
+        if !self.beside && self.band(ui, Part::Fog, "sky-fog", "Fog", &count) {
             let mut fog = self.fog.take();
             let asked = air::fogs(cx, dials, &mut fog);
             self.fog = fog;
@@ -515,13 +526,13 @@ impl Sky {
 
 /// A picture the author picks from their disk, put in the package. None when
 /// they picked none.
-fn picked_picture(cx: &mut Cx<'_, '_>) -> Option<Result<String, String>> {
+pub(in crate::ui::screens) fn picked_picture(cx: &mut Cx<'_, '_>) -> Option<Result<String, String>> {
     let file = FileDialog::new().set_title("A picture for the sky").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file()?;
     Some(cx.app.level_sky_add_picture(&file))
 }
 
 /// The picture a moon, a planet or the ring wears, if it has one.
-fn art(cx: &mut Cx<'_, '_>, id: &str, tip: Tip<'_>, name: &mut Option<String>) -> bool {
+pub(in crate::ui::screens) fn art(cx: &mut Cx<'_, '_>, id: &str, tip: Tip<'_>, name: &mut Option<String>) -> bool {
     let ui = cx.ui;
     let was = name.is_some().then_some("Plain");
     let mut press = false;
