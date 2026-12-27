@@ -36,7 +36,7 @@ The flags that set the scene up:
 | `--hud-map <map>`, `--hud-package <key>` | open a map of the source (or a package) in the HUD tool |
 | `--hud <nhdt>` | show that HUD (its full name, or its last part: `masterchief`) |
 | `--hud-widget <name>` | select that widget |
-| `--ui-screen <screen>/<state>` | show a screen of ours in the UI Screens tool |
+| `--ui-screen <screen>/<state>` | pick a screen of ours on the UI screens page |
 | `--ui-press <inputs>` | then press these on it (`up,right,a`) |
 | `--hopper <file>\|default --playlist <1..16>` | open a playlist file (or the default lineup) at a playlist |
 | `--preset <n>` | pick historical preset `n` for that playlist |

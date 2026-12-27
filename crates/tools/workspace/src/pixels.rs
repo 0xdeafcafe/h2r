@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use bitmap_edit::{
     BlendMode, Bucket, Build, Canvas, Change, Document, Falloff, Ink, Mask, Node, NodeId, Paint,
-    PaintBrush, Place, Sample, StepKind, Target, Text,
+    PaintBrush, Place, Sample, StepKind, Stripe, Target, Text,
 };
 use serde::{Deserialize, Serialize};
 
@@ -413,6 +413,7 @@ impl Doc {
                 fourth: l.fourth,
                 mask,
                 text: l.text.clone(),
+                stripe: l.stripe.clone(),
             });
         }
         let side = Sidecar {
@@ -473,6 +474,9 @@ impl Doc {
             }
             if let Some(words) = &row.text {
                 d.doc.say(id, words.clone()).map_err(text)?;
+            }
+            if let Some(stripe) = &row.stripe {
+                d.doc.say_stripe(id, stripe.clone()).map_err(text)?;
             }
             doc = Some(d);
         }
@@ -541,6 +545,9 @@ struct SidecarLayer {
     /// What a layer of text says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<Text>,
+    /// What a stripe laid on a model is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stripe: Option<Stripe>,
 }
 
 #[derive(Serialize, Deserialize)]

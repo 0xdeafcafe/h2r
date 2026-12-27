@@ -7,8 +7,9 @@ use dear_imgui_rs::Ui;
 use super::{LINE, Over, off_line};
 use crate::theme;
 use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::hair;
 
-const DOT: f32 = 2.0;
+const DOT: f32 = 1.5;
 const PICKED_DOT: f32 = 3.5;
 /// The head of an arrow: how long, and how wide to a side. The square end of
 /// an arm that sizes is as wide.
@@ -20,6 +21,9 @@ const HUB: f32 = 4.0;
 
 /// A line of a mesh in the picture.
 pub(crate) type Edge = [[f32; 2]; 2];
+
+/// A face of a mesh in the picture.
+pub(crate) type Corners = [[f32; 2]; 3];
 
 /// The mesh that is worked on.
 #[derive(Clone, Copy, Debug, Default)]
@@ -61,11 +65,11 @@ fn axis_ink(k: usize, hot: Option<usize>) -> [f32; 4] {
 
 impl Over {
     /// A mesh's edges, faint, and what is picked of it.
-    pub(crate) fn mesh(&self, mesh: &Mesh<'_>) {
+    pub(crate) fn mesh(&self, ui: &Ui, mesh: &Mesh<'_>) {
         let dl = theme::paint();
         let _clip = dl.clip(self.min, self.max);
         for [a, b] in mesh.edges {
-            dl.add_line(self.at(*a), self.at(*b), theme::ink(t::MESH_EDGE)).build();
+            dl.add_line(self.at(*a), self.at(*b), theme::ink(t::MESH_EDGE)).thickness(hair(ui)).build();
         }
         for face in mesh.picked_faces.iter().filter(|f| f.len() > 2) {
             let points: Vec<_> = face.iter().map(|p| self.at(*p)).collect();
@@ -88,6 +92,15 @@ impl Over {
         }
     }
 
+    /// Faces filled so that the picture shows through.
+    pub(crate) fn wash(&self, faces: &[Corners], ink: [f32; 4]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for face in faces {
+            dl.add_poly(&face.map(|p| self.at(p)), theme::ink(ink));
+        }
+    }
+
     /// Lines in one colour: the shapes something bumps into.
     pub(crate) fn lines(&self, lines: &[Edge], ink: [f32; 4], picked: bool) {
         let dl = theme::paint();
@@ -95,6 +108,12 @@ impl Over {
         for [a, b] in lines {
             dl.add_line(self.at(*a), self.at(*b), theme::ink(ink)).thickness(if picked { LINE } else { 1.0 }).build();
         }
+    }
+
+    /// How many points the nearest of `lines` is from `p`, where that is on
+    /// the screen. Something far away for none.
+    pub(crate) fn off_lines(&self, lines: &[Edge], p: [f32; 2]) -> f32 {
+        lines.iter().map(|[a, b]| off_line(p, self.at(*a), self.at(*b))).fold(f32::INFINITY, f32::min)
     }
 
     /// The box a drag goes round, by two of its corners.
@@ -192,6 +211,14 @@ mod tests {
         assert_eq!(over().arm_at(&arms, [22.0, 20.0]), Some(1));
         assert_eq!(over().arm_at(&arms, [21.0, 50.0]), None, "on the middle");
         assert_eq!(over().arm_at(&arms, [60.0, 70.0]), None, "beside them");
+    }
+
+    #[test]
+    fn lines_say_how_near_they_are() {
+        let lines = [[[0.0, 0.5], [1.0, 0.5]], [[0.2, 0.0], [0.2, 0.2]]];
+        let off = |p, far: f32| (over().off_lines(&lines, p) - far).abs() < 0.001;
+        assert!(off([50.0, 44.0], 6.0) && off([22.0, 10.0], 2.0));
+        assert_eq!(over().off_lines(&[], [22.0, 10.0]), f32::INFINITY);
     }
 
     #[test]

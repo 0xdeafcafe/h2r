@@ -280,6 +280,11 @@ pub(crate) fn strip_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -
     hit
 }
 
+/// How wide [`strip_tabs`] is.
+pub(crate) fn strip_width(ui: &Ui, words: &[(&str, &str)]) -> f32 {
+    words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * 8.0).ceil()).sum()
+}
+
 /// What a list is narrowed to, in equal parts across `width`: All tags,
 /// the open level's own (`gold`), Changed. Each has its words and why it
 /// cannot be shown.

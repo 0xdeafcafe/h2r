@@ -2485,6 +2485,7 @@ dependencies = [
  "content-hash",
  "host-dirs",
  "hostfs",
+ "key-curves",
  "map",
  "png 0.18.1",
  "serde",
@@ -6903,6 +6904,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "assets",
+ "canvas-fit",
  "font",
  "frame-scene",
  "hostfs",
@@ -7795,12 +7797,14 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "key-curves",
  "level-frame",
  "native-render",
  "scenario-edit",
  "serde",
  "serde_json",
  "sky-clouds",
+ "sky-edit",
  "wgpu 30.0.2",
 ]
 
@@ -7872,6 +7876,7 @@ dependencies = [
  "scene-extract",
  "serde",
  "serde_json",
+ "sky-edit",
  "tags",
  "wgpu 30.0.2",
  "xbe",
@@ -13042,6 +13047,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "timeline",
+ "workspace",
  "xiso",
 ]
 
@@ -13326,6 +13332,7 @@ dependencies = [
  "key-curves",
  "level-frame",
  "level-light",
+ "level-objects",
  "level-packs",
  "level-palettes",
  "level-picture",

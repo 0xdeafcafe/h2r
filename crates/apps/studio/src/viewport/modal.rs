@@ -5,6 +5,10 @@
 //! give an exact amount, Enter or a left click keeps it, Esc or a right
 //! click puts it back.
 //!
+//! **Steer in 3D** (a placement's Properties) is one more: the keys or a
+//! controller fly the selection through the level the way it is looked at,
+//! and the camera goes along ([`steer_to`]).
+//!
 //! It adds no edit path of its own: every frame it pushes the gizmo's
 //! [`StageAction::GestureSet`] and [`StageAction::GestureScale`], so the whole run
 //! is one undo step ([`StageAction::EndGesture`]) and the paired game's sync
@@ -14,8 +18,11 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::geometry::{self, Ray, Vec3};
 
 use super::tools::Pointer;
-use super::{StageAction, ViewportView};
+use super::{StageAction, ViewportView, camera};
 use super::stage::Stage;
+use crate::theme;
+use crate::ui::kit::pad::{Has, want};
+use crate::ui::kit::steer::{self, Pad};
 
 /// What the modal does to the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +30,8 @@ pub enum Kind {
     Grab,
     Rotate,
     Scale,
+    /// Flown through the level by the keys or a controller.
+    Steer,
 }
 
 impl Kind {
@@ -31,6 +40,7 @@ impl Kind {
             Kind::Grab => "Grab",
             Kind::Rotate => "Rotate",
             Kind::Scale => "Scale",
+            Kind::Steer => "Steer",
         }
     }
 }
@@ -97,6 +107,50 @@ pub struct Modal {
     /// The ray under the pointer at the first frame of the run.
     start_ray: Option<Ray>,
     pub start: Start,
+    /// Where it is steered to by now, before a snap.
+    now: (Vec3, Vec3),
+    /// Whose the controller is, for the hint.
+    has: Has,
+}
+
+/// The keys that steer: ahead, back, left, right, up and down, then turned
+/// left and right, tilted up and down.
+const STEERS: [Key; 10] = [
+    Key::W, Key::S, Key::A, Key::D, Key::E, Key::Q,
+    Key::LeftArrow, Key::RightArrow, Key::UpArrow, Key::DownArrow,
+];
+/// How much of the way from the eye to it a second of steering goes, and
+/// the shortest and the longest way that counts.
+const PACE: f32 = 0.6;
+const WAYS: [f32; 2] = [1.5, 60.0];
+/// Radians a second an arrow turns it.
+const TURN: f32 = 1.2;
+/// What Shift makes of both.
+const FINER: f32 = 0.1;
+
+/// Where a run that steers takes what stands at `at`, turned by `ypr`, in a
+/// view with its right at `across`: `go` ahead, left and up, `turn` turned
+/// left, tilted down and leaned right.
+pub fn steer_to((at, ypr): (Vec3, Vec3), across: Vec3, go: Vec3, turn: Vec3) -> (Vec3, Vec3) {
+    use std::f32::consts::FRAC_PI_2;
+    let right = geometry::normalize([across[0], across[1], 0.0]);
+    let ahead = [-right[1], right[0], 0.0];
+    let by = geometry::sub(geometry::scale(ahead, go[0]), geometry::scale(right, go[1]));
+    let at = geometry::add(at, [by[0], by[1], go[2]]);
+    (at, [ypr[0] + turn[0], (ypr[1] - turn[1]).clamp(-FRAC_PI_2, FRAC_PI_2), ypr[2] + turn[2]])
+}
+
+/// What the keys held ask for in `dt` seconds at `pace` world units a
+/// second.
+fn keyed(ui: &Ui, pace: f32, dt: f32) -> Pad {
+    let k = |key| f32::from(u8::from(ui.is_key_down(key)));
+    let fine = if ui.io().key_shift() { FINER } else { 1.0 };
+    let [w, s, a, d, e, q, left, right, up, down] = STEERS.map(k);
+    Pad {
+        go: [w - s, a - d, e - q].map(|v| v * pace * dt * fine),
+        turn: [left - right, down - up, 0.0].map(|v| v * TURN * dt * fine),
+        ..Pad::default()
+    }
 }
 
 /// Pixels of mouse travel across one turn of a rotate: a full width of
@@ -182,6 +236,13 @@ pub fn scale_to(start: f32, typed: &str, dx: f32) -> f32 {
 impl Modal {
     /// What the run is doing, as the status hint says it.
     pub fn hint(&self) -> String {
+        if self.kind == Kind::Steer {
+            let how = match self.has {
+                Has::Studio => "Sticks move and turn it, triggers lower and lift it · A keeps · B puts it back",
+                Has::Nobody | Has::Game => "W A S D move it, Q and E down and up · arrows turn it · Shift is finer · Enter or click keeps · Esc or right click puts it back",
+            };
+            return format!("{} · {how}", self.kind.word());
+        }
         let axis = self.axis.map_or(String::new(), |a| format!(" {}", a.name()));
         let typed = if self.typed.is_empty() { String::new() } else { format!(" {}", self.typed) };
         format!("{}{axis}{typed} · X Y Z lock an axis · type a number · Enter or click keeps · Esc or right click cancels", self.kind.word())
@@ -213,6 +274,10 @@ impl ViewportView {
             return stage.desk_mut().info("this placement has no scale");
         }
         self.disarm();
+        if kind == Kind::Steer {
+            // The pane it was asked from lets go of the arrows and Enter.
+            theme::leave_panel();
+        }
         self.modal = Some(Modal {
             kind,
             axis,
@@ -222,7 +287,41 @@ impl ViewportView {
             start_mouse: ui.io().mouse_pos(),
             start_ray: None,
             start: Start { position: transform.position, ypr: transform.ypr(), scale },
+            now: (transform.position, transform.ypr()),
+            has: Has::Nobody,
         });
+    }
+
+    /// One frame of a run that steers: what the keys and a controller ask
+    /// goes to the selection, and a free camera goes along. Whether the
+    /// controller keeps it, and whether it puts it back.
+    fn steer_input(&mut self, ui: &Ui, stage: &mut dyn Stage, run: &mut Modal, actions: &mut Vec<StageAction>) -> (bool, bool) {
+        steer::claim(&STEERS);
+        let camera = *stage.desk().session.camera();
+        let way = geometry::sub(run.now.0, camera.eye());
+        let pace = geometry::dot(way, way).sqrt().clamp(WAYS[0], WAYS[1]) * PACE;
+        // A long frame is no leap.
+        let keys = keyed(ui, pace, ui.io().delta_time().clamp(0.0, 0.1));
+        run.has = want();
+        let pad = if run.has == Has::Studio { steer::pad(ui, pace) } else { Pad::default() };
+        let (go, turn) = (geometry::add(keys.go, pad.go), geometry::add(keys.turn, pad.turn));
+        if go != [0.0; 3] || turn != [0.0; 3] {
+            crate::perf::keep_drawing("steer");
+            let was = run.now.0;
+            run.now = steer_to(run.now, camera.basis()[1], go, turn);
+            self.take_along(stage, geometry::sub(run.now.0, was));
+            let position = grab_position(run.now.0, None, "", None, None, self.snap.grid.then_some(self.snap.grid_step));
+            actions.push(StageAction::GestureSet { position, ypr: run.now.1 });
+        }
+        (pad.keep, pad.leave)
+    }
+
+    /// A free camera goes `by` as far as what is steered did.
+    fn take_along(&mut self, stage: &mut dyn Stage, by: Vec3) {
+        let mode = stage.live().map_or_else(Default::default, |live| live.camera_mode());
+        if mode == camera::CameraMode::Free && !stage.desk().in_shot() {
+            self.camera.carry(stage.desk_mut().session.camera_mut(), by);
+        }
     }
 
     /// One frame of a run, over the picture `pointer` reads: keys, then
@@ -241,10 +340,16 @@ impl ViewportView {
         let start_ray = *run.start_ray.get_or_insert(pointer.ray);
         let pressed = |key| ui.is_key_pressed_with_repeat(key, false);
         let fresh = std::mem::take(&mut run.fresh);
-        let keep = !fresh && (pressed(Key::Enter) || pressed(Key::KeypadEnter) || ui.is_mouse_clicked(MouseButton::Left));
-        let cancel = !fresh && (pressed(Key::Escape) || ui.is_mouse_clicked(MouseButton::Right));
+        let steers = run.kind == Kind::Steer;
+        // Alt and the left button orbit what is steered.
+        let click = ui.is_mouse_clicked(MouseButton::Left) && !(steers && io.key_alt());
+        let mut keep = !fresh && (pressed(Key::Enter) || pressed(Key::KeypadEnter) || click);
+        let mut cancel = !fresh && (pressed(Key::Escape) || ui.is_mouse_clicked(MouseButton::Right));
+        if steers && !keep && !cancel {
+            (keep, cancel) = self.steer_input(ui, stage, &mut run, actions);
+        }
         for (key, axis) in [(Key::X, Axis::X), (Key::Y, Axis::Y), (Key::Z, Axis::Z)] {
-            if !fresh && pressed(key) {
+            if !fresh && !steers && pressed(key) {
                 run.axis = if run.axis == Some(axis) { None } else { Some(axis) };
             }
         }
@@ -271,6 +376,9 @@ impl ViewportView {
         }
         let start = run.start;
         if cancel {
+            if steers {
+                self.take_along(stage, geometry::sub(start.position, run.now.0));
+            }
             let session = stage.desk().session;
             let moved = session.selected_transform().is_some_and(|t| t.position != start.position || t.ypr() != start.ypr)
                 || session.selected_scale() != start.scale;
@@ -304,6 +412,8 @@ impl ViewportView {
                     actions.push(StageAction::GestureScale(scale_to(from, &run.typed, dx)));
                 }
             }
+            // Its own step has asked already.
+            Kind::Steer => {}
         }
         if keep {
             actions.push(StageAction::EndGesture);
@@ -378,6 +488,21 @@ mod tests {
         assert_eq!(parse_typed("-0.5"), Some(-0.5));
         assert_eq!(parse_typed("-"), None);
         assert_eq!(parse_typed(""), None);
+    }
+
+    #[test]
+    fn what_is_steered_goes_the_way_it_is_looked_at() {
+        use std::f32::consts::FRAC_PI_2;
+        let close = |a: Vec3, b: Vec3| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+        // Looking along Y and down: ahead stays level.
+        let start = ([1.0, 2.0, 3.0], [0.0; 3]);
+        let (at, ypr) = steer_to(start, [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0; 3]);
+        assert!(close(at, [1.0, 4.0, 3.0]) && ypr == [0.0; 3], "{at:?}");
+        let (at, _) = steer_to(start, [1.0, 0.0, 0.0], [0.0, 1.0, 0.5], [0.0; 3]);
+        assert!(close(at, [0.0, 2.0, 3.5]), "left and up: {at:?}");
+        let (at, ypr) = steer_to(start, [1.0, 0.0, 0.0], [0.0; 3], [0.5, 0.25, 0.1]);
+        assert!(at == start.0 && close(ypr, [0.5, -0.25, 0.1]), "turned left, nose down, leaned right: {ypr:?}");
+        assert_eq!(steer_to(start, [1.0, 0.0, 0.0], [0.0; 3], [0.0, -9.0, 0.0]).1[1], FRAC_PI_2, "no further than straight up");
     }
 
     #[test]

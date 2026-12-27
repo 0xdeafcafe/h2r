@@ -17,6 +17,8 @@
 //!   (docs/tools/scenario-edit/level-document.md).
 //! - [`plants_doc`]: the plants laid in a level, what a `plants` item holds
 //!   (docs/tools/scenario-edit/plants-document.md).
+//! - [`fog_doc`]: a level's own air and mist, what a `fog` item holds
+//!   (docs/tools/scenario-edit/fog-document.md).
 //! - [`creatures_doc`]: a level's flocks, what a `creatures` item holds
 //!   (docs/tools/scenario-edit/creatures-document.md).
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
@@ -41,6 +43,7 @@ pub mod manifest;
 pub mod map_list;
 pub mod map_pack;
 pub mod map_recipe;
+pub mod fog_doc;
 /// The names a new map's package and a campaign's folder use on disk,
 /// shared by the game and the commands that write them.
 pub mod names;

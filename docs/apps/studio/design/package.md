@@ -60,7 +60,7 @@ What stops it from building stands above the cards, each with its reason.
 | Marks | Built from your disc, comes with the game, what you save goes in it, off and why |
 | Words | Name, description, and the ID that never changes |
 | Who made it | Makers, release, day, page, notes |
-| Changes | How many, how many are not saved, and the way to its [Changes page](../changes-page.md) |
+| Changes | How many, how many are not saved, and the way to its [Changes page](changes.md) |
 
 A field is written when it is left or on Return. Escape leaves it as it was.
 

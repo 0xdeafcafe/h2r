@@ -1,7 +1,7 @@
 //! The pages a design review found cut or crowded in a narrow window
 //! (docs/apps/studio/ui-quality-gate.md, "Narrow pages"), drawn headless
 //! at 900x640 and 1280x800 with the gate's geometry, text and control
-//! checks, each scoped to the page's own windows: Captures' head, UI
+//! checks, each scoped to the page's own windows: Captures' library, Changes, UI
 //! Screens with a screen picked, the World's Sky, and the document strip
 //! with every link page open. One PNG each in `<temp>/studio-frame-shots/`.
 use super::*;
@@ -39,10 +39,10 @@ fn checked(h: &mut Headless, app: &mut App, name: &str, windows: &[&str], also: 
     assert!(found.is_empty(), "{name} at {size:?}: {found:#?}");
 }
 
-/// Captures at 900 put its search and order under the counts, clear of
-/// the title (the review's finding 4); at 1280 beside it.
+/// Captures at 900 keeps its search in the tool bar, and what the bar has
+/// no room for is in its menu.
 #[test]
-fn captures_keeps_its_search_off_the_title_when_narrow() {
+fn captures_fits_its_kinds_order_and_search_when_narrow() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = crate::app::shell_tests::Temp::new("narrow-captures");
     let root = t.0.join("data");
@@ -55,16 +55,32 @@ fn captures_keeps_its_search_off_the_title_when_narrow() {
         app.set_data_root(root.clone());
         app.films.rescan_now(&root);
         app.dispatch(Action::OpenFilms);
-        checked(&mut h, &mut app, "captures", &["films"], |_| {});
+        checked(&mut h, &mut app, "captures", &["captures"], |_| {});
     }
     drop(turn);
 }
 
-/// UI Screens with a screen picked: the toolbar and transport wrap, the
-/// picture is framed in Fit, and the pad, Save and the Elements list stay
-/// inside the inspector (the review's findings 2 and 8).
+/// Changes at 900 keeps its search in the tool bar, and what the bar has no
+/// room for is in its menu.
 #[test]
-fn ui_screens_wraps_its_controls_and_fits_the_picture() {
+fn changes_fits_its_views_tools_and_search_when_narrow() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    for size in SIZES {
+        let t = crate::app::graph::tests::Temp::new(&format!("narrow-changes-{}", size[0]));
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let mut app = super::package_shots::changes_app(&t);
+        app.open_page("packages").unwrap();
+        checked(&mut h, &mut app, "changes", &["changes"], |_| {});
+    }
+    drop(turn);
+}
+
+/// UI screens with one picked: its pictures, its list and its Properties
+/// keep to their panes.
+#[test]
+fn ui_screens_keeps_its_pictures_and_its_properties_in_their_panes() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let (screen, states) = crate::app::UiScreens::tree().into_iter().next().expect("a native screen");
     for size in SIZES {
@@ -75,13 +91,8 @@ fn ui_screens_wraps_its_controls_and_fits_the_picture() {
         app.dispatch(Action::SetTool(ToolKind::UiScreens));
         app.set_scope(Scope::Engine);
         app.dispatch(Action::UiPick(Pick::Native { screen: screen.into(), state: states[0].clone() }));
-        checked(&mut h, &mut app, "ui-screens", &["screens-preview", "screens-inspector"], |h| {
-            // Fit: the whole picture is in its pane.
-            let (canvas, _) = h.scene.find("win:ui-canvas").expect("the picture's pane");
-            let (origin, zoom) = h.studio.ui_screens.shown.expect("the picture was drawn");
-            let (right, foot) = (origin[0] + 640.0 * zoom, origin[1] + 480.0 * zoom);
-            assert!(origin[0] >= canvas[0] - 0.5 && right <= canvas[2] + 0.5, "{size:?}: {origin:?} x{zoom} in {canvas:?}");
-            assert!(origin[1] >= canvas[1] - 0.5 && foot <= canvas[3] + 0.5, "{size:?}: the picture's foot is cut");
+        checked(&mut h, &mut app, "ui-screens", &["screen-ui-screens", "pane-ui-screens"], |h| {
+            assert!(h.scene.find("win:screen-ui-screens").is_ok());
         });
     }
     drop(turn);

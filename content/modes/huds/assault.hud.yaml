@@ -8,7 +8,7 @@ elements:
     font: hud
     justify: start
     longest: "Bomb: Armed 99:59"
-    at: {anchor: bottom-left, full: [101, -26]}
+    at: {anchor: bottom-left, full: [101, -68]}
   - id: asl.mark
     kind: navpoint
     longest: "999"

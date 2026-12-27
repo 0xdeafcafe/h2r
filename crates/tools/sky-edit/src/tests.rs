@@ -5,6 +5,7 @@ use key_curves::{Curve, Key};
 
 mod airs;
 mod documents;
+mod fogs;
 mod games;
 mod gradients;
 mod hands;

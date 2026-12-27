@@ -618,7 +618,9 @@ impl Sky {
         if self.fog.len() > MAX_FOGS {
             return Err(bad("fog", format!("{} areas; a map holds {MAX_FOGS}", self.fog.len())));
         }
-        let ids: Vec<&str> = self.layers.iter().map(|l| &*l.id).chain(self.fog.iter().map(|f| &*f.id)).collect();
+        let layers = self.layers.iter().map(|l| &*l.id);
+        let airs = self.fog.iter().map(|f| &*f.id);
+        let ids: Vec<&str> = layers.chain(airs).collect();
         for (i, id) in ids.iter().enumerate() {
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
             if id.is_empty() || id.len() > 64 || !id.chars().all(plain) || PARTS.contains(id) {

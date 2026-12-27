@@ -1,6 +1,7 @@
 //! What of the picture is shown, and the picture of it on the GPU.
 
-use bitmap_edit::{Canvas, LayerId, Rect, mip, mip_levels};
+use ::workspace::picture_output::smaller;
+use bitmap_edit::{Canvas, LayerId, Rect, mip_levels};
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
 
@@ -109,10 +110,11 @@ pub(super) struct Shown {
 }
 
 impl Shown {
-    /// The picture in front as `see` has it, and its size in pixels.
+    /// The picture in front as `see` has it, or copy `copy` as it is made
+    /// from that, and its size in pixels.
     pub(super) fn picture(&mut self, gpu: &mut Gpu<'_>, app: &App, see: See, copy: u32) -> Option<(TextureId, [u32; 2])> {
         let canvas = app.pixels.canvas()?;
-        let key = Key { tag: app.pixels.tag.clone()?, at: app.pixels.at, see, copy };
+        let key = Key { tag: app.pixels.tag.clone()?, at: app.pixels.at, see, copy: app.pixels.copy + copy };
         if let Some(up) = self.up.as_mut().filter(|up| up.key == key && up.canvas.bounds() == canvas.bounds()) {
             let r = canvas.changed_rect(&up.canvas);
             if r.is_empty() {
@@ -126,7 +128,7 @@ impl Shown {
                 return Some((up.id.texture_id(), up.size));
             }
         }
-        let (w, h, mut rgba) = if copy == 0 { (canvas.width(), canvas.height(), canvas.to_rgba()) } else { mip(canvas, copy).ok()? };
+        let (w, h, mut rgba) = if copy == 0 { (canvas.width(), canvas.height(), canvas.to_rgba()) } else { smaller(canvas, copy) };
         let whole = Rect::new(0, 0, w, h);
         see.apply(&mut rgba, whole, square([w, h]));
         self.forget(gpu);
@@ -164,8 +166,7 @@ fn write(gpu: &Gpu<'_>, texture: &wgpu::Texture, r: Rect, rgba: &[u8]) {
     );
 }
 
-/// How many copies of a picture `w` by `h` there are to see, itself the
-/// first.
+/// How many copies a picture `w` by `h` can have, itself the first.
 pub(super) fn copies(w: u32, h: u32) -> u32 {
     mip_levels(w, h).max(1)
 }

@@ -1,52 +1,15 @@
-//! The Map home's Map tags list (docs/apps/studio/frame.md, "Map tags"):
-//! every tag the open map holds ([`super::TagDoc`]), its scenario among
-//! them, arranged by tag group, by path, or around an anchor tag
-//! ([`Arrange`]; [`neighbors`]). Classes (any number,
-//! none is All) and words matched against the path or naming the type narrow
-//! it, best names first in each group; **Find uses**
-//! keeps only the tags that reach one tag (`tag_api::uses`). The window
-//! (`ui/sidebar_tags.rs`) and `chain.layout {tags}` share this state.
+//! The open map's tags as `chain.layout {tags}` asks for them
+//! (docs/apps/studio/frame.md, "Map tags"): every tag the map holds
+//! ([`super::TagDoc`]), its scenario among them, by tag group. Classes (any
+//! number, none is All) and words matched against the path or naming the type
+//! narrow them, best names first in each group; `uses` keeps only the tags
+//! that reach one tag (`tag_api::uses`).
 use std::collections::{BTreeSet, HashSet};
 
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
-use tags::repo::TagKey;
 
 use super::tag_doc::TagEntry;
-
-pub mod neighbors;
-
-/// How the list is arranged.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Arrange {
-    /// One group per tag type.
-    #[default]
-    Type,
-    /// The folders of the tags' paths.
-    Path,
-    /// What the anchor uses and what uses it.
-    Related,
-    /// Tags of the anchor's type that resemble it.
-    Similar,
-}
-
-impl Arrange {
-    pub const ALL: [Arrange; 4] = [Arrange::Type, Arrange::Path, Arrange::Related, Arrange::Similar];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Arrange::Type => "Type",
-            Arrange::Path => "Path",
-            Arrange::Related => "Related",
-            Arrange::Similar => "Similar",
-        }
-    }
-
-    /// Whether the list is of an anchor tag's neighbors.
-    pub fn anchored(self) -> bool {
-        matches!(self, Arrange::Related | Arrange::Similar)
-    }
-}
 
 /// A class of tags the list can be kept to: the groups it admits.
 #[derive(Debug, PartialEq, Eq)]
@@ -59,11 +22,6 @@ pub struct Class {
 impl Class {
     pub fn holds(&self, group: FourCC) -> bool {
         self.groups.contains(&group.0)
-    }
-
-    /// Its icon's group: its first.
-    pub fn group(&self) -> FourCC {
-        FourCC(self.groups[0])
     }
 }
 
@@ -97,19 +55,15 @@ pub fn class(id: &str) -> Option<&'static Class> {
     CLASSES.iter().find(|c| c.id.eq_ignore_ascii_case(id))
 }
 
-/// The Map tags list's filters.
+/// What narrows them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapTags {
     /// The classes on, by [`Class::id`]; none on is All.
     pub classes: BTreeSet<&'static str>,
     /// Words that must all be in the tag's path or name its type.
     pub text: String,
-    /// **Find uses**: only the tags that reach this one.
+    /// Only the tags that reach this one.
     pub uses_of: Option<TagId>,
-    pub arrange: Arrange,
-    /// The tag Related and Similar are about. It stays while its neighbors
-    /// are previewed, until it is re-centered.
-    pub anchor: Option<TagKey>,
 }
 
 impl MapTags {
@@ -119,23 +73,6 @@ impl MapTags {
             || self.classes.iter().filter_map(|id| class(id)).any(|c| c.holds(t.group));
         typed
             && self.text.split_whitespace().all(|w| path_matches(&t.name, w) || type_matches(t.group, w))
-    }
-
-    /// Whether anything narrows the list.
-    pub fn narrowed(&self) -> bool {
-        !self.classes.is_empty() || !self.text.trim().is_empty() || self.uses_of.is_some()
-    }
-
-    /// A pick in the menu: All clears the classes, a class turns on or off.
-    pub fn toggle(&mut self, id: Option<&'static str>) {
-        match id {
-            None => self.classes.clear(),
-            Some(id) => {
-                if !self.classes.remove(id) {
-                    self.classes.insert(id);
-                }
-            }
-        }
     }
 
     /// Set the classes from ids; an unknown id is named.
@@ -185,12 +122,6 @@ fn name_rank(path: &str, text: &str) -> u8 {
     }
 }
 
-/// The list's count line: how many of the map's tags the filters let through.
-pub fn count_text(shown: usize, total: usize) -> String {
-    let grouped = crate::ui::library::grouped;
-    format!("{} of {} tags", grouped(shown), grouped(total))
-}
-
 /// One group of the list: its tags, by index into the document, in path
 /// order, or best names first while words filter it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,17 +154,6 @@ pub fn groups(tags: &[TagEntry], view: &MapTags, only: Option<&HashSet<TagId>>, 
     out.into_iter().map(|(_, g)| g).collect()
 }
 
-/// The tags of the placements `picked`: what the list marks for a
-/// selection in the view.
-pub fn placed(scenario: &scenario_edit::Scenario, picked: &[(scenario_edit::BlockKind, usize)]) -> HashSet<TagId> {
-    picked
-        .iter()
-        .filter_map(|&(kind, i)| scenario.object_tag(kind, i))
-        .filter(|r| !r.is_none())
-        .map(|r| r.id)
-        .collect()
-}
-
 /// A tag's size as the list's third column shows it.
 pub fn size_text(bytes: u32) -> String {
     match bytes {
@@ -252,8 +172,6 @@ pub fn json(view: &MapTags, listed: Option<(&[TagEntry], &[Group], &dyn Fn(FourC
         "types": view.classes.iter().collect::<Vec<_>>(),
         "text": view.text,
         "uses": view.uses_of.map(|id| format!("{:#010x}", id.0)),
-        "view": view.arrange.label().to_ascii_lowercase(),
-        "anchor": view.anchor.as_ref().map(::workspace::edits::key_text),
     });
     if let Some((tags, groups, label)) = listed {
         v["groups"] = groups
@@ -331,17 +249,16 @@ mod tests {
     fn chips_are_multi_select_and_words_match_the_path() {
         let tags = tags();
         let mut view = MapTags::default();
-        view.toggle(Some("bitmap"));
-        view.toggle(Some("model"));
+        view.set_classes(["bitmap", "model"]).unwrap();
         let shown = groups(&tags, &view, None, word);
         assert_eq!(names(&tags, &shown).iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Bitmap", "Model", "Render model"]);
         // A word narrows within the chips; slashes either way.
         view.text = "Rifle bitmaps/".into();
         assert_eq!(names(&tags, &groups(&tags, &view, None, word)), [("Bitmap".into(), vec![7, 2])]);
         // Turning a chip off again, then All, leaves only the words.
-        view.toggle(Some("bitmap"));
+        view.set_classes(["model"]).unwrap();
         assert!(groups(&tags, &view, None, word).is_empty());
-        view.toggle(None);
+        view.set_classes([]).unwrap();
         assert!(view.classes.is_empty());
         view.text = "rifle".into();
         assert_eq!(groups(&tags, &view, None, word).iter().map(|g| g.tags.len()).sum::<usize>(), 4);
@@ -359,8 +276,6 @@ mod tests {
         // `hull` names one tag and only a folder of another, which follows.
         view.text = "hull".into();
         assert_eq!(names(&tags, &groups(&tags, &view, None, word)), [("Bitmap".into(), vec![3, 8])]);
-        assert!(view.narrowed() && !MapTags::default().narrowed());
-        assert_eq!(count_text(208, 7910), "208 of 7,910 tags");
     }
 
     #[test]

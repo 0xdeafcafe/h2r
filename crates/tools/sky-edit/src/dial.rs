@@ -8,7 +8,7 @@
 use key_curves::Keyed;
 use serde::Serialize;
 
-use crate::air::Tint;
+use crate::air::{FULL, STARTS, Tint};
 use crate::doc::{Backdrop, Kind, Op, Place, Sky};
 use crate::gradient::STOP_UP;
 use crate::{Colour, Number, Result, bad, day, within};
@@ -124,11 +124,19 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
     out.extend(light.moon_colour.as_mut().and_then(|c| colour("light", "moon_colour", c)));
     for fog in &mut sky.fog {
         let id = &*fog.id;
-        out.extend(number(id, "starts", &mut fog.starts, [0.0, 100_000.0], "units"));
-        out.extend(number(id, "full", &mut fog.full, [0.01, 100_000.0], "units"));
+        out.extend(number(id, "starts", &mut fog.starts, STARTS, "units"));
+        out.extend(number(id, "full", &mut fog.full, FULL, "units"));
         out.extend(number(id, "thickest", &mut fog.thickest, share, ""));
         if let Tint::Own(value) = &mut fog.colour {
             out.extend(colour(id, "colour", value));
+        }
+        if let Some(beyond) = &mut fog.beyond {
+            out.extend(number(id, "beyond_starts", &mut beyond.starts, STARTS, "units"));
+            out.extend(number(id, "beyond_full", &mut beyond.full, FULL, "units"));
+            out.extend(number(id, "beyond_thickest", &mut beyond.thickest, share, ""));
+            if let Tint::Own(value) = &mut beyond.colour {
+                out.extend(colour(id, "beyond_colour", value));
+            }
         }
     }
     let weather = &mut sky.weather;
@@ -174,33 +182,13 @@ pub(crate) fn check(sky: &Sky) -> Result<()> {
     Ok(())
 }
 
-/// A key this near to an hour is the one of that hour.
-const NEAR: f64 = 0.02;
-
-/// The hour of the key `value` has at `hour`, or `hour`.
-fn key_at<V: key_curves::Value>(value: &Keyed<V>, hour: f32) -> f64 {
-    let hour = f64::from(hour);
-    let near = |c: &key_curves::Curve<V>| c.keys().iter().map(|k| k.at).find(|at| (at - hour).abs() < NEAR);
-    value.curve().and_then(near).unwrap_or(hour)
-}
-
-/// `value` with `to` at an hour: a key there when it has keys, all day when it
-/// has none.
+/// [`day::turned`], or what `name` cannot be.
 pub(crate) fn turned<V: key_curves::Value>(name: &str, value: &Keyed<V>, hour: f32, to: V) -> Result<Keyed<V>> {
-    let mut value = value.clone();
-    value.set(key_at(&value, hour), to).map_err(|_| bad(name, "it is not a number"))?;
-    Ok(value)
+    day::turned(value, hour, to).ok_or_else(|| bad(name, "it is not a number"))
 }
 
 fn flipped<V: key_curves::Value>(name: &str, value: &Keyed<V>, hour: f32) -> Result<Keyed<V>> {
-    let mut next = value.clone();
-    let at = key_at(&next, hour);
-    if !next.unkey(at) {
-        // What it is there over the whole day, past midnight too.
-        let now = day::at(value, hour);
-        next.key(at).and_then(|()| next.set(at, now)).map_err(|_| bad(name, "it is not a number"))?;
-    }
-    Ok(next)
+    day::flipped(value, hour).ok_or_else(|| bad(name, "it is not a number"))
 }
 
 impl Sky {

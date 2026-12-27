@@ -17,7 +17,7 @@ use super::found::{Found, of_tag};
 use super::own::Kept;
 use super::sort::Tally;
 use crate::app::{App, TagDoc, films, kinds};
-use crate::ui::kit::colour::swatches::{Set, Source, Swatch};
+use crate::ui::kit::colour::swatches::{MADE, Set, Source, Swatch};
 
 /// Goes up when the same disc gives other sets.
 const VERSION: u32 = 1;
@@ -119,7 +119,7 @@ fn sets_of(maps: Vec<Read>) -> File {
     let mut sets = Vec::new();
     for (look, name) in MAKERS {
         let colours = kept(makers.remove(&look).unwrap_or_default().best(MOST));
-        sets.push(FileSet { key: format!("made-{}", look.name()), name: name.to_owned(), colours });
+        sets.push(FileSet { key: format!("{MADE}{}", look.name()), name: name.to_owned(), colours });
     }
     for (map, colours) in skies {
         sets.push(FileSet { key: format!("sky-{map}"), name: format!("Sky of {}", films::title_words(&map)), colours: kept(colours) });

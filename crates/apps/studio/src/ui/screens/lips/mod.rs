@@ -166,8 +166,8 @@ enum Front {
     Missing,
     Reading { map: String },
     Unread(String),
-    /// It has no mouth.
-    Silent,
+    /// The game moves no mouth to it, and why.
+    Silent(String),
     Here(Arc<Showing>),
 }
 
@@ -226,7 +226,7 @@ impl Lips {
         }
         match app.lips_front() {
             Line::Here(s) => Front::Here(s),
-            Line::Silent => Front::Silent,
+            Line::Silent(why) => Front::Silent(why),
             Line::Unread(why) => Front::Unread(why),
         }
     }
@@ -315,7 +315,7 @@ impl Lips {
         let tip = Tip::new("Or from", "Draws the mouth from another sound: one that will take the line's place");
         Combo::new("lips-or-from", tip, "Or from", OR_FROM_W).bar().off(off).list(ui, || {
             let said = app.sound_lines(&s.path).iter().find(|r| r.said.is_some()).map(|r| r.id);
-            let none = said.is_none().then_some("No new line has been said for this sound: New line on its wave says one");
+            let none = said.is_none().then_some("No new line has been said for this sound: New line under Lines says one");
             if MenuRow::new("lips-from-line", "The new line").does("The newest take a voice said for this sound").icon(Icon::Mic).off(none).show(ui) {
                 act(app, &Act::FromSound { file: None, line: said });
             }
@@ -387,8 +387,13 @@ impl Lips {
         if app.lips.piece.is_some() {
             return "Click a shape for another. Drag its edge to make it longer.".to_owned();
         }
+        let none = s.sheet.by == lips::By::Missing;
         if s.sheet.words.is_empty() {
-            return "Write what is said under The words, or draw the mouth From the sound.".to_owned();
+            let first = if none { "The line has no mouth yet. " } else { "" };
+            return format!("{first}Write what is said under The words, or draw the mouth From the sound.");
+        }
+        if none {
+            return "The line has no mouth yet. From the words gives it one, and so does From the sound.".to_owned();
         }
         if s.sheet.by != lips::By::Words {
             return "From the words gives the mouth the shapes the words need.".to_owned();
@@ -518,9 +523,8 @@ impl Screen for Lips {
                     cx.app.sound_read_again(tag.id);
                 }
             }
-            Front::Silent => {
-                let hint = "Only a line that came with a mouth has one: it cannot be given one here yet";
-                if feedback::empty(ui, "lips-silent", Icon::Mouth, "Nothing opens a mouth for this sound", hint, Some(("Show its wave", "Goes to the sound itself")), room) {
+            Front::Silent(why) => {
+                if feedback::empty(ui, "lips-silent", Icon::Mouth, "Nothing opens a mouth for this sound", why, Some(("Show its wave", "Goes to the sound itself")), room) {
                     tag::show(cx.app, "primary");
                 }
             }

@@ -188,9 +188,21 @@ impl Side {
                 }
             });
         }
-        let own = off.or((s.sheet.by == By::Sound && s.sheet.gain == 1.0 && s.sheet.softer == 0.0).then_some("It is the one the sound came with"));
-        if button(ui, "lips-revert", "The mouth it came with", "Puts back the curve the sound came with. The words stay", Icon::Undo, own) {
+        let as_drawn = s.sheet.gain == 1.0 && s.sheet.softer == 0.0;
+        let own = match s.sheet.by {
+            By::Sound if as_drawn => Some("It is the one the sound came with"),
+            By::Missing => Some("The line has no mouth yet"),
+            _ => None,
+        };
+        let (name, does) = match s.given {
+            false => ("The mouth it came with", "Puts back the curve the sound came with. The words stay"),
+            true => ("The mouth as it was saved", "Puts back the curve the package has for this line, or none when it has none. The words stay"),
+        };
+        if button(ui, "lips-revert", name, does, Icon::Undo, off.or(own)) {
             act(app, &Act::Revert {});
+        }
+        if s.copied {
+            words_in(ui, "Many levels share this sound's mouth. What is drawn here is your package's own copy of it, and Save keeps it there.");
         }
         let long = lips::secs(s.ticks() as f64);
         if s.length - long > 0.5 {

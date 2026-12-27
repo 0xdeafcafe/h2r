@@ -23,6 +23,7 @@ use agent_proto::RpcError;
 use agent_proto_vr::{VrReplayParams, method};
 use scenario_edit::geometry::Vec3;
 use serde_json::{Value, json};
+use workspace::vr_tuning::Pacing;
 
 use super::Play;
 use super::camera::Pose;
@@ -359,6 +360,8 @@ pub enum BenchOp {
         patch: HoldPatch,
     },
     Save,
+    /// The stream's pacing, in the game with the hold in force.
+    Pacing(Pacing),
     Ab(Ab),
     Verdict {
         choice: Choice,
@@ -395,6 +398,15 @@ pub struct State {
     /// A change or an A/B step asked for before the tuning was read.
     pending_patch: Option<(Class, Option<Slot>, HoldPatch)>,
     pending_ab: Option<Ab>,
+    /// The pacing to send with every hold, once one was asked for; the
+    /// tuning's own before.
+    pacing: Option<Pacing>,
+    /// What the game goes by, as far as it said.
+    pub(super) pacing_in_force: Option<Pacing>,
+    /// Why the game last refused the tuning, until it is told.
+    pub(super) refused: Option<String>,
+    /// A read nobody asked for by hand: its failure is no error.
+    quiet: bool,
     pub line: String,
     pub error: bool,
     /// The verdicts file; `root`'s `bench/verdicts.jsonl` unless set.
@@ -534,6 +546,7 @@ impl Play {
             let b = &mut self.bench;
             (b.base, b.mirror, b.mirror_sent, b.playing) = (None, false, None, false);
             (b.hold_sent, b.hold_due, b.reading, b.equipped) = (false, false, false, None);
+            (b.pacing, b.pacing_in_force, b.refused, b.quiet) = (None, None, None, false);
             b.sets.clear();
             return;
         }
@@ -621,6 +634,10 @@ impl Play {
             BenchOp::Stop => self.bench_stop(app),
             BenchOp::Hold { class, slot, patch } => self.bench_hold(app, class, slot, patch),
             BenchOp::Save => self.bench_save(app),
+            BenchOp::Pacing(pacing) => {
+                self.bench.pacing = Some(pacing);
+                self.bench_send(app);
+            }
             BenchOp::Ab(ab) => self.bench_ab(app, ab),
             BenchOp::Verdict { choice, note } => self.bench_verdict(app, choice, note),
         }
@@ -660,6 +677,14 @@ impl Play {
         }
     }
 
+    /// Reads the tuning so a page can show it.
+    pub(super) fn bench_read_quietly(&mut self) {
+        if self.bench.base.is_none() && !self.bench.reading {
+            (self.bench.reading, self.bench.quiet) = (true, true);
+            self.call(method::VR_TUNING, Value::Null, Purpose::Bench("tuning"));
+        }
+    }
+
     /// Reads the tuning the first time, then sends the hold in force.
     fn bench_send(&mut self, app: &mut App) {
         if self.bench.base.is_none() {
@@ -681,6 +706,9 @@ impl Play {
         }
         let mut tuning = self.bench.base.clone().unwrap_or_default();
         hold.write(&mut tuning);
+        if let Some(pacing) = self.bench.pacing {
+            tuning["pacing"] = json!(pacing);
+        }
         self.bench.hold_sent = true;
         self.bench.hold_due = false;
         self.call(method::VR_TUNING_SET, json!({"tuning": tuning}), Purpose::Bench("hold"));
@@ -788,9 +816,17 @@ impl Play {
             self.bench.hold_sent = false;
             self.bench.reading &= what != "tuning";
         }
+        let quiet = what == "tuning" && std::mem::take(&mut self.bench.quiet);
         let reply = match result {
             Ok(v) => v,
             Err(e) => {
+                if matches!(what, "hold" | "tuning") {
+                    self.bench.refused = Some(e.message.clone());
+                }
+                let asked = self.bench.hold_due || self.bench.pending_patch.is_some() || self.bench.pending_ab.is_some();
+                if quiet && !asked {
+                    return;
+                }
                 if what == "give" {
                     self.bench.equipped = None;
                 }
@@ -814,6 +850,11 @@ impl Play {
                     self.bench.base = None;
                     return self.bench_fail(app, "the game's tuning does not read");
                 }
+                let pacing = self.bench.base.as_ref().map(|b| b["pacing"].clone());
+                self.bench.pacing_in_force = pacing.and_then(|p| serde_json::from_value(p).ok());
+                // The set of the class in hand is there to show from now on.
+                let class = self.bench.class();
+                self.bench.pair(class);
                 if let Some((class, slot, patch)) = self.bench.pending_patch.take() {
                     self.bench_hold(app, Some(class), slot, patch);
                 }
@@ -825,6 +866,7 @@ impl Play {
                 }
             }
             "hold" => {
+                self.bench.pacing_in_force = self.bench.pacing.or(self.bench.pacing_in_force);
                 self.bench.say("Hold in force", false);
                 if self.bench.hold_due {
                     self.bench_send(app);

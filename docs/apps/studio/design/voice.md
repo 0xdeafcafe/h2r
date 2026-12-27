@@ -17,7 +17,7 @@ Switch: none.
 |   Johnson     12 | +----------------------+ | +----------------------+ | |  In place of  None    |
 | On other levels  | [Say it] [Write me some]  Sounds like  Takes  Speed | |  Kind   Mission talk  |
 |   The Arbiter    | +-Take 1---2.1 s-+ +-Take 2---2.3 s-+ +-Take 3-----+ | |  Shown as words  [x]  |
-| Yours            | | .:|||||:..:||: | | .:||||:..:|||: | | Being said | | |  Lips   From the sound|
+| Yours            | | .:|||||:..:||: | | .:||||:..:|||: | | Being said | | |  Lips   From the words|
 |   Lake guide     | | Keep  Again  o | | Keep  Again  o | | ======     | | | Said by               |
 |                  | +----------------+ +----------------+ +------------+ | |  Voice      Cortana   |
 |                  | Line          Sound     Length  Words    Words from | |  Loudness   Matched.. |
@@ -121,7 +121,7 @@ A sound that is said in more ways than one has no subtitle of its own.
 | Kind | Its sound class: how far it carries, and what goes quiet for it |
 | Shown as words | Its words are on the screen while a script of the map plays it |
 | Subtitle | When it is not just the words that are said |
-| Lips | Heard from the sound, or shut |
+| Lips | From the words it says, from how loud it is, or shut ([lips.md](../lips.md#a-line-without-a-mouth)) |
 | Voice | Another voice takes the line over. Takes already made stay in the list of the voice that said them |
 | Loudness | Set by itself, to the middle of the voice's own lines, or for the announcer to the game's |
 | Played by | The events of the level that play it |

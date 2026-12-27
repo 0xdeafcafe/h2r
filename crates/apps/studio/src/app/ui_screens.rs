@@ -16,7 +16,7 @@ use boot::ui_kit::page::Live;
 use boot::ui_kit::preview::{self, Canvas, Disc};
 use boot::ui_kit::screens;
 use boot::ui_kit::spec::ScreenSpec;
-use boot::ui_kit::view::View;
+use boot::ui_kit::view::{Backing, Kind, View, Widget};
 
 pub mod browse;
 pub mod check;
@@ -124,13 +124,10 @@ pub struct UiScreens {
     animation: Phase,
     /// The last press and what the page did with it.
     pub last: Option<String>,
-    /// How the preview frames the picture: Fit when the tool opens.
-    pub framing: crate::ui::controls::Framing,
-    pub show_rects: bool,
-    pub show_safe: bool,
-    pub show_reserved: bool,
-    /// The grid of previews shown in place of the picture, and its
-    /// thumbnails.
+    /// Our screen at a moment of opening or closing, drawn for the picture
+    /// at rest of this number.
+    posed: Option<(u64, Phase, Shot)>,
+    /// The folder asked for, and the pictures of the screens.
     pub gallery: Gallery,
     /// The selection and the edits (docs/extensions/game/ui-builder.md "Editing in
     /// the editor").
@@ -162,10 +159,7 @@ impl Default for UiScreens {
             rev: 0,
             animation: Phase::Rest,
             last: None,
-            framing: crate::ui::controls::Framing::Fit,
-            show_rects: false,
-            show_safe: false,
-            show_reserved: false,
+            posed: None,
             gallery: Gallery::default(),
             edit: edit::UiEdit::default(),
             made: Vec::new(),
@@ -314,6 +308,33 @@ impl UiScreens {
         self.live.as_ref().map(|l| l.summary())
     }
 
+    /// The states the screen shown can be in, and which of them it is in.
+    /// A retail screen's are its samples, the first (`None`) the disc's own.
+    pub fn states(&self) -> (Vec<Option<String>>, usize) {
+        let (all, on): (Vec<Option<String>>, _) = match &self.pick {
+            Some(Pick::Native { state, .. }) => {
+                let all = self.live.as_ref().map(|l| l.state_names()).unwrap_or_default();
+                (all.into_iter().map(Some).collect(), Some(state.clone()))
+            }
+            Some(Pick::Retail { tag, sample }) => {
+                let all = preview::retail_sample::variants(tag).unwrap_or_default();
+                (std::iter::once(None).chain(all.into_iter().map(|v| Some(v.to_owned()))).collect(), sample.clone())
+            }
+            None => (Vec::new(), None),
+        };
+        let at = all.iter().position(|s| *s == on).unwrap_or(0);
+        (all, at)
+    }
+
+    /// The folder `pick` is in (none for a screen made in this session).
+    pub fn home_of(&mut self, pick: &Pick) -> Option<Browse> {
+        let (root, folder) = match pick {
+            Pick::Native { screen, .. } => (Root::Ours, browse::ours_tree().tree.folder_of(screen)),
+            Pick::Retail { tag, .. } => (Root::Retail, self.retail_tree()?.tree.folder_of(tag)),
+        };
+        Some(Browse { root, folder: folder? })
+    }
+
     /// The spec shown, for a native screen.
     /// The page's spec as its screen doc presents it: the doc in scope
     /// ([`edit::ours::with_docs`]: the edits), else the reloaded or baked
@@ -409,6 +430,29 @@ impl UiScreens {
         self.shot.as_ref()
     }
 
+    /// Our screen as it is at `phase` of opening or closing. [`Self::shot`]
+    /// stays as it is. A retail screen has no other picture than that.
+    pub fn posed(&mut self, phase: Phase) -> Option<&Shot> {
+        let of = self.shot()?.rev;
+        let Some(Pick::Native { state, .. }) = self.pick.clone().filter(|_| phase != self.animation) else {
+            return self.shot();
+        };
+        if self.posed.as_ref().is_none_or(|(at, was, _)| (*at, *was) != (of, phase)) {
+            let resting = std::mem::replace(&mut self.animation, phase);
+            self.rev += 1;
+            let drawn = self.draw_native(&state);
+            self.animation = resting;
+            match drawn {
+                Ok(shot) => self.posed = Some((of, phase, shot)),
+                Err(e) => {
+                    self.last = Some(format!("draw failed: {e:#}"));
+                    self.posed = None;
+                }
+            }
+        }
+        self.posed.as_ref().map(|(_, _, shot)| shot)
+    }
+
     /// The picture of the pick with no edit: ours as its file has it, a
     /// retail screen as the disc has it.
     pub fn before(&mut self) -> Option<&Shot> {
@@ -423,6 +467,28 @@ impl UiScreens {
             self.before = shot.ok().map(|shot| (files, shot));
         }
         self.before.as_ref().map(|(_, shot)| shot)
+    }
+
+    /// The background of a screen of ours alone: what is under it, and its
+    /// art that reaches both edges, which the game draws across the whole
+    /// window (`render_aspect`, `is_background`). Nothing for a dialog,
+    /// which has another screen under it, nor for one of the game's menus,
+    /// whose background is not among its widgets.
+    pub fn background(&mut self) -> Option<Canvas> {
+        let view = self.shot()?.view.as_ref()?;
+        if view.underlay.is_some() || matches!(view.backing, Backing::Over(_)) {
+            return None;
+        }
+        let view = view.clone();
+        let from = match self.disc() {
+            Some(d) => preview::From::Disc(d),
+            None => preview::From::Synthetic,
+        };
+        let reaches = |w: &Widget| {
+            let [x, _, wide, _] = w.pixels();
+            matches!(w.kind, Kind::Art { .. }) && x <= 1 && x + wide >= 639
+        };
+        Some(preview::render_view_where(&view, from.source(), &reaches, false))
     }
 
     /// Our screen, drawn with the edited docs ([`edit::ours::with_docs`]):
@@ -620,14 +686,32 @@ mod tests {
         }
     }
 
+    /// A moment of opening is a drawing of its own, and is made once.
     #[test]
-    fn guides_start_off_and_keep_the_users_choice_across_screen_picks() {
+    fn a_moment_leaves_the_picture_at_rest_alone() {
         let mut s = UiScreens::default();
-        s.select(native("campaigns", "focus-0")).unwrap();
-        assert!(!s.show_rects && !s.show_safe && !s.show_reserved);
-        s.show_safe = true;
-        s.select(native("campaigns", "focus-1")).unwrap();
-        assert!(!s.show_rects && s.show_safe && !s.show_reserved);
+        s.select(native("signin-code", "code")).unwrap();
+        let title_alpha = |shot: &Shot| shot.view.as_ref().unwrap().widget("title").unwrap().alpha;
+        let rest = s.shot().unwrap().rev;
+        assert_eq!(s.posed(Phase::Rest).unwrap().rev, rest);
+        let gone = s.posed(Phase::Out(14)).unwrap();
+        assert_eq!(title_alpha(gone), 0);
+        let rev = gone.rev;
+        assert_eq!(s.posed(Phase::Out(14)).unwrap().rev, rev, "drawn once");
+        assert_eq!((s.shot().unwrap().rev, s.animation()), (rest, Phase::Rest));
+        assert_eq!(title_alpha(s.shot().unwrap()), 255);
+    }
+
+    #[test]
+    fn a_screen_says_its_states_and_its_folder() {
+        let mut s = UiScreens::default();
+        assert_eq!(s.states(), (vec![], 0));
+        let pick = native("signin-code", "code-wrong");
+        s.select(pick.clone()).unwrap();
+        let (all, on) = s.states();
+        assert_eq!(all[on].as_deref(), Some("code-wrong"));
+        assert!(Browse::root(Root::Ours).holds(&s.home_of(&pick).unwrap()));
+        assert_eq!(s.home_of(&Pick::retail(r"ui\x")), None, "no disc is open");
     }
 
     /// The tree lists every screen of ours with its states.

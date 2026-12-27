@@ -1,0 +1,227 @@
+//! A thing with no model yet (docs/apps/studio/design/model.md, "States"):
+//! the ways to start one where the picture will be, what it still needs in
+//! Properties, and what the other panes say until then. Starting one is
+//! `app::model_view::blank`.
+
+use dear_imgui_rs::{Key, Ui};
+use map::{FourCC, TagId};
+
+use super::parts::{short, words_in};
+use super::side::names_tag;
+use super::{Desk, bring, free};
+use crate::app::model_view::blank::{Need, What};
+use crate::app::{App, kinds};
+use crate::theme;
+use crate::ui::kit::card::{Card, PICTURE_ROW};
+use crate::ui::kit::form::band;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch;
+use crate::ui::screens::pick::Pick;
+use crate::ui::shell::Cx;
+use crate::ui::tags::class;
+
+const WIDE: f32 = 400.0;
+/// The list of what it can start from.
+const LIST: &str = "##model-start-list";
+
+/// Why the ways that need a new model made rest.
+const NO_BOX: &str = "ick can't make a new model from nothing yet. Start from one in the game, and change its shape";
+
+/// What the status bar says meanwhile.
+pub(super) const HINT: &str = "Return picks a thing of the game to start from. What it still needs is at the right.";
+pub(super) const CELL: &str = "Nothing to draw yet";
+
+#[derive(Default)]
+pub(super) struct Blank {
+    pick: Pick,
+    folded: bool,
+}
+
+/// A tag's last name as words: `supply cart`.
+fn called(app: &App, tag: TagId) -> String {
+    app.shown_tags().tag(tag).map(|t| short(&t.name).replace('_', " ")).unwrap_or_default()
+}
+
+/// The icon and the words of something it needs, and what is said of it
+/// without.
+fn words_of(what: What) -> (Icon, &'static str, &'static str) {
+    match what {
+        What::Shape => (Icon::Mesh, "A shape", "nothing to draw yet"),
+        What::Shots => (Icon::Weapon, "A skin for shots", "they go through it"),
+        What::Moves => (Icon::Collide, "Something to move by", "it stays where it is put"),
+        What::Clips => (Icon::Film, "Clips", "it plays none"),
+        What::Seats => (Icon::Players, "A place to sit", "nobody can get in"),
+    }
+}
+
+/// What is said of something it has.
+fn has_words(need: &Need) -> String {
+    match (&need.has, need.what) {
+        (Some(n), What::Seats) if n == "1" => "1 seat".to_owned(),
+        (Some(n), What::Seats) => format!("{n} seats"),
+        (Some(tag), _) => format!("from {}", short(tag)),
+        (None, what) => words_of(what).2.to_owned(),
+    }
+}
+
+impl Blank {
+    /// The ways to start one, in the middle of the picture's place.
+    pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
+        if bring::shows(cx.app, tag) {
+            return bring::draw(cx, desk, tag);
+        }
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let [w, h] = cx.room;
+        let off = cx.app.no_model_start(tag);
+        let no_file = cx.app.mesh_refusal(tag);
+        let cards = [
+            ("model-start-game", Icon::Vehicle, "Start from one in the game", "Its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
+            ("model-start-file", Icon::Download, "Bring in a model", "GLB, glTF or OBJ", "Asks for a file, and shows its size and what is changed in it before it is taken", no_file.as_deref()),
+            ("model-start-box", Icon::Crate, "Build it here", "Starts with a box, 1 unit across", "Makes a box, and goes to Shape", Some(NO_BOX)),
+        ];
+        let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
+        let step = PICTURE_ROW + space::ICON;
+        let tall = size::ROW + space::WORD + step * cards.len() as f32;
+        let left = (x + (w - wide) * 0.5).round();
+        let mut at = (y + ((h - tall) * 0.5).max(space::WORD)).round();
+        let head = format!("What does the {} look like?", called(cx.app, tag));
+        touch::text(ui, &theme::paint(), left, at, size::ROW, wide, t::TEXT, &head);
+        at += size::ROW + space::WORD;
+        let enter = cx.focused && free(ui) && ui.is_key_pressed(Key::Enter);
+        for (n, (id, icon, name, note, does, off)) in cards.into_iter().enumerate() {
+            ui.set_cursor_screen_pos([left, at]);
+            let card = Card { id, tip: Tip::new(name, does), note, picture: None, icon, selected: n == 0, off };
+            if (card.row(ui, wide).clicked || (enter && n == 0)) && off.is_none() {
+                match id {
+                    "model-start-file" => bring::begin(cx, desk, tag),
+                    _ => self.pick.open(ui, LIST),
+                }
+            }
+            at += step;
+        }
+        self.picked(cx, desk, tag);
+        ui.set_cursor_screen_pos([x, y]);
+        ui.dummy(cx.room);
+    }
+
+    /// The list while it is open, and starting from what is picked in it.
+    fn picked(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
+        let doc = cx.app.shown_tags();
+        let Some(group) = doc.tag(tag).map(|t| t.group) else { return };
+        // Its own kind before the models by themselves.
+        let groups = [group, FourCC(*b"hlmt")];
+        let Some(path) = self.pick.show(cx.ui, doc, LIST, &groups, "") else { return };
+        let from = groups.iter().find_map(|g| doc.tags().iter().find(|t| t.group == *g && t.name.eq_ignore_ascii_case(&path)).map(|t| t.id));
+        let Some(from) = from else { return };
+        let theirs = called(cx.app, from);
+        match cx.app.start_model(tag, from) {
+            Ok((_, copied)) => {
+                (desk.refused, desk.brought) = (None, true);
+                cx.app.info(if copied {
+                    format!("It has a copy of the {theirs}'s model, which is its own to change")
+                } else {
+                    format!("It has the {theirs}'s model. A change to that changes both")
+                });
+            }
+            Err(why) => desk.said(cx.app, &why),
+        }
+    }
+
+    /// Properties: what it is, and what it still needs.
+    pub(super) fn side(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
+        let ui = cx.ui;
+        let Some((name, group)) = cx.app.shown_tags().tag(tag).map(|t| (t.name.clone(), t.group)) else { return };
+        Row::new("blank-name", short(&name)).icon(class::icon(group)).note(&kinds::group_label(group)).list().does(&name).show(ui);
+        self.needs(cx, desk, tag);
+    }
+
+    /// The list of what it needs: what it has is ticked, and the rest takes
+    /// a tag.
+    pub(super) fn needs(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
+        let ui = cx.ui;
+        let needs = cx.app.model_needs(tag);
+        let left = needs.iter().filter(|n| n.has.is_none()).count();
+        let note = if left == 0 { "nothing".to_owned() } else { format!("{left} of {}", needs.len()) };
+        let mut open = !self.folded;
+        let shown = band(ui, "model-needs", "Still needs", &note, &mut open);
+        self.folded = !open;
+        if !shown {
+            return;
+        }
+        // Until it has a model there is nothing for the rest to go on.
+        let model = !cx.app.nothing_to_draw(tag);
+        let off = cx.app.model_locked();
+        for need in &needs {
+            let (icon, words, _) = words_of(need.what);
+            let id = format!("need-{}", need.what.word());
+            let note = has_words(need);
+            let icon = if need.has.is_some() { Icon::Done } else { icon };
+            Row::new(&id, words).icon(icon).note(&note).list().dim(need.has.is_none()).does("What a whole one has. It is ticked when this one has it").show(ui);
+            let Some((_, class)) = need.what.field().filter(|_| model && need.has.is_none()) else { continue };
+            let tip = Tip::new("Take from", "The tag of another thing to have it from. Its parts are matched by their place in the list");
+            if let Some(Some(from)) = names_tag(cx, desk, &format!("{id}-from"), tip, &[class], None, off.as_deref())
+                && let Err(why) = cx.app.fill_need(tag, need.what, &from)
+            {
+                desk.said(cx.app, &why);
+            }
+        }
+        if !model {
+            words_in(ui, "Start from one in the game and most of these come with it.");
+        } else if needs.iter().any(|n| n.what == What::Seats && n.has.is_none()) {
+            words_in(ui, "Seats are added in its form, under Seats.");
+        }
+    }
+}
+
+/// The Model pane until there is one.
+pub(super) fn tree(ui: &Ui) {
+    let groups = [
+        ("parts", "Parts", Icon::Crate),
+        ("points", "Points", Icon::Target),
+        ("materials", "Materials", Icon::Material),
+        ("bones", "Bones", Icon::Bone),
+        ("bumps", "What it bumps into", Icon::Collide),
+        ("moves", "How it moves", Icon::Move),
+    ];
+    for (id, words, icon) in groups {
+        Row::new(&format!("blank-{id}"), words).icon(icon).note("none").tree(0, None).dim(true).does("Fills once there is a model").show(ui);
+    }
+}
+
+/// What a table at the foot says until there is one.
+pub(super) fn foot(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "looks" => "Parts show here once there is a model. Each look says which version of each part it wears.",
+        "damage" => "Parts show here once there is a model. Each has a share of its health, and what shows as it wears down.",
+        "bumps" => "What it moves by and what shots hit show here once there is a model.",
+        "wrap" => "Where its faces lie on their pictures shows here once there is a model.",
+        "clips" | "port" => "Its clips show here once there is a model.",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_need_says_what_it_is_with_and_without() {
+        let need = |what, has: Option<&str>| has_words(&Need { what, has: has.map(str::to_owned) });
+        assert_eq!(need(What::Seats, Some("1")), "1 seat");
+        assert_eq!(need(What::Seats, Some("4")), "4 seats");
+        assert_eq!(need(What::Moves, Some(r"phmo:objects\vehicles\warthog\warthog")), "from warthog");
+        assert_eq!(need(What::Shape, None), "nothing to draw yet");
+    }
+
+    #[test]
+    fn every_table_says_something_until_there_is_a_model() {
+        for id in ["looks", "damage", "bumps", "wrap", "clips", "port"] {
+            assert!(foot(id).is_some(), "{id}");
+        }
+        assert_eq!(foot("properties"), None);
+    }
+}

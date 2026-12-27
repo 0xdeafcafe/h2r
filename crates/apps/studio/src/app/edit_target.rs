@@ -283,13 +283,28 @@ pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
     failed
 }
 
+/// What [`file_copies`] put in a package's list.
+#[derive(Default)]
+struct FiledCopies {
+    /// The tags, and the patch that makes each. A model brought in is
+    /// several of one patch.
+    tags: Vec<(TagId, String)>,
+    /// The mesh files its patches name, by their path in the package.
+    files: Vec<(String, std::sync::Arc<[u8]>)>,
+}
+
 /// Put the copies of `doc` that no package makes yet in `list`, before
 /// everything else in it: each starts from the tag as the disc has it, and
-/// its own lines say the rest. Answers each with its patch.
-fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<Vec<(TagId, String)>, String> {
-    let mut out = Vec::new();
+/// its own lines say the rest. A model brought in is made of its file.
+fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<FiledCopies, String> {
+    let mut out = FiledCopies::default();
+    let maps = || Maps::Names(vec![map.to_owned()]);
     for (id, copied) in doc.copies() {
         if copied.filed {
+            continue;
+        }
+        let mesh = doc.brought_as(id);
+        if mesh.is_some_and(|m| m.model() != Some(id)) {
             continue;
         }
         let name = |id: TagId| edit_lines::tag_ref(doc, id).ok_or("the map gives the tag no path");
@@ -298,13 +313,31 @@ fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<Vec<(Ta
         if list.iter().any(|p| p.new.is_some() && p.tag.eq_ignore_ascii_case(&tag)) {
             return Err(format!("the package makes {tag} already"));
         }
-        let patch = Patch::new_from(&next_id(list), &like, path, Maps::Names(vec![map.to_owned()]))?;
-        out.push((id, patch.id.clone()));
+        let new = next_id(list);
+        let patch = if let Some(mesh) = mesh {
+            let file = mesh_file(path, list);
+            out.files.push((file.clone(), mesh.glb.clone()));
+            out.tags.extend(mesh.tags.iter().map(|(_, _, id)| (*id, new.clone())));
+            Patch::bring(&new, &tag, &file, maps())?
+        } else {
+            out.tags.push((id, new.clone()));
+            Patch::new_from(&new, &like, path, maps())?
+        };
         // After the copies it may be a copy of.
         let at = list.iter().take_while(|p| p.new.is_some()).count();
         list.insert(at, patch);
     }
     Ok(out)
+}
+
+/// The file of a package a mesh for the model at `path` goes in: one no
+/// patch of `list` names.
+fn mesh_file(path: &str, list: &[Patch]) -> String {
+    let name = path.rsplit('\\').next().unwrap_or(path).to_ascii_lowercase();
+    let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let taken = |file: &str| list.iter().any(|p| p.new.as_ref().is_some_and(|n| n.source.eq_ignore_ascii_case(file)));
+    let more = (2..).map(|n| format!("models/{name}_{n}.glb"));
+    std::iter::once(format!("models/{name}.glb")).chain(more).find(|f| !taken(f)).unwrap_or_default()
 }
 
 /// Why the build does not apply patch `id` of `list` on `map` (`on_map`,
@@ -664,7 +697,7 @@ impl App {
         let mut list = self
             .patches_read(pkg)
             .map_err(|e| format!("{pkg}'s patches do not read, so nothing was saved: {e}"))?;
-        let copies = file_copies(self.tags_of(of), &map, &mut list)?;
+        let FiledCopies { tags: copies, files: meshes } = file_copies(self.tags_of(of), &map, &mut list)?;
         // The package makes a copy, so no value of the disc's stands under
         // its lines.
         for e in &mut lines.edits {
@@ -746,18 +779,19 @@ impl App {
         let mut settled: BTreeSet<String> = edits.iter().map(|e| e.tag.clone()).collect();
         settled.extend(resets.iter().map(|(t, _)| t.clone()));
         if !(copies.is_empty() && filed.sets.is_empty() && filed.blocks.is_empty() && filed.reset.is_empty()) {
-            match self.patches_write_recorded(pkg, &list, Default::default(), Vec::new()) {
+            let wrote = self.put_meshes(pkg, &meshes);
+            match wrote.and_then(|()| self.patches_write_recorded(pkg, &list, Default::default(), Vec::new())) {
                 Ok((receipt, change)) => {
                     out.change = change;
                     let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r);
+                    let mut said = BTreeSet::new();
                     for (tag, id) in &copies {
-                        match verdict(&list, on_map, id, &map) {
-                            None => {
-                                self.tags_of_mut(of).copy_filed(*tag);
-                                out.applied += 1;
-                            }
-                            Some(why) => out.skipped.push(format!("{id}: {why}")),
+                        let (why, first) = (verdict(&list, on_map, id, &map), said.insert(id));
+                        if why.is_none() {
+                            self.tags_of_mut(of).copy_filed(*tag);
+                            out.applied += usize::from(first);
                         }
+                        out.skipped.extend(why.filter(|_| first).map(|why| format!("{id}: {why}")));
                     }
                     for (tag, id) in &filed.blocks {
                         let n = edits.iter().filter(|e| e.tag == *tag).map(|e| e.block.len()).sum::<usize>();
@@ -874,8 +908,13 @@ impl App {
         if !self.edits.armed {
             return Vec::new();
         }
-        let mut failed = Vec::new();
-        for (pkg, p) in self.patches_on(map) {
+        let patches = self.patches_on(map);
+        let meshes: Vec<_> = patches
+            .iter()
+            .filter_map(|(pkg, p)| Some((pkg.clone(), p.tag.clone(), p.new.as_ref().filter(|n| n.is_mesh())?.source.clone())))
+            .collect();
+        let mut failed = self.open_brought(doc, map, &meshes);
+        for (pkg, p) in patches {
             if let Some(like) = p.new.as_ref().and_then(|n| n.like.as_deref()) {
                 if let Err(why) = self.open_copy(doc, map, &p.tag, like) {
                     failed.push(format!("{pkg} {}: {why}", p.id));
@@ -891,6 +930,26 @@ impl App {
         }
         doc.fold_base();
         failed
+    }
+
+    /// Put the mesh files `files` in package `pkg`, for the patches that name
+    /// them.
+    fn put_meshes(&self, pkg: &str, files: &[(String, std::sync::Arc<[u8]>)]) -> Result<(), String> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let data = self.data_root();
+        if pkg == super::patch_store::SCRATCH {
+            package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
+        }
+        let dir = package_doc::local_dir(&data, pkg).map_err(|e| e.to_string())?;
+        for (rel, bytes) in files {
+            let path = dir.join(rel);
+            let said = |e: std::io::Error| format!("{}: {e}", path.display());
+            path.parent().map_or(Ok(()), std::fs::create_dir_all).map_err(said)?;
+            ::content::store::write_atomic(&path, bytes).map_err(said)?;
+        }
+        Ok(())
     }
 
     /// Put the copy `tag` of `like` that a package makes for `map` in `doc`.

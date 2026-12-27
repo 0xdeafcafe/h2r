@@ -367,6 +367,21 @@ fn a_mouth_span_names_the_curve_bytes_inside_the_resource() {
     assert_eq!(g.mouth_span(&h, &g.permutations[1], &mut Resource(resource)).unwrap(), None);
 }
 
+#[test]
+fn all_a_permutation_has_is_its_curve_and_its_facial_sequence() {
+    let (bytes, mut resource) = mouth_gestalt(&[&[10, 200, 7, 8, 9], &[]]);
+    // The curve's last three bytes stand for a sequence.
+    let row = resource.len() - 4 - 2 * 16;
+    resource[row..row + 16].copy_from_slice(&[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0]);
+    let g = Gestalt::decode(&bytes, BASE).unwrap();
+    let h = mouth_header(0);
+    let mut r = Resource(resource);
+    let (span, facial) = g.mouth_held(&h, &g.permutations[0], &mut r).unwrap().unwrap();
+    assert_eq!((span.curve, facial), (vec![10, 200], vec![7, 8, 9]));
+    let (span, facial) = g.mouth_held(&h, &g.permutations[1], &mut r).unwrap().unwrap();
+    assert!(span.curve.is_empty() && facial.is_empty(), "a row with nothing in it");
+}
+
 /// Block 0's playback rows: distances, gain, spread and pitch bounds at the
 /// offsets the engine reads; the invented gestalt has none.
 #[test]

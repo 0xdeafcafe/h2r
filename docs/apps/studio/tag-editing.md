@@ -152,7 +152,7 @@ switch goes to Bytes, and to the editor of the tag's kind where it has one.
 | Curve | The curve that is open | `fields::curve::panel` |
 | Changes | [Changes](tag-fields.md#changes) | `screens/tag/changes.rs` |
 | Used by, Uses | The levels and the tags it is linked to, grouped by kind, one row for each with the fields that link them in its tooltip. The fields are the open level's own links (`ui/disc.rs`); the Index's rows stand in until those are read. A group shows 4, then **Show all**. A double click opens one at the field, with Cmd or Ctrl in a tab beside, through `App::go`, the one resolver of deep links | `screens/tag/links.rs` |
-| History | The points the tag was kept at: a click lists what differs from one, field by field, and **Put back** makes the tag as it was then in one undo step. Then the journal changes that touched the tag across local packages, newest first, each opening [the History tab](changes-page.md#the-history-tab) | `screens/tag/history.rs` |
+| History | The points the tag was kept at: a click lists what differs from one, field by field, and **Put back** makes the tag as it was then in one undo step. Then the journal changes that touched the tag across local packages, newest first, each opening [the package's history](design/changes.md#history) | `screens/tag/history.rs` |
 | Status bar | What the cursor's row holds; the problems' count, how the game takes the edits (a click opens Live) | `screens/tag/mod.rs` |
 
 Alt+Cmd+0 and `tag.view {aside_folded}` fold the panes at the right away and
@@ -369,7 +369,6 @@ fails on any outside `theme.rs`):
 
 | Panel | Built | Rule |
 |---|---|---|
-| UI Screens outliner, `ui_screens::tree` | one filter at the top, both lists under folding headers, no child | 2, 3 |
 | HUD outliner, `hud::tree` | HUDs and Widgets as folding headers (`##hud-huds-header`, `##hud-widgets-header`) in the body | 2 |
 | Scene outliner, `Studio::outliner_window` | filter and the Duplicate and Delete row pinned over `##outliner-body` | 2, 3 |
 | The Tag screen, `ui/screens/tag/` | the notices, then the form (`##tag-form`) and, while searching, the results at its left (`##tag-found`), each its own scroll; its panes are the shell's | 1, 3 |

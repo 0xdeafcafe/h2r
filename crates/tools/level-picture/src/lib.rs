@@ -6,6 +6,7 @@
 //!  LevelLook ──────────────┐
 //!  Level: worlds, objects, ├─> LevelPicture::draw ─> LevelFrame ─> Renderer
 //!   collision, fog, camera,│                                          │
+//!   air and mist,          │                                          │
 //!   the caller's layers ───┘                 Drawn: HostedFrame, gaps <┘
 //! ```
 //!
@@ -17,19 +18,23 @@ use std::sync::{Arc, Mutex};
 
 use frame_scene::ViewFog;
 use frame_types::RenderCamera;
+pub use level_frame::Attached;
 use level_frame::{LevelFrame, Look, Shared, SharedScene, share};
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::{self, Lighting as View, NativeWorld};
 use scenario_edit::render::{SharedObjects, SharedWorlds, Viewport, lock};
+use sky_edit::Veils;
 
+pub mod air;
 pub mod dress;
 pub mod layers;
 mod look;
 
 pub use look::LevelLook;
 
+use air::AirLayer;
 use dress::{DressStage, Dressing};
 use layers::{NO_COLLISION_GAP, collision_triangles, object_layer, world_layers};
 
@@ -62,9 +67,13 @@ pub struct Level<'a> {
     pub fog: ViewFog,
     pub camera: RenderCamera,
     /// What the map wears over it, in the Game look: a sky here stands in
-    /// for the level's own, which the caller leaves out of `scene`, and a
-    /// fog for `fog`.
+    /// for the level's own, which the caller leaves out of `scene`.
     pub dressing: Option<Arc<Dressing>>,
+    /// The map's own fog and mist, in the Game look, and how many seconds
+    /// the mist has drifted. They stand in for `fog` and for a layer of the
+    /// caller's that draws the level's, unless they say those draw the air
+    /// (`Veils::air_is_drawn`); with none of either the air is clear.
+    pub air: Option<(Arc<Veils>, f32)>,
     /// The caller's own layers of the frame's scene.
     pub scene: Vec<SharedScene>,
 }
@@ -92,6 +101,7 @@ pub struct LevelPicture {
     collision: Option<((usize, usize), Shared)>,
     /// The dressing's stage, whose pipelines outlive a dressing.
     dress: Option<Arc<Mutex<DressStage>>>,
+    air: Option<Arc<Mutex<AirLayer>>>,
 }
 
 impl LevelPicture {
@@ -128,11 +138,19 @@ impl LevelPicture {
             fog,
             camera,
             dressing,
-            scene,
+            air,
+            mut scene,
         } = level;
         let dressing = dressing.filter(|d| look.view == View::Game && !d.is_empty());
-        // The dressing's fog is laid over the finished world.
-        let fog = if dressing.as_ref().is_some_and(|d| d.fog.is_some()) { ViewFog::NONE } else { fog };
+        let air = air.filter(|_| look.view == View::Game);
+        // The map's own is laid over the finished picture.
+        let own_air = air.as_ref().is_some_and(|(veils, _)| !veils.air_is_drawn);
+        let fog = if own_air { ViewFog::NONE } else { fog };
+        if let Some((veils, seconds)) = air.filter(|_| look.fog) {
+            let layer = self.air.get_or_insert_with(Arc::default);
+            lock(layer).wear(&veils, seconds);
+            scene.push(Arc::clone(layer) as SharedScene);
+        }
         // Each world names its own gap for the look (`NativeWorld::gap`).
         let mut gaps = Vec::new();
         for world in lock(worlds).iter_mut() {
@@ -154,7 +172,7 @@ impl LevelPicture {
         }
         if let Some(dressing) = &dressing {
             let stage = self.dress.get_or_insert_with(Arc::default);
-            stage.lock().unwrap_or_else(|e| e.into_inner()).wear(dressing, look.fog, look.sky);
+            stage.lock().unwrap_or_else(|e| e.into_inner()).wear(dressing, look.sky);
             after_lights.push(Arc::clone(stage) as Shared);
         }
         if let Some(objects) = objects.filter(|_| look.objects) {

@@ -3,17 +3,19 @@
 //! size, the moves a key starts and the pointer carries on, the brushes, the
 //! measure, and what of the mesh is drawn over the picture.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 use geometry_edit::mesh_edit::math::{self, Vec3};
-use geometry_edit::mesh_edit::{Affine, Brush, EdgeId, Falloff, Mesh, MeshOp, Modal, ModalKind, ModalView, SelectHow, SelectMode, Stroke, VertId};
+use geometry_edit::mesh_edit::{Affine, Brush, EdgeId, FaceId, Falloff, Mesh, MeshOp, Modal, ModalKind, ModalView, SelectHow, SelectMode, Stroke, VertId};
 use scenario_edit::geometry::{Camera, Ray};
 
 use super::super::Desk;
 use super::ops::{self, Op, Seed, Slot};
 use super::{About, Hand, Now, Shape, step};
 use crate::app::mesh_tool::{self, Chord, KEYMAP, ToolKey, adjust_drag};
+use crate::app::model_view::depth::{Depth, Place};
+use crate::app::model_view::project;
 use crate::app::modeling::ModelAction;
 use crate::app::{Action, Doc};
 use crate::theme;
@@ -25,7 +27,7 @@ use crate::viewport::mesh_tool::imgui_key;
 /// A drag shorter than this, in points, is a click.
 const SLACK: f32 = 4.0;
 /// How long the arms are and how wide the rings, in points.
-const ARM: f32 = 70.0;
+pub(in crate::ui::screens::model) const ARM: f32 = 70.0;
 const RING: f32 = 60.0;
 const ROUND: usize = 48;
 /// A point nearer to the pointer than this is measured from exactly.
@@ -74,7 +76,7 @@ pub(in crate::ui::screens::model) struct Eye {
 
 impl Eye {
     /// Where `p` is in the picture, 0 to 1 from the top left.
-    fn at(&self, p: Vec3) -> Option<[f32; 2]> {
+    pub(in crate::ui::screens::model) fn at(&self, p: Vec3) -> Option<[f32; 2]> {
         self.camera.project(p, self.aspect)
     }
 
@@ -93,7 +95,7 @@ impl Eye {
     }
 
     /// The plane a drag goes in, as far away as `pivot`.
-    fn view(&self, pivot: Vec3) -> ModalView {
+    pub(in crate::ui::screens::model) fn view(&self, pivot: Vec3) -> ModalView {
         let [f, right, up] = self.camera.basis();
         let depth = math::dot(math::sub(pivot, self.camera.eye()), f).max(0.01);
         let units_per_px = 2.0 * depth * (self.camera.fov_y * 0.5).tan() / self.room[1].max(1.0);
@@ -103,15 +105,20 @@ impl Eye {
     /// The same for a drag that goes along axis `k` only, however it lies in
     /// the picture. `None` for one that points at the eye.
     fn along(&self, pivot: Vec3, k: usize) -> Option<ModalView> {
+        self.along_line(pivot, axis(k))
+    }
+
+    /// The same along `line`, one unit long.
+    pub(in crate::ui::screens::model) fn along_line(&self, pivot: Vec3, line: Vec3) -> Option<ModalView> {
         let view = self.view(pivot);
         let long = view.units_per_px * ARM;
-        let (a, b) = (self.point(pivot)?, self.point(math::add(pivot, math::scale(axis(k), long)))?);
+        let (a, b) = (self.point(pivot)?, self.point(math::add(pivot, math::scale(line, long)))?);
         let d = [0, 1].map(|i| (b[i] - a[i]) / long);
         let l2 = d[0] * d[0] + d[1] * d[1];
         // An arm shorter than a few points can't be drawn along.
         (l2.sqrt() * long > 4.0).then(|| ModalView {
-            right: math::scale(axis(k), d[0] / l2),
-            up: math::scale(axis(k), -d[1] / l2),
+            right: math::scale(line, d[0] / l2),
+            up: math::scale(line, -d[1] / l2),
             toward: view.toward,
             units_per_px: 1.0,
         })
@@ -614,31 +621,51 @@ impl Shape {
                 moved.extend(ops::other_side(mesh, |p| g.modal.apply(p)));
             }
         }
-        let place = |v: VertId| eye.at(moved.get(&v.0).copied().unwrap_or_else(|| mesh.position(v)));
-        let places: HashMap<u32, [f32; 2]> = mesh.vert_ids().filter_map(|v| Some((v.0, place(v)?))).collect();
-        let at = |v: VertId| places.get(&v.0).copied();
+        let place = |v: VertId| project(&eye.camera, eye.aspect, moved.get(&v.0).copied().unwrap_or_else(|| mesh.position(v)));
+        let places: HashMap<u32, Place> = mesh.vert_ids().filter_map(|v| Some((v.0, place(v)?))).collect();
+        let at = |v: VertId| places.get(&v.0).map(|(p, _)| *p);
+        // What is behind the part is left out: through it the lines of its
+        // far side would cover the picture.
+        let triangles = mesh.face_ids().flat_map(|f| {
+            let corners: Option<Vec<Place>> = mesh.face_verts(f).iter().map(|v| places.get(&v.0).copied()).collect();
+            let c = corners.unwrap_or_default();
+            (2..c.len()).map(|n| [c[0], c[n - 1], c[n]]).collect::<Vec<_>>()
+        });
+        let depth = Depth::new(eye.aspect, triangles);
+        let shows = |of: &[VertId]| {
+            let corners: Option<Vec<Place>> = of.iter().map(|v| places.get(&v.0).copied()).collect();
+            corners.is_some_and(|c| depth.sees_middle(&c))
+        };
         let line = |e: EdgeId| -> Option<Edge> {
             let [a, b] = mesh.edge_verts(e);
             Some([at(a)?, at(b)?])
         };
         let mode = sel.mode();
         let all = mesh.edge_count() <= mesh_tool::OVERLAY_LIMIT;
-        let edges: Vec<Edge> = if all { mesh.edge_ids().filter_map(line).collect() } else { Vec::new() };
-        let points: Vec<[f32; 2]> = if all && mode == SelectMode::Vert { mesh.vert_ids().filter_map(at).collect() } else { Vec::new() };
-        let picked_faces: Vec<Vec<[f32; 2]>> = match mode {
-            SelectMode::Face => sel.faces().filter(|&f| mesh.is_face(f)).filter_map(|f| mesh.face_verts(f).into_iter().map(at).collect()).collect(),
-            _ => Vec::new(),
-        };
+        let edges: Vec<Edge> = if all { mesh.edge_ids().filter(|e| shows(&mesh.edge_verts(*e))).filter_map(line).collect() } else { Vec::new() };
+        let points: Vec<[f32; 2]> = if all && mode == SelectMode::Vert { mesh.vert_ids().filter(|v| shows(&[*v])).filter_map(at).collect() } else { Vec::new() };
+        let held: BTreeSet<u32> = if mode == SelectMode::Face { sel.faces().filter(|&f| mesh.is_face(f)).map(|f| f.0).collect() } else { BTreeSet::new() };
+        let picked_faces: Vec<Vec<[f32; 2]>> = held.iter().map(|f| mesh.face_verts(FaceId(*f))).filter(|v| shows(v)).filter_map(|v| v.into_iter().map(at).collect()).collect();
         let picked_edges: Vec<Edge> = match mode {
             SelectMode::Vert => Vec::new(),
-            _ => sel.edges().filter(|&e| mesh.is_edge(e)).filter_map(line).collect(),
+            SelectMode::Edge => sel.edges().filter(|&e| mesh.is_edge(e)).filter_map(line).collect(),
+            // The line round them: a side both of whose faces are picked is
+            // inside, and the tint says it.
+            SelectMode::Face => {
+                let sides: BTreeSet<u32> = held.iter().flat_map(|f| mesh.face_edges(FaceId(*f))).map(|e| e.0).collect();
+                let round = |e: &EdgeId| {
+                    let faces = mesh.edge_faces(*e);
+                    faces.len() < 2 || faces.iter().any(|f| !held.contains(&f.0))
+                };
+                sides.into_iter().map(EdgeId).filter(round).filter(|e| shows(&mesh.edge_verts(*e))).filter_map(line).collect()
+            }
         };
         let picked_points: Vec<[f32; 2]> = match mode {
             SelectMode::Vert => sel.verts().filter(|&v| mesh.is_vert(v)).filter_map(at).collect(),
             _ => Vec::new(),
         };
         let near = self.near.filter(|&e| mode == SelectMode::Edge && self.drag.is_none() && mesh.is_edge(e)).and_then(line);
-        over.mesh(&marks::Mesh { edges: &edges, points: &points, picked_faces: &picked_faces, picked_edges: &picked_edges, picked_points: &picked_points, near });
+        over.mesh(ui, &marks::Mesh { edges: &edges, points: &points, picked_faces: &picked_faces, picked_edges: &picked_edges, picked_points: &picked_points, near });
 
         let mouse = ui.io().mouse_pos();
         match &self.drag {

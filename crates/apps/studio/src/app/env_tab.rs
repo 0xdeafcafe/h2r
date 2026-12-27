@@ -3,6 +3,7 @@
 //! tool's pane or of the Light tool's, which opens it and brings it into view
 //! (`ui::screens::world`). `env.tab`, Content > Sky and Level > Lightmaps ask
 //! here.
+#[cfg(feature = "native")]
 use super::App;
 use super::level_tab::LevelTab;
 
@@ -45,6 +46,7 @@ pub fn tab_of(id: &str) -> LevelTab {
     }
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// Asks for section `id`: the tool that has it is taken when a level is
     /// open, and shows it.

@@ -1,0 +1,133 @@
+//! What the World's tools wrote, kept from one visit to the next
+//! (docs/apps/studio-web/web-editor.md, "What is kept"): the page's host
+//! has a copy of every file under [`DATA`], and hands them back when the
+//! page opens. This side finds what changed since it was last handed over.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io;
+use std::path::Path;
+
+use hostfs::portable as fs;
+
+use super::files::{DATA, Files};
+
+/// A file of ours by its path, and its bytes; none for one that is gone.
+pub type Changed = (String, Option<Vec<u8>>);
+
+/// What the page's host has.
+#[derive(Debug, Default)]
+pub struct Kept {
+    /// The files' count of changes when they were last looked over.
+    seen: u64,
+    /// The sum of each file the host has.
+    has: BTreeMap<String, u64>,
+}
+
+fn sum(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Every file under `folder`, by its path.
+fn walk(folder: &Path, out: &mut Vec<(String, Vec<u8>)>) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            walk(&path, out)?;
+        } else {
+            out.push((path.to_string_lossy().into_owned(), fs::read(&path)?));
+        }
+    }
+    Ok(())
+}
+
+impl Kept {
+    /// Puts back the file the host has at `path`. One written since the page
+    /// opened stays as it is.
+    pub fn put_back(&mut self, files: &Files, path: &str, bytes: &[u8]) -> io::Result<()> {
+        let inside = path.strip_prefix(DATA).is_some_and(|rest| rest.starts_with('/'));
+        if !inside || path.split('/').any(|part| part == "..") {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{path} is not one of Studio's files")));
+        }
+        self.has.insert(path.to_owned(), sum(bytes));
+        files.in_written(|| {
+            if fs::exists(path)? {
+                return Ok(());
+            }
+            if let Some(folder) = Path::new(path).parent() {
+                fs::create_dir_all(folder)?;
+            }
+            fs::write(path, bytes)
+        })
+    }
+
+    /// The files the host does not have as they are, and those it has that
+    /// are gone. They count as handed over.
+    pub fn changed(&mut self, files: &Files) -> Vec<Changed> {
+        let now = files.changes();
+        if now == self.seen {
+            return Vec::new();
+        }
+        self.seen = now;
+        let mut all = Vec::new();
+        let read = files.in_written(|| if fs::exists(DATA)? { walk(Path::new(DATA), &mut all) } else { Ok(()) });
+        if read.is_err() {
+            // Half a list would take the rest for gone.
+            return Vec::new();
+        }
+        let here: BTreeSet<&str> = all.iter().map(|(path, _)| path.as_str()).collect();
+        let gone: Vec<String> = self.has.keys().filter(|path| !here.contains(path.as_str())).cloned().collect();
+        let mut out = Vec::new();
+        for (path, bytes) in all {
+            let sum = sum(&bytes);
+            if self.has.insert(path.clone(), sum) != Some(sum) {
+                out.push((path, Some(bytes)));
+            }
+        }
+        for path in gone {
+            self.has.remove(&path);
+            out.push((path, None));
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_changed_is_handed_over_once() {
+        let files = Files::new();
+        let mut kept = Kept::default();
+        assert!(kept.changed(&files).is_empty());
+        files.in_written(|| {
+            fs::create_dir_all("/data/packages/a").unwrap();
+            fs::write("/data/packages/a/one", "1").unwrap();
+            fs::write("/elsewhere", "2").unwrap();
+        });
+        assert_eq!(kept.changed(&files), [("/data/packages/a/one".to_owned(), Some(b"1".to_vec()))]);
+        assert!(kept.changed(&files).is_empty(), "nothing changed since");
+        files.in_written(|| fs::write("/data/packages/a/one", "1").unwrap());
+        assert!(kept.changed(&files).is_empty(), "written again as it was");
+        files.in_written(|| fs::remove_file("/data/packages/a/one").unwrap());
+        assert_eq!(kept.changed(&files), [("/data/packages/a/one".to_owned(), None)]);
+    }
+
+    #[test]
+    fn what_comes_back_is_not_handed_over_again_and_covers_nothing_newer() {
+        let files = Files::new();
+        let mut kept = Kept::default();
+        kept.put_back(&files, "/data/packages/a/one", b"old").unwrap();
+        assert!(kept.changed(&files).is_empty());
+        files.in_written(|| fs::write("/data/packages/a/two", "new").unwrap());
+        kept.put_back(&files, "/data/packages/a/two", b"old").unwrap();
+        assert_eq!(kept.changed(&files), [("/data/packages/a/two".to_owned(), Some(b"new".to_vec()))]);
+        for path in ["/maps/a.map", "/database", "/data/../maps/a.map"] {
+            assert!(kept.put_back(&files, path, b"x").is_err(), "{path}");
+        }
+    }
+}

@@ -222,9 +222,12 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
-    // The Changes page (docs/apps/studio/changes-page.md; api/change_rows.rs).
+    // The Changes page (docs/apps/studio/design/changes.md; api/change_rows.rs,
+    // api/change_page.rs).
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";
+    pub const CHANGE_PAGE: &str = "change.page";
+    pub const CHANGE_DISC: &str = "change.disc";
     // A package's journal: its changes, named, renamed and reverted
     // (api/changes.rs; docs/tools/workspace/package-journal.md).
     pub const CHANGE_LIST: &str = "change.list";
@@ -488,6 +491,7 @@ pub mod method {
     pub const COLOUR_READ_GAME: &str = "colour.read_game";
     pub const COLOUR_FOUND: &str = "colour.found";
     pub const COLOUR_SHIFT: &str = "colour.shift";
+    pub const COLOUR_PICTURES: &str = "colour.pictures";
 
     // The effects family's tabs (api/fx.rs; docs/apps/studio/rich-editors.md,
     // "Effects, particles, decals and sky").
@@ -558,14 +562,17 @@ pub mod method {
     pub const MIX_PLAY: &str = "mix.play";
     pub const MIX_STOP: &str = "mix.stop";
     pub const MIX_PICK: &str = "mix.pick";
+    pub const MIX_LOOK: &str = "mix.look";
     pub const MIX_CLIP: &str = "mix.clip";
     pub const MIX_RANGE: &str = "mix.range";
     pub const MIX_CHANGE: &str = "mix.change";
     pub const MIX_TRACK: &str = "mix.track";
     pub const MIX_EFFECT: &str = "mix.effect";
+    pub const MIX_LINE: &str = "mix.line";
     pub const MIX_MARK: &str = "mix.mark";
     pub const MIX_TARGET: &str = "mix.target";
     pub const MIX_MEASURE: &str = "mix.measure";
+    pub const MIX_RECORD: &str = "mix.record";
     // The music editor over looping sounds (api/lsnd.rs, app/music.rs).
     pub const LSND_READ: &str = "lsnd.read";
     pub const LSND_SET: &str = "lsnd.set";
@@ -593,6 +600,9 @@ pub mod method {
     pub const PIXELS_LAYER: &str = "pixels.layer";
     pub const PIXELS_MIPS: &str = "pixels.mips";
     pub const PIXELS_SAVE: &str = "pixels.save";
+    pub const PIXELS_RENAME: &str = "pixels.rename";
+    pub const PIXELS_KEEP: &str = "pixels.keep";
+    pub const PIXELS_VIEW: &str = "pixels.view";
     // The Pixels bench's 3D preview: the bitmap on an object that uses
     // it, or on a shape (api/pixels.rs, app/bitmap_preview.rs).
     pub const BITMAP_PREVIEW: &str = "bitmap.preview";
@@ -891,6 +901,24 @@ pub mod method {
     pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
     pub const VR_EDITOR_PAUSE_MENU: &str = "vr.editor.pause_menu";
     pub const VR_EDITOR_PERF: &str = "vr.editor.perf";
+    // The VR page (docs/apps/studio/design/vr.md; api/vr_desk.rs).
+    pub const VR_STATUS: &str = "vr.status";
+    pub const VR_SHOW: &str = "vr.show";
+    pub const VR_WATCH: &str = "vr.watch";
+    pub const VR_FRAMES: &str = "vr.frames";
+    pub const VR_FRAME: &str = "vr.frame";
+    pub const VR_MEASURE: &str = "vr.measure";
+    pub const VR_KEEP: &str = "vr.keep";
+    pub const VR_RUNS: &str = "vr.runs";
+    pub const VR_RENAME: &str = "vr.rename";
+    pub const VR_DELETE: &str = "vr.delete";
+    pub const VR_COMPARE: &str = "vr.compare";
+    pub const VR_PACING: &str = "vr.pacing";
+    pub const VR_HOLD: &str = "vr.hold";
+    pub const VR_SETTING: &str = "vr.setting";
+    pub const VR_UNDO: &str = "vr.undo";
+    pub const VR_SAVE: &str = "vr.save";
+    pub const VR_DISCARD: &str = "vr.discard";
     pub const GAME_SETTINGS: &str = "game.settings";
     pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
@@ -951,6 +979,7 @@ pub mod method {
     pub const VIEW_CAMERA: &str = "view.camera";
     pub const VIEW_LAYERS: &str = "view.layers";
     pub const VIEW_LIGHTING: &str = "view.lighting";
+    pub const VIEW_OBJECT_LIGHT: &str = "view.object_light";
     pub const VIEW_PICK: &str = "view.pick";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     // The renderer alone against the game (docs/apps/studio/level-view.md).
@@ -1043,6 +1072,11 @@ pub mod method {
     pub const SKYBOX_VIEW: &str = "skybox.view";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
+    // The level's air and mist (api/fog.rs; docs/apps/studio/design/fog.md).
+    pub const FOG_STATE: &str = "fog.state";
+    pub const FOG_PRESET: &str = "fog.preset";
+    pub const FOG_AIR: &str = "fog.air";
+    pub const FOG_MIST: &str = "fog.mist";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";
@@ -1232,6 +1266,8 @@ pub mod method {
     pub const BITMAP_MOVE: &str = "bitmap.move";
     pub const BITMAP_ADJUST_PREVIEW: &str = "bitmap.adjust.preview";
     pub const BITMAP_SAVE: &str = "bitmap.save";
+    /// The level's own pictures in other colours (docs/tools/workspace/level-colours.md).
+    pub const BITMAP_RECOLOUR: &str = "bitmap.recolour";
 
     // Image generation (docs/apps/studio/agent-api/agent-api.md, "Generating images").
     pub const IMAGE_GENERATE: &str = "image.generate";
@@ -1346,6 +1382,8 @@ pub mod method {
     pub const CINE_PICK: &str = "cine.pick";
     pub const CINE_MINE: &str = "cine.mine";
     pub const CINE_SHOT_HERE: &str = "cine.shot.here";
+    pub const CINE_MOUTH: &str = "cine.mouth";
+    pub const CINE_PEOPLE: &str = "cine.people";
     // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
     // editor's selection and pitch, and the paired game's preview
     // (docs/apps/studio/camera-tracks.md).
@@ -1372,7 +1410,10 @@ pub mod method {
     pub const FILMS_CLIPS_OPEN: &str = "films.clips.open";
     pub const FILMS_CLIPS_ADD: &str = "films.clips.add";
     pub const FILMS_CLIPS_RENAME: &str = "films.clips.rename";
+    pub const FILMS_CLIPS_TRIM: &str = "films.clips.trim";
     pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
+    // The Captures page (docs/apps/studio/design/captures.md).
+    pub const FILMS_PAGE: &str = "films.page";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";
@@ -1501,6 +1542,14 @@ pub mod method {
     pub const MODEL_DAMAGE_HIT: &str = "model.damage.hit";
     pub const MODEL_LOOK_OWN_HEALTH: &str = "model.look.own_health";
     pub const MODEL_LOOK_USERS: &str = "model.look.users";
+    pub const MODEL_WRAP_READ: &str = "model.wrap.read";
+    pub const MODEL_VIEW: &str = "model.view";
+    pub const MODEL_NEEDS: &str = "model.needs";
+    pub const MODEL_START: &str = "model.start";
+    pub const MODEL_FILE_READ: &str = "model.file.read";
+    pub const MODEL_FILE_TAKE: &str = "model.file.take";
+    pub const MODEL_BUMPS_READ: &str = "model.bumps.read";
+    pub const MODEL_BUMPS_MAKE: &str = "model.bumps.make";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";
@@ -1524,6 +1573,9 @@ pub mod method {
     pub const HUD_KIT_SET: &str = "hud.kit.set";
     pub const HUD_KIT_REVERT: &str = "hud.kit.revert";
     pub const HUD_KIT_NEW: &str = "hud.kit.new";
+    pub const HUD_KIT_COPY: &str = "hud.kit.copy";
+    pub const HUD_KIT_DELETE: &str = "hud.kit.delete";
+    pub const HUD_KIT_MOVE: &str = "hud.kit.move";
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";
     pub const MODEL_READ: &str = "model.read";

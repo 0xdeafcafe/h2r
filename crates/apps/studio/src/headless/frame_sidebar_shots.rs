@@ -1,6 +1,5 @@
-//! Home as a tab and the tag library as the window's left sidebar
-//! (docs/apps/studio/frame.md, "Pages and focus" and "The tag library
-//! sidebar"), drawn headless in each state at 1440x900 and 1100x760. One
+//! Home as a tab and the Library as a pane beside the page in front
+//! (docs/apps/studio/frame.md, "Pages and focus" and "The Library"), drawn headless in each state at 1440x900 and 1100x760. One
 //! PNG each in `<temp>/studio-frame-shots/frame-sidebar/<state>-<w>x<h>.png`.
 //! The gate's geometry, text and control checks run on every state; they
 //! are collected, so every PNG is written before a finding fails the test.
@@ -73,7 +72,6 @@ pub(super) fn opened_level(t: &crate::app::shell_tests::Temp) -> App {
 #[test]
 fn path_rows_show_class_codes_for_namesakes_in_both_scopes() {
     use crate::app::frame::LibraryScope;
-    use crate::app::map_tags::Arrange;
     use tags::repo::{TagKey, TagRepo, store::Manifest};
 
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -112,17 +110,16 @@ fn path_rows_show_class_codes_for_namesakes_in_both_scopes() {
         h.frames(&mut app, 1).unwrap();
         app.open_page("games").unwrap();
         h.frames(&mut app, 4).unwrap();
-        app.frame.map_tags.arrange = Arrange::Path;
-        app.frame.map_tags.text = "blaster".into();
-        for (scope, shot, prefix, path) in [
-            (LibraryScope::Scenario, "scenario", "##sidebar-tags", "objects\\test\\blaster"),
-            (LibraryScope::Everything, "everything", "##lib-here", "blaster"),
-        ] {
+        app.frame.tags_home.search_tree = true;
+        app.show_library(None);
+        h.frames(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Type("blaster".into())).unwrap();
+        for (scope, shot, path) in [(LibraryScope::Scenario, "scenario", "objects\\test\\blaster"), (LibraryScope::Everything, "everything", "blaster")] {
             app.show_library(Some(scope));
             let [w, height] = size;
             h.screenshot(&mut app, 6, &dir().join(format!("path-namesakes-{shot}-{w}x{height}.png"))).unwrap();
             for class in ["weap", "itmc"] {
-                let id = format!("{prefix}-tag:{class}:{path}");
+                let id = format!("##lib-here-tag:{class}:{path}");
                 if h.scene.find(&id).is_err() {
                     missing.push(format!("{shot} at {size:?}: {id}"));
                 }
@@ -149,16 +146,13 @@ fn both_library_scopes_use_path_and_type() {
         h.frames(&mut app, 1).unwrap();
         app.open_page("games").unwrap();
         h.frames(&mut app, 4).unwrap();
-        for (scope, shot, options) in [
-            (LibraryScope::Everything, "everything", ["###menu-library-by-path", "###menu-library-by-type"]),
-            (LibraryScope::Scenario, "scenario", ["###menu-sidebar-tags-view-1", "###menu-sidebar-tags-view-0"]),
-        ] {
+        for (scope, shot) in [(LibraryScope::Everything, "everything"), (LibraryScope::Scenario, "scenario")] {
             app.show_library(Some(scope));
             h.frames(&mut app, 3).unwrap();
-            h.step(&mut app, &Step::Click("##tag-explorer-filter".into(), Button::Left)).unwrap();
+            h.step(&mut app, &Step::Click("##library-filter".into(), Button::Left)).unwrap();
             let [w, height] = size;
             h.screenshot(&mut app, 6, &dir().join(format!("library-arrangements-{shot}-{w}x{height}.png"))).unwrap();
-            for id in options {
+            for id in ["###menu-library-by-path", "###menu-library-by-type"] {
                 if h.scene.find(id).is_err() {
                     missing.push(format!("{shot} at {size:?}: {id}"));
                 }
@@ -396,36 +390,23 @@ fn home_names_unconverted_sources_and_opens_just_those_in_games() {
     found.done();
 }
 
-/// Whether a window of the scene has `part` in its name.
-fn window(h: &Headless, part: &str) -> bool {
-    h.scene.windows.iter().any(|w| w.name.contains(part))
+/// Whether the Library is a pane of page `screen`, and where it ends.
+fn library_of(h: &Headless, screen: &str) -> Option<f32> {
+    h.scene.find(&format!("win:###pane-{screen}-library")).ok().map(|r| r.0[2])
 }
 
-/// The window's width as the sidebar's body drew it, if it did.
-fn body_width(h: &Headless) -> Option<f32> {
-    h.scene.windows.iter().find(|w| w.name == "Tags###tag-library").map(|w| w.rect[2] - w.rect[0])
+/// Where the page window `title` starts.
+fn page_left(h: &Headless, title: &str) -> f32 {
+    h.scene.windows.iter().find(|w| w.name == title).unwrap_or_else(|| panic!("{title} is not drawn")).rect[0]
 }
 
-/// Whether the page window `title` starts at the window's left edge.
-fn page_is_whole(h: &Headless, title: &str) -> bool {
-    h.scene.windows.iter().find(|w| w.name == title).is_some_and(|w| w.rect[0] < 1.0)
-}
-
-/// Where the Start Page starts, and whether the library is a pane beside it.
-fn start_page(h: &Headless) -> (f32, bool) {
-    (h.scene.find("win:screen-start").unwrap().0[0], h.scene.find("win:pane-start-library").is_ok())
-}
-
-/// The tag library stands beside the document: World and a tag's tab. Folded
-/// it is a strip; in a window under 1200 points it starts folded and a click
-/// on the strip opens it over the page. Home, Games and Devices are app
-/// pages: they take the whole width with no library. Shown, it is a pane
-/// beside Home, and lies over the left edge of the others until a click on
-/// the page. With no tag store or nothing open it says so. The front page
-/// never changes by it.
+/// The Library is one pane, whatever page is in front: beside the World, a
+/// tag's tab and the tag tools from the start, and beside Home, Games and
+/// Devices while it is asked for there. Closing it gives the page the room
+/// back. With no tag store it says so. The front page never changes by it.
 #[test]
-fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
-    use crate::app::frame::{LibraryMode, LibraryScope};
+fn the_library_is_one_pane_beside_every_page() {
+    use crate::app::frame::LibraryScope;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = crate::app::shell_tests::Temp::new("sidebar-beside");
     let mut found = Findings::default();
@@ -435,86 +416,75 @@ fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
         };
 
         // Nothing open, no tag store: Home with the whole width. Shown, the
-        // library stands beside it and says so.
+        // Library stands beside it and says so.
         let mut bare = App::new();
         bare.set_data_root(t.0.join("bare"));
         bare.load_session_snapshot();
+        let home = crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home);
         snap(&mut h, &mut bare, &mut found, "nothing-open-no-store");
-        assert_eq!(bare.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home));
-        let (whole, beside) = start_page(&h);
-        assert!(!beside && body_width(&h).is_none() && !window(&h, "tag-library-strip"), "Home has the whole width");
+        assert_eq!(bare.front_page(), home);
+        assert_eq!(library_of(&h, "start"), None);
+        let whole = h.scene.find("win:screen-start").unwrap().0[0];
         bare.show_library(None);
-        snap(&mut h, &mut bare, &mut found, "nothing-open-over-home");
-        let (left, beside) = start_page(&h);
-        assert!(beside && left > whole && body_width(&h).is_none(), "shown beside Home at any width");
-        assert_eq!(bare.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home));
-        bare.frame.library.fold();
+        snap(&mut h, &mut bare, &mut found, "nothing-open-beside-home");
+        assert!(library_of(&h, "start").is_some() && h.scene.find("win:screen-start").unwrap().0[0] > whole);
+        assert_eq!(bare.front_page(), home);
+        bare.close_library();
         snap(&mut h, &mut bare, &mut found, "nothing-open-closed");
-        assert_eq!(start_page(&h), (whole, false), "folded, Home has the whole width again");
+        assert_eq!((library_of(&h, "start"), h.scene.find("win:screen-start").unwrap().0[0]), (None, whole));
 
         let mut app = opened_level(&t);
-        // The strip is the way in a narrow window; show the body to draw the pages with it.
         app.show_library(Some(LibraryScope::Scenario));
         let front = app.front_page();
         snap(&mut h, &mut app, &mut found, "beside-world");
-        assert_eq!(app.front_page(), front, "showing the sidebar changes no page");
-        assert!(h.scene.find("win:pane-world-library").is_ok(), "it is a pane of the World");
-        assert!(body_width(&h).is_none() && h.scene.find("win:screen-world").is_ok());
+        assert_eq!(app.front_page(), front, "showing the Library changes no page");
+        assert!(library_of(&h, "world").is_some() && h.scene.find("win:screen-world").is_ok());
 
-        // Everything: the library's tree.
+        // Every level's tags.
         app.show_library(Some(LibraryScope::Everything));
         snap(&mut h, &mut app, &mut found, "everything-scope");
         assert!(!h.studio.library.shown().is_empty(), "the tree lists the store");
 
-        // A tag's tab has it as a pane too.
         app.dispatch(Action::OpenDoc(Doc::Tag(crate::app::shell_tests::kit_id())));
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-a-tag-tab");
-        assert!(body_width(&h).is_none() && h.scene.find("win:pane-tag-library").is_ok());
+        assert!(library_of(&h, "tag").is_some());
 
-        // Home, Games and Devices take the whole width.
-        app.frame.library.fold();
+        // Home, Games and Devices have the whole width until it is asked for.
         app.dispatch(Action::ShowHome);
         snap(&mut h, &mut app, &mut found, "app-home");
-        assert_eq!(start_page(&h), (whole, false));
-        assert!(body_width(&h).is_none() && !window(&h, "tag-library-strip"), "Home has the whole width");
-        app.show_library(None);
-        snap(&mut h, &mut app, &mut found, "beside-home");
-        assert!(start_page(&h).1 && body_width(&h).is_none());
-        app.frame.library.fold();
+        assert_eq!(library_of(&h, "start"), None);
         for (key, title) in [("games", "Games###page-body-games"), ("devices", "Devices###page-body-devices")] {
             app.open_page(key).unwrap();
             snap(&mut h, &mut app, &mut found, &format!("app-{key}"));
-            assert!(!app.frame.library.overlay, "nothing asked for the library on {key}");
-            assert!(body_width(&h).is_none() && !window(&h, "tag-library-strip"), "{key} has the whole width");
-            assert!(page_is_whole(&h, title), "{title} does not start at the window's edge");
+            assert!(library_of(&h, "page").is_none() && page_left(&h, title) < 1.0, "{key} has the whole width");
             app.show_library(None);
-            snap(&mut h, &mut app, &mut found, &format!("over-{key}"));
-            assert!(matches!(app.frame.library.mode(), LibraryMode::Overlay(_)), "shown over {key}");
-            assert!(body_width(&h).is_some_and(|w| (w - 280.0).abs() < 1.0), "280 over the page: {:?}", body_width(&h));
-            assert!(page_is_whole(&h, title), "{title} keeps the whole width under the library");
-            // A click on the page just past the library's edge closes it.
-            let away = format!("{},{}", 287.0_f32.round(), (size[1] * 0.62).round());
-            h.step(&mut app, &Step::Move(away)).unwrap();
-            h.step(&mut app, &Step::Down).unwrap();
-            h.step(&mut app, &Step::Up).unwrap();
+            snap(&mut h, &mut app, &mut found, &format!("beside-{key}"));
+            let end = library_of(&h, "page").unwrap_or_else(|| panic!("shown beside {key}"));
+            assert!(page_left(&h, title) >= end - 0.5, "{key} starts where the Library ends");
+            assert!(app.library_open() && app.frame.panes.rect("library").is_some());
+            app.close_library();
             snap(&mut h, &mut app, &mut found, &format!("closed-{key}"));
-            assert!(!app.frame.library.overlay, "a click on {key} closes the library");
-            assert!(body_width(&h).is_none());
+            assert!(library_of(&h, "page").is_none() && page_left(&h, title) < 1.0);
         }
 
-        // The World has it as a pane: no rail stands beside it.
+        // A tag tool starts with it, and closed there it stays closed there.
+        app.open_page("strings").unwrap();
+        snap(&mut h, &mut app, &mut found, "beside-strings");
+        assert!(app.library_open(), "Strings opens tags");
+        app.close_library();
+        h.frames(&mut app, 2).unwrap();
+        assert!(!app.library_open());
         app.open_page("world").unwrap();
-        app.frame.library.fold();
         snap(&mut h, &mut app, &mut found, "world-again");
-        assert!(!window(&h, "tag-library-strip") && body_width(&h).is_none());
+        assert!(library_of(&h, "world").is_some(), "the World keeps its own");
     }
     drop(turn);
     found.done();
 }
 
-/// Cmd+L shows the library, switches between search and page keys, and
-/// leaves folding to the pane's title. Cmd+W closes pages, never the sidebar.
+/// Cmd+L shows the Library, switches between search and page keys, and
+/// leaves closing to the pane's title. Cmd+W closes pages, never the pane.
 #[test]
 fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
     use crate::app::frame::LibraryScope;
@@ -528,10 +498,11 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         };
         let mut app = opened_level(&t);
         app.set_library_scope(LibraryScope::Everything);
-        app.frame.library.fold();
+        h.frames(&mut app, 3).unwrap();
+        app.close_library();
         h.frames(&mut app, 3).unwrap();
         snap(&mut h, &mut app, &mut found, "cmd-l-hidden");
-        assert!(!app.frame.library.showing());
+        assert!(!app.library_open());
 
         let cmd_l = |h: &mut Headless, app: &mut App| {
             h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
@@ -541,7 +512,7 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         };
         let page = app.front_page();
         cmd_l(&mut h, &mut app);
-        assert!(app.frame.library.showing() && app.frame.library.inside);
+        assert!(app.library_open() && app.frame.library.inside);
         assert!(!app.frame.library.focus, "the search took the ask");
         snap(&mut h, &mut app, &mut found, "cmd-l-shown-search-focused");
         h.step(&mut app, &Step::Type("blaster".into())).unwrap();
@@ -549,16 +520,16 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
 
         // Back to the page, then back to the search, without moving the page.
         cmd_l(&mut h, &mut app);
-        assert!(app.frame.library.showing() && !app.frame.library.inside);
+        assert!(app.library_open() && !app.frame.library.inside);
         assert_eq!(app.front_page(), page);
         cmd_l(&mut h, &mut app);
-        assert!(app.frame.library.showing() && app.frame.library.inside);
+        assert!(app.library_open() && app.frame.library.inside);
         cmd_l(&mut h, &mut app);
         assert!(!app.frame.library.inside);
 
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        assert!(app.frame.library.inside, "a click in the sidebar gives it the keyboard");
+        assert!(app.frame.library.inside, "a click in the pane gives it the keyboard");
         h.step(&mut app, &Step::Click("###library-scope".into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Click("###menu-library-scope-3".into(), Button::Left)).unwrap();
         assert_eq!(app.library_scope(), LibraryScope::Scenario);
@@ -571,13 +542,13 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         h.step(&mut app, &Step::Type("test".into())).unwrap();
         h.scene.find("##library-text-here-clear").expect("Cmd+F in the level's scope reaches the search");
         cmd_l(&mut h, &mut app);
-        assert!(app.frame.library.showing() && !app.frame.library.inside);
+        assert!(app.library_open() && !app.frame.library.inside);
         assert_eq!(app.front_page(), page);
 
-        // Cmd+W closes pages, never the sidebar.
+        // Cmd+W closes pages, never the pane.
         app.show_library(None);
         let _ = app.close_front_page();
-        assert!(app.frame.library.showing());
+        assert!(app.library_open());
     }
     drop(turn);
     found.done();

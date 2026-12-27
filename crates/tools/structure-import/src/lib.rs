@@ -7,6 +7,8 @@
 //! - [`gltf`], [`obj`]: the readers. [`read`] picks one by the file's
 //!   extension.
 //! - [`picture`]: a material's picture, decoded from and encoded to PNG.
+//! - [`model`]: a scene and its bones to a model of its own, which
+//!   `content_kit::brought` writes as its tags.
 //! - [`names`]: what a material's name says: the special materials and the
 //!   suffix symbols of the Halo 2 Editing Kit.
 //! - [`build`]: a scene to a structure of faces, materials and collision
@@ -24,6 +26,7 @@ pub mod glb;
 pub mod gltf;
 pub mod join;
 pub mod level;
+pub mod model;
 pub mod names;
 pub mod obj;
 pub mod picture;

@@ -198,6 +198,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::skybox_place::SkyboxPlaceApi));
     api.register(Box::new(super::skybox_view::SkyboxViewApi));
     api.register(Box::new(super::level_water::LevelWaterApi));
+    // Its air and its mist (app::level_fog).
+    api.register(Box::new(super::fog::FogApi));
     // Ground and Paint: the level's own height sheet (app::terrain).
     api.register(Box::new(super::terrain::TerrainApi));
     // view.aim: where the owner looks, the Chat's context every turn.
@@ -280,6 +282,11 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::model_damage::ModelDamage));
     // model.look.*: a look with its own health (app/model_view/own_health.rs).
     api.register(Box::new(super::model_looks::ModelLooks));
+    api.register(Box::new(super::model_bumps::ModelBumps));
+    api.register(Box::new(super::model_start::ModelStart));
+    api.register(Box::new(super::model_file::ModelFile));
+    api.register(Box::new(super::model_wrap::ModelWrap));
+    api.register(Box::new(super::model_bench::ModelBench));
     // preview.try: a tag tried in the game (play/try_it.rs).
     api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.

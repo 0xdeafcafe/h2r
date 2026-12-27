@@ -11,6 +11,8 @@ use crate::app::Action;
 use crate::app::shortcuts::Command;
 use crate::camera;
 #[cfg(feature = "native")]
+use crate::play::camera::Mode;
+#[cfg(feature = "native")]
 use crate::play::engine;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -116,6 +118,8 @@ fn view_rows(cx: &mut Cx<'_, '_>) {
             cx.actions.push(Action::LevelPicture);
         }
     }
+    #[cfg(feature = "native")]
+    played_rows(cx);
     menu::rule(ui);
     menu::sub(ui, "view-speed", "Flying speed", "How fast the camera flies", None, || {
         let now = cx.app.fly_speed();
@@ -133,6 +137,39 @@ fn view_rows(cx: &mut Cx<'_, '_>) {
             }
         }
     });
+}
+
+/// Whose eyes the picture is seen with while the level is played, and who
+/// has the controller over it.
+#[cfg(feature = "native")]
+fn played_rows(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    if !crate::ui::toolbar::in_play(cx.app) {
+        return;
+    }
+    menu::rule(ui);
+    menu::group(ui, "While you play");
+    let now = cx.app.pairing.view.mode();
+    let off = cx.app.pairing.input.captured().then_some("The game has the mouse and the keys: press Escape first");
+    for mode in Mode::PLAY {
+        let does = match mode {
+            Mode::Player => "What the player sees. Click the picture to play",
+            _ => "Flies round the level while the game runs",
+        };
+        if MenuRow::new(&format!("view-play-{}", mode.name()), mode.label()).does(does).radio(mode == now).off(off).show(ui) && mode != now {
+            cx.app.pairing.view.choose(mode, None);
+        }
+    }
+    let Some(game) = crate::pads::shared(cx.app) else { return };
+    menu::rule(ui);
+    for (id, words, does, on) in [
+        ("view-pad-camera", "Controller flies the camera", "Menu or Options on it gives it to the game", !game),
+        ("view-pad-game", "Controller plays the game", "Menu or Options on it takes it back", game),
+    ] {
+        if MenuRow::new(id, words).does(does).radio(on).show(ui) && !on {
+            cx.actions.push(Action::HandOverController);
+        }
+    }
 }
 
 /// What the picture is asked to mark most.

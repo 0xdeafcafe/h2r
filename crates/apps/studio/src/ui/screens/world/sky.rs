@@ -5,9 +5,28 @@
 
 mod air;
 pub(in crate::ui::screens) mod dials;
+#[cfg(feature = "native")]
 mod game;
 pub(in crate::ui::screens) mod layers;
+#[cfg(feature = "native")]
 pub(in crate::ui::screens) mod own;
+/// The clouds with depth and the world a level was made with are the game's
+/// own tags, which the browser does not show.
+#[cfg(not(feature = "native"))]
+mod own {
+    use crate::ui::shell::Cx;
+
+    #[derive(Default)]
+    pub(super) struct Own;
+
+    impl Own {
+        pub(super) fn settle(&mut self, _held: bool) {}
+
+        pub(super) fn clouds(&mut self, _cx: &mut Cx<'_, '_>) -> Result<(), String> {
+            Ok(())
+        }
+    }
+}
 mod skies;
 
 use dear_imgui_rs::Ui;
@@ -15,13 +34,14 @@ use sky_edit::{Backdrop, Day, Gradient, Op, Path, Picture, Sky as Doc};
 use timeline::host_clock::Instant;
 
 use super::hand::Hand;
-use super::land;
+use super::{fog, land};
 use crate::app::App;
 use crate::app::environment::level_sky::Built;
 use crate::app::environment::{self as env, CycleKind, PERIOD_MAX};
 use crate::app::level_tab::LevelTab;
 use crate::app::sky_list::{SkyAction, Turns};
 use crate::app::world_tool::WorldTool;
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -34,9 +54,12 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::{Cx, Pane, Place, Status};
-use dials::Dials;
+pub(super) use dials::Dials;
 
 const SCRIPTED: &str = "The level's script moves its sun";
+/// What the older list has that the browser cannot.
+#[cfg(not(feature = "native"))]
+const NOT_HERE: &str = "Not in the browser: the sun, the clouds and the planet a level was made with, its air and its night";
 const TIME_W: f32 = 72.0;
 const TURNS_W: f32 = 112.0;
 /// How many places of the day its line has.
@@ -108,7 +131,6 @@ pub(in crate::ui::screens) struct Sky {
     list: layers::List,
     /// The sun was the one picked in the last frame.
     on_sun: bool,
-    fog: Option<String>,
     /// Why the last change was not made.
     refused: Option<String>,
     /// The band that was asked for: it opens, and comes into view.
@@ -116,6 +138,7 @@ pub(in crate::ui::screens) struct Sky {
     /// Something of the window was held down in the last frame.
     held: bool,
     own: own::Own,
+    #[cfg(feature = "native")]
     air: game::Air,
 }
 
@@ -125,7 +148,19 @@ impl Default for Sky {
         for part in [Part::Sun, Part::Behind, Part::Weather, Part::Wind, Part::Light, Part::Bodies, Part::Clouds, Part::World, Part::Air, Part::Night, Part::Eye] {
             open[part as usize] = false;
         }
-        Self { beside: false, open, skies: Default::default(), list: Default::default(), on_sun: false, fog: None, refused: None, want: None, held: false, own: Default::default(), air: Default::default() }
+        Self {
+            beside: false,
+            open,
+            skies: Default::default(),
+            list: Default::default(),
+            on_sun: false,
+            refused: None,
+            want: None,
+            held: false,
+            own: Default::default(),
+            #[cfg(feature = "native")]
+            air: Default::default(),
+        }
     }
 }
 
@@ -212,14 +247,38 @@ impl Sky {
         }
         match &dials {
             Some(dials) => self.parts(cx, dials),
+            #[cfg(feature = "native")]
             None => self.made_with(cx),
+            #[cfg(not(feature = "native"))]
+            None => land::say(ui, Level::Info, NOT_HERE),
         }
+        #[cfg(feature = "native")]
         self.any_sky(cx);
         self.keep(cx);
     }
 
+    /// How far one sees through the air, and the way to the tool that has the
+    /// rest of it.
+    fn fog(&mut self, cx: &mut Cx<'_, '_>, sky: Option<&Doc>) {
+        let ui = cx.ui;
+        if !self.band(ui, Part::Fog, "sky-fog", "Fog", &fog::sight_words(cx.app)) {
+            return;
+        }
+        // The fog of a level of the disc is no part of its sky.
+        if let Some(op) = sky.filter(|_| cx.app.fog_in_sky()).and_then(|sky| fog::several(cx, sky, "sky-fog")) {
+            self.edit(cx, &[op]);
+        }
+        let mut go = false;
+        let does = "The Fog tool has all of the air, its colours, and mist on the ground";
+        land::acts(ui, |w| go = Button::new("sky-fog-open", "Open the Fog tool", does).width(w).show(ui));
+        if go && let Err(why) = cx.app.take_world_tool(WorldTool::Fog) {
+            self.told(Err(why));
+        }
+    }
+
     /// The parts of the sky a level was made with, while it has none of its
     /// own.
+    #[cfg(feature = "native")]
     fn made_with(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if self.band(ui, Part::Sun, "sky-sun", "Sun", own::sun_note(cx.app)) {
@@ -234,6 +293,7 @@ impl Sky {
             let done = self.own.clouds(cx);
             self.heard(done);
         }
+        self.fog(cx, None);
         if self.band(ui, Part::World, "sky-world", "What it stands on", "") {
             let done = self.own.world(cx);
             self.heard(done);
@@ -241,6 +301,7 @@ impl Sky {
     }
 
     /// What the renderer adds to any sky.
+    #[cfg(feature = "native")]
     fn any_sky(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if self.band(ui, Part::Air, "sky-air", "The air", "") {
@@ -303,7 +364,7 @@ impl Sky {
         if let Some(name) = self.skies.draw(cx, sky) {
             let done = cx.app.level_sky_start(Some(name));
             self.told(done);
-            self.fog = None;
+            cx.app.fog.picked = None;
             cx.app.sky_pick(Vec::new());
         }
         land::acts(ui, |w| {
@@ -411,12 +472,8 @@ impl Sky {
             self.edit(cx, &asked);
             self.heard(done);
         }
-        let count = if sky.fog.is_empty() { "none".to_owned() } else { sky.fog.len().to_string() };
-        if !self.beside && self.band(ui, Part::Fog, "sky-fog", "Fog", &count) {
-            let mut fog = self.fog.take();
-            let asked = air::fogs(cx, dials, &mut fog);
-            self.fog = fog;
-            self.edit(cx, &asked);
+        if !self.beside {
+            self.fog(cx, Some(sky));
         }
         if self.band(ui, Part::Weather, "sky-weather", "Weather", "") {
             let asked = air::weather(cx, dials);
@@ -440,23 +497,21 @@ impl Sky {
         let picture = if let Backdrop::Picture(picture) = &sky.backdrop { Some(picture) } else { None };
         let tip = Tip::new("Is", "Colours from overhead down, or one picture all round");
         let ways = ["Colours", "A picture"];
+        let mut press = false;
         match land::choice(ui, "sky-backdrop", tip, &ways, usize::from(picture.is_some())) {
             Some(0) if picture.is_some() => self.edit(cx, &[Op::Backdrop { backdrop: Backdrop::Gradient(Gradient::default()) }]),
-            Some(1) if picture.is_none() => self.pick_backdrop(cx, None),
+            Some(1) if picture.is_none() => press = true,
             _ => {}
         }
         if let Some(picture) = picture {
             let tip = Tip::new("Picture", "Twice as wide as it is high: once round, and from straight up to straight down");
-            let mut press = false;
             land::property(ui, "sky-picture", tip, None, |w| press = Button::new("sky-picture", &picture.name, "Picks another").width(w).beside_field().show(ui));
-            if press {
-                self.pick_backdrop(cx, Some(picture));
-            }
             let mut painted = picture.has_sun;
             if land::tick(ui, "sky-has-sun", "Sun", "Is on the picture", "The sun is painted on it, so none is drawn over it", &mut painted) {
                 self.edit(cx, &[Op::Backdrop { backdrop: Backdrop::Picture(Picture { has_sun: painted, ..picture.clone() }) }]);
             }
         }
+        self.pick_backdrop(cx, press, picture);
         let asked = dials.show(cx, "sky", &[]);
         self.edit(cx, asked.as_slice());
         let mut ground = sky.horizon;
@@ -470,8 +525,8 @@ impl Sky {
         }
     }
 
-    fn pick_backdrop(&mut self, cx: &mut Cx<'_, '_>, was: Option<&Picture>) {
-        let Some(added) = picked_picture(cx) else { return };
+    fn pick_backdrop(&mut self, cx: &mut Cx<'_, '_>, press: bool, was: Option<&Picture>) {
+        let Some(added) = picked_picture(cx, "sky-picture", press) else { return };
         match added {
             Ok(name) => {
                 let picture = was.map_or_else(|| Picture::new(name.clone()), |was| Picture { name: name.clone(), ..was.clone() });
@@ -524,11 +579,26 @@ impl Sky {
     }
 }
 
-/// A picture the author picks from their disk, put in the package. None when
-/// they picked none.
-pub(in crate::ui::screens) fn picked_picture(cx: &mut Cx<'_, '_>) -> Option<Result<String, String>> {
+/// A picture the author picks from their disk for `id`, once `press` asked for
+/// one, put in the package. None when they picked none.
+#[cfg(feature = "native")]
+pub(in crate::ui::screens) fn picked_picture(cx: &mut Cx<'_, '_>, _id: &str, press: bool) -> Option<Result<String, String>> {
+    if !press {
+        return None;
+    }
     let file = FileDialog::new().set_title("A picture for the sky").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file()?;
     Some(cx.app.level_sky_add_picture(&file))
+}
+
+/// The browser's picker answers a later frame: a press asks, and what was
+/// picked for `id` is taken when it is here.
+#[cfg(not(feature = "native"))]
+fn picked_picture(cx: &mut Cx<'_, '_>, id: &str, press: bool) -> Option<Result<String, String>> {
+    if press {
+        cx.app.ask_picture(id);
+    }
+    let (name, bytes) = cx.app.take_picture(id)?;
+    Some(cx.app.level_sky_take_picture(std::path::Path::new(&name), &bytes))
 }
 
 /// The picture a moon, a planet or the ring wears, if it has one.
@@ -541,10 +611,7 @@ pub(in crate::ui::screens) fn art(cx: &mut Cx<'_, '_>, id: &str, tip: Tip<'_>, n
         *name = None;
         return true;
     }
-    if !press {
-        return false;
-    }
-    match picked_picture(cx) {
+    match picked_picture(cx, id, press) {
         Some(Ok(added)) => {
             *name = Some(added);
             true

@@ -269,7 +269,7 @@ removes the patch; a patch that is off (`on: false`) lowers to nothing.
 Studio shows a patch as the change it makes, in words: in the Changes pane
 beside a tag, and on the Changes page with every package's
 ([tag-fields.md](../../apps/studio/tag-fields.md#changes),
-[changes-page.md](../../apps/studio/changes-page.md)).
+[changes.md](../../apps/studio/design/changes.md)).
 
 `patches::lower` turns the applying patches into the package's items
 (`patches/<id>.yaml`, each with its `maps` and `tag`), and `patches::receipt`
@@ -289,6 +289,7 @@ package item is a `tag` item with a file derived from the list
 | Op | The file | The build |
 |---|---|---|
 | `new` with `like` (**New from this**) | `like: '<group>:<path>'`: the authored layer makes the copy over the tree | the copy is added; what it names that the map lacks is added with it |
+| `new` with a `.glb` source on an `hlmt` (**Bring in a model**) | the package's own mesh file: a `model` item, not a `tag` one | the `model` builder adds the model and all it is made of ([structure-import.md](../../apps/studio/structure-import.md#a-model-of-its-own)) |
 | `take` (**Bring into**) | `take: '<map>'`: the authored layer skips it | `project::open_stack` names it (a `taken` layer, in the build key) and checks the tree holds it; a fresh closure takes it as a root and an onto build adds it with what it reaches (`onto_retail_adding`). A converted level's take adds a `donor` layer first ([Taking from a converted level](#taking-from-a-converted-level)) |
 
 A build over one of the disc's maps (the game's package build, a play copy)
@@ -303,7 +304,8 @@ map that holds only a variant of it is skipped, named), and a map that holds
 the tag already is skipped.
 
 A later patch of the same list can change a tag an earlier `new` one makes
-(`patches::resolve_after`). Its lines need no `from`: no map holds the tag, so
+(`patches::resolve_after`), and any of the tags a model brought in is made of.
+Its lines need no `from`: no map holds the tag, so
 there is no value to check them against. Studio's copies for a look with its
 own health are kept so ([model-tab.md](../../apps/studio/model-tab.md#a-look-with-its-own-health)).
 

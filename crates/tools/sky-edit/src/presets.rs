@@ -157,12 +157,12 @@ fn snowfall() -> Sky {
 }
 
 /// A number keyed by the hour. The hours of a preset are in order.
-fn keyed(keys: &[(f64, f32)]) -> Number {
+pub(crate) fn keyed(keys: &[(f64, f32)]) -> Number {
     let made = Curve::new(keys.iter().map(|&(at, v)| Key::new(at, v)).collect());
     made.map_or_else(|_| keys[0].1.into(), Number::Curve)
 }
 
-fn coloured(keys: &[(f64, [f32; 3])]) -> Colour {
+pub(crate) fn coloured(keys: &[(f64, [f32; 3])]) -> Colour {
     let made = Curve::new(keys.iter().map(|&(at, v)| Key::new(at, v)).collect());
     made.map_or_else(|_| keys[0].1.into(), Colour::Curve)
 }

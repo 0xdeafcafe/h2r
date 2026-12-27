@@ -9,14 +9,12 @@ use scenario_edit::nav_view::NavPick;
 use scenario_edit::session::{SlideOffsets, SlideOpts};
 use scenario_edit::{BlockKind, LabelKind, geometry, volumes};
 
-use crate::app::{Action, App, Refused};
+use crate::app::{Action, App, EncounterAction, EventAction, Refused};
+use crate::app::{bsp_areas::AreaAction, bsp_edit::BspAction, modeling::ModelAction};
 #[cfg(feature = "native")]
 use crate::app::{
-    CinematicAction, CreatureAction, EncounterAction, EventAction,
-    bsp_areas::AreaAction,
-    bsp_edit::BspAction,
+    CinematicAction, CreatureAction,
     interact::{Payload, Target},
-    modeling::ModelAction,
 };
 
 /// One command the viewport makes. Each does what the [`Action`] of its
@@ -55,21 +53,15 @@ pub enum StageAction {
     Drop { payload: Payload, target: Target },
 
     // The level's geometry.
-    #[cfg(feature = "native")]
     Model(ModelAction),
-    #[cfg(feature = "native")]
     Bsp(BspAction),
-    #[cfg(feature = "native")]
     Area(AreaAction),
-    #[cfg(feature = "native")]
     LeaveGeometry,
 
     // The tools with documents of their own.
-    #[cfg(feature = "native")]
     Encounter(EncounterAction),
     #[cfg(feature = "native")]
     Creature(CreatureAction),
-    #[cfg(feature = "native")]
     Event(EventAction),
     #[cfg(feature = "native")]
     Cinematic(CinematicAction),
@@ -103,19 +95,13 @@ impl From<StageAction> for Action {
             S::PlaceMapTextAt(at) => Self::PlaceMapTextAt(at),
             #[cfg(feature = "native")]
             S::Drop { payload, target } => Self::Drop { payload, target },
-            #[cfg(feature = "native")]
             S::Model(action) => Self::Model(action),
-            #[cfg(feature = "native")]
             S::Bsp(action) => Self::Bsp(action),
-            #[cfg(feature = "native")]
             S::Area(action) => Self::Area(action),
-            #[cfg(feature = "native")]
             S::LeaveGeometry => Self::LeaveGeometry,
-            #[cfg(feature = "native")]
             S::Encounter(action) => Self::Encounter(action),
             #[cfg(feature = "native")]
             S::Creature(action) => Self::Creature(action),
-            #[cfg(feature = "native")]
             S::Event(action) => Self::Event(action),
             #[cfg(feature = "native")]
             S::Cinematic(action) => Self::Cinematic(action),

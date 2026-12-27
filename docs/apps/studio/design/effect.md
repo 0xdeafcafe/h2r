@@ -75,7 +75,7 @@ curves with the space between them filled.
 | Part | Does |
 |---|---|
 | Fired from | An object of the level, or nothing. Each particle starts at the object's marker of that name; the object shows as its box and its markers. A name the game knows itself (`up`, `gravity`, `normal`, `forward`, `backward`, `reflection`) is a way, not a marker: the track says it in words ("upwards") and its particles go that way |
-| Drag, wheel, F | Turns, zooms, fits |
+| Drag, wheel, F | Turns, zooms, fits. A [controller](../component-kit.md#a-controller) flies it |
 | Show | Where each particle starts, its path, its box, the ground, a figure for size |
 | Again | Plays it once more from the start |
 | Behind it | Dark or light. No light of the level is on the particles |

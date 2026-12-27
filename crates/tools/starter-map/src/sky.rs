@@ -21,7 +21,7 @@ use content_kit::stage::layout::{Dome, DomeFog, Lights, Sun};
 use content_kit::stage::texture::Image;
 use map::{Map, ResourceFile};
 use serde::{Deserialize, Serialize};
-use sky_edit::{Art, Cut, Panorama, Pictures, Sky};
+use sky_edit::{Art, Cut, Panorama, Pictures, Ramp, Ramps, Sky};
 use skybox::{Cutter, Files, Held};
 use tag_repo_build::extract::{MapSource, SharedFiles};
 use tags::repo::TagSource;
@@ -234,23 +234,28 @@ pub fn dress(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<D
     let now = sky.drawn(hour, 0.0, loaded.pictures()).map_err(fail)?;
     let picture = now.panorama(rows, true).map_err(fail)?;
     let picture = Image { width: picture.width() as u32, height: picture.height() as u32, pixels: picture.to_rgba8() };
-    let fog = sky.air(hour, eye).ramp(eye, &now).map(|r| DomeFog {
+    let built = |r: Ramp| DomeFog {
         colour: r.colour.map(|v| shown(v).min(1.0)),
         thickest: r.thickest.clamp(0.0, 1.0),
         starts: r.starts.max(0.0),
         full: r.full.max(r.starts + 1.0),
-    });
+    };
+    let Ramps { near, beyond } = sky.air(hour, eye).ramps(eye, &now);
+    let (fog, beyond) = (near.map(built), beyond.map(built));
     let haze = now.light().horizon.map(|v| shown(v).min(1.0));
     let mut text = Vec::with_capacity(picture.pixels.len() + 256);
     text.extend_from_slice(&picture.pixels);
     text.extend_from_slice(format!("{haze:?} {fog:?} {lamp:?}").as_bytes());
+    if let Some(beyond) = beyond {
+        text.extend_from_slice(format!(" {beyond:?}").as_bytes());
+    }
     let stand: Vec<_> = sky.pieces().map(|(layer, _)| layer).collect();
     if !stand.is_empty() {
         let of = (&stand, &sky.backdrop, sky.turn, sky.follows);
         text.extend(serde_json::to_vec(&of).map_err(|e| Error::Sky(e.to_string()))?);
     }
     let key = tags::repo::hex(&tags::repo::sha256(&text));
-    let dome = Dome { picture: Arc::new(picture), sky: None, haze, fog };
+    let dome = Dome { picture: Arc::new(picture), sky: None, haze, fog, beyond };
     Ok(Dressed { dome, pieces: None, worn: Worn { key, hour, lamp }, notes })
 }
 

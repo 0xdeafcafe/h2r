@@ -66,6 +66,7 @@ pub fn set(name: &str, value: Option<f64>) -> Result<Value, String> {
 /// The map's sky light and where it came from, as the Save to map reads
 /// them (`level_light::sky_light_package::state`): the layer's `map`,
 /// `source`, `path` and `package` are the item's.
+#[cfg(feature = "native")]
 pub fn layer() -> Value {
     let sky = level_light::sky_light_package::state();
     json!({

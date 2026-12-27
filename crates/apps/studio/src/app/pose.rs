@@ -262,8 +262,8 @@ impl View {
     /// Orbit by a drag of `dx`, `dy` points: right turns the camera round
     /// to the left, down looks from higher.
     pub fn orbit(&mut self, dx: f32, dy: f32) {
-        self.yaw -= dx * 0.01;
-        self.pitch = (self.pitch + dy * 0.01).clamp(-1.45, 1.45);
+        self.yaw -= dx * DRAG_TURN;
+        self.pitch = (self.pitch + dy * DRAG_TURN).clamp(-1.45, 1.45);
     }
 
     /// Nearer (`factor` below 1) or farther, within reason.
@@ -282,6 +282,14 @@ impl View {
         for k in 0..3 {
             self.pan[k] += -right[k] * dx * units + up[k] * dy * units;
         }
+    }
+
+    /// Go where a controller says: slid as a drag of `slid` points would,
+    /// and turned by `turn`, in radians.
+    pub(crate) fn fly(&mut self, camera: &Camera, slid: [f32; 2], turn: [f32; 2], height: f32) {
+        self.pan_by(camera, slid[0], slid[1], height);
+        let [round, down] = turn.map(|v| v / DRAG_TURN);
+        self.orbit(round, down);
     }
 
     /// Move `self` toward `goal` by `t` (0 to 1): the stage's damping.
@@ -1255,6 +1263,8 @@ impl App {
 
 /// How far in front of the face the Look point starts, model units.
 const LOOK_AHEAD: f32 = 0.4;
+/// How far a point of a drag turns the picture, in radians.
+const DRAG_TURN: f32 = 0.01;
 
 #[cfg(test)]
 #[path = "pose_tests.rs"]

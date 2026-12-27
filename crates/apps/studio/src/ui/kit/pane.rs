@@ -24,6 +24,32 @@ pub(crate) enum PaneHit {
     Close,
 }
 
+/// What a title's pin does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pin {
+    /// There is none.
+    None,
+    /// Slides the pane away to the window's edge.
+    Hide,
+    /// Keeps open a pane that slid out.
+    Keep,
+    /// Docks a window at the page's side.
+    Dock,
+    /// Lifts a docked one off the page.
+    Float,
+}
+
+impl Pin {
+    const fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Pin::Hide => ("Hide", "Slides the pane away to the window's edge"),
+            Pin::Dock => ("Pin", "Docks it at the side. It follows the field you pick"),
+            Pin::Float => ("Unpin", "Lifts it off the side, to stand beside its field"),
+            Pin::None | Pin::Keep => ("Pin", "Keeps the pane open"),
+        }
+    }
+}
+
 /// A pane's title bar.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Title<'a> {
@@ -31,7 +57,9 @@ pub(crate) struct Title<'a> {
     pub words: &'a str,
     /// It has the keyboard: the bar is blue.
     pub focused: bool,
-    pub pinned: bool,
+    pub pin: Pin,
+    /// It has a menu of its own.
+    pub menu: bool,
     pub closes: bool,
     /// It can be dragged to another place.
     pub moves: bool,
@@ -43,12 +71,22 @@ pub(crate) struct Title<'a> {
 
 impl Title<'_> {
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<PaneHit> {
+        let closes = match self.pin {
+            Pin::Hide | Pin::Keep => "Closes the pane. Window brings it back",
+            Pin::Dock | Pin::Float => "Closes it. What is picked stays",
+            Pin::None => "Closes it",
+        };
         let [x, y] = ui.cursor_screen_pos();
         let b = [x + width, y + size::PANE_TITLE];
         let dl = theme::paint();
         wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
-        let count = if self.closes { 3.0 } else { 2.0 };
-        let tools = count * size::FIELD + 2.0;
+        let pin = self.pin.words();
+        let all = [
+            (self.menu, Icon::Down, "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
+            (self.pin != Pin::None, Icon::Pin, pin.0, pin.1, PaneHit::Pin),
+            (self.closes, Icon::Close, "Close", closes, PaneHit::Close),
+        ];
+        let tools = all.iter().filter(|(has, ..)| *has).count() as f32 * size::FIELD + 2.0;
         let does = match (self.fills, self.moves) {
             (true, true) => "Goes to the pane. Double click fills the window, dragging docks it elsewhere",
             (true, false) => "Goes to the pane. Double click fills the window",
@@ -77,14 +115,8 @@ impl Title<'_> {
                 count: 1,
             });
         }
-        let pin = if self.pinned { ("Hide", "Slides the pane away to the window's edge") } else { ("Pin", "Keeps the pane open") };
-        let all = [
-            (Icon::Down, "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
-            (Icon::Pin, pin.0, pin.1, PaneHit::Pin),
-            (Icon::Close, "Close", "Closes the pane. Window brings it back", PaneHit::Close),
-        ];
         let mut left = b[0] - tools;
-        for (icon, name, does, answer) in all.into_iter().take(count as usize) {
+        for (_, icon, name, does, answer) in all.into_iter().filter(|(has, ..)| *has) {
             ui.set_cursor_screen_pos([left, mid(y, size::PANE_TITLE, size::FIELD)]);
             if Tool::new(&format!("{}-{name}", self.id), icon, name, does).side(size::FIELD).over_accent(self.focused).show(ui) {
                 hit = Some(answer);

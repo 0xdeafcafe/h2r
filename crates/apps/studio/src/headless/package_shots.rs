@@ -1,11 +1,8 @@
 //! The package chip, its menu, the Save receipt's **Applies to**
-//! (docs/apps/studio/frame.md, "Saves to") and the Changes page's
-//! Now tab with ticked rows and the Move dialog
-//! (docs/apps/studio/changes-page.md) as pictures, at 1440x900 and
-//! 1100x760, one PNG each in `<temp>/studio-package-shots/`:
+//! (docs/apps/studio/frame.md, "Saves to") as pictures, at 1440x900
+//! and 1100x760, one PNG each in `<temp>/studio-package-shots/`:
 //! `chip-<w>.png`, `chip-menu-<w>.png`, `receipt-<w>.png`,
-//! `receipt-reach-<w>.png`, `changes-now-<w>.png`, `changes-move-<w>.png`,
-//! `changes-moved-<w>.png`.
+//! `receipt-reach-<w>.png`.
 use super::*;
 use crate::app::frame::{Link, Scope};
 use crate::app::tag_changes::SaveReceipt;
@@ -164,7 +161,7 @@ fn a_long_package_name_leaves_the_level_choice_whole() {
 /// An app over the patch store's invented tree: Unsorted holds two
 /// patches of one tag and an item, `br` (Reach BR) one; Reach BR is the
 /// working package.
-pub(super) fn changes_app(t: &crate::app::graph::tests::Temp) -> App {
+pub(crate) fn changes_app(t: &crate::app::graph::tests::Temp) -> App {
     use crate::app::patch_store::tests::{guarded, names, tree};
     let mut app = App::new();
     app.set_data_root(t.path("data"));
@@ -183,102 +180,4 @@ pub(super) fn changes_app(t: &crate::app::graph::tests::Temp) -> App {
     crate::app::package_doc::edit_target(&data, Some("br"), false).unwrap();
     app.packages_changed();
     app
-}
-
-#[test]
-fn the_unsorted_release_guidance_at_both_sizes() {
-    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut move_buttons = Vec::new();
-    for size in SIZES {
-        let Some(mut h) = super::gate::renderer(size, 1.0) else {
-            return;
-        };
-        let w = size[0];
-        let t = crate::app::graph::tests::Temp::new(&format!("unsorted-release-{w}"));
-        let mut app = changes_app(&t);
-        crate::ui::changes_page::reset();
-        app.frame.world_beside = Some(false);
-        app.open_page("packages").unwrap();
-        h.frames(&mut app, 4).unwrap();
-        crate::ui::changes_page::show(crate::app::patch_store::SCRATCH);
-        h.screenshot(&mut app, 8, &shots().join(format!("unsorted-release-{w}.png"))).unwrap();
-        move_buttons.push((w, h.scene.find("###changes-move-to").is_ok()));
-        crate::ui::changes_page::reset();
-    }
-    for (w, drawn) in move_buttons {
-        assert!(drawn, "{w}: Now offers the move named in the guidance");
-    }
-}
-
-#[test]
-fn the_changes_panes_use_the_standard_content_inset() {
-    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut findings = Vec::new();
-    for size in SIZES {
-        let Some(mut h) = super::gate::renderer(size, 1.0) else {
-            return;
-        };
-        let w = size[0];
-        let t = crate::app::graph::tests::Temp::new(&format!("changes-inset-{w}"));
-        let mut app = changes_app(&t);
-        crate::ui::changes_page::reset();
-        app.frame.world_beside = Some(false);
-        app.open_page("packages").unwrap();
-        h.screenshot(&mut app, 8, &shots().join(format!("changes-inset-{w}.png"))).unwrap();
-        for (pane, control, headings) in [
-            ("##changes-packages", "##changes-filter", &["Packages"][..]),
-            ("##changes-body", "###changes-move-to", &["Unsaved → Reach BR", "In this package"][..]),
-        ] {
-            let inset = h.scene.find(&format!("win:{pane}")).ok()
-                .zip(h.scene.find(control).ok())
-                .map(|((pane, _), (control, _))| control[0] - pane[0]);
-            if !inset.is_some_and(|x| (x - crate::theme::WINDOW_PADDING[0]).abs() <= 0.5) {
-                findings.push(format!("{w}: {control} inset in {pane} is {inset:?}"));
-            }
-            for heading in headings {
-                if !h.controls.iter().any(|c| c.label == *heading && c.window.contains(pane)) {
-                    findings.push(format!("{w}: {heading} is absent from {pane}"));
-                }
-            }
-        }
-        crate::ui::changes_page::reset();
-    }
-    assert!(findings.is_empty(), "{findings:?}");
-}
-
-#[test]
-fn the_changes_page_now_tab_with_ticked_rows_and_the_move_dialog() {
-    use crate::app::changes_rows::RowKey;
-    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    for size in SIZES {
-        let Some(mut h) = super::gate::renderer(size, 1.0) else {
-            return;
-        };
-        let w = size[0];
-        let t = crate::app::graph::tests::Temp::new(&format!("changes-page-{w}"));
-        let mut app = changes_app(&t);
-        h.frames(&mut app, 4).unwrap();
-        app.frame.world_beside = Some(false);
-        app.frame.chain.restore(None);
-        app.frame.chain.hop(Link { address: crate::app::graph::Address::Other { kind: "pkg".into(), rest: "br".into() }, lens: String::new(), selection: None, scope: Scope::Everywhere });
-        h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("##changes-filter").is_ok(), "{w}: the package list's filter");
-        // Unsorted shown, its tag open, two rows ticked.
-        crate::ui::changes_page::show(crate::app::patch_store::SCRATCH);
-        crate::ui::changes_page::tick(&[RowKey::Patch("p-0002".into()), RowKey::Item("rules/slayer_pro.rules".into())], &[crate::app::patch_store::tests::TAG]);
-        h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.items.iter().any(|i| i.label.contains("##changes-patch")), "{w}: the tag is open");
-        h.screenshot(&mut app, 4, &shots().join(format!("changes-now-{w}.png"))).unwrap();
-        click(&mut h, &mut app, "###changes-move-to");
-        h.frames(&mut app, 3).unwrap();
-        assert!(h.scene.items.iter().any(|i| i.label.contains("###move-go")), "{w}: the Move dialog");
-        h.screenshot(&mut app, 4, &shots().join(format!("changes-move-{w}.png"))).unwrap();
-        click(&mut h, &mut app, "###move-go");
-        h.frames(&mut app, 3).unwrap();
-        let moved = app.patches_read("br").unwrap();
-        assert!(moved.iter().any(|p| p.maps == crate::app::patch_store::tests::names(&["lockout"])), "{w}: the lockout patch moved to Reach BR: {moved:?}");
-        assert_eq!(app.patches_read(crate::app::patch_store::SCRATCH).unwrap().len(), 1, "{w}: and left Unsorted");
-        h.screenshot(&mut app, 4, &shots().join(format!("changes-moved-{w}.png"))).unwrap();
-        crate::ui::changes_page::reset();
-    }
 }

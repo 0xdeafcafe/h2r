@@ -139,9 +139,9 @@ registry with its blocks inside the metadata),
 `editor_core::tag_bundle::tests` (the JSON format, base64, refusals of
 another format or version, file names), `app::tag_tree::tests` (search,
 groups, the path tree), `app::kinds::tests` (one unique word per known
-group, lower-case code for an unnamed one), `ui::library::tests` and
-`ui::sidebar_tags::tests` (mixed-case groups folded together, search by
-code, word and extension), `headless::tag_types_shots` (both Type views),
+group, lower-case code for an unnamed one), `ui::library::tests`
+(mixed-case groups folded together, search by
+code, word and extension), `headless::tag_types_shots` (the Library by class),
 `map::tests::added_string_ids_follow_the_maps_own`,
 `app::tag_tests` (listing and refusals, a field edit saved byte-exactly
 then undone, drag merging, blocks within capacity, a full block grown

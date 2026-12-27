@@ -3,15 +3,22 @@
 use serde_json::json;
 
 use super::*;
-use crate::api::sound::tests::mouth_map;
+use crate::api::sound::tests::{half_voiced_map, line_map, mouth_map, shared_mouth_map};
 use crate::app::shell_tests::Temp;
 use crate::app::{Action, Doc, tag_tests};
 
 const TICKS: usize = 52;
 
+/// The ticks of all its audio, 38,400 frames at 22.05 kHz.
+const WHOLE: usize = 53;
+
 /// The invented sound on the bench.
 fn bench(t: &Temp) -> App {
-    let (mut app, ..) = tag_tests::app_with_registry(&t.0, mouth_map(), tag_tests::registry());
+    bench_of(t, mouth_map())
+}
+
+fn bench_of(t: &Temp, map: Vec<u8>) -> App {
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, map, tag_tests::registry());
     app.audition.headless = true;
     let id = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"snd!").expect("the invented sound").id;
     app.lips_follow(id);
@@ -44,8 +51,156 @@ fn a_line_opens_on_the_take_that_has_a_mouth_with_the_curve_it_came_with() {
     assert_eq!((s.sheet.by, s.sheet.words.len()), (By::Sound, 0), "nothing in the level says its words");
     assert_eq!(s.why, None);
     assert!(s.length > 1.7 && s.wave.is_ok());
+}
+
+/// Why the line in front has no mouth.
+fn silent(app: &mut App) -> String {
+    match app.lips_front() {
+        Front::Silent(why) => why,
+        other => panic!("nothing opens a mouth: {other:?}"),
+    }
+}
+
+#[test]
+fn a_sound_the_game_moves_no_mouth_to_says_why() {
+    let t = Temp::new("lips-silent");
+    let mut app = bench(&t);
     app.lips.show((0, 1));
-    assert!(matches!(app.lips_front(), Front::Silent));
+    let why = silent(&mut app);
+    assert!(why.contains("projectile_impact") && why.contains("mission_dialog"), "{why}");
+    assert_eq!(act(&mut app, json!({"do": "from_sound"})), Err(why));
+    // Of a class that speaks, and set to use none.
+    let t = Temp::new("lips-silent-flag");
+    let mut map = line_map();
+    map[scenario_edit::fixture::META_FILE + 0x1100 + 1] |= 2;
+    let mut app = bench_of(&t, map);
+    let why = silent(&mut app);
+    assert!(why.contains("dont_use_lipsync_data"), "{why}");
+}
+
+#[test]
+fn a_line_that_came_without_a_mouth_is_shut_until_something_draws_it() {
+    let t = Temp::new("lips-give");
+    let mut app = bench_of(&t, line_map());
+    let id = app.lips_sound().unwrap();
+    let s = shown(&mut app);
+    assert_eq!((s.take, s.takes.clone(), s.ticks()), ((0, 0), vec![(0, 0)], WHOLE));
+    assert_eq!((s.given, s.sheet.by, s.why.clone()), (true, By::Missing, None));
+    assert!(s.curve.iter().all(|&open| open == 0));
+    // Its words alone are no mouth.
+    act(&mut app, json!({"do": "words", "text": "Open up"})).unwrap();
+    assert_eq!((app.sound_mouth(id, 0, 0).unwrap(), app.doc_dirty(Doc::Tag(id))), (None, false));
+    act(&mut app, json!({"do": "from_words"})).unwrap();
+    let drawn = shown(&mut app);
+    assert_eq!((drawn.sheet.by, app.sound_mouth(id, 0, 0).unwrap()), (By::Words, Some(drawn.curve.clone())));
+    assert!(drawn.curve.iter().any(|&open| open > 0));
+    assert!(app.doc_dirty(Doc::Tag(id)) && !app.session.is_dirty(), "it is the package's to save, not the map's");
+    undo(&mut app);
+    assert_eq!((shown(&mut app).sheet.by, app.sound_mouth(id, 0, 0).unwrap()), (By::Missing, None));
+    assert!(!app.doc_dirty(Doc::Tag(id)));
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    assert_eq!(shown(&mut app).sheet.by, By::Loudness);
+    act(&mut app, json!({"do": "revert"})).unwrap();
+    assert_eq!((shown(&mut app).sheet.by, app.sound_mouth(id, 0, 0).unwrap()), (By::Missing, None));
+}
+
+/// The patches of the package Studio saves to that give a mouth, by their
+/// source.
+fn given_in(app: &App) -> Vec<String> {
+    let patches = app.patches_read(&app.patch_package(None)).unwrap();
+    patches.into_iter().filter_map(|p| p.raw).map(|raw| raw.source).collect()
+}
+
+#[test]
+fn a_given_mouth_is_saved_in_the_package_and_can_be_taken_away_again() {
+    let t = Temp::new("lips-give-save");
+    let mut app = bench_of(&t, half_voiced_map());
+    let id = app.lips_sound().unwrap();
+    assert_eq!(app.lips.take, (0, 0), "the take that has one is first");
+    app.lips.show((0, 1));
+    assert_eq!(shown(&mut app).takes, [(0, 0), (0, 1)]);
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    let drawn = shown(&mut app).curve.clone();
+    app.dispatch(Action::Save);
+    assert!(!app.doc_dirty(Doc::Tag(id)) && !app.sound_mouth_is_edited(id, 0, 1));
+    let source = "sources/mouths/objects/test/blaster.mouth.yaml";
+    assert_eq!(given_in(&app), [source]);
+    let file = app.data_root().join(::workspace::PACKAGES_DIR).join(app.patch_package(None)).join(source);
+    let mouths = sound_edit::Mouths::from_yaml(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!((mouths.takes.len(), mouths.get(0, 1)), (1, Some(&*drawn)));
+    assert_eq!(shown(&mut app).curve, drawn, "it is still the one that is shown");
+    // Undo goes back past the save, and the next one takes it out.
+    undo(&mut app);
+    assert_eq!((shown(&mut app).sheet.by, app.doc_dirty(Doc::Tag(id))), (By::Missing, true));
+    app.dispatch(Action::Save);
+    assert_eq!((given_in(&app), app.sound_mouth(id, 0, 1).unwrap()), (Vec::new(), None));
+    assert!(!app.doc_dirty(Doc::Tag(id)));
+}
+
+/// Most lines of a campaign keep their mouth in a cache many levels share:
+/// what is drawn is the package's, beside a copy of the sound's others.
+#[test]
+fn a_line_in_a_shared_cache_is_drawn_in_the_packages_own_copy() {
+    let t = Temp::new("lips-shared");
+    std::fs::write(t.0.join("shared.map"), half_voiced_map()).unwrap();
+    let mut app = bench_of(&t, shared_mouth_map());
+    let id = app.lips_sound().unwrap();
+    let came = shown(&mut app);
+    assert_eq!((came.given, came.copied, came.sheet.by, came.why.clone()), (false, true, By::Sound, None));
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    let drawn = shown(&mut app).curve.clone();
+    assert_eq!((drawn.len(), drawn == came.curve), (TICKS, false));
+    assert!(app.doc_dirty(Doc::Tag(id)) && !app.session.is_dirty(), "it is the package's to save, not the map's");
+    // The other take, which came without one, is given one beside it.
+    app.lips.show((0, 1));
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    let second = shown(&mut app).curve.clone();
+    app.dispatch(Action::Save);
+    let kept = |app: &App| {
+        let source = given_in(app).pop()?;
+        let file = app.data_root().join(::workspace::PACKAGES_DIR).join(app.patch_package(None)).join(source);
+        Some(sound_edit::Mouths::from_yaml(&std::fs::read_to_string(file).unwrap()).unwrap())
+    };
+    let mouths = kept(&app).expect("the package has a copy");
+    assert_eq!((mouths.whole, mouths.get(0, 0), mouths.get(0, 1)), (true, Some(&*drawn), Some(&*second)));
+    app.lips.show((0, 0));
+    assert_eq!((shown(&mut app).curve.clone(), app.doc_dirty(Doc::Tag(id))), (drawn, false), "it is still the one that is shown");
+
+    // Shut from end to end is a mouth too, where it came with one.
+    act(&mut app, json!({"do": "finish", "gain": 0.0})).unwrap();
+    app.dispatch(Action::Save);
+    assert_eq!(kept(&app).unwrap().get(0, 0), Some(&[0; TICKS][..]));
+    assert!(app.sound_mouth(id, 0, 0).unwrap().is_some_and(|c| c.iter().all(|&open| open == 0)));
+
+    // As it came with both takes, the copy goes.
+    act(&mut app, json!({"do": "revert"})).unwrap();
+    assert_eq!((shown(&mut app).curve.clone(), shown(&mut app).sheet.by), (came.curve.clone(), By::Sound));
+    app.lips.show((0, 1));
+    act(&mut app, json!({"do": "finish", "gain": 0.0})).unwrap();
+    app.dispatch(Action::Save);
+    assert!(kept(&app).is_none(), "nothing in it differs");
+}
+
+/// Another sound in a line's place has a mouth of its own, and what was
+/// given to the old one goes with it.
+#[test]
+fn a_replaced_line_brings_its_own_mouth() {
+    let t = Temp::new("lips-replaced");
+    let mut app = bench_of(&t, line_map());
+    let id = app.lips_sound().unwrap();
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    app.dispatch(Action::Save);
+    act(&mut app, json!({"do": "finish", "gain": 0.5})).unwrap();
+    let tone = |i: i32| ((f64::from(i) * 0.2).sin() * 9_000.0) as i16;
+    let wave = sound_edit::Wave { channels: 1, rate: 22_050, pcm: (0..22_050).map(tone).collect() };
+    let file = t.0.join("again.wav");
+    std::fs::write(&file, wave.to_wav()).unwrap();
+    let done = app.sound_replace(id, 0, 0, &file, 0.0, None, None).unwrap();
+    assert_eq!(done.mouth_ticks, Some(30));
+    assert_eq!(given_in(&app), ["sources/sounds/blaster/blaster-0.wav"]);
+    assert!(!app.doc_dirty(Doc::Tag(id)), "nothing is left to give the old audio");
+    let why = silent(&mut app);
+    assert!(why.contains("other audio"), "{why}");
 }
 
 #[test]

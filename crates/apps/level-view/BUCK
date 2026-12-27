@@ -60,6 +60,7 @@ workspace_library(
         "//crates/tools/editor-core:editor-core",
         "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/sky-edit:sky-edit",
     ] + select({
         "config//os:linux": [
             "//build/third-party/rust:libc",
@@ -102,6 +103,7 @@ workspace_test(
         "//crates/tools/editor-core:editor-core",
         "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/sky-edit:sky-edit",
     ] + select({
         "config//os:linux": [
             "//build/third-party/rust:libc",
@@ -144,6 +146,7 @@ workspace_binary(
         "//crates/tools/editor-core:editor-core",
         "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/sky-edit:sky-edit",
         ":level-view",
     ] + select({
         "config//os:linux": [
@@ -187,6 +190,7 @@ workspace_test(
         "//crates/tools/editor-core:editor-core",
         "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/sky-edit:sky-edit",
         ":level-view",
     ] + select({
         "config//os:linux": [
@@ -233,6 +237,7 @@ workspace_test(
         "//crates/tools/editor-core:editor-core",
         "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/sky-edit:sky-edit",
         ":level-view",
     ] + select({
         "config//os:linux": [

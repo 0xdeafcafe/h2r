@@ -19,7 +19,9 @@ use super::level_tab::LevelTab;
 use super::shortcuts::Command;
 use super::sky_place::{Bring, TakeTo};
 use super::world_tool::WorldTool;
-use super::{clouds, sky_pick};
+#[cfg(feature = "native")]
+use super::clouds;
+use super::sky_pick;
 
 /// One row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -226,9 +228,21 @@ pub(crate) const VOLUME_ALONE: &str = "The clouds with depth are not of the pain
 const SUN_REACH: f32 = 2.5;
 
 impl App {
+    /// Whether the level has clouds with depth.
+    #[cfg(feature = "native")]
+    pub(crate) fn sky_has_volume(&mut self) -> bool {
+        clouds::find(self).is_ok_and(|tag| tag.found())
+    }
+
+    /// The page shows no clouds with depth: they are a tag of the game's.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn sky_has_volume(&mut self) -> bool {
+        false
+    }
+
     /// The list, nearest first.
     pub fn sky_items(&mut self) -> Vec<Item> {
-        let volume = clouds::find(self).is_ok_and(|tag| tag.found());
+        let volume = self.sky_has_volume();
         let layers = self.level_sky().map_or(&[][..], |sky| &sky.layers);
         let layers = layers.iter().rev().map(|l| Item::Layer(l.id.clone()));
         volume.then_some(Item::Volume).into_iter().chain(layers).collect()
@@ -328,6 +342,7 @@ impl App {
     /// Does `what` to what is picked, one step of Undo.
     pub fn sky_arrange(&mut self, what: &Arrange) -> Result<(), String> {
         let said = |e: sky_edit::Error| e.to_string();
+        #[cfg(feature = "native")]
         if *what == Arrange::Remove && self.sky_list.picked.all == [Item::Volume] {
             let done = clouds::remove(self)?;
             self.info(done);
@@ -345,7 +360,7 @@ impl App {
             Arrange::Further => sky.stepped(&ids, false),
             Arrange::To(row) => {
                 // The rows count from the top, where the clouds may be.
-                let over = usize::from(clouds::find(self).is_ok_and(|tag| tag.found()));
+                let over = usize::from(self.sky_has_volume());
                 sky.carried(&ids, sky.layers.len().saturating_sub(row.saturating_sub(over)))
             }
             Arrange::Hide(hidden) => sky.hidden(&ids, *hidden),

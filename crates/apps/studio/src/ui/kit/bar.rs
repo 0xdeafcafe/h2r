@@ -252,17 +252,6 @@ pub(crate) fn glass(ui: &Ui, size: [f32; 2]) {
     fill(&dl, [x + 1.0, y + 1.0], [b[0] - 1.0, y + 2.0], t::GLASS_EDGE);
 }
 
-/// What shows over the 3D view while a field is steered in it.
-pub(crate) fn steer_note(ui: &Ui, field: &str) {
-    let words = format!("Steering {field}: Return keeps it, Escape goes back");
-    let w = ui.calc_text_size(&words)[0] + size::ICON + space::ICON + 2.0 * space::WORD;
-    let [x, y] = ui.cursor_screen_pos();
-    glass(ui, [w, size::BAND]);
-    icon::draw(ui, Icon::Steer, [x + space::WORD, mid(y, size::BAND, size::ICON)]);
-    text(ui, &theme::paint(), x + space::WORD + size::ICON + space::ICON, y, size::BAND, w, t::TEXT, &words);
-    ui.dummy([w, size::BAND]);
-}
-
 /// A word on a bar, before the combo it names. What comes next goes beside
 /// it.
 pub(crate) fn word(ui: &Ui, words: &str) {
@@ -406,20 +395,21 @@ mod tests {
                     }
                 }
             };
-            let _window = ui.window("##bar-parts").begin();
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let top = ui.cursor_screen_pos()[1];
-            let end = top + 2.0 * size::TOOL;
-            let mut drawn = Vec::new();
-            let first = parts(ui, 1, Room::To(end), || tools(&mut drawn));
-            assert_eq!(drawn, [true, true, false, false]);
-            assert_eq!(first.ends.last(), Some(&(top + 4.0 * size::TOOL)), "one left out keeps its place");
-            assert!(first.lit && !first.hit);
-            let mut rest = Vec::new();
-            let out = first.ends.iter().map(|at| *at > end + 0.5).collect();
-            parts(ui, 1, Room::Rest(out), || tools(&mut rest));
-            assert_eq!(rest, [false, false, true, true]);
-            seen = Some(());
+            ui.window("##bar-parts").build(|| {
+                let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+                let top = ui.cursor_screen_pos()[1];
+                let end = top + 2.0 * size::TOOL;
+                let mut drawn = Vec::new();
+                let first = parts(ui, 1, Room::To(end), || tools(&mut drawn));
+                assert_eq!(drawn, [true, true, false, false]);
+                assert_eq!(first.ends.last(), Some(&(top + 4.0 * size::TOOL)), "one left out keeps its place");
+                assert!(first.lit && !first.hit);
+                let mut rest = Vec::new();
+                let out = first.ends.iter().map(|at| *at > end + 0.5).collect();
+                parts(ui, 1, Room::Rest(out), || tools(&mut rest));
+                assert_eq!(rest, [false, false, true, true]);
+                seen = Some(());
+            });
         })
         .unwrap();
         assert!(seen.is_some());

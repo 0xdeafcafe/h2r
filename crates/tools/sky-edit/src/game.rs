@@ -77,8 +77,8 @@ pub const ROWS: [Row; 19] = [
     row(
         "fog",
         Shows::Partly,
-        "one fog over all of a map made here, by distance",
-        "the view's fog set from the areas the eye is in (Air::ramp)",
+        "the air at a player's start, both of its ramps, over all of a map made here",
+        "the view's fog set each frame from where the eye is, how high it is and the hour",
     ),
     row(
         "rain",
@@ -206,10 +206,11 @@ impl Sky {
         };
         let one = |row: &Row| -> Row {
             // Fog over the whole map is the one fog a view has.
-            let whole = |f: &crate::Fog| f.hidden || (f.area == Area::Everywhere && f.low.is_none());
+            let whole =
+                |f: &crate::Fog| f.hidden || (f.area == Area::Everywhere && f.low.is_none() && f.heights.is_none());
             if row.part == "fog" && self.fog.iter().all(whole) {
                 return Row {
-                    how: "one fog over all of a map made here, by distance",
+                    how: "both of its ramps over all of a map made here, by distance",
                     needs: "a level of the disc wearing it",
                     ..*row
                 };

@@ -148,17 +148,22 @@ Scenario tool's commands, and save as those do.
 
 - **One undo timeline for the map.** The scenario session, the tag
   document, the level's events ([events.md](events.md), "Undo"), the moves
-  of its ready-made structures ([structure-pack.md](structure-pack.md#moved-by-hand)) and
-  the changes of its [picture and words](design/level-picture.md) number
+  of its ready-made structures ([structure-pack.md](structure-pack.md#moved-by-hand)),
+  the changes of its [picture and words](design/level-picture.md), and its
+  colours and pictures changed together
+  ([colour.md](design/colour.md#change-many)) number
   their steps on one counter (`TagDoc::step_clock`,
   `Session::share_steps`), and the numbers are the order. Cmd+Z in the
   Scenario or Tags tool undoes the last thing done to the map, in
-  whichever of the five it was; redo takes the oldest undone step, unless a
-  newer one was made after it was undone. A drag stays one step until
+  whichever of them it was; redo takes the oldest undone step, unless a
+  newer one was made after it was undone. Colours and pictures kept together
+  are in two histories and one step (`App::pictures_go_with`). A drag stays one step until
   another document of the map takes one. `doc.undo {"doc": "map"}` and
   `{"doc": "tags"}` name the same timeline. A tag's tab steps that tag's
   edits alone, and a browsed map's draft has a stack of its own
-  (`app/map_undo.rs`).
+  (`app/map_undo.rs`). A model's page steps the timeline with the steps of
+  the meshes in it (`EditOwner::Model`, `App::model_step`): the geometry
+  session numbers its steps on the same counter.
 - **Live apply.** With a paired game in Edit, each edit goes to the game
   by its effect (live-mirror.md, "How an edit applies"): the same
   chips, the same pending list, the same session rules. A unique copy

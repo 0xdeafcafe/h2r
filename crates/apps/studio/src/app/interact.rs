@@ -503,7 +503,6 @@ impl Interact {
     }
 
     /// Text that is no clip of this clipboard goes to the system's.
-    #[cfg(feature = "native")]
     pub(crate) fn hand_over(&mut self, text: String) {
         self.outgoing = Some(text);
     }
@@ -792,8 +791,8 @@ impl App {
     /// A file dropped on the window, or picked on the Start Page. A disc is
     /// the Start Page's answer while it asks for one. A film opens in the
     /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
-    /// PNG over the Bitmaps canvas replaces its image, or the selection
-    /// (docs/apps/studio/texture-editor.md); a sound goes on a track of the
+    /// picture goes on the one in front as a layer
+    /// (docs/apps/studio/design/picture.md); a sound goes on a track of the
     /// one in front, a clip into the graph in front, a camera animation into
     /// the cinematic in front. Any
     /// other source file (a WAV, a PNG, a model YAML) goes into the package
@@ -1772,11 +1771,6 @@ impl App {
                     return Err("the drop point is not a finite position".into());
                 }
                 let t = asset_tag(&self.tags, asset)?;
-                #[cfg(not(feature = "native"))]
-                if &t.group.0 == b"char" {
-                    return Err("squads are placed in h2studio".into());
-                }
-                #[cfg(feature = "native")]
                 if &t.group.0 == b"char" {
                     if let Some(why) = self.squad_growth_off() {
                         return Err(why);
@@ -1893,7 +1887,6 @@ impl App {
                 let t = asset_tag(&self.tags, asset)?;
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
-                #[cfg(feature = "native")]
                 if &group.0 == b"char" {
                     let character = Some(t.name.clone());
                     // It faces the camera.
@@ -2033,12 +2026,7 @@ impl App {
         }
         // The Water tool: the picked surface first, then the tool.
         if self.water.on {
-            if self.water.drag.take().is_some() || self.water.pools.let_go() || self.water.picker {
-                self.water.picker = false;
-            } else if !self.water.deselect() {
-                let _ = self.desk_mut().water_set_tool(false);
-            }
-            return;
+            return self.water_step_out();
         }
         // Ground and Paint: the stroke, then the weather that runs, then the
         // tool.
@@ -2099,6 +2087,10 @@ impl App {
         if std::mem::take(&mut self.world.structure) {
             return;
         }
+        // Fog: the handle that is held is let go of.
+        if self.fog.drag.take().is_some() {
+            return self.fog_let_go();
+        }
         // Building: an opening being added first, then the work that runs.
         if self.world_tool() == WorldTool::Building {
             if self.building.adding().is_some() {
@@ -2107,6 +2099,9 @@ impl App {
             if self.building_stop() {
                 return;
             }
+        }
+        if self.stop_outlines() {
+            return;
         }
         // Nothing picked and nothing open: the tool itself goes.
         let _ = self.take_world_tool(WorldTool::Select);

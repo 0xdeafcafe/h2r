@@ -1004,7 +1004,11 @@ fn a_map_s_own_sky_is_on_the_dome_and_in_the_tag() {
     let mut own = crate::stage::texture::Image::new(16, 8, [10, 20, 30, 0xff]);
     own.set(3, 2, [200, 100, 50, 0xff]);
     let fog = DomeFog { colour: [0.5, 0.25, 0.125], thickest: 0.75, starts: 12.0, full: 480.0 };
-    l.dome = Some(Dome { picture: std::sync::Arc::new(own.clone()), sky: None, haze: [0.375, 0.5, 0.625], fog: Some(fog) });
+    let beyond = DomeFog { starts: 96.0, full: 640.0, ..fog };
+    let dome = |beyond| {
+        Some(Dome { picture: std::sync::Arc::new(own.clone()), sky: None, haze: [0.375, 0.5, 0.625], fog: Some(fog), beyond })
+    };
+    l.dome = dome(None);
     assert_eq!(sky::picture(&l), own, "no compass and no disc of the stage's are drawn over it");
     let tag = sky::tag(&l, skybox::Installed { model: map::TagId(0xe174_0001), scale: 1.0 }).expect("a sky");
     // A fog block more than the stage's sky has, with its four numbers.
@@ -1020,6 +1024,9 @@ fn a_map_s_own_sky_is_on_the_dome_and_in_the_tag() {
     let child = child.expect("the fog's block");
     assert!([0.5, 0.25, 0.125, 0.75, 12.0].into_iter().all(|v| held(child, v)));
     assert!(held(&tag.root, 0.625) && !held(&plain.root, 0.625), "the fallback colour is its haze");
+    l.dome = dome(Some(beyond));
+    let both = sky::tag(&l, skybox::Installed { model: map::TagId(0xe174_0001), scale: 1.0 }).expect("a sky");
+    assert_eq!(blocks(&both.root), blocks(&tag.root) + 1, "the fog further off is a block of its own");
 }
 
 #[test]

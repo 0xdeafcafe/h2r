@@ -5,16 +5,14 @@
 use sky_edit::{Dial, Kind, Op, Sky, Worth};
 
 use crate::fields::colour::STRONGEST;
-use crate::ui::kit::button::Tool;
 use crate::ui::kit::colour::{Along, Gradient, Kept};
 use crate::ui::kit::field::Number;
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::screens::world::keyed::{self, HAS_KEYS, RUNS};
 use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
-const RUNS: &str = "The day runs: let it stand still to change what has keys";
 /// A key this near to the hour is the one the pane is at.
 const NEAR: f32 = 0.02;
 
@@ -100,6 +98,10 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("fog", "full") => ("Full at", "How far off it is at its thickest", 1_000.0),
         ("fog", "thickest") => ("Hides", "How much of what is there it hides at its thickest", 1.0),
         ("fog", "colour") => ("Colour", "The fog's own colour", 0.0),
+        ("fog", "beyond_starts") => ("Starts", "How far off the second fog begins", 500.0),
+        ("fog", "beyond_full") => ("Full at", "How far off the second fog is at its thickest", 1_000.0),
+        ("fog", "beyond_thickest") => ("Hides", "How much of what the first leaves it hides at its thickest", 1.0),
+        ("fog", "beyond_colour") => ("Colour", "The second fog's own colour", 0.0),
         ("clouds", "strength") => ("Shows", "How much of them is seen", 1.0),
         (_, "strength") => ("Strength", "How bright it is", 4.0),
         (_, "tint") => ("Tint", "A colour over it", 0.0),
@@ -201,7 +203,7 @@ impl<'a> Dials<'a> {
         let keyed = !dial.keys.is_empty();
         let here = dial.keys.iter().any(|k| (k - self.hour).abs() < NEAR);
         let off = (keyed && self.runs).then_some(RUNS);
-        let tip = Tip::new(said.name, said.does).note(if keyed { "It has keys: a change is for this hour" } else { "" });
+        let tip = Tip::new(said.name, said.does).note(if keyed { HAS_KEYS } else { "" });
         let (mut worth, mut changed, mut flipped) = (dial.worth, false, false);
         land::property(ui, &id, tip, None, |width| {
             let w = width - size::FIELD - space::ICON;
@@ -214,13 +216,7 @@ impl<'a> Dials<'a> {
                 Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
             };
             ui.same_line_with_spacing(0.0, space::ICON);
-            let (name, does) = match (here, keyed) {
-                (true, _) => ("Take the key away", "It has a key at this hour. Without its last one it is the same all day"),
-                (false, true) => ("Key it here", "Keeps what it is now at this hour, among its other keys"),
-                (false, false) => ("Change it over the day", "Puts a key at this hour. Go to another hour and change it there, and it goes from one to the other"),
-            };
-            let off = self.runs.then_some(RUNS);
-            flipped = Tool::new(&format!("{id}-key"), Icon::Key, name, does).key(Bound::None).side(size::FIELD).switch(here).off(off).show(ui);
+            flipped = keyed::key(ui, &id, here, keyed, self.runs.then_some(RUNS));
         });
         if flipped {
             return self.sky.flip_key(&dial.name, self.hour).ok();

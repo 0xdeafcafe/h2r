@@ -22,6 +22,7 @@ use std::sync::atomic::AtomicU64;
 mod area;
 mod collision;
 mod flocks;
+mod fog;
 mod ground;
 mod level;
 mod multi;
@@ -58,6 +59,8 @@ struct Doc {
     saved: Changes,
     /// The plants at the last save to a package: no map file has them.
     saved_plants: content::plants_doc::Plants,
+    /// The fog at the last save to a package, as the plants.
+    saved_fog: content::fog_doc::LevelFog,
     /// The plants the package's document had when the map opened.
     opened_plants: content::plants_doc::Plants,
     /// The flocks at the last save to a package, as the plants.
@@ -1145,6 +1148,7 @@ impl Session {
             .as_ref()
             .is_some_and(|d| {
                 *d.scenario.plants() != d.saved_plants
+                    || *d.scenario.fog() != d.saved_fog
                     || d.scenario.flocks() != d.saved_flocks
                     || d.scenario.changes() != d.saved
             })
@@ -1165,6 +1169,7 @@ impl Session {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
             doc.saved_plants = doc.scenario.plants().clone();
+            doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
             doc.history.seal();
         }
@@ -1345,6 +1350,14 @@ impl Session {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         doc.scenario.set_bsp_patches(patches);
         Ok(())
+    }
+
+    /// `changes` and none of the scenario's other edits, for a writer that
+    /// has the map's bytes and makes a patch of them
+    /// (`save::carry::edited`).
+    pub fn carry_geometry(&self, changes: crate::GeometryChanges) -> Result<Vec<u8>> {
+        let doc = self.doc.as_ref().ok_or(Error::Save("no map is open"))?;
+        crate::save::carry::carry_geometry(&doc.scenario, changes)
     }
 
     /// Replace the Modeling tool's writes (see

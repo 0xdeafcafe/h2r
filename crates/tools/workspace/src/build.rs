@@ -263,6 +263,9 @@ pub(crate) struct State {
     /// The package whose plants document each scenario has
     /// ([`crate::plants_item`]).
     pub(crate) plants: BTreeMap<TagKey, String>,
+    /// The package whose fog document each scenario has
+    /// ([`crate::fog_item`]).
+    pub(crate) fogs: BTreeMap<TagKey, String>,
     /// The package whose creatures document each scenario has
     /// ([`crate::creatures_item`]).
     pub(crate) creatures: BTreeMap<TagKey, String>,
@@ -886,11 +889,15 @@ fn run(
         let held = crate::pogo_kit::Held::for_package(set, loaded);
         let mut ran = 0;
         // A level places the tags its package adds, wherever they are in the
-        // manifest: it runs after them, and its plants and its creatures
-        // after it.
+        // manifest: it runs after them, and its plants, its fog and its
+        // creatures after it. A level's pictures are recoloured as the
+        // package leaves them. A cinematic is last: it copies sounds, takes
+        // poses from animations and adds to the level's scripts, as the rest
+        // left them.
         let order = |(_, item): &(usize, &Item)| match item.kind {
             Kind::Level => 1,
-            Kind::Plants | Kind::Creatures => 2,
+            Kind::Plants | Kind::Fog | Kind::Creatures | Kind::Colours => 2,
+            Kind::Cinematic => 3,
             _ => 0,
         };
         let mut items: Vec<_> = manifest.items.iter().enumerate().collect();

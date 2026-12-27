@@ -252,7 +252,7 @@ impl Loaded {
                     key: i as u32 + 1,
                     definition: o.definition,
                     placement: o.placement,
-                    light: light(o),
+                    light: light(o).map(Into::into),
                     nodes: None,
                     colours: held.objects.change_colours(o.definition),
                 }

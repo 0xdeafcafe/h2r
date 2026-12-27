@@ -31,6 +31,7 @@ mod inspect;
 mod layout;
 mod mesh_ask;
 mod playlist_table;
+mod string_ids;
 mod games_page;
 mod imports_page;
 mod tool_pages;
@@ -51,7 +52,6 @@ pub mod file_dialog;
 mod dialog_sync;
 mod text;
 mod font_edit;
-mod films;
 pub(crate) mod reference;
 mod toolbar;
 mod viewport_menus;
@@ -66,20 +66,17 @@ pub mod map_list;
 mod modeling;
 mod uv;
 pub(crate) mod outliner;
-mod sidebar_tags;
 mod tag_explorer;
 mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
-pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod pending_edits;
 mod play;
 mod play_setup;
-#[cfg(test)]
-pub(crate) use play::vr_shots;
+
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
@@ -102,17 +99,14 @@ mod preview_switch;
 pub(crate) mod sound;
 mod music;
 pub(crate) mod sky;
-pub mod scripts;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
 pub mod tags;
-mod ui_screens;
 mod hud;
 mod small_picture;
 mod asset_maker;
 mod destination;
 mod game_setup;
-mod game_content;
 mod game_presets;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
@@ -251,9 +245,6 @@ pub struct Studio {
     text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
-    /// Films & Screenshots' pictures and the viewer's drag (`ui::films`).
-    films: films::FilmsUi,
-    pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
@@ -262,12 +253,8 @@ pub struct Studio {
     grip_view: vr_grip::GripView,
     /// The Tags tab's UI state, including its field panel.
     pub tags: tags::TagsUi,
-    /// The Scripts tab's searches.
-    pub scripts: scripts::ScriptsUi,
     /// The Library's query and rows (the drawer's and the Repository's).
     pub library: library::LibraryUi,
-    /// The level sidebar's Tags list (`sidebar_tags`).
-    sidebar_tags: sidebar_tags::SidebarTagsUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
     history: history::HistoryUi,
@@ -294,6 +281,8 @@ pub struct Studio {
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     pub(crate) workspace: workspace::WorkspaceUi,
+    /// The names of the level, and what uses each (`ui::string_ids`).
+    string_ids: string_ids::StringIds,
     /// The frame round the screens, and the screens (`ui::screens`).
     shell: shell::Shell,
     /// The rows over and under them (`shell::chrome`, `shell::foot`).
@@ -431,6 +420,7 @@ impl Studio {
             volume_shown: [None, None],
             placement_shown: [None, None],
             outline: Default::default(),
+            string_ids: Default::default(),
             outline_details: false,
             blockout_shown: [None, None],
             dialogs: true,
@@ -443,16 +433,12 @@ impl Studio {
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
-            films: films::FilmsUi::default(),
-            ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
             grip_view: Default::default(),
             tags: tags::TagsUi::default(),
-            scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
-            sidebar_tags: Default::default(),
             outline_empty: false,
             history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
@@ -863,6 +849,12 @@ impl Studio {
         }
         if screens::package::has_keys(app) {
             return Context::Package;
+        }
+        if let Some(context) = screens::captures::context(app) {
+            return context;
+        }
+        if let Some(context) = screens::changes::context(app) {
+            return context;
         }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;
@@ -1387,33 +1379,6 @@ impl Studio {
             Doc::Campaigns => game_setup::campaign_inspector(ui, app, gs, actions),
             _ => game_setup::skulls_inspector(ui, app, actions),
         });
-    }
-
-    /// Game content over the whole bench: every game type in one table.
-    fn game_content_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect, actions: &mut Vec<Action>) {
-        frame::pinned(ui.window("Game content###game-content"), r, WindowFlags::empty())
-            .build(|| game_content::page(ui, app, actions));
-    }
-
-    fn ui_screen_windows(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        gpu: &mut Gpu<'_>,
-        r: [frame::Rect; 3],
-        actions: &mut Vec<Action>,
-    ) {
-        let fonts = &self.fonts;
-        let st = &mut self.ui_screens;
-        let keys = &self.keys.screens;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || ui_screens::tree(ui, app, st, fonts, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
-            .build(|| {
-                ui_screens::preview(ui, app, st, gpu, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || ui_screens::inspector(ui, app, st, fonts, self.dialogs, actions));
     }
 
     fn hud_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
@@ -2062,6 +2027,7 @@ impl Studio {
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         mesh_ask::draw(ui, app);
         playlist_table::draw(ui, app);
+        string_ids::draw(ui, app, &mut self.string_ids, actions);
         // Unsaved changes. Its Save can ask about the playlists first.
         if app.pending().is_some()
             && app.edits.picker.is_none()
@@ -2087,6 +2053,7 @@ impl Studio {
                 Some(
                     Action::SelectMap(_)
                     | Action::OpenMapPack(_)
+                    | Action::OpenOwnShape
                     | Action::SelectHalo1Map(_)
                     | Action::SelectEvolvedMap { .. }
                     | Action::OpenAsset { .. }

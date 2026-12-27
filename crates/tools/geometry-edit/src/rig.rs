@@ -242,10 +242,7 @@ impl GeometrySession {
                 return Err(e);
             }
         };
-        match merge {
-            Some(key) => self.undo.record_coalesced(before, key),
-            None => self.undo.record(before),
-        }
+        self.record(before, merge);
         self.put_mesh(t, &ops, mesh);
         self.rev += 1;
         Ok(last)

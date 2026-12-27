@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 
 use content_hash::Sha256;
 use map::build::TagSet;
-use map::{FourCC, Map};
-use tags::repo::TagSource;
+use map::{FourCC, Map, ResourceFile};
+use tags::repo::{Origin, TagRepo, TagSource};
 use tag_repo_build::extract::{MapSource, SharedFiles};
 use tags::repo::{Error, LooseTag, TagKey};
 use tag_repo_build::{catalogue, normal};
@@ -45,6 +45,34 @@ pub trait Assets {
     fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
         Err(format!("this build has no tag tree to read {map} from"))
     }
+    /// The bytes `place` (a file the levels share, where in it, and how
+    /// many) that `key` names in the map `map`: a level's own copy of a
+    /// picture is made from them ([`crate::colours`]).
+    fn shared(&mut self, _key: &TagKey, _map: &str, _place: SharedPlace) -> Result<Vec<u8>, String> {
+        Err(NO_TREE.into())
+    }
+}
+
+/// A place in a file the levels share: which, the offset and the length.
+pub type SharedPlace = (ResourceFile, u32, u32);
+
+pub(crate) const NO_TREE: &str = "its pixels are in a file the levels share, and this build has no tag tree to read them from";
+
+/// The bytes at `place` as the tag tree at `tree` keeps them.
+fn shared(tree: &Path, key: &TagKey, map: &str, (file, offset, len): SharedPlace) -> Result<Vec<u8>, String> {
+    let open = TagRepo::for_map(tree, map).or_else(|_| TagRepo::open(tree));
+    let mut repo = open.map_err(|e| format!("this machine has no tag tree ({e})"))?;
+    let tag = repo.read(key).map_err(|e| e.to_string())?;
+    let want = Origin::External { file, offset };
+    let raw = tag
+        .as_ref()
+        .and_then(LooseTag::tree)
+        .and_then(|t| t.raws.iter().find(|r| r.origin == want))
+        .ok_or("the tag tree has other pixels for it than the map names")?;
+    let mut bytes = repo.raw(raw).map_err(|e| format!("reading its pixels: {e}"))?;
+    // The tree leaves off what is only padding at the end.
+    bytes.resize(len as usize, 0);
+    Ok(bytes)
 }
 
 /// A tag tree to take other maps' tags from, for a build with no asset
@@ -62,6 +90,10 @@ impl Assets for Takes {
 
     fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, drive: Option<&TagKey>, map: &str, brought: &mut take::Brought) -> Result<take::Added, take::Why> {
         take::add(&self.0, set, key, from, drive, map, brought)
+    }
+
+    fn shared(&mut self, key: &TagKey, map: &str, place: SharedPlace) -> Result<Vec<u8>, String> {
+        shared(&self.0, key, map, place)
     }
 
     fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
@@ -187,6 +219,13 @@ impl Assets for OfMap<'_> {
         match &self.tree {
             Some(tree) => take::add(tree, set, key, from, drive, map, brought),
             None => Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from"))),
+        }
+    }
+
+    fn shared(&mut self, key: &TagKey, map: &str, place: SharedPlace) -> Result<Vec<u8>, String> {
+        match &self.tree {
+            Some(tree) => shared(tree, key, map, place),
+            None => Err(NO_TREE.into()),
         }
     }
 

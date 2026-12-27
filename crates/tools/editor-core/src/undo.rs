@@ -112,6 +112,11 @@ impl<T> UndoStack<T> {
         !self.redo.is_empty()
     }
 
+    /// The state [`Self::redo`] puts back.
+    pub fn next_redo(&self) -> Option<&T> {
+        self.redo.last()
+    }
+
     /// Forgets every step (a newly opened file).
     pub fn clear(&mut self) {
         self.undo.clear();

@@ -106,6 +106,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |
 | [Level document](tools/scenario-edit/level-document.md) | palettes that grow, names for objects, volumes, squads and device groups that scripts compile against, lights, decals, sound scenery, controls and device groups as rows to add, change and remove, the placements, names and volumes saved in a package and opened again | the same names in a panel, a squad's starting locations in scripts, a decal turned to face its surface, ambience and weather, a game run on a map with the new rows, encounters, areas and the other edits in the document | L | game |
 | [Editing a render model's mesh](apps/studio/model-editor.md) | one render section at a time | no game has loaded a saved patch | M | game |
+| [A model made from words](apps/studio/asset-makers.md#what-each-kind-is-made-with-makekinds) | `ai.generate` asks for pictures and lines | a provider for its `model` kind, then a card on the Model page's start list | M | owner |
 | [Sound, script and curve editors](apps/studio/rich-editors.md) | audition, loop, replace, lipsync, scripts, recordings, curves, shaders, effects | shader template parameter names (S3), re-recording from input (K4), writing Xbox shader programs (S6) | L | game |
 | [Our own shaders](formats/shader-program/shader-program.md#what-the-game-needs) | the node graph, its checks, the WGSL and seven to start from; tests only | the renderer that draws one (ten pieces, waiting on `crates/engine`), the page in Studio | L | game |
 | [Effects on a timeline](tools/effect-edit/effect-documents.md#what-the-game-needs) | the document, its drops, curves, copies and templates, Studio's calls and its screen over them; tests only | `effect.play` and live changes of shape in the game (seven pieces) | L | game |
@@ -176,6 +177,8 @@ tables; this page does not copy them.
 | Wide geometry | store, loader, renderer, twin writer | [wide-geometry.md](engine/wide-geometry.md) |
 | Fast start | opt-in, without direct calls or native floating point | [cranelift-tier.md](recompiler/clif/cranelift-tier.md) |
 | WebAssembly | passes fixtures, no run of the retail image | [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) |
+| Clearing some of the colour channels (`native_render::masked_clear`) | wrong on software Vulkan (Mesa's, on the build machines): `a_clear_of_some_colour_channels_writes_only_those` in `crates/engine/native-render/tests/world_layers_gpu/frame_graph.rs` fails there at "red and green". The ocean's alpha clear (`0x0003c515`) is drawn by it. The cause is not known | [native-renderer.md](engine/native-render/native-renderer.md) |
+| A hosted frame's options (`level_frame::LevelFrame::draw`) | takes them from its `Look` alone, which can ask for neither smoothed edges nor another texture filter, and every hosted frame has epoch 1. Studio's object pictures go round it (`drawn` in `crates/apps/studio/src/app/object_picture/shared.rs`: `Look::put_in_force`, `debug_mode`, `Renderer::draw_hosted`). Wanted: `RenderOptions` and an epoch as arguments of `LevelFrame::draw` | [level-lights.md](apps/studio/level-lights.md#the-light-of-an-objects-picture) |
 
 #### Engine refactor: what is ready and waits on `crates/apps/boot`
 
@@ -189,6 +192,19 @@ but boot is written. Size M, needs a game and two machines. Boot has to:
 | 2 | Show what the build is doing on the join's status line, and keep the join waiting for it: it takes longer than a download | `MapGate::doing` |
 | 3 | Put the shared copy in the lobby when the host picks a working map that has a current one. Otherwise say `Share this map in Studio to host it.` Until then the host picks the copy itself, under Mods | `starter_map::shared::copy_of`, its `current` |
 | 4 | See that the copy is on Live before anyone joins, unlisted, as a lobby's Forge variant is sent. Until then the maker sends it by hand | `h2 live maps publish DIR --unlisted`, `live_maps::publish_member` |
+
+#### HUDs and menus on wide windows
+
+The game lays out every HUD and menu at 640 by 480 and only moves the result to
+fit the window ([Every shape](tools/hud-edit/hud-editor.md#every-shape)). Studio
+offers what the game reads and nothing more. For more, the engine needs:
+
+| Missing | Where | Do | Size | Needs |
+|---|---|---|---|---|
+| An offset for a wide window. A piece has one for each split screen alone | `Place` (`crates/engine/hud-kit-core/src/model.rs:437`), `PlaceFile` (`crates/engine/hud-kit-core/src/data.rs:240`), `group_fit` (`crates/engine/render-bridge/src/ui_layout.rs:98`) | Add `at.wide` to a kit piece and add its difference from `at.full` to the fit when `stretch_ratio` is above 1. A disc HUD's tag has no field for one | M | game |
+| Holding a piece to the middle of the top or the bottom, or a line of text to the centre. Converted widgets have it | `widget_fit` (`crates/engine/render-bridge/src/native_hud/walk.rs:445`) reads the high byte of the flags at `+0x1e`; the kit writes the low byte alone (`crates/engine/hud-kit-core/src/records.rs`) | Add `top`, `bottom` and `middle` to the kit's `AnchorName` and write `tags::hud_fit` in the record. On the disc's own HUDs see first that retail never sets those bits | S | game |
+| A safe area of the player's own: the frame is 7.5 % in on every side | `Frame::for_mode` (`crates/tools/hud-edit/src/place.rs:141`); the game's is the camera's `+0x38` | A setting that moves the camera's frame in | M | game |
+| A menu that uses the width. Its widgets stay in the centred 4:3 box; only art that reaches both edges is stretched over the window | `menu_fit` (`crates/engine/render-bridge/src/ui_layout.rs:59`), `is_background` (`crates/extensions/game-core/src/render_aspect.rs:619`) | Give a widget of our screens (`crates/extensions/game-core/src/ui_kit/view.rs`, `Widget`) an anchor and fit each about it, as a HUD's | L | owner, game |
 
 ## Built, never tried for real
 
@@ -205,6 +221,7 @@ but boot is written. Size M, needs a game and two machines. Boot has to:
 | [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser | M | browser |
 | [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
 | [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
+| [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane | S | game, hardware |
 | [VR Grunt carry](extensions/game/vr-grunt-carry.md) | check the carry and its writes in a live game | M | game, hardware |
 | [Player appearance](extensions/game/player-appearance.md) | change a living player in a run | S | game |
 | [Generated nav for Forge](tools/forge-nav/forge-nav.md) | check a retail map in a running match | S | game |

@@ -7,11 +7,15 @@ use audio::resample::resample_sinc;
 use crate::Wave;
 use crate::mix::Mixer;
 use crate::pool::{BUS, Pool};
-use crate::project::Project;
+use crate::project::{Loop, Project};
 
 /// The rates a `snd!` names. The package build keeps a sound at one of them
 /// as it is (`workspace::import::target_rate`).
 pub const GAME_RATES: [u32; 3] = [22_050, 32_000, 44_100];
+
+/// Frames in a block of the game's codec, which a part of a looping sound is
+/// whole ones of.
+pub const BLOCK: usize = audio::adpcm::SAMPLES_PER_BLOCK;
 
 /// What to make.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,7 +142,11 @@ pub fn mixdown(
 
 /// [`mixdown`] of the project `mixer` plays, which goes on as it was. What
 /// it has worked out already is not worked out again.
-pub fn mixdown_of(mixer: &Mixer, range: Option<(u64, u64)>, output: &Output) -> Result<Mixdown, String> {
+pub fn mixdown_of(
+    mixer: &Mixer,
+    range: Option<(u64, u64)>,
+    output: &Output,
+) -> Result<Mixdown, String> {
     output.check()?;
     let mut fresh = mixer.clone();
     fresh.work(|| true)?;
@@ -167,6 +175,17 @@ pub fn adpcm(wave: &Wave) -> Result<Vec<u8>, String> {
     audio::adpcm::encode(&wave.pcm, usize::from(wave.channels)).map_err(|e| e.to_string())
 }
 
+/// The longest a seam may be, ms.
+const LONGEST_SEAM: f64 = 10_000.0;
+
+pub(crate) fn check_seam(ms: f64) -> Result<(), String> {
+    if (0.0..=LONGEST_SEAM).contains(&ms) {
+        Ok(())
+    } else {
+        Err(format!("seam_ms: {ms} is not from 0 to {LONGEST_SEAM}"))
+    }
+}
+
 /// A looping sound's files: a start played once, a body that repeats, and
 /// an end.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,81 +197,158 @@ pub struct LoopParts {
     pub clipped: usize,
 }
 
-/// `project` cut at its loop points. `seam_ms` of crossfade hides the jump
-/// back: the end of the body turns into the sound before the loop, or, for a
-/// loop from the very start, the start of the body out of the sound after
-/// it. The body is brought to the nearest whole number of ADPCM blocks, and
-/// the start filled out to one with silence in front, so the codec puts no
-/// gap at a join.
+/// How a loop's end meets its start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Join {
+    /// The last of the body and then the first of it, both sides added up:
+    /// it joins in the middle. 1 is as loud as a file can be.
+    pub samples: Vec<f32>,
+    /// The step from the last sample to the first, on the side it is larger.
+    pub jump: f32,
+    /// The largest step from one sample to the next, either side of it.
+    pub usual: f32,
+}
+
+impl Join {
+    /// Whether the jump back is heard as a click: it stands out from the
+    /// sound around it, and is no smaller than a click that can be heard.
+    pub fn clicks(&self) -> bool {
+        /// About -46 dB.
+        const QUIET: f32 = 0.005;
+        self.jump > QUIET && self.jump > 1.5 * self.usual
+    }
+}
+
+impl LoopParts {
+    /// The join, with `ms` of the body on each side of it.
+    pub fn join(&self, ms: f64) -> Join {
+        let ch = usize::from(self.body.channels);
+        let frames = self.body.frames();
+        let n = ((ms * f64::from(self.body.rate) / 1000.0) as usize)
+            .clamp(1, frames.max(1))
+            .min(frames);
+        let at = |frame: usize, side: usize| f32::from(self.body.pcm[frame * ch + side]) / 32768.0;
+        let step = |a: usize, b: usize| {
+            (0..ch)
+                .map(|side| (at(a, side) - at(b, side)).abs())
+                .fold(0.0f32, f32::max)
+        };
+        let places = || (frames - n..frames).chain(0..n);
+        let samples = places()
+            .map(|f| (0..ch).map(|side| at(f, side)).sum::<f32>() / ch as f32)
+            .collect();
+        let inside = (frames - n + 1..frames).chain(1..n);
+        Join {
+            samples,
+            jump: if frames == 0 {
+                0.0
+            } else {
+                step(frames - 1, 0)
+            },
+            usual: inside.map(|f| step(f - 1, f)).fold(0.0, f32::max),
+        }
+    }
+}
+
+/// `project` cut at its loop points, with a seam of `seam_ms`:
+/// [`LoopMix::cut`] of all of it, worked out at once.
 pub fn loop_parts(
     project: &Project,
     pool: &Pool,
     output: &Output,
     seam_ms: f64,
 ) -> Result<LoopParts, String> {
-    output.check()?;
     let points = project
         .loop_points
         .ok_or("the project has no loop points")?;
-    if !(0.0..=10_000.0).contains(&seam_ms) {
-        return Err(format!("seam_ms: {seam_ms} is not from 0 to 10000"));
-    }
-    let mix = play(Mixer::new(project, pool)?, |m| m.frames().max(points.to));
-    let ch = usize::from(output.channels);
-    let mut all = output.conform(mix, project.rate);
+    let mix = play(Mixer::new(project, pool)?, Mixer::frames);
+    LoopMix::new(mix, project.rate, output)?.cut(points, seam_ms)
+}
 
-    let block = audio::adpcm::SAMPLES_PER_BLOCK;
-    let place =
-        |at: u64| (at as f64 * f64::from(output.rate) / f64::from(project.rate)).round() as usize;
-    let from = place(points.from);
-    let blocks = (place(points.to) - from + block / 2) / block;
-    let to = from + blocks.max(1) * block;
-    if all.len() < to * ch {
-        all.resize(to * ch, 0.0);
-    }
-    let frames = all.len() / ch;
+/// All of a mix, to be cut into the parts of a looping sound again and again
+/// as its loop is moved.
+#[derive(Debug, Clone)]
+pub struct LoopMix {
+    samples: Vec<f32>,
+    /// The project's, which its times are in.
+    rate: u32,
+    output: Output,
+}
 
-    // From the sound at `out` to the one at `into`, over `n` frames.
-    let cross = |out: usize, into: usize, n: usize| -> Vec<f32> {
-        let blend = |i: usize| {
-            let t = (i / ch) as f64 + 0.5;
-            let t = t / n as f64 * FRAC_PI_2;
-            (f64::from(all[out * ch + i]) * t.cos() + f64::from(all[into * ch + i]) * t.sin())
-                as f32
+impl LoopMix {
+    /// Of `mix`, interleaved left and right from the start of a project at
+    /// `rate`.
+    pub fn new(mix: Vec<f32>, rate: u32, output: &Output) -> Result<Self, String> {
+        output.check()?;
+        Ok(LoopMix {
+            samples: output.conform(mix, rate),
+            rate,
+            output: *output,
+        })
+    }
+
+    /// Cut at `points`. `seam_ms` of crossfade hides the jump back: the end
+    /// of the body turns into the sound before the loop, or, for a loop from
+    /// the very start, the start of the body out of the sound after it. The
+    /// body is brought to the nearest whole number of ADPCM blocks, and the
+    /// start filled out to one with silence in front, so the codec puts no
+    /// gap at a join.
+    pub fn cut(&self, points: Loop, seam_ms: f64) -> Result<LoopParts, String> {
+        check_seam(seam_ms)?;
+        let output = &self.output;
+        let ch = usize::from(output.channels);
+        let block = BLOCK;
+        let place =
+            |at: u64| (at as f64 * f64::from(output.rate) / f64::from(self.rate)).round() as usize;
+        let from = place(points.from);
+        let blocks = (place(points.to).saturating_sub(from) + block / 2) / block;
+        let to = from + blocks.max(1) * block;
+        // Silence where the mix has ended.
+        let all = |i: usize| self.samples.get(i).copied().unwrap_or(0.0);
+        let frames = (self.samples.len() / ch).max(to);
+
+        // From the sound at `out` to the one at `into`, over `n` frames.
+        let cross = |out: usize, into: usize, n: usize| -> Vec<f32> {
+            let blend = |i: usize| {
+                let t = (i / ch) as f64 + 0.5;
+                let t = t / n as f64 * FRAC_PI_2;
+                (f64::from(all(out * ch + i)) * t.cos() + f64::from(all(into * ch + i)) * t.sin())
+                    as f32
+            };
+            (0..n * ch).map(blend).collect()
         };
-        (0..n * ch).map(blend).collect()
-    };
-    let seam = (seam_ms * f64::from(output.rate) / 1000.0).round() as usize;
-    let mut body = all[from * ch..to * ch].to_vec();
-    let mut end = all[to * ch..].to_vec();
-    if from > 0 {
-        let n = seam.min(from).min(to - from);
-        let at = body.len() - n * ch;
-        body[at..].copy_from_slice(&cross(to - n, from - n, n));
-        // The body ends where the loop starts, so the end is led into from
-        // there.
-        let n = n.min(frames - to);
-        end[..n * ch].copy_from_slice(&cross(from, to, n));
-    } else {
-        let n = seam.min(to).min(frames - to);
-        body[..n * ch].copy_from_slice(&cross(to, 0, n));
-    }
+        let seam = (seam_ms * f64::from(output.rate) / 1000.0).round() as usize;
+        let mut body: Vec<f32> = (from * ch..to * ch).map(all).collect();
+        let mut end: Vec<f32> = (to * ch..frames * ch).map(all).collect();
+        if from > 0 {
+            let n = seam.min(from).min(to - from);
+            let at = body.len() - n * ch;
+            body[at..].copy_from_slice(&cross(to - n, from - n, n));
+            // The body ends where the loop starts, so the end is led into
+            // from there.
+            let n = n.min(frames - to);
+            end[..n * ch].copy_from_slice(&cross(from, to, n));
+        } else {
+            let n = seam.min(to).min(frames - to);
+            body[..n * ch].copy_from_slice(&cross(to, 0, n));
+        }
 
-    let mut start = vec![0.0; (from.next_multiple_of(block) - from) * ch];
-    start.extend_from_slice(&all[..from * ch]);
-    let mut clipped = 0;
-    let mut part = |samples: &[f32]| {
-        let (wave, over) = output.round(samples);
-        clipped += over;
-        (!samples.is_empty()).then_some(wave)
-    };
-    let (start, body, end) = (part(&start), part(&body), part(&end));
-    Ok(LoopParts {
-        start,
-        body: body.ok_or("the loop is empty")?,
-        end,
-        clipped,
-    })
+        let mut start = vec![0.0; (from.next_multiple_of(block) - from) * ch];
+        start.extend((0..from * ch).map(all));
+        let mut clipped = 0;
+        let mut part = |samples: &[f32]| {
+            let (wave, over) = output.round(samples);
+            clipped += over;
+            (!samples.is_empty()).then_some(wave)
+        };
+        let (start, body, end) = (part(&start), part(&body), part(&end));
+        Ok(LoopParts {
+            start,
+            body: body.ok_or("the loop is empty")?,
+            end,
+            clipped,
+        })
+    }
 }
 
 #[cfg(test)]

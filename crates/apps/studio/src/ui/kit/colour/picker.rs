@@ -1,82 +1,92 @@
-//! The picker: a square or a wheel, a bar for each thing a colour is made
-//! of, its numbers, and the colour before beside the one after. It opens
-//! under a colour's swatch, and the pin makes it a pane that stays while
-//! other things are done.
+//! The picker: one colour, or a gradient with the colour of the stop in
+//! hand. [`face`] has its parts; here is whose it is, where it stands and
+//! when it ends.
 //!
-//! There is one at a time. It belongs to the field whose swatch opened it
-//! ([`follow`]): in a popup it is drawn by that field, as a pane by
-//! [`end`] over every window, and what is picked there goes to the field
-//! the next time that draws.
+//! There is one at a time, and it belongs to the field that opened it. It
+//! stands beside that field's window as a popup which the field draws
+//! ([`popup`]), or docked at the page's side, where the shell draws it
+//! ([`docked`]) and it goes on to the next field that is picked. On a page
+//! with no side to dock at, [`end`] draws it over the window. What is
+//! picked where the field cannot see it goes to the field the next time
+//! that draws ([`follow`]).
+//!
+//! [`docked`]: super::docked
 
 use std::cell::{Cell, RefCell};
 
-use dear_imgui_rs::{Key, MouseButton, MouseCursor, StyleVar, Ui};
+use dear_imgui_rs::{PopupQueryFlags, StyleVar, Ui, sys};
 
-use super::gradient::squares;
-use super::value::{Colour, Kept, WARMTH, from_hsv, kelvin, parse, to_hsv, warmth};
-use super::{dropper, pane, swatches};
-use crate::theme::{self, Paint};
-use crate::ui::kit::button::{Button, Tool};
-use crate::ui::kit::field::{Change, Input, Number, input};
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu;
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, finish, line, text, tight, touch};
+use super::face::{self, End, FIRST, HAND, Room};
+use super::stops::{Past, Stops};
+use super::strip::{Laid, Strip};
+use super::value::{Colour, Kept, from_hsv, to_hsv};
+use super::pane;
+use crate::theme;
+use crate::ui::controls::popup_anchor;
+use crate::ui::kit::pane::{PaneHit, Pin};
+use crate::ui::kit::tokens::space;
+use crate::ui::kit::touch::Touch;
 
-/// How wide the picker is, and how tall its square.
-const W: f32 = 272.0;
-const FIELD_H: f32 = 160.0;
-/// The names before the bars, and the numbers after them.
-const NAME_W: f32 = 66.0;
-const NUMBER_W: f32 = 58.0;
-/// What an arrow moves a bar by, of its length; Shift a tenth of it.
-const STEP: f32 = 0.01;
+/// The room in the window, and how tall it is taken to be until it drew.
+const W: f32 = 320.0;
+const TALL: f32 = 560.0;
+/// The wheel in the window, and with a gradient over it.
+const WHEEL: f32 = 184.0;
+const LESS: f32 = 152.0;
+/// The swatches scroll past this.
+const SWATCHES: f32 = 192.0;
 /// How far a stored colour can be from the one in hand and still be it: a
 /// packed one is a byte to a part.
 const SAME: f32 = 0.004;
 
-/// The colour the picker is open on.
+/// What the picker is open on.
 #[derive(Clone, Debug)]
-struct Open {
-    /// The field's swatch.
+pub(super) struct Open {
+    /// The field.
     id: u32,
-    name: String,
-    kept: Kept,
-    most: f32,
-    sheer: bool,
+    pub name: String,
+    pub kept: Kept,
+    pub most: f32,
+    pub sheer: bool,
     /// What it was when the picker opened.
-    before: Colour,
+    pub before: Colour,
     /// What it is, as it was picked: a brightness under a strength stays
     /// both, though the numbers kept are one product.
-    now: Colour,
+    pub now: Colour,
     /// Its hue, saturation and brightness: a grey keeps the hue it had.
-    hsv: [f32; 3],
-    /// It is a pane of its own.
-    pinned: bool,
+    pub hsv: [f32; 3],
+    /// The gradient whose stop the colour is.
+    pub strip: Option<Strip>,
+    /// What it was until [`Open::exchange`] showed the one before.
+    aside: Option<(Colour, Option<Stops>)>,
+    /// It is docked at the page's side.
+    docked: bool,
     /// `now` was changed where the field could not see it.
     given: bool,
+    /// The field is to open the window again: it was docked.
+    reopens: bool,
     /// The frame the field last drew in.
     seen: usize,
     /// Why the field takes nothing now.
     off: Option<String>,
 }
 
-/// How the picker is looked at, which stays from one colour to the next.
-#[derive(Clone, Copy, Debug)]
-struct Look {
-    wheel: bool,
-    /// Its numbers go to 1, not to 255.
-    unit: bool,
-    /// The pane's top left.
-    at: [f32; 2],
-}
-
 thread_local! {
     static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
-    static LOOK: Cell<Look> = const { Cell::new(Look { wheel: false, unit: false, at: [80.0, 80.0] }) };
-    /// The part last pressed: the arrows are its until another press.
-    static HAND: Cell<u32> = const { Cell::new(0) };
+    /// The next one opens docked.
+    static DOCKS: Cell<bool> = const { Cell::new(false) };
+    /// It was docked, or went on to another field: its pane comes in front.
+    static COMES: Cell<bool> = const { Cell::new(false) };
+    /// The frame a page last had a side for it.
+    static ROOM: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The window's top left, and whether its title put it there.
+    static AT: Cell<([f32; 2], bool)> = const { Cell::new(([80.0; 2], false)) };
+    static HIGH: Cell<f32> = const { Cell::new(TALL) };
+    /// The colour fields of the frame, each with its window, and of the one
+    /// before.
+    static FIELDS: RefCell<(usize, [Vec<(u32, usize)>; 2])> = const { RefCell::new((0, [Vec::new(), Vec::new()])) };
+    /// Tab goes on to this field.
+    static NEXT: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 /// The field that shows a colour, as the picker needs it.
@@ -122,11 +132,21 @@ impl Open {
             before: c,
             now: c,
             hsv: held([0.0; 3], c.shown),
-            pinned: false,
+            strip: None,
+            aside: None,
+            docked: false,
             given: false,
+            reopens: false,
             seen: 0,
             off: None,
         }
+    }
+
+    fn on_stops(of: &Of<'_>, strip: Strip) -> Self {
+        let mut o = Self::new(of, strip.colour());
+        o.before = strip.was();
+        o.strip = Some(strip);
+        o
     }
 
     /// The field has `c`: unless that is what was picked here, it was
@@ -135,44 +155,181 @@ impl Open {
         if near(self.kept.read(self.kept.write(self.now)), c) {
             return;
         }
-        (self.before, self.now) = (c, c);
+        (self.before, self.now, self.aside) = (c, c, None);
         self.hsv = held(self.hsv, c.shown);
     }
 
-    fn show(&mut self, shown: [f32; 3]) {
-        self.now.shown = shown;
-        self.hsv = held(self.hsv, shown);
+    fn set(&mut self, c: Colour) {
+        self.now = c;
+        self.hsv = held(self.hsv, c.shown);
     }
 
-    fn turn(&mut self, hsv: [f32; 3]) {
+    /// The colour alone, as strong and as much of it as it was.
+    pub(super) fn show(&mut self, shown: [f32; 3]) {
+        self.set(Colour { shown, ..self.now });
+    }
+
+    pub(super) fn turn(&mut self, hsv: [f32; 3]) {
         self.hsv = hsv.map(|v| v.clamp(0.0, 1.0));
         self.now.shown = from_hsv(self.hsv);
     }
+
+    /// Another colour with its strength: a swatch's, the eyedropper's.
+    pub(super) fn take(&mut self, c: Colour) {
+        self.set(Colour { shown: c.shown, strength: c.strength.min(self.most).max(1.0), alpha: self.now.alpha });
+    }
+
+    /// How many times as light as white: under it its brightness.
+    pub(super) fn total(&self) -> f32 {
+        self.hsv[2] * self.now.strength.max(1.0)
+    }
+
+    pub(super) fn shine(&mut self, total: f32) {
+        let [h, s, _] = self.hsv;
+        self.turn([h, s, total.min(1.0)]);
+        self.now.strength = total.clamp(1.0, self.most.max(1.0));
+    }
+
+    /// Shows what it was before, and pressed again what it was since.
+    pub(super) fn exchange(&mut self) {
+        let stops = |o: &Self| o.strip.as_ref().map(|s| s.stops.clone());
+        let is_before = match &self.strip {
+            Some(s) => s.stops == s.before,
+            None => self.now == self.before,
+        };
+        if !is_before {
+            self.aside = Some((self.now, stops(self)));
+            self.put_back();
+        } else if let Some((c, stops)) = self.aside.take() {
+            if let (Some(s), Some(stops)) = (&mut self.strip, stops) {
+                s.stops = stops;
+                s.stays();
+                self.takes_stop();
+            } else {
+                self.set(c);
+            }
+        }
+    }
+
+    /// All of it as it was when the picker opened.
+    pub(super) fn put_back(&mut self) {
+        match &mut self.strip {
+            Some(s) => {
+                s.stops = s.before.clone();
+                s.stays();
+                self.takes_stop();
+            }
+            None => self.put_back_colour(),
+        }
+    }
+
+    /// The colour in hand as it was.
+    pub(super) fn put_back_colour(&mut self) {
+        self.set(self.before);
+    }
+
+    /// The colour is that of the stop in hand.
+    pub(super) fn takes_stop(&mut self) {
+        let Some(s) = &self.strip else { return };
+        let (now, before) = (s.colour(), s.was());
+        self.set(now);
+        self.before = before;
+    }
+
+    /// The stop in hand gets the colour.
+    pub(super) fn gives_stop(&mut self) {
+        if let Some(s) = &mut self.strip {
+            s.give(self.now);
+        }
+    }
+
+    /// Whether `was` is another colour or gradient than this.
+    fn differs(&self, was: &Open) -> bool {
+        self.now != was.now || self.strip.as_ref().map(|s| &s.stops) != was.strip.as_ref().map(|s| &s.stops)
+    }
+
+    /// Its keys, then its parts. What a key asked of the window.
+    fn draw(&mut self, ui: &Ui, room: Room) -> Option<End> {
+        let was = self.now;
+        let end = face::keys(ui, self, !room.tabs);
+        if self.now != was {
+            self.gives_stop();
+        }
+        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
+        face::show(ui, self, room);
+        if end == Some(End::Back) {
+            self.put_back();
+        }
+        end
+    }
 }
 
-/// Whether the picker is a pane.
-pub(super) fn pinned() -> bool {
-    OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.pinned))
+/// The window that is being drawn, or the one it is a part of: its id, and
+/// its corners.
+fn root() -> (usize, [[f32; 2]; 2]) {
+    // SAFETY: reads the window being drawn on the UI thread's context.
+    unsafe {
+        let window = sys::igGetCurrentWindow();
+        if window.is_null() {
+            return (0, [[0.0; 2]; 2]);
+        }
+        let w = if (*window).RootWindow.is_null() { window } else { (*window).RootWindow };
+        let (at, size) = ((*w).Pos, (*w).Size);
+        (w as usize, [[at.x, at.y], [at.x + size.x, at.y + size.y]])
+    }
 }
 
-/// The swatch of `of` was pressed: the picker is on it. A pane moves to it;
-/// otherwise the popup is to open.
-pub(super) fn open(of: &Of<'_>, c: Colour) -> bool {
-    let pinned = pinned();
-    HAND.set(0);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { pinned, ..Open::new(of, c) }));
-    !pinned
+fn any_popup(ui: &Ui) -> bool {
+    ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
 }
 
-/// The colour `c`, from the eyedropper or a set, for the field whose
-/// picker is open. False with none open, or none that takes it.
+/// Whether the page has a side to dock at.
+fn has_side(ui: &Ui) -> bool {
+    ROOM.get().is_some_and(|f| ui.frame_count().saturating_sub(f) <= 1)
+}
+
+fn begin(ui: &Ui, list: &str, on: &Touch, mut o: Open) {
+    HAND.set(FIRST);
+    // The docked one is behind a menu or a dialog the field may be in.
+    o.docked = DOCKS.get() && !any_popup(ui);
+    o.seen = ui.frame_count();
+    if o.docked {
+        COMES.set(true);
+    } else {
+        ui.open_popup(list);
+        stand(ui, [on.min, on.max]);
+    }
+    OPEN.with(|open| *open.borrow_mut() = Some(o));
+}
+
+/// Puts the window beside the field at `field`, unless its title was dragged.
+fn stand(ui: &Ui, field: [[f32; 2]; 2]) {
+    if !AT.get().1 {
+        let size = [W + 2.0 * space::EDGE, HIGH.get()];
+        AT.set((pane::beside(root().1, field, size, ui.io().display_size()), false));
+    }
+}
+
+/// The field `of`, drawn at `on` with the colour `c`, was pressed: the
+/// picker is on it. `list` names its popup in the field's window.
+pub(super) fn open(ui: &Ui, list: &str, of: &Of<'_>, on: &Touch, c: Colour) {
+    begin(ui, list, on, Open::new(of, c));
+}
+
+/// [`open`] for a gradient's.
+pub(super) fn open_stops(ui: &Ui, list: &str, of: &Of<'_>, on: &Touch, strip: Strip) {
+    begin(ui, list, on, Open::on_stops(of, strip));
+}
+
+/// The colour `c`, from the eyedropper, for the field whose picker is open.
+/// False with none open, or none that takes it.
 pub(super) fn give(ui: &Ui, c: Colour) -> bool {
     let here = ui.frame_count();
     OPEN.with(|o| {
         let mut o = o.borrow_mut();
         let Some(o) = o.as_mut().filter(|o| o.off.is_none() && here.saturating_sub(o.seen) <= 1) else { return false };
-        o.show(c.shown);
-        o.now.strength = c.strength.min(o.most);
+        o.take(c);
+        o.gives_stop();
         o.given = true;
         true
     })
@@ -191,440 +348,248 @@ fn hand_over(was: Colour, now: Colour, c: &mut Colour) -> bool {
     colour || was.alpha != now.alpha
 }
 
-/// Called by every field as it draws: keeps the picker that is open on it
-/// in step, and takes what a pane or the eyedropper has for it.
-pub(super) fn follow(ui: &Ui, of: &Of<'_>, c: &mut Colour) -> bool {
+/// Every field says so as it draws. True once when Tab goes on to it.
+pub(super) fn passes(ui: &Ui, id: u32) -> bool {
+    let (frame, window) = (ui.frame_count(), root().0);
+    FIELDS.with(|f| {
+        let (at, [now, before]) = &mut *f.borrow_mut();
+        if *at != frame {
+            std::mem::swap(now, before);
+            now.clear();
+            *at = frame;
+        }
+        now.push((id, window));
+    });
+    let mine = NEXT.get() == Some(id);
+    if mine {
+        NEXT.set(None);
+    }
+    mine
+}
+
+/// The field after `on` among `all`, or before it, of those in its window.
+fn after(all: &[(u32, usize)], on: u32, back: bool) -> Option<u32> {
+    let window = all.iter().find(|(id, _)| *id == on)?.1;
+    let here: Vec<u32> = all.iter().filter(|(_, w)| *w == window).map(|(id, _)| *id).collect();
+    let n = here.iter().position(|id| *id == on)?;
+    let to = here[if back { n + here.len() - 1 } else { n + 1 } % here.len()];
+    (to != on).then_some(to)
+}
+
+/// Whether the picker is open on the field.
+pub(super) fn is_on(id: u32) -> bool {
+    OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.id == id))
+}
+
+/// Runs `take` on the picker that is open on the field `of`, whose facts it
+/// is brought up to. `take` is told whether there is something for the field.
+fn followed<T>(ui: &Ui, of: &Of<'_>, take: impl FnOnce(&mut Open, bool) -> T) -> Option<T> {
     OPEN.with(|o| {
         let mut o = o.borrow_mut();
-        let Some(o) = o.as_mut().filter(|o| o.id == of.id) else { return false };
+        let o = o.as_mut().filter(|o| o.id == of.id)?;
         (o.kept, o.most, o.sheer) = (of.kept, of.most, of.sheer);
         o.off = of.off.map(str::to_owned);
         let here = ui.frame_count();
         let shown_before = here.saturating_sub(o.seen) <= 1;
         o.seen = here;
-        if std::mem::take(&mut o.given) && shown_before {
-            let was = *c;
-            (c.shown, c.strength) = (o.now.shown, o.now.strength);
-            if o.sheer && !near(Colour { alpha: o.now.alpha, ..was }, was) {
-                c.alpha = o.now.alpha;
-            }
-            return was != *c;
-        }
-        o.sees(*c);
-        false
+        let given = std::mem::take(&mut o.given) && shown_before;
+        Some(take(o, given))
     })
 }
 
-/// The popup of the field `of`, named `list` in its window.
-pub(super) fn popup(ui: &Ui, list: &str, of: &Of<'_>, c: &mut Colour) -> bool {
-    let Some(_popup) = menu::popup(ui, list) else {
+/// Called by every colour's field as it draws: keeps the picker that is open
+/// on it in step, and takes what there is for it.
+pub(super) fn follow(ui: &Ui, of: &Of<'_>, c: &mut Colour) -> bool {
+    let took = followed(ui, of, |o, given| {
+        if !given {
+            o.sees(*c);
+            return false;
+        }
+        let was = *c;
+        (c.shown, c.strength) = (o.now.shown, o.now.strength);
+        if o.sheer && !near(Colour { alpha: o.now.alpha, ..was }, was) {
+            c.alpha = o.now.alpha;
+        }
+        was != *c
+    });
+    took.unwrap_or(false)
+}
+
+/// [`follow`] for a gradient's field, whose stops are `stops`.
+pub(super) fn follow_stops(ui: &Ui, of: &Of<'_>, laid: Laid<'_>, stops: &mut Stops, past: Past) -> bool {
+    let took = followed(ui, of, |o, given| {
+        let Some(s) = &mut o.strip else { return false };
+        if given {
+            let changed = s.stops != *stops;
+            *stops = s.stops.clone();
+            return changed;
+        }
+        if s.sees(laid, stops, past) {
+            o.aside = None;
+            o.takes_stop();
+        }
+        false
+    });
+    took.unwrap_or(false)
+}
+
+/// The window of the field `id`, named `list` in the one it is in, while it
+/// is open: what the picker was, and is.
+fn window(ui: &Ui, list: &str, id: u32, field: [[f32; 2]; 2]) -> Option<(Open, Open)> {
+    let mut o = OPEN.with(|o| o.borrow().clone()).filter(|o| o.id == id && !o.docked)?;
+    if std::mem::take(&mut o.reopens) {
+        ui.open_popup(list);
+        stand(ui, field);
+    }
+    if !ui.is_popup_open(list) {
         // Closed: the eyedropper has no field to give to.
-        OPEN.with(|o| _ = o.borrow_mut().take_if(|o| o.id == of.id && !o.pinned));
-        return false;
-    };
-    let Some(mut o) = OPEN.with(|o| o.borrow().clone()).filter(|o| o.id == of.id && !o.pinned) else { return false };
-    let was = o.now;
-    if body(ui, &mut o, false) {
-        // As a pane it stays where the popup was.
-        LOOK.set(Look { at: ui.window_pos(), ..LOOK.get() });
-        o.pinned = true;
+        OPEN.with(|o| *o.borrow_mut() = None);
+        return None;
+    }
+    let (mut at, put) = AT.get();
+    let put = pane::moved(ui, "colour", &mut at) || put;
+    let at = pane::inside(at, [W + 2.0 * space::EDGE, HIGH.get()], ui.io().display_size());
+    AT.set((at, put));
+    popup_anchor::next_at(at);
+    let style = theme::popup_style(ui);
+    let bare = (ui.push_style_var(StyleVar::WindowPadding([0.0; 2])), ui.push_style_var(StyleVar::WindowBorderSize(0.0)), ui.push_style_var(StyleVar::PopupBorderSize(0.0)));
+    let popup = popup_anchor::begin_placed(ui, list);
+    drop(bare);
+    drop(style);
+    popup.as_ref()?;
+    let was = o.clone();
+    // Inside another popup there is nothing to be docked beside.
+    // SAFETY: reads the context's open popups on the UI thread.
+    let alone = unsafe { (*sys::igGetCurrentContext()).OpenPopupStack.Size } <= 1;
+    let pin = if has_side(ui) && alone { Pin::Dock } else { Pin::None };
+    let wheel = if o.strip.is_some() { LESS } else { WHEEL };
+    let room = Room { wide: W, wheel, swatches: SWATCHES, tabs: true };
+    let name = o.name.clone();
+    let (end, hit, tall) = pane::face(ui, "colour", &name, pin, at, W, || o.draw(ui, room));
+    HIGH.set(tall);
+    if pin == Pin::Dock && (end == Some(End::Pin) || hit == Some(PaneHit::Pin)) {
+        DOCKS.set(true);
+        COMES.set(true);
+        o.docked = true;
+        ui.close_current_popup();
+    } else if matches!(end, Some(End::Keep | End::Back)) || hit == Some(PaneHit::Close) {
         ui.close_current_popup();
     }
-    let changed = hand_over(was, o.now, c);
-    OPEN.with(|open| *open.borrow_mut() = Some(o));
+    OPEN.with(|open| *open.borrow_mut() = Some(o.clone()));
+    Some((was, o))
+}
+
+/// The window of the colour's field `of` at `on`.
+pub(super) fn popup(ui: &Ui, list: &str, of: &Of<'_>, on: &Touch, c: &mut Colour) -> bool {
+    window(ui, list, of.id, [on.min, on.max]).is_some_and(|(was, is)| hand_over(was.now, is.now, c))
+}
+
+/// The window of the gradient's field `of` at `on`.
+pub(super) fn popup_stops(ui: &Ui, list: &str, of: &Of<'_>, on: &Touch, stops: &mut Stops) -> bool {
+    let Some((was, is)) = window(ui, list, of.id, [on.min, on.max]) else { return false };
+    let changed = is.differs(&was);
+    if let Some(s) = is.strip.filter(|_| changed) {
+        *stops = s.stops;
+    }
     changed
 }
 
-/// The picker as a pane, over every window. Called once a frame, after
-/// the last of them.
-pub(super) fn end(ui: &Ui) {
-    let Some(mut o) = OPEN.with(|o| o.borrow().clone()).filter(|o| o.pinned) else { return };
+/// Why the picker that is not in its field's window can do nothing.
+fn stopped(ui: &Ui, o: &Open) -> Option<String> {
     let gone = ui.frame_count().saturating_sub(o.seen) > 1;
-    let why = o.off.clone().or_else(|| gone.then(|| "Its field is not on the screen. Press another colour's swatch, or go back to it".to_owned()));
-    let was = o.now;
-    let mut at = LOOK.get().at;
-    let (_, shut) = pane::floating(ui, "colour", "Colour", &mut at, W, || {
-        let _off = theme::off(ui, why.as_deref());
-        body(ui, &mut o, true)
+    o.off.clone().or_else(|| gone.then(|| "Its field is not on the screen. Press another colour, or go back to it".to_owned()))
+}
+
+/// The page can have the picker at its side this frame.
+pub(super) fn room(ui: &Ui) {
+    ROOM.set(Some(ui.frame_count()));
+}
+
+/// The docked picker's name, while there is one.
+pub(super) fn docked() -> Option<String> {
+    OPEN.with(|o| o.borrow().as_ref().filter(|o| o.docked).map(|o| o.name.clone()))
+}
+
+/// Whether it came, or went on to another field, since the last call.
+pub(super) fn comes() -> bool {
+    COMES.replace(false)
+}
+
+/// It floats beside its field again, and so does the next.
+pub(super) fn float() {
+    DOCKS.set(false);
+    OPEN.with(|o| {
+        if let Some(o) = o.borrow_mut().as_mut() {
+            (o.docked, o.reopens) = (false, true);
+        }
     });
-    LOOK.set(Look { at, ..LOOK.get() });
-    o.given |= o.now != was;
-    OPEN.with(|open| *open.borrow_mut() = (!shut).then_some(o));
 }
 
-/// The picker's parts. True when the pin was pressed.
-fn body(ui: &Ui, o: &mut Open, pane: bool) -> bool {
-    if ui.is_mouse_clicked(MouseButton::Left) {
-        HAND.set(0);
-    }
-    let _apart = ui.push_style_var(StyleVar::ItemSpacing([space::ICON, space::ICON]));
-    let pin = head(ui, o, pane);
-    let mut hsv = o.hsv;
-    let moved = if LOOK.get().wheel { wheel(ui, &mut hsv) } else { square(ui, &mut hsv) };
-    if moved {
-        o.turn(hsv);
-    }
-    sides(ui, o);
-    bars(ui, o);
-    numbers(ui, o);
-    if let Some(c) = swatches::strip(ui, W, o.now) {
-        o.show(c.shown);
-        o.now.strength = c.strength.min(o.most);
-    }
-    pin
+/// It closes. The next colour opens where this one was.
+pub(super) fn close() {
+    OPEN.with(|o| *o.borrow_mut() = None);
 }
 
-/// Whose colour it is, and the tools.
-fn head(ui: &Ui, o: &Open, pane: bool) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let dl = theme::paint();
-    let tools = if pane { 3.0 } else { 4.0 } * size::FIELD;
-    let room = W - tools - space::ICON;
-    let end = text(ui, &dl, x, y, size::FIELD, room, t::TEXT, &o.name);
-    text(ui, &dl, x + end + space::WORD, y, size::FIELD, (room - end - space::WORD).max(0.0), t::DIM, &o.now.name());
-    let mut left = x + W - tools;
-    let mut tool = |tool: Tool<'_>| {
-        ui.set_cursor_screen_pos([left, y]);
-        left += size::FIELD;
-        tool.side(size::FIELD).show(ui)
+/// The docked picker, `width` across from the cursor.
+pub(super) fn show_docked(ui: &Ui, width: f32) {
+    let Some(mut o) = OPEN.with(|o| o.borrow().clone()).filter(|o| o.docked) else { return };
+    let why = stopped(ui, &o);
+    let was = o.clone();
+    let end = {
+        let _off = theme::off(ui, why.as_deref());
+        o.draw(ui, Room { wide: width, wheel: 128.0, swatches: f32::INFINITY, tabs: false })
     };
-    let look = LOOK.get();
-    if tool(Tool::new("colour-square", Icon::Square, "Square", "Saturation across, brightness up").switch(!look.wheel)) {
-        LOOK.set(Look { wheel: false, ..look });
+    o.given |= o.differs(&was);
+    if let Some(End::Next { back }) = end {
+        NEXT.set(FIELDS.with(|f| after(&f.borrow().1[0], o.id, back)));
     }
-    if tool(Tool::new("colour-wheel", Icon::Colour, "Wheel", "Hue round, saturation out from the middle").switch(look.wheel)) {
-        LOOK.set(Look { wheel: true, ..look });
-    }
-    let drop = Tool::new("colour-dropper", Icon::Dropper, "Eyedropper", "Takes a colour from anything in the window").key(dropper::KEY).off(dropper::why_not());
-    if tool(drop) {
-        dropper::start();
-    }
-    let pin = !pane && tool(Tool::new("colour-pin", Icon::Pin, "Keep open", "Makes the picker a pane that stays open"));
-    end_at(ui, [x, y + size::FIELD + space::ICON]);
-    pin
-}
-
-/// Whether an arrow is meant for the part: it has the keyboard's ring, or
-/// it was the last one pressed and nothing else has the keyboard.
-fn arrow(ui: &Ui, on: &Touch, key: Key) -> bool {
-    if on.key(ui, key) {
-        return true;
-    }
-    let mine = HAND.get() == on.id && !on.focused && theme::posed().is_none();
-    mine && ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(key)
-}
-
-/// Left and Right, or Up and Down, as a step of a part; with Shift a
-/// tenth of one.
-fn arrows(ui: &Ui, on: &Touch, more: Key, less: Key) -> f32 {
-    let by = f32::from(i8::from(arrow(ui, on, more)) - i8::from(arrow(ui, on, less)));
-    by * STEP * if ui.io().key_shift() { 0.1 } else { 1.0 }
-}
-
-fn pressed(on: &Touch) {
-    if on.pressed {
-        HAND.set(on.id);
+    OPEN.with(|open| *open.borrow_mut() = Some(o));
+    if end == Some(End::Pin) {
+        float();
     }
 }
 
-/// The mark on a square or a wheel.
-fn spot(dl: &Paint, at: [f32; 2], c: [f32; 3]) {
-    let [r, g, b] = c;
-    dl.add_circle(at, 6.0, theme::HANDLE_SHADOW).build();
-    dl.add_circle(at, 5.0, [1.0; 4]).build();
-    dl.add_circle(at, 3.5, [r, g, b, 1.0]).build();
-}
-
-/// A colour, greyed with the part it is on.
-fn whole([r, g, b]: [f32; 3]) -> [f32; 4] {
-    theme::ink([r, g, b, 1.0])
-}
-
-/// Saturation across and brightness up, for the hue in hand.
-fn square(ui: &Ui, hsv: &mut [f32; 3]) -> bool {
-    let tip = Tip::new("Saturation and brightness", "Saturation across, brightness up").key(Bound::Own("Arrows, with Shift finer"));
-    let on = touch(ui, "##colour-square-field", [W, FIELD_H], &tip);
-    pressed(&on);
-    let was = *hsv;
-    if on.held && theme::posed().is_none() {
-        let [x, y] = ui.io().mouse_pos();
-        hsv[1] = ((x - on.min[0]) / W).clamp(0.0, 1.0);
-        hsv[2] = 1.0 - ((y - on.min[1]) / FIELD_H).clamp(0.0, 1.0);
+/// The picker over the window, where a page has no side to dock it at.
+/// Called once a frame, after the last window.
+pub(super) fn end(ui: &Ui) {
+    if has_side(ui) {
+        return;
     }
-    hsv[1] = (hsv[1] + arrows(ui, &on, Key::RightArrow, Key::LeftArrow)).clamp(0.0, 1.0);
-    hsv[2] = (hsv[2] + arrows(ui, &on, Key::UpArrow, Key::DownArrow)).clamp(0.0, 1.0);
-    let dl = theme::paint();
-    // White to the hue across, then black over it from the top down: the
-    // two washes multiply to the colour at every point.
-    dl.add_rect_across(on.min, on.max, whole([1.0; 3]), whole(from_hsv([hsv[0], 1.0, 1.0])));
-    dl.add_rect_down(on.min, on.max, [0.0; 4], whole([0.0; 3]));
-    line(&dl, on.min, on.max, t::FIELD_LINE);
-    {
-        let _in = dl.clip(on.min, on.max);
-        spot(&dl, [on.min[0] + hsv[1] * W, on.min[1] + (1.0 - hsv[2]) * FIELD_H], from_hsv(*hsv));
-    }
-    on.ring(ui, &dl, false);
-    *hsv != was
-}
-
-/// Hue round and saturation out, as bright as the colour in hand.
-fn wheel(ui: &Ui, hsv: &mut [f32; 3]) -> bool {
-    const ROUND: usize = 72;
-    let tip = Tip::new("Hue and saturation", "Hue round, saturation out from the middle").key(Bound::Own("Arrows, with Shift finer"));
-    let on = touch(ui, "##colour-wheel-field", [W, FIELD_H], &tip);
-    pressed(&on);
-    let was = *hsv;
-    let r = FIELD_H * 0.5 - 2.0;
-    let centre = [on.min[0] + W * 0.5, on.min[1] + FIELD_H * 0.5];
-    if on.held && theme::posed().is_none() {
-        let [x, y] = ui.io().mouse_pos();
-        [hsv[0], hsv[1]] = on_wheel([x - centre[0], y - centre[1]], r, hsv[0]);
-    }
-    hsv[0] = (hsv[0] + arrows(ui, &on, Key::RightArrow, Key::LeftArrow)).rem_euclid(1.0);
-    hsv[1] = (hsv[1] + arrows(ui, &on, Key::UpArrow, Key::DownArrow)).clamp(0.0, 1.0);
-    let dl = theme::paint();
-    let at = |hue: f32, out: f32| {
-        let (s, c) = (hue * std::f32::consts::TAU).sin_cos();
-        [centre[0] + c * r * out, centre[1] - s * r * out]
-    };
-    let v = hsv[2];
-    let rim: Vec<_> = (0..=ROUND).map(|n| n as f32 / ROUND as f32).map(|h| (at(h, 1.0), whole(from_hsv([h, 1.0, v])))).collect();
-    dl.add_fan(centre, whole([v; 3]), &rim);
-    dl.add_arc(centre, r, 0.0, std::f32::consts::TAU, t::FIELD_LINE, 1.0);
-    spot(&dl, at(hsv[0], hsv[1]), from_hsv(*hsv));
-    on.ring(ui, &dl, false);
-    *hsv != was
-}
-
-/// The hue and saturation at `off` from the middle of a wheel `r` big. The
-/// middle has no hue of its own: it keeps `was`.
-fn on_wheel([x, y]: [f32; 2], r: f32, was: f32) -> [f32; 2] {
-    let out = x.hypot(y);
-    if out < 0.5 {
-        return [was, 0.0];
-    }
-    [((-y).atan2(x) / std::f32::consts::TAU).rem_euclid(1.0), (out / r).min(1.0)]
-}
-
-/// Before and after, side by side. Before is pressed to go back to it.
-fn sides(ui: &Ui, o: &mut Open) {
-    const H: f32 = 24.0;
-    let half = (W * 0.5).floor();
-    let words = [o.before.words(), o.now.words()];
-    let back = Tip::new("Before", "What it was when the picker opened. Press it to go back").note(&words[0]);
-    let on = tight(ui, || touch(ui, "##colour-before", [half, H], &back));
-    ui.same_line_with_spacing(0.0, 0.0);
-    let to = tight(ui, || touch(ui, "##colour-after", [W - half, H], &Tip::new("After", "What it is now. Drag it on to another colour").note(&words[1])));
-    let dl = theme::paint();
-    for (at, c, name) in [(&on, o.before, "Before"), (&to, o.now, "After")] {
-        if o.sheer && c.alpha < 1.0 {
-            squares(&dl, at.min, at.max);
-        }
-        fill(&dl, at.min, at.max, [c.shown[0], c.shown[1], c.shown[2], if o.sheer { c.alpha } else { 1.0 }]);
-        text(ui, &dl, at.min[0] + space::WORD, at.min[1], H, half, ink_over(c), name);
-        at.ring(ui, &dl, false);
-    }
-    line(&dl, on.min, to.max, t::FIELD_LINE);
-    swatches::carry(ui, &to, o.now);
-    if on.clicked && theme::off_now().is_none() {
-        let c = o.before;
-        o.now = c;
-        o.hsv = held(o.hsv, c.shown);
-    }
-    ui.dummy([1.0, 0.0]);
-}
-
-/// Words that can be read over `c`.
-pub(super) fn ink_over(c: Colour) -> [f32; 4] {
-    let [r, g, b] = c.shown;
-    let bright = 0.299 * r + 0.587 * g + 0.114 * b;
-    if bright * c.alpha + 0.45 * (1.0 - c.alpha) > 0.55 { [0.0, 0.0, 0.0, 0.85] } else { [1.0, 1.0, 1.0, 0.9] }
-}
-
-/// One bar: its name, its length and its number.
-struct Bar<'a> {
-    id: &'a str,
-    tip: Tip<'a>,
-    /// The number at each end, and its places and unit.
-    ends: [f32; 2],
-    decimals: usize,
-    unit: &'a str,
-}
-
-impl Bar<'_> {
-    /// `along` is how far along it is, 0 to 1, or nothing when it has no
-    /// place there; `number` goes from that to what is said and back.
-    fn show(&self, ui: &Ui, along: Option<f32>, number: [&dyn Fn(f32) -> f32; 2], paint: impl FnOnce(&Paint, [f32; 2], [f32; 2])) -> Option<f32> {
-        let [x, y] = ui.cursor_screen_pos();
-        let dl = theme::paint();
-        text(ui, &dl, x, y, size::FIELD, NAME_W - space::ICON, t::LABEL, self.tip.name);
-        let long = W - NAME_W - NUMBER_W - space::ICON;
-        ui.set_cursor_screen_pos([x + NAME_W, y]);
-        let tip = self.tip.key(Bound::Own("Left, Right, with Shift finer"));
-        let on = tight(ui, || touch(ui, &format!("##colour-{}", self.id), [long, size::FIELD], &tip));
-        pressed(&on);
-        let mut to = None;
-        if on.held && theme::posed().is_none() {
-            to = Some(((ui.io().mouse_pos()[0] - on.min[0]) / long).clamp(0.0, 1.0)).filter(|v| along != Some(*v));
-        }
-        if on.hovered || on.held {
-            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-        }
-        let by = arrows(ui, &on, Key::RightArrow, Key::LeftArrow);
-        if by != 0.0 {
-            to = Some((along.unwrap_or(0.5) + by).clamp(0.0, 1.0));
-        }
-        for (key, end) in [(Key::Home, 0.0), (Key::End, 1.0)] {
-            if on.key(ui, key) {
-                to = Some(end);
-            }
-        }
-        let (a, b) = ([on.min[0], on.min[1] + 3.0], [on.max[0], on.max[1] - 3.0]);
-        paint(&dl, a, b);
-        line(&dl, a, b, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
-        if let Some(along) = to.or(along) {
-            let at = (a[0] + along * long).clamp(a[0] + 1.0, b[0] - 1.0).round();
-            fill(&dl, [at - 2.0, on.min[1]], [at + 2.0, on.max[1]], [0.0, 0.0, 0.0, 0.8]);
-            fill(&dl, [at - 1.0, on.min[1] + 1.0], [at + 1.0, on.max[1] - 1.0], [1.0; 4]);
-        }
-        finish(ui, &dl, on.min, on.max, on.focused, false);
-        ui.set_cursor_screen_pos([x + W - NUMBER_W, y]);
-        let id = format!("colour-{}-number", self.id);
-        match to.or(along) {
-            Some(v) => {
-                let mut said = number[0](v);
-                if Number::new(&id, self.tip, NUMBER_W).ends(self.ends).step((self.ends[1] - self.ends[0]) / 200.0, self.decimals).unit(self.unit).show(ui, &mut said) {
-                    to = Some(number[1](said).clamp(0.0, 1.0));
-                }
-            }
-            None => _ = text(ui, &dl, x + W - NUMBER_W + space::FIELD, y, size::FIELD, NUMBER_W, t::DIM, "none"),
-        }
-        end_at(ui, [x, y + size::FIELD + space::ICON]);
-        to
-    }
-}
-
-/// Where `v` is from `lo` to `hi` when each step is the same share more.
-fn share(v: f32, [lo, hi]: [f32; 2]) -> f32 {
-    ((v / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0)
-}
-
-fn unshare(at: f32, [lo, hi]: [f32; 2]) -> f32 {
-    lo * (hi / lo).powf(at)
-}
-
-fn bars(ui: &Ui, o: &mut Open) {
-    let [h, s, v] = o.hsv;
-    let across = |parts: usize, at: &dyn Fn(f32) -> [f32; 4], dl: &Paint, a: [f32; 2], b: [f32; 2]| {
-        let long = (b[0] - a[0]) / parts as f32;
-        for n in 0..parts {
-            let from = a[0] + long * n as f32;
-            dl.add_rect_across([from, a[1]], [from + long, b[1]], at(n as f32 / parts as f32), at((n + 1) as f32 / parts as f32));
-        }
-    };
-    let part = |id, tip, unit, most| Bar { id, tip, ends: [0.0, most], decimals: 0, unit };
-    let (hue, one): ([&dyn Fn(f32) -> f32; 2], [&dyn Fn(f32) -> f32; 2]) = ([&|v| v * 360.0, &|v| v / 360.0], [&|v| v * 100.0, &|v| v / 100.0]);
-    let bar = part("hue", Tip::new("Hue", "Which colour it is, round the wheel from red"), "\u{b0}", 360.0);
-    if let Some(to) = bar.show(ui, Some(h), hue, |dl, a, b| across(6, &|h| whole(from_hsv([h, 1.0, 1.0])), dl, a, b)) {
-        o.turn([to, s, v]);
-    }
-    let bar = part("saturation", Tip::new("Saturation", "From grey to the plain colour"), "%", 100.0);
-    if let Some(to) = bar.show(ui, Some(s), one, |dl, a, b| across(1, &|s| whole(from_hsv([h, s, v])), dl, a, b)) {
-        o.turn([h, to, v]);
-    }
-    let bar = part("brightness", Tip::new("Brightness", "From black to as bright as a screen goes"), "%", 100.0);
-    if let Some(to) = bar.show(ui, Some(v), one, |dl, a, b| across(1, &|v| whole(from_hsv([h, s, v])), dl, a, b)) {
-        o.turn([h, s, to]);
-    }
-    if o.most > 1.0 {
-        let ends = [1.0, o.most];
-        let bar = Bar { id: "strength", tip: Tip::new("Strength", "How many times as strong as white the light is"), ends, decimals: 2, unit: "\u{d7}" };
-        let ink = o.now.shown;
-        let words: [&dyn Fn(f32) -> f32; 2] = [&|at| unshare(at, ends), &|v| share(v.max(1.0), ends)];
-        if let Some(to) = bar.show(ui, Some(share(o.now.strength.max(1.0), ends)), words, |dl, a, b| {
-            fill(dl, a, b, t::FIELD);
-            // Taller where it is stronger.
-            let steps = 24;
-            for n in 0..steps {
-                let at = (n as f32 + 1.0) / steps as f32;
-                let (x, w) = (a[0] + (b[0] - a[0]) * n as f32 / steps as f32, (b[0] - a[0]) / steps as f32);
-                fill(dl, [x, b[1] - (b[1] - a[1]) * (0.15 + 0.85 * at)], [x + w - 1.0, b[1]], whole(ink));
-            }
-        }) {
-            o.now.strength = unshare(to, ends);
-        }
-    }
-    if o.kept == Kept::Light || o.most > 1.0 {
-        let bar = Bar { id: "warmth", tip: Tip::new("Warmth", "From a candle to a clear sky, in kelvin"), ends: WARMTH, decimals: 0, unit: "K" };
-        let words: [&dyn Fn(f32) -> f32; 2] = [&|at| unshare(at, WARMTH), &|v| share(v, WARMTH)];
-        if let Some(to) = bar.show(ui, kelvin(o.now.shown).map(|k| share(k, WARMTH)), words, |dl, a, b| {
-            across(16, &|at| whole(warmth(unshare(at, WARMTH))), dl, a, b);
-        }) {
-            let [h, s, _] = to_hsv(warmth(unshare(to, WARMTH)));
-            // A black light has no warmth to see: it is lit.
-            o.turn([h, s, if v > 0.0 { v } else { 1.0 }]);
-        }
-    }
-    if o.sheer {
-        let bar = part("alpha", Tip::new("How much", "How much there is of the colour, from none to all"), "%", 100.0);
-        let [r, g, b] = o.now.shown;
-        if let Some(to) = bar.show(ui, Some(o.now.alpha), one, |dl, a, z| {
-            squares(dl, a, z);
-            dl.add_rect_across(a, z, [r, g, b, 0.0], [r, g, b, 1.0]);
-        }) {
-            o.now.alpha = to;
-        }
-    }
-}
-
-/// Red, green and blue to 255 or to 1, and the hex.
-fn numbers(ui: &Ui, o: &mut Open) {
-    let [x, y] = ui.cursor_screen_pos();
-    const HEX: f32 = 66.0;
-    let look = LOOK.get();
-    let words = if look.unit { "0-1" } else { "0-255" };
-    let switch = Button::new("colour-units", words, "Its numbers go to 255, or to 1: press for the other").width(NAME_W - 2.0 * space::ICON).beside_field();
-    if switch.show(ui) {
-        LOOK.set(Look { unit: !look.unit, ..look });
-    }
-    let each = ((W - NAME_W - HEX - 3.0 * space::ICON) / 3.0).floor();
-    let (most, decimals) = if look.unit { (1.0, 3) } else { (255.0, 0) };
-    let mut left = x + NAME_W;
-    let mut shown = o.now.shown;
-    let mut typed = false;
-    for (n, (id, name)) in [("colour-red", "Red"), ("colour-green", "Green"), ("colour-blue", "Blue")].into_iter().enumerate() {
-        ui.set_cursor_screen_pos([left, y]);
-        left += each + space::ICON;
-        let mut v = shown[n] * most;
-        let tip = Tip::new(name, if look.unit { "0 to 1, as the screen shows it" } else { "0 to 255, as the screen shows it" });
-        if Number::new(id, tip, each).ends([0.0, most]).step(most / 200.0, decimals).show(ui, &mut v) {
-            shown[n] = if look.unit { v } else { v.round() / most };
-            typed = true;
-        }
-    }
-    if typed {
-        o.show(shown);
-    }
-    ui.set_cursor_screen_pos([x + W - HEX, y]);
-    let tip = Tip::new("Hex", "Type #RRGGBB, or three numbers to 255 or to 1");
-    let field = Input { id: "colour-hex", tip, hint: "#RRGGBB", width: HEX, height: size::FIELD, trail: 0.0, secret: false, change: Change::None };
-    let mut hex = o.now.hex();
-    if input(ui, &field, &mut hex)
-        && let Some(to) = parse(&hex)
-        && Colour::plain(to).bytes() != o.now.bytes()
-    {
-        o.show(to);
-    }
-    end_at(ui, [x, y + size::FIELD + space::ICON]);
+    let Some(mut o) = OPEN.with(|o| o.borrow().clone()).filter(|o| o.docked) else { return };
+    let why = stopped(ui, &o);
+    let was = o.clone();
+    let name = o.name.clone();
+    let (mut at, put) = AT.get();
+    let wheel = if o.strip.is_some() { LESS } else { WHEEL };
+    let room = Room { wide: W, wheel, swatches: SWATCHES, tabs: true };
+    let (end, shut) = pane::floating(ui, "colour", &name, &mut at, W, || {
+        let _off = theme::off(ui, why.as_deref());
+        o.draw(ui, room)
+    });
+    AT.set((at, put));
+    o.given |= o.differs(&was);
+    let stays = !shut || end.flatten() == Some(End::Back) && o.given;
+    OPEN.with(|open| *open.borrow_mut() = stays.then_some(o));
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::stops::Along;
     use super::*;
+    use key_curves::{Curve, Key, Keyed};
+
+    fn of(name: &str, kept: Kept, most: f32) -> Of<'_> {
+        Of { id: 1, name, kept, most, sheer: false, off: None }
+    }
 
     fn lamp() -> Open {
-        let of = Of { id: 1, name: "Lamp", kept: Kept::Light, most: 100.0, sheer: false, off: None };
-        Open::new(&of, Kept::Light.read([6.0, 3.0, 1.0, 1.0]))
+        Open::new(&of("Lamp", Kept::Light, 100.0), Kept::Light.read([6.0, 3.0, 1.0, 1.0]))
+    }
+
+    fn day() -> Open {
+        let stops = Keyed::Curve(Curve::new([(0.0, 0.0f32), (12.0, 0.5), (24.0, 1.0)].map(|(at, v)| Key::new(at, [v, v, v, 1.0])).to_vec()).unwrap());
+        let laid = Laid { along: Along::HOURS, kept: Kept::Screen, most: 1.0, sheer: false, fixed: false };
+        Open::on_stops(&of("Horizon", Kept::Screen, 1.0), Strip::new(laid, &stops, Past::default(), 1))
     }
 
     /// Brightness under a strength is one product in the numbers kept: the
@@ -652,8 +617,7 @@ mod tests {
     /// A packed colour comes back a byte to a part: that is not a change.
     #[test]
     fn a_packed_colour_is_still_the_one_picked() {
-        let of = Of { id: 1, name: "Armour", kept: Kept::Screen, most: 1.0, sheer: false, off: None };
-        let mut o = Open::new(&of, Colour::plain([0.5, 0.25, 0.125]));
+        let mut o = Open::new(&of("Armour", Kept::Screen, 1.0), Colour::plain([0.5, 0.25, 0.125]));
         o.turn([0.111, 0.222, 0.333]);
         let was = o.hsv;
         o.sees(Colour::plain(o.now.bytes().map(|b| f32::from(b) / 255.0)));
@@ -682,20 +646,53 @@ mod tests {
     }
 
     #[test]
-    fn a_wheel_is_red_at_its_right_and_goes_round() {
-        assert_eq!(on_wheel([80.0, 0.0], 80.0, 0.3), [0.0, 1.0]);
-        assert_eq!(on_wheel([0.0, 0.0], 80.0, 0.3), [0.3, 0.0]);
-        let [h, s] = on_wheel([0.0, -40.0], 80.0, 0.0);
-        assert!((h - 0.25).abs() < 1e-6 && (s - 0.5).abs() < 1e-6);
-        assert_eq!(on_wheel([500.0, 0.0], 80.0, 0.0)[1], 1.0, "past the rim is the rim");
+    fn past_white_a_light_grows_stronger_and_no_lighter() {
+        let mut o = lamp();
+        o.shine(0.5);
+        assert_eq!((o.hsv[2], o.now.strength, o.total()), (0.5, 1.0, 0.5));
+        o.shine(4.0);
+        assert_eq!((o.hsv[2], o.now.strength, o.total()), (1.0, 4.0, 4.0));
+        o.shine(1000.0);
+        assert_eq!(o.now.strength, 100.0);
     }
 
     #[test]
-    fn strength_goes_by_shares() {
-        let ends = [1.0, 100.0];
-        assert!((unshare(0.5, ends) - 10.0).abs() < 1e-4);
-        for v in [1.0, 2.5, 40.0, 100.0] {
-            assert!((unshare(share(v, ends), ends) / v - 1.0).abs() < 1e-5);
-        }
+    fn before_and_now_change_places_and_back() {
+        let mut o = lamp();
+        let first = o.now;
+        o.show([0.0, 0.0, 1.0]);
+        let picked = o.now;
+        o.exchange();
+        assert_eq!((o.now, o.before), (first, first));
+        o.exchange();
+        assert_eq!((o.now, o.before), (picked, first));
+        o.put_back();
+        assert_eq!(o.now, first);
+    }
+
+    #[test]
+    fn the_stop_in_hand_has_the_colour() {
+        let mut o = day();
+        assert_eq!((o.now.bytes(), o.before.bytes()), ([128; 3], [128; 3]));
+        o.show([1.0, 0.0, 0.0]);
+        o.gives_stop();
+        let strip = o.strip.as_mut().unwrap();
+        assert_eq!(strip.colour().bytes(), [255, 0, 0]);
+        strip.on = 2;
+        o.takes_stop();
+        assert_eq!((o.now.bytes(), o.before.bytes()), ([255; 3], [255; 3]));
+        o.exchange();
+        assert_eq!(o.strip.as_ref().unwrap().stops, day().strip.unwrap().stops, "the whole gradient as it was");
+        o.exchange();
+        assert_ne!(o.strip.as_ref().unwrap().stops, day().strip.unwrap().stops);
+        o.put_back();
+        assert_eq!(o.strip.unwrap().stops, day().strip.unwrap().stops);
+    }
+
+    #[test]
+    fn tab_goes_round_the_colours_of_one_window() {
+        let all = [(1, 7), (2, 9), (3, 7), (4, 7)];
+        assert_eq!((after(&all, 1, false), after(&all, 4, false), after(&all, 1, true)), (Some(3), Some(1), Some(4)));
+        assert_eq!((after(&all, 2, false), after(&all, 5, false)), (None, None), "alone, or gone");
     }
 }

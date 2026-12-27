@@ -164,9 +164,12 @@ pub struct Dome {
     /// The sky's colour over the horizon: the sky tag's fallback colour.
     pub haze: [f32; 3],
     pub fog: Option<DomeFog>,
+    /// A second one, further off, which the game lays over the first.
+    pub beyond: Option<DomeFog>,
 }
 
-/// The one fog a sky tag gives the outdoors (`sky +0x48`, `fog_a`).
+/// One of the two fogs a sky tag gives the outdoors (`sky +0x48`, `fog_a`,
+/// and `+0x50`, `fog_b`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DomeFog {
     pub colour: [f32; 3],

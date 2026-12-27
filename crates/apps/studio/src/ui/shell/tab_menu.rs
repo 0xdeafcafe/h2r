@@ -1,6 +1,6 @@
 //! A document tab's right-click menu (docs/apps/studio/frame.md,
 //! "Documents"): close it or the saved tabs around it, reopen the tab
-//! closed last, copy its tag's path or show it in the tag library, and pin
+//! closed last, copy its tag's path or show it in the Library, and pin
 //! or unpin it. Each row's key is the shortcut table's, and a row that
 //! cannot run says why.
 
@@ -44,7 +44,7 @@ struct Row {
 }
 
 thread_local! {
-    /// The tag a **Show in the tag library** asks the window to show.
+    /// The tag a **Show in the Library** asks the window to show.
     static REVEAL: RefCell<Option<Address>> = const { RefCell::new(None) };
 }
 
@@ -88,7 +88,7 @@ fn rows(app: &App, doc: Doc, closable: bool, preview: bool) -> Vec<Row> {
             ..row(Act::Reopen, "reopen", "Reopen closed tab", "Opens the tab closed last again")
         },
         Row { icon: Some(Icon::Copy), why: no_tag(), rule: true, ..row(Act::CopyPath, "copy-path", "Copy path", "Copies the tag's class and path") },
-        Row { why: no_tag(), ..row(Act::Reveal, "reveal", "Show in the tag library", "Finds it in the tree") },
+        Row { why: no_tag(), ..row(Act::Reveal, "reveal", "Show in the Library", "Finds it in the tree") },
         if preview {
             Row { icon: Some(Icon::Pin), rule: true, ..row(Act::Pin(true), "pin", "Pin", "Keeps the tab when another tag opens") }
         } else {
@@ -151,7 +151,7 @@ mod tests {
         let words: Vec<_> = rows.iter().map(|r| r.words).collect();
         assert_eq!(
             words,
-            ["Close", "Close others", "Close to the right", "Close saved", "Reopen closed tab", "Copy path", "Show in the tag library", "Pin"]
+            ["Close", "Close others", "Close to the right", "Close saved", "Reopen closed tab", "Copy path", "Show in the Library", "Pin"]
         );
         for r in &rows {
             assert!(r.why.as_ref().is_none_or(|why| !why.is_empty()), "{} says why it is off", r.words);

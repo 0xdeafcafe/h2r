@@ -11,8 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use level_packs::water_sheets::Mirror;
-use level_picture::dress::{Dome, Haze};
-use sky_edit::{Clock, Day, Now, Op, Sky};
+use level_picture::dress::Dome;
+use sky_edit::{Clock, Day, Now, Op, Sky, Veils};
 use skybox::Picture;
 use starter_map::sky as built;
 
@@ -22,10 +22,18 @@ use crate::app::App;
 use crate::app::environment_undo::Step;
 use crate::app::sky_scene::{self, Skies};
 
-/// Rows of the picture while a control is dragged.
-const ROWS_DRAGGED: usize = 256;
-/// Rows once it rests: a build's own. An unoptimised test draws few.
-pub(super) const ROWS_AT_REST: usize = if cfg!(test) { 64 } else { built::ROWS };
+/// Rows of the picture while a control is dragged. The page draws it in the
+/// frame that asks.
+const ROWS_DRAGGED: usize = if cfg!(feature = "native") { 256 } else { 64 };
+/// Rows once it rests: a build's own, but in the page, which builds none. An
+/// unoptimised test draws few.
+pub(super) const ROWS_AT_REST: usize = if cfg!(test) {
+    64
+} else if cfg!(feature = "native") {
+    built::ROWS
+} else {
+    512
+};
 /// Texels a side of a face of what water mirrors.
 const MIRROR: u32 = 32;
 /// The furthest a map's light may be from the one it was baked under and
@@ -64,7 +72,8 @@ impl Made {
 pub(super) struct Drawn {
     /// Over the level's own sky; only where a build can put it there.
     pub dome: Option<Dome>,
-    pub fog: Option<Haze>,
+    /// The air as a build gives it to a map made here.
+    pub air: Option<Veils>,
     /// What the map would be built under.
     pub key: Option<String>,
     /// The light level ground gets, linear.
@@ -74,7 +83,8 @@ pub(super) struct Drawn {
 }
 
 /// Draws `sky` as it stands when the map starts. `eye` is a map's that was
-/// made here; a level of the disc has none, and keeps its fog. `skies` is what
+/// made here; a level of the disc has none, and its fog document has its air
+/// (`app::level_fog`). `skies` is what
 /// its pieces are cut from, while a disc is open.
 pub(super) fn draw(
     sky: &Sky,
@@ -89,19 +99,13 @@ pub(super) fn draw(
     let mirror = Mirror::new(MIRROR, &faces(MIRROR, |to| now.colour_without_sun(to)), light.casts().map(|l| l.way))?;
     let on_level = light.on([0.0, 0.0, 1.0]);
     let rows = if fine { ROWS_AT_REST } else { ROWS_DRAGGED };
-    let (picture, fog, key, mut notes) = match eye {
+    let (picture, air, key, mut notes) = match eye {
         Some(eye) => {
             let built::Dressed { dome, worn, notes, .. } =
                 built::dress(sky, loaded, eye, rows).map_err(|e| e.to_string())?;
-            let fog = dome.fog.map_or(Haze::CLEAR, |f| Haze {
-                colour: f.colour,
-                starts: f.starts,
-                full: f.full,
-                thickest: f.thickest,
-            });
             let picture = Arc::unwrap_or_clone(dome.picture);
             let picture = Picture { width: picture.width, height: picture.height, rgba: picture.pixels };
-            (picture, Some(fog), fine.then_some(worn.key), notes)
+            (picture, Some(now.as_built(eye)), fine.then_some(worn.key), notes)
         }
         None => {
             let round = now.panorama(rows, true).map_err(|e| e.to_string())?;
@@ -123,7 +127,7 @@ pub(super) fn draw(
         }
     };
     let dome = Dome { width: picture.width, height: picture.height, rgba: picture.rgba };
-    Ok(Drawn { dome: Some(dome), fog, key, on_level, mirror, notes })
+    Ok(Drawn { dome: Some(dome), air, key, on_level, mirror, notes })
 }
 
 /// The six faces of a cube, +x -x +y -y +z -z, rows from the top, as the
@@ -342,7 +346,8 @@ fn control(sky: &Sky, op: &Op) -> Option<String> {
 
 fn note(app: &mut App, control: Option<String>) {
     let step = Step::LevelSky(Before::now(app, control));
-    app.pairing.environment.history.note(step, timeline::host_clock::Instant::now());
+    let at = app.session.step_serial();
+    app.pairing.environment.history.note_sky(step, timeline::host_clock::Instant::now(), at);
 }
 
 /// Does `op`, a step of Undo. Answers what the renderer was told.
@@ -570,9 +575,17 @@ impl App {
     /// Puts the picture `from` (PNG or JPEG) in the package, for the sky to
     /// name: its backdrop, or the art on a moon, a planet or a ring. Answers
     /// the name.
+    #[cfg(feature = "native")]
     pub fn level_sky_add_picture(&mut self, from: &Path) -> Result<String, String> {
+        let bytes = std::fs::read(from).map_err(|e| format!("{}: {e}", from.display()))?;
+        self.level_sky_take_picture(from, &bytes)
+    }
+
+    /// [`Self::level_sky_add_picture`] of a file that was read: `from` names
+    /// it, `bytes` are what it holds.
+    pub fn level_sky_take_picture(&mut self, from: &Path, bytes: &[u8]) -> Result<String, String> {
         let said = |e: &dyn std::fmt::Display| format!("{}: {e}", from.display());
-        let picture = image::load_from_memory(&std::fs::read(from).map_err(|e| said(&e))?).map_err(|e| said(&e))?;
+        let picture = image::load_from_memory(bytes).map_err(|e| said(&e))?;
         let picture = picture.to_rgba8();
         let most = sky_edit::art::MAX_SIDE as u32;
         if picture.width() > most || picture.height() > most {
@@ -637,7 +650,7 @@ pub(crate) fn keep_file(app: &mut App, from: &Path, ending: &str, bytes: &[u8]) 
     for name in names(&stem) {
         let at = if ending == "glb" { built::mesh_file(&sources, &name) } else { built::picture_file(&sources, &name) };
         let at = at.map_err(|e| e.to_string())?;
-        match std::fs::read(&at) {
+        match hostfs::read(&at) {
             Ok(there) if there == bytes => return Ok(name),
             Ok(_) => {}
             Err(_) => {

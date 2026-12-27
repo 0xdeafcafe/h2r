@@ -39,19 +39,17 @@ and the agent API's methods make the same edits through the same
 functions.
 
 ```
-Game content (the whole bench; head and list in one column, 1600 at most)
-+-------------------------------------------------------------------------------+
-| ⚔ Game content  Game types  [All 30|Built in 25|Examples 2|Packages 3] [⌕] ↻ |
-| 30 game types · 13 presets · 1 doesn't build                                  |
-| Name                  From           Presets or description                   |
-| In your packages 3 ────────────────────────────────────────────────────────── |
-| Broken rush [Doesn't build] rules-x  —                                        |
-|▌Team Rush             rules-x        Rush, Long rush, Practice          ▢ ▶ ⋯ |
-| Built in 25 ───────────────────────────────────────────────────────────────── |
-| Bumper Cars                          No weapons at all, only Warthogs and    |
-|                                      Ghosts. Splatter everyone else. Try C…  |
-| Slayer                               SWAT, Duel, Tower of Power +4            |
-+-------------------------------------------------------------------------------+
+Game content
++----------------------+---------------------------------------------+-----------------------+
+| Game types           | New | Open Play Map | File Refresh  [find ]  | Properties            |
+| All               33 | v rules-example                           2 | Slayer                |
+| v Yours            2 |  [ Broken rush    ] [ Team Rush           ] | A point for each kill.|
+|    Team Rush   rules |  [ Does not build ] [ Teams race to the.. ] | [ Open ]   [ Play ]   |
+| v Built in        28 | v Built in                               28 | v Game type           |
+|    Assault           |  [ Assault        ] [ Bounce Hunt         ] |   Based on   Slayer   |
+|    Bumper Cars       |  [ Carry the bomb ] [ A point for each .. ] | v Presets           7 |
+| > Examples         3 |  [ Bumper Cars    ] [ Capture the Flag    ] |   Duel                |
++----------------------+---------------------------------------------+-----------------------+
 
 Game type page: Slayer, Presets lens
 +-------------------------------------------------------------------------------+
@@ -191,10 +189,11 @@ the missions, the level states, Add mission and the mission inspector.
 
 ### Game content
 
-**Game > Game types > Game types** (`SetupAction::Hub`) shows every game type over
-the whole bench (`Doc::GameContent`, titled Game content, with no Save and
-no dirty mark of its own; `App::game_content_rows`, cached until a save or
-**Refresh**). A row is one `.rules` file:
+**Game > Game types > Game types** (`SetupAction::Hub`) shows every game
+type there is (`Doc::GameContent`, titled Game content, drawn by
+`ui/screens/game_content/`). The page has no Save and no dirty mark of its
+own. Its rows are `App::game_content_rows`, kept until a save or **Read them
+again**. A row is one `.rules` file:
 
 | Origin | From |
 |---|---|
@@ -202,44 +201,28 @@ no dirty mark of its own; `App::game_content_rows`, cached until a save or
 | Example | the example scripts |
 | Package | a package's `rules` item whose source is a `.rules` file (a wave set and a `.h2variant` are not game types) |
 
-The page head (`ui::game_content::head`) carries the filter, **All**,
-**Built in**, **Examples** and **Packages** with their counts
-(`SetupAction::ContentOrigin`), the search and **Refresh**; the stat line
-under it counts the game types, their presets, those in playlists and
-those that don't build. Under a filter or a search it counts what is
-shown: **0 of 3 in your packages**, or **0 of 30 game types** while a
-search narrows **All**, then the shown rows' presets and marks, no
-presets for none. The head and the list share one column, at most 1600
-points wide (`COLUMN_W`; the head a `controls::page_column`, the list a
-`theme::fixed_pane` of the same width), so the commands end where the
-data does. Under **All** the rows are grouped by where they
-come from, the author's first: **In your packages**, **Built in**,
-**Examples**, each a section head with its count; a filter shows its
-rows alone. The columns:
-
-| Column | Shows |
+| Part | What it has |
 |---|---|
-| Name | the game type's title, cut in the middle at word edges to its column (names that share a start keep the ends that tell them apart; `theme::fit_middle_words`) with the whole as its tooltip; under **All** a package's row adds its package faint, after the name where both fit, else on a second line under it; **Doesn't build** in red after it, the first error with its line as the mark's tooltip |
-| From | only under the **Packages** filter: the package's id. Elsewhere a group's heading or the filter says where a row is from |
-| Presets or description | as many of the presets' names as fit, then how many more (`SWAT, Duel, Tower of Power +4`), all of them as its tooltip; with no presets the script's `about` line, dim (`Row::about`), on two lines when one is too narrow for it (measured against the column's width before the table is drawn: `ui::game_content::about_width`), the second cut, the whole as its tooltip where either is; a dash for neither |
-| In playlists | only while the open playlist file names a preset of one of them: the entries that do, the first and how many more; a dash for none |
-| (unnamed) | the row's commands, in a column of their own so they never cover text |
+| Game types (left) | A tree: All, then Yours, Built in and Examples with their counts, and the game types under each. A press on a place shows its cards alone, a press on a game type picks it, a double click opens it |
+| The document | A card for each: the icon of its type, its name and what it is. The cards stand in folding groups, each package by name first, then Built in and Examples. One that does not build says why in place of what it is |
+| Properties (right) | The picked one: what it is, why it does not build, Open and Play, the type it is based on, where it is from, its presets (a press opens that one) and the entries of the open playlists that play it |
+| The bar | New, Open, Play, Map setup, Show the file, Read them again, and the search |
+| Status bar | How many there are, and how many do not build: a press picks the first |
 
-The search keeps rows with every word in the title, source or a preset's
-name. A click selects a row (`GameSetup::content_selected`); a double
-click, or Enter while no field takes the keys, opens its game type page
-on Rules. The list scrolls in its own pane under the head and the stat
-line, which stay in sight. The selected row keeps its
-commands shown and the row under the mouse shows them too: **Open**, **Playtest** (a map
-mode's own test, else Launch on the open level, greyed with its reason
-while it cannot run: `App::game_content_refusal`) and **⋯**, a menu of
-**Map setup** (Firefight and Siege) and **Reveal file** (a package's
-file). Opening another game type over a changed script asks first (the
-row's tooltip says so: `App::game_content_replaces`). No result is the
-page's one state with **Clear search**; no result under a filter while
-other rows match says so with **Search all**, which clears the filter; **Packages** with none says how to
-make one (open a built-in game type and save a copy, or start one in
-Rules) with **Show all**.
+What a game type is comes from its script's `about` line, else from its type
+(`says` in `app/game_setup/game_content.rs`), so none is without words.
+
+The search keeps the rows with every word in the title, the source or a
+preset's name. A search that finds nothing offers **Clear the search**, or
+**Show them** when game types from elsewhere match; **Yours** with none
+offers **New game type**. New is the game type page's own dialog, and the
+new script opens there.
+
+A double click or Return opens a card on Rules. **Play** runs a map mode's
+own test, else launches on the open level, and while it cannot it is off with
+the reason (`App::game_content_refusal`). **Map setup** is for Firefight and
+Siege, **Show the file** for a package's own. Opening another game type over
+a changed script asks first.
 
 ### Game type page
 

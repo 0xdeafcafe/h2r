@@ -38,6 +38,7 @@ use crate::ui::screens::world::other_games;
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
+use crate::viewport::modal::Kind as Run;
 
 /// The fields of the four slots that name a thing's game types.
 const SLOTS: [&str; 4] = ["game type 1", "game type 2", "game type 3", "game type 4"];
@@ -178,6 +179,8 @@ struct Asked {
     #[cfg(feature = "native")]
     fix: Option<Apply>,
     say: Option<String>,
+    /// **Steer in 3D** was pressed.
+    steer: bool,
 }
 
 struct Sheet<'a> {
@@ -608,6 +611,11 @@ impl Sheet<'_> {
                 self.asked.actions.push(Action::FacePoint(None));
             }
         });
+        land::acts(ui, |w| {
+            let off = self.app.session.selected_transform().is_none().then_some("It has no place of its own");
+            let steer = Button::new("placed-steer", "Steer in 3D", "Goes to it, and you fly it through the level: W A S D, Q and E, or a controller. Return keeps it, Escape goes back");
+            self.asked.steer |= steer.icon(Icon::Steer).width(w).off(off).show(ui);
+        });
     }
 
     fn acts(&mut self) {
@@ -714,6 +722,10 @@ impl Placed {
             cx.actions.push(Action::EditSelection { field: field.to_owned(), edit, merge: merge_key(&all, step) });
         }
         cx.actions.extend(asked.actions);
+        if asked.steer {
+            cx.actions.push(Action::FocusSelected);
+            cx.studio.viewport.begin_modal(ui, cx.app, Run::Steer, None);
+        }
         self.steps.settle(cx, edited);
     }
 

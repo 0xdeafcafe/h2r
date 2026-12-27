@@ -304,14 +304,16 @@ pub fn tag(layout: &Layout, worn: skybox::Installed) -> Result<h1_assets::models
     }
     let fallback = layout.dome.as_ref().map_or(layout.lights.fill, |d| d.haze);
     set(&mut r, "fallback_color", Val::floats(&fallback))?;
-    if let Some(fog) = layout.dome.as_ref().and_then(|d| d.fog) {
-        let fdef = def.child("fog_a").ok_or_else(|| fail("fog_a", &"no such block"))?;
+    let fogs = layout.dome.as_ref().map_or([None; 2], |d| [d.fog, d.beyond]);
+    for (name, fog) in ["fog_a", "fog_b"].into_iter().zip(fogs) {
+        let Some(fog) = fog else { continue };
+        let fdef = def.child(name).ok_or_else(|| fail(name, &"no such block"))?;
         let mut f = defs::default_record(fdef);
         set(&mut f, "color", Val::floats(&fog.colour))?;
         set(&mut f, "max_density", Val::Float(fog.thickest))?;
         set(&mut f, "start_distance", Val::Float(fog.starts))?;
         set(&mut f, "opaque_distance", Val::Float(fog.full))?;
-        set(&mut r, "fog_a", Val::Block(vec![f]))?;
+        set(&mut r, name, Val::Block(vec![f]))?;
     }
     let ldef = def
         .child("lights")

@@ -1,7 +1,7 @@
 //! Cut, copy, paste, split, trim, move, crossfade and ripple.
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Clip, Project, Source, scale};
+use super::{Clip, Project, Source, Track, scale};
 use crate::envelope::{Fade, Shape};
 
 /// What moves up when time is taken out or put in.
@@ -10,7 +10,9 @@ pub enum Ripple {
     /// Nothing: a cut leaves a gap, a paste plays with what is there.
     #[default]
     Off,
-    /// What is later on the edited tracks, their volume lines included.
+    /// What is later on the edited tracks, their volume lines included. When
+    /// no other track has a clip that is all there is, and it goes as
+    /// [`Self::All`].
     Tracks,
     /// Every track, the markers, the loop points and the mix's volume line.
     /// On a track that is not edited whole clips move and none is cut.
@@ -126,8 +128,17 @@ impl Project {
         }
     }
 
+    /// Whether all there is moves, and what is marked in it with it.
+    fn moves_all(&self, ripple: Ripple, edited: &[usize]) -> bool {
+        let moves = |(row, track): (usize, &Track)| {
+            track.clips.is_empty() || Self::moves(ripple, edited, row)
+        };
+        ripple != Ripple::Off && self.tracks.iter().enumerate().all(moves)
+    }
+
     /// The time from `from` up to `to` is gone: what is later moves up.
     pub(super) fn close(&mut self, edited: &[usize], from: u64, to: u64, ripple: Ripple) {
+        let all = self.moves_all(ripple, edited);
         for (row, track) in self.tracks.iter_mut().enumerate() {
             if Self::moves(ripple, edited, row) {
                 for clip in track.clips.iter_mut().filter(|c| c.at >= to) {
@@ -136,7 +147,7 @@ impl Project {
                 track.volume.close(from, to);
             }
         }
-        if ripple == Ripple::All {
+        if all {
             for mark in &mut self.marks {
                 mark.from = closed(mark.from, from, to);
                 mark.to = closed(mark.to, from, to);
@@ -153,6 +164,7 @@ impl Project {
     /// `len` frames of new time at `at`: what starts there or later moves
     /// down.
     pub(super) fn open(&mut self, edited: &[usize], at: u64, len: u64, ripple: Ripple) {
+        let all = self.moves_all(ripple, edited);
         for (row, track) in self.tracks.iter_mut().enumerate() {
             if Self::moves(ripple, edited, row) {
                 for clip in track.clips.iter_mut().filter(|c| c.at >= at) {
@@ -161,7 +173,7 @@ impl Project {
                 track.volume.open(at, len);
             }
         }
-        if ripple == Ripple::All {
+        if all {
             let later = |v: u64| if v >= at { v + len } else { v };
             for mark in &mut self.marks {
                 mark.from = later(mark.from);

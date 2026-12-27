@@ -206,9 +206,15 @@ pub fn join(ai: &Value, pages: &[&Value]) -> Snapshot {
     Snapshot { at: ai["at"].clone(), actors, globals: ai["globals"].clone(), error: None, when: None }
 }
 
+/// Why there is no game to read.
+#[cfg(feature = "native")]
+const NO_GAME: &str = "pair ick with a game first (Play, or game.connect)";
+#[cfg(not(feature = "native"))]
+const NO_GAME: &str = "Not in the browser: a page cannot reach a game that runs";
+
 /// The paired game's socket, from what the window published.
 pub fn paired_endpoint(published: Option<&Value>) -> Result<Endpoint, String> {
-    let s = published.ok_or("pair ick with a game first (Play, or game.connect)")?;
+    let s = published.ok_or(NO_GAME)?;
     if s["state"] != "connected" {
         return Err("not paired with a game (Play, or game.list and game.connect)".into());
     }

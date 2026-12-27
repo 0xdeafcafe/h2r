@@ -1,15 +1,19 @@
 //! `colour.*` (docs/apps/studio/design/colour.md): the sets of colours the
 //! colour picker shows, a person's own sets, and many colours of a tag or of
-//! the level changed together, over the functions the picker and its panes
-//! call (`app::colours`). One colour of a tag is written with `tag.set`, one
-//! of the level's sky or water with `level_sky.do` and `level_water.do`.
+//! the level changed together, with the level's pictures listed. They call
+//! what the picker and its panes do (`app::colours`). One colour of a tag is
+//! written with `tag.set`, one of the level's sky or water with
+//! `level_sky.do` and `level_water.do`.
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
+use bitmap_edit::Recolour;
 use crate::App;
 use crate::app::colours::Whose;
+use crate::app::colours::pictures::Stage;
+use crate::app::colours::together::shift_of;
 use crate::fields::colour::parse_hex;
 use crate::ui::kit::colour::Colour;
 use crate::ui::kit::colour::many::Shift;
@@ -59,10 +63,18 @@ const FOUND: MethodDef = def(
 
 const SHIFT: MethodDef = def(
     m::COLOUR_SHIFT,
-    "Shift many colours of a tag or of the level together, as one step of Undo. `hue` is degrees round the wheel; `richness`, `brightness` and `warmth` are -1 to 1: grey to full, a quarter to four times as bright, cooler to warmer. `which` takes some of them by `n` (colour.found); without it, all. How much there is of a colour that lets light through stays. Answers how many there were to shift. REFUSED for a colour there is not and a tag that cannot be written",
-    r#"{"tag?":"string|integer (the level's without it)","which?":"[integer]","hue?":"number","richness?":"number","brightness?":"number","warmth?":"number"}"#,
+    "Shift many colours of a tag or of the level together, as one step of Undo. `hue` is degrees round the wheel; `richness`, `brightness` and `warmth` are -1 to 1: grey to full, a quarter to four times as bright, cooler to warmer. `which` takes some of them by `n` (colour.found); without it, all. `recipe` does the rest that bitmap.recolour does to a picture, after those: `tint` and `gradient`. `strength` is how many times as strong a light becomes that can be stronger than white. How much there is of a colour that lets light through stays. Answers how many there were to shift. REFUSED for a colour there is not and a tag that cannot be written",
+    r#"{"tag?":"string|integer (the level's without it)","which?":"[integer]","hue?":"number","richness?":"number","brightness?":"number","warmth?":"number","strength?":"number","recipe?":"{tint?,gradient?}"}"#,
     r#"{"shifted":"integer"}"#,
     r#"{"tag":"weap","hue":30,"warmth":0.2}"#,
+);
+
+const PICTURES: MethodDef = def(
+    m::COLOUR_PICTURES,
+    "The pictures the open level's ground, rocks, bark, leaves, buildings and props wear, the one that covers most first: `share` is how much of the level it covers, 0 to 1, null for plants that are laid, `on` the materials that have it, `colour` the one there is most light of, `also` the other levels that have it, which keep theirs, `size` its sides, `recipe` what bitmap.recolour keeps of it and `off` why it cannot be recoloured. The level is read in the background the first time: ask again while `stage` is reading",
+    r#"{}"#,
+    r#"{"stage":"reading|read|failed","why":"string|null","pictures":"[{bitmap, name, kind: ground|rock|bark|leaves|building|prop, share, on, also, size, colour, recipe, off}]"}"#,
+    r#"{}"#,
 );
 
 fn invalid(why: impl Into<String>) -> agent_proto::RpcError {
@@ -208,6 +220,37 @@ fn found(app: &mut App, p: &P) -> Reply {
     Ok(json!({"colours": all}))
 }
 
+fn pictures(app: &mut App, _: &P) -> Reply {
+    super::level_sky::level(app)?;
+    app.pictures_again();
+    let stage = app.colours.pictures.stage().clone();
+    let (word, why) = match &stage {
+        Stage::Unread | Stage::Reading => ("reading", None),
+        Stage::Read => ("read", None),
+        Stage::Failed(why) => ("failed", Some(why.clone())),
+    };
+    let all = app.colours.pictures.all();
+    let tags: Vec<map::TagId> = all.iter().map(|w| w.tag).collect();
+    let off = app.recolours_off(&tags);
+    let rows = all.iter().zip(off).map(|(w, off)| {
+        let [r, g, b] = w.colour;
+        json!({
+            "bitmap": super::scenario::tag_id(w.tag),
+            "name": w.path,
+            "kind": w.kind.word(),
+            "share": w.share,
+            "on": w.on,
+            "also": *app.colours.pictures.elsewhere(w.tag),
+            "size": w.size,
+            "colour": format!("#{r:02x}{g:02x}{b:02x}"),
+            "recipe": app.recolour_kept(w.tag),
+            "off": off,
+        })
+    });
+    let rows: Vec<Value> = rows.collect();
+    Ok(json!({"stage": word, "why": why, "pictures": rows}))
+}
+
 fn shift(app: &mut App, p: &P) -> Reply {
     let part = |k: &str| match p.opt_f32(k)?.unwrap_or(0.0) {
         v if (-1.0..=1.0).contains(&v) => Ok(v),
@@ -217,7 +260,22 @@ fn shift(app: &mut App, p: &P) -> Reply {
     if !hue.is_finite() {
         return Err(invalid("hue: degrees"));
     }
-    let shift = Shift { hue, saturation: part("richness")?, brightness: part("brightness")?, warmth: part("warmth")? };
+    let strength = p.opt_f32("strength")?.unwrap_or(1.0);
+    if !(0.0..=crate::fields::colour::STRONGEST).contains(&strength) {
+        return Err(invalid(format!("strength: 0 to {}, not {strength}", crate::fields::colour::STRONGEST)));
+    }
+    let laid = match p.get("recipe") {
+        None => Shift::default(),
+        Some(v) => {
+            let how: Recolour = serde_json::from_value(v.clone()).map_err(|e| invalid(format!("recipe: {e}")))?;
+            how.check().map_err(|e| invalid(format!("recipe: {e}")))?;
+            if (how.hue, how.richness, how.light) != (0.0, 0.0, 0.0) {
+                return Err(invalid("recipe: tint and gradient. hue, richness and brightness go beside it"));
+            }
+            shift_of(&how)
+        }
+    };
+    let shift = Shift { hue, saturation: part("richness")?, brightness: part("brightness")?, warmth: part("warmth")?, strength, ..laid };
     let which = match p.get("which") {
         None => None,
         Some(v) => {
@@ -226,7 +284,7 @@ fn shift(app: &mut App, p: &P) -> Reply {
         }
     };
     let whose = whose(app, p)?;
-    let shifted = app.colours_shift(whose, which.as_deref(), shift).map_err(refused)?;
+    let shifted = app.colours_shift(whose, which.as_deref(), &shift).map_err(refused)?;
     if whose == Whose::Level {
         super::level_sky::written(app);
     }
@@ -238,7 +296,7 @@ pub struct ColourSets;
 
 impl Provider for ColourSets {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![SETS, MAKE, CHANGE, READ_GAME, FOUND, SHIFT]
+        vec![SETS, MAKE, CHANGE, READ_GAME, FOUND, SHIFT, PICTURES]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -249,6 +307,7 @@ impl Provider for ColourSets {
             m::COLOUR_READ_GAME => read_game,
             m::COLOUR_FOUND => found,
             m::COLOUR_SHIFT => shift,
+            m::COLOUR_PICTURES => pictures,
             _ => return None,
         };
         Some(run(app, &P(params)))

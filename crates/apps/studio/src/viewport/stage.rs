@@ -12,10 +12,9 @@ use agent_proto_render::PickRecord;
 #[cfg(feature = "native")]
 use assets::ResourceFiles;
 use dear_imgui_rs::Ui;
-#[cfg(feature = "native")]
-use water_edit::{Body, Shape, Waters};
-use scenario_edit::{BlockKind, MapSource};
 use scenario_edit::geometry::{Camera, Ray, Vec3};
+use scenario_edit::{BlockKind, MapSource};
+use water_edit::{Body, Shape, Waters};
 
 use super::StageAction;
 use super::desk::{Desk, DeskMut};
@@ -24,11 +23,11 @@ use super::live_records::Hit;
 use super::mirror::ModelBounds;
 use super::placed::Placed;
 use crate::app::Refused;
+use crate::app::environment::{CycleKind, EnvState, SkyPick};
+use crate::app::sky_pick::Lights;
 #[cfg(feature = "native")]
 use crate::app::{
-    environment::{CycleKind, EnvState, SkyPick},
     interact::{Payload, Target},
-    sky_pick::Lights,
     tag_browse::AnyMap,
     world_pick::{Picked, Source},
 };
@@ -64,18 +63,20 @@ pub(crate) trait Stage {
         None
     }
     /// The level's time of day and clouds, where they can be changed.
-    #[cfg(feature = "native")]
     fn sky(&self) -> Option<&dyn Sky> {
         None
     }
-    #[cfg(feature = "native")]
     fn sky_mut(&mut self) -> Option<&mut dyn Sky> {
         None
     }
 
     /// The water the level has of its own, where it can be changed.
-    #[cfg(feature = "native")]
     fn pools(&mut self) -> Option<&mut dyn Pools> {
+        None
+    }
+
+    /// The level's air and mist, while the Fog tool is in hand.
+    fn fogs(&mut self) -> Option<&mut dyn Fogs> {
         None
     }
 
@@ -128,7 +129,6 @@ pub(crate) trait Stage {
 
 /// The water a level has of its own. What cannot be done is said, and
 /// changes nothing.
-#[cfg(feature = "native")]
 pub(crate) trait Pools {
     fn waters(&self) -> Option<&Waters>;
     fn picked(&self) -> Option<&Body>;
@@ -152,8 +152,21 @@ pub(crate) trait Pools {
     fn remove(&mut self);
 }
 
+/// The level's air and mist, by the two handles in the picture. What cannot be
+/// done is said, and changes nothing.
+pub(crate) trait Fogs {
+    /// The height the mist lies to; `None` with none.
+    fn mist_height(&self) -> Option<f32>;
+    fn set_mist_height(&mut self, z: f32);
+    /// How far one sees; `None` in clear air.
+    fn sight(&self) -> Option<f32>;
+    fn set_sight(&mut self, far: f32);
+    fn held(&self) -> Option<super::fog_tool::Drag>;
+    /// Holds a handle, or lets go: the drag is one step of Undo.
+    fn hold(&mut self, drag: Option<super::fog_tool::Drag>);
+}
+
 /// The level's time of day, its sun and its clouds.
-#[cfg(feature = "native")]
 pub(crate) trait Sky {
     /// Reads the open level's; false with none open.
     fn ensure(&mut self) -> bool;

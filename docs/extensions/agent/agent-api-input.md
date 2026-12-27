@@ -1184,6 +1184,24 @@ Types `VrStreamStartParams`, `VrStreamStatus` in
 `crates/extensions/agent-proto-vr/src/vr.rs`; the methods in
 `crates/extensions/game-vr/src/head_look_glue.rs`.
 
+`vr.stream.frames {since?, limit?}` is read-only and answers each eye frame by
+itself, oldest first: its row number `n`, frame and pose ids, `at_ms` (when its
+pose came), `key`, `refresh`, `bytes`, the stamps in milliseconds after the pose
+from `drawn` to `displayed`, how it `end`ed, `pose_to_photon_ms`, and the
+`rate_mbps` and `in_flight` it was sent with. Pass `next` back as `since`;
+`missed` counts the rows lost between two reads (2048 are kept). `limit` is 512
+unless given, at most 2048. `refresh_hz` and `clock_rtt_ms` are null until the
+headset says them ([One frame at a
+time](../game/vr-head-look.md#one-frame-at-a-time)).
+
+`vr.stream.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?,
+turn_deg?, eye?, stop?}` (act) runs the stream into a stand-in for a headset,
+10 seconds unless told, and answers `{running, of, from}`: `from` is its first
+row in `vr.stream.frames`. It draws the game's screen for a headset while it
+runs. It is refused while something takes the stream, and `stop: true` ends it
+([Measuring without a
+headset](../game/vr-head-look.md#measuring-without-a-headset)).
+
 `vr.stream.metrics {limit?}` is read-only; it returns up to 120 once-per-second
 completed pose-to-picture windows (30 by default), oldest first. Each row has
 its monotonic game-relative time, completed-frame count, newest frame and pose

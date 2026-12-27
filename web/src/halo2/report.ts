@@ -6,6 +6,7 @@ export interface Library { name: string; version: string }
 
 export interface XbeReport {
   path: string;
+  bytes: number;
   title_id: string;
   title_name: string;
   version: number;

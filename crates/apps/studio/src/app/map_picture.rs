@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use ::workspace::{SetLine, hex_bytes, hex_text};
 use ::workspace::patches::{self, Patch};
+use ::workspace::stored_picture::Files;
 use boot::ui_kit::preview::level_preview::{Kind as Played, Level, Screen, Shape};
 use boot::ui_kit::preview::{Canvas, Image};
 use content::map_list::{self, picture as size};
@@ -430,7 +431,7 @@ impl App {
             match &now.picture {
                 Some(png) => {
                     let file = (format!("sources/level-pictures/{}.png", slot.stem), png.to_vec());
-                    self.put_picture(Some(into), &bitmap, 0, Some(menu()), &[file])?;
+                    self.put_picture(Some(into), &bitmap, 0, Some(menu()), &[file], Files::default())?;
                 }
                 None => {
                     self.patches_edit(into, |list| {

@@ -16,11 +16,13 @@ mod sheet;
 mod side;
 mod start;
 mod tools;
+mod worn;
 mod wrap;
 
 use std::path::Path;
 
 use bitmap_edit::LayerId;
+use dear_imgui_rs::{Key, Ui, sys};
 use map::{FourCC, TagId};
 
 use self::colour::Colour;
@@ -36,7 +38,7 @@ use self::wrap::Wrap;
 use super::parts::Run;
 use super::tag;
 pub(in crate::ui) use self::start::NewPicture;
-use crate::app::pixels::tag_text;
+use crate::app::pixels::{Sides, View, tag_text};
 use crate::app::shell::Page;
 use crate::app::textures::BitmapAction;
 use crate::app::{App, Doc, frame, picture_files};
@@ -44,6 +46,7 @@ use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
@@ -53,6 +56,8 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 const BITM: FourCC = FourCC(*b"bitm");
 /// The Preview's height to start.
 const PREVIEW_H: f32 = 252.0;
+/// The least either side has of the page, across.
+const SIDE_W: f32 = 160.0;
 
 /// What is in front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,20 +141,27 @@ pub(in crate::ui) struct Picture {
     colour: Colour,
     frames: Frames,
     preview: Preview,
+    /// The view that is drawn, and which sides of it. The ones that are
+    /// asked for are the app's.
     view: View,
+    sides: Option<Sides>,
+    /// How much of the page the picture has beside what wears it, when that
+    /// is not half.
+    share: Option<f32>,
     wrap: Wrap,
     make: Make,
     said: Said,
     run: Run,
     see: See,
-    /// Which of its copies is shown: 0 is the picture.
+    /// Which of its copies is shown: 0 is the picture. The app has it in
+    /// front, but for one that nobody paints on.
     copy: u32,
     grid: bool,
     /// What was in front, and the level it was in.
     of: Option<(Front, u64)>,
     at: LayerId,
-    /// The picture `see` was chosen for.
-    seen: Option<(Front, LayerId)>,
+    /// The picture `see` was chosen for, and the copy of it in front.
+    seen: Option<(Front, LayerId, u32)>,
     state: State,
     /// Why it cannot be painted.
     off: Option<String>,
@@ -160,24 +172,37 @@ pub(in crate::ui) struct Picture {
     dropped: Option<usize>,
     /// Its changes, its links and its history, as every tag has them.
     beside: tag::side::Panes,
+    /// A name that is being typed.
+    named: Option<String>,
     ready: Option<(usize, Front)>,
 }
 
-/// How the picture is worked on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum View {
-    #[default]
-    Paint,
-    Wrap,
-    Make,
-}
-
+/// The views as [`View::ALL`] has them, and the tag's fields.
 const VIEWS: [(&str, &str); 4] = [
-    ("Paint", "The picture, flat"),
-    ("Wrap", "What wears it beside it, to paint on both"),
+    ("Paint", "The picture, to paint on"),
+    ("Wrap", "How what wears it lies on it, face by face"),
     ("Make", "Has pictures made from words, or from a picture of your own"),
     ("Form", "Every field of the tag, by its name"),
 ];
+
+/// As [`Sides::ALL`] has them.
+const SIDES: [(&str, &str); 3] = [
+    ("Flat", "The picture alone. Tab goes to the next of the three"),
+    ("Both", "The picture, and what wears it beside it. Paint on either"),
+    ("Model", "What wears it alone"),
+];
+
+/// Whether Tab was pressed while the pointer is on part `id`, which has the
+/// key for as long: elsewhere it goes to the next part of the window.
+fn tabbed(ui: &Ui, id: u32) -> bool {
+    let io = ui.io();
+    if io.key_ctrl() || io.key_super() || io.want_text_input() {
+        return false;
+    }
+    // SAFETY: names the key's owner on the UI thread's context.
+    unsafe { sys::igSetKeyOwner(Key::Tab as sys::ImGuiKey, id, 0) };
+    ui.is_key_pressed_with_repeat(Key::Tab, false)
+}
 
 impl Picture {
     /// What is in front, made ready once a frame before any part draws.
@@ -206,19 +231,42 @@ impl Picture {
             self.at = self.frames.follow(cx.app, tag, self.at);
         }
         if let Some(make) = &cx.app.pixels.make_from {
-            self.view = View::Make;
             self.at = make.at.unwrap_or(self.at);
+            cx.app.pixels.page.view = View::Make;
         }
+        let page = &mut cx.app.pixels.page;
+        page.draws();
+        let (view, look, sides) = (page.view, page.look, page.sides());
+        if (self.view, self.sides) != (view, Some(sides)) {
+            self.wrap.leave(cx);
+            if sides == Sides::Model {
+                self.sheet.leave(cx.app);
+            }
+            (self.view, self.sides) = (view, Some(sides));
+        }
+        self.wrap.plain = view == View::Paint;
+        self.wrap.shows(look);
         self.state = self.open(cx.app, at);
-        if self.state == State::Open && self.seen != Some((at, self.at)) {
-            self.seen = Some((at, self.at));
+        if self.state == State::Open {
+            self.which_copy(cx.app, at);
+        }
+        let seen = (at, self.at, cx.app.pixels.copy);
+        if self.state == State::Open && self.seen != Some(seen) {
+            let was = self.seen.replace(seen);
+            let other = was.is_none_or(|(a, b, _)| (a, b) != (at, self.at));
+            if seen.2 > 0 || was.is_some_and(|s| s.2 > 0) {
+                // A place on one copy is another place on the next.
+                self.hand.from = None;
+            }
             self.wrap.leave(cx);
             self.sheet.other(cx.app);
             self.run.dragged(true);
             self.layers.other();
             self.colour = Colour::default();
             Layers::forget(cx);
-            (self.see, self.copy) = (tools::first_see(cx.app), 0);
+            if other {
+                self.see = tools::first_see(cx.app);
+            }
         }
         self.off = self.why_not(cx.app, at);
         if self.state == State::Open && self.off.is_none() {
@@ -241,6 +289,7 @@ impl Picture {
     fn go(&mut self, cx: &mut Cx<'_, '_>, view: View) {
         self.wrap.leave(cx);
         self.view = view;
+        cx.app.pixels.page.view = view;
     }
 
     /// Has the picture's document in front.
@@ -263,6 +312,26 @@ impl Picture {
         State::Shut(app.pixels.refusal(tag).unwrap_or("It did not read.").to_owned())
     }
 
+    /// Has the copy that was asked for in front. Another picture has the one
+    /// it had, and one that somebody else chose is shown.
+    fn which_copy(&mut self, app: &mut App, at: Front) {
+        let now = app.pixels.copy;
+        if self.seen != Some((at, self.at, now)) {
+            self.copy = now;
+        } else if self.copy != now
+            && app.picture_copies_stay().is_none()
+            && let Err(why) = app.picture_copy_show(self.copy)
+        {
+            app.info(why);
+            self.copy = now;
+        }
+    }
+
+    /// The copy that is shown and is not in front: it is made from what is.
+    fn only_seen(&self, app: &App) -> u32 {
+        if app.pixels.copy == self.copy { 0 } else { self.copy }
+    }
+
     /// What holds the tools back.
     fn why_not(&self, app: &App, at: Front) -> Option<String> {
         if self.state != State::Open {
@@ -271,7 +340,7 @@ impl Picture {
         if let Some(why) = at.tag().and_then(|tag| side::locked(app, tag)) {
             return Some(why);
         }
-        (self.copy > 0).then(|| "This is a smaller copy. Paint on the full size".to_owned())
+        (self.only_seen(app) > 0).then(|| app.picture_copies_stay().unwrap_or_else(|| "This is a smaller copy. Paint on the full size".to_owned()))
     }
 
     /// Puts the picture at `path` on, with its corners to drag.
@@ -284,7 +353,10 @@ impl Picture {
 
     /// What holds a tool back in this view.
     fn holds(&self) -> Option<&str> {
-        let elsewhere = (self.view == View::Make).then_some("Go back to Paint to use it");
+        let elsewhere = match self.view {
+            View::Make => Some("Go back to Paint to use it"),
+            View::Wrap | View::Paint => self.wrap.holds(),
+        };
         self.off.as_deref().or(elsewhere)
     }
 
@@ -298,19 +370,28 @@ impl Picture {
         }
     }
 
-    /// The picture over the page, with the tool in hand at work on it, under
-    /// the row of all of them when there are many.
+    /// The sides that are drawn. What was put on and is not down yet is on
+    /// the picture, so that is in sight for as long.
+    fn sides(&self, app: &App) -> Sides {
+        match app.pixels.page.sides() {
+            Sides::Model if self.sheet.laying() => Sides::Both,
+            sides => sides,
+        }
+    }
+
+    /// The picture over the page and what wears it beside it, with the tool
+    /// in hand at work on them, under the row of all of them when there are
+    /// many.
     fn paint(&mut self, cx: &mut Cx<'_, '_>, at: Front) {
         let ui = cx.ui;
         let tag = at.tag();
-        let [left, y] = ui.cursor_screen_pos();
-        let mut x = left;
+        let [x, y] = ui.cursor_screen_pos();
         let mut room = cx.room;
         let many = tag.filter(|tag| cx.app.textures.open.get(tag).is_some_and(|o| frames::all(o).len() > 1));
         if let Some(to) = many.and_then(|tag| self.frames.row(cx, tag, self.at, room[0])) {
             self.at = to;
         }
-        let y = if many.is_some() { y + frames::ROW } else { y };
+        let mut y = if many.is_some() { y + frames::ROW } else { y };
         ui.set_cursor_screen_pos([x, y]);
         if many.is_some() {
             room[1] = (room[1] - frames::ROW).max(1.0);
@@ -320,39 +401,114 @@ impl Picture {
                 self.bring(cx.app, &path);
             }
         }
-        let skin = if self.view == View::Wrap { self.wrap.skin() } else { None };
-        let how = How {
+        let sides = self.sides(cx.app);
+        let mut how = How {
             see: self.see,
-            copy: self.copy,
+            copy: self.only_seen(cx.app),
             around: self.hand.across.repeat,
             grid: self.grid,
             mask: self.layers.mask,
             disc: is_disc(cx.app),
             cut: tag.and_then(|tag| self.frames.cut(cx.app, tag, self.at)),
-            skin: skin.as_ref().map_or(&[][..], |s| s.outline.as_slice()),
-            off: self.off.as_deref(),
+            lies: &[],
+            picks: self.wrap.picks(),
+            off: self.off.as_deref().or(self.wrap.holds()),
         };
         if !self.sheet.busy() {
             tools::keys(cx, &mut self.hand, &mut self.sheet, &how, &mut self.run);
         }
-        if self.view == View::Wrap {
-            let half = [((room[0] - size::PANE_GAP) * 0.5).floor().max(1.0), room[1]];
-            self.wrap.draw(cx, half, &mut self.hand, &self.sheet, &how);
-            let on = half[0] + size::PANE_GAP;
-            (x, room[0]) = (x + on, (room[0] - on).max(1.0));
-            ui.set_cursor_screen_pos([x, y]);
+        let foot = y + room[1];
+        if sides != Sides::Flat {
+            let wide = room[0] - size::PANE_GAP;
+            let half = (wide * 0.5).floor().max(1.0);
+            let ends = [SIDE_W.min(half), (wide - SIDE_W).max(half)];
+            let flat = if sides == Sides::Both { self.share.map_or(half, |s| (wide * s).round()).clamp(ends[0], ends[1]) } else { 0.0 };
+            let on = if sides == Sides::Both { flat + size::PANE_GAP } else { 0.0 };
+            ui.set_cursor_screen_pos([x + on, y]);
+            self.wrap.draw(cx, [(room[0] - on).max(1.0), room[1]], &mut self.hand, &self.sheet, &how);
+            if sides == Sides::Both {
+                ui.set_cursor_screen_pos([x + flat, y]);
+                let mut to = flat;
+                let bar = Splitter { id: "picture-sides-bar", upright: true, length: room[1], after: false, usual: &[half], ends };
+                if bar.show(ui, &mut to) {
+                    self.share = (to != half).then_some(to / wide.max(1.0));
+                }
+                room[0] = flat;
+            }
         }
+        let on_thing = self.wrap.under.filter(|_| sides != Sides::Flat);
+        if sides == Sides::Model {
+            tools::at_pointer(ui, cx.app, &mut self.hand);
+            ui.set_cursor_screen_pos([x, foot]);
+            if on_thing.is_some_and(|id| tabbed(ui, id)) {
+                cx.app.pixels.page.show(sides.next());
+            }
+            return;
+        }
+        // The row over the picture: how it lies in Wrap when it is alone, and
+        // what it is beside what wears it.
+        ui.set_cursor_screen_pos([x, y]);
+        let row = match (self.view, sides) {
+            (View::Wrap, Sides::Flat) => {
+                self.wrap.alone(cx, room[0], &self.sheet);
+                true
+            }
+            (View::Paint, Sides::Both) => {
+                head(cx, room[0]);
+                true
+            }
+            _ => false,
+        };
+        if row {
+            (y, room[1]) = (y + size::PANE_TOOLS, (room[1] - size::PANE_TOOLS).max(1.0));
+        }
+        if let Some(at) = self.wrap.go.take() {
+            self.sheet.view.go(at);
+        }
+        let lies = if self.view == View::Wrap || sides == Sides::Both { self.wrap.lies(cx, &self.hand) } else { wrap::Lies::default() };
+        let marks = lies.marks();
+        ui.set_cursor_screen_pos([x, y]);
+        how.lies = &marks;
         let hit = self.sheet.draw(cx, room, &mut self.hand, &how, &mut self.run);
         if hit.touch.asks_menu(ui) && how.off.is_none() {
             tools::ask_menu(ui);
         }
+        if how.picks && hit.touch.clicked && !hit.moving && !self.sheet.laying() {
+            self.wrap.pick(hit.at);
+        }
         tools::at_pointer(ui, cx.app, &mut self.hand);
         self.sheet.glass(ui, cx.app, [x, y + room[1]]);
-        ui.set_cursor_screen_pos([left, y + room[1]]);
+        ui.set_cursor_screen_pos([x, foot]);
+        let on = on_thing.or(hit.touch.hovered.then_some(hit.touch.id));
+        if on.is_some_and(|id| tabbed(ui, id)) && !self.sheet.busy() {
+            cx.app.pixels.page.show(sides.next());
+        }
         if let Some((tag, to)) = tag.zip(self.sheet.cut.take()) {
             cx.actions.extend(self.frames.cut_to(cx.app, tag, self.at, to));
         }
     }
+}
+
+/// The row over the picture beside what wears it.
+fn head(cx: &Cx<'_, '_>, width: f32) {
+    let ui = cx.ui;
+    let size = cx.app.pixels.canvas().map_or_else(String::new, |c| format!("{} by {}", c.width(), c.height()));
+    bar::pane_tools(ui, width, 0.0, |end| {
+        if end == bar::End::Left {
+            bar::word(ui, "The picture");
+            bar::said(ui, &size);
+        }
+    });
+}
+
+/// A tag's cells, with how much of the paint is on its way to the game in the
+/// place of how the game takes edits.
+fn sent_cells(app: &App, mut cells: Vec<Cell>) -> Vec<Cell> {
+    if let (Some(left), Some(live)) = (app.picture_sending(), cells.iter_mut().find(|c| c.id == "live")) {
+        live.words = format!("Sending {} to the game", side::bytes(left));
+        live.does = "The paint goes in parts, and the game shows each as it comes. One undo still takes the whole stroke back";
+    }
+    cells
 }
 
 /// Where a package's own picture is kept, and when the game has it.
@@ -412,8 +568,8 @@ impl Screen for Picture {
         match pane {
             "layers" if self.state == State::Open => {
                 let off = self.off.clone();
-                let (mut open, copy, mut from) = (!self.folded, self.copy, None);
-                self.layers.draw(cx, &mut self.run, off.as_deref(), |cx| from = side::draw(cx, at.tag(), copy, &mut open, off.as_deref()));
+                let (mut open, copy, mut from) = (!self.folded, self.only_seen(cx.app), None);
+                self.layers.draw(cx, &mut self.run, off.as_deref(), |cx| from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref()));
                 self.folded = !open;
                 if let Some(path) = from {
                     self.bring(cx.app, &path);
@@ -450,8 +606,10 @@ impl Screen for Picture {
         let views = &VIEWS[..if at.tag().is_some() { VIEWS.len() } else { VIEWS.len() - 1 }];
         let ui = cx.ui;
         let see = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON + tools::SEE_W + bar::NEXT + size::TOOL;
-        let right = see + bar::GAP + tabs::switch_width(ui, views);
         let open = self.state == State::Open;
+        let two = open && self.view != View::Make;
+        let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
+        let right = see + bar::GAP + sides + tabs::switch_width(ui, views);
         bar::ends(ui, cx.room[0], right, |end| match end {
             bar::End::Left => {
                 let off = self.holds().map(str::to_owned);
@@ -468,12 +626,17 @@ impl Screen for Picture {
                     }
                     bar::gap(ui);
                 }
-                match tabs::switch(ui, "picture-view", views, self.view as usize) {
-                    Some(0) => self.go(cx, View::Paint),
-                    Some(1) => self.go(cx, View::Wrap),
-                    Some(2) => self.go(cx, View::Make),
-                    Some(_) => tag::show(cx.app, "data"),
-                    None => {}
+                if two {
+                    if let Some(to) = tabs::switch(ui, "picture-sides", &SIDES, self.sides(cx.app) as usize) {
+                        cx.app.pixels.page.show(Sides::ALL[to]);
+                    }
+                    bar::gap(ui);
+                }
+                if let Some(to) = tabs::switch(ui, "picture-view", views, self.view as usize) {
+                    match View::ALL.get(to) {
+                        Some(&view) => self.go(cx, view),
+                        None => tag::show(cx.app, "data"),
+                    }
                 }
             }
         });
@@ -515,7 +678,7 @@ impl Screen for Picture {
 
     fn status(&self, app: &App) -> Status {
         let mut cells = match front(app, app.front_page()) {
-            Some(Front::Picture(tag)) => tag::cells(app, tag),
+            Some(Front::Picture(tag)) => sent_cells(app, tag::cells(app, tag)),
             Some(Front::Own(n)) => own_cells(app, n),
             _ => return Status::default(),
         };
@@ -529,11 +692,15 @@ impl Screen for Picture {
                 cells.insert(0, Cell { id: "frame", words, does: "Which of the tag's pictures is in front", acts: false });
             }
             cells.insert(0, Cell { id: "size", words, does: "How large the picture is, in pixels", acts: false });
+            if self.copy > 0 {
+                let words = format!("Copy {} of {}", self.copy + 1, app.picture_copies());
+                cells.insert(0, Cell { id: "copy", words, does: "Which of its smaller copies is in front. The game draws them from farther away", acts: false });
+            }
         }
         let hint = match &self.off {
             Some(why) => format!("{why}."),
             None if self.sheet.laying() => "Drag its corners to bend it, with Shift to keep its shape. Return puts it down, Escape takes it off.".to_owned(),
-            None if self.view == View::Wrap => wrap::HINT.to_owned(),
+            None if self.view == View::Wrap || (self.view == View::Paint && self.sides(app) == Sides::Model) => self.wrap.hint().to_owned(),
             None if self.view == View::Make => make::HINT.to_owned(),
             None => self.hand.hold.face().hint.to_owned(),
         };

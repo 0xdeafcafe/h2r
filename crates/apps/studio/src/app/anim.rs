@@ -1,4 +1,3 @@
-//! Model poses: a `jmad` tag's animations listed, and one sampled on the
 //! model that uses it (docs/apps/studio/agent-api/agent-api.md, "Model poses"; slice M1
 //! of docs/apps/studio/rich-editors.md). The Clip screen ([`crate::ui`]) and the agent API
 //! (`anim.list`, `anim.pose`, [`crate::api::anim`]) both go through the
@@ -31,90 +30,49 @@
 //! The window and the API read the map the Tags tool shows
 //! ([`App::open_shown_map`]), never writing it.
 
-use std::collections::{BTreeSet, HashMap};
-use std::fmt;
-use std::path::PathBuf;
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use map::{RawPointer, TagId};
+use map::TagId;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::{SkeletonNode, posed_nodes};
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
-use tags::anim::AnimationGraph;
 use tags::anim_keys::{self, Keys, Tolerance};
 use tags::anim_move::{self, Step};
-use tags::anim_sample::{AnimationClip, Codec, Mat4, NodeDefault, NodeTransform, Pose};
+use tags::anim_sample::{Mat4, NodeDefault, NodeTransform, Pose};
 use tags::object::Context;
-use tags::sound::ResourceReader;
 
-use super::tag_doc::DraftSpace;
-use super::{App, tag_browse};
+use super::App;
 
 pub mod bench;
 mod document;
 pub(crate) mod face;
 pub mod find;
 pub(crate) mod grab;
+mod loaded;
+mod played;
 pub mod player;
+pub mod port;
 pub mod sheet;
+mod transport;
+mod tree;
 pub mod view;
 pub use document::save::{AnimationPlacement, SavedAnimation};
 pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};
 pub use document::mouth::{MouthShapes, ShapeFrom, ShapeRow, shape_action};
+pub(crate) use loaded::{BACKGROUND, GraphKey, sphere_of};
+pub use loaded::{AnimError, AnimSummary, ModelUser};
+use loaded::{Loaded, Posed, Raw, check_graph, graph_in, id_text, read_graph};
+pub use transport::{HZ, Transport};
 pub use document::rig::{
     DocStatus, KeyedPose, NodeFilter, branch, RangeEdit, SavedMark, SkeletonRow, ValueFrom, channel_value,
     copy_pose, edit_range, key_values, node_label, parent_of, pose_values, skeleton_rows, tracks, tree_order,
 };
 
-/// The renders' background, sRGB-encoded: `model.render`'s own.
-pub(crate) const BACKGROUND: [f64; 3] = [0.10, 0.11, 0.13];
-
 /// The orbit a posed model is framed at: the ground view's angles.
 const YAW: f32 = 0.8;
 const PITCH: f32 = 0.35;
-
-/// Why animations are not listed or a pose not built.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AnimError {
-    /// The graph or model is checked and cannot be shown here: why.
-    Refused(String),
-    /// Something failed while reading or opening: why.
-    Failed(String),
-}
-
-impl fmt::Display for AnimError {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Self::Refused(s) | Self::Failed(s) => f.write_str(s),
-        }
-    }
-}
-
-/// One animation of the graph, as the list and the picker show it.
-#[derive(Clone, Debug)]
-pub struct AnimSummary {
-    pub index: usize,
-    /// The animation's own name, resolved through the map's strings.
-    pub name: String,
-    /// `base`, `overlay`, `replacement` or `unknown`.
-    pub kind: &'static str,
-    pub frames: usize,
-    /// The static and animated streams' codecs, where present.
-    pub codecs: [Option<Codec>; 2],
-    /// Codec 8 (blend screen): the "frames" are the cells of an aim grid,
-    /// not points in time, and the clip is not one to play.
-    pub aim_grid: bool,
-    /// Why the clip does not build, when it does not.
-    pub error: Option<String>,
-}
-
-/// A model of the map whose `hlmt` names the graph.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModelUser {
-    pub object: TagId,
-    pub name: String,
-}
 
 /// A graph read: its animations, and the models that use it.
 #[derive(Clone, Debug)]
@@ -177,85 +135,6 @@ pub struct PoseAnswer {
     pub notes: Vec<String>,
 }
 
-/// The animation's rate: the graph's own 30 Hz.
-pub const HZ: f32 = 30.0;
-
-/// The timeline's scrub head and play state (docs/apps/studio/studio-redesign.md,
-/// "The animation editor", **Timeline**): a frame position over a clip's
-/// frames at [`HZ`], times a speed, optionally looping.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Transport {
-    /// Where the head is, in frames (fractional while playing).
-    pub frame: f32,
-    pub playing: bool,
-    pub looping: bool,
-    /// Playback speed, a multiple of real time ([`Self::SPEEDS`]).
-    pub speed: f32,
-}
-
-impl Default for Transport {
-    fn default() -> Self {
-        Self {
-            frame: 0.0,
-            playing: false,
-            looping: false,
-            speed: 1.0,
-        }
-    }
-}
-
-impl Transport {
-    /// The speeds the timeline offers.
-    pub const SPEEDS: [f32; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
-
-    /// Puts the head on `frame` (held inside the clip) and stops play.
-    pub fn scrub(&mut self, frame: f32, frames: usize) {
-        let last = frames.saturating_sub(1) as f32;
-        self.frame = if frame.is_nan() {
-            0.0
-        } else {
-            frame.clamp(0.0, last)
-        };
-        self.playing = false;
-    }
-
-    /// Plays, or pauses; playing from the end starts again at frame 0.
-    pub fn toggle(&mut self, frames: usize) {
-        let last = frames.saturating_sub(1) as f32;
-        if !self.playing && self.frame >= last {
-            self.frame = 0.0;
-        }
-        self.playing = !self.playing;
-    }
-
-    /// One step of the loop (or the stop) of play, one frame at a time.
-    pub fn step(&mut self, by: i32, frames: usize) {
-        let to = (self.frame.round() + by as f32).clamp(0.0, frames.saturating_sub(1) as f32);
-        self.scrub(to, frames);
-    }
-
-    /// Moves the head on by `dt` seconds of play. Looping wraps past the
-    /// last frame to the start (the last frame is the first again, so the
-    /// loop is `frames - 1` long); otherwise play stops on the last.
-    pub fn advance(&mut self, dt: f32, frames: usize) {
-        if !self.playing {
-            return;
-        }
-        // The head moves with no input: the window keeps drawing.
-        crate::perf::keep_drawing("animation");
-        let last = frames.saturating_sub(1) as f32;
-        self.frame += dt * HZ * self.speed;
-        if self.frame > last {
-            if self.looping && last > 0.0 {
-                self.frame %= last;
-            } else {
-                self.frame = last;
-                self.playing = false;
-            }
-        }
-    }
-}
-
 /// One channel of a node on the timeline: a rotation, translation or scale
 /// as keys.
 #[derive(Clone, Debug, PartialEq)]
@@ -298,145 +177,7 @@ pub struct AnimRead {
     pub notes: Vec<String>,
 }
 
-/// A graph's identity even while the Tags tool shows another map, and
-/// which draft of it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct GraphKey {
-    source: Option<PathBuf>,
-    map: Option<String>,
-    tag: TagId,
-    /// What its unsaved edits make of it ([`super::tag_doc::TagDoc::draft_mark`]):
-    /// what was read of the graph is read again when it moves.
-    draft: u64,
-}
-
-impl GraphKey {
-    /// The graph whatever its edits: what its documents belong to.
-    fn place(self) -> Self {
-        Self { draft: 0, ..self }
-    }
-}
-
-/// What was read for one graph, kept between calls.
-struct Loaded {
-    key: GraphKey,
-    /// The graph's tag name, for messages.
-    name: String,
-    graph: AnimationGraph,
-    /// The graph's mode tree, names resolved, for the face preview's
-    /// lookups ([`face`]).
-    tree: Vec<face::TreeEntry>,
-    /// The graph's node and animation names, resolved through the map's
-    /// strings (a name that does not resolve is `animation <index>`).
-    node_names: Vec<Option<String>>,
-    animation_names: Vec<String>,
-    /// Resource blobs by the graph's resource index, read on demand and
-    /// shared by every clip built from one.
-    resources: HashMap<u32, Arc<[u8]>>,
-    /// Clips by animation index: what built, or why it did not.
-    clips: HashMap<usize, Result<AnimationClip, String>>,
-    /// A Sound close-up omits removable headgear on this model only.
-    portrait: Option<TagId>,
-    /// Frame zero of the referenced parent overlay in this skeleton's order.
-    inherited_talk: Option<Result<(Pose, AnimSummary), AnimError>>,
-    /// The models that use the graph, each with the piece to pose.
-    models: Vec<Posed>,
-    /// The same with the bones their files have.
-    filed: Vec<Posed>,
-    /// Which draft of those bones the pieces have ([`App::bones_mark`]),
-    /// and whether it differs from the file.
-    bones: u64,
-    rebuilt: bool,
-}
-
-/// A model of a graph, with its piece or why it has none.
-type Posed = (ModelUser, Result<Arc<Piece>, String>);
-
 impl Loaded {
-    /// The render models its pieces draw.
-    fn modes(&self) -> BTreeSet<TagId> {
-        self.models.iter().filter_map(|(_, p)| p.as_ref().ok()).map(|p| p.mode).collect()
-    }
-
-    /// The clip of animation `index`, building it (and reading its
-    /// resource) the first time. The error is kept: a damaged animation
-    /// is named every time it is asked for, not re-read.
-    fn clip(
-        &mut self,
-        index: usize,
-        reader: &mut dyn ResourceReader,
-    ) -> Result<AnimationClip, String> {
-        if let Some(r) = self.clips.get(&index) {
-            return r.clone();
-        }
-        let anim =
-            self.graph.animations.get(index).ok_or_else(|| {
-                format!("no animation {index} of {}", self.graph.animations.len())
-            })?;
-        let built = if !anim.in_resource() {
-            Err("the animation's data is not in a resource (inline data is unsupported)".to_owned())
-        } else {
-            let resource = self.resource(anim.resource_index, reader)?;
-            self.graph
-                .clip_from_shared(index, &resource)
-                .map_err(|e| e.to_string())
-        };
-        self.clips.insert(index, built.clone());
-        built
-    }
-
-    fn resource(
-        &mut self,
-        index: u32,
-        reader: &mut dyn ResourceReader,
-    ) -> Result<Arc<[u8]>, String> {
-        if let Some(r) = self.resources.get(&index) {
-            return Ok(Arc::clone(r));
-        }
-        let r = self
-            .graph
-            .read_resource(index as usize, reader)
-            .map_err(|e| e.to_string())?;
-        self.resources.insert(index, Arc::clone(&r));
-        Ok(r)
-    }
-
-    /// The row the list shows for animation `index` (its clip built
-    /// first).
-    fn summary(&self, index: usize) -> AnimSummary {
-        let a = &self.graph.animations[index];
-        let clip = self.clips.get(&index).and_then(|c| c.as_ref().ok());
-        AnimSummary {
-            index,
-            name: self.animation_names[index].clone(),
-            kind: match a.anim_type {
-                tags::anim::AnimationType::Base => "base",
-                tags::anim::AnimationType::Overlay => "overlay",
-                tags::anim::AnimationType::Replacement => "replacement",
-                tags::anim::AnimationType::Unknown(_) => "unknown",
-            },
-            frames: usize::try_from(a.frame_count.max(0)).unwrap_or(0),
-            codecs: clip.map(|c| c.codecs()).unwrap_or([None, None]),
-            aim_grid: clip.is_some_and(|c| c.is_aim_grid()),
-            error: self
-                .clips
-                .get(&index)
-                .and_then(|c| c.as_ref().err().cloned()),
-        }
-    }
-
-    fn sample_clip(
-        &mut self,
-        index: usize,
-        frame: f32,
-        reader: &mut dyn ResourceReader,
-    ) -> Result<Pose, AnimError> {
-        self.clip(index, reader)
-            .map_err(AnimError::Refused)?
-            .sample(frame)
-            .map_err(|e| AnimError::Failed(format!("sampling: {e}")))
-    }
-
     fn pose(
         &self,
         summary: AnimSummary,
@@ -696,37 +437,6 @@ fn model_defaults(piece: &Piece) -> Vec<NodeDefault> {
         .collect()
 }
 
-/// [`ResourceReader`] over the shown map's raw-resource files.
-struct Raw<'a>(&'a mut assets::ResourceFiles);
-
-impl ResourceReader for Raw<'_> {
-    fn check(&self, p: RawPointer, size: u32) -> tags::Result<()> {
-        let Some(length) = self.0.length(p.file) else {
-            return Err(tags::Error::MissingResource(p.file));
-        };
-        if u64::from(p.offset) + u64::from(size) > length {
-            return Err(tags::Error::ResourceBounds {
-                file: p.file,
-                offset: p.offset,
-                size,
-                length,
-            });
-        }
-        Ok(())
-    }
-
-    fn read_raw(&mut self, p: RawPointer, size: u32) -> tags::Result<Vec<u8>> {
-        self.check(p, size)?;
-        self.0
-            .read(p.file, p.offset, size)
-            .map_err(|_| tags::Error::Invalid("a raw resource file did not read"))
-    }
-}
-
-fn id_text(id: TagId) -> String {
-    format!("{:#010x}", id.0)
-}
-
 /// The map's objects whose `hlmt` names `graph`, by name then datum.
 fn users_of(ctx: &Context, graph: TagId) -> Vec<ModelUser> {
     let mut out: Vec<ModelUser> = ctx
@@ -748,15 +458,6 @@ fn users_of(ctx: &Context, graph: TagId) -> Vec<ModelUser> {
         .collect();
     out.sort_by(|a, b| (&a.name, a.object.0).cmp(&(&b.name, b.object.0)));
     out
-}
-
-/// The sphere covering `bounds`.
-pub(crate) fn sphere_of(bounds: Option<([f32; 3], [f32; 3])>) -> ([f32; 3], f32) {
-    bounds.map_or(([0.0; 3], 0.0), |(lo, hi)| {
-        let c = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
-        let r = (0..3).map(|k| (hi[k] - c[k]).powi(2)).sum::<f32>().sqrt();
-        (c, r)
-    })
 }
 
 /// The pose's picture as RGBA bytes, for `anim.pose` to write to a PNG.
@@ -786,34 +487,6 @@ pub(crate) fn draw(
 }
 
 impl App {
-    pub(crate) fn anim_graph_key(&self, id: TagId) -> GraphKey {
-        let source = self
-            .source
-            .as_ref()
-            .map(|s| s.path().to_path_buf())
-            .or_else(|| self.session.source().map(|s| s.path.clone()));
-        GraphKey {
-            source,
-            map: self.shown_map_name().map(str::to_owned),
-            tag: id,
-            draft: self.shown_tags().draft_mark(id),
-        }
-    }
-
-    fn anim_graph_place(&self, id: TagId) -> GraphKey {
-        self.anim_graph_key(id).place()
-    }
-
-    /// The shown map's metadata and strings with their unsaved edits: what
-    /// a graph is read from.
-    fn anim_space(&self, map: &tag_browse::AnyMap, ctx: &Context) -> DraftSpace {
-        self.shown_tags().draft_space().unwrap_or_else(|| DraftSpace {
-            bytes: ctx.meta.bytes.to_vec(),
-            base: ctx.meta.base,
-            strings: map.strings().to_vec(),
-        })
-    }
-
     /// The loaded graph as its unsaved edits have it by now, its models
     /// kept. Whether it is the one `key` asks for.
     fn anim_reread(&mut self, key: &GraphKey) -> Result<bool, AnimError> {
@@ -1179,159 +852,5 @@ impl App {
         loaded.models = models;
         self.anim.loaded = Some(loaded);
         Ok(true)
-    }
-}
-
-/// Refuses a tag that is not an animation graph (jmad), by its group.
-fn check_graph(map: &tag_browse::AnyMap, id: TagId) -> Result<(), AnimError> {
-    let entry = map.tag(id).map_err(|e| AnimError::Failed(e.to_string()))?;
-    if entry.group.0 != *b"jmad" {
-        return Err(AnimError::Refused(format!(
-            "{} is not an animation graph (jmad)",
-            tags::defs::fourcc_text(entry.group)
-        )));
-    }
-    Ok(())
-}
-
-/// The graph `key.tag` of `map` read for posing with its unsaved edits
-/// (`space`): its blocks, names and mode tree, with no clip built and no
-/// model ([`Loaded::models`] empty). The Clip screen's graph
-/// ([`App::ensure_anim`]) and the Model tab's graph chain ([`player`])
-/// both read through here.
-fn read_graph(map: &tag_browse::AnyMap, space: &DraftSpace, key: GraphKey) -> Result<Loaded, AnimError> {
-    let id = key.tag;
-    check_graph(map, id)?;
-    let entry = map.tag(id).map_err(|e| AnimError::Failed(e.to_string()))?;
-    let graph_name = entry.name.clone().unwrap_or_else(|| id_text(id));
-    let loc = entry
-        .location
-        .ok_or_else(|| AnimError::Failed(format!("{graph_name}: no graph metadata")))?;
-    if (loc.size as usize) < tags::anim::HEADER_SIZE {
-        return Err(AnimError::Failed(format!("{graph_name}: truncated graph header")));
-    }
-    graph_in(space, key, graph_name, loc.address)
-}
-
-/// The graph at `address` of `space`, for [`read_graph`].
-fn graph_in(space: &DraftSpace, key: GraphKey, graph_name: String, address: u32) -> Result<Loaded, AnimError> {
-    // Repository-built maps can share graph blocks outside the tag's own range.
-    let graph = AnimationGraph::decode_in(&space.bytes, space.base, address)
-        .map_err(|e| AnimError::Failed(format!("{graph_name}: {e}")))?;
-    let node_names = graph
-        .nodes
-        .iter()
-        .map(|n| {
-            n.name
-                .resolve(&space.strings)
-                .ok()
-                .flatten()
-                .map(str::to_owned)
-        })
-        .collect();
-    let animation_names = graph
-        .animations
-        .iter()
-        .enumerate()
-        .map(|(i, a)| {
-            a.name
-                .resolve(&space.strings)
-                .ok()
-                .flatten()
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("animation {i}"))
-        })
-        .collect();
-    let tree = face::tree(&graph, &space.strings);
-    Ok(Loaded {
-        key,
-        name: graph_name,
-        graph,
-        tree,
-        node_names,
-        animation_names,
-        resources: HashMap::new(),
-        clips: HashMap::new(),
-        portrait: None,
-        inherited_talk: None,
-        models: Vec::new(),
-        filed: Vec::new(),
-        bones: 0,
-        rebuilt: false,
-    })
-}
-
-#[cfg(test)]
-mod transport_tests {
-    use super::{HZ, Transport};
-
-    #[test]
-    fn scrub_holds_the_head_inside_the_clip_and_stops_play() {
-        let mut t = Transport {
-            playing: true,
-            ..Transport::default()
-        };
-        t.scrub(3.0, 10);
-        assert_eq!((t.frame, t.playing), (3.0, false));
-        t.scrub(99.0, 10);
-        assert_eq!(t.frame, 9.0);
-        t.scrub(-4.0, 10);
-        assert_eq!(t.frame, 0.0);
-        t.scrub(f32::NAN, 10);
-        assert_eq!(t.frame, 0.0);
-        t.scrub(5.0, 0);
-        assert_eq!(t.frame, 0.0);
-    }
-
-    #[test]
-    fn play_runs_at_thirty_hertz_times_the_speed_and_stops_on_the_last_frame() {
-        let mut t = Transport::default();
-        t.advance(1.0, 100);
-        assert_eq!(t.frame, 0.0, "a paused head does not move");
-        t.toggle(100);
-        assert!(t.playing);
-        t.advance(0.5, 100);
-        assert!((t.frame - 0.5 * HZ).abs() < 1e-4);
-        t.speed = 2.0;
-        t.advance(0.25, 100);
-        assert!((t.frame - (0.5 * HZ + 0.25 * HZ * 2.0)).abs() < 1e-4);
-        t.advance(10.0, 100);
-        assert_eq!((t.frame, t.playing), (99.0, false));
-        // Playing from the end starts again.
-        t.toggle(100);
-        assert_eq!((t.frame, t.playing), (0.0, true));
-    }
-
-    #[test]
-    fn loop_wraps_past_the_last_frame_and_keeps_playing() {
-        let mut t = Transport {
-            looping: true,
-            ..Transport::default()
-        };
-        t.toggle(31);
-        // 31 frames: the loop is 30 long. 1.1 s is 33 frames: 3 past.
-        t.advance(1.1, 31);
-        assert!(t.playing);
-        assert!((t.frame - 3.0).abs() < 1e-3, "{}", t.frame);
-        // A one-frame clip has no loop to run: it stops.
-        let mut one = Transport {
-            looping: true,
-            ..Transport::default()
-        };
-        one.toggle(1);
-        one.advance(1.0, 1);
-        assert_eq!((one.frame, one.playing), (0.0, false));
-    }
-
-    #[test]
-    fn step_moves_one_frame_and_pauses() {
-        let mut t = Transport::default();
-        t.toggle(5);
-        t.step(1, 5);
-        assert_eq!((t.frame, t.playing), (1.0, false));
-        t.step(-9, 5);
-        assert_eq!(t.frame, 0.0);
-        t.step(9, 5);
-        assert_eq!(t.frame, 4.0);
     }
 }
