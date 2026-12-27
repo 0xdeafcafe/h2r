@@ -56,7 +56,7 @@ fn a_file_says_what_its_buttons_open_and_rust_what_they_do() {
     assert!(links[1].fixed().is_some_and(|why| why.contains("Rust")));
     assert_eq!(links[2].to, To::Missing("invented.gone".to_owned()));
     assert_eq!(links[2].fixed(), None, "one that is lost can be sent somewhere");
-    assert!(g.into(b).any(|(_, l)| l.from == a));
+    assert!(g.openers(b).any(|(_, l)| l.from == a));
     assert_eq!(AREAS[g.screens[a].area].0, UNOPENED, "nothing opens it");
 }
 
@@ -99,7 +99,7 @@ fn ways_come_shortest_first_and_go_through_a_screen_once() {
         for step in way {
             match step.link {
                 Some(n) => assert_eq!((g.links[n].from, &g.links[n].to), (step.from, &To::Screen(step.to))),
-                None => assert!(g.goes_back(step.from) && g.into(step.from).any(|(_, l)| l.from == step.to)),
+                None => assert!(g.goes_back(step.from) && g.openers(step.from).any(|(_, l)| l.from == step.to)),
             }
         }
     }

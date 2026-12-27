@@ -66,7 +66,7 @@ pub fn check(graph: &Graph) -> Vec<Finding> {
         }
         let mut found = |what, text| out.push(Finding { what, screen: n, link: None, text });
         if !reached.contains(&n) {
-            let by: Vec<&str> = graph.into(n).map(|(_, l)| graph.screens[l.from].name.as_str()).collect();
+            let by: Vec<&str> = graph.openers(n).map(|(_, l)| graph.screens[l.from].name.as_str()).collect();
             found(
                 Wrong::Unreached,
                 match by.first() {

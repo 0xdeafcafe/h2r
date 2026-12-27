@@ -158,7 +158,7 @@ impl Sheet {
                 name: screen.name.clone(),
                 does: format!("{} of {}, {of}. Double click opens it", screen.kind.words(), AREAS[screen.area].1),
                 picture: screen.kind != Kind::Place,
-                taken: graph.into(n).next().is_some(),
+                taken: graph.openers(n).next().is_some(),
                 ports,
                 wrong,
             });
