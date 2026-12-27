@@ -105,9 +105,7 @@ impl App {
         }
         let tag_ref = edit_lines::tag_ref(&self.tags, tag).ok_or("the tag has no path in this map")?;
         let snap = self.tags.snapshot(tag).ok_or("no such tag in the open map")?;
-        let at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let at = super::dates::now();
         let c = Checkpoint { name: name.to_owned(), tag, tag_ref, at, changed: snap.changed(), snap, fields: changed(&self.tags, tag) };
         let rev = self.tags.for_rev;
         let list = self.edits.checkpoints.for_rev(rev);

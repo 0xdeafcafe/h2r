@@ -17,6 +17,7 @@ use super::rich::ViewCx;
 use crate::App;
 use crate::app::shader::ShaderRead;
 use crate::app::Action;
+use crate::ui::kit::tips;
 #[cfg(feature = "native")]
 use crate::app::{NavAction, shader_override as ovr};
 use crate::theme::{self, icon};
@@ -25,7 +26,7 @@ use crate::ui::controls;
 #[cfg(feature = "native")]
 use crate::ui::kit::button::{Button, Tone};
 #[cfg(feature = "native")]
-use crate::ui::kit::tips::Bound;
+use tips::Bound;
 
 /// What the passes read so far are of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,13 +147,7 @@ fn override_box(
     };
     let mut text = start.to_owned();
     let lines = text.lines().count().clamp(4, 24) as f32;
-    ui.input_text_multiline(
-        format!("##{id}-text"),
-        &mut text,
-        [-1.0, lines * ui.text_line_height_with_spacing()],
-    )
-    .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT)
-    .build();
+    tips::told(ui, ui.input_text_multiline(format!("##{id}-text"), &mut text, [-1.0, lines * ui.text_line_height_with_spacing()]).flags(InputTextMultilineFlags::ALLOW_TAB_INPUT).build(), "Shader: the program the paired game draws this with, to change here");
     if text != start {
         actions.push(Action::ShaderOverride(ovr::OverrideAction::Edit(o.key, text.clone())));
     }
@@ -162,9 +157,7 @@ fn override_box(
     }
     ui.text("Game program");
     ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
-    ui.input_text(format!("##{id}-program"), program)
-        .hint("16 hex digits from render.programs")
-        .build();
+    tips::told(ui, ui.input_text(format!("##{id}-program"), program).hint("16 hex digits from render.programs").build(), "Game program: which of the game's own programs this one replaces, as 16 hex digits");
     let parsed = ovr::parse_program(program.trim());
     let edited = draft.is_some() || text != start;
     let paired = app.pairing.link.as_ref().is_some_and(|link| link.paired);
@@ -262,13 +255,7 @@ fn program(ui: &Ui, id: &str, title: &str, p: &ProgramCode) {
         // A copy each frame: the box is for reading and selecting, and
         // what is typed into it is dropped.
         let mut shown = text.clone();
-        ui.input_text_multiline(
-            format!("##shader-{id}-{what}"),
-            &mut shown,
-            [-1.0, lines * ui.text_line_height_with_spacing()],
-        )
-        .read_only(true)
-        .build();
+        tips::told(ui, ui.input_text_multiline(format!("##shader-{id}-{what}"), &mut shown, [-1.0, lines * ui.text_line_height_with_spacing()]).read_only(true).build(), format!("{what}: the program as text, to read and copy"));
     }
 }
 

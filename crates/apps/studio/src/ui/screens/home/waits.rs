@@ -15,7 +15,7 @@ use crate::app::tags_side::{now, opened_ago, opened_on};
 use crate::app::{Action, App};
 use crate::ui::games_page;
 use crate::ui::guide::{self, NEWS, Seen};
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::{Button, Tone, open_web};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::start::{self, Answer, INSET, Running, RunningHit, Want};
@@ -219,7 +219,7 @@ fn news(cx: &mut Cx<'_, '_>, pen: &mut Pen) {
     let ui = cx.ui;
     let every = Button::new("home-news-all", "All of it", "Opens every change made to ick, in your browser");
     if pen.put(ui, |w| start::section_link(ui, "What's new", &every, w)) {
-        guide::read(ui, guide::CHANGES);
+        open_web(ui, guide::CHANGES);
     }
     for new in &NEWS {
         let id = format!("home-news-{}", new.id);
@@ -232,7 +232,7 @@ fn news(cx: &mut Cx<'_, '_>, pen: &mut Pen) {
             cx.app.see_news(new.id);
             match new.at {
                 Seen::Shown(id) => cx.studio.run_command(ui, cx.app, id, cx.actions),
-                Seen::Read(page) => guide::read(ui, page),
+                Seen::Read(page) => guide::show(cx.app, page),
             }
         }
     }

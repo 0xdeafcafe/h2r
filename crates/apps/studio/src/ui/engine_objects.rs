@@ -17,6 +17,7 @@ use crate::app::App;
 use crate::play::engine::live::{Live, PAGE, Selected, Which, bytes, span};
 use crate::theme;
 use crate::ui::controls;
+use crate::ui::kit::tips;
 
 /// Height kept under the table for the selected object.
 const DETAIL_H: f32 = 180.0;
@@ -36,7 +37,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     if controls::toggle(ui, "Hold", "engine-objects-hold", &mut hold) {
         app.pairing.engine_live.hold = hold;
     }
-    ui.set_item_tooltip(HOLD_TIP);
+    tips::says(ui, HOLD_TIP);
     if hold {
         ui.same_line();
         ui.text_disabled(HELD);
@@ -114,10 +115,7 @@ fn table(ui: &Ui, app: &mut App, now: Instant) {
     theme::group_header(ui, "Objects");
     let mut filter = app.pairing.engine_live.filter.clone();
     ui.set_next_item_width(ui.content_region_avail()[0].min(360.0));
-    if ui
-        .input_text("##engine-objects-filter", &mut filter)
-        .hint("Filter: a kind (weapon, vehicle) or part of a tag name")
-        .build()
+    if tips::told(ui, ui.input_text("##engine-objects-filter", &mut filter).hint("Filter: a kind (weapon, vehicle) or part of a tag name").build(), "Filter: shows the objects of one kind, or with these letters in their tag's name")
     {
         app.pairing.engine_live.set_filter(&filter);
     }
@@ -151,13 +149,13 @@ fn table(ui: &Ui, app: &mut App, now: Instant) {
     let mut go = None;
     if offset > 0 {
         ui.same_line();
-        if controls::action(ui, "Previous", "engine-objects-prev") {
+        if tips::told(ui, controls::action(ui, "Previous", "engine-objects-prev"), format!("Shows the {PAGE} objects before these")) {
             go = Some(offset.saturating_sub(PAGE));
         }
     }
     if more || total > offset + PAGE {
         ui.same_line();
-        if controls::action(ui, "Next", "engine-objects-next") {
+        if tips::told(ui, controls::action(ui, "Next", "engine-objects-next"), format!("Shows the {PAGE} objects after these")) {
             go = Some(offset + PAGE);
         }
     }
@@ -185,11 +183,7 @@ fn table(ui: &Ui, app: &mut App, now: Instant) {
             ui.table_next_row();
             ui.table_next_column();
             let on = selected.as_deref() == Some(r.id.as_str());
-            if ui
-                .selectable_config(format!("{}###engine-object-{}", r.kind, r.id))
-                .selected(on)
-                .flags(SelectableFlags::SPAN_ALL_COLUMNS)
-                .build()
+            if tips::told(ui, ui.selectable_config(format!("{}###engine-object-{}", r.kind, r.id)).selected(on).flags(SelectableFlags::SPAN_ALL_COLUMNS).build(), "Object: shows its place, health and links below, read from the running game")
             {
                 picked = Some(r.id.clone());
             }
@@ -222,7 +216,7 @@ fn selected(ui: &Ui, app: &mut App, now: Instant) {
     let live = &app.pairing.engine_live;
     let Some(id) = live.query.selected.clone() else { return };
     theme::group_header(ui, &format!("Selected: {id}"));
-    let clear = controls::action(ui, "Clear", "engine-objects-clear");
+    let clear = tips::told(ui, controls::action(ui, "Clear", "engine-objects-clear"), "Lets go of the object, so its values are no longer read from the game");
     match &live.objects.selected {
         None => ui.text_disabled(unread(live)),
         Some(p) => match &p.value {

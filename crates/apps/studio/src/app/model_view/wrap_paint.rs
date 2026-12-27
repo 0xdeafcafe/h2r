@@ -10,14 +10,14 @@ use std::sync::Arc;
 
 use bitmap_edit::carry::{Holds, Moved, carry};
 use bitmap_edit::LayerId;
-use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp};
+use geometry_edit::mesh_edit::{FaceId, Mesh};
 use geometry_edit::{GeometrySession, Target as MeshTarget, TargetKind};
 use map::TagId;
 use scenario_edit::geometry::RawFiles;
 use tags::PixelFormat;
 
 use super::laid::Made;
-use super::wrap_edit::Key;
+use super::wrap_edit::{Change, Key};
 use crate::app::App;
 use crate::app::bitmap_preview::{NormalAxes, Role, role_of};
 use crate::app::frame::plural;
@@ -134,7 +134,7 @@ fn holds(name: &str, role: &Role) -> Result<Holds, &'static str> {
 pub(super) struct Rest {
     at: Option<Key>,
     /// Every material of it.
-    made: Vec<Made>,
+    pub(super) made: Vec<Made>,
     /// The meshes of the versions that are not shown.
     hidden: Vec<(MeshTarget, Arc<Mesh>)>,
     /// How many of those can't be read.
@@ -142,21 +142,13 @@ pub(super) struct Rest {
 }
 
 impl App {
-    /// The pictures of the model `tag` shows as they are once `steps` are
+    /// The pictures of the model `tag` shows as they are once `changes` are
     /// done to its meshes, and what is to be said of them.
-    pub(super) fn paint_along(&mut self, tag: TagId, steps: &[(MeshTarget, Vec<MeshOp>)], paint: Paint) -> Result<(Repaint, Vec<String>), String> {
+    pub(super) fn paint_along(&mut self, tag: TagId, changes: &[Change], paint: Paint) -> Result<(Repaint, Vec<String>), String> {
         let Paint::Along { room } = paint else { return Ok(Default::default()) };
         let mut split = Split::default();
-        for (target, was) in self.wrap_meshes(tag)? {
-            let mut now = None;
-            if let Some((_, ops)) = steps.iter().find(|(t, _)| *t == target) {
-                let mut mesh = Mesh::clone(&was);
-                for op in ops {
-                    mesh.apply(op).map_err(|e| e.to_string())?;
-                }
-                now = Some(mesh);
-            }
-            split.add(&was, now.as_ref());
+        for (_, was, now) in changes {
+            split.add(was, now.as_ref());
         }
         if split.moved.is_empty() {
             return Ok(Default::default());
@@ -220,8 +212,8 @@ impl App {
 
     /// Reads what else of `tag`'s model wears its pictures, once for what is
     /// shown. The farther copies of the parts that are shown are left out:
-    /// they show what the near ones do.
-    fn read_rest(&mut self, tag: TagId) -> Result<(), String> {
+    /// they go with the near ones (`wrap_far.rs`).
+    pub(super) fn read_rest(&mut self, tag: TagId) -> Result<(), String> {
         let targets = self.wrap_targets(tag)?;
         let Some(key) = self.model_view.wraps.key().cloned() else { return Ok(()) };
         if self.model_view.wraps.rest.at.as_ref() == Some(&key) {
@@ -253,7 +245,7 @@ impl App {
 mod tests {
     use super::super::laid::{Sheet, Tile};
     use super::*;
-    use geometry_edit::mesh_edit::{SelectHow, SelectMode, fixtures};
+    use geometry_edit::mesh_edit::{MeshOp, SelectHow, SelectMode, fixtures};
 
     fn sheet(name: &str, bitmap: u32, tile: Option<Tile>) -> Sheet {
         Sheet { name: name.to_owned(), bitmap: TagId(bitmap), image: 0, tile }

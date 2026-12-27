@@ -124,6 +124,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, on: &TagEntry) {
         }
     }
     let mut st = std::mem::take(&mut cx.studio.tags.steer);
+    if st.open.is_none() {
+        // The frame it closed in drew them.
+        st.shots.forget(cx.gpu, &mut cx.studio.map_list);
+    }
     if let Some(open) = &mut st.open {
         let title = format!("Steer {}###tag-steer", open.place.name);
         let mut want = open.asked.0 == on.id;
@@ -134,7 +138,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, on: &TagEntry) {
         controls::dialog(ui, &title, &mut want, [760.0, 520.0], [840.0, 620.0], || body(cx, &mut st.shots, open));
         if !want {
             st.open = None;
-            st.shots.forget(cx.gpu, &mut cx.studio.map_list);
         }
     }
     cx.studio.tags.steer = st;

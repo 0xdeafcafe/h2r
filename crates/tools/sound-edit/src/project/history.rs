@@ -126,6 +126,13 @@ impl History {
         self.past.last().map(|(name, _)| name.as_str())
     }
 
+    /// `f` on the document as it is and at every step: what changed around
+    /// it, which no step of it did and none takes back.
+    pub fn each(&mut self, mut f: impl FnMut(&mut Project)) {
+        f(&mut self.project);
+        self.past.iter_mut().chain(&mut self.future).for_each(|(_, project)| f(project));
+    }
+
     /// Whether there is a step to undo, and one to make again.
     pub fn can(&self) -> (bool, bool) {
         (!self.past.is_empty(), !self.future.is_empty())

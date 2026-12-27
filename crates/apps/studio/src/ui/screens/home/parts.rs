@@ -3,7 +3,8 @@
 
 use dear_imgui_rs::Ui;
 
-use crate::ui::guide::{self, TOPICS, Topic};
+use crate::app::guide::{TOPICS, Topic};
+use crate::ui::guide;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::Shown;
 use crate::ui::kit::start::{self, INSET};
@@ -21,7 +22,7 @@ pub(super) const WIDE: f32 = 1000.0;
 /// Where the next thing of a column goes. Everything on the page is put
 /// down with it, one under another.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Pen {
+pub(in crate::ui::screens) struct Pen {
     pub x: f32,
     pub y: f32,
     pub w: f32,
@@ -29,18 +30,18 @@ pub(super) struct Pen {
 
 impl Pen {
     /// At the cursor, as wide as what is left.
-    pub(super) fn here(ui: &Ui) -> Self {
+    pub(in crate::ui::screens) fn here(ui: &Ui) -> Self {
         let [x, y] = ui.cursor_screen_pos();
         Self { x, y, w: ui.content_region_avail()[0].max(1.0) }
     }
 
     /// The same, kept clear of the two edges.
-    pub(super) fn inside(self, edge: f32) -> Self {
+    pub(in crate::ui::screens) fn inside(self, edge: f32) -> Self {
         Self { x: self.x + edge, w: (self.w - 2.0 * edge).max(1.0), ..self }
     }
 
     /// Draw something here; the next goes under it.
-    pub(super) fn put<T>(&mut self, ui: &Ui, draw: impl FnOnce(f32) -> T) -> T {
+    pub(in crate::ui::screens) fn put<T>(&mut self, ui: &Ui, draw: impl FnOnce(f32) -> T) -> T {
         ui.set_cursor_screen_pos([self.x, self.y]);
         let out = tight(ui, || draw(self.w));
         self.y = ui.cursor_screen_pos()[1];
@@ -48,13 +49,13 @@ impl Pen {
     }
 
     /// Words that go over as many lines as they need.
-    pub(super) fn tell(&mut self, ui: &Ui, colour: [f32; 4], text: &str) {
+    pub(in crate::ui::screens) fn tell(&mut self, ui: &Ui, colour: [f32; 4], text: &str) {
         self.put(ui, |w| words::paragraph(ui, text, colour, w));
     }
 
     /// Buttons side by side, over as many rows as they need. The one
     /// pressed.
-    pub(super) fn buttons(&mut self, ui: &Ui, all: &[Button<'_>]) -> Option<usize> {
+    pub(in crate::ui::screens) fn buttons(&mut self, ui: &Ui, all: &[Button<'_>]) -> Option<usize> {
         let mut at = [self.x, self.y];
         let [least, tall] = size::DIALOG_BUTTON;
         let mut hit = None;
@@ -73,7 +74,7 @@ impl Pen {
         hit
     }
 
-    pub(super) fn gap(&mut self, tall: f32) {
+    pub(in crate::ui::screens) fn gap(&mut self, tall: f32) {
         self.y += tall;
     }
 }
@@ -123,10 +124,10 @@ pub(super) fn topics(ui: &Ui, pen: &mut Pen, mut picture: impl FnMut(&str) -> Op
         .zip(&ids)
         .map(|(topic, id)| start::Topic {
             id,
-            tip: Tip::new(topic.name, topic.have),
+            tip: Tip::new(topic.name, topic.line),
             about: topic.about,
-            picture: if topic.level.is_empty() { None } else { picture(topic.level) },
-            icon: topic.icon,
+            picture: if topic.picture().is_empty() { None } else { picture(topic.picture()) },
+            icon: guide::icon(topic.page),
             selected: false,
         })
         .collect();

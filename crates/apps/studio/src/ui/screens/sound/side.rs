@@ -287,6 +287,14 @@ fn take(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>) -> 
     if takes.adds {
         land::say(ui, Level::Info, AGAIN[usize::from(now.permutation >= takes.count)]);
     }
+    if takes.adds && (takes.own..takes.count).contains(&now.permutation) {
+        let mut hit = false;
+        let does = "The sound no longer has it, and the takes after it move up. The tracks here stay open, and go nowhere";
+        land::acts(ui, |w| hit = Button::new("sound-into-take-out", "Take this take out", does).width(w).show(ui));
+        if hit {
+            cx.actions.push(Action::Mix(MixAction::TakeOut(id)));
+        }
+    }
     // The take has tracks of its own, which are not these.
     let here = cx.app.mixes.get(id).ok().and_then(|m| m.path.clone());
     if let Some(path) = takes.saved.filter(|p| Some(p) != here.as_ref()) {
@@ -712,7 +720,7 @@ fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
         _ => None,
     };
     land::acts(ui, |w| {
-        let does = "Builds its package on this level and starts the game there. Play alone starts the level without it";
+        let does = "Builds its package on this level and starts the game there. Once it is saved, Play brings it too";
         start = Button::new("sound-in-level", "Start the level with it", does).icon(Icon::Level).width(w).off(off).show(ui);
     });
     if let (true, Some(package), Some(map)) = (start, package, map) {
@@ -727,10 +735,10 @@ fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
         }
     });
     if behind {
-        land::say(ui, Level::Info, "The game has it as it was when the level was last started with it. Save it, then start the level again");
+        land::say(ui, Level::Info, "The game has it as it was last saved. Save it, then press Play");
     }
     if !cx.app.pairing.game_audio {
-        land::say(ui, Level::Info, "The game Studio starts is silent until Game audio is on, in the Game menu");
+        land::say(ui, Level::Info, "The game Studio starts is silent until Game audio is on: in the Game menu, or beside Play once a sound is saved");
     }
 }
 

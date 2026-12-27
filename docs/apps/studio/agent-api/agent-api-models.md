@@ -541,7 +541,7 @@ Code: `api/anim/player.rs`.
 | `model.damage.hit` | `{tag}` and one of `damage`, `with` (with `part?` or `section?`, `times?`), `mend`, `left` | `{tag, damage, whole, parts, came}` |
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
-| `model.wrap.read` | `{tag, material?, picture?, at?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}}` |
+| `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?}` |
 | `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, op, by?, paint?, room?}` | `{faces, said}` |
 | `model.view` | `{tag, bench?, wrap?, brighter?}` | `{tag, bench, benches, wrap, brighter}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
@@ -559,7 +559,11 @@ Code: `api/anim/player.rs`.
   `nowhere`, faces with no room on the picture; `over`, pieces a little past
   its edge, `[{faces, pixels}]`; `around`, faces of pieces that go round the
   picture, which is no fault; `places`, how many places the pieces lie on.
-  Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`.
+  `worn: true` adds `worn: {models, level}`: who else wears the pictures that
+  `model.wrap.set` paints for the material, by name, and whether surfaces of
+  the level do.
+  Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`,
+  `app/model_view/wearers.rs`.
 - `model.wrap.set`: changes how the pictures of a material lie, as one step
   of Undo. `faces` are `model.wrap.read`'s numbers, and `whole` takes every
   piece one of them is in. `op` is `move`, `turn`, `size`, `mirror`,
@@ -569,11 +573,13 @@ Code: `api/anim/player.rs`.
   share, in the same step, with `room` rings of pixels round it (0 to 16,
   default 2). `false` leaves the pictures. The result has the numbers of the
   faces after it, and `said` is what there is to know of the pictures: one
-  that repeats is not painted, and pixels other faces show are left. Refused
+  that repeats is not painted, and pixels other faces show are left. The
+  copies of the parts that are drawn from further away go along, and `said`
+  names those that could not. Refused
   with the reason for a shape in a file every level shares, with no level
   open to edit, and for a picture that can't be painted.
   Code: `api/model_wrap.rs`, `app/model_view/wrap_edit.rs`,
-  `app/model_view/wrap_paint.rs`.
+  `app/model_view/wrap_paint.rs`, `app/model_view/wrap_far.rs`.
 - `model.view`: what the Model page is set up for. `bench` is its tab
   (`looks`, `damage`, `shape`, `wrap`, `bumps`; `benches` lists the model's,
   and a render model by itself has `looks`, `shape` and `wrap`). `wrap` is

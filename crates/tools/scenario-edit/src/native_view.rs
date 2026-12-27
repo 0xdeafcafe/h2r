@@ -1192,6 +1192,16 @@ pub struct NativeWorld {
     /// The clusters some of whose parts are left out, each with where its
     /// vertices were ([`Self::leave_out`]); `None` with nothing left out.
     folded: Option<Vec<(Owner, Vec<[f32; 3]>)>>,
+    /// The sections left out ([`Self::leave_sections`]), each with where its
+    /// vertices were in its own space.
+    without: HashMap<Owner, Vec<[f32; 3]>>,
+}
+
+/// Where `p` is in the space of what `place` puts there, whose axes are at
+/// right angles.
+fn out_of(place: &native_render::world::Placement, p: [f32; 3]) -> [f32; 3] {
+    let from: [f32; 3] = std::array::from_fn(|k| p[k] - place.position[k]);
+    place.basis.map(|axis| axis.iter().zip(from).map(|(a, d)| a * d).sum::<f32>() / place.scale)
 }
 
 /// Where the vertices of cluster `owner` go so that its parts of a material
@@ -1436,6 +1446,7 @@ impl NativeWorld {
             casters: (0, Vec::new()),
             names: Arc::clone(&load.names),
             folded: None,
+            without: HashMap::new(),
         }
     }
 
@@ -1470,6 +1481,7 @@ impl NativeWorld {
             casters: (0, Vec::new()),
             names: Arc::default(),
             folded: None,
+            without: HashMap::new(),
         }
     }
 
@@ -1587,6 +1599,30 @@ impl NativeWorld {
             }
         }
         self.folded = Some(held);
+    }
+
+    /// Draws no section of `gone`, in any look, and draws again those that
+    /// were left out before and are not among them.
+    pub fn leave_sections(&mut self, queue: &wgpu::Queue, gone: &HashSet<Owner>) {
+        let back: Vec<Owner> = self.without.keys().filter(|owner| !gone.contains(owner)).copied().collect();
+        for owner in back {
+            if let Some(were) = self.without.remove(&owner) {
+                self.gpu.set_section_vertices(queue, owner, &were, None, None);
+            }
+        }
+        for &owner in gone {
+            if self.without.contains_key(&owner) {
+                continue;
+            }
+            let world = self.gpu.world();
+            let Some(run) = world.section(owner) else { continue };
+            let first = run.first_vertex as usize;
+            let Some(vertices) = world.vertices.get(first..first + run.vertex_count as usize) else { continue };
+            let were: Vec<[f32; 3]> = vertices.iter().map(|v| out_of(&run.place, v.position)).collect();
+            // All of it in one point covers nothing.
+            self.gpu.set_section_vertices(queue, owner, &vec![[0.0; 3]; were.len()], None, None);
+            self.without.insert(owner, were);
+        }
     }
 
     /// Whether this world drew a section for `owner`.

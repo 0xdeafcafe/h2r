@@ -17,6 +17,7 @@ use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::rebuild::{Part, Phase};
 use crate::theme;
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 const POPUP: &str = "Before and after###rebuild-compare";
@@ -122,7 +123,7 @@ fn wipe(ui: &Ui, at: &mut Option<f32>, width: f32, before: Shown, after: Shown) 
     if ui.is_item_active() && ui.is_mouse_down(MouseButton::Left) {
         *at = Some(((ui.io().mouse_pos()[0] - x) / width).clamp(0.0, 1.0));
     }
-    ui.set_item_tooltip("Drag to wipe between before and after");
+    tips::says(ui, "Drag to wipe between before and after");
     let share = at.unwrap_or(0.5);
     let split = x + width * share;
     let dl = ui.get_window_draw_list();

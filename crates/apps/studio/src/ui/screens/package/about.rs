@@ -6,13 +6,15 @@
 
 use dear_imgui_rs::{Key, Ui};
 use serde_json::{Value, json};
-use studio_proto::method as m;
 
 use super::items::Pictures;
 use super::command;
+#[cfg(feature = "native")]
 use crate::app::Action;
 use crate::app::graph::Address;
+use crate::app::package_doc::method as m;
 use crate::app::patch_store::SCRATCH;
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
@@ -101,6 +103,40 @@ impl Default for About {
 const PICTURE: &str = "##package-picture-list";
 const PICTURE_H: f32 = 160.0;
 
+/// Asks for a PNG or a JPEG, which becomes the picture of package `id`.
+#[cfg(feature = "native")]
+fn pick(cx: &mut Cx<'_, '_>, id: &str) {
+    let ask = FileDialog::new().set_title("A picture for the package").add_filter("Pictures", &["png", "jpg", "jpeg"]);
+    if let Some(file) = ask.pick_file() {
+        command(cx, m::PACKAGE_PICTURE, json!({"id": id, "file": file}));
+    }
+}
+
+#[cfg(not(feature = "native"))]
+fn pick(cx: &mut Cx<'_, '_>, id: &str) {
+    cx.app.ask_picture(&crate::app::packages::picture_for(id));
+}
+
+/// The browser's picker answers in a later frame.
+#[cfg(not(feature = "native"))]
+fn picked(cx: &mut Cx<'_, '_>, id: &str) {
+    if cx.app.picture_is_here(&crate::app::packages::picture_for(id)) {
+        command(cx, m::PACKAGE_PICTURE, json!({"id": id, "picked": true}));
+    }
+}
+
+/// Why the view's own picture, and the level's, can't be taken.
+#[cfg(feature = "native")]
+fn views_off(cx: &Cx<'_, '_>) -> [Option<&'static str>; 2] {
+    [cx.app.loaded_map().is_none().then_some("Open a level first"), cx.app.picture_off()]
+}
+
+#[cfg(not(feature = "native"))]
+fn views_off(_cx: &Cx<'_, '_>) -> [Option<&'static str>; 2] {
+    let grey = "Not in the browser: the page draws a level in grey, without its art";
+    [Some(grey), Some("Not in the browser: it is made from the game's own picture of the level")]
+}
+
 impl About {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, read: &Value) {
         let ui = cx.ui;
@@ -187,20 +223,20 @@ impl About {
                 cx.app.info("It comes with the game, so its picture stays as it is");
             }
         }
+        let id = read["id"].as_str().unwrap_or_default();
+        #[cfg(not(feature = "native"))]
+        picked(cx, id);
         if let Some(_list) = menu::popup(ui, PICTURE) {
-            let id = &read["id"];
             let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
-            if MenuRow::new("package-picture-file", "From a file\u{2026}").does("A PNG or JPEG of up to 512 KB").off(no_dialogs).show(ui)
-                && let Some(file) = FileDialog::new().set_title("A picture for the package").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file()
-            {
-                command(cx, m::PACKAGE_PICTURE, json!({"id": id, "file": file}));
+            if MenuRow::new("package-picture-file", "From a file\u{2026}").does("A PNG or JPEG of up to 512 KB").off(no_dialogs).show(ui) {
+                pick(cx, id);
             }
-            let no_map = cx.app.loaded_map().is_none().then_some("Open a level first");
-            if MenuRow::new("package-picture-view", "What the view shows").does("The open level as the World's view has it now").off(no_map).show(ui) {
+            let [no_view, no_level] = views_off(cx);
+            if MenuRow::new("package-picture-view", "What the view shows").does("The open level as the World's view has it now").off(no_view).show(ui) {
                 command(cx, m::PACKAGE_PICTURE, json!({"id": id, "view": true}));
             }
-            let off = cx.app.picture_off();
-            if MenuRow::new("package-picture-level", "The open level's picture\u{2026}").does("Frames the one the game lists the level by, in the World").off(off).show(ui) {
+            if MenuRow::new("package-picture-level", "The open level's picture\u{2026}").does("Frames the one the game lists the level by, in the World").off(no_level).show(ui) {
+                #[cfg(feature = "native")]
                 cx.actions.push(Action::LevelPicture);
             }
             menu::rule(ui);
@@ -217,7 +253,8 @@ impl About {
 fn marks(ui: &Ui, read: &Value) {
     let mut said: Vec<(Level, String)> = Vec::new();
     if read["package"]["built_from_disc"] == true {
-        said.push((Level::Info, "Built from your disc. It stays on this Mac".to_owned()));
+        let here = if cfg!(feature = "native") { "on this Mac" } else { "in this browser" };
+        said.push((Level::Info, format!("Built from your disc. It stays {here}")));
     }
     if read["editable"] != true {
         said.push((Level::Info, "It comes with the game. Make a package of your own to change it".to_owned()));
@@ -256,7 +293,7 @@ fn changes(cx: &mut Cx<'_, '_>, read: &Value, open: &mut bool) {
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y]);
     if Button::new("package-changes-open", "Show them", "Opens its Changes page: what each one is, and the way to undo it").show(ui) {
-        crate::ui::frame::hop(cx.app, Address::Other { kind: "pkg".into(), rest: id.to_owned() });
+        cx.app.hop_to(Address::Other { kind: "pkg".into(), rest: id.to_owned() }, "primary");
     }
 }
 

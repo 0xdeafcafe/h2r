@@ -7,28 +7,19 @@
 //! as it is) and **Open Changes**. While saves go to Unsorted and it holds
 //! changes, the name is amber.
 //!
-//! [`ask_import`] reads a `.h2pkg`, and [`import_dialog`] shows what it would
-//! do before anything is written.
+//! `ui::package_dialogs` asks for the name of a new one.
 //!
 //! The reads and writes are `app::package_stack`'s and `app::changes`';
 //! this file draws them.
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 
-use super::controls;
-use super::kit::feedback::{self, Level};
 use super::kit::field::Combo;
 use super::kit::icon::Icon;
 use super::kit::menu::{self, MenuRow};
 use super::kit::tips::Tip;
-use super::kit::tokens::{self as t, size, space};
-use super::kit::touch::end_at;
-use super::kit::words::paragraph;
+use super::kit::tokens as t;
 use crate::app::changes::Summary;
 use crate::app::{Action, App, EditChoice};
-
-const IMPORT: &str = "Import a package###bar-import";
-/// How many of the changes that are skipped are listed.
-const SKIPPED: usize = 8;
 
 /// The box's ID: its list is `##bar-writes-list` ([`Combo::list`]).
 const CHIP: &str = "bar-writes";
@@ -159,20 +150,6 @@ pub(super) fn saves_to(ui: &Ui, app: &mut App, width: f32, actions: &mut Vec<Act
     }
 }
 
-/// Ask which `.h2pkg` to import, and read it: [`import_dialog`] shows it.
-/// With no `dialogs`, nothing opens.
-pub(super) fn ask_import(app: &mut App, dialogs: bool) {
-    if !dialogs {
-        return;
-    }
-    let ask = crate::ui::file_dialog::FileDialog::new().set_title("Import a package").add_filter("Package", &[::workspace::h2pkg::EXT]);
-    if let Some(path) = ask.pick_file()
-        && let Err(why) = app.import_read(&path)
-    {
-        app.error(why);
-    }
-}
-
 fn run(app: &mut App, ask: Ask, actions: &mut Vec<Action>) {
     let done = match ask {
         Ask::Scratch => {
@@ -202,62 +179,6 @@ fn run(app: &mut App, ask: Ask, actions: &mut Vec<Action>) {
     };
     if let Err(e) = done {
         app.error(e);
-    }
-}
-
-/// The import preflight, modal while an archive is read.
-pub(super) fn import_dialog(ui: &Ui, app: &mut App) {
-    let Some(open) = app.patch_state.import.clone() else { return };
-    if !ui.is_popup_open(IMPORT) {
-        ui.open_popup(IMPORT);
-    }
-    let Some(_dialog) = controls::auto_dialog(ui, IMPORT, None) else {
-        app.patch_state.import = None;
-        return;
-    };
-    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-    let w = controls::dialog_width(ui, size::FORM_W);
-    let gap = || {
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::WORD]);
-    };
-    let warn = |words: &str| {
-        gap();
-        feedback::explain(ui, Level::Warning, words, w);
-    };
-    let a = &open.archive;
-    let plural = crate::app::frame::plural;
-    paragraph(ui, &format!("{}: {} and {}.", a.name, plural(a.patches.len(), "change", "changes"), plural(a.files.len(), "file", "files")), t::TEXT, w);
-    if let Some(p) = &open.preflight {
-        gap();
-        paragraph(ui, &p.summary, t::DIM, w);
-        for (map, _, why) in p.skipped.iter().take(SKIPPED) {
-            paragraph(ui, &format!("{} skips a change: {why}", app.name_of_map(map)), t::DIM, w);
-        }
-        if p.skipped.len() > SKIPPED {
-            paragraph(ui, &format!("and {} more", p.skipped.len() - SKIPPED), t::DIM, w);
-        }
-    }
-    if !open.tree && !a.patches.is_empty() {
-        warn("The game's tags are not read yet, so this counts the level that is open and no other.");
-    }
-    if !open.requires_missing.is_empty() {
-        warn(&format!("It needs {}, which you do not have.", open.requires_missing.join(", ")));
-    }
-    if a.exists {
-        warn(&format!("You have {} already. Importing replaces all of it.", a.name));
-    }
-    gap();
-    match menu::dialog_foot(ui, "import", if a.exists { "Replace" } else { "Import" }, a.exists, None) {
-        Some(true) => match app.import_apply(a.exists) {
-            Ok(_) => ui.close_current_popup(),
-            Err(why) => app.error(why),
-        },
-        Some(false) => {
-            app.patch_state.import = None;
-            ui.close_current_popup();
-        }
-        None => {}
     }
 }
 

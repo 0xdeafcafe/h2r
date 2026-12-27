@@ -6,6 +6,7 @@ use tags::repo::TagKey;
 use crate::app::graph::Address;
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 use super::{Studio, controls, modeling};
@@ -40,7 +41,7 @@ impl Studio {
             let _id = ui.push_id(entry.name.as_str());
             theme::type_glyph::lead(ui, theme::type_glyph::tag(entry.group));
             ui.text_wrapped(&entry.name);
-            if controls::action(ui, "Open full editor", "open-bsp-fields") {
+            if tips::told(ui, controls::action(ui, "Open full editor", "open-bsp-fields"), "Opens the level's structure tag with every field it has") {
                 open = Some(TagKey::new(entry.group, &entry.name));
             }
         }

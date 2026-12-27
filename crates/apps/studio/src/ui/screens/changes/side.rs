@@ -5,13 +5,13 @@ use std::collections::BTreeSet;
 
 use dear_imgui_rs::{StyleVar, Ui};
 
-use super::command::{Ask, MOVE, OUT, Picked, TAKE_OUT, TURN, UNDO, UNDOES};
+use super::command::{Ask, EXPORTS, MOVE, OUT, Picked, TAKE_OUT, TURN, UNDO, UNDOES};
 use super::packages::{no_export, switch};
 use super::parts::{NONE, Pack, band, below, counted, fact};
 use crate::app::changes_history::{Entry, author};
 use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::{Part, Saved, View};
-use crate::app::{Action, App, films};
+use crate::app::{App, dates};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::form::Property;
@@ -21,8 +21,11 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::model::parts::words_in;
-use crate::ui::screens::package::items;
+use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
+
+/// Why no folder can be shown.
+const NO_FOLDERS: Option<&str> = if cfg!(feature = "native") { None } else { Some("A page has no folder to show. Export gives you its file") };
 
 /// A change's name while it is typed: it is given once.
 struct Named {
@@ -98,15 +101,15 @@ impl Side {
         if does(ui, "changes-pack-switch", Icon::Show, words, turns, pack.fixed.then_some("The game always has it")) {
             ask = Some(Ask::Switch(pack.id.clone(), !pack.on));
         }
-        if does(ui, "changes-export", Icon::Download, "Export", "Writes it to a .h2pkg file, and shows the file", no_export(pack)) {
+        if does(ui, "changes-export", Icon::Download, "Export", EXPORTS, no_export(pack)) {
             ask = Some(Ask::Export(pack.id.clone()));
         }
         let folder = cx.app.changes_folder().filter(|_| pack.local);
-        let off = folder.is_none().then_some("It has no folder here");
+        let off = NO_FOLDERS.or(folder.is_none().then_some("It has no folder here"));
         if does(ui, "changes-folder", Icon::FolderOpen, "Show its folder", "Shows its files outside Studio", off)
             && let Some(dir) = folder
         {
-            cx.actions.push(Action::RevealPath(dir.display().to_string()));
+            super::command::reveal(cx, &dir);
         }
         ask
     }
@@ -119,7 +122,7 @@ impl Side {
         } else if let Some(item) = held.item(key)
             && band(ui, &mut self.shut, "changes-file-band", &item.name, "")
         {
-            fact(ui, "changes-file-kind", "What it is", "What the game makes of it", items::words_of(&item.kind).0);
+            fact(ui, "changes-file-kind", "What it is", "What the game makes of it", kinds::words_of(&item.kind).0);
             fact(ui, "changes-file-levels", "Levels", "Where it is used", &item.maps);
         }
         self.acts(ui, key, picked)
@@ -213,7 +216,7 @@ impl Side {
             self.name = Some(Named { package: pack.id.clone(), id: c.id.clone(), was: c.name.clone(), words });
         }
         fact(ui, "changes-entry-by", "Made by", "Who saved it", author(&c.by));
-        fact(ui, "changes-entry-at", "Made", "When it was saved", &films::date_line(entry.ms));
+        fact(ui, "changes-entry-at", "Made", "When it was saved", &dates::date_line(entry.ms));
         fact(ui, "changes-entry-levels", "Levels", "The levels it reaches", &entry.levels);
         fact(ui, "changes-entry-rows", "Rows", "How many things it changed", &c.rows.len().to_string());
         for (id, name, tip, other) in [

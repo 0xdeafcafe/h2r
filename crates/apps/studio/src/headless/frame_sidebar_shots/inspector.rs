@@ -174,15 +174,17 @@ fn a_screen_picked_keeps_its_playback_on_one_row() {
         let t = crate::play::testing::Temp::new("campaign-playback");
         let mut app = campaigns(&t);
         snap(h, &mut app, found, "campaign-playback");
-        let mut top = None;
-        for id in ["###ui-play", "###ui-way-0", "###ui-way-1", "###ui-round", "###ui-speed"] {
+        let mut row = None;
+        for id in ["##ui-play", "###ui-way-0", "###ui-way-1", "##ui-round", "###ui-speed"] {
             let Ok((r, _)) = h.scene.find(id) else {
                 found.0.push(format!("missing {id}"));
                 continue;
             };
-            let first = *top.get_or_insert(r[1]);
-            if (r[1] - first).abs() > 1.0 {
-                found.0.push(format!("{id} wrapped to {} from {first}", r[1]));
+            // A field is lower than a tool and stands in the middle of it.
+            let mid = 0.5 * (r[1] + r[3]);
+            let first = *row.get_or_insert(mid);
+            if (mid - first).abs() > 1.0 {
+                found.0.push(format!("{id} wrapped to {mid} from {first}"));
             }
         }
     });

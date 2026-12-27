@@ -24,6 +24,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::Ui;
 
 use crate::theme::ButtonKind;
+use crate::ui::kit::tips;
 
 use crate::app::App;
 use crate::app::panel_state::{Failure, Fix, Kind, Loading, Panel, Stale, State, line};
@@ -123,7 +124,7 @@ pub fn help(ui: &Ui, id: &str, text: &str) {
     if theme::button(ui, &format!("?##help-button-{id}"), ButtonKind::Ghost) {
         crate::ui::controls::open_popup_below(ui, &popup);
     }
-    ui.set_item_tooltip("More about this");
+    tips::says(ui, "More about this");
     if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, &popup) {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + HELP_WIDTH);
         ui.text(text);
@@ -195,7 +196,7 @@ pub fn loading(ui: &Ui, state: &Loading) -> bool {
         return false;
     }
     ui.same_line();
-    theme::button(ui, &format!("Cancel##state-cancel-{}", state.step), ButtonKind::Ghost)
+    tips::told(ui, theme::button(ui, &format!("Cancel##state-cancel-{}", state.step), ButtonKind::Ghost), format!("Stops {}", state.step.to_lowercase()))
 }
 
 /// How long a load runs before its spinner shows (seconds).
@@ -291,7 +292,7 @@ fn banner(
     glyph: &str,
     what: &str,
     why: Option<&str>,
-    action: Option<&str>,
+    action: Option<(&str, &str)>,
 ) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     ui.indent_by(BANNER_INDENT);
@@ -307,8 +308,9 @@ fn banner(
         if let Some(why) = why {
             crate::ui::message::line(ui, what, why, theme::DIM);
         }
-        if let Some(action) = action {
+        if let Some((action, does)) = action {
             pressed = theme::button(ui, &format!("{action}##state-{what}"), ButtonKind::Secondary);
+            tips::says(ui, does);
         }
     });
     ui.unindent_by(BANNER_INDENT);
@@ -325,7 +327,7 @@ fn banner(
 /// [`Fix`] was pressed is the shell's to run; this answers nothing.
 pub fn error(ui: &Ui, failure: &Failure) {
     record(Kind::Error, &failure.what);
-    let action = failure.fix.map(Fix::label);
+    let action = failure.fix.map(|f| (f.label(), f.does()));
     if banner(ui, theme::ERROR, icon::ALERT, &failure.what, Some(&failure.why), action)
         && let Some(fix) = failure.fix
     {
@@ -335,9 +337,9 @@ pub fn error(ui: &Ui, failure: &Failure) {
 
 /// [`error`] for a failure with a button of the panel's own. Whether it
 /// was pressed.
-pub fn error_action(ui: &Ui, failure: &Failure, action: &str) -> bool {
+pub fn error_action(ui: &Ui, failure: &Failure, action: &str, does: &str) -> bool {
     record(Kind::Error, &failure.what);
-    banner(ui, theme::ERROR, icon::ALERT, &failure.what, Some(&failure.why), Some(action))
+    banner(ui, theme::ERROR, icon::ALERT, &failure.what, Some(&failure.why), Some((action, does)))
 }
 
 /// [`error`] from an error's own text: `what` failed, for the reason in
@@ -350,7 +352,7 @@ pub fn failed(ui: &Ui, what: &str, raw: impl AsRef<str>) {
 /// it back.
 pub fn stale(ui: &Ui, state: &Stale) {
     record(Kind::Stale, &state.what);
-    let action = state.fix.map(Fix::label);
+    let action = state.fix.map(|f| (f.label(), f.does()));
     if banner(ui, theme::WARN, icon::INFO, &state.what, None, action)
         && let Some(fix) = state.fix
     {
@@ -448,7 +450,7 @@ pub fn draw_with_also(ui: &Ui, state: &State, also: Fix) {
 /// pane's content follows it: a state beside the content is one line over
 /// it.
 pub(crate) fn pane(ui: &Ui, state: &State, id: &str, icon: Icon, room: [f32; 2]) -> bool {
-    let act = state.fix().map(|fix| (fix.label(), "Does this first"));
+    let act = state.fix().map(|fix| (fix.label(), fix.does()));
     let line = |level, words: &str| {
         feedback::message(ui, level, words, room[0]);
         true

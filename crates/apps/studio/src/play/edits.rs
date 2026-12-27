@@ -48,6 +48,8 @@ pub(super) struct ReloadCopy {
     pub(super) check_identity: bool,
     deadline: Instant,
     raw: raw_sync::RawBaseline,
+    /// The package that is in the copy.
+    with: Option<String>,
 }
 
 impl ReloadCopy {
@@ -91,7 +93,7 @@ pub(super) struct Edits {
     loaded: Option<std::sync::Arc<HashSet<TagId>>>,
     /// World, placement, tag, raw and new light revisions, and whether the
     /// diff could send.
-    pub(super) last_diff: Option<(u64, u64, u64, u64, u64, bool)>,
+    pub(super) last_diff: Option<(u64, u64, u64, u64, u64, bool, bool)>,
     pub(super) checksum: Option<u32>,
     name: Option<String>,
     pub(super) world: Option<u64>,
@@ -134,7 +136,7 @@ impl Edits {
     }
 
     pub(super) fn document_changed(&self, app: &App) -> bool {
-        self.last_diff.is_none_or(|(world, placements, tags, raw, lights, _)| {
+        self.last_diff.is_none_or(|(world, placements, tags, raw, lights, ..)| {
             world != app.session.world_rev()
                 || placements != app.session.markers_rev()
                 || tags != app.tags.rev()
@@ -256,6 +258,10 @@ impl Play {
             return;
         }
         let resume_edits = self.reload_copy.take().map(|copy| {
+            self.packed.game = copy.with;
+            if self.packed.game.is_some() {
+                app.map_reloaded();
+            }
             app.pairing.play_copy = Some((copy.world, copy.checksum));
             app.blockout.baked();
             self.launch_baseline = Some((copy.placements, copy.tags, copy.raw));
@@ -548,6 +554,7 @@ impl Play {
             raw_sync::doc_rev(app),
             app.play_lights_rev(),
             writable,
+            self.package_due(app),
         );
         if self.edits.last_diff.replace(revisions) == Some(revisions) && !self.edits.collision.due {
             return;
@@ -614,6 +621,12 @@ impl Play {
         if app.fog_changed_in_play() {
             let why = "the level's fog changed since the play copy was made, and the game reads it as the level loads";
             let mut row = tag_sync::row("scenario", tag.clone(), "fog", Effect::Reload, why);
+            row["target"] = json!({"panel": "pending"});
+            pending.push(row);
+        }
+        if self.package_due(app) {
+            let why = "the game has the package as its copy was made, and reads what it gives the level as the level loads";
+            let mut row = tag_sync::row("scenario", tag.clone(), &Self::package_due_words(app), Effect::Reload, why);
             row["target"] = json!({"panel": "pending"});
             pending.push(row);
         }
@@ -1219,16 +1232,25 @@ impl Play {
         let before_epoch = self.edits.epoch.ok_or("waiting for the loaded map epoch")?;
         let id = NEXT_COPY.fetch_add(1, Ordering::Relaxed);
         let dir = launch::scratch().join(format!("reload-{id}"));
-        app.sync_play_tags();
-        let level = app.loaded_map().ok_or("open a scenario first")?;
-        let file = launch::write_copy(&app.session, level, &dir)?;
-        // A reload's copy is exact too: the 3D sky's copied tags (its donor
-        // sky and far models, in the map's package) are applied to it.
-        if let Some(document) = app.session.map_name().map(crate::play::look::bare) {
-            app.sky_takes_into(&file, &document)?;
-            app.brought_to_play(&file, &document);
-            app.fog_to_play(&file, &document);
-        }
+        self.packed.next = None;
+        let level = app.loaded_map().ok_or("open a scenario first")?.to_owned();
+        let file = match self.take_built_file(app, &level, &dir)? {
+            Some(file) => file,
+            None => {
+                app.sync_play_tags();
+                let file = launch::write_copy(&app.session, &level, &dir)?;
+                // A reload's copy is exact too: the 3D sky's copied tags (its
+                // donor sky and far models, in the map's package) are applied
+                // to it.
+                if let Some(document) = app.session.map_name().map(crate::play::look::bare) {
+                    app.sky_takes_into(&file, &document)?;
+                    app.brought_to_play(&file, &document);
+                    app.fog_to_play(&file, &document);
+                }
+                self.package_into(app, &file)?;
+                file
+            }
+        };
         let saved = scenario_edit::MapSource::file(file.clone())
             .open()
             .map_err(|e| e.to_string())?;
@@ -1252,6 +1274,7 @@ impl Play {
             check_identity: false,
             deadline: Instant::now() + RELOAD_TIMEOUT,
             raw,
+            with: self.packed.next.take(),
         });
         self.play_world = app.session.world_rev();
         self.pending_spawn = self.destination(app);

@@ -140,6 +140,18 @@ impl Stock {
         }
     }
 
+    /// The structures with these keys alone, of the same materials.
+    #[must_use]
+    pub fn pick(&self, keys: &[String]) -> Stock {
+        let is_named = |s: &&Source| keys.contains(&s.key);
+        Stock {
+            sources: self.sources.iter().filter(is_named).cloned().collect(),
+            materials: self.materials.clone(),
+            colours: self.colours.clone(),
+            notes: Vec::new(),
+        }
+    }
+
     /// `None` when its names cannot be written.
     pub fn to_bytes(&self) -> Option<Vec<u8>> {
         let row = |s: &Source| Row {
@@ -305,5 +317,9 @@ mod tests {
         assert_eq!(all.sources[1].mass.skins[0].material, 1);
         assert_eq!((all.materials.len(), all.colours.len()), (2, 2));
         assert_eq!(all.notes.len(), 2);
+
+        let comb = all.pick(&["comb".into(), "hall-9".into()]);
+        assert_eq!(comb.sources, all.sources[1..]);
+        assert_eq!(comb.materials, all.materials);
     }
 }

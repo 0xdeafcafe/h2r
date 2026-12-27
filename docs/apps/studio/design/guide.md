@@ -1,56 +1,98 @@
 # The guide
 
-Status: Planned. Getting started, a page for each editor, and the keys, read
-inside ick beside the thing they are about.
-Code: none.
+Status: Built. The guide has no pictures with numbers on them yet: its pages say in words what is where.
+Code: `crates/apps/studio/src/app/guide.rs` (the pages, the ten things to make and what a try opens), `crates/apps/studio/assets/guide/` (the pages' words), `crates/apps/studio/src/app/practice.rs` (Practice), `crates/apps/studio/src/ui/screens/guide/` (`begin.rs` Getting started, `opens.rs` its right pane, `page.rs` a page, `tree.rs` the list, `first.rs` the first steps), `crates/apps/studio/src/ui/kit/prose.rs` (its parts), `crates/apps/studio/src/ui/guide.rs` (icons, the steps' words, what is new). Tests: beside each, `ui/screens/guide/tests.rs`, `app/practice_tests.rs`, `api/guide.rs`.
 Switch: none.
 
-```text
-+-- Guide -------+-----------------------------------------+-- 304 ---------+
-| search   Cmd ; |  Guide / The editors / Sound            | What it opens  |
-| Getting started|  Title                          [Try it]| or             |
-| Make        10 |  what it is for, in two sentences       | On this page   |
-| The editors 15 |  a picture with numbered parts          |                |
-| Keeping      4 |  Five things first   |   Every key      |                |
-| Every key      |  What the game can't |   Read next      |                |
-+----------------+-----------------------------------------+----------------+
-```
+A page of the strip (`LinkPage::Guide`, key `guide`), opened by **Help > The
+guide** (F1), **Read** on [Home](start.md) and `shell.open {page: "guide"}`.
+Its address names the page, `guide:sound`, so Back and Forward go between
+pages. Its tab has the name of the page.
 
-The guide is a document in a tab. F1 opens the page of whatever has the focus.
+```text
++-- Guide -------+--------------------------------------------+ What it opens +
+| [ search     ] | First steps                    3 of 4 done |  picture      |
+| Getting started|  [disc] [level] [change] [play]            |  what you make|
+| > Make      10 +--------------------------------------------+ What you will |
+| > The editors  | What do you want to make?                  |  do    1 2 3 4|
+| > Keeping ...  |  [card] [card] [card] [card] [card]        | It opens      |
+| Every key      |   Read  Try it                             | Needs         |
+| When something |  [card] [card] [card] [card] [card]        |  Read  Try it |
+|   is wrong     |                                            | Practice      |
++----------------+--------------------------------------------+---------------+
+```
 
 ## Getting started
 
-| Step | Ticks when |
-|---|---|
-| Add your disc | A Halo 2 disc has been read |
-| Open a level | A level has opened |
-| Change something | A change was saved to a package |
-| Play it | The game ran with that package |
+| Part | Press | Notes |
+|---|---|---|
+| A first step | Its button goes there: Games or Home for the disc, the level picker, the level, Play | The first that is not done stands out. Each ticks itself (`App::first_steps`) |
+| A card | Picks it. The right pane says what is done, what opens and what is needed | Its picture is the level of the disc it is tried in, or its icon |
+| **Read** | Its page | Space |
+| **Try it** | The real editor, on something of the disc | Return. Off with the reason: no disc, a level opening, or changes that are not saved |
 
-Under the steps are ten cards, one for each thing people want to make. **Read**
-opens its page. **Try it** opens the real editor on a copy in a package called
-Practice, so nothing of the reader's is touched. The right pane says what they
-will do, what opens and what it needs.
+Arrows go between the cards, Escape goes to Home, Cmd+F to the search
+(`app::shortcuts`, "Guide"). Five cards stand side by side, or three, or two:
+no word is cut.
 
 ## A page
 
-| Part | Rule |
-|---|---|
-| What it is for | Two sentences at most |
-| Opens from | Every way in |
-| The picture | A real one of the editor, with up to nine numbers on it and a line for each under it |
-| Five things people do first | Each with **Show me**, which does it on an example |
-| Every key | The whole list, from the same place the Option hints read |
-| What the game can't do | Apart from **What ick can't do yet** |
-| Read next | Three links at most |
+The words of an editor's page are a text file. The first line is its title and
+the next what is done there. Then come its head and its sections:
 
-| Size | Points |
+| In the file | On the page |
 |---|---|
-| Text column | 688, centred |
-| A number on the picture | 20, white ring 2 |
-| Title, heading, text | 24, 16, 12 on 18 |
+| `opens: a; b` | The ways to open the editor |
+| `keys: sound` | The keys of that place, read from the shortcut table |
+| `next: voice = why` | **Read next** |
+| `- *Name*: about` | A name and what it is, side by side |
+| `1. *Name*: about` | A numbered step |
+| `- words` | A note in a box |
+| `*Save*`, `` `Cmd+S` `` | A name in bold, a key in a cap as this keyboard writes it |
 
-## Outline
+A test reads every file and refuses a page that leads to one that is not there.
+A page of something to make has its words in `TOPICS`, and **Every key** comes
+from the shortcut table. The page of an editor that something is made in has
+**Try it** too.
+
+## Practice
+
+**Try it** (`Action::TryIt`) makes the package **Practice** (`ick-practice`)
+if there is none, has saves go to it, opens the level the topic is tried in
+and then its editor. The disc is never written to, and no other package gets a
+save while Practice does.
+
+| Button | Does |
+|---|---|
+| **Save to ... again** | Saves go to the package they went to before the first try |
+| **Start it again** | An empty Practice in its place |
+| **Throw it away** | No Practice. Saves go where they went before |
+| **Put Practice back**, in the status bar | The one last taken away, in the place of the one there is |
+
+What is taken away is kept in `<data>/studio/practice-before` until the next is.
+Each is refused while something is not saved, since an unsaved change belongs to
+the package it was made for. A level that is open keeps what it shows until it
+is opened again, and the status bar says so.
+
+## In the browser
+
+The same pages. A try is on the level that is open, so what needs another
+editor says **Not in the browser**. There are no packages, so there is no
+Practice: the pane says how to keep a copy.
+
+## Agent API
+
+| Does | Call |
+|---|---|
+| The pages, or the words of one | `guide.read` |
+| Try it | `guide.try` |
+| Practice, and its buttons | `guide.practice` |
+| Show a page | `shell.open {page: "guide:sound"}` |
+
+## What each page is to hold
+
+A page is written when its editor is finished and has been looked at in the real
+window. Until then its place in the list is grey and says so.
 
 | Page | For | Its own sections | From |
 |---|---|---|---|
@@ -90,15 +132,3 @@ will do, what opens and what it needs.
 | **At the end** | | | |
 | Every key | One list to print | By editor, with a search | The key table ick reads |
 | When something is wrong | From what you see to what to do | By symptom: won't open, looks wrong, no sound, won't play, looks different in the game | [troubleshooting](../guide/editor-guide-troubleshooting.md) |
-
-A page is written when its editor is finished and has been looked at in the real
-window. Until then its place in the list is grey and says so.
-
-## States
-
-| State | Shows |
-|---|---|
-| No disc | Every page can be read. **Try it** and **Show me** say what they wait for |
-| Nothing found | The words searched for, and **Search every command** |
-| Browser | The same pages. What the browser can't do is marked where it comes up |
-| Narrow, under 900 | The list folds to a button; the right pane goes under the page |

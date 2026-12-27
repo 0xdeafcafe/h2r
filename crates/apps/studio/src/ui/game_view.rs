@@ -26,6 +26,7 @@ use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Frame as PictureFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
 use crate::theme;
+use crate::ui::kit::tips;
 use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView, World};
 
 struct Texture {
@@ -533,7 +534,7 @@ fn seen_from_now(app: &App, drawn: Option<agent_proto::picture::PictureCamera>, 
 /// cannot show is left dark.
 fn draw_picture(ui: &Ui, texture: TextureId, origin: [f32; 2], size: [f32; 2], uv: [f32; 4], warp: Option<&[Option<[f32; 2]>]>) {
     use crate::play::predict::GRID;
-    ui.invisible_button("##game-view-picture", size);
+    tips::told(ui, ui.invisible_button("##game-view-picture", size), "Game: click to play it from here. Escape gives the mouse and keys back");
     let end = [origin[0] + size[0], origin[1] + size[1]];
     let list = ui.get_window_draw_list();
     let Some(grid) = warp.filter(|g| g.len() == (GRID + 1) * (GRID + 1)) else {
@@ -695,7 +696,7 @@ fn edit(
             return false;
         }
         if hovered {
-            ui.set_item_tooltip("Choose Free cam in the View list over the picture to edit in it");
+            tips::says(ui, "Choose Free cam in the View list over the picture to edit in it");
         }
         return false;
     };

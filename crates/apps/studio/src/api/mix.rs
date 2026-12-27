@@ -41,7 +41,7 @@ const READ: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::MIX_SAVE,
-    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. One that goes into a looping sound is cut at its loop, and the start, the loop and the end are each saved over the sound that has it, or as a new sound of the package that the looping sound is then told of (<path>_start, <path>_loop and <path>_end). A looping sound that no level has is made new. Any is given more by a save into what it does not have: the next track up to three, a track's alternate, the way out of that, the next detail, or a take. clipped counts the samples that were too loud for the file. The game has it once package.play has built the package on the level and started it: game.start and game.play start the level without it",
+    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. One that goes into a looping sound is cut at its loop, and the start, the loop and the end are each saved over the sound that has it, or as a new sound of the package that the looping sound is then told of (<path>_start, <path>_loop and <path>_end). A looping sound that no level has is made new. Any is given more by a save into what it does not have: the next track up to three, a track's alternate, the way out of that, the next detail, or a take. clipped counts the samples that were too loud for the file. The package is in front from then on: the next game.play or game.start builds it into the open level, so the game has the sound",
     r#"{"mix?":"integer","package?":"string"}"#,
     r#"{"package":"string","tag":"string","file":"string (the document)","duration_ms":"integer","clipped":"integer"}"#,
     r#"{"package":"mine"}"#,
@@ -65,7 +65,7 @@ const UNDO: MethodDef = def(
 
 const PLAY: MethodDef = def(
     m::MIX_PLAY,
-    "Play a sound in Studio, at once: what is behind is heard as it was. from and to are the part, else it is the picked stretch or from the playhead. repeat plays the part of mix.mark over and over, else the stretch, else all of it; with to it plays once. join plays the end of the loop into its start over and over, as it is saved. away turns it down as the game does at that many world units (null is close up); heard_db is by how much, null close up, where it is silent and with no open level to say how far the sound goes. To hear it in the game, save it, start the level with package.play, and game.preview takes doc mix:<id>",
+    "Play a sound in Studio, at once: what is behind is heard as it was. from and to are the part, else it is the picked stretch or from the playhead. repeat plays the part of mix.mark over and over, else the stretch, else all of it; with to it plays once. join plays the end of the loop into its start over and over, as it is saved. away turns it down as the game does at that many world units (null is close up); heard_db is by how much, null close up, where it is silent and with no open level to say how far the sound goes. To hear it in the game, save it, start the level with game.play, and game.preview takes doc mix:<id>",
     r#"{"mix?":"integer","from?":"integer","to?":"integer","repeat?":"boolean","join?":"boolean","away?":"number|null"}"#,
     r#"{"mix":"integer","playing":"boolean","behind":"integer","heard_db":"number|null"}"#,
     r#"{"from":0,"to":320}"#,
@@ -153,9 +153,9 @@ const MARK: MethodDef = def(
 
 const TARGET: MethodDef = def(
     m::MIX_TARGET,
-    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes, or the number after its last for one more), range (which pitch range, of a sound of the level that has several), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping says tag is a looping sound, an lsnd: path, and what of it: {track, alternate}, {track, alternate: true, way_out: true} for the one sound played as the alternate goes back to what the track usually plays, or {detail} for a sound heard now and then; one the level does not have is a new one of the package. places lists what it has and has room for. every ([shortest, longest] in seconds) and when (always, usual or alternate) are how often a detail is heard and while which. remove takes the detail or the way out of its looping sound, in the package, and the target away. clear takes the target away. reach is the distances in effect, null with no level open to say, and takes how many the sound has in that pitch range with those the package adds, 0 for one that is not saved yet. One undo step",
-    r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","range?":"integer","looping?":"{track,alternate?,way_out?}|{detail}|null","every?":"[number,number]|null","when?":"always|usual|alternate|null","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean","remove?":"boolean"}"#,
-    r#"{"mix":"integer","revision":"integer","changed":"boolean","target":"object|null","in_level":"boolean","takes":"integer","places":"[{looping,name}]","every":"[number,number]|null","when":"string|null","reach":"[number,number]|null"}"#,
+    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes, or the number after its last for one more), range (which pitch range, of a sound of the level that has several), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping says tag is a looping sound, an lsnd: path, and what of it: {track, alternate}, {track, alternate: true, way_out: true} for the one sound played as the alternate goes back to what the track usually plays, or {detail} for a sound heard now and then; one the level does not have is a new one of the package. places lists what it has and has room for. every ([shortest, longest] in seconds) and when (always, usual or alternate) are how often a detail is heard and while which. remove takes the part of a looping sound it goes into out of it, in the package, and the target away: a detail, the way out of an alternate, an alternate with its way out, or a track that was added, after which the tracks behind it are one less. remove_take does so with the take, one that was added to the sound: the takes behind it are one less, in their files and in every document that goes into them. own is how many takes the sound had before any was added, and removable whether remove has something to take out. clear takes the target away. reach is the distances in effect, null with no level open to say, and takes how many the sound has in that pitch range with those the package adds, 0 for one that is not saved yet. One undo step, but for what is taken out, which undo does not bring back",
+    r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","range?":"integer","looping?":"{track,alternate?,way_out?}|{detail}|null","every?":"[number,number]|null","when?":"always|usual|alternate|null","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean","remove?":"boolean","remove_take?":"boolean"}"#,
+    r#"{"mix":"integer","revision":"integer","changed":"boolean","target":"object|null","in_level":"boolean","takes":"integer","own":"integer","removable":"boolean","places":"[{looping,name}]","every":"[number,number]|null","when":"string|null","reach":"[number,number]|null"}"#,
     r#"{"tag":"sounds\\clip","class":"ui","distance":[2,30]}"#,
 );
 
@@ -712,8 +712,13 @@ fn mark(app: &mut App, p: &P) -> Reply {
 fn target(app: &mut App, p: &P) -> Reply {
     const KEYS: [&str; 9] = ["tag", "permutation", "range", "looping", "class", "distance", "pitch_cents", "every", "when"];
     let id = mine(app, p)?;
-    if p.bool("remove")? {
-        app.mix_loop_out(id).map_err(refused)?;
+    let (part, take) = (p.bool("remove")?, p.bool("remove_take")?);
+    if part && take {
+        return Err(invalid("remove or remove_take, not both"));
+    }
+    if part || take {
+        let done = if part { app.mix_loop_out(id) } else { app.mix_take_out(id) };
+        done.map_err(refused)?;
         let mut out = goes(app, id);
         out["mix"] = json!(id);
         out["revision"] = json!(revision(app, id));
@@ -755,7 +760,7 @@ fn goes(app: &mut App, id: u64) -> Value {
     let every = detail.map(|t| t.every.unwrap_or(takes.every));
     let when = detail.map(|t| t.when.unwrap_or(takes.when));
     json!({
-        "target": target, "in_level": app.mix_own(id).is_some(), "takes": takes.count, "places": places, "every": every, "when": when,
+        "target": target, "in_level": app.mix_own(id).is_some(), "takes": takes.count, "own": takes.own, "removable": takes.part, "places": places, "every": every, "when": when,
         "reach": app.mix_reach(id),
     })
 }

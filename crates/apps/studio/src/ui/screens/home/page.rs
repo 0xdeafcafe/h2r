@@ -7,6 +7,7 @@ use super::levels::Levels;
 use super::parts::{LEFT, Pen, Pressed, RIGHT, WIDE};
 use super::{disc, left, parts, waits, was};
 use crate::app::App;
+use crate::app::guide::START;
 use crate::app::level_catalog::ContentSummary;
 use crate::app::shell::{LinkPage, Page};
 use crate::theme;
@@ -182,11 +183,11 @@ impl Home {
         if !self.asks || self.disc.first(found) {
             let topic = parts::topics(ui, pen, |level| read.named(level)?.shown(cx));
             if let Some(topic) = topic {
-                guide::read(ui, topic.page);
+                guide::show_topic(cx.app, topic);
             }
         }
         match pressed {
-            Some(Pressed::All) => guide::read(ui, guide::GUIDE),
+            Some(Pressed::All) => guide::show(cx.app, START),
             Some(Pressed::Step(0)) => self.disc.ask(),
             // Something is changed, and played, in a level.
             Some(Pressed::Step(n)) if n > 1 && cx.app.session.is_open() => {
@@ -207,7 +208,7 @@ impl Home {
 }
 
 /// Every level, in the dialog the toolbar's Open has.
-pub(super) fn every_level(app: &mut App) {
+pub(in crate::ui::screens) fn every_level(app: &mut App) {
     // The window has it, so it is never refused here.
     let _ = app.dialog_set("scenarios", true, &serde_json::Value::Null, true);
 }

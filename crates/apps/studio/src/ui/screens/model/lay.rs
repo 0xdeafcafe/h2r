@@ -14,20 +14,25 @@ use std::cell::OnceCell;
 use std::sync::Arc;
 
 use bitmap_edit::unwrap::{Line, Look};
-use dear_imgui_rs::{MouseButton, TextureId, Ui};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
+use geometry_edit::mesh_edit::ModalKind;
 use map::TagId;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::Piece;
 
-use self::hand::{Drag, Grip, Moved};
+use self::hand::{Drag, Grab, Grip, Moved};
 use super::parts::{Draft, short, thousands};
+use super::shape::typed;
 use super::{Desk, Facts};
 use crate::app::map_pack::Picture;
 use crate::app::model_view::bright;
 use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::{Laid, Made, Sheet, Shown, Skinned, Survey, Tile};
+use crate::app::model_view::wearers::Wearers;
 use crate::app::model_view::wrap_edit::{Done, Named, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
+use crate::app::art_reads::{Got, MapKey};
+use crate::app::shader_users::Graph;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::kit::bar;
@@ -43,7 +48,8 @@ use crate::ui::kit::touch::{end_at, mid, still, text};
 use crate::ui::kit::unwrap::{Unwrapped, Ways};
 use crate::ui::shell::Cx;
 
-const HINT: &str = "Drag a piece on the picture to move it on every picture of the material. Tab goes to the next piece, N to the next thing wrong.";
+const HINT: &str = "Drag a piece on the picture to move it on every picture of the material, or press G, R or S to move, turn or size it. Tab goes to the next piece, N to the next thing wrong.";
+const GRABS: &str = "X or Y keeps it to a line. Type a number, then click or Return. Escape takes it back.";
 const MATERIAL_W: f32 = 150.0;
 const PICTURE_W: f32 = 120.0;
 /// More pictures than this are a list, not a switch.
@@ -70,6 +76,8 @@ enum Wrong {
     Shared,
     Outside,
 }
+
+const GRAB_KEYS: [(Key, ModalKind); 3] = [(Key::G, ModalKind::Move), (Key::R, ModalKind::Rotate), (Key::S, ModalKind::Scale)];
 
 /// What of the wrap is picked, or under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,12 +256,19 @@ pub(super) struct Lay {
     why: Option<String>,
     /// What becomes of the paint of what is moved.
     paint: Paint,
+    /// Which material names which picture, of the map that is shown.
+    graph: Option<(MapKey, Got<Graph>)>,
+    /// Who else wears the pictures of a material, with the tags as they
+    /// were.
+    also: Option<((TagId, u16, u64), Wearers)>,
     /// The piece that is picked, or all that is, to take hold of, and
     /// whether there is room for it somewhere else.
     held: Option<Held>,
     own: OnceCell<bool>,
     press: Option<Press>,
     drag: Option<Drag>,
+    /// What a key began.
+    grab: Option<Grab>,
     /// The number that is typed or dragged.
     draft: Draft,
     /// What was changed last, by its names in the meshes, and what was
@@ -292,10 +307,13 @@ impl Default for Lay {
             off: None,
             why: None,
             paint: Paint::default(),
+            graph: None,
+            also: None,
             held: None,
             own: OnceCell::new(),
             press: None,
             drag: None,
+            grab: None,
             draft: Draft::default(),
             kept: None,
             again: false,
@@ -413,6 +431,10 @@ impl Lay {
     /// `face` of the model was pressed, whose material comes with it. A
     /// press on nothing lets go.
     pub(super) fn press(&mut self, face: Option<(u32, u16)>, part: Option<&str>) {
+        // The click that ends a move picks nothing.
+        if self.grabs() {
+            return;
+        }
         let there: Vec<u32> = face.iter().map(|(face, _)| *face).collect();
         let laid = self.shows.as_ref().map(|s| s.laid.clone());
         self.picked = pressed(self.picked, &there, |n| laid.as_ref()?.piece_of(n));
@@ -435,7 +457,7 @@ impl Lay {
                 // A face is taken hold of with all that hangs together with it.
                 let whole = what.map(|w| if let What::Face(_) = w { shows.piece(w).map_or(w, What::Piece) } else { w });
                 self.held = whole.and_then(|w| shows.laid.hold(&shows.faces(w)));
-                (self.own, self.why) = (OnceCell::new(), None);
+                (self.own, self.why, self.grab) = (OnceCell::new(), None, None);
             }
             self.marks[n] = what.map(|w| shows.faces(w)).and_then(|faces| {
                 let faces = if n == SHARED { shows.laid.sharing(&faces) } else { faces };
@@ -447,11 +469,78 @@ impl Lay {
     /// Nothing is lit or held until it is found anew.
     fn let_go(&mut self) {
         (self.of, self.marks) = ([None; 3], [None, None, None]);
-        (self.held, self.press, self.drag) = (None, None, None);
+        (self.held, self.press, self.drag, self.grab) = (None, None, None, None);
+    }
+
+    /// A key began something that is still under way.
+    pub(super) fn grabs(&self) -> bool {
+        self.grab.is_some()
+    }
+
+    /// Begins to move, turn or size what is held.
+    fn begin_grab(&mut self, cx: &mut Cx<'_, '_>, kind: ModalKind) {
+        self.refresh();
+        let why = match &self.held {
+            _ if self.off.is_some() => self.off.clone(),
+            None => Some("Pick a piece first".to_owned()),
+            Some(held) if !held.has_room() => Some("It has no place on the picture yet. Lay it flat first".to_owned()),
+            Some(held) => {
+                (self.press, self.drag, self.grab) = (None, None, Some(Grab::new(kind, held.ends)));
+                None
+            }
+        };
+        if let Some(why) = &why {
+            cx.app.info(why.clone());
+        }
+        self.why = why;
+    }
+
+    /// The keys of what a key began: whether it is done, and whether it is
+    /// taken back.
+    fn grab_keys(ui: &Ui, grab: &mut Grab) -> (bool, bool) {
+        for (axis, key) in [Key::X, Key::Y].into_iter().enumerate() {
+            if ui.is_key_pressed_with_repeat(key, false) {
+                grab.keep(axis);
+            }
+        }
+        typed(ui, &mut grab.modal);
+        // Another key of the three goes over to that.
+        for (key, kind) in GRAB_KEYS {
+            if ui.is_key_pressed_with_repeat(key, false) && grab.modal.kind != kind {
+                grab.modal.kind = kind;
+            }
+        }
+        let done = [Key::Enter, Key::KeypadEnter].iter().any(|k| ui.is_key_pressed_with_repeat(*k, false));
+        let back = ui.is_key_pressed_with_repeat(Key::Escape, false) || ui.is_mouse_clicked(MouseButton::Right);
+        (done || ui.is_mouse_released(MouseButton::Left), back)
+    }
+
+    /// Who else wears the pictures of the material that shows, once that is
+    /// read.
+    fn others(&mut self, app: &mut App) -> Option<Result<&Wearers, &str>> {
+        let map = app.art_map();
+        if self.graph.as_ref().is_none_or(|(of, _)| *of != map) {
+            self.also = None;
+            self.graph = app.art_users().map(|got| (map, got));
+        }
+        let graph = match &self.graph.as_ref()?.1 {
+            Ok(graph) => graph,
+            Err(why) => return Some(Err(why.as_str())),
+        };
+        let read = self.read.as_ref()?;
+        let made = read.made.iter().find(|m| Some(m.material) == self.material)?;
+        let key = (read.piece.mode, made.material, read.tags);
+        if self.also.as_ref().is_none_or(|(of, _)| *of != key) {
+            self.also = Some((key, app.also_worn(graph, key.0, made)));
+        }
+        self.also.as_ref().map(|(_, also)| Ok(also))
     }
 
     /// What the line at the foot of the window says.
     pub(super) fn hint(&self) -> String {
+        if self.grabs() {
+            return GRABS.to_owned();
+        }
         self.why.as_ref().or(self.off.as_ref()).map_or_else(|| HINT.to_owned(), |why| format!("{why}."))
     }
 
@@ -789,15 +878,21 @@ impl Lay {
         let held = self.held.as_ref().filter(|h| self.off.is_none() && h.has_room());
         let keys = hand::Held { shift: ui.io().key_shift(), alt: ui.io().key_alt() };
         let (ways, drag) = (self.ways, self.drag);
+        let mut grab = self.grab.take().filter(|_| held.is_some());
+        let (done, back) = grab.as_mut().map_or((false, false), |g| Self::grab_keys(ui, g));
+        let grabbed = grab.is_some();
         let moved = OnceCell::new();
         let hit = easel.show(ui, room, &mut self.view, |hit| {
             let Some(held) = held else { return below.into_iter().chain(lies.marks(&ways)).collect() };
-            let map = drag.map_or(Map::NONE, |d| d.map(held.ends, hit.at, keys));
-            let moved: &Moved = moved.get_or_init(|| Moved::new(&held.corners, picked, held.ends, &map));
-            let lies = match drag {
-                Some(_) => Unwrapped { picked: &moved.round, picked_faces: &moved.faces, shares: &[], shares_round: &[], ..lies },
-                None => lies,
+            let map = match &mut grab {
+                Some(g) => {
+                    g.follow(hit.at, keys.shift);
+                    g.map(held.ends)
+                }
+                None => drag.map_or(Map::NONE, |d| d.map(held.ends, hit.at, keys)),
             };
+            let moved: &Moved = moved.get_or_init(|| Moved::new(&held.corners, picked, held.ends, &map));
+            let lies = if grabbed || drag.is_some() { Unwrapped { picked: &moved.round, picked_faces: &moved.faces, shares: &[], shares_round: &[], ..lies } } else { lies };
             let mut marks: Vec<Mark<'_>> = below.into_iter().chain(lies.marks(&ways)).collect();
             marks.push(Mark::Wires { lines: &moved.sides, ink: t::MARK });
             marks.extend(moved.handles.iter().map(|at| Mark::Corner { at: *at, held: false }));
@@ -814,7 +909,7 @@ impl Lay {
         let there = if hit.touch.hovered { laid.all_at([0, 1].map(|i| hit.at[i] / laid.size[i].max(1) as f32), DEEP) } else { Vec::new() };
         let on = held.is_some_and(|h| there.iter().any(|n| h.parts.iter().any(|p| p.faces.contains(n))));
         let grip = held.and_then(|h| hand::grip(h.ends, &hit.lies, hit.at, on));
-        let free = !hit.moving && !on_line && !self.line_held && !was_held;
+        let free = !hit.moving && !on_line && !self.line_held && !was_held && !grabbed;
         if hit.touch.pressed && free && self.off.is_none() {
             let lifts = there.first().filter(|_| grip.is_none()).and_then(|n| laid.piece_of(*n));
             let takes = grip.or(lifts.map(|_| Grip::Move));
@@ -827,12 +922,21 @@ impl Lay {
             self.drag = Some(press.drag);
         }
         let mut asked = None;
+        let said = grab.as_ref().zip(held).map(|(g, h)| g.words(h.ends));
+        if let (Some(g), Some(held)) = (grab, held) {
+            let map = g.map(held.ends);
+            if done && !back {
+                asked = (map != Map::NONE).then_some(WrapOp::By(map));
+            } else if !back {
+                self.grab = Some(g);
+            }
+        }
         let dragged = self.drag.is_some();
         if !hit.touch.held {
             self.press = None;
             if let (Some(drag), Some(held)) = (self.drag.take(), held) {
                 let map = drag.map(held.ends, hit.at, keys);
-                asked = (map != Map::NONE).then_some(WrapOp::By(map));
+                asked = (map != Map::NONE).then_some(WrapOp::By(map)).or(asked);
             }
         }
         if hit.touch.hovered && free && !dragged && !matches!(grip, Some(Grip::Size(_) | Grip::Turn)) {
@@ -849,15 +953,16 @@ impl Lay {
         if let Some((name, _)) = shows.under.as_ref().filter(|_| below.is_some()) {
             over.level(ui, self.line, sheet_word(name), on_line || self.line_held);
         }
-        self.chips(cx, corner, room);
+        self.chips(cx, corner, room, said);
         if let Some(op) = asked {
             self.change(cx, op);
         }
         end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
-    /// What the picture is, and how bright it is shown.
-    fn chips(&self, cx: &mut Cx<'_, '_>, corner: [f32; 2], room: [f32; 2]) {
+    /// What the picture is, or what is `said` of a move under way, and how
+    /// bright it is shown.
+    fn chips(&self, cx: &mut Cx<'_, '_>, corner: [f32; 2], room: [f32; 2], said: Option<(String, String)>) {
         let ui = cx.ui;
         let Some(shows) = &self.shows else { return };
         let over = Over::new(corner, room);
@@ -865,6 +970,10 @@ impl Lay {
         let name = shows.flat.bitmap.and_then(|(id, _)| Some(short(&cx.app.shown_tags().tag(id)?.name).to_owned())).unwrap_or_else(|| "No picture".to_owned());
         let times = if shows.tile == Tile::default() { String::new() } else { format!(". {}", repeats(Some(shows.tile))) };
         match &shows.flat.picture {
+            _ if said.is_some() => {
+                let (what, by) = said.unwrap_or_default();
+                over.title(ui, &what, &by);
+            }
             Ok(_) => over.title(ui, &name, &format!("{w} by {h}{times}")),
             Err(why) => over.title(ui, &name, why),
         }
@@ -900,7 +1009,6 @@ impl Lay {
 
     /// The bench's own keys: the next look, piece and thing that is wrong.
     pub(super) fn keys(&mut self, cx: &mut Cx<'_, '_>, command: bool) {
-        use dear_imgui_rs::Key;
         let ui = cx.ui;
         let back = ui.io().key_shift();
         if command {
@@ -927,6 +1035,11 @@ impl Lay {
                 self.change(cx, op);
             }
         }
+        for (key, kind) in GRAB_KEYS {
+            if ui.is_key_pressed_with_repeat(key, false) && !back {
+                self.begin_grab(cx, kind);
+            }
+        }
         if ui.is_key_pressed(Key::N) {
             self.step(back, true);
         }
@@ -937,7 +1050,7 @@ impl Lay {
     pub(super) fn tab(&mut self, ui: &Ui) {
         if self.shows.is_some() {
             keys::hold_tab();
-            if ui.is_key_pressed(dear_imgui_rs::Key::Tab) {
+            if ui.is_key_pressed(Key::Tab) {
                 self.step(ui.io().key_shift(), false);
             }
         }

@@ -2,7 +2,8 @@
 //! with what puts it right, and how the last share went.
 
 use crate::app::live_account::LiveAction;
-use crate::app::package_share::{Check, Fix, Form};
+pub(super) use crate::app::package_share::Check;
+use crate::app::package_share::{Fix, Form};
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
@@ -11,6 +12,11 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::words_in;
 use crate::ui::shell::Cx;
+
+/// What there is to say of sharing package `id`, which the app keeps.
+pub(super) fn shown(app: &mut App, id: &str, _last: Option<Check>) -> Check {
+    app.share_shown(id)
+}
 
 /// What a reason's button says and does.
 fn mends(fix: Fix) -> (&'static str, &'static str) {

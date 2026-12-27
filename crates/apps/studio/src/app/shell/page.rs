@@ -140,6 +140,9 @@ pub enum LinkPage {
     Profiler,
     /// Device builds (`devices:builds`).
     Devices,
+    /// The guide, on one of its pages (`guide:sound`): Getting started
+    /// first (docs/apps/studio/design/guide.md).
+    Guide,
     /// The Halo 1, Halo 3 and Campaign Evolved conversions
     /// (`imports:Imports`; docs/apps/studio/imports.md).
     Imports,
@@ -188,6 +191,7 @@ impl LinkPage {
         };
         Some(match (kind.as_str(), rest.as_str()) {
             ("home", _) => LinkPage::Home,
+            (crate::app::guide::KIND, _) => LinkPage::Guide,
             ("game", "vr") => LinkPage::Vr,
             ("game", "session") => LinkPage::Session,
             ("game", "rendering") => LinkPage::Rendering,
@@ -220,6 +224,7 @@ impl LinkPage {
         let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
         match self {
             LinkPage::Home => other("home", "Home"),
+            LinkPage::Guide => other(crate::app::guide::KIND, crate::app::guide::START),
             LinkPage::Vr => other("game", "vr"),
             LinkPage::Session => other("game", "session"),
             LinkPage::Rendering => other("game", "rendering"),
@@ -245,8 +250,9 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 23] = [
+    pub const ALL: [LinkPage; 24] = [
         LinkPage::Home,
+        LinkPage::Guide,
         LinkPage::Vr,
         LinkPage::Session,
         LinkPage::Rendering,
@@ -282,6 +288,7 @@ impl LinkPage {
     pub fn key(self) -> &'static str {
         match self {
             LinkPage::Home => "home",
+            LinkPage::Guide => "guide",
             LinkPage::Vr => "vr",
             LinkPage::Session => "session",
             LinkPage::Rendering => "rendering",
@@ -320,6 +327,7 @@ impl LinkPage {
     pub fn title(self) -> &'static str {
         match self {
             LinkPage::Home => "Home",
+            LinkPage::Guide => "Guide",
             LinkPage::Vr => "VR",
             LinkPage::Session => "Session",
             LinkPage::Rendering => "Rendering",

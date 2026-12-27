@@ -172,6 +172,12 @@ picked or under the pointer in one of the three views is lit in all of them.
 | **Pack**, `P` | Every piece beside the others with 4 pixels between, smaller only when they must be. Those that share a place still do |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
+- `G`, `R` and `S` move, turn and size what is picked with the pointer and no
+  button held (`ui/screens/model/lay/hand.rs`, `Grab`). `X` or `Y` keeps it to
+  a line and the same key frees it, a number is in dots, degrees clockwise or
+  times, and Shift turns by 15 degrees and sizes by a tenth. A click or Return
+  keeps it, Escape or the right button takes it back. The title over the
+  picture says how far it went.
 - A change is one step of Undo, over every part of the model its faces are in.
   A drag shows on the flat picture and is made when it is let go.
 - **After a move**: **Your paint** moves with it. What the faces showed is
@@ -180,19 +186,27 @@ picked or under the pointer in one of the three views is lit in all of them.
   [picture-document.md](../../../tools/bitmap-edit/picture-document.md#taking-pixels-along)).
   **Room round it** is how many rings of its colours go round it, 2 to begin
   with. **Stays** leaves the pictures as they are.
+- **Also worn by** says first, before anything is moved, how many other models
+  wear the pictures that would be painted, and whether the level itself does;
+  their names are in its tip (`app/model_view/wearers.rs`). **Pack**'s tip says
+  it too. They show what is painted for this one. It is not said with
+  **Stays**, which paints nothing.
 - What other faces show is never painted over, those of versions that are not
   shown among them, and what was painted at the old place is left there. The
   status bar says how much was in the way. A picture that repeats over the
   model is no piece's own and is not painted.
 - A picture that can't be painted refuses the move before anything is
-  changed, and says to have the paint stay. A bitmap other models wear is
-  repainted for them too.
+  changed, and says to have the paint stay.
 - What is painted on a picture since goes back before the move does.
 - The model and the flat picture show what is painted on the level's
   pictures, saved or not (`app/model_view/worn.rs`). Bumps kept as numbers
   are shown as the directions they stand for.
-- The nearest copy of each part is changed. Those that are drawn from further
-  away keep theirs.
+- The copies of a part that are drawn from further away go along, in the same
+  step (`app/model_view/wrap_far.rs`). A face of one goes with the piece its
+  middle lies on, and where several lie there with the nearest on the model.
+  A copy another version of the part shows too, and one in a file every level
+  shares, stay as they are, and the pane says so. So it does of faces that lie
+  where the near copy has none, when other paint has come there.
 - A shape in a file every level shares can be looked at. The pane says why
   before anything is dragged, and the same with no level open to edit.
 

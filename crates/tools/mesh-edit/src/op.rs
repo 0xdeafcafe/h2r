@@ -239,6 +239,9 @@ pub enum MeshOp {
     UvPin { pinned: bool },
     UvTransform { matrix: [[f32; 3]; 2] },
     UvProject { projection: crate::Projection },
+    /// Each corner, by its face and its number round that, laid where it
+    /// says. It ignores the selection and keeps it; pinned corners stay.
+    UvPlace { corners: Vec<(u32, u32, [f32; 2])> },
     SetMaterial { material: u16 },
     /// Retopology (`ops/remesh.rs`, the agent API's `mesh.retopo`): the
     /// selected faces remeshed into near-equilateral triangles of
@@ -362,7 +365,9 @@ impl MeshOp {
             MeshOp::TrisToQuads { .. } => "make quads",
             MeshOp::Inset { .. } => "inset",
             MeshOp::Bevel { .. } => "bevel",
-            MeshOp::UvTransform { .. } | MeshOp::UvProject { .. } | MeshOp::UvUnwrap { .. } => "change how a texture lies",
+            MeshOp::UvTransform { .. } | MeshOp::UvProject { .. } | MeshOp::UvPlace { .. } | MeshOp::UvUnwrap { .. } => {
+                "change how a texture lies"
+            }
             MeshOp::SetMaterial { .. } => "set the material",
             MeshOp::Remesh { .. } => "remesh",
             MeshOp::Simplify { .. } => "simplify",
@@ -376,8 +381,7 @@ impl MeshOp {
     }
 }
 
-fn identity()
- -> [[f32; 4]; 3] {
+fn identity() -> [[f32; 4]; 3] {
     Affine::IDENTITY.rows
 }
 
@@ -520,6 +524,7 @@ impl Mesh {
             MeshOp::UvPin { pinned } => self.pin_uv(*pinned)?,
             MeshOp::UvTransform { matrix } => self.transform_uv(*matrix)?,
             MeshOp::UvProject { projection } => self.project_uv(*projection)?,
+            MeshOp::UvPlace { corners } => self.place_uv(corners)?,
             MeshOp::UvUnwrap { angle, margin } => self.uv_unwrap(*angle, *margin)?,
             MeshOp::Remesh { edge_length, faces, sharp, iterations } => {
                 self.remesh(*edge_length, *faces, *sharp, *iterations)?

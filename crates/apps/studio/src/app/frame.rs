@@ -318,6 +318,7 @@ pub fn short_name(a: &Address) -> String {
             // A film or a screenshot by its file's name; the browser by its title.
             "film" | "shot" => rest.rsplit(['/', '\\']).next().unwrap_or(rest).to_owned(),
             "films" => "Captures".to_owned(),
+            super::guide::KIND => super::guide::title(rest.split('/').next().unwrap_or(rest)).to_owned(),
             _ => rest.clone(),
         },
     }
@@ -602,6 +603,8 @@ pub struct Frame {
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The Library pane (`ui::screens::library`).
     pub library: LibraryState,
+    /// The page the guide was left on (`app::guide`): "" before its first.
+    pub guide: &'static str,
     pub chain: Chain,
     pub level_tabs: std::collections::BTreeMap<String, super::level_tab::LevelTab>,
     /// The tool that was in front before Geometry came to the front: where

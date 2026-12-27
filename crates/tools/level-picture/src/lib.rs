@@ -248,3 +248,6 @@ pub fn camera(camera: &Camera, size: [u32; 2]) -> RenderCamera {
     view.viewport = [0, 0, 480, 640];
     view
 }
+
+#[cfg(test)]
+mod sketch_tests;

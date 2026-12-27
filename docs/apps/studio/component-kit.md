@@ -201,6 +201,24 @@ A tag reference's tooltip adds a picture and the full path. A list row cut
 short shows its whole name. `tips::last` gives one to an item the kit did not
 draw.
 
+The words say what the thing does and its unit or range, and never repeat its
+name. They are one line of at most 90 characters with no full stop at the end.
+
+A control of the old panels (`ui::controls`, `theme`, Dear ImGui's own) takes
+its tooltip from the kit too:
+
+| Call | Gives |
+|---|---|
+| `tips::told(ui, control, does)` | The control and its tooltip in one expression |
+| `tips::told_key(ui, control, does, key)` | The same, with the keys that do it |
+| `tips::says(ui, does)`, after the control | The same, as a line of its own |
+| `controls::segmented_tips` | A tooltip for each option of a segmented control |
+
+The words on the control are the tooltip's name. A control that shows only an
+icon or a value starts `does` with a name and a colon: `Search: shows only the
+maps with these letters`. A value bar adds its range, and a control that is off
+adds why.
+
 ## The parts
 
 | Part | Click | Drag | Keys |
@@ -271,6 +289,11 @@ draw.
 | Something that was open (`start::Was`): a small picture or an icon, its name and kind, what was changed, its package and when | Picks it | | Return, Up and Down |
 | A step (`start::step_open`): its number or a tick, its words, and what it asks for under them | | | |
 | What is new (`start::news`): its name, a line, one link and a dot until it was looked at | The link does it | | Tab |
+| Words that tell how (`prose::say`, `head`, `step`, `notes`, `names`): a paragraph with names in bold and keys in caps, a heading, a numbered step, notes in a box, names with what they are | | | |
+| A table of keys (`prose::keys`): the keys that do it, and what they do | | | |
+| A first step (`prose::step_cards`): a picture, its number or tick, what is done and one button; the next one stands out | The button goes there | | Tab |
+| Something to make (`prose::make_cards`): a picture, its name and a line, **Read** and **Try it** | Picks it; the links open its page and its editor | | Tab |
+| What opens, or is needed (`prose::thing`): an icon, a name and a note, under it where there is no room beside it | | | |
 | The splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
@@ -733,6 +756,10 @@ come and go (wheels, a windscreen) have a tick each. The preview's tabs depend o
 
 - A test counts raw drawing calls outside the kit in each file. The count is
   checked in and may only fall.
+- A test counts the controls of the old panels in each file that give no
+  tooltip (`ui/kit/told.rs`, against `untold_counts.txt`). A file that is not
+  listed may have none, so a new control needs one. A control whose tooltip is
+  given elsewhere says where in a comment on its line, `// tip: the caller's`.
 - A test walks the Kit page by keyboard and fails on a part that can't be
   reached.
 - The Kit page's picture is taken for every state after each change to a part.

@@ -11,6 +11,7 @@ use super::controls;
 use crate::app::pending_edits::{PendingEdit, PendingList};
 use crate::app::{Action, Answer, App, Doc};
 use crate::theme;
+use crate::ui::kit::tips;
 
 /// What the held action is, in the dialog's words: a close names the tab
 /// it closes (the scenario by its map, another tab by its title).
@@ -82,7 +83,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
             }
             ui.same_line_with_pos((width - buttons - 24.0).max(0.0));
             if saves {
-                if controls::ghost(ui, "Save", &format!("pending-save-{i}")) {
+                if tips::told(ui, controls::ghost(ui, "Save", &format!("pending-save-{i}")), "Writes this edit to its file in the package") {
                     pick = Some(RowPick::Save(edit.clone()));
                 }
                 ui.same_line();
@@ -91,7 +92,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
                 pick = Some(RowPick::Review(edit.clone()));
             }
             if !saves {
-                ui.set_item_tooltip(edit.saved_by().unwrap_or("Saved in its own editor: Review opens it"));
+                tips::says(ui, edit.saved_by().unwrap_or("Saved in its own editor: Review opens it"));
             }
             if let Some(why) = list.failure(edit) {
                 controls::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
@@ -114,9 +115,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let save_label = save_label(list.edits.len(), &discard_label);
     let enter = none_save.is_none() && controls::enter_pressed(ui);
     let answer = controls::action_group(ui, |row| {
-        let cancel = row.ghost("Cancel", "pending-cancel") || ui.is_key_pressed(Key::Escape);
-        let discard = row.button(&discard_label, theme::ButtonKind::Danger);
-        let save = row.primary_action_off(&save_label, "pending-save-all", none_save) || enter;
+        let cancel = tips::told(row.ui(), row.ghost("Cancel", "pending-cancel"), "Goes back to your work. Nothing is saved or lost") || ui.is_key_pressed(Key::Escape);
+        let discard = tips::told(row.ui(), row.button(&discard_label, theme::ButtonKind::Danger), "Carries on without these edits, which are lost");
+        let save = tips::told(row.ui(), row.primary_action_off(&save_label, "pending-save-all", none_save), "Writes each edit to its file, then carries on") || enter;
         if none_save.is_none() {
             theme::enter_ring(ui);
         }

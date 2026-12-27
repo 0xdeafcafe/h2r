@@ -33,11 +33,11 @@ work. How it looks is in [design/start.md](design/start.md).
 | **Open: Anything, by name** | The command bar. It is on without a disc: it runs commands too |
 | **Open: A file from this computer** | A file for the package edits are saved to (`App::take_file`), as a file dropped on the window |
 | **Open: A console, phone or headset** | [Devices](design/devices.md) |
-| **Read** | The [editor guide](guide/editor-guide.md) on the web, and every key |
+| **Read** | [The guide](design/guide.md), and every key |
 | The foot | What the levels are read from, and **Games** |
 | **Show Home when ick opens** | Off, an ordinary launch carries on with the last session at once (`App::open_last_session`), unless the last run did not end or the session does not check out. Kept in the layout's file (`Frame::ini`, `StartHidden`) |
 | **Where you were** | [What was open](#where-you-were), the last of it large |
-| **Getting started** | The four steps done of a disc added, a level opened, something changed and the game played, and ten things to make. The bar goes once all four are done. A card opens its page of the guide |
+| **Getting started** | The four steps done of a disc added, a level opened, something changed and the game played, and ten things to make. The bar goes once all four are done. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
 | **Needs you** | [What needs an answer](#needs-attention), each row with its button |
 | **Running now** | Each job with how far it is, and a level on its way with a cross that stops it. A press shows it where it runs (`shell::show_work`) |
 | **What's new** | What this version has that the last had not (`ui::guide::NEWS`). What was not looked at yet has a dot |

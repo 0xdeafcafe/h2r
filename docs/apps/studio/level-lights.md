@@ -292,6 +292,12 @@ it does. A picture of a model and one of an object that has it are two reads.
 Pictures of one object in different looks share its read. The last eight looks
 of it are kept, so going from one to another each frame makes none again.
 
+What is shared was made on one device and is let go of when a window on
+another shows a picture (`Shared::on`). The window has one device as long as
+it is open; under `h2studio --serve` each `shell.capture` is a window of its
+own over the same App, and all of them draw on the device of the API's
+renders (`Api::gpu`).
+
 An agent's pictures have a device and a renderer of their own
 (`object_picture::offscreen`), made by the first call, and keep the last four
 reads: a call can come while the window has no frame in hand, and there may

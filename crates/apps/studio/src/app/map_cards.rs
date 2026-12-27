@@ -123,6 +123,9 @@ fn map_entries<'a>(
     entries
 }
 
+mod file_picture;
+pub(super) use file_picture::file_picture;
+pub use file_picture::package_picture;
 pub use super::flat_picture::picture;
 
 /// Cards by key (a map file stem, or a package directory), any case.
@@ -364,21 +367,6 @@ pub fn halo1_menu_pictures(path: &Path, stems: &[&str]) -> HashMap<String, Arc<P
             Some((lower, p))
         })
         .collect()
-}
-
-/// A package's picture: its `[package] image`, a PNG or JPEG inside the
-/// package directory.
-pub fn package_picture(dir: &Path, image: &str) -> Option<Arc<Picture>> {
-    // Inside the package only, as the manifest's other files.
-    let rel = content::manifest::relative(image).ok()?;
-    file_picture(&dir.join(rel))
-}
-
-/// The PNG or JPEG at `path` as a picture.
-pub(super) fn file_picture(path: &Path) -> Option<Arc<Picture>> {
-    let bytes = std::fs::read(path).ok()?;
-    let (w, h, rgba) = content::map_list::decode_image(&bytes).ok()?;
-    picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba)
 }
 
 /// The packages' pictures under `maps` (`<data>/maps`), keyed by package

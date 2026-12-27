@@ -406,16 +406,16 @@ fn texel(picture: &Picture, uv: [f32; 2]) -> [u8; 3] {
 impl App {
     /// The materials `piece` is drawn with, and the pictures of each.
     pub fn model_materials(&self, piece: &Piece) -> Vec<Made> {
-        self.made_of(piece.mode, |_| materials(piece))
+        self.materials_of(piece.mode, |_| materials(piece))
     }
 
     /// Every material render model `mode` has, drawn or not.
     pub(super) fn all_materials(&self, mode: TagId) -> Vec<Made> {
-        self.made_of(mode, |n| (0..n).collect())
+        self.materials_of(mode, |n| (0..n).collect())
     }
 
     /// The materials of `mode` that `which` picks, told how many there are.
-    fn made_of(&self, mode: TagId, which: impl FnOnce(u16) -> Vec<u16>) -> Vec<Made> {
+    fn materials_of(&self, mode: TagId, which: impl FnOnce(u16) -> Vec<u16>) -> Vec<Made> {
         let read = tag_api::read_tag(self.shown_tags(), mode).unwrap_or_default();
         let all = &read["fields"]["materials"];
         let made = |material: u16| {
@@ -430,7 +430,7 @@ impl App {
     /// The pictures of `shader` that lie on what wears it. One whose
     /// template does not read still has the pictures it names, with nothing
     /// known of how they repeat.
-    fn shader_sheets(&self, shader: TagId) -> Vec<Sheet> {
+    pub(super) fn shader_sheets(&self, shader: TagId) -> Vec<Sheet> {
         let find = |path: &str| tag_api::lookup(self.shown_tags(), &serde_json::json!(format!("bitm:{path}"))).ok();
         if let Ok(open) = self.shader_doc(shader) {
             let sheets = named_sheets(&open.shader, find);

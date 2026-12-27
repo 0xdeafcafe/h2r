@@ -24,9 +24,9 @@ const BLANK: [u32; 2] = [256; 2];
 
 const READ: MethodDef = def(
     m::MODEL_WRAP_READ,
-    "How a picture of one of a model's materials lies on what the picture of the model shows. materials lists each material that is drawn, by its element in the render model, with its shader and the pictures of it that lie on the faces: repeats is how often one goes across and down and starts where, both null while the shader doesn't say. A model's corners have one place on a picture each, so every picture of a material uses the same. lies is about one picture: material (default the first with one) and its picture by name (default the first): its size in pixels, the faces that show it, the pieces they hang together in, and stretch, how wide its pixels are where they are narrowest and widest beside the usual. check is what the Wrap bench says of it: far, the faces whose pixels are over twice as wide or as narrow as usual; nowhere, the faces with no room on the picture; over, the pieces a little past its edge and by how many pixels; around, the faces of pieces that go round the picture, which is no fault; and places, how many places the pieces lie on. at, a place on the picture from 0 to 1, adds the faces that lie there",
-    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","at?":"[number,number]"}"#,
-    r#"{"materials":"[{material,shader,pictures:[{name,bitmap,image,repeats:[x,y]|null,starts:[x,y]|null}]}]","lies":"{material,picture,size,faces,pieces,stretch:[least,most],check:{far:[integer],nowhere:[integer],over:[{faces:[integer],pixels}],around:[integer],places},at?:[integer]}|null"}"#,
+    "How a picture of one of a model's materials lies on what the picture of the model shows. materials lists each material that is drawn, by its element in the render model, with its shader and the pictures of it that lie on the faces: repeats is how often one goes across and down and starts where, both null while the shader doesn't say. A model's corners have one place on a picture each, so every picture of a material uses the same. lies is about one picture: material (default the first with one) and its picture by name (default the first): its size in pixels, the faces that show it, the pieces they hang together in, and stretch, how wide its pixels are where they are narrowest and widest beside the usual. check is what the Wrap bench says of it: far, the faces whose pixels are over twice as wide or as narrow as usual; nowhere, the faces with no room on the picture; over, the pieces a little past its edge and by how many pixels; around, the faces of pieces that go round the picture, which is no fault; and places, how many places the pieces lie on. at, a place on the picture from 0 to 1, adds the faces that lie there. worn (default false) adds who else wears the pictures of the material that lie on it once, which model.wrap.set paints for them too: models by name, and whether surfaces of the level do",
+    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","at?":"[number,number]","worn?":"bool"}"#,
+    r#"{"materials":"[{material,shader,pictures:[{name,bitmap,image,repeats:[x,y]|null,starts:[x,y]|null}]}]","lies":"{material,picture,size,faces,pieces,stretch:[least,most],check:{far:[integer],nowhere:[integer],over:[{faces:[integer],pixels}],around:[integer],places},at?:[integer]}|null","worn?":"{models:[string],level:bool}"}"#,
     r#"{"tag":"bipd:invented\\stickman"}"#,
 );
 
@@ -110,6 +110,7 @@ fn set(app: &mut App, p: &P) -> Reply {
 
 /// What a call is about: one picture of one material, and how it lies.
 struct Of {
+    mode: map::TagId,
     materials: Vec<Made>,
     picture: Option<String>,
     size: [u32; 2],
@@ -121,12 +122,12 @@ fn one_of(app: &mut App, p: &P) -> Result<Of, RpcError> {
     let tag = resolve(app, p)?;
     let (wanted, named) = (p.opt_u64("material")?, p.opt_str("picture")?);
     let piece = app.model_view_pose(tag).map_err(|e| err(code::REFUSED, e))?.piece;
-    let materials = app.model_materials(&piece);
+    let (mode, materials) = (piece.mode, app.model_materials(&piece));
     let one = match wanted {
         Some(n) => Some(materials.iter().find(|m| u64::from(m.material) == n).ok_or_else(|| invalid(format!("material: nothing it shows is made of {n}")))?),
         None => materials.iter().find(|m| !m.sheets.is_empty()).or(materials.first()),
     };
-    let Some(one) = one else { return Ok(Of { materials, picture: None, size: BLANK, laid: None }) };
+    let Some(one) = one else { return Ok(Of { mode, materials, picture: None, size: BLANK, laid: None }) };
     let sheet = match named {
         Some(n) => Some(one.sheets.iter().find(|s| s.name.eq_ignore_ascii_case(n)).ok_or_else(|| invalid(format!("picture: the material has no {n:?}")))?),
         None => one.sheets.first(),
@@ -134,7 +135,7 @@ fn one_of(app: &mut App, p: &P) -> Result<Of, RpcError> {
     let size = sheet.and_then(|s| app.bitmap_picture(s.bitmap, s.image).ok()).map_or(BLANK, |p| [p.width.max(1), p.height.max(1)]);
     let laid = Laid::new(&piece, one.material, sheet.and_then(|s| s.tile).unwrap_or_default(), size);
     let picture = sheet.map(|s| s.name.clone());
-    Ok(Of { materials, picture, size, laid: Some(laid) })
+    Ok(Of { mode, materials, picture, size, laid: Some(laid) })
 }
 
 fn read(app: &mut App, p: &P) -> Reply {
@@ -143,7 +144,7 @@ fn read(app: &mut App, p: &P) -> Reply {
         None => None,
         Some(v) => Some(serde_json::from_value::<[f32; 2]>(v.clone()).map_err(|_| invalid("at: two numbers from 0 to 1".into()))?),
     };
-    let Of { materials: all, picture: named, size, laid } = one_of(app, p)?;
+    let Of { mode, materials: all, picture: named, size, laid } = one_of(app, p)?;
     let picture = |s: &Sheet| {
         json!({ "name": s.name, "bitmap": tag_ref(app.shown_tags(), s.bitmap), "image": s.image, "repeats": s.tile.map(|t| t.times), "starts": s.tile.map(|t| t.from) })
     };
@@ -158,5 +159,12 @@ fn read(app: &mut App, p: &P) -> Reply {
     if let Some(at) = at {
         lies["at"] = json!(laid.all_at(at, MOST));
     }
-    Ok(json!({ "materials": materials, "lies": lies }))
+    let mut out = json!({ "materials": materials, "lies": lies });
+    if p.bool("worn")?
+        && let Some(made) = all.iter().find(|m| m.material == laid.material)
+    {
+        let also = app.also_worn_now(mode, made).map_err(|why| err(code::REFUSED, why))?;
+        out["worn"] = json!({ "models": also.models, "level": also.level });
+    }
+    Ok(out)
 }

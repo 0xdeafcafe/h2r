@@ -508,7 +508,8 @@ impl App {
     /// Whether the running game waits for a reload before it has `key`.
     pub fn changes_waits(&self, pkg: &str, key: &RowKey) -> bool {
         let RowKey::Patch(id) = key else { return false };
-        self.patch_state.waiting.contains_key(&(pkg.to_owned(), id.clone()))
+        // No game runs beside the browser's page.
+        cfg!(feature = "native") && self.patch_state.waiting.contains_key(&(pkg.to_owned(), id.clone()))
     }
 
     /// What opens `key` of the shown package where it is edited: its tag, on
@@ -542,6 +543,6 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "changes_view_tests.rs"]
 mod tests;

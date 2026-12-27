@@ -89,6 +89,38 @@ impl Fix {
             Fix::ShowLog => "Show the log",
         }
     }
+
+    const ALL: [Fix; 8] = [
+        Fix::OpenSource,
+        Fix::OpenFolder,
+        Fix::ShowLevels,
+        Fix::CheckProblems,
+        Fix::NewPlaylist,
+        Fix::StartGame,
+        Fix::PairGame,
+        Fix::ShowLog,
+    ];
+
+    /// What the button does, its tooltip.
+    pub fn does(self) -> &'static str {
+        match self {
+            Fix::OpenSource => "Picks a disc image or a map file on this Mac and opens it",
+            Fix::OpenFolder => "Picks a folder on this Mac and lists the maps in it",
+            Fix::ShowLevels => "Goes to the list of levels, to open one",
+            Fix::CheckProblems => "Looks through what is open for things the game would trip over",
+            Fix::NewPlaylist => "Starts an empty playlist, to save where you choose",
+            Fix::StartGame => "Runs the game on the level that is open",
+            Fix::PairGame => "Lists the games that are running, to connect to one",
+            Fix::ShowLog => "Opens the log, with what went wrong in full",
+        }
+    }
+}
+
+/// What the button `label` of an empty or failed state does: its fix's
+/// words, or `otherwise`, the state's own.
+pub fn action_does<'a>(label: &str, otherwise: &'a str) -> &'a str {
+    let words = label.split("##").next().unwrap_or(label);
+    Fix::ALL.into_iter().find(|f| f.label() == words).map_or(otherwise, |f| f.does())
 }
 
 /// Work in progress: the step it is on, how far along when that is known,

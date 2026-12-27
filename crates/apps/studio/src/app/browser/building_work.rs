@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use building_chunks::Form;
 use building_kit::Style;
 use level_read::chunks::Ready;
 use timeline::host_clock::Instant;
 
-use super::cuts::{Cutting, News, Wants, goes_on};
+use super::cuts::{Cutting, News, Wants, goes_on, has_all};
 use super::job::{Done, Ended, Job, Progress, Say};
-use super::{BuildingTool, Of};
+use super::{BuildingTool, InHand, Of};
 use crate::app::App;
 use crate::app::structure::StructureError::{self, Failed, NoDocument};
 use crate::web::start::Ask;
@@ -21,9 +22,10 @@ use crate::web::start::Ask;
 /// drawn. A step begun is finished.
 const TURN: Duration = Duration::from_millis(6);
 
-/// How large what is kept of a style is, in MB, by its key: the file
-/// `h2 building make` keeps of it. One that was not measured is not here.
-const KEPT: &[(&str, usize)] = &[];
+/// About how large what is kept of a style is, in MB, by its key: the file
+/// `h2studio` keeps of it. The browser's is the same, in one piece a level.
+/// One that was not measured is not here.
+const KEPT: &[(&str, usize)] = &[("delta-stone", 37), ("forerunner-halls", 5)];
 
 const MB: usize = 1 << 20;
 
@@ -38,8 +40,22 @@ pub(crate) struct Work {
 
 enum Needs {
     Nothing,
-    /// The style, and whether all of it.
-    Style(Style, bool),
+    /// What there is of the style.
+    Style(Style),
+    /// The structures a building's file names, of the style.
+    Form(Style, Form),
+    /// Nothing: it makes the building in hand anew.
+    Widen,
+}
+
+impl Needs {
+    fn style(&self) -> Option<(&Style, Option<&Form>)> {
+        match self {
+            Needs::Nothing | Needs::Widen => None,
+            Needs::Style(style) => Some((style, None)),
+            Needs::Form(style, form) => Some((style, Some(form))),
+        }
+    }
 }
 
 impl Work {
@@ -53,11 +69,12 @@ impl Work {
 }
 
 impl BuildingTool {
-    /// The structures of `style`, as many as are there; all or none when it
-    /// is to be `whole`.
-    fn at_hand(&self, sources: &[PathBuf], style: &Style, whole: bool) -> Option<Arc<Ready>> {
+    /// The structures of `style`, as many as are there. With a `form`, none
+    /// unless its own are among them or no more will come.
+    fn at_hand(&self, sources: &[PathBuf], (style, form): (&Style, Option<&Form>)) -> Option<Arc<Ready>> {
         let (of, ready) = self.ready.as_ref()?;
-        let fits = of == sources && ready.style.key == style.key && !(whole && self.cuts.is_part());
+        let is_enough = || !self.cuts.is_part() || form.is_none_or(|form| has_all(ready, form));
+        let fits = of == sources && ready.style.key == style.key && is_enough();
         fits.then(|| ready.clone())
     }
 
@@ -100,17 +117,20 @@ impl App {
         let tool = &mut self.building;
         let (needs, ready) = match of {
             Of::Ready(ready) => (Needs::Nothing, Some(tool.widest(ready))),
-            Of::Style(style) => (Needs::Style(style, false), None),
-            Of::Whole(style) => (Needs::Style(style, true), None),
+            Of::Style(style) => (Needs::Style(style), None),
+            Of::Form(style, form) => (Needs::Form(style, form), None),
         };
-        if let Needs::Style(style, whole) = &needs {
+        if let Some((style, form)) = needs.style() {
             if sources.is_empty() {
                 return Err(NoDocument("open your Halo 2 disc first".into()));
             }
-            let is_there = tool.at_hand(&sources, style, *whole).is_some();
+            let is_there = tool.at_hand(&sources, (style, form)).is_some();
             // One the visitor stopped goes on when it has to.
             if !is_there || tool.cuts.is_part() && !tool.cuts.is_of(&sources, style) {
                 tool.cuts.go_on(&sources, style);
+            }
+            if let Some(form) = form.filter(|_| !is_there) {
+                tool.cuts.put_first(form);
             }
         }
         let say = Say::default();
@@ -123,6 +143,7 @@ impl App {
     pub(super) fn building_turn(&mut self) -> Option<Ended> {
         let sources = self.halo2_sources();
         self.building_cuts(&sources);
+        self.building_widen(&sources);
         let tool = &mut self.building;
         let mut work = tool.work.take()?;
         if work.say.stopped() {
@@ -132,8 +153,8 @@ impl App {
             return Some((None, Ok(Done::Stopped)));
         }
         let Some(ready) = work.ready.clone() else {
-            if let Needs::Style(style, whole) = &work.needs {
-                work.ready = tool.at_hand(&sources, style, *whole);
+            if let Some((style, form)) = work.needs.style() {
+                work.ready = tool.at_hand(&sources, (style, form));
                 let why = tool.cuts.problem().map(str::to_owned);
                 let gone = || (!tool.cuts.is_of(&sources, style)).then(|| "another disc was opened".to_owned());
                 if work.ready.is_none()
@@ -153,6 +174,14 @@ impl App {
         let start = Instant::now();
         loop {
             if let Some(done) = (work.job)(&ready, &work.say) {
+                let done = match (&work.needs, done) {
+                    // It is the same building, so there is nothing to undo.
+                    (Needs::Widen, Ok(Done::Changed(hand))) => {
+                        tool.show(Some(Arc::new(*hand)));
+                        Ok(Done::Stopped)
+                    }
+                    (_, done) => done,
+                };
                 return Some((None, done));
             }
             if start.elapsed() >= TURN {
@@ -172,6 +201,16 @@ impl App {
         }
         let start = Instant::now();
         let ready = match tool.cuts.turn(&|| start.elapsed() < TURN) {
+            Some(News::Own(ready)) => {
+                if let Some(work) = &mut tool.work
+                    && matches!(work.needs, Needs::Form(..))
+                    && work.ready.is_none()
+                {
+                    work.ready = Some(Arc::new(ready));
+                    work.say.doing(&work.doing);
+                }
+                None
+            }
             Some(News::First(ready)) => Some((ready, false)),
             Some(News::All(ready)) => Some((ready, true)),
             None => None,
@@ -188,6 +227,33 @@ impl App {
             }
             self.building.ready = Some((sources.to_vec(), Arc::new(ready)));
         }
+    }
+
+    /// Makes a building that was opened with its own structures alone anew,
+    /// once these are among those of the style, so that it takes from the
+    /// others too.
+    fn building_widen(&mut self, sources: &[PathBuf]) {
+        let tool = &mut self.building;
+        let (None, Some(hand), Some((of, all))) = (&tool.work, &tool.hand, &tool.ready) else { return };
+        let (own, is_tried) = (&hand.ready, tool.widened.as_ptr() == Arc::as_ptr(hand));
+        let is_wider = own.style.key == all.style.key && own.styled.sources.len() < all.styled.sources.len();
+        if is_tried || of != sources || !is_wider || goes_on(own, all) {
+            return;
+        }
+        let form = hand.form();
+        if !has_all(all, &form) {
+            return;
+        }
+        let doing = "Taking in the rest of the style";
+        let job: Job = Box::new(move |ready, _| {
+            let held = ready.styled.hold_form(&form).map_err(|e| e.to_string());
+            Some(held.map(|held| Done::Changed(Box::new(InHand::new(ready, held)))))
+        });
+        let say = Say::default();
+        say.doing(doing);
+        let ready = Some(all.clone());
+        tool.widened = Arc::downgrade(hand);
+        tool.work = Some(Work { say, needs: Needs::Widen, ready, doing: doing.into(), job });
     }
 
     /// How far the cut of `level` is.
@@ -220,7 +286,7 @@ impl App {
     /// Whether the levels of `style` are still to be cut, all of them.
     pub(crate) fn building_uncut(&self, style: &Style) -> bool {
         let sources = self.halo2_sources();
-        self.building.at_hand(&sources, style, false).is_none() && !self.building.cuts.is_of(&sources, style)
+        self.building.at_hand(&sources, (style, None)).is_none() && !self.building.cuts.is_of(&sources, style)
     }
 }
 

@@ -1007,6 +1007,7 @@ impl App {
             d.kept.retain(|k| k.tag != kept.tag);
             d.kept.push(kept.clone());
         }
+        self.play_sound_saved(&kept.package);
         Ok(kept)
     }
 

@@ -365,6 +365,10 @@ impl Model {
         let (command, alt) = (io.key_ctrl() || io.key_super(), io.key_alt());
         let bench = self.bench(cx.app);
         let (shaping, wrapping) = (bench == Bench::Shape, bench == Bench::Wrap);
+        // While a key moves a piece the others are for that.
+        if wrapping && self.lay.grabs() {
+            return;
+        }
         if wrapping && !alt {
             self.lay.keys(cx, command);
         }
@@ -740,7 +744,7 @@ impl Screen for Model {
                 self.keys(cx, f);
                 let bench = self.bench(cx.app);
                 if bench == Bench::Wrap {
-                    if cx.focused && free(cx.ui) {
+                    if cx.focused && free(cx.ui) && !self.lay.grabs() {
                         self.lay.tab(cx.ui);
                     }
                     return self.wrap(cx, f);

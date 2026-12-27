@@ -13,6 +13,7 @@
 //! link lost for good                ─> Lost       {why}
 //! retry asked, no game spawned yet  ─> Retrying   {why of the last attempt, elapsed, slow}
 //!   (after SLOW with no process it is stalled: Phase::Stalled, Try again on)
+//! the package built, no game yet     ─> Building   {package, level, elapsed}
 //! own game up, no picture yet       ─> Starting   {steps, elapsed, slow after SLOW}
 //! otherwise                         ─> None
 //! ```
@@ -28,6 +29,7 @@ use serde_json::{Value, json};
 
 use super::crash_report::CrashReport;
 use super::exit::{self, Exited};
+use super::with_package::PackageBuild;
 
 /// How long a start runs before the screen says it is slow and what it
 /// waits on.
@@ -122,6 +124,9 @@ pub struct Crashed {
 pub enum Recovery {
     #[default]
     None,
+    /// The package in front is built into the level, before the game starts
+    /// with it (`play::with_package`).
+    Building(PackageBuild),
     Starting(Starting),
     Restarting { why: String, restarts: u32, max: u32, backoff: Duration, due_in: Duration },
     Reconnecting { why: String, elapsed: Duration, gives_up_in: Duration },
@@ -188,6 +193,8 @@ pub struct Inputs<'a> {
     /// The request the game has not answered, and for how long
     /// (`Link::unanswered`).
     pub unanswered: Option<(&'a str, Duration)>,
+    /// The package being built for a start.
+    pub building: Option<PackageBuild>,
 }
 
 /// What is drawn over the World for `i`.
@@ -239,6 +246,11 @@ pub fn state(i: &Inputs<'_>) -> Recovery {
         LinkPhase::Lost(why) => return Recovery::Lost { why: why.clone() },
         _ => {}
     }
+    if !i.child && !i.paired
+        && let Some(build) = &i.building
+    {
+        return Recovery::Building(build.clone());
+    }
     // Retry asked, no game spawned for it yet: the last reason stays.
     if !i.child && !i.paired
         && let Some((why, elapsed)) = i.retrying
@@ -273,6 +285,7 @@ impl Recovery {
     pub fn name(&self) -> &'static str {
         match self {
             Recovery::None => "none",
+            Recovery::Building(_) => "building",
             Recovery::Starting(_) => "starting",
             Recovery::Restarting { .. } => "restarting",
             Recovery::Reconnecting { .. } => "reconnecting",
@@ -292,7 +305,7 @@ impl Recovery {
         match self {
             Recovery::None => Phase::Idle,
             Recovery::Starting(s) if matches!(s.step, Step::Load | Step::Picture) => Phase::WaitingForMap,
-            Recovery::Starting(_) => Phase::Starting,
+            Recovery::Building(_) | Recovery::Starting(_) => Phase::Starting,
             // A retry that spawned nothing after [`SLOW`] is no start under
             // way: nothing runs, and it may be asked again.
             Recovery::Retrying { slow: true, .. } => Phase::Stalled,
@@ -309,7 +322,7 @@ impl Recovery {
     /// Why the World is not live, in one line.
     pub fn reason(&self) -> Option<String> {
         match self {
-            Recovery::None | Recovery::Stopped => None,
+            Recovery::None | Recovery::Building(_) | Recovery::Stopped => None,
             Recovery::Starting(Starting { reload: Some(what), .. }) => Some(format!("reloading because you changed {what}")),
             Recovery::Starting(s) => s.slow.as_ref().map(|w| format!("waiting for {w}")).or_else(|| s.after.clone()),
             Recovery::Restarting { why, .. } | Recovery::Reconnecting { why, .. } | Recovery::Waiting { why, .. } | Recovery::Lost { why } | Recovery::Failed { why }
@@ -322,6 +335,11 @@ impl Recovery {
         let ms = |d: &Duration| d.as_millis() as u64;
         let mut out = match self {
             Recovery::None => json!({}),
+            Recovery::Building(b) => json!({
+                "package": b.package,
+                "level": b.level,
+                "elapsed_ms": ms(&b.elapsed),
+            }),
             Recovery::Starting(s) => json!({
                 "level": s.level,
                 "step": s.step.id(),
@@ -743,6 +761,26 @@ mod tests {
         assert_eq!((v["phase"].as_str(), v["map"].as_str(), v["attempt"].as_u64(), v["host"].as_str()), (Some("exited"), Some("ascension"), Some(1), Some("mac")));
         assert!(v["reason"].as_str().unwrap().contains("signal 11"));
         assert_eq!(v["run"]["id"], 2);
+    }
+
+    #[test]
+    fn a_package_on_its_way_in_is_said_until_a_game_is_spawned() {
+        let build = PackageBuild {
+            package: "Rain".into(),
+            level: "zanzibar".into(),
+            elapsed: Duration::from_millis(4_200),
+            asked: true,
+        };
+        assert_eq!(build.line(), "Building Rain into zanzibar, 4 s");
+        let mut i = Inputs { building: Some(build), retrying: Some(("x", SLOW)), ..Default::default() };
+        assert_eq!(
+            state(&i).json(),
+            json!({"state": "building", "package": "Rain", "level": "zanzibar", "elapsed_ms": 4200})
+        );
+        assert_eq!(phase_of(&i), Phase::Starting);
+        // The game that runs meanwhile is the game's own state.
+        i.child = true;
+        assert_eq!(state(&i).name(), "starting");
     }
 
     #[test]

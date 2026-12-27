@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use dear_imgui_rs::StyleVar;
 
-use super::command::{Ask, EARLIER, LATER};
+use super::command::{Ask, EARLIER, EXPORTS, LATER};
 use super::parts::{Pack, Ring, band, beside, counted};
 use crate::app::App;
 use crate::app::patch_store::UNSORTED_OFF;
@@ -175,7 +175,7 @@ fn menu_of(cx: &mut Cx<'_, '_>, packs: &[Pack], pack: &Pack) -> Option<Ask> {
         }
     }
     menu::rule(ui);
-    if MenuRow::new("changes-pack-export", "Export").icon(Icon::Download).does("Writes it to a .h2pkg file, and shows the file").off(no_export(pack)).show(ui) {
+    if MenuRow::new("changes-pack-export", "Export").icon(Icon::Download).does(EXPORTS).off(no_export(pack)).show(ui) {
         ask = Some(Ask::Export(id()));
     }
     ask

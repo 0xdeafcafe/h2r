@@ -22,7 +22,7 @@ pub(super) mod shape {
     use crate::ui::kit::marks::Over;
     use crate::ui::kit::touch::Touch;
 
-    const WHY: &str = "The mesh tools keep their work in a package, and the page has none";
+    const WHY: &str = "What the mesh tools make is a new tag, which a package's build adds to a level";
 
     /// Where the picture is looked at from, and where it lies.
     pub(in super::super) struct Eye {
@@ -95,7 +95,7 @@ pub(super) mod bumps {
     use crate::ui::kit::marks::Over;
     use crate::ui::kit::stage::StageHit;
 
-    const WHY: &str = "The shapes it bumps with are made anew in a package, and the page has none";
+    const WHY: &str = "The shapes it bumps with are new tags, which a package's build adds to a level";
 
     #[derive(Default)]
     pub(in super::super) struct Bench;
@@ -284,7 +284,7 @@ pub(super) mod port {
 
     impl Ports {
         pub(in super::super) fn draw(&mut self, cx: &mut Cx<'_, '_>, _: &Facts) {
-            let why = "The clips it makes are kept in a package, and the page has none";
+            let why = "The clips it makes are new tags, which a package's build adds to a level";
             feedback::empty(cx.ui, "model-port-none", Icon::Download, "Not in the browser", why, None, cx.room);
         }
     }

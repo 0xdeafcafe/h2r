@@ -19,6 +19,7 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::Ui;
 
+use crate::ui::kit::tips;
 use crate::ui::tags::grid;
 use super::drawer::{Act, Segment, segments, segments_width};
 use super::{Kind, record};
@@ -217,14 +218,14 @@ impl Band<'_> {
                 Act::Button { text, id, kind, off, tip } => {
                     let hit = super::command(ui, &format!("{text}###{id}"), *kind, *off);
                     if off.is_none() && !tip.is_empty() {
-                        ui.set_item_tooltip(tip);
+                        tips::says(ui, tip);
                     }
                     (hit, *id)
                 }
                 Act::Switch { text, id, on, tip } => {
                     let hit = super::switch(ui, text, id, *on);
                     if !tip.is_empty() {
-                        ui.set_item_tooltip(tip);
+                        tips::says(ui, tip);
                     }
                     (hit, *id)
                 }
@@ -235,7 +236,7 @@ impl Band<'_> {
                     theme::paint().add_text([nx, (ny + (h - line) * 0.5).round()], *ink, text);
                     record(Kind::Readout, text);
                     if !tip.is_empty() && ui.is_item_hovered() {
-                        ui.set_item_tooltip(tip);
+                        tips::says(ui, tip);
                     }
                     (false, *text)
                 }
@@ -279,7 +280,7 @@ pub fn stat_line(ui: &Ui, parts: &[(String, [f32; 4])]) {
     ui.dummy([room, h]);
     record(Kind::Readout, &whole);
     if ui.is_item_hovered() {
-        ui.set_item_tooltip(&whole);
+        tips::says(ui, &whole);
     }
     let dl = theme::paint();
     let sep_w = ui.calc_text_size(sep)[0];

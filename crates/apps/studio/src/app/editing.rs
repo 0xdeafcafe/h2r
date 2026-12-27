@@ -53,6 +53,7 @@ impl App {
     /// through another tag. They stay through picks and edits, until
     /// [`Self::stop_outlines`]. How many there are.
     pub(crate) fn outline_uses(&mut self, tag: TagId) -> usize {
+        self.sync_tags();
         let found = tag_api::uses(&self.tags, self.session.scenario(), tag).placements;
         self.set_highlighted_uses(found.iter().map(|p| (p.kind, p.index)).collect());
         self.outlined = Some(Outlined { tag, world: self.session.world_rev(), placements: self.session.placement_rev() });
@@ -273,7 +274,6 @@ impl App {
         if let Some(target) = self.desk().encounter_in_hand() {
             return self.run_encounter(super::EncounterAction::Frame(target));
         }
-        #[cfg(feature = "native")]
         if let Some(pick) = self.desk().creature_in_hand() {
             return self.run_creature(super::CreatureAction::Frame(pick));
         }
