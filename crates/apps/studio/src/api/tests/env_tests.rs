@@ -451,13 +451,10 @@ fn the_viewport_draws_the_layer_the_panel_names_and_remove_clears_every_source()
     clouds::sync(&mut app);
     assert_eq!(sky_clouds::loaded(), clouds::drawn(&mut app));
     assert!(sky_clouds::loaded().is_some(), "the map has its layer");
-    // The open map was not built with it, so the game has none yet.
-    let shown = clouds::drawn(&mut app);
-    assert_eq!(clouds::in_the_game(&mut app, shown), None);
+    // The open map was not built with it, so the game is sent it.
+    assert!(!clouds::in_the_map(&mut app));
     assert_eq!(clouds::set_cover(&mut app, Some(0.9), true), Ok(clouds::Wrote::Draft));
-    let shown = clouds::drawn(&mut app);
-    assert!(shown.is_some());
-    assert_eq!(clouds::in_the_game(&mut app, shown), shown, "an edit is sent to the game");
+    assert!(clouds::drawn(&mut app).is_some());
     sky_clouds::set_override("density", Some(0.3)).unwrap();
     let names = clouds::overrides(&app);
     assert!(names.contains(&"clouds.coverage".to_owned()) && names.contains(&"clouds.density".to_owned()), "{names:?}");

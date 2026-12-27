@@ -401,14 +401,13 @@ pub fn drawn(app: &mut App) -> Option<SkyClouds> {
     find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t))
 }
 
-/// `layer`, the one [`drawn`] gives, as the game draws the open level: none
-/// while only the `content/sky` item has it. The level gets that one with
-/// its next build, and the game is sent it with its first edit
+/// Whether Studio's own game has [`drawn`]'s layer from its map: the open
+/// map holds the `clds` tag, so the play copy does. A disc map holds none,
+/// and the play copy is served as it is, without the `content/sky` items
+/// (`workspace::serve::mark_preview_map`), so its layer is sent
 /// (`play::env_sync`).
-pub fn in_the_game(app: &mut App, layer: Option<SkyClouds>) -> Option<SkyClouds> {
-    let has_tag = find(app).is_ok_and(|t| t.doc.is_some());
-    let edited = !app.pairing.environment.draft.clouds.is_empty() || app.pairing.env.clouds_sent();
-    layer.filter(|_| has_tag || edited)
+pub fn in_the_map(app: &mut App) -> bool {
+    find(app).is_ok_and(|t| t.doc.is_some())
 }
 
 /// Makes the state the renderer reads exactly [`drawn`]: the open map's

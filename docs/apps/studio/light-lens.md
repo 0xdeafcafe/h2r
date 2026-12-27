@@ -320,6 +320,17 @@ How a cloud edit reaches a paired game depends on where it went
 | The tag document (the open map holds the tag) | the `edit.batch` above; a `clouds.<field>` override on the moved fields (Studio's or one `clouds.set` set) is reset, since it would hide the edit |
 | The draft (the open map holds no `clds` tag) | each moved field as its `clouds.<field>` `render.param`, over the game's own tag, noted in `EnvState::cloud_live`; a field back at the source's value is reset. The overrides Studio sent are reset when the environment moves to another map (`environment::ensure`), as the game keeps them across map loads |
 
+Studio's own game gets the whole layer as one `render.environment`
+(`play::env_sync::cloud_for`), and its Clouds row On, as soon as it has
+loaded, when the open map holds no `clds` tag: a disc map's layer is only in
+`content/sky`, and the play copy is served as Studio wrote it, without the
+package's items ([editor-play.md](editor-play.md)). The fields above then sit
+over that layer. The map's painted cloud layers are not part of it: a game
+sent its layer this way keeps the painted clouds whole under the volumetric
+ones, where a map built with the tag fades one into the other. A game started
+outside Studio takes the tag from the package as it reads the map. A
+`clouds.<field>` param on a game with no layer draws nothing.
+
 With no game paired nothing is sent. Studio's own pictures (the Clouds
 editor's march and the viewport's [preview](time-of-day.md#studios-preview)) read the
 layer now (`clouds::now`), the tag document's or the draft's, so they

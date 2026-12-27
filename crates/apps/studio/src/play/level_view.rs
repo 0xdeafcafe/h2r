@@ -860,8 +860,7 @@ impl LevelView {
             wanted.open = Some((world, job));
         }
         let inputs = crate::app::environment::level_inputs(app, timeline::host_clock::Instant::now());
-        let mut look = inputs.with_layers(&app.layers);
-        look.clouds = crate::app::clouds::in_the_game(app, look.clouds);
+        let look = inputs.with_layers(&app.layers);
         if self.sent.look.as_ref() != Some(&look) {
             wanted.look = Some(look.clone());
             self.sent.look = Some(look);
