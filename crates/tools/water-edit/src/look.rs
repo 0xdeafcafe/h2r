@@ -74,6 +74,10 @@ impl Look {
             look("marsh", [0.045, 0.05, 0.018], 0.6, [0.0, 4.0, 0.0], 0.12, [0.4, 0.15, 0.0]),
             look("ice melt", [0.05, 0.17, 0.2], 7.0, [0.03, 3.0, 0.8], 0.3, [0.4, 0.3, 0.0]),
             look("plain", [0.02, 0.06, 0.07], 3.0, [0.0, 4.0, 0.0], 0.0, [0.0, 0.0, 0.0]),
+            // The game's `halo3` water style in these numbers
+            // (`h3_render::water::style`): its waves, its foam on crests and
+            // how it hides the bed.
+            Look { shine: 0.02, ..look("halo 3 water", [0.012, 0.055, 0.065], 6.657, [0.24, 8.0, 2.0], 0.5, [0.0, 0.0, 0.6]) },
         ]
     }
 

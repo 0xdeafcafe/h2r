@@ -78,8 +78,14 @@ down all the way with both banks above the water (**Test**
 `Look` has a colour, clarity (how deep the bed is seen), waves (height,
 length, speed), ripples, foam (width at the shore, how much, how much on
 crests), shine and optionally one of the game's own water materials by name.
-The presets are `sea`, `lake`, `river`, `marsh`, `ice melt` and `plain`. A map
-has up to 32 of its own, and one with a preset's name takes its place.
+The presets are `sea`, `lake`, `river`, `marsh`, `ice melt`, `plain` and
+`halo 3 water`. A map has up to 32 of its own, and one with a preset's name
+takes its place.
+
+`halo 3 water` is the game's `halo3` water style
+([water.md](../../engine/native-render/water.md#presets)) in these numbers. A
+sheet draws through that style, so its waves, foam on crests, colour, depth and
+shine are Halo 3's. It needs no Halo 3 disc.
 
 ### The surface
 
