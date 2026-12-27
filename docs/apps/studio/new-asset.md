@@ -33,7 +33,7 @@ One page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)).
 | Bring one in | a file, at its own size. A file dropped on the page does the same |
 | Have one made | what it is, in words, and an art brief. The picture opens at **Make**, with the words in it |
 | Name, Used as, Kept in | the tag's name and folder, what it is for (texture, icon, decal, sprite) and a local package or a new one. What is wrong with one stands under it, and the ways are off until it is put right |
-| Picture | its size, and what a package keeps: one plain picture with no smaller copies |
+| Picture | its size, and what it is kept as: its kind, its smaller copies and the most it takes |
 | Made for you | what `asset.new` made and nobody has kept: a press keeps it and opens it |
 
 `asset.new.open` shows the page with **Have one made** and its fields filled;
@@ -67,7 +67,7 @@ selects it for this draft. The workspace edit target stays unchanged.
 |---|---|
 | No retail pictures | No reference goes with the job; nothing of the disc reaches the generator. A picture meant to look like Halo 2 takes a brief first (the page's Art brief field) ([art bible skill](../../../.claude/skills/h2-art-bible/SKILL.md)) |
 | Owner's Keep | `asset.new.keep` is `scope::OWNER_ONLY`. The Chat makes and previews; the owner keeps |
-| Storage | One linear ARGB8888 image, no mips, as `import.bitmap` writes. A new tag is a Shape change: a game takes it by a build and a load |
+| Storage | As `import.bitmap` writes: compressed with its mips, or whole at one size for an icon ([picture.md](design/picture.md#how-it-is-kept)). A new tag is a Shape change: a game takes it by a build and a load |
 | One at a time | One image job runs at a time; a second `asset.new` while one runs is refused until it finishes |
 | Other sources | With `H2_IMAGEGEN=fake` or `openai` the same page and methods run on that source; the Codex checks are skipped |
 

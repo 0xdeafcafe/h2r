@@ -864,8 +864,9 @@ changes it. After an error the set is partly changed and is dropped.
   must match it, so a patch made on other bytes is refused too, and the
   tree it writes is read back with every length, index and alignment
   checked. A raw resource the patch names is one the map holds.
-- **`bitmap`**: a PNG (any depth or colour type) as one linear `ARGB8888`
-  `bitm` with no mips, through `tags::rgba_bitmap::install`.
+- **`bitmap`**: a PNG (any depth or colour type) as a `bitm` of one image, in
+  the format and with the mips that `workspace::stored_picture` says; with
+  `like`, painted over that image of the map's own bitmap.
 - **`screens`** (`workspace/src/screens.rs`) takes `design.yaml` as its
   source and names its screen YAML files in `inputs`. The map supplies the
   templates. The builder adds the screens in game ID order and lists them

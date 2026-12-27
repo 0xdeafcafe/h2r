@@ -36,7 +36,18 @@ Saving preserves undo and redo. Undoing or redoing to the saved state
 clears the unsaved mark. Editing a different branch keeps the mark until
 the next save.
 
-`pixels.save` writes into a local package: `sources/<name>.png` (the flattened image), `sources/<name>.pixels.json` and `sources/<name>.layer<n>.png` (the layers `pixels.import` opens again), and one `raw` patch (`image` 0, `source` the PNG) in `patches.yaml`, in the edit strip's scope. The patch of the same tag and maps is updated, not repeated. The lowering is the one in [tag-workspace.md](../../tools/workspace/tag-workspace.md) (`workspace::patches`): the `bitmap` builder reads the PNG. The `bitmap` builder writes one `ARGB8888` image with no mips, so a format other than `argb8888` and a size other than the disc's are recorded in the sidecar and not yet written to the tag.
+`pixels.save` writes into a local package: `sources/<name>.png` (the flattened image), `sources/<name>.pixels.json` and `sources/<name>.layer<n>.png` (the layers `pixels.import` opens again), and one `raw` patch (`image` 0, `source` the PNG) in `patches.yaml`, in the edit strip's scope. The patch of the same tag and maps is updated, not repeated. The lowering is the one in [tag-workspace.md](../../tools/workspace/tag-workspace.md) (`workspace::patches`): the `bitmap` builder paints the PNG over the tag's image.
+
+What the builder makes of it:
+
+| | A level's picture (`raw` patch) | A picture the package adds |
+|---|---|---|
+| format | the tag's own when it holds the picture's alpha, the one asked for in Studio when one was | `<stem>.stored.toml`, else `Stored::usual` |
+| mips | as many as the tag has | every one its size allows, or none |
+| a painted mip | `sources/<name>.copy<n>.png`, in the patch's `inputs` | `<stem>.copy<n>.png`, in the item's `inputs` |
+| the document's `format` (`pixels.mips`) | kept in the sidecar, not built | the same |
+
+A painted mip is a document of its own (`app::picture_copies`, [picture.md](design/picture.md#how-it-is-kept)): `Pixels::copy` says which is in front. Its layer 0 is `picture_output::smaller` of the full size, made again when either is opened or saved, and its layers are `sources/<name>.copy<n>.pixels.json` and the PNGs that names.
 
 ## On an object
 
