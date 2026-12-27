@@ -184,7 +184,7 @@ impl Values {
         opens(ui, &format!("hud-band-{words}"), words, "", open)
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, words: &mut super::Said<'_>) {
         let ui = cx.ui;
         let Some(piece) = f.piece() else {
             let hint = "Press one in the picture, or in the list of pieces";
@@ -195,6 +195,9 @@ impl Values {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for note in &piece.notes {
                 feedback::message(ui, feedback::Level::Info, note, cx.room[0]);
+            }
+            if piece.text.is_some() {
+                words(cx, &f.front, piece);
             }
             match &f.front {
                 Front::Hud(_) => self.hud(cx, f, desk, piece),
@@ -514,7 +517,7 @@ impl Values {
             // A map's own strings are changed in the level that has it open.
             let value = now(doc(cx.app, of), of.tag, &path);
             let value = value.as_ref().and_then(|v| v.as_str()).unwrap_or("None");
-            return fact(ui, &path, "Words", does, value);
+            return fact(ui, &path, "String ID", does, value);
         }
         let doc = cx.app.shown_tags();
         let Ok((at, _, f)) = tag_api::resolve(doc, of.tag, &path) else { return };
@@ -528,7 +531,7 @@ impl Values {
         let used = doc.string_id(&value).and_then(|name| uses.used(name));
         let stamp = doc.rev() + uses.turn();
         let stands = cx.studio.tags.panel.stands(doc, of.tag, &path);
-        let tip = Tip::new("Words", does).note(&path);
+        let tip = Tip::new("String ID", does).note(&path);
         let mut hit = None;
         let row = Property { id: &path, tip, change: stands.change, was: &stands.was, value: &value, selected: desk.type_it, off: of.off, ..Property::default() };
         let done = row.show(ui, |w, _| {

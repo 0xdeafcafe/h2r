@@ -6,12 +6,12 @@ use dear_imgui_rs::{TextureId, Ui};
 
 use crate::app::App;
 use crate::app::font_edit::Origin;
-use crate::app::glyph_set::{self, GameGlyphs, Run};
+use crate::app::glyph_set::{self, GameGlyphs, Run, Token};
 use crate::theme;
 use crate::ui::kit::icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, line, mid, scroll, text, touch};
+use crate::ui::kit::touch::{fill, mid, scroll, text, touch};
 use crate::ui::screens::parts::words_in;
 use crate::ui::shell::Cx;
 
@@ -23,7 +23,7 @@ const ROWS: f32 = 9.0;
 
 /// The icons of the game's font, read once for each disc or folder.
 #[derive(Default)]
-pub(super) struct Icons {
+pub(in crate::ui::screens) struct Icons {
     read: Option<(Option<Origin>, Result<GameGlyphs, String>)>,
 }
 
@@ -41,7 +41,7 @@ impl Icons {
     }
 
     /// The icons with their picture on the graphics card, if there are any.
-    pub(super) fn sheet(&self, cx: &mut Cx<'_, '_>) -> Option<Sheet<'_>> {
+    pub(in crate::ui::screens) fn sheet(&self, cx: &mut Cx<'_, '_>) -> Option<Sheet<'_>> {
         let glyphs = self.read.as_ref()?.1.as_ref().ok()?;
         let picture = cx.studio.map_list.picture(cx.gpu, "text-glyphs", &glyphs.sheet)?;
         Some(Sheet { glyphs, picture })
@@ -57,14 +57,16 @@ impl Icons {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Sheet<'a> {
+pub(in crate::ui::screens) struct Sheet<'a> {
     glyphs: &'a GameGlyphs,
     picture: TextureId,
 }
 
 /// One line of `words` down the middle of a row `h` tall from `at`, cut to
-/// `room`. An icon the font has no picture of is an empty box.
-pub(super) fn words(ui: &Ui, sheet: Option<Sheet<'_>>, [x, y]: [f32; 2], h: f32, room: f32, ink: [f32; 4], words: &str) {
+/// `room`. What the game writes in as it draws is a word on a plate, and the
+/// button of an action the one it is on. Without the font's pictures an icon
+/// is its name.
+pub(in crate::ui::screens) fn words(ui: &Ui, sheet: Option<Sheet<'_>>, [x, y]: [f32; 2], h: f32, room: f32, ink: [f32; 4], words: &str) {
     let dl = theme::paint();
     let side = theme::FONT_SIZE.ceil() + 2.0;
     let top = mid(y, h, side);
@@ -80,16 +82,42 @@ pub(super) fn words(ui: &Ui, sheet: Option<Sheet<'_>>, [x, y]: [f32; 2], h: f32,
                 }
             }
             Run::Icon(unit) => {
-                if x + side > end {
+                // The places of a line, which draw nothing.
+                if (0xe405..=0xe407).contains(&unit) {
+                    continue;
+                }
+                let shown = match glyph_set::token(unit) {
+                    Some(Token::Button(button, _)) => button,
+                    _ => unit,
+                };
+                if let Some((sheet, (from, to))) = sheet.and_then(|s| Some((s, s.glyphs.uv(shown)?))) {
+                    let wide = (side * sheet.glyphs.shape(shown)).round();
+                    if x + wide > end {
+                        return;
+                    }
+                    icon::part(ui, sheet.picture, [x, top], [x + wide, top + side], from, to);
+                    x += wide + 1.0;
+                    continue;
+                }
+                let said = plate(shown);
+                let wide = ui.calc_text_size(&said)[0].ceil() + space::WORD;
+                if x + wide > end {
                     return;
                 }
-                match sheet.and_then(|s| s.glyphs.uv(unit).map(|uv| (s.picture, uv))) {
-                    Some((picture, (from, to))) => icon::part(ui, picture, [x, top], [x + side, top + side], from, to),
-                    None => line(&dl, [x + 2.0, top + 2.0], [x + side - 2.0, top + side - 2.0], t::DIM),
-                }
-                x += side + 1.0;
+                fill(&dl, [x, top], [x + wide, top + side], t::BUTTON);
+                text(ui, &dl, x + (space::WORD * 0.5).floor(), y, h, wide, ink, &said);
+                x += wide + 2.0;
             }
         }
+    }
+}
+
+/// What stands for `unit` where there is no picture of it.
+fn plate(unit: u16) -> String {
+    match (glyph_set::token(unit), glyph_set::name_of(unit)) {
+        (Some(Token::Words(what)), _) => what.to_owned(),
+        (_, Some(name)) => name.strip_suffix(" button").unwrap_or(name).to_owned(),
+        _ => format!("{unit:X}"),
     }
 }
 
@@ -113,7 +141,11 @@ pub(super) fn pick(ui: &Ui, sheet: Option<Sheet<'_>>, why: &str) -> Option<u16> 
             let dl = theme::paint();
             fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
             if let Some((from, to)) = sheet.glyphs.uv(*unit) {
-                icon::part(ui, sheet.picture, on.min.map(|v| v + 2.0), on.max.map(|v| v - 2.0), from, to);
+                // One wider than its cell is drawn smaller, whole.
+                let (room, shape) = (CELL - 4.0, sheet.glyphs.shape(*unit));
+                let (w, h) = if shape > 1.0 { (room, (room / shape).round()) } else { ((room * shape).round(), room) };
+                let a = [(on.min[0] + (CELL - w) * 0.5).floor(), (on.min[1] + (CELL - h) * 0.5).floor()];
+                icon::part(ui, sheet.picture, a, [a[0] + w, a[1] + h], from, to);
             }
             on.ring(ui, &dl, false);
             if on.clicked {

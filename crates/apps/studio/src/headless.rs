@@ -1820,18 +1820,18 @@ mod tests {
         assert_eq!(app.visible_doc(), Some(Doc::Ui));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
         let code = crate::app::UiScreens::tree().into_iter().find(|(n, _)| *n == "signin-code").unwrap().1.iter().position(|s| s == "code").unwrap();
-        let state = format!("pane-ui-screens-about>###ui-state-{code}");
+        let state = format!("pane-menus-properties>###ui-state-{code}");
         for step in [
-            click("##ui-find"),
+            click("##menus-find"),
             Step::Type("signin-code".into()),
-            click("pane-ui-screens-list>###ui-pick-signin-code"),
+            click("pane-menus-screens>###menus-pick-signin-code"),
             click(&state),
-            click("pane-ui-screens-about>###ui-about-open"),
+            click("pane-menus-properties>###ui-about-open"),
         ] {
             h.step(&mut app, &step).unwrap_or_else(|e| panic!("{step:?}: {e}"));
             h.frames(&mut app, 3).unwrap();
         }
-        assert!(h.scene.find("win:###screen-hud").is_ok(), "it opens on the screen that changes it");
+        assert_eq!(app.menus_view(), crate::app::menus::View::Design, "it opens in Design");
         for pad in ["###pad-Up", "###pad-Right", "###pad-Up"] {
             h.step(&mut app, &click(pad)).unwrap();
         }

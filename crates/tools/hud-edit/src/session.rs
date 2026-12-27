@@ -16,7 +16,7 @@ use hostfs::PathExt;
 use map::{Map, TagId};
 use scenario_edit::MapSource;
 use scenario_edit::save::MapReader;
-use tags::localization::Localization;
+use tags::localization::{Language, Localization};
 use tags::say::Say;
 
 use crate::layout::{Field, Mode, offset_keys};
@@ -65,7 +65,12 @@ pub struct HudSession {
     /// read when they are first drawn.
     say: Say,
     tables: Option<Localization>,
+    /// Words typed over those of the tables, by string and language.
+    typed: Typed,
 }
+
+/// The words of strings in each language, in the order of `Language::ALL`.
+pub type Typed = BTreeMap<u32, [Option<String>; 9]>;
 
 /// The texts of strings the map does not have, over what it does.
 struct Added<'a> {
@@ -130,6 +135,7 @@ impl HudSession {
             strings: BTreeMap::new(),
             say: Say::default(),
             tables: None,
+            typed: Typed::new(),
             source,
         })
     }
@@ -150,7 +156,24 @@ impl HudSession {
         if self.tables.is_none() {
             self.tables = Localization::read(&mut self.map).ok();
         }
-        tags::localization::Language::ALL.map(|l| self.tables.as_ref()?.first_text(tags::StringId(id), l))
+        let typed = |l: Language| self.typed.get(&id)?[l as usize].clone();
+        Language::ALL.map(|l| typed(l).or_else(|| self.tables.as_ref()?.first_text(tags::StringId(id), l)))
+    }
+
+    /// Its words as the map's tables have them, whatever is typed over them.
+    pub fn own_words(&mut self, id: u32) -> [Option<String>; 9] {
+        let typed = std::mem::take(&mut self.typed);
+        let words = self.words(id);
+        self.typed = typed;
+        words
+    }
+
+    /// Draw `typed` in place of what the tables have. Whether that changed
+    /// anything.
+    pub fn set_typed(&mut self, typed: Typed) -> bool {
+        let changed = self.typed != typed;
+        self.typed = typed;
+        changed
     }
 
     pub fn fonts_found(&self) -> bool {
@@ -391,7 +414,7 @@ impl HudSession {
         }
         let mut huds = vec![self.open.get(&id.0)?];
         huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
-        let said = said(&self.map, &huds, self.tables.as_ref(), &self.strings, self.say);
+        let said = said(&self.map, &huds, self.tables.as_ref(), &self.typed, &self.strings, self.say);
         let added = Added { strings: &self.strings, st, said };
         Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
     }
@@ -410,7 +433,7 @@ impl HudSession {
         let mut huds = vec![&before];
         huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
         let none = BTreeMap::new();
-        let said = said(&self.map, &huds, self.tables.as_ref(), &none, self.say);
+        let said = said(&self.map, &huds, self.tables.as_ref(), &Typed::new(), &none, self.say);
         let added = Added { strings: &none, st, said };
         Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
     }
@@ -537,13 +560,15 @@ impl HudSession {
 /// What the strings the texts of `huds` have say, by their IDs: in the words
 /// `say` asks for. The names of those of `added` are not in `map` yet. A
 /// string the tables have nothing for is left out.
-fn said(map: &Map<MapReader>, huds: &[&Hud], tables: Option<&Localization>, added: &BTreeMap<u32, String>, say: Say) -> BTreeMap<u32, String> {
+fn said(map: &Map<MapReader>, huds: &[&Hud], tables: Option<&Localization>, typed: &Typed, added: &BTreeMap<u32, String>, say: Say) -> BTreeMap<u32, String> {
     let texts = huds.iter().flat_map(|h| &h.widgets).filter(|w| w.key.kind == WidgetKind::Text);
     texts
         .filter_map(|w| {
             let id = w.string();
             let name = added.get(&id).cloned().or_else(|| model::string(map, id)).filter(|name| !is_value(name))?;
-            let words = say.words(&|language| tables?.first_text(tags::StringId(id), language), &|| Some(name.clone()))?;
+            let over = |language: Language| typed.get(&id)?[language as usize].clone();
+            let of = |language| over(language).or_else(|| tables?.first_text(tags::StringId(id), language));
+            let words = say.words(&of, &|| Some(name.clone()))?;
             Some((id, words))
         })
         .collect()

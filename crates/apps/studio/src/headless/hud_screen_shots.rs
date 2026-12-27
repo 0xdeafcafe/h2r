@@ -8,7 +8,8 @@ use crate::app::frame::{Link, Scope};
 use crate::app::graph::Address;
 use crate::app::package_hud::PackageHudAction;
 use crate::app::pieces::Show;
-use crate::app::ui_screens::browse::{Browse, Root};
+use crate::app::menus::View;
+use crate::app::pieces::Front;
 use crate::app::{Action, App, Doc};
 use crate::script::{Button, Step};
 use dear_imgui_rs::Key;
@@ -48,7 +49,7 @@ fn a_hud_opens_on_its_picture_and_a_piece_is_picked_and_nudged() {
     let id = crate::app::tag_api::find_tag(app.shown_tags(), r"nhdt:invented\hud\player").expect("the map has it");
     let address = app.tag_address(id).unwrap();
     hop(&mut h, &mut app, address);
-    assert!(h.scene.find("win:###screen-hud").is_ok(), "a HUD opens on its screen");
+    assert_eq!(app.menus_view(), View::Design, "a HUD opens in Design");
     assert_eq!(app.hud.why, None);
     shot(&mut h, &mut app, "open");
 
@@ -74,7 +75,7 @@ fn a_hud_opens_on_its_picture_and_a_piece_is_picked_and_nudged() {
     shot(&mut h, &mut app, "half");
 
     // Every shape at once: a press takes the piece in the shape it is in.
-    h.step(&mut app, &Step::Key(Key::Key4, 1)).unwrap();
+    h.step(&mut app, &Step::Key(Key::A, 1)).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert!(app.shapes_shown());
     let sheet = app.flat_shapes(&front).expect("it is drawn");
@@ -112,12 +113,10 @@ fn a_map_of_the_pages_own_is_picked_changed_and_saved() {
     app.dispatch(Action::OpenPage("hud".into()));
     h.frames(&mut app, 4).unwrap();
     assert_eq!(app.visible_doc(), Some(Doc::Hud));
-    assert!(h.scene.find("win:###screen-hud").is_ok(), "the page is the HUD screen with nothing on it too");
+    assert!(h.scene.find("win:###screen-menus").is_ok(), "the page has the HUDs to open");
     shot(&mut h, &mut app, "none");
 
     let click = |id: &str| Step::Click(id.into(), Button::Left);
-    h.step(&mut app, &click("###hud-nothing")).unwrap();
-    h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "maps");
     h.step(&mut app, &click("###huds-map-hudtest")).unwrap();
     h.frames(&mut app, 4).unwrap();
@@ -168,7 +167,7 @@ fn a_packages_hud_opens_on_the_same_screen() {
     app.ui_screens.edit.ours.set_checkout(Some(dir.clone()));
     h.frames(&mut app, 2).unwrap();
     hop(&mut h, &mut app, Address::Other { kind: "hud".into(), rest: "ui/superbounce".into() });
-    assert!(h.scene.find("win:###screen-hud").is_ok(), "a package's HUD opens on it");
+    assert_eq!(app.menus_view(), View::Design, "a package's HUD opens in Design");
     let front = app.flat_front().expect("it is in front");
     // Its first state has only what the game places: the bar shows once a
     // charge is held.
@@ -216,18 +215,18 @@ fn a_screen_of_ours_opens_on_its_picture() {
     app.ui_screens.edit.ours.set_checkout(None);
     h.frames(&mut app, 2).unwrap();
     hop(&mut h, &mut app, Address::Other { kind: "screen".into(), rest: "ui/kit.example".into() });
-    assert!(h.scene.find("win:###screen-hud").is_ok(), "a screen of ours opens on it too");
+    assert_eq!(app.menus_view(), View::Design, "a screen of ours opens in Design");
     app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::Select(Some("title".into()))));
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "ours");
-    h.step(&mut app, &Step::Key(Key::Key4, 1)).unwrap();
+    h.step(&mut app, &Step::Key(Key::A, 1)).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert!(app.shapes_shown());
     shot(&mut h, &mut app, "ours-shapes");
 
     // And back to all of them.
-    h.step(&mut app, &Step::Click("##hud-all-screens".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("##menus-view-1".into(), Button::Left)).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.flat_front(), None, "no one screen is in front");
-    assert_eq!(app.ui_screens.gallery.at, Some(Browse::root(Root::Ours)));
+    assert_eq!(app.menus_picked(), Some(Front::Ours("kit.example".into())), "it stays picked");
 }

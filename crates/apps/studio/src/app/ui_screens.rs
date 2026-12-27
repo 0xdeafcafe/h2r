@@ -5,6 +5,7 @@
 //! widgets' rectangles and the layout checks' findings, and the export.
 //! docs/extensions/game/ui-builder.md, docs/apps/studio/editor.md.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 #[cfg(feature = "native")]
 use std::path::PathBuf;
@@ -16,11 +17,14 @@ use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase};
 use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::screen_kit::ui_kit::layout::Rules;
 use crate::app::screen_kit::ui_kit::page::Live;
+use crate::app::screen_kit::ui_kit::preview::words::{self, Coverage, Told};
 use crate::app::screen_kit::ui_kit::preview::{self, Canvas, Disc};
 use crate::app::screen_kit::ui_kit::screens;
 use crate::app::screen_kit::ui_kit::spec::ScreenSpec;
 use crate::app::screen_kit::ui_kit::view::{Backing, Kind, View, Widget};
 use crate::app::screen_kit::{DiscFiles, ui_kit};
+use tags::localization::Language;
+use tags::say::Say;
 
 use super::art_reads::{Place, is_reading};
 
@@ -73,6 +77,13 @@ impl Pick {
 pub struct Finding {
     pub text: String,
     pub ids: Vec<String>,
+}
+
+impl Finding {
+    /// A text that is not drawn whole.
+    fn of(fault: &words::Fault) -> Self {
+        Self { text: fault.text(), ids: vec![fault.piece.clone()] }
+    }
 }
 
 /// The picture of the current pick and what was found in it.
@@ -167,6 +178,26 @@ pub struct UiScreens {
     pub scene: scene::SceneView,
     /// The map of the screens a level shows over the game.
     ingame: ingame::InGame,
+    /// The words every screen is drawn with.
+    say: Say,
+    /// The words typed or saved over those of a map's tables, by the map and
+    /// the string.
+    typed: Typed,
+}
+
+/// Words over those of the tables of a map, by its name and their string, in
+/// the order of `Language::ALL`.
+pub type Typed = BTreeMap<(String, u32), [Option<String>; 9]>;
+
+/// `words` with those of `over` in their place.
+pub fn over_words(words: &[Option<String>; 9], over: Option<&[Option<String>; 9]>) -> [Option<String>; 9] {
+    let mut out = words.clone();
+    for (to, new) in out.iter_mut().zip(over.into_iter().flatten()) {
+        if new.is_some() {
+            to.clone_from(new);
+        }
+    }
+    out
 }
 
 impl Default for UiScreens {
@@ -193,6 +224,8 @@ impl Default for UiScreens {
             menu: None,
             scene: scene::SceneView::default(),
             ingame: ingame::InGame::default(),
+            say: Say::default(),
+            typed: Typed::new(),
         }
     }
 }
@@ -249,6 +282,58 @@ impl UiScreens {
         self.before = None;
         self.redraw();
         self.stale = None;
+    }
+
+    /// The words every screen is drawn with.
+    pub fn say(&self) -> Say {
+        self.say
+    }
+
+    /// Draw them all with others from now on.
+    pub fn set_say(&mut self, say: Say) {
+        if self.say != say {
+            self.say = say;
+            self.words_changed();
+        }
+    }
+
+    /// The words typed or saved over the tables' own.
+    pub fn set_typed(&mut self, typed: Typed) {
+        if self.typed != typed {
+            self.typed = typed;
+            self.words_changed();
+        }
+    }
+
+    fn words_changed(&mut self) {
+        self.gallery.new_words();
+        self.before = None;
+        self.posed = None;
+        self.redraw();
+    }
+
+    /// The strings the retail screen shown draws, by its pieces, in every
+    /// language, as its map has them.
+    pub fn told(&mut self) -> Vec<Told> {
+        let Some(Pick::Retail { tag, sample }) = self.pick.clone() else { return Vec::new() };
+        let edits = self.edit.retail_edits(&tag);
+        let read = self.drawn(("the words of a screen", 0), |s| {
+            let Some(disc) = s.disc_of(&tag) else { return Ok(Vec::new()) };
+            disc.retail_told(&edit::retail_pick(&tag, sample.as_deref()), &edits)
+        });
+        read.and_then(Result::ok).unwrap_or_default()
+    }
+
+    /// The screens and pieces of the retail screen shown's map that draw
+    /// string `id`.
+    pub fn told_by(&mut self, id: u32) -> Vec<(String, String)> {
+        self.shown_disc().map(|disc| disc.string_screens(id)).unwrap_or_default()
+    }
+
+    /// Whether the disc's fonts draw what it says in `language`.
+    pub fn coverage(&mut self, language: Language) -> Option<Coverage> {
+        self.disc()?;
+        self.drawn(("the words of a language", language as u64), |s| Ok(s.disc().map(|disc| disc.coverage(language))))?.ok()?
     }
 
     /// Whether a disc's files are given, read or not.
@@ -597,20 +682,20 @@ impl UiScreens {
 
     fn draw_native_with(&mut self, state: &str) -> Result<Shot> {
         let spec = self.spec().context("no page")?;
-        let rev = self.rev;
-        let phase = self.animation;
+        let (rev, phase, say) = (self.rev, self.animation, self.say);
         let disc = self.disc();
         let from = match disc {
             Some(d) => preview::From::Disc(d),
             None => preview::From::Synthetic,
         };
         let src = from.source();
-        let view = from.view(&spec, state)?;
+        let mut view = from.view(&spec, state)?;
+        words::say_over(&mut view, say, src);
         let rules = Rules::for_spec(&spec);
         // Every check's findings, as `h2 ui preview` prints them
         // (`ui_kit::findings`).
         let report = ui_kit::findings::of_state(&from, &spec, &view)?;
-        let findings: Vec<Finding> = report
+        let mut findings: Vec<Finding> = report
             .findings
             .iter()
             .map(|f| Finding {
@@ -618,6 +703,9 @@ impl UiScreens {
                 ids: f.ids.clone(),
             })
             .collect();
+        // The layout checks have the words as they come: these are of those
+        // that stand in for them, and of what a font lacks.
+        findings.extend(words::faults(&view, src, None).iter().filter(|f| say != Say::default() || !f.missing.is_empty()).map(Finding::of));
         let view = if phase == Phase::Rest {
             view
         } else {
@@ -646,20 +734,35 @@ impl UiScreens {
     }
 
     fn draw_retail_with(&mut self, tag: &str, sample: Option<&str>, edits: &preview::RetailEdits) -> Result<Shot> {
-        let rev = self.rev;
+        let (rev, say) = (self.rev, self.say);
         let scene = self.scene_pictures();
+        let map = self.map_of(tag);
+        let typed: BTreeMap<u32, [Option<String>; 9]> = self.typed.iter().filter(|((of, _), _)| *of == map).map(|((_, id), words)| (*id, words.clone())).collect();
         let d = self.disc_of(tag).context("retail screens need the disc")?;
+        d.set_say(say);
         let r = edit::retail_pick(tag, sample);
+        let mut edits = edits.clone();
+        if say != Say::Ids && !typed.is_empty() {
+            for t in d.retail_told(&r, &edits)? {
+                let Some(over) = typed.get(&t.id) else { continue };
+                let words = over_words(&t.words, Some(over));
+                if let Some(said) = say.words(&|language| words[language as usize].clone(), &|| t.name.clone()) {
+                    edits.texts.insert(t.id, said);
+                }
+            }
+        }
+        let edits = &edits;
         let canvas = match &scene {
             Some(scene) => d.render_retail_scene(&r, edits, scene)?,
             None => d.render_retail_edited(&r, edits)?,
         };
-        let retail_view = Some(d.retail_view_edited(&r, edits)?);
+        let retail_view = d.retail_view_edited(&r, edits)?;
+        let findings = d.faults(&retail_view, true).iter().map(Finding::of).collect();
         Ok(Shot {
             canvas,
             view: None,
-            retail_view,
-            findings: Vec::new(),
+            retail_view: Some(retail_view),
+            findings,
             skipped: Vec::new(),
             rules: Rules::default(),
             from_disc: true,

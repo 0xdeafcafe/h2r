@@ -690,7 +690,7 @@ impl App {
                 let (shown, screen) = match self.ui_screens.pick.as_ref().filter(|_| open) {
                     Some(Pick::Native { screen, state }) => (format!("{screen} / {state}"), Some(screen.as_str())),
                     Some(Pick::Retail { tag, .. }) => (tag.clone(), None),
-                    None => ("UI screens".to_owned(), None),
+                    None => ("Menus and HUD".to_owned(), None),
                 };
                 let others: Vec<String> = self
                     .ui_screens

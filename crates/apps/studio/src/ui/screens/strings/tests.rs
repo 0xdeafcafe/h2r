@@ -7,10 +7,14 @@ use crate::app::map_text::Label;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button as Mouse, Step};
 
-const PAGE: &str = "screen-strings>";
-const STRING_PANE: &str = "pane-strings-string>";
-const UNSAVED_PANE: &str = "pane-strings-unsaved>";
-const TOOLS: &str = "tools-strings>";
+// The table is at the foot of Menus and HUD. The labels have the page of
+// their own that this screen draws.
+const PAGE: &str = "pane-menus-strings>";
+const STRING_PANE: &str = "pane-menus-string>";
+const UNSAVED_PANE: &str = "pane-menus-unsaved>";
+const TOOLS: &str = "pane-menus-strings>";
+const LABELS: &str = "screen-strings>";
+const LABEL_TOOLS: &str = "tools-strings>";
 
 fn step(h: &mut Headless, app: &mut App, step: Step) {
     let said = format!("{step:?}");
@@ -117,8 +121,8 @@ fn a_label_that_was_just_placed_waits_for_its_words() {
         press(h, app, "pane-strings-label>###label-add");
         assert_eq!(app.map_text.labels().iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Gate"]);
         assert_eq!(app.edit_menu_text(true), "Undo Add a label");
-        press(h, app, &format!("{PAGE}###label-1"));
-        press(h, app, &format!("{TOOLS}##label-delete"));
+        press(h, app, &format!("{LABELS}###label-1"));
+        press(h, app, &format!("{LABEL_TOOLS}##label-delete"));
         assert!(app.map_text.labels().is_empty());
         app.dispatch(Action::Undo);
         assert_eq!(app.map_text.labels().len(), 1);

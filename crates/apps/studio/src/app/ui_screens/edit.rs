@@ -404,6 +404,9 @@ impl App {
     /// goes to the log and to `ui_screens.edit.last_error`.
     pub(crate) fn run_ui_edit(&mut self, a: EditAction) {
         let saving = a == EditAction::Save;
+        if !matches!(a, EditAction::Select(_) | EditAction::Seal | EditAction::Save | EditAction::DropText) {
+            self.menus.words_last = false;
+        }
         match self.ui_edit(a) {
             Ok(Some(line)) => {
                 self.ui_screens.edit.last_error = None;
