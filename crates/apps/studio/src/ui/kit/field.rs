@@ -123,7 +123,8 @@ pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f3
     theme::push_colour(StyleColor::TextDisabled, t::DIM);
     theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, ((size::FIELD - theme::FONT_SIZE) * 0.5).max(0.0)]);
     ui.set_next_item_width(width);
-    let entered = ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true).build();
+    let entered = ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true)
+        .callback(CaretAt(&mut 0)).callback_flags(InputTextCallback::ALWAYS).build();
     theme::pop_vars(1);
     theme::pop_colours(1);
     entered
@@ -396,7 +397,8 @@ pub(super) fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
     theme::push_colour(StyleColor::TextDisabled, t::DIM);
     theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, pad]);
     ui.set_next_item_width((look.width - look.trail).max(1.0));
-    let typed = bare(|| ui.input_text(format!("##{}", look.id), value).hint(look.hint).password(look.secret).build());
+    let typed = bare(|| ui.input_text(format!("##{}", look.id), value).hint(look.hint).password(look.secret)
+        .callback(CaretAt(&mut 0)).callback_flags(InputTextCallback::ALWAYS).build());
     theme::pop_vars(1);
     theme::pop_colours(1);
     tips::offer(ui, &look.tip, [x, y], max);
@@ -428,8 +430,21 @@ pub(crate) fn area_at(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size:
 
 struct CaretAt<'a>(&'a mut usize);
 
+/// Keep Dear ImGui's word selection on the second click. On the third,
+/// select the full UTF-8 buffer, including lines outside the viewport.
+pub(super) fn triple_click(data: &mut TextCallbackData<'_>) {
+    // SAFETY: this callback runs on the UI thread in the active text item.
+    if unsafe { (*dear_imgui_rs::sys::igGetIO_Nil()).MouseClickedCount[0] } == 3 {
+        let end = data.str().len();
+        data.set_selection_start(0);
+        data.set_selection_end(end);
+        data.set_cursor_pos(end);
+    }
+}
+
 impl InputTextCallbackHandler for CaretAt<'_> {
-    fn on_always(&mut self, data: TextCallbackData<'_>) {
+    fn on_always(&mut self, mut data: TextCallbackData<'_>) {
+        triple_click(&mut data);
         *self.0 = data.cursor_pos();
     }
 }
@@ -447,6 +462,7 @@ impl InputTextCallbackHandler for CaretEnd<'_> {
             data.set_selection_start(end);
             data.set_selection_end(end);
         }
+        triple_click(&mut data);
     }
 }
 

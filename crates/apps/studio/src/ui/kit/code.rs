@@ -75,6 +75,7 @@ impl InputTextCallbackHandler for Caret<'_> {
             data.set_cursor_pos(at);
             data.clear_selection();
         }
+        super::field::triple_click(&mut data);
         *self.cursor = data.cursor_pos();
     }
 }
