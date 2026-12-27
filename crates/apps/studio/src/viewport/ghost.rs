@@ -271,6 +271,7 @@ mod tests {
             mode: map::TagId(1),
             untextured: Vec::new(),
             picked: Vec::new(),
+            left_off: Vec::new(),
             skeleton: Vec::new(),
             node_names: Vec::new(),
         })

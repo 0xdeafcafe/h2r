@@ -290,7 +290,7 @@ impl App {
                     self.pictures_draft(draft);
                     self.colours_many_now((to, back))
                 }
-                Told::Keep => self.colours_keep(),
+                Told::Keep => self.colours_many_keep(),
                 Told::Back => {
                     let done = self.colours_many_back();
                     self.colours_end();
@@ -349,7 +349,7 @@ impl App {
     }
 
     /// The colours and the pictures stay, as one step of Undo.
-    fn colours_keep(&mut self) -> Result<(), String> {
+    fn colours_many_keep(&mut self) -> Result<(), String> {
         let newest = self.map_newest();
         let step = self.colours.many.as_ref().and_then(|m| m.step).filter(|step| newest == Some(*step));
         let said = self.pictures_keep(step);

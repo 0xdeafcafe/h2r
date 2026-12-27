@@ -753,7 +753,7 @@ impl App {
                     on: true,
                     block: Vec::new(),
                     set: Vec::new(),
-                    raw: Some(RawOp { image: None, source, was: None }),
+                    raw: Some(RawOp { image: None, source, inputs: Vec::new(), was: None }),
                     new: None,
                     take: None,
                 });
