@@ -490,6 +490,7 @@ func TestPointerBindings(t *testing.T) {
 		"SpawnInfluencerProxyCollection\tproxies\t4\t4096\t[SpawnInfluencerProxy; 128]",
 		"SimulationEntityDatabase\tentities\t20\t32768\t[SimulationEntity; 1024]",
 		"NetworkObserverChannel\taddress\t92\t20\tTransportAddress\t\t",
+		"NetworkChannel\taddress\t112\t20\tTransportAddress\t\t",
 		"TransportAddress\tport\t16\t2\tu16",
 		"TransportAddress\tlength\t18\t2\ti16",
 		"PathLink\tedge_flags\t44\t3\t[u8; 3]",

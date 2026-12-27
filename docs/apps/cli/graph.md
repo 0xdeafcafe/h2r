@@ -521,7 +521,9 @@ The D3D namespace itself is excluded from object types. The concrete
 device record uses the documented push-buffer layout. Network session
 and observer arrays carry their element type, base offset and full extent.
 The observer's 15 channels start at byte 168 with a stride of 1320 bytes.
-Each channel embeds a 20-byte transport address at byte 92. The first 16
+Each observer channel embeds a 20-byte transport address at byte 92.
+The separate 248-byte network channel embeds one at byte 112, where
+its open routine copies five words from the incoming address. The first 16
 bytes hold the address, followed by the port and signed length. Inferred
 view fields starting beyond the address record are discarded. Explicit
 out-of-bounds fields still stop generation.

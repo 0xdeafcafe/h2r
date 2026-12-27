@@ -164,6 +164,9 @@ function networkRecords(    t,s){
         field("TransportAddress","length",18,"i16","",addressSrc)
         width["TransportAddress"]=size["TransportAddress"]
         field("NetworkObserverChannel","address",92,"TransportAddress","",addressSrc)
+        # open copies five words from EAX to the channel in stack argument 1.
+        if("NetworkChannel" in known)
+            field("NetworkChannel","address",112,"TransportAddress","",channelSrc ", 00088220 open: 00088230..00088247")
     }
     field("NetworkSession","observer",8,"u32","NetworkObserver",s)
     t="NetworkSessionChannel"
