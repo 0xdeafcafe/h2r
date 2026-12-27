@@ -957,7 +957,7 @@ the level is not opened again: it names the tag as one to come
 - The game does not draw a brought thing before Play: its model is not in the
   open map. World shows it with [the ghost](#the-ghost).
 - A map saved as a file of its own takes nothing in, and says so.
-- A thing whose closure holds a sound is refused.
+- A thing brings its sounds with it ([tag-workspace.md](../../tools/workspace/tag-workspace.md#sounds-of-a-take)).
 - A thing of another map takes the room the palettes' catalogue says it is
   wide, or its `radius` when given. With no catalogue
   ([level-palettes.md](level-palettes.md)) it takes none.

@@ -592,6 +592,8 @@ pub struct Opened {
     /// How many of the stack's edit files, from the first, are the
     /// package's shared ones.
     pub shared_edits: usize,
+    /// Each tag the map takes from another map, and which map.
+    pub takes: Vec<(TagKey, String)>,
 }
 
 /// The edit files `list` names, then the local file `own` when `list` does
@@ -904,6 +906,7 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
         layers: infos,
         authored,
         shared_edits,
+        takes,
     })
 }
 

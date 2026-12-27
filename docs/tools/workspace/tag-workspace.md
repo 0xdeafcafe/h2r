@@ -306,8 +306,8 @@ Before anything is written, `workspace::reach` walks the closure over each
 map the patch applies to, stopping at a tag the map holds: the tags added,
 the bytes of local raw resources copied in, the shared-cache pointers kept,
 and what blocks the write, named: a tag in no layer, one not held exactly
-(an alias, losses, a BSP region), a `snd!` (an onto build does not place a
-sound) and, for a copy, a group with no definition. A write with a blocker
+(an alias, losses, a BSP region), a converted `snd!` with no samples in the
+store and, for a copy, a group with no definition. A write with a blocker
 is refused and nothing is written. A raw resource that points into
 `single_player_shared.map` is listed as a note: the build keeps the
 pointer, and whether a multiplayer session reads it is checked on a game.
@@ -326,6 +326,24 @@ a map that holds another value keeps it and the receipt says why. The write
 target is one package; with none chosen it is `scratch`, made on the first
 write (`App::patch_package`), and no picker asks first. Saving a variant, a
 script or a voice line goes there too (`App::save_package`).
+
+#### Sounds of a take
+
+A `snd!` is 20 bytes of indices into its map's sound gestalt (`ugh!`), so a
+taken one brings its rows into the gestalt of the map being built
+(`workspace::take_sounds`). The samples are copied, and the sounds the map
+has keep their rows.
+
+| The sound | Read from | Code |
+|---|---|---|
+| a converted game's | the payload its stored tag carries | `tag_writers::sounds::payload` |
+| Halo 2's, from a Halo 2 map | that map's gestalt | `tag_writers::sounds::repo` |
+| Halo 2's, from a converted level | the gestalt of a map that has the copy the level reads | `take_sounds::Homes` |
+
+A Halo 2 sound no map has at that copy blocks the take, named. A build of a
+package's own level lays its taken tags with the rest of its stack and gives
+their sounds rows after (`take::settle_sounds`). The report lists the
+gestalt as changed.
 
 #### Taking from a converted level
 
@@ -348,6 +366,7 @@ through the level's own view, so the copy taken is the one the level plays:
 | a tag the map holds at the level's copy | reused |
 | a `halo1\` or `halo3\` tag the map holds at another copy | blocks, named: a map holds one copy of a key |
 | a Halo 2 tag the map holds where the level reads its own variant | a note: the map keeps its Halo 2 tag |
+| a string list (`unic`) the map lacks | a note: its words are not carried, so what names them shows none |
 | a level converted for another sandbox than `halo2` | a note: the map runs Halo 2's systems, check it on a game |
 | a variant file that is not there | blocks as a tag in no layer; the main file is never read in its place |
 

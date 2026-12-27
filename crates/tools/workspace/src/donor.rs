@@ -22,7 +22,9 @@
 //! key the level reads at its own variant is listed as a note: the map keeps
 //! its Halo 2 tag. A level converted for another sandbox than Halo 2's is a
 //! note too. Nothing is substituted quietly: what is not the level's copy is
-//! either named in a note or blocks.
+//! either named in a note or blocks. A Halo 2 sound the level names is
+//! placed from a map that has the same copy ([`crate::take_sounds`]); one no
+//! map has blocks. A string list's words are not carried, which is a note.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -32,6 +34,7 @@ use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource};
 
 use crate::edits::{key_text, parse_key};
 use crate::reach::{self, Reach};
+use crate::take_sounds::{Homes, SND};
 
 /// The sandbox whose systems a Halo 2 map runs.
 pub const HALO2_SANDBOX: &str = "halo2";
@@ -112,6 +115,17 @@ pub fn reach(
     let mut view = View::new(&mut repo, &donor.entry.variants);
     let keys: BTreeSet<TagKey> = held.keys().cloned().collect();
     let mut out = reach::reach(&mut view, std::slice::from_ref(key), &keys)?;
+    let halo2_sounds = halo2_sounds(&out);
+    if !halo2_sounds.is_empty() {
+        let homes = Homes::read(tree)?;
+        for k in halo2_sounds.iter().filter(|k| homes.of(k, donor.copy(k)).is_none()) {
+            out.blockers.push(format!("{}: no Halo 2 map has this sound as {} reads it", key_text(k), donor.name));
+        }
+    }
+    let wordless: Vec<String> = out.added().filter(|t| t.tag.starts_with("unic:")).map(|t| t.tag.clone()).collect();
+    if !wordless.is_empty() {
+        out.notes.push(format!("the words of {} do not come with it", wordless.join(", ")));
+    }
     let mut kept_halo2 = Vec::new();
     for t in out.tags.iter().filter(|t| t.held) {
         let Ok(k) = parse_key(&t.tag) else { continue };
@@ -153,6 +167,11 @@ pub fn reach(
         ));
     }
     Ok(out)
+}
+
+/// The Halo 2 sounds `closure` adds.
+fn halo2_sounds(closure: &Reach) -> Vec<TagKey> {
+    closure.added().filter_map(|t| parse_key(&t.tag).ok()).filter(|k| k.group == SND && !is_converted_key(k)).collect()
 }
 
 /// The tags a take from a converted level adds to a map, as a layer of the

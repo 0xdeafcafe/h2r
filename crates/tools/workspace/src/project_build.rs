@@ -657,6 +657,16 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
         }
     };
 
+    let set = match set {
+        Some(mut set) if !opened.takes.is_empty() => {
+            let held: BTreeSet<TagKey> = m.tags.iter().map(|(k, _)| k.clone()).collect();
+            crate::take::settle_sounds(&roots.tree, &mut set, &mut opened.stack, &opened.takes, &held)
+                .map_err(|why| invalid(format!("the taken sounds: {why}")))?;
+            Some(set)
+        }
+        set => set,
+    };
+
     let mut step = KitStep {
         project,
         roots,

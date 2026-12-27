@@ -239,6 +239,8 @@ pub(crate) struct State {
     overridden: BTreeMap<TagKey, (String, Sha256)>,
     /// Each asset hash asked of [`Cx::assets`], by key.
     asset_hashes: BTreeMap<TagKey, Sha256>,
+    /// What takes brought from converted levels.
+    brought: crate::take::Brought,
     /// Set just before an item fails in a way that is a refusal.
     refusal: Option<()>,
     report: Report,
@@ -326,15 +328,34 @@ impl Cx<'_> {
             return Ok(());
         }
         let map = self.map;
+        // Its sounds' rows join the map's gestalt.
+        let gestalt = SoundGestalt::slot(self.set).and_then(|slot| {
+            let slot = &self.set.slots[slot];
+            Some((slot.tag.as_ref()?.id, slot.name.clone()?))
+        });
+        if let Some((id, _)) = &gestalt {
+            self.touch(*id)?;
+        }
         let taken = match self.assets.as_deref_mut() {
-            Some(assets) => assets.take(self.set, key, from, map),
+            Some(assets) => assets.take(self.set, key, from, map, &mut self.state.brought),
             None => Err(crate::take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from"))),
         };
         match taken {
-            Ok(keys) => {
-                for k in keys {
+            Ok(taken) => {
+                for k in taken.keys {
                     if let Some(id) = self.find(&k) {
                         self.note_added(&k, id);
+                    }
+                }
+                if taken.sounds > 0 {
+                    match gestalt {
+                        Some((_, name)) => self.note_changed(&TagKey::new(UGH, name)),
+                        None => {
+                            let ugh = TagKey::new(UGH, DEFAULT_NAME);
+                            if let Some(id) = self.find(&ugh) {
+                                self.note_added(&ugh, id);
+                            }
+                        }
                     }
                 }
                 Ok(())

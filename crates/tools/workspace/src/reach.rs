@@ -12,20 +12,19 @@
 //! |---|---|
 //! | missing | no layer holds a tag something names |
 //! | refused | an alias, a tag held with losses, or a BSP region |
-//! | needs placement | a `snd!` needs the sound gestalt of its map; an onto build does not place one |
+//! | silent | a converted `snd!` whose stored tag carries no samples ([`crate::take_sounds`]) |
 //!
 //! A raw resource that points into `single_player_shared.map` is kept as that
 //! pointer when the map is multiplayer; whether a multiplayer session reads
 //! it is a check on the game, listed here as a note.
 use std::collections::{BTreeSet, VecDeque};
 
-use map::{FourCC, ResourceFile};
+use map::ResourceFile;
 use serde::Serialize;
 use tags::repo::{Body, Origin, Region, TagKey, TagSource};
 
 use crate::edits::key_text;
-
-const SND: FourCC = FourCC(*b"snd!");
+use crate::take_sounds::SND;
 
 /// One tag a walk passed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -228,9 +227,9 @@ pub fn reach(src: &mut dyn TagSource, roots: &[TagKey], held: &BTreeSet<TagKey>)
             }
             Body::Tree(t) => count_raws(t, &mut reached),
         }
-        if key.group == SND {
+        if key.group == SND && level_store::key::Game::of_key(&key).is_some() && level_store::payload_of(&tag).is_none() {
             out.blockers.push(format!(
-                "{}: a sound needs the sound gestalt of its map, which an onto build does not place{by}",
+                "{}: its samples are not in the store: convert its level again{by}",
                 key_text(&key)
             ));
         }
@@ -254,6 +253,7 @@ pub fn reach(src: &mut dyn TagSource, roots: &[TagKey], held: &BTreeSet<TagKey>)
 mod tests {
     use std::collections::BTreeMap;
 
+    use map::FourCC;
     use tags::repo::{LooseTag, Node, RawRes, Tree, Value};
 
     use super::*;
@@ -356,28 +356,31 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_tag_a_loss_and_a_sound_block_the_write_by_name() {
-        let (root, gone, lossy, sound) = (
+    fn a_missing_tag_a_loss_and_a_silent_sound_block_the_write_by_name() {
+        let (root, gone, lossy, sound, silent) = (
             key(b"scen", "camp\\root"),
             key(b"scen", "camp\\gone"),
             key(b"scen", "camp\\lossy"),
             key(b"snd!", "camp\\voice"),
+            key(b"snd!", "halo1\\sound\\silent"),
         );
         let mut bad = tag(lossy.clone(), &[], Vec::new());
         if let Body::Tree(t) = &mut bad.body {
             t.losses.push("a field left empty".into());
         }
         let mut src = source(vec![
-            tag(root.clone(), &[gone, lossy, sound.clone()], Vec::new()),
+            tag(root.clone(), &[gone, lossy, sound.clone(), silent.clone()], Vec::new()),
             bad,
+            // Halo 2's is placed from its map's gestalt.
             tag(sound, &[], Vec::new()),
+            tag(silent, &[], Vec::new()),
         ]);
         let r = reach(&mut src, &[root], &BTreeSet::new()).unwrap();
         assert!(!r.ok());
         assert_eq!(r.blockers.len(), 3, "{:?}", r.blockers);
         assert!(r.blockers.iter().any(|b| b.contains("camp\\gone is in no layer (named by scen:camp\\root)")));
         assert!(r.blockers.iter().any(|b| b.contains("not held exactly (a field left empty)")));
-        assert!(r.blockers.iter().any(|b| b.contains("needs the sound gestalt")));
+        assert!(r.blockers.iter().any(|b| b.contains("halo1\\sound\\silent: its samples are not in the store")));
         assert!(r.summary().ends_with("3 blockers"), "{}", r.summary());
     }
 }
