@@ -195,7 +195,7 @@ the final result through that directory.
 | `H2_MAKE_GO` | The `go` tool Studio builds its generator programs with (`make.code.*`, [asset makers](../apps/studio/asset-makers.md)). Defaults to `go` on the `PATH`, Homebrew's or `/usr/local/go/bin`. |
 | `H2_WHISPER_CLI` | The whisper.cpp `whisper-cli` binary Studio's local voice transcribes with ([voice cloning](../apps/studio/voice-cloning.md), "The sidecar"). Defaults to `whisper-cli` on the `PATH`, Homebrew's or `/usr/local/bin`. |
 | `H2_IMAGEGEN_MODEL` | OpenAI Images model. Defaults to `gpt-image-1`. |
-| `H2_IMAGEGEN_CODEX_MODEL` | Codex model for the `codex` image source, passed as `--model` (for example `gpt-6.2-astra`). The model chosen in File > New picture > Codex (`codex.model`, saved in `<data>/studio/codex.json`) wins over it. Unset uses Codex's default. See [codex-link.md](../apps/studio/codex-link.md). |
+| `H2_IMAGEGEN_CODEX_MODEL` | Codex model for the `codex` image source, passed as `--model` (for example `gpt-6.2-astra`). The model chosen with `codex.model` (in the command pane, saved in `<data>/studio/codex.json`) wins over it. Unset uses Codex's default. See [codex-link.md](../apps/studio/codex-link.md). |
 | `H2_CODEX` | The Codex program Studio runs (`codex.*`, the `codex` image source). Defaults to `codex` on `PATH`. |
 | `H2_IMAGEGEN_QUALITY` | OpenAI Images quality. Use `low`, `medium`, `high` or the default `auto`. |
 | `H2_FFMPEG` | Selects the local ffmpeg executable for movie conversion (`crates/formats/movies/src/install.rs`). |

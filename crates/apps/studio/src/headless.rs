@@ -1142,7 +1142,6 @@ mod tests {
         let workspaces = [
             (Surface::UiScreens, "ui", ["screens-list", "screens-preview", "screens-inspector"]),
             (Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"]),
-            (Surface::Textures, "textures", ["textures-list", "textures-canvas", "textures-inspector"]),
         ];
         h.frames(&mut app, 1).unwrap();
         let mut regions = None;
@@ -1160,10 +1159,6 @@ mod tests {
             }
             regions = Some(actual);
         }
-        app.close_front_page().unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert_eq!(app.surface(), Surface::Hud);
-        h.scene.find("win:###hud-preview").expect("the HUD behind Textures");
     }
 
     /// An item opened for review docks the Review pane under the World: it
@@ -3213,12 +3208,12 @@ mod tests {
         }
         // Changing scope alone keeps Home in front. Open an empty editor
         // too, so the state checks above always exercise real panels.
-        app.dispatch(Action::Show(crate::app::Surface::Textures));
+        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
         h.frames(&mut app, 6).unwrap();
         check_panels(&app, &h);
-        for panel in [Panel::TextureList, Panel::TextureCanvas, Panel::TextureInspector] {
+        for (panel, kind) in [(Panel::ScreenList, Kind::Ready), (Panel::ScreenPreview, Kind::Empty), (Panel::ScreenInspector, Kind::Empty)] {
             assert!(seen.iter().any(|(_, p)| *p == panel), "{panel:?} was never checked");
-            assert_eq!(app.panel_state(panel).kind(), Kind::Empty);
+            assert_eq!(app.panel_state(panel).kind(), kind);
         }
     }
 

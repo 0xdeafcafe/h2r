@@ -79,6 +79,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"id":1}"#,
     ),
     def(
+        m::IMAGE_STOP,
+        "Stop a job that is still generating: it ends as failed with error kind `stopped`, and its picture, should one come, is not taken. `stopped` is false for one that had ended",
+        r#"{"id":"integer"}"#,
+        r#"{"id":"integer","stopped":"boolean"}"#,
+        r#"{"id":1}"#,
+    ),
+    def(
         m::IMAGE_REFIT,
         "Fit a finished job's kept generated.png into its slot again with another `alpha` (auto, image, luma, key or opaque): rewrites fitted.png, and a job in its slot (one more undo step) or queued for review shows the new fit. Refused for a running or discarded job",
         r#"{"id":"integer","alpha":"auto|image|luma|key|opaque"}"#,
@@ -123,6 +130,12 @@ impl Provider for ImageGenApi {
                 app.image_discard(id)
                     .map(|line| json!({"id": id, "discarded": true, "line": line}))
                     .map_err(refused)
+            }),
+            m::IMAGE_STOP => id(&p).and_then(|id| {
+                if app.image_jobs().job(id).is_none() {
+                    return Err(bad(format!("no image {id} (image.result lists the last ones)")));
+                }
+                Ok(json!({"id": id, "stopped": app.imagegen.stop(id)}))
             }),
             m::IMAGE_REFIT => id(&p).and_then(|id| {
                 let alpha = Alpha::parse(p.str("alpha")?)

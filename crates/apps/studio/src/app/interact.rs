@@ -802,8 +802,8 @@ impl App {
         }
         if let Some(action) = super::films::opens(&path) {
             self.dispatch(action);
-        } else if let Some(import) = self.textures.png_drop(&path) {
-            self.dispatch(Action::Bitmap(import));
+        } else if self.picture_drop(&path) {
+            // A picture is put on the one in front.
         } else if let Some(import) = self.mix_file_drop(&path) {
             self.dispatch(import);
         } else if self.clip_file_drop(&path) {

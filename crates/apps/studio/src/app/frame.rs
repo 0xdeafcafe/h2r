@@ -190,7 +190,7 @@ pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
         b"snd!" => KindTab { views: &[("primary", "Wave"), ("mouth", "Lips")], ..kind("wave", "Wave") },
         b"lsnd" => kind("music", "Music"),
         b"udlg" => kind("lines", "Lines"),
-        b"bitm" => kind("bitmap", "Bitmap"),
+        b"bitm" => kind("bitmap", "Picture"),
         b"hlmt" | b"mode" => rich("model", "Model", "model"),
         b"shad" => rich("shader", "Shader", "shader"),
         b"jmad" => kind("animation", "Animation"),

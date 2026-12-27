@@ -54,6 +54,13 @@ impl App {
         Ok(self.textures.open[&tag].name.clone())
     }
 
+    /// The bitmap and image the page makes one like: the one that was last
+    /// worked on.
+    pub fn maker_like(&self) -> Option<(String, usize)> {
+        let (tag, at) = self.textures.layer()?;
+        Some((self.textures.open.get(&tag)?.name.clone(), at.image as usize))
+    }
+
     /// The window's "make one like this": three candidates of the bitmap
     /// image, briefed as `make.like` briefs them. The set's id.
     pub fn make_like_quick(&mut self, bitmap: &str, image: usize, notes: Option<String>) -> Result<u64, String> {
@@ -837,7 +844,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![
                 need(SOURCE, f.source_ready),
                 need(PACKAGE, f.package),
-                part("an image open in the Image editor, for Make one like this", f.image_open),
+                part("a picture open, for Make one like this", f.image_open),
             ];
             c.source = Some(source);
         }
@@ -910,7 +917,7 @@ impl App {
         let sources = self.blockout.path().and_then(Path::parent).map(Path::to_path_buf);
         let facts = Facts {
             package: !self.local_packages().is_empty(),
-            image_open: self.maker.ui.like.is_some(),
+            image_open: self.maker_like().is_some(),
             source_ready,
             sandbox: code::sandbox_available(),
             blockout: self.blockout.doc().is_some(),

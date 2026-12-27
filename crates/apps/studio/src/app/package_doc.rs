@@ -473,6 +473,14 @@ fn commit(data: &Path, dir: &Path, manifest: &Manifest) -> Res<Loaded> {
     Ok(loaded)
 }
 
+/// Writes the lock of the package in `dir` again: a file of it changed.
+pub(super) fn relock(dir: &Path) -> Res<()> {
+    let loaded = Loaded::from_dir(dir).map_err(|e| Refused(e.to_string()))?;
+    let lock = dir.join(LOCK_FILE);
+    content::store::write_atomic(&lock, loaded.package.lock.to_toml().as_bytes())
+        .map_err(|e| Failed(format!("{}: {e}", lock.display())))
+}
+
 /// Save an editor's source, updating its original item when it belongs to
 /// this target. A new document gets an unused path even if the title matches.
 pub(super) fn put_document(

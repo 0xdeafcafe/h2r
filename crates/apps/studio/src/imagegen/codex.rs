@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::{GenError, GenRequest, Generated, ImageSource};
+use super::{GenError, GenRequest, Generated, ImageSource, Stop};
 
 /// How long one generation may take.
 pub const TIMEOUT: Duration = Duration::from_secs(600);
@@ -253,6 +253,18 @@ pub(crate) fn run(
     stdin: Option<&str>,
     timeout: Duration,
 ) -> Result<(bool, String, String), GenError> {
+    run_until(program, args, cwd, stdin, timeout, &Stop::default())
+}
+
+/// [`run`], ended early when `stop` asks.
+pub(crate) fn run_until(
+    program: &Path,
+    args: &[String],
+    cwd: Option<&Path>,
+    stdin: Option<&str>,
+    timeout: Duration,
+    stop: &Stop,
+) -> Result<(bool, String, String), GenError> {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
@@ -295,6 +307,11 @@ pub(crate) fn run(
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
+            Ok(None) if stop.asked() => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(GenError::Stopped);
+            }
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -389,6 +406,10 @@ impl ImageSource for CodexCli {
     }
 
     fn generate(&self, req: &GenRequest) -> Result<Generated, GenError> {
+        self.generate_until(req, &Stop::default())
+    }
+
+    fn generate_until(&self, req: &GenRequest, stop: &Stop) -> Result<Generated, GenError> {
         let version = self.check()?;
         for r in &req.references {
             if !r.is_file() {
@@ -399,12 +420,13 @@ impl ImageSource for CodexCli {
             }
         }
         let args = exec_args(req, self.model.as_deref());
-        let (ok, out, err) = run(
+        let (ok, out, err) = run_until(
             &self.program,
             &args,
             Some(&req.work_dir),
             Some(&instructions(req)),
             self.timeout,
+            stop,
         )?;
         // Kept for a look when a run goes wrong; never credentials.
         let _ = std::fs::write(req.work_dir.join("codex-events.jsonl"), &out);

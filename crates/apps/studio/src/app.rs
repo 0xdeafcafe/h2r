@@ -71,6 +71,7 @@ pub mod image_gen;
 pub mod asset_maker;
 pub mod dialogs;
 pub mod new_asset;
+mod own_picture;
 pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
@@ -230,6 +231,7 @@ pub mod edit_target;
 pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
+pub mod picture_files;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod mods;
@@ -414,6 +416,8 @@ pub enum Action {
     Save,
     SaveRules,
     SaveVrGrip(Doc),
+    /// Write a package's own picture back to its item.
+    SavePicture(Doc),
     SaveAnimation { doc: u64, placement: Option<anim::DraftPlacement> },
     SaveVoiceLines(Vec<u64>),
 
@@ -658,8 +662,7 @@ pub enum Action {
     Bsp(bsp_edit::BspAction),
     /// A Textures command: select, paint, fill, import, export, undo.
     Bitmap(textures::BitmapAction),
-    /// Image generation: open the Generate window, generate, apply,
-    /// accept, discard (`app::image_gen`).
+    /// Have a picture made on its own page (`app::image_gen`).
     Image(image_gen::ImageAction),
     /// A Review panel command: open an item, give its verdict, regenerate
     /// its candidate (`app::review`).
@@ -1327,11 +1330,11 @@ pub struct App {
     pub concepts: concepts::Concepts,
     /// Chosen concept to look: drafts, proposals, swatches (`app::look`).
     pub look: look::LookBench,
-    /// The Textures tool: the open map's bitmaps and their edits.
+    /// The open map's bitmaps and their edits.
     pub textures: textures::Textures,
-    /// The Pixels bench's document (`app::pixels`).
+    /// The picture being painted (`app::pixels`).
     pub pixels: pixels::Pixels,
-    /// The Pixels bench's 3D preview: the bitmap on an object that uses it
+    /// The picture's 3D preview: the bitmap on an object that uses it
     /// (`app::bitmap_preview`).
     pub bitmap_preview: bitmap_preview::BitmapPreview,
     /// Image generation's jobs and source (`crate::imagegen`).
@@ -1364,8 +1367,6 @@ pub struct App {
     /// Studio runs with no window (`--serve`, `--screenshot`): how fast the
     /// picture comes says nothing of the game then.
     pub no_window: bool,
-    /// The Generate window (`app::image_gen`).
-    pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
     pub reviews: review::Reviews,
     /// "Make one like this" sets and generator script runs (`crate::asset_maker`).
@@ -1631,7 +1632,6 @@ impl App {
             incursion: Default::default(),
             incursion_door: None,
             no_window: false,
-            image_panel: Default::default(),
             reviews: Default::default(),
             maker: Default::default(),
             reference: Default::default(),
@@ -2153,6 +2153,7 @@ impl App {
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::KeepNewLine { .. } => self.save_to_target(action),
             Action::SaveVrGrip(doc) => self.save_vr_grip(doc),
+            Action::SavePicture(doc) => self.save_own_picture(doc),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::PickEditTarget => self.edits.open_picker(),
             Action::OpenPackageEntry(key) => self.open_package_entry(&key),
@@ -2457,7 +2458,7 @@ impl App {
             // These editors have a page even before a file is picked.
             // Switching the backing tool alone leaves Home in front.
             Action::Show(
-                surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Textures),
+                surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud),
             ) => {
                 if let Err(why) = self.go(shell::Dest::Tool(surface.tool())) {
                     self.error(why);

@@ -128,12 +128,8 @@ pub enum LinkPage {
     Strings,
     /// The font editor (`font:Fonts`).
     Fonts,
-    /// The standalone bitmap list, canvas and inspector (`tool:textures`).
-    Textures,
     /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
     Make,
-    /// The image editor on a bitmap's slot (`tool:image-editor`).
-    ImageEditor,
     /// The project's history (`tool:history`).
     History,
     /// The Clouds editor (`tool:clouds`).
@@ -174,9 +170,7 @@ impl LinkPage {
             ("pkg", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
-            ("tool", "textures") => LinkPage::Textures,
             ("tool", "make") => LinkPage::Make,
-            ("tool", "image-editor") => LinkPage::ImageEditor,
             ("tool", "history") => LinkPage::History,
             ("tool", "clouds") => LinkPage::Clouds,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
@@ -210,8 +204,6 @@ impl LinkPage {
             LinkPage::Strings => other("text", "Text"),
             LinkPage::Fonts => other("font", "Fonts"),
             LinkPage::Make => other("tool", "make"),
-            LinkPage::Textures => other("tool", "textures"),
-            LinkPage::ImageEditor => other("tool", "image-editor"),
             LinkPage::History => other("tool", "history"),
             LinkPage::Clouds => other("tool", "clouds"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
@@ -222,7 +214,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 25] = [
+    pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
@@ -238,9 +230,7 @@ impl LinkPage {
         LinkPage::Packages,
         LinkPage::Strings,
         LinkPage::Fonts,
-        LinkPage::Textures,
         LinkPage::Make,
-        LinkPage::ImageEditor,
         LinkPage::History,
         LinkPage::Clouds,
         LinkPage::Shortcuts,
@@ -268,9 +258,7 @@ impl LinkPage {
             LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
-            LinkPage::Textures => "textures",
             LinkPage::Make => "make",
-            LinkPage::ImageEditor => "image-editor",
             LinkPage::History => "history",
             LinkPage::Clouds => "clouds",
             LinkPage::Shortcuts => "shortcuts",
@@ -308,9 +296,7 @@ impl LinkPage {
             LinkPage::Packages => "Changes",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
-            LinkPage::Textures => "Textures",
             LinkPage::Make => "Make",
-            LinkPage::ImageEditor => "Image editor",
             LinkPage::History => "History",
             LinkPage::Clouds => "Clouds",
             LinkPage::Shortcuts => "Keyboard shortcuts",

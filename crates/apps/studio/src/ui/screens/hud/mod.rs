@@ -173,7 +173,7 @@ pub(in crate::ui) struct Hud {
 }
 
 fn front(app: &App, page: Page) -> Option<Front> {
-    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) || app.textures_in_front() {
+    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
         return None;
     }
     app.flat_front()

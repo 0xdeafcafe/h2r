@@ -1,6 +1,6 @@
 //! A tool shown by its picture and its name, for a pane that has a dozen of
 //! them, and a layer of what is painted: whether it shows, its picture, its
-//! name over what lays it, and its share.
+//! name over what lays it, and its share; and a small picture of many.
 
 use dear_imgui_rs::{TextureId, Ui};
 
@@ -60,6 +60,39 @@ pub(crate) fn grid(ui: &Ui, columns: usize, tiles: &[Tile<'_>]) -> Option<usize>
     }
     end_at(ui, [x, y + space::ICON + tiles.len().div_ceil(columns) as f32 * (TILE + space::ICON)]);
     hit
+}
+
+/// A small picture that is one of many: a frame, a side, one that was made.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Small<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    pub picture: Option<TextureId>,
+    /// How large it is, in its own pixels.
+    pub size: [u32; 2],
+    /// It is the one that is worked on.
+    pub on: bool,
+}
+
+impl Small<'_> {
+    /// Draw it in a square of `side`.
+    pub(crate) fn show(&self, ui: &Ui, side: f32) -> Touch {
+        let at = ui.cursor_screen_pos();
+        let on = touch(ui, &format!("##{}", self.id), [side; 2], &self.tip);
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, t::WELL);
+        match self.picture {
+            Some(picture) => {
+                ui.set_cursor_screen_pos([at[0] + 2.0, at[1] + 2.0]);
+                icon::fitted(ui, picture, self.size.map(|s| s as f32), [side - 4.0; 2]);
+            }
+            None => icon::draw_at(ui, Icon::Picture, [mid(at[0], side, size::ICON), mid(at[1], side, size::ICON)], size::ICON, 0.5),
+        }
+        line(&dl, on.min, on.max, if self.on { t::LINK } else { on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT) });
+        on.ring(ui, &dl, self.on);
+        end_at(ui, [on.min[0], on.max[1]]);
+        on
+    }
 }
 
 /// How tall a layer is, and its picture.

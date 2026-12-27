@@ -290,6 +290,8 @@ pub(crate) enum SourceView {
     Tag(String),
     Sound { clip: Clip, peaks: Vec<[i16; 2]> },
     Model(content_kit::mesh::Mesh),
+    /// A picture, by its PNG in the package (`app::own_picture`).
+    Picture(String),
     VrGrip(Box<super::vr_grip::GripSource>),
     CampaignEvolved { scan: u64, container: String, name: String, metadata: serde_json::Value },
 }
@@ -310,6 +312,7 @@ impl SourceAsset {
         match &self.view {
             SourceView::VrGrip(grip) => grip.source_name(),
             SourceView::CampaignEvolved { name, .. } => name.rsplit('/').next().unwrap_or(name),
+            SourceView::Picture(_) => self.key.as_ref().map_or("", |key| key.path.rsplit('\\').next().unwrap_or("")),
             _ => self.key.as_ref().map_or("", |key| key.path.as_str()),
         }
     }
@@ -565,7 +568,7 @@ impl App {
                         added_tag(item).as_ref() == Some(&key)
                             && matches!(
                                 item.kind,
-                                ItemKind::Tag | ItemKind::Sound | ItemKind::Model
+                                ItemKind::Tag | ItemKind::Sound | ItemKind::Model | ItemKind::Bitmap
                             )
                     })?;
                     Some((loaded.package.name().to_owned(), index))
@@ -624,6 +627,10 @@ pub(super) fn source_asset(data: &Path, package: &str, index: usize) -> Option<S
         ItemKind::Model => {
             let source = content_kit::source::parse(std::str::from_utf8(bytes).ok()?).ok()?;
             SourceView::Model(content_kit::mesh::build(&source).ok()?)
+        }
+        ItemKind::Bitmap => {
+            ::workspace::decode_png(bytes).ok()?;
+            SourceView::Picture(item.source.clone()?)
         }
         _ => return None,
     };

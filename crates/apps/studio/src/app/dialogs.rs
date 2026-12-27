@@ -5,7 +5,7 @@
 //! app holds (New map, Imports, New tag) is switched here at once; a popup
 //! only the window draws (the Scenarios picker, Open package, About) is
 //! queued for its next frame, and the window reports what it shows. A tool
-//! (New picture, Make, the image editor, History, Clouds,
+//! (New picture, Make, History, Clouds,
 //! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
 //! its tab ([`App::open_tool_page`]).
 
@@ -29,12 +29,11 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command pane", about: "Search commands and destinations without running a result", window: false },
     DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
-    DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: make a picture with Codex and keep it in a package", window: false },
+    DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: paint one, bring one in or have one made, and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Imports", about: "The Imports page: Halo 1, Halo 3 and Campaign Evolved conversions, failures and gaps", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
     DialogInfo { id: "make", label: "Make", about: "The Make page: each kind's Classic and AI makers", window: false },
-    DialogInfo { id: "image-editor", label: "Image editor", about: "The image editor page, on the bitmap slot last picked", window: false },
     DialogInfo { id: "history", label: "History", about: "The History page: the project's commits, branches and restores", window: false },
     DialogInfo { id: "clouds", label: "Clouds", about: "The Clouds editor page", window: false },
     DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },

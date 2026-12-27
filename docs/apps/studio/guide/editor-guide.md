@@ -438,7 +438,7 @@ Moved to [editor-guide-content.md](editor-guide-content.md#7-ui-screens).
 
 ### Generating an image
 
-Open **Generate...** in the Textures tool to generate a bitmap or edit a masked region. See [Generating an image](editor-guide-content.md#generating-an-image) for the controls.
+Open a picture and choose **Make** to have one made from words. See [Generating an image](editor-guide-content.md#generating-an-image).
 
 ### Reviewing agent work
 
@@ -476,7 +476,7 @@ opened as a tab while **Tags** shows it. A tag's history holds every step
 you made to it, in the order you made them: its fields, a sound's mouth
 curve, a bitmap's paint, an animation graph's keys. The **Undo** and
 **Redo** buttons in an editor take the same steps as Cmd+Z, so **Undo tag
-edit** and the Sound and Textures windows' **Undo** each step
+edit** and the Sound window's **Undo** each step
 back through the tag's whole history, even if you edited another tag
 since. In Modeling, Undo steps through the geometry while the target is
 in edit mode; in the Scripts tab, through the compiles; on a camera

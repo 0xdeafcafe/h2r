@@ -108,7 +108,7 @@ Then:
 - `image.apply {id}` writes the fitted picture into its slot as one
   `BitmapAction::Import`, one undo step, after keeping the slot's pixels
   as `original.png` in the job's directory. The picture then shows
-  wherever the image is used: the Textures canvas, `bitmap.pixels`, the
+  wherever the image is used: the picture's page, `bitmap.pixels`, the
   UI Screens tool's pictures and `ui.render` (the disc's picture of the
   bitmap, `UiScreens::show_image`), and a paired game through the
   Textures tool's live sync ([realtime-edits.md](../realtime-edits.md)).
@@ -128,6 +128,9 @@ Then:
 - `image.discard {id}` takes it out: the import's undo step while it is
   still the newest step of that bitmap, else the original pixels
   imported back.
+- `image.stop {id}` ends a job that is still generating, and the
+  generator's own process with it: its state is `failed` with the error
+  kind `stopped`. `stopped` is false for a job that had ended.
 - `image.refit {id, alpha}` fits the job's kept `generated.png` again
   with another `alpha` (`auto`, `image`, `luma`, `key` or `opaque`) and
   rewrites `fitted.png` (and `out`). A job queued for review keeps the
@@ -223,8 +226,8 @@ h2 studio doc.save '{"doc":"bitmaps"}'
 | `asset.kinds {}` | The kinds (`texture`, `icon`, `decal`, `sprite`) with size, background and tag folder; `not_made` (a model); the image source; whether Codex can draw (`codex`); the local `packages` and the edit `target` |
 | `asset.new {kind, prompt, source?, name?, package?, size?, brief?}` | Starts the picture with the configured provider or a one-shot `source` of `codex` or `claude` (text to SVG, rendered locally as PNG). Answers the asset: `{id, state, kind, name, tag, package, source, ...}`. Refused with the Codex fix when Codex is missing or signed out |
 | `asset.new.result {id?}` | State; once made `path` and `size`; a failure's `error`, `why` and `fix`; `kept`; `conflict` (why Keep would refuse it in its package) |
-| `asset.new.open {kind?, prompt?, name?, package?, scale?, brief?}` | Shows the New picture window with those fields set (`scale` small, normal or large: half, as is or double the kind's size; `brief` a `reference.brief` sha256 or null). Answers the fields |
-| `asset.new.close {}` | Closes the window; a picture being made goes on |
+| `asset.new.open {kind?, prompt?, name?, package?, scale?, brief?}` | Shows the New picture page with those fields set, to have one made (`scale` small, normal or large: half, as is or double the kind's size; `brief` a `reference.brief` sha256 or null). Answers the fields |
+| `asset.new.close {}` | Closes the page; a picture being made goes on |
 | `asset.new.keep {id?, package?, tag?}` | Owner's. `import.bitmap` of the picture into the package (default the asset's own, else the edit target) as `<folder>\<name>`, with `<name>.provenance.json` beside it |
 
 `ai.providers` always lists `codex` (kinds `image`, cloud) with a `state` row equal to `codex.status`; `ai.generate {provider:"codex"}` makes a picture through it, at no dollar cost.
@@ -303,7 +306,7 @@ the picture is accepted: it is added back, empty, for the item to open in.
 
 | `kind` | `target` | Opening it shows |
 |---|---|---|
-| `image` | `{bitmap, image?}`, named as `bitmap.*` names a bitmap | the image in the Textures tool |
+| `image` | `{bitmap, image?}`, named as `bitmap.*` names a bitmap | the image on its own page |
 | `screen` | `{screen, state?}` (one of `ui.screens`' screens) or `{retail, sample?}` | the screen in the UI Screens tool, the picture `ui.render` writes |
 | `tag` | `{tag}`, `<group>:<path>` | the tag in its editor |
 | `reference` | `{card}`, a card id of the art bible; the card must be `proposed` | the card page (`reference:<id>`) in the frame: evidence, measured values, rules |

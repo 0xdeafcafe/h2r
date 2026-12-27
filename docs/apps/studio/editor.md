@@ -108,8 +108,8 @@ no menu bar of its own: the menus are the system's
   **Export map...**, **Share map**, open a package, the front editor's file
   commands, quit), Edit (**Command pane...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
-  selection, **Editors** (start the map, playlist, UI screen,
-  HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
+  selection, **Editors** (start the map, playlist, UI screen
+  or HUD editor), gizmo mode (move, rotate, scale) and local or
   world axes, grid and angle snapping), and Game (Play, Stop,
   Pause, Step, Resume and Edit).
 - **The title, menus and toolbar** (`ui/shell/`): the find box, every

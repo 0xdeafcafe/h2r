@@ -246,7 +246,7 @@ pub(in crate::ui) struct Model {
 
 /// Whether the tag in front is a model or a thing with one, seen as one.
 fn front(app: &App, page: Page) -> bool {
-    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) || app.textures_in_front() {
+    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
         return false;
     }
     let model = |k: frame::KindTab, lens: &str| k.rich == Some(ID) && (lens == k.lens || lens == ID);

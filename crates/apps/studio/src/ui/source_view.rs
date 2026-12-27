@@ -45,7 +45,8 @@ pub(super) fn draw(
         SourceView::Sound { .. } => super::sound::source(ui, app, doc),
         SourceView::Model(mesh) => model_view(ui, mesh),
         SourceView::VrGrip(_) => super::vr_grip::draw(ui, app, doc, actions, play, grip),
-        SourceView::CampaignEvolved { .. } => {}
+        // The Picture screen's (`screens::picture`).
+        SourceView::Picture(_) | SourceView::CampaignEvolved { .. } => {}
     }
 }
 

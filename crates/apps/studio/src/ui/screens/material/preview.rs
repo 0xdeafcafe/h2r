@@ -29,7 +29,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::screens::parts::objects;
+use crate::ui::screens::parts::{objects, texels};
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
 
@@ -574,12 +574,6 @@ fn on_words(app: &App, on: OnShape) -> String {
             None => "On an object".to_owned(),
         },
     }
-}
-
-/// A picture's texels for `room` points.
-fn texels(ui: &Ui, room: [f32; 2]) -> [u32; 2] {
-    let scale = ui.io().display_framebuffer_scale();
-    [0, 1].map(|i| ((room[i] * scale[i].max(1.0)).round() as u32).clamp(8, 4096))
 }
 
 /// Asks for the pictures `program` draws from. Whether all of them are in.

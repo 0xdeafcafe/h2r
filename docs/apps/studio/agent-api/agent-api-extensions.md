@@ -625,10 +625,9 @@ the window and the API stay one path.
   `api/geometry/physics.rs` serves the open map’s `model.physics.*`.
 - **Image generation.** `api/image_gen.rs` registers `ImageGenApi`:
   `image.generate`, `image.result`, `image.apply`, `image.accept`,
-  `image.refit` and `image.discard` over the jobs on the app (`App::imagegen`, shared with
-  the window's Generate window). Apply, accept and discard run the
-  commands `Action::Image` runs, which write through the Textures tool's
-  `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
+  `image.stop`, `image.refit` and `image.discard` over the jobs on the app (`App::imagegen`, shared with
+  the Picture screen's Make). Apply, accept and discard write through the
+  bitmap's own `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
 - **Reviews.** `api/review.rs` registers `ReviewApi`: `review.*` over
   `App::reviews`, the Review panel's list; a verdict runs the command
   `Action::Review` runs ([Reviews](agent-api-media.md#reviews)).

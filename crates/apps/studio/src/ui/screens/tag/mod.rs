@@ -218,10 +218,6 @@ impl Screen for Tag {
     }
 
     fn shows(&self, app: &App, page: Page) -> bool {
-        #[cfg(feature = "native")]
-        if app.textures_in_front() {
-            return false;
-        }
         view_of(app).is_some() && !matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics)
     }
 

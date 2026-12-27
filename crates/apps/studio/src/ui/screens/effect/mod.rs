@@ -74,7 +74,7 @@ fn front(app: &App, page: Page) -> Option<Front> {
     if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics) {
         return None;
     }
-    let (link, key) = tag::front(app).filter(|_| !app.textures_in_front())?;
+    let (link, key) = tag::front(app)?;
     let effect = key.group == EFFE;
     let lens = if effect { "effect" } else { alone::lens_of(key.group)? };
     if frame::tab_of(&link.address, &link.lens) != lens {

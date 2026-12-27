@@ -766,8 +766,8 @@ fn properties(ui: &Ui, h: &mut HudTool, panel: &mut PanelState, key: WidgetKey, 
             }
         }
     }
-    // A bitmap widget's picture: the Generate window on its bitmap (image 0
-    // to start; the window picks another), in the map open in Studio.
+    // A bitmap widget's picture: Make on its bitmap's page (image 0
+    // to start), in the map open in Studio.
     if key.kind == WidgetKind::Bitmap
         && let Some(f) = key.kind.fields().iter().find(|f| f.key == "bitmap")
         && let Value::Tag(id) = w.get_field(f)

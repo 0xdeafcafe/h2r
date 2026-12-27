@@ -6273,14 +6273,6 @@ mod icon_tests {
     }
 }
 
-/// The texture editor's transparency checker (`ui::textures`).
-pub const CHECKER_DARK: [f32; 4] = CANVAS;
-pub const CHECKER_LIGHT: [f32; 4] = CARD_HEAD;
-/// The texture editor's pixel grid (`ui::textures`).
-pub const PIXEL_GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
-/// The texture editor's tiled-view seams (`ui::textures`).
-pub const TILE_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
-
 // ---- Visual tools (docs/apps/studio/design-standards.md, "Visual tools") ----
 
 pub mod tool_glyph;
