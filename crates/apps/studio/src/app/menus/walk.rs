@@ -447,6 +447,9 @@ mod tests {
             other => panic!("unexpected Xbox Live destination: {other:?}"),
         }).collect();
         assert_eq!(destinations, ["game:30", "game:20", "game:7"]);
-        assert!(ways(&graph, &main, "Y", None).is_empty());
+        let friends = [("Friends".to_owned(), To::Screen(graph.at("game:26").unwrap()))];
+        assert_eq!(ways(&graph, &main, "Y", None), friends);
+        assert_eq!(ways(&graph, &main, "Y", Some("row.4")), friends);
+        assert!(ways(&graph, &main, "X", None).is_empty());
     }
 }
