@@ -200,6 +200,42 @@ impl Sheet {
     }
 }
 
+impl Sheet {
+    /// Put the picture of a menu, 640 by 480 in RGBA, in the middle of each
+    /// cell, where the game keeps it (`render_bridge::ui_layout::menu_fit`).
+    /// `wide` is its background alone, which the game draws across the whole
+    /// window. Without one the margins stay empty.
+    pub fn put_menu(&mut self, from: &[u8], wide: Option<&[u8]>) {
+        let whole = (W * H * 4) as usize;
+        if from.len() != whole || wide.is_some_and(|w| w.len() != whole) {
+            return;
+        }
+        let texel = |of: &[u8], x: u32, y: u32| -> [u8; 4] {
+            let n = ((y * W + x) * 4) as usize;
+            [of[n], of[n + 1], of[n + 2], of[n + 3]]
+        };
+        for c in &self.cells {
+            let by = shift(WINDOWS[c.window], c.mode, Anchor::Centre, self.pinned) as u32;
+            for y in 0..c.size[1] {
+                let row = (c.at[1] + y) * self.canvas.width + c.at[0];
+                let mut put = |x: u32, colour: [u8; 4]| {
+                    let i = ((row + x) * 4) as usize;
+                    self.canvas.rgba[i..i + 4].copy_from_slice(&colour);
+                };
+                if let Some(wide) = wide {
+                    (0..c.size[0]).for_each(|x| put(x, texel(wide, x * W / c.size[0], y)));
+                }
+                for x in 0..W {
+                    let colour = texel(from, x, y);
+                    if wide.is_none_or(|w| texel(w, x, y) != colour) {
+                        put(x + by, colour);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Which of `anchors` holds each pixel: that of the top piece that covers
 /// it, else of the top one it is in the box of (a soft edge), else the
 /// first. The anchors of `held` are added to them.
@@ -319,6 +355,27 @@ mod tests {
         sheet.put(Mode::Full, &from, &[Held { anchor: Anchor::TopRight, rect: Some(rect), cover: Some(&soft) }], Anchor::TopLeft);
         assert_ne!(pixel(&sheet, 1, 570 + 213, 45), Canvas::behind(570 + 213, 45));
         assert_eq!(pixel(&sheet, 1, 570, 45), Canvas::behind(570, 45));
+    }
+
+    #[test]
+    fn a_menu_stays_in_the_middle_and_its_background_goes_to_the_edges() {
+        let fill = |colour: [u8; 4]| colour.repeat((W * H) as usize);
+        let wide = fill(BLUE);
+        let mut from = wide.clone();
+        let n = ((100 * W + 10) * 4) as usize;
+        from[n..n + 4].copy_from_slice(&RED);
+        let mut sheet = Sheet::new(&[Mode::Full], true);
+        sheet.put_menu(&from, Some(&wide));
+        assert_eq!(pixel(&sheet, 0, 10, 100), RED);
+        assert_eq!(pixel(&sheet, 2, 10 + 240, 100), RED);
+        for x in [0, 10, 560, 1119] {
+            assert_eq!(pixel(&sheet, 2, x, 100), BLUE, "{x}");
+        }
+        let mut bare = Sheet::new(&[Mode::Full], true);
+        bare.put_menu(&from, None);
+        assert_eq!(pixel(&bare, 2, 10 + 240, 100), RED);
+        assert_eq!(pixel(&bare, 2, 240, 100), BLUE);
+        assert_eq!(pixel(&bare, 2, 239, 100), Canvas::behind(239, 100));
     }
 
     #[test]

@@ -901,7 +901,7 @@ fn render(app: &mut App, p: &P) -> Reply {
         "elements": elements,
     });
     if let Some(sheet) = &sheet {
-        said["cells"] = super::hud::cells(sheet);
+        said["cells"] = super::hud::cells(sheet, None);
     }
     Ok(said)
 }

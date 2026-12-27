@@ -279,7 +279,7 @@ impl Hud {
                 }
             }
         }
-        if f.front.is_hud() && ui.is_key_pressed_with_repeat(Key::Key4, false) {
+        if ui.is_key_pressed_with_repeat(Key::Key4, false) {
             cx.app.shapes_flip();
         }
     }
@@ -308,12 +308,13 @@ impl Hud {
                 shape(cx, Mode::ALL[n]);
             }
         }
+        bar::gap(ui);
+        let on = cx.app.shapes_shown();
+        let every = if f.shapes() { "Shows it at 4:3, 16:9 and 21:9, in each split screen" } else { "Shows it at 4:3, 16:9 and 21:9" };
+        if Tool::new("hud-every", Icon::Grid, "Every shape", every).key(Bound::Own("4")).on(on).show(ui) {
+            cx.app.shapes_flip();
+        }
         if f.front.is_hud() {
-            bar::gap(ui);
-            let on = cx.app.shapes_shown();
-            if Tool::new("hud-every", Icon::Grid, "Every shape", "Shows it at 4:3, 16:9 and 21:9, in each split screen").key(Bound::Own("4")).on(on).show(ui) {
-                cx.app.shapes_flip();
-            }
             if on {
                 bar::next(ui);
                 if let Some(n) = tabs::switch(ui, "hud-position", &POSITIONS, usize::from(cx.app.shapes.centred)) {

@@ -21,13 +21,15 @@ use super::scenario::{group_text, refused, tag_id};
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::app::shapes::frame_of;
 
-/// The cells of a sheet of every shape.
-pub(super) fn cells(sheet: &Sheet) -> Value {
+/// The cells of a sheet of every shape, with the safe area of each (`safe`
+/// is a menu's at 640 by 480).
+pub(super) fn cells(sheet: &Sheet, safe: Option<[f32; 4]>) -> Value {
     let cell = |c: &Cell| {
         json!({
             "window": WINDOWS[c.window].name, "mode": mode_name(c.mode),
-            "at": c.at, "size": c.size, "frame": c.frame(sheet.pinned).pixels(),
+            "at": c.at, "size": c.size, "frame": frame_of(c, sheet.pinned, safe).map(|v| v.round() as i32),
         })
     };
     sheet.cells.iter().map(cell).collect()
@@ -258,7 +260,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     "height": sheet.canvas.height,
                     "findings": findings,
                     "fonts_found": fonts,
-                    "cells": cells(&sheet),
+                    "cells": cells(&sheet, None),
                 }));
             }
             let shot = if p.bool("before")? { app.hud.before() } else { app.hud.shot() };

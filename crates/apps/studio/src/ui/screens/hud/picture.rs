@@ -55,11 +55,7 @@ fn frame_of(app: &mut App, front: &Front) -> (&'static str, [f32; 4]) {
         let r = Frame::for_mode(app.flat_mode(front)).rect();
         return ("Where the HUD is held", [r.x0, r.y0, r.x1, r.y1]);
     }
-    let half = SIZE.map(|v| v * 0.5);
-    let safe = app.ui_screens.shot().map(|s| s.rules.safe).unwrap_or_default();
-    let [left, right] = [safe.left, safe.right].map(|v| half[0] + f32::from(v));
-    let [top, bottom] = [safe.top, safe.bottom].map(|v| half[1] - f32::from(v));
-    ("Every television shows this much", [left, top, right, bottom])
+    ("Every television shows this much", app.menu_safe())
 }
 
 /// What kind of thing `p` is, and the words it draws.
@@ -338,6 +334,9 @@ impl Canvas {
         let hud = f.front.is_hud();
         match show {
             Show::Before => say(None, "Before any edit"),
+            Show::Now if self.every && matches!(f.front, Front::Menu(_)) => {
+                say(None, "The game draws the background out to the edges. It is not drawn here");
+            }
             Show::Now => {
                 let no_fonts = if matches!(f.front, Front::Package(_)) {
                     cx.app.source().is_none()

@@ -1236,9 +1236,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::UI_RENDER,
-        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits",
-        r#"{"out?":"string","before?":"boolean"}"#,
-        r#"{"path":"string","width":"integer","height":"integer","findings":"integer"}"#,
+        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits. `shapes` draws it at 4:3, 16:9 and 21:9 side by side",
+        r#"{"out?":"string","before?":"boolean","shapes?":"boolean"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","findings":"integer","cells?":"[{window,mode,at:[x,y],size:[w,h],frame:[left,top,right,bottom]}]"}"#,
         r#"{"out":"$OUT/screen.png"}"#,
     ),
     def(

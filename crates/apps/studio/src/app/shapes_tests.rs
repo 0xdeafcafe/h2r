@@ -92,6 +92,22 @@ fn a_box_on_the_sheet_is_the_same_one_at_640_by_480() {
 }
 
 #[test]
+fn a_menu_is_in_the_middle_of_every_window() {
+    let mut app = App::new();
+    app.ui_screens.edit.ours.set_checkout(None);
+    let front = Front::Ours("kit.example".into());
+    let states = crate::app::UiScreens::tree().into_iter().find(|(n, _)| *n == "kit.example").unwrap().1;
+    app.dispatch(Action::UiPick(crate::app::Pick::Native { screen: "kit.example".into(), state: states[0].clone() }));
+    assert!(app.ui_screens.background().is_some(), "ours has its background");
+    let sheet = app.flat_shapes(&front).unwrap();
+    assert_eq!(sheet.cells.len(), WINDOWS.len());
+    let of = |n: usize| margins(&sheet, n, "title");
+    assert_eq!(of(1), of(0), "the safe area goes with it");
+    let left = |n: usize| sheet.cells[n].spots[0].at()[0] - sheet.cells[n].spots[0].piece.at[0];
+    assert_eq!(left(1) - left(0), (640.0 + shape::GAP as f32) + 107.0);
+}
+
+#[test]
 fn the_tool_shows_the_drawing_as_it_is_now() {
     let mut app = App::new();
     app.board.show = Show::Before;

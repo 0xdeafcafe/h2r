@@ -111,7 +111,23 @@ goes with the other corner at 16:9 and 21:9. The five the game reads are all tha
 are offered. What it would take to have more is in
 [Unfinished features](../../../unfinished.md#huds-and-menus-on-wide-windows).
 
-`superbounce-all` is drawn in full screen alone, so it has three cells.
+`superbounce-all` is drawn in full screen alone, so it has three cells. So has a menu,
+which has no split screen and no corner to be held to:
+
+| A menu | In a wide window |
+|---|---|
+| Its pieces | In the 4:3 box in the middle, where the game keeps them. They are picked, moved and sized there |
+| The background of a screen of ours | Out to the edges, stretched as the game stretches it |
+| The background of one of the game's | Not drawn past the box: the picture says so |
+| A dialog of ours | In the middle, with the screen under it. The margins are empty |
+
+### What a menu does not share with a package's HUD
+
+| | One of the game's | One of ours |
+|---|---|---|
+| Copy, delete | Yes, with Undo. Delete puts a text or picture off the screen | No: its code makes its pieces |
+| Add | A copy of one it has | No |
+| Order | No: a piece's own depth in the tag is its order. It is a field on the [Tag screen](tags.md) | No |
 
 ## Now, Before, Game, Difference
 
@@ -286,5 +302,5 @@ team: the colours a team gives it are worked out by its material.
 | A menu, a screen of ours | `ui.pick`, `ui.widgets`, `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.set_image`, `ui.revert`, `ui.press` |
 | A package's HUD | `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.revert`, `hud.kit.new`, `hud.kit.copy`, `hud.kit.delete`, `hud.kit.move`, `hud.kit.render` |
 | The picture | `hud.render` and `ui.render`, with `before` for the one without the edits |
-| Every shape | `hud.render` and `hud.kit.render` with `shapes`, and `centred`: `cells` says where each is |
+| Every shape | `hud.render` and `hud.kit.render` with `shapes`, and `centred`; `ui.render` with `shapes`. `cells` says where each is |
 | The game's | `bench.stage`, and `hud.inputs.set` of the game |

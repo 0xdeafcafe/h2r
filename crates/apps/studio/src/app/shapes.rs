@@ -12,7 +12,7 @@ use hud_kit::views::superbounce_all;
 
 use super::App;
 use super::map_pack::Picture;
-use super::pieces::{Front, Piece, Show};
+use super::pieces::{Front, Piece, SIZE, Show};
 
 /// A piece in one of the cells.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,13 +62,13 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    fn new(sheet: shape::Sheet, pieces: &[(Mode, Vec<Piece>)]) -> Self {
+    /// `safe` is the frame of a menu at 640 by 480. A HUD has its own.
+    fn new(sheet: shape::Sheet, pieces: &[(Mode, Vec<Piece>)], safe: Option<[f32; 4]>) -> Self {
         let cells = sheet.cells.iter().map(|c| {
             let of = pieces.iter().find(|(mode, _)| *mode == c.mode).map(|(_, pieces)| pieces.as_slice()).unwrap_or_default();
             // What can't be moved and is not drawn has no place to show.
             let spots = of.iter().filter(|p| p.drawn || p.stays.is_none()).map(|p| Spot { by: c.offset(p.anchor, sheet.pinned).map(|v| v as f32), piece: p.clone() });
-            let r = c.frame(sheet.pinned);
-            Cell { window: c.window, mode: c.mode, name: name_of(c.window, c.mode), frame: [r.x0, r.y0, r.x1, r.y1], spots: spots.collect() }
+            Cell { window: c.window, mode: c.mode, name: name_of(c.window, c.mode), frame: frame_of(c, sheet.pinned, safe), spots: spots.collect() }
         });
         let cells = cells.collect();
         let c = sheet.canvas;
@@ -83,6 +83,17 @@ impl Sheet {
     pub fn cell(&self, window: usize, mode: Mode) -> Option<usize> {
         self.cells.iter().position(|c| c.window == window && c.mode == mode)
     }
+}
+
+/// The safe area of a cell, on the sheet: where a HUD's corners are kept,
+/// or `safe`, a menu's, which stays in the middle with it.
+pub fn frame_of(cell: &shape::Cell, pinned: bool, safe: Option<[f32; 4]>) -> [f32; 4] {
+    let Some([left, top, right, bottom]) = safe else {
+        let r = cell.frame(pinned);
+        return [r.x0, r.y0, r.x1, r.y1];
+    };
+    let [x, y] = cell.offset(Anchor::Centre, pinned).map(|v| v as f32);
+    [left + x, top + y, right + x, bottom + y]
 }
 
 /// What a cell is called.
@@ -146,14 +157,35 @@ impl App {
             return Some(sheet.clone());
         }
         let pinned = !self.shapes.centred;
-        let (sheet, pieces) = match front {
-            Front::Hud(_) => self.hud_sheet(pinned)?,
-            Front::Package(name) => self.package_sheet(name, pinned)?,
-            _ => return None,
+        let (sheet, pieces, safe) = match front {
+            Front::Hud(_) => self.hud_sheet(pinned).map(|(sheet, pieces)| (sheet, pieces, None))?,
+            Front::Package(name) => self.package_sheet(name, pinned).map(|(sheet, pieces)| (sheet, pieces, None))?,
+            Front::Menu(_) | Front::Ours(_) => {
+                let pieces = self.pieces(front)?.to_vec();
+                (self.menu_sheet()?, vec![(Mode::Full, pieces)], Some(self.menu_safe()))
+            }
+            Front::Parts => return None,
         };
-        let sheet = Arc::new(Sheet::new(sheet, &pieces));
+        let sheet = Arc::new(Sheet::new(sheet, &pieces, safe));
         self.shapes.kept = Some((of, sheet.clone()));
         Some(sheet)
+    }
+
+    /// The menu shown in every shape of the window.
+    pub(crate) fn menu_sheet(&mut self) -> Option<shape::Sheet> {
+        let wide = self.ui_screens.background();
+        let mut sheet = shape::Sheet::new(&[Mode::Full], true);
+        sheet.put_menu(&self.ui_screens.shot()?.canvas.rgba, wide.as_ref().map(|c| c.rgba.as_slice()));
+        Some(sheet)
+    }
+
+    /// How much of the menu shown every television shows, at 640 by 480.
+    pub fn menu_safe(&mut self) -> [f32; 4] {
+        let half = SIZE.map(|v| v * 0.5);
+        let safe = self.ui_screens.shot().map(|s| s.rules.safe).unwrap_or_default();
+        let [left, right] = [safe.left, safe.right].map(|v| half[0] + f32::from(v));
+        let [top, bottom] = [safe.top, safe.bottom].map(|v| half[1] - f32::from(v));
+        [left, top, right, bottom]
     }
 
     /// The HUD shown in every shape at the state shown, and its pieces in

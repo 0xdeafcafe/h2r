@@ -354,7 +354,7 @@ the window and the API stay one path.
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
   the checks' findings, `hud.render` with `before` without the edits, and with `shapes` in every shape of
-  the window and of the split screen at once, as `hud.kit.render` does for a package's.
+  the window and of the split screen at once, as `hud.kit.render` does for a package's and `ui.render` for a menu.
   While that screen shows a HUD of the open document, an edit is the
   document's, with its undo and its patches. Any other HUD's is a patch
   of the write target: after

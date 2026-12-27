@@ -154,4 +154,8 @@ fn a_screen_of_ours_opens_on_its_picture() {
     app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::Select(Some("title".into()))));
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "ours");
+    h.step(&mut app, &Step::Key(Key::Key4, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.shapes_shown());
+    shot(&mut h, &mut app, "ours-shapes");
 }
