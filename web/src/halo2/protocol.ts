@@ -24,7 +24,7 @@ export type Request = Base &
     /** Read a level's scenario document: the map first, then its disc's shared
      * caches; answers the parts of each file the read touched (`ScenarioOpened`). */
     | { op: "scenario.open"; files: LevelFile[] }
-    /** The same map with Studio's patches written into it (`DocSaved`). */
+    /** The same map with Studio's changes written into it (`DocSaved`). */
     | { op: "doc.save"; handle: number; inside?: string; patches: ArrayBuffer }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
      * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
@@ -70,4 +70,4 @@ export type LevelFile = Held & { name: string };
 export interface ScenarioOpened { placements: number; triangles: number; held: number; files: ArrayBuffer }
 
 /** What `doc.save` answers: the patched map and its size. */
-export interface DocSaved { bytes: number; patches: number; blob: Blob }
+export interface DocSaved { bytes: number; blob: Blob }

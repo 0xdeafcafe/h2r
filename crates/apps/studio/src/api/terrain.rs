@@ -18,11 +18,11 @@ use crate::app::world_tool::WorldTool;
 const MOST_OPS: usize = 64;
 
 const STATE_PARAMS: &str = r#"{"offers?":"boolean"}"#;
-const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted}|null","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","can_undo":"boolean","can_redo":"boolean","offers?":"[{material,kind}]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","can_undo":"boolean","can_redo":"boolean","offers?":"[{material,kind}]"}"#;
 
 const STATE: MethodDef = def(
     m::TERRAIN_STATE,
-    "The open level's height sheet, its painted layers and the tool in hand. `ground` is null where the level has no sheet: its ground is structure, and terrain.new lays one. `ground.at` and `size` are its south-west corner and its size in world units, `blocks` its blocks east and north, of `of` at most, `layers` what it is painted in from the bottom up, each with its share of the ground, `cannot_climb` the share of it each vehicle or player cannot pass (null when not known), `counted` whether those shares are whole yet. `opening` and `running` say how far a file being opened, or weather and new ground, is. With `offers`, what a ground can be made of (each with its title, its kind and the level it is from), by the names Paint takes. NO_DOCUMENT with no level open. See docs/apps/studio/ground.md",
+    "The open level's height sheet, its painted layers and the tool in hand. `ground` is null where the level has no sheet: its ground is structure, and terrain.new lays one. `ground.at` and `size` are its south-west corner and its size in world units, `blocks` its blocks east and north, of `of` at most, `layers` what it is painted in from the bottom up, each with its share of the ground, `cannot_climb` the share of it each vehicle or player cannot pass (null when not known), `counted` whether those shares are whole yet, `in_map` whether the built map has the ground as it is now (terrain.build puts it there). `plate` names the floor plate a ground can take the place of (terrain.take_plate). `game_refused` is why the running game does not show the ground, `built_stays` why it still draws the one its map was built with as well. `opening` and `running` say how far a file being opened, or weather and new ground, is. With `offers`, what a ground can be made of (each with its title, its kind and the level it is from), by the names Paint takes. NO_DOCUMENT with no level open. See docs/apps/studio/ground.md",
     STATE_PARAMS,
     STATE_RESULT,
     r#"{"offers":true}"#,
@@ -38,10 +38,26 @@ const AT: MethodDef = def(
 
 const NEW: MethodDef = def(
     m::TERRAIN_NEW,
-    "Lay a level ground sheet under the open level, to shape and paint. Without parameters it goes under all of the level, at its lowest. `at` is the lattice cell of its south-west block, `blocks` how many go east and north (a block is 32 world units, 256 at most in all), `z` its height. It is written to the package edits go to at once. REFUSED when the level has a sheet, unless `replace` is true: that throws the old one away and cannot be undone",
-    r#"{"at?":"[integer,integer]","blocks?":"[integer,integer]","z?":"number","replace?":"boolean"}"#,
+    "Lay a level ground sheet under the open level, to shape and paint. Without parameters it goes under all of the level, at its lowest. `at` is the lattice cell of its south-west block, `blocks` how many go east and north (a block is 32 world units, 256 at most in all), `z` its height. With `take_plate` it takes the place of the level's floor plate: it lies where that is, the plate goes, and the starts and items on it stand on the ground. It is written at once, to the map's own package for a map made by map.new and else to the package edits go to. REFUSED when the level has a sheet, unless `replace` is true: that throws the old one away and cannot be undone; and with `take_plate` when there is no plate",
+    r#"{"at?":"[integer,integer]","blocks?":"[integer,integer]","z?":"number","replace?":"boolean","take_plate?":"boolean"}"#,
     STATE_RESULT,
     r#"{"at":[-2,-2],"blocks":[4,4],"z":0}"#,
+);
+
+const TAKE_PLATE: MethodDef = def(
+    m::TERRAIN_TAKE_PLATE,
+    "Take away the floor plate a new map stands on, now that it has ground. Starts and items on it are stood on the ground, as a step of the level's own Undo. The brushes go from the block-out as one step of its Undo. A running game draws the plate until the map is built. REFUSED with no plate, no ground, or while the ground is changing",
+    r#"{}"#,
+    r#"{"taken":"[string]"}"#,
+    r#"{}"#,
+);
+
+const BUILD: MethodDef = def(
+    m::TERRAIN_BUILD,
+    "Build the ground into the open map: drawn, solid and lit as part of the level. The scenario stays as saved, unlike blockout.build, which starts it again from the template. Waits for the build and opens the map again. Until it is built a running game is sent the ground as live patches. NO_DOCUMENT when no map made by map.new is open, REFUSED with unsaved edits (doc.save first: starts and items the ground carried along are edits) or no ground, FAILED when the build fails, naming why",
+    r#"{}"#,
+    r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","imported":"object|null","seconds":"number","timings":"[{stage,seconds,count}]"}"#,
+    r#"{}"#,
 );
 
 const DO: MethodDef = def(
@@ -88,7 +104,7 @@ pub struct TerrainApi;
 
 impl Provider for TerrainApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, AT, NEW, DO, LOOK, UNDO, STOP, TOOL]
+        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, LOOK, UNDO, STOP, TOOL]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -97,6 +113,8 @@ impl Provider for TerrainApi {
             m::TERRAIN_STATE => state_call,
             m::TERRAIN_AT => at,
             m::TERRAIN_NEW => new,
+            m::TERRAIN_TAKE_PLATE => take_plate,
+            m::TERRAIN_BUILD => build,
             m::TERRAIN_DO => change,
             m::TERRAIN_LOOK => look,
             m::TERRAIN_UNDO => undo,
@@ -159,6 +177,7 @@ fn state(app: &App) -> Value {
             "holes": tally.holes,
             "cannot_climb": climbs,
             "counted": tally.whole,
+            "in_map": g.as_built(),
         })
     });
     let hand = match app.world_tool() {
@@ -171,10 +190,12 @@ fn state(app: &App) -> Value {
     json!({
         "map": app.session.map_name(),
         "ground": ground,
+        "plate": app.terrain_plates().iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
         "opening": g.opening().map(|(done, of)| json!({"done": done, "of": of})),
         "running": g.running().map(|(name, done, of)| json!({"name": name, "done": done, "of": of})),
         "problem": g.problem(),
         "game_refused": g.game_refused,
+        "built_stays": g.built_stays,
         "tool": {
             "hand": hand,
             "tool": if paints { g.coat.id() } else { g.tool.id() },
@@ -192,6 +213,8 @@ fn state(app: &App) -> Value {
 
 fn state_call(app: &mut App, p: &P) -> Reply {
     let offers = p.has("offers") && p.bool("offers")?;
+    // A map whose block-out does not read has no plate to name.
+    let _ = app.terrain_see_plates();
     let mut out = state(app);
     if offers {
         let of = |name: &String| {
@@ -228,7 +251,14 @@ fn new(app: &mut App, p: &P) -> Reply {
     if app.terrain.busy() && app.terrain.opening().is_none() {
         return Err(refused("the ground is still changing"));
     }
-    let first = app.desk_mut().terrain_first();
+    let take = p.has("take_plate") && p.bool("take_plate")?;
+    if take {
+        app.terrain_see_plates().map_err(refused)?;
+        if app.terrain_plates().is_empty() {
+            return Err(refused("take_plate: this level has no floor plate"));
+        }
+    }
+    let first = app.terrain_first_sheet(take);
     let recipe = Recipe {
         at: pair(p, "at")?.unwrap_or(first.at),
         blocks: pair(p, "blocks")?.unwrap_or(first.blocks),
@@ -236,8 +266,20 @@ fn new(app: &mut App, p: &P) -> Reply {
         steps: Vec::new(),
     };
     app.desk_mut().terrain_lay(recipe).map_err(refused)?;
+    if take {
+        app.terrain_take_plates().map_err(refused)?;
+    }
     app.desk_mut().terrain_tick();
     Ok(state(app))
+}
+
+fn take_plate(app: &mut App, _p: &P) -> Reply {
+    Ok(json!({"taken": app.terrain_take_plates().map_err(refused)?}))
+}
+
+fn build(app: &mut App, _p: &P) -> Reply {
+    app.terrain_build().map_err(super::structure::rpc)?;
+    super::structure::built(app)
 }
 
 fn change(app: &mut App, p: &P) -> Reply {

@@ -384,6 +384,9 @@ impl State {
 #[derive(Default)]
 pub struct GeometrySession {
     opened: Vec<Opened>,
+    /// A model's bones with their unsaved edits, over its file's
+    /// ([`Self::set_bones`]).
+    drafted: BTreeMap<TagId, Vec<rig::Bone>>,
     state: State,
     undo: UndoStack<State>,
     /// The target the window shows in edit mode.

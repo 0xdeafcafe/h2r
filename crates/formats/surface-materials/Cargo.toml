@@ -1,0 +1,21 @@
+[package]
+name = "surface-materials"
+description = "What a surface material's name comes to: the starter picks, the list of the disc's own ground and cliffs, and a repeating square of one read from its level"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/ground.md", "apps/studio/blockout.md"]
+status = "in progress"
+
+[dependencies]
+map.workspace = true
+serde.workspace = true
+serde_yaml_ng.workspace = true
+tags.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

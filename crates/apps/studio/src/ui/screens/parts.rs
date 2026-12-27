@@ -167,3 +167,13 @@ pub(super) fn words_in(ui: &Ui, words: &str) {
     }
     end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
 }
+
+/// Controls of the old panels, in a pane of `room` with the inset and the
+/// density they were laid out for.
+pub(super) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
+    let _dense = theme::density(ui, theme::Density::Compact);
+    theme::inset_pane(ui, id, room, || {
+        let _face = theme::panel_face(ui);
+        body();
+    });
+}

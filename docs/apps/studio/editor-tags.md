@@ -307,10 +307,8 @@ inspected map. See `app/disc_search.rs`, `app/disc_values.rs` and
 
 The inspector lists a tag's **data and resources** (`tag_api::resources`):
 every data reference (path, size, address) and raw pointer (path, file,
-offset, size). A bitmap previews its first image, decoded from the map
-and the shared caches as stored in the source (`App::tag_picture`; field
-edits not reflected); `App::tag_media` lists a bitmap's images or a
-sound's pitch ranges, permutations and chunks.
+offset, size). `App::tag_media` lists a bitmap's images or a sound's pitch
+ranges, permutations and chunks.
 
 ### Tag bundles
 

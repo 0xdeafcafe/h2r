@@ -31,18 +31,18 @@
 //! The window and the API read the map the Tags tool shows
 //! ([`App::open_shown_map`]), never writing it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use map::{RawPointer, TagId};
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::posed_nodes;
+use scenario_edit::native_view::{SkeletonNode, posed_nodes};
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use tags::anim::AnimationGraph;
 use tags::anim_keys::{self, Keys, Tolerance};
-use tags::anim_sample::{AnimationClip, Codec, Mat4, NodeDefault, Pose};
+use tags::anim_sample::{AnimationClip, Codec, Mat4, NodeDefault, NodeTransform, Pose};
 use tags::object::Context;
 use tags::sound::ResourceReader;
 
@@ -335,10 +335,24 @@ struct Loaded {
     /// Frame zero of the referenced parent overlay in this skeleton's order.
     inherited_talk: Option<Result<(Pose, AnimSummary), AnimError>>,
     /// The models that use the graph, each with the piece to pose.
-    models: Vec<(ModelUser, Result<Arc<Piece>, String>)>,
+    models: Vec<Posed>,
+    /// The same with the bones their files have.
+    filed: Vec<Posed>,
+    /// Which draft of those bones the pieces have ([`App::bones_mark`]),
+    /// and whether it differs from the file.
+    bones: u64,
+    rebuilt: bool,
 }
 
+/// A model of a graph, with its piece or why it has none.
+type Posed = (ModelUser, Result<Arc<Piece>, String>);
+
 impl Loaded {
+    /// The render models its pieces draw.
+    fn modes(&self) -> BTreeSet<TagId> {
+        self.models.iter().filter_map(|(_, p)| p.as_ref().ok()).map(|p| p.mode).collect()
+    }
+
     /// The clip of animation `index`, building it (and reading its
     /// resource) the first time. The error is kept: a damaged animation
     /// is named every time it is asked for, not re-read.
@@ -422,6 +436,35 @@ impl Loaded {
         &self,
         summary: AnimSummary,
         frame: f32,
+        pose: Pose,
+        overlay: Option<(&Pose, f32)>,
+        model: Option<&str>,
+    ) -> Result<PoseAnswer, AnimError> {
+        self.pose_on(&self.models, summary, frame, pose, overlay, model)
+    }
+
+    /// The model `object` at rest on the bones it has by now. Where a bone
+    /// rests moves no vertex, so the picture is the file's.
+    fn at_rest(&self, summary: AnimSummary, object: TagId) -> Result<PoseAnswer, AnimError> {
+        let who = id_text(object);
+        let on = |models: &[Posed]| {
+            let piece = models.iter().find(|(user, _)| user.object == object).and_then(|(_, p)| p.as_ref().ok());
+            let bones = piece.map_or(self.graph.nodes.len(), |p| p.skeleton.len());
+            let still = Pose { nodes: vec![NodeTransform::default(); bones] };
+            self.pose_on(models, summary.clone(), 0.0, still, None, Some(&who))
+        };
+        let mut now = on(&self.models)?;
+        if self.rebuilt {
+            now.model = on(&self.filed)?.model;
+        }
+        Ok(now)
+    }
+
+    fn pose_on(
+        &self,
+        models: &[Posed],
+        summary: AnimSummary,
+        frame: f32,
         mut pose: Pose,
         overlay: Option<(&Pose, f32)>,
         model: Option<&str>,
@@ -451,7 +494,7 @@ impl Loaded {
             Ok(Some(base_nodes))
         };
 
-        let Some(picked) = self.pick_model(model)? else {
+        let Some(picked) = pick_model(models, model)? else {
             let parents: Vec<_> = self.graph.nodes.iter().map(|n| n.parent).collect();
             let base_nodes = apply_overlay(&mut pose, &parents)?;
             return Ok(PoseAnswer {
@@ -466,7 +509,7 @@ impl Loaded {
                 ],
             });
         };
-        let (user, piece) = &self.models[picked];
+        let (user, piece) = &models[picked];
         let piece = piece
             .clone()
             .map_err(|e| AnimError::Refused(format!("{}: {e}", user.name)))?;
@@ -560,6 +603,16 @@ struct GraphRest {
 }
 
 impl GraphRest {
+    fn of(loaded: &Loaded) -> Self {
+        let rest = |piece: &Result<Arc<Piece>, String>| {
+            piece.as_ref().map(|piece| model_defaults(piece)).map_err(Clone::clone)
+        };
+        Self {
+            name: loaded.name.clone(),
+            models: loaded.models.iter().map(|(user, piece)| (user.clone(), rest(piece))).collect(),
+        }
+    }
+
     fn model(&self, model: Option<&str>) -> Result<&[NodeDefault], AnimError> {
         let index = pick_model(&self.models, model)?.ok_or_else(|| {
             AnimError::Refused(format!("{} has no model with a rest skeleton", self.name))
@@ -780,8 +833,124 @@ impl App {
             return Ok(false);
         };
         let fresh = graph_in(&space, key.clone(), old.name, address)?;
-        self.anim.loaded = Some(Loaded { models: old.models, ..fresh });
+        self.anim.loaded = Some(Loaded {
+            models: old.models,
+            filed: old.filed,
+            bones: old.bones,
+            rebuilt: old.rebuilt,
+            ..fresh
+        });
         Ok(true)
+    }
+
+    /// Which draft of its models' bones graph `graph` is drawn with: 0
+    /// while the file's.
+    pub(crate) fn bones_mark(&self, graph: TagId) -> u64 {
+        let loaded = self.anim.loaded.as_ref().filter(|l| l.key.tag == graph);
+        let tags = self.shown_tags();
+        loaded.map_or(0, |l| l.modes().iter().fold(0, |mark: u64, &m| mark.rotate_left(7) ^ tags.draft_mark(m)))
+    }
+
+    /// The render model `object` is drawn with, once its graph was read.
+    pub(crate) fn body_of(&self, graph: TagId, object: TagId) -> Option<TagId> {
+        let loaded = self.anim.loaded.as_ref().filter(|l| l.key.tag == graph)?;
+        let (_, piece) = loaded.models.iter().find(|(user, _)| user.object == object)?;
+        piece.as_ref().ok().map(|p| p.mode)
+    }
+
+    /// Whether graph `graph`'s models have other bones than their files.
+    pub(crate) fn bones_rebuilt(&self, graph: TagId) -> bool {
+        self.anim.loaded.as_ref().is_some_and(|l| l.key.tag == graph && l.rebuilt)
+    }
+
+    /// What was read of the graph has the skeleton its tags have by now: its
+    /// documents when it was read (`read`), and the models it poses with the
+    /// character on the Rig screen.
+    fn follow_bones(&mut self, read: bool) {
+        let Some(loaded) = self.anim.loaded.as_ref() else {
+            return;
+        };
+        let place = loaded.key.clone().place();
+        let mark = self.bones_mark(place.tag);
+        if !read && mark == loaded.bones {
+            return;
+        }
+        if read {
+            let nodes = loaded.skeleton();
+            for doc in self.anim.docs.iter_mut().filter(|d| d.graph == place) {
+                doc.clip.follow(nodes.clone());
+            }
+        }
+        let modes = self.anim.loaded.as_ref().map(Loaded::modes).unwrap_or_default();
+        let redo = self.anim.loaded.as_ref().is_some_and(|l| l.bones != mark);
+        if redo {
+            let rests: HashMap<_, _> =
+                modes.iter().filter_map(|&m| Some((m, self.bones_undone(m).ok()?))).collect();
+            let loaded = self.anim.loaded.as_mut().expect("read");
+            loaded.rebuilt = false;
+            for ((_, piece), (_, filed)) in loaded.models.iter_mut().zip(&loaded.filed) {
+                let (Ok(piece), Ok(filed)) = (piece, filed) else { continue };
+                let Some((rest, back)) = rests.get(&filed.mode) else { continue };
+                let skeleton: Vec<_> = rest
+                    .iter()
+                    .map(|b| SkeletonNode { parent: b.parent, translation: b.at, rotation: b.turn, scale: 1.0 })
+                    .collect();
+                let names = || rest.iter().map(|b| b.name.clone());
+                if skeleton == filed.skeleton && names().eq(filed.node_names.iter().cloned()) {
+                    piece.clone_from(filed);
+                    continue;
+                }
+                loaded.rebuilt |= skeleton != filed.skeleton;
+                let mut now = Piece::clone(filed);
+                now.node_names = names().collect();
+                now.skeleton = skeleton;
+                now.model.model.inverse_binds.clone_from(back);
+                *piece = Arc::new(now);
+            }
+            loaded.bones = mark;
+        }
+        let loaded = self.anim.loaded.as_ref().expect("read");
+        // A single portrait is not the full set of graph users.
+        if loaded.portrait.is_none() {
+            self.anim.graph_rests.insert(place.clone(), GraphRest::of(loaded));
+        }
+        let Some(c) = self.pose.character.as_mut().filter(|c| c.graph == place.tag && c.map == place.map) else {
+            return;
+        };
+        if let Some((_, Ok(piece))) = loaded.models.iter().find(|(user, _)| user.object == c.object) {
+            c.rest = model_defaults(piece);
+            let bones = c.rest.len();
+            self.pose.selected = self.pose.selected.filter(|&n| n < bones);
+            self.pose.pins.retain(|p| p.end < bones);
+            self.pose.poles.retain(|&end, _| end < bones);
+        }
+    }
+
+    /// The clips of graph `id` that move bone `node`, the map's and the open
+    /// ones, by name.
+    pub(crate) fn anim_moving(&mut self, id: TagId, node: usize) -> Result<Vec<String>, AnimError> {
+        self.anim_info(id)?;
+        let loaded = self.anim.loaded.as_ref().expect("loaded");
+        let mut out: Vec<String> = Vec::new();
+        for (i, name) in loaded.animation_names.iter().enumerate() {
+            let Some(Ok(clip)) = loaded.clips.get(&i) else { continue };
+            let moves = |p: &Pose| {
+                p.nodes.get(node).is_some_and(|n| n.has_rotation || n.has_translation || n.has_scale)
+            };
+            if clip.sample(0.0).is_ok_and(|p| moves(&p)) {
+                out.push(name.clone());
+            }
+        }
+        let place = self.anim_graph_place(id);
+        for (i, doc) in self.anim.docs.iter().enumerate().filter(|(_, d)| d.graph == place) {
+            let posing = self.anim.posing.contains(&(i as u64 + 1));
+            if !posing && anim_keys::Kind::ALL.iter().any(|&k| !doc.clip.keys(node, k).is_empty()) {
+                out.push(doc.clip.name().to_owned());
+            }
+        }
+        out.sort();
+        out.dedup();
+        Ok(out)
     }
 
     /// Reads the graph of `id` from the map the Tags tool shows, unless it
@@ -932,12 +1101,19 @@ impl App {
     }
 
     fn ensure_anim_view(&mut self, id: TagId, portrait: Option<TagId>) -> Result<(), AnimError> {
+        let read = self.read_anim(id, portrait)?;
+        self.follow_bones(read);
+        Ok(())
+    }
+
+    /// Reads the graph `id` unless it is the one loaded: whether it did.
+    fn read_anim(&mut self, id: TagId, portrait: Option<TagId>) -> Result<bool, AnimError> {
         let key = self.anim_graph_key(id);
         if self.anim.loaded.as_ref().is_some_and(|l| l.key == key && l.portrait == portrait) {
-            return Ok(());
+            return Ok(false);
         }
         if portrait.is_none() && self.anim_reread(&key)? {
-            return Ok(());
+            return Ok(true);
         }
         let mut map = self
             .open_shown_map()
@@ -981,26 +1157,11 @@ impl App {
                 (u.clone(), piece)
             })
             .collect();
-        // A single portrait is not the full set of graph users.
-        if portrait.is_none() {
-            self.anim.graph_rests.insert(
-                key.place(),
-                GraphRest {
-                    name: loaded.name.clone(),
-                    models: models
-                        .iter()
-                        .map(|(user, piece)| {
-                            let rest = piece.as_ref().map(|piece| model_defaults(piece)).map_err(Clone::clone);
-                            (user.clone(), rest)
-                        })
-                        .collect(),
-                },
-            );
-        }
         loaded.portrait = portrait;
+        loaded.filed.clone_from(&models);
         loaded.models = models;
         self.anim.loaded = Some(loaded);
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -1077,6 +1238,9 @@ fn graph_in(space: &DraftSpace, key: GraphKey, graph_name: String, address: u32)
         portrait: None,
         inherited_talk: None,
         models: Vec::new(),
+        filed: Vec::new(),
+        bones: 0,
+        rebuilt: false,
     })
 }
 

@@ -669,6 +669,7 @@ pub fn has_scene_pick(app: &App) -> bool {
         || app.session.selected_volume().is_some()
         || app.session.selected_surface().is_some()
         || app.session.selected_nav().is_some()
+        || app.session.selected_stood().is_some()
         || app.session.selected().is_some()
         || app.world_picked().is_some()
         || crate::play::select::selected_object(app).is_some()

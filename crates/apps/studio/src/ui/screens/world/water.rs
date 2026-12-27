@@ -1,34 +1,50 @@
-//! Water: sheets drawn on the ground, and the style of the water a level
-//! came with (docs/apps/studio/water.md). The picked one is in the pane at
-//! the right, over the list of them all.
+//! Water (docs/apps/studio/water-and-sky.md, "The Water tool"): sheets drawn
+//! on the ground, water that fills it, and streams down it. The picked one is
+//! in the pane at the right, over the list of all the level has. What
+//! `water.add` placed and what the level came with are in the list too.
+
+mod body;
+mod look;
+mod placed;
+
+use dear_imgui_rs::Ui;
+use level_packs::water_authored::PLAIN;
+use water_edit::{Body, LEVEL, Level as Everywhere, Look, Op, Under};
 
 use super::hand::Hand;
-use super::land::{self, Draft};
-use super::parts;
+use super::{land, parts};
+use crate::app::pools::{self, Way};
 use crate::app::shortcuts::Command;
-use crate::app::water::{self as state, BuiltIn, Reload, STYLES};
+use crate::app::water::{Reload, STYLES};
 use crate::app::world_tool::WorldTool;
 use crate::app::{App, tag_api};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, Vector};
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
-use level_packs::water_authored::{PLAIN, Placed};
+use placed::{style_at, style_words};
 
 const STYLE_W: f32 = 84.0;
 const NOT_LISTED: &str = "The game has not listed this level's own water yet";
 
-/// What a placed sheet is called: `water-3` is Water 3.
+/// The ways to make water: the options bar's id, icon, name and what it does.
+const WAYS: [(Way, &str, Icon, &str, &str); 3] = [
+    (Way::Sheet, "water-sheet", Icon::Marquee, "Sheet", "Drag on the ground: a flat sheet of water that size, just over where you began"),
+    (Way::Fill, "water-fill", Icon::Fill, "Fill the ground", "Press in a hollow: water fills it up to where it would run over"),
+    (Way::Stream, "water-stream", Icon::Path, "Stream", "Press for each bend, from its source down. Return or a double click ends it"),
+];
+
+/// What a sheet `water.add` placed is called: `water-3` is Water 3.
 pub(super) fn sheet_words(id: &str) -> String {
     match id.strip_prefix("water-") {
-        Some(n) => format!("Water {n}"),
+        Some(n) => format!("Placed water {n}"),
         None => id.to_owned(),
     }
 }
@@ -46,33 +62,21 @@ pub(super) fn look_words(look: &str) -> String {
     tag_api::path_leaf(look).unwrap_or(look).to_owned()
 }
 
-fn style_at(style: &str) -> usize {
-    STYLES.iter().position(|(id, _)| *id == style).unwrap_or(0)
-}
-
-fn style_words(style: &str) -> &str {
-    STYLES.iter().find(|(id, _)| *id == style).map_or(style, |(_, words)| words)
+/// The height all lower ground is under water to.
+pub(super) fn everywhere(app: &App) -> Option<f32> {
+    app.terrain.sheet()?.ground().water()
 }
 
 /// How many waters the level has, and what that number leaves out.
 pub(super) fn count(app: &App) -> (usize, Option<&'static str>) {
-    let n = app.water.doc().surfaces.len() + app.water.built_in.len();
+    let n = app.pool_count() + usize::from(everywhere(app).is_some()) + app.water.doc().surfaces.len() + app.water.built_in.len();
     (n, (!app.water.listed).then_some(NOT_LISTED))
 }
 
-pub(super) struct Water {
-    open: [bool; 2],
-    /// The sheet the values below are on their way to.
-    of: Option<String>,
-    height: Draft<f32>,
-    size: Draft<[f32; 2]>,
-    middle: Draft<[f32; 2]>,
-}
-
-impl Default for Water {
-    fn default() -> Self {
-        Self { open: [true; 2], of: None, height: Draft::default(), size: Draft::default(), middle: Draft::default() }
-    }
+/// A body in the level's list and in the pane's: how high it is, or that it
+/// runs.
+pub(super) fn note(body: &Body) -> String {
+    body.shape.z().map_or_else(|| "runs".to_owned(), |z| format!("{z:.2} high"))
 }
 
 fn told(app: &mut App, done: Result<(), String>) {
@@ -81,151 +85,191 @@ fn told(app: &mut App, done: Result<(), String>) {
     }
 }
 
-/// The looks the level offers. Picking one is for the picked sheet, and for
-/// the next one drawn.
-fn look(cx: &mut Cx<'_, '_>, on: &str) {
-    let ui = cx.ui;
-    let looks = cx.app.desk().water_looks();
-    let words: Vec<String> = looks.iter().map(|l| look_words(l)).collect();
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let at = looks.iter().position(|l| l == on);
-    let shown = look_words(on);
-    let tip = Tip::new("Look", "What the water looks like. The level's own looks come first").note(on);
-    let open = std::mem::take(&mut cx.app.water.picker);
-    let mut picked = None;
-    land::property(ui, "water-look", tip, None, |w| {
-        picked = Combo::new("water-look", tip, &shown, w).icon(Icon::Water).open(open).choose(ui, &words, at.unwrap_or(usize::MAX));
-    });
-    if let Some(n) = picked {
-        let done = cx.app.desk_mut().water_pick_look(&looks[n]);
+/// What the pane's numbers are of.
+enum Target {
+    Body(Body),
+    /// The water all low ground is under.
+    Everywhere(Everywhere),
+    /// The next that is made.
+    Next,
+}
+
+impl Target {
+    fn of(app: &App) -> Self {
+        if let Some(body) = app.pool() {
+            return Target::Body(body.clone());
+        }
+        if app.pool_level() { Target::Everywhere(app.level_water().map(|w| w.level.clone()).unwrap_or_default()) } else { Target::Next }
+    }
+
+    fn words(&self) -> String {
+        match self {
+            Target::Body(b) => pools::words(&b.id),
+            Target::Everywhere(_) => "All low ground".to_owned(),
+            Target::Next => "The next water".to_owned(),
+        }
+    }
+
+    fn look(&self, app: &App) -> String {
+        match self {
+            Target::Body(b) => b.look.clone(),
+            Target::Everywhere(level) => level.look.clone(),
+            Target::Next => app.water.pools.next_look(),
+        }
+    }
+
+    fn edit(&self, cx: &mut Cx<'_, '_>, ops: &[Op]) {
+        let done = cx.app.pools_do(ops);
         told(cx.app, done);
+    }
+
+    /// The step that gives it the look `name`; none for the next water, which
+    /// is no part of the level yet.
+    fn looks(&self, name: &str) -> Option<Op> {
+        let look = name.to_owned();
+        match self {
+            Target::Body(b) => Some(Op::Put { body: Body { look, ..b.clone() }, at: None }),
+            Target::Everywhere(level) => Some(Op::Level { level: Everywhere { look, ..level.clone() } }),
+            Target::Next => None,
+        }
+    }
+
+    fn take_look(&self, cx: &mut Cx<'_, '_>, name: &str) {
+        match self.looks(name) {
+            Some(op) => self.edit(cx, &[op]),
+            None => cx.app.water.pools.look = Some(name.to_owned()),
+        }
+    }
+
+    /// Puts `look` in the map and gives it this look, in one step.
+    fn keep_look(&self, cx: &mut Cx<'_, '_>, look: Look) {
+        let name = look.name.clone();
+        let mut ops = vec![Op::PutLook { look, at: None }];
+        ops.extend(self.looks(&name));
+        self.edit(cx, &ops);
+        if matches!(self, Target::Next) {
+            cx.app.water.pools.look = Some(name);
+        }
+    }
+
+    fn flow(&self, cx: &mut Cx<'_, '_>, flow: [f32; 2]) {
+        match self {
+            Target::Body(b) => self.edit(cx, &[Op::Put { body: Body { flow, ..b.clone() }, at: None }]),
+            Target::Everywhere(level) => self.edit(cx, &[Op::Level { level: Everywhere { flow, ..level.clone() } }]),
+            Target::Next => {}
+        }
+    }
+
+    fn under(&self, cx: &mut Cx<'_, '_>, under: Under, floats: bool) {
+        match self {
+            Target::Body(b) => self.edit(cx, &[Op::Put { body: Body { under, floats, ..b.clone() }, at: None }]),
+            Target::Everywhere(level) => self.edit(cx, &[Op::Level { level: Everywhere { under, floats, ..level.clone() } }]),
+            Target::Next => {}
+        }
     }
 }
 
-/// Which Halo's water it is drawn as.
-fn style(cx: &mut Cx<'_, '_>, on: &str) -> Option<&'static str> {
-    let words = STYLES.map(|(_, words)| words);
-    let tip = Tip::new("Style", "Which game's water it is drawn as. Original leaves it as it was made");
-    land::choice(cx.ui, "water-style", tip, &words, style_at(on)).map(|n| STYLES[n].0)
+pub(super) struct Water {
+    /// The picked one, its look, how it looks, how it moves, being in it, and
+    /// all there is.
+    open: [bool; 6],
+    picked: body::Picked,
+    looks: look::Looks,
+    sheet: placed::Sheet,
+}
+
+impl Default for Water {
+    fn default() -> Self {
+        let [picked, looks, numbers, moves, all] = [true; 5];
+        Self { open: [picked, looks, numbers, moves, false, all], picked: Default::default(), looks: Default::default(), sheet: Default::default() }
+    }
 }
 
 impl Water {
-    fn sheet(&mut self, cx: &mut Cx<'_, '_>, s: &Placed) {
+    /// The level's own water, or what the next is made with.
+    fn pool(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if self.of.as_ref() != Some(&s.id) {
-            *self = Self { open: self.open, of: Some(s.id.clone()), ..Self::default() };
-        }
-        look(cx, &s.look);
-        let on = cx.app.water.style_of(&state::placed_key(&s.id)).to_owned();
-        if let Some(to) = style(cx, &on) {
-            let done = cx.app.desk_mut().water_set_style(to);
-            told(cx.app, done);
-        }
-        let tip = Tip::new("Height", "How high the water stands. The ring in the picture drags it").note("World units");
-        let height = self.height.show(ui, &s.height, |v| {
-            let mut changed = false;
-            land::property(ui, "water-height", tip, None, |w| changed = Number::new("water-height", tip, w).step(0.05, 2).unit("units").show(ui, v));
-            changed
-        });
-        let [x0, y0, x1, y1] = s.rect;
-        let pair = |id: &'static str, tip: Tip<'static>, v: &mut [f32; 2]| {
-            let mut changed = false;
-            land::property(ui, id, tip, None, |width| {
-                let field = Vector { id, tip, width, speed: 0.05, decimals: 2, unit: "", steers: false, change: Change::None, off: None };
-                changed = field.show(ui, v).changed;
-            });
-            changed
+        let on = Target::of(cx.app);
+        let waters = cx.app.level_water().cloned().unwrap_or_default();
+        let kind = match &on {
+            Target::Body(b) => pools::kind(&b.shape),
+            Target::Everywhere(_) => "Under one height",
+            Target::Next => WAYS.iter().find(|w| w.0 == cx.app.water.pools.way).map_or("", |w| w.3),
         };
-        let tip = Tip::new("Size", "How far it goes along X and along Y. A corner in the picture drags it").note("World units");
-        let across = self.size.show(ui, &[x1 - x0, y1 - y0], |v| {
-            let changed = pair("water-size", tip, v);
-            *v = v.map(|side| side.max(state::SNAP));
-            changed
-        });
-        let tip = Tip::new("Middle", "Where its middle is. Drag the water in the picture to move it").note("World units");
-        let middle = self.middle.show(ui, &[(x0 + x1) * 0.5, (y0 + y1) * 0.5], |v| pair("water-middle", tip, v));
-        let rect = match (across, middle) {
-            (None, None) => None,
-            (size, at) => {
-                let [w, d] = size.unwrap_or([x1 - x0, y1 - y0]).map(|side| side * 0.5);
-                let [x, y] = at.unwrap_or([(x0 + x1) * 0.5, (y0 + y1) * 0.5]);
-                Some([x - w, y - d, x + w, y + d])
+        form::band(ui, "water-picked", &on.words(), kind, &mut self.open[0]);
+        if self.open[0] {
+            match &on {
+                Target::Body(b) => self.picked.place(cx, b),
+                Target::Everywhere(_) => self.picked.everywhere(cx, &waters),
+                Target::Next => next(cx),
             }
+        }
+        let dry = matches!(on, Target::Everywhere(_)) && everywhere(cx.app).is_none();
+        if dry {
+            return;
+        }
+        let [_, looks, numbers, ..] = &mut self.open;
+        let mut open = [*looks, *numbers];
+        self.looks.draw(cx, &on, &waters, &mut open);
+        [*looks, *numbers] = open;
+        let (flow, under, floats) = match &on {
+            Target::Body(b) => (Some(b.flow).filter(|_| b.shape.z().is_some()), &b.under, b.floats),
+            Target::Everywhere(level) => (Some(level.flow), &level.under, level.floats),
+            Target::Next => return,
         };
-        if height.is_some() || rect.is_some() {
-            let done = cx.app.desk_mut().water_set(&s.id, rect, height, None);
-            told(cx.app, done);
-        }
-        land::acts(ui, |w| {
-            let half = ((w - space::WORD) * 0.5).floor();
-            if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(half).show(ui) {
-                parts::go_to(cx.app, s.centre(), (x1 - x0).max(y1 - y0));
+        if let Some(flow) = flow {
+            form::band(ui, "water-moves", "Moves", "", &mut self.open[3]);
+            if self.open[3] {
+                self.picked.moves(cx, &on, flow);
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete)).tone(Tone::Danger);
-            if remove.width(half).show(ui) {
-                cx.app.desk_mut().water_remove_selected();
-            }
-        });
-    }
-
-    fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn) {
-        let ui = cx.ui;
-        cx.app.water.picker = false;
-        let tip = Tip::new("Look", "The material the level draws this water with").note(&b.look);
-        let mut open = false;
-        land::property(ui, "water-own-look", tip, None, |width| {
-            let field = TagField {
-                id: "water-own-look",
-                tip,
-                icon: Icon::Water,
-                path: &b.look,
-                class: "shad",
-                missing: false,
-                takes: &[],
-                width,
-                change: Change::None,
-                off: Some("It is part of the level: its material is changed in the material's own tab"),
-            };
-            open = field.show(ui) == Some(TagHit::Open);
-        });
-        if open {
-            parts::open_tag(cx, &b.look, Some(*b"shad"));
         }
-        let on = cx.app.water.style_of(&b.id).to_owned();
-        if let Some(to) = style(cx, &on) {
-            let done = cx.app.desk_mut().water_set_style(to);
-            told(cx.app, done);
-        }
-        if style_at(&b.loaded_style) != style_at(cx.app.water.style_of(&b.id)) {
-            land::say(ui, Level::Info, &format!("The game loaded it as {}", style_words(&b.loaded_style)));
-        }
-        land::acts(ui, |w| {
-            if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(w).show(ui) {
-                parts::go_to(cx.app, b.centre, 0.0);
-            }
-        });
-    }
-
-    /// What the next sheet is drawn with.
-    fn next(cx: &mut Cx<'_, '_>) {
-        let on = cx.app.desk().water_look();
-        look(cx, &on);
-        let on = cx.app.water.new_style();
-        if let Some(to) = style(cx, on) {
-            let done = cx.app.desk_mut().water_set_new_style(to);
-            told(cx.app, done);
+        form::band(ui, "water-in", "Being in it", "", &mut self.open[4]);
+        if self.open[4] {
+            body::under(cx, &on, under, floats);
         }
     }
 
     fn list(cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        // Water takes any level; low ground needs ground to be low.
+        if cx.app.terrain.sheet().is_some() {
+            let high = everywhere(cx.app);
+            let note = high.map_or_else(|| "no water".to_owned(), |z| format!("{z:.2} high"));
+            let does = "All ground lower than one height is under water: a sea, or a flooded map";
+            let on = cx.app.pool_level();
+            if Row::new("waters-level", "All low ground").icon(Icon::Water).note(&note).list().selected(on, cx.focused).dim(high.is_none()).does(does).show(ui).clicked {
+                cx.app.pool_pick(Some(LEVEL.to_owned()));
+            }
+        }
+        let bodies = cx.app.level_water().map_or_else(Vec::new, |w| w.bodies.clone());
+        for body in &bodies {
+            let on = cx.app.water.pools.picked.as_ref() == Some(&body.id);
+            let does = format!("{}: {}", pools::kind(&body.shape), look::words(&body.look));
+            let hit = Row::new(&format!("waters-{}", body.id), &pools::words(&body.id))
+                .icon(Icon::Water)
+                .note(&note(body))
+                .list()
+                .selected(on, cx.focused)
+                .does(&does)
+                .trail_on_hover(Icon::Delete, "Remove", "Takes this water out of the level")
+                .show(ui);
+            if hit.trail {
+                let done = cx.app.pool_remove_whole(&body.id);
+                told(cx.app, done);
+            } else if hit.opened {
+                let [x, y] = pools::middle(&body.shape);
+                let z = body.shape.z().or_else(|| cx.app.terrain.on_ground([x, y]).map(|p| p[2])).unwrap_or(0.0);
+                parts::go_to(cx.app, [x, y, z], pools::across(&body.shape));
+            } else if hit.clicked {
+                cx.app.pool_pick(Some(body.id.clone()));
+            }
+        }
         let sheets = cx.app.water.doc().surfaces.clone();
         for s in &sheets {
             let on = cx.app.water.selected.as_ref() == Some(&s.id);
             let note = format!("{:.2} high", s.height);
-            let does = look_words(&s.look);
-            let hit = Row::new(&format!("waters-{}", s.id), &sheet_words(&s.id))
+            let does = format!("{}: placed for a running game, which draws it", look_words(&s.look));
+            let hit = Row::new(&format!("waters-placed-{}", s.id), &sheet_words(&s.id))
                 .icon(Icon::Water)
                 .note(&note)
                 .list()
@@ -256,9 +300,10 @@ impl Water {
             }
         }
         if !cx.app.water.listed {
-            land::say(ui, Level::Info, "The level's own water is listed once the game is on this level");
-        } else if sheets.is_empty() && cx.app.water.built_in.is_empty() {
-            land::say(ui, Level::Info, "No water yet. Drag on the ground to draw some");
+            land::say(ui, Level::Info, "The water a level of the disc came with is listed once the game is on it");
+        }
+        if bodies.is_empty() && sheets.is_empty() {
+            land::say(ui, Level::Info, "No water of your own yet. Drag on the ground to draw a sheet of it");
         }
     }
 
@@ -268,30 +313,95 @@ impl Water {
             feedback::empty(ui, "water-off", Icon::Water, "No water here", &why, None, cx.room);
             return;
         }
+        if let Some(why) = cx.app.level_water_problem().map(str::to_owned) {
+            land::say(ui, Level::Error, &why);
+        }
         if let Reload::Refused(why) = &cx.app.water.reload {
             land::say(ui, Level::Warning, &format!("The game does not show it: {why}"));
         }
         let water = &cx.app.water;
         let sheet = water.selected.as_deref().and_then(|id| water.doc().get(id)).cloned();
         let own = water.builtin_selected.as_deref().and_then(|id| water.built_in.iter().position(|b| b.id == id)).map(|n| (n, water.built_in[n].clone()));
-        let (words, note) = match (&sheet, &own) {
-            (Some(s), _) => (sheet_words(&s.id), "Sheet"),
-            (None, Some((n, _))) => (own_words(*n), "The level's own"),
-            (None, None) => ("The next sheet".to_owned(), ""),
-        };
-        form::band(ui, "water-picked", &words, note, &mut self.open[0]);
-        if self.open[0] {
-            match (&sheet, &own) {
-                (Some(s), _) => self.sheet(cx, s),
-                (None, Some((_, b))) => Self::own(cx, b),
-                (None, None) => Self::next(cx),
+        match (&sheet, &own) {
+            (Some(s), _) => {
+                form::band(ui, "water-picked", &sheet_words(&s.id), "Placed", &mut self.open[0]);
+                if self.open[0] {
+                    self.sheet.draw(cx, s);
+                }
+            }
+            (None, Some((n, b))) => {
+                form::band(ui, "water-picked", &own_words(*n), "The level's own", &mut self.open[0]);
+                if self.open[0] {
+                    placed::own(cx, b);
+                }
+            }
+            (None, None) => {
+                cx.app.water.picker = false;
+                self.pool(cx);
             }
         }
         let (n, _) = count(cx.app);
-        form::band(ui, "water-all", "In this level", &n.to_string(), &mut self.open[1]);
-        if self.open[1] {
+        form::band(ui, "water-all", "In this level", &n.to_string(), &mut self.open[5]);
+        if self.open[5] {
             Self::list(cx);
         }
+    }
+}
+
+/// What to do for some, while none is picked.
+fn next(cx: &Cx<'_, '_>) {
+    let ui = cx.ui;
+    let tool = &cx.app.water.pools;
+    match (tool.way, tool.stream.len()) {
+        (Way::Sheet, _) => land::say(ui, Level::Info, "Drag on the ground to draw it"),
+        (Way::Fill, _) => land::say(ui, Level::Info, "Press in a hollow of the ground to fill it"),
+        (Way::Stream, 0) => land::say(ui, Level::Info, "Press on the ground where it springs, then at each bend"),
+        (Way::Stream, 1) => land::say(ui, Level::Info, "1 bend. Press where it goes next"),
+        (Way::Stream, n) => land::say(ui, Level::Info, &format!("{n} bends. Return lays it, Delete takes the last one back")),
+    }
+}
+
+/// The three ways to make water.
+fn ways(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let now = cx.app.water.pools.way;
+    let need = cx.app.pools_need_ground();
+    for (n, (way, id, icon, name, does)) in WAYS.into_iter().enumerate() {
+        if n > 0 {
+            bar::next(ui);
+        }
+        let off = need.filter(|_| way != Way::Sheet);
+        if Tool::new(id, icon, name, does).on(way == now).off(off).show(ui) && way != now {
+            cx.app.water.pools.let_go();
+            cx.app.water.pools.way = way;
+            // What was picked is let go of: the pane is of what comes next.
+            cx.app.pool_pick(None);
+        }
+    }
+}
+
+/// The style of all the water the level came with.
+fn own_style(cx: &mut Cx<'_, '_>) {
+    let ui: &Ui = cx.ui;
+    let words = STYLES.map(|(_, words)| words);
+    bar::word(ui, "The level's own");
+    let off = match (cx.app.water.built_in.is_empty(), cx.app.water.listed) {
+        (true, false) => Some(NOT_LISTED),
+        (true, true) => Some("This level came with no water"),
+        _ => None,
+    };
+    let own = &cx.app.water.built_in;
+    let styles: Vec<usize> = own.iter().map(|b| style_at(cx.app.water.style_of(&b.id))).collect();
+    let on = styles.first().copied().filter(|first| styles.iter().all(|s| s == first));
+    let shown = match on {
+        Some(n) => words[n],
+        None if styles.is_empty() => words[0],
+        None => "They differ",
+    };
+    let tip = Tip::new("The level's own water", "Draws all the water this part of the level came with as one game's. Water you made stays as it is");
+    if let Some(n) = Combo::new("water-own-style", tip, shown, STYLE_W).bar().off(off).choose(ui, &words, on.unwrap_or(usize::MAX)) {
+        let done = cx.app.desk_mut().water_set_built_in_style(STYLES[n].0);
+        told(cx.app, done);
     }
 }
 
@@ -309,45 +419,26 @@ impl Hand for Water {
     }
 
     fn does(&self) -> &'static str {
-        "Draws a sheet of water, and shapes what is there"
+        "Draws a sheet of water, fills the ground with it, or runs a stream down it"
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let words = STYLES.map(|(_, words)| words);
-        bar::word(ui, "New water");
-        let on = style_at(cx.app.water.new_style());
-        let tip = Tip::new("New water", "Which game's water the next sheets are drawn as");
-        if let Some(n) = Combo::new("water-new-style", tip, words[on], STYLE_W).bar().choose(ui, &words, on) {
-            let done = cx.app.desk_mut().water_set_new_style(STYLES[n].0);
-            told(cx.app, done);
-        }
+        ways(cx);
         bar::gap(ui);
-        bar::word(ui, "The level's own");
-        let off = match (cx.app.water.built_in.is_empty(), cx.app.water.listed) {
-            (true, false) => Some(NOT_LISTED),
-            (true, true) => Some("This level came with no water"),
-            _ => None,
-        };
-        let own = &cx.app.water.built_in;
-        let styles: Vec<usize> = own.iter().map(|b| style_at(cx.app.water.style_of(&b.id))).collect();
-        let on = styles.first().copied().filter(|first| styles.iter().all(|s| s == first));
-        let shown = match on {
-            Some(n) => words[n],
-            None if styles.is_empty() => words[0],
-            None => "They differ",
-        };
-        let tip = Tip::new("The level's own water", "Draws all the water this part of the level came with as one game's. Sheets you drew stay as they are");
-        if let Some(n) = Combo::new("water-own-style", tip, shown, STYLE_W).bar().off(off).choose(ui, &words, on.unwrap_or(usize::MAX)) {
-            let done = cx.app.desk_mut().water_set_built_in_style(STYLES[n].0);
-            told(cx.app, done);
-        }
-        bar::gap(ui);
-        let off = cx.app.water.selected.is_none().then_some("Pick a sheet you drew first");
-        let does = "Takes the picked sheet out of the level";
+        let picked = cx.app.pool().is_some() || cx.app.water.selected.is_some();
+        let off = (!picked).then_some("Pick water you made first");
+        let does = "Takes the picked water out of the level";
         if Tool::new("water-delete", Icon::Delete, "Remove", does).key(Bound::Shell(Command::Delete)).off(off).show(ui) {
-            cx.app.desk_mut().water_remove_selected();
+            if let Some(id) = cx.app.pool().map(|b| b.id.clone()) {
+                let done = cx.app.pool_remove_whole(&id);
+                told(cx.app, done);
+            } else {
+                cx.app.desk_mut().water_remove_selected();
+            }
         }
+        bar::gap(ui);
+        own_style(cx);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -360,6 +451,12 @@ impl Hand for Water {
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
+        if let Some(body) = app.pool() {
+            return Some((pools::words(&body.id), format!("{}, {}", pools::kind(&body.shape), note(body))));
+        }
+        if let Some(z) = app.pool_level().then(|| everywhere(app)).flatten() {
+            return Some(("All low ground".to_owned(), format!("Under water to {z:.2}")));
+        }
         if let Some(n) = app.water.builtin_selected.as_ref().and_then(|id| app.water.built_in.iter().position(|b| b.id == *id)) {
             return Some((own_words(n), look_words(&app.water.built_in[n].look)));
         }
@@ -370,12 +467,19 @@ impl Hand for Water {
     }
 
     fn status(&self, app: &App) -> Status {
-        let hint = if app.water.selected.is_some() {
-            "Drag it to move it, a corner to shape it, the ring for its height. Delete takes it away."
+        let tool = &app.water.pools;
+        let hint = if !tool.stream.is_empty() {
+            "Press for the next bend. Return or a double click lays the stream, Delete takes a bend back, Esc drops it."
+        } else if app.pool().is_some() || app.water.selected.is_some() {
+            "Drag it to move it, a corner to shape it, the arrow for its height. A double click on an edge adds a corner."
         } else if app.water.builtin_selected.is_some() {
             "This water came with the level: give it a style in the Water pane."
         } else {
-            "Drag on the ground for a new sheet, or click water to pick it. Esc puts the tool away."
+            match tool.way {
+                Way::Sheet => "Drag on the ground for a sheet of water, or press water to pick it.",
+                Way::Fill => "Press in a hollow to fill it with water, or press water to pick it.",
+                Way::Stream => "Press on the ground where the stream springs, then at each bend.",
+            }
         };
         Status { hint: hint.to_owned(), cells: Vec::new() }
     }
@@ -387,8 +491,7 @@ mod tests {
 
     #[test]
     fn waters_and_their_looks_are_named_as_a_person_would() {
-        assert_eq!([sheet_words("water-3"), sheet_words("lake"), own_words(0)], ["Water 3", "lake", "Level water 1"]);
+        assert_eq!([sheet_words("water-3"), sheet_words("lake"), own_words(0)], ["Placed water 3", "lake", "Level water 1"]);
         assert_eq!([look_words(PLAIN), look_words(r"scenarios\shaders\lake")], ["Plain", "lake"]);
-        assert_eq!((style_words("halo3"), style_words("freshwater"), style_at("freshwater")), ("Halo 3", "freshwater", 0));
     }
 }

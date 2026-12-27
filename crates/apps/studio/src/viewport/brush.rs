@@ -10,6 +10,8 @@
 
 use scenario_edit::geometry::{self, Ray, Tri, Vec3};
 
+pub(crate) mod marks;
+
 use super::placing::{self, Hit};
 use super::scatter::{
     ATTEMPTS, Amount, DENSITY_FLOOR, DROP_ABOVE, MAX_JITTER, MAX_PLANTS, MAX_POINTS, Point, Region, Rng, Scatter, Spec, Yaw,
@@ -90,6 +92,9 @@ pub struct Brush {
     pub water: Water,
     /// It lays nothing but plants, and so more of them.
     pub plants: bool,
+    /// It lays nothing but decals: a stroke of it lies on whatever surface
+    /// it is held against ([`marks`]).
+    pub marks: bool,
 }
 
 impl Brush {
@@ -172,11 +177,40 @@ pub struct Painting {
     owed: f32,
     /// It has laid the most one stroke does.
     full: bool,
+    /// Where the one who holds it looks from.
+    eye: Option<Vec3>,
+    /// The way what it is held against faces.
+    normal: Vec3,
 }
 
 impl Painting {
     pub fn new(seed: u64, radius: f32, height: f32) -> Self {
-        Self { radius, height, line: Vec::new(), laid: Laid::default(), rng: Rng(seed), owed: 0.0, full: false }
+        Self {
+            radius,
+            height,
+            line: Vec::new(),
+            laid: Laid::default(),
+            rng: Rng(seed),
+            owed: 0.0,
+            full: false,
+            eye: None,
+            normal: [0.0, 0.0, 1.0],
+        }
+    }
+
+    /// Where the one who holds it looks from, which says the side of a wall
+    /// it is on.
+    pub fn look_from(&mut self, eye: Option<Vec3>) {
+        self.eye = eye;
+    }
+
+    /// The line it is shown with: round all of a stroke along the ground,
+    /// and round the brush itself on a wall or a ceiling.
+    pub fn outline(&self) -> Vec<Vec3> {
+        match self.line.last() {
+            Some(at) if self.normal[2] < WALL_UP => marks::ring(*at, self.normal, self.radius),
+            _ => self.region().outline(),
+        }
     }
 
     /// Whether it has laid the most one stroke does.
@@ -196,6 +230,9 @@ impl Painting {
     /// Bring the brush to `at`. A move shorter than half the brush waits for
     /// a longer one, but for the `last`. Answers whether it moved.
     pub fn to(&mut self, at: Vec3, last: bool, spec: &Spec, brush: &Brush, world: &[Tri], others: &[Vec3]) -> bool {
+        if brush.marks {
+            return self.mark(at, last, spec, brush, world, others);
+        }
         let from = self.line.last().copied();
         let moved = from.map_or(0.0, |f| floor_dist2([f[0], f[1]], [at[0], at[1]]).sqrt());
         let least = if last { 0.0 } else { self.radius / 2.0 };
@@ -347,24 +384,7 @@ impl<'a> Ground<'a> {
         } else {
             ([xy[0], xy[1], region.rest_z()], [0.0, 0.0, 1.0])
         };
-        if brush.slope.is_some_and(|[lo, hi]| {
-            let slope = normal[2].clamp(-1.0, 1.0).acos().to_degrees();
-            // A flat floor's normal is not always exactly up.
-            slope < lo - 0.01 || slope > hi + 0.01
-        }) {
-            out.steep += 1;
-            return Dart::Missed;
-        }
-        if brush.height.is_some_and(|[lo, hi]| at[2] < lo || at[2] > hi) {
-            out.outside += 1;
-            return Dart::Missed;
-        }
-        if self.water.over(at) {
-            out.wet += 1;
-            return Dart::Missed;
-        }
-        if brush.keep.iter().any(|k| k.holds(at, radius)) {
-            out.kept += 1;
+        if self.is_off_limits(out, at, normal, radius) {
             return Dart::Missed;
         }
         if brush.walls && (from.is_some_and(|f| past_a_wall(&self.walls, f, at)) || in_a_wall(&self.walls, at, radius)) {
@@ -382,6 +402,30 @@ impl<'a> Ground<'a> {
         out.pieces.push(which);
         laid.radii.push(radius);
         Dart::Stands
+    }
+
+    /// Whether the brush keeps off `at`, a surface facing `normal`: by its
+    /// slope or height, for water, or for what is kept clear. Counted in
+    /// `out`.
+    fn is_off_limits(&self, out: &mut Scatter, at: Vec3, normal: Vec3, radius: f32) -> bool {
+        let brush = self.brush;
+        let count = if brush.slope.is_some_and(|[lo, hi]| {
+            let slope = normal[2].clamp(-1.0, 1.0).acos().to_degrees();
+            // A flat floor's normal is not always exactly up.
+            slope < lo - 0.01 || slope > hi + 0.01
+        }) {
+            &mut out.steep
+        } else if brush.height.is_some_and(|[lo, hi]| at[2] < lo || at[2] > hi) {
+            &mut out.outside
+        } else if self.water.over(at) {
+            &mut out.wet
+        } else if brush.keep.iter().any(|k| k.holds(at, radius)) {
+            &mut out.kept
+        } else {
+            return false;
+        };
+        *count += 1;
+        true
     }
 }
 

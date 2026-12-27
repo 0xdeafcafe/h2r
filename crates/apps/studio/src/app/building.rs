@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use building_chunks::card::Card;
-use building_chunks::{Check, Fit, Form, Frame, Handle, Held, Made, Step, Wish, footing, outline};
+use building_chunks::{Check, Fit, Form, Frame, Handle, Held, Made, Pulls, Step, Wish, footing, outline};
 use building_kit::Style;
 use content_hash::Sha256;
 use level_read::chunks::Ready;
@@ -50,7 +50,7 @@ const LINES: usize = 1600;
 /// Steps kept for Undo: each holds a whole building.
 const KEPT: usize = 40;
 /// The style shown first, when the disc has it.
-const FIRST: &str = "delta-stone";
+pub(crate) const FIRST: &str = "delta-stone";
 
 /// What is asked for.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -58,8 +58,17 @@ pub(crate) struct Ask {
     pub seed: u64,
     pub count: usize,
     pub wish: Wish,
-    /// A card: others like it.
-    pub like: Option<u32>,
+    /// Others that go on from this one.
+    pub like: Option<Like>,
+}
+
+/// The building others are to be like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Like {
+    /// A card of the last offer.
+    Card(u32),
+    /// The one in hand, as it is now.
+    Hand,
 }
 
 /// One building offered.
@@ -113,6 +122,17 @@ struct Names {
     name: String,
     file: Option<String>,
     stands: Option<u32>,
+    /// Where its ghost was when another came in hand, for Undo.
+    at: Option<Stand>,
+}
+
+/// Where the open map has a building of a file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Standing {
+    pub id: u32,
+    pub at: Stand,
+    /// It is built as the file says now.
+    pub as_is: bool,
 }
 
 /// One thing Undo takes back.
@@ -160,6 +180,10 @@ pub(crate) struct BuildingTool {
     names: Names,
     /// Where it would stand: a ghost of it is drawn there.
     ghost: Option<Stand>,
+    /// The ghost goes with the pointer: a press puts it down.
+    carried: bool,
+    /// What the level has of the one in hand, and where.
+    stood: Option<(Arc<InHand>, Stand)>,
     /// The map it was stood in last.
     map: Option<String>,
     placing: Option<stand::Placing>,
@@ -214,9 +238,49 @@ impl InHand {
         Some(format!("{}: {}", bad.name, bad.says))
     }
 
+    /// What a person calls a handle: the side it is on as one faces the
+    /// building.
+    pub(crate) fn called(&self, handle: &Handle) -> String {
+        if let Some((kind, n)) = handle.id.split_once('-').filter(|(kind, _)| matches!(*kind, "wing" | "joint")) {
+            return format!("{} {n}", if kind == "wing" { "Wing" } else { "Opening" });
+        }
+        let [x, y, z] = self.frame.vector(handle.out);
+        let side = if z.abs() > x.abs().max(y.abs()) {
+            if z > 0.0 { "Top" } else { "Foot" }
+        } else if x.abs() >= y.abs() {
+            if x > 0.0 { "Front" } else { "Back" }
+        } else if y > 0.0 {
+            "Right"
+        } else {
+            "Left"
+        };
+        side.into()
+    }
+
     /// Where a handle is and which way it is pulled, as the building stands.
     pub(crate) fn grip(&self, handle: &Handle) -> (Vec3, Vec3) {
         (self.frame.point(handle.at), self.frame.vector(handle.out))
+    }
+}
+
+/// What a handle pulls, one of them and several.
+fn part(pulls: Pulls) -> [&'static str; 2] {
+    match pulls {
+        Pulls::Bay => ["bay", "bays"],
+        Pulls::Storey => ["storey", "storeys"],
+        Pulls::Stretch => ["stretch of wall", "stretches of wall"],
+        Pulls::Nothing | Pulls::Joint => ["", ""],
+    }
+}
+
+/// What a pull of `times` at `handle` does, in words.
+pub(crate) fn pulled(handle: &Handle, times: i32) -> String {
+    let [one, many] = part(handle.pulls);
+    let word = if times.abs() == 1 { one } else { many };
+    match times {
+        0 => "As it is".into(),
+        1.. => format!("{times} more {word}"),
+        _ => format!("{} {word} less", -times),
     }
 }
 
@@ -281,6 +345,30 @@ impl BuildingTool {
         self.ghost = at;
     }
 
+    /// Whether the ghost goes with the pointer.
+    pub(crate) fn is_carried(&self) -> bool {
+        self.carried && self.hand.is_some()
+    }
+
+    /// Takes the ghost up, or puts it down where it is.
+    pub(crate) fn carry(&mut self, on: bool) {
+        self.carried = on || self.ghost.is_none();
+    }
+
+    /// Whether a job runs, or the map is being built with one: nothing can be
+    /// pulled then.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.work.is_some() || self.placing.is_some()
+    }
+
+    /// Whether the level has the one in hand just as it is.
+    pub(crate) fn is_as_it_stands(&self) -> bool {
+        self.names.stands.is_some()
+            && self.stood.as_ref().is_some_and(|(hand, at)| {
+                self.ghost == Some(*at) && self.hand.as_ref().is_some_and(|now| Arc::ptr_eq(now, hand))
+            })
+    }
+
     /// Its number in the map, once it stands there.
     pub(crate) fn stands(&self) -> Option<u32> {
         self.names.stands
@@ -289,6 +377,8 @@ impl BuildingTool {
     /// The next placing stands another, and leaves the last where it is.
     pub(crate) fn stand_another(&mut self) {
         self.names.stands = None;
+        self.stood = None;
+        self.carried = true;
     }
 
     pub(crate) fn can_undo(&self) -> bool {
@@ -323,9 +413,25 @@ impl BuildingTool {
     /// is another.
     fn take(&mut self, hand: InHand, names: Option<Names>) {
         let to = Some(Arc::new(hand));
-        let names = names.map(|new| Box::new([std::mem::replace(&mut self.names, new.clone()), new]));
-        self.remember(Past::Hand { from: self.hand.clone(), to: to.clone(), names });
+        let names = names.map(|new| {
+            // One that is not in the level yet leaves its place to the next.
+            let free = self.ghost.filter(|_| self.names.stands.is_none() && !self.carried);
+            let old = Names { at: self.ghost, ..self.names.clone() };
+            Box::new([old, Names { at: new.at.or(free), ..new }])
+        });
+        self.remember(Past::Hand { from: self.hand.clone(), to: to.clone(), names: names.clone() });
         self.show(to);
+        if let Some([_, new]) = names.as_deref() {
+            self.name_as(new.clone());
+        }
+    }
+
+    /// The one in hand is `names` from here on, its ghost where that has it.
+    fn name_as(&mut self, names: Names) {
+        self.ghost = names.at;
+        self.carried = names.at.is_none();
+        self.stood = None;
+        self.names = names;
     }
 
     /// Takes in what a job ended with.
@@ -352,8 +458,10 @@ impl BuildingTool {
                     self.problem = Some(format!("none of the {tried} tried is worth showing: ask for another size, or another seed"));
                 }
             }
-            Done::Opened { hand, name, file } => {
-                self.take(*hand, Some(Names { name, file, stands: None }));
+            Done::Opened { hand, name, file, standing } => {
+                let (stands, at) = (standing.map(|s| s.id), standing.map(|s| s.at));
+                self.take(*hand, Some(Names { name, file, stands, at }));
+                self.stood = standing.filter(|s| s.as_is).and_then(|s| Some((self.hand.clone()?, s.at)));
             }
             Done::Changed(hand) => self.take(*hand, None),
             Done::Fits { of, handle, list } => {
@@ -453,9 +561,13 @@ impl App {
             return Err(Invalid(format!("count: from 1 to {MOST}, not {}", ask.count)));
         }
         let like = match ask.like {
-            Some(id) => {
+            Some(Like::Card(id)) => {
                 let (card, ready) = self.building.card(id)?;
                 Some((card.made.base, card.made.steps.clone(), ready.clone()))
+            }
+            Some(Like::Hand) => {
+                let hand = self.building.in_hand()?;
+                Some((hand.held.base, hand.held.steps.clone(), hand.ready.clone()))
             }
             None => None,
         };
@@ -503,7 +615,7 @@ impl App {
         let name = self.building_free_name(&ready.style.key);
         self.building_work(Of::Ready(ready), "Opening the building", move |ready, _| {
             let held = ready.styled.hold(base, &steps).map_err(|e| e.to_string())?;
-            Ok(Done::Opened { hand: Box::new(InHand::new(ready, held)), name, file: None })
+            Ok(Done::Opened { hand: Box::new(InHand::new(ready, held)), name, file: None, standing: None })
         })
     }
 
@@ -511,10 +623,11 @@ impl App {
     pub(crate) fn building_open_file(&mut self, name: &str) -> Result<(), StructureError> {
         let (_, form) = self.building_read(name)?;
         let style = self.building_style(Some(&form.style))?;
+        let standing = self.building_standing(name, &form);
         let name = name.to_owned();
         self.building_work(Of::Style(style), "Opening the building", move |ready, _| {
             let held = ready.styled.hold_form(&form).map_err(|e| e.to_string())?;
-            Ok(Done::Opened { hand: Box::new(InHand::new(ready, held)), file: Some(name.clone()), name })
+            Ok(Done::Opened { hand: Box::new(InHand::new(ready, held)), file: Some(name.clone()), name, standing })
         })
     }
 
@@ -571,7 +684,7 @@ impl App {
                 let hand = if undo { &from } else { &to }.clone();
                 self.building.show(hand);
                 if let Some(names) = &names {
-                    self.building.names = names[usize::from(!undo)].clone();
+                    self.building.name_as(names[usize::from(!undo)].clone());
                 }
                 let list = if undo { &mut self.building.undone } else { &mut self.building.past };
                 list.push(Past::Hand { from, to, names });
@@ -634,6 +747,17 @@ impl App {
         let text = std::fs::read_to_string(&at).map_err(|e| NoDocument(format!("{}: {e}", at.display())))?;
         let form = Form::parse(&text).map_err(|e| Failed(format!("{}: {e}", at.display())))?;
         Ok((at, form))
+    }
+
+    /// Where the open map has the building of the file `name`, the first of
+    /// them. `form` is what the file says.
+    fn building_standing(&self, name: &str, form: &Form) -> Option<Standing> {
+        let placed = self.structures_placed(self.opened_package()?).ok()?;
+        let file = format!("{name}{SUFFIX}");
+        let is_of = |key: &str| placed.building(key).is_some_and(|b| b.file == file);
+        let one = placed.placed.iter().find(|p| is_of(&p.key))?;
+        let as_is = key_of(name, form).is_ok_and(|key| key == one.key);
+        Some(Standing { id: one.id, at: one.stand(), as_is })
     }
 
     /// A name no building of the open package has.

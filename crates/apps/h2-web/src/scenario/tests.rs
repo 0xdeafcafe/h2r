@@ -104,3 +104,36 @@ fn bad_buffers_are_named() {
     assert!(decode(&bytes).unwrap_err().contains("after the last"));
     assert!(record(Vec::new(), registry()).unwrap_err().contains("no map"));
 }
+
+/// A level edited in the page from what was sent, written by the worker
+/// from the whole file: the copy a save beside the file makes.
+#[test]
+fn a_level_edited_from_what_was_sent_saves_from_the_disc() {
+    use scenario_edit::{BlockKind, Saved, Value};
+    use std::io::Cursor;
+    let map = fixture::fixture_at_end();
+    let (_, ranges) = record(files(&map), registry()).unwrap();
+    let mut session = open(sent(ranges), &maps_path("level.map")).unwrap();
+    let edit = scenario_edit::Command::set(BlockKind::Weapons, 1, "position", Value::Vec3([10.0, 11.5, 12.0]));
+    session.apply(edit).unwrap();
+    assert!(session.is_dirty());
+    let job = session.file_save("level.edited.map").unwrap();
+    let changes = job.carried().unwrap();
+
+    let source = || map::Map::from_reader(Cursor::new(map.clone())).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    let n = save_carried(&mut source(), &changes, &mut out).expect("a level's changes").unwrap();
+    assert!(session.landed(&job, &Saved::File(n)) && !session.is_dirty());
+    let want = {
+        let mut out = Cursor::new(Vec::new());
+        let mut m = source();
+        let mut s = scenario_edit::Scenario::read(&mut m).unwrap();
+        s.set(BlockKind::Weapons, 1, "position", Value::Vec3([10.0, 11.5, 12.0])).unwrap();
+        scenario_edit::save::write_patched(&mut m, &s, &mut out).unwrap();
+        out.into_inner()
+    };
+    assert_eq!(out.into_inner(), want);
+    // The tag document's own patches are another buffer.
+    let patches = crate::ranges::encode_patches(&[]);
+    assert!(save_carried(&mut source(), &patches, &mut Cursor::new(Vec::new())).is_none());
+}

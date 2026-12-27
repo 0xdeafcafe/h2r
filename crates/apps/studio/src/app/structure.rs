@@ -374,6 +374,18 @@ impl App {
         self.start_mesh_map(&title, kind, mesh_template(&template)?, file, options, true)
     }
 
+    /// Build the open map again with its ground as it is now, and its scenario
+    /// as saved (`terrain.build`). The map must be one New map made, with no
+    /// unsaved edits.
+    pub fn terrain_build(&mut self) -> Result<(), StructureError> {
+        let name = self.opened_package().map(str::to_owned);
+        let name = name.ok_or_else(|| NoDocument("no map made by map.new is open: only such a map can have its ground built in".into()))?;
+        let (_, kind) = self.made_by_new_map(&name, "terrain.build rebuilds")?;
+        self.desk_mut().terrain_ready().map_err(Refused)?;
+        self.saved_before(&name, "the ground is built")?;
+        self.start_build_again(&name, kind).map_err(Refused)
+    }
+
     /// The report and the kind of package `name`, which New map made.
     /// `does` is what can only be done to such a map.
     pub(super) fn made_by_new_map(
@@ -397,7 +409,7 @@ impl App {
     /// Refuses while package `name` is open with edits that are not saved:
     /// `what` happens to the saved one.
     pub(super) fn saved_before(&self, name: &str, what: &str) -> Result<(), StructureError> {
-        if self.opened_package() == Some(name) && self.session.is_dirty() {
+        if self.opened_package() == Some(name) && self.structures_unsaved() {
             return Err(Refused(format!(
                 "{name} has unsaved edits; save it first: {what} in the saved package"
             )));
@@ -433,8 +445,12 @@ impl App {
     ) -> Result<Vec<u32>, StructureError> {
         let (_, kind) = self.made_by_new_map(name, "structure.place builds")?;
         self.saved_before(name, "structures are placed")?;
-        let was = self.structures_placed(name)?;
-        let mut placed = was.clone();
+        let open = self.open_structures(name);
+        let shown = open.is_some();
+        let mut placed = match open {
+            Some(placed) => placed,
+            None => self.structures_placed(name)?,
+        };
         // The last one can be taken away with no pack there.
         let index = match self.structures_pack() {
             Ok(pack) => pack.index,
@@ -444,15 +460,13 @@ impl App {
         let ids = placed.change(&index, change).map_err(Invalid)?;
         starter_map::placed::in_the_pack(&self.data_root(), &placed)
             .map_err(|e| Refused(e.to_string()))?;
-        // The ground is one of the map's documents: it changes before the
-        // build reads them.
-        let is_ground = self.opened_package() == Some(name) && self.new_map_running().is_none() && self.buildings_moved(&was, &placed);
-        self.start_place_structures(name, kind, placed).map_err(|why| {
-            if is_ground {
-                self.desk_mut().terrain_undo_redo(true);
-            }
-            Refused(why)
-        })?;
+        if shown {
+            self.open_ground_for(&placed);
+            self.build_standing(name, kind, placed.clone()).map_err(Refused)?;
+            self.set_structures(placed).map_err(Failed)?;
+        } else {
+            self.start_place_structures(name, kind, placed).map_err(Refused)?;
+        }
         Ok(ids)
     }
 

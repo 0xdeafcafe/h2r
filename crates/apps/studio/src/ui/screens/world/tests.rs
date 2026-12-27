@@ -34,8 +34,12 @@ pub(super) fn window(app: &mut App, tool: WorldTool) -> Headless {
 
 /// `test` in a window with the invented level open.
 fn world(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+    world_of([1440.0, 900.0], name, test);
+}
+
+fn world_of(size: [f32; 2], name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let mut h = Headless::new(size, 1.0).unwrap();
     let dir = Temp::new(name);
     let mut app = App::new();
     app.set_data_root(dir.0.join("data"));
@@ -255,13 +259,13 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
     world("world-water", |h, app| {
         press(h, app, "strip-world>##water");
         assert!(h.scene.find("win:pane-world-water").is_ok());
-        assert!(h.scene.find("tools-world>###water-new-style").is_ok());
-        assert!(h.scene.find("pane-world-water>###water-look").is_ok(), "the next sheet's look");
+        for part in ["tools-world>##water-sheet", "tools-world>###water-own-style", "pane-world-water>###water-look-sea"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
         app.desk_mut().water_add(None, [0.0, 0.0, 4.0, 2.0], 1.5, None, None).unwrap();
         frames(h, app, 2);
-        press(h, app, "pane-world-water>###waters-water-1");
-        assert_eq!(app.water.selected.as_deref(), Some("water-1"));
-        for part in ["###water-height", "###water-go", "###water-remove"] {
+        assert_eq!(app.water.selected.as_deref(), Some("water-1"), "what water.add placed can be changed here too");
+        for part in ["###water-height", "###water-go", "###water-remove", "###waters-placed-water-1"] {
             assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
         }
         press(h, app, "pane-world-water>###water-remove");
@@ -272,7 +276,150 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
     });
 }
 
+#[test]
+fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
+    // High enough for the whole pane to be there without scrolling.
+    world_of([1440.0, 1800.0], "world-pool", |h, app| {
+        press(h, app, "strip-world>##water");
+        assert!(h.scene.find("pane-world-water>###water-height").is_err(), "nothing is picked");
+        let shape = crate::app::pools::sheet([-4.0, -4.0, 0.0], [4.0, 4.0, 0.0]).unwrap();
+        app.pool_new(shape).unwrap();
+        frames(h, app, 3);
+        for part in ["###water-name", "###water-height", "###water-size", "###water-look-sea", "###water-colour", "###water-flow", "###waters-water-1"] {
+            assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-world-water>###water-look-sea");
+        assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea"));
+        press(h, app, "pane-world-water>###water-look-new");
+        assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea 2"), "its own, to change alone");
+        press(h, app, "pane-world-water>###water-remove");
+        assert!(app.pool().is_none());
+        app.dispatch(Action::Undo);
+        assert!(app.level_water().is_some_and(|w| w.bodies.len() == 1));
+    });
+}
+
+#[test]
+fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
+    // High enough for the whole pane to be there without scrolling.
+    world_of([1440.0, 2600.0], "world-sky", |h, app| {
+        press(h, app, "strip-world>##sky");
+        for part in ["pane-world-sky>###sky-start-clear-day", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-at-dusk", "tools-world>##sky-run"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-world-sky>###sky-fog").is_err(), "a level with no sky of its own has no parts of one");
+        press(h, app, "pane-world-sky>###sky-start-golden-evening");
+        let fogs = |app: &App| app.level_sky().map(|s| s.fog.len());
+        assert_eq!(fogs(app), Some(1));
+        press(h, app, "pane-world-sky>###sky-at-dawn");
+        assert_eq!(app.level_sky().map(|s| s.day.hour(0.0)), Some(6.5));
+        press(h, app, "pane-world-sky>###sky-fog-add");
+        assert_eq!(fogs(app), Some(2));
+        assert!(h.scene.find("pane-world-sky>###sky-fog-fog-1").is_ok(), "with two there is a list");
+        app.dispatch(Action::Undo);
+        frames(h, app, 2);
+        assert_eq!(fogs(app), Some(1), "Undo is the sky's while its tool is in hand");
+        press(h, app, "pane-world-sky>###sky-drop");
+        assert!(app.level_sky().is_none());
+        app.dispatch(Action::Undo);
+        assert_eq!(app.level_sky().map(|s| s.day.hour(0.0)), Some(6.5), "whole, as it was");
+    });
+}
+
+#[test]
+fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
+    world_of([1440.0, 2600.0], "world-day", |h, app| {
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-start-clear-day");
+        // The middle of the line is noon.
+        press(h, app, "pane-world-sky>##sky-day-line");
+        let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
+        assert!((hour(app) - 12.0).abs() < 0.2, "{}", hour(app));
+        press(h, app, "pane-world-sky>###sky-fog-add");
+        press(h, app, "pane-world-sky>##sky-fog-1-thickest-key");
+        let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "fog-1.thickest").unwrap().keys.len();
+        assert_eq!(keys(app), 1);
+        press(h, app, "pane-world-sky>###sky-at-night");
+        press(h, app, "pane-world-sky>##sky-fog-1-thickest-key");
+        assert_eq!(keys(app), 2, "another hour, another key");
+        press(h, app, "tools-world>##sky-run");
+        assert!(matches!(app.level_sky().unwrap().day.clock, sky_edit::Clock::Runs { .. }));
+        press(h, app, "tools-world>##sky-run");
+        assert!(matches!(app.level_sky().unwrap().day.clock, sky_edit::Clock::Still { .. }), "it stops where it is");
+    });
+}
+
+#[test]
+fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
+    world_of([1440.0, 2600.0], "world-sky-layers", |h, app| {
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-start-night-under-the-ring");
+        let names = |app: &App| app.level_sky().unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
+        let was = names(app);
+        press(h, app, "pane-world-sky>###sky-layer-moon");
+        assert!(h.scene.find("pane-world-sky>###sky-place").is_ok(), "a moon's own numbers");
+        press(h, app, "pane-world-sky>###sky-further");
+        let at = |names: &[String]| names.iter().position(|n| n == "moon").unwrap();
+        assert_eq!(at(&names(app)) + 1, at(&was));
+        press(h, app, "pane-world-sky>###sky-layer-remove");
+        assert_eq!(names(app).len() + 1, was.len());
+    });
+}
+
 const PROPERTIES: &str = "pane-world-properties";
+
+/// A map that New map made is open, with a tower in it.
+fn with_a_tower(h: &mut Headless, app: &mut App) {
+    let dir = app.structure_package_dir("yard").unwrap();
+    let sources = dir.join("sources/yard");
+    std::fs::create_dir_all(&sources).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"kind":"multiplayer"}"#).unwrap();
+    let placed = "format = 1\n\n[[placed]]\nid = 1\nkey = \"tower\"\nat = [10.0, 2.0, 0.5]\nturn = 90.0\n\n\
+        [[structure]]\nkey = \"tower\"\nname = \"Tower\"\nlevel = \"invented\"\nstyle = \"human\"\nkind = \"tower\"\n\
+        ground = 0.0\ncut = [{ rooms = [3] }]\n";
+    std::fs::write(sources.join("placed.toml"), placed).unwrap();
+    app.open_package_for_test("yard");
+    frames(h, app, 3);
+}
+
+#[test]
+fn a_structure_is_picked_by_its_row_and_worked_on_in_the_same_pane() {
+    world("world-structures", |h, app| {
+        with_a_tower(h, app);
+        press(h, app, "pane-world-level>###structure-1");
+        assert_eq!(app.session.selected_stood().map(|s| s.id), Some(1));
+        for part in ["###structure", "###structure-at", "###structure-turn", "###structure-go", "###structure-build"] {
+            assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
+        }
+        let stands = |app: &App| app.session.stood().iter().map(|s| (s.id, s.position)).collect::<Vec<_>>();
+        type_in(h, app, "##structure-at-0", "12");
+        assert_eq!(stands(app), [(1, [12.0, 2.0, 0.5])]);
+        assert!(!app.structure_dragged(), "it is let go");
+        app.dispatch(Action::Undo);
+        assert_eq!(stands(app), [(1, [10.0, 2.0, 0.5])], "one step of Undo");
+        press(h, app, &format!("{PROPERTIES}>###structure-delete"));
+        assert!(stands(app).is_empty());
+        assert!(h.scene.find("pane-world-level>###structure-1").is_err());
+    });
+}
+
+#[test]
+fn a_map_with_edits_is_asked_to_be_saved_over_the_picture() {
+    world("world-structures-save", |h, app| {
+        with_a_tower(h, app);
+        let (kind, index) = (BlockKind::Weapons, 0);
+        app.session.apply(scenario_edit::Command::set(kind, index, "position", scenario_edit::Value::Vec3([1.0, 2.0, 3.0]))).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find("screen-world>###world-structures-act").is_err(), "no structure waits");
+        app.dispatch(Action::SelectStructure(Some(1)));
+        app.dispatch(Action::Duplicate);
+        frames(h, app, 3);
+        assert!(h.scene.find("screen-world>###world-structures-act").is_ok());
+        assert!(h.scene.find(&format!("{PROPERTIES}>###structure-save")).is_ok());
+        press(h, app, "screen-world>##world-structures-close");
+        assert!(h.scene.find("screen-world>###world-structures-act").is_err());
+    });
+}
 
 /// Types `words` into the number `id` of Properties.
 fn type_in(h: &mut Headless, app: &mut App, id: &str, words: &str) {
@@ -335,5 +482,100 @@ fn a_volume_is_worked_on_in_the_same_pane() {
         type_in(h, app, "##volume-size-2", "3");
         let now = size(app);
         assert!((now[2] - 3.0).abs() < 1e-3 && (now[0] - was[0]).abs() < 1e-3, "{now:?}");
+    });
+}
+
+/// A floor under the level, and its first weapon in hand.
+fn with_a_weapon(h: &mut Headless, app: &mut App) {
+    use scenario_edit::geometry::Tri;
+    let (at, n) = (|x: f32, y: f32| [x, y, 0.0], [0.0, 0.0, 1.0]);
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.session.set_world_for_tests(vec![
+        Tri { p: [at(-1e2, -1e2), at(1e2, -1e2), at(1e2, 1e2)], n },
+        Tri { p: [at(-1e2, -1e2), at(1e2, 1e2), at(-1e2, 1e2)], n },
+    ]);
+    app.sync_tags();
+    let tag = app.session.scenario().unwrap().block(BlockKind::Weapons).palette[0].id;
+    let name = app.tags.tags().iter().find(|t| t.id == tag).unwrap().name.clone();
+    app.world.piece = Some(format!("tag:weap:{name}"));
+    press(h, app, "strip-world>##place");
+}
+
+const PLACE: &str = "pane-world-place";
+
+#[test]
+fn places_pane_says_what_is_in_hand_and_a_scatter_keeps_its_own_ways() {
+    world("world-place-pane", |h, app| {
+        press(h, app, "strip-world>##place");
+        assert!(h.scene.find(&format!("{PLACE}>###place-none")).is_ok(), "nothing is in hand");
+        press(h, app, "strip-world>##select");
+        with_a_weapon(h, app);
+        for part in ["###place-piece", "###place-triangles", "###place-lands", "###place-differs", "###place-have"] {
+            assert!(h.scene.find(&format!("{PLACE}>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find(&format!("{PLACE}>###place-lay")).is_err(), "one at a press has no area");
+        press(h, app, &format!("{PLACE}>###place-slope-on"));
+        assert!(app.tool_options.snap_normal);
+        press(h, app, "tools-world>##place-scatter");
+        assert!(app.place_scatters() && !h.studio.viewport.tool_armed(), "a drag draws: a press puts nothing down");
+        assert!(!app.place_tools.scatter.spec.align, "a scatter has its own");
+        press(h, app, "tools-world>##place-one");
+        assert!(!app.place_scatters() && h.studio.viewport.tool_armed());
+    });
+}
+
+#[test]
+fn a_scatter_is_placed_from_the_pane_and_goes_with_its_tool() {
+    world("world-place-scatter", |h, app| {
+        with_a_weapon(h, app);
+        press(h, app, "tools-world>##place-scatter");
+        let count = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+        let before = count(app);
+        press(h, app, &format!("{PLACE}>###place-lay"));
+        assert_eq!(count(app), before, "no area is drawn");
+        let tool = &mut app.place_tools.scatter;
+        tool.region = Some(crate::viewport::scatter::Region::Box { min: [-20.0, -20.0, -2.0], max: [20.0, 20.0, 6.0] });
+        tool.count = 4;
+        frames(h, app, 2);
+        press(h, app, &format!("{PLACE}>###place-lay"));
+        assert_eq!(count(app), before + 4);
+        assert!(app.place_scatters(), "the next area can be drawn at once");
+        press(h, app, "strip-world>##select");
+        assert!(!app.place_tools.scatter.armed, "put away with its tool");
+    });
+}
+
+#[test]
+fn along_a_path_takes_the_path_tool_with_the_piece_and_one_comes_back() {
+    world("world-place-along", |h, app| {
+        with_a_weapon(h, app);
+        press(h, app, "tools-world>##place-along");
+        assert_eq!(app.world_tool(), WorldTool::Path);
+        assert_eq!(app.path_tool.doc.pieces[0].block, BlockKind::Weapons);
+        press(h, app, "tools-world>##place-one");
+        assert_eq!(app.world_tool(), WorldTool::Place);
+        assert!(h.studio.viewport.tool_armed());
+    });
+}
+
+#[test]
+fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
+    use level_palettes::{Catalogue, Evidence, Kind};
+    world("world-pieces-cards", |h, app| {
+        let rock = Evidence { model: true, extents: Some([2.0; 3]), radius: 2.0, ..Evidence::new(Kind::Scenery, "scen", "objects\\test\\rock", "one") };
+        let names = |paths: &[String]| vec!["rock".to_owned(); paths.len()];
+        let all = Catalogue::build(vec![rock], Vec::new(), &[], &names);
+        let place = all.entries[0].place;
+        let level_palettes::Place::Palette(palette) = place else { panic!("a rock is sorted: {place:?}") };
+        let folder = app.data_root().join("studio");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("palettes.json"), serde_json::to_vec(&all).unwrap()).unwrap();
+        press(h, app, "strip-world>##place");
+        press(h, app, &format!("pane-world-library>###{}", palette.key()));
+        let card = format!("pane-world-library>###{}-tag:scen:objects\\test\\rock", palette.key());
+        let (at, _) = h.scene.find(&card).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(at[3] - at[1] >= crate::ui::kit::card::PICTURE_ROW - 1.0, "with room for its picture");
+        press(h, app, &card);
+        assert_eq!(app.world.piece.as_deref(), Some("tag:scen:objects\\test\\rock"));
     });
 }

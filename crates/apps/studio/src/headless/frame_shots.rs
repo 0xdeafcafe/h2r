@@ -53,6 +53,7 @@ fn example_gauges() -> blockout_build::Gauges {
             name: "warthog".into(),
             tag: "example".into(),
             bound_radius: 1.0,
+            grip_degrees: None,
             measure: VehicleMeasure { width: Some(1.8), height: Some(1.5), turn: Some(5.6) },
         }],
         measured: Measured { gravity: Some(1.2), ..Measured::default() },

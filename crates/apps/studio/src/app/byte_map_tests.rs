@@ -2,7 +2,7 @@
 //! 2.5, flags, mode `auto`, two parts (an itmc reference and a value).
 use super::*;
 use crate::app::tag_tests::{self, PARTS, WEAP, weap_id};
-use crate::app::{Action, App};
+use crate::app::{Action, App, byte_place};
 
 struct Temp(std::path::PathBuf);
 impl Temp {
@@ -292,9 +292,9 @@ fn an_edit_leaves_the_other_copies_of_the_bytes() {
     assert_eq!(doc.read(tag, WEAP, 4).unwrap(), 6.0f32.to_le_bytes());
     assert_eq!(doc.read_source(tag, WEAP, 4).unwrap(), saved);
     assert_eq!(doc.read_disc(tag, WEAP, 4).unwrap(), saved);
-    assert_eq!(app.checkpoint_bytes(tag, "fast", WEAP, 4).unwrap(), 4.0f32.to_le_bytes());
-    // Part of it, and one there is not.
-    assert_eq!(app.checkpoint_bytes(tag, "fast", WEAP + 2, 4).unwrap()[..2], 4.0f32.to_le_bytes()[2..]);
-    assert_eq!(app.checkpoint_bytes(tag, "slow", WEAP, 4), None);
-    assert_eq!(change_runs(doc, &m).len(), 1);
+    let kept = app.checkpoint_kept(tag, "fast").unwrap();
+    assert_eq!(doc.read_kept(kept, WEAP, 4).unwrap(), 4.0f32.to_le_bytes());
+    assert_eq!(doc.read_kept(kept, WEAP + 2, 4).unwrap()[..2], 4.0f32.to_le_bytes()[2..], "part of it");
+    assert!(app.checkpoint_kept(tag, "slow").is_none());
+    assert_eq!(byte_place::saved(doc, &m).differs.len(), 1);
 }

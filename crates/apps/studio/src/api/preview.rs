@@ -279,19 +279,12 @@ impl Preview {
                 if !(0.1..=30.0).contains(&seconds) {
                     return Err(err(code::INVALID_PARAMS, "seconds is 0.1 to 30"));
                 }
+                let distance = p.opt_f32("distance")?.map(f64::from);
+                if distance.is_some_and(|d| !(0.0..=1000.0).contains(&d)) {
+                    return Err(err(code::INVALID_PARAMS, "distance is 0 to 1000 world units"));
+                }
                 editor = Some(editor_measure(app, &sound));
-                (
-                    Task::Audio {
-                        seconds,
-                        every: Duration::from_millis(100),
-                        call: Some((
-                            agent_proto::sim::method::AUDIO_PLAY.to_owned(),
-                            json!({"sound": sound, "player": format!("player.{player}")}),
-                        )),
-                    },
-                    "sound",
-                    0,
-                )
+                (Task::Sound { sound, seconds, distance }, "sound", 0)
             }
             _ => {
                 return Err(err(

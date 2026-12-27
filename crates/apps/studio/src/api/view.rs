@@ -726,6 +726,10 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
                 out["index"] = json!(index);
                 "surface"
             }
+            Some(StageAction::SelectStructure(Some(id))) => {
+                out["id"] = json!(id);
+                "structure"
+            }
             _ => match app.session.surface_hit_visible(&ray, &app.layers) {
                 Some(point) => {
                     out["point"] = json!(point);

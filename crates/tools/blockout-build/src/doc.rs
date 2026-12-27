@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
-/// The roles a face takes its material by, in the document's spelling.
-pub const ROLES: [&str; 4] = ["floor", "wall", "ceiling", "trim"];
+pub use crate::materials::ROLES;
 
 /// How a brush is made part of the map.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

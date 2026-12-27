@@ -400,7 +400,7 @@ fn a_squad_of_the_level_comes_out_as_the_level_has_it_with_no_kit() {
 /// number it had, and a new round removes what was out.
 #[test]
 fn a_squad_of_the_level_keeps_its_number_over_a_reload() {
-    let two = HALL.replace("on squad_dead(s) {", "on squad_dead(s) { if s == level_squad(\"attackers\") { who = 2 }");
+    let two = HALL.replace("on squad_dead(s) {", "on squad_dead(s) {\n    if s == level_squad(\"attackers\") { who = 2 }\n   ");
     let (mut m, s, actors) = in_the_hall(HALL);
     whole_tick(&s, &mut m, actors, 1);
     let why = s.lock().swap(::rules::compile(&two).unwrap()).unwrap_err();

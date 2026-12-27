@@ -6,11 +6,12 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::StyleVar;
 
 use super::super::model::parts::tools;
+use super::bench::Making;
 use super::picture::View;
 use super::{Hand, may_stay, mirror, posed, stay, stays};
 use crate::app::anim::{NodeFilter, parent_of, skeleton_rows};
 use crate::app::frame::plural;
-use crate::app::pose::Character;
+use crate::app::pose::{Character, RigBench};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
@@ -34,10 +35,17 @@ pub(super) struct Bones {
 }
 
 impl Bones {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, view: &View) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, view: &View, making: &mut Making) {
         let ui = cx.ui;
         let room = cx.room;
+        let changes = cx.app.pose.bench == RigBench::Bones;
         tools(ui, || {
+            if changes {
+                making.add_tool(cx, c, "bones-add");
+                bar::next(ui);
+                making.remove_tool(cx, c, "bones-remove");
+                return;
+            }
             let app = &mut *cx.app;
             if Tool::new("bones-show", Icon::Show, "Bones", "Shows his bones over him").key(Bound::Own("H")).switch(!app.pose.bones_hidden).show(ui) {
                 app.pose.bones_hidden = !app.pose.bones_hidden;
@@ -73,11 +81,12 @@ impl Bones {
             self.folded.remove(&n);
             above = parent_of(nodes, n);
         }
-        let filter = if self.moved { NodeFilter::Keyed } else { NodeFilter::All };
+        let moved = self.moved && !changes;
+        let filter = if moved { NodeFilter::Keyed } else { NodeFilter::All };
         let rows = skeleton_rows(doc, &self.typed, filter, &self.folded);
         let count = plural(nodes.len(), "bone", "bones");
-        let changed = posed(cx.app, c);
-        let folds = !self.moved && self.typed.trim().is_empty();
+        let changed = if changes { making.new_bones(cx.app, c) } else { posed(cx.app, c) };
+        let folds = !moved && self.typed.trim().is_empty();
         let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
         scroll(ui, "##rig-bones", [room[0], h], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
@@ -85,7 +94,7 @@ impl Bones {
                 let app = &mut *cx.app;
                 let on = app.pose.selected == Some(row.node);
                 let open = row.children.then(|| !folds || !self.folded.contains(&row.node));
-                let kept = stays(app, row.node);
+                let kept = !changes && stays(app, row.node);
                 let note = if n == 0 { count.as_str() } else if kept { "stays" } else { "" };
                 let id = format!("rig-bone-{}", row.node);
                 let hit = Row::new(&id, &row.label)

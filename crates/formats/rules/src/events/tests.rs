@@ -747,9 +747,11 @@ fn a_squad_of_the_level_comes_out_with_its_order_and_is_heard_to_fall() {
     let line = "spawn_squad(level_squad(\"Hall elites #1\")); order_squad(level_squad(\"Hall elites #1\"), \"hold_hall\")";
     assert!(src.contains(line), "{src}");
     let (mut vm, mut g) = game(&events);
+    // A squad comes out and gets its order at the next tick's boundary.
+    vm.begin_tick(1);
+    vm.flush_queue(&mut g);
     assert_eq!(g.calls_to("spawn_squad"), [&vec![Arg::Squad(16)]]);
     assert_eq!(g.calls_to("order_squad"), [&vec![Arg::Squad(16), Arg::Text("hold_hall".into())]]);
-    vm.begin_tick(1);
     vm.fire(&mut g, Input::SquadDead(3));
     assert!(said(&g).is_empty());
     vm.fire(&mut g, Input::SquadDead(16));

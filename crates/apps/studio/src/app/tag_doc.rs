@@ -208,6 +208,20 @@ impl TagSnapshot {
     pub fn changed(&self) -> usize {
         self.bytes.len()
     }
+
+    /// Where the element at `at` of `doc`'s draft lay when this was taken;
+    /// none when its list had no such element then.
+    pub(crate) fn place(&self, doc: &TagDoc, at: u32) -> Option<u32> {
+        let entries = || self.origins.iter().flat_map(|((_, a), o)| (0..).zip(&o.from).map(move |(i, from)| (a + i * o.size, *from)));
+        match doc.element_origin(self.tag, at) {
+            Ok(from) => match entries().find(|(_, f)| *f == Some(from)) {
+                Some((then, _)) => Some(then),
+                // Taken out of its list by then, or of a list as the file has it.
+                None => (!self.origins.iter().any(|((_, a), o)| (*a..a + o.size * o.from.len() as u32).contains(&from))).then_some(from),
+            },
+            Err(_) => entries().find(|(then, f)| *then == at && f.is_none()).map(|(then, _)| then),
+        }
+    }
 }
 
 /// A change of one block's [`Origins`] by a step: the tag and the block's
@@ -2623,6 +2637,15 @@ impl TagDoc {
             .map(|(k, o)| (*k, o.clone()))
             .collect();
         Some(TagSnapshot { tag, bytes, origins })
+    }
+
+    /// The `len` bytes at `address` of the tag of `snap` as it has them.
+    pub(crate) fn read_kept(&self, snap: &TagSnapshot, address: u32, len: u32) -> Option<Vec<u8>> {
+        let mut out = self.read_source(snap.tag, address, len)?.to_vec();
+        for (at, byte) in snap.bytes.range(address..address.checked_add(len)?) {
+            out[(at - address) as usize] = *byte;
+        }
+        Some(out)
     }
 
     /// Put `tag`'s own bytes and origins back as `snap` had them, as one

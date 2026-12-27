@@ -8,10 +8,11 @@ use scenario_edit::geometry::{self, Camera};
 use tags::anim_keys::Kind;
 
 use super::super::model::parts::tidy;
+use super::bench::{self, Making};
 use super::{Hand, NEAR, is_hand, mirror, posed, rest, stay, stays, tell, unpicked};
 use crate::app::App;
 use crate::app::anim::FacePose;
-use crate::app::pose::{Character, Space, Tool};
+use crate::app::pose::{Character, RigBench, RigPane, Space, Tool};
 use crate::app::pose_ik;
 use crate::app::pose_stage::Shown;
 use crate::ui::anim::{key_gizmo, parent_local};
@@ -106,7 +107,8 @@ pub(super) struct View {
 impl View {
     /// Goes to the bone picked, or to all of him.
     pub(super) fn fit(&self, app: &mut App) {
-        let bone = app.pose.selected.and_then(|n| Some(app.pose_world().ok()?.get(n)?.1));
+        let drawn = |n: usize| self.face.as_ref()?.pose.nodes.get(n)?.world.map(|w| [w[3][0], w[3][1], w[3][2]]);
+        let bone = app.pose.selected.and_then(drawn);
         match bone {
             Some(at) => app.pose.view.frame_on(at, NEAR),
             None => self.whole(app),
@@ -118,7 +120,7 @@ impl View {
         app.pose.view.frame(bounds);
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, making: &mut Making) {
         let ui = cx.ui;
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
@@ -133,7 +135,8 @@ impl View {
             }
         };
         let seen = Seen { camera: shot.camera, size: room };
-        let changed = posed(cx.app, c);
+        let changes = cx.app.pose.bench == RigBench::Bones;
+        let changed = if changes { making.new_bones(cx.app, c) } else { posed(cx.app, c) };
         let nodes = &shot.face.pose.nodes;
         let joints: Vec<Joint> = nodes
             .iter()
@@ -149,7 +152,6 @@ impl View {
 
         let hit = self.stage(ui, &shot, room, cx.studio.pose.waits());
         self.face = Some(shot.face);
-        let app = &mut *cx.app;
         let free = hit.touch.hovered && !hit.touch.held;
         let under = if hit.touch.hovered { over.bones_at(&joints, mouse) } else { Vec::new() };
         let near = under.first().copied().filter(|_| free);
@@ -157,14 +159,20 @@ impl View {
             && let Some(near) = near
         {
             // The menu is about the bone it was opened on.
-            app.pose.selected = Some(near);
+            cx.app.pose.selected = Some(near);
         }
-        self.menu(ui, app, hand, &hit.touch);
+        if changes {
+            self.making_menu(cx, c, &hit.touch, making);
+        }
+        let app = &mut *cx.app;
+        if !changes {
+            self.menu(ui, app, hand, &hit.touch);
+        }
 
-        let handles = handles(app, hand, &seen);
+        let handles = if changes { Vec::new() } else { handles(app, hand, &seen) };
         let on = handles.iter().find(|h| over.on_handle(h.to, mouse)).filter(|_| hit.touch.hovered);
         if hit.touch.pressed {
-            self.grip = on.map(|h| (h.grip, h.at)).or_else(|| taken(app, hand, &joints, &over, mouse));
+            self.grip = on.map(|h| (h.grip, h.at)).or_else(|| taken(app, hand, &joints, &over, mouse)).filter(|_| !changes);
             if let Some((Grip::Reach(end), _)) = self.grip {
                 app.pose.selected = Some(end);
             }
@@ -189,7 +197,7 @@ impl View {
         if !app.pose.bones_hidden {
             over.skeleton(&joints, app.pose.selected, near);
         }
-        for pin in &app.pose.pins {
+        for pin in app.pose.pins.iter().filter(|_| !changes) {
             if let Some(at) = joints.get(pin.end).and_then(|j| j.at) {
                 over.held(at);
             }
@@ -198,7 +206,7 @@ impl View {
             let hot = on.is_some_and(|o| o.grip == h.grip) || self.grip.is_some_and(|(g, _)| g == h.grip);
             over.handle(h.from, h.to, hot);
         }
-        self.gizmo(ui, app, c, hand, &seen, corner, hit.touch.held);
+        self.gizmo(ui, app, c, hand, making, &seen, corner, hit.touch.held);
 
         // The name of what the pointer is on takes the place of the tip.
         let name = on.map(|h| h.words.clone()).or_else(|| near.map(|n| app.pose_bone_name(n)));
@@ -211,7 +219,11 @@ impl View {
         } else if let Some(words) = cx.studio.pose.waits().map(str::to_owned).or_else(|| said_of(&app.pose.shown)) {
             over.hint(ui, &words);
         }
-        if let Some(node) = app.pose.selected {
+        if changes {
+            if let Some((node, f)) = app.pose.selected.zip(making.last()) {
+                over.facts(ui, &app.pose_bone_name(node), &bench::hangs(f, node));
+            }
+        } else if let Some(node) = app.pose.selected {
             over.facts(ui, &app.pose_bone_name(node), &stands(app, node));
             if let Some(l) = app.pose_limb(node).filter(|_| hand.hold && app.pose.tool != Tool::Look) {
                 let what = if is_hand(app, l.end) { "hand" } else { "foot" };
@@ -270,7 +282,7 @@ impl View {
     /// The rings or the arrows on the bone picked. A drag of one is one
     /// step. `held`: the picture is being dragged, and keeps the mouse.
     #[allow(clippy::too_many_arguments)]
-    fn gizmo(&mut self, ui: &Ui, app: &mut App, c: &Character, hand: &mut Hand, seen: &Seen, corner: [f32; 2], held: bool) {
+    fn gizmo(&mut self, ui: &Ui, app: &mut App, c: &Character, hand: &mut Hand, making: &mut Making, seen: &Seen, corner: [f32; 2], held: bool) {
         let was = std::mem::take(&mut self.on_gizmo);
         let handle = self.handle.take().unwrap_or(MoveType::NONE);
         let Some(face) = &self.face else { return };
@@ -279,7 +291,8 @@ impl View {
         let Some(world) = nodes.get(node).and_then(|n| n.world) else { return };
         let turns = app.pose.tool == Tool::Rotate;
         // A hand goes through the scene, not along its own axes.
-        let reaches = !turns && hand.hold && app.pose_limb(node).is_some();
+        let changes = app.pose.bench == RigBench::Bones;
+        let reaches = !turns && !changes && hand.hold && app.pose_limb(node).is_some();
         let g = ui.guizmo();
         let _id = g.push_id_str("rig-gizmo");
         g.set_drawlist_window();
@@ -308,6 +321,9 @@ impl View {
             return hand.reach(ui, app, "gizmo", node, [matrix[12], matrix[13], matrix[14]]);
         }
         let above = usize::try_from(nodes[node].parent).ok().and_then(|p| nodes.get(p)).and_then(|n| n.world);
+        if changes {
+            return making.drag(app, node, turns, matrix, above);
+        }
         let kind = if turns { Kind::Rotation } else { Kind::Translation };
         let both = hand.mirrors(ui);
         let done = parent_local(matrix, above).and_then(|local| {
@@ -319,6 +335,30 @@ impl View {
             if both { app.pose_across(&[node], step).map_err(|e| e.to_string()) } else { Ok(()) }
         });
         tell(app, done);
+    }
+
+    /// The right-click menu while his bones are changed.
+    fn making_menu(&self, cx: &mut Cx<'_, '_>, c: &Character, on: &Touch, making: &mut Making) {
+        let ui = cx.ui;
+        let Some(_list) = menu::context(ui, "rig-bones-menu", on) else { return };
+        let (full, stays) = (making.full(cx.app, c), making.stays(cx.app, c));
+        if MenuRow::new("rig-menu-add", "Add a bone").does("One that hangs from this").icon(Icon::Add).key(Bound::Own("A")).off(full.as_deref()).show(ui)
+            && making.add(cx.app, c)
+        {
+            cx.show_pane(RigPane::Properties.id());
+        }
+        if MenuRow::new("rig-menu-name", "Rename").does("The name in all of his lists").icon(Icon::Text).key(Bound::Own("F2")).off(unpicked(cx.app)).show(ui) {
+            making.ask();
+            cx.show_pane(RigPane::Properties.id());
+        }
+        menu::rule(ui);
+        if MenuRow::new("rig-menu-out", "Take it out").does("Once no clip, marker, part or skin has it").icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(stays.as_deref()).show(ui) {
+            making.remove(cx.app, c);
+        }
+        menu::rule(ui);
+        if MenuRow::new("rig-menu-fit", "Fit it").does("Moves until the bone fills the picture").icon(Icon::Fit).key(Bound::Own(".")).off(unpicked(cx.app)).show(ui) {
+            self.fit(cx.app);
+        }
     }
 
     /// The right-click menu of the picture: about the bone picked.

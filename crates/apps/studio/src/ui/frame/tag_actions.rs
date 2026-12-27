@@ -143,6 +143,10 @@ impl Studio {
         if let Some(t) = t.filter(|_| editable) {
             menu::rule(ui);
             menu::group(ui, "Draft");
+            let words = format!("Put in {}", app.package_name(&app.write_target_name()));
+            if MenuRow::new("tag-act-put", &words).does("Saves this tag's changes there, and no other tag's").icon(Icon::Package).off(app.put_refusal(t.id)).show(ui) {
+                app.put_in_package(t.id);
+            }
             let clean = (unsaved == 0).then_some("There are no changes to keep");
             if MenuRow::new("tag-act-checkpoint", "Keep it as it is\u{2026}").does("Names the tag as it is now, to come back to").icon(Icon::Pin).off(clean).show(ui) {
                 ask_keep(t.id);

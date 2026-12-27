@@ -227,7 +227,8 @@ pub(crate) fn selection_count(app: &App) -> usize {
     app.session.selection().len()
         + usize::from(app.session.selected_volume().is_some()
             || app.session.selected_surface().is_some()
-            || app.session.selected_nav().is_some())
+            || app.session.selected_nav().is_some()
+            || app.session.selected_stood().is_some())
 }
 
 pub(crate) fn readout_eye(app: &App) -> Option<[f32; 3]> {

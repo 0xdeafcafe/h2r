@@ -5,7 +5,8 @@
 //! The picker asks for the rows it shows ([`App::pose_thumb`]). A few wait
 //! at once, so a scroll past a thousand rows draws those it stops on. The
 //! worker keeps the map it read last open, since the rows go map by map,
-//! and a graphics device of its own.
+//! and a graphics device of its own. The models of the pieces Place puts
+//! down are read the same way ([`super::piece_models`]).
 
 use std::cell::RefCell;
 use std::fs::File;
@@ -13,8 +14,9 @@ use std::io::BufReader;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
+use editor_core::MapSource;
 use map::{Map, TagId};
-use scenario_edit::native_view::preview::{self, Matrix};
+use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use tags::object::Context;
 
 use super::App;
@@ -106,19 +108,10 @@ impl App {
 
     fn pose_thumb_job(&self, map: &str, object: TagId) -> Result<Job, String> {
         let source = self.source().ok_or("open a disc or a maps folder first")?;
-        let (path, region) = source.location(map).map_err(|e| format!("{e:#}"))?;
-        let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let home = Home::of(source, map)?;
         let files = self.source_map_raw_files(map)?;
-        let home = Home { path, region, changed };
         Ok(Box::new(move || {
-            let checksum = OPEN.with(|open| -> Result<u32, String> {
-                let mut open = open.borrow_mut();
-                if open.as_ref().is_none_or(|o| o.home != home) {
-                    *open = None;
-                    *open = Some(OpenMap::read(home, files)?);
-                }
-                Ok(open.as_ref().expect("just opened").map.header().checksum)
-            })?;
+            let checksum = in_map(home, files, |map| Ok(map.header().checksum))?;
             Ok(Located { key: ThumbKey { checksum, tag: object.0 }, render: Box::new(move || draw(object)) })
         }))
     }
@@ -126,10 +119,19 @@ impl App {
 
 /// Where a map's bytes are, and when they last changed.
 #[derive(Clone, Debug, PartialEq)]
-struct Home {
+pub(super) struct Home {
     path: PathBuf,
     region: Option<(u64, u64)>,
     changed: Option<SystemTime>,
+}
+
+impl Home {
+    /// Map `map` of `source`.
+    pub(super) fn of(source: &MapSource, map: &str) -> Result<Self, String> {
+        let (path, region) = source.location(map).map_err(|e| format!("{e:#}"))?;
+        let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        Ok(Self { path, region, changed })
+    }
 }
 
 /// The map the worker read last.
@@ -162,16 +164,34 @@ thread_local! {
     static GPU: RefCell<Option<Result<Device, String>>> = const { RefCell::new(None) };
 }
 
-/// Character `object` of the map open on this thread, at rest.
-fn draw(object: TagId) -> Result<Picture, String> {
-    let piece = OPEN.with(|open| {
+/// `f` of the map at `home`, which stays open on this thread until another
+/// is asked for.
+pub(super) fn in_map<T>(home: Home, files: assets::ResourceFiles, f: impl FnOnce(&Map<BufReader<File>>) -> Result<T, String>) -> Result<T, String> {
+    OPEN.with(|open| {
+        let mut open = open.borrow_mut();
+        if open.as_ref().is_none_or(|o| o.home != home) {
+            *open = None;
+            *open = Some(OpenMap::read(home, files)?);
+        }
+        f(&open.as_ref().expect("just opened").map)
+    })
+}
+
+/// Object `object` of the map open on this thread, as it is drawn.
+pub(super) fn model(object: TagId) -> Result<Piece, String> {
+    OPEN.with(|open| {
         let mut open = open.borrow_mut();
         let OpenMap { map, ctx, files, .. } = open.as_mut().ok_or("no map is open")?;
         if ctx.is_none() {
             *ctx = Some(Context::read(map).map_err(|e| format!("the map's tags: {e}"))?);
         }
         preview::object(map, ctx.as_ref().expect("just read"), files, object, None)
-    })?;
+    })
+}
+
+/// Character `object` of the map open on this thread, at rest.
+fn draw(object: TagId) -> Result<Picture, String> {
+    let piece = model(object)?;
     let bounds = piece.bounds().ok_or("its model has no vertices")?;
     GPU.with(|gpu| {
         let mut gpu = gpu.borrow_mut();

@@ -86,6 +86,11 @@ impl Rocks {
     }
 
     /// Where each that waits is, and how far it reaches.
+    /// The build that takes them in was asked for, or runs.
+    pub(super) fn asked_for(&self) -> bool {
+        self.wanted || self.building.is_some()
+    }
+
     pub(crate) fn marks(&self) -> impl Iterator<Item = (Vec3, f32)> {
         let laid = self.strokes.iter().flat_map(|s| &s.laid);
         laid.filter_map(|l| Some((l.at, self.known.get(l.rock)?.radius)))

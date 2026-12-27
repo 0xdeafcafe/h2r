@@ -1,0 +1,143 @@
+//! The height sheet on its way to the renderer's process
+//! (docs/apps/studio/level-view.md, "The ground"): the blocks that changed,
+//! and which blocks there are, so one that is gone goes there too.
+
+use std::collections::BTreeMap;
+
+use ::level_view::wire::{GROUND_AT_ONCE, GroundBlock, GroundParams};
+use agent_proto::hot::encode_base64;
+use ground_edit::Patch;
+
+use crate::app::terrain::TerrainTool;
+
+/// Blocks to send, and the sheet's every block, each by its lattice cell.
+#[derive(Debug, Default)]
+pub(super) struct Laid {
+    blocks: BTreeMap<[i32; 2], Patch>,
+    cells: Vec<[i32; 2]>,
+}
+
+impl Laid {
+    /// What the process lacks of the sheet, all of it when it has none.
+    /// None when it lacks nothing or the sheet is being made; `there` is
+    /// whether the process has one.
+    pub(super) fn of(terrain: &mut TerrainTool, there: &mut bool) -> Option<Self> {
+        if terrain.opening().is_some() {
+            return None;
+        }
+        let changed = std::mem::take(&mut terrain.undrawn);
+        let had = std::mem::replace(there, terrain.sheet().is_some());
+        let Some(sheet) = terrain.sheet() else { return had.then(Self::default) };
+        if had && changed.is_empty() {
+            return None;
+        }
+        let ground = sheet.ground();
+        let at = ground.at();
+        Some(Self {
+            blocks: ground
+                .block_ids()
+                .filter(|id| !had || changed.contains(id))
+                .filter_map(|id| ground.patch(id))
+                .map(|patch| (patch.at, patch))
+                .collect(),
+            cells: ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]).collect(),
+        })
+    }
+
+    /// Takes in `newer`: a block still waiting goes as it is by then.
+    pub(super) fn merge(&mut self, mut newer: Self) {
+        self.blocks.append(&mut newer.blocks);
+        self.cells = newer.cells;
+        self.blocks.retain(|at, _| self.cells.contains(at));
+    }
+
+    /// The calls that bring it over. A sheet that is gone is one call with
+    /// no block.
+    pub(super) fn calls(&self, serial: u64) -> Vec<GroundParams> {
+        let blocks: Vec<&Patch> = self.blocks.values().collect();
+        let call = |patches: &[&Patch]| GroundParams {
+            serial,
+            materials: patches.first().map_or_else(Vec::new, |p| p.materials.clone()),
+            blocks: patches.iter().map(|p| block(p)).collect(),
+            cells: self.cells.clone(),
+        };
+        if blocks.is_empty() {
+            return vec![call(&[])];
+        }
+        // Those that waited longest may have the materials of before.
+        blocks.chunk_by(|a, b| a.materials == b.materials).flat_map(|same| same.chunks(GROUND_AT_ONCE)).map(call).collect()
+    }
+}
+
+fn block(patch: &Patch) -> GroundBlock {
+    GroundBlock {
+        at: patch.at,
+        z0: patch.base,
+        heights: encode_base64(&patch.height_bytes()),
+        holes: patch.hole_bytes().map(|b| encode_base64(&b)),
+        weights: patch.weight_bytes().map(encode_base64),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::terrain::sheet::Recipe;
+
+    use super::*;
+
+    fn sheet(terrain: &mut TerrainTool, at: [i32; 2], blocks: [usize; 2]) {
+        terrain.lay_for_test(Recipe { at, blocks, z: 1.0, steps: Vec::new() });
+    }
+
+    #[test]
+    fn a_new_process_gets_the_whole_sheet_and_then_what_changed_of_it() {
+        let mut terrain = TerrainTool::default();
+        let mut there = false;
+        assert!(Laid::of(&mut terrain, &mut there).is_none(), "a level with no sheet");
+        sheet(&mut terrain, [-1, 0], [5, 4]);
+        terrain.undrawn.clear();
+        let all = Laid::of(&mut terrain, &mut there).unwrap();
+        let calls = all.calls(3);
+        assert_eq!(calls.iter().map(|c| c.blocks.len()).collect::<Vec<_>>(), [16, 4]);
+        assert!(calls.iter().all(|c| c.serial == 3 && c.cells.len() == 20 && !c.materials.is_empty()));
+        for call in &calls {
+            let line = serde_json::to_string(call).unwrap();
+            assert!(line.len() < agent_proto::MAX_REQUEST_LINE / 2, "{}", line.len());
+        }
+        assert!(Laid::of(&mut terrain, &mut there).is_none(), "nothing changed");
+        terrain.undrawn.insert([1, 2]);
+        let some = Laid::of(&mut terrain, &mut there).unwrap();
+        assert_eq!(some.blocks.keys().collect::<Vec<_>>(), [&[0, 2]]);
+        assert_eq!(some.cells.len(), 20);
+    }
+
+    #[test]
+    fn what_waits_is_replaced_and_ends_with_its_sheet() {
+        let mut terrain = TerrainTool::default();
+        let mut there = false;
+        sheet(&mut terrain, [0, 0], [2, 1]);
+        let mut waits = Laid::of(&mut terrain, &mut there).unwrap();
+        sheet(&mut terrain, [1, 0], [2, 1]);
+        waits.merge(Laid::of(&mut terrain, &mut there).unwrap());
+        assert_eq!(waits.blocks.keys().collect::<Vec<_>>(), [&[1, 0], &[2, 0]]);
+
+        waits.merge(Laid::of(&mut TerrainTool::default(), &mut there).unwrap());
+        assert!(!there);
+        let calls = waits.calls(1);
+        assert_eq!(calls, [GroundParams { serial: 1, ..Default::default() }]);
+    }
+
+    /// The process holds a block as it was painted here.
+    #[test]
+    fn a_block_crosses_as_it_is() {
+        let mut terrain = TerrainTool::default();
+        sheet(&mut terrain, [-2, 3], [1, 1]);
+        let laid = Laid::of(&mut terrain, &mut false).unwrap();
+        let patch = &laid.blocks[&[-2, 3]];
+        let call = &laid.calls(1)[0];
+        let held = ::level_view::ground::block(&call.materials, &call.blocks[0]).unwrap();
+        assert_eq!((held.grid.at, held.materials.as_slice()), (patch.at, patch.materials.as_slice()));
+        assert_eq!(held.grid.z(0, 0), 1.0);
+        assert_eq!(held.weights.as_deref(), patch.weight_bytes());
+    }
+}

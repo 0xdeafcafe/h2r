@@ -188,7 +188,7 @@ impl Sheet<'_> {
             (_, Value::Float(x)) if is_angle(f) => format!("{:.1}", x.to_degrees()),
             (_, Value::Float(x)) => format!("{x}"),
             (_, Value::Tag(r)) => self.tag_words(r),
-            (_, Value::Int(x)) if said::is_half_turn(f) => format!("{:.1}", said::half_turn_degrees(x)),
+            (_, Value::Int(x)) if said::is_byte_angle(f) => format!("{:.1}", said::byte_degrees(f, x)),
             (_, Value::Int(x)) => match self.choices(f).into_iter().find(|(v, _)| *v == x) {
                 Some((_, words)) => words,
                 None => x.to_string(),
@@ -214,7 +214,7 @@ impl Sheet<'_> {
             (_, FieldType::F32) if is_angle(f) => number().map(|x| Value::Float(x.to_radians())),
             (_, FieldType::F32) => number().map(Value::Float),
             (_, FieldType::TagRef) => self.tags().into_iter().find(|(_, w)| w == words).map(|(r, _)| Value::Tag(r)),
-            _ if said::is_half_turn(f) => number().map(|x| Value::Int(said::half_turn_byte(x))),
+            _ if said::is_byte_angle(f) => number().map(|x| Value::Int(said::degrees_byte(f, x))),
             _ => {
                 let choices = self.choices(f);
                 match choices.iter().find(|(_, w)| w == words) {
@@ -405,10 +405,10 @@ impl Sheet<'_> {
                     self.asked.edits.extend(edits);
                 }
             }
-            (_, Value::Int(x)) if said::is_half_turn(f) => {
-                let mut to = said::half_turn_degrees(x);
+            (_, Value::Int(x)) if said::is_byte_angle(f) => {
+                let mut to = said::byte_degrees(f, x);
                 if number(1.0, 1).show(ui, &mut to) {
-                    self.set(f, Value::Int(said::half_turn_byte(to)));
+                    self.set(f, Value::Int(said::degrees_byte(f, to)));
                 }
             }
             (_, Value::Int(x)) => {

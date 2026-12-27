@@ -19,10 +19,13 @@ const NO_SESSION: &str = "no game session: start one (game.start) or connect (ga
 const PAUSED: &str = "the paired game is paused: resume it (game.control) to preview";
 
 /// What `game.preview` is asked for a document: its `what` and `target`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GamePreview {
     pub what: &'static str,
     pub target: Option<String>,
+    /// How far in front of the player a sound is played; `None` plays it
+    /// at them.
+    pub distance: Option<f64>,
 }
 
 impl GamePreview {
@@ -31,6 +34,9 @@ impl GamePreview {
         let mut p = json!({"what": self.what});
         if let Some(t) = &self.target {
             p["target"] = json!(t);
+        }
+        if let Some(d) = self.distance {
+            p["distance"] = json!(d);
         }
         p
     }
@@ -59,22 +65,27 @@ pub fn plan_for_tag(group: FourCC, name: &str) -> Result<GamePreview, String> {
     Ok(match &group.0 {
         b"weap" => GamePreview {
             what: "weapon",
+            distance: None,
             target: Some(name.to_owned()),
         },
         b"vehi" | b"bipd" | b"scen" | b"eqip" => GamePreview {
             what: "object",
+            distance: None,
             target: Some(format!("{id}:{name}")),
         },
         b"wgit" | b"wgtz" => GamePreview {
             what: "ui",
+            distance: None,
             target: Some(super::tag_tree::leaf(name).to_owned()),
         },
         b"nhdt" => GamePreview {
             what: "hud",
+            distance: None,
             target: None,
         },
         b"snd!" => GamePreview {
             what: "sound",
+            distance: None,
             target: Some(name.to_owned()),
         },
         b"lsnd" | b"ugh!" => {
@@ -102,7 +113,7 @@ pub fn plan_for_tag(group: FourCC, name: &str) -> Result<GamePreview, String> {
 
 impl App {
     /// A session is connected.
-    fn game_paired(&self) -> bool {
+    pub(crate) fn game_paired(&self) -> bool {
         self.pairing
             .published
             .as_ref()
@@ -119,10 +130,12 @@ impl App {
             }
             Doc::Hud => Ok(GamePreview {
                 what: "hud",
+                distance: None,
                 target: None,
             }),
             Doc::Ui => Ok(GamePreview {
                 what: "ui",
+                distance: None,
                 target: match &self.ui_screens.pick {
                     Some(Pick::Native { screen, .. }) => Some(screen.clone()),
                     _ => None,
@@ -142,6 +155,11 @@ impl App {
                 "a map variant plays in ick's own game in Forge: Start in Forge in its window (game.start {forge: true})".into(),
             ),
             Doc::Material(_) => Err("the game does not draw a material of our own yet: it shows in the Material screen's Preview".into()),
+            Doc::Sound(id) => {
+                let mix = self.mixes.get(id)?;
+                let target = mix.project().target.as_ref().ok_or("choose the game's sound it goes into first")?;
+                Ok(GamePreview { what: "sound", target: Some(target.tag.clone()), distance: mix.away })
+            }
             Doc::SourceAsset(_) => Err("Build the package and open a scenario containing this asset".into()),
             Doc::Playlists => Err(
                 "a playlist file has no preview in the game: Playtests and Simulations runs it".into(),

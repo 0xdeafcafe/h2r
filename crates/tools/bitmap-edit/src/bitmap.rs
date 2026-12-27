@@ -642,6 +642,31 @@ impl Bitmap {
         Ok(r)
     }
 
+    /// Starts to show what a picture of layers has on a layer: pixels come
+    /// by [`Bitmap::show`], and [`Bitmap::end_stroke`] makes them one step.
+    pub fn begin_show(&mut self, layer: LayerId) -> Result<(), Error> {
+        self.begin_stroke(layer, Brush::default())
+    }
+
+    /// Puts `rgba` in `r` (inside the layer), between
+    /// [`Bitmap::begin_show`] and [`Bitmap::end_stroke`]. Returns where that
+    /// changed it.
+    pub fn show(&mut self, r: Rect, rgba: &[u8]) -> Result<Rect, Error> {
+        let Some(a) = self.active.as_mut() else {
+            return Err(Error::NoStroke);
+        };
+        let layer = a.layer;
+        let l = self
+            .layers
+            .iter_mut()
+            .find(|l| l.id == layer)
+            .ok_or(Error::NoLayer(layer))?;
+        let changed = l.canvas.write_changed(r, rgba)?;
+        a.dirty = a.dirty.union(changed);
+        self.note(layer, changed);
+        Ok(changed)
+    }
+
     /// Ends the stroke: one undo step when it changed anything. A stroke
     /// whose stamps wrote no pixel a value it did not have (a stamp of
     /// the colour already there, a clone stroke over its source) is no

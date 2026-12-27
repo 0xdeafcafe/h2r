@@ -3,6 +3,8 @@
 //! them back, the mips are the means of four, and a save writes a `raw`
 //! patch whose source PNG comes back bit for bit.
 
+use bitmap_edit::Change;
+
 use super::*;
 
 const TAG: &str = "bitm:ui\\test\\pixels";
@@ -134,6 +136,51 @@ fn a_stroke_changes_the_expected_texels_and_undo_puts_them_back() {
     assert_eq!(f["changed"], 15);
     let k = call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "pick", "layer": 0, "at": [1, 1]}));
     assert_eq!(k["color"], json!([255, 0, 0, 255]));
+}
+
+#[test]
+fn a_layer_is_set_moved_joined_and_masked_one_step_each() {
+    let (_t, mut app, mut api) = opened("pixels-layer");
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "ink"}));
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "dirt"}));
+    let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({"op": "set", "layer": 1, "opacity": 0.5, "mix": "Multiply"}));
+    assert_eq!((&v["layers"][1]["opacity"], &v["layers"][1]["mix"]), (&json!(0.5), &json!("multiply")));
+    assert_eq!(v["history"]["undo"], 4, "two layers and two settings");
+    let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({"op": "move", "layer": 1, "to": 2}));
+    assert_eq!((&v["layers"][2]["name"], &v["layer"]), (&json!("ink"), &json!(2)));
+    let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({"op": "mask", "hide": true}));
+    assert_eq!(v["layers"][2]["mask"], true);
+    call(&mut api, &mut app, m::PIXELS_LAYER, json!({"op": "unmask"}));
+    let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({"op": "join"}));
+    assert_eq!((v["layers"].as_array().unwrap().len(), &v["layer"]), (2, &json!(1)));
+    let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({"apart": true}));
+    assert_eq!(v["apart"], true);
+    let undone = call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}));
+    assert_eq!(undone["changed"], 1);
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_LAYER, json!({}))["apart"], false);
+    for p in [json!({"op": "join", "layer": 0}), json!({"op": "set"}), json!({"op": "set", "mix": "nope"}), json!({"layer": 9})] {
+        assert_eq!(code_of(api.call(&mut app, m::PIXELS_LAYER, p.clone())), code::INVALID_PARAMS, "{p}");
+    }
+}
+
+/// A drag's edits are one step, and one that puts back what was there is none.
+#[test]
+fn the_edits_of_one_drag_are_one_step() {
+    let (_t, mut app, _api) = opened("pixels-run");
+    let id = app.pixels_doc().unwrap().layers()[0].id;
+    let steps = |app: &mut App| app.pixels_doc().unwrap().undo_len();
+    let opacity = |app: &mut App| app.pixels_doc().unwrap().layers()[0].opacity;
+    for v in [0.9, 0.6, 0.3] {
+        app.picture_edit(Some(7), |d| d.set(id, Change::Opacity(v))).unwrap();
+    }
+    assert_eq!((steps(&mut app), opacity(&mut app)), (1, 0.3));
+    app.picture_edit(Some(7), |d| d.set(id, Change::Opacity(1.0))).unwrap();
+    assert_eq!((steps(&mut app), opacity(&mut app)), (0, 1.0));
+    app.picture_edit(Some(7), |d| d.set(id, Change::Opacity(0.5))).unwrap();
+    app.picture_edit(Some(8), |d| d.set(id, Change::Opacity(0.4))).unwrap();
+    assert_eq!(steps(&mut app), 2);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(opacity(&mut app), 0.5);
 }
 
 #[test]

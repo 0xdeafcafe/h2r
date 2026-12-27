@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use bitmap_edit::{
-    Align, BlendMode, BrushStroke, Bucket, Canvas, Change, Channels, Combine, CopyFrom, Document,
-    Error, Glyph, GlyphSource, Gradient, GradientKind, Ink, MaskStart, NodeId, Paint, PaintBrush,
-    Place, Pressure, Rect, Sample, Select, Stop, Target, Text, Tip, Turn, Warp, turn,
+    Across, Align, BlendMode, BrushStroke, Bucket, Canvas, Change, Channels, Combine, CopyFrom,
+    Document, Error, Glyph, GlyphSource, Gradient, GradientKind, Ink, MaskStart, NodeId, Paint,
+    PaintBrush, Place, Pressure, Rect, Sample, Select, Stop, Target, Text, Tip, Turn, Warp, turn,
 };
 
 const RED: [u8; 4] = [255, 0, 0, 255];
@@ -731,4 +731,58 @@ fn a_layers_mask_goes_with_it() {
     assert_eq!((mask.value(5, 4), mask.value(6, 4)), (255, 0));
     assert_eq!(d.pick(1, 4).unwrap()[3], 0);
     assert_eq!(d.pick(3, 4), Some(RED));
+}
+
+#[test]
+fn a_stroke_goes_across_the_picture() {
+    let (mut d, id) = doc(16, 16, CLEAR);
+    let across = |mirror, repeat| PaintBrush {
+        across: Across { mirror, repeat },
+        ..hard(3.0, RED)
+    };
+    d.stroke(&paint(id, across(true, false)), &path(&[[2.5, 8.5]]))
+        .unwrap();
+    assert_eq!((px(&d, id, 2, 8), px(&d, id, 13, 8)), (RED, RED));
+    assert_eq!(px(&d, id, 8, 8), CLEAR);
+    d.undo();
+    // A stamp on the corner is on all four.
+    d.stroke(&paint(id, across(false, true)), &path(&[[0.0, 0.0]]))
+        .unwrap();
+    for (x, y) in [(0, 0), (15, 0), (0, 15), (15, 15)] {
+        assert_eq!(px(&d, id, x, y), RED, "{x}, {y}");
+    }
+    d.undo();
+    // One that has gone round is where it came in.
+    d.stroke(&paint(id, across(false, true)), &path(&[[18.5, 8.5]]))
+        .unwrap();
+    assert_eq!(px(&d, id, 2, 8), RED);
+}
+
+#[test]
+fn softening_brings_a_pixel_to_those_beside_it() {
+    let mut c = Canvas::new(9, 9, BLACK).unwrap();
+    c.set_pixel(4, 4, WHITE);
+    let (mut d, id) = open(c);
+    let soften = |radius| Paint {
+        ink: Ink::Soften { radius },
+        ..paint(id, hard(5.0, RED))
+    };
+    d.stroke(&soften(1), &path(&[[4.5, 4.5]])).unwrap();
+    let ninth = [28, 28, 28, 255];
+    assert_eq!((px(&d, id, 4, 4), px(&d, id, 3, 3)), (ninth, ninth));
+    assert_eq!(px(&d, id, 0, 0), BLACK);
+    assert!(d.begin_stroke(&soften(0)).is_err());
+}
+
+#[test]
+fn steps_are_counted_past_the_most_that_are_kept() {
+    let (mut d, id) = doc(4, 4, BLACK);
+    let n = bitmap_edit::HISTORY_LIMIT + 3;
+    for i in 0..n {
+        d.set(id, Change::Name(format!("{i}"))).unwrap();
+    }
+    assert_eq!(d.undo_len(), bitmap_edit::HISTORY_LIMIT);
+    assert_eq!(d.steps_made(), n as u64);
+    d.undo();
+    assert_eq!(d.steps_made(), n as u64);
 }

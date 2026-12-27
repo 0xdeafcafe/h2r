@@ -10,7 +10,7 @@ use building_kit::Style;
 use editor_core::MapSource;
 use level_read::chunks::Ready;
 
-use super::InHand;
+use super::{InHand, Standing};
 use crate::app::map_pack::Picture;
 
 /// How far a job is.
@@ -39,7 +39,7 @@ pub(crate) enum Done {
     Stopped,
     Offer { ready: Arc<Ready>, seed: u64, tried: usize, cards: Vec<(Made, Shown)> },
     /// Another building came in hand.
-    Opened { hand: Box<InHand>, name: String, file: Option<String> },
+    Opened { hand: Box<InHand>, name: String, file: Option<String>, standing: Option<Standing> },
     /// The one in hand changed.
     Changed(Box<InHand>),
     Fits { of: Arc<InHand>, handle: String, list: Vec<(Fit, Shown)> },

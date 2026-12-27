@@ -24,6 +24,7 @@
 //! dirty editor that has no step still shows in [`App::dirty_names`], and
 //! Undo's message names it.
 
+use super::pose::RigBench;
 use super::{App, Doc, ToolKind};
 
 /// One edit stack Undo and Redo can take a step from.
@@ -73,7 +74,11 @@ impl App {
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Pose)
             && let Some(c) = &self.pose.character
         {
-            return vec![EditOwner::Doc(Doc::Tag(c.graph))];
+            // A change of his bones is in several tags, a step of the map's.
+            return vec![match self.pose.bench {
+                RigBench::Pose => EditOwner::Doc(Doc::Tag(c.graph)),
+                RigBench::Bones => EditOwner::Tool(ToolKind::Tags),
+            }];
         }
         if self.textures_in_front() {
             return self.textures.selected.map(|id| EditOwner::Doc(Doc::Tag(id))).into_iter().collect();
@@ -99,7 +104,7 @@ impl App {
             chain.push(EditOwner::Rocks);
         }
         if self.water.takes_undo() {
-            chain.push(EditOwner::Water);
+            chain.extend(self.water_owners());
         }
         if self.terrain.takes_undo() {
             chain.push(EditOwner::Terrain);
@@ -220,10 +225,12 @@ impl App {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Fonts)) && self.font_edit.open.is_some()
     }
 
-    /// The Pose page is in front with a character on it: Undo and Redo are
-    /// its graph's document's, and a step it lacks is off.
+    /// The Pose page is in front with a character on it to pose: Undo and
+    /// Redo are its graph's document's, and a step it lacks is off.
     pub(crate) fn pose_in_front(&self) -> bool {
-        matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Pose)) && self.pose.character.is_some()
+        matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Pose))
+            && self.pose.character.is_some()
+            && self.pose.bench == RigBench::Pose
     }
 
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs

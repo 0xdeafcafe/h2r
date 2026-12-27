@@ -129,6 +129,11 @@ pub struct Built {
     pub mesh: Option<Mesh>,
     /// The map's own sky as it was built with it ([`write`] writes it down).
     pub worn: Option<crate::sky::Worn>,
+    /// The sky the template starts it under, for the package to keep. `None`
+    /// when the sky is the package's already, or there is none.
+    pub sky: Option<sky_edit::Sky>,
+    /// The ground it was built with, for the package to keep.
+    pub land: Option<crate::ground::Recipe>,
 }
 
 /// A structure imported from a mesh file, in place of the template's brushes.
@@ -255,6 +260,7 @@ pub fn build_with(
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
     let started = timeline::host_clock::Instant::now();
+    let (template, sky) = &template.prepared(req.kind, disc)?;
     let common = template.common(req.kind);
     let base_bytes = disc(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
@@ -272,6 +278,7 @@ pub fn build_with(
     let memo = content_kit::stage::memo::memo_for(id);
     let mut kept = content_kit::stage::memo::Memoised::new(&mut src, memo);
     let mut built = build_over_with(template, req, &mut kept, &base, mesh)?;
+    built.sky.clone_from(sky);
     // The base map's read and parse are in the total, in no stage.
     let prelude = started.elapsed().as_secs_f32() - timing::sum(&built.report.timings, &["total"]);
     timing::add(&mut built.report.timings, "total", prelude.max(0.0), 0);
@@ -367,7 +374,8 @@ pub fn build_over(
 
 /// [`build_over`] with the structure an imported mesh when `mesh` is given:
 /// the template's structure, clip and cut brushes are not built, and its
-/// `piece` brushes and everything after the structure are unchanged.
+/// `piece` brushes and everything after the structure are unchanged. A
+/// template with ground of its own has been through [`Template::prepared`].
 pub fn build_over_with(
     template: &Template,
     req: &Request,
@@ -385,7 +393,12 @@ pub fn build_over_with(
     let settled = mesh.map(Mesh::settled).transpose()?;
     let mesh = settled.as_ref();
 
-    // 1. The floor, or the structure of brushes in its place.
+    // 1. The floor, or the structure of brushes in its place, and the ground.
+    let ground = template.ground_ready()?;
+    let import = |scene: &structure_import::Scene, options: &structure_import::Options| {
+        structure_import::build(scene, options, &|name| shader_of(base, name))
+            .map_err(|e| Error::Structure(e.to_string()))
+    };
     let mut mesh_notes = Vec::new();
     let (brushed, structure, imported) = match (mesh, &template.structure) {
         (Some(mesh), doc) => {
@@ -399,10 +412,13 @@ pub fn build_over_with(
                     "{skipped} brushes of the template are not built: the structure is the imported mesh"
                 ));
             }
-            let built = structure_import::build(&mesh.scene, &mesh.options, &|name| {
-                shader_of(base, name)
-            })
-            .map_err(|e| Error::Structure(e.to_string()))?;
+            let built = match ground {
+                Some(ground) => {
+                    let (scene, options) = ground.under(Some((&mesh.scene, &mesh.options)))?;
+                    import(&scene, &options)?
+                }
+                None => import(&mesh.scene, &mesh.options)?,
+            };
             (Some(built.brushed), None, Some(built.report))
         }
         (None, Some(doc)) if doc.has_structure() => {
@@ -413,9 +429,39 @@ pub fn build_over_with(
                 .map_err(|e| Error::Structure(e.to_string()))?;
             let built = blockout_build::build(&doc, &starter)
                 .map_err(|e| Error::Structure(e.to_string()))?;
-            (Some(built.brushed), Some((doc, built.report)), None)
+            match ground {
+                Some(ground) => {
+                    let own = structure_import::join::of_brushed(&built.brushed);
+                    let (scene, options) = ground.under(Some((&own, &structure_import::Options::default())))?;
+                    let stood = import(&scene, &options)?;
+                    (Some(stood.brushed), Some((doc, Some(built.report))), Some(stood.report))
+                }
+                None => (Some(built.brushed), Some((doc, Some(built.report))), None),
+            }
         }
-        _ => (None, None, None),
+        (None, doc) => match ground {
+            Some(ground) => {
+                let (scene, options) = ground.under(None)?;
+                let built = import(&scene, &options)?;
+                // Its brushes are none yet: the package keeps that there can
+                // be some.
+                let doc = doc.clone().map(|mut doc| {
+                    doc.map = req.name.clone();
+                    doc.base = common.base.to_owned();
+                    (doc, None)
+                });
+                (Some(built.brushed), doc, Some(built.report))
+            }
+            None => (None, None, None),
+        },
+    };
+    let brushed = match (brushed, ground) {
+        (Some(mut brushed), Some(ground)) => {
+            ground.dress(&mut brushed, template.to_sun()?)?;
+            mesh_notes.push(ground.note());
+            Some(brushed)
+        }
+        (brushed, _) => brushed,
     };
     let facts = Facts::read_for(src, &base.globals, common.biped)?;
     let layout = template.lit_layout(facts.player)?;
@@ -476,9 +522,9 @@ pub fn build_over_with(
             let Body::Tree(tree) = &mut scnr.body else {
                 return Err(Error::Base(format!("{} is an alias", base.scenario)));
             };
-            let spec = &template.campaign.ai;
+            let spec = template.stood_ai();
             roots.push(TagKey::new(ai::CHAR, spec.character.clone()));
-            Some(ai::write(tree, spec)?)
+            Some(ai::write(tree, &spec)?)
         }
         Kind::Multiplayer => {
             for it in &template.multiplayer.items {
@@ -559,6 +605,9 @@ pub fn build_over_with(
         (bytes, pieces, installed.report.tag_memory)
     };
 
+    // The pictures of its ground are the disc's.
+    let bytes = if template.land.is_some() { placed::marked(&bytes)? } else { bytes };
+
     // 3. The placements.
     let (session, placed) = place(template, req, bytes)?;
     let modes = match kind {
@@ -585,7 +634,7 @@ pub fn build_over_with(
             notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| format!("sky: {n}"))));
             notes
         },
-        structure: structure.as_ref().map(|(_, r)| r.clone()),
+        structure: structure.as_ref().and_then(|(_, r)| r.clone()),
         imported,
         modes,
         ai: written_ai,
@@ -601,6 +650,8 @@ pub fn build_over_with(
         structure: structure.map(|(d, _)| d),
         mesh: settled,
         worn: template.worn.as_ref().map(|w| w.worn.clone()),
+        sky: None,
+        land: template.land.as_ref().map(crate::ground::Land::recipe).transpose()?,
     })
 }
 
@@ -626,7 +677,8 @@ fn at(block: &str, at: [f32; 3], facing: f32) -> Place {
 const ITEM_SLOTS: [&str; 4] = ["game type 1", "game type 2", "game type 3", "game type 4"];
 
 /// The recipe that places the template's pieces and spawns for `kind`,
-/// from the world origin, every point as the template gives it.
+/// from the world origin, every point as the template gives it, over the
+/// ground when the template has any.
 pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
     let mut place = Vec::new();
     for p in &template.crates() {
@@ -638,12 +690,12 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
         Kind::Multiplayer => {
             let mp = &template.multiplayer;
             for s in &mp.spawns {
-                let mut x = at("starting_locations", s.at, s.facing);
+                let mut x = at("starting_locations", template.stood(s.at), s.facing);
                 x.team = s.team;
                 place.push(x);
             }
             for f in &mp.flags {
-                let mut x = at("netgame_flags", f.at, f.facing);
+                let mut x = at("netgame_flags", template.stood(f.at), f.facing);
                 x.team = f.team;
                 x.fields
                     .insert("type".into(), serde_json::json!(f.flag_type()));
@@ -651,7 +703,7 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
             }
             for it in &mp.items {
                 let (_, path) = it.key()?;
-                let mut x = at("netgame_equipment", it.at, it.facing);
+                let mut x = at("netgame_equipment", template.stood(it.at), it.facing);
                 x.tag = Some(path.to_owned());
                 // The four game-type slots hold 12 (every engine): an entry
                 // is a copy of the base's first, whose slots name another
@@ -667,7 +719,7 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
         }
         Kind::Campaign => {
             let s = &template.campaign.start;
-            place.push(at("starting_locations", s.at, s.facing));
+            place.push(at("starting_locations", template.stood(s.at), s.facing));
         }
     }
     let r = Recipe {
@@ -883,6 +935,11 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         }
     }
     crate::sky::keep(&sources, built.worn.as_ref()).map_err(io)?;
+    if let Some(sky) = &built.sky {
+        crate::sky::write(&sources, sky).map_err(io)?;
+    }
+    crate::ground::keep(&sources, built.land.as_ref()).map_err(io)?;
+    crate::ground::keep_built(&sources, built.land.as_ref()).map_err(io)?;
     // Nor are the structures that stood in it ([`write_again`] keeps them).
     remove_if_there(&sources.join(structure_pack::placed::FILE)).map_err(io)?;
     Ok(Written {
@@ -938,6 +995,62 @@ pub fn place_structures_if(
     rebuild(data_root, name, Change { placed: Some(placed), go: Some(go), ..Change::default() }, disc)
 }
 
+/// Builds package `name`, a map [`write`] made, again from what it keeps now:
+/// its ground, its brushes or its mesh, and its sky. The scenario stays as it
+/// is saved.
+pub fn build_again(
+    data_root: &Path,
+    name: &str,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+) -> Result<Written> {
+    rebuild(data_root, name, Change::default(), disc)
+}
+
+/// What is solid in the built map of package `name` besides its ground, for a
+/// game that has the ground as live patches from here on. `brushes` are those
+/// it was built with, when they have changed since. The surfaces' materials
+/// are numbered as in the built map.
+pub fn solid_besides_ground(
+    data_root: &Path,
+    name: &str,
+    brushes: Option<blockout_build::Document>,
+) -> Result<tags::collision::Bsp> {
+    let dir = content::store::maps_dir(data_root).join(name);
+    let sources = dir.join("sources").join(name);
+    let recipe = crate::ground::read_built(&sources)
+        .ok_or_else(|| Error::Ground(format!("{name} has no ground built in it")))?;
+    let report = dir.join("report.json");
+    let report = hostfs::read(&report)
+        .map_err(|e| Error::Package(format!("{}: {e}", report.display())))
+        .and_then(|b| serde_json::from_slice(&b).map_err(|e| Error::Package(format!("{name}'s report: {e}"))))?;
+    let (_, mut template) = own_template(&dir, name, &report)?;
+    if let Some(doc) = brushes {
+        template = template.with_structure(doc);
+    }
+    // A sheet that was taken away since still stands in the built map.
+    let template = template.with_land(Some(recipe.clone()));
+    let mesh = load_mesh(&dir, name)?;
+    let own = own_structure(mesh.as_ref(), &template)?;
+    let (own_scene, options) = match own {
+        Own::Mesh(mesh) => (Some(mesh.scene), mesh.options),
+        Own::Brushes(built) => {
+            (Some(structure_import::join::of_brushed(&built.brushed)), structure_import::Options::default())
+        }
+        Own::Ground => (None, structure_import::Options::default()),
+    };
+    let gone = crate::ground::gone(&recipe)?;
+    let (mut scene, options) = gone.under(own_scene.as_ref().map(|scene| (scene, &options)))?;
+    let placed = load_placed(&dir, name)?;
+    let structures = placed::read_all(data_root, &placed)?;
+    if !structures.is_empty() {
+        scene = placed::stand_in(data_root, scene, &options, &placed, &structures)?;
+    }
+    // Every material by its own name: what it is drawn with does not matter.
+    let named = |name: &str| Some(TagKey::new(FourCC(*b"shad"), name));
+    let built = structure_import::build(&scene, &options, &named).map_err(|e| Error::Structure(e.to_string()))?;
+    Ok(built.brushed.collision)
+}
+
 /// [`write`] over the package `built` was built from, with the structures that
 /// stand in it. Nothing is written when the pack does not have them. They are
 /// the package's before they are built, so a build that fails loses none of
@@ -988,11 +1101,13 @@ pub fn restructure(
 }
 
 /// What package `name` in `dir` was made from, by its `report`: the template,
-/// with the brushes the package keeps.
+/// with the brushes and the ground the package keeps, and no sky yet.
 fn own_template(dir: &Path, name: &str, report: &serde_json::Value) -> Result<(Kind, Template)> {
     let kind = Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))?;
     let template = Template::named(report["template"].as_str().unwrap_or("courtyard"))?;
-    let blockout_at = dir.join("sources").join(name).join(BLOCKOUT_FILE);
+    let sources = dir.join("sources").join(name);
+    let template = template.with_land(crate::ground::read(&sources)?);
+    let blockout_at = sources.join(BLOCKOUT_FILE);
     let Ok(text) = hostfs::read_to_string(&blockout_at) else { return Ok((kind, template)) };
     let doc = blockout_build::Document::parse(&text)
         .map_err(|e| Error::Package(format!("{}: {e}", blockout_at.display())))?;
@@ -1051,7 +1166,8 @@ fn rebuild(
     let (kind, template) = own_template(&package.dir, name, &report)?;
     let eye = template.eye(kind);
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
-    let template = template.with_sky(worn);
+    let (template, _) = template.with_sky(worn).prepared(kind, disc)?;
+    let ground = template.ground_ready()?;
 
     let had = load_placed(&package.dir, name)?;
     let mut standing = change.placed.unwrap_or(&had).clone();
@@ -1076,8 +1192,11 @@ fn rebuild(
     text.extend_from_slice(template.worn.as_ref().map_or("", |w| w.worn.key.as_str()).as_bytes());
     let kept = match &own {
         Own::Mesh(mesh) => Some(mesh.source()?),
-        Own::Brushes(_) => None,
+        Own::Brushes(_) | Own::Ground => None,
     };
+    if let Some(land) = &template.land {
+        text.extend_from_slice(land.recipe()?.text().map_err(|e| pkg(&e))?.as_bytes());
+    }
     match &own {
         Own::Mesh(mesh) => {
             text.extend_from_slice(kept.as_deref().unwrap_or_default());
@@ -1088,6 +1207,7 @@ fn rebuild(
             let doc = doc.map_err(|e| Error::Structure(e.to_string()))?.unwrap_or_default();
             text.extend_from_slice(doc.as_bytes());
         }
+        Own::Ground => {}
     }
     text.extend_from_slice(standing.to_toml().as_bytes());
     for structure in &structures {
@@ -1113,11 +1233,20 @@ fn rebuild(
     let (own_scene, options) = match &own {
         Own::Mesh(mesh) => (Some(mesh.scene.clone()), mesh.options.clone()),
         Own::Brushes(built) => {
-            let scene = (!structures.is_empty()).then(|| structure_import::join::of_brushed(&built.brushed));
+            let scenes = !structures.is_empty() || ground.is_some();
+            let scene = scenes.then(|| structure_import::join::of_brushed(&built.brushed));
             (scene, structure_import::Options::default())
         }
+        Own::Ground => (None, structure_import::Options::default()),
     };
-    let (brushed, imported) = match (own_scene, &own) {
+    let (own_scene, options) = match ground {
+        Some(ground) => {
+            let (scene, options) = ground.under(own_scene.as_ref().map(|scene| (scene, &options)))?;
+            (Some(scene), options)
+        }
+        None => (own_scene, options),
+    };
+    let (mut brushed, imported) = match (own_scene, &own) {
         (Some(scene), _) => {
             let scene = if structures.is_empty() {
                 scene
@@ -1129,8 +1258,11 @@ fn rebuild(
         }
         // The last structure is gone: the brushes as the block-out has them.
         (None, Own::Brushes(built)) => (built.brushed.clone(), None),
-        (None, Own::Mesh(_)) => unreachable!("a mesh has its scene"),
+        (None, Own::Mesh(_) | Own::Ground) => unreachable!("a mesh and a ground have their scenes"),
     };
+    if let Some(ground) = ground {
+        ground.dress(&mut brushed, template.to_sun()?)?;
+    }
     let facts = Facts::read_for(&mut src, &base.globals, template.common(kind).biped)?;
     let layout = template.lit_layout(facts.player)?;
     let project = Project {
@@ -1155,7 +1287,8 @@ fn rebuild(
     )?;
     let timings = run_timings(imported.as_ref(), &floor.report, started);
 
-    let floor_bytes = if structures.is_empty() { floor.bytes } else { placed::marked(&floor.bytes)? };
+    let of_the_disc = !structures.is_empty() || template.land.is_some();
+    let floor_bytes = if of_the_disc { placed::marked(&floor.bytes)? } else { floor.bytes };
 
     // The package saved in place: the new map its first layer, and what the
     // structures bring its only edits.
@@ -1189,6 +1322,8 @@ fn rebuild(
     let io = |e: std::io::Error| Error::Package(format!("{}: {e}", saved.dir.display()));
     let sources = saved.dir.join("sources").join(name);
     crate::sky::keep(&sources, template.worn.as_ref().map(|w| &w.worn)).map_err(io)?;
+    let land = template.land.as_ref().map(crate::ground::Land::recipe).transpose()?;
+    crate::ground::keep_built(&sources, land.as_ref()).map_err(io)?;
     if let (Some(mesh), Some(kept)) = (change.mesh, &kept) {
         keep_mesh(&sources, mesh, kept, &io)?;
     }
@@ -1198,7 +1333,7 @@ fn rebuild(
     report["imported"] = serde_json::to_value(&imported).map_err(json)?;
     report["structure"] = match &own {
         Own::Brushes(built) => serde_json::to_value(&built.report).map_err(json)?,
-        Own::Mesh(_) => serde_json::Value::Null,
+        Own::Mesh(_) | Own::Ground => serde_json::Value::Null,
     };
     report["placed_structures"] = serde_json::to_value(&stands).map_err(json)?;
     report["stage"] = serde_json::to_value(&floor.report).map_err(json)?;
@@ -1211,7 +1346,8 @@ fn rebuild(
         if change.mesh.is_some() {
             notes.push(RESTRUCTURED.into());
         }
-        notes.retain(|n| !n.as_str().is_some_and(|n| n.starts_with("sky: ")));
+        notes.retain(|n| !n.as_str().is_some_and(|n| n.starts_with("sky: ") || n.starts_with("ground: ")));
+        notes.extend(ground.map(|g| serde_json::Value::from(g.note())));
         notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| serde_json::Value::from(format!("sky: {n}")))));
     }
     let out = serde_json::to_vec_pretty(&report)
@@ -1231,15 +1367,21 @@ fn rebuild(
 enum Own {
     Mesh(Mesh),
     Brushes(Box<blockout_build::Built>),
+    /// Nothing but its ground.
+    Ground,
 }
 
 fn own_structure(mesh: Option<&Mesh>, template: &Template) -> Result<Own> {
     if let Some(mesh) = mesh {
         return Ok(Own::Mesh(mesh.clone()));
     }
-    let doc = template.structure.as_ref().filter(|d| d.has_structure()).ok_or_else(|| {
-        Error::Structure("the map has no brushes and no mesh of its own to stand a structure in".into())
-    })?;
+    let Some(doc) = template.structure.as_ref().filter(|d| d.has_structure()) else {
+        if template.land.is_some() {
+            return Ok(Own::Ground);
+        }
+        let why = "the map has no ground, no brushes and no mesh of its own to stand a structure in";
+        return Err(Error::Structure(why.into()));
+    };
     let starter = blockout_build::Starter::builtin().map_err(|e| Error::Structure(e.to_string()))?;
     let built = blockout_build::build(doc, &starter).map_err(|e| Error::Structure(e.to_string()))?;
     Ok(Own::Brushes(Box::new(built)))

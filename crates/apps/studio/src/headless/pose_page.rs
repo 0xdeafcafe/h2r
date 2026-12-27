@@ -12,7 +12,8 @@ use dear_imgui_rs::Key;
 
 use super::*;
 use crate::ToolKind;
-use crate::app::pose::{RigPane, Tool};
+use crate::app::pose::{RigBench, RigPane, Tool};
+use crate::app::rig::bones::BoneEdit;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 
@@ -198,7 +199,30 @@ fn disc_pose_page_tools_layouts_and_cmd_z_on_master_chief() {
     drop(turn_lock);
 }
 
-/// The 1440 captures of one kind: Cmd+Z, the poses, the picker, a vehicle, the longest name and another map.
+/// His bones, and one added under his forearm that Cmd+Z takes out.
+fn bones_changed(h: &mut Headless, app: &mut App, forearm: usize) {
+    let c = app.pose.character.clone().unwrap();
+    let mode = app.body_of(c.graph, c.object).expect("his body was read");
+    let had = app.rest_bones(mode).unwrap().len();
+    app.pose.bench = RigBench::Bones;
+    show(h, app, RigPane::Properties);
+    shot(h, app, "rig-bones");
+    let parent = anim_edit::Bone::Number(forearm);
+    let new = BoneEdit::Add { name: "l_blade".into(), parent, at: [0.05, 0.0, 0.05], turn: [0.0, 0.0, 0.0, 1.0] };
+    app.edit_bones(mode, &[new], None).unwrap();
+    app.pose.selected = Some(had);
+    app.pose.tool = Tool::Move;
+    shot(h, app, "rig-bone-added");
+    assert_eq!((app.rest_bones(mode).unwrap().len(), app.pose_nodes().unwrap().len()), (had + 1, had + 1));
+    chord(h, app, Key::Z, false);
+    assert_eq!((app.rest_bones(mode).unwrap().len(), app.pose_nodes().unwrap().len()), (had, had), "Cmd+Z took the bone out");
+    app.pose.bench = RigBench::Pose;
+    app.pose.tool = Tool::Rotate;
+    app.pose.selected = Some(forearm);
+    h.frames(app, 3).unwrap();
+}
+
+/// The 1440 captures of one kind: his bones changed, Cmd+Z, the poses, the picker, a vehicle, the longest name and another map.
 fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     // Cmd+Z takes a turned bone back; Shift+Cmd+Z turns it again.
     app.pose_reset(None).unwrap();
@@ -210,6 +234,8 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     assert_eq!(app.edit_menu_text(false), format!("Redo Rotate {}", app.pose_bone_name(forearm)));
     chord(h, app, Key::Z, true);
     assert_eq!(app.pose_keyed(forearm).unwrap(), [true, false], "Shift+Cmd+Z turned it again");
+
+    bones_changed(h, app, forearm);
 
     // The poses, one of them being named.
     app.pose.save_asked = true;

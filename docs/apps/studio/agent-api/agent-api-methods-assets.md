@@ -164,6 +164,9 @@ Notes on some:
   nibble), `stops` as `#aarrggbb`, and `gradient`, `samples` (2 to 256,
   default 16) rows of `{at, colour}` over the input 0 to 1. The blob
   does not say it is a colour, so the caller picks the field.
+- **Sounds on tracks.** `mix.*` opens, cuts, mixes, plays, measures and saves
+  the sounds of the Sound screen, each change one step of undo
+  ([the calls](../../../tools/sound-edit/sound-editor.md#the-agent-api)).
 - **Sounds.** `sound.read` lists a `snd!` tag of the map the Tags tool
   shows: its header (`flags`, `class`, `class_name`, and `fields`: the
   playback row's `gain_db`, `gain_range_db`, `pitch_cents` and `distance`,
@@ -337,10 +340,10 @@ code is `api/effect.rs` and `api/shader_graph.rs`, over
 
 ## `fx.render`
 
-- **Effects.** `fx.read {tag}` reads an effects-family tag as its tab
-  shows it ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky);
+- **Effects.** `fx.read {tag}` reads an effect, a particle, a decal, a sky,
+  a flare or a light as `app::fx` reads it ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky);
   `api/fx.rs`). `fx.render {tag, map?, effect?, time?, size?, yaw?, pitch?, distance?, background?, out?}`
-  draws an `effe` or a `prt3` as the tab's **Rendered** stage draws it, to
+  draws an `effe` or a `prt3` as the [Effect screen](../design/effect.md) draws it, to
   a PNG outside Git (default `fx/<name>_<time>.png` in the output folder;
   `app/fx/render_picture.rs`):
 

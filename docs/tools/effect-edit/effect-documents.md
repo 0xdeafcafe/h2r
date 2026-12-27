@@ -1,6 +1,6 @@
 # Effect documents
 
-Status: Partly built. The document, its timeline, its templates and Studio's calls over them are built. Studio has no page over them, and the game has no method that plays an effect ([What the game needs](#what-the-game-needs)); Studio's Effect tab writes tag fields directly ([rich-editors.md](../../apps/studio/rich-editors.md#effects-particles-decals-and-sky)).
+Status: Partly built. The document, its timeline, its templates and Studio's calls over them are built. Studio's page over them is the [Effect screen](../../apps/studio/design/effect.md). The game has no method that plays an effect ([What the game needs](#what-the-game-needs)).
 Code: `crates/tools/effect-edit/src/tag.rs` (`EffectTag`), `view.rs` (`Timeline`, `Item`, `EmitterView`), `edit.rs` (`Edit`), `place.rs` (`Place`), `clip.rs` (`Clip`), `curve.rs` (`Shape`), `drive.rs` (`Drive`, `CurveName`), `fields.rs` (`Field`, `Plain`), `templates.rs` (`Template`); `crates/apps/studio/src/app/effect_edit.rs`, `app/tag_record.rs`, `api/effect.rs` (`effect.*`).
 Tests: `crates/tools/effect-edit/tests/effect.rs`; `api/effect/tests.rs` and `app/tag_record_tests.rs` in Studio.
 Switch: none.

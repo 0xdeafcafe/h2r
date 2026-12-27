@@ -8,22 +8,18 @@
 //! build lays out itself takes it as any array of its own. A plant is laid
 //! in every BSP it stands inside of. A map takes one plants document.
 use content::plants_doc::{PlantRow, PlantsDoc, SUFFIX, Stand};
-use map::build::{Block, BspArray, FixupKind, TagPayload};
+use map::build::{Block, FixupKind};
 use map::{ResourceFile, TagId};
 use tags::collision::Bsp;
 use tags::decorators::{CACHE_BLOCK, Plant, PlantGrid, RAW_ALIGN, SetLook, read_look};
-use tags::geometry::{RawSource, TagView};
+use tags::geometry::RawSource;
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
 use crate::edits::parse_key;
+use crate::structures::{Structure, structures};
 
-/// `scnr`: the BSP descriptors, and the decorator sets the caches' groups
-/// name by place.
-const DESCRIPTORS: u32 = 0x210;
-const DESCRIPTOR: usize = 0x44;
-/// A descriptor's reference to its BSP.
-const STRUCTURE: usize = 0x10;
+/// `scnr`: the decorator sets the caches' groups name by place.
 const PALETTE: u32 = 0x378;
 const ENTRY: usize = 8;
 /// A group names its set in a signed byte.
@@ -92,8 +88,12 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
             Ok(sets) => sets,
             Err(why) => return Err(cx.refuse(why).into()),
         };
-        let levels = levels(cx, &scenario)?;
-        let laid = lay(cx, &levels, &sets, &doc.plants.0)?;
+        let levels = structures(cx, &scenario)?
+            .into_iter()
+            .enumerate()
+            .map(|(i, at)| level(at).map_err(|e| format!("structure {i}: {e}")))
+            .collect::<Result<Vec<_>, _>>()?;
+        let laid = lay(cx, levels, &sets, &doc.plants.0)?;
         if laid.added {
             cx.write_block(id, &key, scenario)?;
         }
@@ -189,17 +189,8 @@ fn look(cx: &Cx<'_>, id: TagId) -> Result<SetLook, String> {
 
 // ------------------------------------------------------------- the BSPs
 
-/// Where a BSP is.
-enum Home {
-    /// In the file of a decomposed map, its root at this offset.
-    File(u32),
-    /// Laid out by this build.
-    Built(Block),
-}
-
 struct LevelBsp {
-    id: TagId,
-    home: Home,
+    at: Structure,
     grid: Option<PlantGrid>,
     collision: Bsp,
     clusters: Vec<i16>,
@@ -217,114 +208,28 @@ impl LevelBsp {
     }
 }
 
-/// Every BSP the scenario lists.
-fn levels(cx: &Cx<'_>, scenario: &Block) -> Result<Vec<LevelBsp>, String> {
-    let list = scenario.fixups.iter().find(|f| f.offset == DESCRIPTORS);
-    let Some(FixupKind::Block { count, child }) = list.map(|f| &f.kind) else {
-        return Err("the map has no structure to lay plants on".into());
-    };
-    (0..*count as usize)
-        .map(|i| {
-            let from = i * DESCRIPTOR;
-            let named = child.tag_at((from + STRUCTURE) as u32).or_else(|| {
-                child.fixups.iter().find_map(|f| match f.kind {
-                    FixupKind::TagId(id) if f.offset as usize == from + STRUCTURE + 4 => Some(id),
-                    _ => None,
-                })
-            });
-            let is_bsp = |id: &TagId| cx.set.tag(*id).is_some_and(|t| t.group.0 == *b"sbsp");
-            let id = named.filter(is_bsp).ok_or("a structure of the map has no tag")?;
-            let words = child.bytes.get(from..from + 12).ok_or("the map's list of structures is cut short")?;
-            level(cx, id, words).map_err(|e| format!("structure {i}: {e}"))
-        })
-        .collect()
-}
-
-fn word(b: &[u8], at: usize) -> Result<u32, String> {
-    let bytes = b.get(at..at + 4).ok_or("the structure is cut short")?;
-    Ok(u32::from_le_bytes(bytes.try_into().expect("four bytes")))
-}
-
 /// Read a BSP's plants, collision and clusters.
-fn level(cx: &Cx<'_>, id: TagId, descriptor: &[u8]) -> Result<LevelBsp, String> {
-    let (home, bytes, base) = match cx.set.tag(id).map(|t| &t.payload) {
-        Some(TagPayload::Built(block)) => {
-            let mut bytes = Vec::new();
-            flatten(block, &mut bytes);
-            (Home::Built(block.clone()), bytes, FLAT)
-        }
-        _ => {
-            let [offset, size, region] = [0, 4, 8].map(|at| word(descriptor, at));
-            let (offset, size, region) = (offset?, size?, region?);
-            let bytes = cx.read_prefix(u64::from(offset), size as usize)?;
-            let base = word(&bytes, 4)?;
-            let head = base.checked_sub(region).ok_or("the structure starts before its region")?;
-            let own = bytes.get(head as usize..).ok_or("the structure starts past its region")?;
-            let pair = offset + head + CACHE_BLOCK as u32;
-            (Home::File(pair), with_metadata(cx, own, base)?, base)
-        }
-    };
+fn level(at: Structure) -> Result<LevelBsp, String> {
     let said = |e: tags::Error| e.to_string();
-    let view = TagView::new(&bytes, base);
+    let view = at.view();
     let root = view.at(0, CACHE_BLOCK + 8).map_err(said)?;
     let grid = PlantGrid::read(&view).map_err(said)?;
-    if grid.is_some() && matches!(home, Home::Built(_)) {
+    if grid.is_some() && at.is_built() {
         return Err("it is built with plants of its own, which are not added to".into());
     }
     let field = tags::pathfinding::SBSP_COLLISION_FIELD;
     let collision = view.block(root, field, Bsp::STRUCTURE_SIZE).map_err(said)?;
     let collision = collision.first().ok_or("it has no collision")?;
-    let at = collision.as_ptr() as usize - bytes.as_ptr() as usize;
-    let collision = Bsp::decode_structure(&bytes, base, at).map_err(said)?;
+    let from = collision.as_ptr() as usize - view.bytes().as_ptr() as usize;
+    let collision = Bsp::decode_structure(view.bytes(), view.address(), from).map_err(said)?;
     let leaves = view.block(root, LEAVES, LEAF).map_err(said)?;
     let clusters = leaves.iter().map(|l| i16::from_le_bytes([l[0], l[1]])).collect();
     Ok(LevelBsp {
-        id,
-        home,
+        at,
         grid,
         collision,
         clusters,
     })
-}
-
-/// Where a built BSP's bytes are read as if they were.
-const FLAT: u32 = 0x8000_0000;
-
-/// A tree's bytes, its arrays after it. What is no array is left as it is.
-fn flatten(block: &Block, out: &mut Vec<u8>) -> u32 {
-    out.resize(out.len().next_multiple_of(4), 0);
-    let at = out.len();
-    out.extend(&block.bytes);
-    for f in &block.fixups {
-        if let FixupKind::Block { count, child } = &f.kind {
-            let child = flatten(child, out);
-            let field = at + f.offset as usize;
-            out[field..field + 4].copy_from_slice(&count.to_le_bytes());
-            out[field + 4..field + 8].copy_from_slice(&child.to_le_bytes());
-        }
-    }
-    FLAT + at as u32
-}
-
-/// `own`, a BSP's bytes from `base`, and after them what an earlier build
-/// put in the ordinary metadata for it: only when one of the arrays read
-/// here is there.
-fn with_metadata(cx: &Cx<'_>, own: &[u8], base: u32) -> Result<Vec<u8>, String> {
-    let mut out = own.to_vec();
-    let end = u64::from(base) + own.len() as u64;
-    let mut past = false;
-    for field in [CACHE_BLOCK, tags::pathfinding::SBSP_COLLISION_FIELD, LEAVES] {
-        past |= word(own, field)? > 0 && u64::from(word(own, field + 4)?) >= end;
-    }
-    let pin = cx.set.pinned.as_ref().filter(|_| past);
-    for (at, bytes) in pin.iter().flat_map(|p| &p.unowned) {
-        let Some(from) = at.checked_sub(base).map(|n| n as usize).filter(|n| *n >= own.len()) else {
-            continue;
-        };
-        out.resize(out.len().max(from + bytes.len()), 0);
-        out[from..from + bytes.len()].copy_from_slice(bytes);
-    }
-    Ok(out)
 }
 
 /// The raw blocks a map's own caches name.
@@ -354,9 +259,9 @@ struct Laid {
 
 /// Lay every stand in the BSPs its plants stand in, and give the changed
 /// caches to the set.
-fn lay(cx: &mut Cx<'_>, levels: &[LevelBsp], sets: &Sets, stands: &[Stand]) -> Result<Laid, Failure> {
+fn lay(cx: &mut Cx<'_>, levels: Vec<LevelBsp>, sets: &Sets, stands: &[Stand]) -> Result<Laid, Failure> {
     let mut inside: Vec<Vec<bool>> = stands.iter().map(|s| vec![false; s.plants.len()]).collect();
-    for level in levels {
+    for mut level in levels {
         let mut grid = level.grid.clone();
         let mut raw = Shipped {
             cx: &*cx,
@@ -388,22 +293,9 @@ fn lay(cx: &mut Cx<'_>, levels: &[LevelBsp], sets: &Sets, stands: &[Stand]) -> R
         let Some(grid) = grid.filter(|g| level.grid.as_ref().map_or(0, PlantGrid::count) != g.count()) else {
             continue;
         };
-        let made = grid.block(level.id, &mut |bytes| cx.set.add_raw(bytes, RAW_ALIGN));
+        let made = grid.block(level.at.id, &mut |bytes| cx.set.add_raw(bytes, RAW_ALIGN));
         let array = made.map_err(|e| e.to_string())?;
-        match &level.home {
-            Home::File(pair) => cx.set.bsp_arrays.push(BspArray {
-                pair: *pair,
-                count: 1,
-                array,
-            }),
-            Home::Built(block) => {
-                let mut block = block.clone();
-                block.fixups.retain(|f| f.offset != CACHE_BLOCK as u32);
-                block.block(CACHE_BLOCK as u32, 1, array);
-                let entry = cx.set.tag_mut(level.id).ok_or("a structure left the map")?;
-                entry.payload = TagPayload::Built(block);
-            }
-        }
+        level.at.put_array(cx, CACHE_BLOCK, 1, array)?;
     }
     Ok(Laid {
         outside: inside.iter().flatten().filter(|i| !**i).count(),

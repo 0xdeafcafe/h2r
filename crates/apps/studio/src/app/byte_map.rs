@@ -984,19 +984,6 @@ pub fn step_change(runs: &[(u32, u32)], cursor: u32, forward: bool) -> Option<(u
     }
 }
 
-/// The change runs of a tag's bytes, `(offset, len)` from its start: the
-/// runs that differ from the loaded file. Lane A's change records replace
-/// this with one run per changed field.
-pub fn change_runs(doc: &TagDoc, map: &ByteMap) -> Vec<(u32, u32)> {
-    let Some(tag) = map.tag else {
-        return Vec::new();
-    };
-    match (doc.read(tag, map.base, map.size), doc.read_source(tag, map.base, map.size)) {
-        (Some(now), Some(file)) => diff_runs(&now, file),
-        _ => Vec::new(),
-    }
-}
-
 // ---- tag.bytes ----
 
 /// Bytes a `tag.bytes` range gives at most.

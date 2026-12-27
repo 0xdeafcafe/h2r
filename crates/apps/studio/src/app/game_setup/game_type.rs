@@ -7,7 +7,7 @@
 //! the edit target. Map setup saves on its own, to the open map's map
 //! variant.
 //!
-//! No toolkit here: `ui::game_script::game_type_page` draws it and
+//! No toolkit here: `ui::screens::game_type` draws it and
 //! `game_type.*` (`api::game_setup`) reads, switches and saves it.
 
 use std::path::Path;
@@ -306,7 +306,7 @@ impl App {
             .map(|lens| {
                 json!({
                     "lens": lens.word(),
-                    // Every lens is a tab on every view (`game_script::lenses`);
+                    // Every lens is a tab on every view (`ui::screens::game_type`);
                     // a game type with no map setup says so on its Map setup.
                     "offered": true,
                     "dirty": self.game_type_dirty(lens),

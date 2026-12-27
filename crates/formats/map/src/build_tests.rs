@@ -1175,6 +1175,30 @@ fn a_pinned_bsp_takes_an_array_kept_in_the_ordinary_metadata() {
 }
 
 #[test]
+fn bytes_of_a_pinned_bsp_are_written_over_where_they_are() {
+    let (source, before) = tiny().set.build().unwrap();
+    let at = before.bsps[0].0 + 16 + 4;
+    let mut expected = TagSet::from_map(&mut read(source.clone())).unwrap().build().unwrap().0;
+    let mut set = TagSet::from_map(&mut read(source.clone())).unwrap();
+    set.bsp_patches.push((at, vec![0xd7; 3]));
+    let (built, _) = set.build().unwrap();
+    read(built.clone()).validate_checksum().unwrap();
+    expected[at as usize..at as usize + 3].fill(0xd7);
+    assert!(built[0x800..] == expected[0x800..]);
+
+    let mut streamed = TagSet::from_map_streamed(&mut read(source.clone())).unwrap();
+    streamed.bsp_patches.push((at, vec![0xd7; 3]));
+    let (parts, _) = streamed.build_streamed(&mut Cursor::new(source.as_slice())).unwrap();
+    assert!(lay_streamed(&source, &parts) == built);
+
+    for (at, len) in [(0x40, 4), (read(source.clone()).header().index_offset - 4, 8)] {
+        let mut set = TagSet::from_map(&mut read(source.clone())).unwrap();
+        set.bsp_patches.push((at, vec![0; len]));
+        assert!(set.build().is_err(), "{at:#x}");
+    }
+}
+
+#[test]
 fn a_bsp_array_outside_a_pinned_maps_bsps_is_refused() {
     let one = |pair| BspArray { pair, count: 1, array: Block::zeroed(4) };
     let mut fresh = tiny().set;

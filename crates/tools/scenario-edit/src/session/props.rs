@@ -1,7 +1,8 @@
 //! The Properties panel's commands on the selection
 //! (docs/apps/studio/editor-scenario.md, "Properties"): snap to the ground
 //! below and turn to face a point. Each is one undo step over every
-//! selected placement.
+//! selected placement. [`Session::carry`] is the ground's own
+//! (docs/apps/studio/ground.md): it takes along whatever stands on it.
 use super::*;
 use crate::edit::Op;
 
@@ -9,6 +10,13 @@ use crate::edit::Op;
 /// placement sunk a little into the floor still finds that floor (the
 /// viewport's `placing::DROP_LIFT`).
 pub const GROUND_LIFT: f32 = 0.5;
+
+/// How far over the ground, and how far sunk in it, a placement still stands
+/// on it: a flag's 0.05, and a crate placed by its middle.
+const STANDS: std::ops::RangeInclusive<f32> = -0.25..=1.0;
+
+/// The height of some ground at a place; `None` where there is none.
+pub type Heights<'a> = dyn Fn([f32; 2]) -> Option<f32> + 'a;
 
 impl Session {
     /// Put every netgame flag the game leaves out in play
@@ -94,6 +102,38 @@ impl Session {
                 ops,
                 merge: None,
             })?;
+        }
+        Ok(moved)
+    }
+
+    /// The ground went from `was` to `now`: everything that stood on it goes
+    /// up or down with it and is as far over it as before, in one undo step.
+    /// What stands on something else there (a floor over the ground) stays.
+    /// Steps with one `merge` key ([`Self::new_key`]) in a row are one.
+    /// Returns how many moved.
+    pub fn carry(&mut self, was: &Heights, now: &Heights, merge: Option<u64>) -> Result<usize> {
+        let s = self.scenario().ok_or(Error::Save("no map is open"))?;
+        let mut ops = Vec::new();
+        for def in crate::layout::BLOCKS {
+            let Some(f) = def.role(Role::Position) else { continue };
+            for index in 0..s.block(def.kind).len() {
+                let Some(at) = s.get(def.kind, index, f.name).ok().and_then(Value::as_vec3) else { continue };
+                let place = [at[0], at[1]];
+                let (Some(old), Some(new)) = (was(place), now(place)) else { continue };
+                let over = at[2] - old;
+                if (new - old).abs() < 1e-4 || !STANDS.contains(&over) {
+                    continue;
+                }
+                let between = |z: f32| z > old + 0.1 && z <= at[2] + 0.02;
+                if self.ground_below(at).is_some_and(|hit| between(hit[2])) {
+                    continue;
+                }
+                ops.push(set_op(def.kind, index, f.name, Value::Vec3([at[0], at[1], new + over])));
+            }
+        }
+        let moved = ops.len();
+        if moved > 0 {
+            self.apply(Command { label: "stand on the ground".into(), ops, merge })?;
         }
         Ok(moved)
     }
@@ -206,6 +246,33 @@ mod tests {
         assert!(ed.snap_to_ground(false).is_err());
         assert_eq!(position(&ed, (BlockKind::Weapons, 0)), before);
         assert!(!ed.can_undo());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_stands_on_the_ground_goes_with_it_and_what_does_not_stays() {
+        let (dir, mut ed) = open("carry");
+        let (on, off) = ((BlockKind::Weapons, 0), (BlockKind::Weapons, 1));
+        let (a, b) = (position(&ed, on), position(&ed, off));
+        // The first stands 0.3 over the old ground, the second 5 over it.
+        let near = |p: [f32; 2], q: Vec3| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-3;
+        let was = move |p: [f32; 2]| Some(if near(p, a) { a[2] - 0.3 } else { b[2] - 5.0 });
+        let up = move |p: [f32; 2]| was(p).map(|z| z + 4.0);
+        ed.set_world_for_tests(floor(-500.0));
+        let key = Some(ed.new_key());
+        ed.carry(&was, &up, key).unwrap();
+        assert!((position(&ed, on)[2] - (a[2] + 4.0)).abs() < 1e-4);
+        assert_eq!(position(&ed, off), b, "it hung in the air");
+        // The ground goes on to rise: the same undo step.
+        let more = move |p: [f32; 2]| up(p).map(|z| z + 1.0);
+        ed.carry(&up, &more, key).unwrap();
+        assert!((position(&ed, on)[2] - (a[2] + 5.0)).abs() < 1e-4);
+        assert!(ed.undo());
+        assert_eq!(position(&ed, on), a, "one step");
+        // On a floor of its own over the ground it stays.
+        ed.set_world_for_tests(floor(a[2] - 0.05));
+        ed.carry(&was, &up, None).unwrap();
+        assert_eq!(position(&ed, on), a);
         let _ = std::fs::remove_dir_all(dir);
     }
 
