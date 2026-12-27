@@ -98,6 +98,11 @@ impl App {
         false
     }
 
+    /// How many pictures the bitmap at `path` has: none is added here.
+    pub(crate) fn image_count(&self, path: &str) -> u16 {
+        tag_api::bitmap_images(self.shown_tags(), path)
+    }
+
     pub(super) fn grown_now(&self) -> u64 {
         0
     }
