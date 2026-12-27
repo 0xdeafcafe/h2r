@@ -23,6 +23,8 @@ const SURFACE: &str = r"sbsp:levels\test\floor#levels\test\shaders\floor";
 const WAS: [u8; 4] = [200, 60, 20, 255];
 const PAINT: [u8; 4] = [0x56, 0x63, 0x4a, 255];
 const SHEET: &str = "screen-picture>###picture-sheet";
+/// What wears the picture, in Wrap.
+const WORN: &str = "screen-picture>###picture-wrap";
 
 struct Temp(PathBuf);
 
@@ -120,6 +122,37 @@ fn a_picture_opens_with_its_tools_and_its_layers() {
 
     click(&mut h, &mut app, "tools-picture>###picture-view-3");
     assert_eq!(front(&app, app.front_page()), None, "the tag's own fields are in front");
+}
+
+/// What an agent asks for before it takes a capture.
+#[test]
+fn the_view_is_picked_by_a_call_as_by_the_bar() {
+    use studio_proto::method as m;
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("view-call");
+    let (mut app, mut h) = opened(&dir);
+    let mut api = crate::api::Api::new();
+    let mut call = |app: &mut App, p: serde_json::Value| api.call(app, m::PIXELS_VIEW, p).unwrap();
+    let was = call(&mut app, serde_json::json!({}));
+    assert_eq!((&was["view"], &was["in_front"]), (&serde_json::json!("paint"), &serde_json::json!(true)));
+    assert!(h.scene.find(WORN).is_err());
+
+    call(&mut app, serde_json::json!({"view": "wrap", "look": "checker"}));
+    frames(&mut h, &mut app, 3);
+    assert!(h.scene.find(WORN).is_ok(), "what wears it is beside it");
+    click(&mut h, &mut app, "screen-picture>##lies-checker");
+    assert_eq!(call(&mut app, serde_json::json!({}))["look"], "own", "the page's own switch is the same one");
+
+    click(&mut h, &mut app, "tools-picture>###picture-view-0");
+    assert_eq!(call(&mut app, serde_json::json!({}))["view"], "paint");
+    assert!(h.scene.find(WORN).is_err());
+
+    // From the tag's fields it brings the page back.
+    click(&mut h, &mut app, "tools-picture>###picture-view-3");
+    assert_eq!(front(&app, app.front_page()), None);
+    call(&mut app, serde_json::json!({"tag": format!("bitm:{FLOOR}"), "view": "wrap"}));
+    frames(&mut h, &mut app, 3);
+    assert!(h.scene.find(WORN).is_ok());
 }
 
 #[test]

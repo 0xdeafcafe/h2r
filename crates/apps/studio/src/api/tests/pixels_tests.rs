@@ -283,6 +283,35 @@ fn a_saved_raw_patch_and_its_png_round_trip_bit_for_bit() {
 }
 
 #[test]
+fn what_the_page_shows_is_picked_and_read_back() {
+    let (_t, mut app, mut api) = opened("pixels-view");
+    let usual = call(&mut api, &mut app, m::PIXELS_VIEW, json!({}));
+    assert_eq!((&usual["tag"], &usual["view"], &usual["look"], &usual["side"]), (&json!(TAG), &json!("paint"), &json!("own"), &json!("three_quarter")));
+    assert_eq!(usual["in_front"], false, "no window draws it here");
+
+    let v = call(&mut api, &mut app, m::PIXELS_VIEW, json!({"view": "wrap", "look": "stretch", "subject": "cube", "side": "left", "zoom": 0.5}));
+    assert_eq!((&v["view"], &v["look"], &v["side"], &v["zoom"]), (&json!("wrap"), &json!("stretch"), &json!("left"), &json!(0.5)));
+    assert_eq!(v["subject"], json!({"kind": "shape", "shape": "cube"}));
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({})), v, "and it stays so");
+    let turned = call(&mut api, &mut app, m::PIXELS_VIEW, json!({"yaw": 2.0, "pitch": 9.0}));
+    assert_eq!((&turned["side"], &turned["yaw"], &turned["pitch"], &turned["zoom"]), (&Value::Null, &json!(2.0), &json!(1.5), &json!(0.5)));
+
+    // One that is not known is refused, and changes nothing beside it.
+    for (bad, says) in [
+        (json!({"view": "make", "look": "squares"}), "checker"),
+        (json!({"view": "form"}), "paint, wrap or make"),
+        (json!({"view": "make", "side": "inside"}), "three_quarter"),
+        (json!({"tag": "bitm:not\\here", "view": "make"}), "not in the open map"),
+        (json!({"subject": "weap:not\\here", "view": "make"}), "a user of the bitmap"),
+    ] {
+        let e = api.call(&mut app, m::PIXELS_VIEW, bad.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}");
+        assert!(e.message.contains(says), "{bad}: {}", e.message);
+    }
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({})), turned);
+}
+
+#[test]
 fn the_preview_wraps_the_document_on_a_shape_and_follows_a_stroke() {
     let (t, mut app, mut api) = opened("pixels-preview");
     // No map is open: no users, so the first subject is the plane.

@@ -1,5 +1,5 @@
 //! `pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips`,
-//! `pixels.save`, `pixels.rename` and `pixels.keep`
+//! `pixels.save`, `pixels.rename`, `pixels.keep` and `pixels.view`
 //! ([`super::Provider`], registered in [`super::seams`]): the Pixels bench's
 //! document over `app::pixels` and `workspace::pixels`, the same calls the
 //! bench's pointer makes. `bitmap.preview` draws the document on an object
@@ -19,8 +19,10 @@ use studio_proto::{code, method as m};
 use super::structure::opt_bool;
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
-use crate::app::bitmap_preview::{Mode, RENDERED_UNAVAILABLE, Shape, Subject, role_json};
-use crate::app::pixels::{Pen, tag_text};
+use crate::app::bitmap_preview::{Mode, RENDERED_UNAVAILABLE, Shape, Subject, User, role_json};
+use crate::app::model_view::{Orbit, Preset};
+use crate::app::pixels::{Pen, View, tag_text};
+use crate::app::{Action, Doc, tag_api};
 
 /// Most texels a `level` read returns.
 const MAX_TEXELS: usize = 16_384;
@@ -79,6 +81,13 @@ const KEEP: MethodDef = def(
     r#"{"tag":"string","asked":"string (auto, or a format)","format":"string","copies":"integer","bytes":"integer","usual":"boolean"}"#,
     r#"{"format":"dxt5","copies":true}"#,
 );
+const VIEW: MethodDef = def(
+    m::PIXELS_VIEW,
+    "What the Picture page shows of the picture in front, or show something else: for a capture with `shell.capture`, which has it from the next frame. With no params it is only read. `view` paint is the picture flat, wrap has what wears it beside it with its outline over the picture, and make has pictures made. `look` is what the faces in Wrap show: own (the picture), checker (squares) or stretch (how far each pulls it); nothing can be painted with the last two. `subject` picks what wears it, as in bitmap.preview, whose camera this is too: `side` looks at one side of it and shows all of it again, then `yaw` and `pitch` (radians) and `zoom` (times the framing distance, 0.05 to 5) turn it. `tag` opens the page on a bitmap of the open map. `in_front` says whether the page was drawn in the last frame with a picture on it; `side` is null for a camera that was turned",
+    r#"{"tag?":"string (bitm:<path> or the path)","view?":"paint|wrap|make","look?":"own|checker|stretch","subject?":"auto|first|sphere|cube|plane|<user tag>","side?":"three_quarter|front|back|left|right|top","yaw?":"number","pitch?":"number","zoom?":"number"}"#,
+    r#"{"tag":"string","image":"integer","copy":"integer","view":"paint|wrap|make","look":"own|checker|stretch","subject":"{kind:shape,shape}|{kind:user,tag}","side":"string|null","yaw":"number","pitch":"number","zoom":"number","in_front":"boolean"}"#,
+    r#"{"view":"wrap","look":"checker","side":"left"}"#,
+);
 const PREVIEW: MethodDef = def(
     m::BITMAP_PREVIEW,
     "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws, then the level's surfaces (`surface`, the BSP's tag with the shader's path behind a `#`); the first 64 of `users_total`. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. `look` `checker` draws squares in the bitmap's place and `stretch` colours each face by how wide the bitmap's pixels are on it (red wider than usual, blue narrower), both unlit; `lies` says it in numbers: the faces that show it, the pieces they hang together in, and the widest and narrowest its pixels are against the usual 1. Neither mode is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
@@ -89,7 +98,7 @@ const PREVIEW: MethodDef = def(
 
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -102,6 +111,7 @@ impl Provider for Pixels {
             m::PIXELS_SAVE => save(app, &p),
             m::PIXELS_RENAME => rename(app, &p),
             m::PIXELS_KEEP => keep(app, &p),
+            m::PIXELS_VIEW => view(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })
@@ -586,6 +596,92 @@ fn lies(app: &mut App) -> Value {
     json!({"faces": skin.unwrap.faces().len(), "pieces": skin.unwrap.pieces(), "widest": widest, "narrowest": narrowest})
 }
 
+/// Which user or shape `subject` asks for; `None` for the usual one.
+fn subject_of(users: &[User], s: &str) -> Result<Option<Subject>, RpcError> {
+    if s == "auto" {
+        return Ok(None);
+    }
+    if s == "first" {
+        return Ok(Some(users.first().map_or(Subject::Shape(Shape::Plane), |u| Subject::User(u.key()))));
+    }
+    if let Some(shape) = Shape::parse(s) {
+        return Ok(Some(Subject::Shape(shape)));
+    }
+    let key = tag_text_any(s);
+    if users.iter().any(|u| u.key() == key) {
+        return Ok(Some(Subject::User(key)));
+    }
+    let known: Vec<String> = users.iter().take(USERS).map(|u| u.key()).collect();
+    let known = if known.is_empty() { "it has none in the shown map".to_owned() } else { known.join(", ") };
+    Err(bad(format!("subject {s:?}: auto, first, sphere, cube, plane or a user of the bitmap ({known})")))
+}
+
+/// `orbit` turned as `yaw`, `pitch` and `zoom` say, no farther off than `far`.
+fn turned(mut orbit: Orbit, p: &P, far: f32) -> Result<Orbit, RpcError> {
+    if let Some(v) = p.opt_f32("yaw")? {
+        orbit.yaw = v;
+    }
+    if let Some(v) = p.opt_f32("pitch")? {
+        orbit.pitch = v.clamp(-1.5, 1.5);
+    }
+    if let Some(v) = p.opt_f32("zoom")? {
+        orbit.zoom = v.clamp(0.05, far);
+    }
+    Ok(orbit)
+}
+
+fn view(app: &mut App, p: &P) -> Reply {
+    // All of it is read before any of it is done: a refusal changes nothing.
+    let to = p.opt_str("view")?.map(|v| View::parse(v).ok_or_else(|| bad(format!("view {v:?}: paint, wrap or make")))).transpose()?;
+    let look = p.opt_str("look")?.map(look_of).transpose()?;
+    let side = p.opt_str("side")?;
+    let side = side.map(|s| Preset::parse(s).ok_or_else(|| bad(format!("side {s:?}: {}", Preset::ALL.map(Preset::id).join(", "))))).transpose()?;
+    let orbit = turned(side.map_or(app.bitmap_preview.orbit, Orbit::from), p, 5.0)?;
+    let tag = match p.opt_str("tag")?.map(tag_text) {
+        Some(tag) => {
+            let id = tag_api::find_tag(app.shown_tags(), &tag);
+            let id = id.ok_or_else(|| bad(format!("{tag} is not in the open map: shell.open shows a picture that a package adds")))?;
+            app.dispatch(Action::OpenDoc(Doc::Tag(id)));
+            app.show_tag_tab(id, "bitmap", None).map_err(|why| err(code::REFUSED, why))?;
+            if app.pixels.tag.as_deref() != Some(&tag) {
+                app.pixels_open(&tag, None).map_err(bad)?;
+                app.bitmap_preview.recall(&tag);
+            }
+            tag
+        }
+        None => app.pixels.tag.clone().unwrap_or_default(),
+    };
+    app.pixels_doc().map_err(no_doc)?;
+    let users = app.bitmap_users(&tag).unwrap_or_default();
+    match p.opt_str("subject")?.map(|s| subject_of(&users, s)).transpose()? {
+        Some(Some(subject)) => app.bitmap_preview.pick(&tag, subject),
+        Some(None) => app.bitmap_preview.chosen = None,
+        None => {}
+    }
+    app.bitmap_preview.orbit = orbit;
+    let page = &mut app.pixels.page;
+    page.view = to.unwrap_or(page.view);
+    page.look = look.unwrap_or(page.look);
+    let page = *page;
+    Ok(json!({
+        "tag": tag,
+        "image": app.pixels.at.image,
+        "copy": app.pixels.copy,
+        "view": page.view.id(),
+        "look": page.look.id(),
+        "subject": app.bitmap_preview_subject(&users).json(),
+        "side": Preset::of(&orbit).map(Preset::id),
+        "yaw": orbit.yaw,
+        "pitch": orbit.pitch,
+        "zoom": orbit.zoom,
+        "in_front": page.is_in_front(),
+    }))
+}
+
+fn look_of(id: &str) -> Result<Look, RpcError> {
+    Look::parse(id).ok_or_else(|| bad(format!("look {id:?}: own, checker or stretch")))
+}
+
 fn preview(app: &mut App, p: &P) -> Reply {
     let before = app.pixels.tag.clone();
     open(app, p)?;
@@ -605,35 +701,9 @@ fn preview(app: &mut App, p: &P) -> Reply {
         app.bitmap_preview.from = Some(one.or(many).ok_or_else(|| bad("from: a tag or a list of tags (group:path)"))?);
     }
     if let Some(s) = p.opt_str("subject")? {
-        app.bitmap_preview.chosen = match s {
-            "auto" => None,
-            "first" => Some(users.first().map_or(Subject::Shape(Shape::Plane), |u| Subject::User(u.key()))),
-            _ => match Shape::parse(s) {
-                Some(shape) => Some(Subject::Shape(shape)),
-                None => {
-                    let key = tag_text_any(s);
-                    if !users.iter().any(|u| u.key() == key) {
-                        let known: Vec<String> = users.iter().take(USERS).map(|u| u.key()).collect();
-                        return Err(bad(format!(
-                            "subject {s:?}: auto, first, sphere, cube, plane or a user of the bitmap ({})",
-                            if known.is_empty() { "it has none in the shown map".to_owned() } else { known.join(", ") }
-                        )));
-                    }
-                    Some(Subject::User(key))
-                }
-            },
-        };
+        app.bitmap_preview.chosen = subject_of(&users, s)?;
     }
-    let orbit = &mut app.bitmap_preview.orbit;
-    if let Some(v) = p.opt_f32("yaw")? {
-        orbit.yaw = v;
-    }
-    if let Some(v) = p.opt_f32("pitch")? {
-        orbit.pitch = v.clamp(-1.5, 1.5);
-    }
-    if let Some(v) = p.opt_f32("zoom")? {
-        orbit.zoom = v.clamp(0.05, 20.0);
-    }
+    app.bitmap_preview.orbit = turned(app.bitmap_preview.orbit, p, 20.0)?;
     let size = match p.get("size") {
         None => [480, 360],
         Some(v) => {
@@ -646,7 +716,7 @@ fn preview(app: &mut App, p: &P) -> Reply {
     };
     let look = match p.opt_str("look")? {
         None => Look::Own,
-        Some(l) => Look::parse(l).ok_or_else(|| bad(format!("look {l:?}: own, checker or stretch")))?,
+        Some(l) => look_of(l)?,
     };
     let shown = app.bitmap_preview_as(size, look).map_err(bad)?;
     let pic = &shown.picture;

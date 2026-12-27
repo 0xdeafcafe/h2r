@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ::workspace::stored_picture::{Files, SUFFIX};
+use bitmap_edit::unwrap::Look;
 use bitmap_edit::{Applied, Canvas, Document, LayerId, Paint, Rect, Target, encode_png, resample};
 use content::package::Maps;
 use map::TagId;
@@ -173,6 +174,56 @@ pub struct MakeFrom {
     pub at: Option<LayerId>,
 }
 
+/// How the picture in front is worked on: the Picture page's views of it,
+/// beside the tag's own fields.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Paint,
+    /// With what wears it, and how it lies on that.
+    Wrap,
+    Make,
+}
+
+impl View {
+    pub const ALL: [Self; 3] = [Self::Paint, Self::Wrap, Self::Make];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Paint => "paint",
+            Self::Wrap => "wrap",
+            Self::Make => "make",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.id() == id)
+    }
+}
+
+/// What the Picture page shows. It is here for `pixels.view`, which picks it
+/// as the page's own switches do.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Page {
+    pub view: View,
+    /// What the faces that wear the picture show in Wrap.
+    pub look: Look,
+    /// Whether it draws in this frame, and did in the last.
+    drawn: [bool; 2],
+}
+
+impl Page {
+    /// The page draws a picture in this frame.
+    pub fn draws(&mut self) {
+        self.drawn[0] = true;
+    }
+
+    /// Whether the page is in front, with a picture.
+    pub fn is_in_front(&self) -> bool {
+        self.drawn.contains(&true)
+    }
+}
+
 /// The pictures being painted.
 pub struct Pixels {
     /// The tag being painted as `bitm:<path>`.
@@ -216,6 +267,7 @@ pub struct Pixels {
     /// The picture in front is to be made: its page shows Make, and takes
     /// this.
     pub make_from: Option<MakeFrom>,
+    pub page: Page,
     /// Whether a picture is in front in this frame, and was in the last.
     takes: [bool; 2],
     /// The system pasteboard's count after the last copy made here.
@@ -246,6 +298,7 @@ impl Default for Pixels {
             status: String::new(),
             dropped: Vec::new(),
             make_from: None,
+            page: Page::default(),
             takes: [false; 2],
             pasteboard: None,
         }
@@ -257,6 +310,7 @@ impl Pixels {
     /// dropped file goes to.
     pub fn begin_frame(&mut self) {
         self.takes = [false, self.takes[0]];
+        self.page.drawn = [false, self.page.drawn[0]];
     }
 
     /// The page in front has a picture that files can go on.

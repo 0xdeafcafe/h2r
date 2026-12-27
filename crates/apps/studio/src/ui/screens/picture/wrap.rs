@@ -152,6 +152,11 @@ impl Wrap {
         self.ways.picks && self.skin.is_some()
     }
 
+    /// Its faces show `look`.
+    pub(super) fn shows(&mut self, look: Look) {
+        self.ways.look = look;
+    }
+
     /// Why nothing can be painted here.
     pub(super) fn holds(&self) -> Option<&'static str> {
         match self.ways.look {
@@ -237,6 +242,7 @@ impl Wrap {
                 }
             }
         });
+        cx.app.pixels.page.look = self.ways.look;
     }
 
     /// Brings what is picked near, or shows the whole thing again.

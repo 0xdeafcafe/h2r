@@ -37,7 +37,7 @@ use self::wrap::Wrap;
 use super::parts::Run;
 use super::tag;
 pub(in crate::ui) use self::start::NewPicture;
-use crate::app::pixels::tag_text;
+use crate::app::pixels::{View, tag_text};
 use crate::app::shell::Page;
 use crate::app::textures::BitmapAction;
 use crate::app::{App, Doc, frame, picture_files};
@@ -137,6 +137,7 @@ pub(in crate::ui) struct Picture {
     colour: Colour,
     frames: Frames,
     preview: Preview,
+    /// The view that is drawn. The one that is asked for is the app's.
     view: View,
     wrap: Wrap,
     make: Make,
@@ -167,15 +168,7 @@ pub(in crate::ui) struct Picture {
     ready: Option<(usize, Front)>,
 }
 
-/// How the picture is worked on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum View {
-    #[default]
-    Paint,
-    Wrap,
-    Make,
-}
-
+/// The views as [`View::ALL`] has them, and the tag's fields.
 const VIEWS: [(&str, &str); 4] = [
     ("Paint", "The picture, flat"),
     ("Wrap", "What wears it beside it, to paint on both"),
@@ -210,9 +203,17 @@ impl Picture {
             self.at = self.frames.follow(cx.app, tag, self.at);
         }
         if let Some(make) = &cx.app.pixels.make_from {
-            self.view = View::Make;
             self.at = make.at.unwrap_or(self.at);
+            cx.app.pixels.page.view = View::Make;
         }
+        let page = &mut cx.app.pixels.page;
+        page.draws();
+        let (view, look) = (page.view, page.look);
+        if self.view != view {
+            self.wrap.leave(cx);
+            self.view = view;
+        }
+        self.wrap.shows(look);
         self.state = self.open(cx.app, at);
         if self.state == State::Open {
             self.which_copy(cx.app, at);
@@ -256,6 +257,7 @@ impl Picture {
     fn go(&mut self, cx: &mut Cx<'_, '_>, view: View) {
         self.wrap.leave(cx);
         self.view = view;
+        cx.app.pixels.page.view = view;
     }
 
     /// Has the picture's document in front.
@@ -529,12 +531,11 @@ impl Screen for Picture {
                     }
                     bar::gap(ui);
                 }
-                match tabs::switch(ui, "picture-view", views, self.view as usize) {
-                    Some(0) => self.go(cx, View::Paint),
-                    Some(1) => self.go(cx, View::Wrap),
-                    Some(2) => self.go(cx, View::Make),
-                    Some(_) => tag::show(cx.app, "data"),
-                    None => {}
+                if let Some(to) = tabs::switch(ui, "picture-view", views, self.view as usize) {
+                    match View::ALL.get(to) {
+                        Some(&view) => self.go(cx, view),
+                        None => tag::show(cx.app, "data"),
+                    }
                 }
             }
         });

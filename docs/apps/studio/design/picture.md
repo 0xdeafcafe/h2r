@@ -122,6 +122,7 @@ paint.
 | Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |
 | On the model | `bitmap.preview`, `mesh.uv.get` |
+| Which view is in front, and which side of what wears it | `pixels.view`, then `shell.capture` |
 | Make | `image.generate`, `image.result`, `image.stop`, `image.accept` |
 | A new one | `asset.new.open`, `import.bitmap`, `pixels.rename`, `pixels.keep` |
 | A smaller copy | `copy` of `pixels.import`, `pixels.stroke` and `pixels.layer` |
