@@ -911,7 +911,8 @@ changes it. After an error the set is partly changed and is dropped.
   others, each with its gain, skip fraction and mouth curve, at one rate and
   channel count. The tag keeps its datum, flags, class, playback row and
   scale, except what the sidecar's `class:`, `distance:` and `pitch_cents:`
-  say. A sound another package already
+  say. A sidecar's `subtitle:` is shown where the map's scripts play the sound
+  ([voice-cloning.md](voice-cloning.md#words-on-the-screen)). A sound another package already
   overrides, or a path the map does not have, is refused. A `raw` patch of a
   `snd!` lowers to such an item (rich-editors.md, "Replace a permutation").
 - **`data`**: any file; no tag is added (a feature reads it, or another
