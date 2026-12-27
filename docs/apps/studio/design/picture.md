@@ -47,7 +47,9 @@ Switch: none.
 
 `[` and `]` change the size, ⇧ with them the soft edge, 1 to 0 the flow, X
 swaps the two colours. The eight brushes and any picture dropped on the brush
-are in its list. A tablet's pressure sets the flow.
+are in its list. A pen on a tablet paints as a mouse does, at the flow that is
+set: the window library (winit 0.30) says how hard a trackpad is pressed and
+nothing of a pen.
 
 | Gesture | Does |
 |---|---|
