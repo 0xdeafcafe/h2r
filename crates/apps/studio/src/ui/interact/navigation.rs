@@ -6,6 +6,46 @@ use super::Panel;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Context;
 
+/// A tab outside the visible strip may only be drawn next frame.
+/// Scope the request to that frame and that group in that window.
+pub(crate) fn tab_focus(ui: &Ui, group: &str, index: usize) {
+    let target = super::with(|state| state.tab);
+    if let Some((frame, id, n)) = target
+        && frame == ui.frame_count() && index == n && ui.get_id(group).raw() == id
+        && crate::ui::kit::keys::steering() && !super::text_active(ui)
+        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+    {
+        super::with(|state| state.tab = None);
+        ui.set_keyboard_focus_here();
+    }
+}
+
+pub(crate) fn tab_step(
+    ui: &Ui, group: &str, focused: bool, at: usize, count: usize, enabled: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    if !focused || crate::theme::posed().is_some() || super::text_active(ui)
+        || ui.io().key_ctrl() || ui.io().key_super() || ui.io().key_alt()
+    {
+        return None;
+    }
+    let key = [Key::LeftArrow, Key::RightArrow, Key::Home, Key::End].into_iter().find(|&k| ui.is_key_pressed(k))?;
+    let to = next_tab(key, at, count, enabled)?;
+    let target = (ui.frame_count() + 1, ui.get_id(group).raw(), to);
+    super::with(|state| state.tab = Some(target));
+    crate::perf::keep_drawing("tab focus");
+    Some(to)
+}
+
+fn next_tab(key: Key, at: usize, count: usize, enabled: impl Fn(usize) -> bool) -> Option<usize> {
+    match key {
+        Key::LeftArrow => (0..at).rev().find(|&i| enabled(i)),
+        Key::RightArrow => (at + 1..count).find(|&i| enabled(i)),
+        Key::Home => (0..count).find(|&i| enabled(i)),
+        Key::End => (0..count).rev().find(|&i| enabled(i)),
+        _ => None,
+    }.filter(|&i| i != at)
+}
+
 /// Explicit pane focus wins over a picture under the pointer. The Library
 /// can stand beside every page, including a document without a level.
 pub(crate) fn pane_context(page: Page, panel: Option<Panel>) -> Option<Context> {
@@ -90,6 +130,18 @@ mod tests {
             let claimed = TABLE.iter().any(|row| context.within(row.context)
                 && row.chord == Chord { key: "C", cmd: true, ctrl: false, alt: false, shift: false });
             assert_eq!(row_can_copy(context), !claimed, "{context:?}");
+        }
+    }
+
+    #[test]
+    fn tab_navigation_skips_unavailable_targets_without_wrapping() {
+        for (key, from, expected) in [
+            (Key::RightArrow, 1, Some(3)), (Key::LeftArrow, 3, Some(1)),
+            (Key::LeftArrow, 1, None), (Key::RightArrow, 3, None),
+            (Key::End, 1, Some(3)), (Key::Home, 3, Some(1)),
+            (Key::Home, 1, None), (Key::End, 3, None),
+        ] {
+            assert_eq!(next_tab(key, from, 5, |n| matches!(n, 1 | 3)), expected);
         }
     }
 

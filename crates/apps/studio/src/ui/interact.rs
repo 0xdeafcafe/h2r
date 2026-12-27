@@ -13,7 +13,7 @@ mod clip;
 mod keys;
 mod navigation;
 
-pub(crate) use navigation::{list_step, pane_context, result_step};
+pub(crate) use navigation::{list_step, pane_context, result_step, tab_focus, tab_step};
 
 use std::cell::RefCell;
 use std::ffi::CStr;
@@ -117,6 +117,7 @@ pub(crate) struct ReviewAsk {
 
 #[derive(Default)]
 struct State {
+    tab: Option<(usize, u32, usize)>,
     row_copy: Option<String>,
     page: Option<crate::app::shell::Page>,
     /// The rows picked in a field panel ([`RowPick`]).
@@ -172,6 +173,9 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 pub(crate) fn begin_frame(popup: bool) {
     with(|s| {
         s.row_copy = None;
+        if popup {
+            s.tab = None;
+        }
         match s.focus.take() {
             Some(panel) => s.focused = Some(panel),
             None if popup => {}
