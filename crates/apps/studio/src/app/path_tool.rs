@@ -519,10 +519,13 @@ impl App {
             let pictures = self.textures.not_kept().is_empty();
             #[cfg(not(feature = "native"))]
             let pictures = false;
-            let scripts = self.session.scenario().is_some_and(scenario_edit::Scenario::scripts_said);
+            let level = self.session.scenario();
+            let scripts = level.is_some_and(scenario_edit::Scenario::scripts_said);
+            let cameras = level.is_some_and(|s| s.cameras_doc().is_ok());
             beyond.retain(|kind| match *kind {
                 "placements" | "areas" | "AI marks" | "encounters" | "plants" | "creatures" | "fog" => false,
                 "scripts" => !scripts,
+                "cinematics" => !cameras,
                 "bitmaps" => !pictures,
                 _ => true,
             });

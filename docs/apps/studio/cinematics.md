@@ -255,7 +255,7 @@ real end.
 |---|---|
 | The fields at the right, `cinematic.point.set` | `App::cinematic_point_set`, one undo step |
 | Gizmo drag in the viewport | the shared camera-keys gizmo (`ViewportView::camera_key_gizmo`, `viewport::cinematics::PointKey`), `CinematicAction::Gesture`, one undo step a drag |
-| To the map | `Level::patches` (24 bytes a changed point) to `scenario_edit::Session::set_cinematic_changes`. **Export map...** writes them; a package does not hold them, which the first change of a point says |
+| To the map | `Level::patches` (24 bytes a changed point) to `scenario_edit::Session::set_cinematic_changes`. **Save** keeps them in the level's document ([level-document.md](../../tools/scenario-edit/level-document.md#the-camera-points)), and **Export map...** writes them with the map |
 | To the paired game | the game's `cinematic.point.set`, at the end of a drag and after each set |
 
 The viewport draws every point with the way it looks, the shown cutscene's

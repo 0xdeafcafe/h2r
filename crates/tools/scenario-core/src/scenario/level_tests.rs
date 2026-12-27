@@ -398,3 +398,42 @@ fn the_scripts_go_with_the_level_as_they_are_said() {
     assert!(s.scripts_said());
     assert_eq!(s.level_doc("example").unwrap(), None);
 }
+
+#[test]
+fn a_moved_camera_point_is_in_the_level_and_comes_back_with_it() {
+    use content::level_doc::cameras::{PLACE, POINTS};
+    const POINTS_AT: usize = 0x900;
+    let mut bytes = fixture_at_end();
+    block(&mut bytes, POINTS.0 as usize, 2, POINTS_AT);
+    let point = |i: usize| POINTS_AT + i * POINTS.1 as usize;
+    for (i, name) in [b"cam_a", b"cam_b"].into_iter().enumerate() {
+        let at = sfile(point(i));
+        bytes[at + 4..at + 9].copy_from_slice(name);
+        putf(&mut bytes, at + PLACE, 1.0);
+    }
+    let mut s = read(&bytes);
+    assert_eq!(s.level_doc("example").unwrap(), None);
+    // The second point, where its position and orientation are.
+    let at = META + (SCNR + point(1) + PLACE) as u32;
+    let place: Vec<u8> = [4.0f32, 5.0, 6.0, 0.1, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    s.set_cinematic_changes(vec![(at, place)]).unwrap();
+    assert_eq!(s.edits_beyond_lines(), ["cinematics"]);
+    let (doc, mut back) = reopened(&bytes, &mut s);
+    let said = doc.cameras.as_ref().unwrap();
+    assert_eq!((said.points.len(), said.points[0].name.as_str()), (1, "cam_b"));
+    assert_eq!(back.changes(), s.changes());
+    assert_eq!(back.level_doc("example").unwrap().unwrap(), doc);
+    assert!(back.load_level(&doc).is_err(), "it has edits");
+
+    // Over a map whose points are others it is refused.
+    let mut other = bytes.clone();
+    putf(&mut other, sfile(point(0)) + PLACE, 9.0);
+    let why = read(&other).load_level(&doc).unwrap_err().to_string();
+    assert!(why.contains("camera points"), "{why}");
+
+    // A change of a point's name is in no document.
+    let name = META + (SCNR + point(1) + 4) as u32;
+    s.set_cinematic_changes(vec![(name, vec![b'x'])]).unwrap();
+    assert!(s.cameras_doc().is_err());
+    assert_eq!(s.level_doc("example").unwrap(), None);
+}

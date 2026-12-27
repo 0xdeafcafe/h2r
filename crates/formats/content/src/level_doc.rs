@@ -31,7 +31,8 @@
 //! read back is the level that was saved, byte for byte.
 //!
 //! The squads and where they fight are said the same way ([`encounters`]),
-//! and a script the author changed by its source ([`scripts`]).
+//! a script the author changed by its source ([`scripts`]), and a cutscene's
+//! camera point by where it is ([`cameras`]).
 //!
 //! The document says what changed: a row nobody touched is only its number
 //! in `order`, and a script nobody touched is not in it. The source of a
@@ -47,8 +48,10 @@ use content_hash::Sha256;
 use map::scenario_layout::{self as layout, BlockKind, FieldDef, FieldType, Role};
 use serde::{Deserialize, Serialize};
 
+pub mod cameras;
 pub mod encounters;
 pub mod scripts;
+pub use cameras::CamerasDoc;
 pub use encounters::EncountersDoc;
 pub use scripts::ScriptsDoc;
 
@@ -446,6 +449,9 @@ pub struct LevelDoc {
     /// The map's own scripts that changed, and new ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scripts: Option<ScriptsDoc>,
+    /// The cutscene camera points that moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cameras: Option<CamerasDoc>,
 }
 
 /// The area of one netgame flag, which has no bytes of its own for it.
@@ -915,6 +921,7 @@ impl LevelDoc {
             && self.labels.is_empty()
             && self.encounters.is_none()
             && self.scripts.is_none()
+            && self.cameras.is_none()
     }
 
     /// Where the flag of row id `id` is in `level`, the level the document
@@ -1207,6 +1214,9 @@ impl LevelDoc {
         }
         if let Some(scripts) = &doc.scripts {
             scripts.check()?;
+        }
+        if let Some(cameras) = &doc.cameras {
+            cameras.check()?;
         }
         Ok(doc)
     }

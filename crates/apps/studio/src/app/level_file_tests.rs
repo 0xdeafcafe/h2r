@@ -358,6 +358,46 @@ fn a_changed_script_is_kept_moved_and_taken_out() {
     assert_eq!(script(&mut t.open(), "helper"), was);
 }
 
+#[test]
+fn a_moved_camera_point_is_kept_moved_and_taken_out() {
+    let t = Temp::new("cameras");
+    crate::app::cinematics::tests::cutscene_source(&t.0, true);
+    let points = |app: &mut App| {
+        app.sync_cinematics();
+        app.cinematics.level().unwrap().points.clone()
+    };
+    let mut app = t.open();
+    let was = points(&mut app);
+    app.cinematic_point_set(1, Some([4.0, 5.0, 6.0]), Some([0.25, 0.5, 0.75]), false).unwrap();
+    let now = points(&mut app);
+    assert_ne!(now, was);
+    assert!(app.edits_beyond_lines().is_empty(), "nothing needs a copy");
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("camera points in mine"), "{}", said(&app));
+    assert!(!app.is_dirty());
+    let changes = app.session.scenario().unwrap().changes();
+
+    let mut again = t.open();
+    assert_eq!(points(&mut again), now);
+    assert_eq!(again.session.scenario().unwrap().changes(), changes);
+    assert!(!again.is_dirty(), "what was opened is saved");
+    // The point is still one of the map's: put back, the level has none.
+    again.cinematic_point_set(1, Some(was[1].position), Some(was[1].orientation), false).unwrap();
+    assert!(again.session.scenario().unwrap().cinematic_changes().is_empty());
+    assert!(again.is_dirty());
+    assert!(again.cinematic_step(false).unwrap());
+    assert!(!again.is_dirty(), "undone");
+
+    t.package("other");
+    again.packages_changed();
+    let moved = again.move_rows("mine", "other", &[level_row()]).unwrap();
+    assert_eq!((moved.rows, moved.left.len()), (1, 0), "{moved:?}");
+    let mut there = t.open();
+    assert_eq!(points(&mut there), now);
+    assert_eq!(there.revert_rows("other", &[level_row()]).unwrap(), 1);
+    assert_eq!(points(&mut t.open()), was);
+}
+
 /// A level whose script no longer compiles is not saved, nor half of it.
 #[test]
 fn a_script_that_names_what_the_level_lost_stops_the_save() {

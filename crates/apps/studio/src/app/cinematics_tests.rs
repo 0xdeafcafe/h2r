@@ -534,32 +534,6 @@ fn a_drag_is_one_undo_step() {
     assert!(!app.session.is_dirty());
 }
 
-/// The lines that say an edit goes into no package.
-fn beyond(app: &App) -> Vec<&str> {
-    app.log().iter().map(|l| l.status.text()).filter(|l| l.starts_with("Save does not keep")).collect()
-}
-
-#[test]
-fn a_moved_point_says_once_that_no_package_keeps_it() {
-    let t = Temp::new("cinematics-beyond");
-    let map = cutscene_source(&t.0, true);
-    let mut app = open(map.clone(), &t);
-    app.edits_to_target();
-    for x in [4.0, 5.0] {
-        app.cinematic_point_set(1, Some([x, 5.0, 6.0]), None, false).unwrap();
-    }
-    assert_eq!(
-        beyond(&app),
-        ["Save does not keep a change to the map's own camera points, for no package holds that: Export map... writes it with the whole map"]
-    );
-    assert_eq!(app.edits_beyond_lines(), ["cinematics"], "what Save names is what was said");
-
-    // Saves that go to no package say nothing of one.
-    let mut app = open(map, &t);
-    app.cinematic_point_set(1, Some([4.0, 5.0, 6.0]), None, false).unwrap();
-    assert!(beyond(&app).is_empty());
-}
-
 #[test]
 fn a_saved_map_reads_back_the_moved_point() {
     let t = Temp::new("cinematics-save");

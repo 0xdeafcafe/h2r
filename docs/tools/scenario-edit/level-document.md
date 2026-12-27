@@ -1,14 +1,15 @@
 # The level document
 
-Status: Partly built. Resized data, recordings, cinematics, bitmaps and sounds are not in it.
-Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/formats/content/src/level_doc/encounters.rs` (`EncountersDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/scenario-core/src/scenario/level_encounters.rs`, `crates/tools/workspace/src/level_item.rs` (the build), `crates/tools/workspace/src/level_scripts.rs` (the scripts, for both), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
+Status: Partly built. Resized data, recordings, bitmaps and sounds are not in it.
+Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/formats/content/src/level_doc/encounters.rs` (`EncountersDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/scenario-core/src/scenario/level_encounters.rs`, `crates/tools/scenario-core/src/scenario/cameras.rs` (the camera points), `crates/tools/workspace/src/level_item.rs` (the build), `crates/tools/workspace/src/level_scripts.rs` (the scripts, for both), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
 Switch: none.
 
-What a level's author changed of its placements, its squads and its scripts, as
-a file of ours in a package. The editor writes it, and the package build turns
-it into the map's scenario. A row nobody touched is only its number, and a
-script nobody touched is not in it. The source of a script the author changed
-has the lines of the map's own script they kept.
+What a level's author changed of its placements, its squads, its scripts and
+its cutscene camera points, as a file of ours in a package. The editor writes
+it, and the package build turns it into the map's scenario. A row nobody
+touched is only its number, and a script or a camera point nobody touched is
+not in it. The source of a script the author changed has the lines of the
+map's own script they kept.
 
 ```
  Studio                     package                      game's map
@@ -189,8 +190,38 @@ names (an object, a volume, a squad, a device group) is found by name in the
 level as the document leaves it (`content::script_names`), and a tag or a
 string as the map's own scripts name it.
 
-The same package item holds the squads and the scripts, so on Changes they are
-listed, moved and taken out with the placements.
+### The camera points
+
+`[cameras]` has the map's own cutscene camera points that were moved or turned
+(`content::level_doc::CamerasDoc`):
+
+```toml
+[cameras]
+rows = 12
+hash = "0f1e2d3c4b5a6978"
+
+[[cameras.point]]
+at = 3
+name = "opening_1"
+position = [1.0, 2.0, 3.0]
+orientation = [0.5, 0.0, 0.0]
+```
+
+| Key | What it says |
+|---|---|
+| `rows`, `hash` | the map's points, counted and hashed |
+| `at`, `name` | the point, by its place in the list and its name |
+| `position`, `orientation` | where it is, and its yaw, pitch and roll in radians. One that did not change is left out |
+
+A map's points are neither added to nor taken from, and their names stay, for
+the scripts name them. A cinematic made in Studio has points of its own
+([cinematics.md](../../apps/studio/cinematics.md#package-cinematics)). The
+editor keeps the edit as writes to the scenario
+(`Scenario::set_cinematic_changes`), and the document is what those writes say
+(`Scenario::cameras_doc`).
+
+The same package item holds the squads, the scripts and the camera points, so
+on Changes they are listed, moved and taken out with the placements.
 
 ## The build
 
@@ -220,6 +251,7 @@ structure is noted as left out.
 | encounters other than the ones the document was made over | their own hash, checked as the rows' are |
 | a script that does not compile | the script, the line and what is wrong are in the refusal |
 | a script of the map other than the one that was changed | its own source is hashed (`was`) |
+| camera points other than the ones the document was made over | their own count and hash |
 | a second document for one scenario | each counts its rows from the map as shipped |
 | a tag the map does not have | named in the refusal |
 
@@ -278,7 +310,6 @@ save  the level ──> levels/<map>.level.toml     the patches ──> out of t
   | Edit | Why no package has it |
   |---|---|
   | The map's recordings | an edited stream is mostly the game's own bytes |
-  | The camera points of the map's own cutscenes | the Cinematics page writes them over the map's. A cinematic made in Studio is a `cinematic` item with its own |
   | A mouth that came with one of the map's own sounds | it is drawn over the map's own bytes ([lips.md](../../apps/studio/lips.md#what-is-kept)) |
 - A pathfinding reference is not edited: an added row's is a copy of a
   row's of the map.

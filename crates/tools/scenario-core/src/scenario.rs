@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod cameras;
 pub mod data;
 pub mod devices;
 #[cfg(test)]
@@ -561,6 +562,8 @@ pub struct Scenario {
     script_doc_short: bool,
     /// The cutscene blocks' writes. See [`Self::set_cinematic_changes`].
     cinematic_patches: Vec<(u32, Vec<u8>)>,
+    /// The camera points they change, as the map has them.
+    cameras: cameras::Cameras,
     /// The payload as read, for the source of a resized data reference.
     payload: std::sync::Arc<[u8]>,
     /// Resized data references: each one's whole current payload, by the
@@ -780,6 +783,7 @@ impl Scenario {
         let mut encounters = crate::encounters::EncounterState::decode(bytes, &mut nested);
         let spawn_zones = crate::spawn_zones::SpawnZones::decode(bytes, &mut nested);
         let flocks = flocks::FlockState::decode(bytes, &tags, &mut nested);
+        let cameras = cameras::Cameras::decode(bytes, &mut nested);
         encounters.scripted = scripted;
         // Blocks this editor writes must not overlap each other, or one
         // patch would change another block's element.
@@ -843,6 +847,7 @@ impl Scenario {
             script_doc: None,
             script_doc_short: false,
             cinematic_patches: Vec::new(),
+            cameras,
             payload: bytes.into(),
             data: std::collections::BTreeMap::new(),
             geometry: GeometryChanges::default(),
@@ -1176,8 +1181,9 @@ impl Scenario {
     /// and "plants", "fog" and "creatures" as documents of their own
     /// ([`plants`], [`fog`], [`flocks`]), which the whole map does not
     /// write. "scripts" are in the level document as far as
-    /// [`Self::scripts_said`]. The rest (the resized data, and the recordings,
-    /// cinematics, bitmaps and sounds written into the map) saves
+    /// [`Self::scripts_said`], and "cinematics" when [`Self::cameras_doc`]
+    /// is no error. The rest (the resized data, and the recordings,
+    /// bitmaps and sounds written into the map) saves
     /// only with the whole map: Export map, or a map package.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let writes = |g: &GeometryChanges| {

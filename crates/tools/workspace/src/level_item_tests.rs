@@ -732,3 +732,50 @@ fn the_levels_scripts_are_compiled_into_the_built_map() {
     assert!(e.contains("not the one"), "{e}");
     assert!(compile(&was, doc.scripts.as_ref().unwrap(), &none).is_err());
 }
+
+/// The camera points an author moved are where the level has them in the
+/// built map, and the others where they were.
+#[test]
+fn the_camera_points_are_moved_in_the_built_map() {
+    let mut set = base();
+    set.add_group(cc(b"scnr"), None, None);
+    let mut root = Block::zeroed(0x3e0);
+    let stride = POINTS.1 as usize;
+    let mut points = Block::zeroed(2 * stride);
+    for (i, name) in [b"cam_a", b"cam_b"].into_iter().enumerate() {
+        points.bytes[i * stride + 4..i * stride + 9].copy_from_slice(name);
+        points.put_f32(i * stride + PLACE, 1.0);
+    }
+    root.block(POINTS.0, 2, points);
+    set.scenario = set.add_tag(cc(b"scnr"), SCENARIO, TagPayload::Built(root.clone())).unwrap();
+    set.globals = set.find(cc(b"matg"), "globals\\globals").unwrap();
+    let original = set.build().unwrap().0;
+
+    let was = cameras_of(&root).unwrap();
+    let mut now = was.clone();
+    now[1][PLACE..PLACE + 4].copy_from_slice(&7.5f32.to_le_bytes());
+    let mut doc = LevelDoc::blank("tiny", &format!("scnr:{SCENARIO}"), 1);
+    doc.cameras = CamerasDoc::of(&was, &now).unwrap();
+    let of = |doc: &LevelDoc| {
+        let text = doc.to_toml().unwrap();
+        pkg("mine", &[], &[("level", &file("tiny"), None, "[\"tiny\"]")], &[(&file("tiny"), text.as_bytes())])
+    };
+    let package = of(&doc);
+    assert!(check_package(&package).is_empty());
+    let build = |map: &[u8], package: &Loaded| crate::build_map(map, std::slice::from_ref(package), &target());
+    let built = build(&original, &package).unwrap().0;
+    let there = |bytes: &[u8]| {
+        let mut view = map::Map::from_reader(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        let at = view.scenario().unwrap().location.unwrap();
+        let head = view.read_file_range(at.file_offset().unwrap() + u64::from(POINTS.0), 8).unwrap();
+        let word = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().unwrap());
+        let from = view.file_offset(word(4), word(0) * POINTS.1).unwrap();
+        let bytes = view.read_file_range(from, u64::from(word(0) * POINTS.1)).unwrap();
+        bytes.chunks_exact(stride).map(<[u8]>::to_vec).collect::<Vec<_>>()
+    };
+    assert_eq!(there(&original), was);
+    assert_eq!(there(&built), now);
+    assert!(built == build(&original, &package).unwrap().0, "built twice, the same");
+    let e = build(&built, &package).unwrap_err();
+    assert!(e.contains("camera points are not those"), "{e}");
+}

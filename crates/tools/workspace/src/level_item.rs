@@ -6,10 +6,12 @@
 //! document and writes back the lists that differ. A field of a row the
 //! document does not name (another tag reference, an inner list) stays the
 //! map's own. The scripts it changes are compiled into the map's
-//! ([`crate::level_scripts`]). A map takes one level document: two would
-//! each count their rows from the map as shipped.
+//! ([`crate::level_scripts`]), and its camera points are the map's own,
+//! moved. A map takes one level document: two would each count their rows
+//! from the map as shipped.
 use std::collections::BTreeMap;
 
+use content::level_doc::cameras::{CamerasDoc, PLACE, POINTS};
 use content::level_doc::encounters::{CHARACTERS, Encounters, List, Palettes, Row as Entry, lists};
 use content::level_doc::{Element, Level, LevelDoc, RowId, Rows, SUFFIX, ScriptsDoc, Shape, shapes};
 use content::script_names::ScriptNames;
@@ -30,6 +32,13 @@ use tags::repo::TagKey;
 
 /// Bytes of one object name.
 const NAME: usize = 0x24;
+
+/// The document's camera points are the cutscenes' own.
+const _: () = {
+    use hs::cinematic::level::{CAMERA_POINTS, POINT_POSITION};
+    assert!(CAMERA_POINTS.0 == POINTS.0 as usize && CAMERA_POINTS.1 == POINTS.1 as usize);
+    assert!(POINT_POSITION == PLACE);
+};
 
 fn read(job: &Job<'_>) -> Result<LevelDoc, Failure> {
     if job.item.tag.is_some() {
@@ -117,6 +126,10 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     });
     let written = written.and_then(|()| match &doc.scripts {
         Some(scripts) => write_scripts(cx, &mut block, &now, scripts),
+        None => Ok(()),
+    });
+    let written = written.and_then(|()| match &doc.cameras {
+        Some(cameras) => write_cameras(&base, &mut block, cameras),
         None => Ok(()),
     });
     if let Err(why) = written {
@@ -518,6 +531,24 @@ fn write_scripts(cx: &Cx<'_>, root: &mut Block, now: &Level, said: &ScriptsDoc) 
     let scripts = Scripts::read(root)?;
     let after = level_scripts::compile(&scripts.all, said, &|ty, token| names.value(ty, token))?;
     scripts.write(&after, &|t, path| cx.find(&Cx::key(group_of(t)?, path)), root)
+}
+
+/// The cutscene camera points of `root`.
+fn cameras_of(root: &Block) -> Result<Vec<Vec<u8>>, String> {
+    Ok(elements(root, POINTS.0, POINTS.1)?.into_iter().map(|(bytes, _)| bytes).collect())
+}
+
+/// Put the camera points of `root` where the document says; `base` is the
+/// map as shipped.
+fn write_cameras(base: &Block, root: &mut Block, said: &CamerasDoc) -> Result<(), String> {
+    said.check_source(&cameras_of(base)?)?;
+    let (rows, fixups): (Vec<_>, Vec<_>) = elements(root, POINTS.0, POINTS.1)?.into_iter().unzip();
+    let now = said.apply(&rows)?;
+    let placed = fixups.into_iter().enumerate().flat_map(|(i, own)| {
+        own.into_iter().map(move |f| Fixup { offset: f.offset + i as u32 * POINTS.1, ..f })
+    });
+    put_array(root, POINTS.0, now.len(), now.concat(), placed.collect());
+    Ok(())
 }
 
 /// Make `root`'s placements `now`; `was` is what they are.

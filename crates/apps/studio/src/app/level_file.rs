@@ -79,6 +79,7 @@ fn kept(doc: &LevelDoc) -> String {
         (!doc.labels.is_empty(), "AI marks"),
         (doc.encounters.is_some(), "squads"),
         (doc.scripts.is_some(), "scripts"),
+        (doc.cameras.is_some(), "camera points"),
     ];
     let has: Vec<&str> = parts.into_iter().filter(|(has, _)| *has).map(|(_, name)| name).collect();
     has.join(" and ")
@@ -109,9 +110,9 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if cfg!(not(feature = "native")) {
-            "tag edits, placements, areas, AI marks, squads, scripts, creatures and level geometry only"
+            "tag edits, placements, areas, AI marks, squads, scripts, camera points, creatures and level geometry only"
         } else if self.level_goes_to_package() {
-            "tag edits, pictures, placements, areas, AI marks, squads, scripts, plants, creatures, fog and level geometry only"
+            "tag edits, pictures, placements, areas, AI marks, squads, scripts, camera points, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
@@ -278,6 +279,10 @@ impl App {
         #[cfg(feature = "native")]
         if doc.scripts.is_some() {
             self.scripts.for_rev = None;
+        }
+        #[cfg(feature = "native")]
+        if doc.cameras.is_some() {
+            (self.cinematics.for_rev, self.cinematics.read_rev) = (None, None);
         }
         Ok(())
     }
