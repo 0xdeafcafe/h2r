@@ -2092,6 +2092,9 @@ impl App {
         if self.fog.drag.take().is_some() {
             return self.fog_let_go();
         }
+        if self.world_tool() == WorldTool::Fog && self.mist_step_out() {
+            return;
+        }
         // Building: an opening being added first, then the work that runs.
         if self.world_tool() == WorldTool::Building {
             if self.building.adding().is_some() {

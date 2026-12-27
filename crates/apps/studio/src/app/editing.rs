@@ -217,6 +217,10 @@ impl App {
     /// viewport glides there).
     pub(super) fn frame_selection(&mut self) {
         #[cfg(feature = "native")]
+        if self.mist_frame() {
+            return;
+        }
+        #[cfg(feature = "native")]
         if let Some(target) = self.desk().encounter_in_hand() {
             return self.run_encounter(super::EncounterAction::Frame(target));
         }

@@ -106,6 +106,8 @@ mod pool_tool;
 #[cfg(feature = "native")]
 pub(crate) mod fog_tool;
 #[cfg(feature = "native")]
+mod mist_tool;
+#[cfg(feature = "native")]
 mod structures;
 #[cfg(feature = "native")]
 pub(crate) mod water_tool;

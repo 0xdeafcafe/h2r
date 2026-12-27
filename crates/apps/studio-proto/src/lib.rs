@@ -1034,6 +1034,9 @@ pub mod method {
     pub const FOG_PRESET: &str = "fog.preset";
     pub const FOG_AIR: &str = "fog.air";
     pub const FOG_MIST: &str = "fog.mist";
+    pub const FOG_PLACE: &str = "fog.place";
+    pub const FOG_FILL: &str = "fog.fill";
+    pub const FOG_BRUSH: &str = "fog.brush";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";

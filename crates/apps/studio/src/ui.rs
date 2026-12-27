@@ -877,7 +877,8 @@ impl Studio {
             return Context::MeshEdit;
         }
         if map && self.viewport.hovered() {
-            return Context::Viewport;
+            let fog = app.world_tool() == WorldTool::Fog && app.mist_off().is_none();
+            return if fog { Context::Fog } else { Context::Viewport };
         }
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
@@ -904,6 +905,14 @@ impl Studio {
         use crate::app::interact::{ClipAction, PasteTo, Source};
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
+        // The Fog tool's keys go by what is under them but for its own.
+        let context = if context == Context::Fog { Context::Viewport } else { context };
+        // The picture and the Fog pane alike.
+        if matches!(context, Context::Scene | Context::Viewport)
+            && let Some(fog) = app.fog_key(command, || interact::system_text(ui))
+        {
+            return Some(Action::Fog(fog));
+        }
         // The picture and the Sky pane alike.
         if matches!(context, Context::Scene | Context::Viewport)
             && let Some(sky) = app.sky_key(command, || interact::system_text(ui))
@@ -976,7 +985,7 @@ impl Studio {
         interact::set_context(context);
         // The Edit menu's placement edits read this too
         // (`App::placement_edit_refusal`).
-        app.frame.placement_keys = matches!(context, Context::Viewport | Context::Outliner);
+        app.frame.placement_keys = context.within(Context::Viewport) || context == Context::Outliner;
         // A grab, rotate or scale has every key until it is kept or
         // cancelled (`viewport::modal`).
         if self.viewport.modal_active() {
@@ -1012,7 +1021,7 @@ impl Studio {
                 && !self.popup_was_open
                 && !ui.io().want_text_input()
                 && !self.console.keyboard_active()
-                && context != Context::Viewport
+                && !context.within(Context::Viewport)
                 && !(self.over_level && app.front_page() == crate::app::shell::Page::World)
                 && self.shell.step_out()
             {
@@ -1310,7 +1319,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture
+                Context::Cinematic | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fog
             )
             && self.viewport.hovered()
         {

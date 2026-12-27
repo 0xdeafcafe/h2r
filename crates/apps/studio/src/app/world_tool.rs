@@ -231,6 +231,7 @@ impl App {
             WorldTool::Geometry => self.leave_geometry(),
             WorldTool::Fog => {
                 self.fog.drag = None;
+                self.fog.placing.take(super::mist_places::Way::Air);
                 self.fog_let_go();
             }
             _ => {}

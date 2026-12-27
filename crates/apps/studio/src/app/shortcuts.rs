@@ -27,6 +27,9 @@ pub enum Context {
     Scene,
     /// The mouse is over the viewport, or its window has the focus.
     Viewport,
+    /// The mouse is over the viewport with the Fog tool in hand, where mist
+    /// can stand somewhere.
+    Fog,
     /// The Scene tab has the focus and the mouse is off the viewport.
     Outliner,
     /// A BSP area or model section is in edit mode.
@@ -65,10 +68,11 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 20] = [
+    pub const ALL: [Context; 21] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
+        Context::Fog,
         Context::Outliner,
         Context::MeshEdit,
         Context::TagData,
@@ -93,6 +97,7 @@ impl Context {
         match self {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
+            Context::Fog => Some(Context::Viewport),
             Context::Scene
             | Context::TagData
             | Context::Browser
@@ -138,6 +143,7 @@ impl Context {
             Context::Global => "global",
             Context::Scene => "scene",
             Context::Viewport => "viewport",
+            Context::Fog => "fog",
             Context::Outliner => "outliner",
             Context::MeshEdit => "mesh-edit",
             Context::TagData => "data",
@@ -164,6 +170,7 @@ impl Context {
             Context::Global => "Everywhere",
             Context::Scene => "Level",
             Context::Viewport => "Viewport (under the mouse or focused)",
+            Context::Fog => "Fog tool (over the viewport)",
             Context::Outliner => "Scene list",
             Context::MeshEdit => "Edit mode",
             Context::TagData => "Tag data",
@@ -502,6 +509,23 @@ pub const TABLE: &[Shortcut] = &[
     // Blender-like editing (`viewport::modal`, `viewport::add_menu`).
     shell(shift("A"), X::Viewport, C::AddMenu, "Add menu at the cursor"),
     shell(shift("D"), X::Viewport, C::DuplicateGrab, "Duplicate the selection and grab it"),
+    // The Fog tool (`viewport::mist_tool`).
+    panel(key("1"), X::Fog, "The level's air and mist"),
+    panel(key("2"), X::Fog, "Mist in a box"),
+    panel(key("3"), X::Fog, "Mist in a round"),
+    panel(key("4"), X::Fog, "Mist in an outline"),
+    panel(key("5"), X::Fog, "Fill a hollow with mist"),
+    over(panel(key("B"), X::Fog, "Thicken mist with the brush")),
+    over(panel(shift("B"), X::Fog, "Thin mist with the brush")),
+    over(panel(key("["), X::Fog, "A smaller brush")),
+    over(panel(key("]"), X::Fog, "A larger brush")),
+    over(panel(key("Up"), X::Fog, "Raise the mist's ceiling")),
+    over(panel(key("Down"), X::Fog, "Lower the mist's ceiling")),
+    over(panel(shift("Up"), X::Fog, "Raise it ten times as far")),
+    over(panel(shift("Down"), X::Fog, "Lower it ten times as far")),
+    over(panel(key("K"), X::Fog, "Key the mist at this hour")),
+    over(panel(key("H"), X::Fog, "Show only this mist, or all")),
+    panel(key("Enter"), X::Fog, "Close the outline"),
     // The Scene list.
     shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),

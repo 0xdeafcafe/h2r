@@ -17,7 +17,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, path_tool,
+    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, mist_tool, open_sky, path_tool,
     picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -278,6 +278,8 @@ impl ViewportView {
         pool_tool::overlay(ui, stage, camera, origin, size);
         // The Fog tool's ring and arrow.
         fog_tool::overlay(ui, stage, camera, origin, size);
+        // The mists that stand somewhere, and the picked one's handles.
+        mist_tool::overlay(ui, stage, camera, origin, size);
         // The Light tool's dots, and how far the picked light reaches.
         light_tool::overlay(ui, &*stage, camera, origin, size);
         // Ground's and Paint's ring, and the last hill's arrow.
@@ -365,6 +367,10 @@ impl ViewportView {
         }
         // (viewport/fog_tool.rs)
         if fog_tool::input(ui, stage, pointer, press, free, size) {
+            return true;
+        }
+        // (viewport/mist_tool.rs)
+        if mist_tool::input(ui, stage, pointer, Press { double, ..press }, free, size) {
             return true;
         }
         // (viewport/light_tool.rs)

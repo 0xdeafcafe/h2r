@@ -2,11 +2,12 @@
 //! of the level as a curve by distance over its colours, and the mist that
 //! lies on the ground. What the chosen lighting does not draw is not here.
 
+mod places;
 mod starts;
 mod stops;
 
 use dear_imgui_rs::{MouseButton, Ui};
-use content::fog_doc::{DriftSheets, LevelMist};
+use content::fog_doc::{Body, DriftSheets, LevelMist};
 use sky_edit::{Fog as SkyFog, Op, Ramp, Ramps, Sky, Tint};
 
 use super::hand::Hand;
@@ -14,7 +15,7 @@ use super::keyed::Hour;
 use super::land;
 use super::sky::Dials;
 use crate::app::environment as env;
-use crate::app::level_fog::{self, Air, NO_SKY, Whose};
+use crate::app::level_fog::{Air, NO_SKY, Whose};
 use crate::app::world_tool::WorldTool;
 use crate::app::{App, pools, tag_api};
 use crate::ui::kit::bar;
@@ -108,6 +109,7 @@ enum Part {
 pub(super) struct Fog {
     open: [bool; 3],
     starts: Starts,
+    picked: places::Picked,
     /// Where the curve and the colours under it end. A drag does not move it.
     far: f32,
     /// Something of the window was held down in the last frame.
@@ -118,7 +120,7 @@ pub(super) struct Fog {
 
 impl Default for Fog {
     fn default() -> Self {
-        Self { open: [true; 3], starts: Starts::default(), far: 1.0, held: false, refused: None }
+        Self { open: [true; 3], starts: Starts::default(), picked: Default::default(), far: 1.0, held: false, refused: None }
     }
 }
 
@@ -131,6 +133,14 @@ impl Fog {
 
     fn told(&mut self, done: Result<(), String>) {
         self.refused = done.err();
+    }
+
+    /// [`Self::told`] of what may have been asked for nothing: what was
+    /// refused before stands.
+    fn said(&mut self, done: Result<(), String>) {
+        if done.is_err() {
+            self.told(done);
+        }
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -159,7 +169,12 @@ impl Fog {
         if self.band(ui, Part::Air, "fog-air", "The air", note) {
             self.air(cx, &air, refusal.as_deref());
         }
-        let note = cx.app.mist_now().map_or_else(|| "none".to_owned(), |m| format!("{:.2} high", m.height));
+        let placed = cx.app.placed_mists().len();
+        let note = match (cx.app.mist_now(), placed) {
+            (_, 1..) => (placed + usize::from(cx.app.level_mist().is_some())).to_string(),
+            (Some(mist), 0) => format!("{:.2} high", mist.height),
+            (None, 0) => "none".to_owned(),
+        };
         if self.band(ui, Part::Mist, "fog-mist", "Mist on the ground", &note) {
             self.mist(cx);
         }
@@ -321,6 +336,21 @@ impl Fog {
             land::say(ui, Level::Info, &why);
             return;
         }
+        let volumes = cx.app.volumes_off();
+        if !cx.app.placed_mists().is_empty() {
+            let done = places::list(cx, volumes);
+            self.said(done);
+        }
+        if let Some(place) = cx.app.placed_mist().cloned() {
+            match volumes {
+                Some(why) => land::say(ui, Level::Info, &format!("It is kept, and not drawn: {}", lower(why))),
+                None => {
+                    let done = self.picked.draw(cx, &place);
+                    self.said(done);
+                }
+            }
+            return;
+        }
         let Some(was) = cx.app.level_mist().cloned() else {
             land::say(ui, Level::Info, "Mist lies over all the level, up to one height");
             let mut lay = false;
@@ -332,7 +362,6 @@ impl Fog {
             }
             return;
         };
-        let volumes = level_fog::no_volumes(cx.app.pairing.engine.lighting_shown());
         let mut now = was.clone();
         let usual = cx.app.usual_mist();
         let hour = Hour { at: cx.app.mist_hour(), runs: cx.app.pairing.environment.playing(), keys: volumes.is_none() };
@@ -340,7 +369,7 @@ impl Fog {
         match volumes {
             // The game's own fog planes, which have sheets.
             Some(_) => sheets(ui, &cx.app.drifting_fogs(), &mut now),
-            None => body(ui, &usual, &mut now),
+            None => body(ui, &usual.body, &mut now.body),
         }
         if now != was {
             let done = cx.app.set_level_mist(Some(now));
@@ -415,8 +444,7 @@ fn sheets(ui: &Ui, own: &[String], mist: &mut LevelMist) {
 }
 
 /// What a fog volume draws of a mist besides.
-fn body(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist) {
-    let (was, body) = (&usual.body, &mut mist.body);
+fn body(ui: &Ui, was: &Body, body: &mut Body) {
     let tip = Tip::new("Glow", "The light it gives by itself, over the light that falls on it");
     number(ui, "fog-glow", tip, was.glow, &mut body.glow, [0.0, 4.0], 0.01, "");
     let tip = Tip::new("Takes the light", "How much of the light that falls on it it gives back. 1 is as mist does");
@@ -460,6 +488,10 @@ impl Hand for Fog {
             let done = cx.app.fog_preset(sky_edit::fogs::NAMES[n]);
             self.told(done);
         }
+        if cx.app.mist_off().is_none() {
+            bar::gap(ui);
+            places::tools(cx);
+        }
         if let Some(was) = cx.app.level_sight() {
             bar::gap(ui);
             bar::word(ui, "One sees");
@@ -496,6 +528,9 @@ impl Hand for Fog {
     }
 
     fn status(&self, app: &App) -> Status {
+        if let Some(hint) = places::hint(app) {
+            return Status { hint: hint.to_owned(), cells: Vec::new() };
+        }
         let hint = match (app.level_sight().is_some(), app.mist_now().is_some()) {
             (true, true) => "Drag the ring to set how far one sees, and the arrow for how high the mist lies.",
             (true, false) => "Drag the ring to set how far one sees.",
@@ -507,7 +542,7 @@ impl Hand for Fog {
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         // What is let go of was one step of Undo.
-        if !cx.ui.is_mouse_down(MouseButton::Left) && !cx.ui.is_any_item_active() {
+        if !cx.ui.is_mouse_down(MouseButton::Left) && !cx.ui.is_any_item_active() && cx.app.fog.placing.hold.is_none() {
             cx.app.fog_let_go();
         }
     }

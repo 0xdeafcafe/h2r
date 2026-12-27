@@ -124,6 +124,7 @@ pub mod look;
 pub mod inspect;
 pub mod level_file;
 pub mod level_fog;
+pub mod mist_places;
 mod level_patches;
 pub mod light_hand;
 pub mod light_inspect;
@@ -915,6 +916,9 @@ pub enum Action {
     /// skies apart, copy, paste, duplicate, take out
     /// (docs/apps/studio/design/skybox.md, "The list").
     Sky(sky_list::SkyAction),
+    /// Copy, cut, paste, duplicate or take out the picked mist
+    /// (docs/apps/studio/design/fog.md, "Mist in one place").
+    Fog(mist_places::FogAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -2602,6 +2606,10 @@ impl App {
                 if let Err(why) = self.sky_act(&a) {
                     self.error(why);
                 }
+            }
+            Action::Fog(a) => {
+                let done = self.fog_act(&a);
+                self.fog_said(done);
             }
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),

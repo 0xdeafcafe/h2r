@@ -55,13 +55,18 @@
 use keys::{Held, colour, out_of_range, round};
 use serde::{Deserialize, Serialize};
 
+mod clip;
+mod floors;
 mod hollow;
 mod keys;
 mod level;
 mod made;
 pub mod place;
+mod shaping;
 mod volumes;
 
+pub use clip::Clip;
+pub use floors::{Floors, lowest};
 pub use keys::by_hours;
 pub use level::{LevelMist, MistNow};
 pub use made::MADE_FILE;

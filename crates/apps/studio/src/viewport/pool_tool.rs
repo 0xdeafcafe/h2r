@@ -58,7 +58,7 @@ pub(super) fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 /// How far `p` is from the line `a` to `b`, and how far along it, 0 to 1.
-fn off_line(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> (f32, f32) {
+pub(super) fn off_line(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> (f32, f32) {
     let d = [b[0] - a[0], b[1] - a[1]];
     let whole = d[0] * d[0] + d[1] * d[1];
     let t = if whole > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / whole).clamp(0.0, 1.0) } else { 0.0 };

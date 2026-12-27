@@ -30,6 +30,7 @@ use sky_edit::{Fog, Op as SkyOp, Plane, Ramp, Ramps, Sheets, Sight, Standing, Ve
 use timeline::host_clock::Instant;
 
 use super::environment::level_docs;
+use super::mist_places::{Placing, Way};
 use super::{App, package_doc, patch_store};
 use crate::play::engine::Lighting;
 use crate::viewport::fog_tool::Drag;
@@ -60,12 +61,17 @@ pub struct FogTool {
     pub picked: Option<String>,
     /// A handle of it is held in the picture.
     pub(crate) drag: Option<Drag>,
+    /// The mist that stands somewhere: what is picked, held and in hand.
+    pub placing: Placing,
     /// What is being dragged and the key its steps join by.
     run: Option<(String, u64)>,
     /// What Studio's picture draws, kept while it is the same.
     veils: Option<Arc<Veils>>,
     /// The fog the game's play copy was made with.
     pub(crate) in_play: Option<LevelFog>,
+    /// For a test, volumes of mist are drawn whatever the lighting.
+    #[cfg(test)]
+    pub(crate) as_drawn: bool,
 }
 
 /// Whose the air of a level is.
@@ -164,8 +170,9 @@ fn laid(mist: fogs::Daily, like: Option<String>) -> LevelMist {
     }
 }
 
-/// Why what only a volume of mist shows is not offered; `None` where it is.
-pub fn no_volumes(lighting: Lighting) -> Option<&'static str> {
+/// Why what only a volume of mist shows is not offered under a lighting;
+/// `None` where it is.
+fn no_volumes(lighting: Lighting) -> Option<&'static str> {
     if !DRAWS_VOLUMES {
         Some("The game draws no volumes of mist yet")
     } else if lighting != Lighting::Dynamic {
@@ -176,6 +183,16 @@ pub fn no_volumes(lighting: Lighting) -> Option<&'static str> {
 }
 
 impl App {
+    /// Why what only a volume of mist shows is not offered; `None` where it
+    /// is.
+    pub fn volumes_off(&self) -> Option<&'static str> {
+        #[cfg(test)]
+        if self.fog.as_drawn {
+            return None;
+        }
+        no_volumes(self.pairing.engine.lighting_shown())
+    }
+
     /// The air is the sky document's: the level is a map made here, whose mist
     /// is in a document of its own beside it.
     pub fn fog_in_sky(&self) -> bool {
@@ -226,7 +243,7 @@ impl App {
     /// The hour the level's mist is shown and changed at: the sky's where
     /// volumes draw it, which go by the hour, and else the tags'.
     pub fn mist_hour(&self) -> f32 {
-        let hour = match no_volumes(self.pairing.engine.lighting_shown()) {
+        let hour = match self.volumes_off() {
             Some(_) => self.tag_hour(),
             None => self.fog_hour(),
         };
@@ -318,7 +335,7 @@ impl App {
 
     /// Changes the fog document. Changes of one `what` are one step of Undo
     /// until [`Self::fog_let_go`].
-    fn fog_edit(&mut self, what: &str, edit: impl FnOnce(&mut LevelFog)) -> Result<(), String> {
+    pub(super) fn fog_edit(&mut self, what: &str, edit: impl FnOnce(&mut LevelFog)) -> Result<(), String> {
         if let Some(why) = self.fog_refusal() {
             return Err(why);
         }
@@ -562,10 +579,13 @@ impl App {
     }
 }
 
-/// The two handles in the picture ([`crate::viewport::fog_tool`]).
+/// The two handles in the picture ([`crate::viewport::fog_tool`]). They stand
+/// down for a mist that stands somewhere, and for what is in hand to make one.
 impl Fogs for App {
     fn mist_height(&self) -> Option<f32> {
-        self.mist_now().map(|m| m.height)
+        let placing = &self.fog.placing;
+        let free = placing.brush.is_none() && placing.outline.is_empty() && self.placed_mist().is_none();
+        self.mist_now().filter(|_| free || self.mist_off().is_some()).map(|m| m.height)
     }
 
     fn set_mist_height(&mut self, z: f32) {
@@ -579,7 +599,9 @@ impl Fogs for App {
     }
 
     fn sight(&self) -> Option<f32> {
-        self.level_sight().map(|s| s.far)
+        let placing = &self.fog.placing;
+        let free = placing.brush.is_none() && placing.way == Way::Air;
+        self.level_sight().filter(|_| free || self.mist_off().is_some()).map(|s| s.far)
     }
 
     fn set_sight(&mut self, far: f32) {
@@ -605,9 +627,10 @@ impl Fogs for App {
 
 impl App {
     /// Says why a handle did nothing, and lets go of it.
-    fn fog_said(&mut self, done: Result<(), String>) {
+    pub(super) fn fog_said(&mut self, done: Result<(), String>) {
         if let Err(why) = done {
             self.fog.drag = None;
+            self.fog.placing.hold = None;
             self.error(why);
         }
     }
