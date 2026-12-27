@@ -445,10 +445,15 @@ A tag block shows its entries as a list, then the picked entry's fields.
 ### String IDs
 
 A name the game matches by (a seat's label, a marker, an animation) is a string
-ID field. Typing finds names in use; a new one is offered as **New**. The field
-says how many places use the name. Its editor lists every name with where it
-came from and its count, shows what uses it, and renames or merges it
-everywhere at once.
+ID field (`crates/apps/studio/src/ui/kit/string_id.rs`). Typing finds names in
+use; a new one is offered as **New string**. The field says how many places use
+the name (**used by 9**). Its open icon shows the editor, which lists every name
+with where it came from and its count, shows what uses it, and renames or merges
+it everywhere at once ([string-ids.md](string-ids.md)).
+
+The page gives the field the names that fit a text and hears what was asked:
+use this one, make this one, open it. The field keeps what is typed, one for a
+page of them (`Typing`).
 
 ### Picking a tag
 

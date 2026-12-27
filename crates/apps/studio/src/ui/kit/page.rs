@@ -11,7 +11,7 @@ use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
 use super::card::{Card, SMALL};
 use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
-use super::field::{self, Change, Combo, Known, Number, Shown, Slider, TagField, TextField, Vector};
+use super::field::{self, Change, Combo, Number, Shown, Slider, TagField, TextField, Vector};
 use super::find::{self, CommandPane, Found, Kind};
 use super::findings::{self, Finding};
 use super::form::{self, Property};
@@ -21,6 +21,7 @@ use super::list::{BlockList, Entry, Picked};
 use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
 use super::row::{self, Column, Row};
+use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
 use super::tile::{Layer, Tile};
 use super::tips::{self, Bound, Tip};
@@ -109,6 +110,7 @@ struct Sample {
     slider: f32,
     flags: u32,
     string: String,
+    typing: string_id::Typing,
     folds: [bool; 7],
     seats: Picked,
     sounds: Picked,
@@ -143,6 +145,7 @@ impl Default for Sample {
             slider: 0.6,
             flags: 0b10_0101,
             string: "driver".into(),
+            typing: Default::default(),
             folds: [true; 7],
             seats: Picked::one(0),
             sounds: Picked::one(0),
@@ -362,12 +365,13 @@ fn buttons(ui: &Ui, s: &mut Sample) {
     });
 }
 
-fn strings(find: &str) -> Vec<Known> {
+fn strings(find: &str) -> string_id::Found {
     let all = [("driver", 41), ("driver_boost", 3), ("gunner", 38), ("passenger", 36), ("warthog_d", 12)];
     let mut found: Vec<(usize, Known)> =
-        all.iter().filter_map(|(name, used)| Some((find::fits(name, find)?, Known { name: (*name).into(), used: *used }))).collect();
+        all.iter().filter_map(|(name, used)| Some((find::fits(name, find)?, Known { name: (*name).into(), used: Some(*used), ..Known::default() }))).collect();
     found.sort_by_key(|(score, _)| *score);
-    found.into_iter().map(|(_, k)| k).collect()
+    let list: Vec<Known> = found.into_iter().map(|(_, k)| k).collect();
+    string_id::Found { total: list.len(), exact: list.iter().any(|k| k.name == find), list, refused: None }
 }
 
 fn fields(ui: &Ui, s: &mut Sample) {
@@ -417,9 +421,10 @@ fn fields(ui: &Ui, s: &mut Sample) {
         row("String id", &mut |state| {
             let value = if state == State::Live { s.string.clone() } else { "driver".into() };
             let tip = Tip::new("Entry marker", "Where on the model a player gets in");
-            let hit = field::string_id(ui, "string", tip, &value, 41, W, state.change(), state.off(), strings);
-            if state == State::Live && let Some(field::StringHit::Set(new) | field::StringHit::New(new) | field::StringHit::Rename(new)) = hit {
-                s.string = new;
+            let field = StringField { id: "string", tip, value: &value, used: Some(41), stamp: 0, width: W, change: state.change(), off: state.off() };
+            match field.show(ui, &mut s.typing, strings) {
+                Some(StringHit::Set(new) | StringHit::New(new)) if state == State::Live => s.string = new,
+                _ => {}
             }
         });
         row("Shown value", &mut |state| {
@@ -568,9 +573,14 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
                 camera.drag_all(ui, name, &mut s.vector);
             });
             let tip = Tip::new("Entry marker", "Where on the model a player gets in");
+            let mut hit = None;
             Property { id: "marker", tip, value: "driver", ..Property::default() }.form(ui, |w, _| {
-                field::string_id(ui, "marker", tip, &s.string, 41, w, Change::None, None, strings);
+                let field = StringField { id: "marker", tip, value: &s.string, used: Some(41), stamp: 0, width: w, change: Change::None, off: None };
+                hit = field.show(ui, &mut s.typing, strings);
             });
+            if let Some(StringHit::Set(new) | StringHit::New(new)) = hit {
+                s.string = new;
+            }
         });
     });
     s.seats = picked;
