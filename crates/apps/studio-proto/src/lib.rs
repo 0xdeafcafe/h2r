@@ -1288,6 +1288,7 @@ pub mod method {
     pub const ANIM_MOUTH_CLIP: &str = "anim.mouth.clip";
     // A render model's bones, markers and weights (the same page).
     pub const RIG_READ: &str = "rig.read";
+    pub const RIG_BONES: &str = "rig.bones";
     pub const RIG_BIND: &str = "rig.bind";
     pub const RIG_PAINT: &str = "rig.paint";
     pub const RIG_WEIGHTS: &str = "rig.weights";

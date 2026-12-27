@@ -1287,12 +1287,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             }
         }
         // The same model, one section open in edit mode.
-        m::RIG_READ | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => {
+        m::RIG_READ | m::RIG_BONES | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => {
             let map = t.path("rig.map");
             std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
             app.dispatch(Action::OpenSource(map));
             app.dispatch(Action::SetAllowGrowth(true));
-            if name != m::RIG_MARKERS {
+            if !matches!(name, m::RIG_MARKERS | m::RIG_BONES) {
                 call(api, app, m::MESH_OPEN, json!({"tag": "stickman"}));
             }
         }

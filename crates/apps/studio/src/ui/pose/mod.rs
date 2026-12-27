@@ -53,6 +53,8 @@ struct PictureKey {
     doc: u64,
     object: TagId,
     revision: u64,
+    /// Which draft of his bones ([`App::bones_mark`]).
+    bones: u64,
     weight: u32,
 }
 

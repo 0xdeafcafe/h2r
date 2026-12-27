@@ -206,3 +206,52 @@ fn markers_are_edited_by_name_as_one_undo_step() {
     let now = call(&mut api, &mut app, m::RIG_READ, json!({"tag": MODEL}));
     assert_eq!(now["markers"], was, "a refused batch leaves the first edit out too");
 }
+
+#[test]
+fn a_bone_is_added_and_the_skin_and_the_clips_follow_it() {
+    let t = Temp::new("bones");
+    let (mut app, mut api) = open(&t);
+    section(&mut api, &mut app, 0);
+    let hand = json!({"do": "add", "name": "hand", "parent": "arm", "at": [0.5, 0, 0]});
+    let made = call(&mut api, &mut app, m::RIG_BONES, json!({"tag": MODEL, "edits": [hand]}));
+    assert_eq!(made["done"], json!(["Add hand under arm"]));
+    assert_eq!((&made["bones"][2]["parent"], &made["bones"][2]["joint"]), (&json!(1), &json!([1.5, 0.0, 0.0])));
+    assert_eq!(made["models"].as_array().unwrap().len(), 2, "the gun shares the body: {made}");
+
+    // The skin takes to it at once, and says why it cannot go.
+    let all = json!({"on": "all", "set": [{"bone": "hand", "weight": 1}]});
+    call(&mut api, &mut app, m::RIG_WEIGHTS, all);
+    assert_eq!(follows(&mut api, &mut app), pairs(&[("hand", 8)]));
+    let go = json!({"tag": MODEL, "edits": [{"do": "remove", "bone": "hand"}]});
+    let e = api.call(&mut app, m::RIG_BONES, go).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    assert!(e.message.contains("skin"), "{e}");
+
+    let clips = call(&mut api, &mut app, m::ANIM_LIST, json!({"tag": r"jmad:invented\stickman"}));
+    assert_eq!(clips["nodes"], 3, "{clips}");
+    assert!(clips["animations"].as_array().unwrap().iter().all(|a| a["error"].is_null()), "{clips}");
+
+    let e = api.call(&mut app, m::RIG_BONES, json!({"tag": MODEL, "edits": [{"do": "grow"}]})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn an_open_character_and_clip_have_the_new_bone_and_lose_it_again() {
+    const BIPED: &str = r"bipd:invented\stickman";
+    let t = Temp::new("bones-pose");
+    let (mut app, mut api) = open(&t);
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let count = |api: &mut Api, app: &mut App| {
+        call(api, app, m::POSE_GET, json!({}))["bones"].as_array().unwrap().len()
+    };
+    assert_eq!(count(&mut api, &mut app), 2);
+    let hand = json!({"do": "add", "name": "hand", "parent": "arm", "at": [0.5, 0, 0]});
+    // An object goes to the body it is drawn with.
+    let made = call(&mut api, &mut app, m::RIG_BONES, json!({"tag": BIPED, "edits": [hand]}));
+    assert_eq!(made["tag"], MODEL);
+    assert_eq!(count(&mut api, &mut app), 3);
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "hand", "angles": [90.0, 0.0, 0.0], "select": true}));
+    undo(&mut api, &mut app);
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!((got["bones"].as_array().unwrap().len(), &got["selected"]), (2, &Value::Null), "{got}");
+}

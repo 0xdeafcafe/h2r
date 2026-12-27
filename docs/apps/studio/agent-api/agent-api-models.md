@@ -428,6 +428,9 @@ and with the tag's unsaved edits.
   {on?, set?}` edit that section's weights, each one undo step of the
   map; `rig.weights` without `set` lists them by vertex. `rig.markers
   {tag, edits}` edits the model's markers as one undo step of the tag.
+  `rig.bones {tag, edits}` adds, renames, moves, links and removes bones,
+  or gives a part another to follow, in every tag that has the skeleton,
+  as one undo step; it answers `{tag, done, bones, models}`.
   Bones are names or numbers. A name that is not one is
   `INVALID_PARAMS`, an edit the model cannot hold `REFUSED`
   ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-rig)).

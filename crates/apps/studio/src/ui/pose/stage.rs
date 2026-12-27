@@ -27,7 +27,8 @@ impl PoseUi {
     /// the last picture. Why there is none, in words and with the cause.
     pub(in crate::ui) fn shot(&mut self, app: &mut App, gpu: &mut Gpu<'_>, c: &pose::Character, size: [u32; 2], time: f32) -> Result<Shot, [String; 2]> {
         let revision = app.anim_doc(c.doc).map_or(0, |d| d.revision());
-        let key = PictureKey { doc: c.doc, object: c.object, revision, weight: app.pose.mouth.weight.to_bits() };
+        let bones = app.bones_mark(c.graph);
+        let key = PictureKey { doc: c.doc, object: c.object, revision, bones, weight: app.pose.mouth.weight.to_bits() };
         if self.picture.as_ref().map(|p| p.0) != Some(key) {
             self.picture = Some((key, app.pose_picture()));
         }
