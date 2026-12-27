@@ -373,3 +373,102 @@ function indexedBitsets(    t,n,s,i,bits){
         elements(t,"referenced",0,"u32",144,s)
     }
 }
+
+# A pointer slot has width four even when the extent of its allocation is unknown.
+function stateRoot(addr,t,bytes,crate,side,s){
+    owner(t,"",bytes,crate,side,"",s)
+    documentedRoot(addr,t,t "Root",s)
+}
+function stateRecords(    s,t){
+    s="crates/apps/boot/src/player_control_methods.rs:32-41,1799-1820,1839-1842,1873-1878,1909-1935"
+    stateRoot("0x004ed284","PlayerControlGlobals",612,"sim-players","simulation",s)
+    owner("UserControl","",148,"sim-players","simulation","embedded",s)
+    elements("PlayerControlGlobals","users",20,"UserControl",4,s)
+    field("UserControl","unit",0,"u32","",s)
+    field("UserControl","yaw",16,"f32","",s)
+    field("UserControl","pitch",20,"f32","",s)
+    field("UserControl","speed_a",96,"f32","",s)
+    field("UserControl","speed_b",100,"f32","",s)
+
+    s="crates/engine/sim-bridge/src/sim_vehicle.rs:110-111, crates/apps/boot/src/object_types.rs:1041-1048"
+    documentedRoot("0x004687a8","RealVector3d","VectorARoot",s)
+    documentedRoot("0x004687ac","RealVector3d","VectorBRoot",s)
+
+    s="crates/engine/scene-extract/src/layout/structure_lit.rs:12-19,39-54,121"
+    stateRoot("0x004e0344","ActiveLightmap","","native-render","renderer",s)
+    owner("LightmapGroup","", "","native-render","renderer","heap",s)
+    field("ActiveLightmap","group",132,"u32","LightmapGroup",s)
+    owner("LightmapPlacement","",12,"native-render","renderer","embedded",s)
+    owner("LightmapBlock","",56,"native-render","renderer","embedded",s)
+    field("LightmapGroup","placements",100,"u32","LightmapPlacement",s)
+    field("LightmapGroup","blocks",68,"u32","LightmapBlock",s)
+    field("LightmapPlacement","block_index",2,"u16","",s)
+    field("LightmapBlock","flags",0,"u8","",s)
+
+    s="crates/apps/boot/src/gameplay_state.rs:31-35,359-375,792-796, crates/engine/sim-script/src/natives/world.rs:41, unit.rs:55"
+    stateRoot("0x0051e9c0","TrainingGlobals",1736,"sim-players","simulation",s)
+    owner("UserTraining","",432,"sim-players","simulation","embedded",s)
+    field("UserTraining","flags",404,"u8","",s)
+    elements("TrainingGlobals","users",0,"UserTraining",4,s)
+    field("TrainingGlobals","text_id",1728,"u32","",s)
+    field("TrainingGlobals","shown",1732,"u8","",s)
+
+    s="crates/engine/sim-players/src/scripted_hud_messages.rs:3-7, crates/engine/sim-bridge/src/boundary/mixed30.rs:10-27, sim-script/src/natives/world.rs:107-111"
+    stateRoot("0x005023f4","ScriptedHudGlobals","","sim-players","simulation",s)
+    owner("UserMessageList","",1248,"sim-players","simulation","embedded",s)
+    owner("ScriptedHudMessage","",136,"sim-players","simulation","embedded",s)
+    elements("ScriptedHudGlobals","users",0,"UserMessageList",4,s)
+    elements("UserMessageList","messages",0,"ScriptedHudMessage",4,s)
+    field("ScriptedHudMessage","used",130,"u8","",s)
+    field("ScriptedHudGlobals","help_flash_tick",4992,"u32","",s)
+
+    s="crates/apps/boot/src/object_types.rs:37,609-622, crates/hooking/guest-layout/src/global.rs:128"
+    stateRoot("0x004cf784","ReplicationTypeRegistry","","sim-net","simulation",s)
+
+    s="crates/engine/sim-players/src/seats/first_person/block.rs:1-25"
+    stateRoot("0x004e9bc8","FirstPersonBlock",8396,"sim-players","simulation",s)
+    field("FirstPersonBlock","unit",4,"u32","",s)
+    owner("FirstPersonWeaponSlot","",4112,"sim-players","simulation","embedded",s)
+    elements("FirstPersonBlock","weapons",12,"FirstPersonWeaponSlot",2,s)
+    field("FirstPersonWeaponSlot","weapon",4,"u32","",s)
+
+    s="crates/engine/sim-objects/src/object_walks.rs:40-46,188-204"
+    stateRoot("0x005107f0","ObjectWalkGlobals","","sim-objects","simulation",s)
+    field("ObjectWalkGlobals","early_mover_count",7552,"i32","",s)
+    s="crates/engine/sim-objects/src/functions/evaluator.rs:64-65,914-926"
+    stateRoot("0x005107f4","ObjectFunctionVariables","","sim-objects","simulation",s)
+    t="ObjectFunctionVariable"
+    owner(t,"",20,"sim-objects","simulation","embedded",s)
+    elements("ObjectFunctionVariables","variables",0,t,32,s)
+    elements("ObjectFunctionVariables","owners",640,"u32",32,s)
+    field(t,"name",0,"u32","",s)
+    field(t,"start",4,"f32","",s)
+    field(t,"end",8,"f32","",s)
+    field(t,"start_tick",12,"u32","",s)
+    field(t,"duration",16,"i32","",s)
+
+    s="crates/apps/boot/src/effect_queries.rs:32,1217, crates/engine/sim-script/src/natives/world.rs:37-40,48-61"
+    t="PlayerEffectGlobals"
+    stateRoot("0x00510c5c",t,688,"sim-effects","simulation",s)
+    field(t,"fade_start",0,"i32","",s)
+    field(t,"fade_ticks",4,"u16","",s)
+    field(t,"intensity",32,"f32","",s)
+    stateRoot("0x0051ebe4","SoundDriver","","sim-sound","simulation","crates/hooking/guest-layout/src/global.rs:171, crates/engine/sim-bridge/src/sim_sound/lifecycle.rs:23")
+    stateRoot("0x0051ebd4","SoundGestalt","","sim-sound","simulation","crates/apps/boot/src/sound_update_methods/impulse.rs:16,495,697")
+    stateRoot("0x0051ebf4","SoundEffectGlobals",40,"sim-sound","simulation","crates/apps/boot/src/effect_queries.rs:37,1181-1186,1270")
+    stateRoot("0x004e649c","ResourceCache","","sim-objects","simulation","crates/engine/sim-bridge/src/sim_sound/mouth.rs:19,48")
+
+    s="crates/extensions/game-core/src/hud_kit.rs:163-172"
+    stateRoot("0x005023f8","UserNavpoints",48,"sim-players","simulation",s)
+    owner("HudNavpoint","",12,"sim-players","simulation","embedded",s)
+    elements("UserNavpoints","slots",0,"HudNavpoint",4,s)
+    field("HudNavpoint","height",4,"f32","",s)
+
+    s="crates/engine/sim-objects/src/pool_setup.rs:7-8, physics_components.rs:5, sim-bridge/src/sim_pool_setup.rs:10"
+    owner("AllocatorMethods","","","sim-world","simulation","",s)
+    field("AllocatorMethods","allocate",0,"u32","",s)
+    stateRoot("0x00510c2c","GameStateAllocator","","sim-world","simulation",s)
+    stateRoot("0x00468758","SystemAllocator","","sim-world","simulation",s)
+    field("GameStateAllocator","methods",0,"u32","AllocatorMethods",s)
+    field("SystemAllocator","methods",0,"u32","AllocatorMethods",s)
+}

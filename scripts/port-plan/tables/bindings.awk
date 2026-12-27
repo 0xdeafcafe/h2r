@@ -185,6 +185,7 @@ FILENAME==ARGV[13] && /^const HUD_USERS: u32 = /{split($0,b,/[ ;]+/);constant("H
 END{
     if(bad)exit 1
     gameRoots()
+    stateRecords()
     indexedRecords()
     stepRecords()
     moreStepRecords()

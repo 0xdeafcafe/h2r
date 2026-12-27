@@ -493,6 +493,13 @@ offset 88 and `TrackingDatum` at offset 4 into one embedded `PropState`.
 The 106-byte extent comes from `sim-ai/src/l2.rs`. A copy that also
 includes the next two bytes does not extend the record. Conflicting
 storage types or fields spanning the boundary stop generation.
+
+`tables/records-extra.awk` binds global pointer slots to records using
+the native allocation and access code. The slot is four bytes even when
+the allocation size is unknown. Player controls have a 20-byte header
+followed by four 148-byte records. The training text ID and shown flag
+follow the four training records. An observed access alone does not set
+the allocation size.
 `tables/bindings.awk` reads global pointer slots from Rust declarations,
 links fields to their pointee records, and represents arrays of pointers
 with a separate slot type. Overlapping globals, conflicting field widths

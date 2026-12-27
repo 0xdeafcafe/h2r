@@ -520,9 +520,27 @@ func TestPointerBindings(t *testing.T) {
 		"ScriptGlobals\tpicked\t24\t12\t[u32; 3]",
 		"HudSeatGlobals\tusers\t0\t432\t[HudUser; 4]",
 		"HudSeatGlobals\tfade_step\t480\t4\tf32",
+		"PlayerControlGlobals\tusers\t20\t592\t[UserControl; 4]",
+		"UserControl\tyaw\t16\t4\tf32",
+		"TrainingGlobals\tusers\t0\t1728\t[UserTraining; 4]",
+		"TrainingGlobals\ttext_id\t1728\t4\tu32",
+		"LightmapGroup\tplacements\t100\t4\tu32\tLightmapPlacement",
+		"FirstPersonBlock\tweapons\t12\t8224\t[FirstPersonWeaponSlot; 2]",
+		"ObjectFunctionVariables\towners\t640\t128\t[u32; 32]",
+		"ScriptedHudGlobals\thelp_flash_tick\t4992\t4\tu32",
+		"GameStateAllocator\tmethods\t0\t4\tu32\tAllocatorMethods",
 	} {
 		if !strings.Contains(read("fields"), row) {
 			t.Fatalf("missing root field %q", row)
+		}
+	}
+	for _, row := range []string{
+		"004ed284\t4\tPlayerControlGlobalsRoot\tvalue\tpointer\t\t\tPlayerControlGlobals\t",
+		"004687a8\t4\tVectorARoot\tvalue\tpointer\t\t\tRealVector3d\t",
+		"0051e9c0\t4\tTrainingGlobalsRoot\tvalue\tpointer\t\t\tTrainingGlobals\t",
+	} {
+		if !strings.Contains(read("globals"), row) {
+			t.Fatalf("missing pointer root %q", row)
 		}
 	}
 	devices := 0
