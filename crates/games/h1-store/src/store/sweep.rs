@@ -8,7 +8,7 @@
 //! | Namer | Why |
 //! |---|---|
 //! | it is the key's main file | a level reads the main file of every key its entry names no variant for |
-//! | a level entry of any game names the variant | the level reads it |
+//! | a level entry of any game names the variant, one put aside too (`level_store::away`) | the level reads it |
 //! | the newest index line of its key and source kind | a sandbox's copy falls back on it (`level_store::index`) |
 //! | an index line of a map with no newer line for that key | the line still says what the map met |
 //!
@@ -115,10 +115,12 @@ impl Store {
     /// level entry, or by an index line that stays.
     fn superseded(&self) -> (BTreeSet<(TagKey, String)>, BTreeSet<(TagKey, String)>) {
         let mut live: BTreeSet<(TagKey, String)> = BTreeSet::new();
+        // A level that was deleted can come back while its files are there.
         let others: Vec<LevelEntry> = Game::ALL
             .into_iter()
             .filter(|g| *g != self.game)
             .flat_map(|g| LevelEntry::list_in(g, &self.root))
+            .chain(Game::all().into_iter().flat_map(|g| level_store::away::held(g, &self.root)))
             .collect();
         for entry in self.levels.values().chain(&others) {
             for (k, v) in &entry.variants {

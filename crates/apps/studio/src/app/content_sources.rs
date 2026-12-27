@@ -44,6 +44,8 @@ pub struct Found {
     /// The places it looked in, and which of those added were not there.
     pub(super) places: Places,
     pub(super) gone: Vec<PathBuf>,
+    /// When the look began: what was done before it is in it.
+    pub(super) began: Instant,
 }
 
 impl std::ops::Deref for Found {
@@ -62,7 +64,7 @@ impl Found {
         snapshot.folder = folder;
         snapshot.scan = scan;
         snapshot.levels = levels;
-        Self { snapshot: Arc::new(snapshot), states: Vec::new(), folder_error: None, places: Places::default(), gone: Vec::new() }
+        Self { snapshot: Arc::new(snapshot), states: Vec::new(), folder_error: None, places: Places::default(), gone: Vec::new(), began: Instant::now() }
     }
 
     /// `path` was added, and nothing is there any more (tests).
@@ -187,6 +189,7 @@ fn watch(mut folder: PathBuf, mut places: Places, data: PathBuf, ask: Receiver<A
     let mut last = None;
     let mut force = true;
     loop {
+        let began = Instant::now();
         let snapshot = Arc::new(Snapshot::gather_with(&folder, None, &places.added, &places.away));
         let folder_error = std::fs::read_dir(&folder).err().map(|e| e.kind());
         let gone: Vec<PathBuf> = places.added.iter().filter(|p| !p.exists()).cloned().collect();
@@ -194,7 +197,7 @@ fn watch(mut folder: PathBuf, mut places: Places, data: PathBuf, ask: Receiver<A
         if force || last.as_ref() != Some(&fp) {
             let ark = ark_install::Ark::from_snapshot(snapshot.clone(), data.clone());
             let states = Kind::ALL.map(|k| (k, ark.state(k))).to_vec();
-            let look = Found { snapshot, states, folder_error, places: places.clone(), gone };
+            let look = Found { snapshot, states, folder_error, places: places.clone(), gone, began };
             if found.send(look).is_err() {
                 return;
             }
@@ -328,6 +331,9 @@ impl App {
             self.games_looked();
         }
         self.take_level_pictures();
+        self.poll_games_shared();
+        self.poll_games_away();
+        self.poll_games_keep();
         let ended = self.content.install.as_ref().and_then(|p| {
             let p = p.lock().unwrap_or_else(|e| e.into_inner());
             p.finished.clone().map(|r| (p.source.clone(), r))
@@ -496,6 +502,9 @@ impl App {
     fn content_check(&self, id: &str, what: &What) -> Result<Source, String> {
         if let Some(p) = self.content_progress() {
             return Err(format!("{} is installing (job {})", p.source, p.job));
+        }
+        if let Some(why) = self.games_store_off() {
+            return Err(why);
         }
         let s = self.content_source(id)?;
         if s.kind.status() == Status::Unsupported {

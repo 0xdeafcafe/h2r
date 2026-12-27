@@ -3,6 +3,7 @@
 use dear_imgui_rs::{Key as K, MouseButton, StyleVar};
 
 use super::{Ask, Games, pressed};
+use crate::app::App;
 use crate::app::games::{Level, LevelState, Row, State, What};
 use crate::app::imports_titles::Group;
 use crate::ui::kit::bar::{self, End};
@@ -23,6 +24,11 @@ const GROUPS: [(Option<Group>, &str, &str); 3] = [
     (Some(Group::Campaign), "Campaign", "The levels of its story"),
     (Some(Group::Multiplayer), "Multiplayer", "The levels people play against each other in"),
 ];
+pub(super) const START: (&str, &str) = ("Start a level from it\u{2026}", "Makes a level of your own that begins as this one. This one stays as it is");
+pub(super) const DELETE: (&str, &str) =
+    ("Delete it", "Takes the files ick made of it away. The game itself, your own levels and your packages stay, and Undo has it back until ick needs the room");
+pub(super) const BACK: (&str, &str) = ("Put it back", "Lists it again as it was. Its files are still there");
+pub(super) const SHOWN: &str = "It is open. Open another level first";
 pub(super) const SHUT: &str = "It opens once it is converted";
 const KEPT: &str = "The ones you had stay open while the new ones are made";
 /// The room there is for it beside the switch.
@@ -48,6 +54,7 @@ pub(super) fn dot(state: LevelState) -> (Dot, &'static str) {
         LevelState::Failed => (Dot::Bad, "Failed"),
         LevelState::Alone => (Dot::Off, "Left alone"),
         LevelState::InGame => (Dot::Good, "In the game"),
+        LevelState::Deleted { .. } => (Dot::Off, "Deleted"),
     }
 }
 
@@ -77,10 +84,20 @@ impl Levels {
             return Some(Ask::Level(Some(level.stem.clone())));
         }
         let level = all.get(at?)?;
+        if pressed(ui, K::U) && level.state == (LevelState::Deleted { held: true }) {
+            return Some(Ask::Undelete(row.id.clone(), Some(level.stem.clone())));
+        }
+        // On a level it is the level that goes, never the game.
+        if row.deletes() && (pressed(ui, K::Delete) || pressed(ui, K::Backspace)) {
+            return Some(if level.state.opens() { Ask::Delete(row.id.clone(), vec![level.stem.clone()]) } else { Ask::Level(Some(level.stem.clone())) });
+        }
         if pressed(ui, K::U)
             && let Some((_, _, what)) = convert_one(row, level)
         {
             return Some(Ask::Convert(row.id.clone(), what));
+        }
+        if pressed(ui, K::S) && cx.app.games_start_off(row, &level.stem).is_none() {
+            return Some(Ask::Start(row.id.clone(), level.stem.clone()));
         }
         pressed(ui, K::Enter).then(|| Ask::Open(row.id.clone(), Some(level.stem.clone())))
     }
@@ -171,7 +188,8 @@ impl Games {
         let does = match (&level.why, level.state) {
             (Some((why, _)), _) => why.as_str(),
             (_, LevelState::InGame) => "The game plays it. ick does not open it",
-            (_, LevelState::Waits) => SHUT,
+            (_, LevelState::Deleted { held: true }) => "It was deleted, and it can be put back as it was",
+            (_, LevelState::Waits | LevelState::Deleted { .. }) => SHUT,
             _ => "Double-click opens it, and so does letting it go on the tabs over the page",
         };
         let picture = picture(cx, row, level);
@@ -195,10 +213,19 @@ impl Games {
             if MenuRow::new("games-level-open", "Open").icon(Icon::Level).does("Opens the level").key(Bound::Own("Return")).off(shut).show(ui) {
                 ask = Some(open());
             }
+            let off = cx.app.games_start_off(row, &level.stem);
+            if MenuRow::new("games-level-start", START.0).icon(Icon::New).key(Bound::Own("S")).does(START.1).off(off).show(ui) {
+                ask = Some(Ask::Start(row.id.clone(), level.stem.clone()));
+            }
             if let Some((words, does, what)) = convert_one(row, level) {
                 if MenuRow::new("games-level-convert", words).icon(Icon::Repeat).does(does).key(convert_key(level)).show(ui) {
                     ask = Some(Ask::Convert(row.id.clone(), what));
                 }
+            }
+            if level.state == (LevelState::Deleted { held: true })
+                && MenuRow::new("games-level-back", BACK.0).icon(Icon::Repeat).does(BACK.1).key(Bound::Own("U")).show(ui)
+            {
+                ask = Some(Ask::Undelete(row.id.clone(), Some(level.stem.clone())));
             }
             if MenuRow::new("games-level-left-out", "What was left out").icon(Icon::Remove).does("Lists what the conversion left out of it").show(ui) {
                 ask = Some(Ask::Show(super::LEFT_OUT));
@@ -210,9 +237,22 @@ impl Games {
                     ask = Some(Ask::Alone(level.stem.clone(), alone));
                 }
             }
+            if row.deletes() && level.state.opens() {
+                menu::rule(ui);
+                let off = delete_off(cx.app, row, level);
+                if MenuRow::new("games-level-delete", DELETE.0).icon(Icon::Remove).does(DELETE.1).key(Bound::Own("Backspace")).off(off).show(ui) {
+                    ask = Some(Ask::Delete(row.id.clone(), vec![level.stem.clone()]));
+                }
+            }
         }
         ask
     }
+}
+
+/// Why `level`, which opens, can't be deleted now, if it can't.
+pub(super) fn delete_off(app: &App, row: &Row, level: &Level) -> Option<&'static str> {
+    let shown = row.store.is_some_and(|g| app.games_level_shown(g, &level.stem));
+    app.games_delete_off(row).or(shown.then_some(SHOWN))
 }
 
 /// The way to convert `level` of `row` by itself, in words, what it does,
@@ -223,11 +263,11 @@ pub(super) fn convert_one(row: &Row, level: &Level) -> Option<(&'static str, &'s
         return None;
     }
     Some(match level.state {
-        LevelState::Waits => ("Convert it", "Converts this level, and leaves the rest", one()),
+        LevelState::Waits | LevelState::Deleted { held: false } => ("Convert it", "Converts this level, and leaves the rest", one()),
         LevelState::Older => ("Update it", "Makes this level again with what this ick has learned", one()),
         LevelState::Failed | LevelState::Alone => ("Try again", "Converts this level again, and leaves the rest", one()),
         LevelState::Opens => ("Convert it again", "Makes this level again from the start. The one you have opens until then", What { again: true, ..one() }),
-        LevelState::Now | LevelState::InGame => return None,
+        LevelState::Now | LevelState::InGame | LevelState::Deleted { held: true } => return None,
     })
 }
 

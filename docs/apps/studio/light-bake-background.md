@@ -31,6 +31,7 @@ map ──> Library::choose ──> no package: the disc's map ─────�
 | `[base] derived = true` (the package carries its whole map; the disc's is not read) | "patches a disc map" |
 | no `[[variant]]` | "is a converted map" |
 | no `[package] mode` | "is a mode of another map" |
+| no `[package] copy_of` ([a level started from another](design/games.md#a-level-of-your-own)) | "is a copy of another level" |
 | no `[[forge]]` | "is a Forge map" |
 
 Every way in asks the same gate (`App::light_bake_verdict`, kept 2 s or until

@@ -5,7 +5,7 @@ use cmd_import::{Install, Kind, Scan, Source};
 
 use super::*;
 use crate::app::content_sources::{Found, source_id};
-use crate::app::games::tests::source;
+use crate::app::games::tests::{source, stored};
 use crate::app::home_attention::failed_import_fixture;
 use crate::app::map_cards_tests::Temp;
 use crate::app::shortcuts::Context;
@@ -185,6 +185,112 @@ fn a_level_that_is_picked_can_be_converted_by_itself() {
         press(h, app, "###games-level-convert", Button::Left);
         assert_eq!(app.games_json()["waiting"], serde_json::json!([ids[2]]));
         assert!(!has(h, "###games-level-leave"), "it did not fail");
+    });
+}
+
+#[test]
+fn a_level_is_started_from_another_once_it_has_a_name() {
+    page("games-start-page", three(), |h, app, _| {
+        key(h, app, K::RightArrow);
+        assert!(has(h, "###games-level-start"), "its details offer it");
+        press(h, app, "###games-level-start", Button::Left);
+        assert!(has(h, "###games-start-ok"));
+        press(h, app, "###games-start-cancel", Button::Left);
+        assert!(!has(h, "###games-start-ok") && app.new_map_running().is_none(), "nothing was made");
+        // The disc of this list is not there, which is said in the dialog.
+        press(h, app, "###games-level-start", Button::Left);
+        press(h, app, "###games-start-ok", Button::Left);
+        assert!(has(h, "###games-start-ok") && app.new_map_running().is_none(), "it stays open, with the reason");
+    });
+}
+
+#[test]
+fn a_level_that_lacks_a_file_can_have_it_copied_in() {
+    let ready = |t: &Temp, app: &mut App| {
+        let store = ::content::store::tags_root(&t.0.join("data")).join("halo1");
+        std::fs::create_dir_all(&store).unwrap();
+        let why = "timberland.map: needs bitmaps.map (4 bitmap tags) in one folder; none has them (looked in /discs/custom)";
+        std::fs::write(store.join("errors.txt"), format!("error\ttimberland\tscnr\ttimberland\t{why}\n")).unwrap();
+        app.imports_forget();
+        app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources: three(), unknown: vec![] }, vec![]).with_state(Kind::Halo2Xbox, Install::UpToDate));
+        source_id(&three()[1])
+    };
+    with("games-copy-in-page", ready, |h, app, id| {
+        assert!(!has(h, "###games-copy-in"), "Halo 2 lacks nothing");
+        press(h, app, &format!("###games-row-{id}"), Button::Left);
+        assert!(has(h, "###games-copy-in") && has(h, "###games-retry"));
+        app.games.said = Some(crate::app::games::Said::NotCopied("There is no bitmaps.map at /halo".to_owned()));
+        frames(h, app, 3);
+        press(h, app, "###games-heard", Button::Left);
+        assert!(app.games.said.is_none());
+    });
+}
+
+#[test]
+fn converted_levels_are_deleted_and_had_back() {
+    let ready = |t: &Temp, app: &mut App| {
+        let sources = vec![source(Kind::Halo2Xbox, "/discs/halo2.iso", &["lockout"]), source(Kind::Halo3Xbox, "/discs/halo3.iso", &["chill", "guardian"])];
+        let id = source_id(&sources[1]);
+        app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]).with_state(Kind::Halo2Xbox, Install::UpToDate));
+        stored(app, h1_store::key::Game::Halo3, "1", &["chill", "guardian"], &[]);
+        app.games.away.disk = Some(100 << 30);
+        id
+    };
+    with("games-delete-page", ready, |h, app, id| {
+        let open = |app: &mut App| app.games_rows().iter().find(|r| r.id == id).map(Row::open);
+        assert!(!has(h, "###games-delete-some"), "Halo 2 has nothing ick made");
+        press(h, app, &format!("###games-row-{id}"), Button::Left);
+        key(h, app, K::RightArrow);
+        key(h, app, K::Delete);
+        assert_eq!(open(app), Some(1), "one level goes at once, since it can come back");
+        assert!(has(h, "###games-undo-delete") && has(h, "###games-free-room") && has(h, "###games-level-back"));
+        press(h, app, "###games-undo-delete", Button::Left);
+        assert_eq!(open(app), Some(2));
+        assert!(!has(h, "###games-undo-delete"));
+
+        key(h, app, K::D);
+        assert!(has(h, "###games-delete-ok"));
+        press(h, app, "###games-delete-ok", Button::Left);
+        assert_eq!(open(app), Some(2), "none is ticked");
+        press(h, app, "###games-delete-all", Button::Left);
+        press(h, app, "###games-delete-ok", Button::Left);
+        assert_eq!((open(app), has(h, "###games-delete-ok")), (Some(0), false));
+        key(h, app, K::Z);
+        assert_eq!(open(app), Some(2));
+
+        // With the disk nearly full it can't be undone, so it is asked.
+        app.games.away.disk = Some(1 << 30);
+        key(h, app, K::Delete);
+        assert!(has(h, "###games-delete-ok") && open(app) == Some(2));
+        press(h, app, "###games-delete-cancel", Button::Left);
+        assert_eq!((open(app), has(h, "###games-undo-delete")), (Some(2), false));
+    });
+}
+
+#[test]
+fn a_move_of_the_converted_levels_is_gone_on_with_from_the_page() {
+    let ready = |t: &Temp, app: &mut App| {
+        let data = t.0.join("data");
+        std::fs::create_dir_all(data.join("tags")).unwrap();
+        std::fs::write(data.join("tags/repo.txt"), "h2 tag repository\n").unwrap();
+        std::fs::create_dir_all(t.0.join("big")).unwrap();
+        app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources: three(), unknown: vec![] }, vec![]).with_state(Kind::Halo2Xbox, Install::UpToDate));
+        ark_install::keep::begin(&data, Some(&t.0.join("big"))).unwrap();
+        t.0.join("big")
+    };
+    with("games-keep-page", ready, |h, app, big| {
+        assert!(has(h, "###games-keep-on") && has(h, "###games-keep-leave"), "it was begun, and ick was closed");
+        press(h, app, "###games-keep-on", Button::Left);
+        app.wait_games_keep();
+        frames(h, app, 3);
+        assert!(!has(h, "###games-keep-on") && app.games_kept().elsewhere);
+        std::fs::rename(&big, big.with_file_name("away")).unwrap();
+        app.games_keep_look();
+        frames(h, app, 3);
+        assert!(has(h, "###games-keep-look") && has(h, "###games-keep-find"));
+        std::fs::rename(big.with_file_name("away"), &big).unwrap();
+        press(h, app, "###games-keep-look", Button::Left);
+        assert!(!has(h, "###games-keep-look"));
     });
 }
 

@@ -296,15 +296,22 @@ impl LevelEntry {
 
     /// [`LevelEntry::list`] of `game`'s store folder.
     pub fn list_in(game: Game, root: &std::path::Path) -> Vec<Self> {
-        let Ok(dir) = hostfs::read_dir(root.join(game.dir()).join("levels")) else {
+        Self::list_folder(&root.join(game.dir()).join("levels"))
+    }
+
+    /// Every entry of `folder` that reads, by stem.
+    pub(crate) fn list_folder(folder: &std::path::Path) -> Vec<Self> {
+        let Ok(dir) = hostfs::read_dir(folder) else {
             return Vec::new();
         };
         let mut out: Vec<Self> = dir
             .flatten()
             .filter_map(|e| {
                 let name = e.file_name().into_string().ok()?;
-                let stem = name.strip_suffix(".toml")?;
-                Self::read_in(game, root, stem).ok().flatten()
+                name.strip_suffix(".toml")?;
+                let file = folder.join(&name);
+                let text = hostfs::read_to_string(&file).ok()?;
+                Self::from_toml(&file.display().to_string(), &text).ok()
             })
             .collect();
         out.sort_by(|a, b| a.stem.cmp(&b.stem));

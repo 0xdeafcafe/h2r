@@ -21,6 +21,7 @@ A row is one stem of the disc folder's sources and the store's levels. Its
 | `failed` | `errors.txt` names errors or a refusal for the level and the store has no entry for it |
 | `stale` | the store has its entry but its source is out of date against the converter (`content.sources` `stale`: the converter's version, a source's identity) |
 | `converted` | the store has `levels/<stem>.toml` |
+| `deleted` | the level was deleted in Games ([Deleting a level](../../games/h1/asset-store.md#deleting-a-level)); one that is held or whose map is in the folder |
 | `not_converted` | the folder holds the map and the store neither has it nor names an error |
 
 ## State of a source

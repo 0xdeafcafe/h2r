@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod away;
 pub mod index;
 pub mod key;
 mod level;

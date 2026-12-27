@@ -100,6 +100,10 @@ The Brute's bare arms and legs have no guard geometry. For those empty `honor_of
 
 A PC or CE map reads `bitmaps.map` and `sounds.map` from its own folder when it has those its tags use, else from another `--ce` folder's (Halo PC's), borrowed, its tags found there by path ([map-format.md](assets/map-format.md#custom-edition)). Its text tags come from the folder's `loc.map`, else from the inline copies in each folder's `ui.map`, then the Xbox disc's `ui.map`, by path. Per map the import prints one line counting where its references resolved, and names each that resolved nowhere once; reading one is a named error.
 
+A file that does not open is refused in the store for its reason, under the `scnr` key of its stem, until it opens (`import.rs`, `unopened_key`). A level converted before stays listed.
+
+`h1_store::shared_maps::bring` copies a missing `bitmaps.map` or `sounds.map` in beside the maps that use it. A map reads its own folder's by offset too, so one is copied only when each map's tags are in it by path and each local bitmap's pixels lie in a `__pixels` resource of it.
+
 A tag no converter handles is a named error and every level reaching it is left out of the store. An error belongs to the level that met it and carries the converters' version:
 
 | Case | Result |
@@ -161,6 +165,62 @@ last hour (`RAW_GRACE`) stays ([tag-repo.md](../../formats/tags/tag-repo.md),
 `store: removed <n> raw file(s) nothing names` line. A Halo 1 import
 writes no pixels outside the store's tags and raw files besides each
 level's own pictures (`preview.jpg`, the menu picture).
+
+### Deleting a level
+
+A Halo 1 or Halo 3 level is deleted in two steps, so that it can come back.
+
+| Step | Does |
+|---|---|
+| Hide (`h1_store::away::hide`) | moves the level's entry from `<store>/<game>/levels/` to `<store>/<game>/away/`. No list has it, no other file moves, and the revision stays |
+| Put back (`away::put_back`) | moves it back |
+| Give back (`Store::give_back`, `crates/games/h1-store/src/store/room.rs`) | removes what only it reads, its index and error lines and its `sources.txt` stamp, and adds it to `<store>/<game>/away.txt` |
+
+`Store::weigh` works out what goes: the closure of each level's scenario over
+the store's index, less the closure of everything that stays.
+
+| Keeps a file | |
+|---|---|
+| a level that stays or is only hidden, of any game | it reads it |
+| `weap`, `vehi`, `bipd`, `eqip`, `proj`, `char` and the globals | a [sandbox](#the-sandbox-table) gives them to any level |
+| a tag path that a baked package or a file of the data root names (`ark_install::away`) | the player's packages and levels stay whole. The folders ick fills by itself are not read, nor is a cache map, which has its tags in it |
+| another copy of the key that stays | a level that names no copy reads the main file |
+
+A tag no level reads is not looked at. A Halo 3 level's texture packs and
+import lightmaps go with it (`h3_store_bsp_dirs::files_of_level`); bakes made
+here do not. Raw files go last, when nothing names them (`Store::prune_raws`).
+
+The files on their way out are listed in `<store>/<game>/away-files.txt`
+before the first goes, and `Store::finish_going` ends a removal that was
+stopped. A file the index names again was converted since, and stays.
+
+An import with no level named passes over the deleted ones and says so. One
+that names a level converts it, and `Store::add_level` strikes it from the
+list. `ark_install::away::free` holds the store's lock while it runs; an import
+does not take that lock, so nothing may convert meanwhile.
+
+### Keeping the store elsewhere
+
+The store is `<data>/tags` to everything that reads it. Kept in another
+folder, `<data>/tags` is a link to `<folder>/ick converted levels` (a junction
+on Windows), so no path in the code or in the store's files changes.
+`ark_install::keep` moves it:
+
+| Stage | Does | Stopped here |
+|---|---|---|
+| `copy` | copies each file to `<name>.ick-part`, compares its SHA-256 as read back, sets its time and renames it. A file that is there with the same length and time was copied before | goes on with the rest |
+| `switch` | under the store's lock, copies what changed and removes copies of what has gone; then renames the old store to `<data>/tags-leaving` and makes the link | is done again |
+| `clear` | copies what was written in the moment before the switch, then removes the old files | removes the rest |
+
+| File in the data root | Holds |
+|---|---|
+| `tags-move.txt` | the stage, the new folder and the old one, until the move is done |
+| `tags-move-copied.txt` | each file that was copied. Nothing else in the new folder is removed |
+| `tags-coming` | the copies on their way back to the data root |
+
+An import does not take the store's lock, so none may run while the store
+moves. A link to a folder that is not there makes every write to the store
+fail, so nothing is converted into the data root by mistake.
 
 ## Conversion memo
 

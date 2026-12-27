@@ -26,6 +26,7 @@ pub mod inputs;
 pub mod key;
 pub mod memo;
 pub mod picture;
+pub mod shared_maps;
 pub mod sources;
 mod store;
 
@@ -33,6 +34,8 @@ pub use bridge::{Built, PAYLOAD_GROUPS, Refs, payload_of};
 pub use error::{Error, Result};
 pub use inputs::{Inputs, InputsHash};
 pub use memo::{Fingerprint, MemoOut};
+pub use level_store::away;
 pub use level_store::{CLOUDS_FILE, LevelEntry, LevelInfo, MENU_PICTURE, PREVIEW_FILES, RallyPoint, View, WORLD_FILE, clouds_path, level_dir, preview_path, world_path};
 pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
+pub use store::room::{Going, Weights};
 pub use store::{Action, IndexEntry, LEVEL_OWN, Outcome, RAW_GRACE, SWEEP_GRACE, SourceInfo, Store, Swept, level_own};
