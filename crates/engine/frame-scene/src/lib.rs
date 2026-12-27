@@ -29,6 +29,7 @@ pub mod pace;
 pub mod overlay;
 pub mod scene;
 pub mod summary;
+pub mod submission;
 pub mod view_fog;
 pub mod view_slot;
 pub use view_fog::{SkyFog, ViewFog};

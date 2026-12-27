@@ -34,7 +34,9 @@
 //! caller leaves the call to the guest.
 
 use super::guest::NONE;
-pub use super::items::LodScales;
+pub use super::items::{LodScales, read_lod_scales};
+use frame_scene::submission::{self, Destinations, Part as SectionPart};
+use frame_scene::layer_sort::view_depth;
 use super::items::{ALPHA_SCALE, List, Lod, PART, Subparts, part_visible, record_at, selected};
 use super::{Refusal, Result, Writes};
 use crate::light_constants::constant::ONE;
@@ -57,7 +59,7 @@ pub const SORTED_COUNT: u32 = 0x004b_6280;
 pub const SORTED_MARK: u32 = 0x004b_6284;
 pub const SORTED_ENTRIES: u32 = 0x004b_6288;
 pub const SORTED_ENTRY: u32 = 0x70;
-pub const SORTED_CAPACITY: u32 = 0x400;
+pub const SORTED_CAPACITY: u32 = submission::TRANSPARENT_CAPACITY;
 /// A sorted geometry entry's draw (`0x00041020`).
 pub const SORTED_DRAW: u32 = 0x0004_1020;
 /// The view's position and forward vector the sorted depth is taken
@@ -399,9 +401,9 @@ pub fn prologue(m: &dyn GuestMemory) -> Result<Writes> {
     let mut out = Writes::new();
     out.word(SORTED_MARK, m.u32(SORTED_COUNT)?);
     let list = List::read(m, 0)?;
-    out.word(SAVED_LAYERS, list.layers);
+    out.word(SAVED_LAYERS, list.state.layers);
     out.word(LIST + 8, 0);
-    out.word(LIST + 0xc, list.count as u32);
+    out.word(LIST + 0xc, list.state.count as u32);
     Ok(out)
 }
 
@@ -411,7 +413,7 @@ pub fn prologue(m: &dyn GuestMemory) -> Result<Writes> {
 pub fn make(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
     let writes = prologue(m)?;
     let mut list = List::read(m, 0)?;
-    list.layers = 0;
+    list.state.layers = 0;
     let lists = Lists::Guest { list, sorted_at: m.u32(SORTED_ENTRIES)? };
     record_loop(m, mode, writes, lists, m.u32(SORTED_COUNT)?, None, None)
 }
@@ -689,7 +691,7 @@ fn record_loop(
             position: [m.f32(VIEW_POSITION)?, m.f32(VIEW_POSITION + 4)?, m.f32(VIEW_POSITION + 8)?],
             forward: [m.f32(VIEW_FORWARD)?, m.f32(VIEW_FORWARD + 4)?, m.f32(VIEW_FORWARD + 8)?],
             camo: Camo::default(),
-            lod: LodScales::read(|at| m.u8(at).ok(), |at| m.f32(at).ok()),
+            lod: read_lod_scales(|at| m.u8(at).ok(), |at| m.f32(at).ok()),
         },
     };
     let alpha = m.f32(ALPHA_SCALE)?;
@@ -726,7 +728,7 @@ fn record_loop(
             continue;
         };
         let kind = m.u32(record + 0xc)? & 0xf;
-        let pixel = u32::from(m.u8(PIXEL_SIZES.wrapping_add(i))?);
+        let pixel_size = m.u8(PIXEL_SIZES.wrapping_add(i))?;
         let shader_override = match m.u8(ATTACHMENT_BYTES.wrapping_add(i))? {
             0xff => NONE,
             s => m.u32(OVERRIDES + 4 * u32::from(s))?,
@@ -763,21 +765,19 @@ fn record_loop(
             // the own-shader check below leaves it out.
             let overlaid = part.native() && matches!(walk, Walk::Main) && shader_override != NONE;
             if part.native() && !overlaid {
-                if matches!(part.kind(m)?, 0 | 5) {
+                if !SectionPart::drawable(part.kind(m)?) {
                     out.skipped.push(Skipped { record: index, part: Some(j), why: "the part's kind is 0 or 5".to_owned() });
                 } else {
                     // The depth a sorted entry of this record takes
                     // (`0x00041390`), so the family's transparents sort
                     // with Halo 2's object entries by one key.
-                    let d = [0, 1, 2].map(|k| scratch.centre[k] - view[k]);
-                    let along = d[2] * forward[2] + d[1] * forward[1] + d[0] * forward[0];
                     out.native.push(Native {
                         record: index,
                         part: j,
                         shader: scratch.shader,
                         centre: scratch.centre,
                         bias: scratch.bias,
-                        depth: (0.0 - along) - scratch.bias,
+                        depth: view_depth(scratch.centre, view, forward, scratch.bias),
                     });
                 }
                 continue;
@@ -801,12 +801,13 @@ fn record_loop(
                 continue;
             }
             // 0x00041040, kind 0, the fifth argument 0, masks -1 and 0.
-            if matches!(part.kind(m)?, 0 | 5) || scratch.shader == NONE {
+            if !SectionPart::drawable(part.kind(m)?) || scratch.shader == NONE {
                 let why = if scratch.shader == NONE { "the part's material has no shader" } else { "the part's kind is 0 or 5" };
                 out.skipped.push(Skipped { record: index, part: Some(j), why: why.to_owned() });
                 continue;
             }
-            let pixels = ((pixel as f32 * scratch.size) * screen) * alpha;
+            let section = SectionPart { record: i, part: j, pixel_size };
+            let pixels = section.pixels(scratch.size, screen, alpha);
             let lod = Lod::read_in(&mut lods, shader, |s| Lod::read(m, s))?;
             let level = lod.level(&lod_view, |at| m.f32(at), pixels)?;
             let layers = lod.layers(m, level)?;
@@ -816,8 +817,7 @@ fn record_loop(
             // of none (-1) jumps past it (`0x000411c6`).
             if given && !part.native() {
                 let own = Lod::read_in(&mut lods, scratch.shader, |s| Lod::read(m, s))?;
-                let own_layers = m.u32(own.levels.wrapping_add(level * 10 + 2))?;
-                if own_layers & 0x8080 != 0 && own_layers & 0xa == 0 && lod.layers(m, 0)? & (1 << 21) != 0 {
+                if submission::skip_override(own.layers(m, level)?, || lod.layers(m, 0))? {
                     out.skipped.push(Skipped { record: index, part: Some(j), why: "the bit-21 shader skip".to_owned() });
                     continue;
                 }
@@ -860,7 +860,8 @@ fn record_loop(
                 });
                 continue;
             }
-            let argument = ((pixel << 16 | i) << 8) | j;
+            let argument = section.argument();
+            let targets = Destinations::section(0, 0, layers, false);
             let mut made = Made {
                 record: index,
                 part: j,
@@ -873,30 +874,21 @@ fn record_loop(
             };
             match &mut lists {
                 Lists::Guest { list, .. } => {
-                    if layers & 0xffff_7fff != 0 && list.count < list.capacity {
-                        made.item = Some(list.count as u32);
-                        // 0x0003b9d0 with the and-mask -1 and the or-mask 0.
-                        list.append(&mut out.writes, shader, level, layers, argument);
+                    if targets.main {
+                        made.item = list.append(&mut out.writes, shader, level, layers, argument);
                     }
                 }
                 Lists::Own => {
-                    if layers & 0xffff_7fff != 0 {
+                    if targets.main {
                         own_layers |= layers;
                     }
                 }
             }
-            if layers & 0x8000 != 0 && sorted < SORTED_CAPACITY {
+            if let Some(slot) = targets.reserve_sorted(&mut sorted) {
                 // 0x0001e2d0, then the fill.
-                made.sorted = Some(sorted);
-                sorted += 1;
+                made.sorted = Some(slot);
                 let flags = m.u8(Shad::SHADER_FLAGS.at(tag_data_raw(m, shader)?))?;
-                let d = [
-                    scratch.centre[0] - view[0],
-                    scratch.centre[1] - view[1],
-                    scratch.centre[2] - view[2],
-                ];
-                let along = d[2] * forward[2] + d[1] * forward[1] + d[0] * forward[0];
-                let depth = (0.0 - along) - scratch.bias;
+                let depth = view_depth(scratch.centre, view, forward, scratch.bias);
                 made.key = Some(SortedKey {
                     class: sorted_class(flags),
                     depth,
@@ -906,7 +898,7 @@ fn record_loop(
                     out.made.push(made);
                     continue;
                 };
-                let entry = sorted_at.wrapping_add(made.sorted.unwrap_or_default() * SORTED_ENTRY);
+                let entry = sorted_at.wrapping_add(slot * SORTED_ENTRY);
                 out.writes.word(SORTED_COUNT, sorted);
                 out.writes.word(entry + 0x24, shader);
                 out.writes.word(entry + 0x28, argument);
@@ -923,7 +915,7 @@ fn record_loop(
         }
     }
     out.layers = match lists {
-        Lists::Guest { list, .. } => list.layers,
+        Lists::Guest { list, .. } => list.state.layers,
         Lists::Own => own_layers,
     };
     Ok(out)

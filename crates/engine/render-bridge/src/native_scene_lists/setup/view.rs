@@ -186,11 +186,7 @@ impl<'a> SceneView<'a> {
                     off: view.items.camo.off,
                     strengths: view.items.camo.strengths,
                 },
-                lod: engine::render::light_gather::first_person_items::LodScales {
-                    double: view.items.lod.double,
-                    two: view.items.lod.two,
-                    scales: view.items.lod.scales,
-                },
+                lod: view.items.lod,
             }),
         }
     }
@@ -353,11 +349,10 @@ pub(in crate::native_scene_lists) fn rect_camera(m: &dyn GuestMemory) -> Result<
 /// The item build's view where the guest keeps it.
 fn item_view(m: &dyn GuestMemory) -> Result<frame_scene::ItemView> {
     use engine::render::light_gather::first_person_items::{
-        CAMO_INDEX, CAMO_OFF, CAMO_STRENGTHS, LodScales, SCREEN_SCALE, VIEW_FORWARD, VIEW_POSITION,
+        CAMO_INDEX, CAMO_OFF, CAMO_STRENGTHS, read_lod_scales, SCREEN_SCALE, VIEW_FORWARD, VIEW_POSITION,
     };
-    let lod = LodScales::read(|at| m.u8(at).ok(), |at| m.f32(at).ok());
     Ok(frame_scene::ItemView {
-        lod: frame_scene::LodScales { double: lod.double, two: lod.two, scales: lod.scales },
+        lod: read_lod_scales(|at| m.u8(at).ok(), |at| m.f32(at).ok()),
         screen_scale: m.f32(SCREEN_SCALE)?,
         position: m.vec3(VIEW_POSITION)?,
         forward: m.vec3(VIEW_FORWARD)?,

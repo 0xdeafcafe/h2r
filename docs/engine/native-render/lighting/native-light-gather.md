@@ -215,6 +215,14 @@ Guest state: step 14's row. It reads the camera's depth plane and pixel scale (`
 
 ### L4: the item lists and the first-person table (M, built)
 
+The light and first-person walks use `frame_scene::submission` for part
+selection, pixel size, override rejection, list routing and capacity.
+They share the frame's `LodScales` directly. The reader supplies thresholds
+in order and stops at the selected level. A missing input matters only if
+the chooser reads it. The walks publish the resulting list and node writes
+in the caller's order. Particle shader lookup and the callback entry
+`0x00041490` still use their original dispatch paths.
+
 `light_gather::items` is the light's kind of `0x00040e90` (any mode; EAX picks the record filter). `plan` reads and refuses before any write and answers `None` for the main view's kind. `run` zeroes both lists' count, first and layers, calls `0x00041c80` (EDI `V`, EBX the kind) as a guest call, and walks the light's records `[0x004c0b7c, 0x004c0b78)` as `0x00044ac0` does.
 
 A record with flag bit 10 is copied into the table by `items::first_person`, with the guest's arithmetic for the slot (`FirstPerson::Copied` or `Full`). A structure record that passes the filters is `items::record_items`: a port of the light arm of `0x00041040` over the part loop (the material visibility `0x00184000`, the subpart mask `0x000460d0`, the level `0x0001bf50`, the bit-21 skip, list 2 first for both bits, the chooser `0x00040de0`, the append `0x0003b9d0`), read whole before the record's writes. It is its own function rather than `render_bridge::native_world::section`, whose append is the main view's list with its caches.
