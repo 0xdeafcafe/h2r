@@ -111,7 +111,7 @@ impl App {
             EditOwner::Strings if self.map_text.front => own(self.map_text.steps(undo), most),
             EditOwner::Strings => own(self.string_drafts.steps(undo), most),
             EditOwner::PackageHud => match self.package_hud_front() {
-                Some(name) => differ(self.package_huds.changes(&name, undo), most, text_change),
+                Some(name) => self.package_huds.steps(&name, undo, most, text_change),
                 None => Vec::new(),
             },
             EditOwner::Captures => own(self.films.steps(undo), most),

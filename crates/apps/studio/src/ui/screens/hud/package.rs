@@ -11,6 +11,8 @@ use serde_json::{Value as Json, json};
 use super::values::{CORNERS, LINES_UP, Look, SHAPES, Values, pair};
 use super::{Desk, Facts};
 use crate::app::package_hud::{LAYOUTS, PLACES, PackageHudAction, art_words, field, held_to};
+use crate::app::menus::kit::{Ask, Tab};
+use crate::app::package_hud::parts::drift_words;
 use crate::app::pieces::Piece;
 use crate::app::{Action, App};
 use crate::ui::kit::button::Button;
@@ -20,7 +22,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::Tip;
-use crate::ui::screens::parts::words_in;
+use crate::ui::screens::parts::{button, fact, words_in};
 use crate::ui::shell::Cx;
 
 const LAYOUT_TABS: [(&str, &str); 3] = [
@@ -103,6 +105,7 @@ impl Values {
         let why = cx.app.package_huds.read(name).and_then(|r| r.why(&piece.id)).map(str::to_owned);
         let of = Of { name, piece: &piece.id, e, why, off: f.off() };
         let ui = cx.ui;
+        self.package_part(cx, &of);
         if self.band(ui, "Place", false) {
             if of.e.kind.is_channel() {
                 words_in(ui, "The game places it where it places its own");
@@ -124,6 +127,41 @@ impl Values {
         if (of.why.is_some() || matches!(of.e.kind.art(), Some(Art::Widget { .. }))) && self.band(ui, "Unlike the game's", false) {
             let tip = Tip::new("Reason", "Why it is not placed as the piece of the game it copies");
             self.package_line(cx, &of, "why", tip, "Say why", false);
+        }
+    }
+
+    /// The part of the kit the piece is of, and what of it has moved.
+    fn package_part(&mut self, cx: &mut Cx<'_, '_>, of: &Of<'_>) {
+        let ui = cx.ui;
+        let Some(on) = cx.app.package_huds.use_of(of.piece).cloned() else { return };
+        if !self.band(ui, "Part", false) {
+            return;
+        }
+        let words = cx.app.package_huds.part(&on.part).map_or_else(|| on.part.clone(), |p| p.words.clone());
+        fact(ui, "package-part", "Is", "What the kit calls it", &words);
+        fact(ui, "package-part-id", "Name here", "What the names of its pieces start with in the HUD's file", &on.id);
+        for d in &on.drift {
+            words_in(ui, &format!("{} is {} from its place in the part", d.piece, drift_words(d)));
+        }
+        if !on.drift.is_empty() {
+            let does = "Moves every piece of it back to where the part has it";
+            if button(ui, Button::new("package-part-back", "Put its pieces back", does).off(of.off)) {
+                cx.actions.push(Action::PackageHud(of.name.to_owned(), PackageHudAction::Straighten(of.piece.to_owned())));
+            }
+        }
+        if on.pieces.len() > 1 {
+            words_in(ui, "Its pieces move as one. The offsets under Place move this one alone");
+            let all = cx.app.package_huds.all();
+            let whole = on.pieces.iter().all(|p| all.iter().any(|id| id == p)).then_some("All of it is picked");
+            let does = "Picks every piece of it, to copy or delete it as one";
+            if button(ui, Button::new("package-part-all", "Pick the whole part", does).off(whole)) {
+                let all = on.pieces.iter().map(|p| (*p).to_owned()).collect();
+                cx.actions.push(Action::PackageHud(of.name.to_owned(), PackageHudAction::PickAll { on: of.piece.to_owned(), all }));
+            }
+        }
+        let does = "Brings the Kit forward with it picked: what it is, and the HUDs that have it";
+        if button(ui, Button::new("package-part-show", "Show it in the Kit", does)) {
+            cx.app.menus.kit = Some(Ask { tab: Tab::Parts, name: Some(on.part) });
         }
     }
 

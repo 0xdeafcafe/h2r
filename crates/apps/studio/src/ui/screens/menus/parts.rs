@@ -1,6 +1,7 @@
 //! The parts of the kit (docs/apps/studio/design/hud-ui.md, "Parts"): each
 //! alone on a page, to put or carry on the screen that is open, the screens
-//! that have it, and a new one made of pieces of that screen.
+//! that have it, and a new one made of pieces of that screen. Those of a HUD
+//! are [`super::hud_parts`].
 
 use std::collections::BTreeSet;
 
@@ -72,6 +73,88 @@ fn page(cx: &mut Cx<'_, '_>, key: &str) -> Option<(Option<TextureId>, &'static s
     })
 }
 
+/// A part as its shelf shows it.
+pub(super) struct OfKit<'a> {
+    pub(super) name: &'a str,
+    pub(super) words: &'a str,
+    pub(super) does: &'a str,
+}
+
+/// What was done on a shelf.
+#[derive(Default)]
+pub(super) struct Hit {
+    /// This one is to go on what is open.
+    pub(super) put: Option<String>,
+    /// The picture of this one is to be drawn.
+    pub(super) wanted: Option<String>,
+}
+
+/// The picture of a part, or why there is none. Nothing while it is to be
+/// drawn.
+pub(super) type Pictured<'a> = dyn FnMut(&mut Cx<'_, '_>, &str) -> Option<(Option<TextureId>, &'static str)> + 'a;
+
+/// The parts of `all` that `typed` finds, one of them (`on`) picked: a press
+/// picks one, two presses put it on what is open, and it can be carried
+/// there.
+pub(super) fn tiles(cx: &mut Cx<'_, '_>, all: &[OfKit<'_>], typed: &mut String, on: &mut Option<String>, reveal: &mut bool, picture_of: &mut Pictured<'_>) -> Hit {
+    let (ui, room) = (cx.ui, cx.room);
+    let shown: Vec<_> = all.iter().filter(|p| fits(&format!("{} {} {}", p.name, p.words, p.does), typed)).collect();
+    if on.as_ref().is_none_or(|on| all.iter().all(|p| p.name != *on)) {
+        *on = all.first().map(|p| p.name.to_owned());
+    }
+    let mut out = Hit::default();
+    scroll(ui, "##menus-kit-parts", room, || {
+        if shown.is_empty() {
+            let words = format!("Nothing matches \u{201c}{}\u{201d}", typed.trim());
+            if feedback::empty(ui, "menus-kit-no-part", Icon::Search, &words, "", Some(("Clear the search", "Lists every part again")), room) {
+                typed.clear();
+            }
+            return;
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        let across = ((room[0] - space::WORD) / (WIDE + space::WORD)).floor().max(1.0);
+        let width = ((ui.content_region_avail()[0] - space::WORD) / across - space::WORD).max(1.0).floor();
+        let step = Plate::height(width) + space::WORD;
+        for (n, part) in shown.iter().enumerate() {
+            let cell = [n as f32 % across, (n as f32 / across).floor()];
+            ui.set_cursor_screen_pos([x + space::WORD + cell[0] * (width + space::WORD), y + space::ICON + cell[1] * step]);
+            let in_view = ui.is_rect_visible([width, Plate::height(width)]);
+            let (mut picture, mut nothing) = (None, "");
+            if in_view {
+                match picture_of(cx, part.name) {
+                    Some(got) => (picture, nothing) = got,
+                    None => {
+                        nothing = "Being drawn";
+                        out.wanted.get_or_insert(part.name.to_owned());
+                    }
+                }
+            }
+            let picked = on.as_deref() == Some(part.name);
+            let id = format!("menus-kit-part-{}", part.name);
+            let tip = Tip::new(part.words, part.does).note(part.name);
+            let hit = Plate { id: &id, tip, picture, nothing, mark: None, selected: picked }.show(ui, width);
+            if hit.clicked {
+                *on = Some(part.name.to_owned());
+            }
+            if picked && std::mem::take(reveal) && !in_view {
+                ui.set_scroll_here_y(0.5);
+            }
+            if hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+                out.put = Some(part.name.to_owned());
+            }
+            drag::carry(ui, &hit, || Carried {
+                what: Cargo::Entry { of: PARTS.to_owned(), key: part.name.to_owned() },
+                name: part.words.to_owned(),
+                icon: Icon::Package,
+                picture,
+                count: 1,
+            });
+        }
+        end_at(ui, [x, y + space::ICON + (shown.len() as f32 / across).ceil() * step]);
+    });
+    out
+}
+
 impl Shelf {
     pub(super) fn go(&mut self, name: &str) {
         (self.part, self.reveal) = (Some(name.to_owned()), true);
@@ -85,61 +168,15 @@ impl Shelf {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, typed: &mut String, front: Option<&Front>, foot: f32) {
         let (ui, room) = (cx.ui, cx.room);
         let all = parts::all();
-        let shown: Vec<_> = all.iter().filter(|p| fits(&format!("{} {} {}", p.name, p.words, p.does), typed)).collect();
-        if self.part.as_ref().is_none_or(|on| all.iter().all(|p| p.name != *on)) {
-            self.part = all.first().map(|p| p.name.clone());
-        }
-        let mut wanted: Option<Wanted> = None;
-        scroll(ui, "##menus-kit-parts", room, || {
-            if shown.is_empty() {
-                let words = format!("Nothing matches \u{201c}{}\u{201d}", typed.trim());
-                if feedback::empty(ui, "menus-kit-no-part", Icon::Search, &words, "", Some(("Clear the search", "Lists every part again")), room) {
-                    typed.clear();
-                }
-                return;
-            }
-            let [x, y] = ui.cursor_screen_pos();
-            let across = ((room[0] - space::WORD) / (WIDE + space::WORD)).floor().max(1.0);
-            let width = ((ui.content_region_avail()[0] - space::WORD) / across - space::WORD).max(1.0).floor();
-            let step = Plate::height(width) + space::WORD;
-            for (n, part) in shown.iter().enumerate() {
-                let cell = [n as f32 % across, (n as f32 / across).floor()];
-                ui.set_cursor_screen_pos([x + space::WORD + cell[0] * (width + space::WORD), y + space::ICON + cell[1] * step]);
-                let in_view = ui.is_rect_visible([width, Plate::height(width)]);
-                let (mut picture, mut nothing) = (None, "");
-                if in_view {
-                    let key = cx.app.ui_screens.part_key(&part.name);
-                    match page(cx, &key) {
-                        Some(got) => (picture, nothing) = got,
-                        None => {
-                            nothing = "Being drawn";
-                            wanted.get_or_insert(Wanted::Part(part.name.clone()));
-                        }
-                    }
-                }
-                let picked = self.part.as_ref() == Some(&part.name);
-                let id = format!("menus-kit-part-{}", part.name);
-                let tip = Tip::new(&part.words, &part.does).note(&part.name);
-                let hit = Plate { id: &id, tip, picture, nothing, mark: None, selected: picked }.show(ui, width);
-                if hit.clicked {
-                    self.part = Some(part.name.clone());
-                }
-                if picked && std::mem::take(&mut self.reveal) && !in_view {
-                    ui.set_scroll_here_y(0.5);
-                }
-                if hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-                    put(cx, front, &part.name);
-                }
-                drag::carry(ui, &hit, || Carried {
-                    what: Cargo::Entry { of: PARTS.to_owned(), key: part.name.clone() },
-                    name: part.words.clone(),
-                    icon: Icon::Package,
-                    picture,
-                    count: 1,
-                });
-            }
-            end_at(ui, [x, y + space::ICON + (shown.len() as f32 / across).ceil() * step]);
+        let of: Vec<OfKit<'_>> = all.iter().map(|p| OfKit { name: &p.name, words: &p.words, does: &p.does }).collect();
+        let hit = tiles(cx, &of, typed, &mut self.part, &mut self.reveal, &mut |cx, name| {
+            let key = cx.app.ui_screens.part_key(name);
+            page(cx, &key)
         });
+        if let Some(name) = &hit.put {
+            put(cx, front, name);
+        }
+        let mut wanted: Option<Wanted> = hit.wanted.map(Wanted::Part);
         cx.room = [room[0], foot];
         scroll(ui, "##menus-kit-one-part", cx.room, || {
             if let Some(why) = cx.app.ui_screens.edit.ours.parts_why() {
@@ -324,7 +361,7 @@ impl Shelf {
     }
 }
 
-fn put(cx: &mut Cx<'_, '_>, front: Option<&Front>, name: &str) {
+pub(super) fn put(cx: &mut Cx<'_, '_>, front: Option<&Front>, name: &str) {
     match (cx.app.menus_part_to(front, name, None), front) {
         (Ok(_), Some(front)) => cx.actions.push(Action::Menus(MenusAction::UsePart { front: front.clone(), at: None, part: name.to_owned() })),
         (Err(why), _) => cx.app.error(why),

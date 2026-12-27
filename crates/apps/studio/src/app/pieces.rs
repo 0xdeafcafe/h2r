@@ -599,6 +599,10 @@ impl App {
         if let Front::Package(name) = front {
             let by = [to[0] - piece.at[0], to[1] - piece.at[1]];
             let fields = vec![self.package_moved(name, &piece.id, by)?];
+            if piece.part.is_some() {
+                let by = by.map(|v| v.round() as i16);
+                return (by != [0, 0]).then(|| Action::PackageHud(name.clone(), PackageHudAction::MovePart { piece: piece.id.clone(), by: (by[0], by[1]), run }));
+            }
             return Some(Action::PackageHud(name.clone(), PackageHudAction::Set { piece: piece.id.clone(), fields, run }));
         }
         if front.is_menu() {

@@ -10,7 +10,7 @@ next: picture = draw a new icon; packages = share it; playing = see it in the ga
 - *Screens*: Every menu and HUD, by where a player meets it
 - *Size, Split screen, Language*: What everything is drawn at. A warning marks one with a fault
 - *Pieces*: Every picture and text of the one that is open
-- *Kit*: Whole layouts to put a screen of ours on, small parts to add to one, and every icon with what it is for
+- *Kit*: Whole layouts to put a screen of ours on, small parts to add to a screen or a HUD, and every icon with what it is for
 - *Properties*: What the picked piece says, where it is and how it looks
 - *State*: Pretend shield, rounds and grenades
 - *Checks*: Words cut off, pieces that meet or fall off the screen
@@ -25,7 +25,7 @@ next: picture = draw a new icon; packages = share it; playing = see it in the ga
 5. *See how far apart things are*: Press `M`, or hold `Option` over another piece.
 6. *Go through the menus*: Press `P`, then the arrows and `Return`.
 7. *Put an icon on it*: Find it under *Kit > Icons* and drag it onto the picture.
-8. *Add a label or a note*: Drag it from *Kit > Parts* onto one of our screens, then double-click its words.
+8. *Add a label or a note*: Drag it from *Kit > Parts* onto one of our screens, then double-click its words. With a HUD of a package open it has counters, meters and lines for that.
 9. *See what was there*: Hold `B`.
 
 ## What Cmd+S keeps

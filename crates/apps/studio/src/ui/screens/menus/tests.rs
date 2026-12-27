@@ -345,6 +345,29 @@ fn a_part_is_put_on_the_screen_picked_and_taken_off_with_delete() {
 }
 
 #[test]
+fn a_part_of_a_hud_is_put_on_it_from_the_kit() {
+    let dir = std::env::temp_dir().join(format!("h2studio-kit-hud-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("content/ui/huds")).unwrap();
+    std::fs::create_dir_all(dir.join("content/ui/screens")).unwrap();
+    std::fs::write(dir.join("content/ui/package.toml"), include_str!("../../../../../../../content/ui/package.toml")).unwrap();
+    let hud = "name: tried\nelements:\n  - id: tried.words\n    kind: text\n    longest: \"Words\"\n    at: {anchor: top-left, full: [10, 20]}\n";
+    std::fs::write(dir.join("content/ui/huds/tried.hud.yaml"), hud).unwrap();
+    page(|h, app| {
+        app.ui_screens.edit.ours.set_checkout(Some(dir.clone()));
+        app.dispatch(Action::Menus(MenusAction::Design(Front::Package("tried".into()))));
+        kit(h, app, Tab::Parts, "meter");
+        assert!(h.scene.find("pane-menus-kit>###menus-kit-part-meter").is_ok());
+        assert!(h.scene.find("pane-menus-kit>###menus-kit-part-note").is_err(), "a page's parts are not a HUD's");
+        assert!(app.package_huds.part_picture("meter", app.kit_fonts()).is_some(), "it is drawn once it is in sight");
+        press(h, app, "pane-menus-kit>###menus-kit-put-part", Button::Left);
+        assert_eq!(app.package_huds.all(), ["tried.meter"]);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("package-part-show")), "its values say which part it is");
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_changed_screen_is_said_at_the_foot_and_a_press_goes_to_it() {
     page(|h, app| {
         pick(app, "kit.example");
