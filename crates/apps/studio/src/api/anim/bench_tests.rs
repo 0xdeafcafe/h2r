@@ -54,16 +54,17 @@ fn a_call_sets_the_bench_and_how_the_wrap_is_looked_at() {
     let (mut app, mut api) = open(&t);
     let first = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED }));
     assert_eq!((&first["tag"], &first["bench"], &first["wrap"], &first["brighter"]), (&json!(BIPED), &json!("looks"), &json!("picture"), &Value::Null));
-    assert_eq!(first["benches"], json!(["looks", "damage", "shape", "bumps"]));
+    assert_eq!(first["benches"], json!(["looks", "damage", "shape", "wrap", "bumps"]));
     assert_eq!(app.front_tag_doc().and_then(|id| crate::app::edit_lines::tag_ref(&app.tags, id)).as_deref(), Some(BIPED), "it is brought to the front");
-    assert!(!app.model_view.wrap_asked());
 
     let set = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "bench": "damage", "wrap": "stretch", "brighter": 2.5 }));
     assert_eq!((&set["bench"], &set["wrap"], &set["brighter"]), (&json!("damage"), &json!("stretch"), &json!(2.5)));
-    assert!(app.model_view.wrap_asked(), "the pane is brought to the front");
     // What is not said stays, and null goes by the picture again.
     let kept = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "brighter": null }));
     assert_eq!((&kept["bench"], &kept["wrap"], &kept["brighter"]), (&json!("damage"), &json!("stretch"), &Value::Null));
+    // How it wears its picture has a bench of its own.
+    let there = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "wrap": "squares" }));
+    assert_eq!((&there["bench"], &there["wrap"]), (&json!("wrap"), &json!("squares")));
 }
 
 #[test]
@@ -77,7 +78,7 @@ fn what_it_does_not_have_is_refused() {
     }
     let e = api.call(&mut app, m::MODEL_VIEW, json!({ "tag": MODE, "bench": "damage" })).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
-    assert_eq!(call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": MODE }))["benches"], json!(["looks", "shape"]));
+    assert_eq!(call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": MODE }))["benches"], json!(["looks", "shape", "wrap"]));
 }
 
 #[test]
