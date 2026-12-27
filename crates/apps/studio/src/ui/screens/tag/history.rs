@@ -12,8 +12,7 @@ use crate::app::changes_history::{author, when};
 use crate::app::package_journal::ChangeRef;
 use crate::app::tag_checkpoint::Differs;
 use crate::app::tag_doc::{Access, TagEntry};
-use crate::app::{Action, App, tags_side};
-use crate::ui::frame::ask_keep;
+use crate::app::{Action, App, dates};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -21,7 +20,7 @@ use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, mid, scroll};
 use crate::ui::shell::Cx;
-use crate::ui::tags::go_to;
+use crate::ui::tags::{go_to, keep};
 
 /// A change a package saved of the tag.
 struct Change {
@@ -150,7 +149,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
     let off = (!own).then_some("Only a tag that can be edited here is kept");
     if Tool::new("tag-history-keep", Icon::Pin, "Keep it as it is", "Names the tag as it is now, to come back to").off(off).show(ui) {
-        ask_keep(t.id);
+        keep::ask(t.id);
     }
     ui.same_line_with_spacing(0.0, 0.0);
     let off = match (&open, differs.is_empty()) {
@@ -168,7 +167,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
     if 2.0 * size::TOOL + all_w + 2.0 * space::EDGE < w {
         ui.set_cursor_screen_pos([x + w - all_w - space::ICON, mid(y, size::PANE_TOOLS, size::BUTTON)]);
         if all.show(ui) {
+            #[cfg(feature = "native")]
             cx.actions.push(Action::HistoryWindow(true));
+            #[cfg(not(feature = "native"))]
+            app.open_tool_page(crate::app::shell::LinkPage::Packages);
         }
     }
     end_at(ui, [x, y + size::PANE_TOOLS]);
@@ -181,11 +183,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
     if lines.is_empty() {
         let act = own.then_some(("Keep it as it is", "Names the tag as it is now, to come back to"));
         if feedback::empty(ui, "tag-history-none", Icon::Clock, "Nothing kept yet", "Keep a point before a change you may take back", act, room) {
-            ask_keep(t.id);
+            keep::ask(t.id);
         }
         return;
     }
-    let now = tags_side::now();
+    let now = dates::now();
     scroll(ui, "##tag-history-rows", room, || {
         for i in ListClipper::new(lines.len()).items_height(size::ROW).begin(ui).iter() {
             if let Some(asked) = line(ui, app, t.id, &lines[i], open.as_deref(), now, cx.focused) {
@@ -218,7 +220,7 @@ fn line(ui: &Ui, app: &App, tag: TagId, line: &Line<'_>, open: Option<&str>, now
             let on = open == Some(p.name.as_str());
             let hit = Row::new(&format!("tag-point-{}", p.name), &p.name)
                 .icon(Icon::Pin)
-                .note(&tags_side::opened_ago(now, p.at))
+                .note(&dates::ago(now, p.at))
                 .tree(0, Some(on))
                 .does("A click lists what differs from it")
                 .trail_on_hover(Icon::Undo, "Put back", "Makes the tag as it was then; one Undo takes it back")

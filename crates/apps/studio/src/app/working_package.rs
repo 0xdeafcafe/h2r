@@ -178,7 +178,6 @@ impl App {
                 self.packages_changed();
                 self.edits.picker = None;
                 self.info(format!("edits go to {}", package_label(&id)));
-                #[cfg(feature = "native")]
                 self.sync_edit_lines();
             }
             Err(e) => {

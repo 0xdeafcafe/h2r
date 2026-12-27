@@ -94,7 +94,7 @@ sequenceDiagram
 - **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home. Studio asks for the map of a disc with one at once.
 - **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which `TagDoc::load` opens by its path; a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
 - **A level.** Studio asks the worker for the map's scenario document as soon as its tags are open (`h2w_scenario_open`), and File > Open the level asks again when it could not be read. The worker opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)). It comes to the front unless another page was opened meanwhile.
-- **Unsaved edits.** Picking another map while the open one has edits warns; picking it again opens it and drops them. One thing is read at a time.
+- **Unsaved edits.** Picking another map while the open one has edits warns and says which are lost; picking it again opens it. The tags' edits are offered when the first map opens again ([Saving](#saving)). One thing is read at a time.
 
 Between Studio and the host (`globalThis.h2rStudioHost`):
 
@@ -158,7 +158,19 @@ A sound's header, its take and the codec's tables are read on demand like a pict
 
 ## Saving
 
-File > Save patched copy (Ctrl or Cmd S) sends the changes to the disc worker, which has the map's bytes. The page holds only what its load read.
+Ctrl or Cmd S saves what is edited of the open map where it goes (`WebStudio::save_map`):
+
+| Edited | Goes into | Also in File |
+|---|---|---|
+| a tag | the package saves go to, by the native `App::save_tags`: for every map, or for the open one alone, as the tag's reach says ([editor-tags.md](../studio/editor-tags.md)) | Save the tags into the package |
+| what is placed on the level | the patched copy, a download | Save patched copy |
+| the level's geometry | the same package, by Geometry's **Save the geometry** | |
+
+- A map opens with what the packages that are on give its tags, laid under its edits as in `h2studio` (`App::apply_saved_baseline`). Files of the last visit that come after the map are laid when they come, unless a tag is edited already (`App::lay_what_came`).
+- What a package holds that the page does not lay is said in the Log, once for each package: a model made of a mesh file, and a change of the level itself. A change of a tag the open map lacks is left alone.
+- Tag edits that were not saved are the map's draft, `drafts/<map>.yaml`. A map that opens with one offers **Restore** and **Discard** over its tags.
+
+Save patched copy sends the changes to the disc worker, which has the map's bytes. The page holds only what its load read. The copy has everything the open map has: what is placed, the geometry, and its tags' changes, saved in a package or not. A package that adds a tag of its own to the map is refused with why.
 
 | Open | The buffer | What it carries | Written by |
 |---|---|---|---|
@@ -167,9 +179,9 @@ File > Save patched copy (Ctrl or Cmd S) sends the changes to the disc worker, w
 
 - `h2w_doc_save` reads the map from the disc again and writes it through the lossless `MapEditor`. The copy is made in the worker's memory and comes back as a `Blob`, which the host downloads as `<map>.edited.map`.
 - The level's edits count as saved when the copy is written (`Session::landed`).
-- Geometry's **Save the geometry** makes a patch and not a map. `patch` sends the geometry's changes alone (`Session::carry_geometry`), the worker writes them over the open map in memory and answers its difference from the disc's (`h2w_doc_patch`, `scenario-core`'s `edited` and `patch_between`), and the page keeps it in Unsorted as the `map-patch` item `h2studio` makes ([bsp-editing.md](../studio/bsp-editing.md)). Save patched copy has the geometry in it too.
-- Saved geometry is laid over its map when the map opens. `openMap` sends the patch with the SHA-256 of the map it was made for (`WebStudio::ask_map`, `package_doc::kept_map_patch`). The worker checks the disc's map against it, makes the patched map (`h2w_doc_lay`, `scenario-core`'s `lay_patch`) and holds it as a file of its own, which every later request reads in the place of the disc's: the tags, the level, the bytes on demand and Save patched copy. A second save is a patch from the disc's map too, so it holds both edits. A patch that does not go on is said, and the level opens as the disc has it. The Geometry pane's **Open the disc's own shape** opens the level without it (`Ask::Bare`); the patch stays kept until the next save.
-- A map with no edits is not saved. A change the native save refuses is refused before anything is sent, and a buffer of another version is refused by the worker.
+- Geometry's **Save the geometry** makes a patch and not a map. `patch` sends the geometry's changes alone (`Session::carry_geometry`), the worker writes them over the open map in memory and answers its difference from the disc's (`h2w_doc_patch`, `scenario-core`'s `edited` and `patch_between`), and the page keeps it in the package saves go to as the `map-patch` item `h2studio` makes ([bsp-editing.md](../studio/bsp-editing.md)). Save patched copy has the geometry in it too.
+- Saved geometry is laid over its map when the map opens. `openMap` sends the patch with the SHA-256 of the map it was made for (`WebStudio::ask_map`, `App::kept_geometry` in `app/kept_geometry.rs`, which picks between packages as `h2studio` does). The worker checks the disc's map against it, makes the patched map (`h2w_doc_lay`, `scenario-core`'s `lay_patch`) and holds it as a file of its own, which every later request reads in the place of the disc's: the tags, the level, the bytes on demand and Save patched copy. A second save is a patch from the disc's map too, so it holds both edits. A patch that does not go on is said, and the level opens as the disc has it. The Geometry pane's **Open the disc's own shape** opens the level without it (`Ask::Bare`); the patch stays kept until the next save.
+- A map that is as the disc has it is not copied. A change the native save refuses is refused before anything is sent, and a buffer of another version is refused by the worker.
 
 A material of the visitor's own is a file, not a part of the map. File > New material and Open material (`.h2shader`) put one in a tab, Ctrl or Cmd S with it in front downloads it under its own name (`App::save_material` in `crates/apps/studio/src/app/browser/materials.rs`), and it stays open while maps come and go. Closing one with unsaved changes warns; closing it again drops them.
 
@@ -190,7 +202,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc, its maps and their edits are not kept. File > Save patched copy is what keeps an edit of the map. The ground and the mist are no part of that copy.
+- The disc and its maps are not kept, nor is what is placed on a level: File > Save patched copy is what keeps that. The ground and the mist are no part of that copy.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 
@@ -204,6 +216,8 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | A sky of the level's own | `packages/scratch/sources/<map>/sky.json`, with the pictures it uses beside it |
 | A building, once it is saved | `packages/scratch/sources/<map>/<name>.building.yaml` |
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
+| A tag, once it is saved | `packages/scratch/patches.yaml` |
+| A tag, until it is saved | `drafts/<map>.yaml` |
 | The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
 
 ## Packages
@@ -220,7 +234,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | See what is in one | its own page, [the native one](../studio/design/package.md): **Open its page** on the Changes page. Its words and its picture are changed there, and an item is opened over its level or taken out |
 
 - A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
-- A tag's edits go into the copy of the map, not into a package. **Not saved yet** on the Changes page lists the open map as one row, and saving it is File > Save patched copy.
+- **Not saved yet** on the Changes page lists the open map's changed tags as one row, which saves into the package, and what is placed on it as another, which downloads the patched copy.
 - What a change reaches is counted over the open level and the levels it names: the list of what every map holds is built from the extracted tag library.
 - A package turned on is one that `h2studio` builds. The page builds no level.
 
@@ -228,7 +242,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save the tags into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
@@ -276,7 +290,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A game type's presets and map setup | the forms are older panels over the native `App`, and a map's places are saved in a map variant ([game-types.md](../studio/design/game-types.md#in-a-browser)) | the presets as text in the script |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
 | A package built, shared or played, and projects | a build reads the whole disc, Live is reached from `h2studio`, and a project is a folder | the package's page and Tools > Changes, whose Export `h2studio` opens ([Packages](#packages)) |
-| A value for one level alone | it is kept in a package, and a tag's edits here go into the copy of the map | the edit is the tag's |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |

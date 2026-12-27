@@ -142,7 +142,6 @@ What each waits for:
 | Sound: its tracks saved, and a sound put into the game | `app/mixes/save.rs`, which keeps a sound's tracks beside its package, and a package's build |
 | a sound's takes, levels and lip movements | the native **Wave** tab (`ui::sound`) |
 | Model: Shape, Bumps, Wrap and Bring clips | the documents they keep in a package, and a package's build, which adds what they make to a level |
-| Tag: its edits as a package's changes, a value for one level alone, its History | `App::save_tags` and `app/level_values.rs`, which are the native build's |
 | Preview: Drive, Fire and Damage | the running game |
 
 ### Geometry in a page
@@ -152,7 +151,7 @@ What each waits for:
 | the level's parts, a part's mesh, the whole surface | a thread of its own (`app/side_reads.rs`) | `App::poll_reads` tries each read once a frame until its bytes are here ([web-editor.md](web-editor.md#bytes-read-on-demand)), and then the action that needed it runs again (`app/browser/side_reads.rs`). A long one is read a batch a frame, 48 parts of the level or 24 meshes (`Part` there), and the pane says how far it is |
 | how much opens | the whole level | up to 200,000 faces together (`WHOLE_FACES` in `app/browser/geometry.rs`, some 650 bytes a face). Of a larger level one part opens at a time |
 | the picture | the game's renderer | the level's triangles, without those of a part that has edits, and that part's mesh in their place (`viewport/edited_surface.rs`) |
-| Save | a `map-patch` item in the open package, or the map itself | the worker makes the patch, the page keeps it in Unsorted, and the level opens with it the next time ([web-editor.md](web-editor.md#saving)) |
+| Save | a `map-patch` item in the open package, or the map itself | the worker makes the patch, the page keeps it in the package saves go to, and the level opens with it the next time ([web-editor.md](web-editor.md#saving)) |
 
 ### What the page is sent
 

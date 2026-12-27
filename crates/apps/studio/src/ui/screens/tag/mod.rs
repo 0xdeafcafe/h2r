@@ -12,10 +12,8 @@ pub(in crate::ui) mod changes;
 mod copy_to;
 pub(in crate::ui) mod find;
 mod form;
-#[cfg(feature = "native")]
 mod history;
 pub(in crate::ui) mod jump;
-#[cfg(feature = "native")]
 mod levels;
 mod links;
 pub(in crate::ui) mod path;
@@ -29,7 +27,7 @@ mod try_it;
 mod views;
 
 #[cfg(not(feature = "native"))]
-use browser::{history, levels, try_it};
+use browser::try_it;
 pub(super) use form::missing;
 
 use map::TagId;

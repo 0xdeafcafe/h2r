@@ -92,7 +92,7 @@ impl Levels {
     pub(super) fn of(app: &mut App, package: &str, id: &str, words: &str) -> Result<Self, String> {
         let patch = app.patches_read(package)?.into_iter().find(|p| p.id == id).ok_or("The package holds it no more")?;
         let rows = app.picker_rows(&patch, None)?;
-        let name = |map: &str| app.halo2_card(map).map_or_else(|| map.to_owned(), |card| card.name.clone());
+        let name = |map: &str| app.name_of_map(map);
         let every = rows.iter().find(|r| r.maps == Maps::Scope(MapScope::All)).ok_or("No level can be listed")?;
         let levels = levels(&every.resolution, name);
         let on = row_of(&rows, &patch.maps);
@@ -120,7 +120,7 @@ impl Levels {
             let words = match (row.key.as_str(), &row.maps) {
                 ("level", Maps::Names(names)) => {
                     let map = names.first().map_or("", String::as_str);
-                    format!("Only {}", app.halo2_card(map).map_or(map, |card| card.name.as_str()))
+                    format!("Only {}", app.name_of_map(map))
                 }
                 ("all", _) => "Every level that has the tag".to_owned(),
                 ("multiplayer", _) => "Every multiplayer level".to_owned(),
@@ -185,6 +185,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, ask: &mut Option<Levels>) {
     controls::dialog(ui, DIALOG, &mut want, [440.0, 460.0], [560.0, 640.0], || {
         let [w, _] = ui.content_region_avail();
         feedback::message(ui, feedback::Level::Info, &format!("{} in {}", st.words, st.package), w);
+        // The page has one map open, and reads no other's list of tags.
+        #[cfg(not(feature = "native"))]
+        feedback::message(ui, feedback::Level::Info, "The counts are of the open level: the browser reads no other's tags", w);
         st.scopes(ui, app);
         let [x, y] = ui.cursor_screen_pos();
         end_at(ui, [x, y + space::ICON]);
