@@ -437,6 +437,12 @@ impl Session {
             let volume = self.volumes()?.triggers.get(i).filter(|v| v.in_world())?;
             return Some((volume.frame.center()?, volume.frame.radius()));
         }
+        if let Some(s) = self.selected_stood() {
+            if s.bounds.is_empty() {
+                return Some((s.position, 0.5));
+            }
+            return Some((s.point(s.bounds.center()), s.bounds.radius().max(0.5)));
+        }
         let all = self.selection();
         let mut bounds = Bounds::EMPTY;
         for m in self

@@ -1,9 +1,8 @@
-//! The Cinematics page on the disc's maps (docs/apps/studio/cinematics.md,
-//! "The timeline panel", "The inspector", "The shot's BSP"), drawn
-//! headless with Dear ImGui's asserts on: 01b_spacestation's intro and an
-//! 08b_deltacontrol scene that plays in another BSP, each with the
-//! timeline panned to its start and its end and the inspector on a picked
-//! shot with the set piece open; and a map with no scenes. One PNG each in
+//! The Cinematic on the disc's maps (docs/apps/studio/design/cinematic.md),
+//! drawn headless with Dear ImGui's asserts on: 01b_spacestation's intro
+//! and an 08b_deltacontrol scene that plays in another BSP, each with the
+//! timeline at its start and at its end, and a picked shot through its
+//! camera and from the level; and a map with no scenes. One PNG each in
 //! `<temp>/studio-frame-shots/cine-*.png`. Needs `disc/halo2.iso` or
 //! `$H2_DISC`; without it the test passes without a look.
 use std::path::{Path, PathBuf};
@@ -12,7 +11,6 @@ use super::*;
 use crate::app::cinematics::timeline::Target;
 use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App};
-use crate::script::{Button, Step};
 use serde_json::{Value, json};
 
 /// A multiplayer map with no scenes: the first of these on the disc.
@@ -81,16 +79,19 @@ pub(super) fn scenes(app: &App) -> Vec<String> {
     }
 }
 
-/// The timeline at both ends, then the inspector on the shot in `shot`
-/// with Shots and dialogue open, then down the inspector.
+/// The timeline over its first and its last ten seconds, then the shot in
+/// `shot` picked, through its camera and from the level with the shot in
+/// the corner.
 fn shoot(h: &mut Headless, app: &mut App, scene: &str, tag: &str, shot: usize) {
     let shots = super::frame_shots::out_dir();
     call(app, "cinematic.scrub", json!({"name": scene, "tick": 0}));
     h.frames(app, 6).unwrap();
-    for end in ["start", "end"] {
-        let v = call(app, "cinematic.view", json!({"zoom": 3.0, "pan": end}));
+    let whole = app.cinematics.length();
+    let part = whole.min(300);
+    for (end, from) in [("start", 0), ("end", whole - part)] {
+        let v = call(app, "cinematic.view", json!({"from": from, "to": from + part}));
         h.frames(app, 4).unwrap();
-        eprintln!("{tag} {end}: asked {v}, drawn pan {}", app.cinematics.view.pan);
+        eprintln!("{tag} {end}: asked {v}, drawn {:?}", app.cinematics.view.sight);
         h.screenshot(app, 4, &shots.join(format!("cine-{tag}-{end}.png"))).unwrap();
     }
     let picked = app.cinematics.piece().and_then(|p| {
@@ -103,24 +104,18 @@ fn shoot(h: &mut Headless, app: &mut App, scene: &str, tag: &str, shot: usize) {
     app.cinematics.picked = Some(Target::Shot(i, point));
     h.frames(app, 6).unwrap();
     eprintln!("{tag}: shot {i} at {start}, BSP {:?}", app.cinematics.shot_bsp);
-    // Open the set piece unless it is open from the scene before.
-    if h.scene.find("Add shot").is_err() && h.scene.find("Shots and dialogue").is_ok() {
-        h.step(app, &Step::Click("Shots and dialogue".into(), Button::Left)).unwrap();
+    call(app, "cinematic.view", json!({"all": true}));
+    for (see, name) in [("shot", "through"), ("both", "level")] {
+        call(app, "cinematic.stage", json!({"see": see}));
+        h.frames(app, 4).unwrap();
+        h.screenshot(app, 4, &shots.join(format!("cine-{tag}-{name}.png"))).unwrap();
     }
-    h.frames(app, 4).unwrap();
-    h.screenshot(app, 4, &shots.join(format!("cine-{tag}-inspector.png"))).unwrap();
-    if let Ok((r, _)) = h.scene.find("win:##cine-inspector") {
-        h.mouse([(r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5], false);
-        h.step(app, &Step::Wheel(-8.0)).unwrap();
-    }
-    h.frames(app, 4).unwrap();
-    h.screenshot(app, 4, &shots.join(format!("cine-{tag}-inspector-down.png"))).unwrap();
+    call(app, "cinematic.stage", json!({"see": "shot"}));
 }
 
-
 /// The first shot of `app`'s scenes cut to a camera point (`camera_set`,
-/// a travel in ticks), picked: its cut style and travel edit in their rows
-/// of the inspector's grid. Whether the map has one.
+/// a travel in ticks), picked: how it comes in and how long it lasts are
+/// fields at the right. Whether the map has one.
 fn shoot_editable(h: &mut Headless, app: &mut App, tag: &str) -> bool {
     let names = scenes(app);
     let edit = names.iter().find_map(|n| {
@@ -133,7 +128,9 @@ fn shoot_editable(h: &mut Headless, app: &mut App, tag: &str) -> bool {
     call(app, "cinematic.scrub", json!({"name": scene, "tick": start}));
     app.cinematics.picked = Some(Target::Shot(i, point));
     h.frames(app, 6).unwrap();
-    assert!(h.scene.find("tl-shot-travel-0").is_ok(), "{scene} shot {i}: the travel nudges in its row");
+    for part in ["cine-own-in", "cine-own-lasts"] {
+        assert!(h.scene.find(&format!("pane-cinematic-properties>{part}")).is_ok(), "{scene} shot {i}: {part}");
+    }
     h.screenshot(app, 4, &super::frame_shots::out_dir().join(format!("cine-{tag}-shot-edit.png"))).unwrap();
     true
 }

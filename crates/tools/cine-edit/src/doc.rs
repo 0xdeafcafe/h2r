@@ -39,6 +39,9 @@ pub struct Cinematic {
     /// What starts it.
     #[serde(default, skip_serializing_if = "Start::is_event")]
     pub start: Start,
+    /// The player and the screen while it plays.
+    #[serde(default, skip_serializing_if = "Watching::is_plain")]
+    pub watching: Watching,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<Point>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -64,6 +67,62 @@ pub enum Start {
     Level,
     /// The end of one of the level's own scripts.
     Script { script: String },
+}
+
+/// The player and the screen while a cinematic plays. All of it is put back
+/// at the end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Watching {
+    #[serde(default)]
+    pub player: Watcher,
+    /// Black bars above and below the picture.
+    #[serde(default)]
+    pub bars: bool,
+}
+
+/// What becomes of the player's own character meanwhile.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Watcher {
+    /// Nothing: seen where it is, and as free to move as the level has it.
+    #[default]
+    Free,
+    /// Seen, and can't move.
+    Still,
+    /// Not seen, and can't move.
+    Hidden,
+}
+
+impl Watching {
+    fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The calls that start it, or with `on` false put it back.
+    pub(crate) fn calls(&self, on: bool) -> Vec<String> {
+        let mut calls = Vec::new();
+        if self.bars {
+            calls.push(format!("(cinematic_show_letterbox {on})"));
+        }
+        calls.extend(self.world(on));
+        calls
+    }
+
+    /// Those of them that change more than the picture.
+    pub(crate) fn world(&self, on: bool) -> Vec<String> {
+        let mut calls = Vec::new();
+        if self.player != Watcher::Free {
+            calls.push(format!("(player_enable_input {})", !on));
+        }
+        if self.player == Watcher::Hidden {
+            // Two play a level together. The game skips one who isn't there.
+            for who in 0..2 {
+                calls.push(format!("(object_hide (list_get (players) {who}) {on})"));
+            }
+        }
+        calls
+    }
 }
 
 impl Start {
@@ -315,6 +374,7 @@ impl Cinematic {
             script: script_name(title),
             map: map.to_owned(),
             start: Start::Event,
+            watching: Watching::default(),
             points: Vec::new(),
             flags: Vec::new(),
             titles: Vec::new(),
@@ -539,6 +599,12 @@ impl Cinematic {
         }
     }
 
+    /// What of [`Cinematic::watching`] changes the world, with its tick.
+    pub(crate) fn watched(&self) -> Vec<(u32, String)> {
+        let calls = self.watching.world(true).into_iter();
+        calls.map(|call| (0, call)).collect()
+    }
+
     /// The cutscene: `cinematic_start` and the camera taken, each shot's
     /// `camera_set` at its tick (an animation shot's keys sampled every
     /// [`SAMPLE`] ticks, and its last, the camera travelling between), each
@@ -597,9 +663,9 @@ impl Cinematic {
         // Stable: a title after the shot that starts at its tick.
         events.sort_by_key(|(tick, _)| *tick);
         Compiled {
-            source: script_of(&self.script, &events, at),
-            world: Vec::new(),
-            end_source: end_of(&self.end_script(), &events, &[]),
+            source: script_of(&self.script, &events, at, &self.watching),
+            world: self.watched(),
+            end_source: end_of(&self.end_script(), &events, &[], &self.watching),
             points,
             shot_of,
             flags: self.flags.clone(),
@@ -614,9 +680,17 @@ impl Cinematic {
 }
 
 /// A cutscene of `events` in time order, `end` ticks long.
-pub(crate) fn script_of(name: &str, events: &[(u32, String)], end: u32) -> String {
+pub(crate) fn script_of(
+    name: &str,
+    events: &[(u32, String)],
+    end: u32,
+    watching: &Watching,
+) -> String {
     let mut source =
         format!("(script static void {name}\n    (cinematic_start)\n    (camera_control true)\n");
+    for call in watching.calls(true) {
+        source.push_str(&format!("    {call}\n"));
+    }
     let mut clock = 0;
     for (tick, line) in events {
         pause(&mut source, tick.saturating_sub(clock));
@@ -624,6 +698,9 @@ pub(crate) fn script_of(name: &str, events: &[(u32, String)], end: u32) -> Strin
         source.push_str(&format!("    {line}\n"));
     }
     pause(&mut source, end.saturating_sub(clock));
+    for call in watching.calls(false) {
+        source.push_str(&format!("    {call}\n"));
+    }
     source.push_str("    (camera_control false)\n    (cinematic_stop)\n)\n");
     source
 }
@@ -639,13 +716,21 @@ fn pause(source: &mut String, mut ticks: u32) {
 
 /// The script that puts back what `events` may leave on, and takes away the
 /// objects of `made`.
-pub(crate) fn end_of(name: &str, events: &[(u32, String)], made: &[String]) -> String {
+pub(crate) fn end_of(
+    name: &str,
+    events: &[(u32, String)],
+    made: &[String],
+    watching: &Watching,
+) -> String {
     let mut source = format!("(script static void {name}\n");
     for call in crate::ending::undoing(events.iter().map(|(_, call)| call.as_str())) {
         source.push_str(&format!("    {call}\n"));
     }
     for object in made {
         source.push_str(&format!("    (object_destroy {object})\n"));
+    }
+    for call in watching.calls(false) {
+        source.push_str(&format!("    {call}\n"));
     }
     source.push_str("    (camera_control false)\n    (cinematic_stop)\n)\n");
     source

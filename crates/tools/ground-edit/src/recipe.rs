@@ -1,0 +1,98 @@
+//! A ground as a package keeps it: where the sheet is and the steps that made
+//! it, not the heights. The same steps give the same bits on every machine, a
+//! step is a few numbers where a map of heights is megabytes, and a person
+//! can read what was done.
+
+use serde::{Deserialize, Serialize};
+
+use crate::look::{Look, Offer};
+use crate::op::Op;
+use crate::sheet::{Ground, MAX_BLOCKS, SIZE};
+use crate::{Result, bad};
+
+/// Where a package keeps it: `sources/<map>/terrain.json`.
+pub const FILE: &str = "terrain.json";
+
+/// One step of Undo: what it is called, and what it did. A step has more than
+/// one op when both halves of a map change together.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub name: String,
+    pub ops: Vec<Op>,
+}
+
+impl Step {
+    pub fn new(name: impl Into<String>, ops: Vec<Op>) -> Step {
+        Step { name: name.into(), ops }
+    }
+}
+
+/// Level ground at a height, and every step since.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Recipe {
+    /// The lattice cell of the block with the least x and y; a block is 32
+    /// units.
+    pub at: [i32; 2],
+    /// Blocks along x and y.
+    pub blocks: [usize; 2],
+    /// The height it starts at, in world units.
+    #[serde(default)]
+    pub z: f32,
+    #[serde(default)]
+    pub steps: Vec<Step>,
+}
+
+impl Recipe {
+    /// Level ground under everything from `lo` to `hi`, at the lowest of it.
+    /// Too much for one sheet is cut to the blocks round the middle.
+    pub fn under(lo: [f32; 3], hi: [f32; 3]) -> Recipe {
+        let side = (MAX_BLOCKS as f64).sqrt() as i32;
+        let mut at = [0; 2];
+        let mut blocks = [0; 2];
+        for a in 0..2 {
+            let first = (f64::from(lo[a]) / SIZE).floor() as i32;
+            let last = ((f64::from(hi[a]) / SIZE).ceil() as i32).max(first + 1);
+            let n = (last - first).min(side);
+            at[a] = first + (last - first - n) / 2;
+            blocks[a] = n as usize;
+        }
+        Recipe { at, blocks, z: lo[2], steps: Vec::new() }
+    }
+
+    /// The sheet before any step.
+    pub fn bare(&self) -> Result<Ground> {
+        Ground::flat(self.at, self.blocks, self.z)
+    }
+
+    /// The ground, every step done.
+    pub fn make(&self) -> Result<Ground> {
+        let mut ground = self.bare()?;
+        for (i, step) in self.steps.iter().enumerate() {
+            for op in &step.ops {
+                ground.apply(op).map_err(|e| bad("steps", format!("step {} ({}): {e}", i + 1, step.name)))?;
+            }
+        }
+        Ok(ground)
+    }
+
+    /// Lays `look`, of the disc's own ground, as the next step.
+    pub fn dressed(mut self, look: Look) -> Result<Recipe> {
+        let offers: Vec<Offer> = look.offers();
+        let dress = look.dress(&self.make()?, &offers)?;
+        self.steps.push(Step::new("Look", vec![Op::Paint(dress.paint)]));
+        Ok(self)
+    }
+
+    pub fn parse(text: &str) -> std::result::Result<Recipe, String> {
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+
+    /// One step to a line, so two versions of a file compare step by step.
+    pub fn text(&self) -> std::result::Result<String, String> {
+        let line = |s: &Step| serde_json::to_string(s).map_err(|e| e.to_string());
+        let steps: Vec<String> = self.steps.iter().map(line).collect::<std::result::Result<_, _>>()?;
+        let (at, blocks, z) = (serde_json::json!(self.at), serde_json::json!(self.blocks), serde_json::json!(self.z));
+        let body = if steps.is_empty() { String::new() } else { format!("\n{}\n", steps.join(",\n")) };
+        Ok(format!("{{\"at\":{at},\"blocks\":{blocks},\"z\":{z},\"steps\":[{body}]}}\n"))
+    }
+}

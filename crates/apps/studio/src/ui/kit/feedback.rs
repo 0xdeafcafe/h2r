@@ -70,6 +70,16 @@ pub(crate) fn message(ui: &Ui, level: Level, words: &str, width: f32) {
     ui.dummy([width, size::ROW]);
 }
 
+/// A message as long as it needs to be: its icon, and its words wrapped to
+/// `width`.
+pub(crate) fn explain(ui: &Ui, level: Level, words: &str, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    icon::draw(ui, level.icon(), [x, y]);
+    let lead = size::ICON + space::ICON;
+    ui.set_cursor_screen_pos([x + lead, y]);
+    super::words::paragraph(ui, words, t::TEXT, (width - lead).max(1.0));
+}
+
 /// What was pressed of a [`toast`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToastHit {

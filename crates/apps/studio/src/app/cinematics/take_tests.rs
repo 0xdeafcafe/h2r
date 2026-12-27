@@ -1,5 +1,6 @@
 //! A take's name and samples over an invented cutscene, and possession
 //! refused where there is nothing to drive.
+use ::workspace::cinematic::timeline::Kind;
 use serde_json::json;
 
 use super::*;
@@ -68,4 +69,29 @@ fn possession_needs_a_paired_game_and_a_named_unit() {
     assert!(e.message().contains("possess"), "{}", e.message());
     let e = app.cinematic_release().unwrap_err();
     assert!(matches!(e, Refusal::Params(_)));
+}
+
+/// Somebody in a package cinematic: the take is a bar on their track, and
+/// another of the same recording makes that bar as long as itself.
+#[test]
+fn a_take_of_one_of_the_cast_is_a_bar_on_their_track() {
+    use crate::app::cinematics::{acts, authored::Template, line};
+    let dir = Temp::new("cast-take");
+    let mut app = App::new();
+    app.set_data_root(dir.0.join("data"));
+    app.dispatch(Action::OpenSource(cutscene_source(&dir.0, true)));
+    app.cinematic_new("The lake", Template::Establishing, None).unwrap();
+    let shown = |app: &App| app.cinematics.authored.docs[app.cinematics.shown_authored().unwrap()].to_timeline();
+    let chief = acts::cast(&shown(&app), "chief", [0.0; 3], 0.0).unwrap();
+    app.cinematic_line(None, &[chief]).unwrap();
+    let name = shown(&app).cast[0].name.clone();
+    let bars = |app: &App| -> Vec<(u32, u32)> {
+        line::clips(&shown(app), Kind::Body).iter().map(|c| (c.at, c.len)).collect()
+    };
+    let landed = app.cinematic_cast_take(&name, "chief_take", 30, 45).unwrap();
+    assert!(matches!(landed, Some(Landed::Document)));
+    assert_eq!(bars(&app), [(30, 45)]);
+    // Taken again, longer.
+    assert!(app.cinematic_cast_take(&name, "chief_take", 30, 60).unwrap().is_none());
+    assert_eq!(bars(&app), [(30, 60)]);
 }

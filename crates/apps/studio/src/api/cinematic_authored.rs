@@ -1,20 +1,24 @@
 //! Package cinematics through the agent API (docs/apps/studio/cinematics.md,
 //! "Package cinematics"): `cine.new` from a template, camera points,
 //! cutscene flags and titles added, set and removed, a camera animation
-//! shot from a JMA file, and `cine.save` to the edit target. Each edit is one
-//! undo step of the cinematic's history (`app::cinematics::authored`), the
-//! same call the page and World make.
+//! shot from a JMA file, the timeline read and changed (`cine.timeline`,
+//! `cine.edit`), and `cine.save` to the edit target. Each edit is one undo
+//! step of the cinematic's history (`app::cinematics::authored`), the same
+//! call the screen and World make.
 
 use std::path::PathBuf;
 
 use agent_proto::RpcError;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use ::workspace::cinematic::{Change, timeline::Kind};
 use studio_proto::{code, method as m};
 
 use super::cinematics::refusal;
 use super::{MethodDef, P, Reply, def, err};
 use crate::App;
-use crate::app::cinematics::authored::{self, Edit, Template};
+use crate::app::cinematics::authored::{self, Edit, Pick, Template};
+use crate::app::cinematics::line;
 
 const NEW: MethodDef = def(
     m::CINE_NEW,
@@ -96,8 +100,66 @@ const TITLE_REMOVE: MethodDef = def(
     r#"{"cinematic":"the_arrival","index":0}"#,
 );
 
-pub(super) const METHODS: [MethodDef; 10] =
-    [NEW, SAVE, SHOT_IMPORT, POINT_ADD, POINT_REMOVE, FLAG_ADD, FLAG_SET, FLAG_REMOVE, TITLE_SET, TITLE_REMOVE];
+const TIMELINE: MethodDef = def(
+    m::CINE_TIMELINE,
+    "A package cinematic's timeline as cine.edit changes it: the cast, and the main sequence's tracks of clips with their ids. A clip's times are ticks, 30 a second; its keys are in its content's own time (from + (tick - at) * speed). limits is what the game plays another way than the editor shows it, or not at all (lost), and world the calls that change the level, which keep it out of a networked match",
+    r#"{"cinematic?":"string (default the shown one)"}"#,
+    r#"{"name":"string","ticks":"integer","timeline":"{cast,main:{length,tracks,marks,work},sequences}","limits":"[{clip,kind,lost,why}]","world":"[{tick,call}]"}"#,
+    r#"{"cinematic":"the_arrival"}"#,
+);
+
+const EDIT: MethodDef = def(
+    m::CINE_EDIT,
+    "Change a package cinematic's timeline. changes are made in order as one undo step, all or none. Each is {do, ...}: add_track {kind, name?, within?, actor?}, set_track {track, name?, mute?, solo?, lock?}, move_track {track, within?, above?}, remove_track {track}, add_actor {actor}, set_actor {actor, to}, remove_actor {actor}, add_clip {track?, actor?, name?, at, len, fade_in?, fade_out?, ripple?, what} (without a track, the first of its kind, or a new one), set_clip {clip, name?, mute?, fade_in?, fade_out?, what?}, remove_clips {clips, ripple?}, move_clips {clips, by, to?, ripple?}, trim {clip, edge: start|end, to, ripple?}, roll {left, right, to} (the line between two clips that meet), split {clip, at}, duplicate {clips}, speed {clip, speed, ripple?}, set_prop {clip, prop, at, value: [number], key?, ease?}, move_key {clip, prop, from, to, value?}, remove_key {clip, prop, at}, length {ticks?}, add_mark {from, to?, text}, set_mark {mark, from?, to?, text?}, remove_mark {mark}, work {range?}. Times are ticks of the cinematic, ripple off|tracks|all. what is a clip's content as cine.timeline shows it. made is the ids of what was made, in order",
+    r#"{"cinematic?":"string (default the shown one)","changes":"[{do,...}]"}"#,
+    r#"{"made":"[integer]","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","changes":[{"do":"add_clip","at":0,"len":45,"what":{"kind":"title","title":"lake","text":"The lake"}}]}"#,
+);
+
+const ABOUT: MethodDef = def(
+    m::CINE_ABOUT,
+    "A package cinematic's title, what starts it in a built map (event: an event of the match, or a script that calls it by name; level: the level as it starts; script: the end of one of the level's own scripts), what becomes of the player meanwhile (free, still: seen and can't move, hidden: neither) and the black bars. The player and the bars are put back at the end. still and hidden change the level, so a networked match refuses the cinematic. One undo step",
+    r#"{"cinematic?":"string (default the shown one)","title?":"string","start?":"{on: event|level} | {on: script, script}","player?":"free|still|hidden","bars?":"boolean"}"#,
+    r#"{"cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","player":"hidden","bars":true}"#,
+);
+
+const FILL: MethodDef = def(
+    m::CINE_FILL,
+    "Start a package cinematic nothing happens in as cine.new's templates do, from the World view. REFUSED once it has a shot, somebody in it or a title. One undo step",
+    r#"{"cinematic?":"string (default the shown one)","template":"establishing|two-shot|orbit"}"#,
+    r#"{"cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","template":"two-shot"}"#,
+);
+
+const PICK: MethodDef = def(
+    m::CINE_PICK,
+    "Pick a clip, a track, a camera point or a flag of the shown package cinematic, as a click does: the properties pane and the stage's gizmo take it. Nothing given picks nothing",
+    r#"{"clip?":"integer (an id)","track?":"integer (an id)","point?":"integer (an index)","flag?":"integer (an index)"}"#,
+    r#"{"picked":"{clip|track|point|flag} | null"}"#,
+    r#"{"point":0}"#,
+);
+
+const MINE: MethodDef = def(
+    m::CINE_MINE,
+    "Make it mine: copy one of the level's own cutscenes into the package as a cinematic whose every part can change, and show it. A shot that stands on one of the level's camera points stands on a copy of it; a call the timeline has no clip for stays a script call at its tick. The level's own stays as it is. One undo step, unsaved until cine.save",
+    r#"{"name?":"string (default the shown cutscene)"}"#,
+    r#"{"name":"string (the script)","cinematic":"cine.new's"}"#,
+    r#"{"name":"intro"}"#,
+);
+
+const SHOT_HERE: MethodDef = def(
+    m::CINE_SHOT_HERE,
+    "A shot from the World view at a tick, picked (C on the Cinematic screen): it takes over from there to the end of the shot it lands in, goes in before a shot that starts there, or fills up to the next. One undo step",
+    r#"{"cinematic?":"string (default the shown one)","tick?":"integer (default the playhead)"}"#,
+    r#"{"clip":"integer (its id)","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","tick":30}"#,
+);
+
+pub(super) const METHODS: [MethodDef; 17] = [
+    NEW, SAVE, SHOT_IMPORT, POINT_ADD, POINT_REMOVE, FLAG_ADD, FLAG_SET, FLAG_REMOVE, TITLE_SET, TITLE_REMOVE, TIMELINE, EDIT, ABOUT,
+    FILL, PICK, MINE, SHOT_HERE,
+];
 
 pub(super) fn call(app: &mut App, method: &str, params: &Value) -> Option<Reply> {
     let p = &P(params);
@@ -112,6 +174,13 @@ pub(super) fn call(app: &mut App, method: &str, params: &Value) -> Option<Reply>
         m::CINEMATIC_FLAG_REMOVE => remove(app, p, Block::Flag),
         m::CINEMATIC_TITLE_SET => title_set(app, p),
         m::CINEMATIC_TITLE_REMOVE => remove(app, p, Block::Title),
+        m::CINE_TIMELINE => timeline(app, p),
+        m::CINE_EDIT => change(app, p),
+        m::CINE_ABOUT => about(app, p),
+        m::CINE_FILL => fill(app, p),
+        m::CINE_PICK => pick(app, p),
+        m::CINE_MINE => mine(app, p),
+        m::CINE_SHOT_HERE => shot_here(app, p),
         _ => return None,
     })
 }
@@ -235,7 +304,10 @@ fn index_of(app: &App, name: &str, p: &P, block: Block) -> Result<usize, RpcErro
     let names: Vec<&str> = match block {
         Block::Point => doc.points.iter().map(|x| x.name.as_str()).collect(),
         Block::Flag => doc.flags.iter().map(|x| x.name.as_str()).collect(),
-        Block::Title => doc.titles.iter().map(|x| x.name.as_str()).collect(),
+        Block::Title => match &doc.timeline {
+            Some(l) => line::clips(l, Kind::Title).iter().map(|c| c.name.as_str()).collect(),
+            None => doc.titles.iter().map(|x| x.name.as_str()).collect(),
+        },
     };
     match (p.opt_usize("index")?, p.opt_str("name")?) {
         (Some(i), None) => Ok(i),
@@ -275,6 +347,106 @@ fn title_set(app: &mut App, p: &P) -> Reply {
     let (at, seconds) = (tick(p, "tick")?, p.opt_vec3("seconds")?);
     let name = named(app, p, "cinematic")?;
     edit(app, &name, Edit::TitleSet { index, name: title, text, tick: at, seconds })
+}
+
+/// `key` read as a `T`, with what is wrong with it.
+fn read<T: DeserializeOwned>(p: &P, key: &str) -> Result<Option<T>, RpcError> {
+    p.get(key)
+        .filter(|v| !v.is_null())
+        .map(|v| serde_json::from_value(v.clone()).map_err(|e| err(code::INVALID_PARAMS, format!("{key}: {e}"))))
+        .transpose()
+}
+
+fn timeline(app: &mut App, p: &P) -> Reply {
+    let name = named(app, p, "cinematic")?;
+    let doc = app.cinematics.authored.doc(&name).ok_or_else(|| err(code::FAILED, format!("{name} is gone")))?;
+    let compiled = doc.compiled();
+    let limits: Vec<Value> = compiled
+        .limits
+        .iter()
+        .map(|l| json!({"clip": l.clip, "kind": l.kind, "lost": l.lost, "why": l.why}))
+        .collect();
+    let world: Vec<Value> = compiled.world.iter().map(|(tick, call)| json!({"tick": tick, "call": call})).collect();
+    Ok(json!({"name": doc.script, "ticks": doc.ticks(), "timeline": doc.to_timeline(), "limits": limits, "world": world}))
+}
+
+fn change(app: &mut App, p: &P) -> Reply {
+    let changes: Vec<Change> = read(p, "changes")?
+        .filter(|c: &Vec<Change>| !c.is_empty())
+        .ok_or_else(|| err(code::INVALID_PARAMS, "changes: nothing to change"))?;
+    let name = named(app, p, "cinematic")?;
+    let made = app.cinematic_line(Some(&name), &changes).map_err(refusal)?;
+    answer(app, &name, json!({"made": made}))
+}
+
+fn about(app: &mut App, p: &P) -> Reply {
+    let title = p.opt_str("title")?.map(str::to_owned);
+    let (start, player, bars) = (read(p, "start")?, read(p, "player")?, read(p, "bars")?);
+    let name = named(app, p, "cinematic")?;
+    let doc = app.cinematics.authored.doc(&name).ok_or_else(|| err(code::FAILED, format!("{name} is gone")))?;
+    let mut watching = doc.watching;
+    watching.player = player.unwrap_or(watching.player);
+    watching.bars = bars.unwrap_or(watching.bars);
+    let e = Edit::About { title, start, watching: Some(watching) };
+    app.cinematic_author(Some(&name), e).map_err(refusal)?;
+    answer(app, &name, json!({}))
+}
+
+fn fill(app: &mut App, p: &P) -> Reply {
+    let t = p.str("template")?;
+    let template = Template::parse(t)
+        .filter(|t| *t != Template::Empty)
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("template: {t:?} is not establishing, two-shot or orbit")))?;
+    let name = named(app, p, "cinematic")?;
+    let camera = *app.session.camera();
+    let e = Edit::Fill { template, eye: camera.eye(), forward: camera.forward() };
+    app.cinematic_author(Some(&name), e).map_err(refusal)?;
+    answer(app, &name, json!({}))
+}
+
+fn pick(app: &mut App, p: &P) -> Reply {
+    let asked = [
+        p.opt_u64("clip")?.map(Pick::Clip),
+        p.opt_u64("track")?.map(Pick::Track),
+        p.opt_usize("point")?.map(Pick::Point),
+        p.opt_usize("flag")?.map(Pick::Flag),
+    ];
+    let mut asked = asked.into_iter().flatten();
+    let pick = asked.next();
+    if asked.next().is_some() {
+        return Err(err(code::INVALID_PARAMS, "one of clip, track, point or flag"));
+    }
+    let name = named(app, p, "cinematic")?;
+    let doc = app.cinematics.authored.doc(&name).ok_or_else(|| err(code::FAILED, format!("{name} is gone")))?;
+    if let Some(pick) = pick
+        && !authored::holds(doc, pick)
+    {
+        return Err(err(code::INVALID_PARAMS, format!("{name} has nothing by that number (cine.timeline has the clips and tracks)")));
+    }
+    app.cinematics.authored.picked = pick;
+    Ok(json!({"picked": pick.map(|p| match p {
+        Pick::Clip(id) => json!({"clip": id}),
+        Pick::Track(id) => json!({"track": id}),
+        Pick::Point(i) => json!({"point": i}),
+        Pick::Flag(i) => json!({"flag": i}),
+        Pick::Title(i) => json!({"title": i}),
+        Pick::Shot(i) => json!({"shot": i}),
+    })}))
+}
+
+fn mine(app: &mut App, p: &P) -> Reply {
+    let from = p.opt_str("name")?.map(str::to_owned);
+    open(app)?;
+    let name = app.cinematic_mine(from.as_deref()).map_err(refusal)?;
+    answer(app, &name, json!({"name": name}))
+}
+
+fn shot_here(app: &mut App, p: &P) -> Reply {
+    let at = tick(p, "tick")?;
+    let name = named(app, p, "cinematic")?;
+    let at = at.unwrap_or(app.cinematics.playhead);
+    let clip = app.cinematic_shot_here(Some(&name), at).map_err(refusal)?;
+    answer(app, &name, json!({"clip": clip}))
 }
 
 /// `cinematic.point.set` on the shown package cinematic's point (`index`

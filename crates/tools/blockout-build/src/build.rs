@@ -425,6 +425,7 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         collision: level,
         zones: None,
         lighting: Lighting::Quick,
+        chart: None,
     };
     Ok(Built { brushed, report, owners })
 }

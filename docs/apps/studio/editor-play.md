@@ -194,6 +194,15 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2studio-play
   basename. Both `--level halo3_guardian` and the play copy
   (`halo3_guardian.map`, `launch::served_stem`) use that name. The VFS's level backend serves the store's own
   image for a name the override dir does not hold.
+- A copy is a whole map with little changed. On APFS it is written over a
+  clone of the copy before it, or of the map file it is made from, and only
+  the blocks that differ take room (`PreviewSnapshot::write_like`,
+  `crates/tools/scenario-core/src/save/over.rs`). Its bytes are the same
+  either way. The first copy of a level from a disc image has nothing to
+  share and is written whole.
+- `$TMPDIR/h2studio-play-<pid>` goes when Studio ends
+  (`launch::ScratchGuard`). What a killed one left goes at the next Studio's
+  start (`host_dirs::tidy::studio_temp`).
 - The disc is the open image or the extracted disc containing the open
   `maps` folder or file. Otherwise Play uses `H2_DISC` or the repository's
   `disc/halo2.iso` (`launch::source_disc`, `editor_core::default_disc`).

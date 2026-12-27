@@ -69,8 +69,6 @@ fn a_byte_belongs_to_its_field_and_its_ancestors_lead_to_it() {
     assert_eq!(path(WEAP + 7).as_deref(), Some("mode"));
     assert_eq!(path(PARTS + 0xc + 9).as_deref(), Some("parts[1].value"));
     assert_eq!(path(PARTS + 0x18), None, "past the last element nothing claims a byte");
-    assert!(m.element_starts(PARTS + 0xc));
-    assert!(!m.element_starts(PARTS + 4));
     let value = m.by_path("parts[1].value").unwrap();
     assert_eq!(m.ancestors(value), [3, 7, value]);
     let spanned: Vec<&str> = m.leaves_in(WEAP + 2, 6).map(|i| m.nodes[i].path.as_str()).collect();
@@ -94,7 +92,7 @@ fn a_reference_names_its_tag_and_a_value_reads_as_the_fields_panel_does() {
 }
 
 #[test]
-fn structure_floats_round_trip_at_stored_precision_and_inspector_keeps_full_values() {
+fn a_float_reads_with_the_digits_it_was_typed_with() {
     use scenario_edit::fixture::{META_FILE, putf};
     use tags::{defs::Defs, registry::Registry, schema::Schema};
 
@@ -117,18 +115,14 @@ fn structure_floats_round_trip_at_stored_precision_and_inspector_keeps_full_valu
     let id = weap_id();
     let map = ByteMap::build(doc, id);
     let radius = &map.nodes[map.by_path("radius").unwrap()];
-    let offset = &map.nodes[map.by_path("offset").unwrap()];
-
-    let short = structure_value_text(doc, id, radius);
-    assert_eq!(short, "0.4125");
-    assert_eq!(short.parse::<f32>().unwrap().to_bits(), scalar.to_bits());
+    let read = |at: u32| read_in(doc, Reading::F32, &doc.read(id, map.base + at, 4).unwrap(), false).unwrap();
+    assert_eq!(read(0), "0.4125");
     assert_eq!(value_text(doc, id, radius), "0.4124999940395355");
-
-    let short = structure_value_text(doc, id, offset);
-    assert!(short.starts_with("[0.9,-0.0,"), "{short}");
-    let values: [f32; 3] = serde_json::from_str(&short).unwrap();
-    assert_eq!(values.map(f32::to_bits), components.map(f32::to_bits));
-    assert!(value_text(doc, id, offset).starts_with("[0.8999999761581421,"), "{short}");
+    // Typed back, each is the same bytes.
+    for (n, value) in [scalar].into_iter().chain(components).enumerate() {
+        let bytes = write_in(doc, Reading::F32, &read(n as u32 * 4), false, 4).unwrap();
+        assert_eq!(bytes, value.to_le_bytes(), "{value}");
+    }
 }
 
 #[test]
@@ -246,22 +240,20 @@ fn writes_go_through_the_tag_editor_and_undo() {
     assert_eq!(diff_runs(&now, &file), [(6, 1)]);
 }
 
-/// The path bar names each step down to a field: a list by its name and
-/// count, an element by its index and title, the field by its label; a
-/// node's address is its path and bytes.
+/// Each step down to a field in words: a list by its name and count, an
+/// entry by its number and title, the field by its label; a node's address
+/// is its path and bytes.
 #[test]
-fn the_path_bar_names_a_list_an_element_and_a_field() {
-    let (app, _t) = app("crumbs");
+fn a_list_an_entry_and_a_field_have_their_words() {
+    let (app, _t) = app("words");
     let doc = app.shown_tags();
     let m = ByteMap::build(doc, weap_id());
     let value = m.by_path("parts[1].value").unwrap();
-    let crumbs = m.crumbs(doc, weap_id(), value);
-    assert_eq!(crumbs.iter().map(|c| c.node).collect::<Vec<_>>(), [3, 7, value]);
-    assert!(crumbs[0].text.ends_with(" 2"), "{:?}", crumbs[0]);
-    assert_eq!(crumbs[1].text, element_words(1, &value_text(doc, weap_id(), &m.nodes[7])));
-    assert!(crumbs[1].text.starts_with('1'), "an element is its index, not [1]: {:?}", crumbs[1]);
-    let field = m.nodes[value].field().unwrap();
-    assert_eq!(crumbs[2].text, crate::fields::row::label(field));
+    let words = |i: usize| m.words(doc, weap_id(), i);
+    assert!(words(3).ends_with(" 2"), "{}", words(3));
+    assert_eq!(words(7), element_words(1, &value_text(doc, weap_id(), &m.nodes[7])));
+    assert!(words(7).starts_with('1'), "an entry is its number, not [1]: {}", words(7));
+    assert_eq!(words(value), crate::fields::row::label(m.nodes[value].field().unwrap()));
     let addr = m.addr(value, region_of(doc, weap_id())).unwrap();
     assert_eq!((addr.path.as_str(), addr.at, addr.len), ("parts[1].value", PARTS + 0xc + 8, 4));
     assert_eq!(addr.region, crate::app::field_addr::Region::Metadata);
@@ -270,8 +262,7 @@ fn the_path_bar_names_a_list_an_element_and_a_field() {
     assert_eq!(element_words(12, ""), "12");
 }
 
-/// **‹ change** and **change ›** walk the change runs from the cursor and
-/// stop at either end.
+/// Steps from one run that differs to the next, which stop at either end.
 #[test]
 fn change_steps_walk_the_runs_from_the_cursor() {
     let runs = [(4, 2), (10, 1), (20, 4)];
@@ -285,20 +276,25 @@ fn change_steps_walk_the_runs_from_the_cursor() {
     assert_eq!(step_change(&[], 4, true), None);
 }
 
-/// The inspector's Disc, Saved and Draft: an edit changes the Draft only;
-/// a list or an element has none.
+/// An edit changes the tag's own bytes alone: the disc's and the saved
+/// tag's stay, and a kept point has them as they were when it was kept.
 #[test]
-fn a_field_reads_its_disc_saved_and_draft_values() {
-    let (mut app, _t) = app("values");
+fn an_edit_leaves_the_other_copies_of_the_bytes() {
+    let (mut app, _t) = app("copies");
     let tag = weap_id();
     let m = ByteMap::build(app.shown_tags(), tag);
-    let speed = m.by_path("speed").unwrap();
-    let v = values(app.shown_tags(), tag, &m.nodes[speed]).unwrap();
-    assert_eq!((v.disc.as_deref(), v.saved.as_deref(), v.draft.as_str()), (Some("2.5"), Some("2.5"), "2.5"));
-    app.dispatch(Action::Tag(write(tag, WEAP, 4.0f32.to_le_bytes().to_vec(), "speed".into(), None)));
-    let v = values(app.shown_tags(), tag, &m.nodes[speed]).unwrap();
-    assert_eq!((v.disc.as_deref(), v.draft.as_str()), (Some("2.5"), "4.0"));
-    assert_eq!(change_runs(app.shown_tags(), &m).len(), 1);
-    assert!(values(app.shown_tags(), tag, &m.nodes[3]).is_none(), "a list");
-    assert!(values(app.shown_tags(), tag, &m.nodes[7]).is_none(), "an element");
+    let write = |app: &mut App, v: f32| app.dispatch(Action::Tag(write(tag, WEAP, v.to_le_bytes().to_vec(), "speed".into(), None)));
+    write(&mut app, 4.0);
+    app.checkpoint_add(tag, "fast").unwrap();
+    write(&mut app, 6.0);
+    let doc = app.shown_tags();
+    let saved = 2.5f32.to_le_bytes();
+    assert_eq!(doc.read(tag, WEAP, 4).unwrap(), 6.0f32.to_le_bytes());
+    assert_eq!(doc.read_source(tag, WEAP, 4).unwrap(), saved);
+    assert_eq!(doc.read_disc(tag, WEAP, 4).unwrap(), saved);
+    assert_eq!(app.checkpoint_bytes(tag, "fast", WEAP, 4).unwrap(), 4.0f32.to_le_bytes());
+    // Part of it, and one there is not.
+    assert_eq!(app.checkpoint_bytes(tag, "fast", WEAP + 2, 4).unwrap()[..2], 4.0f32.to_le_bytes()[2..]);
+    assert_eq!(app.checkpoint_bytes(tag, "slow", WEAP, 4), None);
+    assert_eq!(change_runs(doc, &m).len(), 1);
 }

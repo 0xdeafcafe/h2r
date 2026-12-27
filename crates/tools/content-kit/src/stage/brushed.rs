@@ -14,6 +14,8 @@
 //!
 //! [`kit::install_with`]: crate::stage::kit::install_with
 
+use std::sync::Arc;
+
 use h1_convert::clusters::MAX_PORTALS;
 use tags::collision::Bsp;
 use tags::repo::TagKey;
@@ -33,6 +35,72 @@ pub enum Material {
     /// A material drawn with a picture of its own: the build makes a `bitm`
     /// and a `shad` from it.
     Picture(Picture),
+    /// Open ground: two pictures that repeat, and one laid once over all of
+    /// it that says where each shows.
+    Blend(Blend),
+}
+
+/// Ground as Halo 2 draws its own (`tex_bump_detail_blend_detail`): `over`
+/// lies once over the whole ground, at the faces' coordinates; the two
+/// pictures repeat. A place looks like the picture its alpha picks, times
+/// twice `over`'s colour.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Blend {
+    /// The leaf of `over`'s bitmap and of the shader's tag path.
+    pub name: String,
+    pub over: Image,
+    /// Shown where `over`'s alpha is 0, and where it is 1. Materials that
+    /// share a picture share its bitmap, by its name.
+    pub pictures: [Arc<Picture>; 2],
+    /// How often each repeats over the coordinates 0 to 1.
+    pub times: [u32; 2],
+    /// The global material it is made of, by name: footsteps, impacts and
+    /// what a wheel throws up. The stage's stone when the base has no such.
+    pub made_of: String,
+}
+
+/// Faces lit as one: their light is one picture laid over them from above, so
+/// no edge between two of them shows. For ground, which is nowhere steeper
+/// than a height sheet can be.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chart {
+    /// Indices of `mesh`'s faces.
+    pub faces: Vec<u32>,
+    /// The corner with the least x and y, and how far it reaches from there.
+    pub from: [f32; 2],
+    pub size: [f32; 2],
+    pub columns: u32,
+    /// `rows` of `columns` points, along +x first; the first and the last of
+    /// each stand on the chart's edges.
+    pub points: Vec<ChartPoint>,
+}
+
+/// One point of a [`Chart`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChartPoint {
+    pub z: f32,
+    pub normal: [f32; 3],
+    /// The share of the open sky it sees, and of the sun, past the chart's own
+    /// ground. What else stands in the sun's way is found with rays.
+    pub sky: f32,
+    pub sun: f32,
+}
+
+impl Chart {
+    pub fn rows(&self) -> u32 {
+        self.points.len() as u32 / self.columns.max(1)
+    }
+
+    fn check(&self, faces: usize) -> Result<()> {
+        let whole = self.columns >= 2 && self.rows() >= 2 && self.points.len() as u32 == self.columns * self.rows();
+        if !whole || !self.size.iter().all(|s| s.is_finite() && *s > 0.0) {
+            return Err(Error::Build(format!("a chart of {} points in rows of {}", self.points.len(), self.columns)));
+        }
+        match self.faces.iter().find(|f| **f as usize >= faces) {
+            Some(f) => Err(Error::Build(format!("a chart over face {f} of {faces}"))),
+            None => Ok(()),
+        }
+    }
 }
 
 /// A material drawn with a picture of its own. `name` is the leaf of its
@@ -167,6 +235,8 @@ pub struct Brushed {
     pub zones: Option<Zones>,
     /// How its lightmap page is lit.
     pub lighting: Lighting,
+    /// The faces that are open ground, and their light.
+    pub chart: Option<Chart>,
 }
 
 impl Brushed {
@@ -197,6 +267,36 @@ impl Brushed {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The keys of a [`Blend`]: its own bitmap and shader, beside the
+    /// pictures' ([`Self::picture_keys`]).
+    pub fn blend_keys(blend: &Blend, keys: &Keys) -> [TagKey; 2] {
+        [
+            Self::bitmap_key(&blend.name, keys),
+            TagKey::new(SHAD, keys.beside(&format!("shaders\\import\\{}", blend.name))),
+        ]
+    }
+
+    /// The key of the bitmap of the picture `name`.
+    pub fn bitmap_key(name: &str, keys: &Keys) -> TagKey {
+        TagKey::new(BITM, keys.beside(&format!("bitmaps\\import\\{name}")))
+    }
+
+    /// Every tag the build makes for the materials.
+    pub fn made_keys(&self, keys: &Keys) -> Vec<TagKey> {
+        let mut out: Vec<TagKey> = self.picture_keys(keys).into_iter().flat_map(|(b, s)| [b, s]).collect();
+        for m in &self.materials {
+            let Material::Blend(b) = m else { continue };
+            out.extend(Self::blend_keys(b, keys));
+            for p in &b.pictures {
+                let key = Self::bitmap_key(&p.name, keys);
+                if !out.contains(&key) {
+                    out.push(key);
+                }
+            }
+        }
+        out
     }
 
     /// The properties of material `i`.
@@ -255,43 +355,53 @@ impl Brushed {
             }
         }
         let mut names: Vec<&str> = Vec::new();
+        let mut shared: Vec<&Arc<Picture>> = Vec::new();
         for m in &self.materials {
-            let Material::Picture(p) = m else { continue };
-            let ok_side = |s: u32| (4..=2048).contains(&s) && s.is_power_of_two();
-            if !ok_side(p.image.width) || !ok_side(p.image.height) {
-                return Err(Error::Build(format!(
-                    "picture {}: {} by {} is not a power of two from 4 to 2048",
-                    p.name, p.image.width, p.image.height
-                )));
+            match m {
+                Material::Picture(p) => check_picture(&p.name, &p.image, &mut names)?,
+                Material::Blend(b) => {
+                    check_picture(&b.name, &b.over, &mut names)?;
+                    for p in &b.pictures {
+                        // One picture may be in many blends.
+                        if shared.iter().any(|q| Arc::ptr_eq(p, q) || q == &p) {
+                            continue;
+                        }
+                        check_picture(&p.name, &p.image, &mut names)?;
+                        shared.push(p);
+                    }
+                }
+                Material::Stage(_) | Material::Base(_) => {}
             }
-            if p.image.pixels.len() != p.image.width as usize * p.image.height as usize * 4 {
-                return Err(Error::Build(format!(
-                    "picture {}: {} bytes of pixels for {} by {}",
-                    p.name,
-                    p.image.pixels.len(),
-                    p.image.width,
-                    p.image.height
-                )));
-            }
-            if p.name.is_empty()
-                || !p
-                    .name
-                    .bytes()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-            {
-                return Err(Error::Build(format!(
-                    "picture name {:?} is not a-z, 0-9 and _",
-                    p.name
-                )));
-            }
-            if names.contains(&p.name.as_str()) {
-                return Err(Error::Build(format!("two pictures named {}", p.name)));
-            }
-            names.push(&p.name);
+        }
+        if let Some(c) = &self.chart {
+            c.check(self.mesh.faces.len())?;
         }
         if let Some(z) = &self.zones {
             z.check(self.mesh.faces.len(), &self.collision)?;
         }
         Ok(())
     }
+}
+
+/// Whether a picture can be a bitmap named `name`, which none of `names` is.
+fn check_picture<'a>(name: &'a str, image: &Image, names: &mut Vec<&'a str>) -> Result<()> {
+    let Image { width, height, pixels } = image;
+    let ok_side = |s: u32| (4..=2048).contains(&s) && s.is_power_of_two();
+    if !ok_side(*width) || !ok_side(*height) {
+        return Err(Error::Build(format!(
+            "picture {name}: {width} by {height} is not a power of two from 4 to 2048"
+        )));
+    }
+    if pixels.len() != *width as usize * *height as usize * 4 {
+        let n = pixels.len();
+        return Err(Error::Build(format!("picture {name}: {n} bytes of pixels for {width} by {height}")));
+    }
+    if name.is_empty() || !name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
+        return Err(Error::Build(format!("picture name {name:?} is not a-z, 0-9 and _")));
+    }
+    if names.contains(&name) {
+        return Err(Error::Build(format!("two pictures named {name}")));
+    }
+    names.push(name);
+    Ok(())
 }

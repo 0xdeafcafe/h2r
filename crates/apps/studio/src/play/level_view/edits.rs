@@ -207,17 +207,19 @@ impl Edits {
         let snapshot = PreviewSnapshot::showing(scenario, &app.geometry_writes(), &app.bitmap_changes());
         self.copies += 1;
         let map = files.join(format!("edit-{}.map", self.copies));
-        // The process has read the copy before this one.
-        if let Some(last) = self.file.replace(map.clone()) {
-            let _ = std::fs::remove_file(last);
-        }
+        let last = self.file.replace(map.clone());
         params.shared = Some(super::shared_of(&source));
         (params.map, params.region, params.store, params.keep) = (map.clone(), None, None, true);
         let (done, copy) = channel();
         thread::Builder::new()
             .name("h2studio-level-copy".into())
             .spawn(move || {
-                let _ = done.send(snapshot.write(&source, &map).map(|_| ()).map_err(|e| e.to_string()));
+                let written = snapshot.write_like(&source, &map, last.as_deref());
+                // The process has read the copy before this one.
+                if let Some(last) = last {
+                    let _ = std::fs::remove_file(last);
+                }
+                let _ = done.send(written.map(|_| ()).map_err(|e| e.to_string()));
             })
             .map_err(|e| format!("starting the copy: {e}"))?;
         Ok((copy, Job { params, bytes: None }))

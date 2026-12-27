@@ -28,11 +28,6 @@ impl ToolWindows {
 pub(super) struct Panels {
     pub viewport: WindowKey,
     pub inspector: WindowKey,
-    pub patches: WindowKey,
-    pub log: WindowKey,
-    pub problems: WindowKey,
-    /// The Review panel (`ui/review.rs`).
-    pub review: WindowKey,
 }
 
 impl Panels {
@@ -50,10 +45,6 @@ impl Panels {
                 },
             ),
             inspector: key(&id("inspector"), icon::SLIDERS, "Inspector"),
-            patches: key(&id("patches"), icon::SLIDERS, "Patches"),
-            log: key(&id("log"), icon::LOG, "Log"),
-            problems: key(&id("problems"), icon::ALERT, "Problems"),
-            review: key(&id("review"), icon::CHECK, "Review"),
         }
     }
 }
@@ -134,14 +125,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for scope in Scope::ALL {
             let p = keys.panels(scope);
-            for key in [
-                &p.viewport,
-                &p.inspector,
-                &p.patches,
-                &p.log,
-                &p.problems,
-                &p.review,
-            ] {
+            for key in [&p.viewport, &p.inspector] {
                 assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
             }
         }
@@ -169,8 +153,6 @@ mod tests {
         let keys = Keys::new();
         assert_eq!(keys.panels(Scope::Level).viewport.stable_id(), "viewport");
         assert_eq!(keys.panels(Scope::Disc).viewport.stable_id(), "disc-viewport");
-        assert_eq!(keys.panels(Scope::Project).log.stable_id(), "project-log");
-        assert_eq!(keys.panels(Scope::Level).review.stable_id(), "review");
-        assert_eq!(keys.panels(Scope::Project).review.stable_id(), "project-review");
+        assert_eq!(keys.panels(Scope::Project).inspector.stable_id(), "project-inspector");
     }
 }

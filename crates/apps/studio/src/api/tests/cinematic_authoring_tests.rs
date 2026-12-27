@@ -26,7 +26,11 @@ fn author(api: &mut Api, app: &mut App, t: &Temp) -> PathBuf {
 /// flag `mark`, a title, or an invented JMA at `$OUT/dolly.jma`.
 pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     author(api, app, t);
-    if name == m::CINE_NEW {
+    if name == m::CINE_NEW || name == m::CINE_MINE {
+        return;
+    }
+    if name == m::CINE_FILL {
+        call(api, app, m::CINE_NEW, json!({"title": "The arrival", "template": "empty"}));
         return;
     }
     call(api, app, m::CINE_NEW, json!({"title": "The arrival", "template": "two-shot"}));
@@ -288,4 +292,94 @@ fn a_saved_cinematic_is_package_source_a_fresh_window_lists() {
     assert_eq!(unsorted["package"], "scratch", "{unsorted}");
     let text = std::fs::read_to_string(t.path(&format!("data/packages/scratch/{source}"))).unwrap();
     assert!(text.contains("name: later"), "{text}");
+}
+
+#[test]
+fn a_timeline_is_read_and_changed_in_one_undo_step() {
+    let (_t, mut app, mut api, _) = arrival("cine-edit");
+    let v = call(&mut api, &mut app, m::CINE_TIMELINE, json!({}));
+    assert_eq!((v["name"].as_str(), v["ticks"].as_u64()), (Some("the_arrival"), Some(150)));
+    let shots = v["timeline"]["main"]["tracks"][0]["clips"].as_array().unwrap().clone();
+    assert_eq!(shots.len(), 2, "{v}");
+    // Two changes, one step: the line between the shots, and a title.
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINE_EDIT,
+        json!({"cinematic": "the_arrival", "changes": [
+            {"do": "roll", "left": shots[0]["id"], "right": shots[1]["id"], "to": 90},
+            {"do": "add_clip", "name": "lake", "at": 0, "len": 45, "what": {"kind": "title", "title": "lake", "text": "The lake"}},
+        ]}),
+    );
+    // A track for the title and the title.
+    assert_eq!(v["made"].as_array().unwrap().len(), 2, "{v}");
+    let v = call(&mut api, &mut app, m::CINE_TIMELINE, json!({}));
+    let clips = &v["timeline"]["main"]["tracks"][0]["clips"];
+    assert_eq!((clips[0]["len"].as_u64(), clips[1]["at"].as_u64(), clips[1]["len"].as_u64()), (Some(90), Some(90), Some(60)));
+    // One that can't be made leaves the others out too.
+    let e = api.call(
+        &mut app,
+        m::CINE_EDIT,
+        json!({"changes": [{"do": "length", "ticks": 400}, {"do": "split", "clip": 9999, "at": 4}]}),
+    );
+    assert_eq!(code_of(e), code::INVALID_PARAMS);
+    let e = api.call(&mut app, m::CINE_EDIT, json!({"changes": [{"do": "sing"}]}));
+    assert_eq!(code_of(e), code::INVALID_PARAMS);
+    assert_eq!(call(&mut api, &mut app, m::CINE_TIMELINE, json!({}))["ticks"], 150);
+    undo(&mut app, false);
+    let v = call(&mut api, &mut app, m::CINE_TIMELINE, json!({}));
+    let tracks = v["timeline"]["main"]["tracks"].as_array().unwrap();
+    assert_eq!((tracks.len(), tracks[0]["clips"][0]["len"].as_u64()), (1, Some(75)));
+}
+
+#[test]
+fn what_starts_it_and_who_watches_is_set_and_said() {
+    let (_t, mut app, mut api, _) = arrival("cine-about");
+    let v = call(&mut api, &mut app, m::CINE_TIMELINE, json!({}));
+    assert_eq!(v["world"], json!([]), "a new cinematic leaves a match as it was");
+    let v = call(&mut api, &mut app, m::CINE_ABOUT, json!({"title": "By the lake", "start": {"on": "level"}, "player": "hidden"}));
+    let c = &v["cinematic"];
+    assert_eq!((c["title"].as_str(), c["start"]["on"].as_str()), (Some("By the lake"), Some("level")));
+    assert_eq!((c["watching"]["player"].as_str(), c["watching"]["bars"].as_bool()), (Some("hidden"), Some(true)));
+    let v = call(&mut api, &mut app, m::CINE_TIMELINE, json!({}));
+    assert_ne!(v["world"], json!([]), "hiding the player changes the level");
+    let e = api.call(&mut app, m::CINE_ABOUT, json!({"player": "asleep"}));
+    assert_eq!(code_of(e), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_shot_from_here_is_picked_and_the_gizmo_takes_its_point() {
+    let (_t, mut app, mut api, _) = arrival("cine-here");
+    let v = call(&mut api, &mut app, m::CINE_SHOT_HERE, json!({"tick": 30}));
+    let clip = v["clip"].as_u64().unwrap();
+    assert_eq!(app.cinematics.authored.picked, Some(Pick::Clip(clip)));
+    let doc = app.cinematics.authored.doc("the_arrival").unwrap();
+    let stood = crate::app::cinematics::authored::standing(doc, Pick::Clip(clip));
+    assert!(matches!(stood, Pick::Point(i) if i == doc.points.len() - 1), "{stood:?}");
+    let v = call(&mut api, &mut app, m::CINE_PICK, json!({"point": 0}));
+    assert_eq!(v["picked"], json!({"point": 0}));
+    let v = call(&mut api, &mut app, m::CINE_PICK, json!({}));
+    assert_eq!(v["picked"], Value::Null);
+    let e = api.call(&mut app, m::CINE_PICK, json!({"clip": 9999}));
+    assert_eq!(code_of(e), code::INVALID_PARAMS);
+}
+
+#[test]
+fn an_empty_one_fills_and_a_levels_own_becomes_the_packages() {
+    let t = Temp::new("cine-fill");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    author(&mut api, &mut app, &t);
+    call(&mut api, &mut app, m::CINE_NEW, json!({"title": "Round it", "template": "empty"}));
+    let v = call(&mut api, &mut app, m::CINE_FILL, json!({"template": "orbit"}));
+    assert_eq!(v["cinematic"]["points"].as_array().unwrap().len(), 4);
+    let e = api.call(&mut app, m::CINE_FILL, json!({"template": "orbit"}));
+    assert_eq!(code_of(e), code::REFUSED);
+    let v = call(&mut api, &mut app, m::CINE_MINE, json!({"name": "intro"}));
+    let mine = v["name"].as_str().unwrap().to_owned();
+    assert_ne!(mine, "intro", "the level's own stays");
+    assert_eq!(app.cinematics.selected.as_deref(), Some(mine.as_str()));
+    assert!(!v["cinematic"]["points"].as_array().unwrap().is_empty(), "{v}");
+    undo(&mut app, false);
+    assert!(app.cinematics.authored.doc(&mine).is_none());
 }

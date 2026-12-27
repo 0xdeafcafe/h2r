@@ -3,6 +3,9 @@
 
 #[cfg(not(feature = "native"))]
 mod browser_world;
+/// The browser build has no cinematics of a package.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod cinematic;
 #[cfg(feature = "native")]
 mod effect;
 #[cfg(feature = "native")]
@@ -17,6 +20,8 @@ mod model;
 mod parts;
 #[cfg(feature = "native")]
 mod pick;
+#[cfg(feature = "native")]
+mod rig;
 mod shortcuts;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod tag;
@@ -29,7 +34,17 @@ use super::shell::{Screen, SharedPane};
 
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
-    vec![Box::new(world::World::default()), Box::new(shortcuts::Shortcuts::default()), Box::new(material::Material::default()), Box::new(model::Model::default()), Box::new(effect::EffectScreen::default()), Box::new(tag::Tag::default()), Box::new(game_type::GameType::default())]
+    vec![
+        Box::new(world::World::default()),
+        Box::new(cinematic::Cinematic::default()),
+        Box::new(shortcuts::Shortcuts::default()),
+        Box::new(material::Material::default()),
+        Box::new(model::Model::default()),
+        Box::new(rig::Rig::default()),
+        Box::new(effect::EffectScreen::default()),
+        Box::new(tag::Tag::default()),
+        Box::new(game_type::GameType::default()),
+    ]
 }
 
 /// The browser's, which has a level screen of its own.

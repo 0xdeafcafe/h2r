@@ -1,8 +1,9 @@
 # Cinematic
 
-Status: Planned. Shots, people, sound and titles over time, played in the level.
-Drawn with four shots by the lake and with nothing in it.
-Code: `crates/apps/studio/src/app/cinematics.rs`, `crates/apps/studio/src/ui/cinematics.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`.
+Status: Partly built. Shots, people, sound and titles over time, played in the
+level. The screen, its tracks and its calls are in; [Limits](#limits) has what
+is drawn and not there.
+Code: `crates/apps/studio/src/ui/screens/cinematic/`, `crates/apps/studio/src/app/cinematics.rs`, `crates/apps/studio/src/app/cinematics/{sheet,acts,line,authored}.rs`, `crates/tools/cine-edit/src/change.rs` ([Changes](../../../tools/cine-edit/cinematic-timeline.md#changes)).
 Switch: none.
 
 ```text
@@ -20,8 +21,9 @@ Switch: none.
 +----------------------------------------------------------------+  +--------------+
 ```
 
-The left pane is **Cinematic**: shots, who is in it, marks, titles, sound and
-camera points.
+The left pane is **Cinematic**: shots, who is in it, marks, titles, sound,
+camera points and moments, and under them the level's other cinematics.
+What a row, a bar or a key is of shows in **Properties** at the right.
 
 | Size | Points |
 |---|---|
@@ -37,8 +39,8 @@ camera points.
 | The level | From anywhere, with each camera, its path and each mark drawn. Drag a camera or a mark |
 | Both | The shot in the corner of the level. A click swaps them |
 
-Space plays it here. ⌘Return plays it in the game from this moment. A change
-shows in the game at once.
+Space plays it here. ⌘Return plays it in the game from this moment, and Esc or
+the status bar's last cell puts the game back.
 
 ## Tracks
 
@@ -54,7 +56,7 @@ The kit's one [timeline](../component-kit.md#the-timeline).
 
 | Gesture | Does |
 |---|---|
-| Drag a camera from the level, or press C | Adds a shot from here |
+| Drag a camera point from the left pane, or press C | A shot from there, or from here |
 | Drag the line between two shots | One gets longer, the next shorter. ⌥ moves everything after it |
 | Drop a person on the timeline | A track. Dropped on a track, a clip or a line joins it |
 | Drop a line on a person | They say it, and their [lips](animation.md#lips) move |
@@ -81,9 +83,9 @@ where everything can change.
 |---|---|
 | Nothing yet | One shot, two people talking, round a thing, nothing, bring in a camera |
 | The level is loading | The timeline works, the picture is the last one |
-| A person is missing | Their track is gold with **Pick another** |
+| A person is missing | Their track is gold. **Pick another** is in its menu and its fields |
 | Can't start in the middle | "The game has to play it from the start" with **Play from the start** |
-| A title past the end | The title is red, with **Make it longer** |
+| A title past the end | The title is red and says why. **Make it longer** is in its menu |
 | Two shots at one moment | The later one wins, and the check says so |
 | Black bars or skipping off | A word in the status bar |
 
@@ -98,6 +100,33 @@ The timeline's keys, and:
 | 1, 2, 3 | The shot, the level, both |
 | ⌘Return | Plays in the game from here |
 | Page Up, Page Down | The shot before, the shot after |
+| J, L | The key, edge or mark before, and after |
+| K | A key on what is picked |
+| M, ⇧M | Turns the picked track off or on, a mark here |
+| I, O | The part that repeats starts here, ends here |
+| F | Shows what is picked, or all of it |
+| G | The thirds and the safe areas |
+| ⌘B, ⌘D, Delete | Splits, duplicates, deletes what is picked |
+| Esc | Lets go of somebody, or puts the game back |
+
+They work with the picture, the timeline or either pane in hand
+(`app::shortcuts`, "Cinematic").
+
+## Limits
+
+| Drawn or said | What there is |
+|---|---|
+| The picture through the camera | the running game's, or ick's own drawing of the level. The small pictures (**Both**'s corner, a shot at the right) show the framing: the ground and who is in sight, as lines |
+| People in the picture | stand where they are and walk their way; their animations play in the game |
+| Titles, lines and fades over the picture | for a cinematic of the package. A level's own shows them in the game |
+| **Comes in** through a colour | black. Another colour is a **Fade** on a track of its own |
+| **Skips** | off, and says why: the game's own skip is the level script's |
+| **Then** | back to the player |
+| A camera point's and a mark's name | shown and not changed: shots go by it |
+| A recording's keys | `cine.set {recording}` |
+| A look at a moment under the pointer | `cinematic.skim` |
+| The main menu's flythrough and its props | `cine.set {menu}` and `{prop}` |
+| Changes, Used by, History, Problems, Output | not on this screen |
 
 ## Calls
 
@@ -107,6 +136,7 @@ The timeline's keys, and:
 `cinematic.marker.remove`, `cinematic.point.add`, `cinematic.point.set`,
 `cinematic.point.remove`, `cinematic.flag.add`, `cinematic.flag.set`,
 `cinematic.flag.remove`, `cinematic.title.set`, `cinematic.title.remove`,
-`cinematic.undo`, `cine.new`, `cine.read`, `cine.set`, `cine.shot.import`,
-`cine.save`, `camera_track.read`, `camera_track.set`, `camera_track.import`,
-`camera_track.assign`.
+`cinematic.undo`, `cine.new`, `cine.read`, `cine.set`, `cine.timeline`,
+`cine.edit`, `cine.about`, `cine.fill`, `cine.pick`, `cine.mine`,
+`cine.shot.here`, `cine.shot.import`, `cine.save`, `camera_track.read`,
+`camera_track.set`, `camera_track.import`, `camera_track.assign`.

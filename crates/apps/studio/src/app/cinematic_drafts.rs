@@ -107,14 +107,23 @@ pub fn save(data: &Path, draft: &Draft) -> std::io::Result<()> {
 }
 
 impl App {
-    /// The drafts are on the open map's Cinematics page (its outline's
-    /// Drafts fold): show it, with a new draft when `create`.
+    /// Show the open level's Cinematic screen: with its question how a new
+    /// one starts when `create`, and else with a script draft in its pane,
+    /// the last one saved or a new one.
     pub(super) fn open_cinematic_drafts(&mut self, create: bool) {
-        if create {
-            self.new_cinematic_draft();
-        }
         if !self.choose_level_tab(super::level_tab::LevelTab::Cinematics) {
-            self.info("Cinematic drafts are on a map's Cinematics page: open a map");
+            self.info("Cinematics belong to a level. Open one first");
+            return;
+        }
+        if create {
+            self.cinematics.authored.form = Some(super::cinematics::authored::NewForm::default());
+        } else if self.cinematic_drafts.active.is_none() {
+            match saved(&self.data_root()) {
+                Ok(drafts) if !drafts.is_empty() => self.cinematic_drafts.active = drafts.into_iter().next(),
+                _ => {
+                    self.new_cinematic_draft();
+                }
+            }
         }
     }
 

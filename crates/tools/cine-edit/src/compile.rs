@@ -159,9 +159,9 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         // Only a document `check` refuses comes here.
         Err(why) => {
             return Compiled {
-                source: script_of(&doc.script, &[], doc.ticks()),
-                world: Vec::new(),
-                end_source: end_of(&doc.end_script(), &[], &[]),
+                source: script_of(&doc.script, &[], doc.ticks(), &doc.watching),
+                world: doc.watched(),
+                end_source: end_of(&doc.end_script(), &[], &[], &doc.watching),
                 points: doc.points.clone(),
                 shot_of: Vec::new(),
                 flags: doc.flags.clone(),
@@ -204,12 +204,13 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
     }
     // Stable: calls of one tick and turn stay in the order of their rows.
     w.calls.sort_by_key(|(tick, turn, ..)| (*tick, *turn));
-    let world = w
-        .calls
-        .iter()
-        .filter(|(.., world)| *world)
-        .map(|(tick, _, call, _)| (*tick, call.clone()))
-        .collect();
+    let mut world = doc.watched();
+    world.extend(
+        w.calls
+            .iter()
+            .filter(|(.., world)| *world)
+            .map(|(tick, _, call, _)| (*tick, call.clone())),
+    );
     let calls: Vec<_> = w
         .calls
         .into_iter()
@@ -221,9 +222,9 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         .cloned()
         .collect();
     Compiled {
-        source: script_of(&doc.script, &calls, w.end),
+        source: script_of(&doc.script, &calls, w.end, &doc.watching),
         world,
-        end_source: end_of(&doc.end_script(), &calls, &made),
+        end_source: end_of(&doc.end_script(), &calls, &made, &doc.watching),
         points: w.points,
         shot_of: w.shot_of,
         flags: w.flags,

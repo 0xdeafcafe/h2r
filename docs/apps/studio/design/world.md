@@ -1,7 +1,7 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Ground, Paint, Water, Sky and Light are in; Water has no
+Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in; Water has no
 pane yet, and those of Sky and Light show the older lists. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
@@ -36,7 +36,7 @@ click does. Everything else stays put. The frame round it is
 | W | Water | Water | Picks a sheet | A new sheet on the ground |
 | K | Sky | Sky and air | Picks the sun, moon or a cloud layer | Turns what **Drag turns** says |
 | L | Light | Light | Picks a light, or puts one where there is none | Moves it |
-| Tab | Geometry | Geometry | Picks a point, edge or face | On the arrow, the operation in hand |
+| Tab | Geometry | Geometry | Picks a point, edge, face or whole piece | A box or a lasso; on a handle, moves it |
 | H | Building | Building | Picks a room or an open edge | A room's wall |
 | N | Squad | Squad | Puts a squad or a member | Moves it |
 | J | Event | Event | Picks an area, a door, a squad | Draws an area |
@@ -157,10 +157,13 @@ says how many places use the same light, since a change is for all of them.
 
 ### Geometry
 
-Points, edges or faces, then an operation: pull out, inset, bevel, cut, loop
-cut, bridge, join, mirror, room, doorway. The pane has the operation's
-numbers, the surface, the room and the limits. Return keeps it, Escape puts
-it back. A cut that would open the level to the void says so before Return.
+Points, edges, faces or whole pieces, then an operation: pull out, inset,
+bevel, cut, divide, slice in half, bridge, fill, mirror, copy a half over,
+weld, delete. The pane has the operation's numbers, the surface, the room and
+the limits. The number follows the pointer or is typed; Return keeps it,
+Escape puts it back. An edge that opens the level to the void is red, with
+**Not sealed** beside it, while the operation is still being tried. Its parts:
+[the Geometry tool](../bsp-editing.md#the-geometry-tool).
 
 ### Building
 
@@ -214,7 +217,7 @@ Xbox, or the level is over it.
 | Water | `water.tool`, `water.add`, `water.set`, `water.looks` |
 | Sky | `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` |
 | Light | `light.list`, `light.edit`, `light.place`, `lighting.bake`, `world.lighting` |
-| Geometry | `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.mesh.sealed` |
+| Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |
 | Building | `Library`, `Target` and `fits` in `crates/tools/building-kit` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
@@ -225,5 +228,7 @@ Xbox, or the level is over it.
 - Not built: the box drag on nothing, the pictures' ghost of a carried piece,
   Group and Mirror, a row of a group's own, One, Along a path and Scatter in
   Place, and Rooms, Buildings, Events and Cinematics in the Level pane.
+- Geometry has no operation that makes a room or a doorway, and says nothing
+  of a room's sound.
 - Building has no Studio calls. The crates named above do the
   work; the app's side is to be made with the screens.

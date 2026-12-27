@@ -2,7 +2,7 @@
 //! picture, a property's row in a pane or a form, and the undo step of a
 //! value that is typed or dragged.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{TextureId, Ui};
 use map::{FourCC, TagId};
 
 use crate::app::{Action, App, NavAction, tag_api};
@@ -12,11 +12,11 @@ use crate::ui::kit::bar;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::search;
 use crate::ui::kit::form::{Property, RowHit, band};
-use crate::ui::kit::icon;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll, still, text};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, fill, line, mid, scroll, still, text, touch};
 
 /// Objects, and the collections that stand for their first.
 const OBJECTS: [FourCC; 3] = [FourCC(*b"obje"), FourCC(*b"itmc"), FourCC(*b"vehc")];
@@ -119,6 +119,35 @@ pub(super) fn objects(ui: &Ui, app: &App, typed: &mut String, now: Option<TagId>
 /// A row in a pane, or in the form where there is room for one.
 pub(super) fn row(ui: &Ui, wide: bool, p: &Property<'_>, field: impl FnOnce(f32)) -> RowHit {
     if wide { p.form(ui, |w, _| field(w)) } else { p.show(ui, |w, _| field(w)) }
+}
+
+/// A picture `wide` by `tall` of its own pixels in a well of `side`, large
+/// in its tooltip (`tip.picture`). Whether it was pressed.
+pub(super) fn thumbnail(ui: &Ui, id: &str, tip: &Tip<'_>, picture: Option<TextureId>, [wide, tall]: [u32; 2], side: [f32; 2]) -> bool {
+    let at = ui.cursor_screen_pos();
+    let on = touch(ui, &format!("##{id}"), side, tip);
+    let dl = theme::paint();
+    fill(&dl, on.min, on.max, t::WELL);
+    match picture {
+        Some(picture) => {
+            ui.set_cursor_screen_pos(at);
+            icon::fitted(ui, picture, [wide as f32, tall as f32], side);
+        }
+        None => icon::draw_at(ui, Icon::Picture, [mid(at[0], side[0], size::ICON), mid(at[1], side[1], size::ICON)], size::ICON, 0.5),
+    }
+    line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
+    on.ring(ui, &dl, false);
+    end_at(ui, [on.min[0], on.max[1]]);
+    on.clicked
+}
+
+/// A field with its name before it, in `w` points.
+pub(super) fn named(ui: &Ui, words: &str, w: f32, field: impl FnOnce(f32)) {
+    let [x, y] = ui.cursor_screen_pos();
+    let said = ui.calc_text_size(words)[0].ceil() + space::ICON;
+    text(ui, &theme::paint(), x, y, size::FIELD, said, t::LABEL, words);
+    ui.set_cursor_screen_pos([x + said, y]);
+    field((w - said).max(1.0));
 }
 
 /// A band, and whether what is under it shows.
