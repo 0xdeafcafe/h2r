@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 
 use ::workspace::GameSet;
 use content::package::Kind as ItemKind;
+use editor_core::either_side;
 use forge::files::variants::{self as store, Source};
 use forge_doc::{
     BlockKind, Edit, Endpoint, EntryOp, F32, Forge, ForgeDoc, Limits, Op, OpId, Placement,
@@ -887,6 +888,11 @@ impl Open {
 
     pub fn can(&self) -> (bool, bool) {
         (!self.undo.is_empty(), !self.redo.is_empty())
+    }
+
+    /// The document before and after each step, the next one first.
+    pub fn changes(&self, undo: bool) -> impl Iterator<Item = (&ForgeDoc, &ForgeDoc)> {
+        either_side(&self.doc, if undo { self.undo.iter() } else { self.redo.iter() }, undo)
     }
 
     /// The document as `forge.variant.read` answers it.

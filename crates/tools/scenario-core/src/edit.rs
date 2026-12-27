@@ -295,6 +295,14 @@ impl History {
         self.undone.last().map(|step| step.2)
     }
 
+    /// The number and the label of each step [`Self::undo`] (`undo`), or
+    /// [`Self::redo`], takes, the next one first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        let done = self.done.iter().rev().filter(move |_| undo).map(|step| (step.serial, step.command.label.as_str()));
+        let undone = self.undone.iter().rev().filter(move |_| !undo).map(|step| (step.2, step.0.label.as_str()));
+        done.chain(undone)
+    }
+
     /// Apply a command. If any operation fails, the ones before it are
     /// rolled back and the scenario is unchanged.
     pub fn apply(&mut self, scenario: &mut Scenario, command: Command) -> Result<()> {

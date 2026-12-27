@@ -70,8 +70,8 @@ camera reads the track every frame it places itself (`0x0023cbb0`,
    menu's (Cmd+Z, Shift+Cmd+Z, `doc.undo`) while the track's tab is in
    front take the same step (`Action::UndoDoc` on the tab, which runs
    `App::camera_track_step`; the tab's
-   `doc_can` is the open track's history), and the menu names the track
-   ("Undo in camera\test"). Each is off when the track's history has no
+   `doc_can` is the open track's history), and the menu names the step
+   ("Undo Move point 3"). Each is off when the track's history has no
    step. Undo and Redo look at the step without taking it
    (`KeyHistory::peek`) and move it between the stacks only once its write
    lands (`KeyHistory::stepped`), so a refused write can be tried again. Each

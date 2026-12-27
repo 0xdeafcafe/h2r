@@ -1,8 +1,8 @@
 //! What is edited in the browser and not saved, under the native build's
-//! names (`app/pending_edits.rs`): the open map, and each material, script
-//! and sound of the visitor's own. Nothing waits on these here: a map with
-//! edits is asked about as another opens (`web::shell`), and a document as
-//! its tab closes.
+//! names (`app/pending_edits.rs`): the open map's level and its tags, and
+//! each material, script and sound of the visitor's own. Nothing waits on
+//! these here: a map with edits is asked about as another opens
+//! (`web::shell`), and a document as its tab closes.
 
 use super::material::MaterialAction;
 use super::mixes::MixAction;
@@ -11,7 +11,7 @@ use super::{Action, App, Refused};
 use crate::web::start::Ask;
 
 /// What Save all does.
-pub const SAVE_ALL: &str = "Saves every open edit. A script goes into the package saves go to, and the rest are downloads";
+pub const SAVE_ALL: &str = "Saves every open edit. Tags and a script go into the package saves go to, and the rest are downloads";
 
 /// Which edits are asked for: here always all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,41 +19,52 @@ pub enum Scope {
     Exit,
 }
 
-/// A document with edits that are not saved.
+/// Edits that are not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PendingEdit(Doc);
+pub enum PendingEdit {
+    /// The changes of the open map's tags.
+    Tags,
+    /// What is placed on the open map (`Doc::Map`), or a document.
+    Doc(Doc),
+}
 
 impl PendingEdit {
     /// What saving it does.
     pub fn saves(&self) -> &'static str {
-        match self.0 {
-            Doc::Map => "Gives you a copy of the level with every change in it",
-            Doc::Rules => "Saves it into the package saves go to",
-            _ => "Gives you its file",
+        match self {
+            Self::Tags => "Saves them into the package saves go to",
+            Self::Doc(Doc::Map) => "Gives you a copy of the level with every change in it",
+            Self::Doc(Doc::Rules) => "Saves it into the package saves go to",
+            Self::Doc(_) => "Gives you its file",
         }
     }
 }
 
 impl App {
-    /// The open map has edits no copy has.
+    /// What is placed on the open map has edits no copy has. A tag's go into
+    /// a package, and are [`PendingEdit::Tags`].
     pub(crate) fn map_edited(&self) -> bool {
-        if self.session.is_open() {
-            return self.session.is_dirty();
-        }
-        self.tags.has_edits() && self.tags_saved != Some(self.tags.rev())
+        self.session.is_open() && self.session.is_dirty()
     }
 
     pub fn pending_edits(&self, _scope: Scope) -> Vec<PendingEdit> {
+        let tags = self.tags.has_edits().then_some(PendingEdit::Tags);
         let map = self.map_edited().then_some(Doc::Map);
         let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Sound(_)));
-        map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit).collect()
+        let docs = map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit::Doc);
+        tags.into_iter().chain(docs).collect()
     }
 
     /// Each with its name.
     pub fn unsaved_rows(&self) -> Vec<(PendingEdit, String)> {
-        let name = |e: &PendingEdit| match e.0 {
-            Doc::Map => format!("{}, its level and its tags", self.name_of_map(self.loaded_map().unwrap_or("The level"))),
-            doc => self.doc_title(doc),
+        let map = || self.name_of_map(self.loaded_map().unwrap_or("The level"));
+        let name = |e: &PendingEdit| match *e {
+            PendingEdit::Tags => {
+                let n = self.tags.tags().iter().filter(|t| self.tags.is_changed(t.id)).count();
+                format!("{}, {}", map(), super::frame::plural(n, "changed tag", "changed tags"))
+            }
+            PendingEdit::Doc(Doc::Map) => format!("{}, what is placed on it", map()),
+            PendingEdit::Doc(doc) => self.doc_title(doc),
         };
         self.pending_edits(Scope::Exit).into_iter().map(|e| (e, name(&e))).collect()
     }
@@ -62,14 +73,15 @@ impl App {
     pub fn save_pending(&mut self, edits: &[PendingEdit]) -> Vec<(PendingEdit, String)> {
         let mut left = Vec::new();
         for &edit in edits {
-            let action = match edit.0 {
-                Doc::Map => {
+            let action = match edit {
+                PendingEdit::Tags => Action::Save,
+                PendingEdit::Doc(Doc::Map) => {
                     self.start.ask(Ask::Copy);
                     continue;
                 }
-                Doc::Material(id) => Action::Material(MaterialAction::Save(id)),
-                Doc::Sound(id) => Action::Mix(MixAction::Save(id)),
-                _ => Action::SaveRules,
+                PendingEdit::Doc(Doc::Material(id)) => Action::Material(MaterialAction::Save(id)),
+                PendingEdit::Doc(Doc::Sound(id)) => Action::Mix(MixAction::Save(id)),
+                PendingEdit::Doc(_) => Action::SaveRules,
             };
             if let Err(Refused::Failed(why)) = self.perform(action, false) {
                 left.push((edit, why));
@@ -80,16 +92,15 @@ impl App {
 
     /// Bring `edit` to the front.
     pub fn review_pending(&mut self, edit: &PendingEdit) {
-        match edit.0 {
-            // A map whose level is not open has its tags alone: the first
-            // that changed.
-            Doc::Map if !self.tabs().iter().any(|t| t.doc == Doc::Map) => {
+        match *edit {
+            // The first that changed.
+            PendingEdit::Tags => {
                 let changed = self.tags.tags().iter().map(|t| t.id).find(|&id| self.tags.is_changed(id));
                 if let Some(id) = changed {
                     self.open_doc(Doc::Tag(id));
                 }
             }
-            doc => self.open_doc(doc),
+            PendingEdit::Doc(doc) => self.open_doc(doc),
         }
     }
 

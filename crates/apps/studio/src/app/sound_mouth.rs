@@ -460,6 +460,14 @@ impl App {
             .map(|s| s.serial)
     }
 
+    /// The number of each of those steps, the next one first.
+    pub(super) fn sound_mouth_steps(&self, id: TagId, undo: bool) -> impl Iterator<Item = u64> {
+        let (key, ..) = self.sound_key(id);
+        let mouth = &self.audition.mouth;
+        let stack = if undo { &mouth.undo } else { &mouth.redo };
+        stack.iter().rev().filter(move |s| s.slot.0 == key && s.slot.1 == id).map(|s| s.serial)
+    }
+
     /// Undo (or redo) a step of sound `id`'s curve: the newest not undone,
     /// or the oldest undone. Whether one moved.
     pub(super) fn sound_mouth_step_in(&mut self, id: TagId, undo: bool) -> bool {

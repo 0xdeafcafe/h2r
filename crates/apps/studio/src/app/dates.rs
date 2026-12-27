@@ -11,6 +11,24 @@ pub fn size_line(bytes: u64) -> String {
     }
 }
 
+/// Seconds since the Unix epoch.
+pub fn now() -> u64 {
+    timeline::host_clock::since_unix_epoch().as_secs()
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago" for what was done at
+/// `at` when it is `now`.
+pub fn ago(now: u64, at: u64) -> String {
+    let s = now.saturating_sub(at);
+    match s {
+        0..60 => "just now".to_owned(),
+        60..3600 => format!("{} min ago", s / 60),
+        3600..86_400 => format!("{} h ago", s / 3600),
+        86_400..172_800 => "yesterday".to_owned(),
+        _ => format!("{} days ago", s / 86_400),
+    }
+}
+
 /// The local calendar day and time of Unix milliseconds:
 /// `(year, month 1-12, day, hour, minute)`.
 pub fn local_time(ms: u64) -> (i64, u32, u32, u32, u32) {

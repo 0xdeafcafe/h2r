@@ -641,11 +641,38 @@ impl Textures {
         if undo { found.max_by_key(|f| f.1) } else { found.min_by_key(|f| f.1) }
     }
 
+    /// Of [`Self::steps`], those painted on a picture alone since a mesh's
+    /// step repainted it: what [`Self::painted_since`] gives one after
+    /// another.
+    pub(super) fn painted_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &'static str)> {
+        let tag_of = move |serial: u64| self.history.iter().chain(&self.redo).find(|s| s.serial == serial).map(|s| s.tag());
+        self.steps(undo, None).filter(move |(serial, _)| {
+            let after = |along: &u64, tags: &[TagId]| along < serial && tag_of(*serial).is_some_and(|tag| tags.contains(&tag));
+            !self.carried.contains_key(serial) && self.carried.iter().any(|(along, tags)| after(along, tags))
+        })
+    }
+
     /// The pixels of each edited bitmap, by a number that changes with them.
     pub(crate) fn painted(&self) -> Vec<(TagId, u64)> {
         let mut out: Vec<(TagId, u64)> = self.open.values().filter(|o| o.bitmap.is_edited()).map(|o| (o.tag, o.bitmap.rev())).collect();
         out.sort_unstable_by_key(|(t, _)| t.0);
         out
+    }
+
+    /// The number of each step Undo (`undo`), or Redo, takes, the next one
+    /// first, and what it did: of bitmap `tag`, or of any.
+    pub fn steps(&self, undo: bool, tag: Option<TagId>) -> impl Iterator<Item = (u64, &'static str)> {
+        let stack = if undo { &self.history } else { &self.redo };
+        let steps = stack.iter().rev().filter(move |s| self.stroke.is_none() && tag.is_none_or(|t| s.tag() == t));
+        steps.map(|s| {
+            let does = match &s.kind {
+                EditKind::Pixels(_) => "paint the picture",
+                EditKind::Shape(..) => "change the picture's shape",
+                EditKind::Picture { painted: true, .. } => "paint a layer",
+                EditKind::Picture { .. } => "change the layers",
+            };
+            (s.serial, does)
+        })
     }
 
     /// The brush a stroke paints with: the settings, the foreground colour

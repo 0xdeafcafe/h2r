@@ -8,6 +8,8 @@
 //! keeps that step's snapshot. Any other edit, a selection or an Undo ends
 //! the run.
 
+use editor_core::either_side;
+
 /// Steps kept before the oldest is dropped.
 const KEPT: usize = 200;
 
@@ -60,6 +62,14 @@ impl<T: Clone + PartialEq> Steps<T> {
 
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
+    }
+
+    /// The document before and after each step that way from `now`, the
+    /// next one first.
+    pub fn changes<'a>(&'a self, now: &'a T, undo: bool) -> impl Iterator<Item = (&'a T, &'a T)> {
+        let back = either_side(now, self.undo.iter().map(|(before, _)| before), true);
+        let on = either_side(now, self.redo.iter(), false);
+        back.filter(move |_| undo).chain(on.filter(move |_| !undo))
     }
 
     /// The document one step back (`undo`) or forward from `now`, keeping

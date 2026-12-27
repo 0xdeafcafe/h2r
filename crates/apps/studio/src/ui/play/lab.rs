@@ -141,7 +141,7 @@ impl super::PlayUi {
                 if controls::switch(ui, "Allow player controls", "lab-controls", lab.controls) {
                     lab.controls = !lab.controls;
                 }
-                tips::says(ui, 
+                tips::says(ui,
                     "Off: read the player's game only. On: ick may also control it",
                 );
             }

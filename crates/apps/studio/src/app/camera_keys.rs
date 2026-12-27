@@ -11,6 +11,8 @@
 //! makes its own write and its own live write to the paired game when the
 //! drag ends.
 
+use editor_core::either_side;
+
 use crate::viewport::stage::Stage;
 
 /// The keys before each edit, newest last, and before the drag in
@@ -88,6 +90,13 @@ impl<P: Clone + PartialEq, const CAP: usize> KeyHistory<P, CAP> {
     /// Whether there is a step to undo, and one to redo.
     pub fn can(&self) -> (bool, bool) {
         (!self.undo.is_empty(), !self.redo.is_empty())
+    }
+
+    /// The keys before and after each step from `now`, the next one to undo
+    /// (`redo`: to redo) first.
+    pub fn changes<'a>(&'a self, now: &'a [P], redo: bool) -> impl Iterator<Item = (&'a [P], &'a [P])> {
+        let stack = if redo { &self.redo } else { &self.undo };
+        either_side(now, stack.iter().map(Vec::as_slice), !redo)
     }
 
     /// Steps to undo, and to redo.
