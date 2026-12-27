@@ -803,7 +803,7 @@ fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
 /// The kit's weapon, in a level with nobody in it.
 #[test]
 fn a_weapon_is_under_the_page_everywhere_it_is_seen_and_a_press_paints_on_it_there() {
-    use crate::api::models::seen::Way;
+    use crate::app::in_hands::seen::Way;
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = Temp::new("seen");
     let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";

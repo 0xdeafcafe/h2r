@@ -1,6 +1,7 @@
 # Picture
 
-Status: Built, in the desktop window. Painting a picture in layers and seeing
+Status: Built, in the desktop window and in the browser, where Make and the
+game's own drawing are left out. Painting a picture in layers and seeing
 it on the model as it is painted.
 Code: `crates/apps/studio/src/ui/screens/picture/` (`Picture`, `NewPicture`), `crates/apps/studio/src/ui/kit/easel.rs` (`Easel`), `crates/apps/studio/src/ui/kit/unwrap.rs` (`Unwrapped`), `crates/apps/studio/src/app/pixels.rs` (`Pixels`), `crates/apps/studio/src/app/own_picture.rs` (`OwnPicture`), `crates/apps/studio/src/app/bitmap_preview.rs`, `crates/tools/bitmap-edit`, `crates/tools/scenario-edit/src/native_view/surface.rs` (`Surface`).
 Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view::surface`, `app::own_picture`, `app::picture_files`, `app::bitmap_preview`, `crates/tools/bitmap-edit/tests/`.

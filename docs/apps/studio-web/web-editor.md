@@ -190,6 +190,8 @@ The game type script (Tools > Game type script, or File > Open game type script 
 
 A sound is like a material. File > New sound, Open a sound (WAV or FLAC) and a drop on the window make one, and Import and a drop with one in front put a file on its tracks. Ctrl or Cmd S downloads the finished sound as a WAV (`App::mix_save` in `crates/apps/studio/src/app/browser/mix_files.rs`), and a looping one as three: its start, its loop and its end. Its tracks are not in it: they last as long as its tab, and closing one that was changed warns first, saved or not. A file of more than a sixteenth of the module's memory (32 MiB of 512 MiB) is refused (`file_too_big`).
 
+A painted bitmap of the map is a change of the map, as a tag's fields are: Save the tags into the package writes the pictures and their layers into the package, by the native build's own code (`App::save_pictures`), and the patched copy has them too (`crates/apps/studio/src/app/browser/pictures.rs`). File > New picture makes one that the package adds. It is an item of the package, opened from its page or from Tools > Changes, and Ctrl or Cmd S saves it there. A picture file is brought in with the page's own buttons or by a drop on a picture in front (PNG, JPEG, TGA, PSD or DDS), and written out as a PNG download.
+
 ## What is kept
 
 The World's tools and the game type page write the package files `h2studio` writes, by the same code (`app::desk::HostStore`, `app/package_doc/files.rs`), into a memory file system under `/data` (`crates/apps/studio/src/web/files.rs`). They go into the package saves go to ([Packages](#packages)), which is **Unsorted**, made by the first edit, until another is picked. The page keeps those files from one visit to the next:
@@ -244,13 +246,14 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save the tags into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Save the tags into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, the guide, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home, the guide and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage and Clips. A model opens on it; a vehicle, a weapon and a character have it beside their form |
+| A picture | the native Picture screen ([picture.md](../studio/design/picture.md)): Paint, Wrap and Form for a bitmap of the disc or a picture of your own. What wears it is drawn plainly beside it, and Make says why it is empty |
 | A sound | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc or a track of a looping sound, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own, with its volume lines and spectrograms |
 | The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Fog, Light, Squad, Creature, Event, Building and Geometry, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
@@ -282,13 +285,14 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | The level's art as the game draws it | the live light is the game's world, which the page does not read ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest |
 | Block-out, cinematics and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
-| Painting a texture on the level, and a part's own tool panel | a texture is painted in the Picture editor's documents, and the panel is `h2studio`'s older one | Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
+| Painting a texture on the level, and a part's own tool panel | the page draws the level with the disc's pictures, so paint on it would not show, and the panel is `h2studio`'s older one | the Picture page paints any of its textures; Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
-| A picture and an animation on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag, with a picture in its Preview pane |
+| An animation on its own page | its editor is native; what it reads can come ("Bytes read on demand") | the form, the bytes and what uses the tag |
+| A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | A model's Shape, Bumps, Wrap and Bring clips | what they make is a new tag, which a package's build adds to a map, or the pane is not built for the page yet | the Model page's Looks, Damage and Clips |
 | HUD editor | its panel is native; `hud-edit` itself builds for wasm32 | the HUD's tags |
-| Scripts, Variants, Playlists, UI Screens, Textures, Modeling and Animation tools | their panels are native, and some keep their work in files | their tags |
+| Scripts, Variants, Playlists, UI Screens, Modeling and Animation tools | their panels are native, and some keep their work in files | their tags |
 | A game type's presets and map setup | the forms are older panels over the native `App`, and a map's places are saved in a map variant ([game-types.md](../studio/design/game-types.md#in-a-browser)) | the presets as text in the script |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
 | A package built, shared or played, and projects | a build reads the whole disc, Live is reached from `h2studio`, and a project is a folder | the package's page and Tools > Changes, whose Export `h2studio` opens ([Packages](#packages)) |

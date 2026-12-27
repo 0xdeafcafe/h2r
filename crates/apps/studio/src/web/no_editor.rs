@@ -158,6 +158,26 @@ impl Editor {
 
     pub fn picture_came(&mut self, _name: String, _bytes: Vec<u8>) {}
 
+    pub fn picture_dropped(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn takes_picture(_name: &str) -> bool {
+        false
+    }
+
+    pub fn new_picture(&mut self) {}
+
+    pub fn picture_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_picture(&mut self) -> bool {
+        false
+    }
+
+    pub fn save_waits(&mut self) -> bool {
+        false
+    }
+
     pub fn save_material(&mut self) -> bool {
         false
     }

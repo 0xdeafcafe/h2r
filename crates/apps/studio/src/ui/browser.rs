@@ -96,6 +96,7 @@ impl Studio {
     pub(crate) fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: frame::Rect) {
         kit::icon::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
+        app.pixels.begin_frame();
         app.sync_chain();
         app.desk_mut().terrain_tick();
         app.water_keep_up();
@@ -179,6 +180,7 @@ impl Studio {
             Page::Doc(Doc::Sound(_)) => Context::Sound,
             // And the Package screen its own.
             Page::Doc(Doc::Package) => Context::Package,
+            _ if screens::picture::has_keys(app) => Context::Picture,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
@@ -228,7 +230,7 @@ impl Studio {
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Package | Context::Changes) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Package | Context::Picture | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

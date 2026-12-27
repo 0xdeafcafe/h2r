@@ -7,7 +7,6 @@
 //! worker, or inline everywhere but the window ([`App::aside`]); in the
 //! browser once the disc's worker has sent its bytes.
 
-#[cfg(feature = "native")]
 use std::sync::Arc;
 
 use map::TagId;
@@ -19,7 +18,6 @@ use tags::object::Context;
 use scenario_edit::native_view::preview::{self, MaterialPreview, Matrix, Setting, Shape};
 use tags_material::ShaderLibrary;
 
-#[cfg(feature = "native")]
 use super::bitmap_preview::{Skin, Users, Ways, Worn};
 use super::fx::render;
 use super::graph_picture::{self, Mesh};
@@ -88,13 +86,9 @@ pub(crate) struct ArtReads {
     things: Reads<TagId, Thing>,
     pub(super) users: Reads<(), shader_users::Graph>,
     /// Who draws a bitmap, and what they are drawn as, for its preview.
-    #[cfg(feature = "native")]
     pub(super) bitmap_users: Reads<String, Users>,
-    #[cfg(feature = "native")]
     pub(super) worn: Reads<String, Worn>,
-    #[cfg(feature = "native")]
     pub(super) skins: Reads<(String, [u32; 2]), Arc<Skin>>,
-    #[cfg(feature = "native")]
     pub(super) ways: Reads<(String, TagId, Option<usize>), Arc<Ways>>,
 }
 

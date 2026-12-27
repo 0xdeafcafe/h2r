@@ -30,7 +30,7 @@ pub mod anim {
     mod loaded;
     pub mod player;
     mod transport;
-    mod tree;
+    pub(crate) mod tree;
     pub(crate) use loaded::{BACKGROUND, GraphKey, sphere_of};
     pub use loaded::{AnimError, AnimSummary, ModelUser};
     pub use transport::{HZ, Transport};
@@ -38,6 +38,7 @@ pub mod anim {
 pub(crate) mod art_reads;
 pub(crate) mod attach;
 pub mod audition;
+pub mod bitmap_preview;
 pub mod byte_map;
 pub mod bsp_areas;
 pub mod bsp_build;
@@ -90,8 +91,10 @@ pub mod geometry_kind;
 pub mod graph;
 pub mod guide;
 pub mod graph_picture;
+pub(crate) mod in_hands;
 pub mod index_links;
 pub mod interact;
+pub(crate) mod into_package;
 pub mod kinds;
 pub mod level_fog;
 pub mod level_tab;
@@ -122,6 +125,11 @@ pub mod model_damage;
 pub mod model_view;
 pub mod modeling;
 pub mod navigation;
+/// What New picture asks. What makes one is h2studio's.
+pub mod new_asset {
+    mod form;
+    pub use form::*;
+}
 pub mod new_light;
 /// The packages in the page's files. What reads every map of the disc, or
 /// the tag store, is h2studio's.
@@ -151,9 +159,14 @@ pub(crate) mod object_light;
 pub mod package_journal;
 pub mod package_set;
 pub mod package_stack;
+mod own_picture;
 pub mod panes;
 pub mod path_tool;
 pub mod patch_store;
+pub mod picture_copies;
+pub mod picture_files;
+pub mod picture_levels;
+pub mod pixels;
 pub mod pools;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
@@ -172,6 +185,7 @@ pub(crate) mod shader_users;
 pub mod shared_refs;
 pub mod shortcuts;
 pub mod slug;
+pub(crate) mod source_asset;
 pub mod string_ids;
 /// Why a building's call came to nothing.
 pub mod structure {
@@ -203,6 +217,8 @@ pub mod sky_pick;
 pub mod sky_place;
 pub mod sky_scene;
 pub mod terrain;
+pub mod texture_editor;
+pub mod textures;
 pub mod water;
 pub(crate) mod word_match;
 pub mod working_package;
@@ -217,6 +233,11 @@ pub mod shell {
 
 #[path = "browser/art.rs"]
 pub(crate) mod art;
+/// The open map, by the name the native build's reads have for it.
+pub(crate) mod tag_browse {
+    pub(crate) use super::art::ShownMap;
+    pub use super::edited_map::AnyMap;
+}
 #[path = "browser/disc.rs"]
 pub mod disc;
 #[path = "browser/disc_reads.rs"]
@@ -245,6 +266,8 @@ pub(crate) mod packages;
 mod pages;
 #[path = "browser/pending_edits.rs"]
 pub mod pending_edits;
+#[path = "browser/pictures.rs"]
+mod pictures;
 #[path = "browser/game_type.rs"]
 mod script_page;
 #[path = "browser/played.rs"]
@@ -344,6 +367,10 @@ pub enum Action {
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
     Mix(mixes::MixAction),
+    /// What is done to a bitmap of the map, or to a picture that is painted.
+    Bitmap(textures::BitmapAction),
+    /// Save a picture that a package adds.
+    SavePicture(Doc),
     /// What is done to an effect, or to a particle's own curves.
     Effect(effect_edit::EffectAction),
     Clipboard(interact::ClipAction),
@@ -497,6 +524,15 @@ pub struct App {
     pub(crate) effect_clip: Option<::effect_edit::Clip>,
     /// What the last edit of an effect made, for its screen to pick.
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
+    /// The picture that is painted.
+    pub(crate) pixels: pixels::Pixels,
+    /// What is changed of the open map's bitmaps.
+    pub(crate) textures: textures::Textures,
+    /// What a painted picture is shown on.
+    pub(crate) bitmap_preview: bitmap_preview::BitmapPreview,
+    /// The items of the packages that are open as documents.
+    source_assets: Vec<Option<source_asset::SourceAsset>>,
+    pub new_asset: new_asset::NewAsset,
     pub(crate) art_reads: art_reads::ArtReads,
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
@@ -596,6 +632,11 @@ impl App {
             audition: Default::default(),
             effect_clip: None,
             effect_made: None,
+            pixels: Default::default(),
+            textures: Default::default(),
+            bitmap_preview: Default::default(),
+            source_assets: Vec::new(),
+            new_asset: Default::default(),
             art_reads: Default::default(),
             object_clock: Default::default(),
             disc_waits: Default::default(),
@@ -651,6 +692,9 @@ impl App {
         }
         if let Some(id) = self.front_sound() {
             return self.mixes.get(id).map_or((false, false), |m| m.can());
+        }
+        if let Some(doc) = self.picture_in_front() {
+            return self.picture_can(doc);
         }
         if self.geometry_takes_undo() {
             return (self.modeling.session.can_undo(), self.modeling.session.can_redo());
@@ -806,6 +850,11 @@ impl App {
                     self.step_sound(id, action == Action::Undo);
                 }
             }
+            Action::Undo | Action::Redo if self.picture_in_front().is_some() => {
+                if let Some(doc) = self.picture_in_front() {
+                    self.step_picture(doc, action == Action::Undo);
+                }
+            }
             Action::Undo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Undo),
             Action::Redo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Redo),
             Action::Undo => {
@@ -910,6 +959,8 @@ impl App {
                 }
             }
             Action::Mix(action) => self.run_mix(action),
+            Action::Bitmap(action) => self.run_bitmap(action),
+            Action::SavePicture(doc) => self.save_own_picture(doc),
             Action::Effect(action) => self.run_effect(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
@@ -955,6 +1006,9 @@ impl App {
         }
         if let Doc::Sound(id) = doc {
             return self.step_sound(id, undo);
+        }
+        if self.is_picture(doc) {
+            return self.step_picture(doc, undo);
         }
         let Doc::Tag(id) = doc else {
             return self.dispatch(if undo { Action::Undo } else { Action::Redo });

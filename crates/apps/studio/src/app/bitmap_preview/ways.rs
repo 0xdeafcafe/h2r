@@ -1,6 +1,6 @@
 //! Everywhere a thing that wears the picture is seen
 //! (docs/apps/studio/design/picture.md, "Everywhere it is seen"): each way
-//! read once ([`crate::api::models::seen`]), drawn small with the picture as
+//! read once ([`crate::app::in_hands::seen`]), drawn small with the picture as
 //! it is painted, and one of them on the page to paint on.
 
 use std::sync::Arc;
@@ -10,8 +10,8 @@ use scenario_edit::geometry::{self, Camera};
 use scenario_edit::native_view::preview;
 
 use super::{App, GraphKey, Mode, Painted, Subject, Texels, User, Worn, render_in, shading};
-use crate::api::models::held::Standing;
-use crate::api::models::seen::{self, Bases, Seen, Stance, Way, Wears};
+use crate::app::in_hands::held::Standing;
+use crate::app::in_hands::seen::{self, Bases, Seen, Stance, Way, Wears};
 use crate::app::art_reads::Got;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::Orbit;

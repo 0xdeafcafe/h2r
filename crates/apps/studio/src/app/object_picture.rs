@@ -33,7 +33,6 @@ use map::TagId;
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 use scenario_edit::GeometryChanges;
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::preview::{Matrix, Piece};
 use scenario_edit::render::lock;
 
 use super::App;
@@ -45,9 +44,13 @@ use crate::viewport::Gpu;
 mod offscreen;
 mod painted;
 mod shared;
+mod stood;
 
 pub(crate) use offscreen::{ASKED_PLAIN, Asked, Still, told};
 use shared::{Missed, Read, Taken, Whole};
+pub(crate) use stood::{Floor, Picks, Shot, Stood, Worn};
+#[cfg(test)]
+use stood::picks_of;
 
 /// How many reads are kept besides the one that shows. Each holds its models
 /// and its pictures on the device.
@@ -80,52 +83,6 @@ struct Shapes {
     refused: Option<String>,
 }
 
-/// What a region of a model draws, by its name: a permutation, or nothing.
-pub(crate) type Picks = Vec<(String, Option<String>)>;
-
-/// A look an object is in, in place of its own.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Worn {
-    pub picks: Picks,
-    /// A section drawn where another is: the near one, and the copy of it
-    /// that is seen from further away.
-    pub far: Option<(usize, usize)>,
-}
-
-/// One object of a picture, in the space of the picture.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Stood {
-    /// An object, or the model or the render model of one, which stands for
-    /// the first object that has it, or for itself when none has.
-    pub object: TagId,
-    /// Its look; none is its own.
-    pub wears: Option<Worn>,
-    pub place: Matrix,
-    /// Its pose, a matrix a node in its own space; none is at rest.
-    pub nodes: Option<Vec<Matrix>>,
-}
-
-impl Stood {
-    pub(crate) fn alone(object: TagId) -> Self {
-        Self { object, wears: None, place: Matrix::IDENTITY, nodes: None }
-    }
-
-    /// The object of `piece`, in the look that was read of it.
-    pub(crate) fn of(piece: &Piece) -> Self {
-        let picks = picks_of(&piece.picked, &piece.left_off);
-        let wears = (!picks.is_empty()).then_some(Worn { picks, far: None });
-        Self { wears, ..Self::alone(piece.model.object) }
-    }
-}
-
-/// The picks of a look that draws `picked` and hides `left_off`. A region
-/// or a permutation with no name draws as it does by itself.
-fn picks_of(picked: &[(String, String)], left_off: &[String]) -> Picks {
-    let named = picked.iter().filter(|(region, name)| !region.is_empty() && !name.is_empty());
-    let drawn = named.map(|(region, name)| (region.clone(), Some(name.clone())));
-    drawn.chain(left_off.iter().map(|region| (region.clone(), None))).collect()
-}
-
 /// Where the objects asked for are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stands<'a> {
@@ -136,32 +93,6 @@ pub(crate) enum Stands<'a> {
     },
     /// Why the game's renderer does not draw the first.
     Refused(&'a str),
-}
-
-/// The floor the objects of a picture stand on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Floor {
-    /// Under the first of them.
-    Under,
-    /// At this height.
-    At(f32),
-    /// None: they are in a hand, or one part of many.
-    None,
-}
-
-/// How the picture is taken.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Shot {
-    pub camera: Camera,
-    pub size: [u32; 2],
-    /// Where the clock of what moves in their materials stands; none is the
-    /// one the pictures share (`app::object_clock`).
-    pub seconds: Option<f64>,
-    /// By their colours alone, with what shines by itself.
-    pub flat: bool,
-    /// Behind them, as the screen shows it.
-    pub background: [f64; 3],
-    pub floor: Floor,
 }
 
 /// Everything a picture is of: the read, the shot, the objects and the floor

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{Key, TextureId};
 
-use crate::api::models::seen::{Way, Wears};
+use crate::app::in_hands::seen::{Way, Wears};
 use crate::app::App;
 use crate::app::bitmap_preview::{FarPaint, Sight, Ways};
 use crate::app::object_picture::ObjectPicture;

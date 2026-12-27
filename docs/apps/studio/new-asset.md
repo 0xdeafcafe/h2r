@@ -1,6 +1,6 @@
 # New picture: one entry for making a picture
 
-Status: Built, in the desktop window. Code: `crates/apps/studio/src/ui/screens/picture/start.rs` (`NewPicture`), `src/app/own_picture.rs`, `src/app/new_asset.rs`, `src/api/new_asset.rs`. Tests: `ui::screens::picture`, `app::own_picture`, `src/api/tests/new_asset_tests.rs`. Switch: none.
+Status: Built, in the desktop window and in the browser, which has no maker of pictures. Code: `crates/apps/studio/src/ui/screens/picture/start.rs` (`NewPicture`), `src/app/own_picture.rs`, `src/app/new_asset.rs`, `src/app/new_asset/form.rs`, `src/api/new_asset.rs`. Tests: `ui::screens::picture`, `app::own_picture`, `src/api/tests/new_asset_tests.rs`. Switch: none.
 
 ```mermaid
 flowchart LR

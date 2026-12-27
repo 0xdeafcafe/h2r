@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use vr_grip::sight::VrSightDoc;
 use vr_grip::{VrGripDoc, VrGripSupport};
 
-use crate::api::models::held::{self, Held};
+use crate::app::in_hands::held::{self, Held};
 use crate::app::App;
 use crate::app::model_view::Orbit;
 

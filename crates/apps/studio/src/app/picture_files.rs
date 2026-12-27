@@ -12,7 +12,8 @@ use super::texture_editor::Clip;
 /// The files a picture is read from, by the end of their names.
 pub const KINDS: [&str; 6] = ["png", "jpg", "jpeg", "tga", "psd", "dds"];
 
-fn is_picture(path: &Path) -> bool {
+/// Whether the file at `path` is a picture's, by its name.
+pub(crate) fn is_picture(path: &Path) -> bool {
     let end = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
     KINDS.iter().any(|k| end.eq_ignore_ascii_case(k))
 }
@@ -33,7 +34,7 @@ pub fn read(bytes: &[u8]) -> Result<Clip, String> {
 /// The picture in the file at `path`, and its name.
 pub fn open(path: &Path) -> Result<(String, Clip), String> {
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = hostfs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let clip = read(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok((name, clip))
 }

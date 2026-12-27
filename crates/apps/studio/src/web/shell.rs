@@ -343,6 +343,7 @@ impl WebStudio {
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
+            Incoming::Dropped { name, bytes } if Editor::takes_picture(&name) => self.editor.picture_dropped(&name, &bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
@@ -606,6 +607,10 @@ impl WebStudio {
     /// read from the disc there, not here.
     pub fn save(&mut self) {
         let Some(file) = self.file().map(str::to_owned) else { return };
+        // What is painted is written beside bytes that may be on their way.
+        if self.editor.save_waits() {
+            return self.editor.start_mut().ask(Ask::Copy);
+        }
         let name = edited_name(&file);
         match self.editor.save(&name) {
             Ok(Some(patches)) => {
@@ -675,7 +680,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -714,6 +719,9 @@ impl WebStudio {
             if theme::MenuEntry::new("Open game type script...").show(ui) {
                 self.requests.push(Request::PickScript);
             }
+            if theme::MenuEntry::new("New picture").icon(icon::IMAGE).show(ui) {
+                self.editor.new_picture();
+            }
             if theme::MenuEntry::new("New sound").icon(icon::SOUND).show(ui) {
                 self.editor.new_sound();
             }
@@ -749,8 +757,13 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
                 self.editor.save_sound();
             }
+            let picture = self.editor.picture_in_front();
+            let no_picture = (!picture).then_some("Open a picture that a package adds first");
+            if theme::menu_item(ui, "Save the picture", picture.then_some("Ctrl+S"), false, no_picture) {
+                self.editor.save_picture();
+            }
             let (level, tags) = (self.editor.level_edited(), self.editor.tags_edited());
-            let map_key = (!material && !script && !sound).then_some("Ctrl+S");
+            let map_key = (!material && !script && !sound && !picture).then_some("Ctrl+S");
             let no_tags = no_map.or((!tags).then_some("No tag has a change to save"));
             if theme::menu_item(ui, format!("{} Save the tags into the package", icon::SAVE), map_key.filter(|_| tags), false, no_tags) {
                 self.editor.save_tags();

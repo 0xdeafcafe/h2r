@@ -38,6 +38,9 @@ use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::attach;
+use crate::app::in_hands::{
+    FIRST_PERSON_SIZE, UNIT_RIGHT_HAND, WEAP_FIRST_PERSON, fp_pose, hold, player_count, player_hands, player_unit, weapon_entry,
+};
 use crate::app::tag_raw::{elements, string_at, tag_data, tag_ref, word};
 use crate::app::object_picture::{ASKED_PLAIN, Asked, Floor, Shot, Still, Stood, told};
 
@@ -99,23 +102,12 @@ const BACKGROUND: [f64; 3] = [0.10, 0.11, 0.13];
 /// Below this much free tag memory a check warns.
 const TAG_MEMORY_WARN: u32 = 64 << 10;
 
-/// `weap +0x2a8`: the first-person block, 0x10 per player character (the
-/// model, `mode`, at `+0`; the animations, `jmad`, at `+8`).
-const WEAP_FIRST_PERSON: usize = 0x2a8;
-const FIRST_PERSON_SIZE: usize = 0x10;
 /// `weap +0x2b0`: the weapon's HUD.
 const WEAP_HUD: usize = 0x2b0;
 /// `weap +0x2d0`: the barrels, 0xec each, the marker name at `+0x30`.
 const WEAP_BARRELS: usize = 0x2d0;
 const BARREL_SIZE: usize = 0xec;
 const BARREL_MARKER: usize = 0x30;
-/// `unit +0x158`, `+0x15c`: the markers a held weapon attaches to.
-const UNIT_RIGHT_HAND: usize = 0x158;
-/// `matg +0x138`: the player representations, 0xbc each: the
-/// first-person hands (`mode`) at `+0`, the unit at `+0xb0`.
-const MATG_PLAYERS: usize = 0x138;
-const PLAYER_SIZE: usize = 0xbc;
-const PLAYER_UNIT: usize = 0xb0;
 
 const MAP_PARAMS: &str = r#""map?":"string (a map of the source; default: the scenario tool's)","pogo?":"boolean (the map with the Pogo Stick's kit added as the game serves it)""#;
 
@@ -1394,46 +1386,6 @@ fn check_target(ctx: &Context, tag: TagId) -> Result<TagId, String> {
     }
 }
 
-/// The globals' player representation `character`.
-fn player(ctx: &Context, character: usize) -> Option<&[u8]> {
-    let globals = ctx
-        .catalog
-        .tags
-        .values()
-        .find(|t| t.group == FourCC(*b"matg"))?
-        .id;
-    let data = tag_data(ctx, globals)?;
-    elements(ctx, data, MATG_PLAYERS, PLAYER_SIZE)
-        .get(character)
-        .copied()
-}
-
-/// The weapon `first_person` entry that player representation `character`
-/// draws. A multiplayer game's Chief and Elite (representations 2 and 3)
-/// take entries 0 and 1, as the engine makes them in game mode 2
-/// (`sim_players::seats::first_person::weapon_model_index`); the campaign's
-/// representations 0 and 1 are their own entries.
-fn weapon_entry(character: usize) -> usize {
-    if matches!(character, 2 | 3) { character - 2 } else { character }
-}
-
-/// The unit player representation `character` spawns as.
-fn player_unit(ctx: &Context, character: usize) -> Option<TagId> {
-    tag_ref(player(ctx, character)?, PLAYER_UNIT)
-}
-
-/// The first-person hands of player representation `character`.
-fn player_hands(ctx: &Context, character: usize) -> Option<TagId> {
-    tag_ref(player(ctx, character)?, 0)
-}
-
-/// How many player representations the globals have.
-fn player_count(ctx: &Context) -> usize {
-    (0..)
-        .take_while(|&i| player(ctx, i).is_some())
-        .count()
-}
-
 /// The groups `check.run`'s models row checks when no `target` is given:
 /// what a player holds, rides or is.
 const CHECKED_GROUPS: [&[u8; 4]; 3] = [b"bipd", b"vehi", b"weap"];
@@ -2173,11 +2125,7 @@ mod checks {
     }
 }
 
-mod fp_pose;
 mod grip;
-pub(crate) mod held;
-mod hold;
-pub(crate) mod seen;
 #[cfg(test)]
 pub(crate) mod tests;
 

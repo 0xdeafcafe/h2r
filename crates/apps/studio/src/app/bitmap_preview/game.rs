@@ -7,7 +7,7 @@ use scenario_edit::geometry::Camera;
 
 use super::ways::{Sight, Ways};
 use super::{App, BACKGROUND, Subject};
-use crate::api::models::seen::Way;
+use crate::app::in_hands::seen::Way;
 use crate::app::object_picture::{Floor, Shot, Still, Stood};
 
 impl App {

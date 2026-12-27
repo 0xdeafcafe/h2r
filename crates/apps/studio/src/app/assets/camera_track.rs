@@ -720,7 +720,7 @@ impl App {
             .map_err(|e| CopyRefusal::Refused(e.to_string()))?;
         let id = format!("item:{package}:{index}");
         if let Some(slot) = self.source_assets.iter().position(|s| s.as_ref().is_some_and(|s| s.id == id)) {
-            self.source_assets[slot] = super::creation::source_asset(&self.data_root(), package, *index);
+            self.source_assets[slot] = super::source_asset(&self.data_root(), package, *index);
         }
         with(|e| {
             if e.open.as_ref().is_some_and(|(open, _)| *open == id) {

@@ -30,6 +30,19 @@ pub(crate) fn bitmap_picture<R: Read + Seek>(
     bitmap_picture_in(map, files, id, image).map(|(picture, _)| picture)
 }
 
+impl super::App {
+    /// How large the first image of the shown map's bitmap `id` is.
+    pub(crate) fn bitmap_size(&self, id: TagId) -> Result<[u32; 2], String> {
+        let mut map = self.open_shown_map()?;
+        let decoded = tags::DecodedTag::read(&mut map, id).map_err(|e| e.to_string())?;
+        let tags::TagData::Bitmap(b) = decoded.data else {
+            return Err("not a bitmap".into());
+        };
+        let image = b.images.first().ok_or("the bitmap has no images")?;
+        Ok([image.dimensions[0], image.dimensions[1]].map(u32::from))
+    }
+}
+
 /// [`bitmap_picture`], and what it is kept as.
 pub(crate) fn bitmap_picture_in<R: Read + Seek>(
     map: &mut Map<R>,

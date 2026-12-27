@@ -124,12 +124,18 @@ impl Editor {
 
     /// Whether a tag has edits no package has.
     pub fn tags_edited(&self) -> bool {
-        self.app.tags.has_edits()
+        self.app.tags_unsaved()
     }
 
     /// Save the tags' edits into the package saves go to.
     pub fn save_tags(&mut self) {
         self.app.dispatch(Action::Save);
+    }
+
+    /// Whether a copy waits for bytes of the disc that go into it: ask again
+    /// a frame later.
+    pub fn save_waits(&mut self) -> bool {
+        self.app.pictures_wait()
     }
 
     /// What a copy named `name` changes: the level's edits, and what the
@@ -143,6 +149,9 @@ impl Editor {
         let tags = &self.app.tags;
         if !tags.copies().is_empty() {
             return Err("a package that is on adds a tag of its own, and a copy written here can't hold it. Turn the package off, or build it with h2studio".to_owned());
+        }
+        if !self.app.session.is_open() && self.app.pictures_changed() {
+            return Err("a picture is painted, and that is written with the level: File > Open the level first".to_owned());
         }
         if self.app.session.is_open() {
             let job = self.app.level_copy(name)?;
@@ -266,6 +275,35 @@ impl Editor {
     /// A picture was picked, for what asked for one.
     pub fn picture_came(&mut self, name: String, bytes: Vec<u8>) {
         self.app.picture_came(name, bytes);
+    }
+
+    /// A picture was dropped on the page.
+    pub fn picture_dropped(&mut self, name: &str, bytes: &[u8]) {
+        self.app.picture_dropped(name, bytes);
+    }
+
+    /// Whether the file `name` is a picture's.
+    pub fn takes_picture(name: &str) -> bool {
+        crate::app::App::takes_picture(name)
+    }
+
+    /// The page a picture of the visitor's own begins on, in front.
+    pub fn new_picture(&mut self) {
+        self.app.open_tool_page(LinkPage::NewPicture);
+    }
+
+    /// Whether a picture that a package adds is in front.
+    pub fn picture_in_front(&self) -> bool {
+        self.app.own_picture_in_front().is_some()
+    }
+
+    /// Save the picture in front into its package. Whether there is one.
+    pub fn save_picture(&mut self) -> bool {
+        let front = self.app.own_picture_in_front();
+        if let Some(doc) = front {
+            self.app.dispatch(Action::SavePicture(doc));
+        }
+        front.is_some()
     }
 
     /// Save the material in front. Whether there is one.

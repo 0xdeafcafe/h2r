@@ -165,7 +165,7 @@ several tags is `INVALID_PARAMS` with the candidates.
     graph's idle for the weapon, mode `combat`, the weapon's class
     (`weap +0x288`) and type (`weap +0x28c`), each exact and then `any`,
     as the game looks one up when a unit takes a weapon
-    (`api/models/hold.rs`), and the weapon at the posed marker. The notes
+    (`app/in_hands/hold.rs`), and the weapon at the posed marker. The notes
     name the action used. `check.sweep`'s `held-weapons` draws this over
     every weapon ([agent-api-sweep.md](agent-api-sweep.md)).
   - `first_person`: the `weap`'s first-person entry model for `character`
@@ -178,7 +178,7 @@ several tags is `INVALID_PARAMS` with the candidates.
     default 70 degrees across (`camera.fov`). Omit `animation` for the
     rest pose. Set it to the exact base clip name and `frame` to a
     zero-based frame number (default 0) to sample the weapon entry's
-    graph (`api/models/fp_pose.rs`). Studio composes the graph hierarchy,
+    graph (`app/in_hands/fp_pose.rs`). Studio composes the graph hierarchy,
     hand-to-weapon parent links included, then gives each weapon and hand
     node the world matrix of the first graph node with its name, as the
     engine binds them (`0x001dd4c0`). A missing model node, unavailable

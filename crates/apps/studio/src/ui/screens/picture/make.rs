@@ -161,7 +161,7 @@ impl Make {
         let full = (self.from.len() >= FROM).then_some("Four pictures at most go with the words");
         let add = Button::new("make-from", "From a picture\u{2026}", "A picture of your own for them to look like. Or drop one here").off(full);
         if add.show(ui) && cx.studio.dialogs
-            && let Some(path) = bring::ask()
+            && let Some(path) = bring::ask(cx.app, bring::For::Make)
         {
             self.add(path);
         }
