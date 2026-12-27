@@ -13,6 +13,7 @@ Switch: none.
 | [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
+| [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -166,7 +167,7 @@ and the file of the same name.
 | Voice | `voices/*` |
 | Script | `game_script.rs`, `rules_slot.rs`, `scripts.rs`, `script_ai.rs` |
 | Game type | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
-| Screen | `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
+| Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
 | Text | `text.rs` |
 | Package | `package.rs`, `changes_page/*`, `patches.rs`, `history.rs` |
 | Playlists | `playlists.rs`, `playlist_table.rs` |

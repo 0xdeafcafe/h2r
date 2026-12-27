@@ -63,7 +63,7 @@ fn list(ui: &Ui, doc: &TagDoc, plan: &Plan, room: [f32; 2]) {
 }
 
 /// Draw the dialog, while a name is asked about.
-pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi) {
+pub(in crate::ui::screens) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi) {
     let Some(RenameName { from, mut to }) = st.panel.rename.take() else {
         st.renaming = None;
         return;

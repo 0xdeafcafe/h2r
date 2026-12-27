@@ -1,0 +1,188 @@
+# HUD and menus
+
+Status: Built, in the desktop window. One screen for what is drawn flat over
+the game: a HUD (`nhdt`), one of Halo 2's menus (`wgit`) and one of our own
+screens. The HUDs of packages (`hud:`) keep the page of
+[benches.md](../benches.md#1-hud), opened from this screen's bar.
+Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
+Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::hud_doc`, `crates/tools/hud-edit/src/tests.rs`.
+Switch: none.
+
+```text
+ snap outlines | copy delete | [Full|Half|Quarter] | packages     [Now|Before|Game|Difference] | fit 1:1
++-----------+--------------------------------------------+--------------+
+| Pieces    |  . . . . . . . . . . . . . . . . . . . .   | Properties   |
+|  Pictures |  .  +------+                           .   |  where, look |
+|   shield  |  .  |shield|----- 12, 8 from its corner.   |  text, input |
+|   radar   |  .  +------+                           .   |  shows when  |
+|  Texts    |  .                                     .   +--------------+
+|   rounds  |  .                              36     .   | State        |
+|           |  . . . . . . . . . . . . . . . . . . . .   |  shield 60 % |
++-----------+--------------------------------------------+  rounds 36   |
+| Checks                                                 |  hold it     |
++--------------------------------------------------------+--------------+
+```
+
+A **piece** is one thing the picture draws that a tag or a screen file has an
+entry for: a picture or a text of a HUD; a text, button, picture or list of a
+menu. Both kinds are one list of pieces, so the picture, the tree, the keys and
+the snapping are the same for each.
+
+## The picture
+
+It is Studio's own draw at 640 by 480, the size the game lays a HUD and a menu
+out at. **Full**, **Half** and **Quarter** are the shapes of the game's split
+screen: a HUD piece has a place for each, and an edit is of the one shown. A
+menu has one shape.
+
+| Over it | Is |
+|---|---|
+| The dashed frame | Where the game keeps a HUD's corners, or a menu's safe area. Named at its corner |
+| Thin boxes | Every piece, with **Outlines** on |
+| Accent box | The piece picked, with eight grips where it can be sized |
+| The dot and its line | On a HUD piece: the corner it is held to, and how far it is from it |
+| Accent lines through the picture | What a drag has snapped to |
+
+| Size | Points |
+|---|---|
+| The picture | 640 by 480 at 100 %. It opens fitted; zooms are 25 % to 800 % |
+| A grip | 7 across, 14 to hit |
+| Snap | 6 points on the screen, whatever the zoom |
+| State | 296 high |
+
+| Gesture | Does |
+|---|---|
+| Click | Picks the piece on top. Again on the same place picks the one beneath |
+| Click nothing, Escape | Picks nothing. Escape in a drag puts the piece back |
+| Drag | Moves it by whole pixels. Shift keeps it on one line, Command does not snap |
+| Drag a grip | Sizes it, where the tag has a size for it |
+| Double click, Return | Its text is typed in Properties; a picture opens |
+| Right click | Copy, delete, hold to another corner, put back |
+| Wheel, pinch | Zooms on the pointer |
+| Middle drag, Space drag | Pans |
+
+A drag snaps to the edges and middles of the other pieces, to the frame and to
+the middle of the picture. A drag is one step of Undo, and so is a run of one
+arrow held down.
+
+### What can be moved and sized
+
+| Piece | Moves | Sizes |
+|---|---|---|
+| A HUD's picture or text | Yes, in pixels from its corner | No: a picture is as big as its image, a text as its words |
+| A menu's text or button | Yes | Yes |
+| A menu's picture or list | Yes | No: the tag has a point for it |
+| A menu's title | No: the game places it | No |
+| Anything of our own screens | Yes | Yes, but not a row of a list |
+
+What can't be done says why in its tooltip and in the status bar.
+
+## Now, Before, Game, Difference
+
+| View | Is |
+|---|---|
+| Now | Studio's draw, with the edits |
+| Before | The same draw with none: the map's own HUD, the disc's own menu, or our screen as its file has it |
+| Game | What the paired game shows, taken when it is asked for |
+| Difference | The two over each other, with how many pixels differ |
+
+A press on Game or Difference that is on already takes another picture. With no
+game paired they say so and nothing changes. Pieces are picked on **Now** alone.
+
+## Pieces
+
+The tree at the left, in the order they are drawn, by kind, with a search. A
+piece the state hides is dim and says "not drawn", and one that was changed says
+"changed". A double click goes to its values.
+
+## Properties
+
+| Section | Rows |
+|---|---|
+| Place | A HUD's: the corner it is held to, and Across and Down in pixels for each of the three shapes. A menu's: Left, Top, Width and Height in pixels |
+| Looks | The picture and the material as one line each, with the picture itself in the tooltip; which image, for each shape; mirrored |
+| Text | The string as one line; how it lines up; the font for each shape; what it writes instead of the string |
+| Reads | The values the game hands it, by name, with the number each has in the state shown |
+| Shows when, Hides when | The conditions that show it and those that hide it. The ones nobody knows the meaning of are folded, by number |
+
+**Held to** changes the corner and leaves the piece where it is: its place is
+counted again from the new corner for all three shapes, in one step of Undo.
+A press on a row's mark writes what the tag had, and **Put it back** in the
+piece's menu does so for the whole piece.
+
+A HUD's and a menu's fields are those of their tags: the tag's document has
+the edit, its Undo and its save, as in the [Tag screen](tags.md). A piece of a
+screen of ours is written to the screen's file.
+
+## State
+
+What the picture is drawn at. Nothing here is saved.
+
+| Row | Is |
+|---|---|
+| Shield, Health | 0 to 100 % |
+| Rounds, Of, Spare | In the weapon, what it holds, carried |
+| Heat, Battery | 0 to 100 % |
+| Grenades | How many of each, and which is in the hand |
+| Sight | It looks through the weapon's sight, which hides some pieces and shows others |
+| As the game | Only the pieces the game would draw at this state. Off, every piece is drawn |
+
+**From the game** takes the shield and the health of the player in the paired
+game, once or, with **Follow**, as they change. **Hold it in the game** makes
+the game's HUD show this state until **Let go**, so the two can be compared. A
+change to the state goes to the game while it is held.
+
+A screen of ours has its named states (which row is lit, what is open, what is
+off) and the presses of a pad, which go through them as the game does. One of
+the game's menus has the samples its lists are filled with.
+
+## Checks
+
+At the foot: pieces over each other, off the picture or outside the frame, text
+wider than its room. A click picks the pieces it is about.
+
+## States
+
+| State | Shows |
+|---|---|
+| It did not open | Why, and **Open its fields** |
+| Another HUD was opened by a call | **Show it** draws the one in front again |
+| The HUD globals (`hudg`) | "It has no picture of its own" and **Open its fields** |
+| No disc | A menu can't be drawn without one: why, and nothing to press |
+| No fonts beside the disc | On the picture: texts are drawn as boxes |
+| Can't be changed | The picture and the state still work. Every field is off with the reason |
+| The menu is another map's | Every field is off and says which map to open |
+
+## Limits
+
+One piece is picked at a time. A HUD piece's turns, curves in time and text
+sizes are not drawn, nor the colours a material works out, the words of a
+string in another language, or the blips of the radar: see
+[hud-editor.md](../../../tools/hud-edit/hud-editor.md#not-modelled). Rounds and
+grenades can't be read from the game, only held in it. A HUD has nothing for a
+team: the colours a team gives it are worked out by its material.
+
+## Keyboard
+
+| Key | Does |
+|---|---|
+| Tab, Shift+Tab | The next piece, the one before |
+| Arrows | Moves it by one pixel, with Shift by ten |
+| Option and an arrow | Sizes it by one pixel, with Shift by ten |
+| Escape | Puts a drag back, else picks nothing |
+| Delete | Takes the piece out of the tag |
+| Command D | Copies it |
+| S | Snap on and off |
+| O | Outlines on and off |
+| 1, 2, 3 | Full, Half, Quarter |
+| B, held | Shows it as it was before |
+| F, 0 | Fits the picture, its own size |
+
+## Calls
+
+| For | Calls |
+|---|---|
+| A HUD | `hud.list`, `hud.read`, `hud.select`, `hud.set`, `hud.move`, `hud.anchor`, `hud.revert`, `hud.state`, `hud.check` |
+| A menu, a screen of ours | `ui.pick`, `ui.widgets`, `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.set_image`, `ui.revert`, `ui.press` |
+| The picture | `hud.render` and `ui.render`, with `before` for the one without the edits |
+| The game's | `bench.stage`, and `hud.inputs.set` of the game |

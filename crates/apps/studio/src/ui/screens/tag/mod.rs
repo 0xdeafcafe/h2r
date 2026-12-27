@@ -22,6 +22,7 @@ mod try_it;
 mod views;
 
 pub(super) use form::missing;
+pub(super) use rename::draw as renames;
 
 use map::TagId;
 use tags::repo::TagKey;
