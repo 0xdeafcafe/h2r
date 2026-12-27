@@ -70,6 +70,7 @@ Pick one screen, then another with Shift. The way with the fewest presses is
 lit and its names stand over the map; Properties lists the others, the
 shortest first, with every press of the one that is on. **Walk it** plays the
 way in the workspace's preview, each screen with its own opening and closing.
+
 A way goes through a screen once. B back to a screen that opened it is a step
 too, when no button goes there. A search that finds more than it lists says so
 (`paths::between`).
