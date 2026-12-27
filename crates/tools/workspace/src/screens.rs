@@ -7,7 +7,7 @@ use std::path::Path;
 use content::package::Maps;
 use content::patch::{OverlayView, Reader};
 use game::ui_kit::inject::settings::{self, SettingsDoc};
-use game::ui_kit::{data, inject, retail_edits};
+use game::ui_kit::{data, icons, inject, retail_edits};
 use map::{FourCC, Map};
 use map::build::TagSet;
 use tags::ui::SCREEN;
@@ -30,6 +30,12 @@ fn plan(job: &Job<'_>) -> Result<Vec<inject::Entry>, Failure> {
     let design = data::DesignDoc::parse(text).map_err(|e| e.to_string())?;
     let mut docs = BTreeMap::new();
     for path in &job.item.inputs {
+        if path == "icons.yaml" {
+            let bytes = job.files.get(path).ok_or("icons.yaml: missing icon file")?;
+            let text = std::str::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?;
+            icons::Icons::parse(text).map_err(|e| e.to_string())?;
+            continue;
+        }
         let file = Path::new(path);
         let name = file
             .file_stem()

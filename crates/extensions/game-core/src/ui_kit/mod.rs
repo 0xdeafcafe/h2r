@@ -35,6 +35,9 @@
 //!   gallery.
 //! - [`consistency`]: where screens drift from the design system.
 //! - [`findings`]: every check's findings for one screen state.
+//! - [`views`]: whole arrangements by name, with checked options, placed on
+//!   the design file's grid (docs/extensions/game/ui-views.md).
+//! - [`icons`]: every icon a menu can use, by name.
 
 pub mod animation;
 pub mod card;
@@ -49,6 +52,7 @@ pub mod dialog_tag;
 pub mod findings;
 pub mod floating;
 pub mod forge_body;
+pub mod icons;
 pub mod ids;
 pub mod inject;
 pub mod input;
@@ -71,3 +75,4 @@ pub mod spec;
 pub mod text;
 pub mod text_fit;
 pub mod view;
+pub mod views;

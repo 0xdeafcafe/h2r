@@ -48,7 +48,8 @@
 //!
 //! **The page** is a [`SkullsScreen`] (rows, strings and descriptions in
 //! [`skulls_menu`]) on a class with the level select's layout
-//! ([`skulls_menu::LIST_LAYOUT`]), the picture and the description.
+//! (the `list` view, `content/ui/screens/skulls.yaml`), the picture and the
+//! description.
 
 pub mod start;
 
@@ -59,7 +60,7 @@ use timeline::host_clock::Instant;
 
 use crate::h1_options::{self, OptionRow};
 use crate::layout_glue::{ReadGm, chosen_row};
-use crate::list_class::{self, Action, ListClass, ListLayout, OnFree, PictureSpec, TextBlock};
+use crate::list_class::{self, Action, ListClass, OnFree};
 use crate::skulls;
 use crate::skulls_menu::{self, SkullsScreen};
 use crate::ui_kit::input::OpenerGuard;
@@ -126,24 +127,20 @@ pub(crate) fn campaign_button(kind: u32, button: u32) -> list_class::Button {
     }
 }
 
-/// The page's class: the level select's layout, the picture and the
-/// description. A opens Sandbox or a collected skull's
+/// The page's class: its view's list and description
+/// (`content/ui/screens/skulls.yaml`) and the picture. A opens Sandbox or a
+/// collected skull's
 /// value picker; it does nothing on a locked one. No left
 /// and right steps. The destructor tells the start flow when the page
 /// closes.
-pub fn class(
-    screen: Arc<SkullsScreen>,
-    block: TextBlock,
-    layout: ListLayout,
-    picture: PictureSpec,
-    flow: Arc<PageFlow>,
-) -> ListClass {
+pub fn class(screen: Arc<SkullsScreen>, flow: Arc<PageFlow>) -> ListClass {
+    let view = crate::ui_kit::views::of(SCREEN);
     let setup = skulls_menu::level_select_list(
         ListClass::with_rows(skulls_menu::FEATURE, SCREEN, screen),
-        layout,
+        view.list(),
     )
-    .description(block)
-    .picture(picture)
+    .description(view.description())
+    .picture(skulls_menu::PICTURE)
     .footer(skulls_menu::REVIEW_FOOTER_ID);
     campaign_class(setup, flow)
 }
@@ -1346,13 +1343,7 @@ mod tests {
             assert_eq!(r.press(row), crate::ui::Chosen::Nothing, "row {row}");
             assert_eq!(r.sideways(row, true), None, "row {row}");
         }
-        let class = class(
-            Arc::clone(&r),
-            skulls_menu::DESCRIPTION_TEXT,
-            skulls_menu::LIST_LAYOUT,
-            skulls_menu::PICTURE,
-            Arc::new(PageFlow::default()),
-        );
+        let class = class(Arc::clone(&r), Arc::new(PageFlow::default()));
         assert!(!class.behaviour().sideways, "no left and right steps");
     }
 
@@ -1476,13 +1467,7 @@ mod tests {
         let mut r = hooks::Registry::new(hooks::Switches::defaults());
         let s = screen();
         let flow = Arc::new(unguarded());
-        let c = class(
-            Arc::clone(&s),
-            skulls_menu::DESCRIPTION_TEXT,
-            skulls_menu::LIST_LAYOUT,
-            skulls_menu::PICTURE,
-            Arc::clone(&flow),
-        );
+        let c = class(Arc::clone(&s), Arc::clone(&flow));
         r.add(&c).unwrap();
         r.add(&Arc::new(h1_options::CampaignPage(s.store())).class()).unwrap();
         r.add(&Arc::new(start::Start(Arc::clone(&s))).class(Arc::clone(&flow))).unwrap();

@@ -47,6 +47,7 @@ kind = "screens"
 source = "design.yaml"
 maps = ["mainmenu", "shared", "single_player_shared"]
 inputs = [
+    "icons.yaml",
     "screens/account.yaml",
     "screens/browser.filters.yaml",
     "screens/campaign-home.yaml",
@@ -111,6 +112,7 @@ inputs = [
     "screens/lab.takeover.alongside.yaml",
     "screens/lab.takeover.yaml",
     "screens/layout.code-entry.yaml",
+    "screens/layout.detail.yaml",
     "screens/layout.dialog.large.yaml",
     "screens/layout.dialog.message.yaml",
     "screens/layout.dialog.over-screen.yaml",
@@ -118,7 +120,11 @@ inputs = [
     "screens/layout.list.description.yaml",
     "screens/layout.list.level-select.yaml",
     "screens/layout.list.panel-edge.yaml",
+    "screens/layout.list.right.yaml",
+    "screens/layout.list.side.yaml",
+    "screens/layout.list.table.yaml",
     "screens/layout.list.texts.yaml",
+    "screens/layout.list.top.yaml",
     "screens/layout.list.yaml",
     "screens/layout.picker.yaml",
     "screens/map.picker.firefight.yaml",

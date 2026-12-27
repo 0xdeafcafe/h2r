@@ -20,6 +20,9 @@
 //! - The design system's rules ([`house_rules`]) are applied to the
 //!   screens drawn from their docs (`super::FROM_DOC`), whose Rust holds no
 //!   copy to disagree with (docs/extensions/game/ui-builder.md "Consistency").
+//! - A doc on a view (`view:`) is written back as it was loaded: the view
+//!   places what is on it, and the Rust reads its places from there
+//!   (`crate::ui_kit::views`).
 //! - A settings dialog's doc (one with a `settings:` block) is the source
 //!   its screen is built from (`crate::ui_kit::settings`): it is written
 //!   back as it was loaded, never rebuilt from its specs.
@@ -299,6 +302,9 @@ fn screen_doc(name: &str, states: &[(String, ScreenSpec)], design: &mut Design) 
     };
     let mut doc = ScreenDoc {
         screen: name.into(),
+        view: None,
+        options: IndexMap::new(),
+        placed: None,
         kind: kind.into(),
         layout: Some(layout.into()),
         backing,
@@ -558,10 +564,11 @@ pub fn export(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut docs = Vec::new();
     for name in crate::ui_kit::screens::NAMES {
         let doc = match super::baked(name)
-            .filter(|d| d.settings.is_some() || !d.props.is_empty() || d.cards.is_some()
+            .filter(|d| d.view.is_some() || d.settings.is_some() || !d.props.is_empty() || d.cards.is_some()
                 || d.floating.is_some() || d.screen == crate::skulls_screen::start::SCREEN) {
-            // A settings dialog, a page of property rows, a card row and
-            // a floating menu and the mission confirmation use their authored layouts.
+            // A screen on a view, a settings dialog, a page of property
+            // rows, a card row, a floating menu and the mission
+            // confirmation use their authored layouts.
             Some(d) => (*d).clone(),
             None => {
                 let states = crate::ui_kit::screens::raw_states(name)

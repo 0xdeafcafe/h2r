@@ -69,9 +69,15 @@ impl Describe for SkullsScreen {
             },
             &title,
         );
-        s.list = ListPlace::from(Some(skulls_menu::LIST_LAYOUT));
+        let (list, description) = if campaign {
+            let v = crate::ui_kit::views::of(crate::skulls_screen::SCREEN);
+            (v.list(), v.description())
+        } else {
+            (skulls_menu::LIST_LAYOUT, skulls_menu::DESCRIPTION_TEXT)
+        };
+        s.list = ListPlace::from(Some(list));
         s.style = ValueStyle::Inline;
-        s.description = Some(skulls_menu::DESCRIPTION_TEXT.into());
+        s.description = Some(description.into());
         s.scrolls = true;
         s.art = skulls_art();
         s.content.row_help = true;
@@ -194,9 +200,8 @@ impl Describe for HostRows {
             Some((l, v, press))
         });
         let mut s = coop_spec(coop_live::SCREEN, coop_title(self, &self.0), rows);
-        // Six rows in five shown: Start scrolls into view (seen in game,
-        // 2026-11-16), and is meant to.
-        s.scrolls = true;
+        // Every row in view, Start Game with them.
+        s.list = ListPlace::from(Some(crate::ui_kit::views::of(coop_live::SCREEN).list()));
         if self.0.ping().is_none() {
             s.content.unavailable_values.push(format!("row.{}.value", coop_live::ROW_PING));
         }
@@ -231,7 +236,7 @@ impl Describe for JoinRows {
             Some((l, v, press))
         });
         let mut s = coop_spec(coop_live::JOIN, coop_title(self, &self.0), rows);
-        // Ready, the sixth row, scrolls into view as the host's Start does.
+        // Ready, the sixth row, scrolls into view.
         s.scrolls = true;
         if self.0.guest().is_none() {
             s.content.unavailable_values.extend((0..4).map(|i| format!("row.{i}.value")));
@@ -275,7 +280,7 @@ pub fn account_spec(a: &crate::account_screen::AccountScreen, now: i64) -> Scree
 
 /// The screens `h2 ui preview` knows, including the design specimens
 /// and layout gallery. Append new screens to preserve existing ids.
-pub const NAMES: [&str; 96] = [
+pub const NAMES: [&str; 101] = [
     "forge.objects",
     "forge.properties",
     "forge.tools",
@@ -372,6 +377,11 @@ pub const NAMES: [&str; 96] = [
     crate::ui_kit::screen_ids::OBJECT_ACTIONS,
     crate::skulls_screen::start::SCREEN,
     crate::h1_options::CAMPAIGN_SCREEN,
+    "layout.list.side",
+    "layout.list.right",
+    "layout.list.top",
+    "layout.list.table",
+    "layout.detail",
 ];
 
 /// The value picker as the Map Variant row opens it, with two usable map
@@ -686,13 +696,7 @@ pub fn list_page(name: &str) -> Option<ListPage> {
     };
     let skulls_page = |s: SkullsScreen| {
         let s = Arc::new(s);
-        let class = crate::skulls_screen::class(
-            Arc::clone(&s),
-            skulls_menu::DESCRIPTION_TEXT,
-            skulls_menu::LIST_LAYOUT,
-            skulls_menu::PICTURE,
-            Arc::new(crate::skulls_screen::PageFlow::default()),
-        );
+        let class = crate::skulls_screen::class(Arc::clone(&s), Arc::new(crate::skulls_screen::PageFlow::default()));
         ListPage::new(class, described(&s))
     };
     let list = Some;

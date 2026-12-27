@@ -147,6 +147,12 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
             }
         }
     }
+    // On a view, the list goes where the view puts it.
+    if let Some(l) = doc.placed.as_ref().and_then(|p| p.list)
+        && s.dialog.is_none()
+    {
+        s.list = crate::ui_kit::spec::ListPlace::from(Some(l));
+    }
     let label = |i: usize| doc.row_text(i).filter(|t| !lone_slot(t));
     for (i, row) in s.rows.iter_mut().enumerate() {
         if let Some(label) = label(i) {
