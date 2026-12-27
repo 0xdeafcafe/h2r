@@ -332,6 +332,14 @@ must match the return word plus the discovered cleanup. A returned ESP
 uses the explicit post-return value instead. An `unproven` ESP keeps the
 body lifted and cannot appear as a returned register.
 
+The integer host interface cannot deliver XMM results. A callback or
+generated host target therefore needs `results-xmm.tsv` to prove all 32
+lanes unchanged. The installer checks one row per lane in register order
+against the extra results in `entries.tsv`. Missing proof keeps indirect
+targets lifted. An explicit `unproven` lane keeps even a direct entry
+lifted. Conditional restoration and caller-specific drops are valid only
+for direct calls.
+
 Each callee gets its own target list.
 Cycles and unresolved host calls keep the caller lifted. The runtime checks
 each target and cleanup pair before dispatch. Held and table references

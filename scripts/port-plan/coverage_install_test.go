@@ -273,6 +273,7 @@ func TestCoverageInstallGeneratedHostCalls(t *testing.T) {
 	const registers = "ecx,edx,ebx,ebp,esi,edi"
 	linked := func(t *testing.T) *coverageInstall {
 		c := coverageFixture()
+		c.export["results-xmm.tsv"] = unchangedXMM()
 		c.export["bridges.tsv"] = "caller\ttarget\tcleanup_bytes\treason\n00001000\t00003000\t0\tcycle\n"
 		c.replace(t, c.export, "entries.tsv",
 			oxRow(oxEntriesHeader, map[int]string{0: "00003000", 1: "emitted", 2: "plain"}),
@@ -295,6 +296,10 @@ func TestCoverageInstallGeneratedHostCalls(t *testing.T) {
 	for name, change := range map[string]func(*testing.T, *coverageInstall){
 		"hooked":          func(_ *testing.T, c *coverageInstall) { c.discovery["hooked.tsv"] = "entry\n00003000\n" },
 		"no hooked table": func(_ *testing.T, c *coverageInstall) { delete(c.discovery, "hooked.tsv") },
+		"no lane proof":   func(_ *testing.T, c *coverageInstall) { delete(c.export, "results-xmm.tsv") },
+		"conditional lane": func(t *testing.T, c *coverageInstall) {
+			c.replace(t, c.export, "results-xmm.tsv", "00003000\txmm7_3\tunchanged", "00003000\txmm7_3\trestored")
+		},
 		"other cleanup": func(t *testing.T, c *coverageInstall) {
 			c.replace(t, c.export, "bridges.tsv", "\t0\tcycle", "\t4\tcycle")
 		},

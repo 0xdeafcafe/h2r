@@ -25,6 +25,7 @@ func TestCallbackResultProof(t *testing.T) {
 	fixture := func() *coverageInstall {
 		c := coverageFixture()
 		c.discovery["edges.tsv"] += "00400000\tstored\t00001000\t00001000\n"
+		c.export["results-xmm.tsv"] = unchangedXMM()
 		c.export["results.tsv"] = resultsHeader + "\n" + registerProofRows("00001000", "8") + registerProofRows("00003000", "4")
 		return c
 	}

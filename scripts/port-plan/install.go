@@ -69,6 +69,10 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 	if err != nil {
 		return err
 	}
+	lanes, err := readXMMResults(export, entries)
+	if err != nil {
+		return err
+	}
 	var allowedPackages map[string]bool
 	if subset {
 		allowedPackages, err = subsetPackages(export, index)
@@ -113,6 +117,15 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 		}
 		if (m.AddressTaken || len(m.Slots) != 0) && !callbackSafe {
 			retained[va] = "incomplete callback results"
+			continue
+		}
+		if lanes[va].unproven {
+			retained[va] = "unproven XMM result"
+			continue
+		}
+		callbackSafe = callbackSafe && lanes[va].unchanged
+		if (m.AddressTaken || len(m.Slots) != 0) && !lanes[va].unchanged {
+			retained[va] = "incomplete callback XMM results"
 			continue
 		}
 		pop, err := strconv.ParseUint(contract[1], 10, 16)
