@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use super::App;
-use super::playtest::{DEFAULT_BOTS, SCRIPT, SUPERBOUNCE};
+use super::playtest::{DEFAULT_BOTS, Films, SCRIPT, SUPERBOUNCE};
 
 /// How often a run in hand is asked how it stands.
 const LOOK: Duration = Duration::from_millis(600);
@@ -21,6 +21,8 @@ pub struct Ask {
     pub seeds: u32,
     pub minutes: u32,
     pub bots: u32,
+    /// Which matches leave a film to be watched from.
+    pub films: Films,
     request: Option<(&'static str, Value)>,
     watching: Option<String>,
     looked: Option<Instant>,
@@ -28,7 +30,7 @@ pub struct Ask {
 
 impl Default for Ask {
     fn default() -> Self {
-        Self { game_type: None, seeds: 8, minutes: 2, bots: DEFAULT_BOTS, request: None, watching: None, looked: None }
+        Self { game_type: None, seeds: 8, minutes: 2, bots: DEFAULT_BOTS, films: Films::default(), request: None, watching: None, looked: None }
     }
 }
 
@@ -41,6 +43,9 @@ impl Ask {
             Some(SCRIPT) => p["script"] = json!("open"),
             Some(name) => p["game_types"] = json!([name]),
             None => p["preset"] = json!("standard"),
+        }
+        if self.films != Films::default() {
+            p["films"] = json!(self.films.name());
         }
         p
     }
@@ -125,6 +130,8 @@ mod tests {
         assert_eq!(ask.params(), json!({"game_types": [SUPERBOUNCE], "seeds": 8, "minutes": 2, "bots": 4}));
         ask.game_type = Some(SCRIPT.into());
         assert_eq!(ask.params(), json!({"script": "open", "seeds": 8, "minutes": 2, "bots": 4}));
+        ask.films = Films::All;
+        assert_eq!(ask.params()["films"], "all");
     }
 
     #[test]

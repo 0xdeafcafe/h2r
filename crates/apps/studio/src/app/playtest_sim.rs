@@ -87,12 +87,19 @@ impl SimSource {
     }
 }
 
+/// Where the matches of this session open their sockets. Not beside the
+/// games', which are offered for pairing.
+fn sockets() -> PathBuf {
+    agent_proto::cache_dir().join("matches").join(std::process::id().to_string())
+}
+
 impl Drop for SimSource {
     fn drop(&mut self) {
         self.stop();
+        // Only when nothing is left in it.
+        let _ = std::fs::remove_dir(sockets());
     }
 }
-
 
 /// The directory a sim run is written to: `<map>[-<game type>]-s<seed>`,
 /// with `-swapped` on a second leg (`sim_bench::config`, "Run").
@@ -107,6 +114,17 @@ pub fn run_id(map: &str, job: &JobId) -> String {
         id.push_str("-swapped");
     }
     id
+}
+
+/// The film a match leaves when it is asked to, and the file that names the
+/// socket it answers on while it is played (`h2 sim batch`'s
+/// `H2_SIM_FILMS` and `H2_SIM_SOCKETS`).
+pub const FILM: &str = "match.h2film";
+pub const SOCKET: &str = "socket";
+
+/// Where `h2 sim batch` puts what the match `job` of the run at `dir` leaves.
+pub fn run_dir(dir: &Path, map: &str, job: &JobId) -> PathBuf {
+    dir.join("results").join("runs").join(run_id(map, job))
 }
 
 /// What a run directory holds when its match is over.
@@ -257,6 +275,11 @@ impl Source for SimSource {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err);
+        // An `h2` that knows neither plays the matches all the same.
+        let map = self.prepared.as_ref().map_or("", |p| p.map.as_str());
+        let films: Vec<String> = batch.films.iter().map(|job| run_id(map, job)).collect();
+        cmd.env("H2_SIM_FILMS", films.join(","));
+        cmd.env("H2_SIM_SOCKETS", sockets());
         crate::play::room::politely(&mut cmd);
         let (child, tree) = Tree::spawn(&mut cmd)
             .map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
@@ -285,7 +308,7 @@ impl Source for SimSource {
             if r.seen.contains(job) {
                 continue;
             }
-            let dir = r.batch.dir.join("results").join("runs").join(run_id(&map, job));
+            let dir = run_dir(&r.batch.dir, &map, job);
             let wall_s = r.started.elapsed().as_secs_f32();
             let mut died = None;
             let ended = match read_run(&dir, job.game_type == SUPERBOUNCE) {

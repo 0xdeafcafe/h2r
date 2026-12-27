@@ -14,6 +14,7 @@
 //! calls its methods; tests drive it against the agent crate's server.
 
 pub mod apart;
+pub mod bodies;
 pub mod auto;
 mod blockout_live;
 pub mod camera;
