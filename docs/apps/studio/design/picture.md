@@ -116,6 +116,7 @@ another object has the last two, **As it stands** and **From far**.
 | Paints on it as it is there | A press on the card, or 1 to 4 with the pointer on the model: the page has it that way, held as it is held |
 | Changes who holds it | **Hands**, when more than one can |
 | Says what is missing | A yellow line: no hands, or no way of holding it |
+| Stops a glow anywhere in its swing | While a glow that swings is painted a card after these has one swing of it side by side, on the thing as the page has it. A drag across stands the clock there, on everything that is drawn as in the game |
 | Paints its small picture from far too | **Paint it too**, on **From far** while what is painted is not on that one. **Paint it again** after more paint |
 
 `api::models::seen` reads them once, on a worker: the first-person model in

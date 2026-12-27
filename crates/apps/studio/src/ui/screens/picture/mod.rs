@@ -776,7 +776,10 @@ impl Screen for Picture {
                     self.at = to;
                 }
             }
-            "seen" if self.state == State::Open => self.seen.draw(cx),
+            "seen" if self.state == State::Open => {
+                let made = self.made.clone().filter(|m| m.on == Some(PaintOn::Glow));
+                self.seen.draw(cx, made.as_deref().and_then(|m| m.glow.as_ref()));
+            }
             "layers" | "colour" | "frames" | "seen" => super::parts::words_in(cx.ui, "There is no picture yet"),
             _ => {
                 if let Some(entry) = at.tag().and_then(|tag| cx.app.shown_tags().tag(tag).cloned()) {

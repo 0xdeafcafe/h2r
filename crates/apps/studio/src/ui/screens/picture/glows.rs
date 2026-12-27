@@ -8,6 +8,7 @@ use shader_edit::instance::{Glow, GlowEdit, Swing};
 
 use super::BITM;
 use super::sheet::ink;
+use crate::app::object_clock::Clock;
 use crate::app::picture_material::{Material, PaintOn, Under};
 use crate::theme;
 use crate::ui::kit::colour::{ColourField, Kept};
@@ -16,7 +17,7 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::touch::{fill, line, over, touch};
+use crate::ui::kit::touch::{Touch, fill, line, over, touch};
 use crate::ui::screens::parts::{Run, open_tag, opens, words_in};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
@@ -247,21 +248,30 @@ fn bar(cx: &mut Cx<'_, '_>, glow: &Glow) {
             fill(&dl, [at(n as f32 / of), on.min[1]], [at((n + 1) as f32 / of), on.max[1]], [r, g, b, 1.0]);
         }
         if let Some(long) = glow.seconds.map(f64::from) {
-            let clock = &mut cx.app.object_clock;
-            if on.held {
-                let share = ((ui.io().mouse_pos()[0] - on.min[0]) / w).clamp(0.0, 1.0);
-                clock.stand_at(f64::from(share) * long);
-            }
-            let x = at((clock.within(long) / long) as f32).round().clamp(on.min[0], on.max[0] - 3.0);
-            fill(&dl, [x, on.min[1]], [x + 3.0, on.max[1]], ink([0, 0, 0, 255]));
-            fill(&dl, [x + 1.0, on.min[1]], [x + 2.0, on.max[1]], t::TEXT);
+            across(ui, &mut cx.app.object_clock, &on, on.max, long);
         }
         line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
         on.ring(ui, &dl, false);
     });
 }
 
-fn rgb(c: u32) -> [f32; 3] {
+/// `on` is one swing, `long` seconds, down to `to`: a drag along it stands
+/// the clock there, and a line has where the clock is.
+pub(super) fn across(ui: &Ui, clock: &mut Clock, on: &Touch, to: [f32; 2], long: f64) {
+    let [x, y] = on.min;
+    let wide = (to[0] - x).max(1.0);
+    if on.held {
+        let share = ((ui.io().mouse_pos()[0] - x) / wide).clamp(0.0, 1.0);
+        clock.stand_at(f64::from(share) * long);
+    }
+    let share = (clock.within(long) / long) as f32;
+    let at = (x + wide * share).round().min(to[0] - 3.0).max(x);
+    let dl = theme::paint();
+    fill(&dl, [at, y], [at + 3.0, to[1]], ink([0, 0, 0, 255]));
+    fill(&dl, [at + 1.0, y], [at + 2.0, to[1]], t::TEXT);
+}
+
+pub(super) fn rgb(c: u32) -> [f32; 3] {
     [16, 8, 0].map(|by| (c >> by & 0xff) as f32 / 255.0)
 }
 
