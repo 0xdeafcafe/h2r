@@ -24,12 +24,15 @@ pub(super) fn read(app: &mut App, p: &P) -> Reply {
         _ => return Err(err(code::INVALID_PARAMS, "Scope must be scenario or all")),
     };
     app.sync_tags();
-    let book = app.library_things(index, true).map_err(|why| err(code::REFUSED, why))?
+    let book = app
+        .library_things(index, true)
+        .map_err(|why| err(code::REFUSED, why))?
         .ok_or_else(|| err(code::NOT_YET, "Reading tag references"))?;
     let mut found = book.things.iter().filter(|thing| {
         address.is_some_and(|a| a == book.addresses[thing.root])
-            || name.is_some_and(|n| thing.name.eq_ignore_ascii_case(n)
-                || thing.name.split_once(" (").is_some_and(|(base, _)| base.eq_ignore_ascii_case(n)))
+            || name.is_some_and(|n| {
+                thing.name.eq_ignore_ascii_case(n) || thing.name.split_once(" (").is_some_and(|(base, _)| base.eq_ignore_ascii_case(n))
+            })
     });
     let Some(thing) = found.next() else {
         return Err(err(code::INVALID_PARAMS, "No such thing in this scope"));
@@ -37,14 +40,23 @@ pub(super) fn read(app: &mut App, p: &P) -> Reply {
     if found.next().is_some() {
         return Err(err(code::INVALID_PARAMS, "Several things have that name. Give a tag address"));
     }
-    let parts: Vec<_> = thing.parts.iter().map(|(part, ids)| {
-        let tags: Vec<_> = ids.iter().map(|&id| json!({
-            "address": book.addresses[id],
-            "owners": book.owners[id],
-            "link": *part == Part::Links,
-        })).collect();
-        json!({"name": part.label(), "count": tags.len(), "tags": tags})
-    }).collect();
+    let parts: Vec<_> = thing
+        .parts
+        .iter()
+        .map(|(part, ids)| {
+            let tags: Vec<_> = ids
+                .iter()
+                .map(|&id| {
+                    json!({
+                        "address": book.addresses[id],
+                        "owners": book.owners[id],
+                        "link": *part == Part::Links,
+                    })
+                })
+                .collect();
+            json!({"name": part.label(), "count": tags.len(), "tags": tags})
+        })
+        .collect();
     Ok(json!({
         "address": book.addresses[thing.root], "name": thing.name,
         "kind": thing.kind.label(), "scope": scope, "incomplete": book.incomplete,
