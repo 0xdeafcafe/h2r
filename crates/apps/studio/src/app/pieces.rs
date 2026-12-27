@@ -340,7 +340,7 @@ impl App {
     pub fn piece_picked(&self, front: &Front) -> Option<String> {
         match front {
             Front::Hud(_) => self.hud.selected.map(id_of),
-            Front::Package(_) => self.package_huds.picked.clone(),
+            Front::Package(_) => self.package_huds.on().map(str::to_owned),
             Front::Parts => None,
             _ => self.ui_screens.edit.selected.clone(),
         }

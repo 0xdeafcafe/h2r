@@ -1,12 +1,14 @@
 //! What is drawn flat over the game: a HUD, one a package draws over it, a
 //! menu, or a screen of ours (docs/apps/studio/design/hud-ui.md). The picture is the document
-//! ([`picture`]), with its pieces at the left ([`tree`]), the values of the
+//! ([`picture`]), with its pieces at the left ([`tree`], and [`list`] for a
+//! package's, which are a list that is added to), the values of the
 //! one picked at the right ([`values`]) over the state it is all drawn at
 //! ([`state`]), and what the checks found at the foot.
 //!
 //! What is drawn, picked and changed is the app's (`app::pieces`), which
 //! `hud.*` and `ui.*` work on too.
 
+mod list;
 mod package;
 mod picture;
 mod state;
@@ -21,6 +23,7 @@ use hud_edit::{Mode, WidgetKind};
 
 use super::parts::Run;
 use super::{model, tag};
+use crate::app::package_hud::PackageHudAction;
 use crate::app::pieces::{Check, Front, Piece, Show, Sort, key_of};
 use crate::app::shell::Page;
 use crate::app::ui_screens::edit::EditAction;
@@ -40,6 +43,9 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 /// How tall the state is under the values, and the checks at the foot.
 const STATE_H: f32 = 296.0;
 const CHECKS_H: f32 = 132.0;
+/// What Copy and Delete do.
+const COPIES: &str = "Adds another piece like the one picked";
+const DELETES: &str = "Takes the piece picked away";
 
 const SHAPES: [(&str, &str); 3] = [
     ("Full", "One player: the whole screen. 1"),
@@ -87,7 +93,6 @@ impl Facts {
         match &self.front {
             _ if self.off.is_some() => self.off(),
             Front::Ours(_) => Some("Its code makes the pieces of a screen of ours"),
-            Front::Package(_) => Some("The package's code draws its pieces by their names"),
             Front::Menu(_) if piece.stays.is_some() => piece.stays,
             Front::Menu(_) if piece.sort == Sort::List => Some("A menu keeps its lists"),
             _ => None,
@@ -126,9 +131,15 @@ impl Desk {
         cx.actions.push(App::piece_pick(&f.front, id));
     }
 
-    /// Copy the piece picked, or take it out of the tag.
+    /// Copy the piece picked, or take it away. Of a package's, all that are
+    /// picked.
     fn copy(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, delete: bool) {
         let Some(piece) = f.piece().filter(|_| f.fixed().is_none()) else { return };
+        if let Front::Package(name) = &f.front {
+            let all = cx.app.package_huds.all();
+            let act = if delete { PackageHudAction::Delete(all) } else { PackageHudAction::Duplicate(all) };
+            return cx.actions.push(Action::PackageHud(name.clone(), act));
+        }
         if !matches!(f.front, Front::Hud(_)) {
             let id = piece.id.clone();
             let edit = if delete { EditAction::Hide { id } } else { EditAction::Duplicate { id } };
@@ -163,6 +174,7 @@ pub(in crate::ui) struct Hud {
     desk: Desk,
     canvas: picture::Canvas,
     tree: tree::Tree,
+    list: list::List,
     values: values::Values,
     state: state::State,
     /// Its changes, its links and its history, as every tag has them.
@@ -222,8 +234,9 @@ impl Hud {
         self.facts.as_ref().and_then(|(_, f)| f.as_ref().as_ref().ok())
     }
 
-    /// The keys of its own that the picture does not answer itself.
-    fn keys(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+    /// The keys of its own that the picture does not answer itself, for the
+    /// pane `at`.
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, at: &str) {
         let ui = cx.ui;
         if !cx.focused || !model::free(ui) {
             self.desk.peek = false;
@@ -231,8 +244,12 @@ impl Hud {
         }
         self.desk.peek = ui.is_key_down(Key::B);
         let io = ui.io();
+        let list = matches!(f.front, Front::Package(_));
+        if list {
+            self.list.keys(cx, f, &mut self.desk, at == "pieces");
+        }
         if io.key_ctrl() || io.key_super() {
-            if ui.is_key_pressed_with_repeat(Key::D, false) {
+            if !list && ui.is_key_pressed_with_repeat(Key::D, false) {
                 self.desk.copy(cx, f, false);
             }
             return;
@@ -246,7 +263,7 @@ impl Hud {
         if ui.is_key_pressed_with_repeat(Key::O, false) {
             self.desk.outlines ^= true;
         }
-        if ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false) {
+        if !list && (ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false)) {
             self.desk.copy(cx, f, true);
         }
         if f.shapes() {
@@ -268,11 +285,11 @@ impl Hud {
             self.desk.outlines ^= true;
         }
         bar::gap(ui);
-        if Tool::new("hud-copy", Icon::Duplicate, "Copy", "Adds another piece like the one picked").key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
+        if Tool::new("hud-copy", Icon::Duplicate, "Copy", COPIES).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
             self.desk.copy(cx, f, false);
         }
         bar::next(ui);
-        if Tool::new("hud-delete", Icon::Delete, "Delete", "Takes the piece out of the tag").key(Bound::Own("Delete")).off(f.fixed()).show(ui) {
+        if Tool::new("hud-delete", Icon::Delete, "Delete", DELETES).key(Bound::Own("Delete")).off(f.fixed()).show(ui) {
             self.desk.copy(cx, f, true);
         }
         if f.shapes() {
@@ -460,9 +477,10 @@ impl Screen for Hud {
             return;
         }
         let Ok(f) = facts.as_ref() else { return };
-        self.keys(cx, f);
+        self.keys(cx, f, id);
         let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         match id {
+            "pieces" if matches!(f.front, Front::Package(_)) => self.list.draw(cx, f),
             "pieces" => self.tree.draw(cx, f, &mut self.desk),
             "state" => self.state.draw(cx, f),
             "checks" => self.checks(cx, f),
@@ -492,7 +510,7 @@ impl Screen for Hud {
         let Some(facts) = self.ready(cx) else { return tag::missing(cx) };
         match facts.as_ref() {
             Ok(f) => {
-                self.keys(cx, f);
+                self.keys(cx, f, "document");
                 self.canvas.draw(cx, f, &mut self.desk);
                 tag::renames(cx.ui, cx.app, &mut cx.studio.tags);
             }

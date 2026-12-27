@@ -375,12 +375,17 @@ the window and the API stay one path.
   registration, read from the kit's synthetic map), `hud.kit.set {hud,
   element, field, value}` (a dotted path as `at.full` or `why`; the file is
   read as a kit HUD before it is written, so a value the kit refuses is
-  `REFUSED` and the file stays; the comment lines at the top of the file are
-  kept, comments between elements are not), `hud.kit.revert {hud, element}` (the
-  element as it was when Studio opened its HUD), `hud.kit.new {hud, id, template,
-  kind?, package?}` (an element made from the template `<hud>:<widget>`,
-  copying its anchor, offsets and registration; no blank element; a new HUD
-  needs `package` and is listed as a `hud` item of its manifest) and
+  `REFUSED` and the file stays; every other line and
+  every comment stays), `hud.kit.revert {hud, element}` (the
+  element as it was when Studio opened its HUD), `hud.kit.new {hud, id, template?,
+  kind?, at?, package?}` (an `icon` or a `meter` made from the template
+  `<hud>:<widget>`, copying its anchor, offsets and registration, so no picture
+  is blank; or a `text`, `message`, `prompt`, `banner`, `training`, `navpoint` or
+  `bar`, which take no template; a new HUD needs `package` and is listed as a
+  `hud` item of its manifest), `hud.kit.copy {hud, elements, to?, at?}` (with
+  their lines and comments, into the same HUD or another; a taken id is
+  numbered), `hud.kit.delete {hud, elements}`, `hud.kit.move {hud, elements, at}`
+  (the order they are drawn in) and
   `hud.kit.render {hud, state?, mode?, layout?, out?}` (the Draft PNG
   outside Git). `layout` accepts `halo1`, `halo2` (default) or `halo3`.
   Each element reports the translated offset for the selected mode,
@@ -388,7 +393,7 @@ the window and the API stay one path.
   (`firefight`) is drawn with a stand-in of the plate under it, its second
   score row and time left faint (`hud_kit_core::plate`). The HUD and menu screen
   ([hud-ui.md](../design/hud-ui.md), "A package's HUD") shows the same named states,
-  and a `set` or a `revert` is a step of its Undo: `doc.undo` takes it back while
+  and every one of these writes is a step of its Undo: `doc.undo` takes it back while
   the HUD is in front. Use `base` with
   `superbounce` for records or `superbounce-all` with `3-primed-targets`
   for the combined fullscreen guide. The synthetic preview translates

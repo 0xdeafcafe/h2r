@@ -4,7 +4,7 @@ Status: Built, in the desktop window. One screen for what is drawn flat over
 the game: a HUD (`nhdt`), one of a package (`hud:`), one of Halo 2's menus
 (`wgit`) and one of our own screens.
 Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/apps/studio/src/app/package_hud.rs` (`PackageHuds`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
-Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::hud_doc`, `app::package_hud`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`.
+Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::hud_doc`, `app::package_hud`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`, `crates/tools/hud-kit/src/pieces.rs`.
 Switch: none.
 
 ```text
@@ -52,7 +52,7 @@ menu has one shape.
 | Gesture | Does |
 |---|---|
 | Click | Picks the piece on top. Again on the same place picks the one beneath |
-| Click nothing, Escape | Picks nothing. Escape in a drag puts the piece back |
+| Click nothing, Escape | Picks nothing, but one of a package's stays picked. Escape in a drag puts the piece back |
 | Drag | Moves it by whole pixels. Shift keeps it on one line, Command does not snap |
 | Drag a grip | Sizes it, where the tag has a size for it |
 | Double click, Return | Its text is typed in Properties; a picture opens |
@@ -96,6 +96,33 @@ The tree at the left, in the order they are drawn, by kind, with a search. A
 piece the state hides is dim and says "not drawn", and one that was changed says
 "changed". A double click goes to its values.
 
+The pieces of a package's HUD are a list instead, the same one a block of a tag has
+([Lists of entries](../component-kit.md#lists-of-entries)): in the order of the file, with
+**Add**, **Insert below**, **Copy**, **Paste**, **Duplicate** and **Delete** over it.
+
+```text
+ v Pieces  6                       [+][ins][copy][paste][dup][x]
+   :: 0  sb.arm                                          Picture
+   :: 1  sb.prompt                              Message, changed
+   :: 2  sb.text                   Text, waits for its code
+```
+
+| In the list | Does |
+|---|---|
+| Press, with Command, with Shift | Picks one, one more, every one between. One is always picked |
+| Drag, or Option and Up or Down | Puts the picked in another place in the order |
+| Drag with Option held | Puts copies there |
+| **Add**, **Insert** | Asks what the piece is: words, a message, a prompt, a banner, the training box, a navpoint, the game's bar, or a picture like one of the game's, at that one's place |
+| **Copy** and **Paste** | Work from one package's HUD to another |
+
+A copy keeps its lines of the file and the comment over them, and gets a number when
+its name is taken (`sb.arm-2`). Each of these is one step of Undo. The game draws every
+picture before every text, so the order counts among the pictures and among the texts.
+
+The package's code gives a piece its value by its name. Until it does, a new piece is
+drawn here and not in the game: its row says "waits for its code", and the checks say so.
+They also name a value the code gives to a piece that is not there.
+
 ## Properties
 
 | Section | Rows |
@@ -138,8 +165,7 @@ HUD, with the disc's fonts while a disc is open.
 An edit is written to the file as it is made, as every source of a package is, so
 there is nothing to save. A drag is one step. **Undo** puts back the very text the
 file had. A file that something else wrote starts its steps again, so Undo never
-takes that change away. The package's code draws its pieces by their names, so
-none is added or deleted here: `hud.kit.new` adds one from a piece of the game's.
+takes that change away.
 
 `superbounce-all` is several HUDs drawn together, in full screen. It has no file,
 so it can be looked at and not changed.
@@ -170,7 +196,8 @@ the game's menus has the samples its lists are filled with.
 
 At the foot: pieces over each other, off the picture or outside the frame, text
 wider than its room. A click picks the pieces it is about. For a package's HUD
-they are the pieces unlike the ones they copy with no reason given. The rest of
+they are the pieces unlike the ones they copy with no reason given, and the pieces
+and the values of the package's code that do not meet. The rest of
 its checks draw every moment in every shape: `check.run` with `hud.kit`.
 
 ## States
@@ -188,7 +215,8 @@ its checks draw every moment in every shape: `check.run` with `hud.kit`.
 
 ## Limits
 
-One piece is picked at a time. A HUD piece's turns, curves in time and text
+One piece is picked at a time, but in the list of a package's HUD, and a drag in the
+picture moves the one whose values show. A HUD piece's turns, curves in time and text
 sizes are not drawn, nor the colours a material works out, the words of a
 string in another language, or the blips of the radar: see
 [hud-editor.md](../../../tools/hud-edit/hud-editor.md#not-modelled). Rounds and
@@ -202,9 +230,12 @@ team: the colours a team gives it are worked out by its material.
 | Tab, Shift+Tab | The next piece, the one before |
 | Arrows | Moves it by one pixel, with Shift by ten |
 | Option and an arrow | Sizes it by one pixel, with Shift by ten |
-| Escape | Puts a drag back, else picks nothing |
-| Delete | Takes the piece out of the tag |
+| Escape | Puts a drag back, else picks nothing. One of a package's stays picked |
+| Delete | Takes the piece away |
 | Command D | Copies it |
+| Command C, Command V, Command A | Copies the pieces of a package's HUD, pastes them after the one picked, picks them all |
+| Insert, Shift+Insert | Asks for a new piece of a package's HUD after the one picked, or before it |
+| Up, Down in the list | Picks the next, with Shift one more, with Option moves the picked |
 | S | Snap on and off |
 | O | Outlines on and off |
 | 1, 2, 3 | Full, Half, Quarter |
@@ -217,5 +248,6 @@ team: the colours a team gives it are worked out by its material.
 |---|---|
 | A HUD | `hud.list`, `hud.read`, `hud.select`, `hud.set`, `hud.move`, `hud.anchor`, `hud.revert`, `hud.state`, `hud.check` |
 | A menu, a screen of ours | `ui.pick`, `ui.widgets`, `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.set_image`, `ui.revert`, `ui.press` |
+| A package's HUD | `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.revert`, `hud.kit.new`, `hud.kit.copy`, `hud.kit.delete`, `hud.kit.move`, `hud.kit.render` |
 | The picture | `hud.render` and `ui.render`, with `before` for the one without the edits |
 | The game's | `bench.stage`, and `hud.inputs.set` of the game |

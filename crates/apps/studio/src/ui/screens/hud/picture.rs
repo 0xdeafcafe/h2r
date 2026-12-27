@@ -7,7 +7,7 @@ use std::sync::Arc;
 use dear_imgui_rs::TextureId;
 use hud_edit::place::Frame;
 
-use super::{Desk, Facts};
+use super::{COPIES, DELETES, Desk, Facts};
 use crate::app::map_pack::Picture;
 use crate::app::pieces::{Front, Piece, SIZE, Show, key_of};
 use crate::app::ui_screens::edit::EditAction;
@@ -139,6 +139,8 @@ impl Canvas {
 
     fn answer(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, hit: Hit) {
         match hit {
+            // One of a package's is always picked, as in its list.
+            Hit::Pick(None) if matches!(f.front, Front::Package(_)) => {}
             Hit::Pick(to) => {
                 desk.pick(cx, f, to);
             }
@@ -189,7 +191,7 @@ impl Canvas {
             }
             return;
         };
-        if MenuRow::new("hud-menu-copy", "Copy it").does("Adds another piece like it").icon(Icon::Duplicate).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
+        if MenuRow::new("hud-menu-copy", "Copy it").does(COPIES).icon(Icon::Duplicate).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
             desk.copy(cx, f, false);
         }
         if let (Front::Hud(_), Some(key)) = (&f.front, key_of(&p.id)) {
@@ -207,15 +209,15 @@ impl Canvas {
                 }
             });
         }
+        let off = f.off().or((!p.changed).then_some("It is as it was"));
         if let Front::Package(name) = &f.front {
             super::package::holds(cx, name, p, f.off());
-        }
-        let off = f.off().or((!p.changed).then_some("It is as it was"));
-        if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(ui) {
+            super::package::back(cx, name, p, f.off());
+        } else if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(ui) {
             cx.actions.extend(App::piece_put_back(&f.front, p));
         }
         menu::rule(ui);
-        if MenuRow::new("hud-menu-delete", "Delete").does("Takes the piece out of the tag").icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(f.fixed()).show(ui) {
+        if MenuRow::new("hud-menu-delete", "Delete").does(DELETES).icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(f.fixed()).show(ui) {
             desk.copy(cx, f, true);
         }
     }

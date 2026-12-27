@@ -1160,7 +1160,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // that are written down, and a saved clanker.
         _ if name.starts_with("train.") => training_tests::example(name, app, t),
         // The kit methods' examples meet a kit HUD of a temporary checkout.
-        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_REVERT | m::HUD_KIT_NEW | m::HUD_KIT_RENDER => {
+        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_REVERT | m::HUD_KIT_NEW | m::HUD_KIT_COPY | m::HUD_KIT_DELETE | m::HUD_KIT_MOVE | m::HUD_KIT_RENDER => {
             hud_kit_tests::kit_example(api, app, t);
         }
         m::UI_SELECT

@@ -1,7 +1,7 @@
 //! The HUD and menu screen (docs/apps/studio/design/hud-ui.md) as pictures:
 //! a HUD of the invented map with a piece picked and moved, the drawing
-//! without the edits, the split screen's shape, a package's HUD and a
-//! screen of ours. One
+//! without the edits, the split screen's shape, a package's HUD, a piece
+//! added to one and a screen of ours. One
 //! PNG each in `<temp>/studio-frame-shots/` (`hud-screen-*.png`).
 use super::*;
 use crate::app::frame::{Link, Scope};
@@ -97,7 +97,28 @@ fn a_packages_hud_opens_on_the_same_screen() {
     app.dispatch(App::piece_pick(&front, Some(&picked)));
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "package");
-    assert_eq!(std::fs::read_to_string(huds.join("superbounce.hud.yaml")).unwrap(), text, "looking at it writes nothing");
+    let file = || std::fs::read_to_string(huds.join("superbounce.hud.yaml")).unwrap();
+    assert_eq!(file(), text, "looking at it writes nothing");
+
+    // Its pieces are a list: a press picks one, and its tools work on it.
+    let click = |id: &str| Step::Click(id.into(), Button::Left);
+    h.step(&mut app, &click("###hud-list-1")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.piece_picked(&front).as_deref(), Some(pieces[1].id.as_str()));
+    h.step(&mut app, &click("##hud-list-tool-5")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    let copy = format!("{}-2", pieces[1].id);
+    assert_eq!(app.piece_picked(&front).as_deref(), Some(copy.as_str()), "the copy is made and picked");
+    h.step(&mut app, &click("##hud-list-tool-0")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, "package-add");
+    h.step(&mut app, &click("###menu-hud-add-text")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.piece_picked(&front).is_some_and(|id| id.ends_with(".text")), "{:?}", app.piece_picked(&front));
+    shot(&mut h, &mut app, "package-list");
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!(file(), text, "two steps, and the text is as it was");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
