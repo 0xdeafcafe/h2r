@@ -70,22 +70,35 @@ fn tabs_are_the_games_with_something_and_content() {
 fn a_source_to_import_is_a_card_and_a_readable_one_lists_its_levels() {
     let t = Temp::new("catalog-groups");
     let mut app = scanned(&t);
-    // The installer probe fails without a Halo 1 disc. Its retry card and
-    // locked PC levels must remain visible even though discovery succeeds.
+    // Maps for Windows convert without the Halo 1 disc: the installer's own
+    // probe says they are new.
     let c = app.level_catalog("");
     let tab = c.tabs.iter().find(|t| t.key == "halo1").unwrap();
-    let pc = tab.groups.iter().find(|g| g.label == "PC").unwrap();
-    assert!(matches!(&pc.entries[0].what, What::Import { verb: "Retry", .. }));
-    let pc_campaign = tab.groups.iter().find(|g| g.label == "PC · Campaign").unwrap();
-    assert!(matches!(&pc_campaign.entries[0].what, What::Locked(_)));
-    let ce = tab.groups.iter().find(|g| g.label == "Custom Edition").unwrap();
-    assert!(matches!(&ce.entries[0].what, What::Import { verb: "Retry", .. }));
+    for label in ["PC", "Custom Edition"] {
+        let group = tab.groups.iter().find(|g| g.label == label).unwrap();
+        assert!(matches!(&group.entries[0].what, What::Import { verb: "Import", .. }), "{label}: {:?}", group.entries[0].what);
+    }
+    assert!(!tab.groups.iter().any(|g| g.label == "PC · Campaign"), "its levels wait for the import");
 
-    // Exercise the new-source picker separately from the failed probe.
-    let found = {
+    // Where the probe fails, the card asks to try again, and the levels that
+    // were found stay in the list, locked where ick does not open them.
+    let as_found = |app: &App| {
         let f = app.content().unwrap();
         super::content_sources::Found::for_test(f.folder.clone(), f.scan.clone(), f.levels.clone())
     };
+    let failed = as_found(&app).with_state(cmd_import::Kind::Halo1Pc, Install::Failed).with_state(cmd_import::Kind::Halo1Ce, Install::Failed);
+    app.set_content_for_test(failed);
+    let c = app.level_catalog("");
+    let tab = c.tabs.iter().find(|t| t.key == "halo1").unwrap();
+    for label in ["PC", "Custom Edition"] {
+        let group = tab.groups.iter().find(|g| g.label == label).unwrap();
+        assert!(matches!(&group.entries[0].what, What::Import { verb: "Retry", .. }), "{label}: {:?}", group.entries[0].what);
+    }
+    let pc_campaign = tab.groups.iter().find(|g| g.label == "PC · Campaign").unwrap();
+    assert!(matches!(&pc_campaign.entries[0].what, What::Locked(_)));
+
+    // Every source new, whatever its probe says.
+    let found = as_found(&app);
     app.set_content_for_test(found);
     let c = app.level_catalog("");
     // Halo 1: Custom Edition opens straight; Halo PC's levels need the import.
