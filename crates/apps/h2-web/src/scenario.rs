@@ -168,6 +168,18 @@ pub struct Patched {
     pub bytes: usize,
 }
 
+/// A map's SHA-256 ([`sum`]).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Summed {
+    /// In hexadecimal.
+    pub sha256: String,
+}
+
+/// The sum of the whole `map`, by which a map variant names it.
+pub fn sum(map: &[u8]) -> Summed {
+    Summed { sha256: scenario_edit::save::carry::sum(map).to_string() }
+}
+
 /// The map `base` with a level's `changes` in it, whole.
 pub fn edited(base: &[u8], changes: &[u8]) -> Result<Vec<u8>, String> {
     scenario_edit::save::carry::edited(base, changes).map_err(|e| e.to_string())

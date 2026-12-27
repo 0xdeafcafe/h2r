@@ -6,7 +6,6 @@
 //! (docs/apps/studio-web/viewport-desk.md, "The shell").
 
 pub(in crate::ui) mod arrange;
-#[cfg(feature = "native")]
 mod aside;
 #[cfg(feature = "native")]
 mod blockout;
@@ -33,7 +32,6 @@ pub(super) mod level;
 mod level_picture;
 mod materials;
 mod metres;
-#[cfg(feature = "native")]
 pub(super) mod mode;
 mod paint;
 pub(super) mod parts;
@@ -122,9 +120,7 @@ pub(super) struct World {
     /// The pane to bring in front once the tool that has it is in hand.
     bring: Option<&'static str>,
     /// The work that is no tool's, and what of it was in front last frame.
-    #[cfg(feature = "native")]
     asides: aside::Asides,
-    #[cfg(feature = "native")]
     beside: Vec<aside::Aside>,
     /// The frame of the level's picture as the last frame left it.
     #[cfg(feature = "native")]
@@ -153,9 +149,7 @@ impl Default for World {
             held: WorldTool::Select,
             op: GizmoOp::Translate,
             bring: None,
-            #[cfg(feature = "native")]
             asides: Default::default(),
-            #[cfg(feature = "native")]
             beside: Vec::new(),
             #[cfg(feature = "native")]
             framing: None,
@@ -306,6 +300,11 @@ impl World {
             // Said once: the tab does not ask for it again.
             cx.app.choose_level_tab(LevelTab::Outliner);
         }
+    }
+
+    /// Work that is no tool's came in front or was put away: bring its pane,
+    /// or what is there after it.
+    fn follow_asides(&mut self, cx: &mut Cx<'_, '_>) {
         let beside = aside::here(cx.app);
         if let Some(new) = beside.iter().find(|a| !self.beside.contains(a)) {
             self.bring = Some(new.id());
@@ -466,6 +465,7 @@ impl Screen for World {
             cx.studio.play.prepare_world(cx.app);
             self.follow_tab(cx);
         }
+        self.follow_asides(cx);
         self.settle(cx);
         // Tab takes the Geometry tool here, and puts it away.
         if cx.focused && WorldTool::Geometry.key().is_some() {
@@ -513,7 +513,6 @@ impl Screen for World {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
-        #[cfg(feature = "native")]
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
         #[cfg(feature = "native")]
         panes.extend(colours::panes(app));
@@ -532,8 +531,9 @@ impl Screen for World {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             PROPERTIES => self.properties.draw(cx),
+            _ if self.asides.draw(id, cx) => {}
             #[cfg(feature = "native")]
-            _ if self.asides.draw(id, cx) || self.colours.draw(id, cx) => {}
+            _ if self.colours.draw(id, cx) => {}
             _ => {
                 let n = self.at(cx.app.world_tool());
                 self.hands[n].pane(id, cx);

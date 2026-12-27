@@ -80,13 +80,24 @@ pub mod field_units;
 pub(crate) mod flat_picture;
 pub mod frame;
 pub mod fx;
-/// The game type page: its lenses, and where its script is saved.
+/// The op that places a thing in a Forge document. The variants are h2studio's.
+mod forge_variants {
+    mod placed;
+    pub(crate) use placed::spawner_add;
+}
+/// The game type page: its lenses, and where its script and a level's setup
+/// for Firefight or Siege are saved.
 pub mod game_setup {
+    pub mod firefight;
     pub mod game_type;
     mod map_mode;
+    pub mod presets;
+    pub mod siege;
     pub mod steps;
+    pub mod variant_doc;
+    pub use super::map_setup::Saved;
     pub use super::script_page::{GameSetup, SetupAction};
-    pub use map_mode::MapMode;
+    pub use map_mode::{Check, MapMode, OpenLevel, mode_blocker};
 }
 pub mod geometry_kind;
 pub mod graph;
@@ -313,6 +324,8 @@ pub mod pending_edits;
 pub(crate) mod piece_models;
 #[path = "browser/pictures.rs"]
 mod pictures;
+#[path = "browser/map_setup.rs"]
+mod map_setup;
 #[path = "browser/game_type.rs"]
 mod script_page;
 #[path = "browser/scripts.rs"]
@@ -779,7 +792,7 @@ impl App {
             return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
         }
         if self.script_in_front() {
-            return self.rules.form.can(&self.rules.text);
+            return self.rules_can();
         }
         if self.front_page() == shell::Page::Scripts {
             return self.scripts.edit.as_ref().map_or((false, false), |d| (d.depth().0 > 0, d.depth().1 > 0));
@@ -1248,6 +1261,7 @@ impl App {
             encounters: &self.encounters,
             cinematics: &self.cinematics,
             creatures: &self.creatures,
+            game_setup: &self.game_setup,
             level_tab: self.level_tab(),
             tool_options: &self.tool_options,
         }
@@ -1281,6 +1295,7 @@ impl App {
             encounters: &self.encounters,
             cinematics: &self.cinematics,
             creatures: &self.creatures,
+            game_setup: &self.game_setup,
             tool_options: &mut self.tool_options,
             level_tab,
             store: Box::new(store),

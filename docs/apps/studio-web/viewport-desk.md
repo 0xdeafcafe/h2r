@@ -118,7 +118,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Wave | the native tab, drawn by the Tag screen (`ui::sound::page`). The sound is read whole before it is shown, sixteen takes at a time (`App::sound_read_all` in `crates/apps/studio/src/app/browser/audition_read.rs`). A file for a take or a mouth comes from the page's picker (`app/browser/level_sound.rs`) |
 | Lips | the native one, on the page's own device. A save reads nothing of the disc: the mouths a sound shares with other levels are read before one of them is drawn (`App::sound_mouths_copied`) |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
-| Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
+| Game type | the native one: the script with its check, its options, its problems and its scenarios, its presets as forms, and Firefight's and Siege's Map setup, which the level has beside it too (`ui::screens::world::aside`). Open in, Reload into the game, Play it and Test my waves say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
 | Cinematic | the native one: the level's cinematics and the package's, their timeline, people and sounds, over the page's picture (`app::cinematics`). What needs a game is `ui/screens/cinematic/game.rs`, with `no_game.rs` in its place ([cinematic.md](../studio/design/cinematic.md#in-the-browser)) |
 | Scripts | the native one: the level's scripts read, compiled and undone by the native build's code (`app::{scripts, script_edit}`), and a file each way for an editor on the computer (`app/browser/scripts.rs`; [scripts.md](../studio/design/scripts.md#in-the-browser)) |
 | Skybox | the native one, a tab of the level after its own: all of it but bringing a mesh in and building ([skybox.md](../studio/design/skybox.md#in-the-browser)). `page_picture` in `ui/screens/world/mod.rs` draws the level for it and for the World |
@@ -137,7 +137,6 @@ What each waits for:
 | World: standing a building in the level | it stands only in a map made in h2studio, which builds that map again out of the whole disc. A building is made, changed and kept |
 | Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake, which works on files beside the map |
 | Event: **Try this event** | a running game |
-| Game type: presets as forms, Firefight's and Siege's places | the older panels they are in, and the map variants they save |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
 | Ground: who climbs it, the ground in the built map | the block-out's base map, and a build of a map, which reads the whole disc. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
 | Creature: one of another level, its picture | a package brings the first in; the second is the model's own picture. Each stands as a mark ([creatures.md](../studio/creatures.md#in-a-browser)) |
@@ -219,7 +218,7 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `lighting` | `level` | no | nothing: `scenario_edit::native_view::Lighting` |
 | `encounters` | `viewport.rs`, `encounters` | no | nothing |
 | `cinematics` | `viewport.rs`, `cinematics` | no | nothing: what names `crate::play` is in `app/cinematics/{game,seek}.rs`, with `no_game.rs` in their place |
-| `game_setup` (`siege`, `firefight`) | `game_setup` | no | host calls in `app/game_setup.rs`, `crate::play` in `firefight.rs` |
+| `game_setup` (`siege`, `firefight`) | `game_setup` | no | nothing: what starts the game is refused by `firefight_playtest` in the browser |
 | `playtest`, `readiness` | `placements`, `playtest`, `readiness` | no | host calls in `app/playtest_static.rs` |
 | `map_text` | `picture_marks`, `placements` | by `sync_map_text` | reads its file through `hostfs` |
 | `tags` (`rev`, `map_palette`, `fx::level_decals`) | `decals`, `picture_marks`, `placements` | no | `app/tag_doc.rs` has host calls; the browser build gates them, and its `App` has the same `TagDoc` |

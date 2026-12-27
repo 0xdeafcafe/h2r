@@ -11,7 +11,7 @@ use super::land::{add, whole};
 use super::{Head, capital, head, land, many, send};
 use crate::app::game_setup::firefight::{self as ff, FirefightEdit, FirefightTool, Supply, SupplyKind};
 use crate::app::game_setup::{MapMode, Saved, SetupAction};
-use crate::app::{Action, ground};
+use crate::app::Action;
 use crate::ui::kit::button::{Button, Flag, flags};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::form;
@@ -20,6 +20,7 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
+use crate::viewport::placing::next_team_phase;
 
 /// How a squad comes, in the order of `Arrival::ALL`.
 const ARRIVALS: [&str; 6] = ["As its side does", "On foot", "Its side's ship", "Drop pod", "Phantom", "Pelican"];
@@ -249,7 +250,7 @@ fn places_of(cx: &mut Cx<'_, '_>, tool: &FirefightTool, places: &[(usize, LabelK
     if let Some(n) = add(ui, "ff-place", Tip::new("Add", "Puts a place where the camera looks"), "A place", &names, "") {
         let kind = kinds[n].0;
         let team = match kind {
-            LabelKind::Base => cx.app.session.scenario().map_or(0, |s| ground::next_team_phase(s, LabelKind::Base).0),
+            LabelKind::Base => cx.app.session.scenario().map_or(0, |s| next_team_phase(s, LabelKind::Base).0),
             _ => 0,
         };
         cx.actions.push(Action::PlaceLabelAt { kind, at, facing: 0.0, team, phase: 0 });

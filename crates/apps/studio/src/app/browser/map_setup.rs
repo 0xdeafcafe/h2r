@@ -1,0 +1,188 @@
+//! What Firefight and Siege ask of the open level, in the browser
+//! (docs/apps/studio/game-setup.md): which level takes them, the pane beside
+//! its picture, and their Save into the package the page keeps.
+//!
+//! A map variant names the map it is over by the SHA-256 of the whole map,
+//! and the page holds only parts of one. The disc's worker has it, so the
+//! first Save on a map asks for the sum and goes on when it comes
+//! ([`App::map_summed`]).
+
+use content::package::MapScope;
+use content_hash::Sha256;
+
+use super::App;
+use super::game_setup::{MapMode, OpenLevel, mode_blocker};
+use super::level_tab::LevelTab;
+use super::patch_store::package_label;
+use super::world_tool::WorldTool;
+use crate::web::start::Ask;
+
+/// Which setup a Save writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Saved {
+    Firefight,
+    Siege,
+}
+
+impl Saved {
+    fn mode(self) -> MapMode {
+        match self {
+            Self::Firefight => MapMode::Firefight,
+            Self::Siege => MapMode::Siege,
+        }
+    }
+}
+
+/// A map of a disc: which of the discs that were opened, and its file.
+type OfDisc = (u32, String);
+
+/// The sum of the map that is open, and the saves that wait for it.
+#[derive(Debug, Default)]
+pub(super) struct Sums {
+    has: Option<(OfDisc, Sha256)>,
+    waits: Option<(OfDisc, Vec<Saved>)>,
+}
+
+impl App {
+    fn map_of_disc(&self) -> Option<OfDisc> {
+        Some((self.start.discs, self.start.file.clone()?))
+    }
+
+    /// The SHA-256 of the open map as the disc has it, once it was asked for.
+    pub(super) fn map_sum(&self) -> Option<Sha256> {
+        let (of, sum) = self.game_setup.sums.has.as_ref()?;
+        (self.map_of_disc().as_ref() == Some(of)).then_some(*sum)
+    }
+
+    /// The worker's answer for the map `file`: its SHA-256, or why there is
+    /// none. What waited for it is saved.
+    pub(crate) fn map_summed(&mut self, file: &str, got: Result<String, String>) {
+        let Some((of, waits)) = self.game_setup.sums.waits.take() else { return };
+        let modes = waits.iter().map(|what| what.mode().label()).collect::<Vec<_>>().join(" and ");
+        let sum = got.and_then(|sum| sum.parse::<Sha256>().map_err(|e| e.to_string()));
+        let same = of.1 == file && self.map_of_disc().as_ref() == Some(&of);
+        match sum {
+            _ if !same => self.error(format!("{modes} on {} was not saved: another map was opened first", of.1)),
+            Err(why) => self.error(format!("{modes} was not saved: {file} was not read whole: {why}")),
+            Ok(sum) => {
+                self.game_setup.sums.has = Some((of, sum));
+                for what in waits {
+                    if let Err(why) = self.save_setup(what) {
+                        self.error(why);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Save `what` as the open map's variant, in the package saves go to.
+    pub(super) fn save_setup(&mut self, what: Saved) -> Result<(), String> {
+        if let Some(why) = self.map_mode_blocker() {
+            return Err(format!("{}: {why}", what.mode().label()));
+        }
+        if self.map_sum().is_none() {
+            return self.sum_first(what);
+        }
+        let package = self.save_package(None)?;
+        let saved = match what {
+            Saved::Firefight => self.firefight_save(&package),
+            Saved::Siege => self.siege_save(&package),
+        };
+        let path = saved.map_err(|e| e.to_string())?;
+        self.packages_changed();
+        self.info(format!("Saved {path} in {}, which this browser keeps", package_label(&package)));
+        Ok(())
+    }
+
+    /// Ask for the open map's sum, and save `what` when it is here.
+    fn sum_first(&mut self, what: Saved) -> Result<(), String> {
+        let of = self.map_of_disc().ok_or("no map of a disc is open")?;
+        if let Some((waited, list)) = &mut self.game_setup.sums.waits
+            && *waited == of
+        {
+            if !list.contains(&what) {
+                list.push(what);
+            }
+            return Ok(());
+        }
+        self.info(format!("Reading {} whole, once: a setup names the map it is for by its sum", of.1));
+        self.game_setup.sums.waits = Some((of, vec![what]));
+        self.start.ask(Ask::Sum);
+        Ok(())
+    }
+
+    /// Why no map mode's editor can open on the open level now.
+    pub fn map_mode_blocker(&mut self) -> Option<&'static str> {
+        let level = match self.map_class {
+            None => OpenLevel::None,
+            Some(MapScope::Multiplayer) => OpenLevel::Multiplayer,
+            Some(MapScope::Campaign) => OpenLevel::Campaign,
+            Some(_) => OpenLevel::Other,
+        };
+        mode_blocker(level).or_else(|| (!self.session.is_open()).then_some("The map is still opening"))
+    }
+
+    /// The level in front, with `mode`'s places in its picture and its pane
+    /// beside it.
+    pub(super) fn open_map_mode(&mut self, mode: MapMode) -> Result<(), String> {
+        if let Some(why) = self.map_mode_blocker() {
+            return Err(format!("{}: {why}", mode.label()));
+        }
+        self.choose_level_tab(mode.tab());
+        Ok(())
+    }
+
+    /// Test the setup as it is.
+    pub(super) fn playtest_map_mode(&mut self, mode: MapMode) -> Result<String, String> {
+        if let Some(why) = self.map_mode_blocker() {
+            return Err(format!("{}: {why}", mode.label()));
+        }
+        match mode {
+            MapMode::Firefight => self.firefight_playtest().map_err(|why| format!("Test my waves: {why}")),
+            MapMode::Siege => match self.siege_walk() {
+                Ok(true) => Ok("Walk phases: the attackers took every phase and the goal".into()),
+                Ok(false) => Err("Walk phases: the walk did not end in the attackers' win: The last walk says where it stopped".into()),
+                Err(why) => Err(format!("Walk phases: {why}")),
+            },
+        }
+    }
+
+    /// Bring `mode`'s pane to the level, or put it away. A tool with a place
+    /// of its own there is let go of first.
+    pub(super) fn show_mode(&mut self, mode: Option<MapMode>) {
+        if mode.is_some()
+            && LevelTab::of_tool(self.world_tool()) != LevelTab::Outliner
+            && let Err(why) = self.take_world_tool(WorldTool::Select)
+        {
+            return self.info(why);
+        }
+        self.game_setup.shown = mode;
+    }
+
+    /// The modes whose setup of the open map differs from what is saved.
+    pub(crate) fn modes_unsaved(&self) -> Vec<MapMode> {
+        let open = self.session.map_name();
+        let (firefight, siege) = (&self.game_setup.firefight, &self.game_setup.siege);
+        let here = |map: &Option<String>| map.is_some() && map.as_deref() == open;
+        let all = [
+            (here(&firefight.map) && self.firefight_dirty(), MapMode::Firefight),
+            (here(&siege.map) && siege.dirty(), MapMode::Siege),
+        ];
+        all.into_iter().filter_map(|(dirty, mode)| dirty.then_some(mode)).collect()
+    }
+
+    /// The level goes, or another one is open: its setup goes with it. The
+    /// same map read again keeps it.
+    pub(super) fn forget_setup(&mut self) {
+        let open = self.session.map_name().map(str::to_owned);
+        if self.game_setup.firefight.map != open {
+            self.game_setup.firefight = Default::default();
+        }
+        if self.game_setup.siege.map != open {
+            self.game_setup.siege = Default::default();
+        }
+        if open.is_none() {
+            self.game_setup.shown = None;
+        }
+    }
+}

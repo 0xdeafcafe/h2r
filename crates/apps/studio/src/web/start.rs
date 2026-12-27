@@ -43,7 +43,7 @@ pub enum Ask {
     /// The picker for the file of a model (`.glb`, `.gltf`, `.obj`).
     Mesh,
     /// The picker for a file of text that ends so: a level's scripts
-    /// (`.hsc`), a script listing (`.txt`).
+    /// (`.hsc`), a script listing (`.txt`), a game variant (`.h2variant`).
     Text(&'static str),
     /// The picker for the archive of a package (`.h2pkg`).
     Package,
@@ -53,6 +53,8 @@ pub enum Ask {
     /// The patch from the open map to itself with a level's geometry
     /// `changes` in it. `text` is its description.
     Patch { text: String, changes: Vec<u8> },
+    /// The SHA-256 of the whole of the open map as the disc has it.
+    Sum,
     /// The buildings of this level of the disc, kept from before or cut now.
     Cut(String),
     /// End the cut that runs.

@@ -191,6 +191,11 @@ impl Editor {
         self.app.geometry_patched(file, got);
     }
 
+    /// The worker's answer to `Ask::Sum` for the map `file`.
+    pub fn map_summed(&mut self, file: &str, got: Result<String, String>) {
+        self.app.map_summed(file, got);
+    }
+
     /// The geometry that was saved of the map `file`. One that does not read
     /// is said, and the map opens without it.
     pub fn saved_geometry(&mut self, file: &str) -> Option<Lay> {
@@ -298,6 +303,16 @@ impl Editor {
     /// Such a file was picked or dropped.
     pub fn text_came(&mut self, name: &str, bytes: &[u8]) {
         self.app.text_came(name, bytes);
+    }
+
+    /// Whether the file `name` is a game variant.
+    pub fn takes_variant(name: &str) -> bool {
+        crate::app::App::takes_variant(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn variant_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.variant_came(name, bytes);
     }
 
     /// The level's scripts, in front.

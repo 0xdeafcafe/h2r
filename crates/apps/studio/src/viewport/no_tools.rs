@@ -14,7 +14,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
     GizmoSurface, Gpu, Over, StageAction, ViewportView, bsp_area, bsp_whole, building_tool, cinematics, creatures, daylight, encounters, event_tool,
-    fog_tool, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sky_tool, terrain_tool, water_tool,
+    fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sky_tool, terrain_tool, water_tool,
 };
 
 /// What the tools keep between frames.
@@ -73,6 +73,7 @@ impl ToolView {
         encounters::world(desk, marks);
         self.creature.world(desk, marks);
         self.event.world(desk, marks);
+        game_setup::world(desk, marks);
     }
 }
 
@@ -88,6 +89,7 @@ pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
     cinematics::overlay(ui, desk, over.camera, over.rect(), over.by_game);
     encounters::overlay(ui, desk, over.camera, over.rect(), over.by_game);
     creatures::overlay(ui, desk, over.camera, over.rect());
+    game_setup::overlay(ui, desk, over.camera, over.rect(), over.by_game);
 }
 
 pub(super) fn setup_pick(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, live: bool, actions: &mut Vec<StageAction>) -> bool {

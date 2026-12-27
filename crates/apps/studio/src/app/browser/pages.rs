@@ -13,6 +13,7 @@ use tags::repo::TagKey;
 use super::{Action, App};
 use crate::app::frame::{self, Link, Scope, TabOpen};
 use crate::app::graph::Address;
+use crate::app::game_setup::MapMode;
 use crate::app::level_tab::LevelTab;
 use crate::app::shell::page;
 use crate::app::shell::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
@@ -635,6 +636,9 @@ impl App {
     /// The level with `tab` of its tools in front: the Skybox has a page of
     /// its own, and the rest are the World's.
     pub fn choose_level_tab(&mut self, tab: LevelTab) -> bool {
+        if self.session.is_open() {
+            self.show_mode(MapMode::ALL.into_iter().find(|mode| mode.tab() == tab));
+        }
         let opened = if tab == LevelTab::Sky { self.open_level_page(Page::Sky) } else { self.open_world() };
         opened.is_ok()
     }

@@ -148,8 +148,7 @@ impl Prop {
     }
 }
 
-/// The fields of an item spawner's four game-type slots.
-pub const GAME_SLOTS: [&str; 4] = ["game type 1", "game type 2", "game type 3", "game type 4"];
+pub use forge_doc::games::GAME_SLOTS;
 
 /// The game types of an item spawner, from its four slots: none for another
 /// kind of thing, a thing whose block lacks the slots, or a slot the table

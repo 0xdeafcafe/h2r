@@ -112,6 +112,7 @@ impl App {
             clips: !self.clips_unsaved().is_empty(),
             mouths: self.lines_unsaved(None),
             cinematics: self.cinematics_unsaved(),
+            setup: !self.modes_unsaved().is_empty(),
             tags: self.tags.has_edits() || self.pictures_edited(),
         }
     }
@@ -215,6 +216,7 @@ impl App {
         self.events = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();
+        self.forget_setup();
         self.building_left();
         self.sync_tags();
         self.push_tag_patches();
@@ -237,6 +239,7 @@ impl App {
         self.events = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();
+        self.forget_setup();
         self.level_file = Default::default();
         self.sync_tags();
         self.drop_level();
@@ -292,6 +295,7 @@ impl App {
         self.events = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();
+        self.forget_setup();
         self.recent.clear();
         // Edits that were not saved stay in the map's draft, which is
         // offered when it opens again.

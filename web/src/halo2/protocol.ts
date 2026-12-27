@@ -39,6 +39,9 @@ export type Request = Base &
      * which a package keeps (`DocPatched`). `over` is the file the changes
      * were made to when `doc.lay` made one. `text` is its description. */
     | { op: "doc.patch"; handle: number; inside?: string; over?: number; text: string; changes: ArrayBuffer }
+    /** The same map's SHA-256 (`DocSummed`), by which a map variant names it.
+     * The map is read whole. */
+    | { op: "doc.sum"; handle: number; inside?: string }
     /** What the buildings of `level` are kept under, a string, by the map
      * they are cut from: the first of `files`. */
     | { op: "buildings.key"; files: DiscFile[]; level: string }
@@ -114,6 +117,9 @@ export interface DocSaved { bytes: number; blob: Blob }
 
 /** What `doc.lay` answers: the file, a whole map. */
 export interface DocLaid { handle: number; bytes: number }
+
+/** What `doc.sum` answers, in hexadecimal. */
+export interface DocSummed { sha256: string }
 
 /** What `doc.patch` answers: the patch, transferred, its size, and the
  * SHA-256 of the map it is for (crates/apps/h2-web/src/scenario.rs, `Patched`). */

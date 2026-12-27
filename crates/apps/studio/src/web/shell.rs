@@ -126,6 +126,9 @@ pub enum Incoming {
     /// The patch asked for by [`Request::Patch`] of the map `file`: the
     /// SHA-256 of the map and the patch, or why there is none.
     Patched { file: String, got: Result<(String, Vec<u8>), String> },
+    /// The SHA-256 asked for by [`Request::Sum`] of the map `file`, or why
+    /// there is none.
+    Summed { file: String, got: Result<String, String> },
     /// How far the cut of a level's buildings is: `done` of `of`, 0 while that
     /// is not known.
     Cutting { level: String, doing: String, done: usize, of: usize },
@@ -173,6 +176,8 @@ pub enum Request {
     /// `changes` in it (`h2_web::scenario::patch`), for a package to keep.
     /// `text` is its description.
     Patch { text: String, changes: Vec<u8> },
+    /// Sum the open map as the disc has it, for a map variant to name.
+    Sum,
     /// Show the picker for a material saved before (`.h2shader`).
     PickMaterial,
     /// Show the picker for a picture (PNG or JPEG).
@@ -344,12 +349,14 @@ impl WebStudio {
                 self.read();
                 self.editor.geometry_patched(&file, got);
             }
+            Incoming::Summed { file, got } => self.editor.map_summed(&file, got),
             Incoming::Cutting { level, doing, done, of } => self.editor.building_heard(&level, &doing, done, of),
             Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_text(&name) => self.editor.text_came(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_variant(&name) => self.editor.variant_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, true),
@@ -671,6 +678,7 @@ impl WebStudio {
                 Ask::Package => self.requests.push(Request::PickPackage),
                 Ask::Copy => self.save(),
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
+                Ask::Sum => self.requests.push(Request::Sum),
                 Ask::Cut(level) => self.requests.push(Request::Cut(level)),
                 Ask::StopCut => self.requests.push(Request::StopCut),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
@@ -866,13 +874,15 @@ pub struct Unsaved {
     pub mouths: bool,
     /// Its cinematics.
     pub cinematics: bool,
+    /// What Firefight or Siege has of it.
+    pub setup: bool,
     pub tags: bool,
 }
 
 /// What is not saved of the open map `file` when the map at `path` takes its
 /// place, or nothing. The tags' edits are kept as a draft; the rest goes.
 pub fn left_behind(file: &str, path: &str, unsaved: Unsaved) -> Option<String> {
-    let lost = [(unsaved.placed, "what you placed"), (unsaved.made, "the tags you made"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed"), (unsaved.mouths, "the mouths you drew"), (unsaved.cinematics, "the cinematics you changed")];
+    let lost = [(unsaved.placed, "what you placed"), (unsaved.made, "the tags you made"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed"), (unsaved.mouths, "the mouths you drew"), (unsaved.cinematics, "the cinematics you changed"), (unsaved.setup, "the Firefight or Siege setup you changed")];
     let lost: Vec<&str> = lost.into_iter().filter(|(is, _)| *is).map(|(_, what)| what).collect();
     let mut said = Vec::new();
     if !lost.is_empty() {

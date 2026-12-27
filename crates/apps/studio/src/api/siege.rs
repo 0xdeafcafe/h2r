@@ -5,8 +5,7 @@
 //! answers the labels-only document `h2 siege layout` writes, and with
 //! `out` writes it there. Nothing in the open map changes.
 
-use forge_doc::BlockKind;
-use forge_doc::siege_layout::{self, Barrier, Recipe, SiegeFlag, SiegeMap};
+use forge_doc::siege_layout::{self, Barrier, Recipe};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -58,7 +57,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
         .scenario()
         .ok_or_else(|| err(code::NO_DOCUMENT, "no map is open"))?;
     let name = app.session.map_name().unwrap_or("map").to_ascii_lowercase();
-    let map = map_of(scenario).map_err(|e| err(code::FAILED, e))?;
+    let map = crate::app::game_setup::siege::map_of(scenario).map_err(|e| err(code::FAILED, e))?;
     let plan = siege_layout::plan(&map, &recipe).map_err(|e| err(code::REFUSED, e))?;
     let description = format!("Siege on {name}, labels only, planned in ick.");
     let doc = siege_layout::document(&name, &plan, &description);
@@ -81,26 +80,4 @@ fn layout(app: &mut App, p: &P) -> Reply {
         "document": doc,
         "written": written,
     }))
-}
-
-/// The rows the recipe reads, from the open map's scenario as edited.
-pub(crate) fn map_of(s: &scenario_edit::Scenario) -> Result<SiegeMap, String> {
-    let flags = BlockKind::NetgameFlags;
-    let starts = BlockKind::StartingLocations;
-    let get = |kind: BlockKind, i: usize, field: &str| s.get(kind, i, field).map_err(|e| format!("{} {i}: {e}", kind.name()));
-    let mut map = SiegeMap::default();
-    for i in 0..s.block(flags).len() {
-        map.flags.push(SiegeFlag {
-            position: get(flags, i, "position")?.as_vec3().unwrap_or_default(),
-            kind: get(flags, i, "type")?.as_int().unwrap_or(-1) as u16,
-            team: get(flags, i, "team")?.as_int().unwrap_or(-1) as u16,
-        });
-    }
-    for i in 0..s.block(starts).len() {
-        map.starts.push(get(starts, i, "position")?.as_vec3().unwrap_or_default());
-    }
-    for kind in forge_doc::SOLID_BLOCKS {
-        map.counts.insert(kind, s.block(kind).len() as u32);
-    }
-    Ok(map)
 }
