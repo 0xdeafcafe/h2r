@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 
-#[cfg(feature = "native")]
 use dear_imgui_rs::InputTextMultilineFlags;
 use dear_imgui_rs::Ui;
 use map::TagId;

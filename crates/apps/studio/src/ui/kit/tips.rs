@@ -598,7 +598,7 @@ pub fn tooltip(text: &str) -> String {
         return line;
     }
     let cut: String = line.chars().take(TOOLTIP_MAX - 1).collect();
-    format!("{}{theme::ELLIPSIS}", cut.trim_end())
+    format!("{}{}", cut.trim_end(), theme::ELLIPSIS)
 }
 
 /// The item's tooltip as data, one value a line (a path, then what it
