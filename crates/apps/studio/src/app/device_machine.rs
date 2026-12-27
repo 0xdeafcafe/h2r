@@ -16,7 +16,6 @@ use device_play::run::What;
 
 use super::App;
 use super::device_hub::Machine;
-use super::shell::{LinkPage, Page};
 use crate::devices::{Ask, Board, Kind, Play, Run, Sends};
 use crate::play::launch;
 use crate::play::pair::Request;
@@ -27,14 +26,17 @@ const TAKES_EDITS: Duration = Duration::from_secs(60);
 /// Between two frames of a window that only shows how far a run is.
 const BEAT: Duration = Duration::from_millis(250);
 
-/// Has `app` reach the person's devices. `window` is whether somebody sees
-/// the Devices page: without one, whoever asks for a picture has it.
-pub fn begin(app: &mut App, window: bool) {
+/// The page draws the game's picture at least this often while it is in
+/// front of somebody.
+const LOOKED: Duration = Duration::from_secs(1);
+
+/// Has `app` reach the person's devices.
+pub fn begin(app: &mut App) {
     let data = app.data_root();
     // Without the project's sources a run says so, with where they are.
     let root = crate::device_build::checkout().unwrap_or_else(|_| data.clone());
     let config = Config::here(root, data, Arc::new(crate::api::server::wake));
-    app.devices.set_machine(Box::new(Reaches::with(config, window)));
+    app.devices.set_machine(Box::new(Reaches::with(config)));
     // Play goes to a device: whether it is here is known before it is pressed.
     if app.devices.goes().device.is_some()
         && let Err(why) = app.ask_device(&Ask::Look)
@@ -45,17 +47,15 @@ pub fn begin(app: &mut App, window: bool) {
 
 struct Reaches {
     does: Does,
-    window: bool,
     edits: Edits,
     pulse: Option<Pulse>,
 }
 
 impl Reaches {
-    fn with(config: Config, window: bool) -> Self {
+    fn with(config: Config) -> Self {
         let pulse = Pulse::new(Arc::clone(&config.wake));
         Self {
             does: Does::new(config),
-            window,
             edits: Edits::default(),
             pulse: pulse.inspect_err(|e| eprintln!("devices: the window does not follow a run by itself: {e}")).ok(),
         }
@@ -126,8 +126,10 @@ impl Machine for Reaches {
     }
 
     fn poll(&mut self, app: &mut App, board: &mut Board) {
-        // A picture is work for the device, which the frame times there show.
-        self.does.pictures(!self.window || matches!(app.front_page(), Page::Link(LinkPage::Devices)));
+        // A picture is work for the device: the page says when it draws one,
+        // which a covered window does not.
+        let looked = app.devices.looked.as_ref().filter(|(_, at)| at.elapsed() < LOOKED);
+        self.does.pictures(looked.map(|(device, _)| device.as_str()));
         let root = self.does.places().root.clone();
         self.does.poll(board, &sends(app, root));
 

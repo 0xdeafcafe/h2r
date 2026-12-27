@@ -75,7 +75,9 @@ and Studio's pairing work on it as on a game that runs here.
 | What | How |
 |---|---|
 | Log | the app's own output, as it is written |
-| Picture | the game writes one every 2 s while somebody looks |
+| Picture | while the Devices page draws it: JPEGs 640 wide on one connection (`render.picture`, [asked for](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture) one by one), 15 a second at most. The next is asked for once the last is here |
+| Its rate | begins at 2 a second and grows while the game's frame time stays within 15 % of its best; halves each second it does not, down to 1 a second. A game that is as slow with hardly a picture is taken to be that slow (`pace.rs`) |
+| A whole picture | one, as large as the game draws, when `device.picture` asks (`host.screenshot`) |
 | Frame time, memory | once a second |
 | Pause, resume, step | under a session claim, which is let go of with the game |
 | Crashes | Apple's reports and `atos`; Android's crash log and `llvm-symbolizer`. Names are looked up only in the build the report names |

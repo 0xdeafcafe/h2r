@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use device_link::pairing::{Listens, new};
 
-use crate::board::{Ask, Beside, Board, Kind, Mend, Need, Play, Sends, Sort, Stage, Stands, View};
+use crate::board::{
+    Ask, Beside, Board, Kind, Mend, Need, Play, Sends, Sort, Stage, Stands, Still, View,
+};
 use crate::build::Places;
 use crate::build::tests::{device, places};
 use crate::content::Hashes;
@@ -289,13 +291,38 @@ fn the_board_follows_a_game_from_play_to_stop() {
     assert!(board.run(ID).is_none(), "the run is over");
     until(&mut machine, &mut board, "seen", |b| {
         let live = b.live(ID).unwrap();
-        !live.log.is_empty()
-            && !live.frame_ms.is_empty()
-            && matches!(live.view, View::Stills { .. })
+        !live.log.is_empty() && !live.frame_ms.is_empty()
+    });
+    let view = &board.live(ID).unwrap().view;
+    assert_eq!((view, desk.device.asked("next")), (&View::Waits, 0));
+
+    // Its picture comes while somebody looks, and no longer.
+    machine.pictures(Some(ID));
+    until(&mut machine, &mut board, "pictures", |b| {
+        let live = b.live(ID).unwrap();
+        live.shot.serial > 1 && matches!(live.view, View::Live { .. })
+    });
+    machine.pictures(Some("another"));
+    until(&mut machine, &mut board, "a still", |b| {
+        matches!(b.live(ID).unwrap().view, View::Stills { .. })
+    });
+    let came = board.live(ID).unwrap().shot.serial;
+    assert!(came <= desk.device.asked("next") as u64, "one for each ask");
+    // One as large as the game draws comes when it is asked for.
+    assert_eq!(desk.device.asked("host.screenshot"), 0);
+    let whole = Ask::Picture { device: ID.into() };
+    machine.ask(&whole, None, &sends).unwrap();
+    until(&mut machine, &mut board, "a whole one", |b| {
+        b.live(ID).unwrap().still != Still::Unasked
     });
     let live = board.live(ID).unwrap();
     assert_eq!((live.frame_ms[0], live.memory_most), (20.0, Some(200.0)));
-    assert_eq!((live.shot.size, live.shot.rgba[0]), ([1, 1], 9));
+    assert_eq!(live.shot.size, [2, 1]);
+    assert!(live.shot.rgba[0].abs_diff(200) < 9);
+    let Still::Here(whole) = &live.still else {
+        panic!("{:?}", live.still)
+    };
+    assert_eq!((whole.size, whole.rgba[0]), ([1, 1], 9));
     assert!(live.log.iter().any(|l| l.words == "Coagulation is ready"));
 
     // Its agent API is a socket here.

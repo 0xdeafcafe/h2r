@@ -286,11 +286,11 @@ unsafe fn start_arranged(
     let store = Arc::new(store);
     let config = app::embedded::device_config();
     // SAFETY: the caller's contract.
-    let shell = unsafe {
+    let mut shell = unsafe {
         app::embedded::Embedded::start(config, layer, size, guest(layout, Arc::clone(&store), xbe))
     }?;
     if link::on() {
-        shell.answer_shots();
+        shell.answer_pictures();
         link::runs(module.trim());
     }
     Ok((shell, store))

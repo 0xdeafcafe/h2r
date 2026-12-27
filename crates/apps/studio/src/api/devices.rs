@@ -15,7 +15,7 @@ use crate::App;
 use crate::app::Action;
 use crate::app::device_hub::told;
 use crate::app::shell::LinkPage;
-use crate::devices::{Ask, Beside, Kind, Level, Play, Sort, View};
+use crate::devices::{Ask, Beside, Kind, Level, Play, Sort, Still};
 
 pub struct Devices;
 
@@ -79,9 +79,9 @@ impl Provider for Devices {
             ),
             def(
                 m::DEVICE_PICTURE,
-                "Write the last picture of the game on a device to `path` as a PNG. `live` is false for a still, `age_s` old. REFUSED when no picture comes from it, with why; NOT_YET before the first",
+                "Have the game on a device take one picture, as large as it draws, and write it to `path` as a PNG. NOT_YET while it is on its way: ask again in a moment. Each picture is given out once, so the next call takes a new one. REFUSED when none came, with why. The Devices page has small pictures as the game draws them",
                 r#"{"device?":"string","path":"string (the .png)"}"#,
-                r#"{"device":"string","path":"string","size":"[w,h]","live":"boolean","age_s":"number"}"#,
+                r#"{"device":"string","path":"string","size":"[w,h]"}"#,
                 r#"{"device":"tv","path":"$OUT/device.png"}"#,
             ),
             def(
@@ -254,19 +254,32 @@ fn log(app: &mut App, p: &P) -> Reply {
 fn picture(app: &mut App, p: &P) -> Reply {
     let device = which(app, p)?;
     let path = PathBuf::from(p.str("path")?);
-    let now = live(app, &device)?;
-    let age = match &now.view {
-        View::None(why) => return Err(refused(why.clone())),
-        View::Stills { age_s } => Some(*age_s),
-        View::Waits | View::Live => None,
+    let now = live(app, &device)?.still.clone();
+    let shot = match now {
+        Still::Here(shot) => shot,
+        Still::Not(why) => {
+            leaves(app, &device, Still::Unasked);
+            return Err(refused(why));
+        }
+        now => {
+            if now == Still::Unasked {
+                app.ask_device(&Ask::Picture { device: device.clone() }).map_err(refused)?;
+                leaves(app, &device, Still::Waits);
+            }
+            return Err(err(code::NOT_YET, "The picture is on its way. Ask again in a moment"));
+        }
     };
-    let [w, h] = now.shot.size;
-    if w == 0 || h == 0 || now.view == View::Waits {
-        return Err(err(code::NOT_YET, "No picture came from it yet"));
-    }
-    let png = crate::app::plan_draft::encode_png(&now.shot.rgba, now.shot.size).map_err(|why| err(code::FAILED, why))?;
+    let png = crate::app::plan_draft::encode_png(&shot.rgba, shot.size).map_err(|why| err(code::FAILED, why))?;
     std::fs::write(&path, png).map_err(|e| err(code::FAILED, format!("{}: {e}", path.display())))?;
-    Ok(json!({ "device": device, "path": path.display().to_string(), "size": [w, h], "live": age.is_none(), "age_s": age.unwrap_or(0.0) }))
+    leaves(app, &device, Still::Unasked);
+    Ok(json!({ "device": device, "path": path.display().to_string(), "size": shot.size }))
+}
+
+/// What is known of the whole picture of the game on `device`.
+fn leaves(app: &mut App, device: &str, still: Still) {
+    if let Some(live) = app.devices.board.live.iter_mut().find(|l| l.device == device) {
+        live.still = still;
+    }
 }
 
 fn crashes(app: &mut App, p: &P) -> Reply {

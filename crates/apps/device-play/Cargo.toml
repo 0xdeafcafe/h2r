@@ -27,7 +27,9 @@ device-link = { path = "../device-link" }
 flate2 = "1"
 host-dirs.workspace = true
 host-shell = { path = "../../platform/host-shell" }
-# The game's pictures.
+# The game's small pictures.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Its whole ones.
 png = { workspace = true }
 serde_json.workspace = true
 xiso.workspace = true

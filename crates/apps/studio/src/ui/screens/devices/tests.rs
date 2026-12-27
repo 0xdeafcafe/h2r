@@ -127,7 +127,7 @@ fn a_run_that_stopped_says_what_to_do_with_the_button_that_does_it() {
 
 #[test]
 fn the_game_that_runs_is_at_the_right_with_its_picture_and_log() {
-    let board = || Board { live: vec![stand_in::live("tv", View::Live)], ..stand_in::board() };
+    let board = || Board { live: vec![stand_in::live("tv", stand_in::LIVE)], ..stand_in::board() };
     state("live", board, |h, app, asked| {
         assert!(has(h, "###status-device"), "the status bar says which game is edited");
         assert!(has(h, "##device-log-find"));
@@ -299,7 +299,7 @@ fn a_device_that_goes_in_the_middle_of_a_run_says_what_brings_it_back() {
 
 #[test]
 fn two_games_run_at_once_and_each_has_its_own_page() {
-    let board = || Board { live: vec![stand_in::live("phone", View::Live)], runs: vec![stand_in::run("tv")], ..stand_in::board() };
+    let board = || Board { live: vec![stand_in::live("phone", stand_in::LIVE)], runs: vec![stand_in::run("tv")], ..stand_in::board() };
     state("two", board, |h, app, _| {
         on(app, "tv");
         h.capture(app, 3).unwrap();
@@ -340,7 +340,7 @@ fn a_device_that_is_not_ready_says_what_is_next() {
 /// adds.
 #[test]
 fn everything_is_done_with_the_keys_alone() {
-    let board = || Board { live: vec![stand_in::live("phone", View::Live)], ..stand_in::board() };
+    let board = || Board { live: vec![stand_in::live("phone", stand_in::LIVE)], ..stand_in::board() };
     state("keys", board, |h, app, asked| {
         h.step(app, &click("###device-tv")).unwrap();
         let mut key = |app: &mut App, key| {
@@ -364,7 +364,7 @@ fn everything_is_done_with_the_keys_alone() {
 /// goes there.
 #[test]
 fn play_goes_to_the_device_picked_beside_it() {
-    let board = || Board { live: vec![stand_in::live("quest", View::Live)], ..stand_in::board() };
+    let board = || Board { live: vec![stand_in::live("quest", stand_in::LIVE)], ..stand_in::board() };
     state("picker", board, |h, app, asked| {
         app.dispatch(Action::ShowHome);
         h.frames(app, 3).unwrap();

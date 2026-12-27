@@ -111,7 +111,7 @@ here shows there, and has the run while it is under way.
 
 | Part | With less |
 |---|---|
-| Its picture, live | Stills with their age, or why there is none |
+| Its picture, live, with how many come a second | How old the last one is, or why there is none |
 | Pause, one step, stop, **Open in the debugger** | Off, with why |
 | Frame times and memory of the last two minutes | Two lines of words in a low window |
 | Its log, by level and by the words that are in it | |

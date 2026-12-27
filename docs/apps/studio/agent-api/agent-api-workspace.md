@@ -148,7 +148,7 @@ of `yours` in `devices.list`; left out, it is where Play goes.
 | `device.stop`, `device.pause {paused?}`, `device.step` | Ends the game or a run; holds it; one tick of a held one |
 | `device.debugger` | Opens the debugger on it, on the Studio computer's screen |
 | `device.log {after?, level?, find?}` | Its log, 500 lines at most, each with a number to go on from |
-| `device.picture {path}` | Its last picture as a PNG |
+| `device.picture {path}` | One picture as large as it draws, as a PNG: `NOT_YET` while it is on its way, then given out once |
 | `device.crashes {id?}` | The times it ended by itself; with `id`, the call stack |
 | `device.files {op?, items?, sure?}` | What is on it: `list`, `send`, `remove`, `bring` |
 | `device.setup {op?, kind?}` | How a set-up stands; `open` shows it to the person, who does it |

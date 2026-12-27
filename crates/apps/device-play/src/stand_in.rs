@@ -107,6 +107,14 @@ fn game(listener: UnixListener, calls: Arc<Mutex<Vec<Value>>>) {
             let mut to = stream.try_clone().unwrap();
             for line in BufReader::new(stream).lines() {
                 let Ok(line) = line else { return };
+                // The connection became a picture's: a line is one more.
+                if line == "next" {
+                    calls.lock().unwrap().push(json!({ "method": "next" }));
+                    if to.write_all(&small()).is_err() {
+                        return;
+                    }
+                    continue;
+                }
                 let ask: Value = serde_json::from_str(&line).unwrap();
                 calls.lock().unwrap().push(ask.clone());
                 let result = match ask["method"].as_str().unwrap() {
@@ -130,6 +138,24 @@ fn game(listener: UnixListener, calls: Arc<Mutex<Vec<Value>>>) {
             }
         });
     }
+}
+
+/// A frame of the picture stream: two pixels by one.
+fn small() -> Vec<u8> {
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+        .encode(&[200; 6], 2, 1, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    let event = agent_proto::picture::PictureEvent {
+        id: 1,
+        frame: 1,
+        tick: None,
+        present: 1,
+        time_ms: 0.0,
+        width: 2,
+        height: 1,
+    };
+    agent_proto::picture::encode_stream_frame(&event, &jpeg)
 }
 
 fn picture() -> Vec<u8> {
