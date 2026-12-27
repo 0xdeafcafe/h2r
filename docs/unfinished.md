@@ -161,6 +161,7 @@ Studio says them beside the layer (`skybox::game::not_done`,
 | [Apple TV](apps/h2host/tvos.md) | boots to the menu | levels and their speed measured on the device | L | hardware |
 | [Xbox Series X, Developer Mode](apps/uwp-host/xbox.md) | presents frames while booting | pads and levels verified | L | hardware |
 | [Windows](apps/app/windows.md) | the x64 desktop host, Studio and its renderer | playing from a disc to the menu on real hardware; [Studio](#studio-on-windows) in a window | L | hardware |
+| [Play on a device](apps/device-play/device-play.md) | what is stale is built and sent, and the game is followed, on a stand-in device | tried on a Quest, an Apple TV and an iPhone, then `just`'s device recipes on a Mac as calls to it | L | hardware |
 | [Quest](apps/h2host/quest.md) | the app installs and launches on a Quest 3, marked experimental | boot, gameplay and speed confirmed on the headset | L | hardware |
 | [Browser](apps/h2-web/web-play.md) | reads a disc, browses tags, the 3D room, loads levels in the lifted game | a match played in the browser | M | browser |
 
@@ -172,9 +173,8 @@ Windows path:
 
 | Part | What happens | Where | Needs |
 |---|---|---|---|
-| Devices | the recipe does not start. Apple's need Xcode. Quest's and Xbox's go through `just` to shell scripts (`scripts/device.sh`, `ship/platform/quest`, `ship/platform/xbox`) | `recipe`, `crates/apps/studio/src/device_build.rs` | the recipes in `xtask`. Xbox first: `xbox.yml` builds its program on Windows, and packing, signing and sending it are what is left |
+| Devices | a Quest is set up, built for and played on by `cargo xtask device` and the Devices page, which nobody has run on Windows ([device-play.md](apps/device-play/device-play.md)). The self-contained Quest kit, the VR viewer and the Xbox go through `just` to shell scripts (`scripts/device.sh`, `ship/platform/quest`, `ship/platform/xbox`). Apple's need Xcode | `crates/apps/device-play/src/quest.rs`, `crates/apps/device-play/src/xbox.rs` | a headset beside a Windows computer, and the Xbox's recipe in Rust: `xbox.yml` builds its program on Windows, and packing, signing and sending it are what is left |
 | Rebuilding while a game from a terminal runs | the build fails: it runs the build's own file | `crates/apps/studio/src/play/running_copy.rs` | the terminal's game closed |
-| The Android debug key's check | it says its tool is not there: `/usr/bin/openssl` reads the key | `crates/apps/studio/src/device_build/android_key.rs` | the key read in Rust |
 | A console window | a double click shows one for a moment, until Studio has started again without it | `crates/apps/studio/src/console_window.rs` | a second program that is no console program |
 
 ### Engine, renderer and recompiler
