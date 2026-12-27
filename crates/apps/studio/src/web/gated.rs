@@ -109,6 +109,11 @@ pub const GATED: &[Gated] = &[
         instead: "File > Save the sound downloads the finished WAV",
     },
     Gated {
+        name: "Recording a sound",
+        why: "the page has no microphone",
+        instead: "File > Open a sound and Import take a WAV or a FLAC",
+    },
+    Gated {
         name: "Announcer voice and image generation",
         why: "they call a voice service and a program on the computer",
         instead: "none",

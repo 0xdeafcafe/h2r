@@ -224,6 +224,29 @@ fn the_part_that_goes_round_has_its_join_drawn_and_heard_with_a_key() {
 }
 
 #[test]
+fn record_wants_a_window_and_then_a_take_is_begun_and_ended_by_a_press() {
+    page("sound-record", |h, app, id| {
+        press(h, app, "tools-sound>##sound-record");
+        assert!(app.mix_recorder(id).is_none(), "a script is no person");
+        let heard = crate::app::mixes::record_tests::on(app, id);
+        frames(h, app, 3);
+        for part in ["###sound-input-level", "###sound-take", "###sound-deaf"] {
+            assert!(h.scene.find(&format!("pane-sound-properties>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-sound-properties>###sound-take");
+        assert!(app.mix_recorder(id).unwrap().is_taking());
+        heard.lock().unwrap().extend([0.3; 4410]);
+        frames(h, app, 2);
+        press(h, app, "tools-sound>##sound-record");
+        assert!(!app.mix_recorder(id).unwrap().is_taking());
+        let clips = clips(app, id);
+        assert_eq!(clips.iter().map(|c| (c.take, c.len)).collect::<Vec<_>>(), [(false, u64::from(RATE)), (true, 2205)]);
+        key(h, app, Key::Escape);
+        assert!(app.mix_recorder(id).is_none());
+    });
+}
+
+#[test]
 fn a_change_that_asks_for_a_number_is_put_back_whole() {
     page("sound-ask", |h, app, id| {
         let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });

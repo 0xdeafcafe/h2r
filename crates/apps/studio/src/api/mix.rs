@@ -18,7 +18,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, TrackSet, Whose, heard_at};
+use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, OFF, TrackSet, Whose, heard_at};
 
 /// The most columns `mix.measure` answers.
 const MAX_BINS: usize = 4096;
@@ -97,8 +97,8 @@ const LOOK: MethodDef = def(
 
 const CLIP: MethodDef = def(
     m::MIX_CLIP,
-    "Change clips by id. set gives clips a name, gain_db, pan (-1 left, 1 right), mute, and fade_in and fade_out as {len, shape}. move takes clips by frames and rows tracks down. trim puts an edge of clip at the frame to, showing more or less of its file. split cuts clips, or every clip there, at at. ripple is what moves along: off, tracks (what is later on those tracks) or all. One undo step",
-    r#"{"mix?":"integer","revision?":"integer","op":"set|move|trim|split","clips?":"[integer]","clip?":"integer","name?":"string","gain_db?":"number","pan?":"number","mute?":"boolean","fade_in?":"{len,shape}","fade_out?":"{len,shape}","by?":"integer","rows?":"integer","edge?":"start|end","to?":"integer","at?":"integer","ripple?":"off|tracks|all"}"#,
+    "Change clips by id. set gives clips a name, gain_db, pan (-1 left, 1 right), mute, and fade_in and fade_out as {len, shape}. move takes clips by frames and rows tracks down. trim puts an edge of clip at the frame to, showing more or less of its file. split cuts clips, or every clip there, at at. take turns to clip of several recorded takes, and leaves out the others under it. ripple is what moves along: off, tracks (what is later on those tracks) or all. One undo step",
+    r#"{"mix?":"integer","revision?":"integer","op":"set|move|trim|split|take","clips?":"[integer]","clip?":"integer","name?":"string","gain_db?":"number","pan?":"number","mute?":"boolean","fade_in?":"{len,shape}","fade_out?":"{len,shape}","by?":"integer","rows?":"integer","edge?":"start|end","to?":"integer","at?":"integer","ripple?":"off|tracks|all"}"#,
     r#"{"mix":"integer","revision":"integer","changed":"boolean","clips":"[integer]"}"#,
     r#"{"op":"split","at":320}"#,
 );
@@ -159,6 +159,14 @@ const TARGET: MethodDef = def(
     r#"{"tag":"sounds\\clip","class":"ui","distance":[2,30]}"#,
 );
 
+const RECORD: MethodDef = def(
+    m::MIX_RECORD,
+    "Record a take into a sound from the computer's microphone. REFUSED while the microphone is off: only a person can turn it on, by pressing Record on the Sound screen in Studio's window, and no call can. It goes off again when they press it, turn to another tab or close the sound. op state says whether it is on, start begins a take at at (default: the playhead) on track (default: the picked one, or a track of its own where there is a sound already), and stop ends it: clip is the new clip, and other takes under it are left out until mix.clip's take turns to one. on is whether the microphone is on for this sound, level_db how loud it is now and peak_db the loudest it has been, null for silence",
+    r#"{"mix?":"integer","op?":"state|start|stop","at?":"integer","track?":"integer"}"#,
+    r#"{"mix":"integer","on":"boolean","recording":"boolean","seconds":"number","level_db":"number|null","peak_db":"number|null","clip":"integer|null"}"#,
+    r#"{"op":"state"}"#,
+);
+
 const MEASURE: MethodDef = def(
     m::MIX_MEASURE,
     "How loud a sound is once everything is worked out: peak_db of its loudest point (0 is the most a file can hold, null is silence) and over, how many samples are past that and would be cut off. With clip, peaks are the lowest and highest of bins columns of it as it is heard, from from to to of its own frames. With join, join is how the end of the loop meets its start: jump is the step from the last sample to the first, usual the largest step in the 5 ms on either side, clicks whether that is heard, and start_ms, loop_ms and end_ms how long the parts are as they are saved. NOT_YET while it is being worked out: wait holds the answer until it is",
@@ -172,7 +180,7 @@ pub struct Mix;
 
 impl Provider for Mix {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, LOOK, CLIP, RANGE, CHANGE, TRACK, EFFECT, LINE, MARK, TARGET, MEASURE]
+        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, LOOK, CLIP, RANGE, CHANGE, TRACK, EFFECT, LINE, MARK, TARGET, RECORD, MEASURE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -195,6 +203,7 @@ impl Provider for Mix {
             m::MIX_LINE => line(app, p),
             m::MIX_MARK => mark(app, p),
             m::MIX_TARGET => target(app, p),
+            m::MIX_RECORD => record(app, p),
             m::MIX_MEASURE => measure(app, p),
             _ => return None,
         })
@@ -372,6 +381,7 @@ fn read(app: &mut App, p: &P) -> Reply {
         "reading": mix.reading(),
         "behind": mix.behind(),
         "playing": app.mix_playing() == Some(id),
+        "microphone": app.mix_recorder(id).is_some(),
         "repeat": mix.repeat,
         "away": mix.away,
         "open": open,
@@ -543,7 +553,8 @@ fn clip(app: &mut App, p: &P) -> Reply {
             Edit::Trim { clip: p.u64("clip")?, edge, to: p.u64("to")?, ripple: ripple(p, Ripple::Off)? }
         }
         "split" => Edit::Split { clips: ids(p, "clips")?, at: p.opt_u64("at")? },
-        other => return Err(invalid(format!("op: {other:?} is not set, move, trim or split"))),
+        "take" => Edit::UseTake(p.u64("clip")?),
+        other => return Err(invalid(format!("op: {other:?} is not set, move, trim, split or take"))),
     };
     edit(app, id, one, clips)
 }
@@ -713,6 +724,29 @@ fn target(app: &mut App, p: &P) -> Reply {
         let target = app.mixes.get(id).ok().and_then(|m| m.project().target.clone());
         json!({"target": target, "in_level": app.mix_own(id).is_some(), "reach": app.mix_reach(id)})
     })
+}
+
+fn record(app: &mut App, p: &P) -> Reply {
+    let id = named(app, p)?;
+    let mut clip = None;
+    match p.opt_str("op")?.unwrap_or("state") {
+        "state" => {}
+        "start" => app.mix_take_begin(id, p.opt_u64("at")?, p.opt_u64("track")?).map_err(refused)?,
+        "stop" => {
+            let taking = app.mix_recorder(id).ok_or_else(|| refused(OFF))?.is_taking();
+            if !taking {
+                return Err(refused("no take is being recorded"));
+            }
+            clip = app.mix_take_end().map_err(refused)?;
+        }
+        other => return Err(invalid(format!("op: {other:?} is not state, start or stop"))),
+    }
+    let r = app.mix_recorder(id);
+    let db = |level: Option<f32>| level.filter(|l| *l > 0.0).map(|l| 20.0 * f64::from(l).log10());
+    Ok(json!({
+        "mix": id, "on": r.is_some(), "recording": r.is_some_and(|r| r.is_taking()), "seconds": r.map_or(0.0, |r| r.seconds()),
+        "level_db": db(r.map(|r| r.level())), "peak_db": db(r.map(|r| r.loudest())), "clip": clip,
+    }))
 }
 
 fn measure(app: &mut App, p: &P) -> Reply {

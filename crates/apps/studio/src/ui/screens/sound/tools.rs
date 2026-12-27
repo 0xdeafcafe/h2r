@@ -6,7 +6,7 @@ use sound_edit::Project;
 use sound_edit::envelope::Shape;
 use sound_edit::project::{Change, Loop, On, Ripple};
 
-use super::{EVEN, Held, SPECTROGRAM, act, ask, edit, heard, import, line, look, needs, on, picked, play, remove, repeat, says_time, tracks};
+use super::{EVEN, Held, PROPERTIES, RECORD, SPECTROGRAM, act, ask, edit, heard, import, line, look, needs, on, picked, play, remove, repeat, says_time, side, tracks};
 use crate::app::mixes::{ClipSet, Edit, LineOp, Lines, MixAction, TrackSet, Whose};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tool};
@@ -137,6 +137,21 @@ impl Tools {
         let over = cx.app.mixes.get(id).is_ok_and(|m| m.repeat);
         if Tool::new("sound-repeat", Icon::Repeat, "Repeat", "Plays the marked part over and over, else the stretch, else all of it").switch(over).key(Bound::Panel("Repeat, or not")).show(ui) {
             repeat(cx.app, id);
+        }
+        bar::next(ui);
+        let (on, taking) = cx.app.mix_recorder(id).map_or((false, false), |r| (true, r.is_taking()));
+        let (name, does) = match (on, taking) {
+            (false, _) => ("Record", "Turns the microphone on and shows how loud it hears. Pressed again, it starts a take at the playhead"),
+            (true, false) => ("Start a take", "Records from the playhead, on the picked track"),
+            (true, true) => ("End the take", "Keeps it, as a clip"),
+        };
+        #[cfg(feature = "native")]
+        let never = None;
+        #[cfg(not(feature = "native"))]
+        let never = Some(crate::app::mixes::NOT_HERE);
+        if Tool::new("sound-record", if taking { Icon::Stop } else { Icon::Record }, name, does).switch(on).key(Bound::Panel(RECORD)).off(never).show(ui) {
+            side::press(cx, id);
+            cx.show_pane(PROPERTIES);
         }
         ui.same_line_with_spacing(0.0, 0.0);
         let rate = project.rate;
@@ -333,6 +348,9 @@ impl Tools {
             && let Ok(clip) = project.clip(u64::from(clip))
         {
             menu::rule(ui);
+            if clip.take && clip.mute && row("sound-menu-take", "Use this take", "The others over it stay here and are not heard", Icon::Mic).show(ui) {
+                ask(cx, id, Edit::UseTake(clip.id));
+            }
             let (words, does) = if clip.mute { ("Play this clip", "It is left out of the sound") } else { ("Leave this clip out", "It stays here and is not heard") };
             if row("sound-menu-mute", words, does, Icon::Sound).show(ui) {
                 ask(cx, id, Edit::Clips { clips: vec![clip.id], set: ClipSet { mute: Some(!clip.mute), ..ClipSet::default() } });

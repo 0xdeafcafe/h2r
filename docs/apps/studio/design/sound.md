@@ -2,12 +2,12 @@
 
 Status: Built. One sound as tracks of waveforms: cut it, mix it, put it into
 a sound of the game and hear it there.
-Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,files,look,looping,open,play,save}.rs`, `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
+Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,ears,files,look,looping,open,play,record,save}.rs`, `crates/platform/audio/src/input.rs` (`Microphone`), `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
 Tests: `crates/apps/studio/src/ui/screens/sound/tests.rs`, `crates/apps/studio/src/app/mixes_tests.rs`, `crates/apps/studio/src/api/tests/mix_tests.rs`.
 Switch: none.
 
 ```text
- [play] [loop]  0:01.284 / 0:04.310 | cut copy paste | silence fade in, out, across | [Change]  new track | snap  fit      [Import]
+ [play] [loop] [record]  0:01.284 / 0:04.310 | cut copy paste | silence fade in, out, across | [Change]  new track | snap  fit      [Import]
 +---------------+--------------------------------------------------------------+  +-----------------------+
 | 1.284 of 4.31 | 0         0.5   v      1.0        1.5         2.0            |  | Goes into             |
 | Voice         | +-door_open_1----|--------+  +-door_open_1-----------------+ |  |  Sound   door_open    |
@@ -27,7 +27,8 @@ at a time ([Looping sounds](#looping-sounds)). The file is never written
 over: a change is a line in a list, and the sound is made again from the file
 each time.
 
-In the browser the screen is the same, and Save downloads the finished sound
+In the browser the screen is the same but for Record, which says the page has
+no microphone, and Save downloads the finished sound
 as a WAV: there is no package to keep its tracks in, and no running game to
 hear it in ([web-editor.md](../../studio-web/web-editor.md#saving)).
 
@@ -141,11 +142,41 @@ codec has, so its end moves by up to 32.
 | Two different parts whose sound is the same one | One would be written over the other |
 | A looping sound the level does not have | Its tag can't be made here |
 
+## Recording
+
+**Record** turns the microphone on. Its level shows in Properties, and it
+records nothing yet. Pressed again it starts a take at the playhead, and once
+more it ends it.
+
+```text
+ | Recording              A take |
+ |  Microphone  USB headset      |
+ |  Level       -14 dB, loudest -8 dB
+ |  [=================--------]  |
+ |  Meanwhile   [x] Play the rest|
+ |  [End the take] [Turn it off] |
+```
+
+| Part | Is |
+|---|---|
+| Microphone | The system's choice, or one by name. It is remembered while Studio is open |
+| Level | How loud it hears now, and the loudest it has heard. It says when that is near the most there is, and when it hears nothing at all, which is how a Mac refuses a program it has not been told to allow |
+| Play the rest | The sound plays from the playhead as you record. The take is put where it was heard, less what the computer took to hear it |
+| A take | A clip, on the picked track when there is nothing but takes there, else on a track of its own. It is drawn as it grows. Ten minutes is the longest |
+| **Take**, in Clip | Which of the takes that lie over one another is heard. The last one is, until another is picked here or with **Use this take** on it |
+
+Only a person can turn the microphone on, in the window
+(`app::mixes::ByHand`). `mix.record` starts and ends takes while it is on and
+is refused while it is not, and says so. It goes off with **Turn it off** or
+Escape, when another tab comes to the front, and when the sound is closed. A
+take that is under way is kept.
+
 ## Properties
 
 | Band | Has |
 |---|---|
-| Clip | Of the picked clips, else those under the stretch: name, volume, left or right, fades, **Leave it out** and effects |
+| Recording | While the microphone is on ([above](#recording)) |
+| Clip | Of the picked clips, else those under the stretch: name, which take, volume, left or right, fades, **Leave it out** and effects |
 | Track | Of the picked track: name, volume, left or right, **Leave it out**, **Play it alone** and effects |
 | Loop | Of the part that repeats, when there is one: its ends, **Blend**, its join and **Hear the join** |
 | Goes into | The table under this one |
@@ -203,6 +234,7 @@ open again with the sound. Nothing is saved until **Save**.
 | A file is being read | "Reading the sound" |
 | A change is being worked out | The clip is heard as it was, and the status bar says how many are left |
 | Too loud | The finished sound would be cut off at its loudest: how many samples, in the status bar. A press on it evens it out |
+| The microphone is on | **Record** is lit, and the status bar says what the next press does |
 | No device to play on | The reason, as an error. Everything else works |
 | Not saved | A dot on the tab |
 
@@ -216,6 +248,7 @@ open again with the sound. Nothing is saved until **Save**.
 | Left, Right | The playhead by a hundredth of a second, or the clips that are picked. With Shift, the edge of the stretch |
 | Home, End | The start, the end |
 | I, O | The start and the end of the part that repeats |
+| Shift+R | Turns the microphone on, then starts a take, then ends it |
 | J | Hears the loop's end into its start, or stops |
 | ⌘A | Picks all of it |
 | ⌘X, ⌘C, ⌘V | Cut, copy, paste at the playhead or over the stretch |
@@ -237,7 +270,7 @@ open again with the sound. Nothing is saved until **Save**.
 | T | A new track |
 | ⌘I | Import |
 | F | Fits the stretch, or all of it |
-| Escape | Puts back what is in hand, stops, or picks nothing |
+| Escape | Puts back what is in hand, ends a take, turns the microphone off, stops, or picks nothing |
 
 ## Calls
 

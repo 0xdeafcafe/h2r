@@ -268,3 +268,32 @@ fn a_path_with_its_kind_says_whether_it_is_a_looping_sound() {
     let v = call(api, app, m::MIX_TARGET, json!({"tag": "snd!:sounds\\hum"}));
     assert!(v["target"].get("looping").is_none(), "{v}");
 }
+
+#[test]
+fn a_call_records_only_while_a_person_has_the_microphone_on() {
+    let t = Temp::new("mix-api-record");
+    let (mut api, mut app) = open(&t);
+    let (api, app) = (&mut api, &mut app);
+    for op in ["start", "stop"] {
+        let e = api.call(app, m::MIX_RECORD, json!({"op": op})).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("Only a person can turn it on, by pressing Record"), "{e}");
+    }
+    let v = call(api, app, m::MIX_RECORD, json!({}));
+    assert_eq!((&v["on"], &v["recording"], &v["level_db"]), (&json!(false), &json!(false), &Value::Null));
+    let id = app.front_mix().unwrap();
+    let heard = crate::app::mixes::record_tests::on(app, id);
+    assert_eq!(call(api, app, m::MIX_READ, json!({}))["microphone"], true);
+    assert_eq!(code_of(api.call(app, m::MIX_RECORD, json!({"op": "stop"}))), code::REFUSED, "no take has begun");
+    assert_eq!(code_of(api.call(app, m::MIX_RECORD, json!({"op": "start", "track": 99}))), code::REFUSED);
+    let v = call(api, app, m::MIX_RECORD, json!({"op": "start", "at": 5000}));
+    assert_eq!((&v["on"], &v["recording"]), (&json!(true), &json!(true)));
+    heard.lock().unwrap().extend([0.5; 4410]);
+    let v = call(api, app, m::MIX_RECORD, json!({"op": "stop"}));
+    assert!((v["peak_db"].as_f64().unwrap() + 6.02).abs() < 0.01, "{v}");
+    // The sound is at half the microphone's rate.
+    let clip = call(api, app, m::MIX_READ, json!({}))["project"]["tracks"][0]["clips"][1].clone();
+    assert_eq!((&clip["id"], &clip["at"], &clip["len"], &clip["take"]), (&v["clip"], &json!(5000), &json!(2205), &json!(true)));
+    app.mix_deafen();
+    assert_eq!(code_of(api.call(app, m::MIX_RECORD, json!({"op": "start"}))), code::REFUSED);
+}

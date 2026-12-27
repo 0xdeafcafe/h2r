@@ -559,6 +559,7 @@ pub mod method {
     pub const MIX_MARK: &str = "mix.mark";
     pub const MIX_TARGET: &str = "mix.target";
     pub const MIX_MEASURE: &str = "mix.measure";
+    pub const MIX_RECORD: &str = "mix.record";
     // The music editor over looping sounds (api/lsnd.rs, app/music.rs).
     pub const LSND_READ: &str = "lsnd.read";
     pub const LSND_SET: &str = "lsnd.set";

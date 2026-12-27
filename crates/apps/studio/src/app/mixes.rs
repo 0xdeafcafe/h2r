@@ -4,6 +4,11 @@
 //! one through [`App::mix_edit`], so a call is a step the person can undo.
 //!
 //! Times are whole frames at the document's own rate.
+#[cfg(feature = "native")]
+mod ears;
+#[cfg(not(feature = "native"))]
+#[path = "browser/mix_ears.rs"]
+mod ears;
 mod edit;
 #[cfg(feature = "native")]
 mod files;
@@ -14,6 +19,7 @@ mod look;
 mod looping;
 mod open;
 mod play;
+mod record;
 #[cfg(feature = "native")]
 mod save;
 
@@ -40,7 +46,12 @@ pub use files::Saved;
 pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
 pub use look::{Lines, Look};
 pub use looping::{Round, rounds};
+#[cfg(not(feature = "native"))]
+pub use ears::NOT_HERE;
 pub use play::{Own, heard_at};
+pub use record::{ByHand, Input, OFF, Recorder};
+#[cfg(all(test, feature = "native"))]
+pub(crate) use record::tests as record_tests;
 #[cfg(feature = "native")]
 pub use save::Saved;
 
@@ -74,6 +85,10 @@ pub enum MixAction {
     Play(u64),
     /// Plays where the end of the loop meets its start, over and over.
     Join(u64),
+    /// Begins a take at the playhead, on the picked track.
+    TakeBegin(u64),
+    /// Ends the take and keeps it.
+    TakeEnd,
     /// `stay` leaves the playhead where the sound stopped.
     Stop { stay: bool },
     /// Puts the playhead there; `heard` plays a moment of it.
@@ -93,6 +108,8 @@ pub struct Mixes {
     last: u64,
     copied: Option<Copied>,
     playing: Option<play::Playing>,
+    recorder: Option<Recorder>,
+    kept: record::Kept,
     /// What waits for a take to come from the disc, which only the browser
     /// waits for ([`super::art_reads::READING`]).
     waiting: Vec<MixAction>,
@@ -571,6 +588,8 @@ impl App {
             MixAction::Take { mix, sound, track, at } => self.mix_take(mix, &sound, track, at),
             MixAction::Play(id) => self.mix_play(id),
             MixAction::Join(id) => self.mix_join(id),
+            MixAction::TakeBegin(id) => self.mix_take_begin(id, None, None),
+            MixAction::TakeEnd => self.mix_take_end().map(drop),
             MixAction::Stop { stay } => {
                 self.mix_stop(stay);
                 Ok(())
@@ -613,6 +632,7 @@ impl App {
     /// Goes on with what the open sounds are in the middle of, for a few
     /// milliseconds: each frame of the window, and each poll without one.
     pub fn poll_mixes(&mut self) {
+        self.mix_hear();
         self.mix_follow_head();
         for action in std::mem::take(&mut self.mixes.waiting) {
             self.run_mix(action);

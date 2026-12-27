@@ -1,6 +1,6 @@
 # The many-track sound editor
 
-Status: Built, but for recording, which the core has and Studio does not.
+Status: Built.
 Code: `crates/tools/sound-edit/src/project.rs` (`Project`), `mix.rs` (`Mixer`), `mix/work.rs` (`Mixer::work`), `pool.rs` (`Loading`), `mixdown.rs`, `overview.rs`, `spectrogram.rs`. Tests: the `*_tests.rs` beside each.
 Switch: none.
 
@@ -103,7 +103,7 @@ of a waveform or one column of a spectrogram.
 | Play | `Mixer::begin(&project, &pool)`, `render(&mut block)`, `seek`, `position`, `frames` |
 | Hear an edit | `Mixer::change(&project, &pool)`, then `work(more)` once a frame |
 | Say what is catching up | `Mixer::catching_up`, or `behind` for which clips and tracks |
-| Record | `Take::start`, `append` with each block, `finish`; `choose_take` between takes |
+| Record | `Take::start`, `append` with each block, `late` once it is known, `finish` where it goes; `choose_take` between takes |
 | Draw a waveform | `Overviews::get(&audio).columns(..)`, then `work(more)` and `tidy()` once a frame |
 | Draw a spectrogram | `Spectrogram::want(&view)`, `work(more)`, `picture(&view)` once a frame |
 | Draw a clip after its effects | `Mixer::clip_sound(id)`, or the source with none on |
@@ -163,6 +163,7 @@ undo what an agent does. They are on the one in front, or the one `mix` names.
 | `mix.undo` | `{op?: "undo" \| "redo", steps?}` | `undone` names the steps |
 | `mix.play` | `{from?, to?, repeat?, away?}` or `{join: true}` | Plays at once: what is `behind` is heard as it was. `join` is the loop's end into its start, over and over. `away` is a distance in world units, and `heard_db` how much quieter it is there |
 | `mix.stop` | `{stay?}` | The playhead goes back to where play began, or stays |
+| `mix.record` | `{op?: "state" \| "start" \| "stop", at?, track?}` | `{on, recording, seconds, level_db, peak_db, clip}`. `REFUSED` while the microphone is off: only a person can turn it on, by pressing Record in the window. No call can |
 | `mix.measure` | `{clip?, from?, to?, bins?, join?, wait?}` | `peak_db`, `over` (samples too loud for a file), a clip's waveform, and with `join` how the loop's end meets its start: `{jump, usual, clicks, start_ms, loop_ms, end_ms}`. `NOT_YET` while it is being worked out |
 
 ```json
@@ -186,7 +187,7 @@ one that has changed needs `mix.save` and a new start first.
 | `mix.look` | `{lines?: "none" \| "clips" \| "tracks", spectrograms?: [track id], scale?: "mel" \| "octaves" \| "even"}` | How the screen draws it, as it is after the call. No step of undo |
 | `mix.range` | `{op: "cut" \| "copy" \| "delete" \| "silence" \| "keep" \| "double", ripple?}` and what it is on, or `{op: "paste", at?, track?, ripple?}` | `{clips: [id]}`: the new or changed ones |
 | `mix.change` | `{op: "volume" \| "fade_in" \| "fade_out" \| "fade_across" \| "level" \| "pitch" \| "stretch" \| "reverse", amount?, shape?, frames?}` and what it is on, or `{op: "finished_volume", amount}` | `{clips: [id]}` |
-| `mix.clip` | by `op`: `set {clips, name?, gain_db?, pan?, mute?, fade_in?, fade_out?}`, `move {clips, by?, rows?, ripple?}`, `trim {clip, edge: "start" \| "end", to, ripple?}`, `split {clips?, at?}` | `{clips: [id]}` |
+| `mix.clip` | by `op`: `set {clips, name?, gain_db?, pan?, mute?, fade_in?, fade_out?}`, `move {clips, by?, rows?, ripple?}`, `trim {clip, edge: "start" \| "end", to, ripple?}`, `split {clips?, at?}`, `take {clip}`: of several recorded over one another, the one that is heard | `{clips: [id]}` |
 | `mix.track` | by `op`: `add {name?}`, `remove {track}`, `move {track, to}`, `set {track, name?, gain_db?, pan?, mute?, solo?}` | `{track}` |
 | `mix.effect` | `{on: {clip} \| {track} \| {finished: true}}` and by `op`: `add {effect, at?}`, `set {index, effect?, enabled?}`, `move {from, to}`, `remove {index}`, `voice {name: "radio" \| "helmet"}` | `{effects: [{on, effect}]}` |
 | `mix.line` | `{on: {clip} \| {track} \| {finished: true}}` and by `op`: `add {at, db?}`, `move {index, at?, db?}`, `remove {index}`, `clear`. `at` is from the start of a clip, or of the sound | `{points: [{at, db}]}` |

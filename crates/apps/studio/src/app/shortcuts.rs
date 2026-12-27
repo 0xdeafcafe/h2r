@@ -606,6 +606,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("]"), X::Sound, "Fade out"),
     panel(key("X"), X::Sound, "Fade across"),
     panel(key("R"), X::Sound, "Reverse"),
+    panel(shift("R"), X::Sound, "The microphone, then a take, then its end"),
     panel(key("N"), X::Sound, "Even out"),
     panel(key("V"), X::Sound, "Volume lines of clips, of tracks or none"),
     panel(key("P"), X::Sound, "A volume point at the playhead"),

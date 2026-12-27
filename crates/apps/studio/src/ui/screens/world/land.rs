@@ -95,7 +95,7 @@ pub(in crate::ui::screens) fn choice(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&
 
 /// One of a few, with none of them the usual one. The other one that was
 /// picked.
-pub(super) fn one_of(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
+pub(in crate::ui::screens) fn one_of(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
     let mut picked = None;
     property(ui, id, tip, None, |w| picked = Combo::new(id, tip, words.get(on).copied().unwrap_or(""), w).choose(ui, words, on));
     picked.filter(|n| *n != on)
@@ -171,7 +171,7 @@ pub(super) fn tick(ui: &Ui, id: &str, name: &str, words: &str, does: &str, on: &
 }
 
 /// A line of progress across the pane.
-pub(super) fn progress(ui: &Ui, done: Option<f32>) {
+pub(in crate::ui::screens) fn progress(ui: &Ui, done: Option<f32>) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
     ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);

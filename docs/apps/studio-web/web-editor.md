@@ -218,6 +218,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Console | `portable-pty` | none |
 | Every take of a sound, its levels and its lip movements | their page is native (`ui::sound`) | the Preview pane plays the first take, and **Edit on tracks** opens it |
 | A sound put into the game | it is kept in a package | File > Save the sound downloads the finished WAV |
+| Recording a sound | the page has no microphone | Import a WAV or a FLAC |
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |
 | Windows outside the main window | no multi-viewport on one canvas | panes dock inside the page |

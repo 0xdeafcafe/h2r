@@ -5,6 +5,7 @@
 //! it is let go of ([`Held`]). Words go once they are typed.
 
 mod looping;
+mod record;
 
 use std::collections::BTreeSet;
 
@@ -16,6 +17,7 @@ use sound_edit::spectrogram::Scale;
 use sound_edit::{Project, Target};
 
 pub(super) use looping::join;
+pub(super) use record::{leave, press};
 
 use super::{Held, ask, chain, edit, heard, look, says_db, tracks};
 use crate::app::audition::SoundInfo;
@@ -290,6 +292,24 @@ fn dropped(cx: &Cx<'_, '_>, path: &str) -> Target {
     Target { looping, ..Target::new(path) }
 }
 
+/// Which of the takes that lie over one another at `clip` is heard, when it
+/// is one of several.
+fn takes(cx: &mut Cx<'_, '_>, id: u64, clip: &Clip) {
+    let Ok(mix) = cx.app.mixes.get(id) else { return };
+    let over = |c: &&Clip| c.take && c.at < clip.end() && c.end() > clip.at;
+    let track = mix.project().tracks.iter().find(|t| t.clips.iter().any(|c| c.id == clip.id));
+    let all: Vec<(u64, String)> = track.filter(|_| clip.take).into_iter().flat_map(|t| &t.clips).filter(over).map(|c| (c.id, c.name.clone())).collect();
+    if all.len() < 2 {
+        return;
+    }
+    let words: Vec<&str> = all.iter().map(|t| t.1.as_str()).collect();
+    let on = all.iter().position(|t| t.0 == clip.id).unwrap_or(0);
+    let tip = Tip::new("Take", "The takes recorded over one another here. The one that is picked is heard, and the others stay and are not");
+    if let Some(n) = land::one_of(cx.ui, "sound-clip-take", tip, &words, on) {
+        ask(cx, id, Edit::UseTake(all[n].0));
+    }
+}
+
 impl Side {
     /// The pane of sound `id`, with `point` its volume point that is picked.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, point: Option<(Whose, usize)>, held: &mut Held) {
@@ -297,6 +317,7 @@ impl Side {
         let Ok(mix) = cx.app.mixes.get(id) else { return };
         let (project, picked, stretch, lane) = (mix.project().clone(), mix.picked.clone(), mix.stretch.clone(), mix.lane);
         scroll(ui, "##sound-side", room, || {
+            self.record(cx, id);
             if let Some((whose, n)) = point {
                 self.point(cx, id, &project, whose, n, held);
             }
@@ -392,6 +413,7 @@ impl Side {
         let set = |set: ClipSet| Edit::Clips { clips: ids.clone(), set };
         if more.is_empty() {
             self.text(ui, "sound-clip-name", Tip::new("Name", "What it is called here"), "Its name", id, Words::Clip(first.id), &first.name);
+            takes(cx, id, first);
         }
         let gains: Vec<f64> = clips.iter().map(|c| c.gain_db).collect();
         if let Some(db) = volume("sound-clip-volume", "Louder or quieter than it came").show(ui, &gains) {

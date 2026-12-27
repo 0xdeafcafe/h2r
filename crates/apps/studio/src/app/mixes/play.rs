@@ -51,7 +51,7 @@ struct Wants {
 /// The sound that plays.
 pub(super) struct Playing {
     mix: u64,
-    turn: u64,
+    pub(super) turn: u64,
     /// Where the playhead goes back to.
     began: u64,
     wants: Arc<Wants>,
@@ -286,8 +286,12 @@ impl App {
         Some(reach)
     }
 
-    /// Where sound `id` has got to: its playhead, moving while it plays.
+    /// Where sound `id` has got to: its playhead, moving while it plays and
+    /// while a take grows.
     pub fn mix_head(&self, id: u64) -> u64 {
+        if let Some(at) = self.mix_taken_to(id) {
+            return at;
+        }
         let playing = self.mixes.playing.as_ref().filter(|p| p.mix == id);
         let heard = playing.and_then(|p| self.audition.heard(p.turn));
         heard.or_else(|| self.mixes.get(id).ok().map(|m| m.head)).unwrap_or(0)
@@ -333,7 +337,7 @@ impl App {
     }
 
     /// Plays from `at` up to `until`. The playhead goes back to `began`.
-    fn mix_start(&mut self, id: u64, at: u64, until: Option<u64>, began: u64) -> Result<(), String> {
+    pub(super) fn mix_start(&mut self, id: u64, at: u64, until: Option<u64>, began: u64) -> Result<(), String> {
         let gain = self.mix_loudness(id);
         let mix = self.mixes.get(id)?;
         let Some(mixer) = mix.mixer.clone() else {

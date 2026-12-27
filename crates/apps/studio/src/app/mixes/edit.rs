@@ -32,6 +32,8 @@ pub enum Edit {
     Move { clips: Vec<u64>, by: i64, rows: i64, ripple: Ripple },
     Trim { clip: u64, edge: Edge, to: u64, ripple: Ripple },
     Clips { clips: Vec<u64>, set: ClipSet },
+    /// This one of several takes is heard, and those it lies over are not.
+    UseTake(u64),
     AddTrack { name: Option<String> },
     RemoveTrack(u64),
     MoveTrack { track: u64, to: usize },
@@ -246,6 +248,12 @@ impl Mix {
                 self.head = at + held.clips.frames();
                 self.picked.clone_from(&ids);
                 Ok(ids)
+            }
+            Edit::UseTake(clip) => {
+                self.step("Use this take", run, |p| p.choose_take(clip))?;
+                self.stretch = None;
+                self.picked = vec![clip];
+                Ok(vec![clip])
             }
             Edit::Double(on) => {
                 let on = picked(on, self);
