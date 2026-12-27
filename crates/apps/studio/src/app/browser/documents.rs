@@ -62,6 +62,7 @@ impl App {
         // The new session has none of the documents laid over it, even when
         // it is the same level again.
         level_docs::read_again(self);
+        self.flocks_let_go();
         self.session = session;
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -69,6 +70,7 @@ impl App {
         self.path_tool = Default::default();
         self.forget_geometry();
         self.encounters = Default::default();
+        self.forget_creatures();
         self.events = Default::default();
         self.building_left();
         self.sync_tags();
@@ -80,6 +82,7 @@ impl App {
     pub(crate) fn close_level(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
+        self.flocks_let_go();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -87,6 +90,7 @@ impl App {
         self.path_tool = Default::default();
         self.forget_geometry();
         self.encounters = Default::default();
+        self.forget_creatures();
         self.events = Default::default();
         self.sync_tags();
         self.drop_level();
@@ -107,6 +111,9 @@ impl App {
         // The patched copy holds the placed pieces as part of the level.
         self.settle_pieces()?;
         self.push_tag_patches();
+        if self.keeps_flocks() {
+            self.info("The flocks are no part of a patched copy: this browser keeps them, in Unsorted");
+        }
         self.session.file_save(name).map_err(|e| e.to_string())
     }
 
@@ -114,6 +121,7 @@ impl App {
     pub(crate) fn close_map(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
+        self.flocks_let_go();
         self.tags.close();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
@@ -123,6 +131,7 @@ impl App {
         self.path_tool = Default::default();
         self.forget_geometry();
         self.encounters = Default::default();
+        self.forget_creatures();
         self.events = Default::default();
         self.recent.clear();
         self.edits = Edits::default();

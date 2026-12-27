@@ -12,6 +12,7 @@ use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
 use crate::app::level_tab::LevelTab;
+use crate::app::creatures::CreaturesTool;
 use crate::app::encounters::EncountersTool;
 use crate::app::lighting::Editor;
 use crate::app::log::Log;
@@ -19,7 +20,7 @@ use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans,
-    cinematics::CinematicsTool, creatures::CreaturesTool, game_setup::GameSetup,
+    cinematics::CinematicsTool, game_setup::GameSetup,
     map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures, training::Watching,
 };
@@ -89,7 +90,6 @@ pub(crate) struct Desk<'a> {
     /// BSP surgery's settings and its picked instance.
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
-    #[cfg(feature = "native")]
     pub(crate) creatures: &'a CreaturesTool,
     #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
@@ -253,7 +253,6 @@ pub(crate) struct DeskMut<'a> {
     /// BSP surgery's settings and its picked instance.
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
-    #[cfg(feature = "native")]
     pub(crate) creatures: &'a CreaturesTool,
     #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
@@ -313,7 +312,6 @@ impl DeskMut<'_> {
             modeling: self.modeling,
             surgery: self.surgery,
             encounters: self.encounters,
-            #[cfg(feature = "native")]
             creatures: self.creatures,
             #[cfg(feature = "native")]
             cinematics: self.cinematics,

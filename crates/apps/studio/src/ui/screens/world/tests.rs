@@ -305,17 +305,6 @@ fn a_tag_and_a_row_of_the_level_can_be_carried_onto_the_picture() {
     assert!(load(&Cargo::Colour(crate::ui::kit::colour::Colour::default())).is_none());
 }
 
-/// `hand::AWAY` stands in the browser's strip for tools that are native alone.
-#[test]
-fn the_browser_names_the_tools_it_lacks() {
-    let all = hand::all();
-    for away in hand::AWAY {
-        let own = all.iter().find(|h| h.tool() == away.tool()).expect("a tool of the strip");
-        assert!(own.icon() == away.icon(), "{}", away.name());
-        assert_eq!((own.name(), own.does()), (away.name(), away.does()));
-    }
-}
-
 #[test]
 fn every_tool_says_what_the_next_press_does() {
     let app = App::new();

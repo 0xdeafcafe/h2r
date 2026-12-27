@@ -6,13 +6,14 @@
 
 use dear_imgui_rs::{MouseButton, PopupQueryFlags, Ui};
 
+use crate::app::creatures::Pick;
 use crate::app::environment::level_docs;
 use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::shell::{CloseBatch, Doc, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context};
 use crate::app::world_tool::WorldTool;
-use crate::app::{Action, App, EncounterAction, NavAction};
+use crate::app::{Action, App, CreatureAction, EncounterAction, NavAction};
 use crate::theme;
 use crate::viewport::edit_picture::EditPicture;
 use crate::viewport::modal::{Axis, Kind};
@@ -94,7 +95,12 @@ impl Studio {
         app.sync_chain();
         app.desk_mut().terrain_tick();
         app.water_keep_up();
-        level_docs::tick(app, timeline::host_clock::Instant::now());
+        let now = timeline::host_clock::Instant::now();
+        level_docs::tick(app, now);
+        app.keep_flocks(now);
+        if app.creatures_go(now) {
+            crate::perf::keep_drawing("creatures");
+        }
         app.keep_time_of_day(ui.is_mouse_down(MouseButton::Left));
         let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
         if let Some(text) = app.take_clipboard_text() {
@@ -278,6 +284,8 @@ impl Studio {
                     }
                     if app.desk().encounter_in_hand().is_some() {
                         actions.push(Action::Encounter(EncounterAction::Select(None)));
+                    } else if app.desk().creature_in_hand().is_some() {
+                        actions.push(Action::Creature(CreatureAction::Select(None)));
                     } else if !app.world_tool().arranges() {
                         let _ = app.take_world_tool(WorldTool::Select);
                     } else if app.session.selection().is_empty() && app.session.selected_volume().is_none() && app.stop_outlines() {
@@ -289,6 +297,11 @@ impl Studio {
                 Command::LocalAxes => self.viewport.local = !self.viewport.local,
                 Command::Frame => actions.push(Action::FocusSelected),
                 Command::FrameAll => actions.push(Action::FrameAll),
+                Command::Duplicate | Command::Delete if app.desk().creature_in_hand().is_some() => {
+                    let pick = app.desk().creature_in_hand();
+                    let done = |pick: Pick| if command == Command::Delete { CreatureAction::Remove(pick) } else { CreatureAction::Copy(pick.flock()) };
+                    actions.extend(pick.map(done).map(Action::Creature));
+                }
                 Command::Duplicate if app.session.selected().is_some() => actions.push(Action::Duplicate),
                 Command::Delete => match app.desk().encounter_in_hand() {
                     Some(target) => actions.push(Action::Encounter(EncounterAction::Remove(target))),

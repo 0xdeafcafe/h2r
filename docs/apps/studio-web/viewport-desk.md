@@ -73,12 +73,12 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, cinematics, creatures, decals, Forge. The ground, the water, the sky, the lights, the squads, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: block-out, sculpt, paint, cinematics, decals, Forge. The ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the creatures (`viewport/creatures.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -103,7 +103,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Fog, Light, Squad, Geometry, Building and Event. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
+| World | the native one, with every tool of `world::hand::all`. A part of one that needs the game, a bake or a package says "Not in the browser" where it would show. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `browser_start` |
@@ -128,6 +128,7 @@ What each waits for:
 | Game type: presets as forms, Firefight's and Siege's places | the older panels they are in, and the map variants they save |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
 | Ground: who climbs it, the ground in the built map | the block-out's base map, and a build of a map, which reads the whole disc. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
+| Creature: one of another level, its picture | a package brings the first in; the second is the model's own picture. Each stands as a mark ([creatures.md](../studio/creatures.md#in-a-browser)) |
 | Sky: the cloud layer, the planet and the light settings, and what a script does to the sun | tags of the map's sky and a running game's dials. The time bar has no cloud cover |
 | Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
 | Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |

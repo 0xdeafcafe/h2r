@@ -190,7 +190,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc, its maps and their edits are not kept. File > Save patched copy is what keeps an edit of the map. The ground and the mist are no part of that copy.
+- The disc, its maps and their edits are not kept. File > Save patched copy is what keeps an edit of the map. The ground, the mist and the flocks are no part of that copy.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 
@@ -200,6 +200,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 | Water that is placed | `packages/scratch/water/<map>.water.yaml` |
 | Water that is drawn | `packages/scratch/sources/<map>/water.json`, and what the game reads of it, `packages/scratch/water/<map>-document.water.yaml` |
 | A sky of the level's own | `packages/scratch/sources/<map>/sky.json`, with the pictures it uses beside it |
+| The flocks | `packages/scratch/levels/<map>.creatures.toml`, and the volumes they stay in, `packages/scratch/levels/<map>.level.toml`, written as they change |
 | A building, once it is saved | `packages/scratch/sources/<map>/<name>.building.yaml` |
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
 | The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
@@ -216,7 +217,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage and Clips. A model opens on it; a vehicle, a weapon and a character have it beside their form |
 | A sound | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc or a track of a looping sound, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own, with its volume lines and spectrograms |
-| The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Fog, Light and Geometry, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
+| The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Fog, Light, Squad, Creature, Event, Building and Geometry, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
 
@@ -244,7 +245,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Part | Why not in the browser | Instead |
 |---|---|---|
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
-| Block-out, cinematics, creatures and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
+| Block-out, cinematics and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | a texture is painted in the Picture editor's documents, and the panel is `h2studio`'s older one | Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |

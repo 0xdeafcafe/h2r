@@ -39,7 +39,7 @@ pub const GATED: &[Gated] = &[
         instead: "the Model page's Looks, Damage and Clips",
     },
     Gated {
-        name: "Block-out, cinematics, creatures and baked light in a level",
+        name: "Block-out, cinematics and baked light in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },

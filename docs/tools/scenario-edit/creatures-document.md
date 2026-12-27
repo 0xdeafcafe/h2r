@@ -18,7 +18,8 @@ the map's scenario.
 
 They are not in the [level document](level-document.md), which a flock depends
 on: the area it stays in is one of the level's trigger volumes, and those are
-the level document's.
+the level document's. Where there is no other edit to keep, a level document of
+the volumes alone goes beside it (`Scenario::volumes_doc`, the browser's Studio).
 
 ## The file
 

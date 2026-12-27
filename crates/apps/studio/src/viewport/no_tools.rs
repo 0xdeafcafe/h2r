@@ -13,7 +13,7 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
-    GizmoSurface, Gpu, Over, StageAction, ViewportView, bsp_area, bsp_whole, building_tool, daylight, encounters, event_tool, fog_tool,
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, bsp_area, bsp_whole, building_tool, creatures, daylight, encounters, event_tool, fog_tool,
     light_tool, mesh_tool, open_sky, path_tool, picture_marks, pool_tool, sky_tool, terrain_tool, water_tool,
 };
 
@@ -31,6 +31,8 @@ pub(crate) struct ToolView {
     pub(crate) event: event_tool::EventInput,
     /// The Squad tool's press ([`encounters`]).
     pub(crate) squad: encounters::SquadInput,
+    /// The Creature tool's press ([`creatures`]).
+    pub(crate) creature: creatures::CreatureInput,
     /// The Sky tool's press ([`sky_tool`]).
     pub(super) sky: sky_tool::SkyInput,
 }
@@ -46,7 +48,7 @@ impl ToolView {
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.sky.dragging() || self.whole.under_way()
+        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -63,6 +65,7 @@ impl ToolView {
         bsp_area::world(desk, frame, marks);
         mesh_tool::world(desk, &self.mesh, marks);
         encounters::world(desk, marks);
+        self.creature.world(desk, marks);
         self.event.world(desk, marks);
     }
 }
@@ -77,6 +80,7 @@ pub(super) fn begin(_ui: &Ui, _stage: &dyn Stage, _over: &Over<'_>, _actions: &m
 
 pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
     encounters::overlay(ui, desk, over.camera, over.rect(), over.by_game);
+    creatures::overlay(ui, desk, over.camera, over.rect());
 }
 
 pub(super) fn setup_pick(_ui: &Ui, _desk: &Desk<'_>, _over: &Over<'_>, _live: bool, _actions: &mut Vec<StageAction>) -> bool {
@@ -179,9 +183,11 @@ impl ViewportView {
         let on = !self.tool_armed() && stage.desk().encounters_open();
         if !on {
             self.tools.squad.put_away();
-            return false;
+        } else if encounters::input(&mut self.tools.squad, stage, pointer, Press { double, ..press }, free, size) {
+            return true;
         }
-        encounters::input(&mut self.tools.squad, stage, pointer, Press { double, ..press }, free, size)
+        // (viewport/creatures.rs)
+        self.creature_input(stage, pointer, Press { double, ..press }, free, size)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -197,6 +203,10 @@ impl ViewportView {
     ) -> Option<(bool, bool)> {
         // The Light tool's placement.
         if let Some(used) = self.lighting_gizmo(ui, stage, origin, size, view, proj) {
+            return Some(used);
+        }
+        // The Creature tool's selected flock, or a place of one.
+        if let Some(used) = self.creature_gizmo(ui, stage, origin, size, view, proj) {
             return Some(used);
         }
         self.encounter_gizmo(ui, stage, origin, size, view, proj)

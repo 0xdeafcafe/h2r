@@ -13,7 +13,6 @@ mod blockout;
 mod building;
 #[cfg(feature = "native")]
 mod colours;
-#[cfg(feature = "native")]
 mod creatures;
 mod events;
 mod fog;
