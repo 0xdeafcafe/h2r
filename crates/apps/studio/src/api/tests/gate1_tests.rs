@@ -279,6 +279,31 @@ fn home_reports_the_actions_shown_for_current_problems() {
 }
 
 #[test]
+fn home_lists_what_was_open_opens_it_again_and_takes_it_off() {
+    let t = Temp::new("gate1-work");
+    let mut api = Api::new();
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let map = t.path("textured.map");
+    std::fs::write(&map, scenario_edit::fixture::fixture_with_textured_level()).unwrap();
+    app.dispatch(Action::OpenSource(map));
+    app.wait_loads();
+    app.note_work_now();
+    app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
+
+    let work = call(&mut api, &mut app, m::GET_STARTED_READ, json!({}))["work"].clone();
+    let id = work[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!((work.as_array().unwrap().len(), &work[0]["kind"]), (1, &json!("level")));
+    call(&mut api, &mut app, m::GET_STARTED_OPEN, json!({"id": id}));
+    app.wait_loads();
+    assert!(app.loaded_map().is_some());
+
+    call(&mut api, &mut app, m::GET_STARTED_FORGET, json!({"id": id}));
+    assert_eq!(call(&mut api, &mut app, m::GET_STARTED_READ, json!({}))["work"], json!([]));
+    assert_eq!(code_of(api.call(&mut app, m::GET_STARTED_OPEN, json!({"id": id}))), code::REFUSED);
+}
+
+#[test]
 fn home_reads_the_held_session_and_continues_it_only_when_it_checks_out() {
     let t = Temp::new("gate1-get-started");
     let mut api = Api::new();

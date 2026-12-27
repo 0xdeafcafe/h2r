@@ -105,8 +105,8 @@ fn the_frame_screens_render_with_one_shape() {
     app.set_data_root(t.0.join("empty"));
     app.load_session_snapshot();
     shot(&mut h, &mut app, &dir, "1-first-start");
-    assert!(rect(&h, "screen-start").is_some());
-    assert!(rect(&h, "bench-head").is_none(), "the Start Page is a document");
+    assert!(rect(&h, "screen-home").is_some());
+    assert!(rect(&h, "bench-head").is_none(), "Home is a document");
 
     // The invented tree with its Index, and its map `example` open as Here.
     super::tests::browser_tree(&t.0.join("data"));
@@ -729,7 +729,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     assert!(app.home_front(), "opening the sidebar leaves Home in front");
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(world(&h).is_none(), "the Repository has no World");
-    let tree = rect(&h, "pane-start-library").expect("the tree");
+    let tree = rect(&h, "pane-home-library").expect("the tree");
     assert!(
         h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")),
         "the folders are rows: {:?}",

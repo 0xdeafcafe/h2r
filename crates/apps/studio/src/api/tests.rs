@@ -2811,6 +2811,8 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::SESSION_SAFE_START && e.code == code::REFUSED => {}
             // No session is held here (`gate1_tests` holds one and continues it).
             (None, Err(e)) if d.name == m::GET_STARTED_CONTINUE && e.code == code::REFUSED => {}
+            // Nothing was open here before (`gate1_tests` opens a level again).
+            (None, Err(e)) if matches!(d.name, m::GET_STARTED_OPEN | m::GET_STARTED_FORGET) && e.code == code::REFUSED => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).

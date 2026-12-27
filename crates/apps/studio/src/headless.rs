@@ -3182,10 +3182,10 @@ mod tests {
             assert!(app.home_front());
             assert_eq!(app.frame.body_drawn, Some("page:home"));
             h.scene.find("##document-tabs>###page-home").unwrap();
-            h.scene.find("win:screen-start").unwrap();
+            h.scene.find("win:screen-home").unwrap();
             h.scene.find("###get-started-open").unwrap();
-            // The library does not stand beside the Start Page until it is asked for.
-            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-start-library")), "the library does not stand beside the Start Page");
+            // The library does not stand beside Home until it is asked for.
+            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-home-library")), "the library does not stand beside Home");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
             h.scene.find("###library-scope").unwrap();
@@ -3448,11 +3448,11 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
-        // Nothing is open, so the Start Page is in front, with the Library
+        // Nothing is open, so Home is in front, with the Library
         // beside it only while it is asked for.
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:pane-start-library").unwrap();
+        h.scene.find("win:pane-home-library").unwrap();
         assert_eq!(
             shown(&h),
             [

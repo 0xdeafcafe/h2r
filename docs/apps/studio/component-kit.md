@@ -243,12 +243,14 @@ short shows its whole name.
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself | Opens it | | Return |
-| Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
-| What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
-| Under way (`start::work`): its words, how far, a 4 point bar, and a cross when it can be stopped | The cross stops it | | Tab |
-| Source (`start::source`, under `start::sources_head`): how it stands, its cells, and one link | The link does it | | Tab |
-| Steps (`start::steps`), and the splash (`splash::Splash`, 620 by 330) | | | |
+| Section line of a page (`start::section`, `section_note`, `section_link`): a title on a band, with a note, a link or tools at the right | The link does it | | Tab |
+| What waits for an answer (`start::Want`): an icon, its words, a note, its button and a second, quieter one | The button does it | | Tab |
+| Under way (`start::Running`): its words, how far, a bar, and a cross when it can be stopped | Shows it; the cross stops it | | Tab |
+| Something that was open (`start::Was`): a small picture or an icon, its name and kind, what was changed, its package and when | Picks it | | Return, Up and Down |
+| A step (`start::step_open`): its number or a tick, its words, and what it asks for under them | | | |
+| What is new (`start::news`): its name, a line, one link and a dot until it was looked at | The link does it | | Tab |
+| The splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |

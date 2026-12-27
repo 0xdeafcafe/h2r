@@ -39,7 +39,7 @@ mod start;
 
 /// The page's parts, in the order of its tabs.
 pub(crate) const PARTS: [&str; 10] =
-    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Start and splash"];
+    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Home and splash"];
 
 /// A state a specimen is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +118,6 @@ struct Sample {
     wheels: bool,
     lit: usize,
     tab: usize,
-    head: usize,
     split: f32,
     boards: boards::Boards,
     cells: cells::Table,
@@ -152,7 +151,6 @@ impl Default for Sample {
             wheels: true,
             lit: 0,
             tab: 1,
-            head: 0,
             split: 200.0,
             boards: boards::Boards::default(),
             cells: cells::Table::default(),
@@ -204,7 +202,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
-            _ => start::draw(ui, fonts, &mut s.head),
+            _ => start::draw(ui, fonts),
         }
     });
 }

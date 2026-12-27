@@ -696,7 +696,7 @@ pub(super) fn what_words(p: &Patch) -> String {
 
 /// A patch's value in words: a number or word as it is, a list in
 /// brackets, a long string (hex bytes, a hash) cut.
-fn value_words(v: &serde_yaml_ng::Value) -> String {
+pub(super) fn value_words(v: &serde_yaml_ng::Value) -> String {
     use serde_yaml_ng::Value as Y;
     match v {
         Y::Null => "none".to_owned(),

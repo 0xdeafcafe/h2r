@@ -655,7 +655,7 @@ impl Screen for Rig {
         pose::dialogs(ui, cx.app, cx.gpu, &mut studio.map_list, &mut studio.pose);
         match who.as_ref() {
             Who::NoSource => {
-                let act = Some(("Open the Start page", "Goes to where a game or a level is opened"));
+                let act = Some(("Open Home", "Goes to where a game or a level is opened"));
                 if feedback::empty(ui, "rig-no-game", Icon::Disc, "No game is open", "Its characters are what is posed here", act, room) {
                     cx.actions.push(Action::ShowHome);
                 }

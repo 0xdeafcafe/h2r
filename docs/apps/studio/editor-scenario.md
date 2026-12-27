@@ -274,7 +274,7 @@ shown: the designed poster (`theme::welcome::poster`, its tone by game and
 mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
 the level kind's glyph). The Games page's cards and the Open
 level picker's (`theme::map_card` with `MapCardLook::poster`) use
-it; the Start Page draws the kit's (`kit::card::Shot`). A source card (Import, unsupported) keeps its glyph. The World
+it; Home draws the kit's (`kit::card::Shot`). A source card (Import, unsupported) keeps its glyph. The World
 panel's level card (`App::level_card`) shows a store level's picture
 (`App::store_level_card`) as it shows a disc map's.
 
@@ -426,7 +426,7 @@ and saves one edit.
 
 ### New maps
 
-**File > New scenario…** (also **File > New > New scenario...**, the Start Page's
+**File > New scenario…** (also **File > New > New scenario...**, Home's
 **New** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
 the shared controls (`ui/new_map_dialog.rs`):
 

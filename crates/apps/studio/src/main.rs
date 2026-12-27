@@ -409,7 +409,7 @@ fn main() -> Result<()> {
         app.begin_run(!explicit_document && args.restore.is_none());
     }
     // A plain start shows the splash first, then opens the sources and
-    // holds the last session for the Start Page, which checks it before it
+    // holds the last session for Home, which checks it before it
     // reopens anything (docs/apps/studio/home.md, "Home"). A start that
     // names what to show (`--map`, `--tool`, ...) skips both and reads it
     // all here; `--restore` (a restart) applies at once.
@@ -1549,6 +1549,9 @@ impl ApplicationHandler for Runner {
             _ => {}
         }
         if self.app.should_quit() {
+            if self.save_session {
+                self.app.note_work_now();
+            }
             if self.save_session && let Err(why) = self.app.save_session_snapshot() {
                 eprintln!("h2studio: the workspace was not saved: {why}");
             }
@@ -1588,6 +1591,9 @@ impl ApplicationHandler for Runner {
         // A level read on its worker, before the agent calls waiting on it.
         if self.app.poll_loads() {
             self.redraw.wake(std::time::Instant::now(), "level loaded");
+        }
+        if self.save_session {
+            self.app.note_work();
         }
         // A Continue whose level did not land returns to Home.
         if self.app.settle_continue() {

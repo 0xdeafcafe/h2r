@@ -110,7 +110,7 @@ wrong with the value under the pointer. The right has facts, each a click:
 |---|---|
 | ⌘K | Command pane |
 | ⌃Tab, ⌃⇧Tab | Next and last document, by last used |
-| ⌘1 | Start page |
+| ⌘1 | Home |
 | ⌘N, ⌘O, ⌘S, ⇧⌘S, ⌘W | New, open, save, save all, close |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | F5, ⌘F5, F6, ⇧F5 | Play, play from here, pause, stop |
@@ -126,11 +126,11 @@ of its control.
 
 | State | Shows |
 |---|---|
-| Nothing open | Five lines in the middle: find, open, new, start page, shortcuts. Library stays usable |
+| Nothing open | Five lines in the middle: find, open, new, Home, shortcuts. Library stays usable |
 | A document loading | Its tab at once, then its picture as soon as the renderer has it. A line says what is loading and how far, after 300 ms |
 | The game starting | Everything works. Play is grey with "The game is starting" |
 | The game stopped by itself | The picture stays, dimmed, with what happened, **Start it again** and **Show the log**. Edits are kept |
-| No disc folder | Start shows the one step: choose the folder |
+| No disc folder | Home shows the one step: choose the folder |
 | A wide window | The document takes the room. The panes keep their width |
 | Under 1200 wide | The right pane folds to its edge |
 

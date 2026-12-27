@@ -18,6 +18,8 @@ use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
 
 pub mod kit;
+/// What can be made and the first steps, for Home.
+mod guide;
 pub(crate) mod interact;
 pub mod library;
 pub mod map_list;

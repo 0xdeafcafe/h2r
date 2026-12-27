@@ -164,7 +164,7 @@ impl Studio {
 }
 
 /// Go to where the work `lead` shows itself.
-fn show_work(app: &mut App, lead: &Task) {
+pub(in crate::ui) fn show_work(app: &mut App, lead: &Task) {
     if app.imports_task(lead) {
         app.imports_show(true, None);
     } else if lead.key == "extract" {

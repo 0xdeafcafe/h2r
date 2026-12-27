@@ -445,7 +445,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // View: where it looks, and what it shows.
     def("back", M::View, "History", i::SKIP_BACK, "Back", "What the editor showed before", R::Window(W::Back)).key(K::ChainBack),
     def("forward", M::View, "History", i::SKIP_FORWARD, "Forward", "Forward again along the history", R::Window(W::Forward)).key(K::ChainForward),
-    def("home", M::View, "Pages", i::FOLDER_OPEN, "Start page", "Home: the last level, those before it and what needs you", R::Page("home")).key(K::Home),
+    def("home", M::View, "Pages", i::FOLDER_OPEN, "Home", "Where you were, the ways in and what needs you", R::Page("home")).key(K::Home),
     def("world", M::View, "Pages", i::MAP, "World", "The open level's viewport and tools", R::Page("world")).when(world_open),
     def("frame-all", M::View, "Frame", i::MAXIMIZE, "Frame scenario", "Fit the whole level in the viewport", R::Command(MenuCommand::FrameAll)).key(K::FrameAll),
     def("focus-selected", M::View, "Frame", i::FOCUS, "Frame selection", "Fit the selection in the viewport", R::Command(MenuCommand::FocusSelected)).key(K::Frame),
@@ -772,7 +772,7 @@ mod tests {
         assert_eq!(get("local-axes").shortcut(), "Alt+X");
         assert_eq!(get("export-map").shortcut(), "Shift+Cmd+S");
         assert_eq!(get("play").shortcut(), "F5");
-        assert_eq!(get("home").label, "Start page");
+        assert_eq!(get("home").label, "Home");
         assert_eq!(get("home").shortcut(), "Cmd+1");
         // The strip's keys are Window > Tabs rows.
         assert_eq!(get("close-page").shortcut(), "Cmd+W");
