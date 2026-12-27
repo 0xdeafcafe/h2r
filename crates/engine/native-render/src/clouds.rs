@@ -3565,14 +3565,15 @@ mod tests {
     /// Every Halo 2 item's weather, and Valhalla's cumulus, leave gaps: over
     /// 30% of the columns have no cloud (the GPU test holds the same on the
     /// GPU's textures), and a cloudy column's mean optical depth is under
-    /// the fullest column's. A deep slab of
+    /// the fullest column's. They are read at 48 columns a side, as there: at
+    /// 24 a share is good to 0.02 only, and Outskirts' is 0.31. A deep slab of
     /// heaped bodies covers about half the sky whatever its share of deck.
     #[test]
     fn decks_and_towers_leave_gaps() {
         let mut all = sheets();
         all.push(("valhalla", valhalla()));
         for (name, look) in all {
-            let (clear, depth) = sky(&look, 24);
+            let (clear, depth) = sky(&look, 48);
             assert!(clear > 0.3 && clear < 0.97, "{name}: clear share {clear}");
             assert!(depth > 0.0, "{name}");
             let cloudy = depth / (1.0 - clear);
