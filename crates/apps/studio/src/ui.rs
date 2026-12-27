@@ -147,8 +147,6 @@ mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 /// The tag workspace's start page and status-line bar.
 mod workspace;
-/// The game type script window (`app::rules_edit`).
-mod game_script;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 pub mod rules_slot;
 
@@ -607,7 +605,7 @@ impl Studio {
         app.films_tick();
         app.poll_content();
         app.extract_tick();
-        game_script::poll(app);
+        screens::game_type::poll(app);
         self.play.update(app);
         app.sync_tabs();
     }
@@ -665,7 +663,7 @@ impl Studio {
         app.extract_tick();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
-        game_script::poll(app);
+        screens::game_type::poll(app);
         self.play.update(app);
         self.playtest_ui.service(app, api);
         self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
@@ -873,6 +871,7 @@ impl Studio {
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
             Some(interact::Panel::TagData) => Context::TagData,
+            Some(interact::Panel::GameType) => Context::Script,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
@@ -1420,23 +1419,6 @@ impl Studio {
     fn game_content_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect, actions: &mut Vec<Action>) {
         frame::pinned(ui.window("Game content###game-content"), r, WindowFlags::empty())
             .build(|| game_content::page(ui, app, actions));
-    }
-
-    /// The game type page over the whole bench: the lens switch, then the
-    /// script editor, the game type's presets or its map setup.
-    fn rules_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect) {
-        let flags = if app.rules_view.enabled && app.game_setup.game_type.lens == crate::app::game_setup::game_type::Lens::Rules {
-            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
-        } else {
-            WindowFlags::empty()
-        };
-        let (fonts, dialogs, gs) = (&self.fonts, self.dialogs, &mut self.game_setup);
-        let mut actions = Vec::new();
-        frame::pinned(ui.window(&self.keys.rules), r, flags)
-            .build(|| game_script::game_type_page(ui, app, fonts, dialogs, gs, &mut actions));
-        for action in actions {
-            app.dispatch(action);
-        }
     }
 
     fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {

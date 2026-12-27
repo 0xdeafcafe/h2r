@@ -102,7 +102,7 @@ pub fn plan_for_tag(group: FourCC, name: &str) -> Result<GamePreview, String> {
 
 impl App {
     /// A session is connected.
-    fn game_paired(&self) -> bool {
+    pub(crate) fn game_paired(&self) -> bool {
         self.pairing
             .published
             .as_ref()

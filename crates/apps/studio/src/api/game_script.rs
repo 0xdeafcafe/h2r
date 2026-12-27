@@ -43,7 +43,7 @@ const fn def(
     }
 }
 
-const STATE: &str = r#"{"title":"string","path":"string|null","dirty":"boolean","text?":"string","problems":"[{line,col,severity,message,code}]","check":"{ok,hash,name,version,errors:[{line,col,message}],report:{worst_tick_ops,budget,fits,costliest,handlers,slots,ir_bytes,ir_limit,capabilities,unhostable,settings:[{name,label,kind,value,text}],quick:[{kind,name,label,value}]}|null}","mode":"auto|in_place|restart","reload_on_save":"boolean","reload":"{state:idle|sending|done|refused,mode?:in_place|restarted,hash?,tick?,reasons?,why?}"}"#;
+const STATE: &str = r#"{"title":"string","path":"string|null","dirty":"boolean","text?":"string","problems":"[{line,col,severity,message,code}]","check":"{ok,hash,name,version,errors:[{line,col,message}],report:{worst_tick_ops,budget,fits,costliest,handlers,slots,ir_bytes,ir_limit,capabilities,unhostable,settings:[{name,label,kind,value,text}],quick:[{kind,name,label,value}]}|null}","mode":"auto|in_place|restart","reload_on_save":"boolean","reload":"{state:idle|sending|done|refused,mode?:in_place|restarted,hash?,tick?,reasons?,why?}","game":"{state:rules.state's answer|null,why:string|null}"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -55,7 +55,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::RULES_GET,
-        "The open script: its text (with text: true), problems, check report (budget, slots, capabilities), the reload mode and the last reload's state, and the starters",
+        "The open script: its text (with text: true), problems, check report (budget, slots, capabilities), the reload mode and the last reload's state, what the paired game last said of the script it plays (its own rules.state; null until it is asked, which this call does, so read it again after a moment), and the starters",
         r#"{"text?":"boolean"}"#,
         STATE,
         r#"{"text":true}"#,
@@ -374,6 +374,7 @@ fn run(app: &mut App, p: &P) -> Reply {
 /// `rules.get`'s answer.
 pub fn state(r: &mut RulesEditor, with_text: bool) -> Value {
     r.refresh();
+    r.said.want();
     let problems: Vec<Value> = rules_edit::problems(&r.text, &r.analysis.diagnostics)
         .into_iter()
         .map(|p| {
@@ -430,6 +431,7 @@ pub fn state(r: &mut RulesEditor, with_text: bool) -> Value {
         "mode": mode_name(r.mode),
         "reload_on_save": r.reload_on_save,
         "reload": reload(&r.reload),
+        "game": { "state": r.said.state(), "why": r.said.why() },
         "starters": starters,
     });
     if with_text {
@@ -477,6 +479,11 @@ mod tests {
         assert_eq!(v["check"]["ok"], true, "{v}");
         assert!(v["check"]["report"]["budget"].as_u64().unwrap() > 0);
         assert_eq!(v["reload"]["state"], "idle");
+        assert_eq!(v["game"], json!({ "state": null, "why": null }), "no game was asked");
+        assert!(r.said.take_due(std::time::Instant::now()), "reading it asks the game");
+        r.said.heard(Ok(agent_proto::rules::State { running: true, script: Some("Slayer".into()), ..Default::default() }));
+        let heard = state(&mut r, false);
+        assert_eq!((&heard["game"]["state"]["running"], &heard["game"]["state"]["script"]), (&json!(true), &json!("Slayer")));
         assert!(v["text"].as_str().unwrap().contains("type slayer"));
         assert!(v["starters"].as_array().unwrap().iter().any(|s| s == "Slayer (built in)"));
 

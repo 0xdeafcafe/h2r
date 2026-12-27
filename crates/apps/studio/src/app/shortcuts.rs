@@ -521,13 +521,18 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Up"), X::UiScreens, "Move the widget up"),
     panel(key("Down"), X::UiScreens, "Move the widget down"),
     panel(key("Escape"), X::UiScreens, "Select no widget"),
-    // The game type script (`ui::game_script`).
+    // The game type script (`ui::screens::game_type`).
     over(panel(cmd("S"), X::Script, "Save the script")),
     panel(ctrl("Space"), X::Script, "Completions"),
     panel(cmd("."), X::Script, "Quick fixes"),
     panel(key("F2"), X::Script, "Rename"),
     panel(key("F12"), X::Script, "Go to the definition"),
     panel(shift_alt("F"), X::Script, "Format"),
+    over(panel(shift_cmd("O"), X::Script, "Find a name the script declares")),
+    over(panel(cmd("Enter"), X::Script, "Reload the script into the game")),
+    panel(key("F8"), X::Script, "The next problem"),
+    panel(shift("F8"), X::Script, "The problem before"),
+    panel(key("F9"), X::Script, "Run the script's scenarios"),
     panel(key("Escape"), X::Script, "Close the menu"),
     // The terminal (`ui::console::terminal`).
     panel(cmd("C"), X::Console, "Copy the selection"),
