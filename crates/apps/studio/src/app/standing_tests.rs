@@ -394,7 +394,7 @@ fn the_ground_lets_go_of_a_building_that_is_deleted_and_meets_it_again() {
 fn a_build_waits_while_the_ground_opens() {
     let (_t, mut app) = yard("standing-ground-opens");
     let (_, id) = on_ground(&mut app);
-    app.terrain = Default::default();
+    *app.terrain = Default::default();
     app.run_stand(StandAction::Drag { id, at: [12.0, 8.0, 0.0], turn: 0.0 });
     app.run_stand(StandAction::Release);
     let (from, to) = (app.standing.built.clone(), app.standing.now.clone());

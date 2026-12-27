@@ -109,7 +109,7 @@ fn a_stroke_is_one_step_of_undo_and_of_the_file() {
 
     // The file gives the same ground again, to the bit.
     let was = app.terrain.sheet().unwrap().ground().patch([1, 1]);
-    app.terrain = TerrainTool::default();
+    *app.terrain = TerrainTool::default();
     opened(&mut app);
     assert_eq!(app.terrain.sheet().unwrap().ground().patch([1, 1]), was);
     assert_eq!(steps(&app), ["Raise"]);
@@ -412,7 +412,7 @@ fn weather_runs_a_step_a_frame_and_stops_where_it_is() {
     assert!(app.terrain.running().is_none());
     assert_eq!(steps(&app), ["Raise", "Wear it down"]);
     let was = app.terrain.sheet().unwrap().ground().patch([1, 1]);
-    app.terrain = TerrainTool::default();
+    *app.terrain = TerrainTool::default();
     opened(&mut app);
     assert_eq!(app.terrain.sheet().unwrap().ground().patch([1, 1]), was, "the file has the part that was done");
 }
@@ -565,7 +565,7 @@ fn a_file_that_does_not_read_is_said_and_never_written_over() {
     let (package, map) = app.terrain.key.clone().unwrap();
     let file = app.data_root().join("packages").join(&package).join("sources").join(&map).join("terrain.json");
     std::fs::write(&file, "{ not ground").unwrap();
-    app.terrain = TerrainTool::default();
+    *app.terrain = TerrainTool::default();
     app.desk_mut().terrain_tick();
     assert!(app.terrain.problem().is_some_and(|why| why.contains("does not read")), "{:?}", app.terrain.problem());
     assert!(app.desk_mut().terrain_do("Water", vec![Op::Water { level: Some(1.0) }]).is_err());
@@ -739,7 +739,7 @@ fn a_side_dragged_out_is_one_step_and_nothing_changes_before_it_lets_go() {
     assert_eq!(app.terrain.outbox.len(), 6, "every block is sent again, for each has another number");
     assert_eq!((height(&app, [0.0, 0.0]), height(&app, [60.0, 0.0])), (5.0, 1.0));
     let larger = app.terrain.sheet().unwrap().ground().clone();
-    app.terrain = TerrainTool::default();
+    *app.terrain = TerrainTool::default();
     opened(&mut app);
     assert_eq!(app.terrain.sheet().unwrap().ground(), &larger, "the file has it");
 
@@ -822,7 +822,7 @@ fn the_file_has_the_water_where_it_is_on_the_new_sheet() {
     let pools = |app: &App| app.terrain.sheet().unwrap().recipe().pools.clone();
     assert_eq!((size(&app), pools(&app)), (([-2, -1], [3, 2]), vec![[192 + 64 + 3, 4, 700]]));
     let ground = app.terrain.sheet().unwrap().ground().clone();
-    app.terrain = TerrainTool::default();
+    *app.terrain = TerrainTool::default();
     opened(&mut app);
     assert_eq!((app.terrain.sheet().unwrap().ground(), pools(&app)), (&ground, vec![[192 + 64 + 3, 4, 700]]));
     let bare = Recipe { at: [0, 0], blocks: [2, 1], z: 0.0, steps: Vec::new(), pools: vec![[5, 2, 100]] };
