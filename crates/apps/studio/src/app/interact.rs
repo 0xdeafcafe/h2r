@@ -24,7 +24,7 @@ use tags::registry::{Field, Kind, Layout};
 use tags::repo::TagKey;
 
 mod clipboard_text;
-pub(crate) use clipboard_text::row_text;
+pub(crate) use clipboard_text::{row_text, table_text};
 mod placement_clip;
 
 #[cfg(feature = "native")]

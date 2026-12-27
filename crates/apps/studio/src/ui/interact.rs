@@ -32,6 +32,12 @@ pub(crate) use clip::{copy_cursor_row, copy_row, note_clip, tag_clip, take_row_c
 pub(crate) use keys::press;
 pub(crate) use keys::{key_of, pressed};
 
+/// A grid also holds its own typed cells for a subsequent Paste.
+pub(crate) fn copy_table(rows: impl IntoIterator<Item = Vec<String>>) {
+    let text = crate::app::interact::table_text(rows);
+    with(|s| s.row_copy = Some(text));
+}
+
 /// The Dear ImGui payload type of every Studio drag.
 const DRAG: &str = "h2studio";
 

@@ -67,6 +67,19 @@ pub(crate) fn row_text(cells: &[&str]) -> String {
     out
 }
 
+/// A selection can be one column wide. Even then an embedded newline
+/// belongs to the cell, so it must not start another row.
+pub(crate) fn table_text(rows: impl IntoIterator<Item = Vec<String>>) -> String {
+    let mut out = String::new();
+    for (index, row) in rows.into_iter().enumerate() {
+        if index != 0 {
+            out.push('\n');
+        }
+        append(&mut out, &row.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+    out
+}
+
 fn append(out: &mut String, cells: &[&str]) {
     for (index, cell) in cells.iter().enumerate() {
         if index != 0 {
@@ -92,6 +105,17 @@ mod tests {
     use tags::repo::TagKey;
 
     use super::*;
+
+    #[test]
+    fn a_grid_keeps_empty_rows_and_escapes_inside_one_column() {
+        for (rows, expected) in [
+            (vec![vec![""], vec!["a\nb"]], "\na\\nb"),
+            (vec![vec!["a", "b"], vec!["c", ""]], "a\tb\nc\t"),
+        ] {
+            let rows = rows.into_iter().map(|row| row.into_iter().map(str::to_owned).collect());
+            assert_eq!(table_text(rows), expected);
+        }
+    }
 
     #[test]
     fn a_single_value_is_verbatim_and_tables_keep_their_columns() {
