@@ -78,8 +78,8 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "simulate",
         title: "Simulate",
-        description: "Try the level or its game rules without the owner: rules runs the open script's scenarios, bots plays the saved level with bots and answers a run to ask about with `run`, walk walks a route. What this build of Studio does not have, it says.",
-        schema: r#"{"type":"object","properties":{"what":{"type":"string","enum":["rules","bots","walk"]},"run":{"type":"string","description":"bots: a run already started. Answers how far it is, or its results."},"options":{"type":"object","description":"Passed on to the method help names for it."}},"required":["what"],"additionalProperties":false}"#,
+        description: "Try the level or its game rules without the owner: rules runs the open script's scenarios, bots plays the saved level with bots and answers a run to ask about with `run`, level runs a campaign level, kinds lists all that can be tried. None of them draws. What this build of Studio does not have, it says.",
+        schema: r#"{"type":"object","properties":{"what":{"type":"string","enum":["rules","bots","level","kinds"]},"run":{"type":"string","description":"bots: a run already started. Answers how far it is, or its results."},"options":{"type":"object","description":"rules {name}; bots {preset, game_types, script, seeds, minutes, bots}, and with run {match} or {measure}; level {action: status, start, pace, look, forget or stop}."}},"required":["what"],"additionalProperties":false}"#,
         reads_only: false,
     },
     Tool {
