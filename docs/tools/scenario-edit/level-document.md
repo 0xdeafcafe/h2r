@@ -92,6 +92,7 @@ A refusal turns the package off for that map, as any does
 | | |
 |---|---|
 | **Save** | writes the document to the package the level was read from, or to the write target at its first save (`App::save_level`). A level put back as the map has it takes the item out again |
+| The document moved or taken out | Save writes to the package it was moved to. Taken out while the level is open, it is written to the write target (`App::settle_level_home`). A move takes the paths' recipes with it (`App::move_rows`) |
 | Opening the map | reads the document of the first enabled local package that has one (`App::open_saved_level`). It counts as saved, and undo stops at it. The log names the package, and any other that has one |
 | A document that does not read | the map's own level is shown, the log says why, and Save does not write over it |
 | Placement patches | read into the level, one undo step ([below](#placement-patches)) |

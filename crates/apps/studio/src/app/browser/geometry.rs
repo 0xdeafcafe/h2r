@@ -58,7 +58,9 @@ impl App {
             return Err(format!("{what} is being read: save again after it"));
         }
         let map = self.session.map_name().ok_or("no level is open")?.to_owned();
-        let changes = self.session.carry_geometry(self.geometry_changes()).map_err(|e| e.to_string())?;
+        let sent = self.geometry_changes();
+        let changes = self.session.carry_geometry(sent.clone()).map_err(|e| e.to_string())?;
+        self.geometry_sent = Some((self.level, sent));
         let text = format!("{map} level geometry");
         self.info(format!("Making the patch of {map}'s geometry"));
         self.start.reading = Some(format!("the patch of {map}'s geometry"));
@@ -66,10 +68,21 @@ impl App {
         Ok(())
     }
 
+    /// Whether the level's geometry is another than the package's. One that
+    /// only a patched copy has counts too.
+    pub(crate) fn geometry_unsaved(&self) -> bool {
+        self.session.is_geometry_dirty()
+            || self.session.scenario().is_some_and(|s| {
+                let now = s.geometry_changes();
+                *now != Default::default() && !self.geometry_in.as_ref().is_some_and(|(level, has)| *level == self.level && has == now)
+            })
+    }
+
     /// The worker's answer for the map `file`: the SHA-256 of the map and
     /// the patch, or why there is none.
     pub(crate) fn geometry_patched(&mut self, file: &str, got: Result<(String, Vec<u8>), String>) {
         let map = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+        let sent = self.geometry_sent.take();
         let put = got.and_then(|(sum, patch)| {
             let sum = sum.parse().map_err(|_| "the patch names no map".to_owned())?;
             let package = self.save_package(None)?;
@@ -79,6 +92,10 @@ impl App {
         });
         match put {
             Ok((package, file, bytes)) => {
+                if let Some((level, sent)) = sent.filter(|(level, _)| *level == self.level) {
+                    self.geometry_in = Some((level, sent.clone()));
+                    self.session.mark_geometry_saved(sent);
+                }
                 let package = self.package_name(&package);
                 self.info(format!(
                     "Saved the level's geometry in {package}: {file} ({bytes} bytes), kept by this browser. The level opens with it from now on, and File > Save patched copy makes a map with it"

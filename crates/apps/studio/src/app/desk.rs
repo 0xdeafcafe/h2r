@@ -7,8 +7,9 @@ use content::package::{Kind, Maps};
 use hostfs as fs;
 
 use super::{package_doc, patch_store};
+use super::path_tool;
 #[cfg(feature = "native")]
-use super::{App, blockout, path_tool};
+use super::{App, blockout};
 use crate::viewport::desk::ToolStore;
 #[cfg(feature = "native")]
 use crate::viewport::desk::{Desk, DeskMut};
@@ -20,7 +21,6 @@ pub(crate) struct HostStore {
     pub(super) data_root: PathBuf,
     pub(super) package: String,
     /// The package that has the open level's document.
-    #[cfg(feature = "native")]
     pub(super) level: Option<String>,
     /// The map package that is open, by its folder.
     pub(super) opened: Option<String>,
@@ -105,13 +105,11 @@ impl ToolStore for HostStore {
         Ok(self.ground_home())
     }
 
-    #[cfg(feature = "native")]
     fn level_paths_file(&self, map: &str) -> Option<PathBuf> {
         let (_, dir) = package_doc::loaded_local(&self.data_root, self.level.as_deref()?).ok()?;
         Some(path_tool::paths_file_beside(&dir.join("levels").join(map.to_ascii_lowercase())))
     }
 
-    #[cfg(feature = "native")]
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>> {
         match fs::read_to_string(file) {
             Ok(text) => Ok(Some(text)),

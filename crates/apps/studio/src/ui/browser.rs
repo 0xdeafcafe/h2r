@@ -102,7 +102,6 @@ impl Studio {
         app.water_keep_up();
         let now = timeline::host_clock::Instant::now();
         level_docs::tick(app, now);
-        app.keep_flocks(now);
         if app.creatures_go(now) {
             crate::perf::keep_drawing("creatures");
         }

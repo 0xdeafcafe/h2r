@@ -12,18 +12,22 @@
 //! (`Moved 3 rows to Reach BR`, `moved_to`; docs/tools/workspace/package-journal.md),
 //! and the Log says it. An item moved is its own change in each journal
 //! (`Moved rules/slayer.rules to Reach BR`; `package_doc::item_add_as`,
-//! `item_remove_as`).
+//! `item_remove_as`). A level's document takes the recipes of its paths
+//! with it, and replaces the file of one that was taken out of the other
+//! package before.
+use std::io::ErrorKind;
 use std::path::Path;
 
 use ::workspace::TagEdit;
 use ::workspace::journal::{self, Change, Note, Row};
 use ::workspace::patches::{self, OpKind, Patch};
-use content::package::Item;
+use content::package::{Item, Kind};
 use hostfs as fs;
 use serde_json::{Value, json};
 
 use super::package_doc;
 use super::patch_store::PatchRow;
+use super::path_tool::paths_file_beside;
 use crate::App;
 
 /// One row the page can tick.
@@ -200,9 +204,34 @@ fn take_saved_rows(change: &Change, list: &mut Vec<Patch>) -> Result<Vec<Patch>,
     Ok(carried)
 }
 
+/// Whether `item` is a document of a level, at a path that nothing else in
+/// a package has (`levels/<map>.level.toml`).
+fn is_level_document(item: &Item) -> bool {
+    matches!(item.kind, Kind::Level | Kind::Plants | Kind::Fog | Kind::Creatures | Kind::Colours)
+}
+
+/// The recipes of a level's paths go where its document `source` goes
+/// (`path_tool::paths_file_beside`): they are no part of the item.
+fn carry_paths(from: &Path, to: &Path, source: &str) -> Result<(), String> {
+    let Some(stem) = source.strip_suffix(".level.toml") else {
+        return Ok(());
+    };
+    let there = paths_file_beside(&to.join(stem));
+    match fs::read(paths_file_beside(&from.join(stem))) {
+        Ok(bytes) => fs::write(&there, bytes),
+        Err(e) if e.kind() == ErrorKind::NotFound => match fs::remove_file(&there) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+        Err(e) => Err(e),
+    }
+    .map_err(|e| format!("{}: {e}", there.display()))
+}
+
 /// Copy the files `rels` from package folder `from` to `to`. A file the
-/// other package holds already with other bytes is refused.
-fn copy_files(from: &Path, to: &Path, rels: &[&str]) -> Result<(), String> {
+/// other package holds already with other bytes is refused, unless it is
+/// `left`: a document whose item was taken out, which stays in the folder.
+fn copy_files(from: &Path, to: &Path, rels: &[&str], left: bool) -> Result<(), String> {
     for rel in rels {
         if rel.split(['/', '\\']).any(|part| part == "..") {
             return Err(format!("{rel:?} is not a path inside the package"));
@@ -214,7 +243,9 @@ fn copy_files(from: &Path, to: &Path, rels: &[&str]) -> Result<(), String> {
             if have == bytes {
                 continue;
             }
-            return Err(format!("the other package has another {rel}"));
+            if !left {
+                return Err(format!("the other package has another {rel}"));
+            }
         }
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
@@ -305,7 +336,7 @@ impl App {
                 }
                 _ => {
                     let files: Vec<&str> = p.raw.iter().map(|r| r.source.as_str()).chain(p.new.iter().map(|n| n.source.as_str())).collect();
-                    if let Err(why) = copy_files(&src_dir, &dst_dir, &files) {
+                    if let Err(why) = copy_files(&src_dir, &dst_dir, &files, false) {
                         out.left.push((key.clone(), why));
                         continue;
                     }
@@ -335,6 +366,7 @@ impl App {
         if !picked.is_empty() {
             let (list, manifest) = super::changes::read_dir(&src_dir);
             let manifest = manifest.ok_or_else(|| format!("{from}'s manifest does not read"))?;
+            let held = super::changes::read_dir(&dst_dir).1.map(|m| m.items).unwrap_or_default();
             let mut taken = Vec::new();
             let (from_name, to_name) = (self.package_name(from), self.package_name(&to));
             for key in picked {
@@ -344,7 +376,11 @@ impl App {
                     continue;
                 };
                 let files: Vec<&str> = item.source.iter().map(String::as_str).chain(item.inputs.iter().map(String::as_str)).collect();
-                let added = copy_files(&src_dir, &dst_dir, &files).and_then(|()| {
+                let left = is_level_document(item) && !held.iter().any(|i| i.source == item.source);
+                let added = copy_files(&src_dir, &dst_dir, &files, left).and_then(|()| {
+                    if item.kind == Kind::Level {
+                        carry_paths(&src_dir, &dst_dir, item.source.as_deref().unwrap_or_default())?;
+                    }
                     let value = serde_json::to_value(item).map_err(|e| e.to_string())?;
                     let note = Note { name: Some(format!("Moved {} from {from_name}", item_label(item))), moved_from: Some(from.to_owned()), ..Note::default() };
                     package_doc::item_add_as(&data, &to, &value, None, note).map(|_| ()).map_err(|e| e.to_string())
