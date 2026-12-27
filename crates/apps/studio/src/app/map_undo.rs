@@ -119,7 +119,7 @@ impl App {
             }
             #[cfg(feature = "native")]
             Stack::Picture => {
-                match self.picture_step(undo) {
+                match self.level_picture_step(undo) {
                     Ok(label) => self.info(format!("{} {label}", if undo { "undid" } else { "redid" })),
                     Err(why) => self.error(why),
                 }

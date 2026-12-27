@@ -349,6 +349,7 @@ fn a_slice_cuts_the_edge_next_door_too() {
     // One cell of the left cluster, on the seam.
     let ids = faces_in(&m[0], [4.0, 4.0], [5.0, 5.0]);
     select_ids(&mut m[0], ids);
+    select_ids(&mut m[1], Vec::new());
     let cut = Cut { point: [0.0, 4.5, 0.0], normal: [0.0, 1.0, 0.0], keep: SliceKeep::Both, fill: false };
     let places = Whole::new(&refs(&m)).places();
     let steps = Whole::new(&refs(&m)).slice(cut).unwrap();
