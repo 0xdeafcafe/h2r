@@ -1,8 +1,10 @@
 //! The Preview pane (docs/apps/studio/design/material.md, "Preview"): the
 //! material on a ball, a sheet or an object of the level, turned and gone
 //! nearer. A graph of our own is drawn by Studio (`app::graph_picture`), a
-//! material of the disc by the game's own passes. It draws again only when
-//! something it shows is another one, and while it plays.
+//! material of the disc by the game's own passes, on the first object that
+//! has it, all of which the game's renderer draws (`app::object_picture`). It
+//! draws again only when something it shows is another one, and while it
+//! plays.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,7 +16,7 @@ use scenario_edit::geometry::{Camera, Ortho};
 use scenario_edit::native_view::preview::{self, Shape as OnShape};
 use shader_edit::graph::{End, Graph, Kind, NodeId, ObjectBlock, Op, Program, Template};
 
-use super::disc::Disc;
+use super::disc::{self, Disc};
 use super::sheet::Sheet;
 use super::words;
 use crate::app::App;
@@ -34,7 +36,7 @@ use crate::viewport::Gpu;
 /// The most objects that have the material in the list of what it goes on.
 const USERS: usize = 12;
 /// How much of the picture what is on it fills.
-const FILL: f32 = 0.86;
+pub(super) const FILL: f32 = 0.86;
 /// How near and how far it is looked at from.
 const NEAR: [f32; 2] = [0.2, 20.0];
 /// The least height of the picture.
@@ -117,6 +119,11 @@ pub(super) struct Preview {
     painter: Option<Painter>,
     of: Option<(MapKey, u64)>,
     pub on: OnShape,
+    /// The disc material it is on for. `chosen` once what it stands on is
+    /// settled, and `by_itself` when no one picked that.
+    whose: Option<(MapKey, TagId)>,
+    chosen: bool,
+    by_itself: bool,
     /// The one material of the object a graph goes on; every one without.
     part: Option<u16>,
     stand: Option<(OnShape, Got<(Shape, Mesh)>)>,
@@ -144,6 +151,9 @@ impl Preview {
             painter: None,
             of: None,
             on: OnShape::Sphere,
+            whose: None,
+            chosen: false,
+            by_itself: false,
             part: None,
             stand: None,
             turn: None,
@@ -184,6 +194,37 @@ impl Preview {
     fn stand_on(&mut self, on: OnShape) {
         if self.on != on {
             (self.on, self.part, self.stand, self.turn, self.near) = (on, None, None, None, 1.0);
+        }
+    }
+
+    /// Stands the disc material `tag` on the first object that has it, one
+    /// of the open level if there is one, once that is known. It stays on
+    /// one that has this material too, and on what was picked for it.
+    pub(super) fn settle(&mut self, app: &mut App, disc: &mut Disc, tag: TagId) {
+        let whose = (app.art_map(), tag);
+        if self.whose.as_ref() != Some(&whose) {
+            (self.whose, self.chosen) = (Some(whose), false);
+        }
+        if self.chosen {
+            return;
+        }
+        let users = disc.users(app);
+        if !disc.users_known() {
+            return;
+        }
+        (self.chosen, self.by_itself) = (true, true);
+        let stays = matches!(self.on, OnShape::Object(id) if users.iter().any(|(user, _)| *user == id));
+        if !stays {
+            self.stand_on(users.first().map_or(OnShape::Sphere, |(object, _)| OnShape::Object(*object)));
+        }
+    }
+
+    /// A graph of our own is in front: it goes on a ball, or on what was
+    /// picked, not on what a disc material was put on.
+    pub(super) fn settle_ours(&mut self) {
+        self.whose = None;
+        if std::mem::take(&mut self.by_itself) {
+            self.stand_on(OnShape::Sphere);
         }
     }
 
@@ -244,7 +285,7 @@ impl Preview {
             {
                 let shape = painter.shape(&Mesh::ball());
                 let (yaw, pitch) = OnShape::Sphere.view();
-                let camera = preview::framing_fill(shape.bounds, yaw, pitch, CARD, FILL);
+                let camera = preview::framing_whole(OnShape::Sphere, shape.bounds, [yaw, pitch], CARD, FILL);
                 let block = ObjectBlock { shield: 0.6, seconds: 0.4, ..Light::Room.block() };
                 let shown = Shown { program: &program, values: &graph.values(), on: None };
                 painter.draw(target, &shape, Some(shown), &camera, &block, BACKGROUND);
@@ -342,10 +383,13 @@ impl Preview {
         let size = texels(ui, room);
         let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
         let moving = ui.is_mouse_down(MouseButton::Left);
-        let picture = disc.paint(cx.gpu, size, moving, turn, self.near, f64::from(self.seconds));
-        let words = disc.said();
+        // Until it is known what it is on, a ball would only flash by.
+        let look = disc::Look { on: self.on, size, moving, turn, near: self.near, seconds: f64::from(self.seconds) };
+        let picture = if self.chosen { disc.paint(cx.app, cx.gpu, &look) } else { None };
+        let words = if self.chosen { disc.said() } else { "Finding what has it\u{2026}".to_owned() };
+        let busy = !self.chosen || disc.busy();
         let tip = Tip::new("Preview", "Drawn by the game's own passes. Drag to turn it, wheel to go nearer");
-        let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: &words, busy: disc.waiting }.show(ui, room);
+        let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: &words, busy }.show(ui, room);
         self.look(&hit);
         self.playing &= plays;
     }
@@ -376,12 +420,13 @@ impl Preview {
         let light = if ours { LIGHT_W + gap } else { 0.0 };
         let on_w = (w - 2.0 * gap - size::TOOL - gap - light).max(60.0);
         ui.set_cursor_screen_pos([x + gap, y + gap]);
-        let shown = on_words(cx.app, self.on);
+        let shown = if ours || self.chosen { on_words(cx.app, self.on) } else { "Finding what has it\u{2026}".to_owned() };
         let tip = Tip::new("Shown on", "A ball, a flat sheet or any object of the level");
         let mut to = None;
         Combo::new("material-on", tip, &shown, on_w).icon(Icon::Show).list(ui, || to = self.places(ui, cx.app, users));
         if let Some(to) = to {
             self.stand_on(to);
+            (self.chosen, self.by_itself) = (true, false);
         }
         ui.set_cursor_screen_pos([x + gap + on_w + gap, y + (size::PANE_TOOLS - size::TOOL) * 0.5]);
         let play = if self.playing { ("Stop", Icon::Pause) } else { ("Play", Icon::Play) };
@@ -477,7 +522,7 @@ impl Preview {
         }
         let (Some(painter), Some((_, Ok((shape, _)))), Some(program)) = (&mut self.painter, &self.stand, program) else { return };
         let Some(target) = self.face.fit(gpu, size) else { return };
-        let camera = camera(shape.bounds, turn, self.near, size);
+        let camera = disc::seen(self.on, shape.bounds, turn, self.near, size);
         let block = ObjectBlock { seconds: self.seconds, health: self.hurt[0], shield: self.hurt[1], ..self.light.block() };
         painter.draw(target, shape, Some(Shown { program, values, on: self.part }), &camera, &block, BACKGROUND);
         self.drawn = Some(look);
@@ -487,15 +532,9 @@ impl Preview {
     fn pick_part(&mut self, at: [f32; 2], size: [u32; 2]) {
         let Some((_, Ok((shape, mesh)))) = &self.stand else { return };
         let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
-        let hit = part_at(mesh, &camera(shape.bounds, turn, self.near, size), at, size);
+        let hit = part_at(mesh, &disc::seen(self.on, shape.bounds, turn, self.near, size), at, size);
         self.part = hit.filter(|m| self.part != Some(*m) && mesh.parts.iter().any(|p| p.material != *m));
     }
-}
-
-fn camera(bounds: ([f32; 3], [f32; 3]), turn: [f32; 2], near: f32, size: [u32; 2]) -> Camera {
-    let mut camera = preview::framing_fill(bounds, turn[0], turn[1], size, FILL);
-    camera.distance /= near.max(NEAR[0]);
-    camera
 }
 
 /// The material of the triangle seen at `at` (0 to 1 from the top left).
@@ -586,11 +625,25 @@ mod tests {
             crate::app::graph_picture::Part { material: 1, count: half, ..part.clone() },
             crate::app::graph_picture::Part { material: 2, first: part.first + half, count: part.count - half, ..part },
         ];
-        let look = camera(bounds, [0.8, 1.4], 1.0, [200, 200]);
-        let under = camera(bounds, [0.8, -1.4], 1.0, [200, 200]);
+        let look = disc::seen(OnShape::Sphere, bounds, [0.8, 1.4], 1.0, [200, 200]);
+        let under = disc::seen(OnShape::Sphere, bounds, [0.8, -1.4], 1.0, [200, 200]);
         let [a, b] = [look, under].map(|c| part_at(&mesh, &c, [0.5, 0.5], [200, 200]));
         assert!(a.is_some() && b.is_some() && a != b, "{a:?} {b:?}");
         assert_eq!(part_at(&mesh, &under, [0.01, 0.01], [200, 200]), None, "past its edge");
+    }
+
+    /// What a disc material was put on by itself does not stay for a graph
+    /// of our own; what someone picked does.
+    #[test]
+    fn a_graph_goes_on_a_ball_unless_one_was_picked() {
+        let object = OnShape::Object(TagId(0xe000_0001));
+        let mut p = Preview::new();
+        (p.on, p.chosen, p.by_itself) = (object, true, true);
+        p.settle_ours();
+        assert_eq!(p.on, OnShape::Sphere);
+        (p.on, p.chosen, p.by_itself) = (object, true, false);
+        p.settle_ours();
+        assert_eq!(p.on, object);
     }
 
     #[test]

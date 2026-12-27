@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, TryRecvError};
 
 use map::TagId;
 use native_render::gpu::Image;
-use scenario_edit::native_view::preview::{self, MaterialPreview, Matrix, Shape};
+use scenario_edit::native_view::preview::{self, MaterialPreview, Matrix, Setting, Shape};
 use tags_material::ShaderLibrary;
 
 use super::fx::render;
@@ -237,8 +237,8 @@ impl App {
         )
     }
 
-    /// The disc's material `shader` on `shape`, with its unsaved edits, once
-    /// it is read.
+    /// The disc's material `shader` on `shape` in the level's light, with
+    /// its unsaved edits, once it is read.
     pub(crate) fn art_look(&mut self, key: &LookKey) -> Option<Got<DiscLook>> {
         let (shader, _, shape) = *key;
         self.art_read(
@@ -248,21 +248,21 @@ impl App {
                 let map = app.shown_map()?;
                 let palette = app.session.scene_palette.clone();
                 let read_only = app.shown_tags().refusal(shader).map(str::to_owned);
+                let light = object_picture::shape_light(&object_picture::level_light(app));
                 Ok(move || {
                     let (mut map, mut files) = map.open()?;
                     let read = ShaderLibrary::read(&mut map)
                         .map_err(|e| e.to_string())
                         .and_then(|mut lib| shader::read_from(&mut lib, shader))
                         .map(|read| ShaderRead { read_only, ..read });
-                    let drawn = preview::material_rigged_with_palette(
-                        &mut map,
-                        &mut files,
-                        shader,
+                    let setting = Setting {
                         shape,
-                        0.0,
-                        None,
-                        palette.as_ref(),
-                    );
+                        light: Some(light),
+                        ..Setting::default()
+                    };
+                    let palette = palette.as_ref();
+                    let drawn =
+                        preview::material_in(&mut map, &mut files, shader, setting, palette);
                     Ok(DiscLook { drawn, read })
                 })
             },
