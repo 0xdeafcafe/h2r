@@ -590,11 +590,26 @@ pub struct LibraryState {
     pub inside: bool,
     /// The window's width as the last frame saw it, points.
     pub window: f32,
+    /// Whether it shows, where the page in front has it as a pane of its
+    /// own, whatever the window's width. `None` on a page that has not.
+    pub pane: Option<bool>,
+    /// Show or shut that pane at the next draw.
+    pub ask: Option<bool>,
 }
 
 impl Default for LibraryState {
     fn default() -> Self {
-        Self { open: true, width: None, scope: LibraryScope::default(), overlay: false, focus: false, inside: false, window: 1440.0 }
+        Self {
+            open: true,
+            width: None,
+            scope: LibraryScope::default(),
+            overlay: false,
+            focus: false,
+            inside: false,
+            window: 1440.0,
+            pane: None,
+            ask: None,
+        }
     }
 }
 
@@ -621,10 +636,7 @@ impl LibraryState {
             open: value["open"].as_bool().unwrap_or(true),
             width: value["width"].as_f64().map(|w| w as f32).filter(|w| w.is_finite() && *w > 0.0),
             scope: value["scope"].as_str().and_then(LibraryScope::parse).unwrap_or_default(),
-            overlay: false,
-            focus: false,
-            inside: false,
-            window: 1440.0,
+            ..Self::default()
         }
     }
 
@@ -656,14 +668,21 @@ impl LibraryState {
         }
     }
 
-    /// Whether the sidebar's body shows.
+    /// Whether the library's body shows: the page's own pane of it, or the
+    /// sidebar's.
     pub fn showing(&self) -> bool {
-        !matches!(self.mode(), LibraryMode::Strip)
+        self.pane.unwrap_or(!matches!(self.mode(), LibraryMode::Strip))
+    }
+
+    fn ask_pane(&mut self, shown: bool) {
+        self.ask = Some(shown);
+        self.pane = self.pane.map(|_| shown);
     }
 
     /// Show the sidebar's body: docked in a wide window, over the page in a
     /// narrow one.
     pub fn show(&mut self) {
+        self.ask_pane(true);
         if self.narrow() {
             self.overlay = true;
         } else {
@@ -675,6 +694,7 @@ impl LibraryState {
     /// page it does not stand beside keeps the whole width
     /// (`App::show_library`).
     pub fn float(&mut self) {
+        self.ask_pane(true);
         self.overlay = true;
     }
 
@@ -691,10 +711,13 @@ impl LibraryState {
     /// Fold it to the strip, or close what lies over a page. Closing an
     /// overlay leaves whether it stands open beside the page as it was.
     pub fn fold(&mut self) {
+        self.ask_pane(false);
         self.focus = false;
         self.inside = false;
         if self.overlay {
             self.overlay = false;
+            // It goes with the page it lies over, and shuts no other page's.
+            self.ask = None;
         } else if !self.narrow() {
             self.open = false;
         }

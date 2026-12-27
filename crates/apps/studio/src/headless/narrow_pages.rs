@@ -131,6 +131,8 @@ fn every_open_page_is_named_on_the_strip_or_in_its_list() {
                 }
             }
         });
+        // The text check drew a frame of words alone.
+        h.frames(&mut app, 1).unwrap();
         h.step(&mut app, &Step::Click("##document-overflow".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let rows = |h: &Headless| -> Vec<String> { h.scene.items.iter().map(|i| i.label.clone()).filter(|l| l.contains("###menu-page-")).collect() };

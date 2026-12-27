@@ -2048,6 +2048,7 @@ mod tests {
         let (run, _) = h.scene.find("###command-pane-run").unwrap();
         let (back, _) = h.scene.find("###command-pane-back").unwrap();
         assert!(run[2] < back[0] && back[3] < form[3]);
+        h.scene.find("arg-tab").expect("the form is the typed method's");
         h.step(&mut app, &Step::Click("###command-pane-back".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(h.scene.find("##command-pane-search").is_ok());

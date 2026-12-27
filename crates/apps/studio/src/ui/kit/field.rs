@@ -13,7 +13,7 @@ use super::icon::{self, Icon};
 use super::menu::{self, MenuRow};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, line, mid, over, scroll, text, touch};
+use super::touch::{Touch, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
 use crate::theme::{self, Pose};
 use crate::ui::controls;
 
@@ -367,6 +367,9 @@ pub(super) struct Input<'a> {
 }
 
 pub(super) fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
+    if left_out(ui, [look.width, look.height]).is_some() {
+        return false;
+    }
     let [x, y] = ui.cursor_screen_pos();
     let max = [x + look.width, y + look.height];
     let dl = theme::paint();
@@ -439,7 +442,9 @@ pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut St
     let at = ui.cursor_screen_pos();
     let look = Input { id, tip, hint, width, height: size::SEARCH, trail: size::SEARCH, secret: false, change: Change::None };
     let mut changed = input(ui, &look, value);
-    if ui.is_item_active() && ui.is_key_pressed(Key::Escape) && !value.is_empty() {
+    // Escape lets go of the box in the frame it is pressed, with the words
+    // that were there when it was gone into.
+    if (ui.is_item_active() || ui.is_item_deactivated()) && ui.is_key_pressed(Key::Escape) && !value.is_empty() {
         value.clear();
         changed = true;
     }
@@ -521,6 +526,9 @@ impl<'a> Number<'a> {
     }
 
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
+        if left_out(ui, [self.width, size::FIELD]).is_some() {
+            return false;
+        }
         let _off = theme::off(ui, self.off);
         let _size = theme::density(ui, theme::Density::Compact);
         let [x, y] = ui.cursor_screen_pos();
