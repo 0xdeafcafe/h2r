@@ -20,6 +20,9 @@ use crate::asset_maker::code::{self, Described};
 use crate::asset_maker::{self as maker, CodeRun, CodeState, LikeSet, Source, Traits, View};
 use crate::imagegen::Alpha;
 
+mod keep_pictures;
+mod material_pictures;
+
 /// What a row of the New menu starts that is neither a page of its own nor
 /// a file's (`app::commands::catalogue`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
