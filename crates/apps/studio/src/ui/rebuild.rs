@@ -99,9 +99,9 @@ pub(super) fn compare(ui: &Ui, app: &mut App, st: &mut RebuildUi, gpu: &mut Gpu<
         return;
     }
     let mut want = st.open;
-    let width = controls::dialog_width(ui, WIDTH);
+    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
     let max = [width + 2.0 * theme::WINDOW_PADDING[0] + 4.0, ui.main_viewport().work_size()[1]];
-    controls::dialog(ui, POPUP, &mut want, [max[0], 200.0], max, || {
+    crate::ui::kit::dialog::dialog(ui, POPUP, &mut want, [max[0], 200.0], max, || {
         ui.text_wrapped(&line);
         match (st.texture(gpu, &before), st.texture(gpu, &after)) {
             (Some(before), Some(after)) => wipe(ui, &mut st.wipe, width, before, after),

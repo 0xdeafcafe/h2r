@@ -252,7 +252,7 @@ impl Assistant {
             return;
         }
         let mut want = true;
-        controls::fitted_dialog(ui, ADD_SKILL, &mut want, DIALOG[0], DIALOG[1], || {
+        crate::ui::kit::dialog::fitted_dialog(ui, ADD_SKILL, &mut want, DIALOG[0], DIALOG[1], || {
             let w = ui.content_region_avail()[0];
             if cx.app.assistant.extras.offer.is_none() {
                 return self.ask_link(cx, w);
@@ -381,7 +381,7 @@ impl Assistant {
         let Some(draft) = &mut self.server else { return };
         let wrong = &mut self.wrong;
         let mut want = true;
-        controls::fitted_dialog(ui, ADD_SERVER, &mut want, DIALOG[0], DIALOG[1], || {
+        crate::ui::kit::dialog::fitted_dialog(ui, ADD_SERVER, &mut want, DIALOG[0], DIALOG[1], || {
             let w = ui.content_region_avail()[0];
             if ui.is_window_appearing() {
                 ui.set_keyboard_focus_here();

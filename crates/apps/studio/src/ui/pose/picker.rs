@@ -194,7 +194,7 @@ pub(super) fn characters_dialog(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictu
     let mut want = app.pose.characters.open;
     let mut query = std::mem::take(&mut app.pose.characters.query);
     let mut picked = None;
-    controls::dialog(ui, CHARACTERS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
+    crate::ui::kit::dialog::dialog(ui, CHARACTERS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
         let width = ui.content_region_avail()[0];
         theme::search(ui, "pose-character-search", "Search characters", &mut query, width);
         let height = ui.content_region_avail()[1].max(160.0);
@@ -217,7 +217,7 @@ pub(super) fn sounds_dialog(ui: &Ui, app: &mut App) {
     let rows = picker.rows.take();
     let on = app.pose.mouth.sound.as_ref().map(|s| s.0);
     let mut picked = None;
-    controls::dialog(ui, SOUNDS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
+    crate::ui::kit::dialog::dialog(ui, SOUNDS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
         let width = ui.content_region_avail()[0];
         theme::search(ui, "pose-sound-search", "Search sounds", &mut query, width);
         let rows = match &rows {

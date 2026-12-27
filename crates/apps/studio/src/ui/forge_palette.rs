@@ -250,9 +250,9 @@ impl Palette {
         }
         tips::says(ui, "Keep the selected things as a prefab of the palette");
         let mut shown = true;
-        if let Some(_modal) = controls::auto_dialog(ui, save, Some(&mut shown)) {
+        if let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, save, Some(&mut shown)) {
             theme::section(ui, "Name");
-            crate::ui::kit::field::TextField::new("prefab-name", crate::ui::kit::tips::Tip::new("Prefab name", "What the group is called in the palette"), "", controls::dialog_width(ui, 320.0)).show(ui, &mut self.prefab_name);
+            crate::ui::kit::field::TextField::new("prefab-name", crate::ui::kit::tips::Tip::new("Prefab name", "What the group is called in the palette"), "", crate::ui::kit::dialog::dialog_width(ui, 320.0)).show(ui, &mut self.prefab_name);
             if let Some(e) = &self.error {
                 crate::ui::states::failed(ui, "The prefab was not saved", e)
             }

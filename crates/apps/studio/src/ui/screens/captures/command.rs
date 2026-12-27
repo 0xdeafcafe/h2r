@@ -180,8 +180,8 @@ impl Captures {
             ui.open_popup(STOP);
         }
         let mut answer = Some(false);
-        if let Some(_dialog) = controls::auto_dialog(ui, STOP, None) {
-            let w = controls::dialog_width(ui, size::FORM_W);
+        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, STOP, None) {
+            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
             let words = format!("The game plays {}, so the one that runs now stops. Where you are in it is lost.", leaf(&path));
             paragraph(ui, &words, t::TEXT, w);
             space_below(ui);
@@ -208,8 +208,8 @@ impl Captures {
             ui.open_popup(DELETE);
         }
         let mut answer = Some(false);
-        if let Some(_dialog) = controls::auto_dialog(ui, DELETE, None) {
-            paragraph(ui, &question(cx.app, &going.keys), t::TEXT, controls::dialog_width(ui, size::FORM_W));
+        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, DELETE, None) {
+            paragraph(ui, &question(cx.app, &going.keys), t::TEXT, crate::ui::kit::dialog::dialog_width(ui, size::FORM_W));
             space_below(ui);
             answer = menu::dialog_foot(ui, "captures-delete", "Delete", true, None);
             if answer.is_some() {

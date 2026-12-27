@@ -319,7 +319,7 @@ impl PlayUi {
         if app.pairing.prompt.is_some() && !ui.is_popup_open(ASK) {
             ui.open_popup(ASK);
         }
-        if let Some(_modal) = super::controls::auto_dialog(ui, ASK, None) {
+        if let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, ASK, None) {
             let Some(prompt) = app.pairing.prompt.clone() else {
                 ui.close_current_popup();
                 return;
@@ -717,7 +717,7 @@ impl PlayUi {
         }
         tips::says(ui, "Choose rules or a variant file");
         let mut open = true;
-        let Some(_modal) = super::controls::auto_dialog(ui, MODE_POPUP, Some(&mut open)) else {
+        let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, MODE_POPUP, Some(&mut open)) else {
             return;
         };
         let mut chosen = None;

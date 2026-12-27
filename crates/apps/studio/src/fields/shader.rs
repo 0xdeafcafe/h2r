@@ -193,8 +193,8 @@ fn override_box(
             ui.open_popup(&confirm);
         }
     });
-    if let Some(_modal) = controls::auto_dialog(ui, &confirm, None) {
-        let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 360.0));
+    if let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &confirm, None) {
+        let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 360.0));
         ui.text(format!("Discard the WGSL draft for pass {}?", o.key.pass));
         ui.text_disabled("This cannot be undone. Any override already pushed stays in the game.");
         drop(wrap);

@@ -46,7 +46,7 @@ impl New {
         };
         let full = (!cx.app.session.allow_growth()).then_some("A new one makes a full table grow: turn on Edit > Allow growing full blocks first");
         let actions = &mut *cx.actions;
-        controls::dialog(ui, ID, want, [420.0, 0.0], [520.0, 320.0], || {
+        crate::ui::kit::dialog::dialog(ui, ID, want, [420.0, 0.0], [520.0, 320.0], || {
             let w = ui.content_region_avail()[0];
             let gap = |by: f32| {
                 let [x, y] = ui.cursor_screen_pos();

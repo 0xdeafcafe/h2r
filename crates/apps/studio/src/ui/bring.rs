@@ -53,7 +53,7 @@ pub(crate) fn camera_track(app: &mut App) {
 }
 
 thread_local! {
-    /// The dialog is up (`controls::dialog`'s `want`).
+    /// The dialog is up (`crate::ui::kit::dialog::dialog`'s `want`).
     static WANT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -71,7 +71,7 @@ pub(super) fn dialog(ui: &Ui, app: &mut App) {
         Some(b) if !b.copy => format!("Bring into {}{DIALOG}", app.loaded_map().unwrap_or("the open level")),
         _ => format!("New from this{DIALOG}"),
     };
-    super::controls::dialog(ui, &title, &mut want, [440.0, 0.0], [560.0, 400.0], || match ask {
+    crate::ui::kit::dialog::dialog(ui, &title, &mut want, [440.0, 0.0], [560.0, 400.0], || match ask {
         Some(b) => body(ui, app, b),
         None => true,
     });

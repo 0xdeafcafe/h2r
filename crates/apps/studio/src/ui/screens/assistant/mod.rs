@@ -302,7 +302,7 @@ impl Assistant {
         let [w, h] = ui.main_viewport().work_size();
         let most = [(w * 0.9).max(180.0), (h * 0.9).max(180.0)];
         let mut want = true;
-        controls::dialog(ui, LARGE, &mut want, [320.0, 200.0], most, || {
+        crate::ui::kit::dialog::dialog(ui, LARGE, &mut want, [320.0, 200.0], most, || {
             let room = [ui.content_region_avail()[0], (most[1] - 80.0).max(1.0)];
             match shown {
                 Some(shown) => talk::large(ui, shown, [(shown.1[0] as f32).min(most[0] - 40.0), room[1]]),

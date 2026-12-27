@@ -193,7 +193,7 @@ fn keep_dialog(ui: &Ui, app: &mut App, side: &mut Side) {
     let Some(mut ask) = side.keep.take() else { return };
     let mut want = true;
     let mut go = false;
-    controls::dialog(ui, KEEP, &mut want, [440.0, 190.0], [560.0, 320.0], || {
+    crate::ui::kit::dialog::dialog(ui, KEEP, &mut want, [440.0, 190.0], [560.0, 320.0], || {
         let w = ui.content_region_avail()[0];
         let about = format!(
             "Plays the first {KEPT_SECONDS} seconds of a match between invented players and keeps it beside the script. From then on it passes while the script scores that match the same."

@@ -18,10 +18,10 @@ pub fn draw(ui: &Ui, app: &mut App) {
     if !ui.is_popup_open(POPUP) {
         ui.open_popup(POPUP);
     }
-    let Some(_m) = controls::auto_dialog(ui, POPUP, None) else {
+    let Some(_m) = crate::ui::kit::dialog::auto_dialog(ui, POPUP, None) else {
         return;
     };
-    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
+    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 420.0));
     ui.text(&ask.why);
     ui.text_colored(theme::WARN, "Saving replaces that file with the map variants the entries have here.");
     drop(wrap);

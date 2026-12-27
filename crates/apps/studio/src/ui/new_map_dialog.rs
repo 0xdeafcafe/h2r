@@ -39,7 +39,7 @@ const KINDS: [(Kind, &str, &str); 2] = [
 ];
 
 /// The clear margin a dialog keeps from the work area's edges
-/// (`controls::auto_dialog`).
+/// (`crate::ui::kit::dialog::auto_dialog`).
 const DIALOG_MARGIN: f32 = theme::GROUP_GAP;
 
 /// The starter tiles in a row for `n` starters and `room` points: all on
@@ -100,7 +100,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     let running = app.new_map_running().map(|r| (r.step(), r.started.elapsed().as_secs()));
     let mut shown = true;
-    let Some(_modal) = controls::auto_dialog(ui, POPUP, running.is_none().then_some(&mut shown)) else {
+    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, POPUP, running.is_none().then_some(&mut shown)) else {
         if !shown {
             app.dialogs.new_map = None;
         }
@@ -118,7 +118,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let count = STARTERS.with(|cell| cell.get().map_or(0, Vec::len));
     // One inner width for the name, the help and the starters: the row of
     // tiles, every starter on one row when the work area has the room.
-    let columns = tiles_a_row(count, controls::dialog_width(ui, f32::MAX));
+    let columns = tiles_a_row(count, crate::ui::kit::dialog::dialog_width(ui, f32::MAX));
     let width = tiles_width(columns);
     let left = ui.cursor_pos()[0];
 

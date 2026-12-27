@@ -164,7 +164,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, on: &TagEntry) {
             cx.app.error(why);
             want = false;
         }
-        controls::dialog(ui, &title, &mut want, [760.0, 520.0], [840.0, 620.0], || body(cx, &mut st.shots, open));
+        crate::ui::kit::dialog::dialog(ui, &title, &mut want, [760.0, 520.0], [840.0, 620.0], || body(cx, &mut st.shots, open));
         if !want {
             st.open = None;
         }

@@ -109,7 +109,7 @@ impl Move {
             ui.open_popup(MOVE);
         }
         let mut answer = Some(false);
-        if let Some(_dialog) = controls::auto_dialog(ui, MOVE, None) {
+        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, MOVE, None) {
             answer = open.draw(ui, app);
             if answer == Some(true)
                 && let Err(why) = open.go(app)
@@ -129,7 +129,7 @@ impl Move {
 
     fn draw(&mut self, ui: &Ui, app: &App) -> Option<bool> {
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        let w = controls::dialog_width(ui, size::FORM_W);
+        let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
         let words = format!("{} of {} go to the package you pick, and out of this one.", counted(self.count(), "change"), app.package_name(&self.from));
         paragraph(ui, &words, t::TEXT, w);
         gap(ui);
@@ -189,9 +189,9 @@ impl Rename {
         }
         let mut answer = Some(false);
         let mut named = None;
-        if let Some(_dialog) = controls::auto_dialog(ui, RENAME, None) {
+        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, RENAME, None) {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let w = controls::dialog_width(ui, size::FORM_W);
+            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
             if first {
                 ui.set_keyboard_focus_here();
             }

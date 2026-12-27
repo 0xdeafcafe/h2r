@@ -64,12 +64,12 @@ pub(super) fn import_dialog(ui: &Ui, app: &mut App) {
     if !ui.is_popup_open(IMPORT) {
         ui.open_popup(IMPORT);
     }
-    let Some(_dialog) = controls::auto_dialog(ui, IMPORT, None) else {
+    let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, IMPORT, None) else {
         app.patch_state.import = None;
         return;
     };
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-    let w = controls::dialog_width(ui, size::FORM_W);
+    let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
     let warn = |words: &str| {
         gap(ui);
         feedback::explain(ui, Level::Warning, words, w);
@@ -117,13 +117,13 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if app.edits.picker.is_some() && !ui.is_popup_open(PICKER) {
         ui.open_popup(PICKER);
     }
-    let Some(_dialog) = controls::auto_dialog(ui, PICKER, None) else { return };
+    let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, PICKER, None) else { return };
     let Some(mut picker) = app.edits.picker.take() else {
         ui.close_current_popup();
         return;
     };
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-    let w = controls::dialog_width(ui, size::FORM_W);
+    let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
     let mut answer = None;
     let packages = app.package_summaries();
     if !packages.is_empty() {

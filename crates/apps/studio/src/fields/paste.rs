@@ -84,7 +84,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
         ui.open_popup(&title);
     }
     let mut shown = true;
-    let Some(_modal) = crate::ui::controls::auto_dialog(ui, &title, Some(&mut shown)) else {
+    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &title, Some(&mut shown)) else {
         return;
     };
     // Recompute while open so the review reflects edits made since it opened.

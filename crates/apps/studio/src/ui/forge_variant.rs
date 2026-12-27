@@ -177,7 +177,7 @@ fn picker_dialog(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut 
         st.query.clear();
         st.listed = None;
     }
-    controls::dialog(ui, OPEN_POPUP, &mut want, [420.0, 300.0], [560.0, 640.0], || {
+    crate::ui::kit::dialog::dialog(ui, OPEN_POPUP, &mut want, [420.0, 300.0], [560.0, 640.0], || {
         let width = ui.content_region_avail()[0];
         theme::section(ui, "Forge variants");
         if theme::search(ui, "forge-open-search", "Search variants", &mut st.query, width) {

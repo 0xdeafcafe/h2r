@@ -150,7 +150,7 @@ impl Question<'_> {
             return None;
         }
         let mut answer = None;
-        controls::dialog(ui, self.popup, &mut want, [400.0, 140.0], [560.0, 280.0], || {
+        crate::ui::kit::dialog::dialog(ui, self.popup, &mut want, [400.0, 140.0], [560.0, 280.0], || {
             let width = ui.content_region_avail()[0];
             match self.refusal {
                 None => paragraph(ui, &format!("{} has unsaved changes. Save them before it is put away?", self.name), t::TEXT, width),

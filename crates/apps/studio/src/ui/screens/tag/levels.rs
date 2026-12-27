@@ -182,7 +182,7 @@ impl Levels {
 pub(super) fn draw(ui: &Ui, app: &mut App, ask: &mut Option<Levels>) {
     let Some(mut st) = ask.take() else { return };
     let mut want = true;
-    controls::dialog(ui, DIALOG, &mut want, [440.0, 460.0], [560.0, 640.0], || {
+    crate::ui::kit::dialog::dialog(ui, DIALOG, &mut want, [440.0, 460.0], [560.0, 640.0], || {
         let [w, _] = ui.content_region_avail();
         feedback::message(ui, feedback::Level::Info, &format!("{} in {}", st.words, st.package), w);
         // The page has one map open, and reads no other's list of tags.

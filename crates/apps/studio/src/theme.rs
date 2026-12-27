@@ -4150,66 +4150,6 @@ pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
     ui.text_colored(colour, text);
 }
 
-/// Guards drop in declaration order. Restore the body first, then end
-/// the modal before popping the title styles in the parent window.
-#[must_use]
-pub(crate) struct DialogSurface<'ui> {
-    _controls: dear_imgui_rs::ColorStackToken<'ui>,
-    _tips: Option<dear_imgui_rs::StyleStackToken<'ui>>,
-    _density: DensityGuard,
-    _body: dear_imgui_rs::FontStackToken<'ui>,
-    _modal: dear_imgui_rs::ModalPopupToken<'ui>,
-    _frame: [dear_imgui_rs::StyleStackToken<'ui>; 4],
-    _colours: [dear_imgui_rs::ColorStackToken<'ui>; 3],
-    _title: dear_imgui_rs::FontStackToken<'ui>,
-}
-
-/// A draggable, pinned title over the scrolling body. A modal that
-/// requires an explicit decision omits the title's dismiss button.
-pub(crate) fn dialog_surface<'ui>(
-    ui: &'ui Ui,
-    id: &'ui str,
-    open: Option<&'ui mut bool>,
-    flags: WindowFlags,
-) -> Option<DialogSurface<'ui>> {
-    use dear_imgui_rs::StyleVar;
-
-    // ImGui reads window rounding and border (not the popup settings)
-    // for modals. The title uses frame padding and the font at Begin.
-    let regular = ui.current_font();
-    let _title = ui.push_font_with_size(TITLE_FONT.with(Cell::get), PANE_TITLE_SIZE);
-    let _bar = ui.push_style_color(StyleColor::TitleBg, PANE);
-    let _active = ui.push_style_color(StyleColor::TitleBgActive, PANE);
-    let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
-    let _radius = ui.push_style_var(StyleVar::WindowRounding(CONTAINER_R));
-    let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
-    let (padding, height) = (WINDOW_PADDING, PANE_HEAD_H);
-    let _inset = ui.push_style_var(StyleVar::WindowPadding(padding));
-    let _header = ui.push_style_var(StyleVar::FramePadding([padding[0], (height - PANE_TITLE_SIZE) * 0.5]));
-    // Centred on the main window every frame and never dragged
-    // (docs/apps/studio/design-standards.md, "Views are anchored").
-    if ui.is_popup_open(id) {
-        #[cfg(feature = "native")]
-        crate::ui::controls::anchored::centre_next_dialog(ui);
-    }
-    let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_MOVE);
-    let _modal = match open {
-        Some(open) => popup.opened(open),
-        None => popup,
-    }.begin()?;
-
-    Some(DialogSurface {
-        _body: ui.push_font(regular),
-        _density: density(ui, Density::Comfortable),
-        _tips: tip_rounding(ui),
-        _controls: ui.push_style_color(StyleColor::Border, CONTROL_BORDER),
-        _modal,
-        _frame: [_header, _inset, _border, _radius],
-        _colours: [_edge, _active, _bar],
-        _title,
-    })
-}
-
 /// The popup look pushed while it lives: the overlay fill, the overlay
 /// border ([`RULE`]), container radius and popup padding. Push it around a popup's
 /// or a tooltip's Begin (the border colour is the controls' too, so not

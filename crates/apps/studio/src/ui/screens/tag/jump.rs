@@ -64,7 +64,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: 
     }
     let Jump { open, query, on, spots } = &mut st.jump;
     let mut go = None;
-    controls::dialog(ui, "Jump to###tag-jump", open, [440.0, 360.0], [680.0, 520.0], || {
+    crate::ui::kit::dialog::dialog(ui, "Jump to###tag-jump", open, [440.0, 360.0], [680.0, 520.0], || {
         let [w, _] = ui.content_region_avail();
         if ui.is_window_appearing() {
             ui.set_keyboard_focus_here();

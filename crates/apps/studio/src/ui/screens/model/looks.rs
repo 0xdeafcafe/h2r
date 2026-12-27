@@ -288,8 +288,8 @@ impl Table {
             ui.open_popup(DELETE);
         }
         let mut answer = None;
-        if let Some(_dialog) = controls::auto_dialog(ui, DELETE, None) {
-            let w = controls::dialog_width(ui, size::FORM_W);
+        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, DELETE, None) {
+            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
             let gap = |ui: &Ui| {
                 let [x, y] = ui.cursor_screen_pos();
                 end_at(ui, [x, y + space::WORD]);

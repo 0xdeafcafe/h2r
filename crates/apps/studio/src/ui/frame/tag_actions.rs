@@ -166,7 +166,7 @@ impl Studio {
         let mut want = true;
         let st = &mut self.tags;
         let dialogs = self.dialogs;
-        controls::dialog(ui, EXPORT, &mut want, [400.0, 0.0], [440.0, 300.0], || {
+        crate::ui::kit::dialog::dialog(ui, EXPORT, &mut want, [400.0, 0.0], [440.0, 300.0], || {
             let used = Tip::new("The tags it uses", "Writes every tag it refers to, and what they refer to");
             check(ui, "tag-export-deps", &used, &mut st.export_dependencies, false, None);
             let data = Tip::new("Its pictures, sounds and models", "Writes the data kept outside the tag too");

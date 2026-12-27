@@ -33,7 +33,7 @@ pub(super) fn draw(ui: &Ui, app: &App, st: &mut TagsUi, actions: &mut Vec<Action
     let doc = app.shown_tags();
     let Some(group) = doc.tag(ask.tag).map(|t| t.group) else { return };
     let mut want = true;
-    controls::dialog(ui, DIALOG, &mut want, [480.0, 420.0], [640.0, 560.0], || {
+    crate::ui::kit::dialog::dialog(ui, DIALOG, &mut want, [480.0, 420.0], [640.0, 560.0], || {
         let [w, _] = ui.content_region_avail();
         if ui.is_window_appearing() {
             ui.set_keyboard_focus_here();

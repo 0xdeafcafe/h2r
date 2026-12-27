@@ -227,8 +227,8 @@ fn leaving(ui: &Ui, app: &App) -> Option<Apply> {
     if app.pairing.leaving && !ui.is_popup_open(LEAVE) {
         ui.open_popup(LEAVE);
     }
-    let _modal = controls::auto_dialog(ui, LEAVE, None)?;
-    let w = controls::dialog_width(ui, size::FORM_W);
+    let _modal = crate::ui::kit::dialog::auto_dialog(ui, LEAVE, None)?;
+    let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
     paragraph(ui, "The game holds edits sent from here. It can keep them, or have back the values it had.", t::TEXT, w);
     let [x, y] = ui.cursor_screen_pos();
     end_at(ui, [x, y + space::WORD]);

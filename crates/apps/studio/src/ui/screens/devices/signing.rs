@@ -161,7 +161,7 @@ impl Signing {
             android_key::State::Missing => "This Mac has no debug key yet.".to_owned(),
         };
         let mut want = true;
-        controls::dialog(ui, REPLACE_KEY, &mut want, [380.0, 150.0], [560.0, 330.0], || {
+        crate::ui::kit::dialog::dialog(ui, REPLACE_KEY, &mut want, [380.0, 150.0], [560.0, 330.0], || {
             let width = ui.content_region_avail()[0];
             let asks = format!(
                 "Make {} this Mac's Android debug key? The Quest apps built here are then signed with it, \

@@ -445,7 +445,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
         ui.open_popup(&title);
     }
     let mut shown = true;
-    let Some(_modal) = controls::auto_dialog(ui, &title, Some(&mut shown)) else {
+    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &title, Some(&mut shown)) else {
         return;
     };
     if editor(ui, doc, &mut open, actions, false) {

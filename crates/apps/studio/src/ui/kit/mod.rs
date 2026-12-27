@@ -15,6 +15,7 @@ pub(crate) mod curve;
 pub(crate) mod day;
 pub(crate) mod delta;
 pub(crate) mod device;
+pub(crate) mod dialog;
 pub(crate) mod disclosure;
 pub(crate) mod drag;
 pub(crate) mod easel;

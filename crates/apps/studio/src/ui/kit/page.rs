@@ -40,6 +40,7 @@ mod bytes;
 pub(super) mod cells;
 mod choices;
 mod colours;
+mod dialog;
 mod live;
 mod past;
 mod speech;
@@ -123,6 +124,7 @@ struct Sample {
     choice: usize,
     text: String,
     area: String,
+    dialog_marker: Option<&'static str>,
     search: String,
     number: f32,
     angle: f32,
@@ -163,6 +165,7 @@ impl Default for Sample {
             choice: 0,
             text: "warthog_d".into(),
             area: "A line of text.\nA second line.".into(),
+            dialog_marker: None,
             search: String::new(),
             number: 2.4,
             angle: 90.0,
@@ -238,7 +241,10 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             3 => tag_form(ui, &mut s),
             4 => rows(ui, fonts, &mut s),
             5 => panes(ui, &mut s),
-            6 => floats(ui),
+            6 => {
+                floats(ui);
+                dialog::draw(ui, &mut s.dialog_marker);
+            }
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
             9 => start::draw(ui, fonts),

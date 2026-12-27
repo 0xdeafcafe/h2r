@@ -41,14 +41,14 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         ui.open_popup(POPUP);
     }
     let mut shown = true;
-    let Some(_popup) = controls::auto_dialog(ui, POPUP, Some(&mut shown)) else {
+    let Some(_popup) = crate::ui::kit::dialog::auto_dialog(ui, POPUP, Some(&mut shown)) else {
         if !shown {
             app.cancel_new_tag();
         }
         return;
     };
     let mut draft = app.edits.new_tag.take().expect("the new tag dialog is open");
-    let width = controls::dialog_width(ui, 360.0);
+    let width = crate::ui::kit::dialog::dialog_width(ui, 360.0);
     // Created, then it did not open: say where it is, and offer to open it
     // again instead of a second Create the package would refuse.
     if let Some(written) = draft.written.clone() {
@@ -70,7 +70,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     tips::says(ui, "The kind of tag to create");
     let choosing = ui.is_popup_open(GROUP_POPUP);
     let mut show_group = true;
-    if let Some(_list) = controls::auto_dialog(ui, GROUP_POPUP, Some(&mut show_group)) {
+    if let Some(_list) = crate::ui::kit::dialog::auto_dialog(ui, GROUP_POPUP, Some(&mut show_group)) {
         theme::search(ui, "create-tag-group-search", "Search the tag types", &mut draft.query, width);
         let words: Vec<String> = draft.query.split_whitespace().map(str::to_lowercase).collect();
         let mut groups: Vec<_> = draft.scope.groups().map(|g| (group_label(g), g)).collect();

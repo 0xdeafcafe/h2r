@@ -41,7 +41,7 @@ pub(in crate::ui) fn replace_dialog(ui: &Ui, app: &mut App) {
     let next = app.rules.replacing.as_ref().map(Replacement::label).unwrap_or_default();
     let title = app.rules.title.clone();
     let mut answer = None;
-    controls::dialog(ui, REPLACE, &mut want, [400.0, 140.0], [560.0, 280.0], || {
+    crate::ui::kit::dialog::dialog(ui, REPLACE, &mut want, [400.0, 140.0], [560.0, 280.0], || {
         let width = ui.content_region_avail()[0];
         paragraph(ui, &format!("{title} has unsaved changes. Save them to the edit target before opening {next}?"), t::TEXT, width);
         ui.dummy([0.0, space::EDGE]);
@@ -110,7 +110,7 @@ impl New {
         let all = starters();
         let Self { want, find, pick } = self;
         let mut create = false;
-        controls::dialog(ui, NEW, want, [760.0, 520.0], [960.0, 720.0], || {
+        crate::ui::kit::dialog::dialog(ui, NEW, want, [760.0, 520.0], [960.0, 720.0], || {
             let [w, _] = ui.content_region_avail();
             if ui.is_window_appearing() {
                 ui.set_keyboard_focus_here();

@@ -2013,7 +2013,7 @@ impl Studio {
         {
             ui.open_popup(UNSAVED);
         }
-        if let Some(_m) = controls::auto_dialog(ui, UNSAVED, None) {
+        if let Some(_m) = crate::ui::kit::dialog::auto_dialog(ui, UNSAVED, None) {
             // An exit or a map change: every unsaved edit, one list.
             if app.pending_list().is_some() {
                 pending_edits::draw(ui, app);
@@ -2061,7 +2061,7 @@ impl Studio {
                 Surface::Package => "The package".to_owned(),
             };
             use theme::ButtonKind::{Danger, Ghost, Primary};
-            let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
+            let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 420.0));
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
             ui.text_disabled(what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?")));
             // The other editors that hold unsaved changes: Discard here
@@ -2143,7 +2143,7 @@ impl Studio {
         // Both kinds of package, each under its own heading: the local
         // packages search opens as documents (`package:<id>`), and the map
         // packages made for the open scenario, which need one open.
-        controls::dialog(ui, OPEN_PACKAGE, &mut want, [400.0, 120.0], [560.0, 560.0], || {
+        crate::ui::kit::dialog::dialog(ui, OPEN_PACKAGE, &mut want, [400.0, 120.0], [560.0, 560.0], || {
             let width = ui.content_region_avail()[0];
             theme::section(ui, "Local packages");
             let locals = app.local_packages();

@@ -269,7 +269,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut StringIds, actions: &mut Vec
     }
     let Some(mut list) = st.list.take() else { return };
     let mut want = true;
-    controls::dialog(ui, LIST, &mut want, [760.0, 440.0], [860.0, 600.0], || body(ui, app, &uses, &mut list, &mut st.change, actions));
+    crate::ui::kit::dialog::dialog(ui, LIST, &mut want, [760.0, 440.0], [860.0, 600.0], || body(ui, app, &uses, &mut list, &mut st.change, actions));
     // The rename asked for stands in its place until it is done.
     if want || st.change.is_some() {
         st.list = Some(list);
@@ -540,7 +540,7 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
     let mut want = true;
     let many = ask.from.len() > 1;
     let title = format!("{}{CHANGE}", if many { "Merge strings" } else { "Rename a string everywhere" });
-    controls::dialog(ui, &title, &mut want, [440.0, 380.0], [600.0, 560.0], || {
+    crate::ui::kit::dialog::dialog(ui, &title, &mut want, [440.0, 380.0], [600.0, 560.0], || {
         let [w, _] = ui.content_region_avail();
         if ui.is_window_appearing() {
             ui.set_keyboard_focus_here();

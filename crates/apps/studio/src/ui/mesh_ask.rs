@@ -22,7 +22,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     if !ui.is_popup_open(POPUP) {
         ui.open_popup(POPUP);
     }
-    let Some(_m) = controls::auto_dialog(ui, POPUP, None) else {
+    let Some(_m) = crate::ui::kit::dialog::auto_dialog(ui, POPUP, None) else {
         return;
     };
     let name = ask.file.file_name().and_then(|n| n.to_str()).unwrap_or("the mesh").to_owned();
@@ -33,7 +33,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
         ui.close_current_popup();
         return;
     };
-    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
+    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 420.0));
     if ask.new_map {
         ui.text(format!("{name} can start a new map, or replace the structure of {package}."));
     } else {

@@ -164,25 +164,6 @@ pub fn toast_window<'ui>(ui: &'ui Ui, name: &str, flags: WindowFlags) -> Window<
     anchored_window(ui, name, Host::main(ui), Anchor::BottomRight, TOAST_OFFSET, flags)
 }
 
-/// Centre the next window, a modal dialog, on the main window every frame
-/// unless its caller placed it (`theme::dialog_surface`).
-pub fn centre_next_dialog(ui: &Ui) {
-    // SAFETY: reads the next window's data and sets its position on the UI
-    // thread's context.
-    unsafe {
-        let ctx = sys::igGetCurrentContext();
-        if ctx.is_null() || ((*ctx).NextWindowData.HasFlags & sys::ImGuiNextWindowDataFlags_HasPos) != 0 {
-            return;
-        }
-        let (at, pivot) = place(Host::main(ui), Anchor::Centre, [0.0, 0.0]);
-        sys::igSetNextWindowPos(
-            sys::ImVec2_c { x: at[0], y: at[1] },
-            sys::ImGuiCond_Always,
-            sys::ImVec2_c { x: pivot[0], y: pivot[1] },
-        );
-    }
-}
-
 /// `ini` without its `[Window]` sections: the layout file keeps the
 /// field panel's and Studio's own sections, never a window's old place.
 pub fn without_window_places(ini: &str) -> String {

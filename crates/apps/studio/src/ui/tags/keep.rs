@@ -62,7 +62,7 @@ pub(in crate::ui) fn draw(ui: &Ui, app: &mut App) {
         return;
     }
     let mut want = true;
-    controls::dialog(ui, DIALOG, &mut want, [400.0, 0.0], [440.0, 300.0], || {
+    crate::ui::kit::dialog::dialog(ui, DIALOG, &mut want, [400.0, 0.0], [440.0, 300.0], || {
         if ui.is_window_appearing() {
             ui.set_keyboard_focus_here();
         }

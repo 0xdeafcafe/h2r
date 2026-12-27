@@ -262,7 +262,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
         ui.open_popup(&title);
     }
     let mut shown = true;
-    let Some(_modal) = controls::auto_dialog(ui, &title, Some(&mut shown)) else {
+    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &title, Some(&mut shown)) else {
         st.listed.clear();
         return;
     };
@@ -307,7 +307,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
 
 /// The search box, focused as the dialog opens.
 fn search(ui: &Ui, open: &mut Open, opening: bool) -> SearchKeys {
-    let width = if open.what == What::Reference { reference_width(ui) } else { controls::dialog_width(ui, WIDTH) };
+    let width = if open.what == What::Reference { reference_width(ui) } else { crate::ui::kit::dialog::dialog_width(ui, WIDTH) };
     let search = crate::ui::kit::field::Search {
         id: "pick-search",
         tip: tips::Tip::new("Search", "Shows only matching choices. Enter takes the one lit"),
@@ -384,7 +384,7 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
         open.number = le(now, 0, n.min(now.len())).to_string();
         ui.set_keyboard_focus_here();
     }
-    ui.set_next_item_width(controls::dialog_width(ui, WIDTH * 0.5));
+    ui.set_next_item_width(crate::ui::kit::dialog::dialog_width(ui, WIDTH * 0.5));
     let entered = crate::ui::kit::field::TextField::new("pick-number-text", crate::ui::kit::tips::Tip::new("Number", "The value itself, for one that no name stands for"), "", ui.calc_item_width()).on_return().select_all().show(ui, &mut open.number);
     let set = Button::new("pick-number-set", "Set", "Stores the number").tone(Tone::Primary).key(Bound::Own("Return"));
     if entered | set.show(ui) {
@@ -406,7 +406,7 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
 
 /// A tag reference's dialog; true when it is done.
 fn reference_width(ui: &Ui) -> f32 {
-    controls::dialog_width(ui, 760.0)
+    crate::ui::kit::dialog::dialog_width(ui, 760.0)
 }
 
 fn reference_name(t: &TagEntry) -> String {

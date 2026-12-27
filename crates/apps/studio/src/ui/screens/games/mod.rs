@@ -517,8 +517,8 @@ impl Games {
             ui.open_popup(DELETE);
         }
         let mut answer = Some(false);
-        if let Some(_dialog) = controls::auto_dialog(ui, DELETE, None) {
-            let w = controls::dialog_width(ui, size::FORM_W);
+        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, DELETE, None) {
+            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
             let gap = || {
                 let [x, y] = ui.cursor_screen_pos();
                 end_at(ui, [x, y + space::WORD]);
@@ -609,8 +609,8 @@ impl Games {
             ui.open_popup(START);
         }
         let mut answer = Some(false);
-        if let Some(_dialog) = controls::auto_dialog(ui, START, None) {
-            let w = controls::dialog_width(ui, size::FORM_W);
+        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, START, None) {
+            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
             let gap = |by: f32| {
                 let [x, y] = ui.cursor_screen_pos();
                 end_at(ui, [x, y + by]);
@@ -657,10 +657,10 @@ impl Games {
             ui.open_popup(TAKE_OFF);
         }
         let mut answer = Some(false);
-        if let Some(_dialog) = controls::auto_dialog(ui, TAKE_OFF, None) {
+        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, TAKE_OFF, None) {
             let words =
                 format!("Take {} off the list? Its disc, the levels that were converted from it and your packages stay. Add it again to have it back.", asked.name);
-            paragraph(ui, &words, t::TEXT, controls::dialog_width(ui, size::FORM_W));
+            paragraph(ui, &words, t::TEXT, crate::ui::kit::dialog::dialog_width(ui, size::FORM_W));
             let [x, y] = ui.cursor_screen_pos();
             end_at(ui, [x, y + space::WORD]);
             answer = menu::dialog_foot(ui, "games-take-off", "Take it off", false, None);

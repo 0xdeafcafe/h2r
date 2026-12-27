@@ -53,7 +53,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     };
     let (what, discard_label) = doing(app, app.pending());
     let discard_label = discard_words(app.pending(), &list, discard_label);
-    let width = controls::dialog_width(ui, 460.0);
+    let width = crate::ui::kit::dialog::dialog_width(ui, 460.0);
     let n = list.edits.len();
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     ui.text(format!("{n} unsaved edit{} would be lost by {what}.", if n == 1 { "" } else { "s" }));

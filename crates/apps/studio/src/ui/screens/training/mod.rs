@@ -358,7 +358,7 @@ impl Training {
         let ui = cx.ui;
         let Some(mut name) = self.save.take() else { return };
         let (mut want, mut go) = (true, false);
-        controls::dialog(ui, SAVE, &mut want, [440.0, 170.0], [560.0, 280.0], || {
+        crate::ui::kit::dialog::dialog(ui, SAVE, &mut want, [440.0, 170.0], [560.0, 280.0], || {
             let w = ui.content_region_avail()[0];
             paragraph(ui, "Its numbers are kept on this machine until you delete them. The run they came from is not.", t::LABEL, w);
             ui.dummy([0.0, space::WORD]);

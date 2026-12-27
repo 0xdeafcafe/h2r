@@ -55,8 +55,8 @@ pub(super) fn modal(ui: &Ui, app: &mut App) {
         ui.open_popup(POPUP);
     }
     // A press beside it ends no work: only Cancel and Escape do.
-    let Some(_modal) = controls::auto_dialog(ui, POPUP, None) else { return };
-    let width = controls::dialog_width(ui, WIDTH);
+    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, POPUP, None) else { return };
+    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
     let offered = matches!(app.xbox_state(), State::Offered(_));
     let off = body(ui, app, width);
     ui.spacing();
@@ -82,13 +82,13 @@ pub(super) fn modal(ui: &Ui, app: &mut App, problems: &mut ProblemsUi) {
         ui.open_popup(POPUP);
     }
     let mut shown = true;
-    let Some(_modal) = controls::auto_dialog(ui, POPUP, Some(&mut shown)) else {
+    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, POPUP, Some(&mut shown)) else {
         if !shown {
             app.leave_xbox_export();
         }
         return;
     };
-    let width = controls::dialog_width(ui, WIDTH);
+    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
     let off = body(ui, app, width);
     ui.spacing();
     let problems_button = Button::new(

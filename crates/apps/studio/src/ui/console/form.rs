@@ -68,7 +68,7 @@ impl Form {
             ui.open_popup(TITLE);
         }
         let mut shown = true;
-        let popup = controls::auto_dialog(ui, TITLE, Some(&mut shown));
+        let popup = crate::ui::kit::dialog::auto_dialog(ui, TITLE, Some(&mut shown));
         self.active = popup.is_some();
         let _popup = popup?;
         if ui.is_key_pressed(Key::Escape) {
@@ -76,7 +76,7 @@ impl Form {
             return None;
         }
 
-        let w = controls::dialog_width(ui, size::FORM_W);
+        let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
         row(ui, "Job", w, |w| {
             let names: Vec<&str> = CATALOG.iter().map(|spec| spec.label).collect();
             if let Some(kind) = Combo::new("job-kind", Tip::new("Job", "Picks what to run"), names[self.kind], w).choose(ui, &names, self.kind) {

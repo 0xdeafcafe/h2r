@@ -300,7 +300,7 @@ pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let content = [LEFT_W + GAP + MIDDLE_W + GAP + FRAME_W, COLUMN_H + footer];
     let size = [content[0] + 2.0 * pad[0] + 4.0, content[1] + 2.0 * pad[1] + header + 4.0];
     let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
-    controls::dialog(ui, POPUP, &mut want, size, size, || {
+    crate::ui::kit::dialog::dialog(ui, POPUP, &mut want, size, size, || {
         ABOUT_WANTED.with(|w| w.set(true));
         crate::theme::scroll_region(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
         ui.same_line_with_spacing(0.0, GAP);

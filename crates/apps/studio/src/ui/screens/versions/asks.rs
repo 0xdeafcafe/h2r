@@ -25,9 +25,9 @@ fn dialog(ui: &Ui, title: &str, first: bool, body: impl FnOnce(f32) -> Option<bo
     if first {
         ui.open_popup(title);
     }
-    let Some(_dialog) = controls::auto_dialog(ui, title, None) else { return Some(false) };
+    let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, title, None) else { return Some(false) };
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-    let answer = body(controls::dialog_width(ui, size::FORM_W));
+    let answer = body(crate::ui::kit::dialog::dialog_width(ui, size::FORM_W));
     if answer.is_some() {
         ui.close_current_popup();
     }

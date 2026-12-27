@@ -56,7 +56,7 @@ fn maps_dialog(ui: &Ui, app: &mut App, level: bool) {
     let maps = app.pose_sky_maps();
     let mut picked = None;
     let (title, key) = if level { (LEVELS, "pose-level") } else { (SKIES, "pose-sky") };
-    controls::dialog(ui, title, &mut want, [380.0, 320.0], [560.0, 640.0], || {
+    crate::ui::kit::dialog::dialog(ui, title, &mut want, [380.0, 320.0], [560.0, 640.0], || {
         let width = ui.content_region_avail()[0];
         theme::search(ui, &format!("{key}-search"), "Search maps", &mut query, width);
         let groups = crate::app::pose_background::sky_groups(&maps, &query);
