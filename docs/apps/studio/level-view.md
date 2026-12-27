@@ -19,7 +19,7 @@ better as the rest comes. `h2` has the simulation, and starts when
    │      └─> level-view   native-render + level-frame                │  no simulation
    │            level.open, level.look, level.place, level.image,     │  no guest, no game crate
    │            level.dress, level.air, level.ground, level.plants,   │
-   │            level.life, level.bodies, level.spare                 │
+   │            level.life, level.bodies, level.eyes, level.spare     │
    │                                                                  │
    └────────> h2           lifted game + native-render  <─────────────┘  started when needed
 ```
@@ -586,6 +586,7 @@ and answers one JSON-RPC line per request.
 | `level.spare` | lets go of the decoded levels it keeps for a quick open: nothing of the picture |
 | `level.life` | the creatures of the flocks as they are at this moment, all of them, drawn beside the placements, for the open its `serial` names ([creatures.md](creatures.md)) |
 | `level.bodies` | what a run of the simulation has in the level at a moment, all of it, for the open its `serial` names: `bodies`, each an `id`, its `object` tag, `at` and `nodes` as 13 numbers each, and `colours`; `hides`, the blocks whose placements are left out; `over_ms`, how long the bodies take to get there, 1,000 at most. With neither bodies nor `hides` the level is as it is placed. `level.status` answers how many are drawn (`bodies`) and which are not (`missing`) |
+| `level.eyes` | the lenses of a headset to look through in place of the camera: `eyes`, the left one first, or one by itself, each its place `at`, its `forward` and `up` and its `lens`, the tangents to the left, right, up and down. The picture is shared among them side by side, both of the same moment, and the frame's camera is the left one's. Without any it is the camera's again; another level lets them go |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
 | `host.window.resize` | the picture's size in pixels |
 | `render.picture.open`, `.close` | the picture, on a surface or a ring. A frame's `tick` is the `serial` of the open it shows |

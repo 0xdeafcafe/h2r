@@ -38,7 +38,7 @@ use crate::plants::Plants;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
 use crate::scene::{self, Lit, Part, Sky};
 use crate::state::{DEFAULT_SIZE, Image, Pose, Shared, Wanted};
-use crate::wire::State;
+use crate::wire::{Eye, State};
 
 /// The clip planes of a pose's picture, the ones Studio unprojects a pick
 /// with (`studio::play::camera`).
@@ -319,30 +319,60 @@ impl Loaded {
         self.told = false;
     }
 
-    /// The camera `wanted` looks from, else the one the level opens on.
-    fn camera(&self, wanted: &Wanted, size: [u32; 2]) -> Option<frame_types::RenderCamera> {
-        match (wanted.pose, &self.camera) {
-            (Some(pose), _) => Some(pose_camera(&pose, (size[0], size[1]))),
-            (None, Some(camera)) => Some(level_picture::camera(camera, size)),
-            (None, None) => None,
+    /// What `wanted` is drawn from: each eye of a headset, or the camera,
+    /// else the one the level opens on. And the size of each of its pictures.
+    fn cameras(&self, wanted: &Wanted) -> Option<(Vec<frame_types::RenderCamera>, [u32; 2])> {
+        let across = (wanted.eyes.len() as u32).max(1);
+        let size = Viewport::target_size([wanted.size.0 / across, wanted.size.1]);
+        if !wanted.eyes.is_empty() {
+            return Some((wanted.eyes.iter().map(eye_camera).collect(), size));
         }
+        let camera = match (wanted.pose, &self.camera) {
+            (Some(pose), _) => pose_camera(&pose, (size[0], size[1])),
+            (None, Some(camera)) => level_picture::camera(camera, size),
+            (None, None) => return None,
+        };
+        Some((vec![camera], size))
     }
 
-    /// One frame as `wanted` has it.
+    /// One frame as `wanted` has it: a picture for each camera, all of the
+    /// same moment.
     fn draw(
+        &mut self,
+        ctx: &gfx::GfxContext,
+        pictures: &mut [LevelPicture; 2],
+        ground: &SharedGround,
+        bodies: &SharedBodies,
+        wanted: &Wanted,
+    ) -> Option<Vec<(HostedFrame, frame_types::RenderCamera)>> {
+        let (cameras, size) = self.cameras(wanted)?;
+        let now = Instant::now();
+        cameras
+            .into_iter()
+            .zip(pictures)
+            .map(|(camera, picture)| {
+                let frame = self.draw_from(ctx, picture, ground, bodies, wanted, camera, size, now)?;
+                Some((frame, camera))
+            })
+            .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_from(
         &mut self,
         ctx: &gfx::GfxContext,
         picture: &mut LevelPicture,
         ground: &SharedGround,
         bodies: &SharedBodies,
         wanted: &Wanted,
-    ) -> Option<(HostedFrame, frame_types::RenderCamera)> {
-        let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
-        let camera = self.camera(wanted, size)?;
+        camera: frame_types::RenderCamera,
+        size: [u32; 2],
+        now: Instant,
+    ) -> Option<HostedFrame> {
         self.place(wanted.placements.as_ref());
         {
             let lit = self.lit.as_ref().and_then(|lit| lit.as_ref().ok()).map(|lit| lock(lit));
-            lock(bodies).follow(wanted.open.as_ref(), wanted.bodies.as_ref(), lit.as_deref(), Instant::now());
+            lock(bodies).follow(wanted.open.as_ref(), wanted.bodies.as_ref(), lit.as_deref(), now);
         }
         if let Some(Ok(plants)) = &self.plants {
             lock(plants).lay(&wanted.plants, &wanted.built);
@@ -360,7 +390,7 @@ impl Loaded {
             tag_sun: wanted.look.tag_sun.or(facts.and_then(|f| f.sun)),
             ..wanted.look.clone()
         };
-        let seconds = DRIFTS_SINCE.elapsed().as_secs_f32();
+        let seconds = now.saturating_duration_since(*DRIFTS_SINCE).as_secs_f32();
         let mist = wanted.mist.as_ref().map(|m| (self.mists.shown(m), seconds));
         // The model pass stands in for the lit objects until all of them
         // are drawn.
@@ -382,7 +412,7 @@ impl Loaded {
         };
         let frame = picture.draw(ctx, level, &look, size).frame;
         self.note_laid(&look);
-        Some((frame, camera))
+        Some(frame)
     }
 }
 
@@ -465,7 +495,8 @@ pub struct Level {
     ctx: gfx::GfxContext,
     shared: Arc<Shared>,
     kept: Arc<Kept>,
-    picture: LevelPicture,
+    /// The camera's and the left eye's, and the right eye's.
+    pictures: [LevelPicture; 2],
     ground: SharedGround,
     bodies: SharedBodies,
     /// How many of `bodies` were drawn and which were not, as last told.
@@ -503,8 +534,8 @@ impl Level {
     /// The renderer is made here, so the first level does not wait for it.
     pub fn new(ctx: gfx::GfxContext, shared: Arc<Shared>) -> Self {
         let started = Instant::now();
-        let mut picture = LevelPicture::default();
-        picture.prepare(&ctx, [DEFAULT_SIZE.0, DEFAULT_SIZE.1]);
+        let mut pictures: [LevelPicture; 2] = Default::default();
+        pictures[0].prepare(&ctx, [DEFAULT_SIZE.0, DEFAULT_SIZE.1]);
         let opaque = Opaque::new(&ctx.device);
         eprintln!(
             "level-view: the renderer: {} ms",
@@ -516,7 +547,7 @@ impl Level {
             ctx,
             shared,
             kept: Arc::default(),
-            picture,
+            pictures,
             ground,
             bodies,
             ran: Default::default(),
@@ -548,7 +579,7 @@ impl Level {
             if !self.again {
                 self.base = wanted.base;
                 self.loaded = Loaded::default();
-                self.picture.level_changed();
+                self.level_changed();
                 lock(&self.ground).another_level();
                 lock(&self.bodies).another_level();
                 self.ran = Default::default();
@@ -648,6 +679,10 @@ impl Level {
         }
     }
 
+    fn level_changed(&mut self) {
+        self.pictures.iter_mut().for_each(LevelPicture::level_changed);
+    }
+
     fn show(&mut self, loaded: Loaded) {
         // A collision not drawn yet is a new one to the picture by itself.
         if let Some(drawn) = &self.loaded.collision
@@ -656,7 +691,7 @@ impl Level {
                 .as_ref()
                 .is_some_and(|new| Arc::ptr_eq(new, drawn))
         {
-            self.picture.level_changed();
+            self.level_changed();
         }
         self.fresh |= match (&self.loaded.worlds, &loaded.worlds) {
             (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
@@ -750,7 +785,7 @@ impl Level {
         let started = Instant::now();
         let first = warming.since.is_none();
         loaded.paint(&self.ctx.queue, &wanted.images);
-        let drawn = loaded.draw(&self.ctx, &mut self.picture, &self.ground, &self.bodies, wanted);
+        let drawn = loaded.draw(&self.ctx, &mut self.pictures, &self.ground, &self.bodies, wanted);
         if drawn.is_none() {
             // The level's own view is still worked out.
             return false;
@@ -830,7 +865,8 @@ impl Level {
 
     /// Whether there is a picture to draw for `wanted`.
     pub fn is_ready(&self, wanted: &Wanted) -> bool {
-        self.loaded.worlds.is_some() && (wanted.pose.is_some() || self.loaded.camera.is_some())
+        let from = wanted.pose.is_some() || !wanted.eyes.is_empty() || self.loaded.camera.is_some();
+        self.loaded.worlds.is_some() && from
     }
 
     /// The open the picture is of, once there is one.
@@ -848,15 +884,22 @@ impl Level {
         lock(&self.ground).is_reading()
     }
 
-    /// Draws the level as `wanted` has it.
+    /// Draws the level as `wanted` has it. A headset's eyes lie side by side,
+    /// and the frame's camera is the left one's.
     pub fn draw(&mut self, wanted: &Wanted) -> Option<Frame> {
         let started = Instant::now();
+        if wanted.eyes.len() < 2 {
+            // The right eye's targets go with the headset.
+            self.pictures[1] = LevelPicture::default();
+        }
         let (ctx, ground, bodies) = (&self.ctx, &self.ground, &self.bodies);
-        let (hosted, camera) = self.loaded.draw(ctx, &mut self.picture, ground, bodies, wanted)?;
+        let drawn = self.loaded.draw(ctx, &mut self.pictures, ground, bodies, wanted)?;
+        let camera = drawn.first()?.1;
         self.tell();
         self.tell_bodies();
         self.tell_gaps();
-        let texture = self.opaque.take(&self.ctx, &hosted.colour, hosted.size);
+        let colours: Vec<&wgpu::Texture> = drawn.iter().map(|(hosted, _)| &hosted.colour).collect();
+        let (texture, size) = self.opaque.take(&self.ctx, &colours);
         if std::mem::take(&mut self.fresh) {
             let what = if self.loaded.whole {
                 "the whole level's first frame on show"
@@ -870,7 +913,7 @@ impl Level {
             seq: self.drawn,
             serial: self.shown,
             texture,
-            size: hosted.size,
+            size,
             camera: PictureCamera {
                 position: camera.position,
                 forward: camera.forward,
@@ -896,6 +939,22 @@ pub fn pose_camera(pose: &Pose, size: (u32, u32)) -> frame_types::RenderCamera {
         near: NEAR,
         far: FAR,
         ..level_frame::camera(pose.eye, forward, up, 2.0 * half.atan())
+    }
+}
+
+/// The renderer's camera for one lens of a headset.
+fn eye_camera(eye: &Eye) -> frame_types::RenderCamera {
+    let [left, right, up, down] = eye.lens;
+    frame_types::RenderCamera {
+        near: NEAR,
+        far: FAR,
+        projection_xy: Some([
+            2.0 / (right - left),
+            2.0 / (up - down),
+            (right + left) / (right - left),
+            (up + down) / (up - down),
+        ]),
+        ..level_frame::camera(eye.at, eye.forward, eye.up, up.atan() - down.atan())
     }
 }
 
@@ -964,6 +1023,19 @@ mod tests {
         assert!(level.is_reading());
         let said = shared.status();
         assert_eq!((said.state, said.reading), (State::Ready, true));
+
+        // Through a headset the picture is the left eye's and the right's,
+        // each its own half and not the same.
+        let eye = |x: f32| Eye { at: [half + x, -2.0, 3.5], forward: [0.0, 0.73, -0.68], up: [0.0, 0.68, 0.73], lens: [-1.0, 0.8, 0.9, -1.0] };
+        shared.eyes(crate::wire::EyesParams { eyes: vec![eye(-0.3), eye(0.3)] }).unwrap();
+        let through = shared.wait(0, None).wanted;
+        let frame = level.draw(&through).expect("a picture");
+        assert_eq!((frame.size, frame.camera.position), ((64, 64), [half - 0.3, -2.0, 3.5]));
+        let pixels = crate::picture::read_rgba(&ctx, &frame).unwrap();
+        let rows = pixels.chunks_exact(64 * 4);
+        assert!(rows.clone().any(|row| row[..32 * 4] != row[32 * 4..]));
+        assert!(rows.flat_map(|row| row[32 * 4..].chunks_exact(4)).map(|p| [p[0], p[1], p[2]]).collect::<std::collections::HashSet<_>>().len() > 1);
+        assert_eq!(level.draw(&wanted).expect("a picture").camera.position, [half, -2.0, 3.5]);
 
         // What it showed stays when the reader gives up.
         steps.send(Err("fixture: no materials".into())).unwrap();
