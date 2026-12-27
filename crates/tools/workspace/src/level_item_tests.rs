@@ -4,6 +4,8 @@ use super::*;
 use crate::tests::{base, cc, pkg, target};
 use crate::{Loaded, build, check_package};
 use content::level_doc::file;
+use forge_doc::game_markers::record;
+use forge_doc::record::ForgeRecord;
 use map::build::TagPayload;
 
 const SCENARIO: &str = "invented\\scenarios\\tiny";
@@ -578,7 +580,7 @@ fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
 
     let mut doc = LevelDoc::blank("tiny", &format!("scnr:{SCENARIO}"), 1);
     let area = |flag: &str, area: &str| AreaDoc { flag: flag.into(), area: area.into() };
-    doc.areas = Some(vec![area("1", "radius 3 below 0.5 above 1.5"), area("0", "sphere 2")]);
+    doc.areas = vec![area("1", "radius 3 below 0.5 above 1.5"), area("0", "sphere 2")];
     let of = |doc: &LevelDoc| {
         let text = doc.to_toml().unwrap();
         pkg("mine", &[], &[("level", &file("tiny"), None, "[\"tiny\"]")], &[(&file("tiny"), text.as_bytes())])
@@ -589,7 +591,7 @@ fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
     assert!(built.ends_with(&report.tail));
     let rows = record::read_tail(&mut std::io::Cursor::new(&built)).unwrap().unwrap();
     assert_eq!(rows.len(), 2);
-    assert_eq!((rows[0].index, &rows[0].area), (0, &Some(game_markers::Area::sphere(2.0))));
+    assert_eq!((rows[0].index, &rows[0].area), (0, &Some(Area::sphere(2.0))));
     assert_eq!((rows[1].flag_type, rows[1].identifier, rows[1].at), (11, 2, [4.5, 0.0, 0.0]));
 
     let again = crate::build_map(&original, &packages, &target()).unwrap().0;
@@ -605,10 +607,185 @@ fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
     assert!(e.contains("netgame_flags:+9"), "{e}");
     doc.labels.clear();
 
+    // Over a map that has areas of its own, and what Forge says of its
+    // spawners: they stay, the level's lie over them, and an area it takes
+    // off goes.
+    let mut own = built.clone();
+    let forge = ForgeRecord { spare_clips: [(4, 2)].into(), ..ForgeRecord::default() };
+    own.truncate(built.len() - report.tail.len());
+    own.extend(forge.encode());
+    own.extend(&report.tail);
+    let read = |built: &[u8]| record::read_tail(&mut std::io::Cursor::new(built)).unwrap().unwrap_or_default();
+    let radii = |built: &[u8]| read(built).into_iter().map(|r| (r.index, r.area.unwrap())).collect::<Vec<_>>();
+    let untouched = crate::build_map(&own, &[pkg("bare", &[], &[], &[])], &target()).unwrap().0;
+    assert_eq!(read(&untouched), read(&built));
+    assert_eq!(ForgeRecord::read_tail(&mut std::io::Cursor::new(&untouched)).unwrap(), Some(forge.clone()));
+    doc.areas = vec![area("0", "sphere 5")];
+    let (over, _) = crate::build_map(&own, &[of(&doc)], &target()).unwrap();
+    assert_eq!(radii(&over), [(0, Area::sphere(5.0)), (1, rows[1].area.clone().unwrap())]);
+    assert_eq!(ForgeRecord::read_tail(&mut std::io::Cursor::new(&over)).unwrap(), Some(forge));
+    assert!(crate::build_map(&own, &[of(&doc)], &target()).unwrap().0 == over, "built twice, the same");
+    let streamed = crate::build_map_streamed((&own).into(), &[of(&doc)], &target(), None, None).unwrap();
+    assert!(streamed.overlay.materialise(own.clone()) == over, "and read by offset");
+    doc.areas = vec![area("0", "none")];
+    let (off, _) = crate::build_map(&own, &[of(&doc)], &target()).unwrap();
+    assert_eq!(read(&off).iter().map(|r| r.index).collect::<Vec<_>>(), [1]);
+
     // An area of a flag the level lacks, and one that is none.
     for (flag, text, why) in [("5", "sphere 2", "no netgame_flags:5"), ("0", "cone 2", "not an area")] {
-        doc.areas = Some(vec![area(flag, text)]);
+        doc.areas = vec![area(flag, text)];
         let e = crate::build_map(&original, &[of(&doc)], &target()).unwrap_err();
         assert!(e.contains(why), "{e}");
     }
+}
+
+/// A script the author changed is in the built map beside the ones they left:
+/// what it names is where the level has it, a string it says is a string of
+/// the map, and one that does not compile builds nothing.
+#[test]
+fn the_levels_scripts_are_compiled_into_the_built_map() {
+    use crate::level_scripts::{compile, said};
+    let none = |_: &str, _: &str| -> Option<u32> { None };
+    let mut set = base();
+    set.add_group(cc(b"scnr"), None, None);
+    let mut root = Block::zeroed(0x3e0);
+    let mut named = Block::zeroed(NAME);
+    named.bytes[..4].copy_from_slice(b"rock");
+    named.put_u16(0x20, 6);
+    let (_, s) = shape("scenery");
+    let mut rocks = Block::zeroed(s.stride as usize);
+    rocks.put_u16(0, 0xffff);
+    root.block(OBJECT_NAMES, 1, named).block(s.root, 1, rocks);
+    let own = "(script static void opening (begin (object_create rock) (sleep 30)))
+        (script static void kept (objects_attach rock mossy rock mossy))";
+    let scripts = Scripts::read(&root).unwrap();
+    let rock = |ty: u16, _: &str, token: &[u8]| match token {
+        b"rock" if ty == hs::type_names::OBJECT_NAME => Some(0xffff_0000),
+        b"mossy" => Some(0),
+        _ => None,
+    };
+    let options = hs::Options { resolve: Some(&rock), ..hs::Options::default() };
+    let catalog = hs::Catalog::of_map(&scripts.all).unwrap();
+    let after = hs::compile(&scripts.all, &catalog, own, &options).unwrap().scenario;
+    scripts.write(&after, &|_, _| None, &mut root).unwrap();
+    set.scenario = set.add_tag(cc(b"scnr"), SCENARIO, TagPayload::Built(root)).unwrap();
+    set.globals = set.find(cc(b"matg"), "globals\\globals").unwrap();
+    let original = set.build().unwrap().0;
+    let read = |bytes: &[u8]| {
+        let mut map = map::Map::from_reader(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        hs::Scenario::read(&mut map).unwrap()
+    };
+    let words = |s: &hs::Scenario, name: &str| {
+        let all = s.decompile_each(&hs::Catalog::of_map(s).unwrap()).unwrap();
+        let text = all.into_iter().find(|d| d.name == name).unwrap().source;
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    // The word each literal `token` holds.
+    let data = |s: &hs::Scenario, token: &str| -> Vec<u32> {
+        let says = |n: &&hs::Node| n.live() && n.atom() && s.string(n.string_offset()).is_ok_and(|t| t == token);
+        s.nodes().iter().filter(says).map(hs::Node::data).collect()
+    };
+
+    // The rock is a boulder in the level, and the scripts say so.
+    let was = read(&original);
+    let boulder = |ty: &str, name: &str| (ty == "object_name" && name == "boulder").then_some(0xffff_0000);
+    let edit = "(script static void opening
+            (begin (object_create boulder) (sleep 5) (objects_attach boulder mossy boulder mossy) (extra)))
+        (script static void extra (sleep 1))";
+    let resolve = |_: u16, ty: &str, token: &[u8]| boulder(ty, std::str::from_utf8(token).ok()?);
+    let options = hs::Options { resolve: Some(&resolve), ..hs::Options::default() };
+    let catalog = hs::Catalog::of_map(&was).unwrap();
+    let edited = hs::compile(&was, &catalog, edit, &options).unwrap().scenario;
+    let catalog = hs::Catalog::of_map(&edited).unwrap();
+    let (scripts, made) = said(&was, &edited, &catalog, &boulder).unwrap();
+    let shipped = level(&set);
+    let mut now = shipped.clone();
+    now.names[0][..7].copy_from_slice(b"boulder");
+    let mut doc = LevelDoc::of("tiny", &format!("scnr:{SCENARIO}"), &shipped, &now, 1).unwrap().unwrap();
+    doc.scripts = scripts;
+    let of = |doc: &LevelDoc| {
+        let text = doc.to_toml().unwrap();
+        pkg("mine", &[], &[("level", &file("tiny"), None, "[\"tiny\"]")], &[(&file("tiny"), text.as_bytes())])
+    };
+    let package = of(&doc);
+    assert!(check_package(&package).is_empty());
+    let (built, _) = crate::build_map(&original, std::slice::from_ref(&package), &target()).unwrap();
+    let there = read(&built);
+    for name in ["opening", "extra", "kept"] {
+        assert_eq!(words(&there, name), words(&made, name), "as the editor has it");
+    }
+    assert!(words(&there, "opening").contains("(object_create boulder)"));
+    assert_eq!(data(&there, "boulder"), [0xffff_0000; 3]);
+    let mossy = data(&there, "mossy");
+    assert_eq!(mossy.len(), 4);
+    assert!(mossy[0] != 0 && mossy.iter().all(|id| *id == mossy[0]), "one string of the map: {mossy:x?}");
+    let again = crate::build_map(&original, std::slice::from_ref(&package), &target()).unwrap().0;
+    assert!(built == again, "built twice, the same");
+
+    // Nothing in it is a line of the map's. With one, the package and the map
+    // built with it are the disc's in part.
+    let marked = |bytes: &[u8]| content::disc_mark::holds(bytes);
+    assert!(!marked(&built));
+    let mut lined = doc.clone();
+    lined.scripts.as_mut().unwrap().defines[0].kept = 1;
+    let lined = of(&lined);
+    assert!(lined.files.values().any(|bytes| marked(bytes)));
+    assert!(marked(&crate::build_map(&original, &[lined], &target()).unwrap().0));
+
+    // Without its new name the script says nothing the level has.
+    let mut unnamed = doc.clone();
+    (unnamed.names, unnamed.names_hash, unnamed.named) = (None, None, Vec::new());
+    let e = crate::build_map(&original, &[of(&unnamed)], &target()).unwrap_err();
+    assert!(e.contains("the script opening does not compile") && e.contains("boulder"), "{e}");
+    // Built already, the map is not the one the level was edited over.
+    let e = crate::build_map(&built, &[of(&doc)], &target()).unwrap_err();
+    assert!(e.contains("not the one"), "{e}");
+    assert!(compile(&was, doc.scripts.as_ref().unwrap(), &none).is_err());
+}
+
+/// The camera points an author moved are where the level has them in the
+/// built map, and the others where they were.
+#[test]
+fn the_camera_points_are_moved_in_the_built_map() {
+    let mut set = base();
+    set.add_group(cc(b"scnr"), None, None);
+    let mut root = Block::zeroed(0x3e0);
+    let stride = POINTS.1 as usize;
+    let mut points = Block::zeroed(2 * stride);
+    for (i, name) in [b"cam_a", b"cam_b"].into_iter().enumerate() {
+        points.bytes[i * stride + 4..i * stride + 9].copy_from_slice(name);
+        points.put_f32(i * stride + PLACE, 1.0);
+    }
+    root.block(POINTS.0, 2, points);
+    set.scenario = set.add_tag(cc(b"scnr"), SCENARIO, TagPayload::Built(root.clone())).unwrap();
+    set.globals = set.find(cc(b"matg"), "globals\\globals").unwrap();
+    let original = set.build().unwrap().0;
+
+    let was = cameras_of(&root).unwrap();
+    let mut now = was.clone();
+    now[1][PLACE..PLACE + 4].copy_from_slice(&7.5f32.to_le_bytes());
+    let mut doc = LevelDoc::blank("tiny", &format!("scnr:{SCENARIO}"), 1);
+    doc.cameras = CamerasDoc::of(&was, &now).unwrap();
+    let of = |doc: &LevelDoc| {
+        let text = doc.to_toml().unwrap();
+        pkg("mine", &[], &[("level", &file("tiny"), None, "[\"tiny\"]")], &[(&file("tiny"), text.as_bytes())])
+    };
+    let package = of(&doc);
+    assert!(check_package(&package).is_empty());
+    let build = |map: &[u8], package: &Loaded| crate::build_map(map, std::slice::from_ref(package), &target());
+    let built = build(&original, &package).unwrap().0;
+    let there = |bytes: &[u8]| {
+        let mut view = map::Map::from_reader(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        let at = view.scenario().unwrap().location.unwrap();
+        let head = view.read_file_range(at.file_offset().unwrap() + u64::from(POINTS.0), 8).unwrap();
+        let word = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().unwrap());
+        let from = view.file_offset(word(4), word(0) * POINTS.1).unwrap();
+        let bytes = view.read_file_range(from, u64::from(word(0) * POINTS.1)).unwrap();
+        bytes.chunks_exact(stride).map(<[u8]>::to_vec).collect::<Vec<_>>()
+    };
+    assert_eq!(there(&original), was);
+    assert_eq!(there(&built), now);
+    assert!(built == build(&original, &package).unwrap().0, "built twice, the same");
+    let e = build(&built, &package).unwrap_err();
+    assert!(e.contains("camera points are not those"), "{e}");
 }

@@ -30,10 +30,14 @@
 //! by a place in a list. Bytes no field names are kept in `raw`, so a level
 //! read back is the level that was saved, byte for byte.
 //!
-//! The squads and where they fight are said the same way ([`encounters`]).
+//! The squads and where they fight are said the same way ([`encounters`]),
+//! a script the author changed by its source ([`scripts`]), a cutscene's
+//! camera point by where it is ([`cameras`]), and a recording by what of its
+//! stream is new ([`recordings`]).
 //!
-//! The document says what changed and holds nothing of the game's: a row
-//! nobody touched is only its number in `order`.
+//! The document says what changed: a row nobody touched is only its number
+//! in `order`, and a script nobody touched is not in it. The source of a
+//! script the author changed has what they kept of the map's.
 //!
 //! [`Level`] is the form both sides give their scenario: the editor
 //! (`scenario_edit::Scenario`) and the package build (`workspace`), whose
@@ -45,8 +49,14 @@ use content_hash::Sha256;
 use map::scenario_layout::{self as layout, BlockKind, FieldDef, FieldType, Role};
 use serde::{Deserialize, Serialize};
 
+pub mod cameras;
 pub mod encounters;
+pub mod recordings;
+pub mod scripts;
+pub use cameras::CamerasDoc;
 pub use encounters::EncountersDoc;
+pub use recordings::RecordingsDoc;
+pub use scripts::ScriptsDoc;
 
 /// The version this build writes, and the newest it reads.
 pub const VERSION: u32 = 1;
@@ -428,9 +438,10 @@ pub struct LevelDoc {
     pub named: Vec<NameLine>,
     #[serde(default, rename = "block", skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<BlockDoc>,
-    /// Every area the level's flags have, when they are not the map's own.
-    #[serde(default, rename = "area", skip_serializing_if = "Option::is_none")]
-    pub areas: Option<Vec<AreaDoc>>,
+    /// The flags whose area is not the one the map's file gives them. A
+    /// flag it does not name keeps that one.
+    #[serde(default, rename = "area", skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<AreaDoc>,
     /// The labels of the flags that mark ground for the AI. A map has none
     /// of its own.
     #[serde(default, rename = "label", skip_serializing_if = "Vec::is_empty")]
@@ -438,6 +449,15 @@ pub struct LevelDoc {
     /// What changed of the squads and of where they fight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encounters: Option<EncountersDoc>,
+    /// The map's own scripts that changed, and new ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scripts: Option<ScriptsDoc>,
+    /// The cutscene camera points that moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cameras: Option<CamerasDoc>,
+    /// The map's recordings that changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recordings: Option<RecordingsDoc>,
 }
 
 /// The area of one netgame flag, which has no bytes of its own for it.
@@ -447,9 +467,12 @@ pub struct AreaDoc {
     /// The flag's row id.
     pub flag: String,
     /// The area as `game_markers::Area` writes itself: `radius 3 below 0.5
-    /// above 1.5`.
+    /// above 1.5`; [`NO_AREA`] for a flag whose area was taken off.
     pub area: String,
 }
+
+/// The area of a flag that has none.
+pub const NO_AREA: &str = "none";
 
 /// What one netgame flag marks for the AI ground, which the map has no bytes
 /// for.
@@ -900,9 +923,12 @@ impl LevelDoc {
         self.names.is_none()
             && self.named.is_empty()
             && self.blocks.is_empty()
-            && self.areas.is_none()
+            && self.areas.is_empty()
             && self.labels.is_empty()
             && self.encounters.is_none()
+            && self.scripts.is_none()
+            && self.cameras.is_none()
+            && self.recordings.is_none()
     }
 
     /// Where the flag of row id `id` is in `level`, the level the document
@@ -913,15 +939,12 @@ impl LevelDoc {
     }
 
     /// The areas by the flag each is of, as its place in `level`, the level
-    /// the document makes. `None` when they are the map's own.
-    pub fn flag_areas(&self, level: &Level) -> Result<Option<Vec<(usize, &str)>>, String> {
-        let Some(areas) = &self.areas else {
-            return Ok(None);
-        };
-        let out = areas
+    /// the document makes; none for a flag whose area was taken off.
+    pub fn flag_areas(&self, level: &Level) -> Result<Vec<(usize, Option<&str>)>, String> {
+        self.areas
             .iter()
-            .map(|a| Ok((Self::flag_at(level, &a.flag)?, a.area.as_str())));
-        out.collect::<Result<_, _>>().map(Some)
+            .map(|a| Ok((Self::flag_at(level, &a.flag)?, (a.area != NO_AREA).then_some(a.area.as_str()))))
+            .collect()
     }
 
     /// What of `source`, the map's own, `now` changed; `None` when it
@@ -1185,7 +1208,7 @@ impl LevelDoc {
                 }
             }
         }
-        let areas = doc.areas.iter().flatten().map(|a| ("areas", &a.flag));
+        let areas = doc.areas.iter().map(|a| ("areas", &a.flag));
         let labels = doc.labels.iter().map(|l| ("labels", &l.flag));
         let mut flags = BTreeSet::new();
         for (what, flag) in areas.chain(labels) {
@@ -1196,11 +1219,29 @@ impl LevelDoc {
         if let Some(encounters) = &doc.encounters {
             encounters.check()?;
         }
+        if let Some(scripts) = &doc.scripts {
+            scripts.check()?;
+        }
+        if let Some(cameras) = &doc.cameras {
+            cameras.check()?;
+        }
+        if let Some(recordings) = &doc.recordings {
+            recordings.check()?;
+        }
         Ok(doc)
     }
 
+    /// The document as text. One with something of the disc's in it says so
+    /// ([`crate::disc_mark`]), and so does the package it is in.
     pub fn to_toml(&self) -> Result<String, String> {
-        toml::to_string(self).map_err(|e| e.to_string())
+        let text = toml::to_string(self).map_err(|e| e.to_string())?;
+        Ok(if self.of_the_disc() { crate::disc_mark::seal_toml(&text) } else { text })
+    }
+
+    /// Whether what it says is more than its author's own work: scripts that
+    /// are the disc's in part ([`ScriptsDoc::of_the_disc`]).
+    pub fn of_the_disc(&self) -> bool {
+        self.scripts.as_ref().is_some_and(ScriptsDoc::of_the_disc)
     }
 }
 

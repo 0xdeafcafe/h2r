@@ -844,6 +844,8 @@ impl App {
             let mesh = p.new.as_ref().is_some_and(|n| n.is_mesh());
             let why = if p.tag.starts_with("scnr:") {
                 "of the level itself"
+            } else if p.raw.as_ref().is_some_and(|raw| raw.source.ends_with(sound_edit::mouths::EXTENSION)) {
+                "of the mouth that says a line"
             } else if mesh || made.contains(&p.tag) {
                 made.insert(p.tag.clone());
                 "of a model made from a file"

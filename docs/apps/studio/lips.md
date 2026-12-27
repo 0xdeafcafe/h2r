@@ -31,9 +31,9 @@ flowchart LR
   B --> S["Sheet<br/>words, shapes, what drew the curve"]
   S --> C["the curve<br/>one byte a tick"]
   S -->|Save| F["lips/*.yaml in the package"]
-  C -->|"it came with one: Export map"| M["the sound's extra info"]
-  C -->|"it came without: Save"| Y["sources/mouths/*.mouth.yaml<br/>and a patch, in the package"]
-  Y -->|the level's build| M
+  C -->|Save| Y["sources/mouths/*.mouth.yaml<br/>and a patch, in the package"]
+  C -->|"a map saved as a file: Save"| M["the sound's extra info"]
+  Y -->|"the level's build, Export map"| M
 ```
 
 ## What is kept
@@ -43,10 +43,18 @@ words and their shapes are Studio's own (`Sheet`).
 
 | Part | Kept in | Reaches the game |
 |---|---|---|
-| The curve of a line that came with one | the open map's sound, at the length it came with (`App::sound_mouth_put`). No package keeps it: the pane says so, and so does the first change | with the map that is exported |
-| The curve of a line that came without | `sources/mouths/<sound>.mouth.yaml` of the package that is saved to, and a `raw` patch of the sound, on Save (`App::mouths_keep`) | with the level that is built. The sound's audio is not touched |
+| The curve of a line that came with one or without | `sources/mouths/<sound>.mouth.yaml` of the package that is saved to, and a `raw` patch of the sound, on Save (`App::mouths_keep`). The file has only the takes that were drawn. Drawn back to what the sound came with, a take goes out of it on the next Save | with the level that is built. The sound's audio is not touched |
 | The curve of a line whose mouth is in a shared cache | the same file and patch, with a copy of every mouth the sound has (`whole: true`). Drawn back to what the sound came with, the copy goes on the next Save | with the level that is built. The shared cache is not written, so other levels keep the mouth they have |
 | The words, their shapes, the gain | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they do not |
+
+**Export map** writes the curves the package has, and those not saved yet, over
+the ones the map's own sounds came with (`App::mouths_exported`). A take that
+came without one, or has it in a shared cache, has no place in the map's file:
+only a build gives it one, and the export says how many it leaves out.
+
+A map saved as a file, or opened from a map package of its own, keeps a curve it
+came with in that file, at the length it came with (`App::kept_in_package`).
+**Save as** takes the package's into it (`App::mouths_into_map`).
 
 One change is one step of the sound's own Undo, with the words and the curve
 in it. A drag is one step however long it is (`Bench::run`). Undo works past a

@@ -8,12 +8,13 @@
 //! [`Session::file_save`]: crate::Session::file_save
 //! [`Session::package_save`]: crate::Session::package_save
 //! [`Session::landed`]: crate::Session::landed
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use crate::package::{self, SavedPackage};
 use crate::save::{self, MapSource};
 use crate::scenario::Scenario;
-use crate::{Error, Result};
+use crate::{Error, RawPatch, Result};
 
 /// Where a save goes.
 pub(crate) enum SaveTo {
@@ -30,6 +31,8 @@ pub struct SaveJob {
     pub(crate) rev: u64,
     pub(crate) source: MapSource,
     pub(crate) scenario: Scenario,
+    /// See [`Self::with_mouths`].
+    pub(crate) mouths: Vec<RawPatch>,
     pub(crate) to: SaveTo,
 }
 
@@ -52,6 +55,28 @@ impl Saved {
 }
 
 impl SaveJob {
+    /// The same save with `mouths` written over the map's own mouth curves:
+    /// for a copy of a map whose package has them. They are no edit of the
+    /// map, so [`Session::landed`] does not count them.
+    ///
+    /// [`Session::landed`]: crate::Session::landed
+    #[must_use]
+    pub fn with_mouths(self, mouths: Vec<RawPatch>) -> Self {
+        Self { mouths, ..self }
+    }
+
+    /// The map to write.
+    fn scenario(&self) -> Result<Cow<'_, Scenario>> {
+        if self.mouths.is_empty() {
+            return Ok(Cow::Borrowed(&self.scenario));
+        }
+        let mut with = self.scenario.clone();
+        let mut sounds = with.sound_changes().clone();
+        sounds.raw_patches.extend(self.mouths.iter().cloned());
+        with.set_sound_changes(sounds)?;
+        Ok(Cow::Owned(with))
+    }
+
     /// What it writes, for a writer that has the map's bytes and not this
     /// document (`save::carry`): Studio in the browser hands it to the
     /// page's disc worker, and counts it with [`Session::landed`] once the
@@ -59,21 +84,22 @@ impl SaveJob {
     ///
     /// [`Session::landed`]: crate::Session::landed
     pub fn carried(&self) -> Result<Vec<u8>> {
-        save::carry::carry(&self.scenario)
+        save::carry::carry(&self.scenario()?)
     }
 
     /// Write it. Reads the source and writes the destination; touches no
     /// session.
     pub fn write(&self) -> Result<Saved> {
+        let scenario = self.scenario()?;
         match &self.to {
-            SaveTo::File(path) => save::save_as(&self.source, &self.scenario, path).map(Saved::File),
+            SaveTo::File(path) => save::save_as(&self.source, &scenario, path).map(Saved::File),
             SaveTo::Package { maps, dir, map, derived } => {
                 let existing = package::packages_for(maps, map)
                     .into_iter()
                     .find(|p| p.dir_name() == dir)
                     .filter(|p| p.manifest.variants.is_empty())
                     .ok_or_else(|| Error::Package(format!("no writable package {dir} in {}", maps.display())))?;
-                package::rewrite_package(maps, map, &self.source, &self.scenario, &existing, *derived)
+                package::rewrite_package(maps, map, &self.source, &scenario, &existing, *derived)
                     .map(Saved::Package)
             }
         }

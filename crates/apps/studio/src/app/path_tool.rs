@@ -515,7 +515,18 @@ impl App {
         if self.level_goes_to_package() {
             // A package was given the pictures as they are.
             let pictures = self.textures.not_kept().is_empty();
-            beyond.retain(|kind| !matches!(*kind, "placements" | "areas" | "AI marks" | "encounters" | "plants" | "creatures" | "fog") && !(pictures && *kind == "bitmaps"));
+            let level = self.session.scenario();
+            let scripts = level.is_some_and(scenario_edit::Scenario::scripts_said);
+            let cameras = level.is_some_and(|s| s.cameras_doc().is_ok());
+            let recordings = level.is_some_and(scenario_edit::Scenario::recordings_said);
+            beyond.retain(|kind| match *kind {
+                "placements" | "areas" | "AI marks" | "encounters" | "plants" | "creatures" | "fog" => false,
+                "scripts" => !scripts,
+                "cinematics" => !cameras,
+                "recordings" => !recordings,
+                "bitmaps" => !pictures,
+                _ => true,
+            });
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
         }

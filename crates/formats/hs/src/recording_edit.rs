@@ -326,6 +326,8 @@ pub fn payload_from(kind: u8, fields: &[(&str, Value)]) -> Result<Vec<u8>, Strin
 /// the stream and tick count it has now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+    /// Its place in the source block.
+    pub at: usize,
     /// The source element's `ELEMENT` bytes, whose size and address words
     /// point at the source's stream.
     pub element: Vec<u8>,
@@ -362,7 +364,9 @@ pub fn entries(block: &Block) -> Vec<Entry> {
         .elements
         .iter()
         .zip(&block.rows)
-        .map(|(element, r)| Entry {
+        .enumerate()
+        .map(|(at, (element, r))| Entry {
+            at,
             element: element.clone(),
             original: r.stream.clone(),
             stream: r.stream.clone(),

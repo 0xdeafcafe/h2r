@@ -75,7 +75,9 @@ so tests and tools that open a map inline read it the same way.
 Studio passes the viewport aspect and `cinematics::opening_camera` to
 `read_map`. The worker reads the first authored multiplayer pose from the
 open map. With a valid pose it skips building the camera's triangle index
-and tracing sightlines through the structure.
+and tracing sightlines through the structure. The worker reads the disc's map,
+so where the level's document has the first point somewhere else, the view goes
+there once the document is open (`App::see_moved_opening`).
 
 Otherwise the worker fits a clear view to the play space and hands back
 the aspect it used. `App::accept_opening_camera` keeps that fit for the

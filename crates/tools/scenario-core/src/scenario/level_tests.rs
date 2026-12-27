@@ -291,7 +291,7 @@ fn the_areas_of_the_flags_come_back() {
     let new = s.block(flags).len() - 1;
     run(&mut h, &mut s, vec![Op::Area { index: new, area: Some(Area::boxed([2.0, 1.5])) }]);
     let (doc, mut back) = reopened(&bytes, &mut s);
-    let areas = doc.areas.as_ref().unwrap();
+    let areas = &doc.areas;
     assert_eq!(areas.len(), 1);
     assert!(areas[0].flag.starts_with('+'), "{areas:?}");
     assert_eq!(back.area(new), Some(&Area::boxed([2.0, 1.5])));
@@ -316,11 +316,23 @@ fn the_areas_of_the_flags_come_back() {
     assert_eq!(s.level_doc("example").unwrap(), None);
     run(&mut h, &mut s, vec![Op::Area { index: 0, area: None }]);
     let doc = s.level_doc("example").unwrap().unwrap();
-    assert_eq!(doc.areas.as_deref(), Some(&[][..]));
+    assert_eq!(doc.areas.len(), 1);
+    assert_eq!(doc.areas[0].area, "none");
     let mut back = read(&bytes);
     back.load_areas(&rows);
     back.load_level(&doc).unwrap();
     assert_eq!(back.area(0), None);
+
+    // A flag that only moved takes its area along, which is not said.
+    let mut s = read(&bytes);
+    s.load_areas(&rows);
+    run(&mut h, &mut s, vec![Op::Set(SetField { block: flags, index: 0, field: "position", value: Value::Vec3([1.0, 2.0, 3.0]) })]);
+    let doc = s.level_doc("example").unwrap().unwrap();
+    assert!(doc.areas.is_empty(), "{:?}", doc.areas);
+    let mut back = read(&bytes);
+    back.load_areas(&rows);
+    back.load_level(&doc).unwrap();
+    assert_eq!(back.area_record(), s.area_record());
 }
 
 #[test]
@@ -354,4 +366,76 @@ fn what_a_flag_marks_comes_back_with_it() {
     other.labels[0].label = "ff_hat".into();
     let why = read(&bytes).load_level(&other).unwrap_err().to_string();
     assert!(why.contains("ff_hat"), "{why}");
+}
+
+#[test]
+fn the_scripts_go_with_the_level_as_they_are_said() {
+    use content::level_doc::scripts::{DefineDoc, SCRIPT, ScriptsDoc};
+    let bytes = fixture();
+    let mut s = read(&bytes);
+    assert!(s.scripts_said(), "the map's own need no saying");
+    s.set_script_changes(vec![(s.address, vec![1])], Vec::new()).unwrap();
+    assert!(!s.scripts_said());
+    assert_eq!(s.level_doc("example").unwrap(), None, "bytes nobody said are in no document");
+    let define = DefineDoc { kind: SCRIPT.into(), name: "opening".into(), was: None, kept: 0, source: "(script startup opening (sleep 1))".into() };
+    let said = ScriptsDoc { defines: vec![define], calls: Vec::new() };
+    s.keep_scripts(Some(said.clone()));
+    assert!(s.scripts_said());
+    assert_eq!(s.edits_beyond_lines(), ["scripts"]);
+
+    let (doc, mut back) = reopened(&bytes, &mut s);
+    assert_eq!(back.scripts_doc(), Some(&said));
+    assert!(!back.scripts_said(), "its reader has still to compile them");
+    assert!(back.load_level(&doc).is_err(), "it has scripts");
+    assert_eq!(back.level_doc("example").unwrap().unwrap(), doc, "saved again it is the same");
+
+    // A change no document can say leaves the last one there.
+    s.scripts_unsaid();
+    assert!(!s.scripts_said());
+    assert_eq!(s.level_doc("example").unwrap().unwrap(), doc);
+    s.set_script_changes(Vec::new(), Vec::new()).unwrap();
+    s.keep_scripts(None);
+    assert!(s.scripts_said());
+    assert_eq!(s.level_doc("example").unwrap(), None);
+}
+
+#[test]
+fn a_moved_camera_point_is_in_the_level_and_comes_back_with_it() {
+    use content::level_doc::cameras::{PLACE, POINTS};
+    const POINTS_AT: usize = 0x900;
+    let mut bytes = fixture_at_end();
+    block(&mut bytes, POINTS.0 as usize, 2, POINTS_AT);
+    let point = |i: usize| POINTS_AT + i * POINTS.1 as usize;
+    for (i, name) in [b"cam_a", b"cam_b"].into_iter().enumerate() {
+        let at = sfile(point(i));
+        bytes[at + 4..at + 9].copy_from_slice(name);
+        putf(&mut bytes, at + PLACE, 1.0);
+    }
+    let mut s = read(&bytes);
+    assert_eq!(s.level_doc("example").unwrap(), None);
+    // The second point, where its position and orientation are.
+    let at = META + (SCNR + point(1) + PLACE) as u32;
+    let place: Vec<u8> = [4.0f32, 5.0, 6.0, 0.1, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    s.set_cinematic_changes(vec![(at, place)]).unwrap();
+    assert_eq!((s.moved_camera(0), s.moved_camera(2)), (None, None));
+    assert_eq!(s.moved_camera(1), Some(([4.0, 5.0, 6.0], [0.1, 0.0, 0.0])));
+    assert_eq!(s.edits_beyond_lines(), ["cinematics"]);
+    let (doc, mut back) = reopened(&bytes, &mut s);
+    let said = doc.cameras.as_ref().unwrap();
+    assert_eq!((said.points.len(), said.points[0].name.as_str()), (1, "cam_b"));
+    assert_eq!(back.changes(), s.changes());
+    assert_eq!(back.level_doc("example").unwrap().unwrap(), doc);
+    assert!(back.load_level(&doc).is_err(), "it has edits");
+
+    // Over a map whose points are others it is refused.
+    let mut other = bytes.clone();
+    putf(&mut other, sfile(point(0)) + PLACE, 9.0);
+    let why = read(&other).load_level(&doc).unwrap_err().to_string();
+    assert!(why.contains("camera points"), "{why}");
+
+    // A change of a point's name is in no document.
+    let name = META + (SCNR + point(1) + 4) as u32;
+    s.set_cinematic_changes(vec![(name, vec![b'x'])]).unwrap();
+    assert!(s.cameras_doc().is_err());
+    assert_eq!(s.level_doc("example").unwrap(), None);
 }

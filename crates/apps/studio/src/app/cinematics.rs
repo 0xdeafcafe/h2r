@@ -15,8 +15,9 @@
 //! A camera point edit rewrites the 24 bytes of its position and
 //! orientation. The points as edited are diffed against the source's and
 //! handed to the scenario session
-//! ([`scenario_edit::Session::set_cinematic_changes`]), which writes them
-//! with the map and counts them as unsaved. The points' undo stack is the
+//! ([`scenario_edit::Session::set_cinematic_changes`]), which counts them as
+//! unsaved, writes them with the map and says them in the level's document,
+//! so a package keeps them. The points' undo stack is the
 //! shared camera keys' ([`KeyHistory`]): the points before each edit, one
 //! step for a whole drag.
 //!
@@ -138,6 +139,24 @@ impl Level {
     }
     pub fn can_redo(&self) -> bool {
         self.keys.can().1
+    }
+
+    /// The points with `patches`, writes as [`Self::patches`] makes them,
+    /// over them: a level opened from a package has some.
+    fn laid(mut self, patches: &[(u32, Vec<u8>)]) -> Self {
+        let stride = level::CAMERA_POINTS.1;
+        for (address, bytes) in patches {
+            let Some(at) = address.checked_sub(self.points_at).map(|at| at as usize) else { continue };
+            let mut e = vec![0; level::POINT_POSITION];
+            e.extend_from_slice(bytes);
+            if at % stride == level::POINT_POSITION
+                && let Some(p) = self.points.get_mut(at / stride)
+                && let Some(placed) = CameraPoint::parse(&e)
+            {
+                (p.position, p.orientation) = (placed.position, placed.orientation);
+            }
+        }
+        self
     }
 
     /// The writes that turn the source's points into these: each changed
@@ -449,7 +468,7 @@ pub struct CinematicsTool {
     pub history: history::History,
     /// The world revision the tool was read at: a re-read at the same one
     /// (a compile) keeps the selection, the playhead and the shot edits.
-    read_rev: Option<u64>,
+    pub(super) read_rev: Option<u64>,
     /// What the timeline has in sight, its snap and range, and the speed.
     pub view: timeline::View,
     /// The item the side panel edits.
@@ -938,6 +957,16 @@ fn finite(what: &str, v: &Vec3) -> Result<(), Refusal> {
 }
 
 impl super::App {
+    /// Look from the level's first camera point when its document has it
+    /// somewhere else: the map was read, with [`opening_camera`], before the
+    /// document was.
+    pub(super) fn see_moved_opening(&mut self) {
+        let moved = self.session.scenario().and_then(|s| s.moved_camera(0));
+        if let Some(camera) = moved.and_then(|(position, orientation)| camera_at(position, orientation)) {
+            *self.session.camera_mut() = camera;
+        }
+    }
+
     /// Read the cutscenes again when the session shows another map.
     pub fn sync_cinematics(&mut self) {
         self.sync_scripts();
@@ -1037,7 +1066,8 @@ impl super::App {
             .source()
             .ok_or_else(|| "no scenario is open".to_owned())
             .and_then(|s| s.open().map_err(|e| e.to_string()));
-        let level = opened.as_mut().map_err(|e| e.clone()).and_then(read);
+        let laid = self.session.scenario().map_or(&[][..], |s| s.cinematic_changes());
+        let level = opened.as_mut().map_err(|e| e.clone()).and_then(read).map(|l| l.laid(laid));
         let flags: &[Flag] = level.as_ref().map(|l| l.flags.as_slice()).unwrap_or(&[]);
         let mut facts = Facts::default();
         let listed = self.scripts_loaded().map(|l| {
@@ -1147,7 +1177,6 @@ impl super::App {
             level.points = before;
             return Err(Refusal::Refused(e.to_string()));
         }
-        self.say_beyond_package("a change to the map's own camera points");
         Ok(before)
     }
 

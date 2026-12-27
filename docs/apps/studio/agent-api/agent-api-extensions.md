@@ -156,8 +156,9 @@ the window and the API stay one path.
   `INVALID_PARAMS` with the number of the failing edit. The result is an
   unsaved change of the map (`session.status`). `recording.remove {name}`
   answers `{removed, recordings}` and is `REFUSED` while a script plays
-  the recording or a later one by its number, and when the scripts do not
-  read. `recording.undo {redo?}` answers `{changed}`.
+  the recording or a later one, and when the scripts do not read.
+  `recording.undo {redo?}` answers `{changed}`, and is `REFUSED` when a
+  script plays the recording it would take away or move.
 - **Encounters.** `api/encounters.rs` registers `Encounters` for
   `encounters.list`, `select`, `edit`, `check` and `live`, over
   `app/encounters.rs` and `app/encounters_live.rs`

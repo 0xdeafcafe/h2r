@@ -5,26 +5,42 @@
 //! build reads the scenario's block tree as a [`Level`], applies the
 //! document and writes back the lists that differ. A field of a row the
 //! document does not name (another tag reference, an inner list) stays the
-//! map's own. A map takes one level document: two would each count their
-//! rows from the map as shipped.
+//! map's own. The scripts it changes are compiled into the map's
+//! ([`crate::level_scripts`]), its camera points are the map's own, moved,
+//! and its recordings the map's own, changed ([`crate::level_recordings`]).
+//! A map takes one level document: two would each count their rows from the
+//! map as shipped.
 use std::collections::BTreeMap;
 
+use content::level_doc::cameras::{CamerasDoc, PLACE, POINTS};
 use content::level_doc::encounters::{CHARACTERS, Encounters, List, Palettes, Row as Entry, lists};
-use content::level_doc::{Element, Level, LevelDoc, RowId, Rows, SUFFIX, Shape, shapes};
-use forge_doc::game_markers::{self, record};
+use content::level_doc::{Element, Level, LevelDoc, RowId, Rows, SUFFIX, ScriptsDoc, Shape, shapes};
+use content::script_names::ScriptNames;
+use forge_doc::game_markers::Area;
 use map::TagId;
 use map::build::{Block, Fixup, FixupKind, TagSet};
 use map::scenario_layout::{BlockKind, FieldType, OBJECT_NAMES};
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
+use crate::cinematic::install::{Scripts, group_of};
 use crate::edits::{key_text, parse_key};
+use crate::level_recordings;
+use crate::level_scripts;
+use crate::map_tail::{LISTS, Laid};
 use crate::structures::structures;
 use tags::decal_rows::{self, Row, StructureDecals};
 use tags::repo::TagKey;
 
 /// Bytes of one object name.
 const NAME: usize = 0x24;
+
+/// The document's camera points are the cutscenes' own.
+const _: () = {
+    use hs::cinematic::level::{CAMERA_POINTS, POINT_POSITION};
+    assert!(CAMERA_POINTS.0 == POINTS.0 as usize && CAMERA_POINTS.1 == POINTS.1 as usize);
+    assert!(POINT_POSITION == PLACE);
+};
 
 fn read(job: &Job<'_>) -> Result<LevelDoc, Failure> {
     if job.item.tag.is_some() {
@@ -84,7 +100,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         Ok(now) => now,
         Err(why) => return Err(cx.refuse(why).into()),
     };
-    let areas = match area_rows(&doc, &now) {
+    let areas = match areas_of(&doc, &now) {
         Ok(areas) => areas,
         Err(why) => return Err(cx.refuse(why).into()),
     };
@@ -110,6 +126,19 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         }
         None => Ok(()),
     });
+    // Before the scripts, which name them.
+    let written = written.and_then(|()| match &doc.recordings {
+        Some(recordings) => level_recordings::write(&base, &mut block, recordings),
+        None => Ok(()),
+    });
+    let written = written.and_then(|()| match &doc.scripts {
+        Some(scripts) => write_scripts(cx, &mut block, &now, scripts),
+        None => Ok(()),
+    });
+    let written = written.and_then(|()| match &doc.cameras {
+        Some(cameras) => write_cameras(&base, &mut block, cameras),
+        None => Ok(()),
+    });
     if let Err(why) = written {
         return Err(cx.refuse(why).into());
     }
@@ -121,10 +150,11 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         )),
         Err(why) => return Err(cx.refuse(why).into()),
     }
-    cx.write_block(id, &key, block)?;
-    if !areas.is_empty() {
-        cx.set_tail(record::encode(&areas));
+    if doc.of_the_disc() {
+        crate::take::mark(cx.set);
     }
+    cx.write_block(id, &key, block)?;
+    cx.lay_tail(Laid { from: moved_rows(&now), areas });
     let package = cx.package.to_owned();
     cx.state.levels.insert(key, package);
     Ok(())
@@ -132,33 +162,27 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 
 // -------------------------------------------------------------- areas
 
-/// The rows of the areas record for the flags `doc` gives an area, over the
-/// level it makes. A flag has no bytes for one, so the game finds each by
-/// the flag's type, identifier and position
-/// (docs/formats/game-markers/gametype-markers.md, "Areas saved with a map").
-fn area_rows(doc: &LevelDoc, now: &Level) -> Result<Vec<record::Row>, String> {
-    let kind = BlockKind::NetgameFlags;
-    let Some(areas) = doc.flag_areas(now)? else {
-        return Ok(Vec::new());
+/// The areas `doc` changes, by flag of the level it makes. A flag has no
+/// bytes for one: they follow the map in its file ([`crate::map_tail`]).
+fn areas_of(doc: &LevelDoc, now: &Level) -> Result<Vec<(usize, Option<Area>)>, String> {
+    let area = |(flag, text): (usize, Option<&str>)| {
+        let area = text.map(str::parse::<Area>).transpose();
+        Ok((flag, area.map_err(|e| format!("the area of flag {flag}: {e}"))?))
     };
-    let flags = shapes().iter().position(|s| s.kind == Some(kind)).ok_or("a level has no flags")?;
-    let word = |b: &[u8], at: usize| i16::from_le_bytes([b[at], b[at + 1]]);
-    let float = |b: &[u8], at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-    let mut out = Vec::with_capacity(areas.len());
-    for (index, text) in areas {
-        let area = text.parse::<game_markers::Area>().map_err(|e| format!("the area of flag {index}: {e}"))?;
-        let flag = &now.blocks[flags].elements[index].bytes;
-        out.push(record::Row {
-            index: index as u32,
-            flag_type: word(flag, 0x10),
-            identifier: word(flag, 0x14),
-            at: [float(flag, 0), float(flag, 4), float(flag, 8)],
-            area: Some(area),
-            show: false,
-        });
-    }
-    out.sort_by_key(|r| r.index);
-    Ok(out)
+    doc.flag_areas(now)?.into_iter().map(area).collect()
+}
+
+/// Where each row of the lists the tail names rows of was in the map.
+fn moved_rows(now: &Level) -> BTreeMap<BlockKind, Vec<Option<u32>>> {
+    let was = |id: &RowId| match id {
+        RowId::Source(at) => Some(*at),
+        RowId::Added(_) => None,
+    };
+    let lists = shapes().iter().zip(&now.blocks);
+    lists
+        .filter_map(|(shape, rows)| Some((shape.kind.filter(|k| LISTS.contains(k))?, rows)))
+        .map(|(kind, rows)| (kind, rows.ids.iter().map(was).collect()))
+        .collect()
 }
 
 // ------------------------------------------------------------- decals
@@ -506,6 +530,35 @@ fn write_encounters(
     for (list, (was, now)) in lists().iter().zip(was.lists.iter().zip(&now.lists)) {
         put_entries(list, root, was, now)?;
     }
+    Ok(())
+}
+
+/// Compile the document's scripts into `root`, whose level is `now`. All of
+/// them compile, or `root` stays as it is.
+fn write_scripts(cx: &Cx<'_>, root: &mut Block, now: &Level, said: &ScriptsDoc) -> Result<(), String> {
+    let encounters = encounters_of(cx.set, root)?;
+    let recordings = level_recordings::names(root)?;
+    let names = ScriptNames::of(now, &encounters, &recordings);
+    let scripts = Scripts::read(root)?;
+    let after = level_scripts::compile(&scripts.all, said, &|ty, token| names.value(ty, token))?;
+    scripts.write(&after, &|t, path| cx.find(&Cx::key(group_of(t)?, path)), root)
+}
+
+/// The cutscene camera points of `root`.
+fn cameras_of(root: &Block) -> Result<Vec<Vec<u8>>, String> {
+    Ok(elements(root, POINTS.0, POINTS.1)?.into_iter().map(|(bytes, _)| bytes).collect())
+}
+
+/// Put the camera points of `root` where the document says; `base` is the
+/// map as shipped.
+fn write_cameras(base: &Block, root: &mut Block, said: &CamerasDoc) -> Result<(), String> {
+    said.check_source(&cameras_of(base)?)?;
+    let (rows, fixups): (Vec<_>, Vec<_>) = elements(root, POINTS.0, POINTS.1)?.into_iter().unzip();
+    let now = said.apply(&rows)?;
+    let placed = fixups.into_iter().enumerate().flat_map(|(i, own)| {
+        own.into_iter().map(move |f| Fixup { offset: f.offset + i as u32 * POINTS.1, ..f })
+    });
+    put_array(root, POINTS.0, now.len(), now.concat(), placed.collect());
     Ok(())
 }
 

@@ -580,8 +580,13 @@ globals `+0x1c0`, tag references `+0x1c8`):
   (`Session::set_script_changes`, `Scenario::set_script_changes`): they
   save with the map, count as unsaved, and a grown table is refused while
   **Edit > Allow growing full blocks** is off
-  (`SCRIPT_GROWTH_REFUSAL`). Only **Export map...** writes them: no package
-  holds them, and the first compile says so (`App::say_beyond_package`).
+  (`SCRIPT_GROWTH_REFUSAL`), but for the room the level has already. Where
+  saves go to a package, the source of what changed is in the level's
+  document
+  ([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)),
+  and the tables are the ones that source makes. **Save** writes it. A change
+  no document can say is named at the compile, with the reason, and only
+  **Export map...** writes it.
 - Before anything is held, the compile passes `Scenario::validate` (in
   `hs::compile`), and the new tables pass `Scenario::validate_graph` and
   the codec's symmetry (`Scenario::verify_written`: written out, read
@@ -593,8 +598,9 @@ globals `+0x1c0`, tag references `+0x1c8`):
   (`script_edit::Doc`) is the tables before each compile, and the writes
   are always the diff of the map's tables against the current ones, so
   undoing to the start clears them.
-- Objects, trigger volumes, squads and squad groups resolve by the names
-  they have in the open level (`Scenario::script_value`,
+- Objects, trigger volumes, squads, squad groups, device groups and
+  recordings resolve by the names they have in the open level
+  (`Scenario::script_value`,
   [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md),
   "Names"), so one named since the map was opened compiles. An enum or a
   squad's starting location resolves only as the map's scripts already
@@ -699,8 +705,8 @@ exists.
 
 | Edit | How | Refused when |
 |---|---|---|
-| Redraw a curve at its length | the bytes, in place in the map's raw data, through `MapEditor::patch_raw` (modeling.md slice 3) | never by itself: a curve in a shared cache is redrawn as the next row says |
-| Give a curve to a permutation that has none, or redraw one in a shared cache | a `.mouth.yaml` and a `raw` patch in the package that is saved to, on Save; the level's build writes it ([sound.md](../../formats/tags/sound.md#giving-a-sound-a-mouth)) | the game would not play it, or the build could not write it: [lips.md](lips.md#a-line-without-a-mouth) lists them |
+| Redraw a curve at its length, or give one to a permutation that has none | a `.mouth.yaml` and a `raw` patch in the package that is saved to, on Save; the level's build writes it ([sound.md](../../formats/tags/sound.md#giving-a-sound-a-mouth)) | the game would not play it, or the build could not write it: [lips.md](lips.md#a-line-without-a-mouth) lists them |
+| Redraw a curve the map has itself, in a map saved as a file; Export map, for those the package has | the bytes, in place in the map's raw data, through `MapEditor::patch_raw` (modeling.md slice 3) | never by itself |
 | Change a curve's length | not written | always: it is as long as its sound |
 | The audio itself | a package patch the build writes over the sound in place ("Replace a permutation", below) | another permutation does not decode here |
 
@@ -710,7 +716,7 @@ another length.
 The write is built (slice A4, `crates/apps/studio/src/app/sound_mouth.rs`).
 `Gestalt::mouth_span` gives, beside the curve, where its bytes are: the
 extra-info resource's raw pointer and size and the curve's offset in it.
-A redraw is a `RawPatch` of exactly those bytes, handed to the map's save
+A redraw written into the map is a `RawPatch` of exactly those bytes, handed to the map's save
 as the session's sound changes (`Scenario::set_sound_changes`, merged with
 the other tools' raw patches), so a saved map differs from its source in
 the curve's bytes and the checksum only.
@@ -1018,7 +1024,12 @@ converted map has already been rewritten to Halo 2's widths.
 
 **Scripts that play them.** A script names a recording with a value of
 type `cutscene_recording`: by its spelling, matched without case, or by
-a number, the recording's index. `Entry::recordings` collects them from
+a number, the recording's index. A compile finds the spelling among the
+recordings as they are, takes too, and the script holds the index
+([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md#names)).
+So a change of the recordings that would put another one where a script looks
+is refused (`Loaded::recordings_refusal`), as is a script's undo that would
+name one that is not there. `Entry::recordings` collects them from
 each script's source, `Loaded::recording_uses` matches them to a row, and
 `script.uses {kind: "recording"}` and the `played_by` of `recording.list`
 give the result.
@@ -1070,18 +1081,21 @@ the entries and hands the scenario session the diff
 element bytes that differ, a stream no longer than its source's written
 over it with the size patched, and a longer stream as a
 `scenario_edit::TagGrown` at the slot's `(size, address)` pair, appended
-to the metadata on save behind **Allow growing full blocks**. The old
-streams stay as dead bytes.
+to the metadata on save behind **Allow growing full blocks**, but for the
+room the level has already. The old streams stay as dead bytes.
 
 Nothing is written by the tag editor, which
 does not own the scenario tag's bytes; the diff counts as an unsaved
-change and goes out with **Export map...**. No package holds it, which the
-first edit says. A refused diff changes nothing.
+change. Where saves go to a package, what changed of each recording is in
+the level's document
+([level-document.md](../../tools/scenario-edit/level-document.md#the-recordings)),
+which **Save** writes. **Export map...** writes the diff with the map. A
+refused diff changes nothing.
 
 **Remove** moves the later elements down and lowers the count. It is
-refused when a script plays the recording, when a script plays a later
-one by its number (which would then name another), and when the scripts do
-not read (without the executable, who plays it cannot be known).
+refused when a script plays the recording or a later one (the script would
+then play another), and when the scripts do not read (without the
+executable, who plays it cannot be known).
 Recordings are not added: the block keeps the element room it has. A
 Cinematics take (`App::recording_take`,
 [cinematics.md](cinematics.md#possess-and-record)) replaces a recording's

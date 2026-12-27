@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::expression::global_word;
-use crate::{Builtin, Catalog, Datum, RETAIL_BUILTINS, Result, Scenario};
+use crate::{Builtin, Catalog, Datum, RETAIL_BUILTINS, Result, Scenario, invalid};
 
 /// The script types, by index.
 const TYPES: [&str; 62] = [
@@ -300,6 +300,18 @@ const CALLS: &[Call] = &[
     ),
 ];
 
+/// What a script says when it calls one builtin, for a catalogue that does
+/// not know it: [`Catalog::signature`] gives it and [`Catalog::teach`] takes
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Signature {
+    pub index: u16,
+    pub name: String,
+    pub returns: u16,
+    /// Its arguments' types. `None` for one that reads its own arguments.
+    pub takes: Option<Vec<u16>>,
+}
+
 /// What the map's calls of one builtin show of it.
 #[derive(Default)]
 struct Seen {
@@ -418,6 +430,39 @@ impl Catalog {
             external_global_types,
         }
         .with_host_builtins())
+    }
+
+    /// How builtin `index` is called, if it has a name.
+    pub fn signature(&self, index: u16) -> Option<Signature> {
+        let f = self.functions.get(usize::from(index))?;
+        Some(Signature {
+            index,
+            name: f.name.clone()?,
+            returns: f.return_type,
+            takes: (f.flags & 2 == 0).then(|| f.parameters.clone()),
+        })
+    }
+
+    /// Give builtin `known.index` the signature `known`. One that has another
+    /// name keeps it, and the call is refused.
+    pub fn teach(&mut self, known: &Signature) -> Result<()> {
+        let types = self.types.len();
+        let mut said = known.takes.iter().flatten().chain([&known.returns]);
+        if said.any(|t| usize::from(*t) >= types) {
+            return Err(invalid(format!("{}: unknown type", known.name)));
+        }
+        let f = self
+            .functions
+            .get_mut(usize::from(known.index))
+            .ok_or_else(|| invalid(format!("unknown builtin index {}", known.index)))?;
+        if let Some(name) = f.name.as_ref().filter(|n| **n != known.name) {
+            return Err(invalid(format!("builtin {} is {name}, not {}", known.index, known.name)));
+        }
+        f.name = Some(known.name.clone());
+        f.return_type = known.returns;
+        f.flags = if known.takes.is_some() { 0 } else { 2 };
+        f.parameters = known.takes.clone().unwrap_or_default();
+        Ok(())
     }
 }
 

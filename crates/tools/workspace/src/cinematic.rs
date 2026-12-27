@@ -18,7 +18,7 @@ use content::package::Kind;
 use crate::build::{Cx, Failure, Loaded, Target};
 use crate::builders::Job;
 
-mod install;
+pub(crate) mod install;
 mod mixes;
 pub(crate) mod subtitle;
 mod walks;

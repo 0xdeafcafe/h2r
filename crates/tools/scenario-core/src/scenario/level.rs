@@ -237,8 +237,9 @@ impl Scenario {
     }
 
     /// The level document of the scenario's placements, names, volumes,
-    /// areas, labels and encounters for map `map`: none when they are the map's own. An added
-    /// row keeps the number the first document gave it.
+    /// areas, labels, encounters, scripts, camera points and recordings for
+    /// map `map`: none when they are the map's own. An added row keeps the
+    /// number the first document gave it.
     pub fn level_doc(&mut self, map: &str) -> Result<Option<LevelDoc>> {
         for b in &self.blocks {
             for id in &b.ids {
@@ -258,6 +259,10 @@ impl Scenario {
         doc.areas = self.areas_doc(flags);
         doc.labels = self.labels_doc(flags);
         doc.encounters = self.encounters_doc()?;
+        doc.scripts = self.scripts_doc().cloned();
+        // What it can't say stays in `edits_beyond_lines`.
+        doc.cameras = self.cameras_doc().unwrap_or_default();
+        doc.recordings = self.recordings_doc().cloned();
         Ok((!doc.is_empty()).then_some(doc))
     }
 
@@ -269,15 +274,19 @@ impl Scenario {
             .map_or(&[][..], |(_, rows)| rows.ids.as_slice())
     }
 
-    /// The areas of the flags, whose row ids are `flags`: none when they are
-    /// the ones the map was opened with.
-    fn areas_doc(&self, flags: &[RowId]) -> Option<Vec<AreaDoc>> {
-        let area = |(i, area): (usize, &game_markers::Area)| AreaDoc {
-            flag: flags[i].to_string(),
-            area: area.to_string(),
-        };
-        self.areas_modified()
-            .then(|| self.flag_areas().into_iter().map(area).collect())
+    /// The flags whose area is not the one the map was opened with; their
+    /// row ids are `flags`.
+    fn areas_doc(&self, flags: &[RowId]) -> Vec<AreaDoc> {
+        let block = self.block(BlockKind::NetgameFlags);
+        let changed = flags.iter().enumerate().filter_map(|(i, flag)| {
+            let id = block.placement_id(i)?;
+            let (was, now) = (self.areas_opened.get(&id), self.areas.get(&id));
+            (was != now).then(|| AreaDoc {
+                flag: flag.to_string(),
+                area: now.map_or_else(|| level_doc::NO_AREA.to_owned(), ToString::to_string),
+            })
+        });
+        changed.collect()
     }
 
     /// What the flags mark for the AI ground.
@@ -304,14 +313,12 @@ impl Scenario {
         self.area_record().unwrap_or_default() != self.areas_loaded
     }
 
-    /// Give the flags the areas `areas` says, and no others.
-    fn take_areas(&mut self, areas: Vec<(usize, &str)>) -> Result<()> {
-        self.areas.clear();
+    /// Give the flags the areas `areas` says.
+    fn take_areas(&mut self, areas: Vec<(usize, Option<&str>)>) -> Result<()> {
         for (index, text) in areas {
-            let area = text
-                .parse::<game_markers::Area>()
-                .map_err(|e| declined(format!("the area of flag {index}: {e}")))?;
-            self.set_area(index, Some(area))?;
+            let area = text.map(str::parse::<game_markers::Area>).transpose();
+            let area = area.map_err(|e| declined(format!("the area of flag {index}: {e}")))?;
+            self.set_area(index, area)?;
         }
         Ok(())
     }
@@ -332,7 +339,10 @@ impl Scenario {
     /// document that does not fit the map changes nothing.
     pub fn load_level(&mut self, doc: &LevelDoc) -> Result<()> {
         let marked = self.areas_modified() || !self.flag_labels().is_empty();
-        if self.level_modified() || marked || self.encounters.is_modified() {
+        let scripted = self.scripts_doc().is_some() || !self.script_patches.is_empty() || !self.script_grown.is_empty();
+        let recorded = self.recordings_doc().is_some() || !self.recordings_said();
+        let marked = marked || recorded || !self.cinematic_patches.is_empty();
+        if self.level_modified() || marked || scripted || self.encounters.is_modified() {
             return Err(declined("the level has edits already"));
         }
         let tag = self.level_tag()?;
@@ -364,12 +374,19 @@ impl Scenario {
             })
         };
         next.take_level(&source, level, &find)?;
-        if let Some(areas) = areas {
-            next.take_areas(areas)?;
-        }
+        next.take_areas(areas)?;
         next.take_labels(labels)?;
         if let Some(encounters) = &doc.encounters {
             next.take_encounters(encounters, &find)?;
+        }
+        // The scripts' tables come with [`Self::set_script_changes`], from
+        // whoever compiles them, and the recordings' bytes with
+        // [`Self::set_recording_changes`].
+        next.keep_scripts(doc.scripts.clone());
+        next.keep_recordings(doc.recordings.clone());
+        if let Some(cameras) = &doc.cameras {
+            let patches = self.camera_patches(cameras).map_err(declined)?;
+            next.set_cinematic_changes(patches)?;
         }
         next.level_next = next.level_next.max(doc.next);
         *self = next;

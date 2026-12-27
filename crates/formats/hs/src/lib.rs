@@ -48,7 +48,7 @@ pub use compiler::{
     Compiled, MAX_DEPTH, Message, Options, Resolve, compile, first_difference,
 };
 pub use expression::*;
-pub use interface::names as type_names;
+pub use interface::{Signature, names as type_names};
 pub use learnt::Learnt;
 pub use purpose::Purpose;
 pub use scenario::*;

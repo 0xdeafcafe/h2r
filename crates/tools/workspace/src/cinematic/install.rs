@@ -186,7 +186,7 @@ fn put_floats(row: &mut Block, at: usize, values: &[f32]) {
 }
 
 /// The tag group a script type names.
-fn group_of(t: u16) -> Option<FourCC> {
+pub(crate) fn group_of(t: u16) -> Option<FourCC> {
     Some(FourCC(match t {
         ty::SOUND => SND.0,
         ty::EFFECT => *b"effe",
@@ -542,17 +542,17 @@ fn four(kind: &ObjectType) -> [u8; 4] {
 }
 
 /// The scenario's script tables.
-pub(super) struct Scripts {
+pub(crate) struct Scripts {
     nodes: Table,
     strings: Table,
     scripts: Table,
     globals: Table,
     references: Table,
-    pub(super) all: hs::Scenario,
+    pub(crate) all: hs::Scenario,
 }
 
 impl Scripts {
-    pub(super) fn read(root: &Block) -> Result<Self, String> {
+    pub(crate) fn read(root: &Block) -> Result<Self, String> {
         let nodes = Table::read(root, NODES)?;
         let strings = Table::read(root, STRINGS)?;
         let scripts = Table::read(root, SCRIPTS)?;
@@ -603,29 +603,47 @@ impl Scripts {
 
     /// Writes `after`, which grew out of the map's own scripts, over them.
     /// A new literal that names a tag or a string is left for the map's
-    /// writer to fill in, as the old ones are; `tag` finds the tag, by the
-    /// literal's type and its path.
-    pub(super) fn write(
+    /// writer to fill in, as the old ones are: as the map's own of that type
+    /// and path is, else by `tag`, which finds the tag by the two.
+    pub(crate) fn write(
         mut self,
         after: &hs::Scenario,
         tag: &dyn Fn(u16, &str) -> Option<TagId>,
         root: &mut Block,
     ) -> Result<(), String> {
-        let was = |i: usize| self.all.nodes().get(i).is_some_and(|n| n.live());
+        let named = |n: &Node| {
+            n.live() && n.atom() && !n.global() && n.value_type() != 2 && n.opcode() >= ty::STRING_ID && n.data() != u32::MAX
+        };
+        // A slot a changed script gave up may hold another literal.
+        let same = |i: usize| {
+            let says = |n: &Node| (n.live(), n.atom(), n.global(), n.opcode(), n.string_offset(), n.data());
+            let (was, now) = (self.all.nodes().get(i), after.nodes().get(i));
+            was.is_some_and(|w| w.live() && now.is_some_and(|n| says(w) == says(n)))
+        };
         let stride = Node::SIZE as u32;
         let mut fixups = std::mem::take(&mut self.nodes.rows.fixups);
-        fixups.retain(|f| was((f.offset / stride) as usize));
+        let mut own: BTreeMap<(u16, &str), FixupKind> = BTreeMap::new();
+        for f in fixups.iter().filter(|f| f.offset % stride == NODE_DATA) {
+            if let Some(n) = self.all.nodes().get((f.offset / stride) as usize).filter(|n| named(n))
+                && let Ok(token) = self.all.string(n.string_offset())
+            {
+                own.entry((n.opcode(), token)).or_insert_with(|| f.kind.clone());
+            }
+        }
+        fixups.retain(|f| same((f.offset / stride) as usize));
         let mut tags = BTreeSet::new();
         for (i, n) in after.nodes().iter().enumerate() {
-            if was(i) || !n.live() || !n.atom() || n.global() || n.value_type() == 2 {
-                continue;
-            }
-            if n.opcode() < ty::STRING_ID || n.data() == u32::MAX {
+            if same(i) || !named(n) {
                 continue;
             }
             let offset = i as u32 * stride + NODE_DATA;
             let token = after.string(n.string_offset()).map_err(|e| e.to_string())?;
-            if n.opcode() == ty::STRING_ID {
+            if let Some(kind) = own.get(&(n.opcode(), token)) {
+                if let FixupKind::TagId(id) = kind {
+                    tags.insert(*id);
+                }
+                fixups.push(Fixup { offset, kind: kind.clone() });
+            } else if n.opcode() == ty::STRING_ID {
                 let kind = FixupKind::StringId(token.to_owned());
                 fixups.push(Fixup { offset, kind });
             } else if group_of(n.opcode()).is_some() {

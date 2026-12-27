@@ -124,6 +124,36 @@ pub(crate) fn scripted_source(dir: &Path, executable: bool) -> PathBuf {
     map
 }
 
+/// The invented map with the invented recordings and one script, `cut`,
+/// which plays `arrive`. Its type of a recording is the game's, so a package
+/// can keep a script that names one.
+pub(crate) fn playing_source(dir: &Path) {
+    const RECORDING: u16 = hs::type_names::CUTSCENE_RECORDING;
+    let mut b = fixture::fixture_at_end();
+    let payload = &mut b[fixture::sfile(0)..fixture::sfile(fixture::SCNR_SIZE)];
+    let base = fixture::META + fixture::SCNR as u32;
+    let mut t = Tables::new();
+    let arrive = t.literal(RECORDING, "arrive", 0);
+    let root = t.call(1, "invented_play", 4, &[arrive]);
+    t.script("cut", 3, 4, root);
+    t.write(payload, base, 0xa00);
+    hs::fixture::write_recordings(payload, base, 0xd00, &recordings());
+    std::fs::write(dir.join("example.map"), b).unwrap();
+    let mut types = types();
+    types[usize::from(RECORDING)] = "cutscene_recording".to_owned();
+    let builtin = |parameters: &[u16]| Builtin {
+        returns: 4,
+        parameters: parameters.to_vec(),
+        ..Builtin::default()
+    };
+    let exe = Exe {
+        types,
+        builtins: vec![builtin(&[]), builtin(&[RECORDING])],
+        ..Exe::default()
+    };
+    std::fs::write(dir.join("default.xbe"), exe.xbe()).unwrap();
+}
+
 /// An invented documentation listing: three entries agree with the
 /// scripts' names, one fits builtin 4, and none fits builtin 5.
 pub(crate) fn listing(dir: &Path) -> PathBuf {

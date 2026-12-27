@@ -164,18 +164,19 @@ Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the 
 | Edited | Goes in as |
 |---|---|
 | a tag | patches (`App::save_tags`): for every map, or for the open one alone, as the tag's reach says ([editor-tags.md](../studio/editor-tags.md)) |
-| what is placed on the level, moved or taken off it, its volumes, the areas and the AI marks of its flags, and its squads with their starts, zones and orders | the level's document, `levels/<map>.level.toml` ([level-document.md](../../tools/scenario-edit/level-document.md)), with the recipes of its paths beside it |
+| what is placed on the level, moved or taken off it, its volumes, the areas and the AI marks of its flags, its squads with their starts, zones and orders, its scripts, its cutscene camera points and its recordings | the level's document, `levels/<map>.level.toml` ([level-document.md](../../tools/scenario-edit/level-document.md)), with the recipes of its paths beside it |
 | its flocks | `levels/<map>.creatures.toml` ([creatures-document.md](../../tools/scenario-edit/creatures-document.md)) |
 | a clip of a character's graph, and one brought to it | an `animation` item (`App::save_clips` in `crates/apps/studio/src/app/anim/kept.rs`) |
 | what is painted on a bitmap | the picture with its layers, and the patch that puts it there (`App::save_pictures`). A picture that a package adds is a document of its own: Ctrl or Cmd S on its page saves it there |
 | the level's geometry, and a mesh of a model (Shape, Bumps, Wrap) | one patch of the map, which the disc's worker makes (`App::save_bsp` in `crates/apps/studio/src/app/browser/geometry.rs`), with Edit > **Allow unverified geometry writes** on. Geometry's **Save the geometry** saves it alone |
-| scripts and what else no package holds (`App::edits_beyond_lines`) | nothing: they are named as not saved, and File > **Save patched copy** downloads the whole map with them |
+| what no package holds (`App::edits_beyond_lines`) | nothing: it is named as not saved, and File > **Save patched copy** downloads the whole map with it |
 
+- The page has no Scripts or Recordings tool and no Cinematics page. A script, a recording or a camera point changed on the computer is in the level's document, so it is in the level the page opens, saves and downloads.
 - A level opens with the document the packages that are on have for it, and with the placement patches they hold (`App::open_saved_level`). Files of the last visit that come after the level are laid when they come, unless it is edited already.
 - A level's document has one home. Moved to another package, it is saved there from then on. Taken out, the level is the disc's own when it next opens, and a save while it is still open puts it in the package saves go to (`App::settle_level_home`).
 - A level that places a light or a thing which only a package's build adds is not shown, and the Log says so. Save leaves its document as it is.
 - A map opens with what the packages that are on give its tags, laid under its edits as in `h2studio` (`App::apply_saved_baseline`). Files of the last visit that come after the map are laid when they come, unless a tag is edited already (`App::lay_what_came`).
-- What a package holds that the page does not lay is said in the Log, once for each package: a model made of a mesh file, and a change of the level that is no placement. A change of a tag the open map lacks is left alone.
+- What a package holds that the page does not lay is said in the Log, once for each package: a model made of a mesh file, the mouth of a line drawn in Lips, and a change of the level that is no placement. A patched copy lacks those too. A change of a tag the open map lacks is left alone.
 - Tag edits that were not saved are the map's draft, `drafts/<map>.yaml`. A map that opens with one offers **Restore** and **Discard** over its tags.
 
 Save patched copy sends the changes to the disc worker, which has the map's bytes. The page holds only what its load read. The copy has everything the open map has: what is placed, the geometry, and its tags' changes, saved in a package or not. A package that adds a tag of its own to the map is refused with why.
