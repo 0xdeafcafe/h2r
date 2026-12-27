@@ -17,10 +17,11 @@ use sound_edit::mixdown::mixdown_of;
 use sound_edit::{SoundDoc, Target};
 use tags::repo::TagKey;
 
-use super::super::music::{sound_named, write_file};
+use super::super::audition::sound_named;
+use super::super::music::write_file;
 use super::super::sound_replace::{NewTake, Placing};
 use super::super::{App, package_doc};
-use super::open::{mix_beside, parts_of};
+use super::files::{mix_beside, parts_of};
 
 /// What a save wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -68,7 +69,7 @@ impl App {
         let target = match &mix.project().target {
             Some(target) => target.clone(),
             None => {
-                let new = Target::new(&format!("sounds\\{}", super::super::edit_target::slug_of(&mix.title())));
+                let new = Target::new(&format!("sounds\\{}", super::super::slug::slug_of(&mix.title())));
                 mix.step("Goes into", None, |p| {
                     p.target = Some(new.clone());
                     Ok(())
@@ -146,15 +147,22 @@ impl App {
         if target.permutation != 0 {
             return Err("a new sound has one take: choose the first".into());
         }
-        if let Some(class) = &placing.class {
-            ::workspace::import::class_of(class)?;
-        }
+        // A line somebody says comes with the mouth heard in it.
+        let spoken = match &placing.class {
+            Some(class) => ::workspace::import::speaks(::workspace::import::class_of(class)?),
+            None => false,
+        };
+        let mouth = match spoken {
+            true => ::workspace::import::heard(&::workspace::import::read_wav(wav)?)?,
+            false => ::sound_edit::Mouth::default(),
+        };
         let package = self.save_package(package)?;
+        self.mouths_leave(&package, &target.tag)?;
         let data = self.data_root();
         let path = package_doc::put_sound(&data, &package, "", Some(&target.tag), wav).map_err(|e| e.to_string())?;
         let dir = super::super::sound_replace::package_dir_in(&data, &package)?;
         let rel = path.strip_prefix(&dir).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
-        let doc = SoundDoc { class: placing.class, distance: placing.distance, pitch_cents: placing.pitch_cents, ..SoundDoc::default() };
+        let doc = SoundDoc { class: placing.class, distance: placing.distance, pitch_cents: placing.pitch_cents, mouth, ..SoundDoc::default() };
         doc.check()?;
         let sidecar = ::workspace::import::sidecar_path(&rel);
         write_file(&dir, &sidecar, doc.to_yaml().as_bytes())?;

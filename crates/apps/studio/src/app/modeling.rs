@@ -10,38 +10,19 @@ use std::sync::Arc;
 use geometry_edit::mesh_edit::{Brush, Falloff, Mesh, MeshOp, Stroke};
 use geometry_edit::{GeometrySession, Target, TargetInfo, TargetKind, WriteClass};
 use scenario_edit::geometry::RawFiles;
-use scenario_edit::native_view::preview::SectionEdit;
 use scenario_edit::{BspPatch, GeometryChanges, GeometryGrown, RawPatch, Session};
 use serde_json::Value;
 use tags::collision::shape_edit::{self, ShapeEdit};
 use tags::collision::{PHMO, PhysicsModel, ShapeType};
 
+mod section;
+
+pub(crate) use section::section_edit;
+
 /// Why a save with geometry edits is refused while the session switch is
 /// off.
 pub const UNVERIFIED_REFUSAL: &str =
     "geometry writes are unverified: turn on Edit > Allow unverified geometry writes to save them";
-
-/// What the Model tab draws of section `section`'s open `mesh`: `None`
-/// when it is still what was imported.
-pub(crate) fn section_edit(section: usize, mesh: &Mesh) -> Option<SectionEdit> {
-    let e = mesh.export();
-    let unedited = mesh.source().is_some_and(|s| {
-        e.positions.len() == s.positions.len()
-            && e.triangles == s.triangles
-            && e.materials == s.materials
-            && e.corners.iter().all(|c| c.dirty == 0)
-    });
-    (!unedited).then(|| SectionEdit {
-        section,
-        uvs: e.corners.iter().map(|c| c.uv).collect(),
-        normals: e.corners.iter().map(|c| c.normal).collect(),
-        skins: e.skins.iter().map(|s| s.map(|s| (s.nodes, s.weights))).collect(),
-        positions: e.positions,
-        triangles: e.triangles,
-        groups: e.groups,
-        materials: e.materials,
-    })
-}
 
 /// The Modeling tool's state.
 #[derive(Default)]

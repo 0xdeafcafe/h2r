@@ -8,12 +8,16 @@
 //! What it shows is the app's (`app::model_view`), which `model.setup.*`
 //! and `model.damage.*` work on too. Every edit is one step of Undo.
 
+#[cfg(not(feature = "native"))]
+mod browser;
 mod clips;
 mod damage;
 mod looks;
 pub(super) mod parts;
 mod picture;
+#[cfg(feature = "native")]
 mod port;
+#[cfg(feature = "native")]
 mod shape;
 mod side;
 mod tree;
@@ -24,6 +28,8 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
+#[cfg(not(feature = "native"))]
+use self::browser::{port, shape};
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
 use super::tag;
 use crate::app::frame;

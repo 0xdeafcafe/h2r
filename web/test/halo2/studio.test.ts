@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Batch } from "../../src/halo2/studio/kept";
-import { hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
+import { askedFiles, droppedSounds, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
@@ -14,6 +14,7 @@ describe("hostEvents", () => {
       kind: "disc",
       name: "halo2.iso",
       maps: [{ path: "/maps/zanzibar.map", name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", bytes: 1000 }],
+      executable: 0,
     });
     expect(rest).toEqual([]);
   });
@@ -38,6 +39,35 @@ describe("levelFiles", () => {
   test("a shared cache opened as the level is not its own sibling", () => {
     const maps = [map("halo2\\maps\\shared.map")];
     expect(levelFiles(maps, maps[0]!)).toEqual([{ name: "shared.map", map: maps[0]! }]);
+  });
+});
+
+describe("askedFiles", () => {
+  const disc = [{ name: "zanzibar.map", handle: 3 }, { name: "shared.map", handle: 4 }];
+
+  test("each file Studio names is where the worker holds it", () => {
+    const files = [
+      { name: "shared.map", runs: [[0, 65536]] as [number, number][] },
+      { name: "zanzibar.map", runs: [[65536, 131072]] as [number, number][] },
+    ];
+    expect(askedFiles(disc, { id: 7, files })).toEqual([
+      { name: "shared.map", handle: 4, runs: [[0, 65536]] },
+      { name: "zanzibar.map", handle: 3, runs: [[65536, 131072]] },
+    ]);
+  });
+
+  test("a file the disc has not is named", () => {
+    const ask = { id: 7, files: [{ name: "mainmenu.map", runs: [] }] };
+    expect(() => askedFiles(disc, ask)).toThrow("mainmenu.map is not on the open disc");
+  });
+});
+
+describe("droppedSounds", () => {
+  test("sounds are handed to Studio when nothing else was dropped", () => {
+    const sounds = [{ name: "a.wav" }, { name: "B.FLAC" }];
+    expect(droppedSounds(sounds)).toEqual(sounds);
+    expect(droppedSounds([...sounds, { name: "a.map" }])).toEqual([]);
+    expect(droppedSounds([])).toEqual([]);
   });
 });
 

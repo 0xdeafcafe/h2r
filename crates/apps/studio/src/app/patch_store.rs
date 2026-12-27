@@ -663,6 +663,7 @@ pub(super) fn what_words(p: &Patch) -> String {
     if let Some(raw) = &p.raw {
         let file = raw.source.rsplit(['/', '\\']).next().unwrap_or(&raw.source);
         return match raw.image {
+            _ if file.ends_with(::sound_edit::mouths::EXTENSION) => "Given a mouth".to_owned(),
             Some(i) => format!("Image {i} replaced by {file}"),
             None => format!("Replaced by {file}"),
         };

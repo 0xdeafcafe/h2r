@@ -81,6 +81,7 @@ mod playlists_tests;
 mod mods_tests;
 mod camera_track_tests;
 mod cinematic_authoring_tests;
+mod cinematic_people_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod changes_tests;
@@ -918,6 +919,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINE_PICK
         | m::CINE_MINE
         | m::CINE_SHOT_HERE
+        | m::CINE_MOUTH
+        | m::CINE_PEOPLE
         | m::CINEMATIC_POINT_ADD
         | m::CINEMATIC_POINT_REMOVE
         | m::CINEMATIC_FLAG_ADD

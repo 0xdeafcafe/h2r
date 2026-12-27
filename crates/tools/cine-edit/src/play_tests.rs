@@ -1,10 +1,11 @@
+use key_curves::mouth::Shape;
 use key_curves::{Ease, Keyed};
 use path_array::ControlPoint;
 
 use crate::doc::{Cinematic, Key, Shot};
-use crate::play::{Frame, Player};
+use crate::play::{Audible, Frame, Player};
 use crate::timeline::*;
-use crate::timeline_tests::{add, blank, every_kind, point_shot, ramp, travel};
+use crate::timeline_tests::{add, blank, every_kind, mouth, point_shot, ramp, travel};
 
 fn near(what: &str, got: f64, want: f64, limit: f64) {
     let off = (got - want).abs();
@@ -31,6 +32,49 @@ fn scrubbing_back_shows_what_playing_showed() {
     }
     let again = Player::new(&every_kind()).unwrap();
     assert_eq!(again.at(17.2), p.at(17.2), "another player agrees");
+}
+
+#[test]
+fn a_line_is_heard_with_its_trim_its_speed_and_its_fades() {
+    let p = player(|line| {
+        let said = What::Dialogue(Line {
+            sound: r"sound\hello".into(),
+            speaker: None,
+            subtitle: String::new(),
+        });
+        let clip = add(line, MAIN, 10, 20, said);
+        (clip.from, clip.speed) = (6.0, 2.0);
+        clip.fade_in = Fade {
+            ticks: 10,
+            ease: Ease::Linear,
+        };
+        let tag = |looped| SoundSource::Tag {
+            sound: r"sound\wind".into(),
+            looped,
+        };
+        let mut wind = Sound::new(tag(false));
+        wind.volume_db = ramp(0.0, -20.0, 10.0);
+        add(line, MAIN, 40, 10, What::Sound(wind));
+        add(line, MAIN, 0, 60, What::Sound(Sound::new(tag(true))));
+        add(line, MAIN, 0, 60, What::Sound(Sound::new(tag(false)))).mute = true;
+    });
+    let heard = p.audible();
+    assert_eq!(
+        heard.len(),
+        2,
+        "not what goes round, nor what is off: {heard:?}"
+    );
+    let line = &heard[0];
+    assert_eq!((line.from, line.to), (10.0, 30.0));
+    assert_eq!((line.begins, line.speed), (6.0, 2.0));
+    let gain = |a: &Audible, t: f64, want: f64| {
+        near("how loud", f64::from(a.gain_at(t)), want, 1e-6);
+    };
+    gain(line, 10.0, 0.0);
+    gain(line, 12.5, 0.25);
+    gain(line, 25.0, 1.0);
+    gain(&heard[1], 40.0, 1.0);
+    gain(&heard[1], 50.0, 0.1);
 }
 
 #[test]
@@ -357,7 +401,9 @@ fn what_an_actor_does() {
     let p = Player::new(&every_kind()).unwrap();
     let chief = &p.at(5.0).actors[0];
     assert_eq!(chief.body.len(), 1);
-    near("the mouth", chief.mouth.unwrap(), 0.5, 1e-12);
+    let mouth = chief.mouth.unwrap();
+    near("the mouth", mouth.get(Shape::Open), 0.5, 1e-12);
+    near("nothing else", mouth.sum(), 0.5, 1e-12);
     assert_eq!(chief.expression.as_deref(), Some("angry"));
     assert_eq!(chief.weapon, Some(Some(r"objects\weapons\smg".to_owned())));
     let after = &p.at(45.0).actors[0];
@@ -369,6 +415,41 @@ fn what_an_actor_does() {
         effect.place.on,
         Some(("chief".to_owned(), "head".to_owned()))
     );
+}
+
+#[test]
+fn the_later_mouth_has_the_say_and_fades() {
+    let p = player(|l| {
+        let face = |shape| {
+            What::Face(Face {
+                mouth: Some(mouth(shape, Keyed::Fixed(0.8))),
+                expression: None,
+            })
+        };
+        add(l, MAIN, 0, 30, face(Shape::Open));
+        add(l, MAIN, 10, 10, face(Shape::Round)).fade_in = Fade {
+            ticks: 4,
+            ease: Ease::Linear,
+        };
+        // An expression alone leaves the mouth as it is.
+        let only = What::Face(Face {
+            mouth: None,
+            expression: Some("angry".into()),
+        });
+        add(l, MAIN, 25, 5, only);
+    });
+    for (t, shape, want) in [
+        (5.0, Shape::Open, 0.8),
+        (12.0, Shape::Round, 0.4),
+        (15.0, Shape::Round, 0.8),
+        (26.0, Shape::Open, 0.8),
+    ] {
+        let mouth = p.mouth_of("chief", t).unwrap();
+        near(shape.name(), mouth.get(shape), want, 1e-12);
+        near("the sum", mouth.sum(), want, 1e-12);
+    }
+    assert_eq!(p.mouth_of("chief", 30.0), None);
+    assert_eq!(p.mouth_of("sarge", 5.0), None);
 }
 
 #[test]

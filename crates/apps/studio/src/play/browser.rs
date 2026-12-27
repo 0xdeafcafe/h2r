@@ -20,6 +20,12 @@ pub mod issues {
     pub use index::{Issue, IssueIndex, Kind};
 }
 
+/// What the running game would be asked to do with a tag.
+pub mod try_it {
+    mod kind;
+    pub use kind::Kind;
+}
+
 /// The words for when an edit shows in a game.
 pub mod tag_sync {
     pub use super::effect::{Effect, LOADED_BSP_NOTE, effect, row};

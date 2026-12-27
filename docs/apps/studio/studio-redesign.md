@@ -1599,7 +1599,8 @@ reads it (built), A3 drives a picked model's `talk` overlay with it
 (needs M1), A4 draws on it and fills it **From the sound**. For a
 package sound the
 curve is part of the `.sound.yaml` and the build writes it with the
-gestalt's extra info; for a disc sound A4's in-place write stands.
+gestalt's extra info. A disc sound's is written in place, and one that came
+without gets it from the package ([lips.md](lips.md#what-is-kept)).
 
 **Import and encode (built).** `import.sound` copies a WAV at any rate
 into a local package under `sounds/` and updates the manifest and lock

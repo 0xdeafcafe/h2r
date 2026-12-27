@@ -25,7 +25,19 @@ use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::placing::ToolOptions;
 use crate::viewport::stage::Stage;
 
+/// The clips a model plays. The Clip screen's documents are h2studio's.
+pub mod anim {
+    mod loaded;
+    pub mod player;
+    mod transport;
+    mod tree;
+    pub(crate) use loaded::{BACKGROUND, GraphKey, sphere_of};
+    pub use loaded::{AnimError, AnimSummary, ModelUser};
+    pub use transport::{HZ, Transport};
+}
 pub(crate) mod art_reads;
+pub(crate) mod attach;
+pub mod audition;
 pub mod byte_map;
 pub mod byte_place;
 /// What a cloud cover does to the light.
@@ -48,6 +60,7 @@ pub mod field_addr;
 pub mod field_clip;
 pub mod field_range;
 pub mod field_units;
+pub(crate) mod flat_picture;
 pub mod frame;
 /// The game type page: its lenses, and where its script is saved.
 pub mod game_setup {
@@ -82,6 +95,14 @@ pub mod map_tags;
 mod map_undo;
 pub mod material;
 pub mod mesh_tool;
+pub mod mixes;
+pub mod model_damage;
+pub mod model_view;
+/// A page opens no model's shape to edit.
+pub(crate) mod modeling {
+    mod section;
+    pub(crate) use section::section_edit;
+}
 pub mod navigation;
 pub mod new_light;
 /// The packages the World's tools keep their documents in.
@@ -89,6 +110,8 @@ pub mod package_doc {
     mod files;
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
+pub(crate) mod object_light;
+pub(crate) mod object_picture;
 pub mod package_journal;
 pub mod panes;
 pub mod path_tool;
@@ -97,6 +120,8 @@ pub mod patch_store {
     pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
 }
 pub mod pools;
+pub mod pose_backdrop_gpu;
+pub mod pose_background;
 pub mod props;
 pub mod rays;
 pub mod rules_edit;
@@ -110,6 +135,7 @@ pub mod string_ids;
 pub mod tag_api;
 pub mod tag_changes;
 pub mod tag_doc;
+pub(crate) mod tag_raw;
 pub mod tag_record;
 pub mod tag_run;
 pub mod tag_shared;
@@ -147,20 +173,24 @@ pub mod shell {
 pub(crate) mod art;
 #[path = "browser/disc.rs"]
 pub mod disc;
+#[path = "browser/disc_reads.rs"]
+pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
 mod materials;
-#[path = "browser/object_picture.rs"]
-pub(crate) mod object_picture;
 #[path = "browser/pages.rs"]
 mod pages;
 #[path = "browser/game_type.rs"]
 mod script_page;
 #[path = "browser/patch_lines.rs"]
 mod patch_lines;
+#[path = "browser/played.rs"]
+mod played;
+#[path = "browser/tables.rs"]
+mod tables;
 
 /// What a picture for the GPU is made of.
 pub mod map_pack {
@@ -224,6 +254,8 @@ pub enum Action {
     DuplicateEntry(BlockKind, usize),
     SetFlySpeed(f32),
     SetCameraFov(f32),
+    /// See `App::light_action`.
+    SetLit(bool),
     SetLayers(Layers),
     Tag(TagAction),
     Structure(tag_structure::Command),
@@ -233,6 +265,7 @@ pub enum Action {
     Event(EventAction),
     GameSetup(game_setup::SetupAction),
     SaveRules,
+    Mix(mixes::MixAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
@@ -320,6 +353,7 @@ pub struct App {
     log: Log,
     fly_speed: f32,
     camera_fov: f32,
+    unlit: bool,
     /// What the Level pane finds rows by.
     pub filter: String,
     /// The open map's tags and their edits.
@@ -334,7 +368,17 @@ pub struct App {
     pub(crate) tag_run: Option<tag_record::Run>,
     /// The materials of our own that are open.
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    /// The sounds that are open on the Sound screen.
+    pub mixes: mixes::Mixes,
+    /// The sound read last, and what plays.
+    pub audition: audition::Audition,
     pub(crate) art_reads: art_reads::ArtReads,
+    /// The reads of the disc that a screen makes in its own frame.
+    disc_waits: disc_reads::Waits,
+    /// What the Preview pane and the Model screen show of a model.
+    pub(crate) model_view: model_view::ModelView,
+    /// The game's own tables, of the open disc.
+    tables: tables::Tables,
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
     pub nav: NavHistory,
     doc_trail: navigation::DocTrail,
@@ -374,6 +418,7 @@ impl App {
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
+            unlit: false,
             filter: String::new(),
             tags: TagDoc::new(tags::registry::Registry::builtin()),
             tag_views: Default::default(),
@@ -384,7 +429,12 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             unkept: None,
+            mixes: Default::default(),
+            audition: Default::default(),
             art_reads: Default::default(),
+            disc_waits: Default::default(),
+            model_view: Default::default(),
+            tables: Default::default(),
             tag_homes: Default::default(),
             nav: Default::default(),
             doc_trail: Default::default(),
@@ -428,6 +478,9 @@ impl App {
         }
         if self.script_in_front() {
             return self.rules.form.can(&self.rules.text);
+        }
+        if let Some(id) = self.front_sound() {
+            return self.mixes.get(id).map_or((false, false), |m| m.can());
         }
         let (undo, redo) = self.map_can();
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
@@ -505,9 +558,19 @@ impl App {
         }
     }
 
-    /// The page's pictures are drawn in light: nothing turns it off.
+    /// Whether models and materials are drawn in light. The level always is.
     pub(crate) fn lit(&self) -> bool {
-        true
+        !self.unlit
+    }
+
+    /// What lights them, or shows their plain colours.
+    pub(crate) fn light_action(lit: bool) -> Action {
+        Action::SetLit(lit)
+    }
+
+    /// The light button, and Z.
+    pub(crate) fn other_light(&self) -> Action {
+        Self::light_action(self.unlit)
     }
 
     /// The camera's lens: horizontal degrees across 4:3.
@@ -542,6 +605,11 @@ impl App {
             Action::Undo | Action::Redo if self.tool_steps(action == Action::Undo).is_some() => {
                 if let Some(steps) = self.tool_steps(action == Action::Undo) {
                     self.tool_step(steps, action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.front_sound().is_some() => {
+                if let Some(id) = self.front_sound() {
+                    self.step_sound(id, action == Action::Undo);
                 }
             }
             Action::Undo => {
@@ -611,6 +679,7 @@ impl App {
             Action::Duplicate => self.duplicate_picked(),
             Action::SetFlySpeed(speed) => self.set_fly_speed(speed),
             Action::SetCameraFov(fov) => self.set_camera_fov(fov),
+            Action::SetLit(lit) => self.unlit = !lit,
             Action::SetLayers(layers) => self.layers = layers,
             Action::Tag(action) => self.run_map_tag(action),
             Action::Structure(command) => self.run_structure(command),
@@ -631,6 +700,7 @@ impl App {
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
             Action::SaveRules => self.save_rules(),
+            Action::Mix(action) => self.run_mix(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
                     self.error(why);
@@ -659,6 +729,9 @@ impl App {
         }
         if let Doc::Material(id) = doc {
             return self.step_material(id, undo);
+        }
+        if let Doc::Sound(id) = doc {
+            return self.step_sound(id, undo);
         }
         let Doc::Tag(id) = doc else {
             return self.dispatch(if undo { Action::Undo } else { Action::Redo });

@@ -5,13 +5,13 @@
 //!
 //! Each file holds the byte ranges the disc worker sent. A document
 //! opens it by its path, as the native editor's do. A read of a byte that
-//! was not sent is an error that names the offset.
+//! was not sent is an error that names the offset, or inside
+//! `DiscBytes::read` is asked for (`h2_web::on_demand`).
 
 use std::io;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use h2_web::ranges::SentMap;
+use h2_web::on_demand::DiscBytes;
 use h2_web::scenario::maps_path;
 use hostfs::{Fs, MemFs, Overlay};
 
@@ -38,17 +38,12 @@ impl Files {
         Self { all: written.clone(), written }
     }
 
-    /// These files with `map` as the one map, at the path returned.
-    pub fn with_map(&self, file: &str, map: SentMap) -> io::Result<(Self, PathBuf)> {
-        Ok((self.with_files(vec![(file.to_owned(), map)])?, maps_path(file)))
-    }
-
-    /// These files with a level's own and its shared caches', by name, and
-    /// no other map.
-    pub fn with_files(&self, files: Vec<(String, SentMap)>) -> io::Result<Self> {
+    /// These files with the open map's own and its shared caches, and no
+    /// other map.
+    pub fn with_disc(&self, disc: &DiscBytes) -> io::Result<Self> {
         let mut all = Overlay::new(self.written.clone());
-        for (name, map) in files {
-            all.add(&maps_path(&name), Arc::new(map))?;
+        for (name, file) in disc.files() {
+            all.add(&maps_path(name), file)?;
         }
         Ok(Self { written: Arc::clone(&self.written), all: Arc::new(all) })
     }
@@ -89,15 +84,11 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use h2_web::ranges::Ranges;
     use hostfs::portable as fs;
     use std::path::Path;
 
-    fn map(len: u64) -> SentMap {
-        let mut ranges = Ranges::default();
-        ranges.len = len;
-        ranges.end = len;
-        SentMap::new(ranges).unwrap()
+    fn disc(name: &str, len: u64) -> DiscBytes {
+        DiscBytes::new(vec![(name.to_owned(), len, None)], 0)
     }
 
     #[test]
@@ -107,19 +98,19 @@ mod tests {
             fs::create_dir_all("/data").unwrap();
             fs::write("/data/kept.txt", "kept").unwrap();
         });
-        let (first, path) = files.with_map("a.map", map(16)).unwrap();
-        assert_eq!(path, Path::new("/maps/a.map"));
-        assert_eq!(first.scoped(|| fs::metadata(&path).unwrap().len()), 16);
-        let (second, next) = first.with_map("b.map", map(32)).unwrap();
+        let (path, next) = (Path::new("/maps/a.map"), Path::new("/maps/b.map"));
+        let first = files.with_disc(&disc("a.map", 16)).unwrap();
+        assert_eq!(first.scoped(|| fs::metadata(path).unwrap().len()), 16);
+        let second = first.with_disc(&disc("b.map", 32)).unwrap();
         second.scoped(|| {
-            assert_eq!(fs::metadata(&next).unwrap().len(), 32);
-            assert!(!fs::exists(&path).unwrap(), "the map before is gone");
+            assert_eq!(fs::metadata(next).unwrap().len(), 32);
+            assert!(!fs::exists(path).unwrap(), "the map before is gone");
             assert_eq!(fs::read_to_string("/data/kept.txt").unwrap(), "kept");
-            assert!(fs::write(&next, "x").is_err(), "the visitor's map is read only");
+            assert!(fs::write(next, "x").is_err(), "the visitor's map is read only");
         });
         let none = second.without_map();
         none.scoped(|| {
-            assert!(!fs::exists(&next).unwrap());
+            assert!(!fs::exists(next).unwrap());
             assert_eq!(fs::read_to_string("/data/kept.txt").unwrap(), "kept");
         });
     }

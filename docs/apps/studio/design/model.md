@@ -1,6 +1,7 @@
 # Model
 
-Status: Partly built, in the desktop window. One thing's parts, its looks, what
+Status: Partly built, in the desktop window and in the browser, whose build has
+no Shape, no health for one look and no bringing of clips. One thing's parts, its looks, what
 damage does to it, its shape and what it bumps into. Looks, Damage, Shape, the
 clips and bringing clips are built. Bumps and the empty states are not built.
 Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_damage.rs`.

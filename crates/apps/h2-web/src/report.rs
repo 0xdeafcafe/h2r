@@ -28,6 +28,7 @@ pub struct Problem {
 #[derive(Debug, Serialize)]
 pub struct XbeReport {
     pub path: String,
+    pub bytes: usize,
     pub title_id: String,
     pub title_name: String,
     pub version: u32,
@@ -75,6 +76,7 @@ pub fn xbe(path: &str, data: &[u8]) -> Result<XbeReport, String> {
     let x = xbe::Xbe::parse(data).map_err(|e| e.to_string())?;
     Ok(XbeReport {
         path: path.to_owned(),
+        bytes: data.len(),
         title_id: format!("{:08X}", x.certificate.title_id),
         title_name: x.certificate.title_name.clone(),
         version: x.certificate.version,

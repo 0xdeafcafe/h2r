@@ -73,6 +73,13 @@ pub(crate) fn sound_map() -> Vec<u8> {
     b
 }
 
+/// [`sound_map`] as a line somebody says that came without a mouth.
+pub(crate) fn line_map() -> Vec<u8> {
+    let mut b = sound_map();
+    b[META_FILE + 0x1100 + 2] = 47; // mission_dialog
+    b
+}
+
 /// [`sound_map`] with import names: the range is `default`, its
 /// permutation `fire:1`.
 pub(crate) fn named_sound_map() -> Vec<u8> {
@@ -184,6 +191,26 @@ pub(crate) fn mouth_map() -> Vec<u8> {
     b[l + 16..l + 24].copy_from_slice(&[0, 2, 8, 0, 8, 0, 16, 0]);
     put(&mut b, l + 16 + 8, descriptors as u32);
     put(&mut b, l + 16 + 0xc, block_start as u32);
+    b
+}
+
+/// [`mouth_map`] as a line somebody says, its second take with the audio of
+/// the first and still without a mouth.
+pub(crate) fn half_voiced_map() -> Vec<u8> {
+    let mut b = mouth_map();
+    b[META_FILE + 0x1100 + 2] = 47; // mission_dialog
+    let second = META_FILE + 0x1200 + 0x64 + 16;
+    put(&mut b, second + 8, SIZE);
+    b[second + 14] = 1; // one chunk, the first
+    b
+}
+
+/// [`half_voiced_map`] with its mouths in the shared cache beside it, which
+/// is `half_voiced_map` as `shared.map`.
+pub(crate) fn shared_mouth_map() -> Vec<u8> {
+    let mut b = half_voiced_map();
+    let away = ::map::RawPointer { file: ::map::ResourceFile::Shared, offset: RESOURCE_AT as u32 };
+    put(&mut b, META_FILE + 0x1200 + 0xa0 + 8, away.encode());
     b
 }
 
@@ -487,14 +514,15 @@ fn an_unvoiced_permutation_another_length_and_bad_params_are_refused() {
         Ok(v) => panic!("expected a refusal, got {v}"),
         Err(e) => (e.code, e.message),
     };
-    // Permutation 1 has no curve and none can be appended yet.
+    // Permutation 1 has no curve, and the game moves no mouth to a sound of
+    // its class.
     let (c, why) = refused(
         &mut api,
         &mut app,
         json!({"tag": SND, "permutation": 1, "curve": [0.5]}),
     );
     assert_eq!(c, code::REFUSED);
-    assert!(why.contains("no mouth curve"), "{why}");
+    assert!(why.contains("projectile_impact") && why.contains("mission_dialog"), "{why}");
     let (c, why) = refused(&mut api, &mut app, json!({"tag": SND, "curve": vec![0.5; 3]}));
     assert_eq!(c, code::REFUSED);
     assert!(why.contains("52 ticks and 3 were given"), "{why}");
@@ -515,6 +543,36 @@ fn an_unvoiced_permutation_another_length_and_bad_params_are_refused() {
     // Nothing was written by any of them.
     let r = call(&mut api, &mut app, m::SOUND_MOUTH, json!({"tag": SND}));
     assert_eq!(r["edited"], false);
+}
+
+/// A take that came without a mouth is given one beside the other's, as long
+/// as its sound; nothing in the map changes.
+#[test]
+fn a_permutation_without_a_curve_is_given_one() {
+    let t = Temp::new("mouth-give");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, half_voiced_map(), tag_tests::registry());
+    app.audition.headless = true;
+    let mut api = Api::new();
+    let second = |extra: Value| {
+        let mut p = json!({"tag": SND, "permutation": 1});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p
+    };
+    let r = call(&mut api, &mut app, m::SOUND_MOUTH, second(json!({})));
+    assert!(r["curve"].is_null(), "{r}");
+    // 38,400 frames at 22.05 kHz are 52.2 ticks.
+    let r = call(&mut api, &mut app, m::SOUND_MOUTH, second(json!({"from_sound": {}})));
+    assert_eq!((r["ticks"].clone(), r["edited"].clone()), (json!(53), json!(true)));
+    let r = call(&mut api, &mut app, m::SOUND_READ, second(json!({})));
+    assert_eq!(r["selected"]["mouth"]["ticks"], 53);
+    assert!(!app.session.is_dirty(), "the map is as it was");
+    let r = call(&mut api, &mut app, m::SOUND_MOUTH, json!({"tag": SND}));
+    assert_eq!((r["ticks"].clone(), r["edited"].clone()), (json!(CURVE), json!(false)), "the other take's stays");
+    let r = call(&mut api, &mut app, m::SOUND_MOUTH, second(json!({"revert": true})));
+    assert!(r["curve"].is_null() && r["edited"] == false, "{r}");
+    call(&mut api, &mut app, m::SOUND_MOUTH, json!({"undo": true}));
+    let r = call(&mut api, &mut app, m::SOUND_MOUTH, second(json!({})));
+    assert_eq!(r["edited"], true);
 }
 
 #[test]

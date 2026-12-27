@@ -4,10 +4,14 @@
 //! is in edit mode (`App::sync_shape`).
 
 use geometry_edit::mesh_edit::Mesh;
-use geometry_edit::{Target as MeshTarget, TargetKind};
+use geometry_edit::Target as MeshTarget;
+#[cfg(feature = "native")]
+use geometry_edit::TargetKind;
+#[cfg(feature = "native")]
 use map::TagId;
 use scenario_edit::native_view::preview::SectionEdit;
 
+#[cfg(feature = "native")]
 use crate::app::{Action, App, NavAction, tag_api};
 
 /// The sections a version is drawn from, by the tag's fields, nearest first.
@@ -86,6 +90,7 @@ pub(crate) fn copy_of(copies: &[Copies], section: usize) -> Option<(&Copies, usi
     copies.iter().find_map(|c| Some((c, c.sections.iter().position(|s| *s == section)?)))
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// The versions of render model `mode`'s parts and what draws them.
     pub(crate) fn model_copies(&self, mode: TagId) -> Result<Vec<Copies>, String> {

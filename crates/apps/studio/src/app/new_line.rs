@@ -974,8 +974,9 @@ impl App {
         }
         // The lips are read before anything is written.
         let bytes = std::fs::read(&said.file).map_err(|e| format!("{}: {e}", said.file.display()))?;
-        let mouth = becomes.mouth(&bytes)?;
+        let mouth = becomes.mouth(&bytes, &take.text)?;
         let maker = self.voice_maker(engine_of(&character)).name();
+        self.mouths_leave(&target, &tag)?;
         let path = self.save_voice_item(&target, &said.file, "", Some(&tag))?;
         let half = |what: &str, e: String| format!("the sound was kept ({}) but {what}: {e}", path.display());
         let entry = json!({

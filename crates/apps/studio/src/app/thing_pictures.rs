@@ -29,7 +29,7 @@ use tags::object::Context;
 
 use super::App;
 use super::map_pack::Picture;
-use super::tag_browse::bitmap_picture;
+use super::flat_picture::bitmap_picture;
 use super::tags_side::{Job, Located, Thumb, ThumbCache, ThumbKey};
 use draw::{Skin, Tri};
 

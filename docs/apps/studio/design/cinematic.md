@@ -103,6 +103,7 @@ The timeline's keys, and:
 | J, L | The key, edge or mark before, and after |
 | K | A key on what is picked |
 | M, ⇧M | Turns the picked track off or on, a mark here |
+| ⇧L | Shapes the mouth of the picked line or face |
 | I, O | The part that repeats starts here, ends here |
 | F | Shows what is picked, or all of it |
 | G | The thirds and the safe areas |
@@ -117,7 +118,8 @@ They work with the picture, the timeline or either pane in hand
 | Drawn or said | What there is |
 |---|---|
 | The picture through the camera | the running game's, or ick's own drawing of the level. The small pictures (**Both**'s corner, a shot at the right) show the framing: the ground and who is in sight, as lines |
-| People in the picture | stand where they are and walk their way; their animations play in the game |
+| People in the picture | in the poses and with the mouths of the timeline, for a cinematic of the package. They are drawn over the level, so nothing hides them ([more](../cinematics.md#people-in-the-picture)) |
+| Play | the lines and the sounds of the map are heard, but no mix and nothing that goes round ([more](../cinematics.md#playing-here)) |
 | Titles, lines and fades over the picture | for a cinematic of the package. A level's own shows them in the game |
 | **Comes in** through a colour | black. Another colour is a **Fade** on a track of its own |
 | **Skips** | off, and says why: the game's own skip is the level script's |
@@ -138,5 +140,5 @@ They work with the picture, the timeline or either pane in hand
 `cinematic.flag.remove`, `cinematic.title.set`, `cinematic.title.remove`,
 `cinematic.undo`, `cine.new`, `cine.read`, `cine.set`, `cine.timeline`,
 `cine.edit`, `cine.about`, `cine.fill`, `cine.pick`, `cine.mine`,
-`cine.shot.here`, `cine.shot.import`, `cine.save`, `camera_track.read`,
+`cine.shot.here`, `cine.mouth`, `cine.people`, `cine.shot.import`, `cine.save`, `camera_track.read`,
 `camera_track.set`, `camera_track.import`, `camera_track.assign`.

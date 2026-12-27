@@ -8,11 +8,14 @@ import type { DiscReport } from "../report";
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
 export type HostEvent =
   | { kind: "reading"; name: string }
-  | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[] }
+  | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[]; executable: number }
   | { kind: "opened"; file: string; ranges: Uint8Array }
   | { kind: "scenario"; file: string; files: Uint8Array }
+  | { kind: "bytes"; id: number; files: Uint8Array }
+  | { kind: "bytes"; id: number; why: string }
   | { kind: "saved"; name: string; bytes: number }
   | { kind: "file"; name: string; bytes: Uint8Array }
+  | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
   | { kind: "kept"; path: string; bytes: Uint8Array }
   | { kind: "failed"; why: string };
@@ -25,6 +28,8 @@ export function hostEvents(name: string, report: DiscReport): HostEvent[] {
       kind: "disc",
       name,
       maps: report.maps.map(({ path, name, kind, scenario, bytes }) => ({ path, name, kind, scenario, bytes })),
+      // Its size: the tables materials are drawn with are in it.
+      executable: report.xbe?.bytes ?? 0,
     },
   ];
   if (report.maps.length === 0) out.push({ kind: "failed", why: `${name} has no maps Studio can open.` });
@@ -53,12 +58,36 @@ export function levelFiles<M extends { path: string }>(maps: readonly M[], level
   return out;
 }
 
+/** What Studio asks for when a screen shows a picture, a model or a sound
+ * (crates/apps/h2-web/src/on_demand.rs, `Ask`): runs of a level's files. */
+export interface BytesAsk {
+  id: number;
+  files: { name: string; runs: [number, number][] }[];
+}
+
+/** The executable's name beside a level's files (crates/apps/studio/src/web/shell.rs, `EXECUTABLE`). */
+export const EXECUTABLE = "default.xbe";
+
+/** Studio's ask, each file as `files` has it. A file the disc has not is an error. */
+export function askedFiles<F extends { name: string }>(files: readonly F[], ask: BytesAsk): (F & { runs: [number, number][] })[] {
+  return ask.files.map(({ name, runs }) => {
+    const file = files.find((f) => f.name === name);
+    if (!file) throw new Error(`${name} is not on the open disc.`);
+    return { ...file, runs };
+  });
+}
+
+/** The sounds of the visitor's own that were dropped, when nothing else was. */
+export function droppedSounds<F extends { name: string }>(files: F[]): F[] {
+  return files.every((f) => /\.(wav|flac)$/i.test(f.name)) ? files : [];
+}
+
 /** Which dropped files to open: a disc image, or .map files. A folder is
  * not readable from a drop in every browser, so it goes through the
  * folder picker. */
 export function routeDrop<F extends { name: string; webkitRelativePath?: string }>(files: F[]): { files: F[] } | { why: string } {
   const p = pick(files);
-  if (p.kind === "none") return { why: `${p.why} Drop a disc image or .map files, or use File > Open game folder.` };
+  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files or a WAV or FLAC, or use File > Open game folder.` };
   if (p.kind === "iso") return { files: [p.image] };
   if (p.maps.length === 0) return { why: "Drop a disc image or .map files; open a game folder with File > Open game folder." };
   return { files: p.maps };

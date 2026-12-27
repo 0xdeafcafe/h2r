@@ -9,7 +9,7 @@ use dear_imgui_rs::{MouseButton, PopupQueryFlags, Ui};
 use crate::app::environment::level_docs;
 use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
-use crate::app::shell::{CloseBatch, LinkPage, Page};
+use crate::app::shell::{CloseBatch, Doc, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, EncounterAction, NavAction};
@@ -103,7 +103,7 @@ impl Studio {
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
-        self.card.draw(ui, app);
+        self.card.draw(ui, app, gpu, &mut self.map_list);
         shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
         if let Some(address) = shell::tab_menu::take_reveal() {
             self.library.select(&address);
@@ -156,6 +156,8 @@ impl Studio {
         let world = app.front_page() == Page::World;
         let context = match app.front_page() {
             Page::World => Context::Viewport,
+            // The Sound screen answers its own keys.
+            Page::Doc(Doc::Sound(_)) => Context::Sound,
             Page::Doc(_) => Context::TagData,
             _ => Context::Global,
         };
@@ -201,7 +203,7 @@ impl Studio {
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && context != Context::Sound => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

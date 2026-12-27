@@ -11,28 +11,11 @@ use scenario_edit::edit::{Command, Op, SetField};
 use scenario_edit::{Role, Value, layout};
 use serde_json::json;
 
-use super::{Setup, set};
+use super::{OwnHealth, Setup, named, set};
 use crate::app::edit_target::apply_edit;
 use crate::app::tag_doc::TagDoc;
 use crate::app::{App, edit_lines, tag_api};
-use crate::fields::reference::datum;
 use ::workspace::TagEdit;
-
-/// A look's own thing, with a health of its own.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnHealth {
-    pub tag: TagId,
-    pub hlmt: TagId,
-    /// It was not there before.
-    pub made: bool,
-}
-
-/// The tag the reference at `path` of `tag` names.
-pub(super) fn named(doc: &TagDoc, tag: TagId, path: &str) -> Option<TagId> {
-    let (at, _, f) = tag_api::resolve(doc, tag, path).ok()?;
-    let bytes = doc.read(tag, at + f.offset, f.kind.width())?;
-    datum(&f.kind, &bytes).map(TagId).filter(|id| doc.tag(*id).is_some())
-}
 
 /// A look's name as the end of a path.
 fn end_of(look: &str) -> String {

@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use map::{FourCC, TagId};
 use sound_edit::Mixer;
 
-use super::super::audition::SoundInfo;
+use super::super::audition::{SoundInfo, sound_named};
 use super::super::audition::stream::Source;
-use super::super::fx::{Bytes, DocBytes};
-use super::super::{App, TagDoc};
+use super::super::App;
+use super::super::tag_doc::TagDoc;
 use super::Mix;
 
 /// What a dragged playhead plays of the sound under it, ms.
@@ -125,8 +125,7 @@ pub struct Own {
 /// sound classes (`sncl`, a row of `0x5c` bytes a class).
 fn class_reach(doc: &TagDoc, class: u8) -> Option<[f64; 2]> {
     let tag = doc.tags().iter().find(|t| t.group == FourCC(*b"sncl"))?;
-    let bytes = DocBytes { doc, tag: tag.id };
-    let word = |at: u32| bytes.bytes(at, 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
+    let word = |at: u32| doc.read(tag.id, at, 4).and_then(|b| <[u8; 4]>::try_from(&b[..]).ok()).map(u32::from_le_bytes);
     if u32::from(class) >= word(tag.address)? {
         return None;
     }
@@ -156,8 +155,14 @@ impl App {
         {
             return own.clone();
         }
-        let tag = super::super::music::sound_named(self.shown_tags(), &path);
-        let own = tag.and_then(|tag| Some(Own { tag, info: self.sound_info(tag).ok()? }));
+        let tag = sound_named(self.shown_tags(), &path);
+        let info = tag.map(|tag| (tag, self.sound_info(tag)));
+        if let Some((_, Err(why))) = &info
+            && super::super::art_reads::is_reading(&why.to_string())
+        {
+            return None;
+        }
+        let own = info.and_then(|(tag, info)| Some(Own { tag, info: info.ok()? }));
         self.mixes.get_mut(id).ok()?.own = Some((key, own.clone()));
         own
     }

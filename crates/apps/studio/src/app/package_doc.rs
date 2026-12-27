@@ -389,6 +389,20 @@ pub(super) fn item_tag(data: &Path, package: &str, source: &str) -> Option<Strin
     items.find(|i| i.kind == Kind::Sound && i.source.as_deref() == Some(source))?.tag.clone()
 }
 
+/// The folder of package `id` and its `sound` items: the path of the tag
+/// each is for, and its source. Unsorted has none before it is made.
+pub(super) fn sound_sources(data: &Path, id: &str) -> Res<(PathBuf, Vec<(String, String)>)> {
+    let k = known(data);
+    let (loaded, dir) = match k.need(id) {
+        Ok(found) => found,
+        Err(Params(_)) if id == "scratch" => return Ok((root(data).join(id), Vec::new())),
+        Err(e) => return Err(e),
+    };
+    let sounds = loaded.package.manifest.items.iter().filter(|i| i.kind == Kind::Sound);
+    let sounds = sounds.filter_map(|i| i.tag.clone().zip(i.source.clone())).collect();
+    Ok((dir.clone().unwrap_or_else(|| root(data).join(id)), sounds))
+}
+
 /// Sounds have an identity even across sessions: their target tag or clip id.
 pub(super) fn put_sound(
     data: &Path,
@@ -430,8 +444,10 @@ fn put_source(
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let mut manifest = loaded.package.manifest.clone();
+    // Mouths given to a sound are no audio of it to write over.
+    let mouths = |i: &Item| i.source.as_ref().is_some_and(|s| s.ends_with(::sound_edit::mouths::EXTENSION));
     let at = manifest.items.iter().position(|i| {
-        i.kind == kind && (i.source.as_ref().is_some_and(|p| origin.is_some_and(|path| path == dir.join(p)))
+        i.kind == kind && !mouths(i) && (i.source.as_ref().is_some_and(|p| origin.is_some_and(|path| path == dir.join(p)))
             || (kind == Kind::Sound && tag.as_ref().zip(i.tag.as_ref()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))))
     });
     let existing = at.map(|i| &manifest.items[i]);
