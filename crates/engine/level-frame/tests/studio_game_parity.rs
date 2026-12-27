@@ -237,7 +237,7 @@ fn whereabouts(a: &[u8], b: &[u8]) -> String {
     let (mut from, mut to, mut most) = ([usize::MAX; 2], [0; 2], 0);
     for (n, (a, b)) in a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate() {
         let off = (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap_or(0);
-        if off > 0 {
+        if off > 6 {
             let at = [n % 640, n / 640];
             from = [from[0].min(at[0]), from[1].min(at[1])];
             to = [to[0].max(at[0]), to[1].max(at[1])];
