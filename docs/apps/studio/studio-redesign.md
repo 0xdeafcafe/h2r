@@ -365,9 +365,9 @@ have no right column and no Game):
   [agent-api-media.md](agent-api/agent-api-media.md#reviews)), is a tab
   of the drawer under the page, opened by its tab, View, `shell.panel`
   or an item opened for review. The Chat is a tab
-  of the Console ([studio-chat.md](studio-chat.md)). **Playtest**
-  (`ui/playtest.rs`), the result of the last playtest run
-  ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
+  of the Console ([studio-chat.md](studio-chat.md)). The result of the last
+  playtest run is a page ([playtest.md](playtest.md#the-layers-and-the-page)).
+  **Cinematics**
   ([cinematics.md](cinematics.md)) and **Pending** are
   tabs beside Game in Level.
 **Command pane.** Cmd/Ctrl+K or Cmd/Ctrl+P searches everything with a name,

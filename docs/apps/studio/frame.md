@@ -240,6 +240,7 @@ package or a file brings it in front of Home.
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
+| Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
 | Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
 | Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
@@ -415,6 +416,7 @@ as one page of the strip, never as a window over the frame
 | New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
 | Component kit | `kit` | Tools > Component kit | none |
+| Bots and training | `training` | Tools > Bots and training, `train.*`; Engine simulations opens its Superbounce view | none |
 
 - **One tab each.** Opening a tool that is open brings its tab forward.
   `shell.open {page: "<key>"}` and `shell.dialog {id: "<key>"}` open the
@@ -519,7 +521,7 @@ foot.
 |---|---|---|
 | Library | the tag library sidebar | `frame.library`; folded it is a 40 pt rail ([The tag library sidebar](#the-tag-library-sidebar)) |
 | Main | World | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
-| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
+| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Environment, Geometry, Encounters, Firefight, Siege, Playtest, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
 
 A region with nothing to show now (no level open, the Inspector while the
 tools are in front) takes no room.
@@ -581,7 +583,7 @@ stack use the full work area. A pane docked at the foot takes its height from th
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
+| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Environment, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | Home in place of the Bench | nothing open |
 

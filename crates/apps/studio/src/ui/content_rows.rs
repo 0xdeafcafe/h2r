@@ -26,7 +26,7 @@ pub enum Row {
     Lightmaps,
     /// The .rules script editor: the `rules` page ([`App::open_page`]).
     RulesScript,
-    /// Playtests and Simulations.
+    /// The Superbounce view of Bots and training.
     EngineSimulations,
     EnginePhysics,
     MapReview,

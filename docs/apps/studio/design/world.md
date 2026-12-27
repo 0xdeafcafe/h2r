@@ -197,6 +197,22 @@ The one in hand is in the right pane, with what is wrong with it in words, and
 goes over the ground as lines until a press puts it down. Its parts:
 [the Building tool](../building-tool.md#the-tool).
 
+### Playtest
+
+Whether the level can be played, game type by game type, with a link that adds
+what is missing; what is wrong in it, each finding where it is; Map Review; and
+the marks the last matches left, a switch each
+([playtest.md](../playtest.md#level-readiness)). It is there while Playtest is in
+front, with **Done** to put it away. Its tools open the matches and the
+superbounces in [Bots and training](training.md). **Physics** puts the running
+game's physics in the pane instead.
+
+### Round
+
+A round of a clanker's training, played back in the picture. It is under the
+picture, so the tool in hand keeps its own pane
+([training.md](training.md#watching-a-round)).
+
 ### Squads and events
 
 An event reads as a sentence: when, only if, after, how often, do. The list
@@ -246,6 +262,7 @@ Xbox, or the level is over it.
 | Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.parts`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
+| Playtest, Round | `playtest.static`, `playtest.run`, `playtest.simulation`, `map.review`, `view.layers`; `train.watch` |
 | In the game | `game.play`, `game.possession` |
 
 ## Not verified

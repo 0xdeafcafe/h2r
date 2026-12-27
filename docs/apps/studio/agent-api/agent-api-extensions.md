@@ -1029,6 +1029,37 @@ Tests: `starter-map/src/tests.rs` (the template, the coverage of every
 mode, each piece's collision, the placements on an invented map, the
 campaign AI) and `studio-proto/src/tests.rs` (the short form).
 
+## Clanker training
+
+`api/training.rs` over `app/training.rs` ([training.md](../design/training.md)).
+The calls and the Bots and training page work on one state. Nothing plays
+before `train.start`, `train.resume` or `train.compare`, and the rounds wait by
+themselves while a game is played on the machine: `state` is then `held` and
+`why` says so.
+
+| Method | Input and result |
+|---|---|
+| `train.setup {maps?, game_type?, minutes?, bots?, side?, learner?, rival?, rewards?, moves?, tries?, rounds?, steps?, at_once?, name?, seed?}` | Reads or sets what the next run is asked to be. Answers the whole of it, `problems` that stop it, `rounds_a_step`, and `choices`: the maps, game types, rewards and numbers there are. All of a call is taken or none of it |
+| `train.start` | Starts a run of it, as a job at the lowest priority. `REFUSED` while another trains |
+| `train.pause`, `train.resume`, `train.stop` | Stops the rounds and keeps those that ended; goes on from them; ends the run at its last finished step |
+| `train.status` | `{state, why, run, name, step, steps, of, rounds: {done, of}, rounds_an_hour, curve: [{step, reward, within, win}], moved, compare, watching}` |
+| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` looks at it on the page |
+| `train.runs`, `train.open {run}` | The runs on this machine, and one opened as it was left. `last` is the newest |
+| `train.watch {step?, round?, play?, at?, speed?, kill?, close?}` | A round in the World: opened, played, held, gone to a second or to the `next` or `last` kill, closed |
+| `train.save {name, step?}`, `train.models` | Keeps a step's clanker under `models/`, and lists those kept |
+| `train.compare {a?, b?, rounds?, stop?}` | Two clankers against each other on the maps of the setup, or how that is going |
+| `train.play {clanker, count?, team?}` | Seats a kept clanker in the paired game, by its `bots.add` |
+
+`rewards` is `{reward: weight}` from -10 to 10 and changes only those named.
+`rival` is a skill, a kept clanker or `itself`. A saved clanker is named by its
+folder, `clanker-rusty`.
+
+```sh
+h2 studio train.setup '{"maps":["lockout"],"rival":"heroic","rewards":{"kills":0.5}}'
+h2 studio train.start
+h2 studio train.status
+```
+
 ## Game type markers
 
 `markers.*` (`api/markers.rs`, a provider) is the agent's view of the

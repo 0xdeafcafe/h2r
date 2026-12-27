@@ -79,7 +79,7 @@ impl Keys {
             panels: Scope::ALL.map(Panels::new),
             package: key("package", icon::PACKAGE, "Package"),
             scripts: key("scripts", icon::FILE, "Scripts"),
-            playtest: key("playtest", icon::CROSSHAIR, "Playtests and Simulations"),
+            playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
             light: key("level-light", icon::EYE, "Environment"),
             render_passes: key("render-passes", icon::EYE, "Render passes"),
             bench: key("bench", icon::RUN, "Bench"),
