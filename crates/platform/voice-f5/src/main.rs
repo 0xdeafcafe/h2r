@@ -1,8 +1,12 @@
 //! Standalone offline runner. The host owns file paths and device selection.
 use anyhow::{Result, bail, ensure};
 use burn::tensor::backend::Backend;
-use std::{fs, path::Path, time::Instant};
-use voice_f5::{Line, Model, audio, serve, train};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Instant,
+};
+use voice_f5::{Line, Model, audio, samples::Samples, serve, teach::Teach, train};
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -17,41 +21,52 @@ fn main() -> Result<()> {
             let [dir] = &args[1..] else {
                 bail!("expected serve BUNDLE")
             };
-            answer(Path::new(dir))
+            fastest(Job::Serve(dir.into()))
         }
+        Some("teach") => fastest(Job::Teach(Teach::of(&args[1..])?)),
+        Some("samples") => fastest(Job::Samples(Samples::of(&args[1..])?)),
         _ => bail!(
-            "select a compiled backend (cpu, wgpu or cuda) followed by the bundle and command, or serve followed by the bundle"
+            "expected teach, samples or serve, or a compiled backend (cpu, wgpu or cuda) followed by the bundle and command"
         ),
     }
 }
-/// Answers requests on the fastest device this was built for.
+/// What picks its device by itself.
+enum Job {
+    Serve(PathBuf),
+    Teach(Teach),
+    Samples(Samples),
+}
+/// Does `job` on the fastest device this was built for.
 #[allow(clippy::needless_return)]
-fn answer(dir: &Path) -> Result<()> {
+fn fastest(job: Job) -> Result<()> {
     #[cfg(feature = "cuda")]
-    return answer_on::<burn::backend::Cuda>(dir, "cuda");
+    return do_on::<burn::backend::Cuda>(job, "cuda");
     #[cfg(all(feature = "wgpu", not(feature = "cuda")))]
-    return answer_on::<burn::backend::Wgpu>(dir, "wgpu");
+    return do_on::<burn::backend::Wgpu>(job, "wgpu");
     #[cfg(all(feature = "cpu", not(any(feature = "wgpu", feature = "cuda"))))]
-    return answer_on::<burn::backend::NdArray>(dir, "cpu");
+    return do_on::<burn::backend::NdArray>(job, "cpu");
     #[cfg(not(any(feature = "cpu", feature = "wgpu", feature = "cuda")))]
-    bail!(
-        "{} can't be used: this was built for no device",
-        dir.display()
-    )
+    {
+        drop(job);
+        bail!("this was built for no device")
+    }
 }
 #[cfg(any(feature = "cpu", feature = "wgpu", feature = "cuda"))]
-fn answer_on<B: Backend>(dir: &Path, on: &'static str) -> Result<()> {
-    let input = std::io::BufReader::new(std::io::stdin());
-    // Whoever asked is gone once its end closes, and so is any use for what
-    // is being made.
-    serve::run::<B>(
-        dir,
-        B::Device::default(),
-        on,
-        input,
-        std::io::stdout(),
-        || std::process::exit(0),
-    )
+fn do_on<B: Backend>(job: Job, on: &'static str) -> Result<()> {
+    let device = B::Device::default();
+    let mut say = |line: &str| println!("{line}");
+    match job {
+        Job::Teach(ask) => voice_f5::teach::run::<B>(&ask, device, on, &mut say),
+        Job::Samples(ask) => voice_f5::samples::run::<B>(&ask, device, on, &mut say),
+        Job::Serve(dir) => {
+            let input = std::io::BufReader::new(std::io::stdin());
+            // Whoever asked is gone once its end closes, and so is any use
+            // for what is being made.
+            serve::run::<B>(&dir, device, on, input, std::io::stdout(), || {
+                std::process::exit(0)
+            })
+        }
+    }
 }
 fn floats(path: &str) -> Result<Vec<f32>> {
     let bytes = fs::read(path)?;
@@ -98,8 +113,25 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
             seed: seed.parse()?,
             out: Path::new(out),
             strict: true,
+            going: None,
         };
-        return model.train(&fit, &mut |_| {});
+        let start = Instant::now();
+        return model.train(&fit, &mut |event| match event {
+            train::Event::Read { clips, .. } => eprint!("clips={clips} "),
+            train::Event::Begin { probe, .. } => eprintln!("initial_probe={probe:.6}"),
+            train::Event::Step { step, loss } => {
+                if step == 1 || step % 10 == 0 || step == fit.steps {
+                    eprintln!(
+                        "step={step} loss={loss:.6} seconds={:.2}",
+                        start.elapsed().as_secs_f32()
+                    );
+                }
+            }
+            train::Event::End { probe } => eprintln!(
+                "final_probe={probe:.6} seconds={:.2}",
+                start.elapsed().as_secs_f32()
+            ),
+        });
     }
     let mut model = Model::<B>::load(Path::new(dir), device)?;
     let (cmd, tail) = if cmd == "adapted" {
@@ -122,7 +154,7 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!("expected say, batch, train, adapted, vocode or serve"),
+        _ => bail!("expected say, batch, train, adapted or vocode"),
     }
 }
 fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {

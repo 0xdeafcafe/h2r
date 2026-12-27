@@ -1,0 +1,21 @@
+# Lines to judge a voice by, one take each. Numbers are written as they are said.
+# Short
+Hold on.
+Look at me, Chief.
+# Questions
+Which one of them sent you?
+Do you really think that door will hold until morning?
+# Shouts
+Get down! Get down now!
+Chief, behind you! Run!
+# Quiet
+I never told anyone this. I was afraid, too.
+# Names
+Sergeant Johnson, Commander Keyes and the Arbiter, all on one ship. That should be interesting.
+# Numbers
+Forty-seven seconds, three locks, and two thousand one hundred guards. I like our odds.
+# In passing
+I am sending power to the lift. Give me ten seconds, and please try not to touch anything.
+# Long
+There is a way out through the lower levels, but it floods twice a day, the lights are gone, and something down there has been answering my signals in my own voice.
+When this is over, I would like to see one quiet place with no alarms, no countdowns, and nobody shooting at you. I would settle for an hour. You can even bring the rifle, if it helps you sleep.

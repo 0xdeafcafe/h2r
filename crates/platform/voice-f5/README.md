@@ -29,6 +29,43 @@ beside its own program, then on the `PATH`, then in Cargo's `bin` folder:
 cargo build --release -p voice-f5 --no-default-features --features metal
 ```
 
+## Teach a voice and hear it
+
+Two commands do the whole job from a shell, on the fastest device the program
+was built for. Both tell how far they are on standard output, a line for each
+step, and both go on where they were stopped when the same command is run
+again.
+
+```sh
+voice-f5 teach BASE LINES.jsonl OUT [--steps N] [--rate R] [--seed N]
+voice-f5 samples BASE LINES.jsonl OUT WORDS.txt SAMPLES [--like PART] [--seed N]
+```
+
+`teach` learns from every row of `LINES.jsonl` ([its rows](#train-and-reload)).
+It works in `OUT.part`, where it keeps its place every ten steps, and names the
+folder `OUT` once it is done. In it are `adapter.safetensors` and a `README.md`
+with the numbers of the run, the rows that were left out and why, the licence
+and the command that makes it again. With no `--steps` it makes one for each
+row, 120 at least and 600 at most.
+
+`samples` says each line of `WORDS.txt` twice, with the same seed and the same
+copied line, and puts the takes side by side in `SAMPLES`: `01-untrained.wav`,
+`01-trained.wav`, and so on, with `words.txt`, the list of what is said. They
+are what the model made: not trimmed, not levelled and not cleaned. A take past
+full scale is made quieter as a whole, and the output says by how much it was
+over. The line that is copied is the one `--like` names by a part of its path,
+or else one of 3 to 10 seconds nearest 7, a subtitled one before any other.
+[samples.txt](samples.txt) has twelve lines to begin with. In a list of words,
+a line that starts with `#` is passed over.
+
+| Needs | How much | From |
+|---|---|---|
+| The base on the device | 1.3 GB | 643 MB of 16-bit weights, held as 32-bit |
+| While it loads | 0.7 GB more | The file is read whole |
+| What a step needs beside that | grows with the square of the longest row | Four blocks are differentiated, with 16 heads of rows by rows in each. Not measured |
+| `OUT` | 1.2 MB, and 3.7 MB for its place until it is done | 303,904 numbers, three times |
+| `SAMPLES` | 48 KB for each second | 24 kHz, 16-bit |
+
 ## Inputs
 
 Supply the three files below from the

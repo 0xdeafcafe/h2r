@@ -14,7 +14,7 @@ use safetensors::{
     Dtype, SafeTensors,
     tensor::{TensorView, serialize_to_file},
 };
-use std::{collections::HashMap, fs, path::Path, time::Instant};
+use std::{collections::HashMap, fs, path::Path};
 
 const RANK: usize = 8;
 type Matrix<B> = Tensor<B, 2>;
@@ -35,7 +35,13 @@ pub struct Fit<'a> {
     pub out: &'a Path,
     /// A row that can't be used ends the fit. It is left out otherwise.
     pub strict: bool,
+    /// Where all that is needed to go on is kept every [`KEEP`] updates. A
+    /// fit asked for with the same rows and numbers goes on from it.
+    pub going: Option<&'a Path>,
 }
+
+/// How many updates a fit that is stopped can lose.
+pub const KEEP: usize = 10;
 
 /// What a fit has come to.
 #[derive(Clone, Copy, Debug)]
@@ -45,10 +51,114 @@ pub enum Event<'a> {
         clips: usize,
         left_out: &'a [String],
     },
+    /// The updates begin after this many, which were made before. The probe
+    /// is the loss on one row before any of them.
+    Begin {
+        after: usize,
+        probe: f32,
+    },
     Step {
         step: usize,
         loss: f32,
     },
+    /// The same probe after the last.
+    End {
+        probe: f32,
+    },
+}
+
+/// A number that is the same for the same bytes (FNV-1a).
+pub fn mark(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// What a fit was asked for, which one that goes on has to share.
+fn asked(rows: &[u8], fit: &Fit<'_>) -> String {
+    format!(
+        "rows {:016x}, {} steps, rate {}, seed {}",
+        mark(rows),
+        fit.steps,
+        fit.lr,
+        fit.seed
+    )
+}
+
+/// The little-endian values of a matrix, which are all finite.
+fn values<B: Backend>(x: Matrix<B>) -> Result<Vec<u8>> {
+    let data = x
+        .into_data()
+        .convert::<f32>()
+        .into_vec::<f32>()
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    ensure!(data.iter().all(|v| v.is_finite()), "non-finite adapter");
+    Ok(data.into_iter().flat_map(f32::to_le_bytes).collect())
+}
+
+type Named = (String, Vec<usize>, Vec<u8>);
+
+/// Writes `tensors` in place of what is at `path`, whole or not at all.
+fn put(path: &Path, tensors: &[Named], meta: HashMap<String, String>) -> Result<()> {
+    let views = tensors
+        .iter()
+        .map(|(name, shape, data)| {
+            Ok((
+                name.as_str(),
+                TensorView::new(Dtype::F32, shape.clone(), data)?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let part = path.with_extension("writing");
+    serialize_to_file(views, Some(meta), &part)?;
+    fs::rename(&part, path).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Where a fit is between two updates, beside its matrices.
+#[derive(Debug, PartialEq)]
+struct Place {
+    step: usize,
+    rng: u64,
+    /// This epoch's order of the rows.
+    order: Vec<usize>,
+    /// The probe before the first update.
+    probe: f32,
+}
+
+impl Place {
+    fn meta(&self, asked: &str) -> HashMap<String, String> {
+        let order: Vec<_> = self.order.iter().map(usize::to_string).collect();
+        HashMap::from([
+            ("asked".into(), asked.into()),
+            ("step".into(), self.step.to_string()),
+            ("rng".into(), self.rng.to_string()),
+            ("order".into(), order.join(" ")),
+            ("probe".into(), self.probe.to_string()),
+        ])
+    }
+
+    /// The place `meta` tells, when it is of the fit `asked` over `rows` rows.
+    fn of(meta: &HashMap<String, String>, asked: &str, rows: usize) -> Result<Self> {
+        let get = |k: &str| meta.get(k).with_context(|| format!("{k} is missing"));
+        let before = get("asked")?;
+        ensure!(
+            before == asked,
+            "it was begun with other lines or numbers ({before}), and this is {asked}"
+        );
+        let order = get("order")?
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<std::result::Result<Vec<usize>, _>>()?;
+        let mut all = order.clone();
+        all.sort_unstable();
+        ensure!(all.into_iter().eq(0..rows), "it is of other rows");
+        Ok(Self {
+            step: get("step")?.parse()?,
+            rng: get("rng")?.parse()?,
+            order,
+            probe: get("probe")?.parse()?,
+        })
+    }
 }
 
 // SplitMix64 supplies a separate seed for each draw of the Gaussian tensor.
@@ -185,33 +295,16 @@ impl<B: Backend> Model<B> {
             {
                 let x = p.clone().transpose();
                 let shape = x.dims().to_vec();
-                let data = x
-                    .into_data()
-                    .convert::<f32>()
-                    .into_vec::<f32>()
-                    .map_err(|e| anyhow::anyhow!("{e:?}"))?;
-                ensure!(data.iter().all(|v| v.is_finite()), "non-finite adapter");
-                let bytes: Vec<u8> = data.into_iter().flat_map(f32::to_le_bytes).collect();
-                tensors.push((format!("{key}.lora_{suffix}.weight"), shape, bytes));
+                tensors.push((format!("{key}.lora_{suffix}.weight"), shape, values(x)?));
             }
         }
-        let views = tensors
-            .iter()
-            .map(|(name, shape, data)| {
-                Ok((
-                    name.as_str(),
-                    TensorView::new(Dtype::F32, shape.clone(), data)?,
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?;
         let meta = HashMap::from([
             ("base".into(), "F5TTS_v1_Base".into()),
             ("rank".into(), RANK.to_string()),
             ("alpha".into(), RANK.to_string()),
             ("steps".into(), step.to_string()),
         ]);
-        serialize_to_file(views, Some(meta), path)?;
-        Ok(())
+        put(path, &tensors, meta)
     }
 
     fn clip(&self, dir: &Path, line: &str) -> Result<Clip> {
@@ -268,7 +361,69 @@ impl<B: Backend> Model<B> {
 }
 
 impl<B: AutodiffBackend> Model<B> {
-    /// A fresh LoRA fit. Each epoch shuffles all supplied rows without replacement.
+    /// Keeps the matrices of a fit, Adam's two for each, and its place.
+    fn keep(
+        &mut self,
+        path: &Path,
+        optim: &[Adam<B::InnerBackend>],
+        place: &Place,
+        asked: &str,
+    ) -> Result<()> {
+        let mut tensors = Vec::new();
+        let mut states = optim.iter();
+        for (key, layer) in self.dit.targets() {
+            let pair = layer.lora.as_ref().context("no adapter")?;
+            for (suffix, p) in ["A", "B"].into_iter().zip(pair) {
+                let adam = states.next().context("no Adam state")?;
+                let shape = p.dims().to_vec();
+                for (kind, x) in [
+                    ("p", p.clone().inner()),
+                    ("m", adam.m.clone()),
+                    ("v", adam.v.clone()),
+                ] {
+                    tensors.push((format!("{kind}.{key}.{suffix}"), shape.clone(), values(x)?));
+                }
+            }
+        }
+        put(path, &tensors, place.meta(asked))
+    }
+
+    /// Puts a fit back as [`Model::keep`] left it.
+    fn go_on(
+        &mut self,
+        path: &Path,
+        optim: &mut [Adam<B::InnerBackend>],
+        asked: &str,
+        rows: usize,
+    ) -> Result<Place> {
+        let bytes = fs::read(path)?;
+        let (_, head) = SafeTensors::read_metadata(&bytes)?;
+        let meta = head.metadata().as_ref().context("it tells no place")?;
+        let place = Place::of(meta, asked, rows)?;
+        let w = Weights::<B> {
+            file: SafeTensors::deserialize(&bytes)?,
+            device: &self.device,
+        };
+        let mut states = optim.iter_mut();
+        for (key, layer) in self.dit.targets() {
+            let pair = layer.lora.as_mut().context("no adapter")?;
+            for (suffix, p) in ["A", "B"].into_iter().zip(pair) {
+                let adam = states.next().context("no Adam state")?;
+                let get = |kind: &str| w.get(&format!("{kind}.{key}.{suffix}"), p.dims());
+                let (value, m, v) = (get("p")?, get("m")?, get("v")?);
+                *adam = Adam {
+                    m: m.inner(),
+                    v: v.inner(),
+                };
+                *p = value.require_grad();
+            }
+        }
+        Ok(place)
+    }
+
+    /// A LoRA fit, from the start or on from where one was stopped
+    /// ([`Fit::going`]). Each epoch shuffles all supplied rows without
+    /// replacement.
     pub fn train(&mut self, fit: &Fit<'_>, on: &mut dyn FnMut(Event<'_>)) -> Result<()> {
         let Fit {
             manifest,
@@ -277,6 +432,7 @@ impl<B: AutodiffBackend> Model<B> {
             seed,
             out,
             strict,
+            going,
         } = *fit;
         ensure!(
             steps > 0 && lr.is_finite() && lr > 0.,
@@ -300,16 +456,33 @@ impl<B: AutodiffBackend> Model<B> {
             optim.push(Adam::new(&b.clone().inner()));
             layer.lora = Some([a.require_grad(), b.require_grad()]);
         }
-        let mut order: Vec<_> = (0..clips.len()).collect();
-        let start = Instant::now();
+        let asked = asked(&fs::read(manifest)?, fit);
         let probe = |m: &Self| {
             m.loss(&clips[0], &mut Rng(seed ^ 0xface))
                 .into_scalar()
                 .elem::<f32>()
         };
-        let before = probe(self);
-        eprintln!("clips={} initial_probe={before:.6}", clips.len());
-        for step in 1..=steps {
+        let begun = match going.filter(|p| p.is_file()) {
+            Some(path) => {
+                let place = self
+                    .go_on(path, &mut optim, &asked, clips.len())
+                    .with_context(|| format!("can't go on from {}", path.display()))?;
+                rng = Rng(place.rng);
+                place
+            }
+            None => Place {
+                step: 0,
+                rng: rng.0,
+                order: (0..clips.len()).collect(),
+                probe: probe(self),
+            },
+        };
+        let (after, before, mut order) = (begun.step, begun.probe, begun.order);
+        on(Event::Begin {
+            after,
+            probe: before,
+        });
+        for step in after + 1..=steps {
             let index = (step - 1) % clips.len();
             if index == 0 {
                 for i in (1..order.len()).rev() {
@@ -333,21 +506,23 @@ impl<B: AutodiffBackend> Model<B> {
                     *p = Matrix::<B>::from_inner(next).require_grad();
                 }
             }
-            on(Event::Step { step, loss: scalar });
-            if step == 1 || step % 10 == 0 || step == steps {
-                eprintln!(
-                    "step={step} loss={scalar:.6} seconds={:.2}",
-                    start.elapsed().as_secs_f32()
-                );
+            if let Some(path) = going
+                && (step % KEEP == 0 || step == steps)
+            {
+                let place = Place {
+                    step,
+                    rng: rng.0,
+                    order: order.clone(),
+                    probe: before,
+                };
+                self.keep(path, &optim, &place, &asked)?;
             }
+            on(Event::Step { step, loss: scalar });
         }
-        let after = probe(self);
-        ensure!(after.is_finite(), "non-finite probe loss");
+        let probe = probe(self);
+        ensure!(probe.is_finite(), "non-finite probe loss");
         self.save_adapter(out, steps)?;
-        eprintln!(
-            "final_probe={after:.6} seconds={:.2}",
-            start.elapsed().as_secs_f32()
-        );
+        on(Event::End { probe });
         Ok(())
     }
 }
@@ -381,6 +556,38 @@ mod tests {
             }
         }
         assert!(conditioned > 0 && null > 0);
+    }
+
+    #[test]
+    fn a_fit_goes_on_only_from_its_own_place() {
+        let place = Place {
+            step: 20,
+            rng: u64::MAX - 3,
+            order: vec![2, 0, 1],
+            probe: 0.123_456_79,
+        };
+        let fit = Fit {
+            manifest: Path::new("a.jsonl"),
+            steps: 40,
+            lr: 2e-4,
+            seed: 42,
+            out: Path::new("b"),
+            strict: false,
+            going: None,
+        };
+        let same = asked(b"rows", &fit);
+        let meta = place.meta(&same);
+        assert_eq!(Place::of(&meta, &same, 3).unwrap(), place);
+        assert!(Place::of(&meta, &same, 4).is_err());
+        for other in [
+            asked(b"others", &fit),
+            asked(b"rows", &Fit { steps: 41, ..fit }),
+            asked(b"rows", &Fit { seed: 43, ..fit }),
+            asked(b"rows", &Fit { lr: 1e-4, ..fit }),
+        ] {
+            let why = Place::of(&meta, &other, 3).unwrap_err().to_string();
+            assert!(why.contains("other lines or numbers"), "{why}");
+        }
     }
 
     #[cfg(feature = "cpu")]

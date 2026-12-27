@@ -25,10 +25,10 @@ use std::{
 pub const IDLE: Duration = Duration::from_secs(600);
 
 /// Euler steps of a line.
-const STEPS: usize = 32;
+pub(crate) const STEPS: usize = 32;
 /// Adam's rate, and the seed of a fit, when none is given.
-const RATE: f64 = 2e-4;
-const SEED: u64 = 42;
+pub const RATE: f64 = 2e-4;
+pub const SEED: u64 = 42;
 
 /// The updates of a fit that names no number: once over the rows, within
 /// bounds. Chosen by reckoning, not by ear.
@@ -116,7 +116,7 @@ impl Train {
 }
 
 /// Quietens a take that is past full scale, so it isn't cut off there.
-fn within_scale(samples: &mut [f32]) {
+pub(crate) fn within_scale(samples: &mut [f32]) {
     let peak = samples.iter().fold(0.0_f32, |a, s| a.max(s.abs()));
     if peak >= 1. {
         for s in samples {
@@ -201,6 +201,7 @@ impl<B: Backend> Desk<'_, B> {
             seed: ask.seed,
             out: &part,
             strict: false,
+            going: None,
         };
         let mut used = 0;
         let mut unused = 0;
@@ -220,6 +221,7 @@ impl<B: Backend> Desk<'_, B> {
                     Some(format!("loss {loss:.4}")),
                 ));
             }
+            Event::Begin { .. } | Event::End { .. } => {}
         })?;
         fs::rename(&part, &taught).with_context(|| format!("keeping {}", taught.display()))?;
         Ok(json!({

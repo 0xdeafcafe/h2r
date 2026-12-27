@@ -4,7 +4,9 @@ pub mod audio;
 mod dit;
 mod layers;
 mod noise;
+pub mod samples;
 pub mod serve;
+pub mod teach;
 pub mod train;
 mod vocos;
 
