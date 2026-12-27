@@ -22,7 +22,7 @@ use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
 use super::row::{self, Column, Row};
 use super::tabs::{self, DocTab};
-use super::tile::{Layer, Small, Tile};
+use super::tile::{Layer, Plate, Small, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
@@ -656,6 +656,10 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("Small picture", &mut |state| {
             let tip = Tip::new("Picture 3", "Works on this one").note("64 \u{d7} 64");
             Small { id: "small", tip, picture: None, size: [64, 64], on: state.on() }.show(ui, 44.0);
+        });
+        row("Picture tile", &mut |state| {
+            let tip = Tip::new("account", "Shows it at the right. A double press opens it");
+            Plate { id: "plate", tip, picture: None, nothing: "Being drawn", mark: Some((Icon::Warning, "2")), selected: state.on() }.show(ui, 120.0);
         });
         row("Card row", &mut |state| {
             let tip = Tip::new("Coagulation", "Opens the level");

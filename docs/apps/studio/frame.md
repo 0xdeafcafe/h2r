@@ -42,7 +42,7 @@ The words, one each across the window and the guide:
 
 | Row | Code | Holds |
 |---|---|---|
-| Title | `ui/shell/chrome.rs` | the product's mark, the front document's name (`*` after it while it has unsaved work) and the find box, which opens the [command pane](#command-pane). On macOS the row is the window's own title bar: the system's lights stand at its left, a drag moves the window and a double press fills the screen |
+| Title | `ui/shell/chrome.rs` | the product's mark, the name of the tab in front (`*` after it while it has unsaved work) and the find box, which opens the [command pane](#command-pane). On macOS the row is the window's own title bar: the system's lights stand at its left, a drag moves the window and a double press fills the screen |
 | Menus | `ui/native_menu.rs` | every command ([Menus](#menus)). macOS shows the same menus in the system's menu bar too |
 | Toolbar | `ui/shell/toolbar.rs` | history, files, undo, the game, what waits on you, the package ([The toolbar](#the-toolbar)) |
 | Documents | `ui/shell/doc_tabs.rs` | one tab for each open page and document, over the document and no wider ([Documents](#documents)) |
@@ -236,7 +236,7 @@ package or a file brings it in front of the Start Page.
 |---|---|---|
 | Start | `home` | its own page (`page:home`, `ui::screens::start`): the last level and those before it, the ways in, and [what needs an answer](home.md#needs-attention) |
 | World | `world` | the dock. Pinned after Start while a level is open. The map's tab is this page |
-| Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
+| Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
@@ -247,7 +247,7 @@ package or a file brings it in front of the Start Page.
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
 | Playlists, Skulls, Campaigns, Game content | `playlists`, `skulls`, `campaigns`, `game-content` | `bench`: a tab of its own, open with nothing in it until it is closed |
-| Game content | `game-content`, or `game-content:<kind>` for one kind of row (`variant`, `clip`, ...) | `bench`: the Game setup document's list (`game_setup.hub`). Closing it hides it, with no prompt |
+| Game content | `game-content`, or `game-content:<origin>` for the game types from one place (`built-in`, `example`, `package`) | `bench`: the Game setup document's list (`game_setup.hub`). Closing it hides it, with no prompt |
 | The game type page | `rules`, or `game-type:<game type>` (`game-type:Slayer (built in)`) | `bench`: the script editor and its Script, Variants and Map setup lenses. One tab; another game type replaces the script through Save, Discard or Cancel (`App::rules_replace`) |
 | An item | `tag:<group>:<path>`, `package:`, `item:`, `voice:`, `forge:`, `film:<path>`, `shot:<path>`, `clip:<in>-<out>:<film>` | the tab or page the item opens in: a tag's tab, a Forge variant's, Captures for a film, a shot or a clip |
 | A document | its tab's key | `bench` for playlists, a script, the setup pages, a screen, a HUD or a package, and for a voice, a Forge variant or a package item with no level open; the dock for the map, a tag, and a tool's document its tag's link brought |
@@ -281,7 +281,8 @@ of each page; opening one that is open brings it forward.
 |---|---|---|
 | Game > Session, Rendering, Objects | `session`, `rendering`, `objects` | no game paired: the page says how to start or connect one (`ui::engine_page::offline`) |
 | Game > VR | `vr` | no headset: the VR page's own state |
-| Tag > UI screens, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
+| Tag > UI screens | `ui` | no screen: the tab shows all of them ([design/ui-screens.md](design/ui-screens.md)) and stays until it is closed |
+| Tag > HUD | `hud` | no HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Tools > Devices | `devices` | no device: the Devices panel says what is missing |
 | File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
 | Animate > Pose | `pose` | with no map the page offers **Open the Start page**, with no character the list of them (`ui::screens::rig`) |
@@ -315,7 +316,7 @@ same asset opens the same tab from any of them:
 | A review (`App::review_open`) | a bitmap's tag (`Doc`), a screen (`Key("ui")`), a tag (`Key`), a plan's read (`Level`) |
 | A pick in the viewport over Tags (`ui::dispatch_actions`), a field's placement reference | `Tool(Scenario)` |
 | A reference followed in a tag, a row of a tag list (`ui::frame::hop`) | `Hop` (`App::hop_to`) |
-| A row of Game content | `Key(row id)`: a map variant opens Forge, a film or a clip Captures |
+| A row of Game content | `Key(row id)`: the game type page |
 
 A route that edits the level brings World forward (`App::open_world`): a
 level tool, a placement revealed, a plan's read, block-out turned on, a
@@ -516,7 +517,7 @@ foot.
 |---|---|---|
 | Library | the tag library sidebar | `frame.library`; folded it is a 40 pt rail ([The tag library sidebar](#the-tag-library-sidebar)) |
 | Main | World | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
-| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Geometry, Encounters, Firefight, Siege, Playtest, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
+| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Geometry, Encounters, Firefight, Siege, Playtest | the rail; the Inspector shows when no tool is in front (`front_of`) |
 
 A region with nothing to show now (no level open, the Inspector while the
 tools are in front) takes no room.
@@ -571,14 +572,14 @@ choice uses the normal split and floors.
 
 The World beside a tag keeps its 260 pt minimum when both panes fit.
 
-The standalone Textures, UI Screens, HUD and variant editors and the package
+The standalone Textures, HUD and variant editors and the package
 stack use the full work area. A pane docked at the foot takes its height from them.
 
 | Bench shows | When |
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
-| an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level |
+| an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI screens (`sync::brought_by`). Picking another screen gives the tab back to all of them (`App::leave_screen`) |
+| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtest) | at Here, the scenario, or a placement in a level |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | Start in place of the Bench | nothing open |
 
@@ -792,7 +793,7 @@ a BSP row or a surface to enter geometry editing.
 
 **New tag…** in the tag library creates a tag source scoped to all maps.
 **New scenario tag…** (⇧⌘N) scopes it to the open Halo 2
-map. **New screen tag…** in UI Screens offers screen groups for the main menu.
+map. **New screen tag…** in UI screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
 open one New tag flow, prefilled from the page in front ([new-asset.md](new-asset.md#new-tag)). Studio writes a tag source
 with schema defaults into the selected package and opens it through `App::go` (a

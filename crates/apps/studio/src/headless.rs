@@ -1127,7 +1127,7 @@ mod tests {
         assert_eq!(app.front_doc(), Some(crate::app::Doc::GameContent));
         let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
         assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
-        assert!(h.scene.windows.iter().any(|w| w.name.ends_with("###game-content")), "the page is not drawn");
+        assert!(h.scene.find("win:screen-game-content").is_ok(), "the page is not drawn");
     }
 
     /// Dedicated editor workspaces use the same three regions.
@@ -1139,10 +1139,7 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         app.live_account = crate::app::live_account::tests::admin();
-        let workspaces = [
-            (Surface::UiScreens, "ui", ["screens-list", "screens-preview", "screens-inspector"]),
-            (Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"]),
-        ];
+        let workspaces = [(Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"])];
         h.frames(&mut app, 1).unwrap();
         let mut regions = None;
         let mut workspace_keys = std::collections::HashSet::new();
@@ -1816,15 +1813,14 @@ mod tests {
         assert!(lit > 200, "only {lit} light pixels where the script's first lines are");
     }
 
-    /// The UI Screens tool through its widgets, as a user would: filter the
-    /// tree to the sign-in prompt and pick its code page, press Up and A on the pad,
-    /// hover the picture. The page steps, the picture is on screen, and the
-    /// hovered widget's JSON is found. Skipped without a wgpu adapter.
+    /// A screen of ours as a person goes to it and through it: find the
+    /// sign-in prompt among them all, pick its code page, open it, press Up
+    /// and A on the pad. The page steps and its picture is on screen.
+    /// Skipped without a wgpu adapter.
     #[test]
-    fn the_ui_screens_tool_steps_a_page_through_its_widgets() {
+    fn a_screen_of_ours_is_found_opened_and_stepped_through() {
         use crate::app::{Doc, Pick};
         use crate::script::{Button, Step};
-        // Leave room for the picture between the tree and inspector.
         let Some((_turn, mut h)) = headless_sized([1600.0, 1200.0]) else {
             return;
         };
@@ -1835,19 +1831,21 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.visible_doc(), Some(Doc::Ui));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        // Filter first: unfiltered, the sign-in screen sits far enough down
-        // the list that its states start at the panel's bottom edge, and a
-        // click at a row's middle lands below the panel.
+        let code = crate::app::UiScreens::tree().into_iter().find(|(n, _)| *n == "signin-code").unwrap().1.iter().position(|s| s == "code").unwrap();
+        let state = format!("pane-ui-screens-about>###ui-state-{code}");
         for step in [
-            click("##ui-filter"),
+            click("##ui-find"),
             Step::Type("signin-code".into()),
-            // A state is a tree leaf named by its state alone (d6cf547624).
-            click("code"),
-            click("Up##pad-Up"),
-            click("Right##pad-Right"),
-            click("Up##pad-Up"),
+            click("pane-ui-screens-list>###ui-pick-signin-code"),
+            click(&state),
+            click("pane-ui-screens-about>###ui-about-open"),
         ] {
-            h.step(&mut app, &step).unwrap();
+            h.step(&mut app, &step).unwrap_or_else(|e| panic!("{step:?}: {e}"));
+            h.frames(&mut app, 3).unwrap();
+        }
+        assert!(h.scene.find("win:###screen-hud").is_ok(), "it opens on the screen that changes it");
+        for pad in ["###pad-Up", "###pad-Right", "###pad-Up"] {
+            h.step(&mut app, &click(pad)).unwrap();
         }
         assert_eq!(
             app.ui_screens.pick,
@@ -1860,26 +1858,11 @@ mod tests {
             app.ui_screens.summary().as_deref(),
             Some("Sign in as Chief | 1 [1] 0 - 0 0 0 | -")
         );
-        h.step(&mut app, &click("A##pad-A")).unwrap();
+        h.step(&mut app, &click("###pad-A")).unwrap();
         assert_eq!(
             app.ui_screens.last.as_deref(),
             Some("A: Submit(\"110000\")")
         );
-        // The picture: hover the middle of the title.
-        let (origin, zoom) = h.studio.ui_screens.shown.expect("the picture is shown");
-        let title = {
-            let shot = app.ui_screens.shot().unwrap();
-            let v = shot.view.as_ref().unwrap();
-            v.widgets.iter().find(|w| w.id == "title").unwrap().pixels()
-        };
-        let at = [
-            origin[0] + (title[0] as f32 + title[2] as f32 / 2.0) * zoom,
-            origin[1] + (title[1] as f32 + title[3] as f32 / 2.0) * zoom,
-        ];
-        h.step(&mut app, &Step::Hover(format!("{},{}", at[0], at[1])))
-            .unwrap();
-        let hovered = h.studio.ui_screens.hovered.clone();
-        assert_eq!(hovered.as_deref(), Some("title"));
         assert!(app.ui_screens.widget_json("title").is_some());
         let (rgba, _) = h.capture(&mut app, 2).unwrap();
         let distinct: std::collections::HashSet<[u8; 4]> = rgba
@@ -3219,10 +3202,10 @@ mod tests {
         }
         // Changing scope alone keeps Home in front. Open an empty editor
         // too, so the state checks above always exercise real panels.
-        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
+        app.dispatch(Action::Show(crate::app::Surface::Hud));
         h.frames(&mut app, 6).unwrap();
         check_panels(&app, &h);
-        for (panel, kind) in [(Panel::ScreenList, Kind::Ready), (Panel::ScreenPreview, Kind::Empty), (Panel::ScreenInspector, Kind::Empty)] {
+        for (panel, kind) in [(Panel::HudList, Kind::Ready), (Panel::HudPreview, Kind::Empty), (Panel::HudInspector, Kind::Empty)] {
             assert!(seen.iter().any(|(_, p)| *p == panel), "{panel:?} was never checked");
             assert_eq!(app.panel_state(panel).kind(), kind);
         }

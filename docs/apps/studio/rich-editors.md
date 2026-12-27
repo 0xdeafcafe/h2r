@@ -1,7 +1,7 @@
 # Rich editors: shaders, colours, curves, effects, scripts, sounds and recordings
 
 Status: Design, except the seam (X1), the sound editor's fields, loop and replace, lipsync keys, the lipsync face and the Music window, "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms and gradient controls (C2, C3), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
-Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/app/fx.rs`, `crates/apps/studio/src/app/fx/preview.rs`, `crates/apps/studio/src/fields/fx.rs`, `crates/apps/studio/src/fields/fx/sky.rs`, `crates/apps/studio/src/viewport/decals.rs` and `crates/apps/studio/src/api/fx.rs` (E1), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-core/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/scripts.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/games/h1-campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `app/fx/tests.rs`, `api/fx/tests.rs` and `fields::rich::tests` (E1), `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/screens/clip/` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
+Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/app/fx.rs`, `crates/apps/studio/src/app/fx/preview.rs`, `crates/apps/studio/src/fields/fx.rs`, `crates/apps/studio/src/fields/fx/sky.rs`, `crates/apps/studio/src/viewport/decals.rs` and `crates/apps/studio/src/api/fx.rs` (E1), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-core/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/screens/script/mod.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/games/h1-campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `app/fx/tests.rs`, `api/fx/tests.rs` and `fields::rich::tests` (E1), `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/screens/clip/` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
 Switch: none.
 
 A rich editor shows a tag, or part of one, as the thing it is: a material
@@ -434,88 +434,40 @@ and the preview works.
 
 ### Scripts
 
-The embedded source editor has **Save script** to check and compile into
-the editor's map. **Apply to test** compiles the draft and reloads Studio's
-running test of that scenario. Zed and VS Code use a working copy checked
-on save. **Ask AI** sends the Chat the definition, the editor's text and your request;
-the Chat edits through `script.compile` and the result is one undo step
-(**Undo compile**), see [studio-chat.md](studio-chat.md#ask-ai).
-Game type scripts (`.rules`) have their own design, Monaco in one web view:
-[rules-editor.md](rules-editor.md).
-The draft still goes through the compiler when saved or applied.
+The page, its panes and what each control does are in
+[design/scripts.md](design/scripts.md). Game type scripts (`.rules`) have
+their own design: [rules-editor.md](rules-editor.md).
 
-**What the user does.** With a map open, the Map tool's **Scripts** tab
-lists the scenario's scripts (name, kind, return type) and globals (name,
-type), and counts them and the free node slots against
-`hs::RETAIL_NODES`. The search matches names and source: the exact name
-first, then names that start with it, names that hold it, and last
-definitions whose source does, each with the matching line. **Up**,
-**Down** and **Enter** move through the results from the search box, and
-**All**, **Scripts** and **Globals** narrow the list
-(`app/scripts/nav.rs`). **Evaluate in game**, **Builtins**,
-**Recordings** and **Script documentation** fold away under the list.
+**The list** (`app/scripts/nav.rs`). The search matches names and source:
+the exact name first, then names that start with it, names that hold it,
+and last definitions whose source does, each with the matching line.
 
-Selecting a definition shows its source, decompiled, with line numbers,
-then what it **Refers to** and what it is **Used by**. **Back** returns
-through the definitions shown. Names in the source are links: an object
-name selects its placement in Scene, a trigger volume name selects the
-volume, a tag the scripts reference opens in Tags, and a script or global
-shows its definition. A link that goes nowhere (no object of that name,
-two volumes with one name) is drawn in the warning colour and its tooltip
-says why; clicking it logs the same sentence. **Builtins** lists every
-builtin of the executable as its call form, `(name <short> <object>)`,
-with where the name comes from (below); an unnamed one is
-`(#builtin:<index> ...)`. **Script documentation** picks the listing
-builtin names may come from, with a file dialog, and says what it named.
+**The language.** The text runs on the service `h2 hs lsp` runs
+(`hs::ide`, over the context of `app::external::context`;
+`app/scripts/nav_code.rs`): completion, hover, signatures, semantic tokens
+and problems. The map's other definitions are declared ahead of the one
+being typed, so their names resolve.
 
-**Edit** starts a draft of the definition, in an editor with the
-language service `h2 hs lsp` runs (`hs::ide`, over the context of
-`app::external::context`; `app/scripts/nav_code.rs`). The map's other
-definitions are declared ahead of the draft, so their names resolve.
+**A draft** (`nav::Draft`) is the text as typed. It is kept while other
+definitions are shown and across a re-read of the map, and project history
+holds the ones with changes. Saving one writes it into the map's tables as
+one undo step, and the draft then takes the compiler's print of it.
 
-| In the draft | Does |
-|---|---|
-| Typing a `(` or a name, or **Ctrl+Space** | Completion list: **Up**, **Down**, **Enter** or **Tab**, **Escape** |
-| **Insert** | Searches scripts, globals, builtins and scenario names; a call goes in with its first argument selected |
-| Colours, line numbers, underlines | Semantic tokens and problems as you type |
-| Hover | What the name is, and its problems |
-| Line under the text | The signature of the call at the cursor |
-
-Long lines scroll sideways, in the draft and in the decompiled source.
-
-A draft is kept while other
-definitions are shown and across a re-read of the map: the list marks it
-with a dot, and the source panel links the other drafts with changes. The
-line under the name says whether it is a draft and which map
-**Save script** writes.
-
-**Save script** writes it into the map's tables as one
-undo step, and the draft then takes the compiler's print of it. **Check**
-(**Cmd+Return**) reports what would change. **Apply to test** saves and
-reloads the running test. Problems are rows under the text, each
-with its line and column: the language's while you type, the compiler's
-after a check of the draft as it is. A click selects the place. **Revert**
-takes the map's source and **Discard draft** drops the draft.
-
-When the
-map's version of a definition changes under a draft that has changes, the
-panel asks: **Take the map's** or **Keep mine**. **Undo compile** and
-**Redo compile** step through the compiles. A definition the map has is
-replaced where it is; a new one is added at the end of its table; no
-other definition's nodes change. A successful compile reports the
-definitions, nodes used, slots reused and added, new string bytes and
+**The compiler** (`app/script_edit.rs`, `hs::compile`). A definition the
+map has is replaced where it is; a new one is added at the end of its
+table; no other definition's nodes change. A successful compile reports
+the definitions, nodes used, slots reused and added, new string bytes and
 free nodes left.
 
-**Open in ▾** **VS Code** or **Zed** writes every global and script to a
-working copy (`scripts/<map>/<map>.hsc` under the data root, with the
-`h2hs.json` context `h2 hs lsp` checks it against) and opens it there;
-each save comes back to the tab as the definitions that differ from the
-map's and the file's problems (`app/external.rs`;
+**The working copy** (`app/external.rs`;
 [editor-guide.md, "Scripts in VS Code and Zed"](guide/editor-guide.md#scripts-in-vs-code-and-zed)).
-**Compile working copy** compiles the definitions the file changed or
-added (the ones it holds unchanged are not recompiled, so their nodes are
-not touched). Removing a definition from the file removes nothing from the
-map.
+**Open in** writes every global and script to `scripts/<map>/<map>.hsc`
+under the data root, with the `h2hs.json` context `h2 hs lsp` checks it
+against. Each save comes back as the definitions that differ from the
+map's and the file's problems. Saving it to the level compiles the
+definitions the file changed or added (the ones it holds unchanged are
+not recompiled, so their nodes are not touched). Removing a definition
+from the file removes nothing from the map.
 
 **The data.** `crates/formats/hs`: `Scenario::read` decodes the node
 table, string data, scripts, globals and tag references (`wire::Node`,
@@ -1022,22 +974,19 @@ pages ([film-format.md](../../live/film/film-format.md),
 (`defs/recorded_animation.txt`), and no retail script plays one. The
 converted Halo 1 campaign carries them
 ([campaign.md](../../games/h1/campaign/campaign.md)). The editor is for converted and
-custom maps; on a retail map it shows `This scenario has no recordings.`
+custom maps; a retail map shows no recordings
 
-**What the user does.** The Scripts tab's **Recordings** section lists
-the map's recordings (name, length in ticks, event count, or `does not
-read`). Selecting one shows its stream and control versions, the scripts
-that play it, the unit control state it starts from, and every event as a
-line: tick, type name, values. A stream that does not read shows the
-reason with the offset of the event that broke it; a map with an empty
-block shows `This scenario has no recordings.`.
+**What the user does.** The **Recordings** pane of the Scripts page
+([design/scripts.md](design/scripts.md)) lists the map's recordings, each with
+its length in ticks, and shows the picked one's scripts, the unit control
+state it starts from and every event: tick, type name, values. A stream
+that does not read shows the reason with the offset of the event that broke
+it. A map with an empty block has no pane.
 
-Without the executable the
-list still shows and says that the scripts that play each need it. With
-a game paired, **Play on unit** plays the recording on the first
-player's unit (`recording.play`) and the Scene viewport draws the path
-that unit takes through the live mirror as a line, kept until the next
-play (`recording.path`). Stream edits, **Remove** and undo are the API's
+With a game paired, **Play it** plays the recording on the first player's
+unit (`recording.play`) and the Scene viewport draws the path that unit
+takes through the live mirror as a line, kept until the next play
+(`recording.path`). Stream edits, **Remove** and undo are the API's
 (`recording.write`, `recording.remove`, `recording.undo`); the tool has no
 controls for them, and the lanes and the scrub bar are not built.
 

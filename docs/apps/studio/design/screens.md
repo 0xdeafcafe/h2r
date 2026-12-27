@@ -169,10 +169,12 @@ and the file of the same name.
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `screens/sound/`, `screens/lips/`, `sound.rs`, `music.rs`, `dialog_sync.rs` |
 | Voice | `screens/voice/` |
-| Script | `scripts.rs`, `script_ai.rs` |
+| Script | built: `screens/script/` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
-| Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
-| Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `font_edit.rs` |
+| Game content | built: `screens/game_content/` |
+| Game type: the rest | `game_presets.rs`, `game_setup.rs` |
+| Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
+| UI screens | built: `screens/ui_screens/` |
 | Text | `text.rs` |
 | Package | `screens/package/`, `changes_page/*`, `patches.rs`, `history.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |

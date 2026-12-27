@@ -159,6 +159,10 @@ pub enum ScriptAction {
     /// Compile `source` into the map's tables (one undo step), or (not
     /// `apply`) only check it.
     Compile { source: String, apply: bool },
+    /// Compile the new definition `source` into the map and show it.
+    Add { source: String },
+    /// Read the open map's scripts again, after they did not read.
+    Reread,
     /// Compile the current draft and reload this scenario in the Studio test.
     ApplyToTest { source: String },
     ApplyWorkingToTest,
@@ -612,6 +616,18 @@ impl super::App {
             ScriptAction::AskChat { message } => self.ask_chat(message),
             ScriptAction::Agent(action) => self.agent_action(action),
             ScriptAction::Compile { source, apply } => self.run_script_compile(&source, apply),
+            ScriptAction::Add { source } => {
+                self.run_script_compile(&source, true);
+                if let Some(super::script_edit::Outcome::Done(r)) = &self.scripts.compile
+                    && let Some((_, item)) = r.definitions.first()
+                {
+                    self.scripts.selected = Some(*item);
+                }
+            }
+            ScriptAction::Reread => {
+                self.scripts.for_rev = None;
+                self.sync_scripts();
+            }
             ScriptAction::ApplyToTest { source } => {
                 if let Err(why) = self.can_apply_script_to_test() {
                     self.error(why);
