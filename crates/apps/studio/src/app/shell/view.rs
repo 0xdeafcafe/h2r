@@ -50,7 +50,6 @@ impl LinkPage {
             ("tool", "textures") => LinkPage::Textures,
             ("tool", "make") => LinkPage::Make,
             ("tool", "image-editor") => LinkPage::ImageEditor,
-            ("tool", "model-editor") => LinkPage::ModelEditor,
             ("tool", "history") => LinkPage::History,
             ("tool", "clouds") => LinkPage::Clouds,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
@@ -82,7 +81,6 @@ impl LinkPage {
             // A tool is a page of its own (docs/apps/studio/frame.md, "Tool pages").
             LinkPage::Make
             | LinkPage::ImageEditor
-            | LinkPage::ModelEditor
             | LinkPage::History
             | LinkPage::Clouds
             | LinkPage::Shortcuts
@@ -121,7 +119,6 @@ impl LinkPage {
             LinkPage::Make => other("tool", "make"),
             LinkPage::Textures => other("tool", "textures"),
             LinkPage::ImageEditor => other("tool", "image-editor"),
-            LinkPage::ModelEditor => other("tool", "model-editor"),
             LinkPage::History => other("tool", "history"),
             LinkPage::Clouds => other("tool", "clouds"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
@@ -164,7 +161,6 @@ impl Body {
             Body::Page(LinkPage::Games) => "page:games",
             Body::Page(LinkPage::Make) => "page:make",
             Body::Page(LinkPage::ImageEditor) => "page:image-editor",
-            Body::Page(LinkPage::ModelEditor) => "page:model-editor",
             Body::Page(LinkPage::History) => "page:history",
             Body::Page(LinkPage::Clouds) => "page:clouds",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",

@@ -1090,7 +1090,7 @@ pub mod method {
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";
     pub const MESH_SCULPT: &str = "mesh.sculpt";
-    // The model editor (docs/apps/studio/model-editor.md, "Agent API").
+    // A render model's mesh (docs/apps/studio/model-editor.md, "Agent API").
     pub const MESH_OPEN: &str = "mesh.open";
     pub const MESH_OP: &str = "mesh.op";
     pub const MESH_STATS: &str = "mesh.stats";

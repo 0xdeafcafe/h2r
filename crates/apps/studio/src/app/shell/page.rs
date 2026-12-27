@@ -116,8 +116,6 @@ pub enum LinkPage {
     Make,
     /// The image editor on a bitmap's slot (`tool:image-editor`).
     ImageEditor,
-    /// The model editor on the section in edit mode (`tool:model-editor`).
-    ModelEditor,
     /// The project's history (`tool:history`).
     History,
     /// The Clouds editor (`tool:clouds`).
@@ -133,7 +131,7 @@ pub enum LinkPage {
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 25] = [
+    pub const ALL: [LinkPage; 24] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
@@ -152,7 +150,6 @@ impl LinkPage {
         LinkPage::Textures,
         LinkPage::Make,
         LinkPage::ImageEditor,
-        LinkPage::ModelEditor,
         LinkPage::History,
         LinkPage::Clouds,
         LinkPage::Shortcuts,
@@ -182,7 +179,6 @@ impl LinkPage {
             LinkPage::Textures => "textures",
             LinkPage::Make => "make",
             LinkPage::ImageEditor => "image-editor",
-            LinkPage::ModelEditor => "model-editor",
             LinkPage::History => "history",
             LinkPage::Clouds => "clouds",
             LinkPage::Shortcuts => "shortcuts",
@@ -222,7 +218,6 @@ impl LinkPage {
             LinkPage::Textures => "Textures",
             LinkPage::Make => "Make",
             LinkPage::ImageEditor => "Image editor",
-            LinkPage::ModelEditor => "Model editor",
             LinkPage::History => "History",
             LinkPage::Clouds => "Clouds",
             LinkPage::Shortcuts => "Keyboard shortcuts",

@@ -1,11 +1,9 @@
 # Model
 
 Status: Partly built, in the desktop window. One thing's parts, its looks, what
-damage does to it, its shape and what it bumps into. Looks, Damage, the clips
-and bringing clips are built. Shape has the mesh tools of
-[the modelling panel](../../../tools/mesh-edit/modeling.md) for a model of the
-open level. Bumps and the empty states are not built.
-Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_damage.rs`, `crates/apps/studio/src/ui/modeling.rs`.
+damage does to it, its shape and what it bumps into. Looks, Damage, Shape, the
+clips and bringing clips are built. Bumps and the empty states are not built.
+Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_damage.rs`.
 Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`.
 Switch: none.
 
@@ -128,10 +126,29 @@ its clips, and see which bone moves which before they are made
 
 ## Shape
 
-The World's [mesh tools](world.md) on one part. The strip has move, turn,
-size, points, edges and faces, pull out, bevel, bridge, cut, raise, flatten and
-measure. **Seen from** picks which far-away copy you edit. A face's **Wrap**
-opens in [Picture](picture.md).
+One part's points, edges and faces, in the picture itself, for a model of a
+level that is open to edit. The rest of the model stands round it.
+
+| Where | Has |
+|---|---|
+| The strip | Select, move, turn, size. Points, edges, faces. Pull out, bevel, bridge, cut. Raise, flatten, smooth. Measure, take a material |
+| The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. **Seen from**. A brush's size and strength |
+| Properties | Place, the operation and its numbers, Material, This part, Smooth, Check |
+| **Wrap**, at the foot | Where the faces lie on their picture. A click picks one, a drag moves, turns or sizes |
+
+- A click on another part takes that one in hand.
+- An operation's numbers go on changing what was just done, until something
+  else is done. After its key the first of them follows the pointer.
+- **Both sides** does moves, turns, sizes and brush strokes on the other side of
+  the model too. The other operations are done on one side.
+- **Seen from** picks the copy for further away. It is drawn where the near one
+  is while it is in hand.
+- **Check** says whether the part can be saved. A shape in a file every level
+  shares can be looked at and not saved.
+
+Every edit is one step of the map's Undo, and of the operations
+[modeling.md](../../../tools/mesh-edit/modeling.md) lists
+([model-editor.md](../model-editor.md) has how it is saved).
 
 A part over 65,536 points or 65,535 corners can't be drawn. ick says so and keeps the
 last shape that could.
@@ -153,6 +170,21 @@ the bone it follows. **Make from the shape** builds the skin.
 | `[` and `]` | The look before and after |
 | H, ⌥H | Hides the part, shows them all |
 | F | Fits the part |
+
+In Shape:
+
+| Key | Does |
+|---|---|
+| ⇧1, ⇧2, ⇧3 | Points, edges, faces |
+| Q | Select |
+| G, R, S | Move, turn, size with the pointer. X, Y, Z keep it to a line, with ⇧ to a plane. A number is typed. Return or a click keeps it, Escape takes it back |
+| E, I, ⌘B, ⌘R, J, M, ⌥J | Pull out, inset, bevel, cut, bridge, merge, join triangles |
+| ⇧D, X, ⌘X, ⌘T | Copy, delete, take the edges out, make triangles |
+| ⌥N, ⇧N | Turn inside out, face outwards |
+| A, ⌥A, ⌘I, L, ⌘=, ⌘- | Everything, nothing, the rest, what hangs together, more, less |
+| Click, ⇧ click, double click | Pick, add, all the way round |
+| Drag, ⇧ drag, ⌘ drag | Pick in a box, add, take away |
+| ⌥ drag, middle drag, ⇧ middle drag, wheel | Turn the picture, turn it, move it, go nearer |
 
 ## States
 

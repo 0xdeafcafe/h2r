@@ -134,7 +134,6 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("tool", "make") => icon::SPARKLES,
         ("tool", "textures") => icon::PENCIL_RULER,
         ("tool", "image-editor") => icon::IMAGE,
-        ("tool", "model-editor") => icon::BOX,
         ("tool", "history") => icon::DIFF,
         ("tool", "clouds") => icon::MOUNTAIN,
         ("tool", "shortcuts") => icon::COMMAND,

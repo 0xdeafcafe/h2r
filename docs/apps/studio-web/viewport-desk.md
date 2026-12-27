@@ -315,7 +315,7 @@ Callers that hold only `&App` pass the piece a function reads.
 
 | Function | Called from | Takes |
 |---|---|---|
-| `mesh_tool::mesh_target` | `ui.rs`, `ui/modeling.rs`, `ui/model_edit.rs` | `&Modeling` |
+| `mesh_tool::mesh_target` | `ui.rs`, `ui/modeling.rs` | `&Modeling` |
 | `nav::label` | `api/nav_mesh.rs`, `ui/inspector.rs` | `&Session` |
 | `mirror::edited_game_type` | `ui/inspector/placement.rs` | nothing |
 | `playtest::{count_shown, refused_shown}` | `app/library.rs`, `api/view.rs` | `&playtest_shown::Shown` |

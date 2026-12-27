@@ -241,7 +241,7 @@ package or a file brings it in front of Home.
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
-| Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
+| Make, Image editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `image-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
 | Textures | `textures` | `bench` with the bitmap list, canvas and inspector. The tab opens even with no scenario selected |
@@ -408,7 +408,6 @@ as one page of the strip, never as a window over the frame
 |---|---|---|---|
 | Make | `make` | the image editor's **Make one like this** and **Make with code** | `maker.ui.open` |
 | Image editor | `image-editor` | **Generate** on a bitmap's slot (Textures, a HUD bitmap, a UI picture) | `image_panel.open` |
-| Model editor | `model-editor` | a model section entering edit mode | edit mode (`ui::model_edit::sync`) |
 | History | `history` | the inspector's and Tags' **History** | `history.shown` |
 | Clouds | `clouds` | the Environment tool's Clouds group, the inspector's Clouds panel, a click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
@@ -422,9 +421,6 @@ as one page of the strip, never as a window over the frame
 - **In step.** `App::sync_tool_pages` keeps each switch and its tab
   together from what changed since the last frame: the switch on opens the
   tab, the tab opened turns the switch on, closing either closes the other.
-  The model editor's tab follows edit mode: a section entering it brings
-  the tab forward unless the tab was closed on that section, and edit mode
-  ending closes it.
 - **The page.** The [page head](design-standards.md#page-head) (its glyph,
   its name, and the section or bitmap it is on as the subtitle), then the
   tool's controls and body, scrolling under it.
@@ -901,7 +897,7 @@ What stands over the list is the same for every scope
 | Scope | Three tabs: **All tags** lists the library's tree (`ui/library.rs`), the open level's name lists its tags (`map_tags_tool`) and is off with no level open, and **Changed** lists the tags edited here or changed by a package of your own, with their number. A tag a package that ships with the game changes has that package's name on its row and does not count. The level's tab has the gold underline |
 | Fold | The pin in the title, or **Hide** in its menu, folds the sidebar to its strip, a rail 40 pt wide like every rail ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)). Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
-| Pages | the sidebar stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Textures, Strings, Fonts, Make, the Image editor, the Model editor and Clouds; `LinkPage::library_beside`). Every other page (Home, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Tag > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** in a notice above its hero when there is no tag tree |
+| Pages | the sidebar stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Textures, Strings, Fonts, Make, the Image editor and Clouds; `LinkPage::library_beside`). Every other page (Home, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Tag > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** in a notice above its hero when there is no tag tree |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
 
 Every row is one line (`kit::row::Row`, 18 points): its class's icon

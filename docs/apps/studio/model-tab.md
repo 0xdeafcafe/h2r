@@ -297,4 +297,4 @@ The methods: [agent-api-models.md](agent-api/agent-api-models.md#the-model-tab-s
 
 - [rich-editors.md](rich-editors.md): the tag-view seam.
 - [agent-api-models.md](agent-api/agent-api-models.md): `anim.*` and `model.*`.
-- [model-editor.md](model-editor.md): editing a render model's geometry.
+- [model-editor.md](model-editor.md): editing a render model's mesh.

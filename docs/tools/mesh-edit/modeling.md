@@ -982,7 +982,7 @@ settings form: an operation is applied, then adjusted by dragging
 | Sculpt | A switch; on, the brush as segments, radius, strength and detail as bars, the falloff as tiles of its curve | `ui::modeling::sculpt` |
 
 In the level viewport an extrude or a copy hands the new geometry to the
-move gizmo. In the model editor the operation follows the pointer
+move gizmo. On the Model screen the operation follows the pointer
 ([model-editor.md](../../apps/studio/model-editor.md)).
 
 ### Picking an area
@@ -1129,9 +1129,9 @@ outline in `geometry-edit/src/areas.rs`.
   | Shift+N, Alt+N | `RecalcNormals`, `Flip` |
 
   Subdivide and Weld are panel buttons. In the level viewport G, R and S
-  pick the gizmo's operation; the model editor's window runs them modal
-  (`mesh_edit::Modal`: X, Y, Z to constrain, a typed amount;
-  [model-editor.md](../../apps/studio/model-editor.md), "Keys"). The
+  pick the gizmo's operation; the Model screen's Shape bench runs them
+  modal (`mesh_edit::Modal`: X, Y, Z to constrain, a typed amount;
+  [design/model.md](../../apps/studio/design/model.md), "Keyboard"). The
   delete and normals menus, H and Alt+H, Z shading, the ring select and
   the *Editor* preset are design. The camera is unchanged (right button to fly; Alt+left
   drag orbits). Textures: B brush, E eraser, S

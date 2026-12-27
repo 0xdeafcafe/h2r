@@ -47,9 +47,6 @@ pub struct ModelingPanel {
     physics: physics::Panel,
     uv: super::uv::Panel,
     collision_source: Option<Target>,
-    /// The model editor window (`ui::model_edit`), open while a model
-    /// section is in edit mode.
-    pub(super) model_edit: super::model_edit::ModelEditor,
 }
 
 /// The section, under the inspector's fields.
@@ -83,15 +80,6 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
     }
     target_picker(ui, app, st, gpu, pictures, actions);
     st.physics.draw(ui, app, actions);
-}
-
-/// Render-model sections drawn beneath a model in the level dock.
-pub(super) fn model_sections(ui: &Ui, app: &mut App, st: &mut ModelingPanel, model: map::TagId, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
-    if st.model != Some(model) || st.targets.as_ref().is_some_and(|(rev, _)| *rev != app.session.world_rev()) {
-        st.model = Some(model);
-        st.targets = None;
-    }
-    target_picker(ui, app, st, gpu, pictures, actions);
 }
 
 fn target_picker(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
