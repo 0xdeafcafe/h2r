@@ -75,13 +75,13 @@ pub(crate) fn render_wait_line(app: &App, restarting: bool, level: &str) -> Stri
 
 /// The World's card for a view with no level the game can run
 /// (`PlayUi::world_note`): its glyph, words and the one action, as
-/// (label, id).
+/// (label, id, what it does).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NoLevelCard {
     pub glyph: &'static str,
     pub title: String,
     pub hint: String,
-    pub action: Option<(&'static str, &'static str)>,
+    pub action: Option<(&'static str, &'static str, &'static str)>,
 }
 
 /// The card for an open Halo 1 map read from its source and the way to
@@ -103,17 +103,17 @@ pub(crate) fn no_level_card(app: &App, way: Option<&(String, crate::app::world::
         Halo1Way::Open => card(
             format!("{name}: read only"),
             "Halo 1 maps are read from the disc here. The live view plays the imported level, where the map edits too.",
-            Some(("Open imported level", "world-h1-open")),
+            Some(("Open imported level", "world-h1-open", "Opens the level as it was imported, to play and to edit")),
         ),
         Halo1Way::Importing => card(
             format!("{name}: importing"),
             "The live view plays the imported level. Open it from here when the import ends.",
-            Some(("Show Games", "world-h1-imports")),
+            Some(("Show Games", "world-h1-imports", "Shows how far the import has got")),
         ),
         Halo1Way::Import => card(
             format!("{name}: read only"),
             "Halo 1 maps are read from the disc here. Import Halo 1 to see this map in the live view and edit it.",
-            Some(("Import Halo 1", "world-h1-import")),
+            Some(("Import Halo 1", "world-h1-import", "Starts the import, from the Halo 1 disc")),
         ),
         Halo1Way::NoSource => card(
             format!("{name}: read only"),
@@ -931,7 +931,7 @@ impl PlayUi {
         };
         if app.frame.world.asked == Source::Draft {
             // `world.source draft` (tests): no picture, said so.
-            let cmd = EmptyAction { label: "Show the game", id: "world-show-game", off: None };
+            let cmd = EmptyAction { label: "Show the game", id: "world-show-game", does: "Shows the running game's picture of the level", off: None };
             if card(icon::EYE, "The World is set to draft", "world.source asked for no picture of the level.", Some(cmd)) {
                 app.frame.world.asked = Source::Game;
             }
@@ -949,7 +949,7 @@ impl PlayUi {
             // the card names the level it can, or its import.
             let way = app.halo1_way();
             let shown = no_level_card(app, way.as_ref());
-            let cmd = shown.action.map(|(label, id)| EmptyAction { label, id, off: None });
+            let cmd = shown.action.map(|(label, id, does)| EmptyAction { label, id, does, off: None });
             if card(shown.glyph, &shown.title, &shown.hint, cmd)
                 && let Some((stem, way)) = way
             {
@@ -960,7 +960,7 @@ impl PlayUi {
         let link = self.play.displayed_link(app);
         let failed = app.pairing.start_failure.is_some();
         if !failed && link.paired && app.game_window.popped() {
-            let cmd = EmptyAction { label: "Snap back", id: "world-snap-back", off: None };
+            let cmd = EmptyAction { label: "Snap back", id: "world-snap-back", does: "Puts the game's picture back in this pane", off: None };
             if card(icon::EYE, "Live World is in another window", "Bring the picture back into this pane.", Some(cmd))
                 && let Err(why) = app.game_window.request(crate::app::game_window::Placement::Docked)
             {
@@ -971,7 +971,7 @@ impl PlayUi {
         if !failed && self.play.game_load().is_none() && let LinkState::OtherMap { game, .. } = &link.state {
             // Follow the same path as Open in the session menu. Opening
             // the paired level in Studio leaves the running game alone.
-            let cmd = EmptyAction { label: "Open in ick", id: "world-open-game-map", off: None };
+            let cmd = EmptyAction { label: "Open in ick", id: "world-open-game-map", does: "Opens the level the game is running, and leaves the game alone", off: None };
             let title = format!("Live view of {game}");
             if card(icon::MAP, &title, "Open the running game's level to see its picture and edit it.", Some(cmd)) {
                 self.play.open_game_map(app);
@@ -1008,20 +1008,21 @@ impl PlayUi {
         let failure = app.pairing.start_failure.as_deref();
         let older = failure.filter(|why| why.contains(play::h2_settings::OLDER_MARK)).map(recovery::older_sentence);
         let missing = older.is_some() || failure.is_some_and(|why| why.contains(play::launch::NO_H2_MARK));
-        let (glyph, title, hint, label, id) = if missing {
+        let (glyph, title, hint, label, id, does) = if missing {
             (
                 theme::icon::ALERT,
                 "Live World couldn't start",
                 older.unwrap_or("ick can't find the game (h2). Locate it to start the live view."),
                 "Locate h2\u{2026}",
                 "world-locate-h2",
+                "Picks the game's program on this Mac",
             )
         } else if let Some(why) = app.pairing.start_failure.as_deref() {
-            (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry")
+            (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry", "Starts the live view again")
         } else {
             // Nothing draws the level: the renderer's process says why.
             let hint = app.pairing.level_view.failure().unwrap_or("Preview this level without running the simulation.");
-            (theme::icon::MAP, "Live World is off", hint, "Enable Live World", "enable-live-world")
+            (theme::icon::MAP, "Live World is off", hint, "Enable Live World", "enable-live-world", "Starts the game at rest behind the level, to draw it as the game does")
         };
         // Enabling it is the setting itself: "never" does not refuse it.
         let off = Some(&Request::StartOwn)
@@ -1029,7 +1030,7 @@ impl PlayUi {
             .and_then(|start| start.refusal(&link))
             .or_else(|| app.pairing.resolver.may_replace_map().err())
             .or_else(|| (link.paired || link.can_stop).then_some("Stop the running game first"));
-        if card(glyph, title, hint, Some(EmptyAction { label, id, off })) {
+        if card(glyph, title, hint, Some(EmptyAction { label, id, does, off })) {
             if missing && !self.locate_h2(app) {
                 return;
             }

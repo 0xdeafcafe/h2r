@@ -154,7 +154,7 @@ impl Glows {
             let id = format!("picture-glow-{n}");
             let does = if of == 1 { "What the glow is seen in, everywhere it is white" } else { "What a white glow is seen in as it goes there and back. Point at it to see that moment" };
             let tip = Tip::new(&name, does);
-            let mut c = rgb(glow.colours[n]);
+            let mut c = unpacked(glow.colours[n]);
             let was = made.glow_was(GlowPart::Colour(n)).map(|g| hex(g.colours[n]));
             let stood = stands(was.as_ref(), own);
             let (mut hit, mut at) = (crate::ui::kit::colour::Hit::default(), false);
@@ -319,7 +319,7 @@ fn bar(cx: &mut Cx<'_, '_>, glow: &Glow) {
         let of = glow.shades.len().max(1) as f32;
         let at = |share: f32| on.min[0] + w * share;
         for (n, c) in glow.shades.iter().enumerate() {
-            let [r, g, b] = rgb(*c);
+            let [r, g, b] = unpacked(*c);
             fill(&dl, [at(n as f32 / of), on.min[1]], [at((n + 1) as f32 / of), on.max[1]], [r, g, b, 1.0]);
         }
         if let Some(long) = glow.seconds.map(f64::from) {
@@ -346,7 +346,7 @@ pub(super) fn across(ui: &Ui, clock: &mut Clock, on: &Touch, to: [f32; 2], long:
     fill(&dl, [at + 1.0, y], [at + 2.0, to[1]], t::TEXT);
 }
 
-pub(super) fn rgb(c: u32) -> [f32; 3] {
+pub(super) fn unpacked(c: u32) -> [f32; 3] {
     [16, 8, 0].map(|by| (c >> by & 0xff) as f32 / 255.0)
 }
 
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn a_colour_is_packed_as_it_was() {
         for c in [0x5a1400, 0xffa63c, 0, 0xff_ffff] {
-            assert_eq!(packed(rgb(c)), c);
+            assert_eq!(packed(unpacked(c)), c);
         }
     }
 }

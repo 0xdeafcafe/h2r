@@ -606,7 +606,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("game-start-never", M::Game, "Start the game", i::STOP, "Never start the game", "Levels are drawn and edited with no game", R::Window(W::GameNever)),
     def("engine-patches", M::Game, "Engine", i::DIFF, "Pending edits", "The edits the running engine has not taken yet", R::Row(Row::EnginePatches)),
     def("engine-session", M::Game, "Inspect", i::GAMEPAD, "Session", "The running game's level, process, code and players", R::Page("session")),
-    def("engine-rendering", M::Game, "Inspect", i::LAYERS, "Rendering", "The passes of its picture, each to leave out or draw alone, and their times", R::Page("rendering")),
+    def("engine-rendering", M::Game, "Inspect", i::LAYERS, "Rendering", "The passes of its picture, to leave out, see alone and time", R::Page("rendering")),
     def("engine-objects", M::Game, "Inspect", i::BOXES, "Objects", "The objects alive in the running game, and its memory", R::Page("objects")),
     def("engine-physics", M::Game, "Inspect", i::BOX, "Physics", "What moves in the running game, and what it is against", R::Row(Row::EnginePhysics)),
     def("profiler", M::Game, "Inspect", i::GAUGE, "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),

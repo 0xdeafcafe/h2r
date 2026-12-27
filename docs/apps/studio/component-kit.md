@@ -839,6 +839,10 @@ come and go (wheels, a windscreen) have a tick each. The preview's tabs depend o
   tooltip (`ui/kit/told.rs`, against `untold_counts.txt`). A file that is not
   listed may have none, so a new control needs one. A control whose tooltip is
   given elsewhere says where in a comment on its line, `// tip: the caller's`.
+- Tests read Studio's source for raw buttons, folds, child windows, tooltips
+  and colours outside the tokens (`headless.rs`, `headless/gate.rs`). They read
+  it through `source_scan.rs`, which blanks comments and what is quoted, so
+  sample code in a text is not taken for a call.
 - A test walks the Kit page by keyboard and fails on a part that can't be
   reached.
 - The Kit page's picture is taken for every state after each change to a part.

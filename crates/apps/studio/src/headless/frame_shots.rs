@@ -1548,11 +1548,11 @@ fn the_command_pane_shows_the_picked_result_and_what_it_takes() {
     // A bitmap: the picture, then the actions of a tag.
     open(&mut h, &mut app, "#pixels");
     shot(&mut h, &mut app, &dir, "palette-1-bitmap");
-    // Open, beside, in the Library, inside, copy.
-    for n in 0..5 {
+    // Open, beside, in the Library, inside, what uses it, copy.
+    for n in 0..6 {
         h.scene.find(&format!("###command-pane-go-{n}")).unwrap_or_else(|e| panic!("{n}: {e}"));
     }
-    h.step(&mut app, &click("###command-pane-go-4")).unwrap();
+    h.step(&mut app, &click("###command-pane-go-5")).unwrap();
     h.frames(&mut app, 2).unwrap();
     assert!(h.scene.find("win:###palette").is_ok(), "copying a path keeps the pane open");
     // Shown in the Library, the pane closes.

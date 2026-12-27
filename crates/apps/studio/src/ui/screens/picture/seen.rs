@@ -233,7 +233,7 @@ fn swing(cx: &mut Cx<'_, '_>, glow: &Glow, long: f32, moments: &[Option<TextureI
             Some(picture) => cover(ui, (*picture, [1, 1]), a, b, [0.5; 2]),
             None => {
                 let shade = glow.shades.get(((n as f32 + 0.5) / of * glow.shades.len() as f32) as usize);
-                let [r, g, b_] = shade.map_or([0.0; 3], |c| glows::rgb(*c));
+                let [r, g, b_] = shade.map_or([0.0; 3], |c| glows::unpacked(*c));
                 fill(&dl, a, b, [r, g, b_, 1.0]);
             }
         }

@@ -1420,6 +1420,17 @@ fn routes_that_edit_the_level_bring_world_forward() {
     assert!(bare.library_open());
 }
 
+/// A session keeps a page by the address of its link, so each page's reads
+/// back as that page.
+#[test]
+fn every_pages_address_reads_back() {
+    for page in LinkPage::ALL {
+        let address = page.address("canyon-night");
+        assert_eq!(crate::app::graph::Address::parse(&address.to_string()), Ok(address.clone()), "{page:?}");
+        assert_eq!(LinkPage::of(&address), Some(page));
+    }
+}
+
 /// The window is named after the tab in front, whatever page it is and
 /// whatever document was in front before it.
 #[test]
