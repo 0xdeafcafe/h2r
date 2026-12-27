@@ -1,5 +1,7 @@
-//! `model.wrap.read`: how the pictures of a model's materials lie on it
-//! (`app/model_view/laid.rs`; docs/apps/studio/design/model.md, "Wrap").
+//! `model.wrap.read` and `model.wrap.set`: how the pictures of a model's
+//! materials lie on it, and changes of that (`app/model_view/laid.rs`,
+//! `app/model_view/wrap_edit.rs`; docs/apps/studio/design/model.md, "Wrap").
+use agent_proto::RpcError;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -8,6 +10,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::edit_lines::tag_ref;
 use crate::app::model_view::laid::{Laid, Made, Sheet};
+use crate::app::model_view::wrap_edit::WrapOp;
 
 /// The provider.
 #[derive(Default)]
@@ -26,44 +29,111 @@ const READ: MethodDef = def(
     r#"{"tag":"bipd:invented\\stickman"}"#,
 );
 
+const SET: MethodDef = def(
+    m::MODEL_WRAP_SET,
+    "Changes how the pictures of one of a model's materials lie on it, as one step of Undo. material and picture are as in model.wrap.read, and faces its numbers for them; whole takes every piece one of them is in. op: move by [across,down] pixels; turn by degrees, clockwise, and size by [across,down] times, about the middle of them; mirror, left to right; straighten, the least turn that lines their longest side up; flat, laid out again from the model as sharp as the rest; own, to room nothing lies on; pack, every piece of the material beside the others (it takes no faces). Every picture of the material lies the same way, and none of them is painted. faces are what they are called after it. Refused for a shape in a file every level shares, and with no level open to edit",
+    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","faces?":"[integer]","whole?":"bool","op":"move|turn|size|mirror|straighten|flat|own|pack","by?":"number or [number,number]"}"#,
+    r#"{"faces":"[integer]"}"#,
+    r#"{"tag":"bipd:invented\\stickman","faces":[0],"op":"flat"}"#,
+);
+
 impl Provider for ModelWrap {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![READ]
+        vec![READ, SET]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
-        (method == m::MODEL_WRAP_READ).then(|| read(app, &P(params)))
+        match method {
+            m::MODEL_WRAP_READ => Some(read(app, &P(params))),
+            m::MODEL_WRAP_SET => Some(set(app, &P(params))),
+            _ => None,
+        }
     }
 }
 
-fn read(app: &mut App, p: &P) -> Reply {
+/// What is asked of a wrap, by its words.
+fn op(p: &P) -> Result<WrapOp, RpcError> {
+    let invalid = |why: &str| err(code::INVALID_PARAMS, why);
+    let name = p.str("op")?;
+    let by = p.get("by");
+    let two = || by.and_then(|v| serde_json::from_value::<[f32; 2]>(v.clone()).ok());
+    let one = || by.and_then(Value::as_f64).map(|v| v as f32);
+    Ok(match name {
+        "move" => WrapOp::Move(two().ok_or_else(|| invalid("by: two numbers, in pixels"))?),
+        "turn" => WrapOp::Turn(one().ok_or_else(|| invalid("by: a number, in degrees"))?),
+        "size" => WrapOp::Size(two().or_else(|| one().map(|v| [v; 2])).ok_or_else(|| invalid("by: how many times as large, one number or two"))?),
+        "mirror" => WrapOp::Mirror,
+        "straighten" => WrapOp::Straighten,
+        "flat" => WrapOp::Flat,
+        "own" => WrapOp::Own,
+        "pack" => WrapOp::Pack,
+        _ => return Err(invalid("op: move, turn, size, mirror, straighten, flat, own or pack")),
+    })
+}
+
+fn set(app: &mut App, p: &P) -> Reply {
+    let op = op(p)?;
+    let (tag, of) = (resolve(app, p)?, one_of(app, p)?);
+    let Some(laid) = of.laid else { return Err(err(code::REFUSED, "nothing it shows has a material")) };
+    let mut faces: Vec<u32> = match p.get("faces") {
+        None => Vec::new(),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| err(code::INVALID_PARAMS, "faces: a list of whole numbers"))?,
+    };
+    if let Some(n) = faces.iter().find(|n| !laid.has(**n)) {
+        return Err(err(code::INVALID_PARAMS, format!("faces: no face {n} of the material is shown")));
+    }
+    if p.bool("whole")? {
+        let pieces: std::collections::BTreeSet<u32> = faces.iter().filter_map(|n| laid.piece_of(*n)).collect();
+        faces = pieces.into_iter().flat_map(|n| laid.faces_in(n)).collect();
+    }
+    let names = app.wrap_edit(tag, &laid, &faces, op).map_err(|why| err(code::REFUSED, why))?;
+    Ok(json!({ "faces": app.wrap_drawn(tag, &names) }))
+}
+
+/// What a call is about: one picture of one material, and how it lies.
+struct Of {
+    materials: Vec<Made>,
+    picture: Option<String>,
+    size: [u32; 2],
+    laid: Option<Laid>,
+}
+
+fn one_of(app: &mut App, p: &P) -> Result<Of, RpcError> {
     let invalid = |why: String| err(code::INVALID_PARAMS, why);
     let tag = resolve(app, p)?;
     let (wanted, named) = (p.opt_u64("material")?, p.opt_str("picture")?);
-    let at = match p.get("at") {
-        None => None,
-        Some(v) => Some(serde_json::from_value::<[f32; 2]>(v.clone()).map_err(|_| invalid("at: two numbers from 0 to 1".into()))?),
-    };
     let piece = app.model_view_pose(tag).map_err(|e| err(code::REFUSED, e))?.piece;
-    let all = app.model_materials(&piece);
-    let picture = |s: &Sheet| {
-        json!({ "name": s.name, "bitmap": tag_ref(app.shown_tags(), s.bitmap), "image": s.image, "repeats": s.tile.map(|t| t.times), "starts": s.tile.map(|t| t.from) })
-    };
-    let made = |m: &Made| json!({ "material": m.material, "shader": m.shader, "pictures": m.sheets.iter().map(picture).collect::<Vec<_>>() });
-    let materials: Vec<Value> = all.iter().map(made).collect();
-
+    let materials = app.model_materials(&piece);
     let one = match wanted {
-        Some(n) => Some(all.iter().find(|m| u64::from(m.material) == n).ok_or_else(|| invalid(format!("material: nothing it shows is made of {n}")))?),
-        None => all.iter().find(|m| !m.sheets.is_empty()).or(all.first()),
+        Some(n) => Some(materials.iter().find(|m| u64::from(m.material) == n).ok_or_else(|| invalid(format!("material: nothing it shows is made of {n}")))?),
+        None => materials.iter().find(|m| !m.sheets.is_empty()).or(materials.first()),
     };
-    let Some(one) = one else { return Ok(json!({ "materials": materials, "lies": null })) };
+    let Some(one) = one else { return Ok(Of { materials, picture: None, size: BLANK, laid: None }) };
     let sheet = match named {
         Some(n) => Some(one.sheets.iter().find(|s| s.name.eq_ignore_ascii_case(n)).ok_or_else(|| invalid(format!("picture: the material has no {n:?}")))?),
         None => one.sheets.first(),
     };
     let size = sheet.and_then(|s| app.bitmap_picture(s.bitmap, s.image).ok()).map_or(BLANK, |p| [p.width.max(1), p.height.max(1)]);
     let laid = Laid::new(&piece, one.material, sheet.and_then(|s| s.tile).unwrap_or_default(), size);
-    let mut lies = json!({ "material": one.material, "picture": sheet.map(|s| &s.name), "size": size, "faces": laid.faces(), "pieces": laid.pieces(), "stretch": laid.spread });
+    let picture = sheet.map(|s| s.name.clone());
+    Ok(Of { materials, picture, size, laid: Some(laid) })
+}
+
+fn read(app: &mut App, p: &P) -> Reply {
+    let invalid = |why: String| err(code::INVALID_PARAMS, why);
+    let at = match p.get("at") {
+        None => None,
+        Some(v) => Some(serde_json::from_value::<[f32; 2]>(v.clone()).map_err(|_| invalid("at: two numbers from 0 to 1".into()))?),
+    };
+    let Of { materials: all, picture: named, size, laid } = one_of(app, p)?;
+    let picture = |s: &Sheet| {
+        json!({ "name": s.name, "bitmap": tag_ref(app.shown_tags(), s.bitmap), "image": s.image, "repeats": s.tile.map(|t| t.times), "starts": s.tile.map(|t| t.from) })
+    };
+    let made = |m: &Made| json!({ "material": m.material, "shader": m.shader, "pictures": m.sheets.iter().map(picture).collect::<Vec<_>>() });
+    let materials: Vec<Value> = all.iter().map(made).collect();
+
+    let Some(laid) = laid else { return Ok(json!({ "materials": materials, "lies": null })) };
+    let mut lies = json!({ "material": laid.material, "picture": named, "size": size, "faces": laid.faces(), "pieces": laid.pieces(), "stretch": laid.spread });
     let found = laid.survey();
     let over: Vec<Value> = found.over.iter().map(|(piece, pixels)| json!({ "faces": laid.faces_in(*piece), "pixels": pixels })).collect();
     lies["check"] = json!({ "far": found.far, "nowhere": found.nowhere, "over": over, "around": found.outside, "places": found.places });

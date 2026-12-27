@@ -1,4 +1,4 @@
-//! How a model's pictures lie on it (`model.wrap.read`,
+//! How a model's pictures lie on it (`model.wrap.read`, `model.wrap.set`,
 //! `app/model_view/laid.rs`), over the invented stickman: one material with
 //! no picture, every corner at one place.
 use std::path::PathBuf;
@@ -76,4 +76,27 @@ fn what_the_model_does_not_have_is_refused() {
         assert_eq!(e.code, code::INVALID_PARAMS, "{name}: {e}");
         assert!(e.message.starts_with(name), "{e}");
     }
+}
+
+#[test]
+fn a_change_that_makes_no_sense_is_refused_by_what_is_wrong() {
+    let t = Temp::new("set");
+    let (mut app, mut api) = open(&t);
+    let wrong = [
+        ("op", json!({ "op": "stir" })),
+        ("by", json!({ "op": "move", "by": 3.0, "faces": [0] })),
+        ("by", json!({ "op": "turn", "faces": [0] })),
+        ("by", json!({ "op": "size", "by": "large", "faces": [0] })),
+        ("faces", json!({ "op": "mirror", "faces": "all" })),
+        ("faces", json!({ "op": "mirror", "faces": [4_000_000] })),
+    ];
+    for (name, mut params) in wrong {
+        params["tag"] = json!(BIPED);
+        let e = api.call(&mut app, m::MODEL_WRAP_SET, params).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{name}: {e}");
+        assert!(e.message.starts_with(name), "{e}");
+    }
+    // Nothing is picked, so nothing is done, and it is not said to be.
+    let e = api.call(&mut app, m::MODEL_WRAP_SET, json!({ "tag": BIPED, "op": "mirror" })).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
 }

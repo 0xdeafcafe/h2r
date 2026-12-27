@@ -5,11 +5,12 @@ use std::collections::HashSet;
 
 use dear_imgui_rs::Ui;
 
-use super::super::parts::{thousands, tidy, words_in};
+use super::super::parts::{property, thousands, tidy, words_in};
 use super::super::side::Side;
 use super::{Lay, What, Wrong, repeats, sheet_of};
 use crate::app::frame::plural;
 use crate::app::model_view::laid::{EVEN, Laid, Row as Piece, Survey};
+use crate::app::model_view::wrap_edit::WrapOp;
 use crate::theme;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::easel::Corners;
@@ -17,7 +18,7 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::piece::{PIECE, PieceCard};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, text};
 use crate::ui::shell::Cx;
@@ -135,10 +136,78 @@ impl Lay {
         if self.shows.is_none() {
             return words_in(ui, "Nothing it shows has a material. Pick a version of a part that draws something.");
         }
+        if let Some(off) = &self.off {
+            words_in(ui, &format!("{off}."));
+        }
+        self.refresh();
+        self.place(cx, bands);
         self.piece(ui, bands);
-        self.worn(ui, bands);
+        self.worn(cx, bands);
         self.check(ui, bands);
         self.cards(cx, bands);
+    }
+
+    /// Where what is held lies, and what moves it.
+    fn place(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
+        let ui = cx.ui;
+        let (Some(held), Some(shows)) = (&self.held, &self.shows) else { return };
+        if !bands.band(ui, "lay-place", "Place", "", true) {
+            return;
+        }
+        let off = self.off.as_deref();
+        let size = shows.laid.size.map(|v| v.max(1) as f32);
+        let mut asked = None;
+        for (i, id, name, does) in [
+            (0, "lay-across", "Across", "Where its left edge is, 0 to 1 from the picture's own"),
+            (1, "lay-down", "Down", "Where its top is, 0 to 1 from the picture's own"),
+        ] {
+            let (tip, now) = (Tip::new(name, does), held.ends[0][i] / size[i]);
+            property(ui, &format!("{id}-row"), tip, "", off, |w| {
+                if let Some(to) = self.draft.number(ui, id, tip, now, w, |n| n.step(0.001, 3).off(off)) {
+                    let mut by = [0.0; 2];
+                    by[i] = (to - now) * size[i];
+                    asked = Some(WrapOp::Move(by));
+                }
+            });
+        }
+        let tip = Tip::new("Turn", "Turns it by this much about its middle, clockwise");
+        property(ui, "lay-turn-row", tip, "", off, |w| {
+            let to = self.draft.number(ui, "lay-turn", tip, 0.0, w, |n| n.step(0.5, 1).unit("\u{b0}").off(off));
+            asked = to.map(WrapOp::Turn).or(asked);
+        });
+        let tip = Tip::new("Size", "Makes it this many times as large about its middle, for more pixels or fewer");
+        property(ui, "lay-size-row", tip, "", off, |w| {
+            let to = self.draft.number(ui, "lay-size", tip, 1.0, w, |n| n.step(0.005, 3).unit("\u{d7}").ends([0.01, 100.0]).off(off));
+            asked = to.map(|v| WrapOp::Size([v; 2])).or(asked);
+        });
+        let rows: [&[(&str, &str, &str, Option<&str>, WrapOp)]; 2] = [
+            &[
+                ("lay-mirror", "Mirror", "Turns it over, left to right", None, WrapOp::Mirror),
+                ("lay-straighten", "Straighten", "The least turn that lines its longest side up with the picture", None, WrapOp::Straighten),
+                ("lay-pack", "Pack", "Puts every piece on the picture beside the others. Those that share a place still do", Some("P"), WrapOp::Pack),
+            ],
+            &[("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend", Some("U"), WrapOp::Flat)],
+        ];
+        for row in rows {
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            for (n, (id, words, does, key, op)) in row.iter().enumerate() {
+                if n > 0 {
+                    ui.same_line_with_spacing(0.0, space::WORD);
+                }
+                let button = Button::new(id, words, does).key(key.map_or(Bound::None, Bound::Own)).off(off);
+                if button.show(ui) {
+                    asked = Some(*op);
+                }
+            }
+            end_at(ui, [x, y + space::ICON + size::BUTTON]);
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        end_at(ui, [x, y + space::ICON]);
+        words_in(ui, "It moves on every picture of the material. The pictures are not painted: the faces show what lies where they go.");
+        if let Some(op) = asked {
+            self.change(cx, op);
+        }
     }
 
     fn piece(&mut self, ui: &Ui, bands: &mut Side) {
@@ -167,7 +236,8 @@ impl Lay {
         }
     }
 
-    fn worn(&mut self, ui: &Ui, bands: &mut Side) {
+    fn worn(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
+        let ui = cx.ui;
         let Some(shows) = &self.shows else { return };
         let survey = shows.survey();
         let Some((piece, (_, row))) = self.picked.and_then(|w| shows.piece(w)).and_then(|p| Some((p, survey.row(p)?))) else { return };
@@ -185,6 +255,20 @@ impl Lay {
         }
         end_at(ui, [x, y + size::BUTTON + 2.0]);
         words_in(ui, "What is painted on one of them shows on the others.");
+        let Some(held) = self.held.as_ref().filter(|_| !all) else { return };
+        let room = *self.own.get_or_init(|| shows.laid.own_place(held).is_some());
+        let off = self.off.as_deref().or((!room).then_some("There is no room for it on the picture. Make it or others smaller first"));
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + size::LABEL_W + space::TAB, y + 1.0]);
+        let does = "Moves this one to where nothing lies, so it can be painted alone";
+        let own = Button::new("lay-own", "Give this its own", does).off(off).show(ui);
+        end_at(ui, [x, y + size::BUTTON + 2.0]);
+        let [w, h] = held.size();
+        let needs = w * h / shows.laid.size.iter().map(|v| *v as f32).product::<f32>().max(1.0);
+        words_in(ui, &format!("It needs {}% of the picture, and {}% is free.", tidy(needs * 100.0), tidy(survey.free * 100.0)));
+        if own {
+            self.change(cx, WrapOp::Own);
+        }
     }
 
     fn check(&mut self, ui: &Ui, bands: &mut Side) {

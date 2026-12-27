@@ -22,6 +22,7 @@ use super::{BACKGROUND, Posed, pick, project, raster};
 use crate::app::map_pack::Picture;
 use crate::app::{App, tag_api};
 
+pub mod held;
 mod pieces;
 pub use self::pieces::{EVEN, Row, Survey};
 
@@ -87,7 +88,7 @@ pub struct Made {
 
 /// The triangles `piece` draws, each once: its number, its corners and its
 /// material.
-fn triangles(piece: &Piece) -> Vec<(u32, [u32; 3], u16)> {
+pub(super) fn triangles(piece: &Piece) -> Vec<(u32, [u32; 3], u16)> {
     let model = &piece.model.model;
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -444,3 +445,7 @@ impl App {
 #[cfg(test)]
 #[path = "laid_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "laid/held_tests.rs"]
+mod held_tests;

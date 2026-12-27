@@ -64,6 +64,7 @@ pub mod pick;
 pub mod raster;
 pub(crate) mod shape;
 pub mod users;
+pub(crate) mod wrap_edit;
 
 /// The groups the Model tab is a view of.
 pub const GROUPS: [FourCC; 5] = [
@@ -566,6 +567,7 @@ pub struct ModelView {
     /// How the way a picture lies is looked at.
     pub wearing: bench::Wearing,
     bumps: bumps::Kept,
+    wraps: wrap_edit::Wraps,
     /// The mesh file that is looked at, and the thing it is for
     /// (`app::mesh_model`).
     pub(crate) mesh: Option<(TagId, crate::app::mesh_model::Reading)>,

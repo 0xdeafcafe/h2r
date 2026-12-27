@@ -158,6 +158,24 @@ picked or under the pointer in one of the three views is lit in all of them.
 | See a dark one | **Brighter**, on screen alone |
 | Change the picture | **Open the picture**, `Cmd+Down` |
 
+| To change how it lies | Do |
+|---|---|
+| Move a piece | Drag it, or type **Across** and **Down**. Its edges come to whole pixels. `Shift` goes straight |
+| Size it | Drag a corner of its box, or a side for one way. `Alt` lets a corner stretch |
+| Turn it | Drag beside a corner. `Shift` goes by 15 degrees |
+| **Mirror**, **Straighten** | Left to right; the least turn that lines its longest side up |
+| **Lay flat**, `U` | The picked faces again from the model, as sharp as the rest, cut where they bend past 66 degrees |
+| **Pack**, `P` | Every piece beside the others with 4 pixels between, smaller only when they must be. Those that share a place still do |
+| **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
+
+- A change is one step of Undo, over every part of the model its faces are in.
+  A drag shows on the flat picture and is made when it is let go.
+- The pictures are not painted: the faces show what lies where they go.
+- The nearest copy of each part is changed. Those that are drawn from further
+  away keep theirs.
+- A shape in a file every level shares can be looked at. The pane says why
+  before anything is dragged, and the same with no level open to edit.
+
 | Check says | When |
 |---|---|
 | Stretched far off | A face's pixels are over twice as wide or as narrow as usual. Usual is the mean of the doublings, each face by its size |
@@ -184,7 +202,9 @@ picked or under the pointer in one of the three views is lit in all of them.
   ([Shape](#shape)).
 
 The reading is `crates/apps/studio/src/app/model_view/laid.rs`, what is said
-of the pieces `app/model_view/laid/pieces.rs`, the bench
+of the pieces `app/model_view/laid/pieces.rs`, what a move is to their corners
+and where there is room `app/model_view/laid/held.rs`, the change of the
+meshes `app/model_view/wrap_edit.rs`, the bench
 `crates/apps/studio/src/ui/screens/model/lay.rs`.
 
 ## Shape
@@ -309,7 +329,7 @@ package, and the row says so. What is made of the file and its limits are in
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.view`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.wrap.set`, `model.view`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,
