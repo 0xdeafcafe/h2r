@@ -1,11 +1,12 @@
 name: Windows desktop
 
 on:
-  # Every six hours on master's head, and on demand: too long for every push
-  # (docs/apps/cli/building.md, "CI").
-  schedule:
-    - cron: "40 */6 * * *"
-  pull_request:
+  # CI schedules the shared test builds before the device builds.
+  workflow_call:
+    inputs:
+      studio-tested:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -30,42 +31,44 @@ jobs:
         with:
           platform: windows
           rust: --target x86_64-pc-windows-msvc
-      - name: Check workspace and tests
+      - id: types
+        name: Check workspace and tests
+        if: "!inputs.studio-tested"
         run: cargo check --locked --workspace --tests --keep-going
       # The steps below are independent: each runs after a failure above,
       # so one push reports every break.
       - name: Run synthetic unit tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p ir -p runtime -p asf -p xiso -p snapshot --lib
       - name: Verify input mapping and audio mixing
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p input -p audio --lib
       - name: Check the guest C ABI
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p runtime --test layout
       - name: Check local agent connections
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p agent --test socket --test tcp
       - name: Exercise host fault dispatch
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p hostfault
       - name: Compare the Cranelift and C tiers
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p clif --test differential
       - name: Compile and load a generated DLL
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p emit --test windows -- --nocapture
       - name: Prepare and load both desktop tiers
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p recomp --features desktop-runtime --lib windows_play_prepares_and_loads_both_tiers
       - name: Link and start h2.exe
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo run --locked -p cli -- settings list
       - name: Exercise the Winsock adapter on loopback
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p live-hle --lib host_windows
       - name: Draw a frame on the runner's software adapter
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         env:
           WGPU_BACKEND: dx12
           H2_REQUIRE_GPU: "1"
@@ -73,30 +76,30 @@ jobs:
         run: cargo test --locked -p gfx --test headless_frame -- --nocapture
       # The World's picture, from the game's process to Studio's.
       - name: Share a Direct3D 12 texture between two processes
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         env:
           WGPU_BACKEND: dx12
           H2_REQUIRE_GPU: "1"
         run: cargo test --locked -p gfx --lib surface -- --nocapture
       - name: Watch and end other processes
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: "cargo test --locked -p host-shell --lib job::"
       - name: Leave a crash report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: "cargo test --locked -p agent-proto --lib crash::"
       # Find a lab, pair with it and send it a branch, each against a host in
       # the test; then the program itself.
       - name: Drive a lab
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo test --locked -p h2-lab-client -p h2-lab --lib
       - name: Link and start h2-lab.exe
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: cargo run --locked -p h2-lab -- pair --help
       - name: Replace a program that runs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         run: "cargo test --locked -p cli --bin h2 update_cmd::"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         with:
           name: windows-warp-frame
           path: ${{ runner.temp }}\frame.png
@@ -104,7 +107,7 @@ jobs:
       # What the zip has: no clang, no MSVC environment, `lld-link` from a
       # directory of its own (the package puts it beside h2.exe).
       - name: Run with no LLVM installed
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.types.outcome == 'success' || inputs.studio-tested) }}
         shell: pwsh
         run: |
           $lld = Join-Path $env:RUNNER_TEMP 'lld-only'
@@ -118,6 +121,8 @@ jobs:
           exit $LASTEXITCODE
 
   studio:
+    needs: desktop
+    if: "!inputs.studio-tested"
     name: Studio
     uses: ./.github/workflows/tests.yml
     with:
@@ -130,6 +135,8 @@ jobs:
   # level-view.exe, and the lld-link that links the fast tier's module. Starts
   # with no LLVM on PATH.
   package:
+    needs: desktop
+    if: "!cancelled() && (inputs.studio-tested || needs.desktop.result == 'success')"
     runs-on: windows-latest
     timeout-minutes: 120
     steps:

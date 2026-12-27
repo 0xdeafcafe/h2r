@@ -39,51 +39,49 @@ jobs:
       # every push without failing on them. Its deny-by-default groups
       # (correctness, suspicious) are lowered to warnings, so only a compile
       # error fails the step; the allows match ci.yml's Clippy job. The h2 binary the last step starts is built here, once, so no
-      # later step compiles the cli on its own. Both commands run; the step
-      # fails if either does.
+      # later step compiles the cli on its own.
       # Studio's lib alone peaks at 14 to 27 GB in clippy (measured locally);
       # on the runner's 16 GB, even with 16 GB of swap and one rustc at a
       # time, the kernel kills the runner ("received a shutdown signal").
       # Studio and studio-web are not linted here: the Clippy job in ci.yml
       # lints them. The swap file takes the rest of the workspace's peaks.
-      - name: Clippy workspace and tests, and build h2
+      - id: compile
+        name: Clippy workspace and tests, and build h2
         run: |
-          status=0
           lints=(-A clippy::type_complexity -A clippy::too_many_arguments
             -A clippy::needless_range_loop -A clippy::identity_op
             -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
             -A clippy::large_enum_variant -A clippy::collapsible_if
             -W clippy::correctness -W clippy::suspicious)
-          cargo clippy --locked --workspace --exclude studio --exclude studio-web --all-targets --keep-going -- "${lints[@]}" || status=$?
-          cargo build --locked -p cli --bin h2 || status=$?
-          exit "$status"
+          cargo clippy --locked --workspace --exclude studio --exclude studio-web --all-targets --keep-going -- "${lints[@]}"
+          cargo build --locked -p cli --bin h2
       # The steps below are independent: each runs after a failure above,
       # so one push reports every break.
       - name: Run synthetic unit tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: cargo test --locked -p ir -p runtime -p asf -p xiso -p snapshot -p host-dirs --lib
       - name: Check the guest C ABI
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: cargo test --locked -p runtime --test layout
       - name: Check local agent connections
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: cargo test --locked -p agent --test socket --test tcp
       - name: Exercise host fault dispatch
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: cargo test --locked -p hostfault
       - name: Compare the Cranelift and C tiers
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: cargo test --locked -p clif --test differential
       - name: Compile and load a generated Linux module
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: cargo test --locked -p emit --test linux_host_import -- --nocapture
       - name: Pick GPU backends and surface modes per host
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: 'cargo test --locked -p gfx -p app --lib -- context:: surface::'
       # The desktop h2 links on Linux and starts: the binary the check
       # step built.
       - name: Start h2
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: target/debug/h2 settings list
       - name: sccache statistics
         if: always()

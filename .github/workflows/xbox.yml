@@ -12,11 +12,8 @@ name: Xbox
 # off the repository. Nothing is packed or signed.
 
 on:
-  # Every six hours on master's head, and on demand: too long for every push
-  # (docs/apps/cli/building.md, "CI").
-  schedule:
-    - cron: "40 */6 * * *"
-  pull_request:
+  # CI schedules the shared test builds before the device builds.
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -55,7 +52,6 @@ jobs:
           -C link-arg=/DELAYLOAD:opengl32.dll -C link-arg=/DELAYLOAD:gdi32.dll
           -C link-arg=delayimp.lib
       - name: Run the uwp-host tests
-        if: ${{ !cancelled() }}
         run: cargo test --locked -p uwp-host
       # The imports of h2uwp.exe against the OneCoreUAP umbrella library
       # that the console's app container exports. Advisory: the check was
