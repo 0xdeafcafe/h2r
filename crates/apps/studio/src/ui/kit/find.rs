@@ -11,7 +11,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui, WindowFlags, WindowHoveredFlags, sys};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, scroll, text, tight, touch};
+use super::touch::{end_at, fill, label, line, past_tab, scroll, text, tight, touch};
 use super::words;
 use crate::theme::{self, Paint};
 
@@ -709,9 +709,10 @@ impl CommandPane {
             _ => format!("{} more", theme::thousands(count)),
         };
         let id = format!("command-pane-more-{}", kind as usize);
-        let on = tight(ui, || touch(ui, &label(&words, &id), [w, RESULT_H], &Tip::new(&words, "Shows the rest of the group")));
-        let dl = theme::paint();
         let lit = self.on == On::More(kind);
+        let tip = Tip::new(&words, "Shows the rest of the group");
+        let on = stop(ui, lit, || touch(ui, &label(&words, &id), [w, RESULT_H], &tip));
+        let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
         let x = on.min[0] + space::WORD + size::ICON + space::TAB;
         text(ui, &dl, x, on.min[1], RESULT_H, w, if lit { t::ON_SELECTED } else { t::LINK }, &words);
@@ -727,9 +728,9 @@ impl CommandPane {
     fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32) -> bool {
         let keys = theme::key_glyphs(&f.keys);
         let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or(&f.note)).note(&keys);
-        let on = tight(ui, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, RESULT_H], &tip));
-        let dl = theme::paint();
         let lit = self.on == On::Result(n);
+        let on = stop(ui, lit, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, RESULT_H], &tip));
+        let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
         let (ink, dim) = match (lit, f.off.is_some()) {
             (true, _) => (t::ON_SELECTED, t::ON_SELECTED),
@@ -834,6 +835,13 @@ impl CommandPane {
             text(ui, dl, x + w - ww - space::WORD, y, FOOT_H, ww + 1.0, t::DIM, &words);
         }
     }
+}
+
+/// A row of the results. Tab stops at the `picked` one alone and the arrows
+/// go to the rest: a row picks itself as the keyboard reaches it, so Tab over
+/// every row would leave only the last one's actions to go on to.
+fn stop<T>(ui: &Ui, picked: bool, row: impl FnOnce() -> T) -> T {
+    tight(ui, || if picked { row() } else { past_tab(ui, row) })
 }
 
 /// `words` on one line with `parts` of them in semibold, underlined.

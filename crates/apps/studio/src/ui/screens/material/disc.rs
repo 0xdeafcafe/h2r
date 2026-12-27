@@ -369,7 +369,10 @@ impl Disc {
         if let Some(Ok(read)) = &self.read {
             out.extend(read.problems.iter().cloned());
         }
-        if let (On::Parts(why), Some(Ok(_))) = (&self.on, &self.look) {
+        // A look that cannot be read shows nothing and says why itself.
+        if let On::Parts(why) = &self.on
+            && !matches!(self.look, Some(Err(_)))
+        {
             out.push(format!("The preview shows only the parts that have it: {why}"));
         }
         out.extend(self.not_drawn().iter().map(|l| format!("The preview: {l}")));
