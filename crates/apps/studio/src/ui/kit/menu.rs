@@ -756,28 +756,63 @@ pub(crate) fn dialog_foot_after(ui: &Ui, id: &str, does: &str, danger: bool, off
     let tone = if danger { Tone::Danger } else { Tone::Primary };
     let go = Button::new(&ok, does, does).tone(tone).key(Bound::Own("Return")).off(off);
     let leave = Button::new(&cancel, "Cancel", "Closes it and changes nothing").key(Bound::Own("Escape"));
-    let (go, leave) = (go.dialog(ui), leave.dialog(ui));
-    let [w, lw] = [go, leave].map(|b| b.natural(ui).max(size::DIALOG_BUTTON[0]));
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0];
-    let from = x + (room - w - lw - space::EDGE).max(0.0);
-    let mut hit = None;
+    let on_return = off.is_none().then_some(Foot::Does);
     if let Some(other) = other {
-        ui.set_cursor_screen_pos([from - other.natural(ui) - space::EDGE, y]);
-        hit = other.show(ui).then_some(Foot::Other);
+        dialog_foot_buttons(ui, &[(Foot::Other, *other), (Foot::Does, go), (Foot::Leaves, leave)], on_return, None)
+    } else {
+        dialog_foot_buttons(ui, &[(Foot::Does, go), (Foot::Leaves, leave)], on_return, None)
     }
-    ui.set_cursor_screen_pos([from, y]);
-    if go.show(ui) {
-        hit = Some(Foot::Does);
+}
+
+/// A foot whose caller supplies button labels, explanations and order.
+/// Key targets are supplied only when their action can run.
+pub(crate) fn dialog_foot_buttons(
+    ui: &Ui,
+    buttons: &[(Foot, Button<'_>)],
+    on_return: Option<Foot>,
+    on_escape: Option<Foot>,
+) -> Option<Foot> {
+    let measured = buttons.iter().copied().map(|(answer, button)| {
+        let button = button.big();
+        let width = button.natural(ui).max(size::DIALOG_BUTTON[0]);
+        (answer, button.width(width), width)
+    });
+    let total = measured.clone().map(|(_, _, width)| width).sum::<f32>()
+        + buttons.len().saturating_sub(1) as f32 * space::EDGE;
+    let room = ui.content_region_avail()[0];
+    let [x, y] = ui.cursor_screen_pos();
+    if total > 0.0 && total < room {
+        ui.set_cursor_screen_pos([x + room - total, y]);
     }
-    ui.same_line_with_spacing(0.0, space::EDGE);
-    if leave.show(ui) {
-        hit = Some(Foot::Leaves);
+    let spacing = ui.clone_style().item_spacing();
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([space::EDGE, spacing[1]]));
+    let picked = super::bar::action_group(ui, |row| {
+        let mut picked = None;
+        for (answer, mut button, width) in measured {
+            let default = Some(answer) == on_return;
+            if default {
+                button = button.key(Bound::Own("Return"));
+            } else if Some(answer) == on_escape {
+                button = button.key(Bound::Own("Escape"));
+            }
+            let clicked = row.item(width, |ui| {
+                let clicked = button.show(ui);
+                if default {
+                    theme::enter_ring(ui);
+                }
+                clicked
+            });
+            if clicked && picked.is_none() {
+                picked = Some(answer);
+            }
+        }
+        picked
+    });
+    if theme::posed().is_some() {
+        return picked;
     }
-    if hit.is_none() && theme::posed().is_none() && off.is_none() && crate::ui::kit::popup_anchor::enter_pressed(ui) {
-        hit = Some(Foot::Does);
-    }
-    hit
+    let escape = on_escape.filter(|_| ui.is_key_pressed(Key::Escape));
+    escape.or(picked).or_else(|| on_return.filter(|_| popup_anchor::enter_pressed(ui)))
 }
 
 #[cfg(test)]

@@ -5,11 +5,13 @@
 //! ("Save and close" over one row), which Enter runs.
 //! Drawn inside the open unsaved-changes popup.
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 
 use crate::app::pending_edits::{PendingEdit, PendingList};
 use crate::app::{Action, Answer, App, Doc};
 use crate::theme;
+use crate::ui::kit::button::{Button, ButtonKind};
+use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
 use crate::ui::kit::tips;
 
 /// What the held action is, in the dialog's words: a close names the tab
@@ -111,27 +113,21 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let none_save = list.edits.iter().all(|e| !e.saves_here()).then_some("Save these in their editors (Review)");
     // Cancel, Discard, then the save, which Enter runs when it can
     // (ringed); Escape is Cancel.
-    let save_label = save_label(list.edits.len(), &discard_label);
-    let enter = none_save.is_none() && crate::ui::kit::popup_anchor::enter_pressed(ui);
-    let answer = crate::ui::kit::bar::action_group(ui, |row| {
-        let cancel = tips::told(row.ui(), row.ghost("Cancel", "pending-cancel"), "Goes back to your work. Nothing is saved or lost") || ui.is_key_pressed(Key::Escape);
-        let discard = tips::told(row.ui(), row.button(&discard_label, theme::ButtonKind::Danger), "Carries on without these edits, which are lost");
-        let save = tips::told(row.ui(), row.primary_action_off(&save_label, "pending-save-all", none_save), "Writes each edit to its file, then carries on") || enter;
-        if none_save.is_none() {
-            theme::enter_ring(ui);
-        }
-        if cancel {
-            Some(Answer::Cancel)
-        } else if discard {
-            Some(Answer::Discard)
-        } else if save {
-            Some(Answer::Save)
-        } else {
-            None
-        }
-    });
-    if let Some(a) = answer {
-        app.resolve(a);
+    let save_label = format!("{}###pending-save-all", save_label(list.edits.len(), &discard_label));
+    let cancel = Button::from_label("Cancel###pending-cancel", ButtonKind::Ghost)
+        .does("Goes back to your work. Nothing is saved or lost");
+    let discard = Button::from_label(&discard_label, ButtonKind::Danger)
+        .does("Carries on without these edits, which are lost");
+    let save = Button::from_label(&save_label, ButtonKind::Primary)
+        .does("Writes each edit to its file, then carries on").off(none_save);
+    let on_return = none_save.is_none().then_some(Foot::Does);
+    let buttons = [(Foot::Leaves, cancel), (Foot::Other, discard), (Foot::Does, save)];
+    if let Some(answer) = dialog_foot_buttons(ui, &buttons, on_return, Some(Foot::Leaves)) {
+        app.resolve(match answer {
+            Foot::Leaves => Answer::Cancel,
+            Foot::Other => Answer::Discard,
+            Foot::Does => Answer::Save,
+        });
     }
 }
 

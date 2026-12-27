@@ -4,12 +4,13 @@
 //! Replace says what goes and that it can come back
 //! (`structure::overwrite_warning`).
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 
 use crate::app::App;
 use crate::app::structure::overwrite_warning;
-use crate::theme::{self, ButtonKind};
-use crate::ui::kit::tips;
+use crate::theme;
+use crate::ui::kit::button::{Button, ButtonKind};
+use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
 
 const POPUP: &str = "Import a mesh###mesh-ask";
 
@@ -43,27 +44,32 @@ pub fn draw(ui: &Ui, app: &mut App) {
     ui.spacing();
     let new_off = app.import_mesh_off();
     let replace_off = app.replace_structure_off();
-    let (cancel, new_map, replace) = crate::ui::kit::bar::action_group(ui, |row| {
-        let cancel = tips::told(row.ui(), row.ghost("Cancel", "mesh-ask-cancel"), "Leaves the map as it is") || ui.is_key_pressed(Key::Escape);
-        let new_map = ask.new_map
-            && match new_off {
-                None => tips::told(row.ui(), row.button("New scenario", ButtonKind::Primary), "Makes a new map from this model and leaves the open one alone"),
-                Some(why) => tips::told(row.ui(), row.action_off("New scenario", "mesh-ask-new", Some(why)), "Makes a new map from this model and leaves the open one alone"),
-            };
-        let replace = match replace_off {
-            None => tips::told(row.ui(), row.button("Replace structure", ButtonKind::Danger), "Puts this model in place of the open level's walls and ground"),
-            Some(why) => tips::told(row.ui(), row.action_off("Replace structure", "mesh-ask-replace", Some(why)), "Puts this model in place of the open level's walls and ground"),
-        };
-        (cancel, new_map, replace)
-    });
-    if cancel {
-        app.mesh_ask = None;
-    } else if new_map {
-        app.mesh_ask = None;
-        app.run_import_mesh(&ask.file);
-    } else if replace {
-        app.mesh_ask = None;
-        app.run_replace_structure(&ask.file);
+    let cancel = Button::from_label("Cancel###mesh-ask-cancel", ButtonKind::Ghost)
+        .does("Leaves the map as it is");
+    let new_map = match new_off {
+        None => Button::from_label("New scenario", ButtonKind::Primary),
+        Some(_) => Button::from_label("New scenario###mesh-ask-new", ButtonKind::Secondary).off(new_off),
+    }.does("Makes a new map from this model and leaves the open one alone");
+    let replace = match replace_off {
+        None => Button::from_label("Replace structure", ButtonKind::Danger),
+        Some(_) => Button::from_label("Replace structure###mesh-ask-replace", ButtonKind::Secondary).off(replace_off),
+    }.does("Puts this model in place of the open level's walls and ground");
+    let answer = if ask.new_map {
+        dialog_foot_buttons(ui, &[(Foot::Leaves, cancel), (Foot::Other, new_map), (Foot::Does, replace)], None, Some(Foot::Leaves))
+    } else {
+        dialog_foot_buttons(ui, &[(Foot::Leaves, cancel), (Foot::Does, replace)], None, Some(Foot::Leaves))
+    };
+    match answer {
+        Some(Foot::Leaves) => app.mesh_ask = None,
+        Some(Foot::Other) => {
+            app.mesh_ask = None;
+            app.run_import_mesh(&ask.file);
+        }
+        Some(Foot::Does) => {
+            app.mesh_ask = None;
+            app.run_replace_structure(&ask.file);
+        }
+        None => {}
     }
     if app.mesh_ask.is_none() {
         ui.close_current_popup();

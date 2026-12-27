@@ -91,7 +91,6 @@ pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub mod render_passes;
 pub mod bench;
 
-pub(crate) mod message;
 pub(crate) mod toast;
 
 /// Shows `note` to somebody who is back at the window (`app::notices`).
@@ -2062,7 +2061,8 @@ impl Studio {
                 Surface::Scripts => "The scenario's scripts".to_owned(),
                 Surface::Package => "The package".to_owned(),
             };
-            use theme::ButtonKind::{Danger, Ghost, Primary};
+            use crate::ui::kit::button::{Button, ButtonKind};
+            use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
             let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 420.0));
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
             ui.text_disabled(what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?")));
@@ -2091,37 +2091,36 @@ impl Studio {
             ui.spacing();
             // Cancel, Discard, then the save, which Enter runs (ringed);
             // Escape is Cancel.
-            let enter = crate::ui::kit::popup_anchor::enter_pressed(ui);
-            let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package);
-            let answer = crate::ui::kit::bar::action_group(ui, |row| {
-                let cancel = tips::told(row.ui(), row.button("Cancel", Ghost), "Goes back to your work. Nothing is saved or lost") || ui.is_key_pressed(Key::Escape);
-                let discard = tips::told(row.ui(), row.button("Discard", Danger), "Carries on without these changes, which are lost");
-                let save = match tool {
-                    Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_)) => {
-                        (tips::told(row.ui(), row.button(&format!("{} Save", icon::SAVE), Primary), "Saves the changes, then carries on") || enter).then_some(Answer::Save)
-                    }
-                    Surface::Scene => {
-                        if tips::told(row.ui(), row.button(&format!("{} Export map...", icon::SAVE), Primary), "Writes the whole map to a file you pick, then carries on") || enter {
-                            self.save_path_dialog(app).map(Answer::SaveAs)
-                        } else {
-                            None
-                        }
-                    }
-                    Surface::Playlists => (tips::told(row.ui(), row.button(&format!("{} Save", icon::SAVE), Primary), "Saves the changes, then carries on") || enter).then_some(Answer::Save),
-                    Surface::Hud => {
-                        if tips::told(row.ui(), row.button(&format!("{} Save as...", icon::SAVE), Primary), "Writes the HUD to a file you pick, then carries on") || enter {
-                            file_dialog::hud_map(app).map(Answer::SaveAs)
-                        } else {
-                            None
-                        }
-                    }
-                    Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => None,
-                };
-                if saves {
-                    theme::enter_ring(ui);
-                }
-                if cancel { Some(Answer::Cancel) } else if discard { Some(Answer::Discard) } else { save }
-            });
+            let direct_save = matches!(tool, Surface::Playlists)
+                || (matches!(tool, Surface::Scene) && beyond.is_none()
+                    && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_)));
+            let save = match tool {
+                Surface::Scene | Surface::Playlists => Some(if direct_save {
+                    (format!("{} Save", icon::SAVE), "Saves the changes, then carries on")
+                } else {
+                    (format!("{} Export map...", icon::SAVE), "Writes the whole map to a file you pick, then carries on")
+                }),
+                Surface::Hud => Some((format!("{} Save as...", icon::SAVE), "Writes the HUD to a file you pick, then carries on")),
+                Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => None,
+            };
+            let cancel = Button::from_label("Cancel", ButtonKind::Ghost)
+                .does("Goes back to your work. Nothing is saved or lost");
+            let discard = Button::from_label("Discard", ButtonKind::Danger)
+                .does("Carries on without these changes, which are lost");
+            let picked = if let Some((label, tip)) = &save {
+                let save = Button::from_label(label, ButtonKind::Primary).does(tip);
+                dialog_foot_buttons(ui, &[(Foot::Leaves, cancel), (Foot::Other, discard), (Foot::Does, save)], Some(Foot::Does), Some(Foot::Leaves))
+            } else {
+                dialog_foot_buttons(ui, &[(Foot::Leaves, cancel), (Foot::Other, discard)], None, Some(Foot::Leaves))
+            };
+            let answer = match picked {
+                Some(Foot::Leaves) => Some(Answer::Cancel),
+                Some(Foot::Other) => Some(Answer::Discard),
+                Some(Foot::Does) if direct_save => Some(Answer::Save),
+                Some(Foot::Does) if matches!(tool, Surface::Hud) => file_dialog::hud_map(app).map(Answer::SaveAs),
+                Some(Foot::Does) => self.save_path_dialog(app).map(Answer::SaveAs),
+                None => None,
+            };
             if let Some(a) = answer {
                 app.resolve(a);
                 if app.pending().is_none() || app.playlist_table.ask.is_some() {
@@ -2272,10 +2271,10 @@ fn entry_menu(
     };
     if let Some(i) = index {
         let (dup, del) = (shortcuts::text(shortcuts::Command::Duplicate), shortcuts::text(shortcuts::Command::Delete));
-        if theme::MenuEntry::new("Duplicate").icon(icon::COPY).key(&dup).why(add).show(ui) {
+        if crate::ui::kit::menu::rich::MenuEntry::new("Duplicate").icon(icon::COPY).key(&dup).why(add).show(ui) {
             actions.push(Action::DuplicateEntry(kind, i));
         }
-        if theme::MenuEntry::new("Delete").icon(icon::TRASH).key(&del).why(remove).danger().show(ui) {
+        if crate::ui::kit::menu::rich::MenuEntry::new("Delete").icon(icon::TRASH).key(&del).why(remove).danger().show(ui) {
             actions.push(Action::DeleteEntry(kind, i));
         }
         ui.separator();

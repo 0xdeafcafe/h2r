@@ -19,7 +19,9 @@ use crate::app::world::Source;
 use crate::play::mode::Mode;
 use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
-use crate::theme::{self, ButtonKind, icon};
+use crate::theme::{self, icon};
+use crate::ui::kit::button::{Button, ButtonKind};
+use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
 use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::{Gpu, ViewportView};
 
@@ -451,11 +453,11 @@ impl PlayUi {
         }
 
         match &view.state {
-            LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. } if tips::told(ui, ButtonKind::Ghost.draw(ui, "Cancel"), "Stops looking for the game") => {
+            LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. } if tips::told(ui, Button::from_label("Cancel", ButtonKind::Ghost).show(ui), "Stops looking for the game") => {
                 self.play.request(Request::Unpair);
                 ui.close_current_popup();
             }
-            LinkState::OtherMap { game, .. } if ButtonKind::Secondary.draw(ui, format!("Open {game}")) => {
+            LinkState::OtherMap { game, .. } if Button::from_label(&format!("Open {game}"), ButtonKind::Secondary).show(ui) => {
                 self.play.open_game_map(app);
                 ui.close_current_popup();
             }
@@ -468,7 +470,7 @@ impl PlayUi {
             if let Some(tip) = &note.tip {
                 tips::says(ui, tip);
             }
-            if note.kind == play::notes::NoteKind::Timeout && tips::told(ui, ButtonKind::Secondary.draw(ui, "Retry"), "Asks the game again") {
+            if note.kind == play::notes::NoteKind::Timeout && tips::told(ui, Button::from_label("Retry", ButtonKind::Secondary).show(ui), "Asks the game again") {
                 self.play.retry_presence();
             }
         }
@@ -701,7 +703,7 @@ impl PlayUi {
         theme::section(ui, "Player");
         self.player(ui, app, view);
 
-        if theme::fold(ui, "Advanced", false) {
+        if crate::ui::kit::disclosure::fold(ui, "Advanced", false) {
             self.advanced(ui, app);
         }
     }
@@ -713,7 +715,7 @@ impl PlayUi {
             return;
         };
         let mode = app.pairing.modes.get(&document);
-        if ButtonKind::Secondary.draw(ui, format!("{}##start mode", mode.label())) {
+        if Button::from_label(&format!("{}##start mode", mode.label()), ButtonKind::Secondary).show(ui) {
             ui.open_popup(MODE_POPUP);
         }
         tips::says(ui, "Choose rules or a variant file");
@@ -741,17 +743,19 @@ impl PlayUi {
             crate::ui::kit::tips::Tip::new("Game type file", "The path of a .h2variant or .rules file on this Mac"),
             "a .h2variant or .rules file", ui.calc_item_width()).show(ui, &mut self.mode_file);
         let path = self.mode_file.trim();
-        let disabled = theme::off_if(ui, path.is_empty(), "Type a .h2variant or .rules file first");
-        if tips::told(ui, ButtonKind::Primary.draw(ui, "Use file"), "Starts the game with this file's rules") {
-            chosen = Some(if path.to_ascii_lowercase().ends_with(".rules") {
-                Mode::Script(path.to_owned())
-            } else {
-                Mode::Variant(path.into())
-            });
-        }
-        disabled.end();
-        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-            ui.close_current_popup();
+        let use_file = Button::from_label("Use file", ButtonKind::Primary)
+            .does("Starts the game with this file's rules")
+            .off(path.is_empty().then_some("Type a .h2variant or .rules file first"));
+        match dialog_foot_buttons(ui, &[(Foot::Does, use_file)], None, Some(Foot::Leaves)) {
+            Some(Foot::Does) => {
+                chosen = Some(if path.to_ascii_lowercase().ends_with(".rules") {
+                    Mode::Script(path.to_owned())
+                } else {
+                    Mode::Variant(path.into())
+                });
+            }
+            Some(Foot::Leaves) => ui.close_current_popup(),
+            _ => {}
         }
         if let Some(chosen) = chosen {
             app.pairing.modes.set(&document, chosen);
@@ -794,12 +798,12 @@ impl PlayUi {
                 }
             }
             let mut live = app.layers.marked(scenario_edit::layers::LayerId::Live);
-            if tips::told(ui, theme::checkbox(ui, "Show live objects in the viewport", &mut live), "Draws the running game's objects over the World view, where they are now") {
+            if tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, "Show live objects in the viewport", &mut live), "Draws the running game's objects over the World view, where they are now") {
                 let mut layers = app.layers.clone();
                 layers.set_mark(scenario_edit::layers::LayerId::Live, live);
                 app.dispatch(crate::app::Action::SetLayers(layers));
             }
-            tips::told(ui, theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest), "Shows the game's last state at once, which is quicker but moves in steps");
+            tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest), "Shows the game's last state at once, which is quicker but moves in steps");
             if !p.reload.is_empty() {
                 let blocks: Vec<_> = p.reload.iter().map(|kind| scenario_edit::layout::block(*kind).label.to_lowercase()).collect();
                 ui.text_colored(theme::WARN, format!("Needs Play again: {}", blocks.join(", ")));
@@ -820,7 +824,7 @@ impl PlayUi {
         ui.separator();
         ui.text("Grip");
         if !self.play.grip.is_open() {
-            if tips::told(ui, ButtonKind::Secondary.draw(ui, "Open the shotgun grip"), "Shows the numbers that say where the shotgun sits in a VR hand") {
+            if tips::told(ui, Button::from_label("Open the shotgun grip", ButtonKind::Secondary).show(ui), "Shows the numbers that say where the shotgun sits in a VR hand") {
                 self.play.request(Request::Grip(play::pair::GripOp::Open(None)));
             }
             return;
@@ -846,14 +850,14 @@ impl PlayUi {
         }
         {
             let _disabled = theme::off_if(ui, !self.play.grip.can_undo(), "Nothing to undo");
-            if tips::told(ui, ButtonKind::Secondary.draw(ui, "Undo##grip"), "Takes back the last change to the grip") {
+            if tips::told(ui, Button::from_label("Undo##grip", ButtonKind::Secondary).show(ui), "Takes back the last change to the grip") {
                 self.play.grip_undo(app);
             }
         }
         ui.same_line();
         {
             let _disabled = theme::off_if(ui, !self.play.grip.dirty(), "No change to save");
-            if tips::told(ui, ButtonKind::Primary.draw(ui, "Save##grip"), "Keeps the grip for the next time the game runs") {
+            if tips::told(ui, Button::from_label("Save##grip", ButtonKind::Primary).show(ui), "Keeps the grip for the next time the game runs") {
                 self.play.request(Request::Grip(play::pair::GripOp::Save));
             }
         }
@@ -867,17 +871,21 @@ impl PlayUi {
 
     fn player(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         if view.paired {
+            let go_label = format!("{} Go to player", icon::CROSSHAIR);
+            let teleport_label = format!("{} Teleport player here", icon::MOVE);
+            let teleport_tip = format!("Moves the player to the ground the camera looks at. {} puts them under the cursor", Bound::Panel(PLAYER_HERE).chord());
+            let go = Button::from_label(&go_label, ButtonKind::Secondary).does("Moves the view to where the player is");
+            let teleport = Button::from_label(&teleport_label, ButtonKind::Secondary).does(&teleport_tip);
             crate::ui::kit::bar::action_group(ui, |row| {
-                if tips::told(row.ui(), row.button(&format!("{} Go to player", icon::CROSSHAIR), ButtonKind::Secondary), "Moves the view to where the player is") {
+                if row.item(go.natural(ui), |ui| go.show(ui)) {
                     self.play.go_to_player(app);
                 }
-                if row.button(&format!("{} Teleport player here", icon::MOVE), ButtonKind::Secondary) {
+                if row.item(teleport.natural(ui), |ui| teleport.show(ui)) {
                     self.play.teleport_to_camera(app);
                 }
-                tips::says(ui, format!("Moves the player to the ground the camera looks at. {} puts them under the cursor", Bound::Panel(PLAYER_HERE).chord()));
             });
         }
-        if let Some(_combo) = tips::told(ui, theme::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0), "Where the player starts when Play begins") {
+        if let Some(_combo) = tips::told(ui, crate::ui::kit::field::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0), "Where the player starts when Play begins") {
             for spawn in Spawn::ALL {
                 if crate::ui::kit::menu::MenuRow::from_label(spawn.label())
                     .radio(spawn == self.play.spawn_choice(app))
@@ -1155,15 +1163,15 @@ impl PlayUi {
 fn overlay_menu(ui: &Ui, app: &mut App) {
     let overlays = &mut app.pairing.overlays;
     let count = overlays.on().count() + usize::from(overlays.selection());
-    if let Some(_combo) = tips::told(ui, theme::combo(ui, "##Game overlays", &format!("Overlays ({count})"), 124.0), "Overlays: what the running game draws over its picture to show how it works") {
+    if let Some(_combo) = tips::told(ui, crate::ui::kit::field::combo(ui, "##Game overlays", &format!("Overlays ({count})"), 124.0), "Overlays: what the running game draws over its picture to show how it works") {
         let mut selection = overlays.selection();
-        if tips::told(ui, theme::checkbox(ui, "Selection##overlay-selection", &mut selection), "Marks what is picked here in the running game's picture") {
+        if tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, "Selection##overlay-selection", &mut selection), "Marks what is picked here in the running game's picture") {
             overlays.set_selection(selection);
         }
         ui.separator();
         for view in View::ALL {
             let mut on = overlays.is_on(view);
-            if theme::checkbox(ui, &format!("{}##overlay-{}", view.label(), view.name()), &mut on) {
+            if crate::ui::kit::button::inline::checkbox(ui, &format!("{}##overlay-{}", view.label(), view.name()), &mut on) {
                 overlays.set(view, on);
             }
         }
