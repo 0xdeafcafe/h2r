@@ -210,7 +210,7 @@ Partly built: the open map is the file `/maps/<name>.map`, and the tag and scena
 | 5 | `h2_web::scenario::record`, `h2w_scenario_open` | the worker opens the scenario document (`scenario_edit::Session`) over the map and the disc's shared caches, and sends the 4 KiB blocks of each file that were read | built |
 | 6 | `WebStudio::open_scenario`, `h2_web::scenario::open` | those files replace the map's, the shared caches beside it, and the same function opens the document from them | built |
 | 7 | `editor_core::MapSource` | opens the same path; `h2-web` needs a recorded load for each document over it | design |
-| 8 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |
+| 8 | Save | the level's and the tag document's changes go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the level and its tags |
 
 The level is read when asked for (Tools > Scenario), because a campaign level's files are many times its tags. It opens without its art (`Session::build_scenes` off): the sky, models and textures are not sent, and a document that reads them gets an error. It is the disc's level: the tag document's edits are not in it. Asking for another map drops it first.
 

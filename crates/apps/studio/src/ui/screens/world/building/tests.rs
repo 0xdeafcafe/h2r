@@ -1,0 +1,78 @@
+//! The Building tool in the World, with invented halls for a disc's.
+use std::time::Duration;
+
+use super::*;
+use crate::app::building::tests::{with_halls, with_one};
+use crate::app::shell_tests::{Temp, level_app};
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button, Step};
+use crate::ui::screens::world::tests::window;
+
+fn click(h: &mut Headless, app: &mut App, target: &str) {
+    h.step(app, &Step::Click(target.into(), Button::Left)).unwrap_or_else(|e| panic!("{target}: {e}"));
+    h.step(app, &Step::Wait(3)).unwrap();
+}
+
+/// The job that runs ends, and the window shows what came of it.
+fn done(h: &mut Headless, app: &mut App) {
+    assert!(app.wait_building(Duration::from_secs(120)));
+    assert_eq!(app.building.problem(), None);
+    h.step(app, &Step::Wait(3)).unwrap();
+}
+
+fn long(app: &App) -> f32 {
+    app.building.hand().unwrap().held.judged.size[0]
+}
+
+#[test]
+fn buildings_are_made_under_the_picture_and_one_pressed_is_in_hand() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("building-hand-offer");
+    let mut app = level_app(&t.0);
+    with_halls(&mut app);
+    let mut h = window(&mut app, WorldTool::Building);
+    assert!(h.scene.find("pane-world-building>###building-none").is_ok());
+    click(&mut h, &mut app, "pane-world-buildings>###building-make");
+    assert!(app.building.progress().is_some() || !app.building.offer().cards.is_empty());
+    done(&mut h, &mut app);
+    click(&mut h, &mut app, "pane-world-buildings>###building-card-0");
+    done(&mut h, &mut app);
+    assert!(app.building.hand().is_some() && app.building.is_carried());
+    for part in ["###building-look", "###building-place", "###building-like", "###building-save"] {
+        assert!(h.scene.find(&format!("pane-world-building>{part}")).is_ok(), "{part}");
+    }
+}
+
+#[test]
+fn a_handle_is_pulled_from_its_row_and_undo_takes_it_back() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("building-hand-pull");
+    let mut app = level_app(&t.0);
+    with_one(&mut app);
+    let mut h = window(&mut app, WorldTool::Building);
+    let was = long(&app);
+    click(&mut h, &mut app, "pane-world-building>##building-x-high-more");
+    done(&mut h, &mut app);
+    assert!(long(&app) > was + 1.0);
+    app.building_undo_redo(true).unwrap();
+    assert_eq!(long(&app), was);
+    h.step(&mut app, &Step::Wait(2)).unwrap();
+    click(&mut h, &mut app, "pane-world-building>###building-x-high-fits");
+    done(&mut h, &mut app);
+    assert!(h.scene.find("pane-world-building>###building-fit-0").is_ok());
+}
+
+#[test]
+fn the_status_says_what_a_press_does() {
+    let t = Temp::new("building-hand-status");
+    let mut app = level_app(&t.0);
+    assert!(hint(&app).starts_with("Make buildings"));
+    with_one(&mut app);
+    assert!(hint(&app).starts_with("Press on the ground"));
+    app.building.set_ghost(Some(structure_pack::Stand { at: [0.0; 3], turn: 0.0 }));
+    app.building.carry(false);
+    assert!(hint(&app).starts_with("Drag it to move it"));
+    let hand = Building::default();
+    let (name, words) = hand.facts(&app).unwrap();
+    assert_eq!((name.as_str(), words.contains("triangles")), ("hall", true));
+}

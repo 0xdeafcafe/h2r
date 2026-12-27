@@ -1,9 +1,10 @@
 //! What a decorator set (`DECR`) lays, read from the block trees of the
-//! set, its shaders and their bitmaps ([`read_look`]).
+//! set, its shaders and their bitmaps ([`read_look`]), or from a map's
+//! metadata as it is ([`read_look_at`]).
 use std::collections::HashSet;
 
-use map::TagId;
 use map::build::{Block, FixupKind};
+use map::{FourCC, TagId};
 
 use super::{ClassLook, PlantKind, PlantSprite, SetLook, VariantLook, bad};
 use crate::Result;
@@ -162,6 +163,82 @@ pub fn read_look(
     Ok(SetLook { classes })
 }
 
+/// The arrays of a tag's element that a look reads: where each is, its
+/// stride and those of its own elements.
+struct Arrays(&'static [(u32, usize, Arrays)]);
+
+const LEAF: Arrays = Arrays(&[]);
+const SET_ROOT: usize = 0x6c;
+const SET_ARRAYS: Arrays = Arrays(&[
+    (SHADERS, SHADER, LEAF),
+    (CLASSES, CLASS, Arrays(&[(VARIANTS, VARIANT, LEAF)])),
+]);
+const BITMAP_ROOT: usize = 0x4c;
+const BITMAP_ARRAYS: Arrays = Arrays(&[
+    (SEQUENCES, SEQUENCE, Arrays(&[(SPRITES, SPRITE, LEAF)])),
+    (IMAGES, IMAGE, LEAF),
+]);
+/// `shad`: its properties, whose bitmaps come before the drawn ones, and
+/// its compiled element's bitmap parameters.
+const SHADER_ROOT: usize = 0x54;
+const SHADER_ARRAYS: Arrays = Arrays(&[
+    (0xc, 0x50, LEAF),
+    (0x20, 0x7c, Arrays(&[(4, 0xc, LEAF)])),
+]);
+
+/// A map's metadata by address; `None` past it.
+pub type MetadataBytes<'a> = dyn Fn(u32, usize) -> Option<Vec<u8>> + 'a;
+
+/// `count` elements of `stride` bytes at `address`, with the arrays
+/// `arrays` names in each.
+fn elements(
+    bytes: &MetadataBytes<'_>,
+    address: u32,
+    count: usize,
+    stride: usize,
+    arrays: &Arrays,
+) -> Result<Block> {
+    const SHORT: crate::Error =
+        crate::Error::Invalid("a decorator set's tags have an array that is cut short");
+    let size = count.checked_mul(stride).ok_or(SHORT)?;
+    let mut out = Block::new(bytes(address, size).ok_or(SHORT)?);
+    for from in (0..count).map(|i| i * stride) {
+        for (field, stride, arrays) in arrays.0 {
+            let at = from + *field as usize;
+            let (count, address) = (u32_at(&out.bytes, at), u32_at(&out.bytes, at + 4));
+            if count == 0 {
+                continue;
+            }
+            let child = elements(bytes, address, count as usize, *stride, arrays)?;
+            out.block(at as u32, count, child);
+        }
+    }
+    Ok(out)
+}
+
+/// What the set at `address` lays, from a map's own metadata: as
+/// [`read_look`] with no layout of the tags needed. `tag` gives a tag's
+/// group and address by its datum.
+pub fn read_look_at(
+    address: u32,
+    bytes: &MetadataBytes<'_>,
+    tag: &dyn Fn(TagId) -> Option<(FourCC, u32)>,
+) -> Result<SetLook> {
+    let set = elements(bytes, address, 1, SET_ROOT, &SET_ARRAYS)?;
+    read_look(&set, &mut |id| {
+        let (root, arrays, address) = match tag(id) {
+            Some((FourCC(group), address)) if group == *b"shad" => {
+                (SHADER_ROOT, &SHADER_ARRAYS, address)
+            }
+            Some((FourCC(group), address)) if group == *b"bitm" => {
+                (BITMAP_ROOT, &BITMAP_ARRAYS, address)
+            }
+            _ => return Ok(None),
+        };
+        elements(bytes, address, 1, root, arrays).map(Some)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +350,57 @@ mod tests {
         let mut datums = |id| Ok(tree(id)?.map(plain));
         let look = read_look(&plain(set()), &mut datums).unwrap();
         assert_eq!(look, read_look(&set(), &mut tree).unwrap());
+    }
+
+    /// `block` and its arrays in `out`, as a map has them.
+    fn lay(block: &Block, out: &mut Vec<u8>) -> u32 {
+        const BASE: u32 = 0x8000_0000;
+        let at = out.len();
+        out.extend_from_slice(&block.bytes);
+        for f in &block.fixups {
+            let field = at + f.offset as usize;
+            let (first, second) = match &f.kind {
+                FixupKind::Block { count, child } => (*count, lay(child, out)),
+                FixupKind::TagRef(id) => (0, id.0),
+                other => panic!("{other:?}"),
+            };
+            out[field..field + 4].copy_from_slice(&first.to_le_bytes());
+            out[field + 4..field + 8].copy_from_slice(&second.to_le_bytes());
+        }
+        BASE + at as u32
+    }
+
+    #[test]
+    fn a_look_read_from_a_maps_metadata_is_the_one_its_trees_give() {
+        // The shader as the disc has it: its sheet is among its bitmap
+        // parameters, after a picture with no sprites in its properties.
+        let mut properties = Block::zeroed(0x50);
+        properties.put_u32(4, PLAIN.0);
+        let mut parameters = Block::zeroed(0xc);
+        parameters.put_u32(0, LEAVES.0);
+        let mut compiled = Block::zeroed(0x7c);
+        compiled.block(4, 1, parameters);
+        let mut shader = Block::zeroed(SHADER_ROOT);
+        shader.block(0xc, 1, properties).block(0x20, 1, compiled);
+
+        let mut image = Vec::new();
+        let of = [(SHADER_ID, *b"shad", shader)]
+            .into_iter()
+            .chain([PLAIN, LEAVES].map(|id| (id, *b"bitm", tree(id).unwrap().unwrap())))
+            .map(|(id, group, block)| (id, (FourCC(group), lay(&block, &mut image))))
+            .collect::<Vec<_>>();
+        let at = lay(&set(), &mut image);
+        let bytes = |a: u32, n: usize| {
+            let from = a.checked_sub(0x8000_0000)? as usize;
+            image.get(from..from + n).map(<[u8]>::to_vec)
+        };
+        let tag = |id: TagId| of.iter().find(|(i, _)| *i == id).map(|(_, at)| *at);
+        let look = read_look_at(at, &bytes, &tag).unwrap();
+        assert_eq!(look, read_look(&set(), &mut tree).unwrap());
+        assert_eq!(look.classes[0].variants[0].sprites.len(), 2);
+        // An array that does not read is refused.
+        let short = |a: u32, n: usize| bytes(a, n).filter(|_| n != 2 * CLASS);
+        assert!(read_look_at(at, &short, &tag).is_err());
     }
 
     #[test]

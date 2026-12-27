@@ -66,7 +66,7 @@ chip and the status bar, `geometry/form.rs` (`Form`) the pane.
 | Shape the ground | raise, smooth, round off; how far a soft edit reaches | `WholeAction::Shape` | `bsp.whole.shape` |
 | Surface | the selected faces' material, the four most used as cards; the texture's size and turn; painting it ([below](#retexture-and-paint)) | `MeshOp::SetMaterial`, `MeshOp::UvTransform` | `bsp.whole.op`, `bsp.whole.paint` |
 | Room | which structure is open, the room the selection is in, the placed pieces, collision kept in step and what the picture shows of it | `WholeAction::Open`, `WholeSelect::Room`, `BspAction::KeepCollision`, `CollisionView`, `RebuildCollision` | `bsp.whole.open`, `bsp.whole.select {room}`, `area.mode`, `bsp.mesh.rebuild_collision` |
-| Pieces | take the rest of a piece, move it, copy it, make it a placed piece ([bsp-surgery.md](bsp-surgery.md)) | `BspAction::Surgery` | `bsp.mesh.snip`, `bsp.mesh.transform` |
+| Pieces | take the rest of a piece, move it, copy it, make it a placed piece, set placed pieces into their rooms, as a save does ([bsp-surgery.md](bsp-surgery.md)) | `BspAction::Surgery` | `bsp.mesh.snip`, `bsp.mesh.transform`, `bsp.mesh.settle` |
 | Limits and saving | sealed or not, how full the level is, why a room would be refused, where the edits have got to in the paired game, **Save the geometry** | `BspAction::Save` | `bsp.whole.check`, `bsp.mesh.save` |
 
 - **Why the game would refuse it** stands in the picture beside what it is

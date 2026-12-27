@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use tags::anim_keys::Kind;
 
-use crate::AnimDoc;
+use crate::{AnimDoc, Node};
 use crate::clip::{Body, ease_over};
 use crate::ik::{self, Limb, add, len, scale, sub};
 use crate::rig::Joints;
@@ -28,14 +28,13 @@ const SLOW: f32 = 0.02;
 const FRAMES: usize = 3;
 
 
+/// Whether `limb` is a leg.
+pub(crate) fn is_foot(nodes: &[Node], limb: &Limb) -> bool {
+    nodes[limb.end].name.as_deref().is_some_and(|n| n.to_ascii_lowercase().contains("foot"))
+}
+
 fn legs(doc: &AnimDoc) -> Vec<Limb> {
-    let foot = |l: &Limb| {
-        doc.nodes()[l.end]
-            .name
-            .as_deref()
-            .is_some_and(|n| n.to_ascii_lowercase().contains("foot"))
-    };
-    ik::limbs(doc.nodes()).into_iter().filter(foot).collect()
+    ik::limbs(doc.nodes()).into_iter().filter(|l| is_foot(doc.nodes(), l)).collect()
 }
 
 /// When each foot is on the ground: near its lowest and hardly moving,

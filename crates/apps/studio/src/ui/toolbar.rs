@@ -641,10 +641,10 @@ fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem
             .off(app.desk().path_off()),
         Tool::Delete => item("more-delete", icon::TRASH, "Delete", "Remove the selected placements or volume")
             .shortcut("Del")
-            .off((nothing && app.session.selected_volume().is_none()).then_some("Select something first")),
+            .off((nothing && app.session.selected_volume().is_none() && app.session.selected_stood().is_none()).then_some("Select something first")),
         Tool::Duplicate => item("more-duplicate", icon::COPY, "Duplicate", "Copy the selection in place")
             .shortcut("Cmd+D")
-            .off(nothing.then_some("Select a placement first")),
+            .off((nothing && app.session.selected_stood().is_none()).then_some("Select a placement first")),
         Tool::View => item("more-view", icon::EYE, "View", "Shading, layers and what the viewport draws").value(app.lighting.name()),
         Tool::Camera => {
             let item = item("more-camera", icon::FOCUS, "Camera", "Frame the level, fly speed and lens");
@@ -845,7 +845,7 @@ fn draw_tool_base(
         }
         Tool::Delete => {
             let any =
-                !app.session.selection().is_empty() || app.session.selected_volume().is_some();
+                !app.session.selection().is_empty() || app.session.selected_volume().is_some() || app.session.selected_stood().is_some();
             let off = theme::off_if(ui, !any, "Select an object or volume first");
             if button(ui, hint, icon::TRASH, "Delete (Del)", "Delete (Del)", false) {
                 actions.push(Action::Delete);
@@ -853,7 +853,8 @@ fn draw_tool_base(
             drop(off);
         }
         Tool::Duplicate => {
-            let off = theme::off_if(ui, app.session.selection().is_empty(), "Select an object first");
+            let none = app.session.selection().is_empty() && app.session.selected_stood().is_none();
+            let off = theme::off_if(ui, none, "Select an object first");
             let name = "Duplicate (Ctrl+D)";
             if button(ui, hint, icon::COPY, name, name, false) {
                 actions.push(Action::Duplicate);

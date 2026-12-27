@@ -29,6 +29,7 @@ numbered.
 | Code | Message | Fixes |
 |---|---|---|
 | `label.unknown` | `no label named barier. Did you mean barrier?` | Change to `barrier`; Declare label `barier` |
+| `name.unknown` | `unknown name kill_point`; `unknown variable roudn`; `unknown function scoer` | Change to the nearest name that can stand there, when one is within two letters |
 | `label.set-as-one` | `barrier is a set of objects, and delete takes one. Loop with "for each barrier b", or take one with first(barrier) or barrier[n].` | Wrap in `for each` |
 | `label.one-as-set` | `goal is one zone, not a set. Use it directly, or declare it as zones.` | Change the declaration to `zones` |
 | `label.kind` | `core is an object, and inside takes a zone. If the map's core is a volume, declare it "label core: zone".` | Change the declaration to `zone` |

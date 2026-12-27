@@ -369,6 +369,7 @@ impl Tracks {
                                 moves: b.moves,
                                 trims: b.trims,
                                 fades: b.fades.map(|f| f.map(secs)),
+                                ..kit::Clip::default()
                             }
                         })
                         .collect(),
@@ -378,6 +379,7 @@ impl Tracks {
                     wave,
                     muted: l.muted,
                     wrong: l.wrong.as_deref(),
+                    ..kit::Track::default()
                 }
             })
             .collect();

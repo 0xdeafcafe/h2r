@@ -73,6 +73,12 @@ An instance:
   weight `l` clamped to 0 to 1:
   `(ground * g + 1 - g) * tint * (light * l + (1 - l) / 2)`.
 - Indices count from the record's first vertex of that kind: 0, 2, 1, 2, 0, 3.
+- A decal's vertex program is its shader's classification 0, a standing
+  quad's 8 and a model's 1. Quads draw in layers 3 and 15, models in 3.
+
+`PlantGrid::drawn` gives a structure's groups with their quads, and
+`decorators::baked` those of plants no structure has yet, for a renderer with
+no game ([native-plants-host.md](../../engine/native-render/objects/native-plants-host.md)).
 
 ## Adding plants
 

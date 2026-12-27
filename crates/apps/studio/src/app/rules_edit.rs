@@ -13,7 +13,8 @@
 //! in Zed" and "Open in editor" [`script_file_name`], [`external_path`],
 //! [`editor_launches_at`], [`launch_step`] and [`disk_change`]; and
 //! [`run_scenario`] for `rules.run`). The script's options as a form are
-//! [`form`]'s, and its scenarios [`cases`]'s.
+//! [`form`]'s, its scenarios [`cases`]'s, and what the game says of the
+//! script it plays [`said`]'s.
 //!
 //! Every change the editor makes to the text (a completion, a quick fix,
 //! a rename, the formatter, an open) is an [`Edit`]: the whole new text
@@ -24,6 +25,7 @@
 pub mod cases;
 pub mod form;
 pub mod outline;
+pub mod said;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -260,7 +262,7 @@ pub struct RulesEditor {
     /// The uses of the name at the cursor, for their highlight: the text
     /// and cursor they are for, and the spans.
     marks: Option<(String, usize, Vec<Mark>)>,
-    /// The text widget was active last frame (`ui::game_script`).
+    /// The text widget was active last frame (`ui::screens::game_type`).
     pub typing: bool,
     /// Bring the window to the front next frame (set by every open).
     pub show: bool,
@@ -268,7 +270,7 @@ pub struct RulesEditor {
     /// `Doc::Rules`).
     pub opened: bool,
     /// The text area the window last drew: x, y, width and height in
-    /// points (`ui::game_script`). `None` before it is drawn.
+    /// points (`ui::screens::game_type`). `None` before it is drawn.
     pub drawn: Option<[f32; 4]>,
     /// The file "Open in editor" handed to an outside editor, polled for
     /// its changes ([`RulesEditor::poll_disk`]).
@@ -285,11 +287,12 @@ pub struct RulesEditor {
     /// that.
     pending: Option<(String, Instant)>,
     /// The tag paths a string completes with: the open map's, else the
-    /// stock list (`ui::game_script` sets it), and what they were built
+    /// stock list (`ui::screens::game_type` sets it), and what they were built
     /// from.
     pub tags: Option<(u64, Arc<ide::TagCatalog>)>,
-    /// The pane under the text: Problems, Check or Settings.
-    pub pane: Pane,
+    /// The pane of the script's screen to bring in front when it is next
+    /// drawn: "problems", "check".
+    pub ask_pane: Option<&'static str>,
     /// Scroll to the cursor's line when the text is next drawn (a jump).
     pub reveal: bool,
     /// What New, Open or a starter pick would put in place of a script
@@ -300,17 +303,10 @@ pub struct RulesEditor {
     pub form: form::Form,
     /// The script's scenarios and their last runs.
     pub cases: cases::Cases,
+    /// What the paired game says of the script it plays.
+    pub said: said::Said,
     /// Where the cursor was before each jump.
     jumps: Vec<usize>,
-}
-
-/// The pane under the script's text.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Pane {
-    #[default]
-    Problems,
-    Check,
-    Settings,
 }
 
 impl Default for RulesEditor {
@@ -343,11 +339,12 @@ impl Default for RulesEditor {
             sync_to_file: true,
             pending: None,
             tags: None,
-            pane: Pane::Problems,
+            ask_pane: None,
             reveal: false,
             jumps: Vec::new(),
             replacing: None,
             form: form::Form::default(),
+            said: said::Said::default(),
             cases: cases::Cases::default(),
         }
     }
@@ -735,7 +732,7 @@ impl RulesEditor {
     }
 
     /// A built-in or example script, opened and not yet saved anywhere:
-    /// its Save writes a copy (`ui/game_script.rs`, **Save a copy**).
+    /// its Save writes a copy ([`App::rules_save_place`]).
     pub fn is_starter(&self) -> bool {
         self.path.is_none() && find_starter(&self.title).is_some()
     }

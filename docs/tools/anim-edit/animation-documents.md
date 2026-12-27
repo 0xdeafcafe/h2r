@@ -1,8 +1,8 @@
 # Animation documents: the graph, the clip, the rig and the mouth
 
-Status: Built, except adding a bone to a model ([Not built](#not-built)). No editor draws it yet.
-Code: `crates/tools/anim-edit/src/graph.rs` and `graph/` (`Graph`, `Edit`, `GraphDoc`), `clip.rs` (`ClipEdit`), `layers.rs` (`Layer`), `foot.rs`, `mirror.rs`, `ik.rs`, `rig.rs` (`Limit`), `mouth.rs` (`Face`), `fit.rs`; `crates/formats/key-curves/src/mouth.rs` (`MouthKeys`); `crates/tools/sound-edit/src/mouth.rs` (`hear`); `crates/tools/mesh-edit/src/ops/weights.rs`; `crates/tools/geometry-edit/src/rig.rs` (`RigEdit`) and `skin.rs`; in `crates/apps/studio/src/`, `app/anim_graph.rs`, `app/anim/clip.rs`, `app/anim/mouth.rs`, `app/rig.rs` (`MarkerEdit`), `api/anim/graph.rs`, `api/anim/clip.rs`, `api/anim/mouth.rs` and `api/geometry/rig.rs`.
-Tests: `crates/tools/anim-edit/src/graph/tests.rs`, `clip_tests.rs`, `rig_tests.rs` and `mouth_tests.rs`, `crates/formats/key-curves/src/mouth_tests.rs`, `crates/tools/sound-edit/src/mouth_tests.rs`, `crates/tools/mesh-edit/src/ops/weights_tests.rs`, `crates/tools/geometry-edit/src/rig_tests.rs` and `skin_tests.rs`, `crates/apps/studio/src/api/anim/graph_tests.rs`, `clip_tests.rs` and `mouth_tests.rs`, `crates/apps/studio/src/api/geometry/rig_tests.rs`.
+Status: Built. The Rig screen ([rig.md](../../apps/studio/design/rig.md)) edits the bones.
+Code: `crates/tools/anim-edit/src/graph.rs` and `graph/` (`Graph`, `Edit`, `GraphDoc`), `clip.rs` (`ClipEdit`), `layers.rs` (`Layer`), `foot.rs`, `mirror.rs`, `ik.rs`, `rig.rs` (`Limit`), `mouth.rs` (`Face`), `fit.rs`; `crates/formats/key-curves/src/mouth.rs` (`MouthKeys`); `crates/tools/sound-edit/src/mouth.rs` (`hear`); `crates/tools/mesh-edit/src/ops/weights.rs`; `crates/tools/geometry-edit/src/rig.rs` (`RigEdit`) and `skin.rs`; in `crates/apps/studio/src/`, `app/anim_graph.rs`, `app/anim/clip.rs`, `app/anim/mouth.rs`, `app/rig.rs` (`MarkerEdit`), `app/rig/bones.rs` (`BoneEdit`), `api/anim/graph.rs`, `api/anim/clip.rs`, `api/anim/mouth.rs` and `api/geometry/rig.rs`.
+Tests: `crates/tools/anim-edit/src/graph/tests.rs`, `clip_tests.rs`, `rig_tests.rs` and `mouth_tests.rs`, `crates/formats/key-curves/src/mouth_tests.rs`, `crates/tools/sound-edit/src/mouth_tests.rs`, `crates/tools/mesh-edit/src/ops/weights_tests.rs`, `crates/tools/geometry-edit/src/rig_tests.rs` and `skin_tests.rs`, `crates/apps/studio/src/api/anim/graph_tests.rs`, `clip_tests.rs` and `mouth_tests.rs`, `crates/apps/studio/src/api/geometry/rig_tests.rs`, `crates/apps/studio/src/app/rig/bones_tests.rs`.
 Switch: none.
 
 What a creature, a weapon or a vehicle does is a graph: which clip plays
@@ -41,7 +41,7 @@ undo steps.
 |---|---|---|---|
 | 1 (built) | [The graph](#the-graph) | sets, states, overlays, transitions, damage and events, read and edited | `anim.graph`, `anim.graph.find`, `anim.graph.clip`, `anim.graph.edit` |
 | 2 (built) | [Clips](#clips) | insert, cut, trim, loop, retime, mirror, layers, foot lock | `anim.clip.edit`, `anim.clip.layers` |
-| 3 (built) | [The rig](#the-rig) | chains with a pole, joint limits, parents, markers, weights | `anim.clip.edit` for the first three; `rig.read`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` |
+| 3 (built) | [The rig](#the-rig) | chains with a pole, joint limits, parents, bones, markers, weights | `anim.clip.edit` for the first three; `rig.read`, `rig.bones`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` |
 | 4 (built) | [The mouth](#the-mouth) | mouth shapes on the character's face, from a line | `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys`, `anim.mouth.clip` |
 
 ## The graph
@@ -171,6 +171,7 @@ the keys.
 | Chain | a bone, the bones above it that turn to bring it to a point, a pole and how much | keys of the clip |
 | Limit | how far a joint turns from rest: a cone and a twist, or a hinge | the clip's document and its `.anim.yaml` |
 | Parent | a bone that follows another for part of a clip | keys of the clip |
+| Bone | a name, the bone it hangs from, and where it rests from that | [every tag](#bones) that has the skeleton |
 | Marker | a name, a bone, a place and a turn | the model's tag |
 | Weights | up to four bones a vertex, adding to one | the model's section |
 
@@ -205,6 +206,85 @@ A limit is in degrees from the model's rest. `cone` is `swing`, how far the
 bone leans any way, and `twist`, two angles about its own length. `hinge` is
 an `axis`, given as the bone rests, and two angles. A build plays the keys
 as they are and knows no limits.
+
+### A clip from another skeleton
+
+`match_bones` says which bone is which, and why. It goes down this list, and a
+bone found on the way tells of the next.
+
+| Step | Finds | Reason |
+|---|---|---|
+| Chosen | what somebody said, a bone left out too | `choice` |
+| Name | `LeftForeArm`, `mixamorig:LeftForeArm` and `l_forearm` are one: the side, then the words | `name` |
+| Trunk | the bone all the known ones hang from: `Hips` and `pelvis` | `place` |
+| Between | a run between two known bones, in order and by how far along each stands. How the arms are held at rest does not matter | `place` |
+| Beside | a bone that hangs from a known one, by where it stands from it | `place` |
+
+A left bone is never matched to a right one, and no bone of ours is given
+twice. With under three known by name, place alone is asked first.
+`neighbour` is what a bone that was not found might follow instead.
+
+`carry` makes the clip:
+
+```text
+  theirs at a frame ─► how far each bone has turned from rest, in the model
+                              │  turned to face as he does
+                              ▼
+  ours at rest ─► arms and legs brought to how theirs are held ─► turned as far
+                              │
+                hips: their way, by how much longer our legs are
+                              ▼
+                keys ([`fit`]) ─► feet held where they stand (`foot::lock`)
+```
+
+`Fit` has the size, whether feet stand still, whether hands go where theirs
+went (`ik::solve`, from the hips) and whether he walks or stays on the spot.
+Other bones keep their lengths, so a bone that slides in their clip does not
+in his. `retarget` is for two skeletons made alike: it carries a turn in the
+bone's own axes, and what slides, slides.
+
+### Bones
+
+The game keeps a character's skeleton in up to six lists and reads each by
+place, so `rig.bones` (`App::edit_bones`) writes them all, as one undo step
+of the tags.
+
+| Tag | Has |
+|---|---|
+| `mode` | the bones, where each rests, and the way back from there for the skin |
+| `hlmt` | the same again, and with damage, which part of him each bone is |
+| `jmad` | the bones, which are of which arm, and in every clip how many it is for. A graph that takes its clips has a map from these bones to its own |
+| `coll`, `phmo` | the bones, by name and link |
+
+A body and its clips are often shared, by a marine and his sergeant say. The
+edit goes to every model that shares either, and the answer names them
+(`models`). Collision or physics with another number of bones is another
+model's, borrowed, and stays as it is.
+
+| `do` | Changes | Leaves |
+|---|---|---|
+| `add` | a bone at the end of each list, under any other | every clip, vertex and marker: they know a bone by its number |
+| `rename` | the name in each list | what other tags call it |
+| `move` | where it rests, and what is under it with it | the skin, which is measured from the new place |
+| `link` | what it hangs from | where it stands. A clip that turns it turns it from the new parent |
+| `follow` | the bone a part with no weights goes with | parts with weights: those take `rig.bind` or `rig.paint` |
+| `remove` | the last bone, when this project added it | |
+
+A bone is refused where the game has no room for one:
+
+| Where | Why |
+|---|---|
+| Past 255 bones | a clip counts them in a byte |
+| At 32, 64 or 96 bones, with clips | a clip has a bit for each bone, 32 to a word, and no word for the next |
+| A body with mixes of bones (`mode` `+0x34`) | the mixes are numbered after the bones |
+
+`remove` names what still has the bone: a bone under it, a marker, a part, the
+skin of an open section, or the clips that move it.
+
+An open clip or pose goes on with the skeleton as it is by then
+(`AnimDoc::follow`), and what it held for a bone that is gone comes back with
+an undo. A clip saved before a bone was added still builds. One saved before a
+bone was renamed or linked is refused, and says to save it again.
 
 ### Markers
 
@@ -322,8 +402,9 @@ loudness.
 
 ## Not built
 
-- Adding a bone to a render model. A mesh is bound to the bones its model
-  has.
+- A bone past a multiple of 32 on a character with clips: every clip would
+  need its bits written again with another word.
+- Taking out a bone the character came with.
 
 ## Not verified
 

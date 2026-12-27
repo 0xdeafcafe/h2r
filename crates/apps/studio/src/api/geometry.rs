@@ -60,6 +60,7 @@ const METHODS: &[MethodDef] = &[
     physics::SHAPES,
     physics::SET,
     rig::READ,
+    rig::BONES,
     rig::BIND,
     rig::PAINT,
     rig::WEIGHTS,

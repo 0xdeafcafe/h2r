@@ -64,21 +64,26 @@ fn two_of(sums: [u32; MAX_MATERIALS]) -> Pair {
 impl Ground {
     /// The samples to keep so that triangles are small where three materials
     /// meet, as places in the sheet's rows: for
-    /// [`Ground::triangles_keeping`].
+    /// [`Ground::triangles_keeping`]. Every sample is looked at, since hard
+    /// paint meets at a single one, and one in each square of four is kept.
     pub fn meetings(&self) -> Vec<usize> {
         let [w, h] = self.cells();
+        // Whether three matter on the cells round a sample.
+        let three = |[x, y]: [usize; 2]| {
+            let mut sums = [0u32; MAX_MATERIALS];
+            for [c, r] in [[x - 1, y - 1], [x, y - 1], [x - 1, y], [x, y]] {
+                for (s, v) in sums.iter_mut().zip(self.weights(c, r)) {
+                    *s += u32::from(v);
+                }
+            }
+            sums.iter().filter(|&&s| s > 4 * LITTLE).count() > 2
+        };
         let mut out = Vec::new();
-        for r in (0..h).step_by(2) {
-            for c in (0..w).step_by(2) {
-                let mut sums = [0u32; MAX_MATERIALS];
-                for [x, y] in [[c, r], [c + 1, r], [c, r + 1], [c + 1, r + 1]] {
-                    for (s, v) in sums.iter_mut().zip(self.weights(x, y)) {
-                        *s += u32::from(v);
-                    }
-                }
-                if sums.iter().filter(|&&s| s > 4 * LITTLE).count() > 2 {
-                    out.push((r + 1) * self.columns() + c + 1);
-                }
+        for y in (1..h).step_by(2) {
+            for x in (1..w).step_by(2) {
+                let four = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
+                let met = four.into_iter().filter(|[x, y]| *x < w && *y < h).find(|&s| three(s));
+                out.extend(met.map(|[x, y]| y * self.columns() + x));
             }
         }
         out

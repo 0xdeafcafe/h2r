@@ -143,7 +143,7 @@ fn map_templates_lists_each_starter_and_what_it_holds() {
     let mut api = Api::new();
     let got = call(&mut api, &mut app, m::MAP_TEMPLATES, json!({}));
     let names: Vec<&str> = got["templates"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["courtyard", "empty", "range", "incursion"]);
+    assert_eq!(names, ["ground", "empty", "courtyard", "range", "incursion"]);
     for t in got["templates"].as_array().unwrap() {
         assert!(!t["title"].as_str().unwrap().is_empty() && !t["description"].as_str().unwrap().is_empty());
         assert!(t["multiplayer"]["spawns"].as_u64().unwrap() >= 1, "{t}");

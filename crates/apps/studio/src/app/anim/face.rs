@@ -469,6 +469,15 @@ impl Loaded {
 }
 
 impl App {
+    /// `object`, whose clip is `doc`, at rest on the bones it has by now.
+    pub(crate) fn anim_doc_at_rest(&mut self, doc: u64, object: TagId) -> Result<FacePose, AnimError> {
+        let id = self.anim_doc_tag(doc)?;
+        self.ensure_anim(id)?;
+        let summary = self.anim_doc_info(doc)?.clone();
+        let pose = self.anim.loaded.as_ref().expect("loaded").at_rest(summary, object)?;
+        Ok(FacePose { drive: Drive::None, talk: String::new(), base: None, weight: 0.0, pose })
+    }
+
     /// Base document `doc` posed on `object` (a user of its graph) with the
     /// mouth open by `weight` (0 to 1) over it: the Pose page's picture.
     /// The mouth is [`Loaded::mouth`]'s; with none the pose is the

@@ -87,7 +87,6 @@ pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod pending_edits;
-mod perf_overlay;
 mod pixels;
 mod play;
 mod play_setup;
@@ -140,8 +139,6 @@ mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 /// The tag workspace's start page and status-line bar.
 mod workspace;
-/// The game type script window (`app::rules_edit`).
-mod game_script;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 pub mod rules_slot;
 
@@ -324,8 +321,6 @@ pub struct Studio {
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     pub(crate) workspace: workspace::WorkspaceUi,
-    /// View > Performance (`crate::perf`).
-    perf: perf_overlay::PerfOverlay,
     /// The frame round the screens, and the screens (`ui::screens`).
     shell: shell::Shell,
     /// The rows over and under them (`shell::chrome`, `shell::foot`).
@@ -509,7 +504,6 @@ impl Studio {
             forge_variant: Default::default(),
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
-            perf: Default::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
             busy: None,
@@ -578,9 +572,11 @@ impl Studio {
     pub fn service_hidden(&mut self, app: &mut App) {
         app.poll_loads();
         app.poll_new_map();
+        app.poll_structures();
         app.poll_cards();
         app.poll_live();
         app.poll_voice_batch();
+        app.poll_mixes();
         app.poll_new_lines();
         app.poll_bot_nav();
         app.poll_light_probe();
@@ -592,7 +588,7 @@ impl Studio {
         app.films_tick();
         app.poll_content();
         app.extract_tick();
-        game_script::poll(app);
+        screens::game_type::poll(app);
         self.play.update(app);
         app.sync_tabs();
     }
@@ -628,9 +624,11 @@ impl Studio {
         // A level read on its worker, made the open level once it is in.
         app.poll_loads();
         app.poll_new_map();
+        app.poll_structures();
         app.poll_cards();
         app.poll_live();
         app.poll_voice_batch();
+        app.poll_mixes();
         app.poll_new_lines();
         app.poll_bot_nav();
         app.poll_light_probe();
@@ -650,13 +648,18 @@ impl Studio {
         app.extract_tick();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
-        game_script::poll(app);
+        screens::game_type::poll(app);
         self.play.update(app);
         self.playtest_ui.service(app, api);
         self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
         self.play.level_view.retain_feed(app.pairing.level_view.picture(), gpu);
         let paired = self.play.play.is_paired();
         self.grip_view.service(app, api, gpu, paired);
+        if paired {
+            app.board_service(api);
+        } else if app.board.show.of_game() {
+            app.board.show = crate::app::pieces::Show::Now;
+        }
         // The About photo, uploaded once a widget shows it (`ui::about`).
         about::upload(gpu, &mut self.map_list);
         // The kit's icons, once.
@@ -772,7 +775,6 @@ impl Studio {
         if let Some(address) = self.palette.take_reveal().or_else(shell::tab_menu::take_reveal) {
             frame::open_in_tags(app, &mut self.library, &address);
         }
-        self.perf.draw(ui);
         toast::draw(ui);
         self.busy_notice(ui);
         kit::end_frame(ui);
@@ -859,6 +861,9 @@ impl Studio {
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;
         }
+        if screens::sound::has_keys(app) {
+            return Context::Sound;
+        }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
@@ -868,6 +873,7 @@ impl Studio {
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
             Some(interact::Panel::TagData) => Context::TagData,
+            Some(interact::Panel::GameType) => Context::Script,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
@@ -974,7 +980,7 @@ impl Studio {
                         system: interact::system_text(ui),
                     }),
                     C::Duplicate => Some(Action::Duplicate),
-                    C::Delete if app.session.selected().is_some() => Some(Action::Delete),
+                    C::Delete if app.session.selected().is_some() || app.session.selected_stood().is_some() => Some(Action::Delete),
                     _ => None,
                 }
             }
@@ -1273,7 +1279,7 @@ impl Studio {
                 // step) and grabbed; a cancel takes them away.
                 C::DuplicateGrab => {
                     if map && app.session.is_open() {
-                        if app.session.selection().is_empty() {
+                        if app.session.selection().is_empty() && app.session.selected_stood().is_none() {
                             app.info("select a placement to duplicate");
                         } else {
                             app.dispatch(Action::Duplicate);
@@ -1335,7 +1341,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
-            && context != Context::Cinematic
+            && !matches!(context, Context::Cinematic | Context::Sound)
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);
@@ -1414,23 +1420,6 @@ impl Studio {
     fn game_content_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect, actions: &mut Vec<Action>) {
         frame::pinned(ui.window("Game content###game-content"), r, WindowFlags::empty())
             .build(|| game_content::page(ui, app, actions));
-    }
-
-    /// The game type page over the whole bench: the lens switch, then the
-    /// script editor, the game type's presets or its map setup.
-    fn rules_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect) {
-        let flags = if app.rules_view.enabled && app.game_setup.game_type.lens == crate::app::game_setup::game_type::Lens::Rules {
-            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
-        } else {
-            WindowFlags::empty()
-        };
-        let (fonts, dialogs, gs) = (&self.fonts, self.dialogs, &mut self.game_setup);
-        let mut actions = Vec::new();
-        frame::pinned(ui.window(&self.keys.rules), r, flags)
-            .build(|| game_script::game_type_page(ui, app, fonts, dialogs, gs, &mut actions));
-        for action in actions {
-            app.dispatch(action);
-        }
     }
 
     fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
@@ -2403,6 +2392,7 @@ pub(crate) fn dispatch_actions<A: Into<Action>>(app: &mut App, actions: Vec<A>) 
                     | Action::SelectVolume(_)
                     | Action::SelectSurface(_)
                     | Action::SelectNav(_)
+                    | Action::SelectStructure(_)
             )
         {
             if let Err(e) = app.go(Dest::Tool(Surface::Scene.tool())) {

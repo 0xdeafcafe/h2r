@@ -91,6 +91,17 @@ pub enum Build {
     Greatest,
 }
 
+/// Where else on the flat picture a stroke paints as it goes. A stroke on a
+/// model goes over its own seams, and has none of this.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Across {
+    /// The other side of the picture's middle too, as a mirror has it.
+    pub mirror: bool,
+    /// What goes over an edge comes in at the opposite one.
+    pub repeat: bool,
+}
+
 /// A brush's own picture: how much each of its pixels paints.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tip {
@@ -232,6 +243,7 @@ pub struct PaintBrush {
     pub blend: BlendMode,
     /// The channels written.
     pub channels: Channels,
+    pub across: Across,
     /// The tip's picture; without one the tip is round.
     #[serde(skip)]
     pub tip: Option<Arc<Tip>>,
@@ -253,6 +265,7 @@ impl Default for PaintBrush {
             colour: [0, 0, 0, 255],
             blend: BlendMode::Normal,
             channels: Channels::ALL,
+            across: Across::default(),
             tip: None,
         }
     }
@@ -426,7 +439,34 @@ impl BrushStroke {
             .collect()
     }
 
+    /// Lays a stamp, and the ones it has across the picture.
     fn dab(&mut self, [x, y, p]: [f32; 3], touched: &mut BTreeMap<(u32, u32), Rect>) {
+        let (w, h) = (self.bounds.w as f32, self.bounds.h as f32);
+        let Across { mirror, repeat } = self.brush.across;
+        for (x, flip) in [(x, false), (w - x, true)] {
+            if flip && !mirror {
+                continue;
+            }
+            if !repeat {
+                self.stamp([x, y, p], flip, touched);
+                continue;
+            }
+            let (x, y) = (x.rem_euclid(w), y.rem_euclid(h));
+            for dy in [-h, 0.0, h] {
+                for dx in [-w, 0.0, w] {
+                    self.stamp([x + dx, y + dy, p], flip, touched);
+                }
+            }
+        }
+    }
+
+    /// Lays one stamp, turned over left to right when `flip`.
+    fn stamp(
+        &mut self,
+        [x, y, p]: [f32; 3],
+        flip: bool,
+        touched: &mut BTreeMap<(u32, u32), Rect>,
+    ) {
         let size = self.brush.size_at(p);
         if size <= 0.0 {
             return;
@@ -458,6 +498,7 @@ impl BrushStroke {
                 for py in part.y..part.bottom() {
                     for px in part.x..part.right() {
                         let (dx, dy) = (px as f32 + 0.5 - x, py as f32 + 0.5 - y);
+                        let dx = if flip { -dx } else { dx };
                         // Into the tip's own upright axes.
                         let u = dx * turn.0 + dy * turn.1;
                         let v = (dy * turn.0 - dx * turn.1) / brush.roundness;

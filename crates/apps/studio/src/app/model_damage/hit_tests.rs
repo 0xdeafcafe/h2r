@@ -93,6 +93,18 @@ fn mending_a_part_gives_back_what_its_hits_took() {
 }
 
 #[test]
+fn what_a_step_breaks_off_is_gone_until_its_part_is_mended() {
+    let mut plan = cart();
+    plan.sections[2].steps[0].breaks_off = Some("turret".into());
+    let hurt = Hurt::replay(&plan, &[hit(2, 12.5)]);
+    assert!(!hurt.broken_off("turret"), "its step has not come");
+    let hurt = Hurt::replay(&plan, &[hit(2, 30.0)]);
+    assert!(hurt.broken_off("turret") && !hurt.broken_off("seat"));
+    let mend = Blow::Mend { part: "wheel".into() };
+    assert!(!Hurt::replay(&plan, &[hit(2, 30.0), mend]).broken_off("turret"));
+}
+
+#[test]
 fn left_wears_every_part_evenly() {
     let plan = cart();
     let hurt = Hurt::replay(&plan, &[Blow::Left(0.4)]);

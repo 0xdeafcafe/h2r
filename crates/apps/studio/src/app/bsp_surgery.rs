@@ -51,6 +51,9 @@ pub enum SurgeryAction {
     /// Pick the snipped placement the move fields act on, or none (the
     /// selection).
     PickInstance(Option<(usize, usize)>),
+    /// Set every placed piece into the room it was cut from
+    /// (`GeometrySession::settle_pieces`), as Save does.
+    Settle,
 }
 
 /// The structure's seal for the tool and `bsp.mesh.sealed`.
@@ -77,10 +80,12 @@ impl Modeling {
     /// The open area's structure's seal, when an area is open.
     pub fn seal_status(&self) -> Option<SealStatus> {
         let t = self.session.active.filter(|t| matches!(t.kind, TargetKind::Cluster))?;
-        Some(SealStatus {
-            seal: self.session.sealed(t.tag),
-            refused: self.session.surgery_refusal().cloned(),
-        })
+        Some(self.seal_of(t.tag))
+    }
+
+    /// Structure `tag`'s seal over its open areas.
+    pub fn seal_of(&self, tag: map::TagId) -> SealStatus {
+        SealStatus { seal: self.session.sealed(tag), refused: self.session.surgery_refusal().cloned() }
     }
 }
 
@@ -134,7 +139,26 @@ impl App {
                 self.surgery.instance = pick;
                 Ok(())
             }
+            SurgeryAction::Settle => match self.settle_pieces()? {
+                0 => Err("there is no placed piece to set into the level".into()),
+                _ => Ok(()),
+            },
         }
+    }
+
+    /// Every placed piece set into the room it was cut from, one undo
+    /// step: what a save holds of it. How many there were.
+    pub(super) fn settle_pieces(&mut self) -> Result<usize, String> {
+        let pieces = self.modeling.session.settle_pieces().map_err(|e| e.to_string())?;
+        if pieces > 0 {
+            self.surgery.instance = None;
+            self.info(match pieces {
+                1 => "Set the placed piece into the level: it is part of its room, and Undo takes it out again".to_owned(),
+                n => format!("Set {n} placed pieces into the level: they are part of their rooms, and Undo takes them out again"),
+            });
+            self.push_geometry_changes();
+        }
+        Ok(pieces)
     }
 
     /// The cluster surgery works on: the open one, or with the whole BSP

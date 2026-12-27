@@ -47,6 +47,7 @@ pointer, as already recorded in [engine-map.md](../../retail/engine-map/README.m
 | `sbsp+08` u32 | Structure checksum; lightmap groups repeat it | V (76 of 78 lightmap groups match their scenario-paired BSP; see below) |
 | `sbsp+9c` block, stride `b0` | Clusters | E `0x0004109e` (`[bsp+0A0h]`), `0x000410ac` (`imul 0B0h`) |
 | `sbsp+a4` block | Materials; only the count is read | V: every part's material index is below it |
+| `sbsp+f4` block, stride `10` | Decals ([below](#decals)) | V |
 | `sbsp+138` block, stride `c8` | Instanced geometry definitions | E `0x000410ca` (`[bsp+13Ch]`), `0x000410d0` (`imul 0C8h`) |
 | definition `+70` | The definition's collision BSP: the eight blocks of a structure collision BSP, without a leading word (`tags::structure::InstancedGeometryDefinition::collision`) | E: the instance trace tests the definition's BSP at `+0x70` ([collision-queries.md](../../engine/sim-collision/collision-queries.md), entry E) |
 | `sbsp+140` block, stride `58` | Instanced geometry placements | E `0x000410b4` (`[bsp+144h]`), `0x000410c2` (`imul 58h`) |
@@ -350,6 +351,37 @@ bucket. Every cluster-reference offset lies inside its bucket.
   `decal_simple` part and 85 of 98 `overlay` parts (and a few others);
   kind 5 on some illuminated opaque ones; kind 2 on the rest, the
   alpha-tested templates included.
+
+## Decals
+
+`sbsp+0xf4` has the decals the game makes as the structure loads
+(`tags::decal_rows`). A scenario's own (`scnr+0x138`) are what they were
+made from.
+
+| Offset | Meaning | Evidence |
+|---|---|---|
+| `00` f32×3 | Where its picture starts from: 0.1 out of the surface from the scenario row's position | V |
+| `0c` u8 | Index into the scenario's decal palette, `scnr+0x140` | V |
+| `0d` u8 | 0 | V: every row on the disc |
+| `0e`, `0f` i8 | Yaw and pitch of the way into the surface, the scenario row's bytes: 127 is half a turn of yaw and a quarter turn of pitch | V |
+
+```text
+   scenario row ──────► structure's row, in each structure the decal is inside
+   position p           position p - 0.1 d         d: from yaw and pitch,
+   yaw, pitch           yaw, pitch                    into the surface
+```
+
+- The rows are in the order of the clusters, and each cluster has its run
+  (`7c`, `7e`). A new row goes at the end of the run of the cluster it is
+  in, and the runs after it move up (`StructureDecals::change`).
+- A list with more rows than the map has room for is written whole at the end
+  of the ordinary metadata, as a grown block is. The clusters stay where they
+  are and their runs are written over (`map::TagSet::bsp_patches`).
+- A reader that keeps to the structure's own region does not see a list
+  written there: `decal_rows::read_structure` does.
+
+Measured on the disc in
+[2026-12-27-decal-rows.md](notes/2026-12-27-decal-rows.md).
 
 ## Writing
 

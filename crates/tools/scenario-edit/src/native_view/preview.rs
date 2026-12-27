@@ -43,7 +43,7 @@ use super::{
     NativeWorld, SkeletonNode, invert,
 };
 use native_render::layers_load;
-use native_render::world::{Owner, PartInput, Placement, SectionInput, WorldBuilder};
+use native_render::world::{LightmapKey, Owner, PartInput, Placement, SectionInput, WorldBuilder};
 
 /// The node matrix a piece is placed by (the renderer's), so callers
 /// need no dependency on the renderer crate.
@@ -1043,6 +1043,28 @@ pub fn framing_fill(bounds: ([f32; 3], [f32; 3]), yaw: f32, pitch: f32, size: [u
     camera
 }
 
+/// The camera that shows the whole of `shape` (its box `bounds`) turned to
+/// `[yaw, pitch]` in a picture of `size`, filling `fill` of the nearer side.
+/// A ball is measured by its outline. Anything else is seen from as far as
+/// its widest turn needs, so it keeps its size while it is turned.
+pub fn framing_whole(shape: Shape, bounds: ([f32; 3], [f32; 3]), [yaw, pitch]: [f32; 2], size: [u32; 2], fill: f32) -> Camera {
+    let mut camera = framing(bounds, yaw, pitch);
+    if shape == Shape::Sphere {
+        let radius = (bounds.1[2] - bounds.0[2]) * 0.5;
+        let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+        let half = ((camera.fov_y * 0.5).tan() * aspect.min(1.0) * fill).atan();
+        camera.distance = (radius / half.sin().max(1e-3)).max(1e-3);
+        return camera;
+    }
+    const TURNS: usize = 8;
+    let level = shape.view().1;
+    camera.distance = (0..TURNS)
+        .map(|n| std::f32::consts::TAU * n as f32 / TURNS as f32)
+        .map(|yaw| framing_fill(bounds, yaw, level, size, fill).distance)
+        .fold(1e-3, f32::max);
+    camera
+}
+
 /// The first-person camera: the eye at the first-person models' origin,
 /// looking along their +x with +z up, at the game's default horizontal
 /// field of view `fov_x` (radians) for a `size` picture.
@@ -1619,16 +1641,101 @@ fn object_section<R: Read + Seek>(
     ))
 }
 
+/// One light on a material drawn alone: its colour, and the way to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lamp {
+    pub colour: [f32; 3],
+    /// Unit length.
+    pub toward: [f32; 3],
+}
+
+/// What lights a material drawn alone, in the units of a lightmap page:
+/// 0.5 draws the base map whole.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShapeLight {
+    pub ambient: [f32; 3],
+    pub lamps: [Lamp; 2],
+}
+
+/// The side of [`ShapeLight::page`], in texels.
+const LIGHT_PAGE: u32 = 64;
+
+impl ShapeLight {
+    /// The light on a surface that faces the lamps by `facing` (the cosine
+    /// for each; behind one it gives nothing).
+    fn at(&self, facing: [f32; 2]) -> [f32; 3] {
+        std::array::from_fn(|c| {
+            let lamps = self.lamps.iter().zip(facing).map(|(l, f)| l.colour[c] * f.max(0.0));
+            (self.ambient[c] + lamps.sum::<f32>()).clamp(0.0, 1.0)
+        })
+    }
+
+    fn facing(&self, normal: [f32; 3]) -> [f32; 2] {
+        self.lamps.map(|l| dot(normal, l.toward).clamp(-1.0, 1.0))
+    }
+
+    /// The light as a lightmap page: across it the first lamp's facing from
+    /// -1 to 1, down it the second's. Any shape's vertices find theirs in
+    /// it, and what lies between two of them is right too.
+    fn page(&self) -> Image {
+        let facing = |n: u32| n as f32 / (LIGHT_PAGE - 1) as f32 * 2.0 - 1.0;
+        let mut rgba = Vec::with_capacity((LIGHT_PAGE * LIGHT_PAGE * 4) as usize);
+        for y in 0..LIGHT_PAGE {
+            for x in 0..LIGHT_PAGE {
+                let light = self.at([facing(x), facing(y)]);
+                rgba.extend(light.map(|v| (v * 255.0).round() as u8));
+                rgba.push(255);
+            }
+        }
+        Image::from_rgba(LIGHT_PAGE, LIGHT_PAGE, rgba, Vec::new())
+    }
+
+    /// Where a surface of `normal` finds its light in [`Self::page`].
+    fn page_uv(&self, normal: [f32; 3]) -> [f32; 2] {
+        let side = LIGHT_PAGE as f32;
+        self.facing(normal).map(|f| (0.5 + (f + 1.0) * 0.5 * (side - 1.0)) / side)
+    }
+
+    /// The way most of the light on a surface of `normal` comes from, which
+    /// a bump map is lit by. What comes from everywhere comes from straight
+    /// ahead.
+    fn way(&self, normal: [f32; 3]) -> [f32; 3] {
+        let much = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let mut way = normal.map(|n| n * much(self.ambient).max(1e-3));
+        for (lamp, facing) in self.lamps.iter().zip(self.facing(normal)) {
+            let share = much(lamp.colour) * facing.max(0.0);
+            way = std::array::from_fn(|a| way[a] + lamp.toward[a] * share);
+        }
+        let length = dot(way, way).sqrt().max(1e-6);
+        way.map(|v| v / length)
+    }
+
+    /// Gives `section` the streams of a lit level surface.
+    fn put_on(&self, section: &mut SectionInput) {
+        section.lightmap_uvs = section.normals.iter().map(|n| self.page_uv(*n)).collect();
+        section.lighting = section.normals.iter().map(|n| self.way(*n)).collect();
+    }
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
 /// One material ready to draw alone: the shape as a one-section world
 /// whose material 0 is the shader, loaded as the viewport loads a BSP
-/// ([`NativeLoad::new`], [`NativeLayers::read`]) with no lightmap, and
-/// the camera that frames it.
+/// ([`NativeLoad::new`], [`NativeLayers::read`]), with a lightmap page of
+/// its light when it has one, and the camera that frames it.
 #[derive(Clone, Debug)]
 pub struct MaterialPreview {
     pub shader: TagId,
     pub shape: Shape,
     pub load: NativeLoad,
     pub camera: Camera,
+    /// The box of what is drawn.
+    pub bounds: ([f32; 3], [f32; 3]),
+    /// The material's lit pass draws in the setting's light. Without one,
+    /// or with none given, it is drawn as in a level with no lightmap.
+    pub lit: bool,
     /// How the surface is drawn: the viewport's Game look, or the neutral
     /// rig's Flat (the game renderer's flat view, `debug_mode` `flat`).
     pub lighting: Lighting,
@@ -1702,6 +1809,17 @@ pub fn material_rigged<R: Read + Seek>(
     material_rigged_with_palette(map, files, shader, shape, time, rig, None)
 }
 
+/// How a material is drawn alone ([`material_in`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Setting {
+    pub shape: Shape,
+    /// Seconds on the preview clock.
+    pub time: f64,
+    pub rig: Option<Rig>,
+    /// What lights it, as a lightmap lights a level's surface.
+    pub light: Option<ShapeLight>,
+}
+
 /// The rigged preview with the same stage palette as the open level.
 pub fn material_rigged_with_palette<R: Read + Seek>(
     map: &mut Map<R>,
@@ -1712,11 +1830,25 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
     rig: Option<Rig>,
     palette: Option<&super::ScenePalette>,
 ) -> Result<MaterialPreview, String> {
+    material_in(map, files, shader, Setting { shape, time, rig, light: None }, palette)
+}
+
+/// `shader` drawn alone in `setting`. A material the light cannot be put on
+/// (it has no pass for a lightmapped surface, or the shape lacks a stream
+/// that pass reads) is drawn with none ([`MaterialPreview::lit`]).
+pub fn material_in<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    shader: TagId,
+    setting: Setting,
+    palette: Option<&super::ScenePalette>,
+) -> Result<MaterialPreview, String> {
+    let Setting { shape, time, rig, light } = setting;
     if rig.is_some() && shape != Shape::Quad {
         return Err("the neutral rig draws the quad: shape quad".into());
     }
     let mut coverage = None;
-    let section = match shape {
+    let mut section = match shape {
         Shape::Sphere => sphere(),
         Shape::Quad => {
             let mut q = quad();
@@ -1736,13 +1868,6 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
             s
         }
     };
-    let mut b = WorldBuilder::new();
-    b.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, None);
-    let world = b.finish();
-    let bounds = world
-        .bounds
-        .map(|a| (a.min, a.max))
-        .ok_or("the shape has no triangles")?;
     let mut base = HashMap::new();
     let mut base_texels = None;
     if let Some(image) =
@@ -1751,8 +1876,37 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
         base_texels = Some([image.width, image.height]);
         base.insert(0u16, image);
     }
-    let pages = HashMap::new();
-    let layers = NativeLayers::read_for_scene(map, files, &[shader], &world, &pages, true, &[], time, super::ScenePalette::decoder(palette), true);
+    if let Some(light) = &light {
+        light.put_on(&mut section);
+    }
+    let mut read = |light: Option<&ShapeLight>| {
+        let key = LightmapKey { page: 0, palette: None };
+        let pages: HashMap<_, _> = light.map(|l| (key, l.page())).into_iter().collect();
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, light.map(|_| key));
+        let world = b.finish();
+        let layers = NativeLayers::read_for_scene(
+            map,
+            files,
+            &[shader],
+            &world,
+            &pages,
+            light.is_none(),
+            &[],
+            time,
+            super::ScenePalette::decoder(palette),
+            true,
+        );
+        (world, pages, layers)
+    };
+    let draws = |layers: &NativeLayers| layers.plans.get(&layers_load::LAYER_3).is_some_and(|p| p.drawn.contains(&0));
+    let in_light = light.as_ref().map(|l| read(Some(l))).filter(|(_, _, layers)| draws(layers));
+    let lit = in_light.is_some();
+    let (world, pages, layers) = in_light.unwrap_or_else(|| read(None));
+    let bounds = world
+        .bounds
+        .map(|a| (a.min, a.max))
+        .ok_or("the shape has no triangles")?;
     let mut load = NativeLoad::new(shader, world, base, pages);
     load.layers = Some(Arc::new(layers));
     let (yaw, pitch) = shape.view();
@@ -1775,6 +1929,8 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
         shape,
         load,
         camera,
+        bounds,
+        lit,
         lighting,
         base_texels,
         coverage,
@@ -2109,6 +2265,55 @@ mod tests {
         assert_eq!(c.forward(), [1.0, 0.0, 0.0]);
         // A wide picture: the vertical angle is the narrower.
         assert!(c.fov_y < 70f32.to_radians());
+    }
+
+    fn over() -> ShapeLight {
+        let lamp = |colour, toward| Lamp { colour, toward };
+        ShapeLight { ambient: [0.1; 3], lamps: [lamp([0.4, 0.3, 0.2], [0.0, 0.0, 1.0]), lamp([0.0, 0.0, 0.2], [1.0, 0.0, 0.0])] }
+    }
+
+    /// The page holds, where a normal finds it, the light on that normal.
+    #[test]
+    fn a_normal_finds_its_light_in_the_page() {
+        let light = over();
+        let page = light.page();
+        for n in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.6, 0.0, 0.8]] {
+            let at = light.page_uv(n).map(|v| (v * LIGHT_PAGE as f32) as usize);
+            let texel = &page.rgba[(at[1] * LIGHT_PAGE as usize + at[0]) * 4..][..4];
+            for (c, want) in light.at(light.facing(n)).into_iter().enumerate() {
+                assert!((f32::from(texel[c]) / 255.0 - want).abs() < 0.015, "{n:?}: {texel:?} for {want} in {c}");
+            }
+        }
+    }
+
+    /// The light a bump map takes comes from the lamp a surface faces, and
+    /// from straight ahead of one that faces none.
+    #[test]
+    fn a_bump_is_lit_from_the_lamp_it_faces() {
+        let light = over();
+        assert_eq!(light.way([0.0, 0.0, 1.0]), [0.0, 0.0, 1.0]);
+        assert_eq!(light.way([0.0, 0.0, -1.0]), [0.0, 0.0, -1.0]);
+        let side = light.way([0.8, 0.0, 0.6]);
+        assert!(side[2] > 0.6 && side[0] > 0.0, "{side:?} leans up to the brighter one");
+        assert!((dot(side, side) - 1.0).abs() < 1e-5);
+    }
+
+    /// A ball fits in a narrow picture and in a wide one, and a long thing
+    /// is as far off from every side.
+    #[test]
+    fn the_whole_shape_is_in_the_picture() {
+        let ball = ([-1.0; 3], [1.0; 3]);
+        for size in [[120, 400], [400, 120], [300, 300]] {
+            let camera = framing_whole(Shape::Sphere, ball, [0.8, 0.35], size, 0.9);
+            let half = (1.0 / camera.distance).asin().tan() / (camera.fov_y * 0.5).tan();
+            let across = half * size[1] as f32 / size[0] as f32;
+            assert!((half.max(across) - 0.9).abs() < 1e-3, "{size:?}: {half} {across}");
+        }
+        let long = ([-3.0, -0.5, 0.0], [3.0, 0.5, 1.0]);
+        let shape = Shape::Object(TagId(0xe000_0001));
+        let far = |yaw| framing_whole(shape, long, [yaw, 0.35], [300, 200], 0.9).distance;
+        assert_eq!(far(0.0), far(1.1));
+        assert!(far(0.0) >= framing_fill(long, 1.6, 0.35, [300, 200], 0.9).distance * 0.99);
     }
 
     #[test]

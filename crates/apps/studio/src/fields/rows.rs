@@ -591,6 +591,16 @@ impl Cx<'_, '_> {
                 self.flags_menu(r, *bytes, bits);
                 menu::rule(ui);
             }
+            Kind::StringId if self.form => {
+                let held = self.doc.read(self.tag, r.address, 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
+                let name = held.and_then(|v| self.doc.string(v)).filter(|name| !name.is_empty()).map(str::to_owned);
+                let why = name.is_none().then_some("It has no name");
+                let row = MenuRow::new("rename-name", "Rename it everywhere\u{2026}").does("Gives the name another in every field that uses it").icon(Icon::Text);
+                if row.off(why).show(ui) {
+                    self.st.rename = name.map(|name| super::RenameName { from: name.clone(), to: name });
+                }
+                menu::rule(ui);
+            }
             _ if super::colour::form(f).is_some() => {
                 super::colour::menu_rows(self, r);
                 menu::rule(ui);

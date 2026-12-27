@@ -319,9 +319,9 @@ mod editor {
         })())
     }
 
-    /// Write the map `h2w_doc_open` named, with Studio's patches
-    /// (`ranges::encode_patches`) written into its metadata, into the
-    /// binary result; answers `{bytes, patches}`. The source is read again
+    /// Write the map `h2w_doc_open` named, with Studio's changes (a level's,
+    /// `scenario::save_carried`, or `ranges::encode_patches`) written into
+    /// it, into the binary result; answers `{bytes}`. The source is read again
     /// through the page; nothing else changes.
     ///
     /// # Safety
@@ -340,13 +340,20 @@ mod editor {
         // SAFETY: the caller's contract.
         let patches = unsafe { std::slice::from_raw_parts(patch_ptr, patch_len as usize) };
         answer((|| -> Result<serde_json::Value, String> {
-            let patches = ranges::decode_patches(patches)?;
             let (base, len) = region(handle, &path)?;
             let mut map = map::Map::from_region(PageFile::new(handle), base, len).map_err(|e| e.to_string())?;
             let mut out = std::io::Cursor::new(Vec::new());
-            let n = ranges::save_patched(&mut map, &patches, &mut out)?;
+            // A level's changes, or the tag editor's alone.
+            #[cfg(feature = "scenario")]
+            let carried = scenario::save_carried(&mut map, patches, &mut out);
+            #[cfg(not(feature = "scenario"))]
+            let carried: Option<Result<u64, String>> = None;
+            let n = match carried {
+                Some(written) => written?,
+                None => ranges::save_patched(&mut map, &ranges::decode_patches(patches)?, &mut out)?,
+            };
             SAVED.with_borrow_mut(|s| *s = out.into_inner());
-            Ok(serde_json::json!({ "bytes": n, "patches": patches.len() }))
+            Ok(serde_json::json!({ "bytes": n }))
         })())
     }
 

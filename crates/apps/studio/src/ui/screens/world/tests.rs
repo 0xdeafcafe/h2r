@@ -368,6 +368,59 @@ fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
 
 const PROPERTIES: &str = "pane-world-properties";
 
+/// A map that New map made is open, with a tower in it.
+fn with_a_tower(h: &mut Headless, app: &mut App) {
+    let dir = app.structure_package_dir("yard").unwrap();
+    let sources = dir.join("sources/yard");
+    std::fs::create_dir_all(&sources).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"kind":"multiplayer"}"#).unwrap();
+    let placed = "format = 1\n\n[[placed]]\nid = 1\nkey = \"tower\"\nat = [10.0, 2.0, 0.5]\nturn = 90.0\n\n\
+        [[structure]]\nkey = \"tower\"\nname = \"Tower\"\nlevel = \"invented\"\nstyle = \"human\"\nkind = \"tower\"\n\
+        ground = 0.0\ncut = [{ rooms = [3] }]\n";
+    std::fs::write(sources.join("placed.toml"), placed).unwrap();
+    app.open_package_for_test("yard");
+    frames(h, app, 3);
+}
+
+#[test]
+fn a_structure_is_picked_by_its_row_and_worked_on_in_the_same_pane() {
+    world("world-structures", |h, app| {
+        with_a_tower(h, app);
+        press(h, app, "pane-world-level>###structure-1");
+        assert_eq!(app.session.selected_stood().map(|s| s.id), Some(1));
+        for part in ["###structure", "###structure-at", "###structure-turn", "###structure-go", "###structure-build"] {
+            assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
+        }
+        let stands = |app: &App| app.session.stood().iter().map(|s| (s.id, s.position)).collect::<Vec<_>>();
+        type_in(h, app, "##structure-at-0", "12");
+        assert_eq!(stands(app), [(1, [12.0, 2.0, 0.5])]);
+        assert!(!app.structure_dragged(), "it is let go");
+        app.dispatch(Action::Undo);
+        assert_eq!(stands(app), [(1, [10.0, 2.0, 0.5])], "one step of Undo");
+        press(h, app, &format!("{PROPERTIES}>###structure-delete"));
+        assert!(stands(app).is_empty());
+        assert!(h.scene.find("pane-world-level>###structure-1").is_err());
+    });
+}
+
+#[test]
+fn a_map_with_edits_is_asked_to_be_saved_over_the_picture() {
+    world("world-structures-save", |h, app| {
+        with_a_tower(h, app);
+        let (kind, index) = (BlockKind::Weapons, 0);
+        app.session.apply(scenario_edit::Command::set(kind, index, "position", scenario_edit::Value::Vec3([1.0, 2.0, 3.0]))).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find("screen-world>###world-structures-act").is_err(), "no structure waits");
+        app.dispatch(Action::SelectStructure(Some(1)));
+        app.dispatch(Action::Duplicate);
+        frames(h, app, 3);
+        assert!(h.scene.find("screen-world>###world-structures-act").is_ok());
+        assert!(h.scene.find(&format!("{PROPERTIES}>###structure-save")).is_ok());
+        press(h, app, "screen-world>##world-structures-close");
+        assert!(h.scene.find("screen-world>###world-structures-act").is_err());
+    });
+}
+
 /// Types `words` into the number `id` of Properties.
 fn type_in(h: &mut Headless, app: &mut App, id: &str, words: &str) {
     h.step(app, &Step::Click(format!("{PROPERTIES}>{id}"), Button::Double)).unwrap();

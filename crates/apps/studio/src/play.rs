@@ -84,6 +84,7 @@ pub mod stage;
 pub mod stage_act;
 mod subject;
 mod sim_pause;
+mod hud_hold;
 pub mod step;
 pub mod mode_switch;
 mod light_reload;
@@ -91,6 +92,7 @@ mod terrain;
 mod water;
 mod rendered_bsp;
 mod physics_lab;
+mod profiler;
 mod rebuild;
 pub mod try_it;
 pub use edits::Apply;
@@ -345,6 +347,8 @@ struct ScriptPreview {
 
 /// A pairing with a game, launched or attached.
 pub struct Play {
+    /// The threads that read the game for the Profiler (`play::profiler`).
+    profiling: profiler::Profiling,
     link: Option<Link>,
     closing_links: Vec<link::ClosingLink>,
     /// The endpoint to retry after the link drops.
@@ -560,6 +564,7 @@ impl Default for Play {
 impl Play {
     pub fn new() -> Self {
         Self {
+            profiling: Default::default(),
             link: None,
             closing_links: Vec::new(),
             retry: None,
@@ -2204,6 +2209,7 @@ impl Play {
         self.poll_rest_copy(app);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
+        self.ask_rules_state(app, now);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
         self.send_water(app);
@@ -2234,6 +2240,7 @@ impl Play {
         self.inspect_pump(app);
         self.world_pick_pump(app, now);
         self.physics_lab_pump(app, now);
+        self.profiler_pump(app, now);
         self.vr_tick(now);
         self.bench_tick(app, now);
         self.editor_tick(app, now);
@@ -2970,6 +2977,9 @@ impl Play {
             (Purpose::Figure(serial), result) => self.figure_answer(app, serial, result),
             (Purpose::Moment(launch), result) => self.moment_answer(app, launch, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
+            (Purpose::RulesState, result) => app.rules.said.heard(result.map_err(|e| e.message).and_then(|v| {
+                serde_json::from_value(v).map_err(|e| format!("the game's answer did not read: {e}"))
+            })),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::Handover, result) => self.handover_answer(result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
@@ -3001,6 +3011,7 @@ impl Play {
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
             (Purpose::WorldPick(serial), result) => self.world_pick_answer(app, serial, result),
             (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),
+            (Purpose::Profiler(jump), result) => self.profiler_answer(app, &jump, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::ForgeCapacity, result) => self.forge_capacity_answer(app, result),
@@ -3109,8 +3120,6 @@ impl Play {
         }
     }
 
-    /// Sends the script editor's queued reload (`app.rules.outbox`) as
-    /// `rules.reload`, or says why it can't go.
     /// Studio wrote a map package: the paired game reads `<data>/maps`
     /// again (`maps.rescan`), so the map is in its Custom Maps at once
     /// (docs/extensions/game/map-select.md, "Custom Maps"). Without a
@@ -3127,6 +3136,18 @@ impl Play {
         }
     }
 
+    /// Asks the paired game what it says of its script, while the game type
+    /// screen reads it (`app.rules.said`).
+    fn ask_rules_state(&mut self, app: &mut App, now: Instant) {
+        if !self.is_paired() {
+            app.rules.said.gone();
+        } else if self.has_method(agent_proto::rules::method::STATE) && app.rules.said.take_due(now) {
+            self.call(agent_proto::rules::method::STATE, Value::Null, Purpose::RulesState);
+        }
+    }
+
+    /// Sends the script editor's queued reload (`app.rules.outbox`) as
+    /// `rules.reload`, or says why it can't go.
     fn send_rules_reload(&mut self, app: &mut App) {
         let Some(params) = app.rules.outbox.take() else {
             return;
@@ -3203,6 +3224,7 @@ impl Play {
             }
         }
         app.rules.reload = state;
+        app.rules.said.stale();
     }
 
     /// Why edits aren't being sent to the game now, if they aren't.

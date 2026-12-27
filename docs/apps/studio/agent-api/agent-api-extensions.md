@@ -347,10 +347,16 @@ the window and the API stay one path.
   `hud_edit::layout`'s tables, and where each lands at the HUD state;
   `hud.set` and `hud.move` are `Action::HudSet` and `Action::HudMove`
   (one undo step; `merge` joins a drag), a `mode` first setting the
-  state's screen mode; `hud.render` and `hud.check` draw at a `state`
+  state's screen mode; `hud.anchor` holds a widget to another corner and
+  leaves it where it is, `hud.revert` puts it back as its map has it and
+  `hud.select` picks it on the
+  [HUD and menu screen](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
-  the checks' findings. An edit is a patch of the write target: after
+  the checks' findings, `hud.render` with `before` without the edits.
+  While that screen shows a HUD of the open document, an edit is the
+  document's, with its undo and its patches. Any other HUD's is a patch
+  of the write target: after
   `hud.set`, `hud.move`, a field panel write, an undo or a redo,
   `App::hud_sync_patches` makes the `set` patches (label `HUD`, over the
   tag's default maps, `from` the map's value) for each field that differs
@@ -516,9 +522,10 @@ the window and the API stay one path.
   rotate?, copy?, role?, landmark?}` snips the selection to a new instance (default) or
   within the structure. With `to:"instance", copy:true`, Studio checks the
   closed piece and builds its collision while leaving the source intact.
-  The definition lasts for this session. `bsp.mesh.transform {translate?, rotate?, copy?,
-  instance?}` moves or copies the selected piece within the structure,
-  or a snipped instance's placement; `bsp.mesh.sealed` gives the open and
+  The instance is one until a save, or `bsp.mesh.settle`.
+  `bsp.mesh.transform {translate?, rotate?, copy?, instance?}` moves or copies the selected piece within the structure,
+  or a snipped instance's placement; `bsp.mesh.settle` makes the instances
+  part of the rooms they were cut from, as a save does; `bsp.mesh.sealed` gives the open and
   non-manifold edges, the edges the last refused step would have opened
   (`refused`) and the snipped instances with their placements, pivot-local
   `bounds` (`min`, `max`), `materials`, generated `caps` and [sources](../bsp-surgery.md).
@@ -799,7 +806,7 @@ opens the map.
 |---|---|
 | `name` | the title; the map name is its lowercase form, `_` for spaces (`Big Yard` is `big_yard`) |
 | `kind` | `multiplayer` (default) or `campaign` |
-| `template` | `courtyard` (default), `empty`, `range` (the weapon range for `h2 vr --range`) or `incursion` (a start pad in a play volume for live terrain patches): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
+| `template` | `ground` (default: hills of grass under a clear day, [ground.md](../ground.md#in-the-built-map)), `empty` (a floor plate), `courtyard`, `range` (the weapon range for `h2 vr --range`) or `incursion` (a start pad in a play volume for live terrain patches): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
 | `replace` | overwrite a package of that name |
 
 It answers `{custom, name, kind, dir, map_id, scenario, opened}`.
@@ -815,17 +822,18 @@ under Custom Maps. Pass `map_id` to the game's `maps.load`.
 Boot check for a multiplayer map, on the game's agent API:
 
 ```sh
-h2 studio map.new '{"name":"Courtyard"}'      # answers map_id
+h2 studio map.new '{"name":"Hills"}'          # answers map_id
 h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 ```
 
-The block-out document is saved as `sources/<map>/blockout.yaml`.
+The block-out document is saved as `sources/<map>/blockout.yaml`, a ground as
+`terrain.json` and a sky as `sky.json` beside it.
 
 The dialog behind File > New scenario opens with `shell.dialog {id: "new-map",
 fields: {name?, kind?, starter?}}` and closes with `open: false`
 ([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
-built from the dialog opens in block-out with the Plan tool on and the status
-line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
+built from the dialog opens with the Ground tool in hand when it has ground,
+else in block-out with the Plan tool on, and the status line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
 
 `map.fork {base, name, package?, items?}` (`api/new_map.rs`) creates a
 local project over a named retail map in the open source. `name` sets the
@@ -886,7 +894,7 @@ A mesh file in as a map's structure, and a structure BSP out as a GLB ([structur
 | `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
 | `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes, seconds, timings}`, `triangles` the scene's total and the three counts what the export carried; `timings` has `read`, `export`, `write` and `total` |
 | `structure.pack {}` | the structures of the [player's own pack](../structure-pack.md), built by `h2 structures pack`: `{dir, structures: [{key, name, from, part_of, style, kind, tags, state, size, triangles, holes_left, joints, things, missing, picture}]}` |
-| `structure.placed {map?}` | the structures that stand in a package: `{map, path, structures: [{id, key, name, file, at, turn, things}], built}`, `file` a building's own file, `built` what the last build brought and left out |
+| `structure.placed {map?}` | the structures that stand in a package: `{map, path, structures: [{id, key, name, file, at, turn, things}], waiting, built}`, `file` a building's own file, `waiting` the same list as moved in the window and not built yet, or null, `built` what the last build brought and left out |
 | `structure.place {map?, add?, move?, remove?, renew?, bake?}` | adds (`[{key, at, turn?}]`), moves (`[{id, at?, turn?}]`) and removes (`[id]`) structures in one build of the package's map, or changes nothing; `renew` takes the pack's cut of those that stand there; answers as `structure.import` does, with `added` (the new ids) and `built`. The built map is marked [built from the player's disc](../structure-pack.md#built-from-your-disc) |
 
 `building.*` makes buildings out of the disc's whole structures, changes one in hand and stands it in the open map: [building-tool.md](../building-tool.md#in-studio). Provider `api/building.rs`; tests `api/tests/building_tests.rs`.
@@ -934,9 +942,11 @@ The World's Ground and Paint on any open level ([ground.md](../ground.md), "In t
 
 | Method | Does |
 |---|---|
-| `terrain.state {offers?}` | `ground` (`{at, blocks, size, of, z, water, layers, steps, last, holes, cannot_climb, counted}`), null where the level has no sheet; `opening` and `running`, how far a file, weather or new ground is; `problem`, `game_refused`; the tool in hand. `offers` adds what a ground can be made of (`{material, title, kind, from}`, `from` the level it is of) by the names Paint takes |
+| `terrain.state {offers?}` | `ground` (`{at, blocks, size, of, z, water, layers, steps, last, holes, cannot_climb, counted, in_map}`, `in_map` whether the built map has it as it is), null where the level has no sheet; `plate`, the floor plate a ground can take the place of; `opening` and `running`, how far a file, weather or new ground is; `problem`, `game_refused`, `built_stays` (why the running game still draws the ground its map was built with); the tool in hand. `offers` adds what a ground can be made of (`{material, title, kind, from}`, `from` the level it is of) by the names Paint takes |
 | `terrain.at {at, radius?}` | `z`, `normal`, `slope` in degrees, `layer`, and the `shape` within `radius` (6) |
-| `terrain.new {at?, blocks?, z?, replace?}` | lays a level sheet: `at` the lattice cell of its south-west block, a block 32 units. With nothing given it goes under all of the level. `replace` throws an old sheet away, which Undo does not bring back |
+| `terrain.new {at?, blocks?, z?, replace?, take_plate?}` | lays a level sheet: `at` the lattice cell of its south-west block, a block 32 units. With nothing given it goes under all of the level. `replace` throws an old sheet away, which Undo does not bring back. `take_plate` puts it in the floor plate's place |
+| `terrain.take_plate {}` | takes the floor plate away from under a ground that is there, and stands what was on it on the ground ([ground.md](../ground.md#what-stands-on-it)): `{taken}` |
+| `terrain.build {}` | builds the ground into the open map and opens it again, the scenario as saved. `NO_DOCUMENT` when the map is not one `map.new` made, `REFUSED` with unsaved edits (`doc.save` first: what the ground carried along is an edit) |
 | `terrain.do {ops, name?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame |
 | `terrain.look {look}` | `grass_and_rock`, `island`, `sand`, `desert`, `snow` or `forerunner_floor`, of the ground and cliffs the disc's levels have ([ground.md](../ground.md#what-it-is-made-of)); `missing` is what it would use as well |
 | `terrain.undo {redo?}`, `terrain.stop {}` | takes a step back or does it again; ends weather or new ground there, keeping what is done |

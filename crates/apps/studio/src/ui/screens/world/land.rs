@@ -238,12 +238,16 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
     if cx.app.terrain.sheet().is_none() {
         let words = format!("{} has no ground sheet", level(cx.app));
         let room = [ui.content_region_avail()[0], 7.0 * size::ROW];
-        let lay = ("Lay a ground sheet", "Puts level ground under the whole level, to shape and paint");
-        if feedback::empty(ui, "land-lay", Icon::Ground, &words, "Its ground is structure", Some(lay), room) {
-            let first = cx.app.desk_mut().terrain_first();
-            if let Err(why) = cx.app.desk_mut().terrain_lay(first) {
-                cx.app.error(why);
-            }
+        let what = if cx.app.terrain_plates().is_empty() {
+            "Puts level ground under the whole level, to shape and paint"
+        } else {
+            "Puts level ground in place of the floor plate, to shape and paint. Starts and items on the plate stand on it"
+        };
+        let lay = ("Lay a ground sheet", what);
+        if feedback::empty(ui, "land-lay", Icon::Ground, &words, "Its ground is structure", Some(lay), room)
+            && let Err(why) = cx.app.terrain_lay_first(true)
+        {
+            cx.app.error(why);
         }
         let [x, y] = ui.cursor_screen_pos();
         let edit = Button::new("land-geometry", "Edit as geometry", "Changes the level's own ground, corner by corner");
@@ -258,6 +262,9 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
     }
     if let Some(why) = &cx.app.terrain.game_refused {
         say(ui, Level::Warning, &format!("The game does not show it: {why}"));
+    }
+    if let Some(why) = &cx.app.terrain.built_stays {
+        say(ui, Level::Warning, &format!("The game still shows the ground its map was built with: {why}"));
     }
     true
 }

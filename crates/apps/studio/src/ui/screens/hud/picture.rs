@@ -1,0 +1,265 @@
+//! The picture: what is drawn as it is now, as it was before any edit, as
+//! the game shows it, or how the two differ. On the first its pieces are
+//! picked, moved and sized.
+
+use std::sync::Arc;
+
+use dear_imgui_rs::TextureId;
+use hud_edit::place::Frame;
+
+use super::{Desk, Facts};
+use crate::app::map_pack::Picture;
+use crate::app::pieces::{Front, Piece, SIZE, Show, key_of};
+use crate::app::ui_screens::edit::EditAction;
+use crate::app::{Action, App, Pick};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::flat::{self, Flat, Hit, Part};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens as t;
+use crate::ui::kit::tokens::space;
+use crate::ui::screens::parts::{on_glass, open_tag};
+use crate::ui::shell::Cx;
+
+/// What the GPU has the picture as.
+const KEY: &str = "hud-picture";
+const MENU: &str = "##hud-piece-menu";
+
+#[derive(Default)]
+pub(super) struct Canvas {
+    pub view: flat::View,
+    /// The drawing on the GPU, by which it is and its number.
+    shown: Option<((Show, u64), Arc<Picture>)>,
+    /// A drag has sent its first step.
+    dragging: bool,
+}
+
+/// What stands in the document, or why nothing does.
+struct Drawn {
+    picture: Option<TextureId>,
+    why: String,
+    size: [f32; 2],
+}
+
+fn frame_of(app: &mut App, front: &Front) -> (&'static str, [f32; 4]) {
+    if matches!(front, Front::Hud(_)) {
+        let r = Frame::for_mode(app.hud.state.mode).rect();
+        return ("Where the HUD is held", [r.x0, r.y0, r.x1, r.y1]);
+    }
+    let half = SIZE.map(|v| v * 0.5);
+    let safe = app.ui_screens.shot().map(|s| s.rules.safe).unwrap_or_default();
+    let [left, right] = [safe.left, safe.right].map(|v| half[0] + f32::from(v));
+    let [top, bottom] = [safe.top, safe.bottom].map(|v| half[1] - f32::from(v));
+    ("Every television shows this much", [left, top, right, bottom])
+}
+
+impl Canvas {
+    /// Our own drawing `show`, on the GPU.
+    fn ours(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, show: Show) -> Option<TextureId> {
+        let hud = matches!(f.front, Front::Hud(_));
+        let before = show == Show::Before;
+        let of = |rev: u64, width: u32, height: u32, rgba: &[u8], kept: &mut Option<((Show, u64), Arc<Picture>)>| {
+            if kept.as_ref().is_none_or(|(at, _)| *at != (show, rev)) {
+                *kept = Some(((show, rev), Arc::new(Picture { width, height, rgba: rgba.to_vec() })));
+            }
+        };
+        if hud {
+            let shot = if before { cx.app.hud.before() } else { cx.app.hud.shot() }?;
+            let c = &shot.picture.canvas;
+            of(shot.rev, c.width, c.height, &c.rgba, &mut self.shown);
+        } else {
+            let shot = if before { cx.app.ui_screens.before() } else { cx.app.ui_screens.shot() }?;
+            let c = &shot.canvas;
+            of(shot.rev, c.width, c.height, &c.rgba, &mut self.shown);
+        }
+        let (_, picture) = self.shown.as_ref()?;
+        cx.studio.map_list.picture(cx.gpu, KEY, picture)
+    }
+
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, show: Show) -> Drawn {
+        if !show.of_game() {
+            let picture = self.ours(cx, f, show);
+            return Drawn { picture, why: "It could not be drawn".into(), size: SIZE };
+        }
+        match cx.app.board.taken() {
+            None => Drawn { picture: None, why: "The game is taking its picture".into(), size: SIZE },
+            Some(Err(why)) => Drawn { picture: None, why: why.clone(), size: SIZE },
+            Some(Ok(taken)) => {
+                let picture = cx.studio.map_list.picture(cx.gpu, KEY, &taken.picture);
+                let wide = taken.picture.width as f32 / taken.picture.height.max(1) as f32;
+                Drawn { picture, why: "The picture could not be shown".into(), size: [(SIZE[1] * wide).round(), SIZE[1]] }
+            }
+        }
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
+        let ui = cx.ui;
+        let corner = ui.cursor_screen_pos();
+        let show = if desk.peek { Show::Before } else { cx.app.board.show };
+        let drawn = self.drawn(cx, f, show);
+        let live = show == Show::Now;
+        let does = |p: &Piece| match (&p.text, p.sort.words().0) {
+            (Some(text), kind) => format!("{kind}. {}", text.split_whitespace().collect::<Vec<_>>().join(" ")),
+            (None, kind) => kind.to_owned(),
+        };
+        let words: Vec<String> = f.pieces.iter().map(does).collect();
+        let parts: Vec<Part<'_>> = f
+            .pieces
+            .iter()
+            .zip(&words)
+            .map(|(p, does)| Part { id: &p.id, name: &p.name, does, at: p.at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps) })
+            .collect();
+        let (name, at) = frame_of(cx.app, &f.front);
+        let frames = [flat::Frame { name, at }];
+        let sheet = Flat {
+            id: "hud",
+            picture: drawn.picture,
+            words: &drawn.why,
+            size: drawn.size,
+            parts: if live { &parts } else { &[] },
+            picked: f.picked.filter(|_| live),
+            frames: if show.of_game() { &[] } else { &frames },
+            outlines: desk.outlines,
+            held: f.piece().and_then(|p| p.held).filter(|_| live),
+        };
+        let hits = sheet.show(ui, cx.room, &mut self.view);
+        for hit in hits {
+            self.answer(cx, f, desk, hit);
+        }
+        self.context(cx, f, desk);
+        self.says(cx, f, corner, show);
+        crate::ui::kit::touch::end_at(ui, corner);
+    }
+
+    fn answer(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, hit: Hit) {
+        match hit {
+            Hit::Pick(to) => {
+                desk.pick(cx, f, to);
+            }
+            Hit::Put { part, at, done } => {
+                let run = desk.step(self.dragging);
+                let put = f.pieces.get(part).and_then(|p| cx.app.piece_put(&f.front, p, at, run, self.dragging));
+                self.dragging = !done && (self.dragging || put.is_some());
+                cx.actions.extend(put);
+                if done && !matches!(f.front, Front::Hud(_)) {
+                    cx.actions.push(Action::UiEdit(EditAction::Seal));
+                }
+            }
+            Hit::Nudge { part, by, sizes, again } => {
+                let Some(p) = f.pieces.get(part) else { return };
+                let by = by.map(|v| v as f32);
+                let mut at = p.at;
+                for i in 0..2 {
+                    at[i + 2] += by[i];
+                    if !sizes {
+                        at[i] += by[i];
+                    }
+                    at[i + 2] = at[i + 2].max(at[i] + 1.0);
+                }
+                let run = desk.step(again);
+                cx.actions.extend(cx.app.piece_put(&f.front, p, at, run, again));
+            }
+            Hit::Open(part) => {
+                let Some(p) = f.pieces.get(part) else { return };
+                match bitmap_of(cx.app, &f.front, p) {
+                    Some(path) => open_tag(cx.app, map::FourCC(*b"bitm"), &path, cx.actions),
+                    None => {
+                        desk.type_it = true;
+                        cx.show_pane("properties");
+                    }
+                }
+            }
+            Hit::Menu(_) => menu::open_here(cx.ui, MENU),
+        }
+    }
+
+    /// The menu of the piece picked.
+    fn context(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
+        let ui = cx.ui;
+        let Some(_menu) = menu::here(ui, MENU) else { return };
+        let Some(p) = f.piece() else {
+            if MenuRow::new("hud-menu-fit", "Fit the picture").does("Shows the whole picture").icon(Icon::Fit).key(Bound::Own("F")).show(ui) {
+                self.view.fit();
+            }
+            return;
+        };
+        if MenuRow::new("hud-menu-copy", "Copy it").does("Adds another piece like it").icon(Icon::Duplicate).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
+            desk.copy(cx, f, false);
+        }
+        if let (Front::Hud(_), Some(key)) = (&f.front, key_of(&p.id)) {
+            let w = cx.app.hud.session.as_ref().and_then(|s| s.hud()?.widget(key)).cloned();
+            menu::sub(ui, "hud-menu-hold", "Hold it to", "Counts its place from another corner, and leaves it where it is", f.off(), || {
+                for (n, corner) in super::values::CORNERS.iter().enumerate() {
+                    let fields = w.as_ref().and_then(|w| crate::app::hud_doc::held_to(w, n as u16));
+                    let on = w.as_ref().is_some_and(|w| usize::from(w.anchor()) == n);
+                    let off = fields.is_none().then_some("The game does not place it by a corner");
+                    if MenuRow::new(&format!("hud-hold-{n}"), corner).does("Leaves it where it is").radio(on).off(off).show(ui)
+                        && let Some(fields) = fields
+                    {
+                        cx.actions.push(Action::HudPut(key, fields, format!("{} held to the {}", p.name, corner.to_lowercase()), None));
+                    }
+                }
+            });
+        }
+        let off = f.off().or((!p.changed).then_some("It is as it was"));
+        if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(ui) {
+            cx.actions.extend(App::piece_put_back(&f.front, p));
+        }
+        menu::rule(ui);
+        if MenuRow::new("hud-menu-delete", "Delete").does("Takes the piece out of the tag").icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(f.fixed()).show(ui) {
+            desk.copy(cx, f, true);
+        }
+    }
+
+    /// What is to be known of the picture, on glass at its corner.
+    fn says(&self, cx: &mut Cx<'_, '_>, f: &Facts, corner: [f32; 2], show: Show) {
+        let at = corner.map(|v| v + space::ICON);
+        let say = |level: Option<Level>, words: &str| on_glass(cx.ui, "hud-says", at, level, &[(words, t::TEXT)]);
+        let hud = matches!(f.front, Front::Hud(_));
+        match show {
+            Show::Before => say(None, "Before any edit"),
+            Show::Now => {
+                let no_fonts = if hud { cx.app.hud.shot().is_some_and(|s| !s.picture.fonts_found) } else { cx.app.ui_screens.shot().is_some_and(|s| !s.from_disc) };
+                if no_fonts {
+                    say(Some(Level::Warning), if hud { "The disc's fonts were not found: texts are boxes" } else { "Drawn without the disc: its pictures and fonts are stand-ins" });
+                }
+            }
+            Show::Game | Show::Difference => {
+                let rev = cx.app.flat_rev(&f.front);
+                let Some(Ok(taken)) = cx.app.board.taken() else { return };
+                let old = rev.is_some_and(|rev| rev != taken.rev);
+                let differs = taken.differs.filter(|_| show == Show::Difference).map(|(n, all)| format!("{n} pixels differ, {:.1} %", n as f64 * 100.0 / all.max(1) as f64));
+                match (differs, old) {
+                    (_, true) => say(Some(Level::Warning), "Taken before the last change. Press it above to take another"),
+                    (Some(words), _) => say(None, &words),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// The bitmap `p` draws, by its tag's name.
+pub(super) fn bitmap_of(app: &mut App, front: &Front, p: &Piece) -> Option<String> {
+    if !matches!(front, Front::Hud(_)) {
+        return app.ui_screens.widget_bitmap(&p.id).map(|(path, _)| path);
+    }
+    let bitmap = app.hud.session.as_ref()?.hud()?.widget(key_of(&p.id)?)?.bitmap()?;
+    app.shown_tags().tag(bitmap).map(|t| t.name.clone())
+}
+
+/// The state a menu is shown in, and what else it can be shown in.
+pub(super) fn states(app: &App) -> (Option<String>, Vec<String>) {
+    match &app.ui_screens.pick {
+        Some(Pick::Native { screen, state }) => {
+            let all = app.ui_screens.all().into_iter().find(|(name, _)| name == screen);
+            (Some(state.clone()), all.map(|(_, states)| states).unwrap_or_default())
+        }
+        Some(Pick::Retail { tag, sample }) => {
+            let samples = boot::ui_kit::preview::retail_sample::variants(tag).unwrap_or_default();
+            (sample.clone(), samples.into_iter().map(str::to_owned).collect())
+        }
+        None => (None, Vec::new()),
+    }
+}

@@ -1,6 +1,6 @@
 //! `h2 building report [MAP...] --out DIR`: cuts the disc's levels into
 //! building modules and says how well that went, a text file, a JSON file
-//! and two picture sheets a style (docs/apps/studio/building-tool.md, "The
+//! and two picture sheets a style (docs/tools/building-kit/building-pieces.md, "The
 //! disc report"). The sheets are the game's own geometry, so the folder
 //! must be outside the Git checkout.
 use std::path::{Path, PathBuf};
@@ -82,7 +82,10 @@ pub(crate) static HELP: Help = Help {
         "h2 building make --style forerunner-halls --out ~/building",
         "h2 building make --style delta-stone --plan temple.yaml --out ~/building",
     ],
-    see: &["docs/apps/studio/building-tool.md"],
+    see: &[
+        "docs/tools/building-kit/building-pieces.md",
+        "docs/tools/building-chunks/building-chunks.md",
+    ],
 };
 
 struct Opts {
@@ -352,7 +355,8 @@ mod tests {
     #[test]
     fn help_names_every_flag() {
         // `make` is read in `building_make`.
-        cli_help::assert_help_documented!(super::HELP, &["--count", "--tries", "--plan"]);
+        let make = ["--count", "--tries", "--plan", "--fresh"];
+        cli_help::assert_help_documented!(super::HELP, &make);
     }
 
     #[test]

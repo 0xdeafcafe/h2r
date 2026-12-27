@@ -191,7 +191,8 @@ fn view(app: &mut App, p: &P) -> Reply {
             }
         }
     };
-    let range = match p.get("range") {
+    // `get` takes null for nothing said, and here it says all of it.
+    let range = match p.0.get("range") {
         None => None,
         Some(Value::Null) => Some(None),
         Some(v) => match v.as_array().map(Vec::as_slice) {

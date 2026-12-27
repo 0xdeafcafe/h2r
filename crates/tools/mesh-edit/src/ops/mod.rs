@@ -6,6 +6,7 @@
 //! primitives alone. An operation may fail half-way: `apply` runs it on a
 //! copy, so a failure leaves the mesh as it was.
 
+mod add;
 mod bevel;
 mod cut;
 mod delete;
@@ -24,6 +25,7 @@ mod trimesh;
 mod unwrap;
 mod uv;
 mod weights;
+pub use add::{PieceCorner, PieceFace};
 pub use uv::Projection;
 pub use weights::{Bind, BoneLine, WeightBrush, WeightStroke, WeightsOn};
 

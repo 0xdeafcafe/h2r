@@ -1,11 +1,12 @@
 //! Properties: what is selected, or the level itself while nothing is
 //! (docs/apps/studio/design/world.md, "Select"). A piece of the level
 //! picked in the picture says what it is, what it is made of and what can
-//! be done with it. So does a placement, or several, and a volume. What
-//! else has an inspector of its own keeps that one.
+//! be done with it. So does a placement, or several, a volume and a
+//! ready-made structure. What else has an inspector of its own keeps that one.
 
 mod area;
 mod placed;
+mod structure;
 mod volume;
 
 use agent_proto_render::{PickKind, PickRecord, short_tag_name};
@@ -42,6 +43,8 @@ pub(super) enum About {
     Placed,
     /// A trigger volume.
     Volume(usize),
+    /// A ready-made structure that stands in the map.
+    Structure,
     /// What the old inspector is for.
     Old,
 }
@@ -61,6 +64,9 @@ pub(super) fn about(app: &App) -> About {
     }
     if let Some(index) = session.selected_volume() {
         return About::Volume(index);
+    }
+    if session.selected_stood().is_some() {
+        return About::Structure;
     }
     if app.world_picked().is_some() {
         return About::Piece;
@@ -178,11 +184,12 @@ pub(super) struct Properties {
     facts: Option<(String, u64, Option<MapFacts>)>,
     placed: placed::Placed,
     volume: volume::Volume,
+    structure: structure::Structure,
 }
 
 impl Default for Properties {
     fn default() -> Self {
-        Self { open: [true, true, true, false], facts: None, placed: placed::Placed::default(), volume: volume::Volume::default() }
+        Self { open: [true, true, true, false], facts: None, placed: placed::Placed::default(), volume: volume::Volume::default(), structure: structure::Structure::default() }
     }
 }
 
@@ -202,6 +209,7 @@ impl Properties {
             }),
             About::Placed => scroll(ui, "##world-properties-placed", room, || self.placed.draw(cx)),
             About::Volume(index) => scroll(ui, "##world-properties-volume", room, || self.volume.draw(cx, index)),
+            About::Structure => scroll(ui, "##world-properties-structure", room, || self.structure.draw(cx)),
             About::Old => parts::old(ui, "##world-properties", room, || {
                 if let Some(c) = cx.app.compare() {
                     crate::ui::compare_banner(ui, c);

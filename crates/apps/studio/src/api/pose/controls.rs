@@ -10,7 +10,7 @@ use super::{failed, floats, node_of};
 use crate::App;
 use crate::api::{MethodDef, P, Reply, def, err};
 use crate::app::anim::node_label;
-use crate::app::pose::{Angle, RigPane, Space, Step, Tool};
+use crate::app::pose::{Angle, RigBench, RigPane, Space, Step, Tool};
 use crate::app::pose_catalog;
 
 pub(super) const CHARACTERS: MethodDef = def(
@@ -50,9 +50,9 @@ pub(super) const CAMERA: MethodDef = def(
 );
 pub(super) const PANEL: MethodDef = def(
     m::POSE_PANEL,
-    "The Rig screen's panes and tools: `show` brings a pane in front (bones, properties, setting for the light and background, or poses), `picker` the character picker, `tool` rotate, move or look (E, W, Q), `space` local (the bone's own axes) or world, `bones_hidden` (H). Each is left as it is when not given. The reply is all of them; `show` is null once the screen has drawn the pane asked for",
-    r#"{"show?":"bones|properties|setting|poses","picker?":"boolean","tool?":"rotate|move|look","space?":"local|world","bones_hidden?":"boolean"}"#,
-    r#"{"show":"string|null","picker":"boolean","tool":"string","space":"string","bones_hidden":"boolean"}"#,
+    "The Rig screen's panes and tools: `bench` pose, or bones to change the bones he has (he stands at rest, and Undo is the map's), `show` brings a pane in front (bones, properties, setting for the light and background, or poses), `picker` the character picker, `tool` rotate, move or look (E, W, Q), `space` local (the bone's own axes) or world, `bones_hidden` (H). Each is left as it is when not given. The reply is all of them; `show` is null once the screen has drawn the pane asked for",
+    r#"{"bench?":"pose|bones","show?":"bones|properties|setting|poses","picker?":"boolean","tool?":"rotate|move|look","space?":"local|world","bones_hidden?":"boolean"}"#,
+    r#"{"bench":"string","show":"string|null","picker":"boolean","tool":"string","space":"string","bones_hidden":"boolean"}"#,
     r#"{"tool":"move","show":"poses"}"#,
 );
 
@@ -169,6 +169,10 @@ pub const BONE_FRAME: f32 = 0.12;
 pub(super) fn panel(app: &mut App, p: &P) -> Reply {
     let word = |key: &str| p.get(key).and_then(Value::as_str);
     let bad = |key: &str, want: &str, v: &str| err(code::INVALID_PARAMS, format!("{key}: {want}, not {v}"));
+    if let Some(v) = word("bench") {
+        let bench = RigBench::ALL.into_iter().find(|b| b.id() == v);
+        app.pose.bench = bench.ok_or_else(|| bad("bench", "pose or bones", v))?;
+    }
     if let Some(v) = word("show") {
         let pane = RigPane::ALL.into_iter().find(|pane| pane.id() == v);
         app.pose.asked = Some(pane.ok_or_else(|| bad("show", "bones, properties, setting or poses", v))?);
@@ -195,6 +199,7 @@ pub(super) fn panel(app: &mut App, p: &P) -> Reply {
 
 pub(super) fn panel_json(app: &App) -> Value {
     json!({
+        "bench": app.pose.bench.id(),
         "show": app.pose.asked.map(RigPane::id),
         "picker": app.pose.characters.open,
         "tool": app.pose.tool.name(),

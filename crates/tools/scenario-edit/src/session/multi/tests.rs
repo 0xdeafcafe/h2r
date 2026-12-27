@@ -342,3 +342,21 @@ fn one_flag_bit_set_on_many_keeps_each_entrys_other_bits() {
     // A bit means nothing on a vector.
     assert_eq!(FieldEdit::Bit(0, true).apply(Value::Vec3([0.0; 3])), None);
 }
+
+#[test]
+fn a_placed_decal_faces_into_the_surface_under_the_pointer() {
+    use crate::geometry::{ON_SURFACE, facing};
+    let n = [-1.0, 0.0, 0.0];
+    let wall = [Tri { p: [[4.0, -5.0, -5.0], [4.0, 5.0, -5.0], [4.0, 0.0, 9.0]], n }];
+    assert_eq!(facing(&wall, [4.0, 0.0, 0.0], None), n);
+    assert_eq!(facing(&wall, [4.0 - ON_SURFACE / 2.0, 0.0, 0.0], Some([0.0; 3])), n);
+    assert_eq!(facing(&wall, [4.0, 0.0, 0.0], Some([9.0, 0.0, 0.0])), [1.0, 0.0, 0.0], "its other side");
+    assert_eq!(facing(&wall, [0.0; 3], None), [0.0, 0.0, 1.0], "no surface there");
+
+    let (_t, mut ed) = open("decal");
+    let far = [9000.0, 0.0, 0.0];
+    let i = ed.add_entry_at(BlockKind::Decals, None, far).unwrap();
+    let byte = |field| ed.scenario().unwrap().get(BlockKind::Decals, i, field).unwrap().as_int();
+    let floor = if ed.camera().eye()[2] >= 0.0 { 129 } else { 127 };
+    assert_eq!((byte("yaw"), byte("pitch")), (Some(0), Some(floor)));
+}

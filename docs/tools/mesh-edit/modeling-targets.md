@@ -306,8 +306,9 @@ only (above). Rewriting bucket streams is deferred.
   in `shared.map` or another cache is copied into the open map on the
   first grown write and its pointer made local; an in-place write to it
   is refused (the editor never writes the shared caches).
-- **Deferred.** Weight painting, node edits (animations depend on the
-  rest pose), new sections, regions and permutations, the second
+- **Bones.** Edited through the tags that keep them (`rig.bones`,
+  [the rig](../anim-edit/animation-documents.md#bones)).
+- **Deferred.** New sections, regions and permutations, the second
   texture coordinate set, PRT data.
 
 ## Collision and physics models

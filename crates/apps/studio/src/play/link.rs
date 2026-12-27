@@ -77,6 +77,8 @@ pub enum Purpose {
     Moment(u32),
     /// The script editor's `rules.reload`.
     Rules,
+    /// What the game says of its script, for the Game pane (`rules.state`).
+    RulesState,
     /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).
     LightingReload,
     /// `host.memory`, for what the game still compiles (`play::level_view::handover`).
@@ -121,6 +123,9 @@ pub enum Purpose {
     WorldPick(u64),
     /// One call of a physics inspector cycle (`play::physics_lab`).
     PhysicsLab(u64),
+    /// The Profiler's `world.object`, for the object a costly call was
+    /// given (`play::profiler`).
+    Profiler(crate::app::profiler::Jump),
     /// The film player's `theater.*` calls (`play::film`); the method's
     /// short name.
     Film(&'static str),

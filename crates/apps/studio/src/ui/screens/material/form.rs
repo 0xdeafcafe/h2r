@@ -145,6 +145,32 @@ impl Line<'_> {
     }
 }
 
+/// What a slot is that has one number of a way: the way's name, and which
+/// of its numbers.
+fn way(named: &Named) -> Option<(&str, &'static str)> {
+    let [_] = named.lanes[..] else { return None };
+    let (name, part) = named.name.rsplit_once(", ")?;
+    let part = ["Across", "Up", "Out"].into_iter().find(|p| p.eq_ignore_ascii_case(part))?;
+    Some((name, part))
+}
+
+/// `list` in the form's rows: the slots of one way are in a row together,
+/// across first, where the first of them is.
+fn rows(names: &Names, list: &[Slot]) -> Vec<Vec<Slot>> {
+    let of = |slot: Slot| names.of(slot).and_then(way);
+    let mut out: Vec<Vec<Slot>> = Vec::new();
+    for &slot in list {
+        let same = |row: &&mut Vec<Slot>| of(slot).is_some_and(|(name, part)| of(row[0]).is_some_and(|(n, _)| n == name) && row.iter().all(|s| of(*s).is_none_or(|(_, p)| p != part)));
+        match out.iter_mut().find(same) {
+            Some(row) => row.push(slot),
+            None => out.push(vec![slot]),
+        }
+    }
+    let rank = |slot: &Slot| of(*slot).map(|(_, part)| ["Across", "Up", "Out"].iter().position(|p| *p == part));
+    out.iter_mut().filter(|row| row.len() > 1).for_each(|row| row.sort_by_key(rank));
+    out
+}
+
 /// The numbers few change, and the others.
 fn split(lanes: &[Lane]) -> (Vec<Lane>, Vec<Lane>) {
     let (rest, main): (Vec<Lane>, Vec<Lane>) = lanes.iter().copied().partition(|l| l.name.starts_with("Shift ") || l.name.starts_with("Slant"));
@@ -253,8 +279,11 @@ impl Form {
                     continue;
                 }
                 form::section(ui, &format!("material-{title}"), title, &list.len().to_string(), &mut shows[n], || {
-                    for slot in list {
-                        self.slot(cx, from, *slot, of);
+                    for group in rows(from.names, list) {
+                        match group[..] {
+                            [slot] => self.slot(cx, from, slot, of),
+                            _ => self.ways(cx, from, &group, of),
+                        }
                     }
                 });
             }
@@ -386,6 +415,41 @@ impl Form {
             _ => Edit::Vector { slot: slot.index, value: *v },
         });
         self.end(cx, &at, &hit, edit, of);
+    }
+
+    /// A way that is a number each of several slots, in one row.
+    fn ways(&mut self, cx: &mut Cx<'_, '_>, from: Source<'_>, slots: &[Slot], of: Of) {
+        let parts: Vec<(Slot, usize, [f32; 4], String)> = slots
+            .iter()
+            .filter_map(|&slot| match from.shader.value(slot)? {
+                SlotValue::Vector(v) => Some((slot, from.names.of(slot)?.lanes.first()?.at, v, path(slot, "vector"))),
+                _ => None,
+            })
+            .collect();
+        let Some((name, at)) = slots.first().and_then(|s| way(from.names.of(*s)?)).map(|(name, _)| name).zip(parts.first().map(|p| &p.3)) else { return };
+        let lanes: Vec<Lane> = slots.iter().filter_map(|s| way(from.names.of(*s)?)).zip(0..).map(|((_, name), at)| Lane { at, name }).collect();
+        let mut v = [0.0; 4];
+        parts.iter().zip(&mut v).for_each(|((_, lane, value, _), v)| *v = value[*lane]);
+        let was = v;
+        let used = used(from.read, slots[0]);
+        let tip = Tip::new(name, "Numbers the material reads").note(&used);
+        let stands: Vec<_> = parts.iter().map(|p| cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &p.3)).collect();
+        // The row is marked as the most of them.
+        let most = [Change::Level, Change::Everywhere].into_iter().find_map(|c| stands.iter().find(|s| s.change == c));
+        let (change, before) = most.map_or((Change::None, ""), |s| (s.change, s.was.as_str()));
+        let said = v[..parts.len().min(4)].iter().map(|n| words::number(*n)).collect::<Vec<_>>().join(" ");
+        let line = Line { at, does: name, amount: false, change, off: of.off };
+        let ui = cx.ui;
+        let hit = row(ui, of.wide, &Property { id: at, tip, change, was: before, value: &said, off: of.off, ..Property::default() }, |w| {
+            line.draw(ui, &lanes, &mut v, w);
+        });
+        for (n, (slot, lane, mut value, at)) in parts.iter().cloned().enumerate().take(4) {
+            let edit = (v[n] != was[n]).then(|| {
+                value[lane] = v[n];
+                Edit::Vector { slot: slot.index, value }
+            });
+            self.end(cx, &at, &hit, edit, of);
+        }
     }
 
     /// A picture: itself, small, beside the tag it is, which of its images
@@ -651,6 +715,16 @@ mod tests {
         assert_eq!((rest, main), (vec![row[1]], vec![row[0], row[2]]));
         // Nothing but them is not out of the way.
         assert_eq!(split(&tiling[2..]), (Vec::new(), tiling[2..].to_vec()));
+    }
+
+    #[test]
+    fn a_way_that_is_a_slot_to_a_number_is_known_by_its_name() {
+        let named = |name: &str, lanes: &[usize]| Named { name: name.to_owned(), known: true, does: "", colour: false, lanes: lanes.iter().map(|&at| Lane { at, name: "" }).collect() };
+        assert_eq!(way(&named("Way of the main light, across", &[0])), Some(("Way of the main light", "Across")));
+        assert_eq!(way(&named("Way of the main light, out", &[2])), Some(("Way of the main light", "Out")));
+        assert_eq!(way(&named("Way of the second light", &[0, 1, 2])), None);
+        assert_eq!(way(&named("Base tiling, across", &[0, 1, 3])), None, "a row of a tiling has its own");
+        assert_eq!(way(&named("Tint, head on", &[3])), None);
     }
 
     #[test]

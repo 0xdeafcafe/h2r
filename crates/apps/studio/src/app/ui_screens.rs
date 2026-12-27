@@ -117,6 +117,8 @@ pub struct UiScreens {
     disc_error: Option<String>,
     disc_path: Option<PathBuf>,
     shot: Option<Shot>,
+    /// The pick with no edit, once it was asked for.
+    before: Option<(edit::ours::Docs, Shot)>,
     rev: u64,
     animation: Phase,
     /// The last press and what the page did with it.
@@ -155,6 +157,7 @@ impl Default for UiScreens {
             disc_error: None,
             disc_path: None,
             shot: None,
+            before: None,
             rev: 0,
             animation: Phase::Rest,
             last: None,
@@ -216,6 +219,7 @@ impl UiScreens {
         self.scene.new_disc();
         self.ingame.new_disc();
         self.gallery.new_disc();
+        self.before = None;
         self.redraw();
     }
 
@@ -249,6 +253,7 @@ impl UiScreens {
             disc.replace_package_art(current.as_ref().map(|art| art.dir.as_path()));
             self.package_art = current;
             self.gallery.new_disc();
+            self.before = None;
             self.redraw();
         }
     }
@@ -286,6 +291,7 @@ impl UiScreens {
         self.gallery.at = None;
         self.animation = Phase::Rest;
         self.last = None;
+        self.before = None;
         self.redraw();
         Ok(())
     }
@@ -297,6 +303,7 @@ impl UiScreens {
         let effect = live.press(input);
         let line = format!("{input:?}: {effect}");
         self.last = Some(line.clone());
+        self.before = None;
         self.redraw();
         Some(line)
     }
@@ -379,6 +386,7 @@ impl UiScreens {
         if let Some(changed) = self.edit.ours.poll() {
             self.sync_package_art();
             if changed {
+                self.before = None;
                 self.redraw();
             }
         }
@@ -398,6 +406,22 @@ impl UiScreens {
             }
         }
         self.shot.as_ref()
+    }
+
+    /// The picture of the pick with no edit: ours as its file has it, a
+    /// retail screen as the disc has it.
+    pub fn before(&mut self) -> Option<&Shot> {
+        let files = self.edit.ours.unedited();
+        if self.before.as_ref().is_none_or(|(of, _)| of != files) {
+            let files = files.clone();
+            self.rev += 1;
+            let shot = match self.pick.clone()? {
+                Pick::Native { state, .. } => edit::ours::with_docs(&files, || self.draw_native_with(&state)),
+                Pick::Retail { tag, sample } => self.draw_retail_with(&tag, sample.as_deref(), &preview::RetailEdits::default()),
+            };
+            self.before = shot.ok().map(|shot| (files, shot));
+        }
+        self.before.as_ref().map(|(_, shot)| shot)
     }
 
     /// Our screen, drawn with the edited docs ([`edit::ours::with_docs`]):
@@ -460,16 +484,20 @@ impl UiScreens {
     /// tag document ([`edit::retail`], [`edit::retail_tag`]): widgets
     /// moved, blocks hidden or copied, string IDs set.
     fn draw_retail(&mut self, tag: &str, sample: Option<&str>) -> Result<Shot> {
-        let rev = self.rev;
         let edits = self.edit.retail_edits(tag);
+        self.draw_retail_with(tag, sample, &edits)
+    }
+
+    fn draw_retail_with(&mut self, tag: &str, sample: Option<&str>, edits: &preview::RetailEdits) -> Result<Shot> {
+        let rev = self.rev;
         let scene = self.scene_pictures();
         let d = self.disc_of(tag).context("retail screens need the disc")?;
         let r = edit::retail_pick(tag, sample);
         let canvas = match &scene {
-            Some(scene) => d.render_retail_scene(&r, &edits, scene)?,
-            None => d.render_retail_edited(&r, &edits)?,
+            Some(scene) => d.render_retail_scene(&r, edits, scene)?,
+            None => d.render_retail_edited(&r, edits)?,
         };
-        let retail_view = Some(d.retail_view_edited(&r, &edits)?);
+        let retail_view = Some(d.retail_view_edited(&r, edits)?);
         Ok(Shot {
             canvas,
             view: None,

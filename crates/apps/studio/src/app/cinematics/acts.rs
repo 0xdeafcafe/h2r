@@ -1,5 +1,5 @@
 //! What the Cinematic screen's properties and drops do to a package
-//! cinematic's timeline (docs/apps/studio/design/cinematic.md, "Shots"): how
+//! cinematic's timeline (docs/apps/studio/design/cinematic.md, "Tracks"): how
 //! a shot comes in and moves, what it looks at and goes along with, how the
 //! whole comes in and goes out, and what a thing let go on a track becomes.
 //! Each reads the timeline and answers [`Change`]s; and the

@@ -541,6 +541,29 @@ fn a_shader_bitmap_slot_applies_on_the_next_frame() {
     assert_eq!(l.field_at(0xc).unwrap().applies, None);
 }
 
+/// A tag's root ends where its format's does, so a retail `weap` that is no
+/// longer than its root is whole, and a longer one reads no field out of the
+/// lists that follow.
+#[test]
+fn a_root_goes_no_further_than_its_format() {
+    use crate::repo::TagFormat::{Halo1, Halo2, Halo3};
+    let r = Registry::builtin();
+    for (group, def) in Defs::builtin().groups.iter().filter(|(_, d)| d.retail.is_some()) {
+        for format in [Halo1, Halo2, Halo3] {
+            let l = r.root(*group, format).unwrap();
+            assert_eq!(l.size, def.root_len(format), "{} {format:?}", def.name);
+            let end = l.fields.last().map(|f| f.offset + f.kind.width());
+            assert_eq!(end, Some(l.size), "{} {format:?}", def.name);
+        }
+    }
+    let of = |code: &[u8; 4], format| r.root(FourCC(*code), format).unwrap().size;
+    assert_eq!([Halo1, Halo2, Halo3].map(|f| of(b"weap", f)), [0x31c, 0x31c, 0x3a0]);
+    assert_eq!([Halo1, Halo2, Halo3].map(|f| of(b"jpt!", f)), [0x120, 0xc8, 0x114]);
+    // A group with no extension has one root.
+    let plain = FourCC(*b"effe");
+    assert_eq!(r.root(plain, Halo3), r.group(plain));
+}
+
 /// `vehi`'s layout reaches past the retail `0x300` to its engine
 /// extension; the display order puts each extension field beside its
 /// retail field, and leaves the extension out of a tag without one.

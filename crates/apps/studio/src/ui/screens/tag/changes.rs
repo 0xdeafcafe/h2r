@@ -13,6 +13,7 @@ use map::TagId;
 use serde_json::Value;
 use ::tags::registry::{Field, Kind};
 
+use super::levels::{self, Levels};
 use crate::app::level_values::{FieldValues, Reach};
 use crate::app::tag_api;
 use crate::app::tag_changes::{Counts, Record, SaveReceipt, State};
@@ -124,6 +125,8 @@ pub(in crate::ui) struct View {
     copied: Option<(SaveReceipt, String, String)>,
     /// The records the lines were made from, and what else they read.
     made: Option<(Made, Vec<Line>)>,
+    /// The change whose levels are asked about.
+    levels: Option<Levels>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -276,6 +279,7 @@ enum Did {
     Go,
     Back,
     Turn,
+    Levels,
 }
 
 fn row_menu(ui: &Ui, id: &str, at: &Touch, line: &Line) -> Option<Did> {
@@ -294,6 +298,9 @@ fn row_menu(ui: &Ui, id: &str, at: &Touch, line: &Line) -> Option<Did> {
         let words = format!("On in {package}");
         if MenuRow::new("tag-change-on", &words).does("Off, the package keeps it and no level takes it").check(*on).show(ui) {
             asked = Some(Did::Turn);
+        }
+        if MenuRow::new("tag-change-levels", "Levels it is for\u{2026}").does("Chooses which levels take this change").icon(Icon::Level).show(ui) {
+            asked = Some(Did::Levels);
         }
     }
     asked
@@ -372,12 +379,13 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
         }
     }
     view.made = Some((made, all));
+    levels::draw(ui, cx.app, &mut view.levels);
 }
 
 fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2], focused: bool, actions: &mut Vec<Action>) {
     let items = tree(shown, &view.shut);
     let mut fold = None;
-    let (mut back, mut turned) = (None, None);
+    let (mut back, mut turned, mut levels) = (None, None, None);
     scroll(ui, "##tag-changes-rows", room, || {
         for i in ListClipper::new(items.len()).items_height(size::ROW).begin(ui).iter() {
             match &items[i] {
@@ -412,6 +420,8 @@ fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2]
                         back = Some(*l);
                     } else if matches!(asked, Some(Did::Turn)) {
                         turned = l.patch.clone();
+                    } else if matches!(asked, Some(Did::Levels)) {
+                        levels = l.patch.as_ref().map(|(package, id, _)| (package.clone(), id.clone(), l.words.clone()));
                     } else if hit.clicked || hit.opened || matches!(asked, Some(Did::Go)) {
                         view.picked = Some((l.tag, l.path.clone()));
                         go_to(app, l.tag, &l.path, actions);
@@ -433,6 +443,12 @@ fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2]
     if let Some(patch) = turned {
         turn(app, &patch);
     }
+    if let Some((package, id, words)) = levels {
+        match Levels::of(app, &package, &id, &words) {
+            Ok(ask) => view.levels = Some(ask),
+            Err(why) => app.error(why),
+        }
+    }
 }
 
 /// The packages that hold a saved change of the tag, by id.
@@ -453,6 +469,12 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record], sh
         && let Some(line) = picked
     {
         put_back(app, line, actions);
+    }
+    ui.same_line_with_spacing(0.0, 0.0);
+    let words = format!("Put in {}", app.package_name(&app.write_target_name()));
+    let put = Tool::new("tag-changes-put", Icon::Package, &words, "Saves this tag's changes there, and no other tag's");
+    if put.off(app.put_refusal(id)).show(ui) {
+        app.put_in_package(id);
     }
     ui.same_line_with_spacing(0.0, 0.0);
     let from = holders(mine);
@@ -598,19 +620,25 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = crate::app::tag_tests::app(&dir);
         let weap = crate::app::tag_tests::weap_id();
-        let set = tag_api::set_field(app.shown_tags(), weap, "parts[1].value", &json!(12)).unwrap();
-        app.dispatch(Action::Tag(set));
-        let records = app.tag_records(Some(weap), true);
-        let made = lines(&mut app, &records, Some(weap));
-        let [line] = &made[..] else { panic!("one change: {made:?}") };
-        assert!(line.values.ends_with("\u{2192} 12") && line.unsaved, "{line:?}");
-        assert_eq!((line.change, line.back), (Change::Everywhere, Some(Back::Saved)));
-        let mut actions = Vec::new();
-        put_back(&mut app, line, &mut actions);
-        for action in actions {
-            app.dispatch(action);
+        // One for every level goes back to what is saved, one for this level
+        // alone to what every other level has.
+        for (reach, change, back) in [(Reach::Everywhere, Change::Everywhere, Back::Saved), (Reach::Level, Change::Level, Back::Everywhere)] {
+            app.set_reach(reach).unwrap();
+            let set = tag_api::set_field(app.shown_tags(), weap, "parts[1].value", &json!(12)).unwrap();
+            app.dispatch(Action::Tag(set));
+            app.dispatch(Action::Tag(TagAction::Seal));
+            let records = app.tag_records(Some(weap), true);
+            let made = lines(&mut app, &records, Some(weap));
+            let [line] = &made[..] else { panic!("one change: {made:?}") };
+            assert!(line.values.ends_with("\u{2192} 12") && line.unsaved, "{line:?}");
+            assert_eq!((line.change, line.back), (change, Some(back)));
+            let mut actions = Vec::new();
+            put_back(&mut app, line, &mut actions);
+            for action in actions {
+                app.dispatch(action);
+            }
+            assert!(app.tag_records(Some(weap), true).is_empty(), "{reach:?}");
         }
-        assert!(app.tag_records(Some(weap), true).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

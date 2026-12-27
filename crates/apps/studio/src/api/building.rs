@@ -17,7 +17,7 @@ use studio_proto::{code, method as m};
 use super::structure::{built, import_bake, opt_bool, rpc};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::building::{Ask, COUNT, InHand, Move, Offered};
+use crate::app::building::{Ask, COUNT, InHand, Like, Move, Offered};
 use crate::app::map_pack::Picture;
 
 /// How long a call waits for a step, and for one that may read the disc.
@@ -45,8 +45,8 @@ impl Provider for Building {
             ),
             def(
                 m::BUILDING_OFFER,
-                "Makes many buildings of `style` (default the one chosen last) from its whole structures and keeps the `count` best, each unlike the others, as cards. It runs in the background and answers at once: `building.get` tells how far it is, then has the cards. A style's structures are read off the disc the first time, about two minutes for a large one, and kept. The same `seed` gives the same buildings. `wish` holds sizes in world units and the least ways in. `like` is a card's id: others that go on from it. `stop` ends the work under way instead. INVALID_PARAMS for a style the disc lacks or a card that is gone; REFUSED while other work runs",
-                r#"{"style?":"string (a key of building.styles)","seed?":"number (default 0)","count?":"number (1 to 48, default 12)","wish?":"{long?,wide?,high?,openings?}","like?":"number (a card's id)","stop?":"boolean"}"#,
+                "Makes many buildings of `style` (default the one chosen last) from its whole structures and keeps the `count` best, each unlike the others, as cards. It runs in the background and answers at once: `building.get` tells how far it is, then has the cards. A style's structures are read off the disc the first time, about two minutes for a large one, and kept. The same `seed` gives the same buildings. `wish` holds sizes in world units and the least ways in. `like` is a card's id, or `hand` for the building in hand: others that go on from it. `stop` ends the work under way instead. INVALID_PARAMS for a style the disc lacks or a card that is gone; REFUSED while other work runs",
+                r#"{"style?":"string (a key of building.styles)","seed?":"number (default 0)","count?":"number (1 to 48, default 12)","wish?":"{long?,wide?,high?,openings?}","like?":"number (a card's id) or hand","stop?":"boolean"}"#,
                 STATE,
                 r#"{"stop":true}"#,
             ),
@@ -167,6 +167,14 @@ fn number(p: &P, k: &str) -> Result<Option<u32>, RpcError> {
     p.opt_u64(k)?.map(|n| u32::try_from(n).map_err(|_| invalid(format!("{k}: {n} is too large")))).transpose()
 }
 
+/// The building others should be like: a card's number, or `hand`.
+fn like(p: &P) -> Result<Option<Like>, RpcError> {
+    if p.get("like").and_then(Value::as_str) == Some("hand") {
+        return Ok(Some(Like::Hand));
+    }
+    Ok(number(p, "like")?.map(Like::Card))
+}
+
 fn offer(app: &mut App, p: &P) -> Reply {
     if p.bool("stop")? {
         app.building_stop();
@@ -177,7 +185,7 @@ fn offer(app: &mut App, p: &P) -> Reply {
         seed: p.opt_u64("seed")?.unwrap_or(0),
         count: p.opt_usize("count")?.unwrap_or(COUNT),
         wish: wish(p)?,
-        like: number(p, "like")?,
+        like: like(p)?,
     };
     forget_pictures();
     app.building_offer(p.opt_str("style")?, ask).map_err(rpc)?;

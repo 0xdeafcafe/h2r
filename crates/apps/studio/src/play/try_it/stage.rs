@@ -28,10 +28,11 @@ const RAMP: Wedge = Wedge { x: [14.0, 20.0], y: [4.0, 10.0], high: 3.464 };
 const SLOPE: Wedge = Wedge { x: [10.0, 25.0], y: [-12.0, -4.0], high: 4.0 };
 /// The slope goes on level to here, and stops.
 const EDGE: f32 = 34.0;
-/// How far from where you stand each board is.
-pub const BOARDS: [f32; 4] = [5.0, 10.0, 20.0, 30.0];
-/// How high over the ground the floor is tried, lowest first.
-const HEIGHTS: [f32; 4] = [3.0, 8.0, 16.0, 28.0];
+/// How far from where you stand each board is, in whole world units.
+pub const BOARDS: [u8; 4] = [5, 10, 20, 30];
+/// How high over the ground the floor is tried, lowest first, in whole
+/// world units.
+const HEIGHTS: [u8; 4] = [3, 8, 16, 28];
 /// How far up a drop is with no stage to drop from.
 const LIFTED: f32 = 5.0;
 
@@ -140,8 +141,8 @@ impl Spot {
             self.solid("deck", &flat([SLOPE.x[1], EDGE], [0.0, SLOPE.high]), SLOPE.y, RAISED),
         ];
         if boards {
-            for (n, far) in BOARDS.iter().enumerate() {
-                let x = -8.0 + far;
+            for (n, far) in BOARDS.into_iter().enumerate() {
+                let x = -8.0 + f32::from(far);
                 let y = if n % 2 == 0 { -1.5 } else { 1.5 };
                 out.push(self.solid(&board(n), &flat([x, x + 0.1], [0.0, 1.2]), [y - 0.5, y + 0.5], BOARD));
             }
@@ -242,7 +243,7 @@ pub fn find(near: &[Vec3], cast: &impl Fn(&Ray) -> Option<Vec3>) -> Option<Spot>
     for p in near {
         let Some(ground) = cast(&Ray { origin: [p[0], p[1], p[2] + 1.0], dir: [0.0, 0.0, -1.0] }) else { continue };
         for up in HEIGHTS {
-            let at = [ground[0], ground[1], ground[2] + up];
+            let at = [ground[0], ground[1], ground[2] + f32::from(up)];
             if !open([at[0], at[1], ground[2] + 0.1], [at[0], at[1], at[2] + HEAD], cast) {
                 break;
             }
@@ -306,7 +307,7 @@ mod tests {
         let stand = spot.stand(Kind::Fire);
         for (made, far) in spot.instances(true)[4..].iter().zip(BOARDS) {
             let near = made["hulls"][0]["faces"].as_array().unwrap().iter().flat_map(|f| points(&f["ring"])).map(|p| p[0]).fold(f32::MAX, f32::min);
-            assert!((near - stand[0] - far).abs() < 1e-3);
+            assert!((near - stand[0] - f32::from(far)).abs() < 1e-3);
         }
     }
 
@@ -328,7 +329,7 @@ mod tests {
     #[test]
     fn the_stage_goes_where_it_fits_or_nowhere() {
         let spot = find(&[[0.0, 0.0, 2.0]], &field(1000.0)).unwrap();
-        assert_eq!((spot.at, spot.quarter), ([0.0, 0.0, HEIGHTS[0]], 0));
+        assert_eq!((spot.at, spot.quarter), ([0.0, 0.0, f32::from(HEIGHTS[0])], 0));
         // A wall ahead: it is turned until it runs clear of it.
         let spot = find(&[[0.0, 0.0, 2.0]], &field(20.0)).unwrap();
         assert_eq!(spot.quarter, 1);

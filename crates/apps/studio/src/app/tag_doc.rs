@@ -54,6 +54,7 @@ use scenario_edit::{
     layout::{BLOCKS, BlockDef},
 };
 use tags::registry::{Kind, Layout, Registry};
+use tags::repo::TagFormat;
 
 use super::live::{Change, Class};
 
@@ -127,7 +128,17 @@ pub struct TagEntry {
     /// a format table ([`TagDoc::set_formats`]). Listings show it after the
     /// group ([`TagEntry::group_label`]); it decides whether a root carries
     /// its engine extension.
-    pub format: tags::repo::TagFormat,
+    pub format: TagFormat,
+}
+
+/// What may be done with a tag of `group` in `format` that holds `size`
+/// bytes, going by its root.
+fn access_of(registry: &Registry, group: FourCC, format: TagFormat, size: u32) -> Access {
+    match registry.root(group, format) {
+        None => Access::Read(NO_LAYOUT),
+        Some(root) if size < root.size => Access::Read(TOO_SHORT),
+        _ => Access::Edit,
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -207,6 +218,20 @@ impl TagSnapshot {
     /// How many bytes of the tag differ from Saved.
     pub fn changed(&self) -> usize {
         self.bytes.len()
+    }
+
+    /// Where the element at `at` of `doc`'s draft lay when this was taken;
+    /// none when its list had no such element then.
+    pub(crate) fn place(&self, doc: &TagDoc, at: u32) -> Option<u32> {
+        let entries = || self.origins.iter().flat_map(|((_, a), o)| (0..).zip(&o.from).map(move |(i, from)| (a + i * o.size, *from)));
+        match doc.element_origin(self.tag, at) {
+            Ok(from) => match entries().find(|(_, f)| *f == Some(from)) {
+                Some((then, _)) => Some(then),
+                // Taken out of its list by then, or of a list as the file has it.
+                None => (!self.origins.iter().any(|((_, a), o)| (*a..a + o.size * o.from.len() as u32).contains(&from))).then_some(from),
+            },
+            Err(_) => entries().find(|(then, f)| *then == at && f.is_none()).map(|(then, _)| then),
+        }
     }
 }
 
@@ -806,12 +831,7 @@ impl TagDoc {
                     (l.address, l.size, Access::Read(SCENARIO_OWNED))
                 }
                 Some(l) => {
-                    let access = match self.registry.group(t.group) {
-                        None => Access::Read(NO_LAYOUT),
-                        Some(r) if l.size < r.size => Access::Read(TOO_SHORT),
-                        _ => Access::Edit,
-                    };
-                    (l.address, l.size, access)
+                    (l.address, l.size, access_of(self.registry, t.group, TagFormat::Halo2, l.size))
                 }
             };
             tags.push(TagEntry {
@@ -826,7 +846,7 @@ impl TagDoc {
                 access,
                 bsp,
                 elsewhere: None,
-                format: tags::repo::TagFormat::Halo2,
+                format: TagFormat::Halo2,
             });
         }
         let mut bsp_regions = HashMap::new();
@@ -931,11 +951,15 @@ impl TagDoc {
     }
     /// Marks each tag with its format from the map's format table (a store
     /// level's image entry, `tags::repo::FormatTable`); a tag the table
-    /// does not hold is Halo 2's.
+    /// does not hold is Halo 2's. A root is as long as its format's.
     pub fn set_formats(&mut self, table: &tags::repo::FormatTable) {
+        let registry = self.registry;
         if let Some(l) = self.loaded.as_mut() {
             for t in &mut l.tags {
                 t.format = table.of(t.id.0);
+                if matches!(t.access, Access::Edit | Access::Read(TOO_SHORT)) {
+                    t.access = access_of(registry, t.group, t.format, t.size);
+                }
             }
         }
     }
@@ -946,10 +970,11 @@ impl TagDoc {
         )
     }
 
-    /// The root layout of a tag's group.
+    /// The root layout of a tag: its group's, as far as the tag's format has
+    /// it ([`Registry::root`]).
     pub fn layout(&self, id: TagId) -> Option<&Arc<Layout>> {
         let tag = self.tag(id)?;
-        let layout = self.registry.group(tag.group)?;
+        let layout = self.registry.root(tag.group, tag.format)?;
         if (tag.bsp.is_some() || tag.group.0 == *b"scnr") && tag.size < layout.size {
             return None;
         }
@@ -2623,6 +2648,15 @@ impl TagDoc {
             .map(|(k, o)| (*k, o.clone()))
             .collect();
         Some(TagSnapshot { tag, bytes, origins })
+    }
+
+    /// The `len` bytes at `address` of the tag of `snap` as it has them.
+    pub(crate) fn read_kept(&self, snap: &TagSnapshot, address: u32, len: u32) -> Option<Vec<u8>> {
+        let mut out = self.read_source(snap.tag, address, len)?.to_vec();
+        for (at, byte) in snap.bytes.range(address..address.checked_add(len)?) {
+            out[(at - address) as usize] = *byte;
+        }
+        Some(out)
     }
 
     /// Put `tag`'s own bytes and origins back as `snap` had them, as one

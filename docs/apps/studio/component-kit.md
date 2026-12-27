@@ -292,6 +292,24 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
+## A flat picture
+
+`Flat` (`crates/apps/studio/src/ui/kit/flat.rs`) is a picture with parts that
+are taken hold of: a HUD, a menu. The page describes the parts (a box in the
+picture's pixels, a name, why it can't move or be sized), keeps a `View` (the
+zoom, the pan, whether it snaps) and does what each `Hit` asks.
+
+| Hit | From |
+|---|---|
+| `Pick` | A press, Tab, Escape. Again on the same place picks the part beneath |
+| `Put` | A drag of the part or of a grip: whole boxes as it goes, `done` with the last |
+| `Nudge` | An arrow, with Shift by ten; with Option it sizes. `again` while the key is held |
+| `Open`, `Menu` | A double click or Return; a right press |
+
+A drag snaps to the edges and middles of the other parts, of the frames and of
+the picture. The wheel and a pinch zoom, a middle drag or Space pans, F fits
+and 0 shows its own size.
+
 ## The timeline
 
 One part, in Effect, Clip, Lips, Cinematic and Sound. A screen gives it tracks and
@@ -305,11 +323,12 @@ says what may be dropped. It never draws its own.
 
 | Size | Points |
 |---|---|
-| Names | 240, drags 160 to 480 |
+| Names | 240, drags 120 to 480 by their edge, in the ruler or at any track; a double click puts them back |
 | A track, a clip in it | 20, 16 |
 | A curve or a wave opened | 44, drags 20 to 240 |
 | A key | 10, with 20 to hit |
 | Ruler | Lines 8 and 4 high, names at least 40 apart |
+| The name's strip of a clip with a waveform | 14, over the waveform |
 | Fade and trim ends | 6 wide inside the clip |
 
 | Colour | Track |
@@ -325,6 +344,8 @@ says what may be dropped. It never draws its own.
 | `66508c` | The face |
 | `4d5f87` | A part of a model |
 
+A clip with no length is a moment, and its name is beside it. A track's
+curves have one colour, or one each: X, Y and Z of a turn or a place.
 Keys are gold diamonds, a picked one white. The playhead is one white line
 through every track. Picked clips have a white edge.
 
@@ -343,6 +364,18 @@ through every track. Picked clips have a white edge.
 | Hover a name | Mute, only this, lock |
 | Wheel, ⌘ wheel, middle drag | Up and down, zooms on the pointer, pans |
 | Right click | Split, trim to here, copy, paste, delete, close the gap |
+
+A `Span::sweeping` timeline is for sound. A clip there has its waveform
+(`Clip::wave`) under a strip with its name.
+
+| On sound | Does |
+|---|---|
+| Drag over a waveform or an empty lane | Picks a stretch of time (`Span::stretch`) on every track it passes |
+| Click there | Puts the playhead there and picks the clip |
+| Drag an end of the stretch, ⇧ click | Takes that end, or the nearer one |
+| Drag the strip | Moves the clip, and up or down to another track (`Span::rows`) |
+| Left, Right | The playhead or the picked clips by 0.01 s. With ⇧, the end of the stretch |
+| Escape | Puts back what is in hand |
 
 | Key | Does |
 |---|---|

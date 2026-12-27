@@ -1,7 +1,6 @@
 # Tags
 
-Status: Partly built. **Put in the package** and renaming a name everywhere are
-still to come. The tag document: a form with one value column, its search, its
+Status: Built. The tag document: a form with one value column, its search, its
 bytes, the panes beside it, and its **Drive**, **Fire** and **Damage** in the
 running game.
 Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
@@ -61,7 +60,7 @@ alone, and the grey words after the field say what it is everywhere else.
 | All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
-| Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
+| Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, **Put in** the package, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags |
 
 ## Beside the form
@@ -69,11 +68,20 @@ alone, and the grey words after the field say what it is everywhere else.
 | Pane | Holds |
 |---|---|
 | Preview | A model turned by a drag, a sound, a picture, an effect. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
-| Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. Right click: the same, and **On in** the package that holds it |
+| Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. **Put in** the package saves this tag's changes and no other's (`App::put_in_package`). Right click: the same, **On in** the package that holds it, and **Levels it is for** |
 | Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |
 
 **Turret** and the like stand over the preview when the model takes parts.
+
+**Levels it is for** gives a saved change to the open level, every level with
+the tag, the multiplayer or campaign ones, or those ticked in a list with a
+search. Each choice says how many levels take it, and a level that would keep
+its own value says why.
+
+**Rename it everywhere**, on a name's right click in the form, lists every
+field that changes and what would break before it does anything. A name the
+level has already is merged into ([string-ids.md](../string-ids.md)).
 
 ## Trying it in the game
 
@@ -146,6 +154,7 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 | One level | `tag.level.choose`, `tag.level.list`, `tag.level.move`, `tag.level.clear` |
 | Search | `tag.find`, `tag.search`, `library.list` |
 | Names | `string_id.list`, `string_id.uses`, `string_id.rename`, `string_id.merge` |
+| The package | `tag.save`, `patches.picker`, `patches.rescope` |
 | Beside it | `tag.changes`, `tag.uses`, `tag.refs`, `tag.checkpoint.list`, `tag.checkpoint.restore`, `game.preview` |
 | In the game | `preview.try`, `preview.do`, `preview.stop`, `preview.state`, `model.damage.hit` |
 | Bytes | `tag.bytes`, `edit.raw.append` |

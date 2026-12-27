@@ -16,9 +16,9 @@ use crate::app::log::Log;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
-    cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab, lighting::Editor, map_text::MapText,
-    modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, tag_doc::TagDoc, terrain::TerrainTool, textures::Textures, water::Water,
+    building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
+    lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
+    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, terrain::TerrainTool, textures::Textures, water::Water,
 };
 use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
@@ -63,6 +63,8 @@ pub(crate) struct Desk<'a> {
     /// Ground and Paint.
     #[cfg(feature = "native")]
     pub(crate) terrain: &'a TerrainTool,
+    #[cfg(feature = "native")]
+    pub(crate) building: &'a BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
     pub(crate) place_tools: &'a PlaceTools,
@@ -97,6 +99,9 @@ pub(crate) struct Desk<'a> {
     pub(crate) physics_lab: &'a PhysicsLab,
     #[cfg(feature = "native")]
     pub(crate) path_tool: &'a PathTool,
+    /// Where the ready-made structures stand.
+    #[cfg(feature = "native")]
+    pub(crate) standing: &'a Standing,
 }
 
 impl<'a> Desk<'a> {
@@ -160,9 +165,15 @@ pub(crate) trait ToolStore {
     fn read_water(&self, package: &str, file: &str) -> Result<Option<String>, String>;
     /// Writes `map`'s water to the package an edit goes to, and answers it.
     fn write_water(&self, map: &str, text: &str) -> Result<String, String>;
-    /// The ground of `map` in `package`; `None` when it has none.
-    fn read_terrain(&self, package: &str, map: &str) -> Result<Option<String>, String>;
-    /// Writes `map`'s ground to the package an edit goes to, and answers it.
+    /// Where the open level's ground is kept: a map made here has it in its
+    /// own package, where a build looks for it, and any other level in the
+    /// package an edit goes to.
+    fn ground_home(&self) -> String;
+    /// The ground of `map` in `home`; `None` when it has none.
+    fn read_terrain(&self, home: &str, map: &str) -> Result<Option<String>, String>;
+    /// The ground that is in the built map; `None` when it has none.
+    fn built_ground(&self) -> Option<ground_edit::Recipe>;
+    /// Writes `map`'s ground to [`Self::ground_home`], and answers it.
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String>;
     /// The recipe file of `map`'s paths beside its level document; `None`
     /// when no package has one.
@@ -214,6 +225,8 @@ pub(crate) struct DeskMut<'a> {
     /// Ground and Paint.
     #[cfg(feature = "native")]
     pub(crate) terrain: &'a mut TerrainTool,
+    #[cfg(feature = "native")]
+    pub(crate) building: &'a mut BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
     pub(crate) place_tools: &'a mut PlaceTools,
@@ -248,6 +261,8 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) physics_lab: &'a PhysicsLab,
     #[cfg(feature = "native")]
     pub(crate) path_tool: &'a mut PathTool,
+    #[cfg(feature = "native")]
+    pub(crate) standing: &'a Standing,
     #[cfg(feature = "native")]
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
@@ -284,6 +299,8 @@ impl DeskMut<'_> {
             #[cfg(feature = "native")]
             terrain: self.terrain,
             #[cfg(feature = "native")]
+            building: self.building,
+            #[cfg(feature = "native")]
             place_tools: self.place_tools,
             #[cfg(feature = "native")]
             blockout: self.blockout,
@@ -310,6 +327,8 @@ impl DeskMut<'_> {
             physics_lab: self.physics_lab,
             #[cfg(feature = "native")]
             path_tool: self.path_tool,
+            #[cfg(feature = "native")]
+            standing: self.standing,
         }
     }
 

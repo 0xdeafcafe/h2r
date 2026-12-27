@@ -17,6 +17,8 @@ pub struct Form {
     stepped: Option<String>,
     /// What the blob of a text declares, kept until the text changes.
     read: Option<(String, Read)>,
+    /// The same of the text as last opened or saved.
+    was: Option<(String, Read)>,
 }
 
 /// What a script that compiles offers to change.
@@ -87,6 +89,15 @@ impl RulesEditor {
         &self.form.read.as_ref().expect("just read").1
     }
 
+    /// The same of the script as last opened or saved: what a changed value
+    /// was.
+    pub fn form_was(&mut self) -> &Read {
+        if self.form.was.as_ref().is_none_or(|(of, _)| *of != self.saved) {
+            self.form.was = Some((self.saved.clone(), read(&self.saved)));
+        }
+        &self.form.was.as_ref().expect("just read").1
+    }
+
     /// The option `name` starts at `value` from here on. Changes of one
     /// option in a row, as a drag makes, are one step until
     /// [`Form::seal`].
@@ -146,6 +157,7 @@ mod tests {
         r.set_option("kill_points", 4).unwrap();
         assert!(r.text.contains("option kill_points: int 1..5 = 4 "));
         assert!(r.dirty());
+        assert_eq!((r.form_was().options[0].default, r.form_read().options[0].default), (1, 4));
         assert_eq!(r.form.can(&r.text), (true, false));
         assert!(r.form_step(true));
         assert_eq!(r.text, before);

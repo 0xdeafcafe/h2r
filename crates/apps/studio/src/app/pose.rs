@@ -395,6 +395,8 @@ pub struct PoseStudio {
     pub space: Space,
     /// The bones' points and lines hidden on the stage (`H`).
     pub bones_hidden: bool,
+    /// Whether he is posed or his bones are changed.
+    pub bench: RigBench,
     /// The pane to bring in front, until the screen has drawn it.
     pub asked: Option<RigPane>,
     /// The pose is to be kept (Cmd+S): its name takes the keys.
@@ -461,6 +463,24 @@ pub enum Space {
     #[default]
     Local,
     World,
+}
+
+/// What the Rig screen is set up for (`pose.panel`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RigBench {
+    /// Posing him.
+    #[default]
+    Pose,
+    /// Changing the bones he has. He stands at rest.
+    Bones,
+}
+
+impl RigBench {
+    pub const ALL: [Self; 2] = [Self::Pose, Self::Bones];
+
+    pub fn id(self) -> &'static str {
+        ["pose", "bones"][self as usize]
+    }
 }
 
 /// A pane of the Rig screen (`pose.panel`).
@@ -656,6 +676,18 @@ impl App {
         let c = self.pose_character()?;
         let (doc, object) = (c.doc, c.object);
         self.anim_doc_pose_mouth(doc, object, self.pose.mouth.weight)
+    }
+
+    /// What the Rig screen draws: the pose, or him at rest while his bones
+    /// are changed.
+    pub(crate) fn pose_drawn(&mut self) -> Result<FacePose, AnimError> {
+        match self.pose.bench {
+            RigBench::Pose => self.pose_picture(),
+            RigBench::Bones => {
+                let c = self.pose_character()?;
+                self.anim_doc_at_rest(c.doc, c.object)
+            }
+        }
     }
 
     /// The skeleton's nodes.

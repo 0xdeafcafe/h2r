@@ -42,6 +42,8 @@ pub enum Doc {
     SourceAsset(usize),
     /// A material of our own, by its number in `App::shader_graphs`.
     Material(u64),
+    /// A sound on the Sound screen, by its number in `App::mixes`.
+    Sound(u64),
 }
 
 /// A page of the window: what the strip offers and the body shows.
@@ -84,6 +86,9 @@ pub enum LinkPage {
     Rendering,
     /// The paired game's objects and memory (`game:objects`).
     Objects,
+    /// The paired game's frames, what took the time in them, and the
+    /// recordings kept (`game:profiler`; docs/apps/studio/design/profiler.md).
+    Profiler,
     /// Device builds (`devices:builds`).
     Devices,
     /// The Halo 1, Halo 3 and Campaign Evolved conversions
@@ -128,12 +133,13 @@ pub enum LinkPage {
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 24] = [
+    pub const ALL: [LinkPage; 25] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
         LinkPage::Rendering,
         LinkPage::Objects,
+        LinkPage::Profiler,
         LinkPage::Devices,
         LinkPage::Imports,
         LinkPage::Games,
@@ -163,6 +169,7 @@ impl LinkPage {
             LinkPage::Session => "session",
             LinkPage::Rendering => "rendering",
             LinkPage::Objects => "objects",
+            LinkPage::Profiler => "profiler",
             LinkPage::Devices => "devices",
             LinkPage::Imports => "imports",
             LinkPage::Games => "games",
@@ -202,6 +209,7 @@ impl LinkPage {
             LinkPage::Session => "Session",
             LinkPage::Rendering => "Rendering",
             LinkPage::Objects => "Objects",
+            LinkPage::Profiler => "Profiler",
             LinkPage::Devices => "Devices",
             LinkPage::Imports => "Imports",
             LinkPage::Games => "Games",

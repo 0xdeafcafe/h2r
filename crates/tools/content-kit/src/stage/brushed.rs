@@ -52,8 +52,8 @@ pub struct Blend {
     /// Shown where `over`'s alpha is 0, and where it is 1. Materials that
     /// share a picture share its bitmap, by its name.
     pub pictures: [Arc<Picture>; 2],
-    /// How often each repeats over the coordinates 0 to 1.
-    pub times: [u32; 2],
+    /// How often each repeats along both coordinates from 0 to 1.
+    pub times: [[u32; 2]; 2],
     /// The global material it is made of, by name: footsteps, impacts and
     /// what a wheel throws up. The stage's stone when the base has no such.
     pub made_of: String,

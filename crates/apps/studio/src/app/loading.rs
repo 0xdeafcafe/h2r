@@ -707,7 +707,6 @@ impl App {
         self.tags.allow_growth = self.session.allow_growth();
         self.tags.adopt(tags.read);
         self.tags.for_rev = rev;
-        self.tag_preview = None;
     }
 
     /// Install a landed read; `Err` with what was logged when it opened

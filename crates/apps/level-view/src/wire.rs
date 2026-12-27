@@ -24,6 +24,8 @@ pub mod method {
     pub const DRESS: &str = "level.dress";
     /// Blocks of the height sheet under the level, and which it has.
     pub const GROUND: &str = "level.ground";
+    /// Plants laid on the level that its own structures do not have.
+    pub const PLANTS: &str = "level.plants";
 
     /// Every method the process answers.
     pub const ALL: &[&str] = &[
@@ -34,6 +36,7 @@ pub mod method {
         IMAGE,
         DRESS,
         GROUND,
+        PLANTS,
         agent_proto::method::STATUS,
         agent_proto::method::METHODS,
         agent_proto::picture::OPEN,
@@ -151,6 +154,10 @@ pub struct Status {
     /// a copy of the level with their pixels shows them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub undrawn: Vec<u32>,
+    /// The sets of `level.plants` that are drawn. What was laid of another
+    /// is not seen, and is among `gaps`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plants: Vec<String>,
     /// The placed object tags whose models were not read with the level.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<u32>,
@@ -220,6 +227,36 @@ pub struct DressParams {
     /// answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<PathBuf>,
+}
+
+/// The bytes of one plant in a [`PlantSet`]'s file: nine little-endian
+/// `f32`s, where it stands, the surface's normal there, its turn in radians
+/// and, from 0 to 1, its size and its tint in what its set gives them.
+pub const PLANT_BYTES: usize = 36;
+
+/// `level.plants`' params. A set that was sent before stays as it was until
+/// it is sent again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlantsParams {
+    /// The open the plants are of; refused for another.
+    pub serial: u64,
+    pub sets: Vec<PlantSet>,
+}
+
+/// Every plant laid of one decorator set.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlantSet {
+    /// The path of its `DECR` tag.
+    pub tag: String,
+    /// They are of the stroke in hand, beside those already laid of the set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
+    /// The plants, [`PLANT_BYTES`] each, read before the call is answered.
+    /// Without it the set has none any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<PathBuf>,
 }
 
 /// Blocks in one `level.ground`: a request line holds

@@ -1,5 +1,5 @@
 //! What a piece is for, from its measurements
-//! (docs/apps/studio/building-tool.md, "Roles").
+//! (docs/tools/building-kit/building-pieces.md, "Roles").
 
 use serde::{Deserialize, Serialize};
 
