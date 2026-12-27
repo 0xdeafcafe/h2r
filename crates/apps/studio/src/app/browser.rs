@@ -320,6 +320,7 @@ pub mod ui_screens;
 pub mod water;
 pub(crate) mod word_match;
 pub mod working_package;
+pub(crate) mod world_cameras;
 pub mod world_tool;
 
 /// The window's pages, by the native build's names.
@@ -629,6 +630,8 @@ enum Steps {
     Ground,
     /// The building in hand.
     Building,
+    /// The cameras the Camera tool moved.
+    Cameras,
     /// The level's own sky, light and water.
     Environment,
 }
@@ -1124,6 +1127,9 @@ impl App {
         if self.world_tool() == world_tool::WorldTool::Building {
             chain.push(Steps::Building);
         }
+        if self.cameras_take_undo() {
+            chain.push(Steps::Cameras);
+        }
         if self.environment_takes_undo() {
             chain.push(Steps::Environment);
         }
@@ -1133,6 +1139,7 @@ impl App {
             Steps::Water => if undo { map_undo } else { map_redo },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
             Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
+            Steps::Cameras => if undo { self.cinematic_can().0 } else { self.cinematic_can().1 },
             Steps::Environment => self.environment_can_undo(undo),
         })
     }
@@ -1149,6 +1156,7 @@ impl App {
                     self.error(why.to_string());
                 }
             }
+            Steps::Cameras => self.run_cinematic(CinematicAction::Undo { redo: !undo }),
             Steps::Environment => {
                 self.environment_step(undo);
             }

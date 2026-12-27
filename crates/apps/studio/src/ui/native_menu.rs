@@ -322,6 +322,7 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "volume-tool" => Icon::Volume,
         "sound-tool" => Icon::Sound,
         "decal-tool" => Icon::Decal,
+        "camera-tool" => Icon::Camera,
         "measure-tool" => Icon::Measure,
         "ground-tool" => Icon::Ground,
         "paint-tool" => Icon::Paint,

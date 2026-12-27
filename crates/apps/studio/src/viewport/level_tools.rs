@@ -17,7 +17,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoSurface, Gpu, Over, StageAction, ViewportView, apart_marks, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool,
+    camera_tool, camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool,
     picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, water_tool, world_pick,
 };
 use crate::app::environment::SkyPick;
@@ -48,6 +48,8 @@ pub(crate) struct ToolView {
     pub(crate) event: event_tool::EventInput,
     /// What is measured ([`measure_tool`]).
     pub(crate) measure: measure_tool::MeasureInput,
+    /// The Camera tool's cameras ([`camera_tool`]).
+    pub(crate) camera: camera_tool::CameraInput,
     /// The Building tool's press ([`building_tool`]).
     pub(crate) building: building_tool::BuildingInput,
     /// The Squad tool's press ([`encounters`]).
@@ -89,7 +91,11 @@ impl ToolView {
 
     /// Every tool's marks in world space.
     pub(super) fn world(&self, desk: &Desk<'_>, frame: usize, marks: &mut Marks) {
-        cinematics::world(desk, marks);
+        if self.camera.on {
+            self.camera.world(desk, marks);
+        } else {
+            cinematics::world(desk, marks);
+        }
         camera_track::world(marks);
         decals::world(desk, marks);
         readiness::world(desk, marks);
@@ -174,10 +180,13 @@ pub(super) fn begin(ui: &Ui, stage: &dyn Stage, over: &Over<'_>, actions: &mut V
     );
 }
 
-/// The tools' overlays that stand under the placements' captions.
-pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
+/// The tools' overlays that stand under the placements' captions. The
+/// cinematics' are left out while the Camera tool has the level's `cameras`.
+pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, cameras: bool) {
     let (camera, rect, by_game) = (over.camera, over.rect(), over.by_game);
-    cinematics::overlay(ui, desk, camera, rect, by_game);
+    if !cameras {
+        cinematics::overlay(ui, desk, camera, rect, by_game);
+    }
     camera_track::overlay(ui, camera, rect, by_game);
     decals::overlay(ui, desk, camera, rect, by_game);
     readiness::overlay(ui, desk, camera, rect, by_game);
@@ -275,6 +284,8 @@ impl ViewportView {
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         // What is measured, with any tool in hand.
         self.measured(ui, &*stage, over);
+        // The level's own cameras, with the Camera tool.
+        self.level_cameras(ui, &*stage, over);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
@@ -389,6 +400,10 @@ impl ViewportView {
         }
         // (viewport/measure_tool.rs)
         if self.measure_input(stage, pointer, press, free) {
+            return true;
+        }
+        // (viewport/camera_tool.rs)
+        if self.level_camera_input(stage, pointer, press, free, size) {
             return true;
         }
         // The Squad tool (viewport/encounters.rs).

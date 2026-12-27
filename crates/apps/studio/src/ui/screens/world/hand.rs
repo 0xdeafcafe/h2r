@@ -87,6 +87,12 @@ pub(crate) trait Hand {
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         let _ = cx;
     }
+
+    /// The same frame, once it is: the view is where the pointer and the keys
+    /// left it.
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>) {
+        let _ = cx;
+    }
 }
 
 /// Every tool there is. The strip orders them by `WorldTool::ALL`.
@@ -115,6 +121,7 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
         all.push(Box::new(super::marks::Marks::sound()));
         all.push(Box::new(super::marks::Marks::decal()));
     }
+    all.push(Box::new(super::camera::Camera::default()));
     all.push(Box::new(super::measure::Measure::default()));
     all
 }

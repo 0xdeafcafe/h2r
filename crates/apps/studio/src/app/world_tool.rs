@@ -162,6 +162,9 @@ pub struct WorldState {
     /// The structure is what is worked on: a press on the ground or a wall
     /// picks that part of it. Else it picks nothing.
     pub structure: bool,
+    /// The picture is seen through the camera the Camera tool has picked
+    /// (`super::world_cameras`).
+    pub through: bool,
 }
 
 /// The piece that is a new entry of `kind`, with no tag of its own.
@@ -207,6 +210,7 @@ impl App {
             WorldTool::Ground | WorldTool::Paint | WorldTool::Building if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             WorldTool::Volume if self.forge_mode_on() => Some(super::forge_mode::VOLUMES.into()),
             WorldTool::Creature if self.forge_mode_on() => Some("A map variant holds no creatures".into()),
+            WorldTool::Camera if self.forge_mode_on() => Some("A map variant holds no cameras".into()),
             WorldTool::Geometry if self.forge_mode_on() => Some(super::forge_mode::GEOMETRY.into()),
             WorldTool::Place if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             _ => None,

@@ -109,7 +109,7 @@ of `WorldTool::ALL`, so a tool that is not written has no button.
 | `facts` | the chip at the picture's foot: a name, and what is said of it | no chip |
 | `status`, `pressed` | what the next press does, and cells | needed; nothing |
 | `has_others`, `others` | the fly-out behind the corner mark, as `MenuRow`s | none |
-| `taken`, `put_away`, `frame` | what the picture keeps: arm it, put it down, each frame before the picture | nothing |
+| `taken`, `put_away`, `frame`, `drawn` | what the picture keeps: arm it, put it down, each frame before the picture and after it | nothing |
 | `arms` | the tag it has armed the picture with itself, so that this does not take Place | none |
 
 1. Write `ui/screens/world/<tool>.rs` with a struct and `impl Hand`, and add it

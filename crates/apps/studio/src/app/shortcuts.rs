@@ -576,6 +576,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("U"), X::Scene, C::Take(T::Sound), "Sound: one with a place of its own"),
     shell(key("D"), X::Scene, C::Take(T::Decal), "Decal: a mark on a wall or the ground"),
+    shell(key("C"), X::Scene, C::Take(T::Camera), "Camera: the cameras the level has of its own"),
     shell(shift("R"), X::Scene, C::Take(T::Measure), "Measure: a ruler between two places"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
     shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),

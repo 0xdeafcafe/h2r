@@ -379,6 +379,7 @@ pub mod places;
 pub mod props;
 pub mod world;
 pub(crate) mod word_match;
+pub(crate) mod world_cameras;
 pub mod world_tool;
 mod world_show;
 pub(crate) mod work;

@@ -357,6 +357,9 @@ impl Studio {
                     if self.viewport.tools.takes_escape() {
                         continue;
                     }
+                    if app.camera_step_out() {
+                        continue;
+                    }
                     if app.path_tool.on {
                         app.desk_mut().path_step_out();
                         continue;

@@ -123,9 +123,17 @@ fn camera_of(eye: Eye, aspect: f32) -> Option<Camera> {
 }
 
 /// Whether the view went from `a` to `b` by more than rounding.
-fn went(a: &Camera, b: &Camera) -> bool {
+pub(in crate::ui::screens) fn went(a: &Camera, b: &Camera) -> bool {
     let far = |p: Vec3, q: Vec3| p.iter().zip(q).any(|(p, q)| (p - q).abs() > LEAST);
     far(a.eye(), b.eye()) || far(a.forward(), b.forward())
+}
+
+/// Whether nothing moves the view any more: no button is held, and it does
+/// not glide.
+pub(in crate::ui::screens) fn at_rest(cx: &Cx<'_, '_>) -> bool {
+    let view = &cx.studio.viewport;
+    let down = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| cx.ui.is_mouse_down(b));
+    !down && !view.steering() && !view.camera.moving()
 }
 
 /// The two guides inside the picture at `rect` (`[x, y, w, h]`), as
@@ -322,9 +330,7 @@ impl Stage {
             crate::perf::keep_drawing("cinematic camera");
             return;
         }
-        let view = &cx.studio.viewport;
-        let down = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| cx.ui.is_mouse_down(b));
-        if self.held.is_some() && !down && !view.steering() && !view.camera.moving() {
+        if self.held.is_some() && at_rest(cx) {
             self.held = None;
             let end = if own(cx.app).is_some() { CinematicAction::AuthorEnd } else { CinematicAction::EndGesture };
             cx.actions.push(act(end));

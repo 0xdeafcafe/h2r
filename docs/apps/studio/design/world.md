@@ -2,9 +2,8 @@
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
 Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light, Building, Geometry,
-Squad, Event, Creature, Sound, Decal and Measure are in. Camera is not
-written: it is a name in `WorldTool` with no button. Sound and Decal are not
-in the browser. [What each tool adds](../screens.md#the-worlds-tools)
+Squad, Event, Creature, Sound, Decal, Camera and Measure are in. Sound and
+Decal are not in the browser. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
@@ -46,6 +45,7 @@ click does. Everything else stays put. The frame round it is
 | E | Creature | Flock | Picks a flock or a place of one, or puts a small one | Draws where a new flock stays. On a place, moves it |
 | U | Sound | Sounds | Puts one, once it is picked at the right | |
 | D | Decal | Decals | Puts one on the wall or the ground, once it is picked at the right | |
+| C | Camera | Cameras | Picks a camera of the level's | On an arrow or a ring, moves or turns it |
 | ⇧R | Measure | Properties | Sets where to measure from, then where to | |
 
 - G, R and S move, turn and size what is selected at once, with the pointer
@@ -174,6 +174,34 @@ With nothing selected the pane is about the level
 The pane lists the level's own with a search, then those of other levels. One
 is taken in hand by a press, and each press in the picture puts one down until
 Escape. **Rest on the ground** and the snap are in the options bar.
+
+### Camera
+
+The pane lists the cameras the level has of its own: its
+[camera points](../cinematics.md#camera-points) that no script of its cinematics goes
+to. Those of its cinematics are a count, and a press on it opens Cinematics.
+
+| To | Do |
+|---|---|
+| Pick one | A press on its row, or on it in the picture |
+| Move it in 3D | Its arrows, or its ring with **Turn** in the options bar |
+| Fly it | **Look through it**, or a double click on its row. The view is the camera then: what moves the one moves the other |
+| Place it | **Put it where I look from**, or its numbers in the pane |
+| Take the level's picture from it | **Take the level's picture** looks through it with [the frame](level-picture.md) up |
+
+A drag, a flight or a number is one step of Undo, in the cinematics' history
+([cinematics.md](../cinematics.md#undo)). Escape stops looking through it and
+gives back the view there was, then lets go of it, then puts the tool away.
+
+What the map holds of a camera is a name, a place and a turn. None is marked as
+the one for the intro or the picture, and there is no lens. ick opens a
+multiplayer level on the first (in the browser it frames the whole level), so
+that one says **Opens here**. Whether the game shows a level's intro from it is
+**Unverified**.
+
+The document moves cameras and adds none: a level without any says so. While
+the scripts are not read, the pane says that a cinematic's may be among them.
+Code: `crates/apps/studio/src/app/world_cameras.rs`, `crates/apps/studio/src/viewport/camera_tool.rs`.
 
 ### Measure
 

@@ -9,6 +9,7 @@ pub(in crate::ui) mod arrange;
 mod aside;
 mod blockout;
 mod building;
+mod camera;
 #[cfg(feature = "native")]
 mod colours;
 mod creatures;
@@ -274,6 +275,12 @@ impl World {
         cx.studio.viewport.tools.measure.show();
     }
 
+    /// The picture is drawn: the tool in hand has the view as it was left.
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>) {
+        let now = self.at(self.held);
+        self.hands[now].drawn(cx);
+    }
+
     /// What the picture was armed with by whoever took this tool, which the
     /// one put away would disarm.
     fn armed(&self, cx: &Cx<'_, '_>) -> Armed {
@@ -487,6 +494,7 @@ impl Screen for World {
             level_picture::lend(cx, self.framing.take());
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
             level_picture::take_back(cx, &mut self.framing);
+            self.drawn(cx);
             // The status bar says what the tool in hand does. The picture's own
             // line stands while the game has the keys or a move is typed.
             if playing(cx.app).is_none() && cx.studio.viewport.modal.is_none() {
@@ -494,8 +502,12 @@ impl Screen for World {
             }
         }
         #[cfg(not(feature = "native"))]
-        if !self.picture(cx) {
-            return;
+        {
+            let shown = self.picture(cx);
+            self.drawn(cx);
+            if !shown {
+                return;
+            }
         }
         #[cfg(feature = "native")]
         let foot = self.colours.over(cx, [x, y], [w, h]);

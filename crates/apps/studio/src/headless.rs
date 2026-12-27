@@ -3176,6 +3176,37 @@ mod tests {
         assert_eq!(back, Some(was), "the whole drag is one step of Undo");
     }
 
+    /// A press on a camera of the level's picks it. Looked through, the wheel
+    /// moves it with the view, as one step of Undo.
+    #[cfg(unix)]
+    #[test]
+    fn a_press_picks_a_camera_of_the_level_and_looked_through_it_goes_with_the_view() {
+        use crate::app::world_tool::WorldTool;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, dir, _world) = over_the_world(&mut h, "world-camera", None);
+        app.dispatch(Action::OpenSource(crate::app::cinematics::tests::own_camera_source(&dir.0)));
+        *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0, 1.0, 0.0], yaw: 0.0, pitch: 0.8, distance: 6.0, ..Default::default() };
+        app.take_world_tool(WorldTool::Camera).unwrap();
+        h.frames(&mut app, 6).unwrap();
+        let r = h.studio.viewport.shown().unwrap();
+        let at = app.session.camera().project([0.0; 3], r[2] / r[3]).expect("it is in sight");
+        for step in [Step::Move(format!("{},{}", r[0] + r[2] * at[0], r[1] + r[3] * at[1])), Step::Down, Step::Up, Step::Wait(3)] {
+            h.step(&mut app, &step).unwrap();
+        }
+        assert_eq!(app.cinematics.point, Some(0));
+        let was = app.level_camera().unwrap().1.clone();
+        app.look_through_camera(true);
+        h.frames(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Wheel(2.0)).unwrap();
+        h.frames(&mut app, 60).unwrap();
+        let now = app.level_camera().unwrap().1.clone();
+        assert!(now.position != was.position, "{now:?}");
+        assert!(!app.cinematics.in_gesture(), "it is at rest, so the step is done");
+        assert_eq!(app.session.camera().eye(), now.position, "the view and the camera are one");
+        app.dispatch(Action::Undo);
+        assert_eq!(app.level_camera().unwrap().1.position, was.position);
+    }
+
     /// Two presses on the ground are a line, which stays with another tool in
     /// hand. Escape clears it before it does anything else.
     #[cfg(unix)]

@@ -189,7 +189,7 @@ impl MeasureInput {
 
 /// Where the ends of `line` are on the picture, 0 to 1, with what is behind
 /// the eye cut off. None for one that is all behind it.
-fn ends(camera: &Camera, aspect: f32, [a, b]: Line) -> Option<[[f32; 2]; 2]> {
+pub(super) fn ends(camera: &Camera, aspect: f32, [a, b]: Line) -> Option<[[f32; 2]; 2]> {
     let (mut a, mut b) = (a, b);
     if camera.ortho.is_none() {
         let far = |p: Vec3| dot(sub(p, camera.eye()), camera.forward());

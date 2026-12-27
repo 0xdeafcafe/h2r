@@ -56,7 +56,8 @@ pub enum EditOwner {
     /// The cinematic's history, while the Cinematics page is in front: its
     /// points, shots and curves in the order they were edited. The page's
     /// Undo and Redo and the keys run the same call
-    /// (`App::cinematic_history_step`).
+    /// (`App::cinematic_history_step`). With the World's Camera tool in hand
+    /// it is the cameras that were moved (`App::cameras_take_undo`).
     Cinematic,
     /// The map's timeline with the meshes' steps in it, while a model is in
     /// front: what is changed there is in several tags and in the open
@@ -171,6 +172,9 @@ impl App {
         }
         if self.world_tool() == super::world_tool::WorldTool::Building {
             chain.push(EditOwner::Building);
+        }
+        if self.cameras_take_undo() {
+            chain.push(EditOwner::Cinematic);
         }
         if self.environment_takes_undo() {
             chain.push(EditOwner::Environment);
