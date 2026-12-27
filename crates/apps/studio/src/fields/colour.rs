@@ -89,7 +89,7 @@ pub(crate) fn most(form: FieldView) -> f32 {
 /// is sent; a definition whose words say its colour is linear (the cloud
 /// layer's light) holds light.
 pub(crate) fn kept(f: &Field) -> Kept {
-    if f.doc.contains("linear") { Kept::Light } else { Kept::Screen }
+    if f.doc.as_deref().is_some_and(|says| says.contains("linear")) { Kept::Light } else { Kept::Screen }
 }
 
 /// The four numbers `bytes` hold in `form`, as they are: an `hdr_rgb` is not

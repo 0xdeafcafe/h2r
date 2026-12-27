@@ -245,7 +245,7 @@ pub(super) fn colour_row(
     let address = at + field.offset;
     let Some(bytes) = doc.read(tag, address, colour::width(form) as u32) else { return };
     let id = format!("fx-colour-{}", fx::path(element, offset));
-    let of = ColourField::new(&id, Tip::new(label, &field.doc), COLOUR, colour::kept(field)).off(doc.refusal(tag));
+    let of = ColourField::new(&id, Tip::new(label, field.doc.as_deref().unwrap_or_default()), COLOUR, colour::kept(field)).off(doc.refusal(tag));
     let (wrote, done) = colour::edit(ui, of, form, &bytes);
     if let Some(bytes) = wrote {
         actions.push(super::write_action(tag, address, bytes, &field.name));
