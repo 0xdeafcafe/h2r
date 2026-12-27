@@ -84,7 +84,8 @@ impl SaveJob {
     ///
     /// [`Session::landed`]: crate::Session::landed
     pub fn carried(&self) -> Result<Vec<u8>> {
-        save::carry::carry(&self.scenario()?)
+        let scenario = self.scenario()?;
+        save::carry::carry(&scenario)
     }
 
     /// Write it. Reads the source and writes the destination; touches no
