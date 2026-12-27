@@ -11,10 +11,17 @@ use crate::app::{Action, App};
 /// Called on the row's item. A pointer click leaves the navigation ID
 /// there even while the keyboard ring is hidden. Hover never takes Copy.
 pub(crate) fn copy_row(ui: &Ui, cells: &[&str]) {
+    copy_cursor_row(ui, cells, None);
+}
+
+/// A list that drives its own cursor can move it without changing
+/// Dear ImGui's navigation ID. Tab hands control back to the ring.
+pub(crate) fn copy_cursor_row(ui: &Ui, cells: &[&str], cursor: Option<bool>) {
     let io = ui.io();
     if !(io.key_ctrl() || io.key_super()) || io.key_shift() || io.key_alt()
         || !ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::C, false)
-        || !ui.is_item_focused() || !ui.is_window_focused() || super::text_active(ui)
+        || !cursor.filter(|_| !crate::ui::kit::keys::steering()).unwrap_or_else(|| ui.is_item_focused())
+        || !ui.is_window_focused() || super::text_active(ui)
         || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
         || crate::theme::posed().is_some() || crate::theme::off_now().is_some()
         || !crate::app::shortcuts::row_can_copy(super::context())

@@ -27,7 +27,7 @@ use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::{Context, Typing};
 use crate::theme;
 
-pub(crate) use clip::{copy_row, note_clip, tag_clip, take_row_copy};
+pub(crate) use clip::{copy_cursor_row, copy_row, note_clip, tag_clip, take_row_copy};
 #[cfg(feature = "native")]
 pub(crate) use keys::press;
 pub(crate) use keys::{key_of, pressed};
