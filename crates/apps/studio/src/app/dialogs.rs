@@ -59,7 +59,7 @@ pub struct NewMapForm {
 
 impl Default for NewMapForm {
     fn default() -> Self {
-        Self { title: String::new(), kind: Kind::Multiplayer, template: "courtyard", built: false }
+        Self { title: String::new(), kind: Kind::Multiplayer, template: starter_map::FIRST, built: false }
     }
 }
 

@@ -1,6 +1,6 @@
 //! `map.new`: File > New scenario over the API (docs/apps/studio/agent-api/agent-api.md, "New
 //! maps"; docs/apps/studio/editor.md, "New maps"). The build is the window's
-//! (`App::start_new_map`); the call waits for it and answers what it wrote,
+//! (`App::start_new_map_with`); the call waits for it and answers what it wrote,
 //! with the new map open. `maps.custom` lists the maps Studio made, the
 //! game's Custom Maps (docs/extensions/game/map-select.md).
 
@@ -45,10 +45,10 @@ impl Provider for NewMap {
             ),
             def(
                 m::MAP_NEW,
-                "File > New scenario: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level, brushes built as the structure BSP with its lightmap and sky (`courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `empty`: a floor plate; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`; `incursion`: a start pad alone in a play volume of 42 by 30 cells of 32 units for ground laid live with `world.patch.set`, Slayer only, with a Ghost, a Scorpion, the base sky and the ground shaders kept), its block-out document saved as sources/<map>/blockout.yaml, and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions), so the map is playable as built (`map.templates` lists the starters and what each holds). Waits for the build, then opens the new map; `holds` says what it has and `next` the steps to a block-out and a play-test. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
-                r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"courtyard|empty|range|incursion (default courtyard)","replace?":"boolean"}"#,
+                "File > New scenario: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level built as the structure BSP with its lightmap and sky (`ground`: a sheet of grass and hills, 128 units a side, under a clear day, of the ground the source's own levels have; `empty`: a floor plate; `courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`; `incursion`: a start pad alone in a play volume of 42 by 30 cells of 32 units for ground laid live with `world.patch.set`, Slayer only, with a Ghost, a Scorpion, the base sky and the ground shaders kept), its block-out document saved as sources/<map>/blockout.yaml (and its ground and sky as terrain.json and sky.json), and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions), so the map is playable as built (`map.templates` lists the starters and what each holds). Waits for the build, then opens the new map; `holds` says what it has and `next` the steps to a block-out and a play-test. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
+                r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"ground|empty|courtyard|range|incursion (default ground)","replace?":"boolean"}"#,
                 r#"{"name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean","template":"string","holds":"{spawns,modes,flags,items,keep,roles}|{start,squad,firing_positions}","next":"[string]"}"#,
-                r#"{"name":"Courtyard","kind":"multiplayer"}"#,
+                r#"{"name":"Hills","kind":"multiplayer"}"#,
             ),
         ]
     }
@@ -122,15 +122,20 @@ fn templates() -> Reply {
 }
 
 /// The steps from a new map to a play-tested block-out
-/// (.claude/skills/h2-blockout/SKILL.md).
-fn next_steps(name: &str) -> Vec<String> {
-    vec![
+/// (.claude/skills/h2-blockout/SKILL.md). `ground`: it has a ground sheet.
+fn next_steps(name: &str, ground: bool) -> Vec<String> {
+    let shape = "terrain.do / terrain.look: shape and paint its ground, live in the running game; blockout.build puts it in the map";
+    let mut steps = vec![
         format!("game.play: play {name} as built (F5); it has its spawns"),
         "blockout.add / blockout.set: shape the level, then blockout.build".into(),
         "plan.underlay + plan.sketch + plan.draft: start from a committed sketch instead".into(),
         "playtest.static {\"wait\":true}: every game type's readiness, and the problems to fix".into(),
         "view.snapshot / shell.capture: see it".into(),
-    ]
+    ];
+    if ground {
+        steps.insert(1, shape.into());
+    }
+    steps
 }
 
 fn compose(app: &mut App, params: &Value) -> Reply {
@@ -244,11 +249,10 @@ fn new_map(app: &mut App, p: &P) -> Reply {
         Some(k) => starter_map::Kind::parse(k).map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?,
     };
     let replace = p.bool("replace")?;
-    let template = match p.opt_str("template")? {
-        None => starter_map::Template::builtin(),
-        Some(name) => starter_map::Template::named(name),
-    }
-    .map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
+    let template_name = p.opt_str("template")?.unwrap_or(starter_map::FIRST);
+    let template = starter_map::Template::named(template_name)
+        .map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
+    let ground = template.land.is_some();
     app.start_new_map_with(title, kind, replace, template)
         .map_err(|e| err(code::REFUSED, e))?;
     app.wait_new_map();
@@ -271,14 +275,13 @@ fn new_map(app: &mut App, p: &P) -> Reply {
         .ok()
         .and_then(|t| content::Manifest::from_toml(&t).ok())
         .is_some_and(|m| m.package.studio_made());
-    let template_name = p.opt_str("template")?.unwrap_or("courtyard");
     let holds = starter_map::Template::named(template_name)
         .map(|t| holds(&t, w.kind))
         .unwrap_or(Value::Null);
     Ok(json!({
         "template": template_name,
         "holds": holds,
-        "next": next_steps(&w.name),
+        "next": next_steps(&w.name, ground),
         "custom": custom,
         "name": w.name,
         "kind": w.kind.name(),

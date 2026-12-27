@@ -160,9 +160,13 @@ pub(crate) trait ToolStore {
     fn read_water(&self, package: &str, file: &str) -> Result<Option<String>, String>;
     /// Writes `map`'s water to the package an edit goes to, and answers it.
     fn write_water(&self, map: &str, text: &str) -> Result<String, String>;
-    /// The ground of `map` in `package`; `None` when it has none.
-    fn read_terrain(&self, package: &str, map: &str) -> Result<Option<String>, String>;
-    /// Writes `map`'s ground to the package an edit goes to, and answers it.
+    /// Where the open level's ground is kept: a map made here has it in its
+    /// own package, where a build looks for it, and any other level in the
+    /// package an edit goes to.
+    fn ground_home(&self) -> String;
+    /// The ground of `map` in `home`; `None` when it has none.
+    fn read_terrain(&self, home: &str, map: &str) -> Result<Option<String>, String>;
+    /// Writes `map`'s ground to [`Self::ground_home`], and answers it.
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String>;
     /// The recipe file of `map`'s paths beside its level document; `None`
     /// when no package has one.

@@ -4,9 +4,10 @@
 //!
 //! The sheet itself is `ground_edit`'s; what is here is which tool is in
 //! hand and how it is set, the gesture under way, and the file. That file is
-//! the recipe ([`sheet::Recipe`]), `sources/<map>/terrain.json` in the package
-//! edits go to. A step is written before it counts: one that cannot be
-//! written is taken back.
+//! the recipe ([`sheet::Recipe`]), `sources/<map>/terrain.json`: in the map's
+//! own package for a map made here, where a build reads it, and in the package
+//! edits go to for any other level. A step is written before it counts: one
+//! that cannot be written is taken back.
 //!
 //! The pointer is `viewport::terrain_tool`, the running game is
 //! `play::terrain`, and `terrain.*` (`api::terrain`) calls the functions here.
@@ -402,7 +403,7 @@ pub struct TerrainTool {
     said: Option<String>,
     sheet: Option<Sheet>,
     opening: Option<Opening>,
-    /// The package and map the sheet was read for.
+    /// Where the sheet is kept (`ToolStore::ground_home`), and its map.
     key: Option<(String, String)>,
     /// Why there is no sheet, when there should be one.
     problem: Option<String>,
@@ -814,7 +815,7 @@ impl DeskMut<'_> {
         }
         let map = self.loaded_map.or_else(|| self.session.map_name()).map(bare).filter(|m| !m.is_empty());
         let map = map.ok_or("This level has no name to keep its ground under: save it first")?;
-        Ok((self.store.package(), map))
+        Ok((self.store.ground_home(), map))
     }
 
     /// The ground of the open level, read when it is another than before.
@@ -848,7 +849,8 @@ impl DeskMut<'_> {
         Ok(())
     }
 
-    fn terrain_forget(&mut self) {
+    /// The next tick reads the open level's ground again.
+    pub(crate) fn terrain_forget(&mut self) {
         let g = &mut *self.terrain;
         (g.sheet, g.opening, g.key, g.problem) = (None, None, None, None);
         (g.gesture, g.run, g.under, g.cursor, g.source) = (None, None, None, None, None);
@@ -996,8 +998,8 @@ impl DeskMut<'_> {
     fn terrain_write(&mut self) -> Result<(), String> {
         let (_, map) = self.terrain_target()?;
         let Some(sheet) = &self.terrain.sheet else { return Ok(()) };
-        let package = self.store.write_terrain(&map, &sheet.recipe().text()?)?;
-        self.terrain.key = Some((package, map));
+        let home = self.store.write_terrain(&map, &sheet.recipe().text()?)?;
+        self.terrain.key = Some((home, map));
         Ok(())
     }
 
@@ -1012,9 +1014,9 @@ impl DeskMut<'_> {
         let text = recipe.text()?;
         let opening = Opening::new(recipe)?;
         let (_, map) = self.terrain_target()?;
-        let package = self.store.write_terrain(&map, &text)?;
+        let home = self.store.write_terrain(&map, &text)?;
         self.terrain_forget();
-        self.terrain.key = Some((package, map));
+        self.terrain.key = Some((home, map));
         self.terrain.opening = Some(opening);
         Ok(())
     }

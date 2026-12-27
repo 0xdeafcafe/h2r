@@ -14,7 +14,13 @@ pub(crate) struct HostStore {
     package: String,
     /// The package that has the open level's document.
     level: Option<String>,
+    /// The map package that is open, by its folder.
+    opened: Option<String>,
 }
+
+/// What a home of ground in a map package starts with, before its folder: no
+/// package of edits has a `/` in its name.
+const MAPS: &str = "maps/";
 
 impl ToolStore for HostStore {
     fn package(&self) -> String {
@@ -33,14 +39,21 @@ impl ToolStore for HostStore {
         Ok(self.package.clone())
     }
 
-    fn read_terrain(&self, package: &str, map: &str) -> Result<Option<String>, String> {
-        let dir = match package_doc::loaded_local(&self.data_root, package) {
-            Ok((_, dir)) => dir,
-            // The scratch package is made by the first edit.
-            Err(_) if package == patch_store::SCRATCH => return Ok(None),
-            Err(e) => return Err(e.to_string()),
+    fn ground_home(&self) -> String {
+        self.opened.as_ref().map_or_else(|| self.package.clone(), |name| format!("{MAPS}{name}"))
+    }
+
+    fn read_terrain(&self, home: &str, map: &str) -> Result<Option<String>, String> {
+        let file = if let Some(name) = home.strip_prefix(MAPS) {
+            terrain_file(&content::store::maps_dir(&self.data_root).join(name), name)
+        } else {
+            match package_doc::loaded_local(&self.data_root, home) {
+                Ok((_, dir)) => terrain_file(&dir, map),
+                // The scratch package is made by the first edit.
+                Err(_) if home == patch_store::SCRATCH => return Ok(None),
+                Err(e) => return Err(e.to_string()),
+            }
         };
-        let file = terrain_file(&dir, map);
         match std::fs::read_to_string(&file) {
             Ok(text) => Ok(Some(text)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -49,7 +62,10 @@ impl ToolStore for HostStore {
     }
 
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String> {
-        let file = terrain_file(&sound_replace::package_dir_in(&self.data_root, &self.package)?, map);
+        let file = match &self.opened {
+            Some(name) => terrain_file(&content::store::maps_dir(&self.data_root).join(name), name),
+            None => terrain_file(&sound_replace::package_dir_in(&self.data_root, &self.package)?, map),
+        };
         let said = |e: std::io::Error| format!("{}: {e}", file.display());
         // Written beside it and moved over it: a write that stops halfway
         // leaves the last one.
@@ -59,7 +75,7 @@ impl ToolStore for HostStore {
         }
         std::fs::write(&beside, text).map_err(said)?;
         std::fs::rename(&beside, &file).map_err(said)?;
-        Ok(self.package.clone())
+        Ok(self.ground_home())
     }
 
     fn level_paths_file(&self, map: &str) -> Option<PathBuf> {
@@ -97,7 +113,12 @@ fn terrain_file(package: &Path, map: &str) -> PathBuf {
 impl App {
     /// The packages and files the tools keep their documents in.
     pub(crate) fn tool_store(&self) -> HostStore {
-        HostStore { data_root: self.data_root(), package: self.patch_package(None), level: self.level_file.package.clone() }
+        HostStore {
+            data_root: self.data_root(),
+            package: self.patch_package(None),
+            level: self.level_file.package.clone(),
+            opened: self.opened_package().map(str::to_owned),
+        }
     }
 
     pub(crate) fn desk(&self) -> Desk<'_> {
