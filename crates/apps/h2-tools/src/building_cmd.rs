@@ -15,7 +15,7 @@ use cli_help::Help;
 use editor_core::MapSource;
 use level_read::building::{self, Placements};
 
-use super::{building_make, building_sheet};
+use super::{building_make, building_sheet, building_stand};
 
 /// Disc maps with no level of their own.
 const NOT_LEVELS: [&str; 3] = ["mainmenu", "shared", "single_player_shared"];
@@ -31,6 +31,7 @@ pub(crate) static HELP: Help = Help {
     usage: &[
         "h2 building report [MAP...] --out <DIR> [--style <KEY>] [--edges <N>] [--no-pictures] [--disc <ISO>]",
         "h2 building make --style <KEY> --out <DIR> [--count <N>] [--tries <N>] [--plan <FILE>] [--spires] [--fresh] [--by-hand] [--no-pictures] [--disc <ISO>]",
+        "h2 building stand <FILE|DIR>... --out <DIR> [--again] [--viewer <PROGRAM>] [--no-pictures] [--disc <ISO>]",
     ],
     summary: "Make new buildings from the disc's own structures, and report what its levels cut into.",
     commands: &[
@@ -41,6 +42,10 @@ pub(crate) static HELP: Help = Help {
         (
             "make",
             "new buildings from a style's own whole structures, their bays, storeys, ends and tops repeated, left out, mirrored or swapped where the cuts match: pictures, a file for each, and a report beside the game's own numbers",
+        ),
+        (
+            "stand <FILE|DIR>...",
+            "buildings of `make` as the game shows them: each on the ground of a new map in its own materials, seen whole, from where a player stands, at its door and inside, with a Spartan for size",
         ),
     ],
     options: &[
@@ -77,7 +82,15 @@ pub(crate) static HELP: Help = Help {
             "--by-hand",
             "with make: also try what Studio changes by hand on each structure (storeys, roofs, openings, stairs), as a table and a sheet",
         ),
-        ("--no-pictures", "leave the sheets out"),
+        (
+            "--again",
+            "with stand: build the maps again that are there already",
+        ),
+        (
+            "--viewer <PROGRAM>",
+            "with stand: the level-view to draw with (default: the one beside this program)",
+        ),
+        ("--no-pictures", "leave the sheets and the pictures out"),
         (
             "--disc <ISO>",
             "the disc to read (default: $H2_DISC, else disc/*.iso)",
@@ -89,6 +102,7 @@ pub(crate) static HELP: Help = Help {
         "h2 building report --style delta-stone --edges 1000 --out ~/building",
         "h2 building make --style forerunner-halls --out ~/building",
         "h2 building make --style delta-stone --plan temple.yaml --out ~/building",
+        "h2 building stand ~/building/each --out ~/standing",
     ],
     see: &[
         "docs/tools/building-kit/building-pieces.md",
@@ -150,9 +164,13 @@ pub(super) fn run(mut args: Vec<String>) -> Result<()> {
             args.remove(0);
             building_make::run(args)
         }
+        Some("stand") => {
+            args.remove(0);
+            building_stand::run(args)
+        }
         Some("-h" | "--help") => HELP.exit(),
         Some(other) => Err(HELP.error(format!("no command `{other}`"))),
-        None => Err(HELP.error("say what to do: report or make")),
+        None => Err(HELP.error("say what to do: report, make or stand")),
     }
 }
 
@@ -362,16 +380,18 @@ mod tests {
 
     #[test]
     fn help_names_every_flag() {
-        // `make` is read in `building_make`.
-        let make = [
+        // `make` is read in `building_make`, `stand` in `building_stand`.
+        let elsewhere = [
             "--count",
             "--tries",
             "--plan",
             "--spires",
             "--fresh",
             "--by-hand",
+            "--again",
+            "--viewer",
         ];
-        cli_help::assert_help_documented!(super::HELP, &make);
+        cli_help::assert_help_documented!(super::HELP, &elsewhere);
     }
 
     #[test]

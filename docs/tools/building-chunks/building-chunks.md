@@ -1,7 +1,7 @@
 # Buildings from whole structures
 
 Status: Built.
-Code: `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/structure-pack/src/cap/plinth.rs` (`plinth`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/walk.rs` (`inside`), `crates/tools/structure-pack/src/cap/shut.rs` (`shut`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/parts.rs` (`Part`, `storeys`), `crates/tools/building-chunks/src/patch.rs` (`Block`), `crates/tools/building-chunks/src/shape.rs` (`Shape`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `styles`), `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_hand.rs`. Tests: each module's own, and `level_read::chunks::tests`.
+Code: `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/structure-pack/src/cap/plinth.rs` (`plinth`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/walk.rs` (`inside`, `WayIn`), `crates/tools/structure-pack/src/cap/shut.rs` (`shut`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/parts.rs` (`Part`, `storeys`), `crates/tools/building-chunks/src/patch.rs` (`Block`), `crates/tools/building-chunks/src/shape.rs` (`Shape`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `styles`), `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_hand.rs`, `crates/apps/h2-tools/src/building_stand.rs`. Tests: each module's own, and `level_read::chunks::tests`.
 Switch: none.
 
 How [the Building tool](../../apps/studio/building-tool.md) makes a
@@ -382,6 +382,44 @@ seam and red is an open edge. The folder must be outside the Git checkout.
 `--plan FILE` takes a drawn `building.yaml` and prefers buildings near its
 size, height and number of ways out. It does not follow the plan's rooms.
 
+## In the game's own picture
+
+`h2 building stand FILE|DIR... --out DIR` shows buildings of `make` as the
+game draws them: their own materials and light, on real ground, with a
+Spartan for size. It takes `each/*.yaml` files, or the folder of them.
+
+```
+each/*.yaml ─► Form ─► stood on the `ground` template, ─► <out>/data: a map ─► level-view ─► pictures
+                       its door to the sun, the ground
+                       raised or cut to meet it
+```
+
+| Picture | From |
+|---|---|
+| `<name>-whole.png` | the air, half a side on |
+| `<name>-near.png` | a player's height, as far off as shows all of it |
+| `<name>-door.png` | a player's height, 2.75 units before the door |
+| `<name>-inside.png` | a player's height, in the doorway |
+
+A building with no way in has the first two only, and the Spartan stands
+before its front. `starter_map::placed::meet` works out how the ground meets
+it, as it does for Studio.
+
+1. The first run builds the maps and takes the pictures. The shade in them
+   is flat, since nothing is baked, and it prints the
+   `h2 lighting lightmaps` command that bakes them.
+2. The same command after the bake uses the maps that are there and draws
+   them with their baked light. `--again` builds them again, and the bakes
+   are then out of date.
+
+`level-view` draws, on its [socket](../../apps/studio/level-view.md). It is
+the program beside `h2-tools`, or the one `--viewer` names. What it says goes
+to `<out>/level-view.log`, and what it could not draw is printed.
+
+The maps hold the disc's own geometry, so the folder must be outside the Git
+checkout, and they carry [the mark](../../apps/studio/structure-pack.md) that
+keeps them from being shared.
+
 ## Interfaces
 
 | Call | Gives |
@@ -398,6 +436,7 @@ size, height and number of ways out. It does not follow the plan's rooms.
 | `Styled::hold(base, steps)`, `take(held, step)` | a building in hand, and it after one more step |
 | `Styled::handles(held)`, `pull`, `fits` | its ends and wings, and what is done at one |
 | `Styled::parts(held)`, `raise`, `close`, `fits_for`, `fits_on` | its storeys, roof, openings and stairs, and what is done to one |
+| `Styled::way_in(held)` | the `WayIn` of a building: its door, the way through it, the path there and a place beside it |
 | `Styled::nearest(made, shape, count)` | those most like a `Shape` |
 | `Stock::to_bytes()`, `from_bytes(bytes)` | a style's structures for a cache, or `None` for another version's |
 | `Form::parse(yaml)`, `to_yaml`, `build(sources)` | a building's file, and the building from it |
@@ -427,6 +466,9 @@ size, height and number of ways out. It does not follow the plan's rooms.
   only where what is behind the two walls is the same there.
 - A plinth goes straight down, through anything of the structure below it.
 - A structure whose recipe keeps its ground gets no plinth.
+- `h2 building stand` draws a material the template's map lacks with its own
+  picture, not its whole shader, so its shine and glow are missing.
+- The Spartan there stands in the pose his model is made in.
 
 ## Not verified
 
