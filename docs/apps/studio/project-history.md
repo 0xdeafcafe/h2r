@@ -65,7 +65,7 @@ refused.
 
 **Tools > Versions**, **The project's versions** in a tag's History pane, or
 `shell.open {page: "history"}`. It is named apart from a package's own
-history, which is a view of [Changes](design/changes.md#history): that one
+history, which is a view of [Changes](design/changes.md#history-of-a-package): that one
 holds each edit of a package, this one the commits of a folder.
 
 ```

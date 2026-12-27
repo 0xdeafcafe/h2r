@@ -1,8 +1,8 @@
-//! The New picture page (docs/apps/studio/design/picture.md, "New"): four
-//! ways to begin, and what the picture is to be. The picture goes into a
-//! package as an item of its own and opens on the Picture screen, with no
-//! level (`app::own_picture`). `asset.new.open` shows this page with its
-//! fields filled; what `asset.new` made waits here to be kept.
+//! The New picture page (docs/apps/studio/design/picture.md, "A picture of
+//! a package"): four ways to begin, and what the picture is to be. The
+//! picture goes into a package as an item of its own and opens on the Picture
+//! screen, with no level (`app::own_picture`). `asset.new.open` shows this
+//! page with its fields filled; what `asset.new` made waits here to be kept.
 
 #[cfg(feature = "native")]
 use std::collections::HashMap;

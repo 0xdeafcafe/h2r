@@ -1,7 +1,7 @@
 //! The `install-content` job: `h2 import`'s installer ([`ark_install::Ark`])
 //! over one source of the disc folder, on a worker thread. Its events become
-//! log lines and the shared [`Progress`] the source's Home row draws
-//! (docs/apps/studio/home.md, "Install").
+//! log lines and the shared [`Progress`] the source's row on Games draws
+//! (docs/apps/studio/design/games.md, "How it works").
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};

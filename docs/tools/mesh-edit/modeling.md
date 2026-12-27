@@ -907,18 +907,16 @@ pages open read-only.
   shaped like its first sequence, with one sprite per image copied from
   its first sprite when that one has sprites. Both are one undo step
   each, with the pixels' steps, on the `bitmaps` document.
-- **The sprite editor.** The inspector's **Sequences** tab folds each
-  sequence (the tag's own or an added one): its label, its first image
-  and count as bars, and its sprites as tiles. A picked sprite's box
-  (left, right, top and bottom, fractions of the image, `left <= right`,
-  `top <= bottom`) is dragged on the canvas, moved whole or by a corner,
-  on whole pixels; its image and registration point are bars in its
-  card, with **Remove**, and a plus adds a sprite. A change is
+- **The sprite editor.** The picture page's **Frames** pane
+  ([picture.md](../../apps/studio/design/picture.md#frames)) has each
+  sequence (the tag's own or an added one) with its label, its first image
+  and count, and its sprites. A picked sprite's box (left, right, top and
+  bottom, fractions of the image, `left <= right`, `top <= bottom`) is
+  dragged on the picture, moved whole or by a corner, on whole pixels; its
+  image and registration point are fields under it. A change is
   committed, as one undo step, when it is let go (`BitmapAction::SetSequence`,
   `SetSprite`, `RemoveSprite`; `bitmap.sequence.set`, `bitmap.sprites`,
-  `bitmap.sprite.add`, `.set`, `.remove`). The canvas outlines every sprite
-  cut from the image on show
-  ([texture-editor.md](../../apps/studio/texture-editor.md#sequences-and-sprites)).
+  `bitmap.sprite.add`, `.set`, `.remove`).
   The fields are the sprite record's image
   index (`+0x0`), bounds (`+0x8` to `+0x14`) and registration (`+0x18`,
   `+0x1c`; `tags::bitmap_grow::SpriteView`). A stored sequence that is
@@ -953,8 +951,9 @@ pages open read-only.
   (casting the cursor's ray, `Session::surface_hit` or the edit mesh, and
   stamping at the hit's texture coordinate through the same canvas) is
   design, not built.
-- **The canvas's views** (a channel, a mip, the 3 x 3 tiled preview,
-  the pixel grid) are in [texture-editor.md](../../apps/studio/texture-editor.md#the-canvas).
+- **What the picture page shows** (a channel, a smaller copy, the picture
+  repeated round itself, the pixel grid) is in
+  [picture.md](../../apps/studio/design/picture.md).
 - **The low-detail copy** (header `+0x158`), which the game draws from
   far away, is made again of the changed picture, in the place the
   source's has ([low-detail-region.md](../../formats/tags/low-detail-region.md)).

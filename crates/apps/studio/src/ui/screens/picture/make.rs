@@ -1,6 +1,6 @@
 //! Make: words or pictures of your own in, four pictures to choose from,
 //! and the one that is chosen a new layer
-//! (docs/apps/studio/design/picture.md, "Make"). The jobs are
+//! (docs/apps/studio/design/picture.md). The jobs are
 //! `App::imagegen`'s, the ones `image.*` runs.
 
 use std::collections::HashMap;
