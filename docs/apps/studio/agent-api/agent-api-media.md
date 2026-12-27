@@ -31,7 +31,8 @@ jobs together. The last sixteen jobs are kept.
   icon, the other icons of the same bitmap), and never picks disc images
   of its own accord.
 - `bitmap` and `image` (default 0): the slot, named as `bitmap.*` names
-  a bitmap. The picture is fitted to the slot. `image: "new"` (which
+  a bitmap. The picture is fitted to the slot, at the size it is painted
+  at: its document's where that is another than the map's. `image: "new"` (which
   needs `bitmap`) first adds an image to the bitmap (`bitmap.image.add`),
   shaped like image `like` (default 0) or made at `size`, and makes it
   the slot; the answer's `slot` names it. Without a slot, `size
@@ -81,8 +82,15 @@ gives back. The uncompressed formats round as `assets::encode` stores
 them and `gfx::convert` reads them. The DXT formats encode each 4 by 4
 block with `assets::encode::encode_block` and decode it with `gfx::dxt`.
 
+A slot of bumps (`slot.bumps`), whose pixels are directions, is asked for
+as a height map, white standing out and black sinking in, and the fitted
+picture is the directions those heights make
+(`bitmap_edit::bumps_of`). `image.edit` of one is given its directions
+and gives directions, each made one long again. `alpha` says nothing there.
+
 The fitted picture, `fitted.png`, is what the game shows. A slot of a
-format that is not a picture (`P8`, bump, float) is `REFUSED`, and so is
+format that is not a picture (`P8`, float, or bumps kept as numbers with
+the game's list of them not open) is `REFUSED`, and so is
 a cube map or a volume. A slot with a `bitmap.reshape` asked for is
 fitted to the reshape's format.
 
@@ -105,9 +113,11 @@ adds `why`, the source's message, and `error`:
 
 Then:
 
-- `image.apply {id}` writes the fitted picture into its slot as one
-  `BitmapAction::Import`, one undo step, after keeping the slot's pixels
-  as `original.png` in the job's directory. The picture then shows
+- `image.apply {id}` writes the fitted picture into its slot as one undo
+  step, after keeping the slot's pixels
+  as `original.png` in the job's directory. A picture with layers of its
+  own (`App::picture_replace`) has it as a layer `Made`, and the others
+  are hidden, not lost. The picture then shows
   wherever the image is used: the picture's page, `bitmap.pixels`, the
   UI Screens tool's pictures and `ui.render` (the disc's picture of the
   bitmap, `UiScreens::show_image`), and a paired game through the

@@ -9,7 +9,7 @@
 
 use crate::blend::luma;
 use crate::canvas::Canvas;
-use crate::document::Node;
+use crate::document::{Document, Node, Place};
 use crate::error::Error;
 use crate::rect::Rect;
 
@@ -76,6 +76,17 @@ pub(crate) fn join(under: &Node, over: &Node, r: Rect) -> Vec<u8> {
         [ink, ink, ink, (high.abs() * 255.0).round() as u8]
     })
     .collect()
+}
+
+/// The bumps of a level surface where the paint `rgba` (`width` by `height`)
+/// says how far each place stands out, as a layer of relief has them.
+pub fn bumps_of(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Error> {
+    const LEVEL: [u8; 4] = [128, 128, 255, 255];
+    let mut d = Document::open("Bumps", Canvas::new(width, height, LEVEL)?);
+    d.set_reliefs(true);
+    let (id, whole) = (d.add_layer("Heights", Place::Top)?, d.bounds());
+    d.write_pixels(id, whole, rgba)?;
+    Ok(d.composite())
 }
 
 /// Whether every pixel of `rgba` is a grey: a picture of heights.

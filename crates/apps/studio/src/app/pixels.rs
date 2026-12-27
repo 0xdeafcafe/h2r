@@ -24,7 +24,7 @@ use std::path::PathBuf;
 
 use ::workspace::stored_picture::{Files, SUFFIX};
 use bitmap_edit::unwrap::Look;
-use bitmap_edit::{Applied, Canvas, Document, Ink, LayerId, Mask, Paint, Rect, Target, encode_png, resample_part};
+use bitmap_edit::{Applied, BitmapOp, BlendMode, Canvas, Change, Document, Ink, LayerId, Mask, Node, NodeId, Paint, Place, Rect, Target, encode_png, resample_part};
 use content::package::Maps;
 use map::TagId;
 
@@ -635,18 +635,23 @@ impl App {
     }
 
     /// Has paint on the picture in front stand out and sink in when its
-    /// pixels are directions: one of the game's bumps, by what its tag says
-    /// it is for, how it is kept, or its name.
+    /// pixels are directions.
     fn picture_reliefs(&mut self) {
         let Some(tag) = self.pixels.tag.as_deref() else { return };
-        let open = self.pixels.live.and_then(|(id, _)| self.textures.open.get(&id));
-        let source = open.and_then(|o| o.images.get(self.pixels.at.image as usize)?.source.as_ref());
-        let numbers = source.is_some_and(|s| s.format == ::tags::PixelFormat::P8Bump);
-        let path = tag.split_once(':').map_or(tag, |(_, p)| p);
-        let bumps = numbers || role_of(open.and_then(|o| o.usage), path) == Role::Bump(NormalAxes::Rg);
-        if bumps {
+        if self.are_bumps(tag, self.pixels.live.map(|(id, _)| id), self.pixels.at.image as usize) {
             self.picture_has_reliefs();
         }
+    }
+
+    /// Whether image `image` of `tag`, the open map's bitmap `id` where it has
+    /// it, is one of the game's bumps, each pixel a direction: by what its tag
+    /// says it is for, how it is kept, or its name.
+    pub(super) fn are_bumps(&self, tag: &str, id: Option<TagId>, image: usize) -> bool {
+        let open = id.and_then(|id| self.textures.open.get(&id));
+        let source = open.and_then(|o| o.images.get(image)?.source.as_ref());
+        let numbers = source.is_some_and(|s| s.format == ::tags::PixelFormat::P8Bump);
+        let path = tag.split_once(':').map_or(tag, |(_, p)| p);
+        numbers || role_of(open.and_then(|o| o.usage), path) == Role::Bump(NormalAxes::Rg)
     }
 
     /// As [`App::picture_reliefs`], for who knows it is one of bumps.
@@ -1166,6 +1171,57 @@ impl App {
         })?;
         self.pixels.alpha = alpha;
         Ok(())
+    }
+
+    /// Does `f` with the full size of picture `at` of `tag` in front, and has
+    /// what was in front there again.
+    fn with_picture<T>(&mut self, tag: &str, at: LayerId, f: impl FnOnce(&mut App) -> Result<T, String>) -> Result<T, String> {
+        let (front, active) = (self.pixels.front(), self.pixels.active);
+        let there = front.as_ref().is_some_and(|(t, a, copy)| (t.as_str(), *a, *copy) == (tag, at, 0));
+        if !there {
+            let from = self.picture_package(tag, at);
+            self.picture_open(tag, at, from.as_deref())?;
+        }
+        let done = f(self);
+        if let Some((tag, at, copy)) = front.filter(|_| !there) {
+            let from = self.picture_package(&tag, at);
+            self.picture_open_copy(&tag, at, copy, from.as_deref())?;
+            self.pixels.active = active;
+        }
+        done
+    }
+
+    /// Has picture `at` of the open map's bitmap `id` be `rgba`, `size` large,
+    /// as one step. Its document has that as a layer `name` with the others
+    /// hidden, or in its only layer; without one it goes into the map's copy.
+    pub(super) fn picture_replace(&mut self, id: TagId, at: LayerId, name: &str, size: (u32, u32), rgba: Vec<u8>) -> Result<(), String> {
+        let tag = tag_text(&self.textures.open.get(&id).ok_or("the bitmap closed")?.name);
+        let (width, height) = size;
+        if self.pixels.find(&tag, at, 0).is_none() {
+            let op = BitmapOp::Import { layer: at, rect: None, width, height, rgba };
+            return self.bitmap_action(BitmapAction::Apply { tag: id, op });
+        }
+        let made = Canvas::from_rgba(width, height, &rgba).map_err(|e| e.to_string())?;
+        self.with_picture(&tag, at, |app| {
+            app.picture_edit(None, |d| {
+                let (r, rgba) = resample_part(&made, made.bounds(), (d.width(), d.height()), d.is_apart())?;
+                let whole = |n: &Node| n.visible && n.opacity == 1.0 && n.blend == BlendMode::Normal && !n.relief && n.mask.is_none() && n.canvas().is_some();
+                let own = d.nodes().first().filter(|n| d.nodes().len() == 1 && whole(n)).map(|n| n.id);
+                if let Some(own) = own {
+                    return d.write_pixels(own, r, &rgba).map(drop);
+                }
+                let shown: Vec<NodeId> = d.nodes().iter().filter(|n| n.visible).map(|n| n.id).collect();
+                d.as_one(|d| {
+                    for id in shown {
+                        d.set(id, Change::Visible(false))?;
+                    }
+                    // The lowest: what its alpha is for is said of that one.
+                    let id = d.add_layer(name, Place::Bottom)?;
+                    d.set(id, Change::Relief(false))?;
+                    d.write_pixels(id, r, &rgba).map(drop)
+                })
+            })
+        })
     }
 
     /// One pointer action of the pen over `points` of the active

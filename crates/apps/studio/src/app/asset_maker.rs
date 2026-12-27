@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
-use bitmap_edit::LayerId;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -17,7 +16,6 @@ use super::bitmap_import::import_bitmap;
 use super::new_asset::{Made, check_target};
 use super::sound_import::import_sound;
 use super::image_gen::GenInput;
-use super::textures::BitmapAction;
 use crate::asset_maker::code::{self, Described};
 use crate::asset_maker::{self as maker, CodeRun, CodeState, LikeSet, Source, Traits};
 use crate::imagegen::Alpha;
@@ -93,6 +91,9 @@ impl App {
             return Err("an image is still being generated: wait for it (image.result)".into());
         }
         let slot = self.image_slot(&req.bitmap, req.image)?;
+        if slot.format == tags::PixelFormat::P8Bump {
+            return Err(format!("{} holds bumps, not colours: ask for them with image.generate, which makes them of heights", slot.bitmap));
+        }
         let tag = self.resolve_bitmap(&req.bitmap)?;
         let (format, mips) = {
             let open = &self.textures.open[&tag];
@@ -103,12 +104,7 @@ impl App {
         let dir = self.make_dir("reference", id);
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let original = dir.join("original.png");
-        self.bitmap_action(BitmapAction::Export {
-            tag,
-            layer: LayerId::new(req.image as u32, 0, 0),
-            mip: 0,
-            path: original.clone(),
-        })?;
+        self.slot_export(tag, req.image, &original)?;
         let bytes = std::fs::read(&original).map_err(|e| format!("{}: {e}", original.display()))?;
         let (w, h, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| format!("the original: {e}"))?;
         let traits = Traits::measure_of(&rgba, w, h, &format, mips);
@@ -535,7 +531,7 @@ impl App {
             let dir = self.make_dir("reference", format!("code-{name}"));
             std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             let path = dir.join("original.png");
-            self.bitmap_action(BitmapAction::Export { tag, layer: LayerId::new(image as u32, 0, 0), mip: 0, path: path.clone() })?;
+            self.slot_export(tag, image, &path)?;
             let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
             let (w, h, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| e.to_string())?;
             traits = Some(Traits::measure_of(&rgba, w, h, &format!("{:?}", slot.format), mips));

@@ -613,6 +613,22 @@ fn relief_leans_the_bumps_at_its_edges_alone() {
 }
 
 #[test]
+fn heights_are_made_into_the_bumps_of_a_level_surface() {
+    // Black on the left half and white on the right.
+    let step: Vec<u8> = (0..64)
+        .flat_map(|i| if i % 8 < 4 { [0, 0, 0, 255] } else { [255; 4] })
+        .collect();
+    let bumps = bitmap_edit::bumps_of(8, 8, &step).unwrap();
+    let at = |x: usize| &bumps[(3 * 8 + x) * 4..][..4];
+    assert_eq!((at(0), at(7)), (&[128, 128, 255, 255][..], at(0)));
+    // The side that climbs to the right faces left.
+    assert!(at(3)[0] < 60 && at(4)[0] < 60 && at(3)[1] == 128);
+    // What is clear is level, whatever its colour.
+    let clear = bitmap_edit::bumps_of(4, 4, &[255, 255, 255, 0].repeat(16)).unwrap();
+    assert_eq!(clear, [128, 128, 255, 255].repeat(16));
+}
+
+#[test]
 fn what_is_drawn_again_has_the_pixels_beside_relief() {
     // Two tiles wide: what changes is told by the tile.
     let flat = Canvas::from_rgba(300, 8, &solid(300, 8, [128, 128, 255, 255])).unwrap();
