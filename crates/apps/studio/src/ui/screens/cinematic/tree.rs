@@ -8,8 +8,8 @@ use ::workspace::cinematic::timeline::{Clip, Kind, Sound, SoundSource, What};
 use scenario_edit::geometry::Vec3;
 
 use super::drops::POINT;
-use super::{act, change, menus, own, stage, tracks};
-use crate::app::cinematics::authored::Pick;
+use super::{act, change, menus, own, side, stage, tracks};
+use crate::app::cinematics::authored::{Edit, Pick};
 use crate::app::cinematics::set_piece::ActorKind;
 use crate::app::cinematics::sheet::{clip_name, is_helper, leaf, seconds};
 use crate::app::cinematics::timeline::Target;
@@ -375,13 +375,11 @@ impl Tree {
 fn row(cx: &mut Cx<'_, '_>, e: Entry, naming: &mut Option<Draft<(String, Of)>>) {
     let ui = cx.ui;
     let id = format!("cine-row-{}", e.id);
-    let scope = || own(cx.app).map(|(doc, _)| doc.script.clone()).or_else(|| cx.app.cinematics.row().map(|row| row.name.clone()));
-    if let Some(draft) = naming.as_mut().filter(|draft| draft.of.1 == e.of && scope().as_ref() == Some(&draft.of.0)) {
-        if let Some(name) = draft.row(ui, "cine-row-name", size::ROW) {
+    let scope = name_scope(cx.app, &e.of);
+    if let Some(draft) = naming.as_mut().filter(|draft| draft.of.1 == e.of && scope.as_ref() == Some(&draft.of.0)) {
+        let script = draft.of.0.clone();
+        if draft.row_checked(ui, "cine-row-name", size::ROW, |name| renamed(cx.app, &script, &e.of, name)).is_some() {
             *naming = None;
-            if let Some(name) = name {
-                cx.actions.extend(renamed(cx.app, &e.of, name));
-            }
         }
         return;
     }
@@ -405,7 +403,7 @@ fn row(cx: &mut Cx<'_, '_>, e: Entry, naming: &mut Option<Draft<(String, Of)>>) 
     if !menued {
         return;
     }
-    let may_name = matches!(e.of, Of::Mine(Pick::Clip(_)) | Of::Somebody(..) | Of::Moment { .. });
+    let may_name = scope.is_some();
     let mut start = may_name && hit.rename;
     if let Some(_menu) = menu::context(ui, &id, &hit.at) {
         if may_name {
@@ -430,25 +428,39 @@ fn row(cx: &mut Cx<'_, '_>, e: Entry, naming: &mut Option<Draft<(String, Of)>>) 
             Of::Point(_) => {}
         }
     }
-    if start && let Some(scene) = own(cx.app).map(|(doc, _)| doc.script.clone()).or_else(|| cx.app.cinematics.row().map(|row| row.name.clone())) {
+    if start && let Some(scene) = scope {
         *naming = Some(Draft::new((scene, e.of), &e.words));
         crate::perf::keep_drawing("cinematic rename");
     }
 }
 
-fn renamed(app: &App, of: &Of, name: String) -> Option<Action> {
-    Some(match of {
-        Of::Mine(Pick::Clip(id)) => change(vec![acts::called(*id, &name)]),
+fn name_scope(app: &App, of: &Of) -> Option<String> {
+    match of {
+        Of::Scene(script) => app.cinematics.authored.doc(script).map(|doc| doc.script.clone()),
+        Of::Mine(Pick::Clip(_)) | Of::Somebody(..) | Of::Moment { mine: true, .. } => own(app).map(|(doc, _)| doc.script.clone()),
+        Of::Moment { mine: false, .. } => app.cinematics.row().map(|row| row.name.clone()),
+        _ => None,
+    }
+}
+
+fn renamed(app: &mut App, script: &str, of: &Of, name: &str) -> Result<(), String> {
+    let edit = match of {
+        Of::Scene(_) => Edit::About { title: Some(name.to_owned()), start: None, watching: None },
+        Of::Mine(Pick::Clip(id)) => Edit::Line(vec![acts::called(*id, name)]),
         Of::Somebody(_, actor) => {
-            let (_, line) = own(app)?;
-            let mut to = line.actor(actor)?.clone();
-            to.name = name;
-            change(vec![Change::SetActor { actor: actor.clone(), to }])
+            let (_, line) = own(app).ok_or("The cinematic is no longer open")?;
+            side::available_actor(&line, actor, name)?;
+            let mut to = line.actor(actor).ok_or("This actor is no longer in the cast")?.clone();
+            to.name = name.to_owned();
+            Edit::Line(vec![Change::SetActor { actor: actor.clone(), to }])
         }
-        Of::Moment { mine: true, key } => change(vec![Change::SetMark { mark: *key, from: None, to: None, text: Some(name) }]),
-        Of::Moment { mine: false, key } => act(CinematicAction::MarkerSet { index: *key as usize, tick: None, name: Some(name) }),
-        _ => return None,
-    })
+        Of::Moment { mine: true, key } => Edit::Line(vec![Change::SetMark { mark: *key, from: None, to: None, text: Some(name.to_owned()) }]),
+        Of::Moment { mine: false, key } => {
+            return app.cinematic_marker_set(*key as usize, None, Some(name)).map(drop).map_err(|why| why.message().to_owned());
+        }
+        _ => return Err("This item has no editable name".into()),
+    };
+    app.cinematic_author(Some(script), edit).map(drop).map_err(|why| why.message().to_owned())
 }
 
 /// What a press on a row does.

@@ -235,6 +235,12 @@ impl Film {
                 self.look(cx.app, f);
             }
         }
+        if crate::ui::kit::rename::pressed(ui)
+            && let Some(key) = cx.app.films.selected()
+            && cx.app.films.clips_of(f).iter().any(|clip| Key::of_clip(clip) == *key)
+        {
+            return Some(Ask::Name(key.clone()));
+        }
         // With a clip picked on the timeline, these move the clip.
         if !line || !self.span.picked.iter().any(|i| matches!(i, Item::Clip(_))) {
             for (key, by) in [(K::LeftArrow, -films::JUMP_S), (K::RightArrow, films::JUMP_S)] {

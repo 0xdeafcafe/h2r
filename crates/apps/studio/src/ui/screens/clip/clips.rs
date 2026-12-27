@@ -183,13 +183,10 @@ impl Clips {
             Line::Group(words) => row::group(ui, words),
             Line::New { doc, name, frames } => {
                 if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of == *doc) {
-                    if let Some(name) = draft.row(ui, "clip-rename", size::ROW) {
+                    if let Some(name) = draft.row_checked(ui, "clip-rename", size::ROW, |name| rename_clip(app, *doc, name)) {
                         self.naming = None;
                         if let Some(name) = name {
-                            match app.anim_rename(*doc, &name) {
-                                Ok(()) => app.info(format!("Named {name}")),
-                                Err(why) => app.error(why),
-                            }
+                            app.info(format!("Named {name}"));
                         }
                     }
                     return;
@@ -316,4 +313,13 @@ mod tests {
         assert_eq!(whose(&clip(0, "combat:wave", "overlay")), "On top of the rest  combat");
         assert_eq!(whose(&clip(0, "new_clip", "replacement")), "In place of part");
     }
+}
+
+pub(super) fn rename_clip(app: &mut App, doc: u64, name: &str) -> Result<(), String> {
+    if let Ok(graph) = app.anim_doc_tag(doc) {
+        crate::ui::kit::rename::unique(name, app.anim_docs(graph).into_iter()
+            .filter(|&other| other != doc)
+            .filter_map(|other| app.anim_doc_info(other).ok().map(|info| info.name.as_str())))?;
+    }
+    app.anim_rename(doc, name)
 }

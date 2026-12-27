@@ -236,6 +236,10 @@ take that is under way is kept.
 | In the game | How it is heard at a distance |
 | Finished sound | Volume, its loudest point, **Even out** and effects |
 
+F2 opens the picked clip or track name in Properties. Return keeps it and
+Escape restores it. A refused name stays in the field with the reason beside
+it (`ui::kit::rename`).
+
 An effect can be turned off, changed or taken away. They are Tone, Cut the
 lows, Cut the highs, Hold it even, Hold the loudest, Loudness, Even out, Echo,
 Room, Overload, Pitch, Longer or shorter, Backwards and Take out noise, and

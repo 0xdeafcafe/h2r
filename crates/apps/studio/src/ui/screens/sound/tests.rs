@@ -83,6 +83,26 @@ fn the_page_has_its_tools_its_tracks_and_its_pane() {
 }
 
 #[test]
+fn a_blank_track_name_keeps_the_saved_name_and_the_field() {
+    page("sound-track-rename", |h, app, id| {
+        let name = |app: &App| app.mixes.get(id).unwrap().project().tracks[0].name.clone();
+        let saved = name(app);
+        press(h, app, "pane-sound-properties>##sound-track-name");
+        key(h, app, Key::Home);
+        h.hold(Key::ModShift, true);
+        key(h, app, Key::End);
+        h.hold(Key::ModShift, false);
+        key(h, app, Key::Backspace);
+        key(h, app, Key::Enter);
+        assert_eq!(name(app), saved);
+
+        h.step(app, &Step::Type("Quiet track".into())).unwrap();
+        key(h, app, Key::Enter);
+        assert_eq!(name(app), "Quiet track");
+    });
+}
+
+#[test]
 fn a_new_sound_asks_for_one() {
     page("sound-new", |h, app, _| {
         app.dispatch(act(MixAction::New));

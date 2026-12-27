@@ -9,7 +9,6 @@ use dear_imgui_rs::{Key as K, StyleVar, Ui};
 
 use super::command::{Ask, NOWHERE};
 use super::parts::{Thing, band, fact, leaf, level, team};
-use crate::app::App;
 use crate::app::films::{self, ClipRow, FilmRow, Key, ShotRow};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::{Card, PICTURE_ROW};
@@ -19,6 +18,7 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu;
 use crate::ui::kit::row::Row;
+use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::{end_at, scroll};
@@ -32,8 +32,8 @@ const WIDE: f32 = 9.0 / 16.0;
 pub(super) struct Side {
     shut: BTreeSet<&'static str>,
     draft: Draft,
-    /// A clip's name while it is typed: it is given once.
-    name: Option<(ClipRow, String)>,
+    /// A clip's name while it is typed, keyed by its saved title.
+    name: Option<NameDraft<(Key, String)>>,
     naming: Option<Key>,
     /// Bring the one that is open into the list's sight.
     pub(super) go: bool,
@@ -84,7 +84,6 @@ impl Side {
             }
             self.last_shot(cx, open, &mut ask);
         });
-        self.settle(cx.app, ui);
         ask
     }
 
@@ -244,21 +243,27 @@ impl Side {
         if !band(ui, &mut self.shut, "captures-clip-band", "Clip", "") {
             return;
         }
-        let mut words = self.name.as_ref().filter(|n| n.0.is(&c.root, &c.clip)).map_or_else(|| c.title(), |n| n.1.clone());
+        let key = Key::of_clip(c);
+        let title = c.title();
+        let target = (key.clone(), title.clone());
+        if self.name.as_ref().is_none_or(|draft| draft.of != target) {
+            self.name = Some(NameDraft::new(target, &title).unfocused());
+        }
+        let draft = self.name.as_mut().expect("clip name draft");
+        if self.naming.take_if(|asked| *asked == key).is_some() {
+            draft.focus();
+        }
         let tip = Tip::new("Name", "What the clip is called here and in Theater");
-        let mut typed = false;
-        let mut cancelled = false;
+        let mut finished = false;
         Property { id: "captures-clip-name", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            if self.naming.take_if(|key| *key == Key::of_clip(c)).is_some() {
-                ui.set_keyboard_focus_here();
+            let field = TextField::new("captures-clip-name-field", tip, "Name", w);
+            finished = draft.show_checked(ui, field, |name| cx.app.films.rename_clip(&c.root, &c.clip, name).map(drop)).is_some();
+            if !finished && rename::focused(ui) {
+                draft.focus();
             }
-            typed = TextField::new("captures-clip-name-field", tip, "Name", w).show(ui, &mut words);
-            cancelled = crate::ui::kit::rename::finish(ui, true) == Some(false);
         });
-        if cancelled {
-            self.name.take_if(|n| n.0.is(&c.root, &c.clip));
-        } else if typed {
-            self.name = Some((c.clone(), words));
+        if finished {
+            self.name = None;
         }
         let tps = f32::from(c.tps.max(1));
         let [from, to] = [c.clip.from_tick, c.clip.to_tick].map(|t| t as f32 / tps);
@@ -280,19 +285,6 @@ impl Side {
             }
         }
         fact(ui, "captures-clip-long", "Length", "How long it plays", &films::clock(c.seconds()));
-    }
-
-    /// Gives a clip the name that was typed, once its field is left.
-    fn settle(&mut self, app: &mut App, ui: &Ui) {
-        if ui.is_any_item_active() {
-            return;
-        }
-        let Some((clip, words)) = self.name.take() else { return };
-        if words.trim() != clip.title()
-            && let Err(why) = app.films.rename_clip(&clip.root, &clip.clip, &words)
-        {
-            app.error(why);
-        }
     }
 
     /// More than one is picked.

@@ -30,6 +30,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change as Mark, Number, Shown, TagField, TagHit, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::touch::scroll;
 use crate::ui::screens::world::land;
@@ -254,6 +255,8 @@ pub(super) struct Side {
     shut: BTreeSet<&'static str>,
     typed: Option<Typed>,
     naming: Option<(u64, Words)>,
+    clip_name: Option<NameDraft<(u64, Words, String)>>,
+    track_name: Option<NameDraft<(u64, Words, String)>>,
     /// The sample beside the join that is looked at.
     near: Option<usize>,
 }
@@ -358,7 +361,7 @@ impl Side {
         let Ok(mix) = cx.app.mixes.get(id) else { return };
         let whose = match mix.picked.as_slice() {
             [clip] => Some(Words::Clip(*clip)),
-            [] if mix.stretch.is_none() => mix.lane.map(Words::Track),
+            [] if mix.stretch.is_none() => mix.lane.or_else(|| mix.project().tracks.first().map(|t| t.id)).map(Words::Track),
             _ => None,
         };
         if let Some(whose) = whose {
@@ -416,7 +419,40 @@ impl Side {
         open
     }
 
-    /// A row that is typed in.
+    /// A clip or track gives up its draft after the rename or a cancellation.
+    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str, mix: u64, whose: Words, now: &str) {
+        let ui = cx.ui;
+        let slot = match whose {
+            Words::Clip(_) => &mut self.clip_name,
+            Words::Track(_) => &mut self.track_name,
+            Words::Path => return,
+        };
+        let target = (mix, whose, now.to_owned());
+        if slot.as_ref().is_none_or(|draft| draft.of != target) {
+            *slot = Some(NameDraft::new(target, now).unfocused());
+        }
+        let draft = slot.as_mut().expect("sound name draft");
+        if self.naming.take_if(|asked| *asked == (mix, whose)).is_some() {
+            draft.focus();
+        }
+        let tip = Tip::new("Name", "What it is called here");
+        let mut finished = false;
+        land::property(ui, id, tip, None, |w| {
+            let field = TextField::new(id, tip, "Its name", w);
+            finished = draft.show_checked(ui, field, |name| {
+                let edit = wrote(cx.app.mixes.get(mix)?.project(), whose, name).ok_or("This item is no longer available to rename")?;
+                cx.app.mix_edit(mix, edit, None).map(drop)
+            }).is_some();
+            if !finished && rename::focused(ui) {
+                draft.focus();
+            }
+        });
+        if finished {
+            *slot = None;
+        }
+    }
+
+    /// The path of a sound that has not been saved as an asset yet.
     #[allow(clippy::too_many_arguments)]
     fn text(&mut self, ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, mix: u64, whose: Words, now: &str) {
         let mut words = match self.typed.as_mut().filter(|t| t.whose == whose && t.mix == mix) {
@@ -429,9 +465,6 @@ impl Side {
         let mut changed = false;
         let mut cancelled = false;
         land::property(ui, id, tip, None, |w| {
-            if self.naming.take_if(|asked| *asked == (mix, whose)).is_some() {
-                ui.set_keyboard_focus_here();
-            }
             changed = TextField::new(id, tip, hint, w).show(ui, &mut words);
             cancelled = crate::ui::kit::rename::finish(ui, true) == Some(false);
         });
@@ -479,7 +512,7 @@ impl Side {
         let ids: Vec<u64> = clips.iter().map(|c| c.id).collect();
         let set = |set: ClipSet| Edit::Clips { clips: ids.clone(), set };
         if more.is_empty() {
-            self.text(ui, "sound-clip-name", Tip::new("Name", "What it is called here"), "Its name", id, Words::Clip(first.id), &first.name);
+            self.name(cx, "sound-clip-name", id, Words::Clip(first.id), &first.name);
             takes(cx, id, first);
         }
         let gains: Vec<f64> = clips.iter().map(|c| c.gain_db).collect();
@@ -527,7 +560,7 @@ impl Side {
             return;
         }
         let set = |set: TrackSet| Edit::Track { track: track.id, set };
-        self.text(ui, "sound-track-name", Tip::new("Name", "What it is called here"), "Its name", id, Words::Track(track.id), &track.name);
+        self.name(cx, "sound-track-name", id, Words::Track(track.id), &track.name);
         if let Some(db) = volume("sound-track-volume", "Louder or quieter, every clip on it").show(ui, &[track.gain_db]) {
             cx.actions.push(edit(id, set(TrackSet { gain_db: Some(db), ..TrackSet::default() }), Some(held.run())));
         }
