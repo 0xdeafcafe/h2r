@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{FocusedFlags, Key, MouseButton, PopupQueryFlags, Ui};
 
 use super::button::{Button, Tone, Tool};
 use super::drag::{self, Cargo, Carried};
@@ -21,6 +21,7 @@ use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, finish, label, mid, scroll, text, tight, touch};
 use crate::theme;
+use crate::ui::interact::list_step;
 
 /// The rows a long list shows at first, and in full before it scrolls.
 const FEW: usize = 6;
@@ -37,8 +38,8 @@ pub(crate) struct Picked {
     pub all: BTreeSet<usize>,
     /// Where a Shift press extends from.
     from: usize,
-    /// The list has the keys: it was pressed last.
-    keys: bool,
+    /// The last frame this list held the keys.
+    keys: Option<usize>,
     /// Every entry shows, in a frame this tall (0 for its usual height).
     full: bool,
     height: f32,
@@ -55,19 +56,29 @@ impl Picked {
 
     /// Press entry `n`: alone, with Command (`toggle`), or with Shift
     /// (`extend`).
-    fn press(&mut self, n: usize, toggle: bool, extend: bool) {
+    fn press(&mut self, n: usize, toggle: bool, extend: bool, found: Option<&[usize]>) {
+        if !toggle {
+            self.all.clear();
+        }
         if extend {
-            self.all = (self.from.min(n)..=self.from.max(n)).collect();
-        } else if toggle {
+            if let Some(found) = found {
+                let at = position(Some(found), n).expect("a picked row is in the list");
+                let from = position(Some(found), self.from).or_else(|| position(Some(found), self.on)).unwrap_or(at);
+                self.from = found[from];
+                self.all.extend(found[from.min(at)..=from.max(at)].iter().copied());
+            } else {
+                self.all.extend(self.from.min(n)..=self.from.max(n));
+            }
+            self.on = n;
+        } else {
             if !self.all.remove(&n) || self.all.is_empty() {
                 self.all.insert(n);
+                self.on = n;
+            } else {
+                self.on = self.all.range(..n).next_back().or_else(|| self.all.first()).copied().unwrap_or(n);
             }
-            self.from = n;
-        } else {
-            self.all = BTreeSet::from([n]);
-            self.from = n;
+            self.from = self.on;
         }
-        self.on = n;
     }
 
     /// Follow a page that keeps the entry shown and the picked itself.
@@ -96,10 +107,32 @@ impl Picked {
 
     /// Show entry `n`, picked alone, wherever it is in the list.
     fn go_to(&mut self, n: usize) {
-        self.press(n, false, false);
+        self.press(n, false, false, None);
         self.full |= n >= FEW;
         self.go = Some(n);
     }
+
+    fn select_all(&mut self, count: usize, found: Option<&[usize]>) {
+        self.all = match found {
+            Some(found) => found.iter().copied().collect(),
+            None => (0..count).collect(),
+        };
+        if !self.all.contains(&self.on) && let Some(n) = self.all.first().copied() {
+            self.on = n;
+            self.go = Some(n);
+        }
+        self.from = self.on;
+    }
+
+    fn focus(&mut self, frame: usize, focused: bool, clicked: bool, leave: bool) {
+        self.keys = self.keys.filter(|seen| focused && !clicked && !leave && frame.saturating_sub(*seen) <= 1)
+            .map(|_| frame);
+    }
+}
+
+/// A row's position in the filtered order, or its entry number in the full list.
+fn position(found: Option<&[usize]>, n: usize) -> Option<usize> {
+    found.map_or(Some(n), |f| f.iter().position(|&entry| entry == n))
 }
 
 /// What was asked of the list. What is done to entries is done to all of
@@ -130,7 +163,7 @@ const COMMANDS: [(&str, &str, Icon, &str, Key); 8] = [
     ("Paste", "Pastes the copied entries after this one", Icon::Paste, "Cmd+V", Key::V),
     ("Duplicate", "Copies the picked entries in place", Icon::Duplicate, "Cmd+D", Key::D),
     ("Delete", "Takes the picked entries away", Icon::Close, "Delete", Key::Delete),
-    ("Pick all", "Picks every entry", Icon::Done, "Cmd+A", Key::A),
+    ("Select all", "Selects all matching entries", Icon::Done, "Cmd+A", Key::A),
 ];
 const ADD: usize = 0;
 const ABOVE: usize = 1;
@@ -141,7 +174,7 @@ const DUPLICATE: usize = 5;
 const DELETE: usize = 6;
 const ALL: usize = 7;
 
-fn answer(command: usize, picked: &mut Picked, count: usize) -> ListHit {
+fn answer(command: usize, picked: &mut Picked, count: usize, found: Option<&[usize]>) -> ListHit {
     let after = (picked.on + 1).min(count);
     match command {
         ADD => ListHit::Add,
@@ -152,7 +185,7 @@ fn answer(command: usize, picked: &mut Picked, count: usize) -> ListHit {
         DUPLICATE => ListHit::Duplicate,
         DELETE => ListHit::Delete,
         _ => {
-            picked.all = (0..count).collect();
+            picked.select_all(count, found);
             ListHit::Picked
         }
     }
@@ -192,6 +225,9 @@ pub(crate) struct BlockList<'a> {
     pub here: [bool; 2],
     /// The page answers the keys itself.
     pub keyed: bool,
+    /// The tag form gives the list focus when `keyed` is false and handles
+    /// clipboard, duplicate and delete keys itself.
+    pub form_keys: bool,
     /// Runs with the header's part the last item: its menu, a drop.
     pub head: Option<&'a dyn Fn(&Touch)>,
     /// More rows in the menu of entry `.0`, after the list's own.
@@ -200,7 +236,7 @@ pub(crate) struct BlockList<'a> {
 
 impl<'a> BlockList<'a> {
     pub(crate) fn new(id: &'a str, words: &'a str, count: usize, entry: &'a dyn Fn(usize) -> Entry) -> Self {
-        Self { id, words, count, entry, rev: 0, paste_off: None, grow_off: None, off: None, note: "", here: [false; 2], keyed: false, head: None, menu: None }
+        Self { id, words, count, entry, rev: 0, paste_off: None, grow_off: None, off: None, note: "", here: [false; 2], keyed: false, form_keys: false, head: None, menu: None }
     }
 
     /// Draw the block as a section of the form: its header with the tools,
@@ -237,13 +273,17 @@ impl<'a> BlockList<'a> {
                 }
             },
         );
+        if !*open {
+            state.borrow_mut().0.keys = None;
+        }
         state.into_inner().1
     }
 
-    fn why(&self, command: usize) -> Option<&str> {
+    fn why(&self, command: usize, found: Option<&[usize]>) -> Option<&str> {
         let empty = (self.count == 0).then_some("The block has no entries");
         match command {
-            COPY | ALL => empty,
+            COPY => empty,
+            ALL => empty.or(found.is_some_and(<[usize]>::is_empty).then_some("No entries match the search")),
             PASTE => self.off.or(self.grow_off).or(self.paste_off),
             ADD | ABOVE | BELOW => self.off.or(self.grow_off),
             DUPLICATE => self.off.or(empty).or(self.grow_off),
@@ -256,9 +296,9 @@ impl<'a> BlockList<'a> {
         for n in [ADD, BELOW, COPY, PASTE, DUPLICATE, DELETE] {
             let (words, does, icon, keys, _) = COMMANDS[n];
             let id = format!("{}-tool-{n}", self.id);
-            let tool = Tool::new(&id, icon, words, does).key(Bound::Focused(keys)).side(size::FIELD).off(self.why(n));
+            let tool = Tool::new(&id, icon, words, does).key(Bound::Focused(keys)).side(size::FIELD).off(self.why(n, None));
             if tool.show(ui) {
-                hit = Some(answer(n, picked, self.count));
+                hit = Some(answer(n, picked, self.count, None));
             }
             ui.same_line_with_spacing(0.0, 4.0);
         }
@@ -269,6 +309,7 @@ impl<'a> BlockList<'a> {
         let [x, y] = ui.cursor_screen_pos();
         let w = form::section_width(ui);
         if self.count == 0 {
+            picked.keys = None;
             text(ui, &theme::paint(), x + space::EDGE, y, size::ROW, w, t::DIM, "No entries");
             end_at(ui, [x, y + size::ROW]);
             return None;
@@ -280,17 +321,28 @@ impl<'a> BlockList<'a> {
         let most = shown as f32 * size::ROW;
         let usual = most.min(FULL * size::ROW);
         let h = if picked.full && picked.height > 0.0 { picked.height.min(most) } else { usual }.max(size::ROW);
+        let form_focus = self.form_keys && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
         let mut hit = None;
         scroll(ui, &format!("##{}-rows", self.id), [w, h], || {
+            let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
+            let clicked = [MouseButton::Left, MouseButton::Right, MouseButton::Middle]
+                .into_iter().any(|button| ui.is_mouse_clicked(button));
+            let frame = ui.frame_count();
+            let window = ui.is_window_focused() && !popup;
+            let leave = ui.is_key_pressed(Key::Tab) || ui.is_key_pressed(Key::Escape);
+            picked.focus(frame, window, clicked, leave);
             hit = self.in_sight(ui, picked, found.as_deref(), shown, h);
+            if !self.keyed && hit.is_none() && !popup && (window && picked.keys == Some(frame) || form_focus)
+                && !ui.io().want_text_input() && !ui.is_any_item_active() && !drag::carrying()
+                && theme::posed().is_none()
+            {
+                hit = self.keyed(ui, picked, found.as_deref(), h);
+            }
         });
         end_at(ui, [x, y + h]);
         let b = [x + w, y + h];
         if self.here[1] {
             finish(ui, &theme::paint(), [x, y], b, true, false);
-        }
-        if ui.is_mouse_clicked(MouseButton::Left) || ui.is_mouse_clicked(MouseButton::Right) {
-            picked.keys = ui.is_mouse_hovering_rect([x, y], b);
         }
         if picked.full && most > FEW as f32 * size::ROW {
             let mut tall = h;
@@ -301,10 +353,7 @@ impl<'a> BlockList<'a> {
             }
         }
         if long {
-            self.foot(ui, picked, w);
-        }
-        if hit.is_none() && picked.keys && !self.keyed && !ui.io().want_text_input() && theme::posed().is_none() {
-            hit = self.keyed(ui, picked);
+            hit = self.foot(ui, picked, w).or(hit);
         }
         end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
         hit
@@ -337,26 +386,40 @@ impl<'a> BlockList<'a> {
         let [x, y] = ui.cursor_screen_pos();
         let row = |n: usize| found.map_or(n, |f| f[n]);
         if let Some(to) = picked.go.take() {
-            let at = found.map_or(Some(to), |f| f.iter().position(|n| *n == to));
+            let at = position(found, to);
             if let Some(at) = at {
                 ui.set_scroll_y((at as f32 * size::ROW - (h - size::ROW) * 0.5).max(0.0));
+                crate::perf::keep_drawing("entry list scroll");
             }
         }
         let w = ui.content_region_avail()[0];
         let mut hit = None;
         for at in in_sight(ui.scroll_y(), h, shown) {
             ui.set_cursor_screen_pos([x, y + at as f32 * size::ROW]);
-            hit = self.row(ui, picked, row(at), w).or(hit);
+            hit = self.row(ui, picked, row(at), w, found).or(hit);
         }
         // Reordering is by place, so only the whole list, as it is, takes it.
         if found.is_none() && self.off.is_none() {
             let b = [x + w, y + shown as f32 * size::ROW];
+            let copies = drag::copies(ui);
             let dropped = drag::land_between(ui, [x, y], b, size::ROW, |c| match &c.what {
-                Cargo::Entry { of, .. } if of == self.id => Some(Ok(if drag::copies(ui) { "Copy here" } else { "Move here" }.into())),
+                Cargo::Entry { of, key } if of == self.id && key.parse::<usize>().is_ok_and(|n| n < self.count) => {
+                    Some(if copies {
+                        self.grow_off.map_or_else(|| Ok("Copy here".into()), |why| Err(why.into()))
+                    } else {
+                        Ok("Move here".into())
+                    })
+                }
                 _ => None,
             });
-            if let Some((slot, _)) = dropped {
-                hit = Some(ListHit::Move(slot, drag::copies(ui)));
+            if let Some((slot, carried)) = dropped
+                && let Cargo::Entry { key, .. } = carried.what
+                && let Ok(n) = key.parse()
+            {
+                if !picked.all.contains(&n) {
+                    picked.press(n, false, false, None);
+                }
+                hit = Some(ListHit::Move(slot, copies));
             }
         }
         drag::scroll_near_edge(ui);
@@ -364,7 +427,7 @@ impl<'a> BlockList<'a> {
         hit
     }
 
-    fn row(&self, ui: &Ui, picked: &mut Picked, n: usize, w: f32) -> Option<ListHit> {
+    fn row(&self, ui: &Ui, picked: &mut Picked, n: usize, w: f32, found: Option<&[usize]>) -> Option<ListHit> {
         let entry = (self.entry)(n);
         let id = format!("{}-{n}", self.id);
         let name = if entry.name.is_empty() { "Unnamed" } else { &entry.name };
@@ -381,21 +444,28 @@ impl<'a> BlockList<'a> {
         text(ui, &dl, left, y, size::ROW, w - facts_w - NUMBER_W - GRIP_W - 2.0 * space::EDGE, if entry.name.is_empty() { t::DIM } else { t::TEXT }, name);
         text(ui, &dl, x + w - facts_w - space::EDGE, y, size::ROW, facts_w + 1.0, t::DIM, &entry.facts);
         on.ring(ui, &dl, false);
-        self.pressed(ui, picked, n, &on, name)
+        self.pressed(ui, picked, n, &on, name, found)
     }
 
-    fn pressed(&self, ui: &Ui, picked: &mut Picked, n: usize, on: &Touch, name: &str) -> Option<ListHit> {
+    fn pressed(&self, ui: &Ui, picked: &mut Picked, n: usize, on: &Touch, name: &str, found: Option<&[usize]>) -> Option<ListHit> {
         let io = ui.io();
         let mut hit = None;
-        let other = ui.is_item_clicked_with_button(MouseButton::Right) && !picked.all.contains(&n);
-        if on.clicked || other {
-            picked.press(n, on.clicked && (io.key_super() || io.key_ctrl()), on.clicked && io.key_shift());
+        let menu = on.asks_menu(ui);
+        if theme::posed().is_none() && (on.pressed || on.focused || menu) {
+            picked.keys = Some(ui.frame_count());
+        }
+        if on.clicked && !drag::carrying() {
+            picked.press(n, io.key_super() || io.key_ctrl(), io.key_shift(), found);
+            hit = Some(ListHit::Picked);
+        } else if menu {
+            if picked.all.contains(&n) {
+                picked.on = n;
+            } else {
+                picked.press(n, false, false, found);
+            }
             hit = Some(ListHit::Picked);
         }
-        if self.off.is_none() {
-            if on.held && !picked.all.contains(&n) && drag::carrying() {
-                picked.press(n, false, false);
-            }
+        if self.off.is_none() && found.is_none() {
             drag::carry(ui, on, || Carried {
                 what: Cargo::Entry { of: self.id.to_owned(), key: n.to_string() },
                 name: name.to_owned(),
@@ -405,7 +475,7 @@ impl<'a> BlockList<'a> {
             });
         }
         if let Some(_menu) = menu::context(ui, &format!("{}-{n}", self.id), on) {
-            hit = self.commands(ui, picked).or(hit);
+            hit = self.commands(ui, picked, found).or(hit);
             if let Some(more) = self.menu {
                 menu::rule(ui);
                 more(n);
@@ -414,53 +484,64 @@ impl<'a> BlockList<'a> {
         hit
     }
 
-    fn commands(&self, ui: &Ui, picked: &mut Picked) -> Option<ListHit> {
+    fn commands(&self, ui: &Ui, picked: &mut Picked, found: Option<&[usize]>) -> Option<ListHit> {
         let mut hit = None;
         for (n, (words, does, icon, keys, _)) in COMMANDS.iter().enumerate() {
             if n == COPY || n == DELETE {
                 menu::rule(ui);
             }
-            let row = MenuRow::new(words, words).does(does).icon(*icon).key(Bound::Own(*keys)).off(self.why(n));
+            let row = MenuRow::new(words, words).does(does).icon(*icon).key(Bound::Own(*keys)).off(self.why(n, found));
             if (if n == DELETE { row.danger() } else { row }).show(ui) {
-                hit = Some(answer(n, picked, self.count));
+                hit = Some(answer(n, picked, self.count, found));
             }
         }
         hit
     }
 
-    fn keyed(&self, ui: &Ui, picked: &mut Picked) -> Option<ListHit> {
+    fn keyed(&self, ui: &Ui, picked: &mut Picked, found: Option<&[usize]>, h: f32) -> Option<ListHit> {
         let io = ui.io();
         let (command, shift) = (io.key_super() || io.key_ctrl(), io.key_shift());
-        for (n, (.., key)) in COMMANDS.iter().enumerate().skip(1) {
-            let with = match n {
-                ABOVE => !command && shift,
-                BELOW | DELETE => !command && !shift,
-                _ => command && !shift,
-            };
-            let pressed = ui.is_key_pressed(*key) || (n == DELETE && ui.is_key_pressed(Key::Backspace));
-            if with && pressed && self.why(n).is_none() {
-                return Some(answer(n, picked, self.count));
+        let once = |key| ui.is_key_pressed_with_repeat(key, false);
+        if !io.key_alt() {
+            for (n, (.., key)) in COMMANDS.iter().enumerate().skip(1) {
+                if self.form_keys && matches!(n, COPY | PASTE | DUPLICATE | DELETE) {
+                    continue;
+                }
+                let with = match n {
+                    ABOVE => !command && shift,
+                    BELOW | DELETE => !command && !shift,
+                    _ => command && !shift,
+                };
+                let pressed = once(*key) || (n == DELETE && once(Key::Backspace));
+                if with && pressed && self.why(n, found).is_none() {
+                    return Some(answer(n, picked, self.count, found));
+                }
             }
         }
-        let step = i32::from(ui.is_key_pressed(Key::DownArrow)) - i32::from(ui.is_key_pressed(Key::UpArrow));
-        if step == 0 {
-            return None;
-        }
-        if io.key_alt() {
+        if io.key_alt() && !self.form_keys && found.is_none() && !command && !shift {
             let (first, last) = (*picked.all.first()?, *picked.all.last()?);
-            let to = if step > 0 { (last + 1 < self.count).then_some(last + 2) } else { first.checked_sub(1) };
+            let to = if once(Key::DownArrow) {
+                (last + 1 < self.count).then_some(last + 2)
+            } else if once(Key::UpArrow) {
+                first.checked_sub(1)
+            } else {
+                None
+            };
             return to.filter(|_| self.off.is_none()).map(|to| ListHit::Move(to, false));
         }
-        let to = picked.on.saturating_add_signed(step as isize).min(self.count - 1);
-        picked.press(to, false, shift);
-        picked.full |= to >= FEW;
+        let count = found.map_or(self.count, <[usize]>::len);
+        let at = list_step(ui, position(found, picked.on), count, (h / size::ROW).floor().max(1.0) as usize)?;
+        let to = found.map_or(at, |f| f[at]);
+        picked.press(to, false, shift, found);
+        picked.full |= at >= FEW;
         picked.go = Some(to);
+        crate::perf::keep_drawing("entry list navigation");
         Some(ListHit::Picked)
     }
 
     /// Under a long list: all of it or a few, a search, and a number to go
     /// to.
-    fn foot(&self, ui: &Ui, picked: &mut Picked, w: f32) {
+    fn foot(&self, ui: &Ui, picked: &mut Picked, w: f32) -> Option<ListHit> {
         const FIND_W: f32 = 130.0;
         const NUMBER: f32 = 80.0;
         let [x, y] = ui.cursor_screen_pos();
@@ -479,14 +560,17 @@ impl<'a> BlockList<'a> {
         ui.set_cursor_screen_pos([x + w - NUMBER - space::ICON, y + size::FORM_FIELD]);
         let tip = Tip::new("Go to a number", "Picks the entry with this number and shows it").key(Bound::Focused("Return"));
         TextField::new(&format!("{}-number", self.id), tip, "Go to #", NUMBER).show(ui, &mut picked.number);
+        let mut hit = None;
         if ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter) {
             if let Ok(n) = picked.number.trim().parse::<usize>() {
                 picked.find.clear();
                 picked.go_to(n.min(self.count - 1));
+                hit = Some(ListHit::Picked);
             }
             picked.number.clear();
         }
         end_at(ui, [x, y + size::FORM_ROW]);
+        hit
     }
 }
 
@@ -515,18 +599,71 @@ mod tests {
     #[test]
     fn presses_pick_as_a_list_does() {
         let mut p = Picked::one(1);
-        p.press(3, false, true);
+        p.press(3, false, true, None);
         assert_eq!(p.all, BTreeSet::from([1, 2, 3]));
-        p.press(0, false, true);
+        p.press(0, false, true, None);
         assert_eq!(p.all, BTreeSet::from([0, 1]), "Shift extends from where it began");
-        p.press(4, true, false);
+        p.press(4, true, false, None);
         assert_eq!(p.all, BTreeSet::from([0, 1, 4]));
-        p.press(1, true, false);
+        p.press(1, true, false, None);
         assert_eq!(p.all, BTreeSet::from([0, 4]));
+        assert_eq!(p.on, 0, "the current entry stays selected");
         p.fit(3);
-        assert_eq!((p.all.clone(), p.on), (BTreeSet::from([0]), 1));
-        p.press(0, true, false);
+        assert_eq!((p.all.clone(), p.on), (BTreeSet::from([0]), 0));
+        p.press(0, true, false, None);
         assert_eq!(p.all, BTreeSet::from([0]), "one stays picked");
+    }
+
+    #[test]
+    fn ranges_follow_the_filtered_order() {
+        let found = Some(&[3, 10, 2, 8][..]);
+        let mut p = Picked::one(3);
+        p.press(2, false, true, found);
+        assert_eq!(p.all, BTreeSet::from([2, 3, 10]));
+        p.press(10, false, true, found);
+        assert_eq!(p.all, BTreeSet::from([3, 10]));
+        p.press(8, true, false, found);
+        p.press(2, true, true, found);
+        assert_eq!(p.all, BTreeSet::from([2, 3, 8, 10]));
+    }
+
+    #[test]
+    fn a_hidden_anchor_follows_the_current_match_or_starts_a_new_range() {
+        let mut p = Picked::one(1);
+        p.press(3, false, true, None);
+        p.press(7, false, true, Some(&[3, 5, 7]));
+        assert_eq!(p.all, BTreeSet::from([3, 5, 7]));
+        p.press(9, false, true, Some(&[8, 9]));
+        assert_eq!((p.on, p.from, p.all), (9, 9, BTreeSet::from([9])));
+    }
+
+    #[test]
+    fn select_all_includes_every_match() {
+        let mut p = Picked::one(0);
+        p.select_all(10, Some(&[2, 5, 9]));
+        assert_eq!((p.on, p.go, &p.all), (2, Some(2), &BTreeSet::from([2, 5, 9])));
+        p.select_all(10, None);
+        assert_eq!((p.on, p.all.len()), (2, 10));
+        assert_eq!(position(Some(&[2, 5, 9]), 9), Some(2));
+        assert_eq!(position(Some(&[2, 5, 9]), 4), None);
+    }
+
+    #[test]
+    fn focus_ends_on_a_click_a_tab_or_an_absence() {
+        let mut p = Picked::one(0);
+        p.keys = Some(5);
+        p.focus(6, true, false, false);
+        assert_eq!(p.keys, Some(6));
+        for (frame, focused, clicked, tab) in [
+            (7, false, false, false),
+            (7, true, true, false),
+            (7, true, false, true),
+            (8, true, false, false),
+        ] {
+            p.keys = Some(6);
+            p.focus(frame, focused, clicked, tab);
+            assert_eq!(p.keys, None);
+        }
     }
 
     #[test]
