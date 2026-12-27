@@ -3,7 +3,8 @@
 //! (`native_menu`), the bar's popovers and `shell.menu` reach them through
 //! the command catalogue (`app::commands::catalogue`); requests from the
 //! socket are serviced on the window thread.
-use super::{Studio, frame, hud, interact, playlists, screens};
+use super::screens::playlists;
+use super::{Studio, frame, hud, interact, screens};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
@@ -112,7 +113,7 @@ impl Studio {
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),
             LightLens => {
-                app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
+                app.dispatch(Action::OpenSky);
             }
             CommandBar => self.palette.open(),
             Local => self.viewport.local = !self.viewport.local,

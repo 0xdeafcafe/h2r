@@ -64,7 +64,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_WHOLE_STATE,
-        "The whole BSP: how many clusters and faces, the selection over them, the clusters an edit changed, where the level collision stands, the faces whose lightmap no longer fits (`needs_rebake`: bake them in the Environment tool) and why a save would be refused. `open` is false with none open",
+        "The whole BSP: how many clusters and faces, the selection over them, the clusters an edit changed, where the level collision stands, the faces whose lightmap no longer fits (`needs_rebake`: bake them in the Light tool) and why a save would be refused. `open` is false with none open",
         "{}",
         STATE,
         "{}",

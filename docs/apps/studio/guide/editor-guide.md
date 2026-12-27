@@ -213,9 +213,10 @@ come from it. Press F5 (Play) as usual: the game starts from your Halo 2
 disc. If the map pack is not next to that disc, the game will not install
 it and the Log says so; your edited map still plays.
 
-**Home** opens on first launch. Choose **Maps** to browse the available
-maps, open a disc or folder, or choose **New map**. Choose
-**Content Packages** to manage packages, their load order, and patches.
+The **Start Page** opens on first launch. Choose **Every level** to browse the available
+maps, or **New level, tag or game type** to make one. With no disc yet it
+asks where yours is. **Changes** manages packages, their load order and
+patches.
 
 **Tags** opens the tag browser when a repository is ready.
 To set it up, choose a Halo 2 disc image, map file, or maps folder and

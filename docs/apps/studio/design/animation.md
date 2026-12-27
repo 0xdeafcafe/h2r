@@ -2,9 +2,10 @@
 
 Status: Partly built. What plays when, one clip on a timeline, and a face for
 a line. [Clip](#clip) is in, as [animation-editor.md](../animation-editor.md)
-has it with its limits; the graph and Lips are not. Drawn with the marine's
+has it with its limits, and so is [Lips](#lips), as [lips.md](../lips.md) has
+it with its; the graph is not. Drawn with the marine's
 rifle clips, his grenade throw, Miranda's line and an empty clip.
-Code: `crates/apps/studio/src/ui/screens/clip/`, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/app/anim/player.rs`, `crates/apps/studio/src/app/lipsync.rs`, `crates/apps/studio/src/app/lipsync_face.rs`.
+Code: `crates/apps/studio/src/ui/screens/clip/`, `crates/apps/studio/src/ui/screens/lips/`, `crates/apps/studio/src/app/lips.rs`, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/app/anim/player.rs`, `crates/apps/studio/src/app/lipsync.rs`, `crates/apps/studio/src/app/lipsync_face.rs`.
 Switch: none.
 
 ```mermaid
@@ -148,7 +149,7 @@ The timeline's keys, and:
 `clip.view`, `clip.do`, `anim.list`, `anim.nodes`, `anim.read`, `anim.sample`, `anim.play`, `anim.new`,
 `anim.duplicate`, `anim.import`, `anim.key`, `anim.key_pose`, `anim.keys`,
 `anim.pose`, `anim.port`, `anim.retarget`, `anim.check`, `anim.save`,
-`lipsync.read`, `lipsync.set`, `lipsync.auto`, `lipsync.face`, `sound.mouth`,
+`lips.view`, `lips.do`, `lips.lines`, `lipsync.read`, `lipsync.set`, `lipsync.auto`, `lipsync.face`, `sound.mouth`,
 `sound.play`, `tag.set`, `tag.block.add`.
 
-Needed: a call for the graph's lines, and one that gives each word its time.
+Needed: a call for the graph's lines.

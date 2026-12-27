@@ -7,8 +7,8 @@
 //! live on a paired game through `edit.batch`), saved with **Save** into
 //! the tag's `content/sky` source.
 //!
-//! It opens as a page of the strip from the Environment tool's Clouds group, the
-//! inspector's Clouds panel and a click on the clouds in the viewport
+//! It opens as a page of the strip from the Sky tool's Clouds band and a
+//! double-click on the clouds in the viewport
 //! (`EnvState::clouds_editor`), and as the **Clouds** tab of a `clds`
 //! tag in Tags ([`tab`]). Both draw [`body`] with the one state.
 //!
@@ -33,6 +33,7 @@ use crate::ui::kit::tips::Tip;
 use crate::app::clouds;
 use crate::app::clouds_render::{self, CloudPreview, SETTLE};
 use crate::app::clouds_style::{self, STYLES};
+use crate::app::sky_tags::CLDS;
 use crate::app::clouds_view::{self as cv, Drag, Grab, Ink, Orbit, Prim};
 use native_render::clouds::Sun;
 use crate::theme;
@@ -148,12 +149,7 @@ pub fn body(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) 
         }
     };
     let Some(layer) = clouds::now(app, &t).filter(|_| t.found()) else {
-        // No layer: where it would live and Add clouds.
-        let mut said = None;
-        super::light_sky::clouds_head(ui, app, &mut said);
-        if let Some(s) = said {
-            st.said = Some(s);
-        }
+        no_clouds(ui, app, st, &t);
         if let Some(s) = &st.said {
             controls::readout(ui, s, None);
         }
@@ -174,35 +170,17 @@ pub fn body(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) 
     footer(ui, st, hint);
 }
 
-/// The editor inline, in the Environment tool's Clouds section
-/// (docs/apps/studio/light-lens.md, "Clouds"): the same parts stacked for
-/// the narrow column, the style tiles wrapping, the picture the column's
-/// width with its handles, the wind's play and Undo under it, then the
-/// body, the wind and the light. The section's head says where the tag
-/// lives (Add and Remove) and its foot saves it, so the page's head is
-/// not drawn. While the page is open the section says so.
-pub fn inline(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) {
-    if app.pairing.environment.clouds_editor {
-        controls::readout(ui, "The Clouds editor is open on its page.", None);
-        return;
+/// Why there are no clouds to edit, and **Add clouds**.
+fn no_clouds(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudTag) {
+    let line = match (&t.problem, &t.item) {
+        (Some(why), _) => format!("The clouds of {} could not be read: {why}", t.map),
+        (None, Some(item)) => format!("The clouds of {} are kept in {} and are in the level from its next build", t.map, item.source),
+        (None, None) => format!("{} has no clouds", t.map),
+    };
+    controls::readout(ui, &line, None);
+    if t.item.is_none() && controls::action(ui, CLDS.add, "sky-clouds-add") {
+        st.said = Some(clouds::add(app).unwrap_or_else(|why| why));
     }
-    let Ok(t) = clouds::find(app) else { return };
-    let Some(layer) = clouds::now(app, &t).filter(|_| t.found()) else { return };
-    let sun = sun_now(app, &layer);
-    styles(ui, app, st, gpu, &layer, sun);
-    let w = ui.content_region_avail()[0].max(160.0);
-    let size = [w, (w * 0.62).clamp(160.0, 360.0)];
-    let hint = picture(ui, app, st, gpu, &layer, sun, size);
-    footer(ui, st, hint);
-    let undo_off = app.pairing.environment.cloud_undo.is_empty().then_some("Nothing to undo");
-    if controls::action_off(ui, "Undo", "clouds-inline-undo", undo_off) {
-        clouds::undo(app);
-    }
-    ui.same_line();
-    if controls::ghost(ui, "Open on its page", "clouds-inline-window") {
-        clouds::open_editor(app);
-    }
-    side(ui, app, st, &layer);
 }
 
 /// The map, where its tag lives, Undo and Save.
@@ -287,8 +265,7 @@ fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, la
     let now = clouds_style::matching(layer);
     let label_h = ui.text_line_height_with_spacing();
     for (i, s) in STYLES.iter().enumerate() {
-        // The tiles wrap to the room there is (the Environment tool's
-        // column takes two or three a line).
+        // The tiles wrap to the room there is.
         if i > 0 {
             ui.same_line();
             if ui.content_region_avail()[0] < THUMB[0] as f32 {
@@ -428,7 +405,7 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
 /// The colour a drawn piece takes.
 fn ink_colour(ink: Ink) -> [f32; 4] {
     match ink {
-        Ink::Grid => theme::PIXEL_GRID,
+        Ink::Grid => theme::GUIDE_SOFT,
         Ink::Edge => theme::GUIDE_STRONG,
         Ink::Wind(true) | Ink::Handle(true) => theme::ACCENT,
         Ink::Wind(false) => theme::HANDLE_WARM,

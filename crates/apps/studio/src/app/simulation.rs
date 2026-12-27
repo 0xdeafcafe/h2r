@@ -1,5 +1,5 @@
-//! The superbounce simulation of the Playtests and Simulations panel
-//! (docs/apps/studio/playtest.md, "The superbounce simulation"): the
+//! The superbounce simulation, which the Superbounce view of Bots and
+//! training shows (docs/apps/studio/playtest.md, "The superbounce simulation"): the
 //! spots to prove and a Run that has the game seat bots and try each spot
 //! with its own Spartan (`superbounce.verify {seats}`,
 //! docs/extensions/agent/agent-api-world.md), polled as it runs.
@@ -30,6 +30,9 @@ use crate::play::{
     session::{Origin, Stamp},
     warm::PlayState,
 };
+
+pub(crate) mod said;
+pub use said::{HZ, Offer, failure_details, reasons, spot_label, tries_text};
 
 /// The most Spartans a run seats: a game seats 15 bots (`bots.add`).
 pub const MAX_SEATS: u32 = 15;
@@ -295,7 +298,7 @@ impl Trail {
     }
 }
 
-/// The panel's simulation: its choices and the run's state.
+/// The simulation: its choices and the run's state.
 pub struct Sim {
     pub kind: Kind,
     pub scope: Scope,
@@ -341,6 +344,8 @@ pub struct Sim {
     started: Option<Instant>,
     deadline: Duration,
     last: Option<Instant>,
+    /// When the replay last went on.
+    replayed: Option<Instant>,
     misses: u32,
 }
 
@@ -384,6 +389,7 @@ impl Default for Sim {
             started: None,
             deadline: WAIT_LAUNCHED,
             last: None,
+            replayed: None,
             misses: 0,
         }
     }
@@ -1031,6 +1037,9 @@ impl App {
     /// Once a frame: take a finished call's answer, and make the next call
     /// the run is due.
     pub fn poll_simulation(&mut self) {
+        let now = Instant::now();
+        let dt = self.sim.replayed.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f32());
+        self.sim.replay(dt.min(0.25));
         if !self.sim.busy() {
             return;
         }

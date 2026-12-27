@@ -1,7 +1,7 @@
-//! The Environment tool's sky choice and the 3D sky's bodies
+//! A level's choice of sky and the 3D sky's bodies
 //! (docs/apps/studio/light-lens.md, "Original sky or 3D sky"; the design:
-//! docs/engine/native-render/notes/2026-12-07-3d-sky.md). The Sky section's
-//! **Original sky | 3D sky** control, its body rows (`ui::light_sky3d`) and
+//! docs/engine/native-render/notes/2026-12-07-3d-sky.md). The Sky
+//! tool's band of them (`ui::screens::world::sky::own`) and
 //! `env.sky` (`api::environment`) call the functions here.
 //!
 //! The 3D sky is the level's own skybox rebuilt as 3D bodies: the bodies

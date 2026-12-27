@@ -51,6 +51,12 @@ decline = ["native", "dep:term-core", "dep:term-keys"]
 web = [
     # The kit's node graph lays out with the first, and marks are lettered with the second.
     "dep:shader-edit", "dep:ab_glyph",
+    # The game types of what is placed.
+    "dep:forge-doc",
+    # The picture of a material of our own, and what a map's reader takes.
+    "dep:native-render", "dep:assets",
+    # The changes of a tag: their records and the sums of their payloads.
+    "dep:serde", "dep:content-hash",
     "dear-imgui-rs/wasm",
     "dear-imgui-rs/wasm-font-atlas-experimental",
     "dear-imgui-wgpu/webgpu",
@@ -145,7 +151,7 @@ campaign-evolved-tags = { path = "../../games/campaign-evolved-tags", optional =
 # the renderer they come from.
 h1-render = { path = "../../games/h1-render", optional = true }
 native-render = { path = "../../engine/native-render", optional = true }
-# The renderer's parameters Studio holds itself, the Environment tool's values
+# The renderer's parameters Studio holds itself, the Sky tool's values
 # (src/play/engine.rs, `Engine::set_param`), and the map's sky light put in force.
 hot-render = { path = "../../platform/hot-render", optional = true }
 # A map's saved time of day and its world (src/app/environment.rs).

@@ -1,8 +1,8 @@
-//! The tools' pages (docs/apps/studio/frame.md, "Tool pages"): Make, the
-//! model editor, History and Clouds, each a page of the strip drawn over
-//! the whole width under the strip, never a window over the frame. Each page is the page layout:
-//! the head naming the tool (`controls::page_head`), then the tool's
-//! own controls and body, scrolling under it. Which tool is open, and its
+//! The tools' pages (docs/apps/studio/frame.md, "Tool pages"): Make,
+//! History and Clouds, each a page of the strip drawn over the whole width
+//! under it, never a window over the frame. Each page is the page layout:
+//! the head naming the tool (`controls::page_head`), then the tool's own
+//! controls and body, scrolling under it. Which tool is open, and its
 //! state, are the app's (`app::shell::tool_pages`).
 //!
 //! ```text
@@ -17,7 +17,7 @@ use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::controls;
 use super::frame::{Rect, pinned};
-use super::{Studio, asset_maker, clouds_editor, history, light_dialog, model_edit};
+use super::{Studio, asset_maker, clouds_editor, history, light_dialog};
 use crate::app::shell::LinkPage;
 use crate::app::{Action, App};
 use crate::viewport::Gpu;
@@ -37,17 +37,10 @@ impl Studio {
         let title = format!("{}###page-body-{}", page.title(), page.key());
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
         window.build(|| {
-            let path = match page {
-                LinkPage::ModelEditor => model_edit::title(app).unwrap_or_default(),
-                _ => String::new(),
-            };
-            controls::page_head(ui, crate::theme::type_glyph::address(&page.address("")), page.title(), &path, 0.0).end();
+            controls::page_head(ui, crate::theme::type_glyph::address(&page.address("")), page.title(), "", 0.0).end();
             // Tab goes from the page's head into the tool.
             super::kit::touch::scroll(ui, &format!("##tool-page-{}", page.key()), [0.0, 0.0], || match page {
                 LinkPage::Make => asset_maker::page(ui, app, self.dialogs),
-                LinkPage::ModelEditor => {
-                    model_edit::page(ui, app, &mut self.modeling.model_edit, gpu, &mut self.map_list, actions)
-                }
                 LinkPage::History => history::page(ui, app, &mut self.history, actions),
                 LinkPage::Clouds => clouds_editor::page(ui, app, &mut self.tags.clouds, gpu),
                 LinkPage::Kit => super::kit::page::draw(ui, &self.fonts),
@@ -103,9 +96,9 @@ mod tests {
     }
 
     /// The switch each tool's own buttons set (its menu row, the
-    /// inspector's History, the Environment tool's Clouds) opens its tab; closing the tab from the strip turns
-    /// the switch off, `shell.open` turns it on, and `shell.dialog` closes
-    /// both.
+    /// inspector's History, the Sky tool's Clouds) opens its tab; closing
+    /// the tab from the strip turns the switch off, `shell.open` turns it
+    /// on, and `shell.dialog` closes both.
     #[test]
     fn tool_pages_keep_their_switch_and_tab_in_step() {
         use crate::app::Action;

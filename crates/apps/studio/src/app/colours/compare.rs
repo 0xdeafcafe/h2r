@@ -141,7 +141,7 @@ impl App {
 
     /// The renderer's picture as it is now, with its pixels.
     fn colours_still(&mut self) -> Option<Still> {
-        let frame = self.pairing.level_view.picture_mut()?.snapshot(Instant::now())?;
+        let frame = self.pairing.level_view.picture_mut()?.snapshot(std::time::Instant::now())?;
         let view = View { camera: frame.camera?, size: [frame.width, frame.height] };
         if frame.rgba.is_empty() {
             return None;

@@ -1,7 +1,7 @@
 //! Studio's tools as pages of the strip (docs/apps/studio/frame.md, "Tool
-//! pages"): Make, the model editor, History, Clouds, the keyboard
-//! shortcuts, New picture, Generate lightmaps and the component kit each
-//! open as one tab of the document strip, a [`LinkPage`], never as a window over the
+//! pages"): Make, History, Clouds, the keyboard shortcuts, New picture,
+//! Generate lightmaps, Bots and training and the component kit each open as
+//! one tab of the document strip, a [`LinkPage`], never as a window over the
 //! frame. A second open brings the same tab forward.
 //!
 //! Most tools keep the switch they always had (`maker.ui.open`,
@@ -21,12 +21,12 @@ use crate::app::App;
 /// The tools that are pages.
 pub const TOOL_PAGES: [LinkPage; 8] = [
     LinkPage::Make,
-    LinkPage::ModelEditor,
     LinkPage::History,
     LinkPage::Clouds,
     LinkPage::Shortcuts,
     LinkPage::NewPicture,
     LinkPage::GenerateLightmaps,
+    LinkPage::Training,
     LinkPage::Kit,
 ];
 
@@ -65,7 +65,6 @@ impl LinkPage {
         matches!(
             self,
             LinkPage::Make
-                | LinkPage::ModelEditor
                 | LinkPage::Clouds
                 | LinkPage::Strings
                 | LinkPage::Fonts
@@ -74,9 +73,8 @@ impl LinkPage {
 }
 
 impl App {
-    /// Tool `page`'s own switch, for a tool that has one. The model editor
-    /// follows edit mode (`ui::model_edit`); the shortcuts and the component
-    /// kit have none.
+    /// Tool `page`'s own switch, for a tool that has one: the shortcuts and the
+    /// component kit have none.
     fn tool_switch(&self, page: LinkPage) -> Option<bool> {
         Some(match page {
             LinkPage::Make => self.maker.ui.open,

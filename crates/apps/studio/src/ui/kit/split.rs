@@ -29,7 +29,7 @@ pub(crate) fn split(ui: &Ui, id: &str, tip: &Tip<'_>, [x, y]: [f32; 2], [w, h]: 
         dl.add_circle(mid, HANDLE * 0.5 - 1.0, theme::ink(on.ease(t::TEXT, t::LINK, t::LINK))).filled(true).build();
         for side in [-1.0, 1.0] {
             let back = mid[0] + side * 3.0;
-            dl.add_triangle([mid[0] + side * 7.0, mid[1]], [back, mid[1] - 4.0], [back, mid[1] + 4.0], theme::ink(t::WINDOW)).filled(true).build();
+            dl.add_poly(&[[mid[0] + side * 7.0, mid[1]], [back, mid[1] - 4.0], [back, mid[1] + 4.0]], theme::ink(t::WINDOW));
         }
         on.ring(ui, &dl, false);
         if on.hovered || on.held {

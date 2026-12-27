@@ -95,4 +95,3 @@ A cache map keeps a shader's compiled bindings, not its template's parameter nam
 | `height_map_a8l8`, `light_map`, `vector_map`; masks, change colour, self-illumination, specular, reflection | other | not applied: the base map, lit; the slot line says so |
 
 Shaded is not the game's look: no shader program, combiner, blend, alpha, specular, environment map, self-illumination, fog or scenario lighting, and a bump's green is read as +v (the image's down) without a check against the game. A material's base map is the one the native renderer's name rule picks. Each mode's list of what it leaves out is `Mode::limits`: the slot line's tooltip and the API's `limits`.
-

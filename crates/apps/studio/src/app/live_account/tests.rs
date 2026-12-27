@@ -26,6 +26,29 @@ pub(crate) struct Fake {
     pub sent: Mutex<Vec<(String, Option<usize>)>>,
     pub refuse_with: Mutex<Option<String>>,
     pub admin: Mutex<bool>,
+    /// The packages it lists.
+    pub packages: Mutex<Vec<PackageSummary>>,
+    /// The playlists it serves.
+    pub playlists: Mutex<Served>,
+}
+
+/// What the fake store has while one package is checked: its own files.
+struct Arrived<'a>(&'a Publish);
+
+impl live_proto::packages::Holdings for Arrived<'_> {
+    fn is_retail(&self, _: &content_hash::Sha256) -> bool {
+        false
+    }
+    fn file(&self, h: &content_hash::Sha256) -> live_proto::packages::FileState {
+        if self.0.files.iter().any(|(_, bytes)| content_hash::Sha256::of(bytes) == *h) {
+            live_proto::packages::FileState::Stored
+        } else {
+            live_proto::packages::FileState::Missing
+        }
+    }
+    fn model_uploads(&self, _: live_proto::Xuid) -> bool {
+        false
+    }
 }
 
 impl LiveClient for Fake {
@@ -48,6 +71,59 @@ impl LiveClient for Fake {
         self.sent.lock().unwrap().push((document.to_owned(), preview.map(<[u8]>::len)));
         Ok(Uploaded { id: "ab".repeat(32), name: "Castle".into(), created: true })
     }
+
+    fn publish(&self, entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
+        use live_proto::packages;
+        if let Some(why) = self.refuse_with.lock().unwrap().clone() {
+            return Err(why);
+        }
+        let stream = packages::stream(&p.document.id().map_err(|e| e.to_string())?);
+        let id = packages::check(&p.document, &stream, entry.xuid, &Arrived(p)).map_err(|e| format!("Live refused: {e}"))?;
+        sent.store(p.files.len(), Ordering::Relaxed);
+        let manifest = &p.document.manifest;
+        let mut list = self.packages.lock().unwrap();
+        let created = list.iter().all(|l| l.id != id);
+        if created {
+            let position = list.len() as u64 + 1;
+            list.push(PackageSummary {
+                id,
+                slug: manifest.package.id.clone(),
+                name: manifest.package.name.clone(),
+                description: manifest.package.description.clone(),
+                publisher: live_proto::maps::Who { xuid: entry.xuid, gamertag: entry.gamertag.clone() },
+                credit: p.document.credit(),
+                kinds: Vec::new(),
+                items: manifest.items.len(),
+                sim: manifest.has_sim_item(),
+                requires: manifest.package.requires.clone(),
+                features: manifest.package.features.clone(),
+                size: p.files.iter().map(|(_, b)| b.len() as u64).sum(),
+                published_at: format!("2027-01-{position:02}T00:00:00Z"),
+                position,
+            });
+        }
+        Ok(Published { package_id: id.to_string(), name: manifest.package.name.clone(), created })
+    }
+
+    fn packages(&self, _: &LocalEntry) -> Result<Vec<PackageSummary>, String> {
+        Ok(self.packages.lock().unwrap().clone())
+    }
+
+    fn playlists(&self, _: &LocalEntry) -> Result<Served, String> {
+        Ok(self.playlists.lock().unwrap().clone())
+    }
+
+    fn replace_playlists(&self, _: &LocalEntry, seen: &str, next: &Served) -> Result<Replaced, String> {
+        if let Some(why) = self.refuse_with.lock().unwrap().clone() {
+            return Err(why);
+        }
+        let mut now = self.playlists.lock().unwrap();
+        if now.hash() != seen {
+            return Err(PLAYLISTS_MOVED.to_owned());
+        }
+        let before = std::mem::replace(&mut *now, next.clone());
+        Ok(Replaced { before, variants: Ok(()) })
+    }
 }
 
 pub(crate) fn account() -> (LiveAccount, Arc<MemoryVault>, Arc<Fake>) {
@@ -62,6 +138,18 @@ pub(crate) fn admin() -> LiveAccount {
     *fake.admin.lock().unwrap() = true;
     live.sign_in("Maker", "123456", "https://live.test").unwrap();
     live
+}
+
+/// [`admin`], and the Live it is on serving the built-in playlists.
+pub(crate) fn serving() -> (LiveAccount, Arc<Fake>) {
+    let (mut live, _, fake) = account();
+    *fake.admin.lock().unwrap() = true;
+    let mut lineup = hopper_edit::HopperSession::new();
+    lineup.new_default_set();
+    let (bytes, table) = lineup.to_serve().unwrap();
+    *fake.playlists.lock().unwrap() = Served { bytes, table };
+    live.sign_in("Maker", "123456", "https://live.test").unwrap();
+    (live, fake)
 }
 
 #[test]
@@ -124,7 +212,7 @@ fn an_upload_needs_a_sign_in() {
     assert!(fake.sent.lock().unwrap().is_empty());
 }
 
-fn finished(live: &mut LiveAccount) -> Result<String, String> {
+pub(crate) fn finished(live: &mut LiveAccount) -> Result<String, String> {
     loop {
         if let Some(line) = live.poll() {
             return line;

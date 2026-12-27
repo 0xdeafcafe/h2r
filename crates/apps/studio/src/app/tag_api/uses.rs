@@ -46,7 +46,7 @@ pub struct Uses {
 
 impl Uses {
     pub fn json(&self, doc: &TagDoc) -> Value {
-        let block_name = crate::api::block_name;
+        let block_name = super::block_name;
         json!({
             "tags": self.tags.iter().map(|u| json!({
                 "tag": format!("{:#010x}", u.tag.0),
@@ -125,6 +125,6 @@ pub fn uses(doc: &TagDoc, scenario: Option<&Scenario>, tag: TagId) -> Uses {
             }
         }
     }
-    placements.sort_by_key(|p| (crate::api::block_name(p.kind), p.index));
+    placements.sort_by_key(|p| (super::block_name(p.kind), p.index));
     Uses { tags, placements }
 }

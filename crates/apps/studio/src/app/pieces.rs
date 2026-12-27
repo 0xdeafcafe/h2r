@@ -1,7 +1,8 @@
 //! What a HUD, a menu or a screen of ours is made of, as one list: the
 //! pieces the HUD and menu screen picks, moves and sizes
 //! (docs/apps/studio/design/hud-ui.md), and the picture beside the game's
-//! own ([`Board`]). A HUD's pieces are its widgets (`super::hud`), a
+//! own ([`Board`]). A HUD's pieces are its widgets (`super::hud`), those
+//! of a package's HUD the entries of its file (`super::package_hud`), a
 //! menu's the widgets of its view (`super::ui_screens`).
 
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use super::graph::Address;
 use super::map_pack::Picture;
 use super::ui_screens::edit::EditAction;
 use super::ui_screens::edit::retail::PANE;
+use super::package_hud::PackageHudAction;
 use super::{Action, App, Pick};
 
 /// The size both are laid out at.
@@ -32,12 +34,26 @@ const WORDS: usize = 40;
 pub enum Front {
     /// A HUD, by its tag's name.
     Hud(String),
+    /// A HUD a package draws over it, by its name.
+    Package(String),
     /// One of the game's menus, by its tag's name.
     Menu(String),
     /// A screen of ours.
     Ours(String),
     /// A tag HUDs or menus share, which draws nothing by itself.
     Parts,
+}
+
+impl Front {
+    /// It is laid out as a HUD: from the corners of its shape of the screen.
+    pub fn is_hud(&self) -> bool {
+        matches!(self, Self::Hud(_) | Self::Package(_))
+    }
+
+    /// It is a menu, the game's or ours.
+    pub fn is_menu(&self) -> bool {
+        matches!(self, Self::Menu(_) | Self::Ours(_))
+    }
 }
 
 /// What kind of thing a piece is, in the order the tree has them.
@@ -47,10 +63,14 @@ pub enum Sort {
     Text,
     Button,
     List,
+    /// A line the game writes in a place of its own.
+    Message,
+    /// Something drawn over a place of the level.
+    Mark,
 }
 
 impl Sort {
-    pub const ALL: [Self; 4] = [Self::Picture, Self::Text, Self::Button, Self::List];
+    pub const ALL: [Self; 6] = [Self::Picture, Self::Text, Self::Button, Self::List, Self::Message, Self::Mark];
 
     pub fn words(self) -> (&'static str, &'static str) {
         match self {
@@ -58,6 +78,8 @@ impl Sort {
             Self::Text => ("Text", "Texts"),
             Self::Button => ("Button", "Buttons"),
             Self::List => ("List", "Lists"),
+            Self::Message => ("Message", "Messages"),
+            Self::Mark => ("Mark", "Marks"),
         }
     }
 }
@@ -241,6 +263,7 @@ impl App {
                 _ => None,
             },
             Address::Other { kind, rest } if kind == "screen" => Some(Front::Ours(rest.rsplit('/').next().unwrap_or(rest).to_owned())),
+            Address::Other { kind, rest } if kind == "hud" => Some(Front::Package(rest.rsplit('/').next().unwrap_or(rest).to_owned())),
             _ => None,
         }
     }
@@ -253,6 +276,7 @@ impl App {
                 self.hud.follows.as_ref().filter(|f| f.name == *name)?;
                 self.hud.shot().map(|s| s.rev)
             }
+            Front::Package(name) => self.package_draw(name, false),
             Front::Menu(tag) => {
                 let mine = matches!(&self.ui_screens.pick, Some(Pick::Retail { tag: shown, .. }) if shown == tag);
                 self.ui_screens.shot().filter(|_| mine).map(|s| s.rev)
@@ -276,6 +300,7 @@ impl App {
         }
         let pieces = Arc::new(match front {
             Front::Hud(_) => self.hud_pieces()?,
+            Front::Package(name) => self.package_pieces(name)?,
             _ => {
                 let was = self.ui_screens.before().and_then(|s| s.view.clone().or_else(|| s.retail_view.clone()));
                 of_view(self.ui_screens.edit_view()?, was.as_ref(), matches!(front, Front::Ours(_)))
@@ -317,6 +342,7 @@ impl App {
     pub fn piece_picked(&self, front: &Front) -> Option<String> {
         match front {
             Front::Hud(_) => self.hud.selected.map(id_of),
+            Front::Package(_) => self.package_huds.picked.clone(),
             Front::Parts => None,
             _ => self.ui_screens.edit.selected.clone(),
         }
@@ -326,6 +352,7 @@ impl App {
     pub fn piece_pick(front: &Front, id: Option<&str>) -> Action {
         match front {
             Front::Hud(_) => Action::HudSelect(id.and_then(key_of)),
+            Front::Package(name) => Action::PackageHud(name.clone(), PackageHudAction::Pick(id.map(str::to_owned))),
             _ => Action::UiEdit(EditAction::Select(id.map(str::to_owned))),
         }
     }
@@ -336,7 +363,12 @@ impl App {
         if to == piece.at {
             return None;
         }
-        if !matches!(front, Front::Hud(_)) {
+        if let Front::Package(name) = front {
+            let by = [to[0] - piece.at[0], to[1] - piece.at[1]];
+            let fields = vec![self.package_moved(name, &piece.id, by)?];
+            return Some(Action::PackageHud(name.clone(), PackageHudAction::Set { piece: piece.id.clone(), fields, run }));
+        }
+        if front.is_menu() {
             let half = SIZE.map(|v| v * 0.5);
             let [left, top, right, bottom] = to.map(|v| v.round());
             let rect = [half[1] - top, left - half[0], half[1] - bottom, right - half[0]].map(|v| v as i16);
@@ -353,6 +385,7 @@ impl App {
     pub fn piece_put_back(front: &Front, piece: &Piece) -> Option<Action> {
         match front {
             Front::Hud(_) => key_of(&piece.id).map(Action::HudPutBack),
+            Front::Package(name) => Some(Action::PackageHud(name.clone(), PackageHudAction::PutBack(piece.id.clone()))),
             _ => Some(Action::UiEdit(EditAction::Revert(Some(piece.id.clone())))),
         }
     }
@@ -361,6 +394,7 @@ impl App {
     pub fn flat_refusal(&mut self, front: &Front) -> Option<String> {
         match front {
             Front::Hud(_) => self.hud_refusal().map(str::to_owned),
+            Front::Package(name) => Self::package_refusal(name).map(str::to_owned),
             Front::Menu(tag) => self.ui_retail_tag(tag).err(),
             _ => None,
         }
@@ -370,6 +404,9 @@ impl App {
     pub fn piece_checks(&mut self, front: &Front) -> Vec<Check> {
         if self.flat_rev(front).is_none() {
             return Vec::new();
+        }
+        if let Front::Package(name) = front {
+            return self.package_checks(name);
         }
         if matches!(front, Front::Hud(_)) {
             let found = |f: &hud_edit::checks::Finding| Check {
@@ -398,7 +435,7 @@ impl App {
             _ => return,
         };
         let preview = match self.flat_front() {
-            Some(Front::Hud(_)) => json!({"what": "hud"}),
+            Some(Front::Hud(_) | Front::Package(_)) => json!({"what": "hud"}),
             Some(Front::Menu(tag)) => json!({"what": "ui", "target": tag.rsplit('\\').next()}),
             Some(Front::Ours(screen)) => json!({"what": "ui", "target": screen}),
             _ => return,
@@ -426,6 +463,7 @@ impl App {
             let (draft, out) = (dir.join("flat-now.png"), dir.join("flat-difference.png"));
             let written = match front {
                 Front::Hud(_) => self.hud.shot().map(|s| s.picture.canvas.write_png(&draft)),
+                Front::Package(_) => self.package_huds.drawn(false).and_then(Result::ok).map(|d| d.shot.canvas.write_png(&draft).map_err(Into::into)),
                 _ => self.ui_screens.shot().map(|s| s.canvas.write_png(&draft).map_err(Into::into)),
             };
             written.ok_or("it is not drawn")?.map_err(|e| format!("{e:#}"))?;

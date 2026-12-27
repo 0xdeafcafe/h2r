@@ -1,7 +1,7 @@
-//! Undo and redo for the Environment tool (docs/apps/studio/light-lens.md,
+//! Undo and redo for the Sky tool (docs/apps/studio/light-lens.md,
 //! "Undo").
 //!
-//! Cmd+Z in the Environment tool takes back its own last edit, whatever
+//! Cmd+Z in the Sky tool takes back its own last edit, whatever
 //! kind: a dial, the time of day or sun (the draft), the map's world, or
 //! the clouds. Each kind lives in a different place (the renderer's
 //! parameters, [`EnvState::draft`], the `wrld` tag document, the cloud
@@ -154,6 +154,8 @@ impl DraftEdit {
 pub struct History {
     done: Vec<(Step, Instant)>,
     undone: Vec<Step>,
+    /// The last of the level's own steps when a dial was last set.
+    dial_at: Option<Option<u64>>,
 }
 
 impl History {
@@ -230,6 +232,7 @@ pub fn note_dial(app: &mut App, name: &str) {
 /// is changed (the UI's and `light.set`'s).
 pub fn set_dial(app: &mut App, name: &str, value: Option<f64>) {
     note_dial(app, name);
+    app.pairing.environment.history.dial_at = Some(app.session.step_serial());
     app.pairing.engine.set_param(name, value);
 }
 
@@ -262,14 +265,19 @@ pub fn note_clouds(app: &mut App) {
 }
 
 impl App {
-    /// Whether Undo and Redo are the Environment tool's: it is the level's
+    /// Whether Undo and Redo are the Sky tool's: it is the level's
     /// tab in front, a pane of the level's own sky or water is
-    /// (`App::level_docs_in_front`), or many of their colours are being
-    /// changed together (`app::colours`).
+    /// (`App::level_docs_in_front`), many of their colours are being changed
+    /// together (`app::colours`), or the Light tool's is and a dial was the
+    /// last thing changed.
     pub(super) fn environment_takes_undo(&self) -> bool {
-        self.level_tab() == Some(super::level_tab::LevelTab::Environment)
-            || self.pairing.environment.own.in_front
-            || self.colours.on_level_docs()
+        use super::level_tab::LevelTab;
+        let env = &self.pairing.environment;
+        match self.level_tab() {
+            Some(LevelTab::Environment) => true,
+            Some(LevelTab::Lighting) if env.history.dial_at == Some(self.session.step_serial()) => true,
+            _ => env.own.in_front || self.colours.on_level_docs(),
+        }
     }
 
     /// Changes many colours of the level at once: its sky, its water and its
@@ -332,7 +340,7 @@ impl App {
         if undo { h.can_undo() } else { h.can_redo() }
     }
 
-    /// One step of the Environment tool's history. `false` with none to
+    /// One step of the Sky tool's history. `false` with none to
     /// take (the map's own undo follows).
     pub(crate) fn environment_undo_redo(&mut self, undo: bool) -> bool {
         // A step is of the level that is open.

@@ -449,7 +449,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // View: where it looks, and what it shows.
     def("back", M::View, "History", i::SKIP_BACK, "Back", "What the editor showed before", R::Window(W::Back)).key(K::ChainBack),
     def("forward", M::View, "History", i::SKIP_FORWARD, "Forward", "Forward again along the history", R::Window(W::Forward)).key(K::ChainForward),
-    def("home", M::View, "Pages", i::FOLDER_OPEN, "Home", "Your maps, packages and the disc's levels", R::Page("home")).key(K::Home),
+    def("home", M::View, "Pages", i::FOLDER_OPEN, "Start page", "Home: the last level, those before it and what needs you", R::Page("home")).key(K::Home),
     def("world", M::View, "Pages", i::MAP, "World", "The open level's viewport and tools", R::Page("world")).when(world_open),
     def("frame-all", M::View, "Frame", i::MAXIMIZE, "Frame scenario", "Fit the whole level in the viewport", R::Command(MenuCommand::FrameAll)).key(K::FrameAll),
     def("focus-selected", M::View, "Frame", i::FOCUS, "Frame selection", "Fit the selection in the viewport", R::Command(MenuCommand::FocusSelected)).key(K::Frame),
@@ -457,7 +457,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("snap-angles", M::View, "Snapping", i::ROTATE, "Snap angles", "Turns land on the angle steps", R::Window(W::SnapAngles)),
     def("slide-ground", M::View, "Snapping", i::MOUNTAIN, "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
     def("overlay", M::View, "Show", i::LAYERS, "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
-    def("light-lens", M::View, "Show", i::SPARKLES, "Environment", "The level's sky, water, lighting and Bake", R::Window(W::LightLens)).key(K::LightLens),
+    def("light-lens", M::View, "Show", i::SPARKLES, "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
     def("review", M::View, "Show", i::CHECK, "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
     def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
     def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
@@ -489,6 +489,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("geometry-tool", M::Level, "Land", i::BOXES, "Geometry", "Changes the level's own walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
     def("building-tool", M::Level, "Land", i::BOXES, "Building", "Makes whole buildings and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
     def("squad-tool", M::Level, "Match", i::USERS, "Squad", "Puts characters in the level: where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
+    def("creature-tool", M::Level, "Match", i::USERS, "Creature", "Puts flocks and herds in the level: how they go about", R::Tool(WorldTool::Creature)).key(K::Take(WorldTool::Creature)),
     def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when a player enters an area, say", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
     def("tags", M::Tag, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
@@ -526,6 +527,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-session", M::Game, "Inspect", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
     def("engine-rendering", M::Game, "Inspect", i::LAYERS, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
     def("engine-objects", M::Game, "Inspect", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
+    def("engine-physics", M::Game, "Inspect", i::BOX, "Physics", "What moves in the running game, and what it is against", R::Row(Row::EnginePhysics)),
     def("profiler", M::Game, "Inspect", i::GAUGE, "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
     def("engine-vr", M::Game, "Inspect", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Animate: poses, cinematics and films.
@@ -537,6 +539,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("check", M::Tools, "", i::SHIELD_CHECK, "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
     def("device-builds", M::Tools, "", i::MONITOR_SMARTPHONE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
     def("account", M::Tools, "", i::USERS, "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
+    def("training", M::Tools, "Bots", i::SWORDS, "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
     def("kit", M::Tools, "Kit", i::PALETTE, "Component kit", "Every part of the window in every state", R::Page("kit")),
     // Window: the tabs, and the window itself.
     def("next-tab", M::Window, "Tabs", i::SKIP_FORWARD, "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).key(K::NextPage).when(tabs),
@@ -774,7 +777,7 @@ mod tests {
         assert_eq!(get("local-axes").shortcut(), "Alt+X");
         assert_eq!(get("export-map").shortcut(), "Shift+Cmd+S");
         assert_eq!(get("play").shortcut(), "F5");
-        assert_eq!(get("home").label, "Home");
+        assert_eq!(get("home").label, "Start page");
         assert_eq!(get("home").shortcut(), "Cmd+1");
         // The strip's keys are Window > Tabs rows.
         assert_eq!(get("close-page").shortcut(), "Cmd+W");
@@ -790,12 +793,12 @@ mod tests {
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
-        assert_eq!(ids(Menu::Level)[21..], ["building-tool", "squad-tool", "event-tool"]);
+        assert_eq!(ids(Menu::Level)[21..], ["building-tool", "squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
-        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "kit"]);
+        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "training", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
-        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "profiler", "engine-vr"]);
+        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
         assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "level-colours", "forge", "block-out"]);
         // Every tool of the strip that has a key is a row with that key, and
@@ -847,12 +850,12 @@ mod tests {
     fn close_page_is_off_on_home_even_with_other_pages_open() {
         let mut app = App::new();
         let close = keyed(K::ClosePage).unwrap();
-        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Start is pinned and cannot be closed"));
         app.open_page("games").unwrap();
         assert!(matches!(action(&app, close), Some(Action::ClosePage)));
         app.open_page("home").unwrap();
         assert!(action(&app, close).is_none());
-        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Start is pinned and cannot be closed"));
     }
 
     /// The rows of the open scenario are off with none open and say why;

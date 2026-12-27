@@ -795,7 +795,7 @@ pub(super) fn put_words(app: &mut App, words: &Text, id: Option<NodeId>, run: Op
     let inter = Inter::new()?;
     let id = app.picture_edit(run, |d| match id {
         Some(id) => d.set_text(id, words, &inter).map(|()| id),
-        None => d.add_text(words, &inter, Place::Top),
+        None => Document::add_text(d, words, &inter, Place::Top),
     })?;
     pick_layer(app, id);
     Ok(())

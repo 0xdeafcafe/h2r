@@ -361,6 +361,12 @@ impl Preview {
             };
             let old = built.old.map(|since| words::ago(ui.time() - since));
             words = format!("{name}   {}", old.unwrap_or(on));
+            #[cfg(not(feature = "native"))]
+            if let (Some(painter), Some(program)) = (&self.painter, &built.program)
+                && !painter.lacks(program).is_empty()
+            {
+                words = format!("{name}   Pictures draw grey: the page has none");
+            }
         } else if busy {
             words = "Reading it\u{2026}".to_owned();
         }

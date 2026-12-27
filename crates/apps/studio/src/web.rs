@@ -2,23 +2,21 @@
 //! build of the editor, run by `crates/apps/studio-web` on
 //! wasm32-unknown-unknown at /editor/.
 //!
-//! It is the native shell's look (the theme, the docking layout, the menu
-//! bar) over the web editor's tag document (`h2_web::doc::WebDoc`): open a
-//! disc image or game folder, which the page's disc worker reads where it
-//! is, pick a map, browse its tags as a tree, read and write their fields,
-//! and download a patched copy the worker writes. Tools > Scenario opens
-//! the map's level in the new shell's screens. Every native part it
-//! does not have is listed in [`gated::GATED`], and the shell names it
-//! where the native editor would offer it.
+//! It is the native window over one map at a time: open a disc image or
+//! game folder, which the page's disc worker reads where it is, pick a map
+//! on Home, and its tags and then its level open in the native build's own
+//! pages. File > Save patched copy downloads a copy the worker writes.
+//! Every native part it does not have is listed in [`gated::GATED`], and
+//! the shell names it where the native editor would offer it.
 //!
-//! - `shell`: the window's panels and menus, platform-independent, so the
-//!   host tests cover its logic.
-//! - `tree`: the tag tree.
+//! - `shell`: the menu bar, and what goes to and comes from the page,
+//!   platform-independent, so the host tests cover its logic.
+//! - `start`: what there is to open, which Home shows.
 //! - `files`: the open map as a file the documents open.
-//! - `level`: the open level and the screens that show it
+//! - `editor`: the pages and the map they show
 //!   (docs/apps/studio-web/viewport-desk.md, "The shell"). Where the
-//!   browser build's `app` and `ui` are not compiled, `web/no_level.rs`
-//!   keeps the level and draws nothing.
+//!   browser build's `app` and `ui` are not compiled, `web/no_editor.rs`
+//!   keeps the map and draws nothing.
 //! - `gated`: what is not in the browser, and why.
 //! - `page` and `run` (wasm32 only): the bridge to the page's host
 //!   (`web/src/halo2/studio/host.ts`: the pickers, the remembered disc, the
@@ -29,15 +27,15 @@
 // only the host tests reach the shell.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+#[cfg(not(any(feature = "native", test)))]
+mod editor;
+#[cfg(any(feature = "native", test))]
+#[path = "web/no_editor.rs"]
+mod editor;
 pub mod files;
 pub mod gated;
-#[cfg(not(any(feature = "native", test)))]
-mod level;
-#[cfg(any(feature = "native", test))]
-#[path = "web/no_level.rs"]
-mod level;
 pub mod shell;
-pub mod tree;
+pub mod start;
 
 #[cfg(target_arch = "wasm32")]
 mod page;
@@ -50,28 +48,13 @@ pub use shell::{DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio};
 
 #[cfg(test)]
 mod tests {
-    use super::gated::{GATED, find};
+    use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
     use super::shell::{
-        DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio, edited_name, level_too_big, max_level_bytes,
-        parse_typed, show, too_big,
+        DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio, edited_name, level_too_big, max_level_bytes, too_big,
     };
-    use super::tree::{TagTree, matching};
-    use h2_web::doc::{Access, TagEntry};
     use map::build::{Block, TagPayload, TagSet};
-    use map::{CacheType, FourCC, TagId};
-    use serde_json::json;
+    use map::{CacheType, FourCC};
     use std::io::Cursor;
-
-    fn entry(i: u32, group: &[u8; 4], name: &str) -> TagEntry {
-        TagEntry {
-            id: TagId(0xE000_0000 | i),
-            group: FourCC(*group),
-            name: name.to_owned(),
-            address: 0,
-            size: 0,
-            access: Access::Edit,
-        }
-    }
 
     /// A small built map: its globals and scenario only, no game data.
     fn tiny() -> Vec<u8> {
@@ -124,6 +107,7 @@ mod tests {
             map::Map::from_reader(file).unwrap().header().name.clone()
         });
         assert_eq!(read, "tiny");
+        assert_eq!(s.take_requests(), [Request::OpenScenario], "its level is read once its tags are there");
         // Nothing edited: no save goes to the worker.
         s.save();
         assert!(s.take_requests().is_empty());
@@ -131,7 +115,7 @@ mod tests {
 
     #[cfg(feature = "native")]
     #[test]
-    fn a_level_is_read_when_asked_and_goes_before_the_next_map() {
+    fn a_level_is_read_after_its_tags_and_goes_before_the_next_map() {
         use std::sync::Arc;
         let map = scenario_edit::fixture::fixture();
         let registry = tags::registry::Registry::builtin();
@@ -139,8 +123,11 @@ mod tests {
         s.ask_scenario();
         assert!(s.take_requests().is_empty(), "no map is open");
         s.incoming(Incoming::Opened { file: "level.map".into(), ranges: sent(&map) });
-        s.ask_scenario();
         assert_eq!(s.take_requests(), [Request::OpenScenario]);
+        s.ask_scenario();
+        assert!(s.take_requests().is_empty(), "it is being read already");
+        s.ask_map("/maps/next.map");
+        assert!(s.take_requests().is_empty(), "one thing is read at a time");
         let (found, files) =
             h2_web::scenario::record(vec![("level.map".into(), Arc::new(map))], registry).unwrap();
         let files = h2_web::scenario::encode(&files);
@@ -155,7 +142,7 @@ mod tests {
         assert!(found.placements > 0);
         s.ask_scenario();
         assert!(s.take_requests().is_empty(), "it is there already");
-        s.show_tags();
+        s.show_home();
         assert!(!s.level_in_front());
         s.show_level();
         assert!(s.level_in_front() && s.take_requests().is_empty(), "it is shown, not read again");
@@ -220,61 +207,13 @@ mod tests {
     }
 
     #[test]
-    fn typed_values_take_the_old_value_form() {
-        assert_eq!(parse_typed(" hello ", &json!("x")), Ok(json!("hello")));
-        assert_eq!(parse_typed("", &json!("x")), Ok(json!(null)));
-        assert_eq!(parse_typed("none", &json!(null)), Ok(json!(null)));
-        assert_eq!(parse_typed("1, 2, 3", &json!([0, 0, 0])), Ok(json!([1, 2, 3])));
-        assert_eq!(parse_typed("[4,5]", &json!([0, 0])), Ok(json!([4, 5])));
-        assert_eq!(parse_typed("2.5", &json!(1.0)), Ok(json!(2.5)));
-        assert!(parse_typed("abc", &json!(1)).is_err());
-    }
-
-    #[test]
-    fn values_show_bare() {
-        assert_eq!(show(&json!("text")), "text");
-        assert_eq!(show(&json!(null)), "none");
-        assert_eq!(show(&json!(3)), "3");
-        assert_eq!(show(&json!([1, 2])), "[1,2]");
-    }
-
-    #[test]
-    fn the_tree_groups_then_folders() {
-        let entries = vec![
-            entry(0, b"weap", "objects\\weapons\\rifle\\battle_rifle"),
-            entry(1, b"bitm", "objects/weapons/rifle/br_diffuse"),
-            entry(2, b"weap", "objects\\weapons\\pistol\\magnum"),
-            entry(3, b"weap", "#3"),
-        ];
-        let tree = TagTree::build(&entries);
-        let groups: Vec<_> = tree.groups.iter().map(|g| (g.group.as_str(), g.count)).collect();
-        assert_eq!(groups, [("bitm", 1), ("weap", 3)]);
-        let weap = &tree.groups[1].root;
-        assert_eq!(weap.tags, [("#3".to_owned(), 3)]);
-        let weapons = &weap.folders[0].folders[0];
-        assert_eq!(weapons.name, "weapons");
-        let names: Vec<_> = weapons.folders.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["pistol", "rifle"]);
-        assert_eq!(weapons.folders[1].tags, [("battle_rifle".to_owned(), 0)]);
-    }
-
-    #[test]
-    fn the_filter_matches_group_and_path() {
-        let entries = vec![
-            entry(0, b"weap", "objects\\weapons\\rifle\\battle_rifle"),
-            entry(1, b"bitm", "objects\\weapons\\rifle\\br_diffuse"),
-        ];
-        assert_eq!(matching(&entries, "WEAP:"), [0]);
-        assert_eq!(matching(&entries, "rifle"), [0, 1]);
-        assert!(matching(&entries, "  ").is_empty());
-    }
-
-    #[test]
     fn every_gated_part_says_why_and_what_instead() {
         assert!(!GATED.is_empty());
         for g in GATED {
             assert!(!g.why.is_empty() && !g.instead.is_empty(), "{}", g.name);
             assert_eq!(find(g.name).map(|f| f.name), Some(g.name));
         }
+        assert!(find(TOOLS_ROW).is_some());
+        assert!(TOOLS.iter().all(|tool| TOOLS_ROW.contains(tool)));
     }
 }

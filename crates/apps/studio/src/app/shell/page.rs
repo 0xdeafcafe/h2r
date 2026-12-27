@@ -7,6 +7,24 @@
 
 use map::TagId;
 
+use crate::app::graph::Address;
+#[cfg(feature = "native")]
+use crate::app::ToolKind;
+
+/// The film browser's address kind (`films:library`).
+pub const LIBRARY: &str = "films";
+/// The player's address kind (`film:<path>`).
+pub const FILM: &str = "film";
+/// The screenshot viewer's address kind (`shot:<path>`).
+pub const SHOT: &str = "shot";
+/// The browser's address rest.
+pub const LIBRARY_REST: &str = "library";
+
+/// Whether an address kind is a film's or a screenshot's.
+pub fn is_film_kind(kind: &str) -> bool {
+    matches!(kind, LIBRARY | FILM | SHOT)
+}
+
 /// What a tab holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Doc {
@@ -112,8 +130,6 @@ pub enum LinkPage {
     Fonts,
     /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
     Make,
-    /// The model editor on the section in edit mode (`tool:model-editor`).
-    ModelEditor,
     /// The project's history (`tool:history`).
     History,
     /// The Clouds editor (`tool:clouds`).
@@ -124,11 +140,80 @@ pub enum LinkPage {
     NewPicture,
     /// Generate lightmaps: the bake queue's setup and progress (`tool:generate-lightmaps`).
     GenerateLightmaps,
+    /// Bots and training (`tool:training`;
+    /// docs/apps/studio/design/training.md).
+    Training,
     /// The component kit, every part in every state (`tool:kit`).
     Kit,
 }
 
 impl LinkPage {
+    /// The page a link to `address` opens, if it opens one. A face of the
+    /// game (`game:face/...`) opens none: it is the inspector's, on the
+    /// Bench of the page in front.
+    pub fn of(address: &Address) -> Option<LinkPage> {
+        let Address::Other { kind, rest } = address else {
+            return None;
+        };
+        Some(match (kind.as_str(), rest.as_str()) {
+            ("home", _) => LinkPage::Home,
+            ("game", "vr") => LinkPage::Vr,
+            ("game", "session") => LinkPage::Session,
+            ("game", "rendering") => LinkPage::Rendering,
+            ("game", "objects") => LinkPage::Objects,
+            ("game", "profiler") => LinkPage::Profiler,
+            ("devices", _) => LinkPage::Devices,
+            ("imports", _) => LinkPage::Imports,
+            ("games", _) => LinkPage::Games,
+            ("pose", _) => LinkPage::Pose,
+            ("extract", _) => LinkPage::Extract,
+            ("pkg", _) => LinkPage::Packages,
+            ("text", _) => LinkPage::Strings,
+            ("font", _) => LinkPage::Fonts,
+            ("tool", "make") => LinkPage::Make,
+            ("tool", "history") => LinkPage::History,
+            ("tool", "clouds") => LinkPage::Clouds,
+            ("tool", "shortcuts") => LinkPage::Shortcuts,
+            ("tool", "new-asset") => LinkPage::NewPicture,
+            ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
+            ("tool", "training") => LinkPage::Training,
+            ("tool", "kit") => LinkPage::Kit,
+            (k, _) if is_film_kind(k) => LinkPage::Films,
+            _ => return None,
+        })
+    }
+
+    /// The address it opens on the first time (`package` names the write
+    /// target, for the packages).
+    pub fn address(self, package: &str) -> Address {
+        let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
+        match self {
+            LinkPage::Home => other("home", "Home"),
+            LinkPage::Vr => other("game", "vr"),
+            LinkPage::Session => other("game", "session"),
+            LinkPage::Rendering => other("game", "rendering"),
+            LinkPage::Objects => other("game", "objects"),
+            LinkPage::Profiler => other("game", "profiler"),
+            LinkPage::Devices => other("devices", "builds"),
+            LinkPage::Imports => other("imports", "Imports"),
+            LinkPage::Games => other("games", "Games"),
+            LinkPage::Pose => other("pose", "Pose"),
+            LinkPage::Extract => other("extract", "Extract"),
+            LinkPage::Films => other(LIBRARY, LIBRARY_REST),
+            LinkPage::Packages => other("pkg", package),
+            LinkPage::Strings => other("text", "Text"),
+            LinkPage::Fonts => other("font", "Fonts"),
+            LinkPage::Make => other("tool", "make"),
+            LinkPage::History => other("tool", "history"),
+            LinkPage::Clouds => other("tool", "clouds"),
+            LinkPage::Shortcuts => other("tool", "shortcuts"),
+            LinkPage::NewPicture => other("tool", "new-asset"),
+            LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
+            LinkPage::Training => other("tool", "training"),
+            LinkPage::Kit => other("tool", "kit"),
+        }
+    }
+
     pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
         LinkPage::Vr,
@@ -146,12 +231,12 @@ impl LinkPage {
         LinkPage::Strings,
         LinkPage::Fonts,
         LinkPage::Make,
-        LinkPage::ModelEditor,
         LinkPage::History,
         LinkPage::Clouds,
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
+        LinkPage::Training,
         LinkPage::Kit,
     ];
 
@@ -174,12 +259,12 @@ impl LinkPage {
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
             LinkPage::Make => "make",
-            LinkPage::ModelEditor => "model-editor",
             LinkPage::History => "history",
             LinkPage::Clouds => "clouds",
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
+            LinkPage::Training => "training",
             LinkPage::Kit => "kit",
         }
     }
@@ -190,13 +275,13 @@ impl LinkPage {
 
     /// A pinned link stays in the strip even with another page open.
     pub fn close_off(self) -> Option<&'static str> {
-        (self == LinkPage::Home).then_some("Home is pinned and cannot be closed")
+        (self == LinkPage::Home).then_some("Start is pinned and cannot be closed")
     }
 
     /// Its name in the strip.
     pub fn title(self) -> &'static str {
         match self {
-            LinkPage::Home => "Home",
+            LinkPage::Home => "Start",
             LinkPage::Vr => "VR",
             LinkPage::Session => "Session",
             LinkPage::Rendering => "Rendering",
@@ -212,13 +297,74 @@ impl LinkPage {
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
-            LinkPage::ModelEditor => "Model editor",
             LinkPage::History => "History",
             LinkPage::Clouds => "Clouds",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",
+            LinkPage::Training => "Bots and training",
             LinkPage::Kit => "Component kit",
         }
     }
+}
+
+/// Where a deep link goes (`App::go`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Dest {
+    /// A page or an item by its key (`App::open_page`).
+    Key(String),
+    /// A document's tab: brought forward when open, else opened.
+    Doc(Doc),
+    /// A tag (`tag:<group>:<path>`) with one of its fields shown: a
+    /// Problems row's finding.
+    Field { asset: String, field: String },
+    /// The page a tool's document is on (`shell::view::tool_key`).
+    #[cfg(feature = "native")]
+    Tool(ToolKind),
+    /// World in front, for a route that edits the level
+    /// (`App::open_world`).
+    Level,
+    /// One hop along the chain on a lens (`App::hop_to`).
+    Hop { address: Address, lens: String },
+}
+
+/// A tab menu's batch close (`App::batch_close`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseBatch {
+    Others,
+    Right,
+    Saved,
+}
+
+/// Tab names told apart: a name two tabs share gains the nearest part of
+/// its key that differs from the others' (`kit · test` beside
+/// `kit · other`), so two tags of one name, or one tag of two groups,
+/// read apart. A name no other tab shares stays as it is.
+pub fn told_apart(names: &[String], keys: &[String]) -> Vec<String> {
+    let parts = |key: &str| key.split([':', '\\', '/']).filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let parts: Vec<_> = keys.iter().map(|k| parts(k)).collect();
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let twins: Vec<_> = (0..names.len()).filter(|&j| j != i && names[j] == *name).collect();
+            if twins.is_empty() {
+                return name.clone();
+            }
+            let mine = &parts[i];
+            // The part nearest the end, counted from the end, where every
+            // twin's key differs from this one, else where one of them does.
+            let differ = |j: usize, back: usize| {
+                let theirs = &parts[j];
+                theirs.len() < back || theirs[theirs.len() - back] != mine[mine.len() - back]
+            };
+            let differs = (1..=mine.len())
+                .find(|&back| twins.iter().all(|&j| differ(j, back)))
+                .or_else(|| (1..=mine.len()).find(|&back| twins.iter().any(|&j| differ(j, back))));
+            match differs.map(|back| &mine[mine.len() - back]) {
+                Some(part) if part != name => format!("{name} \u{b7} {part}"),
+                _ => name.clone(),
+            }
+        })
+        .collect()
 }

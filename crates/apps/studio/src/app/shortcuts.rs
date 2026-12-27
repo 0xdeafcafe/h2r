@@ -39,10 +39,16 @@ pub enum Context {
     Cinematic,
     /// The Sound screen: a sound's tracks.
     Sound,
+    /// The Package screen: what is in a package, and its words.
+    Package,
+    /// The Playlists screen: what Xbox Live's playlists play.
+    Playlists,
     /// The Voice screen: its lines and its steps.
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
     Clip,
+    /// The Lips screen: a line, its words and the mouth that says them.
+    Lips,
     /// A picture.
     Picture,
     /// The UI Screens canvas.
@@ -59,7 +65,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 17] = [
+    pub const ALL: [Context; 20] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -70,8 +76,11 @@ impl Context {
         Context::Form,
         Context::Cinematic,
         Context::Sound,
+        Context::Package,
+        Context::Playlists,
         Context::Voice,
         Context::Clip,
+        Context::Lips,
         Context::Picture,
         Context::UiScreens,
         Context::Script,
@@ -89,8 +98,11 @@ impl Context {
             | Context::Browser
             | Context::Cinematic
             | Context::Sound
+            | Context::Package
+            | Context::Playlists
             | Context::Voice
             | Context::Clip
+            | Context::Lips
             | Context::Picture
             | Context::UiScreens
             | Context::Script
@@ -132,8 +144,11 @@ impl Context {
             Context::Browser => "browser",
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
+            Context::Package => "package",
+            Context::Playlists => "playlists",
             Context::Voice => "voice",
             Context::Clip => "clip",
+            Context::Lips => "lips",
             Context::Picture => "picture",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -155,8 +170,11 @@ impl Context {
             Context::Browser => "Browser",
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
+            Context::Package => "Package",
+            Context::Playlists => "Playlists",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
+            Context::Lips => "Lips",
             Context::Picture => "Picture",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -299,7 +317,7 @@ pub enum Command {
     CloseOthers,
     ReopenClosed,
     PreviewInGame,
-    /// The open level's Environment tool (View > Environment).
+    /// The World's Sky tool (View > Sky and air).
     LightLens,
     /// Put the panes beside a tag away, or show them again
     /// (`App::frame.aside_folded`, the user's setting).
@@ -367,7 +385,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift_cmd("Z"), X::Global, C::Redo, "Redo"),
     shell(cmd("Y"), X::Global, C::Redo, "Redo"),
     shell(cmd("F"), X::Global, C::Find, "Search the focused panel, else the page"),
-    shell(cmd("1"), X::Global, C::Home, "Home"),
+    shell(cmd("1"), X::Global, C::Home, "Start page"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
     shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
     shell(cmd("["), X::Global, C::ChainBack, "Back to what the editor showed before"),
@@ -436,6 +454,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Tab"), X::Scene, C::Take(T::Geometry), "Geometry: the level's own surface"),
     shell(key("H"), X::Scene, C::Take(T::Building), "Building: whole buildings, made and pulled into shape"),
     shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
+    shell(key("E"), X::Scene, C::Take(T::Creature), "Creature: flocks and herds, and how they go about"),
     shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
     shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),
@@ -464,7 +483,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
     shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New scenario tag"),
     shell(shift_cmd("S"), X::Scene, C::ExportMap, "Export the map"),
-    shell(shift_cmd("L"), X::Scene, C::LightLens, "The Environment tool"),
+    shell(shift_cmd("L"), X::Scene, C::LightLens, "The Sky tool"),
     // Under the mouse in the viewport (`ui::tool_options::nudge_keys`,
     // `ui::play`).
     panel(key("Left"), X::Viewport, "Nudge left"),
@@ -598,6 +617,17 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("I"), X::Sound, "Import a sound"),
     panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
     panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
+    // The Package screen (`ui::screens::package`).
+    over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
+    panel(key("Delete"), X::Package, "Take the item out"),
+    // The Playlists screen (`ui::screens::playlists`).
+    panel(key("N"), X::Playlists, "Add a map"),
+    panel(key("L"), X::Playlists, "Another level for the map picked"),
+    panel(key("G"), X::Playlists, "Another game type for the map picked"),
+    panel(cmd("D"), X::Playlists, "Copy the map after itself"),
+    panel(alt("Up"), X::Playlists, "Move the map up"),
+    panel(alt("Down"), X::Playlists, "Move the map down"),
+    panel(key("Delete"), X::Playlists, "Take the map out"),
     over(panel(key("Space"), X::Voice, "Play what is picked, or stop")),
     panel(key("Enter"), X::Voice, "Keep the take, or open the line"),
     over(panel(cmd("Enter"), X::Voice, "Say the line")),
@@ -651,6 +681,23 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Left"), X::Clip, "The bone beside it, or the picked keys earlier"),
     panel(key("Right"), X::Clip, "The bone on its other side, or the picked keys later"),
     panel(key("Escape"), X::Clip, "Let go of the keys picked, then the bones"),
+    // The Lips screen (`ui::screens::lips`). The kit's timeline answers
+    // some of these while it has the keyboard, and the page the rest.
+    panel(key("1"), X::Lips, "The sound itself"),
+    panel(key("2"), X::Lips, "The mouth that says it, from its wave"),
+    over(panel(key("Space"), X::Lips, "Play it here, or stop")),
+    panel(key("Home"), X::Lips, "To the start"),
+    panel(key("End"), X::Lips, "To the end"),
+    panel(key(","), X::Lips, "A tick back"),
+    panel(key("."), X::Lips, "A tick on"),
+    panel(key("J"), X::Lips, "The key before"),
+    panel(key("L"), X::Lips, "The key after"),
+    panel(key("K"), X::Lips, "Key how open it is here"),
+    panel(key("I"), X::Lips, "The part that repeats starts here"),
+    panel(key("O"), X::Lips, "The part that repeats ends here"),
+    panel(key("F"), X::Lips, "Show all of it"),
+    panel(key("Delete"), X::Lips, "Take away the keys picked"),
+    panel(key("Escape"), X::Lips, "Let go of the keys, the shape, then the word"),
     // A picture (`ui::screens::picture`).
     panel(key("V"), X::Picture, "Move the layer, or what is selected"),
     panel(key("M"), X::Picture, "Select a box"),

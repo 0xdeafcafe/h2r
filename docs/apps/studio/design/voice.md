@@ -119,7 +119,7 @@ A sound that is said in more ways than one has no subtitle of its own.
 | Name | What the sound is called, in the folder of the line it was started from. A whole path is taken as it is |
 | In place of | A sound of the game this one is heard instead of |
 | Kind | Its sound class: how far it carries, and what goes quiet for it |
-| Shown as words | Its words are kept with it as a subtitle |
+| Shown as words | Its words are on the screen while a script of the map plays it |
 | Subtitle | When it is not just the words that are said |
 | Lips | Heard from the sound, or shut |
 | Voice | Another voice takes the line over. Takes already made stay in the list of the voice that said them |
@@ -211,8 +211,8 @@ same name puts it over the one before.
 
 - A voice of this Mac's own. One plugs in as a `Maker`; until then every
   voice but the announcer says that nothing here can speak for it.
-- The game showing a new line's subtitle. The package has it, and no build
-  reads it.
+- Words for the lines people say in a fight. The game picks those with no
+  script ([Words on the screen](../voice-cloning.md#words-on-the-screen)).
 - How a line sounds over a radio. **Over a radio** in [Sound](sound.md) does
   it to a kept line.
 - Correcting the words that were written down.

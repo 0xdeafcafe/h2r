@@ -295,6 +295,8 @@ icons! {
         r##"<path fill='#d0d0d0' d='M0 2h6v4H0zM0 10h6v4H0z'/><path fill='#4ea6ea' d='M10 6h6v4h-6z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.3' d='M6 4c3 0 2 4 4 4M6 12c3 0 2-4 4-4'/>"##
     Bone "Bones."
         r##"<path fill='#d0d0d0' d='M4 1.500a2 2 0 0 1 2 3l5 5a2 2 0 1 1 1 3 2 2 0 1 1-3-1l-5-5a2 2 0 1 1-1-3 2 2 0 0 1 1-2z'/>"##
+    Creature "An animal, a flock."
+        r##"<path fill='#d0d0d0' d='M3 5.500a1.700 2.200 0 1 0 .1 0zM6 1.500a1.700 2.300 0 1 0 .1 0zM10 1.500a1.700 2.300 0 1 0 .1 0zM13 5.500a1.700 2.200 0 1 0 .1 0z'/><path fill='#d99a4e' d='M8 8c2 0 2.500 1.800 3.700 3 1.500 1.600.5 3.700-1.500 3.500-1-.1-1.400-.4-2.200-.4s-1.200.3-2.200.4c-2 .2-3-1.900-1.500-3.500C5.500 9.800 6 8 8 8z'/>"##
     Weight "How far a bone pulls."
         r##"<path fill='#4ea6ea' d='M1 14h14V9z'/><path fill='#7cc36e' d='M1 14h9l0-3.200z'/><path fill='#e8685c' d='M12 14h3V9l-3 1z'/><path fill='#d0d0d0' d='M7 1h2v5h2L8 9 5 6h2z'/>"##
     Rag "A body that falls."

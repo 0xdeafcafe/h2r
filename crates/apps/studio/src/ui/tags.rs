@@ -2,41 +2,73 @@
 //! ([`form`]), its facts and the editors of the kinds that have no screen yet
 //! ([`kind_view`]). Actions go through the same navigation and editing
 //! commands as the scene inspector.
+#[cfg(feature = "native")]
 use std::{collections::HashMap, path::PathBuf};
 
 use dear_imgui_rs::Ui;
+#[cfg(feature = "native")]
 use editor_core::tag_bundle;
-use map::{FourCC, TagId};
+use map::TagId;
+#[cfg(feature = "native")]
+use map::FourCC;
 use tags::repo::TagKey;
 
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
+#[cfg(feature = "native")]
 use crate::app::frame::Scope;
 use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
 use crate::app::{Action, App, Doc, NavAction, tag_api};
 use crate::fields::{self, PanelState};
+#[cfg(feature = "native")]
 use crate::play::issues::IssueIndex;
+#[cfg(feature = "native")]
 use crate::play::pair::Request;
-use super::inspector;
+#[cfg(feature = "native")]
+use super::issue_marks;
 use crate::theme;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form as kit_form;
 use crate::ui::kit::row::Row;
+#[cfg(feature = "native")]
 use crate::ui::map_list::MapListUi;
+#[cfg(feature = "native")]
 use crate::viewport::Gpu;
 
 #[path = "disc.rs"]
 pub(in crate::ui) mod disc;
+mod peek;
+#[cfg(feature = "native")]
 #[path = "tag_preview.rs"]
 pub(crate) mod preview;
+/// The browser reads no picture or sound of a tag: its card is words.
+#[cfg(not(feature = "native"))]
+pub(crate) mod preview {
+    pub(crate) use super::peek::{Card, PeekKind, offer, offer_keyboard, peek_kind};
+}
 pub(crate) mod changes;
 pub(crate) mod class;
 pub(crate) mod grid;
 pub(crate) mod keys;
 pub(crate) mod layout;
 pub(crate) mod outline;
+#[cfg(feature = "native")]
 pub(in crate::ui) mod receipt;
+/// No package takes a save in the browser, and no draft is kept: the shared
+/// question is the one band there.
+#[cfg(not(feature = "native"))]
+pub(in crate::ui) mod receipt {
+    use dear_imgui_rs::Ui;
+
+    use crate::app::tag_doc::TagEntry;
+    use crate::app::{Action, App};
+
+    pub(in crate::ui) fn bands(ui: &Ui, app: &mut App, _st: &mut super::TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
+        super::shared_band::draw(ui, app, t, actions);
+    }
+}
+mod shared_band;
 
 /// The tool's UI-only state.
 #[derive(Default)]
@@ -47,25 +79,34 @@ pub struct TagsUi {
     pub(in crate::ui) jump: super::screens::tag::jump::Jump,
     /// The list a step of the bar's path opened.
     pub(in crate::ui) beside: super::screens::tag::path::Beside,
+    #[cfg(feature = "native")]
     reference_sound: preview::Sound,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,
     /// The header facts from the last frame (`tag.view`'s `header`).
     pub header: Vec<String>,
     /// Export the tags the selected one references too.
+    #[cfg(feature = "native")]
     pub export_dependencies: bool,
     /// Export raw resources (pixels, geometry) as blobs.
+    #[cfg(feature = "native")]
     pub export_resources: bool,
     /// The effects family's views' state (rich-editors.md, "Effects,
     /// particles, decals and sky").
+    #[cfg(feature = "native")]
     pub fx: fields::fx::FxUi,
     /// The picture a model's Preview pane shows (`fields::model_view`).
+    #[cfg(feature = "native")]
     pub model: fields::model_view::ModelUi,
     /// The Clouds editor's state: the `clds` tab's and its window's
     /// (`super::clouds_editor`).
+    #[cfg(feature = "native")]
     pub clouds: super::clouds_editor::CloudsEditorUi,
+    #[cfg(feature = "native")]
     pub(in crate::ui) visual: preview::Visual,
+    #[cfg(feature = "native")]
     pub(in crate::ui) sound: preview::Sound,
+    #[cfg(feature = "native")]
     scopes: HashMap<(TagKey, String), Scope>,
     /// Where the last frame drew the page's parts.
     pub drawn: SheetDrawn,
@@ -83,6 +124,7 @@ pub struct TagsUi {
     pub(in crate::ui) found: super::screens::tag::find::Found,
     /// The bands over the form: the receipt closed, the shared answer
     /// asked (`receipt`).
+    #[cfg(feature = "native")]
     pub(in crate::ui) bands: receipt::Bands,
 }
 
@@ -103,6 +145,7 @@ pub struct SheetDrawn {
 impl TagsUi {
     /// The user has chosen where this tag's edits go on the open map (a
     /// level scope, or every map), not just been handed the default.
+    #[cfg(feature = "native")]
     pub(super) fn scope_chosen(&self, key: &TagKey, package: &str, map: Option<&str>) -> bool {
         self.scopes.get(&(key.clone(), package.to_owned())).is_some_and(|scope| {
             matches!(scope, Scope::Everywhere) || matches!(scope, Scope::Level(m) if map == Some(m.as_str()))
@@ -111,6 +154,7 @@ impl TagsUi {
 
     /// A scope picked in the head's scope menu: the link in front takes `scope`, and the
     /// tag keeps it for the package while the map is open.
+    #[cfg(feature = "native")]
     pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
         let address = Address::tag(key);
         if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
@@ -123,6 +167,7 @@ impl TagsUi {
 
     /// A scope chosen for this tag before (the head's scope menu)
     /// comes back with the tag's link: reopened, it edits where it did.
+    #[cfg(feature = "native")]
     fn keep_scope(&self, app: &mut App, key: &TagKey) {
         let package = app.patch_package(None);
         let loaded = app.loaded_map().map(str::to_owned);
@@ -141,6 +186,7 @@ impl TagsUi {
     }
 }
 
+#[cfg(feature = "native")]
 fn group_text(g: FourCC) -> String {
     tags::defs::fourcc_text(g)
 }
@@ -164,6 +210,7 @@ impl TagsUi {
         self.header = heading.probe_lines();
         let key = TagKey::new(t.group, &t.name);
         self.show_view(app, &Address::tag(&key).to_string());
+        #[cfg(feature = "native")]
         if editable {
             self.keep_scope(app, &key);
         }
@@ -179,6 +226,11 @@ impl TagsUi {
 
     /// Play the sound a field was asked to.
     pub(in crate::ui) fn play_reference(&mut self, app: &mut App) {
+        #[cfg(not(feature = "native"))]
+        if self.panel.play_reference.take().is_some() {
+            app.error("Not in the browser: a sound is played through the desktop's audio. Open the map in h2studio to hear it");
+        }
+        #[cfg(feature = "native")]
         if let Some(target) = self.panel.play_reference.take() {
             let looping = app.shown_tags().tag(target).is_some_and(|t| &t.group.0 == b"lsnd");
             self.reference_sound.load(app, target, looping);
@@ -287,7 +339,10 @@ fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry) {
         }
     }
     if let Some(address) = open {
+        #[cfg(feature = "native")]
         let map = crate::app::places::here_map(app);
+        #[cfg(not(feature = "native"))]
+        let map = app.loaded_map().map(str::to_owned);
         super::library::open_editor(app, &address, map.as_deref());
     }
 }
@@ -307,6 +362,7 @@ pub(in crate::ui) fn facts(app: &App, t: &TagEntry) -> (String, String) {
 
 /// Show the tag's kind editor, or nothing: the frame it picks the form the
 /// page moves there (`screens::tag::views`).
+#[cfg(feature = "native")]
 pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
     let doc = app.shown_tags();
     let Some(id) = doc.selected else { return };
@@ -343,20 +399,25 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
     } else {
         None
     };
+    #[cfg(feature = "native")]
     let issues = if app.browsing().is_some() {
         IssueIndex::empty()
     } else {
-        inspector::issues(app)
+        issue_marks::issues(app)
     };
+    #[cfg(feature = "native")]
     let mut resolution = None;
     // A field the navigation names (nav.go, tag.view) is focused once;
     // an element it names (Open alone) is the whole panel.
     let (want, element) = match app.browsing() {
+        #[cfg(not(feature = "native"))]
+        Some(_) => (None, None),
         None => {
             let location = app.nav_location();
             let here = location.tag().filter(|&tag| tag == id);
             (here.zip(location.path), location.element.filter(|_| here.is_some()))
         }
+        #[cfg(feature = "native")]
         Some(map) => (
             app.disc.browse_field.as_ref().filter(|(m, t, _)| m.eq_ignore_ascii_case(map) && *t == id)
                 .map(|(_, tag, path)| (*tag, path.clone())),
@@ -395,8 +456,12 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         &mut st.panel,
         actions,
         fields::PanelRoot::Tags(scene),
-        &mut inspector::tag_field_marks(ui, issues, &mut resolution),
+        #[cfg(feature = "native")]
+        &mut issue_marks::of_tag_fields(ui, issues, &mut resolution),
+        #[cfg(not(feature = "native"))]
+        &mut |_, _| {},
     );
+    #[cfg(feature = "native")]
     if let Some(action) = resolution {
         app.pairing.requests.push(Request::Apply(action));
     }
@@ -514,6 +579,7 @@ pub(crate) fn header(app: &App, id: TagId) -> Vec<String> {
     TagHeader::new(app, t).probe_lines()
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn export_dialog(dialogs: bool, t: &TagEntry) -> Option<PathBuf> {
     if !dialogs {
         return None;
@@ -525,6 +591,7 @@ pub(crate) fn export_dialog(dialogs: bool, t: &TagEntry) -> Option<PathBuf> {
         .save_file()
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn import_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;

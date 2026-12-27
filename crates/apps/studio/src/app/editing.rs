@@ -7,7 +7,7 @@
 use scenario_edit::marker_view::game_markers::Area;
 use scenario_edit::nav_view::NavPick;
 use scenario_edit::volumes::{Frame, VolumeKind};
-use scenario_edit::{BlockKind, LabelKind, Session};
+use scenario_edit::{BlockKind, Command, LabelKind, Session, Value, layout};
 
 use super::App;
 
@@ -18,6 +18,23 @@ pub(super) fn refusal_text(e: &scenario_edit::Error) -> String {
         scenario_edit::Error::Declined(why) => why.clone(),
         other => other.to_string(),
     }
+}
+
+/// The `&'static` name of a block's field (commands keep field names
+/// static), or why there is none.
+pub fn field_name(kind: BlockKind, field: &str) -> Result<&'static str, String> {
+    layout::block(kind)
+        .fields
+        .iter()
+        .find(|f| f.name == field)
+        .map(|f| f.name)
+        .ok_or_else(|| {
+            let names: Vec<_> = layout::block(kind).fields.iter().map(|f| f.name).collect();
+            format!(
+                "{kind:?} has no field {field:?} (fields: {})",
+                names.join(", ")
+            )
+        })
 }
 
 impl App {
@@ -203,12 +220,76 @@ impl App {
         if let Some(target) = self.desk().encounter_in_hand() {
             return self.run_encounter(super::EncounterAction::Frame(target));
         }
+        #[cfg(feature = "native")]
+        if let Some(pick) = self.desk().creature_in_hand() {
+            return self.run_creature(super::CreatureAction::Frame(pick));
+        }
         match self.session.selection_sphere() {
             Some((center, radius)) => {
                 let to = crate::camera::frame_sphere(self.session.camera(), center, radius);
                 *self.session.camera_mut() = to;
             }
             None => self.session.focus_selected(),
+        }
+    }
+
+    /// [`Action::SetField`].
+    pub(super) fn set_field(
+        &mut self,
+        block: BlockKind,
+        index: usize,
+        field: &str,
+        value: Value,
+        merge: Option<u64>,
+    ) {
+        let field = match field_name(block, field) {
+            Ok(f) => f,
+            Err(e) => return self.error(e),
+        };
+        let mut command = Command::set(block, index, field, value);
+        if let Some(key) = merge {
+            command = command.merging(key);
+        }
+        if let Err(e) = self.session.apply(command) {
+            self.error(e.to_string());
+        }
+    }
+
+    /// [`Action::ConvertHill`].
+    pub(super) fn convert_hill(&mut self, index: usize) {
+        match self.session.convert_hill(index) {
+            Ok(_) => self.info("converted the hill to one flag with an area"),
+            Err(e) => self.error(refusal_text(&e)),
+        }
+    }
+
+    /// [`Action::SnapToGround`].
+    pub(super) fn snap_to_ground(&mut self, align: Option<bool>) {
+        let align = align.unwrap_or(self.tool_options.ground_align);
+        match self.session.snap_to_ground(align) {
+            Ok(moved) => self.info(format!(
+                "snapped {} placement{} to the ground",
+                moved.len(),
+                if moved.len() == 1 { "" } else { "s" }
+            )),
+            Err(e) => self.error(refusal_text(&e)),
+        }
+    }
+
+    /// [`Action::FacePoint`]: the camera's eye when no point is given.
+    pub(super) fn face_point(&mut self, point: Option<[f32; 3]>) {
+        let point = point.unwrap_or_else(|| self.session.camera().eye());
+        match self.session.face_point(point) {
+            Ok(n) => self.info(format!("turned {n} placement{} to face the point", if n == 1 { "" } else { "s" })),
+            Err(e) => self.error(refusal_text(&e)),
+        }
+    }
+
+    /// Look at the camera's own focus point from `axis` (`camera::axis_pose`).
+    pub fn look_from(&mut self, axis: &str) {
+        if let Some((yaw, pitch)) = crate::camera::axis_pose(axis) {
+            let camera = self.session.camera_mut();
+            (camera.yaw, camera.pitch) = (yaw, pitch);
         }
     }
 }

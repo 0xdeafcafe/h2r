@@ -19,47 +19,12 @@ use crate::app::graph::Address;
 use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App, ToolKind};
 
-pub use super::page::{LinkPage, Page};
+pub use super::page::{Dest, LinkPage, Page};
 
 /// How many disagreements [`BodyCheck`] keeps.
 const KEPT: usize = 32;
 
 impl LinkPage {
-    /// The page a link to `address` opens, if it opens one. A face of the
-    /// game (`game:face/...`) opens none: it is the inspector's, on the
-    /// Bench of the page in front.
-    pub fn of(address: &Address) -> Option<LinkPage> {
-        let Address::Other { kind, rest } = address else {
-            return None;
-        };
-        Some(match (kind.as_str(), rest.as_str()) {
-            ("home", _) => LinkPage::Home,
-            ("game", "vr") => LinkPage::Vr,
-            ("game", "session") => LinkPage::Session,
-            ("game", "rendering") => LinkPage::Rendering,
-            ("game", "objects") => LinkPage::Objects,
-            ("game", "profiler") => LinkPage::Profiler,
-            ("devices", _) => LinkPage::Devices,
-            ("imports", _) => LinkPage::Imports,
-            ("games", _) => LinkPage::Games,
-            ("pose", _) => LinkPage::Pose,
-            ("extract", _) => LinkPage::Extract,
-            ("pkg", _) => LinkPage::Packages,
-            ("text", _) => LinkPage::Strings,
-            ("font", _) => LinkPage::Fonts,
-            ("tool", "make") => LinkPage::Make,
-            ("tool", "model-editor") => LinkPage::ModelEditor,
-            ("tool", "history") => LinkPage::History,
-            ("tool", "clouds") => LinkPage::Clouds,
-            ("tool", "shortcuts") => LinkPage::Shortcuts,
-            ("tool", "new-asset") => LinkPage::NewPicture,
-            ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
-            ("tool", "kit") => LinkPage::Kit,
-            (k, _) if crate::app::films::is_kind(k) => LinkPage::Films,
-            _ => return None,
-        })
-    }
-
     /// The body it draws: the Engine pages, Devices, Imports, Pose and
     /// Extract draw their own page ([`Body::Page`]); the others draw their link on the
     /// full-width Bench. None draws in the dock, whose Bench can be hidden.
@@ -79,49 +44,18 @@ impl LinkPage {
             }
             // A tool is a page of its own (docs/apps/studio/frame.md, "Tool pages").
             LinkPage::Make
-            | LinkPage::ModelEditor
             | LinkPage::History
             | LinkPage::Clouds
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
+            | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
             LinkPage::Vr
             | LinkPage::Films
             | LinkPage::Packages
             | LinkPage::Strings
             | LinkPage::Fonts => Body::Bench,
-        }
-    }
-
-    /// The address it opens on the first time (`package` names the write
-    /// target, for the packages).
-    pub fn address(self, package: &str) -> Address {
-        let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
-        match self {
-            LinkPage::Home => other("home", "Home"),
-            LinkPage::Vr => other("game", "vr"),
-            LinkPage::Session => other("game", "session"),
-            LinkPage::Rendering => other("game", "rendering"),
-            LinkPage::Objects => other("game", "objects"),
-            LinkPage::Profiler => other("game", "profiler"),
-            LinkPage::Devices => other("devices", "builds"),
-            LinkPage::Imports => other("imports", "Imports"),
-            LinkPage::Games => other("games", "Games"),
-            LinkPage::Pose => other("pose", "Pose"),
-            LinkPage::Extract => other("extract", "Extract"),
-            LinkPage::Films => other(crate::app::films::LIBRARY, crate::app::films::LIBRARY_REST),
-            LinkPage::Packages => other("pkg", package),
-            LinkPage::Strings => other("text", "Text"),
-            LinkPage::Fonts => other("font", "Fonts"),
-            LinkPage::Make => other("tool", "make"),
-            LinkPage::ModelEditor => other("tool", "model-editor"),
-            LinkPage::History => other("tool", "history"),
-            LinkPage::Clouds => other("tool", "clouds"),
-            LinkPage::Shortcuts => other("tool", "shortcuts"),
-            LinkPage::NewPicture => other("tool", "new-asset"),
-            LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
-            LinkPage::Kit => other("tool", "kit"),
         }
     }
 }
@@ -157,10 +91,10 @@ impl Body {
             Body::Page(LinkPage::Imports) => "page:imports",
             Body::Page(LinkPage::Games) => "page:games",
             Body::Page(LinkPage::Make) => "page:make",
-            Body::Page(LinkPage::ModelEditor) => "page:model-editor",
             Body::Page(LinkPage::History) => "page:history",
             Body::Page(LinkPage::Clouds) => "page:clouds",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
+            Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Kit) => "page:kit",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
@@ -212,25 +146,6 @@ fn wide_surface(surface: Surface) -> bool {
         surface,
         Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
     )
-}
-
-/// Where a deep link goes ([`App::go`]).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Dest {
-    /// A page or an item by its key ([`App::open_page`]).
-    Key(String),
-    /// A document's tab: brought forward when open, else opened.
-    Doc(Doc),
-    /// A tag (`tag:<group>:<path>`) with one of its fields shown: a
-    /// Problems row's finding.
-    Field { asset: String, field: String },
-    /// The page a tool's document is on ([`tool_key`]).
-    Tool(ToolKind),
-    /// World in front, for a route that edits the level
-    /// ([`App::open_world`]).
-    Level,
-    /// One hop along the chain on a lens ([`App::hop_to`]).
-    Hop { address: Address, lens: String },
 }
 
 /// The single-instance tabs `key` names: their tab opens with nothing in

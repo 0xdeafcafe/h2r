@@ -139,9 +139,8 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
     Ok(t)
 }
 
-/// Opens the Clouds editor's window (`ui::clouds_editor`): the
-/// Environment tool's Clouds group, the inspector's Clouds panel and a
-/// click on the clouds in the viewport.
+/// Opens the Clouds editor's page (`ui::clouds_editor`): the Sky tool's
+/// Clouds band and a double-click on the clouds in the viewport.
 pub fn open_editor(app: &mut App) {
     app.pairing.environment.clouds_editor = true;
 }

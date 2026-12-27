@@ -58,6 +58,8 @@ struct Doc {
     saved: Changes,
     /// The plants at the last save to a package: no map file has them.
     saved_plants: content::plants_doc::Plants,
+    /// The plants the package's document had when the map opened.
+    opened_plants: content::plants_doc::Plants,
     /// The flocks at the last save to a package, as the plants.
     saved_flocks: Vec<content::creatures_doc::Flock>,
     world: Vec<Tri>,
@@ -1919,14 +1921,15 @@ impl Transform {
 }
 
 /// The object tags a map can show: every palette entry, so a placement
-/// switched to another entry has its model too, and each placement's own
-/// reference.
+/// switched to another entry has its model too, each placement's own
+/// reference, and every creature, which a flock is of and no palette lists.
 pub(crate) fn placed_objects(scenario: &Scenario, markers: &[Marker]) -> Vec<TagId> {
     scenario
         .blocks
         .iter()
         .flat_map(|b| b.palette.iter().map(|r| r.id))
         .chain(markers.iter().filter_map(|m| m.object))
+        .chain(scenario.creature_tags())
         .filter(|id| *id != TagId::NULL)
         .collect()
 }

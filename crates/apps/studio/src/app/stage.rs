@@ -21,7 +21,7 @@ use crate::play::presence::gizmo::GizmoMark;
 use crate::play::presence::placements::Placed;
 use crate::play::select::{self, Hit};
 use crate::viewport::StageAction;
-use crate::ui::{camera_track, forge_palette, path_tool};
+use crate::ui::{camera_track, forge_palette};
 use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::mirror::Scene;
 use crate::viewport::stage::{Live, LiveScene, MapFiles, Sky, Stage};
@@ -133,10 +133,6 @@ impl Stage for App {
 
     fn camera_track_scrub(&mut self, pitch: f32) {
         crate::api::camera_track::scrub_at(pitch);
-    }
-
-    fn path_pieces(&mut self, ui: &Ui) {
-        path_tool::pieces_dialog(ui, self);
     }
 
     fn camera_track_menu(&mut self, ui: &Ui, asset: &str, id: &str) {

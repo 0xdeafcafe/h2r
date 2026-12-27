@@ -63,7 +63,8 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, tab: &mut usize) {
     start::work(ui, "kit-work-1", "Opening halo2.iso", "", None, Some("Stops opening it"), 280.0);
     heading(ui, "Sources");
     let columns = [("", 32.0), ("Game", 120.0), ("Where", 0.0), ("Has", 80.0), ("", 100.0)].map(|(title, width)| Column { title, width, right: false });
-    scroll(ui, "##kit-sources", [560.0, 2.0 * size::ROW], || {
+    scroll(ui, "##kit-sources", [560.0, size::BAND + 2.0 * size::ROW], || {
+        start::sources_head(ui, &columns);
         start::source(ui, "kit-source-0", Icon::Done, &columns, &["Halo 2, Xbox", "Downloads / halo2.iso", "30 levels"], "Use this", "Reads its levels", None);
         start::source(ui, "kit-source-1", Icon::Info, &columns, &["Halo, Xbox", "Downloads / halo.iso", "24 levels"], "Bring in later", "Its levels can be converted", None);
     });
