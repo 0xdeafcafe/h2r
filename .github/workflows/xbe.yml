@@ -153,7 +153,7 @@ jobs:
         run: |
           target/debug/h2 graph discover disc/default.xbe "$RUNNER_TEMP/converted"
           go -C scripts/port-plan run . -baseline "$RUNNER_TEMP/discovery" -discover "$RUNNER_TEMP/converted" -verify-bindings "$RUNNER_TEMP/bindings/bindings.tsv" > "$RUNNER_TEMP/verified.log"
-          cat "$RUNNER_TEMP/verified.log" >> "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/verified.log"
       - name: Exercise boot registration and image differentials
         env:
           H2_CENSUS_OUT: ${{ runner.temp }}/census.tsv

@@ -90,7 +90,8 @@ The converted build and subsequent test builds use two Cargo jobs.
 
 The run summary separates installation decisions from measured graph
 removals. The first count is available before the second build. Only a
-successful discovery comparison publishes the removal count. The bindings
+successful discovery comparison publishes the removal count in both the
+job log and the run summary. The bindings
 ledger and source files stay on the runner.
 
 The job derives `target.txt` from the entry column of the checkout’s
