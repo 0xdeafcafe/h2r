@@ -21,15 +21,18 @@ pub(crate) fn progress(ui: &Ui, width: f32, done: Option<f32>) {
 pub(super) fn progress_of(ui: &Ui, width: f32, h: f32, done: Option<f32>) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + h], t::LINE);
+    fill(&dl, [x, y], [x + width, y + h], t::FIELD);
     match done {
-        Some(done) => fill(&dl, [x, y], [x + width * done.clamp(0.0, 1.0), y + h], t::ACCENT_HOVER),
+        Some(done) => fill(&dl, [x, y], [x + width * done.clamp(0.0, 1.0), y + h], t::ACCENT),
         None => {
-            let along = (ui.time() % 1.6 / 1.6) as f32;
+            let reduced = theme::motion::reduced();
+            let along = if reduced { 0.5 } else { (ui.time() % 1.6 / 1.6) as f32 };
             let part = width * 0.25;
             let at = x - part + (width + part) * along;
-            fill(&dl, [at.max(x), y], [(at + part).min(x + width), y + h], t::ACCENT_HOVER);
-            crate::perf::keep_drawing("progress");
+            fill(&dl, [at.max(x), y], [(at + part).min(x + width), y + h], t::ACCENT);
+            if !reduced {
+                crate::perf::keep_drawing("progress");
+            }
         }
     }
     ui.dummy([width, h]);
