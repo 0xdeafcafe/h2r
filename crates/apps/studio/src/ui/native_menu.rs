@@ -292,6 +292,34 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
     catalogue::find(id).and_then(|d| d.icon)
 }
 
+/// Dynamic rows have no catalogue definition.
+fn entry_icon(entry: Entry) -> Option<Icon> {
+    Some(match entry {
+        Entry::Def(d) => return picture(d.id),
+        Entry::RulesFind => Icon::Search,
+        Entry::RulesSelectAll => Icon::Marquee,
+        Entry::Panel(panel) => match panel {
+            Panel::World => Icon::Level,
+            Panel::Library => Icon::Folder,
+            Panel::Bench => Icon::Split,
+            Panel::Outliner => Icon::List,
+            Panel::Environment => Icon::Sky,
+            Panel::Lighting => Icon::Light,
+            Panel::Geometry => Icon::Mesh,
+            Panel::Encounters => Icon::Encounter,
+            Panel::Firefight | Panel::Siege => Icon::Rules,
+            Panel::Playtest => Icon::Play,
+            Panel::Scripts => Icon::Script,
+            Panel::Cinematics => Icon::Film,
+            Panel::Console => Icon::Console,
+            Panel::Problems => Icon::Warning,
+            Panel::Jobs => Icon::Clock,
+            Panel::Patches => Icon::Package,
+            Panel::Review => Icon::Done,
+        },
+    })
+}
+
 /// Pictures for group rows in the window's menus.
 fn group_icon(title: &str) -> Option<Icon> {
     Some(match title {
@@ -701,7 +729,7 @@ impl Studio {
                     };
                     // The words change (Undo names its owner); the id stays.
                     let mut row = MenuRow::new(&id, &state.title).does(&does).key(key).mark(state.checked).off(state.why.as_deref());
-                    if let Some(icon) = picture(&id) {
+                    if let Some(icon) = entry_icon(item.entry) {
                         row = row.icon(icon);
                     }
                     if row.show(ui) {
