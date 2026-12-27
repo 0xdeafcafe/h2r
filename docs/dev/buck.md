@@ -143,7 +143,8 @@ instead, as `alsa-sys` and `libudev-sys` do.
 ## CI
 
 CI calls [the Buck workflow](../../.github/workflows/buck.yml) on
-`ubuntu-latest` inside the devenv shell, with buck2 from the release pinned in
+`ubuntu-latest` inside the devenv shell. Both jobs install devenv from
+the `nixpkgs-src` revision in `devenv.lock`. Buck2 comes from the release pinned in
 the workflow (`BUCK2_TAG`, `BUCK2_SHA256`, installed by
 `scripts/ci/install-buck2.sh`; bump both together). Two jobs:
 
