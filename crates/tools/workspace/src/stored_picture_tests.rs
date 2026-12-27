@@ -248,6 +248,40 @@ fn a_picture_painted_over_the_maps_takes_that_images_place() {
 }
 
 #[test]
+fn a_picture_painted_over_another_bitmap_than_the_maps_is_refused() {
+    let made = || {
+        let mut set = base();
+        let id = retail(&mut set, WALL, &[(8, 8), (4, 4)]);
+        (set, id)
+    };
+    let (set, id) = made();
+    let hash = crate::tag_hash(&set, id).unwrap().to_string();
+    let over = |image: u32, was: &str| {
+        let mut p = picture(Some(image), &[("a.png", &flat(4, 4, RED))]);
+        p.package.manifest.items[0].was = Some(was.to_owned());
+        p
+    };
+    // Two of its images: the second was painted over the same bitmap, and
+    // the first one's picture does not make it a stale one.
+    let mut two = over(1, &hash);
+    let mut other = two.package.manifest.items[0].clone();
+    other.like = Some(0);
+    two.package.manifest.items.push(other);
+    assert!(check_package(&two).is_empty());
+    let (mut set, _) = made();
+    build(&mut set, &[two], &target(), None).unwrap();
+    for image in 0..2 {
+        assert!(is_all(&levels(&set, image).1[0], RED), "image {image}");
+    }
+
+    let (mut set, _) = made();
+    let why = build(&mut set, &[over(1, &"9b".repeat(32))], &target(), None)
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("stale edit") && why.contains(&hash), "{why}");
+}
+
+#[test]
 fn bumps_kept_as_numbers_are_kept_whole_once_painted() {
     let mut set = base();
     let id = retail(&mut set, WALL, &[(8, 8)]);

@@ -201,6 +201,10 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
                 ))
                 .into());
         };
+        let was = job.item.was.as_deref();
+        if was.is_some() {
+            cx.check_base(&key, id, was)?;
+        }
         let given = Given::read(job)?;
         return match replace(cx, id, &key, image, given) {
             Ok(()) => Ok(()),

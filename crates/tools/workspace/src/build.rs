@@ -590,8 +590,8 @@ impl Cx<'_> {
             .hash_of(tag)
     }
 
-    /// A patch of the asset `key` (an `edits` entry or a `tag-delta` item)
-    /// whose base is the asset `was` names, when it names one
+    /// A patch of the asset `key` (an `edits` entry, a `tag-delta` item or a
+    /// picture over one of a bitmap's images) whose base is the asset `was` names, when it names one
     /// (docs/tools/workspace/asset-store.md, "Conflicts"). `Ok(true)` when the patch
     /// is over an asset an earlier package overrides whole.
     ///
