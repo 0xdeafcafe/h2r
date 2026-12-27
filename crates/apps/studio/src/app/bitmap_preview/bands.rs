@@ -197,29 +197,50 @@ impl Skin {
     }
 
     /// How far along `along` the thing is dragged by a point across `room`
-    /// and by one down it, taken hold of at `p`. `None` when that way goes
-    /// straight away from the eye.
+    /// and by one down it, taken hold of at `p`, where it looks to `facing`:
+    /// as far as the surface there goes, so what is held stays under the
+    /// pointer. Where the surface goes no way along it, or is seen from its
+    /// edge, as far as the way itself goes on the screen. `None` when that
+    /// goes straight away from the eye.
     pub(crate) fn drag_along(
         &self,
         orbit: &Orbit,
         size: [u32; 2],
         room: [f32; 2],
         p: [f32; 3],
+        facing: [f32; 3],
         along: [f32; 3],
     ) -> Option<[f32; 2]> {
         let way = geometry::normalize(along);
         let [from, to] = self.reach(along);
         let by = ((to - from) * 0.01).max(1e-4);
-        let ahead = std::array::from_fn(|k| p[k] + way[k] * by);
-        let (a, b) = (
-            self.seen_at(orbit, size, p)?,
-            self.seen_at(orbit, size, ahead)?,
-        );
-        let v = [0, 1].map(|i| (b[i] - a[i]) * room[i] / by);
-        let long = v[0] * v[0] + v[1] * v[1];
+        let a = self.seen_at(orbit, size, p)?;
+        // How far on the screen a unit of the world along `d` goes.
+        let went = |d: [f32; 3]| {
+            let ahead = std::array::from_fn(|k| p[k] + d[k] * by);
+            let b = self.seen_at(orbit, size, ahead)?;
+            Some([0, 1].map(|i| (b[i] - a[i]) * room[i] / by))
+        };
         // Less than a point of the screen for 5% of the thing is no way to
         // drag it.
-        (long.sqrt() * (to - from) >= 20.0).then(|| v.map(|c| c / long))
+        let sound = |s: &[f32; 2]| s[0].hypot(s[1]) * 20.0 <= to - from;
+        let across = geometry::cross(facing, way);
+        // The surface goes along it by more than a tenth.
+        if geometry::dot(across, across) > 0.01 {
+            let across = geometry::normalize(across);
+            let down = geometry::normalize(geometry::cross(across, facing));
+            // Along `across` nothing changes, so only `down` counts.
+            let (u, v) = (went(across)?, went(down)?);
+            let area = v[0] * u[1] - v[1] * u[0];
+            let far = geometry::dot(down, way) / area;
+            let on = [u[1] * far, -u[0] * far];
+            if on.iter().all(|s| s.is_finite()) && sound(&on) {
+                return Some(on);
+            }
+        }
+        let v = went(way)?;
+        let long = v[0] * v[0] + v[1] * v[1];
+        Some(v.map(|c| c / long)).filter(|s| s.iter().all(|s| s.is_finite()) && sound(s))
     }
 }
 
@@ -359,7 +380,7 @@ mod tests {
         );
 
         let by = skin
-            .drag_along(&orbit, SIZE, [200.0; 2], [0.5, 0.0, 0.0], along)
+            .drag_along(&orbit, SIZE, [200.0; 2], [0.5, 0.0, 0.0], [1.0, 0.0, 0.0], along)
             .unwrap();
         let (a, b) = (
             skin.seen_at(&orbit, SIZE, [0.5, 0.0, 0.0]).unwrap(),
@@ -367,6 +388,14 @@ mod tests {
         );
         let went = (0..2).map(|i| (b[i] - a[i]) * 200.0 * by[i]).sum::<f32>();
         assert!((went - 0.1).abs() < 0.01, "{went}");
+        // Straight across the screen it goes askew over the top, and is
+        // still under the pointer.
+        let (top, up, side) = ([0.0, 0.0, 0.5], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let by = skin.drag_along(&orbit, SIZE, [200.0; 2], top, up, side).unwrap();
+        let from = skin.seen_at(&orbit, SIZE, top).unwrap();
+        let met = skin.met(&orbit, SIZE, [from[0] + 0.03, from[1]]).unwrap();
+        assert!((met.at[2] - 0.5).abs() < 1e-3, "it is on the top still");
+        assert!((met.at[0] - 6.0 * by[0]).abs() < 0.01, "{} and {}", met.at[0], 6.0 * by[0]);
         let down = Orbit {
             yaw: 0.0,
             pitch: 0.0,
@@ -374,7 +403,7 @@ mod tests {
             on: None,
         };
         assert_eq!(
-            skin.drag_along(&down, SIZE, [200.0; 2], [0.5, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            skin.drag_along(&down, SIZE, [200.0; 2], [0.5, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
             None,
             "it goes away from the eye"
         );
