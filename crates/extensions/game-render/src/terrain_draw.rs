@@ -7,34 +7,29 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use agent::hot::patches::{self, Patch};
-use blockout_build::ground::{PREFIX, TILE};
+use level_objects::ground::{
+    Border, Painted, UNITS_PER_REPEAT, blend, border, mesh_with_edges, palette, picture, sphere, units_per_repeat, visibility,
+};
 use native_render::bodies::{Body, BodyModel, InstanceGroup, SectionVisibility, Set};
 use native_render::level_world::sky_view::Occluders;
 use native_render::model_gpu::Lighting;
-use sim_collision::patches::{Grid, Section};
+use sim_collision::patches::Grid;
 use native_render::world::Aabb;
 use native_render::gpu::Image;
-use native_render::instance_models;
-use native_render::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
-use sim_collision::patches::{CELL, CELLS, SAMPLES};
+#[cfg(test)]
+use native_render::model::ModelInput;
+use native_render::model::Model;
+use sim_collision::patches::{CELLS, SAMPLES};
+use surface_materials::ground::{PREFIX, TILE};
 
 use crate::built_light::{Item, Key, Skirt};
 use crate::instance_draw;
 
-mod blend;
 mod shore;
 
-/// World units a material's base map repeats over: the structure's and the
-/// live instances' tile, so a patch's ground lines up with them.
-pub const UNITS_PER_REPEAT: f32 = instance_models::UNITS_PER_REPEAT;
-
-/// The world units every material of `all` repeats over. One number serves
-/// all of a set's materials. As soon as one is a level's own ground it is that
-/// ground's square ([`TILE`]), in which each picture has the size it has on
-/// its level; any other material is repeated to fill one ([`Meshes::sized`]).
-fn units_per_repeat(all: &[Patch]) -> f32 {
-    let ground = all.iter().flat_map(|p| &p.materials).any(|m| m.starts_with(PREFIX));
-    if ground { TILE } else { UNITS_PER_REPEAT }
+/// `p`'s block and its paint.
+fn painted(p: &Patch) -> Painted<'_> {
+    Painted { grid: &p.grid, materials: &p.materials, weights: p.weights.as_ref().map(|w| w.as_slice()) }
 }
 
 /// A patch at `reveal` 0 is lowered by its own height range plus this, in
@@ -47,63 +42,11 @@ fn vertex(c: usize, r: usize) -> u16 {
     (r * SAMPLES + c) as u16
 }
 
-/// Central differences across shared edges give adjoining patches the
-/// same texture blend and light normal. Keep the one-sided slope at a
-/// cliff edge where the opposite grid is missing or at another height.
-fn normal(g: &Grid, adjacent: &[Option<&Grid>; 4], c: usize, r: usize) -> [f32; 3] {
-    let slope = |i: usize, axis: usize| {
-        let height = |grid: &Grid, j| if axis == 0 { grid.z(j, r) } else { grid.z(c, j) };
-        match i {
-            0 => match adjacent[axis] {
-                Some(a) if height(a, CELLS) == height(g, 0) => (height(g, 1) - height(a, CELLS - 1)) / (2.0 * CELL),
-                _ => (height(g, 1) - height(g, 0)) / CELL,
-            },
-            CELLS => match adjacent[axis + 1] {
-                Some(a) if height(a, 0) == height(g, CELLS) => (height(a, 1) - height(g, CELLS - 1)) / (2.0 * CELL),
-                _ => (height(g, CELLS) - height(g, CELLS - 1)) / CELL,
-            },
-            _ => (height(g, i + 1) - height(g, i - 1)) / (2.0 * CELL),
-        }
-    };
-    let dx = slope(c, 0);
-    let dy = slope(r, 2);
-    let len = (dx * dx + dy * dy + 1.0).sqrt();
-    [-dx / len, -dy / len, 1.0 / len]
-}
-
 /// One rigid indexed draw, in the same order as the collision surface.
 #[cfg(test)]
 pub fn mesh(p: &Patch, material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
-    mesh_with_edges(p, &p.grid.section(), &[None; 4], &blend::weights(p, &HashMap::new()),
+    mesh_with_edges(&p.grid, &p.grid.section(), &[None; 4], &blend::weights(painted(p), &HashMap::new()),
         material_of(p.materials.first().map_or("dev", String::as_str)), UNITS_PER_REPEAT)
-}
-
-fn mesh_with_edges(p: &Patch, source: &Section, adjacent: &[Option<&Grid>; 4], paint: &[[u8; 4]], material: u16, repeat: f32) -> ModelInput {
-    let g = &p.grid;
-    let mut section = ModelSectionInput::default();
-    for r in 0..SAMPLES {
-        for c in 0..SAMPLES {
-            let at = source.positions()[r * SAMPLES + c];
-            section.positions.push(at);
-            section.uvs.push([at[0] / repeat, -at[1] / repeat]);
-            section.normals.push(normal(g, adjacent, c, r));
-        }
-    }
-    // Terrain has one identity bone. Its four weights are the paint
-    // channels, independent of the light, reveal and shadow streams.
-    section.node_indices = vec![[0; 4]; paint.len()];
-    section.node_weights = paint.iter().map(|w| w.map(|n| f32::from(n) / 255.)).collect();
-    if !source.triangles().is_empty() {
-        section.parts.push(ModelPartInput { material, transparent: false, triangles: source.triangles().to_vec() });
-    }
-    ModelInput { inverse_binds: vec![NodeMatrix::IDENTITY], sections: vec![section] }
-}
-
-/// A sphere around the patch's box.
-fn sphere(Aabb { min: lo, max: hi }: Aabb) -> ([f32; 3], f32) {
-    let c: [f32; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
-    let d: [f32; 3] = std::array::from_fn(|k| hi[k] - c[k]);
-    (c, (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt())
 }
 
 /// How far `reveal` lowers a patch, in world units: nothing at 1, the patch's
@@ -111,17 +54,6 @@ fn sphere(Aabb { min: lo, max: hi }: Aabb) -> ([f32; 3], f32) {
 pub fn reveal_drop(p: &Patch) -> f32 {
     let (lo, hi) = p.grid.bounds();
     (1.0 - p.reveal.clamp(0.0, 1.0)) * (hi[2] - lo[2] + HIDDEN_MARGIN)
-}
-
-// Only a matching border's one sample beyond the seam affects normals.
-// Comparing the actual normals keeps an interior edit local to its section.
-type Border = [[[f32; 3]; SAMPLES]; 4];
-
-fn border(g: &Grid, adjacent: &[Option<&Grid>; 4]) -> Border {
-    std::array::from_fn(|edge| std::array::from_fn(|i| {
-        let (c, r) = [(0, i), (CELLS, i), (i, 0), (i, CELLS)][edge];
-        normal(g, adjacent, c, r)
-    }))
 }
 
 struct Entry {
@@ -134,16 +66,6 @@ struct Entry {
     model: Arc<BodyModel>,
     bounds: Aabb,
     visible: SectionVisibility,
-}
-
-fn visibility(section: Arc<Section>, skirt: Aabb) -> SectionVisibility {
-    Arc::new(move |frustum, offset| {
-        let visible = |min: [f32; 3], max: [f32; 3]| frustum.may_see(&Aabb {
-            min: std::array::from_fn(|i| min[i] + offset[i]),
-            max: std::array::from_fn(|i| max[i] + offset[i]),
-        });
-        (!skirt.is_empty() && visible(skirt.min, skirt.max)) || section.any_visible(visible)
-    })
 }
 
 impl Entry {
@@ -160,27 +82,6 @@ impl Entry {
                 }
             })
     }
-}
-
-// Reuse vacated palette slots without renumbering a resident section.
-fn palette(mut names: Vec<String>, all: &[Patch]) -> Vec<String> {
-    let want: HashSet<_> = all.iter().flat_map(|p| p.materials.iter().map(String::as_str)
-        .chain(p.materials.is_empty().then_some("dev"))).collect();
-    for name in &mut names {
-        if !want.contains(name.as_str()) { name.clear(); }
-    }
-    for p in all {
-        for name in p.materials.iter().map(String::as_str).chain(p.materials.is_empty().then_some("dev")) {
-            if names.iter().any(|n| n == name) { continue; }
-            if let Some(slot) = names.iter_mut().find(|n| n.is_empty()) {
-                *slot = name.to_owned();
-            } else {
-                names.push(name.to_owned());
-            }
-        }
-    }
-    while names.last().is_some_and(String::is_empty) { names.pop(); }
-    names
 }
 
 fn natural_mask(p: &Patch) -> u8 {
@@ -245,7 +146,7 @@ impl Meshes {
         {
             return filled.clone();
         }
-        let Some(filled) = crate::ground_tile::filled(&picture, instance_draw::repeat_of(name)) else { return picture };
+        let Some(filled) = picture::filled(&picture, picture::repeat_of(name)) else { return picture };
         self.filled.insert(name.to_owned(), (picture, filled.clone()));
         filled
     }
@@ -254,8 +155,9 @@ impl Meshes {
     /// Draw order is independent of the order in which sections reached the device.
     pub fn refresh(&mut self, mesh_rev: u64, loads: u64, all: &[Patch], image_of: &dyn Fn(&str) -> Option<Image>) -> bool {
         if self.at == Some((mesh_rev, loads)) { return false; }
-        let materials = palette(std::mem::take(&mut self.materials), all);
-        let repeat = units_per_repeat(all);
+        let named: Vec<&[String]> = all.iter().map(|p| p.materials.as_slice()).collect();
+        let materials = palette(std::mem::take(&mut self.materials), &named);
+        let repeat = units_per_repeat(all.iter().flat_map(|p| &p.materials));
         let mut images: Vec<_> = materials.iter().map(|m| if m.is_empty() { None } else { image_of(m) }).collect();
         if repeat == TILE {
             for (name, image) in materials.iter().zip(&mut images) {
@@ -269,6 +171,7 @@ impl Meshes {
         let mut old: HashMap<_, _> = self.entries.drain(..).map(|e| (e.patch.id.clone(), e)).collect();
         let mut entries = Vec::new();
         let by_at: HashMap<_, _> = all.iter().map(|p| (p.grid.at, p)).collect();
+        let paints: HashMap<_, _> = all.iter().map(|p| (p.grid.at, painted(p))).collect();
         let banks = shore::banks(all);
         // A repaint or retirement can change the four edges and the four
         // corners. Avoid re-solving the whole valley on each texture load.
@@ -296,7 +199,7 @@ impl Meshes {
                 x.checked_add(dx).zip(y.checked_add(dy))
                     .is_some_and(|(c, r)| dirty.contains(&[c, r]))
             }));
-            let paint = changed.then(|| blend::weights(p, &by_at));
+            let paint = changed.then(|| blend::weights(painted(p), &paints));
             let entry = if let Some(mut existing) = old.remove(&p.id)
                 && existing.matches(p, &edge, exposed, &images)
                 && paint.as_ref().is_none_or(|w| existing.paint == *w)
@@ -309,12 +212,12 @@ impl Meshes {
             } else {
                 let source = p.grid.section();
                 let Some((min, max)) = source.bounds() else { continue };
-                let paint = paint.unwrap_or_else(|| blend::weights(p, &by_at));
+                let paint = paint.unwrap_or_else(|| blend::weights(painted(p), &paints));
                 let terrain_layers: Vec<_> = p.materials.iter().map(String::as_str)
                     .chain(p.materials.is_empty().then_some("dev")).map(|name| {
                     materials.iter().position(|m| m == name).expect("patch palette") as u16
                 }).collect();
-                let mut input = mesh_with_edges(p, &source, &adjacent, &paint, terrain_layers[0], repeat);
+                let mut input = mesh_with_edges(&p.grid, &source, &adjacent, &paint, terrain_layers[0], repeat);
                 let (skirt, occluders) = shore::append(p, exposed, &mut input.sections[0], repeat);
                 let mut model = Model::build(&input);
                 let mut bounds = Aabb { min, max };
@@ -428,7 +331,7 @@ pub fn frame(to_light: [f32; 3], running: Option<&str>, instances: &[agent::hot:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim_collision::patches::Grid;
+    use sim_collision::patches::{CELL, Grid};
 
     fn patch(heights: Vec<u16>, holes: [u64; 64]) -> Patch {
         Patch {

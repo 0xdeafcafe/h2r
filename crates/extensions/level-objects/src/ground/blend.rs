@@ -1,12 +1,14 @@
 //! Convert cell paint to vertex colours. Each non-hole cell contributes
 //! once to each corner, independent of the diagonal used to triangulate it.
-use super::{CELLS, HashMap, Patch, SAMPLES};
+use std::collections::HashMap;
+
+use super::{CELLS, Painted, SAMPLES};
 
 const BASE: [u8; 4] = [255, 0, 0, 0];
 
 /// Give each cell equal influence even when its authored weights do not
 /// sum to 255. Keep fractional bytes until all incident cells are present.
-fn cell(p: &Patch, c: usize, r: usize) -> [u32; 4] {
+fn cell(p: Painted<'_>, c: usize, r: usize) -> [u32; 4] {
     const UNIT: u32 = 255 * 4096;
     let w = std::array::from_fn(|k| u32::from(p.weight(c, r, k)));
     let total: u32 = w.iter().sum();
@@ -39,7 +41,7 @@ fn pack(sum: [u32; 4], order: &[usize]) -> [u8; 4] {
     result
 }
 
-fn order(p: &Patch) -> [usize; 4] {
+fn order(p: Painted<'_>) -> [usize; 4] {
     let mut indices = [0, 1, 2, 3];
     indices[..p.materials.len()].sort_unstable_by_key(|&i| (&p.materials[i], i));
     indices
@@ -56,7 +58,7 @@ fn cells(offset: i32) -> std::ops::Range<usize> {
 
 /// Row-major weights in this patch's palette. A shared vertex gets the
 /// same votes on every tile at its height, including the diagonal tile.
-pub(super) fn weights(p: &Patch, all: &HashMap<[i32; 2], &Patch>) -> Vec<[u8; 4]> {
+pub fn weights(p: Painted<'_>, all: &HashMap<[i32; 2], Painted<'_>>) -> Vec<[u8; 4]> {
     let n = p.materials.len();
     if !(2..=4).contains(&n) {
         return vec![BASE; SAMPLES * SAMPLES];
@@ -116,25 +118,28 @@ pub(super) fn weights(p: &Patch, all: &HashMap<[i32; 2], &Patch>) -> Vec<[u8; 4]
 
 #[cfg(test)]
 mod tests {
+    use super::super::Block;
     use super::*;
     use sim_collision::patches::Grid;
     use std::sync::Arc;
 
-    fn patch(at: [i32; 2], paint: [u8; 4]) -> Patch {
-        Patch {
-            id: format!("{at:?}"),
+    fn patch(at: [i32; 2], paint: [u8; 4]) -> Block {
+        Block {
             grid: Arc::new(Grid::new(at, 0, vec![0; SAMPLES * SAMPLES], [0; CELLS]).unwrap()),
             materials: ["a", "b", "c", "d"].map(String::from).to_vec(),
-            weights: Some(Arc::new(paint.repeat(CELLS * CELLS))),
-            solid: true,
-            reveal: 1.,
+            weights: Some(paint.repeat(CELLS * CELLS)),
         }
+    }
+
+    fn weights(p: &Block, all: &HashMap<[i32; 2], &Block>) -> Vec<[u8; 4]> {
+        let all = all.iter().map(|(at, b)| (*at, b.painted())).collect();
+        super::weights(p.painted(), &all)
     }
 
     #[test]
     fn interior_normalizes_each_cell_and_omits_holes() {
         let mut p = patch([0, 0], [1, 0, 0, 0]);
-        let bytes = Arc::make_mut(p.weights.as_mut().unwrap());
+        let bytes = p.weights.as_mut().unwrap();
         for r in 0..CELLS {
             let at = 4 * (r * CELLS + 1);
             bytes[at..at + 4].copy_from_slice(&[0, 255, 0, 0]);

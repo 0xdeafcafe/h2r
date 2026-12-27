@@ -17,6 +17,8 @@ forge-shapes = { path = "../../formats/forge-shapes" }
 collision-build = { path = "../collision-build" }
 # Who climbs what, as the ground's brush asks it (`Gauges::climbers`).
 ground-edit = { path = "../ground-edit" }
+# The materials' names: the starter picks and the levels' own ground.
+surface-materials = { path = "../../formats/surface-materials" }
 # The structure's faces and materials (`stage::brushed`).
 content-kit = { path = "../content-kit" }
 # The gauges read the base's tags.
