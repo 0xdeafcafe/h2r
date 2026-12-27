@@ -39,7 +39,7 @@ impl Works {
     fn entry(&mut self, is: impl Fn(&Entry) -> bool) -> Entry {
         self.app.past_follow();
         let book = self.app.past.book.clone().unwrap();
-        book.entries.iter().find(|e| is(e)).cloned().unwrap_or_else(|| panic!("not in {:?}", book.entries))
+        book.entries().iter().find(|e| is(e)).map(|e| Entry::clone(e)).unwrap_or_else(|| panic!("not in {:?}", book.entries()))
     }
 }
 
