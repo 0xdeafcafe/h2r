@@ -1,7 +1,7 @@
 # A package's journal: its history of changes
 
 Status: built. A Save, an item save, a manifest edit, a map ground, a geometry save, a map fork, a scenery batch, a move and a revert are each a change; "Rules and limits" lists the writes that are not.
-Code: `crates/tools/workspace/src/journal.rs` (the format, `diff_patches`, `name_of`, `record`, `rename`, `plan_revert`), `crates/tools/workspace/src/journal/manifest.rs` (`diff_manifest`, `undo_manifest`), `crates/apps/studio/src/app/package_journal.rs` (the author, `App::change_*`, `App::move_changes`), `crates/apps/studio/src/app/patch_store.rs` (`App::patches_write_as`), `crates/apps/studio/src/app/package_doc/files.rs` (`journal_file`, `Wrote`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`restore_file`, `restore_manifest`), `crates/apps/studio/src/api/changes.rs` (`change.*`). Tests: `crates/tools/workspace/src/journal_tests.rs`, `crates/apps/studio/src/api/tests/changes_tests.rs`.
+Code: `crates/tools/workspace/src/journal.rs` (the format, `diff_patches`, `name_of`, `record`, `rename`, `plan_revert`), `crates/tools/workspace/src/journal/manifest.rs` (`diff_manifest`, `undo_manifest`), `crates/apps/studio/src/app/package_journal.rs` (the author, `App::change_*`, `App::move_changes`), `crates/apps/studio/src/app/patch_store.rs` (`App::patches_write_as`), `crates/apps/studio/src/app/package_doc/files.rs` (`journal_file`, `Wrote`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`restore`), `crates/apps/studio/src/api/changes.rs` (`change.*`). Tests: `crates/tools/workspace/src/journal_tests.rs`, `crates/apps/studio/src/api/tests/changes_tests.rs`.
 Switch: none.
 
 A package is a group of changes to release. Each Save into a package
@@ -38,7 +38,7 @@ there, and a revert writes them back through the same Save path.
 | Id | `c-0001`, one past the largest; never given again in the package | `journal::next_id` |
 | Rename | Any time; Save never asks for a name | `journal::rename` |
 | Move | `App::move_changes` copies a tag's lines to another package, verified by its build receipt, then takes them out of the first. Each journal records its side: `Moved 2 rows from Local scratch` (`moved_from`) and `Moved 2 rows to reach-br` (`moved_to`) | `package_journal.rs` |
-| Revert | Each row's `before` is written back: a field's value (or the line out, when the package did not hold it), a whole patch, a file's bytes with its manifest entry, a manifest field, an item at its place. The new patch list goes through `patches_write_as`, so it lowers and is verified as a Save is, and is recorded as `Reverted "<name>"` with `reverts: <id>`. Reverting the revert is redo | `journal::plan_revert`, `App::change_revert` |
+| Revert | Each row's `before` is written back: a field's value (or the line out, when the package did not hold it), a whole patch, a file's bytes with its manifest entry, a manifest field, an item at its place. The files and the manifest are written at once, or none of them. The new patch list goes through `patches_write_as`, so it lowers and is verified as a Save is, and is recorded as `Reverted "<name>"` with `reverts: <id>`. Reverting the revert is redo. Undo of a take or a track that was taken out of a sound does so with each change that made, the last first, and names them for the step (`App::changes_revert`) | `journal::plan_revert`, `App::change_revert`, `package_doc::restore` |
 
 A change with no rows is not written: a Save that changes nothing leaves
 the journal as it was.
@@ -60,7 +60,7 @@ changes:
     maps: all                       # the patch's scope, to make it again
     disc: 8.0                       # the line's `from`, when it names one
     before: 10.0                    # absent: the package did not hold the line
-    after: 12.0                     # absent: the line was taken out
+    after: 12.0                     # absent: the line was taken out; null: the field is nothing
   - kind: patch
     patch: p-0002
     key: 'weap:…'
@@ -128,7 +128,9 @@ recorded.
   wrote a place it wrote: the same field of the same patch, the same patch,
   the same file, the same manifest field or the same item. A field row and
   a patch row of the same patch overlap, and so do an item row and the
-  file row that added or took out that item.
+  file row that added or took out that item. A step of Undo
+  (`App::changes_revert`) passes over a later change that was reverted since
+  (`journal::standing`): it left the place as it was.
 - A revert is refused when a place no longer holds what the change left: a
   write outside the journal changed it.
 - A revert is whole or refused; it never reverts some rows.

@@ -272,18 +272,25 @@ impl App {
         Ok((stem, moves))
     }
 
-    /// Take `permutation` of pitch range `range` of `id` is taken out: those
-    /// after it that were made here are heard as one less.
-    pub(super) fn replaced_out(&mut self, id: TagId, range: usize, permutation: usize) {
-        let (map, id) = self.sound_key(id);
+    /// Take `permutation` of pitch range `range` of sound `id` of map `map` is
+    /// taken out: those after it that were made here are heard as one less.
+    /// It and those, as they were ([`Self::replaced_back`]).
+    pub(super) fn replaced_out(&mut self, (map, id): &(String, TagId), range: usize, permutation: usize) -> Vec<(usize, Arc<Wave>)> {
         let replaced = &mut self.audition.replaced;
-        let all: Vec<_> = replaced.keys().filter(|k| (&k.0, k.1, k.2) == (&map, id, range) && k.3 >= permutation).cloned().collect();
-        let after: Vec<_> = all.into_iter().filter_map(|k| Some((k.3, replaced.remove(&k)?))).collect();
-        for (at, wave) in after {
-            if at > permutation {
-                replaced.insert((map.clone(), id, range, at - 1), wave);
-            }
+        let all: Vec<_> = replaced.keys().filter(|k| (&k.0, k.1, k.2) == (map, *id, range) && k.3 >= permutation).cloned().collect();
+        let were: Vec<_> = all.into_iter().filter_map(|k| Some((k.3, replaced.remove(&k)?))).collect();
+        for (at, wave) in were.iter().filter(|(at, _)| *at > permutation) {
+            replaced.insert((map.clone(), *id, range, at - 1), wave.clone());
         }
+        were
+    }
+
+    /// Take `permutation` is back in, and it and those after it are heard as
+    /// they `were`.
+    pub(super) fn replaced_back(&mut self, (map, id): &(String, TagId), range: usize, permutation: usize, were: &[(usize, Arc<Wave>)]) {
+        let replaced = &mut self.audition.replaced;
+        replaced.retain(|k, _| (&k.0, k.1, k.2) != (map, *id, range) || k.3 < permutation);
+        replaced.extend(were.iter().map(|(at, wave)| ((map.clone(), *id, range, *at), wave.clone())));
     }
 
     /// [`Self::sound_replace`] with audio that is in no file yet: a mix.

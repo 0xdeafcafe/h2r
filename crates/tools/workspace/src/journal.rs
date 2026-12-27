@@ -98,7 +98,8 @@ pub enum Row {
 
 /// A field's line in a plain `set` patch. `before` absent: the package did
 /// not hold the line (the field was what the layers below give); `after`
-/// absent: the line was taken out.
+/// absent: the line was taken out. One that is there and null is a line that
+/// says the field is nothing.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FieldRow {
@@ -112,10 +113,15 @@ pub struct FieldRow {
     /// The disc's value, when the line names it (its `from`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disc: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "said", skip_serializing_if = "Option::is_none")]
     pub before: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "said", skip_serializing_if = "Option::is_none")]
     pub after: Option<Value>,
+}
+
+/// A value that is there, null too.
+fn said<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
 }
 
 /// Whether a whole patch or file came, changed or went.
@@ -655,6 +661,28 @@ pub struct Plan {
 /// Why change `id` is not reverted: `what` holds something else.
 fn outside(id: &str, what: &str) -> String {
     format!("{what} is not what {id} left: a write outside the journal changed it, so {id} is not reverted")
+}
+
+/// `j` without the changes that were reverted and the reverts of them, which
+/// left every place as it was: what an undo of `id`, which stays, goes by. A
+/// revert that was reverted itself leaves the change it reverted.
+pub fn standing(j: &Journal, id: &str) -> Journal {
+    let mut reverted = Vec::new();
+    let mut changes = Vec::new();
+    for change in j.changes.iter().rev() {
+        if change.id != id {
+            if reverted.contains(&change.id.as_str()) {
+                continue;
+            }
+            if let Some(of) = &change.reverts {
+                reverted.push(of.as_str());
+                continue;
+            }
+        }
+        changes.push(change.clone());
+    }
+    changes.reverse();
+    Journal { changes, ..j.clone() }
 }
 
 /// Where `list` puts patch `p` back: before the first patch with a larger

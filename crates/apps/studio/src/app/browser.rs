@@ -178,8 +178,8 @@ pub mod package_doc {
     pub(super) use files::{Moved, keep_item, relock, sound_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
-    pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
-    pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore_manifest};
+    pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};
+    pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};
     pub use map_patch::{kept_map_patches, put_map_patch};
     pub use patches_file::{put_patches, read_patches};
     pub(super) use read::edits_of;

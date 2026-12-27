@@ -1730,10 +1730,10 @@ impl App {
             return;
         }
         if let Doc::Sound(id) = doc {
-            let done = self.mixes.get_mut(id).ok().and_then(|m| m.undo_redo(undo));
-            self.mix_follow(id);
-            if done.is_none() {
-                self.edit_nothing(undo);
+            match self.mix_undo_redo(id, undo) {
+                Ok(Some(_)) => {}
+                Ok(None) => self.edit_nothing(undo),
+                Err(why) => self.error(why),
             }
             return;
         }

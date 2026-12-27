@@ -271,6 +271,10 @@ pub struct Project {
     /// The game's sound it is made for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Target>,
+    /// Where it went until that was taken out of its sound, and which taking
+    /// out that was. It goes nowhere since, and its file does not say it.
+    #[serde(skip)]
+    pub taken: Option<(u64, Target)>,
     /// The next id a track, clip or mark gets.
     next_id: u64,
 }
@@ -289,6 +293,7 @@ impl Project {
             gain_db: 0.0,
             volume: Envelope::default(),
             target: None,
+            taken: None,
             next_id: 1,
         }
     }
@@ -296,7 +301,7 @@ impl Project {
     /// It with nothing of what its samples do not go by: its loop, its marks
     /// and where it goes. Two that are the same are heard the same.
     pub fn as_heard(&self) -> Self {
-        Project { marks: Vec::new(), loop_points: None, seam_ms: 0.0, target: None, ..self.clone() }
+        Project { marks: Vec::new(), loop_points: None, seam_ms: 0.0, target: None, taken: None, ..self.clone() }
     }
 
     /// A package sound opened as one clip on one track, at its own rate and
