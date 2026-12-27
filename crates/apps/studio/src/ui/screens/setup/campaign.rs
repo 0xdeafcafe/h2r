@@ -2,18 +2,16 @@
 //! ([`missions`]), and at the right its name and what the mission picked is
 //! played on.
 
-use std::path::PathBuf;
-
 use content::campaign_list::{CampaignManifest, DIFFICULTIES, LevelInfo, MAX_LEVELS};
 use content::skull_set::SkullSet;
 use dear_imgui_rs::{FocusedFlags, Key, PopupQueryFlags, Ui};
 use serde_json::{Value, json};
 
 use super::missions::{self, Missions, Source};
-use super::{Destination, Kept, Question, many, none_saved, property, saved_row, saves, send};
+use super::{Destination, Kept, Question, many, none_saved, packages_read, property, saved_row, saves, send};
 use crate::app::game_setup::campaign::{CampaignEdit, LevelState, MISSION_SETTINGS_SENT, Pickable, mission_state};
 use crate::app::game_setup::skulls::cards;
-use crate::app::game_setup::{Saved, SetupAction};
+use crate::app::game_setup::{LevelsFrom, Saved, SetupAction};
 use crate::app::shell::Page;
 use crate::app::{App, Doc};
 use crate::ui::kit::bar;
@@ -35,11 +33,6 @@ const LEVELS_OWN: &str = "The level's own";
 /// The furthest starting location a mission can name here.
 const LAST_START: f32 = 15.0;
 
-/// What the levels are read from: the sources opened by hand, the content
-/// scan (a new scan is a new `Found`, so its address keys it), and whether
-/// an import is running.
-type ReadFor = (Option<PathBuf>, Option<PathBuf>, usize, bool);
-
 fn edit(cx: &mut Cx<'_, '_>, edit: CampaignEdit) {
     send(cx, SetupAction::Campaign(edit));
 }
@@ -52,7 +45,7 @@ fn set(cx: &mut Cx<'_, '_>, n: usize, field: &str, to: Value) {
 pub(in crate::ui) struct Campaigns {
     saved: Kept<Vec<(String, String, CampaignManifest)>>,
     place: Kept<Destination>,
-    levels: Option<(ReadFor, Vec<Pickable>)>,
+    levels: Option<(LevelsFrom, Vec<Pickable>)>,
     missions: Missions,
     /// The list of levels to add was asked for outside the bar, and what is
     /// typed in its search.
@@ -100,21 +93,16 @@ impl Campaigns {
             cx.app.game_setup.campaign.steps.seal();
         }
         let app = &*cx.app;
-        let (target, written) = (app.patch_package(None), app.game_setup.written);
+        let (target, written) = (app.patch_package(None), packages_read(app));
         self.saved.fit(format!("{target}|{written}"), || app.campaigns());
         let e = &app.game_setup.campaign;
         self.place.fit(format!("{target}|{written}|{}|{:?}", e.info.key, e.source), || {
             let at = app.campaign_destination(&target);
             Destination { package: at.package, path: at.path, taken: at.taken.zip(at.copy) }
         });
-        let from: ReadFor = (
-            app.source().map(|s| s.path().to_path_buf()),
-            app.halo1_source().map(|s| s.path().to_path_buf()),
-            app.content().map_or(0, |f| std::ptr::from_ref(f) as usize),
-            app.content_progress().is_some(),
-        );
+        let from = cx.app.campaign_levels_from();
         if self.levels.as_ref().is_none_or(|(read, _)| *read != from) {
-            self.levels = Some((from, app.campaign_levels()));
+            self.levels = Some((from, cx.app.campaign_levels()));
         }
     }
 
@@ -296,6 +284,8 @@ impl Campaigns {
 fn play_words(app: &App, map: &str) -> (&'static str, String) {
     if app.campaign_mission_open(map) {
         ("Start the mission", format!("Starts this editor's game on it. {MISSION_SETTINGS_SENT}"))
+    } else if app.campaign_start_off().is_some() {
+        ("Open its level", "Opens the level it is played in".to_owned())
     } else {
         ("Open its level", "Opens the level it is played in. Then this starts the mission".to_owned())
     }
@@ -303,6 +293,7 @@ fn play_words(app: &App, map: &str) -> (&'static str, String) {
 
 fn play_button(cx: &mut Cx<'_, '_>, n: usize, map: &str, why: Option<&str>) {
     let (words, does) = play_words(cx.app, map);
+    let why = why.or(if cx.app.campaign_mission_open(map) { cx.app.campaign_start_off() } else { None });
     if button(cx.ui, Button::new("mission-play", words, &does).icon(Icon::Play).tone(Tone::Primary).off(why)) {
         send(cx, SetupAction::PlayMission(n));
     }
@@ -402,7 +393,7 @@ impl Screen for Campaigns {
         let (selected, count) = (e.selected.filter(|n| *n < e.missions.len()), e.missions.len());
         let removed = e.removed.last().map(|r| (r.mission.name.clone(), r.at + 1));
         let full = (count >= MAX_LEVELS).then_some(missions::FULL);
-        let add = Tool::new("campaign-add", Icon::Add, "Add a mission", "Adds a level of Halo 1, 2 or 3 after the last one").key(Bound::Panel("Add a mission"));
+        let add = Tool::new("campaign-add", Icon::Add, "Add a mission", missions::ADDS).key(Bound::Panel("Add a mission"));
         let clicked = add.more().off(full).show(ui);
         if clicked || (std::mem::take(&mut self.add) && full.is_none()) {
             menu::open_below(ui, missions::ADD, false);

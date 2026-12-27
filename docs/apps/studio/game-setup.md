@@ -1,7 +1,7 @@
 # Game setup in Studio: skulls, campaigns, game types and presets, Firefight and Siege
 
 Status: Built, tests only for what the game does with a saved skull set and campaign. Studio edits and saves all four; the game plays a package's skull set ([skulls.md](../../extensions/game/skulls.md#skull-sets)) and lists and plays its campaign ([game-campaigns.md](game-campaigns.md#what-a-missions-settings-do)). "Not verified" lists what only a run shows.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/screens/game_content/` (Game content), `ui/screens/game_type/presets/` (the Presets lens; `lines.rs` is what its form has in it), `ui/screens/setup/` (Skulls, Campaigns), `ui/screens/world/mode/` (what Firefight and Siege ask of a level), `ui/screens/game_type/` (the game type screen; `map.rs` is its Map setup), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `one_open.rs` (Save, Undo and what waits on the open set or campaign), `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/screens/game_content/` (Game content), `ui/screens/game_type/presets/` (the Presets lens; `lines.rs` is what its form has in it), `ui/screens/setup/` (Skulls, Campaigns), `ui/screens/world/mode/` (what Firefight and Siege ask of a level), `ui/screens/game_type/` (the game type screen; `map.rs` is its Map setup), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
 A game type is one `.rules` file: its rules and its presets, `preset`
@@ -68,7 +68,7 @@ Game type page: Slayer, Presets lens
 ### Skulls
 
 The page shows a card for each skull, in the engine's order. The fifteen
-retail skulls come from `game_core::skulls::ABOUT`. Our six follow from
+retail skulls come from `content::skull_about::ABOUT`, the game's own table. Our six follow from
 index 15 (`content::skull_set::KEYS`).
 
 ```
@@ -472,8 +472,8 @@ the ground build read a Studio variant the same way as one made in Forge.
 
 ## In a browser
 
-The browser's Studio has the Presets lens and both map setups over the same
-code. Skulls and Campaigns are `h2studio`'s.
+The browser's Studio has Skulls, Campaigns, the Presets lens and both map
+setups over the same code.
 
 | Part | In a browser |
 |---|---|
@@ -482,6 +482,7 @@ code. Skulls and Campaigns are `h2studio`'s.
 | A preset's Import and Export | the page's picker or a dropped `.h2variant`, and a download |
 | **Play it**, **Test my waves** | off, with the reason: they start the game |
 | **Walk phases** | the same: the walk is Studio's own |
+| A skull set or a campaign | saves into the package saves go to. A campaign's levels are those of the open disc, and no mission starts ([web-editor.md](../studio-web/web-editor.md#skulls-and-campaigns)) |
 | A map setup with no level open | **Open a level** goes to Home |
 | **Open Forge** | not there |
 | Leaving with a setup not saved | the page asks, as it does for the level |

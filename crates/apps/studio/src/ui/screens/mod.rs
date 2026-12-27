@@ -57,7 +57,6 @@ mod rig;
 #[cfg(feature = "native")]
 mod running;
 mod script;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod skybox;
@@ -155,6 +154,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),
+        Box::new(setup::Skulls::default()),
+        Box::new(setup::Campaigns::default()),
         #[cfg(feature = "web-screens")]
         Box::new(ui_screens::UiScreens::default()),
     ]

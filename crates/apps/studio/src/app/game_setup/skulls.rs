@@ -5,11 +5,11 @@
 //! skulls' effects. A set saves as a `data` item of the edit target,
 //! `skulls/<name>.skulls.toml`.
 //!
-//! The words come from the game's own table (`game_core::skulls::ABOUT`,
-//! re-exported by `boot`); which skulls a multiplayer game may name from
+//! The words come from the game's own table (`content::skull_about`); which skulls a multiplayer game may name from
 //! `live_proto::skulls::MULTIPLAYER`. The dials' defaults are the effects'
 //! constants (`game_core::skulls_custom`).
 use content::package::{Kind, Maps};
+use content::skull_about::{ABOUT, SkullTier};
 use content::skull_set::{self, KEYS, RETAIL, SkullSet};
 use serde_json::{Value, json};
 
@@ -106,7 +106,7 @@ pub fn cards(set: &SkullSet) -> Vec<Card> {
     KEYS.iter()
         .enumerate()
         .map(|(index, &key)| {
-            let about = &boot::skulls::ABOUT[index];
+            let about = &ABOUT[index];
             Card {
                 index,
                 key,
@@ -114,7 +114,7 @@ pub fn cards(set: &SkullSet) -> Vec<Card> {
                 effect: about.effect,
                 level: about.level,
                 legendary: about.legendary,
-                gold: about.tier == boot::skulls::SkullTier::Gold,
+                gold: about.tier == SkullTier::Gold,
                 ours: index >= RETAIL,
                 multiplayer: u8::try_from(index).is_ok_and(|i| live_proto::skulls::MULTIPLAYER.contains(&i)),
                 on: set.is_on(key),
@@ -241,7 +241,7 @@ impl App {
     /// The skull sets of the packages that are on: every `data` item whose
     /// source is a set's file and reads.
     pub fn skull_sets(&self) -> Vec<Listed> {
-        let set = super::super::assets::read_set(&self.data_root());
+        let set = super::super::package_set::read_set(&self.data_root());
         let mut out = Vec::new();
         for loaded in set.loaded() {
             let manifest = &loaded.package.manifest;

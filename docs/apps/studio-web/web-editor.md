@@ -195,6 +195,16 @@ A sound's header, its take and the codec's tables are read on demand like a pict
 
 A HUD of another map is shown once that map is the open one. The page has no map of its own beside it (`crates/apps/studio/src/app/hud_own.rs` is native).
 
+## Skulls and campaigns
+
+**Tools > Skulls** and **Tools > Campaigns** are the native pages ([game-setup.md](../studio/game-setup.md#skulls), [game-campaigns.md](../studio/game-campaigns.md)). A set or a campaign saves as a `data` item of the package saves go to, with Ctrl or Cmd S or from File while its page is in front, and stays open while maps come and go.
+
+| Part | In the browser |
+|---|---|
+| The levels a mission can be | the campaign levels of the disc that is open (`App::campaign_levels` in `crates/apps/studio/src/app/browser/campaign_levels.rs`). They have the names and pictures of `mainmenu.map` once a map is open, a picture at a time, and are called by their files before |
+| A mission of Halo or Halo 3, in a campaign made elsewhere | stays in it, and says that `h2studio` converts its level |
+| **Open its level** | opens it on the page. **Start the mission** is off, with why |
+
 ## Saving
 
 Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the open map into the package saves go to (`WebStudio::save_map`, `App::save_open_map`), by `h2studio`'s own Save (`App::save_to_edit_target`, `app/save_to_package.rs`):
@@ -298,7 +308,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Keep the UI screens, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Skybox, Scripts, Cinematics, UI Screens, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set or Save the campaign while it is in front, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game type script, Skulls, Campaigns, Skybox, Changes, Scripts, Cinematics, UI Screens, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
@@ -349,7 +359,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | The scene behind a menu, new screen tags and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
 | Playlists and Modeling tools | their panels are native, and some keep their work in files | their tags |
-| Skulls and Campaigns | their pages are native ([game-setup.md](../studio/game-setup.md)) | none |
+| A campaign's missions started, and levels of Halo and Halo 3 in it | a page cannot start the game, and `h2studio` converts the levels of the other games | [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
 | A package built, shared or played, and projects | a build reads the whole disc, Live is reached from `h2studio`, and a project is a folder | the package's page and Tools > Changes, whose Export `h2studio` opens ([Packages](#packages)) |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |

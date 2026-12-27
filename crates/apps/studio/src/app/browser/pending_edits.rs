@@ -1,7 +1,8 @@
 //! What is edited in the browser and not saved, under the native build's
 //! names (`app/pending_edits.rs`): the open map's level and its tags, each
 //! script of the level with text it does not have, its cinematics, its
-//! Firefight and Siege setups, our menus' screens, and each material, game
+//! Firefight and Siege setups, our menus' screens, the skull set and the
+//! campaign that are open, and each material, game
 //! type script, sound and picture of the visitor's own. Nothing waits on
 //! these here: a map with edits is asked about as another opens
 //! (`web::shell`), and a document as its tab closes.
@@ -14,7 +15,7 @@ use super::{Action, App, CinematicAction, Refused};
 use crate::web::start::Ask;
 
 /// What Save all does.
-pub const SAVE_ALL: &str = "Saves every open edit. The level, its cinematics and setups, tags and a game type script go into the package saves go to, and the rest are downloads";
+pub const SAVE_ALL: &str = "Saves every open edit. The level, its cinematics and setups, tags, a game type script, a skull set and a campaign go into the package saves go to, and the rest are downloads";
 
 /// How the text of a script gets into its level.
 const COMPILE: &str = "Save to the level, on the Scripts page, compiles it into the level. Review opens it";
@@ -58,7 +59,7 @@ impl PendingEdit {
             Self::Doc(Doc::Map) => "Saves it into the package saves go to",
             Self::Doc(Doc::SourceAsset(_)) => "Saves it into its package",
             Self::Doc(Doc::Ui) => "Keeps them in this browser",
-            Self::Doc(Doc::Rules) => "Saves it into the package saves go to",
+            Self::Doc(Doc::Rules | Doc::Skulls | Doc::Campaigns) => "Saves it into the package saves go to",
             Self::Doc(_) => "Gives you its file",
         }
     }
@@ -83,7 +84,7 @@ impl App {
         let shots = (!self.cinematic_drafts().is_empty()).then_some(PendingEdit::Shots);
         let modes = self.modes_unsaved().into_iter().map(PendingEdit::MapMode);
         let map = self.map_edited().then_some(Doc::Map);
-        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Sound(_) | Doc::SourceAsset(_)));
+        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns | Doc::Sound(_) | Doc::SourceAsset(_)));
         let docs = map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit::Doc);
         tags.into_iter().chain(scripts).chain(films).chain(shots).chain(modes).chain(docs).collect()
     }
@@ -114,6 +115,8 @@ impl App {
                 all => format!("The shots of {} cutscenes", all.len()),
             },
             PendingEdit::MapMode(mode) => format!("{}, set up for {}", map(), mode.label()),
+            PendingEdit::Doc(Doc::Skulls) => format!("{}, a skull set", self.game_setup.skulls.set.name),
+            PendingEdit::Doc(Doc::Campaigns) => format!("{}, a campaign", self.game_setup.campaign.info.name),
             PendingEdit::Doc(doc) => self.doc_title(doc),
         };
         self.pending_edits(Scope::Exit).into_iter().map(|e| (e, name(&e))).collect()
@@ -162,6 +165,8 @@ impl App {
                     }
                     continue;
                 }
+                PendingEdit::Doc(Doc::Skulls) => Action::GameSetup(SetupAction::Save(Saved::Skulls)),
+                PendingEdit::Doc(Doc::Campaigns) => Action::GameSetup(SetupAction::Save(Saved::Campaign)),
                 PendingEdit::Doc(Doc::Material(id)) => Action::Material(MaterialAction::Save(id)),
                 PendingEdit::Doc(Doc::Sound(id)) => Action::Mix(MixAction::Save(id)),
                 PendingEdit::Doc(doc @ Doc::SourceAsset(_)) => Action::SavePicture(doc),

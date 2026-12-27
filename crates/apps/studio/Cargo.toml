@@ -86,6 +86,8 @@ web = [
     "dep:rules", "dep:firefight",
     # A level's own scripts.
     "dep:hs",
+    # Which skulls a multiplayer game may name.
+    "dep:live-proto",
     # The fields of a light tag as a package has them.
     "dep:serde_yaml_ng",
     "dear-imgui-rs/wasm",

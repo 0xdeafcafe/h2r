@@ -706,7 +706,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -793,7 +793,13 @@ impl WebStudio {
             if theme::menu_item(ui, "Keep the UI screens", screen.then_some("Ctrl+S"), false, no_screen) {
                 self.editor.save_screen();
             }
-            let map_key = (!material && !script && !sound && !picture && !screen).then_some("Ctrl+S");
+            let setup = self.editor.setup_in_front();
+            if let Some(words) = setup
+                && theme::menu_item(ui, words, Some("Ctrl+S"), false, None)
+            {
+                self.editor.save_setup();
+            }
+            let map_key = (!material && !script && !sound && !picture && !screen && setup.is_none()).then_some("Ctrl+S");
             let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
             if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
                 self.save_map();
@@ -836,6 +842,12 @@ impl WebStudio {
             }
             if theme::MenuEntry::new("Game type script").show(ui) {
                 self.editor.show_script();
+            }
+            if theme::MenuEntry::new("Skulls").show(ui) {
+                self.editor.show_skulls();
+            }
+            if theme::MenuEntry::new("Campaigns").show(ui) {
+                self.editor.show_campaigns();
             }
             if theme::MenuEntry::new("Skybox").show(ui) {
                 self.editor.show_skybox();

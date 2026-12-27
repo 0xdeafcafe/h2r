@@ -4,7 +4,7 @@
 use content::skull_set::{Dial, MAX_NAME, RETAIL, dials};
 use dear_imgui_rs::MouseButton;
 
-use super::{Destination, Kept, Question, many, none_saved, property, saved_row, saves, send};
+use super::{Destination, Kept, Question, many, none_saved, packages_read, property, saved_row, saves, send};
 use crate::app::game_setup::skulls::{Card as Skull, Listed, SkullsEdit, cards};
 use crate::app::game_setup::{Saved, SetupAction};
 use crate::app::shell::Page;
@@ -56,7 +56,7 @@ impl Skulls {
             cx.app.game_setup.skulls.steps.seal();
         }
         let app = &*cx.app;
-        let (target, written) = (app.patch_package(None), app.game_setup.written);
+        let (target, written) = (app.patch_package(None), packages_read(app));
         self.sets.fit(format!("{target}|{written}"), || app.skull_sets());
         let page = &app.game_setup.skulls;
         self.place.fit(format!("{target}|{written}|{}|{:?}", page.set.name, page.source), || {

@@ -222,6 +222,18 @@ impl Editor {
 
     pub fn show_hud(&mut self) {}
 
+    pub fn show_skulls(&mut self) {}
+
+    pub fn show_campaigns(&mut self) {}
+
+    pub fn setup_in_front(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn save_setup(&mut self) -> bool {
+        false
+    }
+
     pub fn screens_off(&self) -> Option<&'static str> {
         None
     }

@@ -13,7 +13,9 @@ use super::game_setup::game_type::{GameTypePage, Lens};
 use super::game_setup::presets::{PresetEdit, PresetsPage};
 use super::game_setup::firefight::{FirefightEdit, FirefightTool};
 use super::game_setup::siege::{SiegeEdit, SiegeTool};
-use super::game_setup::{MapMode, Saved};
+use super::game_setup::campaign::{CampaignEdit, CampaignEditor};
+use super::game_setup::skulls::{SkullsEdit, SkullsPage};
+use super::game_setup::{MapMode, Replace, Resolve, SaveAs, Saved};
 use super::map_setup::Sums;
 use super::package_doc::{self, Refusal};
 use super::patch_store::package_label;
@@ -30,6 +32,10 @@ pub(super) const NO_GAME: &str = "Not in the browser: a page cannot start the ga
 /// The page's part of the native build's game setup.
 #[derive(Default)]
 pub struct GameSetup {
+    pub skulls: SkullsPage,
+    pub campaign: CampaignEditor,
+    /// Skull sets and campaigns written so far.
+    pub written: u64,
     pub game_type: GameTypePage,
     pub presets: PresetsPage,
     pub firefight: FirefightTool,
@@ -41,6 +47,18 @@ pub struct GameSetup {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetupAction {
+    Skulls(SkullsEdit),
+    Campaign(CampaignEdit),
+    /// Open a skull set or a campaign saved in a package.
+    OpenSkulls { package: String, path: String },
+    OpenCampaign { package: String, path: String },
+    /// Save one whose file holds a different one, as chosen.
+    SaveAs(Saved, SaveAs),
+    /// The answer to what waits on the open one's unsaved edits.
+    ResolveSkulls(Resolve),
+    ResolveCampaign(Resolve),
+    /// Open the level of mission n of the open campaign.
+    PlayMission(usize),
     /// Show a lens of the game type page.
     Lens(Lens),
     /// An edit of the open game type's presets.
@@ -49,7 +67,8 @@ pub enum SetupAction {
     Siege(SiegeEdit),
     /// The Siege tool's Plan from map, with the layout recipe's defaults.
     PlanSiege,
-    /// Save a setup of the open level into the package saves go to.
+    /// Save the skull set, the campaign or a setup of the open level into the
+    /// package saves go to.
     Save(Saved),
     /// Show a mode's places beside the level's picture.
     OpenMode(MapMode),
@@ -60,6 +79,16 @@ pub enum SetupAction {
 impl App {
     pub(super) fn run_game_setup(&mut self, action: SetupAction) {
         let done = match action {
+            SetupAction::Skulls(SkullsEdit::New) => self.skulls_replace(Replace::New),
+            SetupAction::Campaign(CampaignEdit::New) => self.campaign_replace(Replace::New),
+            SetupAction::Skulls(edit) => self.game_setup.skulls.apply(edit),
+            SetupAction::Campaign(edit) => self.game_setup.campaign.apply(edit),
+            SetupAction::OpenSkulls { package, path } => self.skulls_replace(Replace::Open { package, path }),
+            SetupAction::OpenCampaign { package, path } => self.campaign_replace(Replace::Open { package, path }),
+            SetupAction::SaveAs(what, how) => self.save_open_one(what, Some(how)),
+            SetupAction::ResolveSkulls(answer) => self.skulls_resolve(answer),
+            SetupAction::ResolveCampaign(answer) => self.campaign_resolve(answer),
+            SetupAction::PlayMission(n) => self.campaign_play(n).map(|played| self.info(format!("Opening {}", played.mission.map))),
             SetupAction::Lens(lens) => {
                 self.game_type_lens(lens);
                 Ok(())
@@ -80,6 +109,21 @@ impl App {
     /// The script is in front.
     pub(crate) fn script_in_front(&self) -> bool {
         self.front_page() == Page::Doc(Doc::Rules)
+    }
+
+    /// The skull set or the campaign, while its page is in front.
+    pub(crate) fn setup_in_front(&self) -> Option<Saved> {
+        match self.front_page() {
+            Page::Doc(doc) => Saved::of_doc(doc),
+            _ => None,
+        }
+    }
+
+    /// One step of the open skull set or campaign.
+    pub(super) fn step_setup(&mut self, what: Saved, undo: bool) {
+        if !self.open_one_step(what, undo) {
+            self.edit_nothing(undo);
+        }
     }
 
     pub(crate) fn game_paired(&self) -> bool {

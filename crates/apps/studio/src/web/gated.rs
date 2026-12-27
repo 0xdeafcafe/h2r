@@ -78,9 +78,9 @@ pub const GATED: &[Gated] = &[
         instead: "their tags open from the Library",
     },
     Gated {
-        name: "Skulls and Campaigns",
-        why: "their pages are not built for the browser yet",
-        instead: "none",
+        name: "A campaign's missions started, and levels of Halo and Halo 3 in it",
+        why: "a page cannot start the game, and h2studio converts the levels of the other games",
+        instead: "Campaigns puts the levels of your disc in order and sets what each is played on, and Skulls makes the sets",
     },
     Gated {
         name: "Every map's tags at once",

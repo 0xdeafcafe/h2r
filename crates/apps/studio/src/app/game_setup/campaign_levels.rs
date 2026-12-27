@@ -1,0 +1,133 @@
+//! The levels a campaign's missions are played in, from every source
+//! Studio has, and Play. The browser's are `app/browser/campaign_levels.rs`:
+//! it has one disc and no game.
+
+use std::path::PathBuf;
+
+use super::campaign::{IMPORTING, LevelState, Pickable, Played};
+use crate::app::{Action, App};
+
+/// What the levels are read from: the sources opened by hand, the content
+/// scan (a new scan is a new `Found`, so its address keys it), and whether
+/// an import is running.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelsFrom(Option<PathBuf>, Option<PathBuf>, usize, bool);
+
+impl App {
+    /// What [`Self::campaign_levels`] reads now: they are read again when it
+    /// is another.
+    pub(crate) fn campaign_levels_from(&mut self) -> LevelsFrom {
+        LevelsFrom(
+            self.source().map(|s| s.path().to_path_buf()),
+            self.halo1_source().map(|s| s.path().to_path_buf()),
+            self.content().map_or(0, |f| std::ptr::from_ref(f) as usize),
+            self.content_progress().is_some(),
+        )
+    }
+
+    /// Why a mission whose level is open cannot start.
+    pub(crate) fn campaign_start_off(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Mission level `map` is the open document, so its play button asks
+    /// the game to start it rather than opening it.
+    pub fn campaign_mission_open(&self, map: &str) -> bool {
+        self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(map))
+            || self.loaded_halo1().is_some_and(|m| m.eq_ignore_ascii_case(map))
+    }
+
+    /// The picture of level `map` of `game`, once it is read: from its
+    /// source's own files, else the open Halo 2 source's card.
+    pub fn campaign_level_picture(&self, game: &str, map: &str) -> Option<std::sync::Arc<crate::app::map_pack::Picture>> {
+        let found: &[level_sources::Found] = self.content().map_or(&[], |f| &f.levels);
+        found
+            .iter()
+            .filter(|f| f.game == game)
+            .find_map(|f| self.level_picture(&f.path, map))
+            .or_else(|| self.halo2_card(map).filter(|_| game == "halo2")?.picture.as_ref())
+            .cloned()
+    }
+
+    /// The levels a mission may be: every campaign level of Halo 1, 2 or
+    /// 3 in the catalogue a level opens from (`level_catalog`, what Open
+    /// level and [`Self::campaign_play`] use: the scanned folder and the
+    /// disc or map opened by hand), each once, with whether it opens now
+    /// or needs importing first.
+    pub fn campaign_levels(&self) -> Vec<Pickable> {
+        use crate::app::level_catalog::What;
+        use level_sources::Mode;
+        let catalog = self.level_catalog("");
+        let mut out: Vec<Pickable> = Vec::new();
+        for tab in catalog.tabs.iter().filter(|t| content::campaign_list::GAMES.contains(&t.key.as_str())) {
+            for e in tab.groups.iter().flat_map(|g| &g.entries) {
+                if e.mode != Mode::Campaign || e.stem.is_empty() {
+                    continue;
+                }
+                // The catalogue's own reason: a source being imported, one
+                // Studio cannot open, or one to import.
+                let state = match &e.what {
+                    What::Open(_) => LevelState::Ready,
+                    What::Import { .. } | What::ImportOpen { .. } => LevelState::NeedsImport,
+                    What::Locked(why) if why == IMPORTING => LevelState::Importing,
+                    What::Locked(why) => LevelState::Unsupported(why.clone()),
+                    What::Unsupported(_) | What::Package(_) => continue,
+                };
+                match out.iter_mut().find(|p| p.game == tab.key && p.map.eq_ignore_ascii_case(&e.stem)) {
+                    // Its best source decides: the one nearest to opening.
+                    Some(p) => {
+                        if state.rank() < p.state.rank() {
+                            p.state = state;
+                        }
+                    }
+                    None => out.push(Pickable { game: tab.key.clone(), map: e.stem.clone(), name: e.title.clone(), state }),
+                }
+            }
+        }
+        out
+    }
+
+    /// Play the open campaign from mission `n`: when its level is the open
+    /// document, ask for the editor's own game on it with the mission's
+    /// settings as the page has them, saved or not (`started` true); else
+    /// open the level as the Open level picker does, to be played once it
+    /// is open. The page's button says which: Open level or Start mission.
+    pub fn campaign_play(&mut self, n: usize) -> Result<Played, String> {
+        use crate::app::level_catalog::{OpenWith, What};
+        let mission = self.game_setup.campaign.missions.get(n).cloned().ok_or_else(|| format!("no mission {n}"))?;
+        if self.campaign_mission_open(&mission.map) {
+            let req = crate::play::pair::Request::StartMission(Box::new(mission.clone()));
+            let (Some(_), Some(link)) = (self.pairing.published.as_ref(), self.pairing.link.as_deref()) else {
+                return Err("the game starts from the editor window or h2studio --serve: this editor has neither".into());
+            };
+            if let Some(why) = req.refusal(link) {
+                return Err(why.to_string());
+            }
+            self.pairing.requests.push(req);
+            return Ok(Played { mission, started: true });
+        }
+        let game = mission.game.clone().unwrap_or_else(|| "halo2".into());
+        let action = {
+            let catalog = self.level_catalog("");
+            catalog
+                .tabs
+                .iter()
+                .filter(|t| t.key == game)
+                .flat_map(|t| &t.groups)
+                .flat_map(|g| &g.entries)
+                .find(|e| e.stem.eq_ignore_ascii_case(&mission.map))
+                .and_then(|e| match &e.what {
+                    What::Open(OpenWith::Content { kind, path, map }) => {
+                        Some(Action::OpenContent { kind: *kind, path: path.clone(), map: map.clone() })
+                    }
+                    What::Open(OpenWith::Select(stem)) => Some(Action::SelectMap(stem.clone())),
+                    What::Open(OpenWith::SelectHalo1(stem)) => Some(Action::SelectHalo1Map(stem.clone())),
+                    _ => None,
+                })
+        };
+        let action =
+            action.ok_or_else(|| format!("{game} {}: no source ick can open holds it (levels.list)", mission.map))?;
+        self.dispatch(action);
+        Ok(Played { mission, started: false })
+    }
+}

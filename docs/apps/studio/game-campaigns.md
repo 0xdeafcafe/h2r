@@ -1,7 +1,7 @@
 # Campaigns in Studio
 
 Status: Built, not yet played in the game. Studio edits and saves a campaign; the game lists one saved in a package and plays its missions on their settings.
-Code: `crates/apps/studio/src/app/game_setup/campaign.rs` (`CampaignEditor`, `App::campaign_levels`, `App::campaign_play`), `ui/screens/setup/` (`campaign.rs`: the page and its properties; `missions.rs`: the rows and the list of levels). Tests: `app/game_setup.rs` and `ui/screens/setup/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup/campaign.rs` (`CampaignEditor`), `campaign_levels.rs` beside it (`App::campaign_levels`, `App::campaign_play`; the browser's are `crates/apps/studio/src/app/browser/campaign_levels.rs`), `ui/screens/setup/` (`campaign.rs`: the page and its properties; `missions.rs`: the rows and the list of levels). Tests: `app/game_setup.rs` and `ui/screens/setup/tests.rs`.
 Switch: none.
 
 The Campaigns page of game setup ([game-setup.md](game-setup.md)) edits an
@@ -22,7 +22,7 @@ one nearest to opening decides:
 | State | Meaning | Marked | Action offered |
 |---|---|---|---|
 | ready | it opens | nothing | **Open its level** |
-| importing | its source is being imported (`level_catalog::IMPORTING`) | **Importing** | none: it opens when the import ends |
+| importing | its source is being imported (`campaign::IMPORTING`) | **Importing** | none: it opens when the import ends |
 | needs import | its source is not imported yet | **Needs import** | **Games** |
 | unsupported | its source is one Studio cannot open, for the catalogue's reason | **Can't open** | none |
 | missing | no game file Studio has holds it | **Missing** | **A disc or a map…** |

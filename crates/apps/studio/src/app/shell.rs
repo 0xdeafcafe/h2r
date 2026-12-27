@@ -38,6 +38,7 @@
 use map::TagId;
 use serde_json::{Value, json};
 
+use super::game_setup::Saved;
 use super::kinds::{self, Editor};
 use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
@@ -801,20 +802,9 @@ impl App {
     /// variant goes back to what was last opened or saved; on the game
     /// type page, the script's text and the variant.
     pub(super) fn discard_doc_edits(&mut self, doc: Doc) {
-        let setup = &mut self.game_setup;
         match doc {
-            Doc::Skulls => {
-                setup.skulls.set = setup.skulls.saved.clone();
-                setup.skulls.steps = Default::default();
-            }
-            Doc::Campaigns => match setup.campaign.saved.clone() {
-                Some((info, missions)) => {
-                    setup.campaign.info = info;
-                    setup.campaign.missions = missions;
-                    setup.campaign.steps = Default::default();
-                }
-                None => setup.campaign = Default::default(),
-            },
+            Doc::Skulls => self.open_one_discard(Saved::Skulls),
+            Doc::Campaigns => self.open_one_discard(Saved::Campaign),
             Doc::Rules => {
                 if self.rules.dirty() {
                     self.rules.revert();
@@ -886,14 +876,8 @@ impl App {
                 .map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo())),
             Doc::Sound(id) => self.mixes.get(id).map_or((false, false), |m| m.can()),
             // The skull set's and the campaign's own histories.
-            Doc::Skulls => {
-                let s = &self.game_setup.skulls.steps;
-                (s.can_undo(), s.can_redo())
-            }
-            Doc::Campaigns => {
-                let s = &self.game_setup.campaign.steps;
-                (s.can_undo(), s.can_redo())
-            }
+            Doc::Skulls => self.open_one_can(Saved::Skulls),
+            Doc::Campaigns => self.open_one_can(Saved::Campaign),
             // A voice's lines are rows: Remove takes one away.
             Doc::Voice | Doc::Package | Doc::GameContent => (false, false),
             // Each field edit is a step of the variant's own stack.
@@ -1754,9 +1738,8 @@ impl App {
             return;
         }
         if matches!(doc, Doc::Skulls | Doc::Campaigns) {
-            let setup = &mut self.game_setup;
-            let done = if doc == Doc::Skulls { setup.skulls.step(undo) } else { setup.campaign.step(undo) };
-            if !done {
+            let what = if doc == Doc::Skulls { Saved::Skulls } else { Saved::Campaign };
+            if !self.open_one_step(what, undo) {
                 self.edit_nothing(undo);
             }
             return;

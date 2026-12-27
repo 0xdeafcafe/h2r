@@ -15,6 +15,7 @@ use super::files::Files;
 use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
+use crate::app::game_setup::{Saved as Setup, SetupAction};
 use crate::app::material::MaterialAction;
 use crate::app::mixes::MixAction;
 use crate::app::shell::{Doc, LinkPage, Page};
@@ -343,7 +344,32 @@ impl Editor {
         }
     }
 
-    /// Why they and the HUDs cannot be shown, if they cannot.
+    /// The skull set that is open, in front.
+    pub fn show_skulls(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::Skulls));
+    }
+
+    /// The campaign that is open, in front.
+    pub fn show_campaigns(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::Campaigns));
+    }
+
+    /// What saving the skull set or the campaign in front is called, while
+    /// one is.
+    pub fn setup_in_front(&self) -> Option<&'static str> {
+        self.app.setup_in_front().map(|what| if what == Setup::Skulls { "Save the skull set" } else { "Save the campaign" })
+    }
+
+    /// Save it into the package saves go to. Whether there is one.
+    pub fn save_setup(&mut self) -> bool {
+        let front = self.app.setup_in_front();
+        if let Some(what) = front {
+            self.app.dispatch(Action::GameSetup(SetupAction::Save(what)));
+        }
+        front.is_some()
+    }
+
+    /// Why the UI screens and the HUDs cannot be shown, if they cannot.
     pub fn screens_off(&self) -> Option<&'static str> {
         self.app.screens_off()
     }

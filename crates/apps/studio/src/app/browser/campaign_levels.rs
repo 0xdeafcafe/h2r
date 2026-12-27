@@ -1,0 +1,156 @@
+//! The levels a campaign's missions are played in, in the browser: those of
+//! the disc that is open, by the names and pictures its main menu gives them
+//! (docs/apps/studio-web/web-editor.md, "Skulls and campaigns"). The menu's
+//! map is read once a map of the disc is open, a picture at a time.
+
+use std::collections::HashMap;
+use std::io::{Read, Seek};
+use std::sync::Arc;
+
+use h2_web::on_demand::DiscBytes;
+use h2_web::scenario::maps_path;
+use map::Map;
+use tags::ui_levels::{self, CampaignLevel};
+
+use super::App;
+use super::art_reads::{Got, is_reading};
+use super::flat_picture::picture;
+use super::game_setup::campaign::{LevelState, Pickable, Played};
+use super::map_pack::Picture;
+use super::script_page::NO_GAME;
+use crate::web::shell::DiscMap;
+use crate::web::start::Ask;
+
+const HALO2: &str = "halo2";
+
+/// What the main menu of a disc calls its campaign's levels.
+#[derive(Default)]
+pub(super) struct LevelCards {
+    /// Which of the discs that were opened.
+    of: u32,
+    levels: Option<Vec<CampaignLevel>>,
+    /// Their pictures, by the bitmap, once each was read.
+    pictures: HashMap<u32, Option<Arc<Picture>>>,
+}
+
+impl LevelCards {
+    fn named(&self, stem: &str) -> Option<&CampaignLevel> {
+        self.levels.iter().flatten().find(|l| l.stem().is_some_and(|s| s.eq_ignore_ascii_case(stem)))
+    }
+}
+
+/// What the levels are read from: the disc, and whether its names are in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelsFrom(u32, bool);
+
+fn menu(bytes: &DiscBytes) -> Got<Map<hostfs::File>> {
+    let name = bytes.named("mainmenu.map").ok_or("the disc has no mainmenu.map")?;
+    let file = hostfs::File::open(maps_path(name)).map_err(|e| e.to_string())?;
+    Map::from_reader(file).map_err(|e| e.to_string())
+}
+
+/// A level's picture, which the menu's map holds as it is shown.
+fn level_picture<R: Read + Seek>(map: &mut Map<R>, bitmap: u32) -> Got<Option<Arc<Picture>>> {
+    let bitmap = tags::rgba_bitmap::Template::read(map, map::TagId(bitmap)).map_err(|e| e.to_string())?;
+    let (w, h) = bitmap.size();
+    let rgba = bitmap.rgba(map).map_err(|e| e.to_string())?;
+    Ok(picture(w.into(), h.into(), rgba))
+}
+
+/// The name of a map's file without its ending, as a mission has it.
+fn stem(map: &DiscMap) -> String {
+    let file = map.file();
+    file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_ascii_lowercase()
+}
+
+impl App {
+    /// The campaign levels of the disc.
+    fn campaign_maps(&self) -> impl Iterator<Item = &DiscMap> {
+        self.start.disc.iter().flat_map(|disc| &disc.maps).filter(|m| m.kind == "campaign")
+    }
+
+    /// Read what is still missing of the levels' names and pictures.
+    fn read_level_cards(&mut self) {
+        if self.level_cards.of != self.start.discs {
+            self.level_cards = LevelCards { of: self.start.discs, ..LevelCards::default() };
+        }
+        let Some(bytes) = self.start.bytes.clone() else { return };
+        let disc = self.disc();
+        let Some(levels) = &self.level_cards.levels else {
+            let read = || ui_levels::read_campaign(&mut menu(&bytes)?).map_err(|e| e.to_string());
+            match disc.read(("campaign levels", 0), read) {
+                Err(why) if is_reading(&why) => {}
+                Ok(levels) => {
+                    self.level_cards.levels = Some(levels);
+                    crate::perf::keep_drawing("level names");
+                }
+                // The levels go by the names of their files.
+                Err(why) => {
+                    self.level_cards.levels = Some(Vec::new());
+                    self.info(format!("the names of the campaign's levels: {why}"));
+                }
+            }
+            return;
+        };
+        let next = levels.iter().filter_map(|l| l.picture).find(|id| !self.level_cards.pictures.contains_key(id));
+        let Some(id) = next else { return };
+        let got = disc.read(("level picture", u64::from(id)), || level_picture(&mut menu(&bytes)?, id));
+        if !got.as_ref().is_err_and(|why| is_reading(why)) {
+            self.level_cards.pictures.insert(id, got.ok().flatten());
+            crate::perf::keep_drawing("level pictures");
+        }
+    }
+
+    /// What [`Self::campaign_levels`] reads now: they are read again when it
+    /// is another.
+    pub(crate) fn campaign_levels_from(&mut self) -> LevelsFrom {
+        self.read_level_cards();
+        LevelsFrom(self.start.discs, self.level_cards.levels.is_some())
+    }
+
+    /// The levels a mission may be: the campaign's own on the disc.
+    pub fn campaign_levels(&self) -> Vec<Pickable> {
+        let of = |m: &DiscMap| {
+            let map = stem(m);
+            let name = self.level_cards.named(&map).map_or_else(|| self.name_of_map(&map), |l| l.name.clone());
+            Pickable { game: HALO2.to_owned(), map, name, state: LevelState::Ready }
+        };
+        let mut levels: Vec<Pickable> = self.campaign_maps().map(of).collect();
+        // The files are numbered in the order the game plays them.
+        levels.sort_by(|a, b| a.map.cmp(&b.map));
+        levels.dedup_by(|a, b| a.map == b.map);
+        levels
+    }
+
+    /// The picture of level `map` of `game`, once it is read.
+    pub fn campaign_level_picture(&self, game: &str, map: &str) -> Option<Arc<Picture>> {
+        let level = self.level_cards.named(map).filter(|_| game == HALO2)?;
+        self.level_cards.pictures.get(&level.picture?)?.clone()
+    }
+
+    /// Mission level `map` is the open map.
+    pub fn campaign_mission_open(&self, map: &str) -> bool {
+        self.loaded_map().is_some_and(|m| m.eq_ignore_ascii_case(map))
+    }
+
+    /// Why a mission whose level is open cannot start.
+    pub(crate) fn campaign_start_off(&self) -> Option<&'static str> {
+        Some(NO_GAME)
+    }
+
+    /// Open the level of mission `n` of the open campaign.
+    pub fn campaign_play(&mut self, n: usize) -> Result<Played, String> {
+        let mission = self.game_setup.campaign.missions.get(n).cloned().ok_or_else(|| format!("no mission {n}"))?;
+        if self.campaign_mission_open(&mission.map) {
+            return Err(NO_GAME.to_owned());
+        }
+        if self.start.reading.is_some() {
+            return Err("Something is being read".to_owned());
+        }
+        let game = mission.game.as_deref().unwrap_or(HALO2);
+        let found = self.campaign_maps().find(|m| game == HALO2 && stem(m).eq_ignore_ascii_case(&mission.map)).map(|m| m.path.clone());
+        let path = found.ok_or_else(|| format!("{} is not on the disc that is open", mission.map))?;
+        self.start.ask(Ask::Map(path));
+        Ok(Played { mission, started: false })
+    }
+}

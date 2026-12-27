@@ -86,18 +86,25 @@ mod forge_variants {
     pub(crate) use placed::spawner_add;
 }
 /// The game type page: its lenses, and where its script and a level's setup
-/// for Firefight or Siege are saved.
+/// for Firefight or Siege are saved. The skull set and the campaign that are
+/// open.
 pub mod game_setup {
+    pub mod campaign;
     pub mod firefight;
     pub mod game_type;
     mod map_mode;
+    mod one_open;
     pub mod presets;
     pub mod siege;
+    pub mod skulls;
     pub mod steps;
     pub mod variant_doc;
+    pub use super::campaign_levels::LevelsFrom;
     pub use super::map_setup::Saved;
+    pub use super::rules_edit::Resolve;
     pub use super::script_page::{GameSetup, SetupAction};
     pub use map_mode::{Check, MapMode, OpenLevel, mode_blocker};
+    pub use one_open::{Replace, SaveAs};
 }
 pub mod geometry_kind;
 pub mod graph;
@@ -304,6 +311,8 @@ pub(crate) mod tag_browse {
     pub(crate) use super::art::ShownMap;
     pub use super::edited_map::AnyMap;
 }
+#[path = "browser/campaign_levels.rs"]
+mod campaign_levels;
 #[path = "browser/cinematics.rs"]
 mod cinematic_files;
 #[path = "browser/disc.rs"]
@@ -626,6 +635,8 @@ pub struct App {
     /// The game type script, which holds the events.
     pub rules: rules_edit::RulesEditor,
     pub game_setup: game_setup::GameSetup,
+    /// What the disc calls its campaign's levels, and their pictures.
+    level_cards: campaign_levels::LevelCards,
     #[cfg(feature = "web-screens")]
     pub ui_screens: ui_screens::UiScreens,
     #[cfg(feature = "web-screens")]
@@ -777,6 +788,7 @@ impl App {
             cinematic_drafts: Default::default(),
             piece_models: Default::default(),
             game_setup: Default::default(),
+            level_cards: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
@@ -884,6 +896,9 @@ impl App {
         }
         if self.script_in_front() {
             return self.rules_can();
+        }
+        if let Some(what) = self.setup_in_front() {
+            return self.open_one_can(what);
         }
         if self.front_page() == shell::Page::Scripts {
             return self.scripts.edit.as_ref().map_or((false, false), |d| (d.depth().0 > 0, d.depth().1 > 0));
@@ -1112,6 +1127,11 @@ impl App {
                 }
             }
             Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
+            Action::Undo | Action::Redo if self.setup_in_front().is_some() => {
+                if let Some(what) = self.setup_in_front() {
+                    self.step_setup(what, action == Action::Undo);
+                }
+            }
             Action::Undo | Action::Redo if self.screens_in_front() => self.step_screens(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Doc(Doc::Hud) => self.step_hud(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
@@ -1301,6 +1321,9 @@ impl App {
     fn step_doc(&mut self, doc: Doc, undo: bool) {
         if doc == Doc::Rules {
             return self.step_rules(undo);
+        }
+        if let Some(what) = game_setup::Saved::of_doc(doc) {
+            return self.step_setup(what, undo);
         }
         if doc == Doc::Ui {
             return self.step_screens(undo);

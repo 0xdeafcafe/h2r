@@ -6,10 +6,13 @@ use content::campaign_list::{GAMES, LevelInfo, MAX_LEVELS};
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 
 use super::{many, send};
+#[cfg(feature = "native")]
 use crate::app::Action;
 use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::campaign::{CampaignEdit, LevelState, Pickable, mission_state, mission_taken};
+#[cfg(feature = "native")]
 use crate::app::panel_state::Fix;
+#[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
 use crate::ui::kit::card::{CARD, Card, PICTURE_ROW};
 use crate::ui::kit::drag::{self, Cargo, Carried};
@@ -21,10 +24,17 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, mid, scroll};
 use crate::ui::shell::Cx;
+#[cfg(not(feature = "native"))]
+use crate::web::start::Ask;
 
 /// The list a mission is added from.
 pub(super) const ADD: &str = "##campaign-add-list";
 pub(super) const FULL: &str = "A campaign holds no more missions";
+/// What Add a mission does. The browser has the levels of one disc.
+#[cfg(feature = "native")]
+pub(super) const ADDS: &str = "Adds a level of Halo 1, 2 or 3 after the last one";
+#[cfg(not(feature = "native"))]
+pub(super) const ADDS: &str = "Adds a level of your disc after the last one";
 const LIST_W: f32 = 360.0;
 /// Levels seen at once.
 const LEVELS: f32 = 6.5;
@@ -66,7 +76,11 @@ pub(super) enum Source {
 }
 
 impl Source {
+    #[cfg(feature = "native")]
     const ALL: [Source; 3] = [Source::Disc, Source::Folder, Source::Games];
+    /// The browser converts no other game's levels.
+    #[cfg(not(feature = "native"))]
+    const ALL: [Source; 2] = [Source::Disc, Source::Folder];
 
     /// Its key, its words, the line under them, what a press does and its
     /// icon.
@@ -78,10 +92,23 @@ impl Source {
         }
     }
 
+    #[cfg(feature = "native")]
     pub(super) fn off(self, dialogs: bool) -> Option<&'static str> {
         (self != Source::Games && !dialogs).then_some(crate::ui::file_dialog::NO_WINDOW)
     }
 
+    /// The page has pickers of its own.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn off(self, _dialogs: bool) -> Option<&'static str> {
+        None
+    }
+
+    #[cfg(not(feature = "native"))]
+    pub(super) fn go(self, cx: &mut Cx<'_, '_>) {
+        cx.app.start.ask(if self == Source::Folder { Ask::Folder } else { Ask::Disc });
+    }
+
+    #[cfg(feature = "native")]
     pub(super) fn go(self, cx: &mut Cx<'_, '_>) {
         match self {
             Source::Disc => crate::ui::states::press_fix(Fix::OpenSource),

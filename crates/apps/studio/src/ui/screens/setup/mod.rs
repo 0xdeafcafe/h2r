@@ -41,6 +41,18 @@ fn send(cx: &mut Cx<'_, '_>, action: SetupAction) {
     cx.actions.push(Action::GameSetup(action));
 }
 
+/// How often what the packages hold has changed.
+#[cfg(feature = "native")]
+fn packages_read(app: &App) -> u64 {
+    app.game_setup.written
+}
+
+/// The browser's packages come in after the page does.
+#[cfg(not(feature = "native"))]
+fn packages_read(app: &App) -> u64 {
+    app.game_setup.written.wrapping_add(app.package_sets.rev())
+}
+
 /// Something read from the packages, read again when what it was read for
 /// changes.
 struct Kept<T>(Option<(String, T)>);
@@ -193,5 +205,5 @@ fn many(n: usize, one: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests;

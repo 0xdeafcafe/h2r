@@ -12,10 +12,12 @@
 //! together). A mode the open level cannot take stays listed with
 //! [`mode_blocker`]'s reason.
 pub mod campaign;
+mod campaign_levels;
 pub mod game_content;
 pub mod game_type;
 pub mod firefight;
 mod map_mode;
+mod one_open;
 pub mod presets;
 pub mod siege;
 pub mod skulls;
@@ -23,7 +25,9 @@ pub mod steps;
 pub mod variant_doc;
 
 pub use super::rules_edit::Resolve;
+pub use campaign_levels::LevelsFrom;
 pub use map_mode::{Check, MapMode, OpenLevel, mode_blocker};
+pub use one_open::{Replace, SaveAs};
 
 /// The game setup's state in the App.
 #[derive(Default)]
@@ -108,15 +112,6 @@ pub enum SetupAction {
     Playtest(MapMode),
 }
 
-/// What would take the open skull set's or campaign's place: New, or one
-/// saved in a package. With unsaved edits it waits on Save, Discard or
-/// Cancel; the one open already is never opened over itself.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Replace {
-    New,
-    Open { package: String, path: String },
-}
-
 /// What a [`SetupAction::Save`] writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Saved {
@@ -124,16 +119,6 @@ pub enum Saved {
     Campaign,
     Firefight,
     Siege,
-}
-
-/// How Save treats a different skull set or campaign saved under the open
-/// one's file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SaveAs {
-    /// Keep it: save the open one beside it under a free name.
-    Copy,
-    /// Overwrite it. Only when chosen.
-    Replace,
 }
 
 impl super::App {
@@ -171,7 +156,7 @@ impl super::App {
             }
             SetupAction::SaveAs(what, how) => {
                 self.game_setup.rows = None;
-                self.save_setup_as(what, how)
+                self.save_open_one(what, Some(how))
             }
             SetupAction::PlayMission(n) => self.campaign_play(n).map(|played| {
                 let map = played.mission.map;
@@ -290,124 +275,17 @@ impl super::App {
     /// Save `what` to the save package (`App::save_package`: the edit
     /// target, else Unsorted).
     fn save_setup(&mut self, what: Saved) -> Result<(), String> {
+        if matches!(what, Saved::Skulls | Saved::Campaign) {
+            return self.save_open_one(what, None);
+        }
         let package = self.save_package(None)?;
         let path = match what {
-            Saved::Skulls => self.skulls_save(&package),
-            Saved::Campaign => self.campaign_save(&package),
             Saved::Firefight => self.firefight_save(&package),
-            Saved::Siege => self.siege_save(&package),
+            _ => self.siege_save(&package),
         }
         .map_err(|e| e.to_string())?;
         self.info(format!("saved {path} in {package}"));
         Ok(())
-    }
-
-    /// [`SetupAction::SaveAs`]: a skull set or a campaign to the save
-    /// package, as a copy beside a different one saved under its file, or
-    /// over it.
-    fn save_setup_as(&mut self, what: Saved, how: SaveAs) -> Result<(), String> {
-        let package = self.save_package(None)?;
-        let path = match what {
-            Saved::Skulls => self.skulls_save_as(&package, how),
-            Saved::Campaign => self.campaign_save_as(&package, how),
-            _ => return self.save_setup(what),
-        }
-        .map_err(|e| e.to_string())?;
-        self.info(format!("saved {path} in {package}"));
-        Ok(())
-    }
-
-    /// New or a saved skull set in the open one's place. The one open
-    /// already is not opened over itself; with unsaved edits the
-    /// replacement waits on [`SetupAction::ResolveSkulls`].
-    fn skulls_replace(&mut self, next: Replace) -> Result<(), String> {
-        let page = &self.game_setup.skulls;
-        if let Replace::Open { package, path } = &next
-            && page.source.as_ref().is_some_and(|s| s.package == *package && s.path == *path)
-        {
-            return Ok(());
-        }
-        if page.dirty() {
-            self.game_setup.skulls.pending = Some(next);
-            return Ok(());
-        }
-        self.skulls_replace_now(next)
-    }
-
-    fn skulls_replace_now(&mut self, next: Replace) -> Result<(), String> {
-        match next {
-            Replace::New => self.game_setup.skulls.apply(skulls::SkullsEdit::New),
-            Replace::Open { package, path } => self.skulls_open(&package, &path).map_err(|e| e.to_string()),
-        }
-    }
-
-    /// The answer to a waiting skull set replacement: Save (a failed save
-    /// keeps the set and the question), Discard or Cancel.
-    fn skulls_resolve(&mut self, answer: Resolve) -> Result<(), String> {
-        let Some(next) = self.game_setup.skulls.pending.take() else { return Ok(()) };
-        match answer {
-            Resolve::Cancel => Ok(()),
-            Resolve::Discard => self.skulls_replace_now(next),
-            Resolve::Save => match self.save_setup(Saved::Skulls) {
-                Ok(()) => self.skulls_replace_now(next),
-                Err(why) => {
-                    self.game_setup.skulls.pending = Some(next);
-                    Err(format!("Not saved, so the skull set was kept: {why}"))
-                }
-            },
-        }
-    }
-
-    /// Why Save cannot work now for the open skull set or campaign, as its
-    /// page knows it: a campaign with no mission (with no package chosen it
-    /// saves to Unsorted). The question New or another row waits on offers
-    /// no Save then: it says why and offers to go back and fix it.
-    pub fn setup_save_refusal(&self, what: Saved) -> Option<String> {
-        match what {
-            Saved::Campaign => self.game_setup.campaign.refusal(),
-            _ => None,
-        }
-    }
-
-    /// New or a saved campaign in the open one's place, as
-    /// [`Self::skulls_replace`].
-    fn campaign_replace(&mut self, next: Replace) -> Result<(), String> {
-        let e = &self.game_setup.campaign;
-        if let Replace::Open { package, path } = &next
-            && e.source.as_ref().is_some_and(|(p, r)| p == package && r == path)
-        {
-            return Ok(());
-        }
-        if e.dirty() {
-            self.game_setup.campaign.pending = Some(next);
-            return Ok(());
-        }
-        self.campaign_replace_now(next)
-    }
-
-    fn campaign_replace_now(&mut self, next: Replace) -> Result<(), String> {
-        match next {
-            Replace::New => self.game_setup.campaign.apply(campaign::CampaignEdit::New),
-            Replace::Open { package, path } => self.campaign_open(&package, &path).map_err(|e| e.to_string()),
-        }
-    }
-
-    /// The answer to a waiting campaign replacement, as
-    /// [`Self::skulls_resolve`].
-    fn campaign_resolve(&mut self, answer: Resolve) -> Result<(), String> {
-        let Some(next) = self.game_setup.campaign.pending.take() else { return Ok(()) };
-        match answer {
-            Resolve::Cancel => Ok(()),
-            Resolve::Discard => self.campaign_replace_now(next),
-            // The page's own reason, before a save is tried.
-            Resolve::Save => match self.setup_save_refusal(Saved::Campaign).map_or_else(|| self.save_setup(Saved::Campaign), Err) {
-                Ok(()) => self.campaign_replace_now(next),
-                Err(why) => {
-                    self.game_setup.campaign.pending = Some(next);
-                    Err(format!("Not saved, so the campaign was kept: {why}"))
-                }
-            },
-        }
     }
 }
 
