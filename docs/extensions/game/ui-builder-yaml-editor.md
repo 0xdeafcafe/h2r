@@ -188,12 +188,12 @@ findings as `ui.consistency {screen?}`.
 
 ## In the editor
 
-The **UI screens** page
+The page **Menus and HUD**
 ([ui-screens.md](../../apps/studio/design/ui-screens.md)) shows every native
 screen in every state and the disc's retail screens, drawn from the editor's
 disc (synthetic without one), with the checks' findings, how each opens and
 closes, and export of the PNG, the JSON and the sheet into a folder outside any
-Git checkout. Opening one goes to the HUD and menu screen
+Git checkout. Opening one goes to its Design view
 ([hud-ui.md](../../apps/studio/design/hud-ui.md)): its pieces outlined, their
 values, the safe area, and a pad that steps the `Page` live. The studio takes `boot` as a library
 for it: the pages step the screens' real classes, which can't leave

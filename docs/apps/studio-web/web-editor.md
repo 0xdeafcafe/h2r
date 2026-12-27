@@ -186,7 +186,7 @@ A sound's header, its take and the codec's tables are read on demand like a pict
 
 ## UI screens
 
-**Tools > UI Screens** is the native page ([ui-screens.md](../studio/design/ui-screens.md)): our menus and the game's, drawn by the game's own kit (`game_core::ui_kit`).
+**Tools > Menus and HUD** is the native page ([ui-screens.md](../studio/design/ui-screens.md)): our menus and the game's, drawn by the game's own kit (`game_core::ui_kit`).
 
 | Part | Where |
 |---|---|

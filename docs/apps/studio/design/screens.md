@@ -190,7 +190,7 @@ and the file of the same name.
 | Game content | built: `screens/game_content/` |
 | Skulls, Campaigns | built: `screens/setup/` |
 | Screen | built: `screens/hud/`, `screens/fonts/` |
-| UI screens | built: `screens/ui_screens/` |
+| Menus and HUD | built: `screens/menus/`, `screens/ui_flow/` |
 | Text | built: `screens/strings/` |
 | Package | `screens/package/`, `screens/changes/`, `screens/versions/`, `patches.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
