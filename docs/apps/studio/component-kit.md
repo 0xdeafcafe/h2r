@@ -176,7 +176,17 @@ and, for several things, a count.
 Holding **⌥** alone for 300 ms puts a small label on every control in view that
 has a shortcut. A toolbar's plate is under its icon, a tool strip's and a
 pane title's beside it, and none covers an icon. Letting go, or pressing anything else, hides them. The labels
-come from the shortcut table, so they are right after a key is changed.
+come from the shortcut table, so they are right after a key is changed. Keys a
+part answers only while it has the ring (`Bound::Focused`: Return, Space, the
+arrows) are shown on that part alone.
+
+Every other key that works where the keyboard is stands on one card at the
+foot of the window (`ui/kit/works.rs`), under the name of its place, the
+nearest first: a pane's own keys, then those that work everywhere. A label the
+card would cover is on the card instead. While text is typed the card has the
+field's keys and the few the window still answers. The shell offers the rows
+(`interact::offer_keys`, from `shortcuts::here`); a menu that is open shows its
+own keys, so there is no card over it.
 
 ## Tooltips
 

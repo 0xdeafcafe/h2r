@@ -115,7 +115,7 @@ impl Chart<'_> {
         let said = under.map(|b| said(&b, &fit, unit)).unwrap_or_default();
         let mut tip = Tip::new(self.name, self.does).note(&said);
         if self.picks {
-            tip = tip.key(Bound::Own("Left, Right"));
+            tip = tip.key(Bound::Focused("Left, Right"));
         }
         let on = touch(ui, &format!("##{}", self.id), size, &tip);
         let mut hit = ChartHit { menu: on.asks_menu(ui), at: on, ..ChartHit::default() };

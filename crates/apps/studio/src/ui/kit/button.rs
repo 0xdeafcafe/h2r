@@ -481,7 +481,7 @@ pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: 
         let on = *value & mask != 0;
         let bit = format!("Bit {}", flag.bit);
         let name = if flag.name.is_empty() { &bit } else { flag.name };
-        let tip = Tip::new(name, flag.does).note(if flag.name.is_empty() { "It has no name" } else { &bit }).key(Bound::Own("Space"));
+        let tip = Tip::new(name, flag.does).note(if flag.name.is_empty() { "It has no name" } else { &bit }).key(Bound::Focused("Space"));
         ui.set_cursor_screen_pos([left, top]);
         let at = tight(ui, || touch(ui, &label(name, &format!("{id}-{}", flag.bit)), [cell, size::FLAG], &tip));
         fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));

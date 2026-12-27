@@ -221,7 +221,7 @@ impl Property<'_> {
 /// `note` is a count at its right. Left and Right fold and open it.
 pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) -> bool {
     let w = ui.content_region_avail()[0];
-    let tip = Tip::new(words, "Folds and opens the category").key(Bound::Own("Space"));
+    let tip = Tip::new(words, "Folds and opens the category").key(Bound::Focused("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [w, size::BAND], &tip));
     let dl = theme::paint();
     wash(&dl, on.min, on.max, on.ease(t::BAND, t::BUTTON_HOVER, t::BUTTON_PRESS));
@@ -240,7 +240,7 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     let w = ui.content_region_avail()[0];
     let dl = theme::paint();
     wash(&dl, [x, y], [x + w, y + size::BAND], t::BAND);
-    let tip = Tip::new(words, "Folds and opens the category").key(Bound::Own("Space"));
+    let tip = Tip::new(words, "Folds and opens the category").key(Bound::Focused("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BAND], &tip));
     fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, theme::faded(t::BUTTON_HOVER, 0.5), t::BUTTON_PRESS));
     fill(&dl, [x, y], [x + w, y + 1.0], t::BAND_EDGE);
@@ -567,7 +567,7 @@ fn section_with(
     let ink = head.ink.unwrap_or_else(|| rail_in(outer()));
     let dl = theme::paint();
     wash(&dl, [x, y], [x + w, y + size::BLOCK], t::BAND);
-    let tip = Tip::new(words, "Folds and opens the section").key(Bound::Own("Space"));
+    let tip = Tip::new(words, "Folds and opens the section").key(Bound::Focused("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BLOCK], &tip));
     fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, theme::faded(t::BUTTON_HOVER, 0.5), t::BUTTON_PRESS));
     line(&dl, [x, y], [x + w, y + size::BLOCK], t::BAND_EDGE);

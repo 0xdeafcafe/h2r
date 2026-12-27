@@ -452,7 +452,7 @@ pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut St
         icon::draw_at(ui, Icon::Search, button.map(|v| mid(v, size::FIELD, 14.0)), 14.0, 1.0);
     } else {
         ui.set_cursor_screen_pos(button);
-        if Tool::new(&format!("{id}-clear"), Icon::Close, "Clear", "Empties the search").key(Bound::Own("Esc")).side(size::FIELD).show(ui) {
+        if Tool::new(&format!("{id}-clear"), Icon::Close, "Clear", "Empties the search").key(Bound::Focused("Esc")).side(size::FIELD).show(ui) {
             value.clear();
             changed = true;
         }
@@ -820,7 +820,7 @@ impl TagField<'_> {
             (Icon::Close, "clear", "Clear", "Leaves it with no tag", "Delete", self.off.or(nothing), TagHit::Clear),
         ] {
             ui.same_line_with_spacing(0.0, 0.0);
-            if Tool::new(&format!("{}-{part}", self.id), icon, name, does).key(Bound::Own(key)).side(size::FIELD).off(why).show(ui) {
+            if Tool::new(&format!("{}-{part}", self.id), icon, name, does).key(Bound::Focused(key)).side(size::FIELD).off(why).show(ui) {
                 hit = Some(answer);
             }
         }

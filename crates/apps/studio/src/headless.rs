@@ -2841,6 +2841,38 @@ mod tests {
         (app, dir, world)
     }
 
+    /// The keys that work here and that are not on screen, with Option held
+    /// for longer than the labels take.
+    #[cfg(unix)]
+    fn keys_option_leaves_out(h: &mut Headless, app: &mut App) -> (crate::app::shortcuts::Context, Vec<String>) {
+        use crate::app::shortcuts;
+        use crate::ui::interact;
+        use dear_imgui_rs::Key;
+        h.hold(Key::ModAlt, true);
+        h.frames(app, 30).unwrap();
+        let (at, drawn) = (interact::context(), crate::ui::kit::keys::drawn());
+        h.hold(Key::ModAlt, false);
+        h.frames(app, 2).unwrap();
+        assert!(crate::ui::kit::keys::drawn().is_empty(), "letting go takes them away");
+        let rows = shortcuts::here(at, false).into_iter().flat_map(|(_, rows)| rows);
+        (at, rows.map(|(keys, _)| crate::theme::key_glyphs(&keys)).filter(|k| !drawn.contains(k)).collect())
+    }
+
+    /// Option held shows every key that works where the keyboard is: on the
+    /// parts that have one, and the rest on the card
+    /// (docs/apps/studio/component-kit.md, "Hold ⌥ for shortcuts").
+    #[cfg(unix)]
+    #[test]
+    fn option_shows_every_key_that_works_here() {
+        use crate::app::shortcuts::Context;
+        let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Global, Vec::new()), "the start page");
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-option", None);
+        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Viewport, Vec::new()), "the World");
+    }
+
     /// G, R and S take their tool over the game's picture, and an axis key
     /// then runs it from the keyboard (`viewport/modal.rs`): a click keeps
     /// a move, Esc takes a turn back.

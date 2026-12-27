@@ -693,14 +693,14 @@ impl Timeline<'_> {
             }
             if track.folds.is_some() {
                 ui.set_cursor_screen_pos([x + TICK_W + f32::from(track.depth) * size::INDENT, row.top]);
-                let arrow = touch(ui, &format!("##{}-fold-{}", self.id, track.id), [size::ARROW, line_h], &Tip::new("Fold", "Shows or hides what is under it").key(Bound::Own("Left, Right")));
+                let arrow = touch(ui, &format!("##{}-fold-{}", self.id, track.id), [size::ARROW, line_h], &Tip::new("Fold", "Shows or hides what is under it").key(Bound::Focused("Left, Right")));
                 if live && arrow.clicked {
                     hits.push(Hit::Folded(track.id));
                 }
             }
         });
         ui.set_cursor_screen_pos([x, row.top]);
-        let tip = Tip::new(track.name, track.does).note(track.wrong.unwrap_or(track.note)).key(Bound::Own("Return"));
+        let tip = Tip::new(track.name, track.does).note(track.wrong.unwrap_or(track.note)).key(Bound::Focused("Return"));
         let on = touch(ui, &label(track.name, &format!("{}-track-{}", self.id, track.id)), [names, row.high], &tip);
         if !live {
             return on;
@@ -795,7 +795,7 @@ impl Timeline<'_> {
                 });
             }
             ui.set_cursor_screen_pos([seen[0], a[1]]);
-            let tip = Tip::new(c.name, c.does).key(Bound::Own("Return"));
+            let tip = Tip::new(c.name, c.does).key(Bound::Focused("Return"));
             let on = touch(ui, &label(c.name, &format!("{}-clip-{}", self.id, c.id)), [(seen[1] - seen[0]).max(1.0), b[1] - a[1]], &tip);
             clips.push((c.id, on));
             let part = part_of(c, a, b, mouse, across);

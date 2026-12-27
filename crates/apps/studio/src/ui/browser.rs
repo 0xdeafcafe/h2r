@@ -156,6 +156,7 @@ impl Studio {
             _ => Context::Global,
         };
         interact::set_context(context);
+        interact::offer_keys(ui, context);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
             if let Some(go) = go {

@@ -951,6 +951,9 @@ impl Studio {
         if self.viewport.modal_active() {
             return;
         }
+        // A tag's form has its keys before anything on it is clicked.
+        let form = self.tags.data_active && app.surface() == Surface::Tags && context == Context::Global;
+        interact::offer_keys(ui, if form { Context::TagData } else { context });
         use crate::app::interact::Clip;
         interact::note_value_clip(matches!(app.clip(), Some(Clip::Field { .. } | Clip::Text(_) | Clip::TagPath(_))));
         interact::note_fields_clip(match app.clip() {

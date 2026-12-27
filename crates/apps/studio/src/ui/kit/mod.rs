@@ -49,6 +49,7 @@ pub(crate) mod tokens;
 pub(crate) mod timeline;
 pub(crate) mod touch;
 pub(crate) mod words;
+pub(crate) mod works;
 
 use dear_imgui_rs::Ui;
 

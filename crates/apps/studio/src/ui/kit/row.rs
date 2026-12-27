@@ -338,7 +338,7 @@ pub(crate) fn table_row_with(
     let _off = theme::off(ui, off);
     let w = ui.content_region_avail()[0];
     let words = cells.first().copied().unwrap_or("");
-    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW], &Tip::new(words, cells.get(1).copied().unwrap_or("")).key(Bound::Own("Return"))));
+    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW], &Tip::new(words, cells.get(1).copied().unwrap_or("")).key(Bound::Focused("Return"))));
     let dl = theme::paint();
     fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     let lit = selected && focused;
@@ -391,7 +391,7 @@ impl ChoiceRow<'_> {
         let words = self.cells.first().copied().unwrap_or("");
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
-            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Own("Return"))))
+            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Focused("Return"))))
         };
         let mut on = part(id, 0.0, from);
         if from + wide < w {

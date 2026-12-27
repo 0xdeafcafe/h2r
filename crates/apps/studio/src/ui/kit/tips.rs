@@ -21,8 +21,11 @@ pub(crate) enum Bound {
     Shell(Command),
     /// A row a panel runs itself, by its label in the table.
     Panel(&'static str),
-    /// Keys the part itself answers (`Return`, `Space`), as they are written.
+    /// Keys the page answers itself, as they are written.
     Own(&'static str),
+    /// Keys the part answers while it has the ring (`Return`, `Space`):
+    /// Option shows them on that part alone.
+    Focused(&'static str),
 }
 
 impl Bound {
@@ -32,7 +35,7 @@ impl Bound {
             Bound::None => String::new(),
             Bound::Shell(command) => shortcuts::text(command),
             Bound::Panel(label) => shortcuts::panel_text(label),
-            Bound::Own(keys) => keys.to_owned(),
+            Bound::Own(keys) | Bound::Focused(keys) => keys.to_owned(),
         })
     }
 }
@@ -108,8 +111,15 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     let (id, visible) = unsafe { (sys::igGetItemID(), sys::igIsItemVisible()) };
     #[cfg(test)]
     super::touch::roll::call(id, tip.name);
-    if visible && tip.key != Bound::None && super::keys::labels() {
-        super::keys::label(tip.key.chord(), min, max);
+    if visible && super::keys::labels() {
+        // SAFETY: as above.
+        let ring = || unsafe { sys::igIsItemFocused() };
+        match tip.key {
+            Bound::None => {}
+            Bound::Focused(_) if !ring() => {}
+            Bound::Focused(_) => super::keys::label(tip.key.chord(), min, max, false),
+            _ => super::keys::label(tip.key.chord(), min, max, true),
+        }
     }
     if theme::posed().is_some() || !ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         return;

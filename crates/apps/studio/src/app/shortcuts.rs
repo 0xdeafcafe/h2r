@@ -929,9 +929,58 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
         .collect()
 }
 
+/// The keys that work with the keyboard at `leaf`, the nearest place first:
+/// a row another hides is left out. While text is `typed` they are the
+/// field's, and those the shell still answers there: the command pane and
+/// the keys that go between the panes (`ui::Studio::shortcuts`).
+pub fn here(leaf: Context, typed: bool) -> Vec<(Context, Vec<(String, String)>)> {
+    let rows = all();
+    let mut taken: Vec<Chord> = Vec::new();
+    let mut out = Vec::new();
+    for place in if typed { Context::Form } else { leaf }.chain() {
+        let works = |r: &Row| {
+            !typed || place == Context::Form
+                || matches!(
+                    r.run,
+                    Run::Shell(Command::CommandBar | Command::Document | Command::Pane(_) | Command::NextPart | Command::PreviousPart)
+                )
+        };
+        let live: Vec<&Row> = rows.iter().filter(|r| r.context == place && works(r) && !taken.contains(&r.chord)).collect();
+        taken.extend(live.iter().map(|r| r.chord));
+        let mut lines: Vec<(String, String)> = Vec::new();
+        for r in live {
+            let line = (r.chord.label(), r.label.clone());
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        if !lines.is_empty() {
+            out.push((place, lines));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keys_that_work_here_are_the_nearest_ones() {
+        let has = |sheet: &[(Context, Vec<(String, String)>)], place, keys: &str| {
+            sheet.iter().any(|(c, rows)| *c == place && rows.iter().any(|(k, _)| k == keys))
+        };
+        let level = here(X::Viewport, false);
+        assert_eq!(level.iter().map(|(c, _)| *c).collect::<Vec<_>>(), [X::Viewport, X::Scene, X::Global]);
+        assert!(has(&level, X::Scene, "Cmd+D") && has(&level, X::Global, "Cmd+S"));
+        // The script's own Save hides the window's.
+        let script = here(X::Script, false);
+        assert!(has(&script, X::Script, "Cmd+S") && !has(&script, X::Global, "Cmd+S"));
+        // A field that is typed in leaves the window few of its keys.
+        let typing = here(X::TagData, true);
+        assert!(has(&typing, X::Form, "Cmd+A") && has(&typing, X::Global, "Cmd+K") && has(&typing, X::Global, "Alt+0"));
+        assert!(!has(&typing, X::Global, "Cmd+S") && !typing.iter().any(|(c, _)| *c == X::TagData));
+    }
 
     #[test]
     fn no_chord_is_bound_twice_and_every_shadow_says_so() {
