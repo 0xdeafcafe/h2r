@@ -5,6 +5,8 @@
 //!   before it, fog, weather and wind. [`Op`] changes it, and gives the op
 //!   that undoes it.
 //! - [`dial`]: every number and colour of it by name, for a panel.
+//! - [`arrange`]: what is done to its layers in a list, one or many.
+//! - [`turn`]: the sky, or a layer of it, dragged round.
 //! - [`piece`]: [`Piece`], scenery that is a shape: cut from a sky of the
 //!   game's by name, or a mesh of the map's own, and how it stands.
 //! - [`day`]: the clock, and where the sun stands at an hour.
@@ -26,6 +28,7 @@
 //! The crate opens no file, starts no thread and knows no window.
 
 pub mod air;
+pub mod arrange;
 pub mod art;
 pub mod day;
 pub mod dial;
@@ -36,8 +39,10 @@ pub mod now;
 pub mod panorama;
 pub mod piece;
 pub mod presets;
+pub mod turn;
 
 pub use air::{Air, Area, Fall, Falls, Fog, Lightning, Low, Ramp, Shape, Strike, Tint, Volume, Weather, Wind};
+pub use arrange::Clip;
 pub use art::{Art, Pictures, Wants};
 pub use day::{Clock, Day, Path};
 pub use dial::{Dial, Worth};
@@ -134,7 +139,7 @@ pub fn angles(way: Vec3) -> [f32; 2] {
 }
 
 /// Degrees from one way to another.
-pub(crate) fn apart(a: Vec3, b: Vec3) -> f32 {
+pub fn apart(a: Vec3, b: Vec3) -> f32 {
     let c = cross(a, b);
     dot(c, c).sqrt().atan2(dot(a, b)).to_degrees()
 }

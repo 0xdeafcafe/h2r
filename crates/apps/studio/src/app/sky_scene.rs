@@ -163,6 +163,11 @@ fn left_out((id, why): &(String, String)) -> String {
     format!("{id} is left out of the sky: {why}")
 }
 
+/// Why `id` is left out, when that is what `note` says.
+pub(super) fn why_out<'a>(note: &'a str, id: &str) -> Option<&'a str> {
+    note.strip_prefix(id)?.strip_prefix(" is left out of the sky: ")
+}
+
 /// The disc's skies, for as long as that disc is open.
 #[derive(Default)]
 pub struct State {

@@ -172,7 +172,9 @@ fn key_at<V: key_curves::Value>(value: &Keyed<V>, hour: f32) -> f64 {
     value.curve().and_then(near).unwrap_or(hour)
 }
 
-fn turned<V: key_curves::Value>(name: &str, value: &Keyed<V>, hour: f32, to: V) -> Result<Keyed<V>> {
+/// `value` with `to` at an hour: a key there when it has keys, all day when it
+/// has none.
+pub(crate) fn turned<V: key_curves::Value>(name: &str, value: &Keyed<V>, hour: f32, to: V) -> Result<Keyed<V>> {
     let mut value = value.clone();
     value.set(key_at(&value, hour), to).map_err(|_| bad(name, "it is not a number"))?;
     Ok(value)

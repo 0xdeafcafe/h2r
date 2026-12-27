@@ -98,6 +98,8 @@ pub(crate) mod scatter;
 #[cfg(feature = "native")]
 pub(crate) mod sculpt;
 #[cfg(feature = "native")]
+mod sky_tool;
+#[cfg(feature = "native")]
 mod spots_overlay;
 #[cfg(feature = "native")]
 pub(crate) mod terrain_tool;

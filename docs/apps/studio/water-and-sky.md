@@ -321,16 +321,17 @@ water.
 
 ## The Sky tool
 
-**Sky** in the World's strip. The options bar runs the day and sets the time;
-the sun has its handle in the picture. The pane, from the top:
+**Sky** in the World's strip. The options bar runs the day, sets the time and
+says what a drag turns; the sun has its handle in the picture. The pane, from
+the top:
 
 | Band | Has |
 |---|---|
-| **Skies** | each preset as a picture of itself, towards its sun or its ring. A press gives the level that sky, whole. Under them, whether the game has it yet, and **Take the sky away** |
+| **Skies** | each preset as a picture of itself, towards its sun or its ring. A press gives the level that sky, whole. Under them **Take the level's own apart**, whether the game has it yet, and **Take the sky away** |
 | **The day** | the sun's height over the hours with the sun on it, and a gold mark at each hour something has a key. A press or a drag sets the hour, Left and Right a quarter of one. Dawn, Noon, Dusk, Night; the **Clock** stands or runs, and how long a day takes; the way the sun goes |
 | **Sun** | strength, colour, size, glow, how much the air reddens it |
 | **Behind it all** | the colours from overhead down, or a picture from the disk; the horizon; how far all of it is turned |
-| **In the sky** | clouds, hills, moons, planets, the ring and stars, the nearest at the top. Its eye hides one. Under the list, the numbers of the picked one, **Nearer**, **Further** and **Remove** |
+| **In the sky** | clouds with depth, clouds, hills, moons, planets, pieces, the ring and stars, the nearest at the top ([the list](design/skybox.md#the-list)). Under the list, the name and the numbers of the one pressed last, **Nearer**, **Further** and **Remove**. A colour with keys has its whole day as a gradient |
 | **Fog** | where it starts and is full, how much it hides, the sky's colour or its own, up to what height it lies, everywhere or in a part of the map. With more than one, a list |
 | **Weather**, **Wind** | rain, snow, lightning, thunder; the wind's way, speed and gusts |
 | **Its light** | how strong the sky's light and the moon's are, and the light from above and from below when they are not the sky's |
@@ -356,8 +357,34 @@ environment has, and a script that moves the sun is said.
 | What the game does not draw is said under it, once the sky has some | `only_what_the_sky_has_and_the_game_lacks_is_said` |
 
 Fog in a part of the map has numbers and no handles in the picture. The places
-rain is kept from are the API's to put down. Pieces are added in the
-[Skybox screen](design/skybox.md).
+rain is kept from are the API's to put down. Pieces are added by
+`skybox.add` until the [Skybox screen](design/skybox.md) has its Library.
+
+### In the picture
+
+With the tool in hand (`crates/apps/studio/src/viewport/sky_tool.rs`):
+
+| Gesture on the open sky | Does |
+|---|---|
+| Click | Picks the nearest thing there, and again the one behind it: pieces, then what is painted, the sun, and the clouds with depth. The pane goes to its numbers |
+| Shift click, Cmd click | Picks a run of the list, one more |
+| Drag | Turns what **Drag turns** says: the sun, the whole sky but the sun, or what is picked |
+| Shift while dragging | Round, and no higher or lower |
+| Escape while dragging | Puts it back |
+
+| What | A drag of the sun or of what is picked |
+|---|---|
+| A sun that goes across | The hour |
+| A sun that stays in one place | Its place |
+| A moon that goes with the sun | How far behind it it is |
+| A body or a piece that stays | Its place, or the key of this hour. A piece goes round the eye at its distance |
+| The ring, streaks of cloud | The way they lie, round only |
+| Stars, hills, heaps of cloud | Refused, and said: they turn with the whole sky |
+
+| Rule | Test |
+|---|---|
+| A drag is one step of Undo, and Escape puts it back | `one_drag_over_the_sky_turns_it_and_escape_puts_it_back`, `a_drag_over_the_sky_is_one_step_and_escape_puts_it_back` |
+| A click goes through what is there | `a_click_picks_the_nearest_and_again_what_is_behind_it` |
 
 ## In Studio's picture
 

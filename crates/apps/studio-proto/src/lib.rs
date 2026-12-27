@@ -1024,6 +1024,13 @@ pub mod method {
     pub const SKYBOX_RENDER: &str = "skybox.render";
     pub const SKYBOX_PICK: &str = "skybox.pick";
     pub const SKYBOX_CHECK: &str = "skybox.check";
+    // Its list, as the Sky tool has it (app/sky_list.rs).
+    pub const SKYBOX_LIST: &str = "skybox.list";
+    pub const SKYBOX_SELECT: &str = "skybox.select";
+    pub const SKYBOX_ARRANGE: &str = "skybox.arrange";
+    pub const SKYBOX_TURN: &str = "skybox.turn";
+    pub const SKYBOX_COPY: &str = "skybox.copy";
+    pub const SKYBOX_PASTE: &str = "skybox.paste";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).

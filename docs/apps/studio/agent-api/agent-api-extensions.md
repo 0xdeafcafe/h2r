@@ -1002,6 +1002,12 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.mesh {file}` | puts a `.glb` in the package and answers the `name` a piece calls it by |
 | `skybox.render {azimuth?, up?, across?, eye?, size?, hour?, marked?, out?}` | the sky as a PNG, as the game draws one |
 | `skybox.pick {at, azimuth?, up?, across?, eye?, size?, hour?}` | the pieces at a pixel of such a picture, the nearest first |
+| `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds with depth are first and have no `id` |
+| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Sky tool with the list in view |
+| `skybox.arrange {do, ids?, row?, name?}` | nearer, further, to, hide, show, only, show_all, duplicate, remove, rename or other_side, one undo step |
+| `skybox.turn {what, round?, up?, ids?}` | turns the sun, the whole sky or what is picked, as a drag over it does |
+| `skybox.copy {ids?}` | layers as the `text` Copy puts on the clipboard |
+| `skybox.paste {text}` | puts them in this level's sky, before what is picked |
 | `skybox.check {}` | whether it `fits` in a sky the game draws, or `refused` and why, and `notes` of what a build leaves out |
 
 No level open is `NO_DOCUMENT`, but for `skybox.library`, which needs a disc and no level. No disc, no sky of the level's own, and a map, a piece or a file that is not there are `REFUSED`.

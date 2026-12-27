@@ -18,7 +18,7 @@ use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
     camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, path_tool,
-    picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
+    picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::bsp_edit::BspAction;
@@ -61,6 +61,8 @@ pub(crate) struct ToolView {
     pub(crate) squad: encounters::SquadInput,
     /// The Creature tool's press ([`creatures`]).
     pub(crate) creature: creatures::CreatureInput,
+    /// The Sky tool's press ([`sky_tool`]).
+    pub(super) sky: sky_tool::SkyInput,
     /// What is not placed yet ([`ghost`]).
     pub(crate) ghost: ghost::Ghosts,
 }
@@ -78,7 +80,7 @@ impl ToolView {
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.whole.under_way()
+        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -361,6 +363,11 @@ impl ViewportView {
         }
         // (viewport/light_tool.rs)
         if self.light_input(ui, stage, pointer, press, free, size) {
+            return true;
+        }
+        // (viewport/sky_tool.rs)
+        let open = free && self.tools.sky_hover.is_some();
+        if !self.tool_armed() && self.tools.sky_input(ui, stage, pointer, press, open, size) {
             return true;
         }
         // Ground and Paint draw on the level's height sheet
