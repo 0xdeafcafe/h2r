@@ -149,7 +149,7 @@ impl World {
             self.hands[now].taken(cx);
             // The Sky's, the Light's and the Squad's tabs go with their tool.
             // One of the old panel's tools stays in front.
-            let (left, tab) = (nature::tab_of(was), nature::tab_of(tool));
+            let (left, tab) = (LevelTab::of_tool(was), LevelTab::of_tool(tool));
             if tab != left && (tab != LevelTab::Outliner || cx.app.level_tab() == Some(left)) {
                 cx.app.choose_level_tab(tab);
             }

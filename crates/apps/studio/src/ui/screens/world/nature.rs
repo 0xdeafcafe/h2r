@@ -86,15 +86,3 @@ impl Hand for Light {
         Status { hint: "Click a light in the picture, or pick one in the list.".to_owned(), cells: Vec::new() }
     }
 }
-
-/// The panel's list a tool stands for, which the overlays of the picture
-/// still ask for (`App::level_tab`).
-pub(super) fn tab_of(tool: WorldTool) -> LevelTab {
-    match tool {
-        WorldTool::Sky => LevelTab::Environment,
-        WorldTool::Light => LevelTab::Lighting,
-        WorldTool::Squad => LevelTab::Encounters,
-        WorldTool::Geometry => LevelTab::Geometry,
-        _ => LevelTab::Outliner,
-    }
-}

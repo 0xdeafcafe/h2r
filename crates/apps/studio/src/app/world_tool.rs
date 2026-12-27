@@ -237,6 +237,7 @@ impl App {
         }
         self.world.hand = tool;
         self.world.structure &= tool.arranges();
+        self.tab_with_tool(before, tool);
         Ok(())
     }
 
@@ -319,6 +320,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::level_tab::LevelTab;
     use crate::app::shell_tests::{Temp, level_app};
 
     #[test]
@@ -362,6 +364,21 @@ mod tests {
         app.take_world_tool(WorldTool::Path).unwrap();
         app.dispatch(Action::PathTool(false));
         assert_eq!(app.world_tool(), WorldTool::Select, "put away elsewhere, Select is in hand");
+    }
+
+    #[test]
+    fn a_tool_taken_moves_the_levels_tab_off_the_last_ones() {
+        let t = Temp::new("world-tool-tab");
+        let mut app = level_app(&t.0);
+        app.take_world_tool(WorldTool::Sky).unwrap();
+        assert_eq!(app.level_tab(), Some(LevelTab::Environment));
+        app.take_world_tool(WorldTool::Light).unwrap();
+        assert_eq!(app.level_tab(), Some(LevelTab::Lighting));
+        app.take_world_tool(WorldTool::Move).unwrap();
+        assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
+        app.choose_level_tab(LevelTab::Playtest);
+        app.take_world_tool(WorldTool::Place).unwrap();
+        assert_eq!(app.level_tab(), Some(LevelTab::Playtest), "the old panel's own stay");
     }
 
     #[test]
