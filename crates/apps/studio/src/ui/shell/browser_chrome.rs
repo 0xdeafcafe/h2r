@@ -35,6 +35,7 @@ pub(crate) struct Chrome {
 enum Does {
     Error,
     Dismiss,
+    Cancel,
     /// The screen's cell `n`.
     Screen(usize),
     Nothing,
@@ -59,6 +60,9 @@ impl Studio {
         if let Some(words) = &reading {
             let cell = bar::Status { id: "status-work", words, does: "Its bytes come from your disc, on this computer", acts: false, icon: None, work: Some(None) };
             cells.push((Does::Nothing, cell));
+            if app.start.can_cancel_read {
+                cells.push((Does::Cancel, bar::Status { id: "status-work-cancel", words: "Cancel", does: "Stops the current read and puts its result away", acts: true, icon: Some(Icon::Close), work: None }));
+            }
         }
         if let (Some(words), Some(error)) = (&short, &error) {
             cells.push((Does::Error, bar::Status { id: "status-error", words, does: error, acts: true, icon: Some(Icon::Error), work: None }));
@@ -82,6 +86,7 @@ impl Studio {
                 self.show_window_pane(app, Some(WindowPane::Log));
             }
             Some(Does::Dismiss) => app.error_seen(),
+            Some(Does::Cancel) => app.start.cancel_read(),
             Some(Does::Screen(n)) => self.chrome.pressed = Some(said.cells[n].id),
             Some(Does::Nothing) | None => {}
         }

@@ -299,12 +299,18 @@ fn disc_storage(ui: &Ui, app: &mut App, pen: &mut Pen, change: &mut bool) {
 }
 
 /// What is being read, over the rest of the page.
-pub(in crate::ui::screens) fn reading(ui: &Ui, app: &App, pen: &mut Pen) {
+pub(in crate::ui::screens) fn reading(ui: &Ui, app: &mut App, pen: &mut Pen) {
     let Some(name) = &app.start.reading else { return };
     let mut inner = Pen { y: pen.y + INSET, ..pen.inside(INSET) };
     inner.put(ui, |w| start::outcome(ui, Icon::Refresh, &format!("Reading {name}"), "", w));
     inner.gap(space::WORD);
     inner.put(ui, |w| feedback::progress(ui, w, None));
+    if app.start.can_cancel_read {
+        inner.gap(space::WORD);
+        if inner.put(ui, |_| Button::new("web-read-cancel", "Cancel", "Stops reading the disc or level").show(ui)) {
+            app.start.cancel_read();
+        }
+    }
     pen.y = inner.y + INSET;
     pen.put(ui, |w| start::rule(ui, w));
 }

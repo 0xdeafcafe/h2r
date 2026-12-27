@@ -230,6 +230,12 @@ ended with "a newer open took this one's place". Picking the level that is
 already loading starts nothing. **Cancel** in the footer stops the open
 and leaves no level (`App::cancel_load`, logged `stopped opening <map>`).
 
+In the browser, Home, Games and the status bar offer **Cancel** while a
+disc, level or structure export is being read. The host stops issuing
+read requests when the current request returns, releases the temporary
+file handles, and drops late results. The disc already in use stays in
+place until the next one opens successfully.
+
 ### Actions that need the level
 
 An action that opens a level and then works in it (opening a tag of
