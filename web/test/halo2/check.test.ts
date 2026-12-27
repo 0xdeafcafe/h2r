@@ -3,7 +3,7 @@ import { canBoot, check, HALO2_TITLE_ID, type DiscReport, type MapReport } from 
 
 const map = (name: string, kind: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind, scenario: "", tags: 1, groups: [] });
 const disc = (over: Partial<DiscReport>): DiscReport => ({ source: "iso", partition_offset: 0, files: 0, xbe: null, maps: [], problems: [], ...over });
-const xbe = (title_id: string) => ({ path: "/default.xbe", title_id, title_name: "", version: 1, kind: "retail", base: 0, entry: 0, size_of_image: 0, sections: [], libraries: [] });
+const xbe = (title_id: string) => ({ path: "/default.xbe", bytes: 0, title_id, title_name: "", version: 1, kind: "retail", base: 0, entry: 0, size_of_image: 0, sections: [], libraries: [] });
 const fonts = [{ path: "h2/maps/fonts/CONDUIT-13", bytes: 1 }];
 
 test("a complete disc checks out", () => {

@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn a_map_opens_from_the_disc_workers_ranges() {
         let mut s = WebStudio::new();
-        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map")] });
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map")], executable: 0 });
         assert_eq!(s.file(), None);
         s.ask_map("/maps/tiny.map");
         assert_eq!(s.take_requests(), [Request::OpenMap("/maps/tiny.map".into())]);
@@ -164,7 +164,7 @@ mod tests {
         let shared: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
         let mut s = WebStudio::new();
         let cache = DiscMap { bytes: shared.len() as u64, ..disc_map("/maps/Shared.map") };
-        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), cache] });
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), cache], executable: 0 });
         assert!(s.bytes().is_none());
         s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()) });
         s.take_requests();

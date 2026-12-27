@@ -64,7 +64,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
                         .collect()
                 })
                 .unwrap_or_default();
-            Incoming::Disc { name: string(e, "name"), maps }
+            Incoming::Disc { name: string(e, "name"), maps, executable: field(e, "executable").as_f64().unwrap_or(0.0) as u64 }
         }
         "opened" => {
             let file = string(e, "file");

@@ -12,6 +12,8 @@ use super::shell::DiscMap;
 pub struct Disc {
     pub name: String,
     pub maps: Vec<DiscMap>,
+    /// The size of its `default.xbe`, 0 with none.
+    pub executable: u64,
 }
 
 /// What a page asked for, Home's the most of them.

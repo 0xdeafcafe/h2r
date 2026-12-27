@@ -1,0 +1,68 @@
+//! The light one object stands in when it is drawn alone: the open level's
+//! sun and sky, or a bright morning.
+
+use level_objects::host::{self, ObjectLight};
+use scenario_edit::native_view::preview::{Lamp, ShapeLight};
+
+use super::App;
+
+/// The sun of a map with none, or of one that is only browsed: a bright
+/// late morning.
+const SUN: ([f32; 3], [f32; 3]) = ([1.0, 0.95, 0.87], [0.45, -0.45, 0.77]);
+
+/// The light of the open level's sun and sky on an object in the open, as
+/// the World lights one with no floor under it.
+pub(crate) fn level_light(app: &App) -> ObjectLight {
+    let open = app.browsing().is_none();
+    let sun = app
+        .session
+        .scene()
+        .filter(|_| open)
+        .and_then(|s| s.atmosphere.sun);
+    let light = host::floor_light(None, Some(sun.map_or(SUN, |s| s.light())));
+    // A sun always gives one: this is its base map as it is.
+    light.unwrap_or(ObjectLight {
+        ambient: [0.5; 3],
+        primary: [0.0; 3],
+        primary_direction: [0.0, 0.0, -1.0],
+        secondary: [0.0; 3],
+        secondary_direction: [0.0, 0.0, -1.0],
+    })
+}
+
+/// The same on a shape that is not an object.
+pub(crate) fn shape_light(light: &ObjectLight) -> ShapeLight {
+    let lamp = |colour, from: [f32; 3]| Lamp {
+        colour,
+        toward: from.map(|v| -v),
+    };
+    ShapeLight {
+        ambient: light.ambient,
+        lamps: [
+            lamp(light.primary, light.primary_direction),
+            lamp(light.secondary, light.secondary_direction),
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With no level open an object is lit as by day, from above, and a
+    /// shape takes the very same light.
+    #[test]
+    fn with_no_level_it_is_a_bright_morning() {
+        let light = level_light(&App::new());
+        let shape = shape_light(&light);
+        let brightest = shape.lamps[0];
+        assert!(brightest.toward[2] > 0.2, "{brightest:?} is above");
+        let whole =
+            |c: usize| shape.ambient[c] + shape.lamps.iter().map(|l| l.colour[c]).sum::<f32>();
+        assert!(
+            (0..3).all(|c| whole(c) > 0.4 && whole(c) < 1.0),
+            "{shape:?} draws the base map near whole"
+        );
+        assert_eq!(shape.ambient, light.ambient);
+    }
+}

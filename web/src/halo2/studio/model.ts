@@ -8,7 +8,7 @@ import type { DiscReport } from "../report";
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
 export type HostEvent =
   | { kind: "reading"; name: string }
-  | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[] }
+  | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[]; executable: number }
   | { kind: "opened"; file: string; ranges: Uint8Array }
   | { kind: "scenario"; file: string; files: Uint8Array }
   | { kind: "bytes"; id: number; files: Uint8Array }
@@ -26,6 +26,8 @@ export function hostEvents(name: string, report: DiscReport): HostEvent[] {
       kind: "disc",
       name,
       maps: report.maps.map(({ path, name, kind, scenario, bytes }) => ({ path, name, kind, scenario, bytes })),
+      // Its size: the tables materials are drawn with are in it.
+      executable: report.xbe?.bytes ?? 0,
     },
   ];
   if (report.maps.length === 0) out.push({ kind: "failed", why: `${name} has no maps Studio can open.` });
@@ -61,12 +63,14 @@ export interface BytesAsk {
   files: { name: string; runs: [number, number][] }[];
 }
 
-/** Studio's ask with the map each file is. A file the disc has not is an error. */
-export function askedFiles<M extends { path: string }>(maps: readonly M[], level: M, ask: BytesAsk): { map: M; name: string; runs: [number, number][] }[] {
-  const files = levelFiles(maps, level);
+/** The executable's name beside a level's files (crates/apps/studio/src/web/shell.rs, `EXECUTABLE`). */
+export const EXECUTABLE = "default.xbe";
+
+/** Studio's ask, each file as `files` has it. A file the disc has not is an error. */
+export function askedFiles<F extends { name: string }>(files: readonly F[], ask: BytesAsk): (F & { runs: [number, number][] })[] {
   return ask.files.map(({ name, runs }) => {
     const file = files.find((f) => f.name === name);
-    if (!file) throw new Error(`${name} is not beside ${fileName(level.path)} on the open disc.`);
+    if (!file) throw new Error(`${name} is not on the open disc.`);
     return { ...file, runs };
   });
 }

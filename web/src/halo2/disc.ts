@@ -72,6 +72,8 @@ export interface Opened {
   report: DiscReport;
   tags(map: MapReport): Promise<TagRow[]>;
   where(map: MapReport): Where;
+  /** Where its default.xbe is, and its size; null when it has none. */
+  executable: (Where & { bytes: number }) | null;
   menuAudioSource(part: "intro" | "loop", permutation?: number): Promise<Blob>;
   /** The File the worker holds under `handle` (a `where` handle), for the
    * workers that read the same files themselves. */
@@ -117,6 +119,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       report: { source: "iso", partition_offset: l.partition_offset, files: l.files, xbe: l.xbe, maps, problems },
       tags: (m) => ask<TagRow[]>({ op: "tags", handle, inside: m.path }),
       where: (m) => ({ handle, inside: m.path }),
+      executable: l.xbe && { handle, inside: l.xbe.path, bytes: l.xbe.bytes },
       menuAudioSource: (part, permutation = 0) => ask({ op: "menuAudioSource", handle, iso: true, part, permutation }),
       file: (h) => (h === handle ? p.image : undefined),
       intro: { handle, inside: INTRO_PATH },
@@ -124,10 +127,13 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
   }
   const problems: Problem[] = [];
   let xbe: XbeReport | null = null;
+  let executable: Opened["executable"] = null;
   if (p.xbe) {
     progress({ step: "executable", done: 0, total: 0, current: pathOf(p.xbe) });
     try {
-      xbe = (await ask<Held<XbeReport>>({ op: "xbe", file: p.xbe, path: pathOf(p.xbe) })).report;
+      const { handle, report } = await ask<Held<XbeReport>>({ op: "xbe", file: p.xbe, path: pathOf(p.xbe) });
+      xbe = report;
+      executable = { handle, bytes: report.bytes };
     } catch (e) {
       problems.push({ path: pathOf(p.xbe), error: (e as Error).message });
     }
@@ -159,6 +165,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     },
     tags: (m) => ask<TagRow[]>({ op: "tags", handle: handles.get(m.path)! }),
     where: (m) => ({ handle: handles.get(m.path)! }),
+    executable,
     menuAudioSource: async (part, permutation = 0) => {
       const menu = maps.find(m => m.kind === "main menu");
       if (!menu) throw new Error("The menu music needs mainmenu.map.");

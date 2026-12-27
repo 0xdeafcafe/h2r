@@ -63,6 +63,10 @@ pub fn memory() -> u64 {
 /// file.
 const SHARED_FILES: [&str; 3] = ["mainmenu.map", "shared.map", "single_player_shared.map"];
 
+/// The game's executable, beside them: the tables its materials and models
+/// are drawn with are in it (`web/src/halo2/studio/model.ts`, `EXECUTABLE`).
+pub const EXECUTABLE: &str = "default.xbe";
+
 /// One map of the open disc image or game folder, as the disc worker
 /// reported it (`web/src/halo2/report.ts`, `MapReport`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,8 +94,9 @@ impl DiscMap {
 pub enum Incoming {
     /// Something is being read: its name.
     Reading(String),
-    /// A disc image or game folder is open: its name and its maps.
-    Disc { name: String, maps: Vec<DiscMap> },
+    /// A disc image or game folder is open: its name, its maps and the size
+    /// of its `default.xbe`, 0 with none.
+    Disc { name: String, maps: Vec<DiscMap>, executable: u64 },
     /// A map's document, as the byte ranges the disc worker's load read
     /// (`h2_web::ranges::Ranges::encode`): its file name and the buffer.
     Opened { file: String, ranges: Vec<u8> },
@@ -211,7 +216,7 @@ impl WebStudio {
     pub fn incoming(&mut self, event: Incoming) {
         match event {
             Incoming::Reading(name) => self.editor.start_mut().reading = Some(name),
-            Incoming::Disc { name, maps } => self.open_disc(name, maps),
+            Incoming::Disc { name, maps, executable } => self.open_disc(Disc { name, maps, executable }),
             Incoming::Opened { file, ranges } => self.open_ranges(file, ranges),
             Incoming::Scenario { file, files } => self.open_scenario(file, files),
             Incoming::Bytes { id, got } => {
@@ -240,11 +245,11 @@ impl WebStudio {
 
     /// A disc image or game folder is open: list its maps on Home. The map
     /// open before, if any, stays open until another is picked.
-    pub fn open_disc(&mut self, name: String, maps: Vec<DiscMap>) {
+    pub fn open_disc(&mut self, disc: Disc) {
         self.read();
         self.switch_to = None;
-        self.say(Tone::Info, format!("Opened {name}: {} maps", maps.len()));
-        self.editor.start_mut().disc = Some(Disc { name, maps });
+        self.say(Tone::Info, format!("Opened {}: {} maps", disc.name, disc.maps.len()));
+        self.editor.start_mut().disc = Some(disc);
         self.editor.show_home();
     }
 
@@ -290,6 +295,10 @@ impl WebStudio {
             if SHARED_FILES.contains(&name.as_str()) && !files.iter().any(|(n, ..)| n.eq_ignore_ascii_case(&name)) {
                 files.push((name, map.bytes, None));
             }
+        }
+        let executable = self.editor.start().disc.as_ref().map_or(0, |disc| disc.executable);
+        if executable > 0 {
+            files.push((EXECUTABLE.to_owned(), executable, None));
         }
         DiscBytes::new(files, max_kept_bytes(memory()))
     }

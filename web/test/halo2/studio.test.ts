@@ -13,6 +13,7 @@ describe("hostEvents", () => {
       kind: "disc",
       name: "halo2.iso",
       maps: [{ path: "/maps/zanzibar.map", name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", bytes: 1000 }],
+      executable: 0,
     });
     expect(rest).toEqual([]);
   });
@@ -41,22 +42,22 @@ describe("levelFiles", () => {
 });
 
 describe("askedFiles", () => {
-  const maps = [map("/maps/Shared.map"), map("/maps/zanzibar.map")];
+  const disc = [{ name: "zanzibar.map", handle: 3 }, { name: "shared.map", handle: 4 }];
 
-  test("each file Studio names is the map it is on the disc", () => {
+  test("each file Studio names is where the worker holds it", () => {
     const files = [
-      { name: "zanzibar.map", runs: [[65536, 131072]] as [number, number][] },
       { name: "shared.map", runs: [[0, 65536]] as [number, number][] },
+      { name: "zanzibar.map", runs: [[65536, 131072]] as [number, number][] },
     ];
-    expect(askedFiles(maps, maps[1]!, { id: 7, files })).toEqual([
-      { name: "zanzibar.map", map: maps[1]!, runs: [[65536, 131072]] },
-      { name: "shared.map", map: maps[0]!, runs: [[0, 65536]] },
+    expect(askedFiles(disc, { id: 7, files })).toEqual([
+      { name: "shared.map", handle: 4, runs: [[0, 65536]] },
+      { name: "zanzibar.map", handle: 3, runs: [[65536, 131072]] },
     ]);
   });
 
   test("a file the disc has not is named", () => {
     const ask = { id: 7, files: [{ name: "mainmenu.map", runs: [] }] };
-    expect(() => askedFiles(maps, maps[1]!, ask)).toThrow("mainmenu.map is not beside zanzibar.map");
+    expect(() => askedFiles(disc, ask)).toThrow("mainmenu.map is not on the open disc");
   });
 });
 
