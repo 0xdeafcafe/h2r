@@ -480,6 +480,12 @@ widths stay separate from matches. A pointer disagreement needs review.
 The generator takes names from scoped record declarations and documented
 layouts. A usage-derived name or pointer alone cannot create a field.
 
+The reliable queue array points to `NetworkConnection` records. The
+constructor installs the connection vtable at offset zero and advances
+by 2,428 bytes. The scoreboard's acknowledgement time and round-trip
+measurement belong to that same record. The collision `Location` record
+holds a leaf and two signed 16-bit indices for the cluster and BSP.
+
 The actor behaviour layer's last 52 bytes carry the source marker
 `union:per-state`. The current behaviour determines their interpretation.
 The behaviour index, state and start tick remain independent header fields.

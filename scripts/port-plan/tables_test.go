@@ -392,7 +392,7 @@ func TestPointerBindings(t *testing.T) {
 		return string(b)
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
-	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject") {
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location") {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	write("owners", owners)
@@ -418,6 +418,11 @@ func TestPointerBindings(t *testing.T) {
 		!strings.Contains(read("fields"), "Kpcr\tprcb\t32\t4\tu32\tProcessorControlBlock\t") {
 		t.Fatal("missing pointer binding")
 	}
+	if !strings.Contains(read("globals"), "004d87d8\t4\tNetworkConnectionRoot\tvalue\tpointer\t\t\tNetworkConnection\t") ||
+		!strings.Contains(read("owners"), "NetworkConnection\tNetworkConnection\t2428\tsim-net\tsimulation\t") ||
+		strings.Contains(read("owners"), "ReliablePacketQueue\t") {
+		t.Fatal("the RTT queue must share the connection owner")
+	}
 	devices := 0
 	for _, row := range strings.Split(read("owners"), "\n") {
 		if cols := strings.Split(row, "\t"); len(cols) == 8 && cols[6] == "device" {
@@ -432,6 +437,12 @@ func TestPointerBindings(t *testing.T) {
 	}
 	for _, row := range []string{
 		"DamageOwner\tplayer\t0\t4\tu32",
+		"Location\tleaf\t0\t4\tu32",
+		"Location\tcluster\t4\t2\ti16",
+		"Location\tbsp\t6\t2\ti16",
+		"NetworkConnection\tvtable\t0\t4\tu32",
+		"NetworkConnection\tack_timestamp\t2396\t4\tu32",
+		"NetworkConnection\tround_trip_ms\t2400\t4\tu32",
 		"HkWorld\trelease_list\t276\t4\tu32\tHkEntitySlot",
 		"HkSimulationIsland\tactive\t41\t1\tu8",
 		"HkReferencedObject\treference_count\t6\t2\tu16",

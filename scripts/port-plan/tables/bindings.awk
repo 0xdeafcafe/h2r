@@ -77,6 +77,10 @@ FILENAME==ARGV[1]{
     if(NF!=8)fail("owner schema")
     if(FNR>1){
         applyLayout($1)
+        if($1=="NetworkConnection"){
+            if($7!="" && $7!="heap")fail("connection storage conflict")
+            $7="heap"
+        }
         if($1=="HavokComponent"){
             if(($7!="" && $7!="datum_array") || ($8!="" && $8!=512))fail("component storage conflict")
             $7="datum_array";$8=512

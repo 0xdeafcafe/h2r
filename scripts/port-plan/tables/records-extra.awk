@@ -16,6 +16,10 @@ function elements(t,n,pos,child,count,src,    stride,ty){
     field(t,n,pos,ty,"",src)
 }
 function layouts(){
+    # 818f4 stores the connection array. Its constructor writes vtable
+    # 450dd8 (81410, 95dc0, 95df0, 95e40, 96360 after the first slot).
+    connectionSrc="crates/extensions/game-core/src/lobby_quality.rs:105-111, 000818f4-00081979, c_network_connection::reset 00095cf0"
+    assignLayout("NetworkConnection",2428,"sim-net","simulation",connectionSrc)
     deviceDoc="docs/graphics/d3d-device.md:11-40"
     sessionSrc="crates/live/bots/src/phantom/session.rs:26-103"
     channelSrc="crates/extensions/game-core/src/lobby_quality.rs:13-17,76-114"
@@ -107,10 +111,10 @@ function networkRecords(    t,s){
     field("NetworkChannel","queue_index",16,"u32","",s)
     field("NetworkChannel","flags",72,"u8","",s)
     field("NetworkChannel","state",84,"u32","",s)
-    t="ReliablePacketQueue"
-    owner(t,"",2428,"sim-net","simulation","heap",s)
-    field(t,"ack_timestamp",2396,"u32","",s)
-    field(t,"round_trip_ms",2400,"u32","",s)
+    t="NetworkConnection"
+    field(t,"vtable",0,"u32","",connectionSrc)
+    field(t,"ack_timestamp",2396,"u32","",connectionSrc)
+    field(t,"round_trip_ms",2400,"u32","",connectionSrc)
     root("TRANSPORT_CHANNELS","NetworkChannel")
     root("RELIABLE_QUEUES",t)
     s=sessionSrc

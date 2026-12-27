@@ -5,6 +5,8 @@ function catalogRecord(r,path,bytes){
     catalogBytes[r]=bytes
 }
 function catalogSetup(){
+    locationSrc="docs/engine/sim-collision/collision-queries.md:42, crates/engine/sim-collision-bridge/src/queries/query.rs:54-58"
+    assignLayout("Location",8,"sim-collision","simulation",locationSrc)
     assignLayout("HavokComponent",160,"sim-havok","simulation","crates/engine/sim-objects/src/machine_slots.rs:93-102, arrays.tsv 0051e9b8")
     assignLayout("SimulationView","","sim-net","simulation","c_simulation_view::attach_observer_channel 00085650")
     assignLayout("DamageOwner",12,"sim-objects","simulation","crates/engine/sim-objects/src/projectile_detonate.rs:211")
@@ -27,6 +29,11 @@ function catalogField(    r,path){
     field(r,$6,$7,$9,"",$5 ", h2-knowledge.json:structs[" $2 "]")
 }
 function usageRecords(    s,t){
+    if("Location" in known){
+        field("Location","leaf",0,"u32","",locationSrc)
+        field("Location","cluster",4,"i16","",locationSrc)
+        field("Location","bsp",6,"i16","",locationSrc)
+    }
     # The layer installer copies 16 words and stamps the common header.
     # Callbacks read the same tail as different types depending on behaviour.
     if("BehaviorState" in known){
