@@ -232,6 +232,28 @@ fn a_handle_changes_the_step_it_is_on_and_escape_puts_it_back() {
 }
 
 #[test]
+fn a_copy_lands_turned_over_on_the_other_half() {
+    let t = Temp::new("terrain-copy");
+    let mut app = on_ground(&t);
+    // A hill with one side to it: what stands east of the picked middle.
+    let mound = Stroke::new(Brush::Raise { by: 3.0 }, vec![[-18.0, -20.0]], 2.0);
+    app.desk_mut().terrain_do("Mound", vec![Op::Stroke(mound)]).unwrap();
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Copy;
+    (app.terrain.shape.size, app.terrain.shape.soft) = (5.0, 0.0);
+    app.terrain.ways.halves = Halves::EastWest;
+    app.desk_mut().terrain_down([-20.0, -20.0, 1.0], NONE);
+    assert_eq!(app.terrain.source, Some([-20.0, -20.0]));
+    drag(&mut app, &[[-10.0, 10.0, 1.0], [-12.0, 10.0, 1.0]], NONE);
+    assert_eq!((height(&app, [-10.0, 10.0]), height(&app, [10.0, 10.0])), (4.0, 4.0));
+    assert_eq!((height(&app, [-14.0, 10.0]), height(&app, [14.0, 10.0])), (1.0, 1.0));
+    app.terrain.ways.flip = true;
+    drag(&mut app, &[[-12.0, -8.0, 1.0], [-12.0, -6.0, 1.0]], NONE);
+    assert_eq!((height(&app, [-14.0, -6.0]), height(&app, [14.0, -6.0])), (4.0, 4.0));
+    assert_eq!(steps(&app), ["Mound", "Copy", "Copy"]);
+}
+
+#[test]
 fn both_halves_change_in_one_step() {
     let t = Temp::new("terrain-halves");
     let mut app = on_ground(&t);

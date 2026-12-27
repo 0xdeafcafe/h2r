@@ -47,7 +47,7 @@ operation gives the same bits on every machine.
 |---|---|
 | `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten`, `cut_out`, `noise`, `cliff`, `hole`, `paint` |
 | `ramp` | ground laid along a path with heights, with banks; can only cut or only fill |
-| `stamp` | copies a circle or an outline onto another place: turn, scale, soft edge, holes and hand paint too |
+| `stamp` | copies a circle or an outline onto another place: turned, turned over (`flip`), larger, taller, with a soft edge, holes and hand paint too |
 | `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match |
 | `slice` | cuts along a line and moves its left up or down, the whole side or fading over a reach |
 | `extrude` | pulls an outlined area up or down on walls, keeping its shape or level |
@@ -432,7 +432,7 @@ The renderer's own process does the same without being told the parts
 | Flatten | brings to the height of the press, or the one in the pane | Shift smooths |
 | Ramp | from its foot to its top | |
 | Erode | wears down what is under the brush; Escape stops it | |
-| Copy | the first press picks the ground, a drag places the copy | Option picks other ground |
+| Copy | the first press picks the ground, a drag places the copy: turned, mirrored, larger or taller as the pane says | Option picks other ground |
 | Pull up | up, or down to push in | |
 | Slice | a line: the ground on its left moves | |
 | Mirror | a line: what is on its left is copied over the rest | |

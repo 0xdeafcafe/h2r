@@ -19,8 +19,8 @@ use content::package::bare_map;
 use ground_edit::brush::{MAX_BY, MAX_RADIUS};
 use ground_edit::sheet::{BlockId, CELLS};
 use ground_edit::{
-    Area, Brush, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Level, Look, Mirror, Op, Ramp, Regenerate, Run, Side, Slice, Stamp, Stroke,
-    Style, Symmetry, Weights,
+    Area, Brush, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Look, Mirror, Op, Ramp, Regenerate, Run, Side, Slice, Stamp, Stroke, Style,
+    Symmetry, Weights,
 };
 use scenario_edit::geometry::{Ray, Vec3};
 use timeline::host_clock::Instant;
@@ -252,6 +252,16 @@ impl Halves {
                 Some(Op::Ramp(Ramp { path: r.path.iter().map(to).collect(), ..r.clone() }))
             }
             Op::Extrude(e) => Some(Op::Extrude(Extrude { outline: e.outline.iter().map(across).collect(), ..e.clone() })),
+            // The same ground lands on the other side, turned over as that is.
+            Op::Stamp(s) => {
+                let (turn, flip) = match self {
+                    Halves::One => (s.turn, s.flip),
+                    Halves::EastWest => (-s.turn, !s.flip),
+                    Halves::NorthSouth => (180.0 - s.turn, !s.flip),
+                    Halves::HalfTurn => (s.turn + 180.0, s.flip),
+                };
+                Some(Op::Stamp(Stamp { to: across(&s.to), turn: grips::half_turns(turn), flip, ..s.clone() }))
+            }
             Op::Lock { area: Area::Circle { at, radius }, on } => {
                 Some(Op::Lock { area: Area::Circle { at: across(at), radius: *radius }, on: *on })
             }
@@ -283,6 +293,12 @@ pub struct Ways {
     pub reach: Option<f32>,
     pub symmetry: Symmetry,
     pub seam: f32,
+    /// How Copy lays the ground down: turned so many degrees, turned over,
+    /// larger, and so much taller, or as much as it is larger.
+    pub turn: f32,
+    pub flip: bool,
+    pub scale: f32,
+    pub taller: Option<f32>,
     /// Weather, 0 to 1 each.
     pub rain: f32,
     pub settle: f32,
@@ -308,6 +324,10 @@ impl Default for Ways {
             reach: None,
             symmetry: Symmetry::Mirror,
             seam: 4.0,
+            turn: 0.0,
+            flip: false,
+            scale: 1.0,
+            taller: None,
             rain: 0.5,
             settle: 0.5,
             style: Style::Hills,
@@ -733,7 +753,8 @@ impl TerrainTool {
             ShapeTool::Copy => {
                 let Some(source) = self.source else { return Vec::new() };
                 let area = Area::Circle { at: source, radius: b.size };
-                Op::Stamp(Stamp { level: Level::Follow, ..Stamp::new(area, line[1], b.size * b.soft) })
+                let soft = b.size * b.soft;
+                Op::Stamp(Stamp { turn: w.turn, flip: w.flip, scale: w.scale, rise: w.taller, ..Stamp::new(area, line[1], soft) })
             }
             _ => return Vec::new(),
         };

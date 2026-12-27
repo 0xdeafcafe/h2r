@@ -65,7 +65,7 @@ const fn does(tool: ShapeTool) -> &'static str {
         ShapeTool::Ramp => "Lays an even slope from where a drag starts to where it ends",
         ShapeTool::Roughen => "Makes even ground bumpy",
         ShapeTool::Erode => "Lets rain and falling earth wear the ground down",
-        ShapeTool::Copy => "Copies the ground from one place to another",
+        ShapeTool::Copy => "Copies the ground from one place to another, turned or mirrored if you like",
         ShapeTool::PullUp => "Pulls a piece of ground straight up, or pushes it in",
         ShapeTool::Slice => "Cuts the ground along a line and moves one side of the cut",
         ShapeTool::Mirror => "Copies one half of the map onto the other",
@@ -169,9 +169,23 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
             let tip = Tip::new("Blend", "How wide the two halves run into each other along the line");
             land::number(ui, "ground-seam", tip, usual.seam, &mut w.seam, |n| n.ends([0.0, 32.0]).unit(units));
         }
-        ShapeTool::Smooth | ShapeTool::Copy | ShapeTool::Lock => {}
+        ShapeTool::Copy => {
+            let tip = Tip::new("Turn", "How far round the copy is turned. The blue handle on its rim turns it too");
+            land::number(ui, "ground-turn", tip, usual.turn, &mut w.turn, |n| n.step(1.0, 0).ends([-180.0, 180.0]).unit("\u{b0}"));
+            let does = "The copy is turned over, left to right, as in a mirror";
+            let was = w.flip.then_some("off");
+            let put_back = land::property(ui, "ground-flip", Tip::new("Mirrored", does), was, |_| {
+                button::check(ui, "ground-flip", &Tip::new("Turned over", does), &mut w.flip, false, None);
+            });
+            w.flip &= !put_back;
+            let tip = Tip::new("Larger", "How many times the size of the ground it came from");
+            land::number(ui, "ground-scale", tip, usual.scale, &mut w.scale, |n| n.step(0.02, 2).ends([0.25, 4.0]).unit("x"));
+            let tip = Tip::new("Taller", "How many times as high. Below 0 a hill lands as a hollow");
+            land::optional(ui, "ground-taller", tip, "As it is larger", 1.0, &mut w.taller, |n| n.step(0.02, 2).ends([-4.0, 4.0]).unit("x"));
+        }
+        ShapeTool::Smooth | ShapeTool::Lock => {}
     }
-    if !matches!(tool, ShapeTool::Mirror | ShapeTool::Slice | ShapeTool::Erode | ShapeTool::Copy) {
+    if !matches!(tool, ShapeTool::Mirror | ShapeTool::Slice | ShapeTool::Erode) {
         let tip = Tip::new("Mirror as I go", "Does the same on the other side of the map");
         one(ui, "ground-halves", tip, &HALVES, &mut w.halves);
     }
