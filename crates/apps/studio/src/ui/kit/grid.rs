@@ -414,7 +414,7 @@ pub(crate) struct Grid<'a> {
     pub id: &'a str,
     pub rows: usize,
     pub heads: &'a [Heading],
-    /// A cell, asked for only when it is in sight or opens.
+    /// A cell, asked for when it is in sight, opened or copied.
     pub cell: &'a dyn Fn(Spot) -> Cell,
     /// What a cell can be, asked for while its list is open.
     pub choices: &'a dyn Fn(Spot) -> Vec<String>,
@@ -491,7 +491,7 @@ impl Grid<'_> {
             // A list opened by a key draws from the next frame: the key is
             // not its search's too.
             let listed = state.list.is_some();
-            hit = self.keyed(ui, state, &on).or(hit);
+            hit = self.keyed(ui, state, &on, body).or(hit);
             self.menus(ui, state, &on);
             if listed {
                 hit = self.choosing(ui, state, &on).or(hit);
@@ -1136,11 +1136,15 @@ impl Grid<'_> {
         }
     }
 
-    fn keyed(&self, ui: &Ui, state: &mut Cells, on: &Touch) -> Option<GridHit> {
+    fn keyed(&self, ui: &Ui, state: &mut Cells, on: &Touch, height: f32) -> Option<GridHit> {
+        if !ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) {
+            state.keys = false;
+            return None;
+        }
         let mine = on.focused || (state.keys && !keys::steering());
         let busy = state.typing.is_some()
             || state.list.is_some()
-            || ui.io().want_text_input()
+            || crate::ui::interact::text_active(ui)
             || theme::posed().is_some();
         if !mine || busy || popup_open(ui) {
             return None;
@@ -1155,7 +1159,17 @@ impl Grid<'_> {
         let io = ui.io();
         let (command, shift) = (io.key_super() || io.key_ctrl(), io.key_shift());
         if command {
-            if key(Key::C) {
+            if key(Key::C) && !state.head {
+                crate::ui::interact::copy_table(state.rows().map(|row| {
+                    state.cols().map(|col| {
+                        let cell = (self.cell)(Spot { row, col });
+                        match (cell.words.is_empty(), cell.note.is_empty()) {
+                            (true, _) => cell.note,
+                            (_, true) => cell.words,
+                            _ => format!("{} {}", cell.words, cell.note),
+                        }
+                    }).collect()
+                }));
                 return Some(GridHit::Copy);
             }
             if key(Key::V) {
@@ -1175,7 +1189,7 @@ impl Grid<'_> {
             state.menu = Some(false);
             return None;
         }
-        let page = (self.heads.len() as isize, 10);
+        let page = (self.heads.len() as isize, (height / size::ROW).floor().max(1.0) as isize);
         let steps = [
             (Key::UpArrow, [-1, 0]),
             (Key::DownArrow, [1, 0]),
