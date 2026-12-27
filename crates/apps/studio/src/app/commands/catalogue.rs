@@ -1,6 +1,6 @@
 //! The command catalogue (docs/apps/studio/frame.md, "Menus"): every
 //! command a menu, the command pane or a key runs, once, with its id, its
-//! one label, its one-line explanation, its key, when it applies (and why
+//! one label, its one-line explanation, its drawn icon, its key, when it applies (and why
 //! not, in the editor's words) and its one place.
 //!
 //! Everything that shows a command reads this table: the menu bar
@@ -21,8 +21,8 @@ use crate::app::shell::Page;
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Doc};
-use crate::theme::icon as i;
 use crate::ui::content_rows::Row;
+use crate::ui::kit::icon::Icon;
 
 /// The menus, in the order the menu bar draws them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -170,7 +170,8 @@ pub(crate) struct Def {
     pub label: &'static str,
     /// What it does, in one line of 60 characters or fewer.
     pub explain: &'static str,
-    pub icon: &'static str,
+    /// The drawn kit icon, when the item has one.
+    pub icon: Option<Icon>,
     pub menu: Menu,
     /// The menu's submenu or section; "" for none.
     pub group: &'static str,
@@ -234,7 +235,7 @@ impl Def {
     }
 }
 
-const fn def(id: &'static str, menu: Menu, group: &'static str, icon: &'static str, label: &'static str, explain: &'static str, run: Run) -> Def {
+const fn def(id: &'static str, menu: Menu, group: &'static str, icon: Option<Icon>, label: &'static str, explain: &'static str, run: Run) -> Def {
     Def { id, label, explain, icon, menu, group, key: Bind::None, run, when: always, shown: everyone }
 }
 
@@ -501,185 +502,185 @@ use WindowItem as W;
 /// their order.
 pub(crate) const CATALOGUE: &[Def] = &[
     // Studio.
-    def("about", M::Studio, "", i::INFO, concat!("About ", crate::product!()), "The version and the credits", R::Window(W::About)),
-    def("hide", M::Studio, "Hide", i::EYE, concat!("Hide ", crate::product!()), "Hide ick's windows", R::System(System::Hide)),
-    def("hide-others", M::Studio, "Hide", i::EYE, "Hide Others", "Hide the other apps' windows", R::System(System::HideOthers)),
-    def("show-all", M::Studio, "Hide", i::EYE, "Show All", "Show every app's windows", R::System(System::ShowAll)),
-    def("quit", M::Studio, "Quit", i::CLOSE, concat!("Quit ", crate::product!()), "Close ick, asking about unsaved edits", R::Command(MenuCommand::Quit)).key(K::Quit),
+    def("about", M::Studio, "", Some(Icon::Info), concat!("About ", crate::product!()), "The version and the credits", R::Window(W::About)),
+    def("hide", M::Studio, "Hide", None, concat!("Hide ", crate::product!()), "Hide ick's windows", R::System(System::Hide)),
+    def("hide-others", M::Studio, "Hide", None, "Hide Others", "Hide the other apps' windows", R::System(System::HideOthers)),
+    def("show-all", M::Studio, "Hide", None, "Show All", "Show every app's windows", R::System(System::ShowAll)),
+    def("quit", M::Studio, "Quit", None, concat!("Quit ", crate::product!()), "Close ick, asking about unsaved edits", R::Command(MenuCommand::Quit)).key(K::Quit),
     // File: new, open, save, export, Close scenario.
-    def("new-map", M::File, "New", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)).key(K::Row("new-map")),
-    def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
-    def("new-asset", M::File, "New", i::IMAGE, "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
-    def("new-like", M::File, "New", i::SPARKLES, "New picture like another...", "Three to pick from, in the style of one of the game's", R::Act(new_like)),
-    def("new-code", M::File, "New", i::SPARKLES, "New picture or sound from code...", "A script makes it, with a slider for each of its values", R::Act(new_from_code)),
-    def("new-material", M::File, "New", i::PALETTE, "New material", "Build a material by joining parts", R::Act(new_material)),
-    def("new-sound", M::File, "New", i::SOUND, "New sound", "Cut and mix a sound on tracks", R::Act(new_sound)),
-    def("new-sound-file", M::File, "New", i::SOUND, "New sound from a file...", "Put a WAV in the package saves go to", R::Window(W::ImportWav)),
-    def("new-model-file", M::File, "New", i::BOX, "New model from a file...", "A model.yaml with its PNG atlas beside it", R::Window(W::ImportModel)),
-    def("new-effect", M::File, "New", i::SPARKLES, "New effect...", "A tag for sparks, smoke or a blast, with its usual values", R::Act(new_effect)),
-    def("new-tag", M::File, "New", i::FILE, "New tag...", "A tag of any class, with its usual values", R::Act(new_tag)),
-    def("blockout-materials", M::File, "New", i::PALETTE, "Block-out materials", "One for each role a face has in the block-out", R::Act(blockout_materials)).when(scenario),
-    def("concept-look", M::File, "New", i::PALETTE, "Material look from a concept", "The look is made from the painting picked on its board", R::Act(concept_look)).when(scenario),
-    def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
-    def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
-    def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
-    def("games", M::File, "Sources", i::DISC, "Games", "Your discs and folders of maps, and what opens from them", R::Row(Row::Games)),
-    def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
-    def("save-all", M::File, "Save", i::SAVE, "Save all", "Save every document with unsaved work", R::Act(save_all)).key(K::Row("save-all")).when(unsaved),
-    def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
-    def("bring-back-map", M::File, "Save", i::UNDO, "Bring back the replaced map", "The map the open one took the place of: the two swap", R::Window(W::BringBackMap)),
-    def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
-    def("import-png", M::File, "Import", i::FOLDER_OPEN, "Bring in a picture...", "Put a picture's file on the one in front", R::Window(W::ImportPng)),
-    def("export-map", M::File, "Export", i::SAVE, "Export map for this game...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
-    def("export-xbox", M::File, "Export", i::SAVE, "Export map for the original Xbox (2004)...", "Says what it leaves out, then writes the .map file", R::Window(W::ExportXbox)),
-    def("share-map", M::File, "Export", i::SEND, "Share map", "Make a copy others build from their own disc", R::Window(W::ShareMap)),
-    def("export-hud", M::File, "Export", i::SAVE, "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
-    def("export-structure", M::File, "Export", i::SAVE, "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
-    def("export-png", M::File, "Export", i::SAVE, "Write out the picture...", "Write the picture in front as a PNG", R::Window(W::ExportPng)),
+    def("new-map", M::File, "New", Some(Icon::New), "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)).key(K::Row("new-map")),
+    def("import-mesh", M::File, "New", Some(Icon::Mesh), "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
+    def("new-asset", M::File, "New", Some(Icon::Picture), "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
+    def("new-like", M::File, "New", Some(Icon::Picture), "New picture like another...", "Three to pick from, in the style of one of the game's", R::Act(new_like)),
+    def("new-code", M::File, "New", Some(Icon::Script), "New picture or sound from code...", "A script makes it, with a slider for each of its values", R::Act(new_from_code)),
+    def("new-material", M::File, "New", Some(Icon::Material), "New material", "Build a material by joining parts", R::Act(new_material)),
+    def("new-sound", M::File, "New", Some(Icon::Sound), "New sound", "Cut and mix a sound on tracks", R::Act(new_sound)),
+    def("new-sound-file", M::File, "New", Some(Icon::Sound), "New sound from a file...", "Put a WAV in the package saves go to", R::Window(W::ImportWav)),
+    def("new-model-file", M::File, "New", Some(Icon::Crate), "New model from a file...", "A model.yaml with its PNG atlas beside it", R::Window(W::ImportModel)),
+    def("new-effect", M::File, "New", Some(Icon::Effect), "New effect...", "A tag for sparks, smoke or a blast, with its usual values", R::Act(new_effect)),
+    def("new-tag", M::File, "New", Some(Icon::New), "New tag...", "A tag of any class, with its usual values", R::Act(new_tag)),
+    def("blockout-materials", M::File, "New", Some(Icon::Material), "Block-out materials", "One for each role a face has in the block-out", R::Act(blockout_materials)).when(scenario),
+    def("concept-look", M::File, "New", Some(Icon::Material), "Material look from a concept", "The look is made from the painting picked on its board", R::Act(concept_look)).when(scenario),
+    def("open-source", M::File, "Open", Some(Icon::Disc), "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
+    def("open-folder", M::File, "Open", Some(Icon::FolderOpen), "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
+    def("open-package", M::File, "Open", Some(Icon::Package), "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
+    def("games", M::File, "Sources", None, "Games", "Your discs and folders of maps, and what opens from them", R::Row(Row::Games)),
+    def("save", M::File, "Save", Some(Icon::Save), "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
+    def("save-all", M::File, "Save", Some(Icon::SaveAll), "Save all", "Save every document with unsaved work", R::Act(save_all)).key(K::Row("save-all")).when(unsaved),
+    def("close-scenario", M::File, "Save", None, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
+    def("bring-back-map", M::File, "Save", None, "Bring back the replaced map", "The map the open one took the place of: the two swap", R::Window(W::BringBackMap)),
+    def("replace-structure", M::File, "Import", Some(Icon::Mesh), "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
+    def("import-png", M::File, "Import", Some(Icon::Picture), "Bring in a picture...", "Put a picture's file on the one in front", R::Window(W::ImportPng)),
+    def("export-map", M::File, "Export", Some(Icon::Upload), "Export map for this game...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
+    def("export-xbox", M::File, "Export", Some(Icon::Upload), "Export map for the original Xbox (2004)...", "Says what it leaves out, then writes the .map file", R::Window(W::ExportXbox)),
+    def("share-map", M::File, "Export", Some(Icon::Upload), "Share map", "Make a copy others build from their own disc", R::Window(W::ShareMap)),
+    def("export-hud", M::File, "Export", Some(Icon::Upload), "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
+    def("export-structure", M::File, "Export", Some(Icon::Mesh), "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
+    def("export-png", M::File, "Export", Some(Icon::Picture), "Write out the picture...", "Write the picture in front as a PNG", R::Window(W::ExportPng)),
     // Codex's rows: agent methods.
-    def("codex-status", M::File, "New picture", i::SPARKLES, "Codex status", "Whether Codex is signed in and ready", R::Methods(&["codex.status"])),
-    def("codex-sign-in", M::File, "New picture", i::SPARKLES, "Codex: Sign in", "Sign Codex in for picture generation", R::Methods(&["codex.sign_in"])),
-    def("codex-sign-out", M::File, "New picture", i::SPARKLES, "Codex: Sign out", "Sign Codex out on this Mac", R::Methods(&["codex.sign_out"])),
-    def("codex-test", M::File, "New picture", i::SPARKLES, "Codex: Test", "Make one small picture to test Codex", R::Methods(&["codex.test"])),
-    def("codex", M::File, "New picture", i::SPARKLES, "Codex", "Codex's settings, for the pictures it makes", R::Methods(&["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"])),
+    def("codex-status", M::File, "New picture", None, "Codex status", "Whether Codex is signed in and ready", R::Methods(&["codex.status"])),
+    def("codex-sign-in", M::File, "New picture", None, "Codex: Sign in", "Sign Codex in for picture generation", R::Methods(&["codex.sign_in"])),
+    def("codex-sign-out", M::File, "New picture", None, "Codex: Sign out", "Sign Codex out on this Mac", R::Methods(&["codex.sign_out"])),
+    def("codex-test", M::File, "New picture", None, "Codex: Test", "Make one small picture to test Codex", R::Methods(&["codex.test"])),
+    def("codex", M::File, "New picture", None, "Codex", "Codex's settings, for the pictures it makes", R::Methods(&["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"])),
     // Edit: follows the keyboard's focus.
-    def("undo", M::Edit, "", i::UNDO, "Undo", "Undo the last edit of the focused document", R::Command(MenuCommand::Undo)).key(K::Undo),
-    def("redo", M::Edit, "", i::REDO, "Redo", "Redo the edit undone last", R::Command(MenuCommand::Redo)).key(K::Redo),
-    def("cut", M::Edit, "Clipboard", i::COPY, "Cut", "Cut from the focused panel", R::Clip(K::Cut)).key(K::Cut),
-    def("copy", M::Edit, "Clipboard", i::COPY, "Copy", "Copy from the focused panel", R::Clip(K::Copy)).key(K::Copy),
-    def("paste", M::Edit, "Clipboard", i::COPY, "Paste", "Paste into the focused panel", R::Clip(K::Paste)).key(K::Paste),
-    def("duplicate", M::Edit, "Selection", i::COPY, "Duplicate", "Copy the selected placements in place", R::Command(MenuCommand::Duplicate)).key(K::Duplicate),
-    def("delete", M::Edit, "Selection", i::TRASH, "Delete", "Delete the selected placements", R::Command(MenuCommand::Delete)).key(K::Delete),
-    def("snap-to-ground", M::Edit, "Selection", i::MOVE, "Snap to ground", "Put the selection on the surface below it", R::Command(MenuCommand::SnapToGround)).key(K::SnapToGround),
-    def("command-bar", M::Edit, "Find", i::COMMAND, "Command pane...", "Go to anything, run any command", R::Window(W::CommandBar)).key(K::CommandBar),
-    def("allow-growth", M::Edit, "Write rules", i::SHIELD, "Allow growing full blocks", "Let a full block grow past what the map had", R::Command(MenuCommand::AllowGrowth)),
-    def("allow-unverified-geometry", M::Edit, "Write rules", i::SHIELD, "Allow unverified geometry writes", "Write geometry no check has passed yet", R::Command(MenuCommand::AllowUnverifiedGeometry)),
+    def("undo", M::Edit, "", Some(Icon::Undo), "Undo", "Undo the last edit of the focused document", R::Command(MenuCommand::Undo)).key(K::Undo),
+    def("redo", M::Edit, "", Some(Icon::Redo), "Redo", "Redo the edit undone last", R::Command(MenuCommand::Redo)).key(K::Redo),
+    def("cut", M::Edit, "Clipboard", None, "Cut", "Cut from the focused panel", R::Clip(K::Cut)).key(K::Cut),
+    def("copy", M::Edit, "Clipboard", Some(Icon::Copy), "Copy", "Copy from the focused panel", R::Clip(K::Copy)).key(K::Copy),
+    def("paste", M::Edit, "Clipboard", Some(Icon::Paste), "Paste", "Paste into the focused panel", R::Clip(K::Paste)).key(K::Paste),
+    def("duplicate", M::Edit, "Selection", Some(Icon::Duplicate), "Duplicate", "Copy the selected placements in place", R::Command(MenuCommand::Duplicate)).key(K::Duplicate),
+    def("delete", M::Edit, "Selection", Some(Icon::Delete), "Delete", "Delete the selected placements", R::Command(MenuCommand::Delete)).key(K::Delete),
+    def("snap-to-ground", M::Edit, "Selection", Some(Icon::Drop), "Snap to ground", "Put the selection on the surface below it", R::Command(MenuCommand::SnapToGround)).key(K::SnapToGround),
+    def("command-bar", M::Edit, "Find", Some(Icon::Search), "Command pane...", "Go to anything, run any command", R::Window(W::CommandBar)).key(K::CommandBar),
+    def("allow-growth", M::Edit, "Write rules", None, "Allow growing full blocks", "Let a full block grow past what the map had", R::Command(MenuCommand::AllowGrowth)),
+    def("allow-unverified-geometry", M::Edit, "Write rules", Some(Icon::Warning), "Allow unverified geometry writes", "Write geometry no check has passed yet", R::Command(MenuCommand::AllowUnverifiedGeometry)),
     // View: where it looks, and what it shows.
-    def("back", M::View, "History", i::SKIP_BACK, "Back", "What the editor showed before", R::Window(W::Back)).key(K::ChainBack),
-    def("forward", M::View, "History", i::SKIP_FORWARD, "Forward", "Forward again along the history", R::Window(W::Forward)).key(K::ChainForward),
-    def("home", M::View, "Pages", i::FOLDER_OPEN, "Home", "Where you were, the ways in and what needs you", R::Page("home")).key(K::Home),
-    def("world", M::View, "Pages", i::MAP, "World", "The open level's viewport and tools", R::Page("world")).when(world_open),
-    def("frame-all", M::View, "Frame", i::MAXIMIZE, "Frame scenario", "Fit the whole level in the viewport", R::Command(MenuCommand::FrameAll)).key(K::FrameAll),
-    def("focus-selected", M::View, "Frame", i::FOCUS, "Frame selection", "Fit the selection in the viewport", R::Command(MenuCommand::FocusSelected)).key(K::Frame),
-    def("snap-grid", M::View, "Snapping", i::CROSSHAIR, "Snap to grid", "Moves land on the grid's steps", R::Window(W::SnapGrid)),
-    def("snap-angles", M::View, "Snapping", i::ROTATE, "Snap angles", "Turns land on the angle steps", R::Window(W::SnapAngles)),
-    def("slide-ground", M::View, "Snapping", i::MOUNTAIN, "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
-    def("overlay", M::View, "Show", i::LAYERS, "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
-    def("light-lens", M::View, "Show", i::SPARKLES, "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
-    def("review", M::View, "Show", i::CHECK, "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
-    def("assistant", M::View, "Show", i::SPARKLES, "Assistant", "Ask Claude or Codex about what is open, and have it make changes", R::Window(W::Assistant)).key(K::Row("assistant")),
-    def("fold-panes", M::View, "Layout", i::MAXIMIZE, "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
-    def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
-    def("side-panel", M::View, "Layout", i::SLIDERS, "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
-    def("dock-side", M::View, "Layout", i::MOVE, "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
-    def("reset-layout", M::View, "Layout", i::UNDO, "Reset layout", "Put every pane back where it starts", R::Window(W::ResetLayout)),
+    def("back", M::View, "History", Some(Icon::Back), "Back", "What the editor showed before", R::Window(W::Back)).key(K::ChainBack),
+    def("forward", M::View, "History", Some(Icon::Forward), "Forward", "Forward again along the history", R::Window(W::Forward)).key(K::ChainForward),
+    def("home", M::View, "Pages", Some(Icon::Home), "Home", "Where you were, the ways in and what needs you", R::Page("home")).key(K::Home),
+    def("world", M::View, "Pages", Some(Icon::Level), "World", "The open level's viewport and tools", R::Page("world")).when(world_open),
+    def("frame-all", M::View, "Frame", Some(Icon::Fit), "Frame scenario", "Fit the whole level in the viewport", R::Command(MenuCommand::FrameAll)).key(K::FrameAll),
+    def("focus-selected", M::View, "Frame", Some(Icon::Target), "Frame selection", "Fit the selection in the viewport", R::Command(MenuCommand::FocusSelected)).key(K::Frame),
+    def("snap-grid", M::View, "Snapping", Some(Icon::Snap), "Snap to grid", "Moves land on the grid's steps", R::Window(W::SnapGrid)),
+    def("snap-angles", M::View, "Snapping", Some(Icon::Rotate), "Snap angles", "Turns land on the angle steps", R::Window(W::SnapAngles)),
+    def("slide-ground", M::View, "Snapping", Some(Icon::Ground), "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
+    def("overlay", M::View, "Show", Some(Icon::Layers), "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
+    def("light-lens", M::View, "Show", Some(Icon::Sky), "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
+    def("review", M::View, "Show", Some(Icon::Done), "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
+    def("assistant", M::View, "Show", Some(Icon::Chat), "Assistant", "Ask Claude or Codex about what is open, and have it make changes", R::Window(W::Assistant)).key(K::Row("assistant")),
+    def("fold-panes", M::View, "Layout", None, "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
+    def("lock-layout", M::View, "Layout", Some(Icon::Lock), "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
+    def("side-panel", M::View, "Layout", None, "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
+    def("dock-side", M::View, "Layout", None, "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
+    def("reset-layout", M::View, "Layout", Some(Icon::Refresh), "Reset layout", "Put every pane back where it starts", R::Window(W::ResetLayout)),
     // Level: which one is open and its own pages, then the World's tools
     // in the strip's order and groups, under the strip's names.
-    def("maps", M::Level, "Level", i::MAP, "Scenarios", "Open a scenario, or close the open one", R::Row(Row::Maps)).key(K::Row("maps")),
-    def("scripts", M::Level, "Level", i::TERMINAL, "Scripts", "The open level's HaloScript, in a tab", R::Page("scripts")).key(K::Row("scripts")).when(level_page),
-    def("cinematics", M::Level, "Level", i::CLAPPERBOARD, "Cinematics", "The open level's shots and timeline, in a tab", R::Page("cinematics")).key(K::Row("cinematics")).when(level_page),
-    def("lightmaps", M::Level, "Level", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).key(K::Row("lightmaps")).when(scenario),
-    def("level-colours", M::Level, "Level", i::PALETTE, "Change colours together", "Gives the sky, water, lights and pictures other colours", R::Act(level_colours)).key(K::Row("level-colours")).when(scenario),
-    def("level-picture", M::Level, "Level", i::IMAGE, "Level picture", "Frame the picture the game lists the level by", R::Act(level_picture)).key(K::Row("level-picture")).when(level_picture_off),
-    def("forge", M::Level, "Level", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).key(K::Tool("forge")).when(scenario),
-    def("block-out", M::Level, "Level", i::BOXES, "Block-out", "Builds the level's rough shape out of plain brushes", R::Window(W::Blockout)).key(K::Tool("blockout")),
-    def("select-tool", M::Level, "Arrange", i::POINTER, "Select", "Picks things in the picture, one or several", R::Tool(WorldTool::Select)).key(K::Take(WorldTool::Select)).when(world_open),
-    def("move-gizmo", M::Level, "Arrange", i::MOVE, "Move", "Moves what is selected along an arrow", R::Tool(WorldTool::Move)).key(K::Take(WorldTool::Move)).when(world_open),
-    def("rotate-gizmo", M::Level, "Arrange", i::ROTATE, "Rotate", "Turns what is selected round a ring", R::Tool(WorldTool::Rotate)).key(K::Take(WorldTool::Rotate)).when(world_open),
-    def("scale-gizmo", M::Level, "Arrange", i::MAXIMIZE, "Size", "Makes what is selected larger or smaller", R::Tool(WorldTool::Scale)).key(K::Take(WorldTool::Scale)).when(world_open),
-    def("local-axes", M::Level, "Arrange", i::CROSSHAIR, "Along its own axes", "The arrows follow the selection's axes, not the level's", R::Window(W::Local)).key(K::LocalAxes),
-    def("place-tool", M::Level, "Add", i::BOXES, "Place", "Puts the piece picked in the Library where you click", R::Tool(WorldTool::Place)).key(K::Take(WorldTool::Place)),
-    def("path-tool", M::Level, "Add", i::BOXES, "Path", "Lays things out along a line you draw on the ground", R::Tool(WorldTool::Path)).key(K::Take(WorldTool::Path)),
-    def("volume-tool", M::Level, "Add", i::BOXES, "Volume", "Draws a box that knows when something is inside it", R::Tool(WorldTool::Volume)).key(K::Take(WorldTool::Volume)),
-    def("sound-tool", M::Level, "Add", i::BOXES, "Sound", "Puts a sound where you click: a stream, a fire, the wind", R::Tool(WorldTool::Sound)).key(K::Take(WorldTool::Sound)),
-    def("decal-tool", M::Level, "Add", i::BOXES, "Decal", "Puts a mark on the wall or the ground you click", R::Tool(WorldTool::Decal)).key(K::Take(WorldTool::Decal)),
-    def("camera-tool", M::Level, "Add", i::CLAPPERBOARD, "Camera", "Looks through the level's own cameras, and moves them", R::Tool(WorldTool::Camera)).key(K::Take(WorldTool::Camera)),
-    def("measure-tool", M::Level, "Add", i::BOXES, "Measure", "Click two places to see how far apart they are", R::Tool(WorldTool::Measure)).key(K::Take(WorldTool::Measure)),
-    def("ground-tool", M::Level, "Land", i::MOUNTAIN, "Ground", "Shapes the land: hills, cliffs, ramps and water", R::Tool(WorldTool::Ground)).key(K::Take(WorldTool::Ground)),
-    def("paint-tool", M::Level, "Land", i::PALETTE, "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),
-    def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, a filled hollow or a stream", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
-    def("sky-tool", M::Level, "Land", i::SPARKLES, "Sky", "Sets the time of day, the sky, the clouds and the air", R::Tool(WorldTool::Sky)).key(K::Take(WorldTool::Sky)),
-    def("skybox", M::Level, "Land", i::SPARKLES, "Skybox", "Changes what is in the sky: hills, moons, ships and clouds", R::Act(skybox)).key(K::Row("skybox")).when(level_page),
-    def("fog-tool", M::Level, "Land", i::SPARKLES, "Fog", "Sets how far one sees, and the mist that lies over the level", R::Tool(WorldTool::Fog)).key(K::Take(WorldTool::Fog)),
-    def("light-tool", M::Level, "Land", i::SPARKLES, "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
-    def("geometry-tool", M::Level, "Land", i::BOXES, "Geometry", "Changes the level's own walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
-    def("building-tool", M::Level, "Land", i::BOXES, "Building", "Makes whole buildings and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
-    def("squad-tool", M::Level, "Match", i::USERS, "Squad", "Puts characters in the level: where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
-    def("creature-tool", M::Level, "Match", i::USERS, "Creature", "Puts flocks and herds in the level: how they go about", R::Tool(WorldTool::Creature)).key(K::Take(WorldTool::Creature)),
-    def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when a player enters an area, say", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
+    def("maps", M::Level, "Level", Some(Icon::Level), "Scenarios", "Open a scenario, or close the open one", R::Row(Row::Maps)).key(K::Row("maps")),
+    def("scripts", M::Level, "Level", Some(Icon::Script), "Scripts", "The open level's HaloScript, in a tab", R::Page("scripts")).key(K::Row("scripts")).when(level_page),
+    def("cinematics", M::Level, "Level", Some(Icon::Film), "Cinematics", "The open level's shots and timeline, in a tab", R::Page("cinematics")).key(K::Row("cinematics")).when(level_page),
+    def("lightmaps", M::Level, "Level", Some(Icon::Sun), "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).key(K::Row("lightmaps")).when(scenario),
+    def("level-colours", M::Level, "Level", Some(Icon::Colour), "Change colours together", "Gives the sky, water, lights and pictures other colours", R::Act(level_colours)).key(K::Row("level-colours")).when(scenario),
+    def("level-picture", M::Level, "Level", Some(Icon::Picture), "Level picture", "Frame the picture the game lists the level by", R::Act(level_picture)).key(K::Row("level-picture")).when(level_picture_off),
+    def("forge", M::Level, "Level", Some(Icon::Rules), "Forge", "Edit the open level as a map variant", R::Act(forge)).key(K::Tool("forge")).when(scenario),
+    def("block-out", M::Level, "Level", Some(Icon::Crate), "Block-out", "Builds the level's rough shape out of plain brushes", R::Window(W::Blockout)).key(K::Tool("blockout")),
+    def("select-tool", M::Level, "Arrange", Some(Icon::Select), "Select", "Picks things in the picture, one or several", R::Tool(WorldTool::Select)).key(K::Take(WorldTool::Select)).when(world_open),
+    def("move-gizmo", M::Level, "Arrange", Some(Icon::Move), "Move", "Moves what is selected along an arrow", R::Tool(WorldTool::Move)).key(K::Take(WorldTool::Move)).when(world_open),
+    def("rotate-gizmo", M::Level, "Arrange", Some(Icon::Rotate), "Rotate", "Turns what is selected round a ring", R::Tool(WorldTool::Rotate)).key(K::Take(WorldTool::Rotate)).when(world_open),
+    def("scale-gizmo", M::Level, "Arrange", Some(Icon::Scale), "Size", "Makes what is selected larger or smaller", R::Tool(WorldTool::Scale)).key(K::Take(WorldTool::Scale)).when(world_open),
+    def("local-axes", M::Level, "Arrange", Some(Icon::Axes), "Along its own axes", "The arrows follow the selection's axes, not the level's", R::Window(W::Local)).key(K::LocalAxes),
+    def("place-tool", M::Level, "Add", Some(Icon::Crate), "Place", "Puts the piece picked in the Library where you click", R::Tool(WorldTool::Place)).key(K::Take(WorldTool::Place)),
+    def("path-tool", M::Level, "Add", Some(Icon::Path), "Path", "Lays things out along a line you draw on the ground", R::Tool(WorldTool::Path)).key(K::Take(WorldTool::Path)),
+    def("volume-tool", M::Level, "Add", Some(Icon::Volume), "Volume", "Draws a box that knows when something is inside it", R::Tool(WorldTool::Volume)).key(K::Take(WorldTool::Volume)),
+    def("sound-tool", M::Level, "Add", Some(Icon::Sound), "Sound", "Puts a sound where you click: a stream, a fire, the wind", R::Tool(WorldTool::Sound)).key(K::Take(WorldTool::Sound)),
+    def("decal-tool", M::Level, "Add", Some(Icon::Decal), "Decal", "Puts a mark on the wall or the ground you click", R::Tool(WorldTool::Decal)).key(K::Take(WorldTool::Decal)),
+    def("camera-tool", M::Level, "Add", Some(Icon::Camera), "Camera", "Looks through the level's own cameras, and moves them", R::Tool(WorldTool::Camera)).key(K::Take(WorldTool::Camera)),
+    def("measure-tool", M::Level, "Add", Some(Icon::Measure), "Measure", "Click two places to see how far apart they are", R::Tool(WorldTool::Measure)).key(K::Take(WorldTool::Measure)),
+    def("ground-tool", M::Level, "Land", Some(Icon::Ground), "Ground", "Shapes the land: hills, cliffs, ramps and water", R::Tool(WorldTool::Ground)).key(K::Take(WorldTool::Ground)),
+    def("paint-tool", M::Level, "Land", Some(Icon::Paint), "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),
+    def("place-water", M::Level, "Land", Some(Icon::Water), "Water", "Draws a sheet of water, a filled hollow or a stream", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
+    def("sky-tool", M::Level, "Land", Some(Icon::Sky), "Sky", "Sets the time of day, the sky, the clouds and the air", R::Tool(WorldTool::Sky)).key(K::Take(WorldTool::Sky)),
+    def("skybox", M::Level, "Land", Some(Icon::Sky), "Skybox", "Changes what is in the sky: hills, moons, ships and clouds", R::Act(skybox)).key(K::Row("skybox")).when(level_page),
+    def("fog-tool", M::Level, "Land", Some(Icon::Fog), "Fog", "Sets how far one sees, and the mist that lies over the level", R::Tool(WorldTool::Fog)).key(K::Take(WorldTool::Fog)),
+    def("light-tool", M::Level, "Land", Some(Icon::Light), "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
+    def("geometry-tool", M::Level, "Land", Some(Icon::Mesh), "Geometry", "Changes the level's own walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
+    def("building-tool", M::Level, "Land", Some(Icon::Building), "Building", "Makes whole buildings and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
+    def("squad-tool", M::Level, "Match", Some(Icon::Squad), "Squad", "Puts characters in the level: where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
+    def("creature-tool", M::Level, "Match", Some(Icon::Creature), "Creature", "Puts flocks and herds in the level: how they go about", R::Tool(WorldTool::Creature)).key(K::Take(WorldTool::Creature)),
+    def("event-tool", M::Level, "Match", Some(Icon::Event), "Event", "Makes something happen when a player enters an area, say", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
-    def("tags", M::Tag, "Library", i::TREE, "Library", "Every tag of every level, beside the page in front", R::Page("tags")),
-    def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show every tag in the Library", R::Row(Row::All)),
-    def("extract", M::Tag, "Library", i::PACKAGE_OPEN, "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
-    def("only-here", M::Tag, "Edits apply to", i::COPY, "Only here", "Give one thing on the level a tag of its own", R::Act(only_here)).when(no_own_target),
-    def("back-to-shared", M::Tag, "Edits apply to", i::UNDO, "Back to shared", "Give it the shared tag again and drop its copy", R::Act(back_to_shared)).when(already_shared),
-    def("text", M::Tag, "Screens", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
-    def("fonts", M::Tag, "Screens", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
-    def("engine-ui", M::Tag, "Screens", i::MAXIMIZE, "Menus and HUD", "Every menu and HUD: where it leads and what it is made of", R::Page("ui")),
-    def("engine-hud", M::Tag, "Screens", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
+    def("tags", M::Tag, "Library", Some(Icon::Folder), "Library", "Every tag of every level, beside the page in front", R::Page("tags")),
+    def("all", M::Tag, "Library", Some(Icon::Filter), "Clear tag filters", "Show every tag in the Library", R::Row(Row::All)),
+    def("extract", M::Tag, "Library", Some(Icon::FolderOpen), "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
+    def("only-here", M::Tag, "Edits apply to", Some(Icon::Duplicate), "Only here", "Give one thing on the level a tag of its own", R::Act(only_here)).when(no_own_target),
+    def("back-to-shared", M::Tag, "Edits apply to", Some(Icon::Undo), "Back to shared", "Give it the shared tag again and drop its copy", R::Act(back_to_shared)).when(already_shared),
+    def("text", M::Tag, "Screens", Some(Icon::Text), "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
+    def("fonts", M::Tag, "Screens", Some(Icon::Text), "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
+    def("engine-ui", M::Tag, "Screens", Some(Icon::Picture), "Menus and HUD", "Every menu and HUD: where it leads and what it is made of", R::Page("ui")),
+    def("engine-hud", M::Tag, "Screens", Some(Icon::Picture), "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
-    def("play", M::Game, "Run", i::PLAY, "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),
-    def("stop", M::Game, "Run", i::STOP, "Stop", "Stop the game and return to the editor", R::Window(W::Stop)).panel_key("Stop the game"),
-    def("pause", M::Game, "Run", i::STOP, "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
-    def("resume", M::Game, "Run", i::PLAY, "Resume", "Let the paused game run again", R::Window(W::Resume)),
-    def("step", M::Game, "Run", i::SKIP_FORWARD, "Step", "Run the paused game a few ticks", R::Window(W::Step)),
-    def("hand-controller", M::Game, "Run", i::GAMEPAD, "Hand over the controller", "To the game you play, or back to the Free cam", R::Act(hand_over_controller)).when(controller_stays),
-    def("take-over", M::Game, "Run", i::USERS, "Get in or take over", "Drive or be what is picked, or what the player looks at", R::Act(take_over)).when(nobody),
-    def("give-back", M::Game, "Run", i::UNDO, "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
-    def("rebuild-game", M::Game, "Run", i::COG, "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
-    def("run-apart", M::Game, "Run", i::ZAP, "Run a mission with no picture", "Runs the open campaign level out of sight, or ends it", R::Act(apart)).when(apart_off),
-    def("game-edit", M::Game, "Run", i::PENCIL_RULER, "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
-    def("preview-in-game", M::Game, "Run", i::SEND, "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),
-    def("game-content", M::Game, "Game types", i::SWORDS, "Game types", "Every game type, its presets and its script", R::Act(game_content)),
-    def("skulls", M::Game, "Game types", i::SHIELD, "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),
-    def("campaigns", M::Game, "Game types", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Page("campaigns")),
-    def("firefight", M::Game, "Game types", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map", R::Act(firefight)),
-    def("siege", M::Game, "Game types", i::FLAG, "Siege", "Phases, sites and gates on a multiplayer map", R::Act(siege)),
-    def("rules-script", M::Game, "Game types", i::TERMINAL, "Rules script", "Write and check a .rules game type script", R::Page("rules")),
-    def("playlists", M::Game, "Game types", i::LOG, "Playlists", "The playlists Live serves: maps and variants", R::Page("playlists")).admin(),
-    def("save-playlist", M::Game, "Game types", i::SAVE, "Save playlist file", "Save the playlist file in the edit target package", R::Command(MenuCommand::SavePlaylist)),
-    def("export-playlist", M::Game, "Game types", i::SAVE, "Export playlist file...", "Write the open playlists to a file", R::Window(W::ExportPlaylist)),
-    def("pause-while-editing", M::Game, "Switches", i::STOP, "Pause the game while I edit", "Hold the game while an edit is in hand", R::Window(W::PauseEditing)),
-    def("game-audio", M::Game, "Switches", i::SOUND, "Game audio", "Hear the running game in ick", R::Window(W::GameAudio)),
-    def("aim-select", M::Game, "Switches", i::CROSSHAIR, "Aim select", "Select what the player aims at in the game", R::Window(W::AimSelect)),
-    def("game-start-auto", M::Game, "Start the game", i::PLAY, "Start the game when needed", "Levels are drawn alone until you play or drive one", R::Window(W::GameWhenNeeded)),
-    def("game-warm-up", M::Game, "Start the game", i::PLAY, "Get the game ready early", "Starts it quietly when this Mac is idle, so Play is quick", R::Window(W::GameWarmsUp)),
-    def("game-start-background", M::Game, "Start the game", i::PLAY, "Start the game with the level", "It always runs behind the level, ready for Play", R::Window(W::GameInBackground)),
-    def("game-start-play", M::Game, "Start the game", i::PLAY, "Start the game on Play", "Opening a level draws it with no game", R::Window(W::GameOnPlay)),
-    def("game-start-never", M::Game, "Start the game", i::STOP, "Never start the game", "Levels are drawn and edited with no game", R::Window(W::GameNever)),
-    def("engine-patches", M::Game, "Engine", i::DIFF, "Pending edits", "The edits the running engine has not taken yet", R::Row(Row::EnginePatches)),
-    def("engine-session", M::Game, "Inspect", i::GAMEPAD, "Session", "The running game's level, process, code and players", R::Page("session")),
-    def("engine-rendering", M::Game, "Inspect", i::LAYERS, "Rendering", "The passes of its picture, to leave out, see alone and time", R::Page("rendering")),
-    def("engine-objects", M::Game, "Inspect", i::BOXES, "Objects", "The objects alive in the running game, and its memory", R::Page("objects")),
-    def("engine-physics", M::Game, "Inspect", i::BOX, "Physics", "What moves in the running game, and what it is against", R::Row(Row::EnginePhysics)),
-    def("profiler", M::Game, "Inspect", i::GAUGE, "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
-    def("engine-vr", M::Game, "Inspect", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
+    def("play", M::Game, "Run", Some(Icon::Play), "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),
+    def("stop", M::Game, "Run", Some(Icon::Stop), "Stop", "Stop the game and return to the editor", R::Window(W::Stop)).panel_key("Stop the game"),
+    def("pause", M::Game, "Run", Some(Icon::Pause), "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
+    def("resume", M::Game, "Run", Some(Icon::Play), "Resume", "Let the paused game run again", R::Window(W::Resume)),
+    def("step", M::Game, "Run", None, "Step", "Run the paused game a few ticks", R::Window(W::Step)),
+    def("hand-controller", M::Game, "Run", Some(Icon::Controller), "Hand over the controller", "To the game you play, or back to the Free cam", R::Act(hand_over_controller)).when(controller_stays),
+    def("take-over", M::Game, "Run", Some(Icon::Hand), "Get in or take over", "Drive or be what is picked, or what the player looks at", R::Act(take_over)).when(nobody),
+    def("give-back", M::Game, "Run", Some(Icon::Hand), "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
+    def("rebuild-game", M::Game, "Run", Some(Icon::Refresh), "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
+    def("run-apart", M::Game, "Run", Some(Icon::Play), "Run a mission with no picture", "Runs the open campaign level out of sight, or ends it", R::Act(apart)).when(apart_off),
+    def("game-edit", M::Game, "Run", Some(Icon::Paint), "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
+    def("preview-in-game", M::Game, "Run", Some(Icon::Camera), "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),
+    def("game-content", M::Game, "Game types", Some(Icon::Rules), "Game types", "Every game type, its presets and its script", R::Act(game_content)),
+    def("skulls", M::Game, "Game types", Some(Icon::Skull), "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),
+    def("campaigns", M::Game, "Game types", Some(Icon::Flag), "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Page("campaigns")),
+    def("firefight", M::Game, "Game types", Some(Icon::Encounter), "Firefight", "Waves, drops and crates on a multiplayer map", R::Act(firefight)),
+    def("siege", M::Game, "Game types", Some(Icon::Flag), "Siege", "Phases, sites and gates on a multiplayer map", R::Act(siege)),
+    def("rules-script", M::Game, "Game types", Some(Icon::Script), "Rules script", "Write and check a .rules game type script", R::Page("rules")),
+    def("playlists", M::Game, "Game types", Some(Icon::Playlist), "Playlists", "The playlists Live serves: maps and variants", R::Page("playlists")).admin(),
+    def("save-playlist", M::Game, "Game types", Some(Icon::Save), "Save playlist file", "Save the playlist file in the edit target package", R::Command(MenuCommand::SavePlaylist)),
+    def("export-playlist", M::Game, "Game types", Some(Icon::Download), "Export playlist file...", "Write the open playlists to a file", R::Window(W::ExportPlaylist)),
+    def("pause-while-editing", M::Game, "Switches", Some(Icon::Pause), "Pause the game while I edit", "Hold the game while an edit is in hand", R::Window(W::PauseEditing)),
+    def("game-audio", M::Game, "Switches", Some(Icon::Sound), "Game audio", "Hear the running game in ick", R::Window(W::GameAudio)),
+    def("aim-select", M::Game, "Switches", Some(Icon::Target), "Aim select", "Select what the player aims at in the game", R::Window(W::AimSelect)),
+    def("game-start-auto", M::Game, "Start the game", None, "Start the game when needed", "Levels are drawn alone until you play or drive one", R::Window(W::GameWhenNeeded)),
+    def("game-warm-up", M::Game, "Start the game", None, "Get the game ready early", "Starts it quietly when this Mac is idle, so Play is quick", R::Window(W::GameWarmsUp)),
+    def("game-start-background", M::Game, "Start the game", None, "Start the game with the level", "It always runs behind the level, ready for Play", R::Window(W::GameInBackground)),
+    def("game-start-play", M::Game, "Start the game", None, "Start the game on Play", "Opening a level draws it with no game", R::Window(W::GameOnPlay)),
+    def("game-start-never", M::Game, "Start the game", None, "Never start the game", "Levels are drawn and edited with no game", R::Window(W::GameNever)),
+    def("engine-patches", M::Game, "Engine", Some(Icon::Clock), "Pending edits", "The edits the running engine has not taken yet", R::Row(Row::EnginePatches)),
+    def("engine-session", M::Game, "Inspect", Some(Icon::Controller), "Session", "The running game's level, process, code and players", R::Page("session")),
+    def("engine-rendering", M::Game, "Inspect", Some(Icon::Layers), "Rendering", "The passes of its picture, to leave out, see alone and time", R::Page("rendering")),
+    def("engine-objects", M::Game, "Inspect", Some(Icon::Crate), "Objects", "The objects alive in the running game, and its memory", R::Page("objects")),
+    def("engine-physics", M::Game, "Inspect", Some(Icon::Settings), "Physics", "What moves in the running game, and what it is against", R::Row(Row::EnginePhysics)),
+    def("profiler", M::Game, "Inspect", Some(Icon::Profile), "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
+    def("engine-vr", M::Game, "Inspect", Some(Icon::Headset), "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Animate: poses, cinematics and films.
-    def("pose", M::Animate, "", i::RUN, "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
-    def("new-cinematic", M::Animate, "Cinematics", i::CLAPPERBOARD, "New cinematic", "Asks how it starts, and makes it in the open level", R::Act(new_cinematic)),
-    def("cinematic-drafts", M::Animate, "Cinematics", i::CLAPPERBOARD, "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
-    def("films", M::Animate, "Films", i::FILM, "Captures", "Films, screenshots and Theater's clips", R::Page("films")),
+    def("pose", M::Animate, "", Some(Icon::Players), "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
+    def("new-cinematic", M::Animate, "Cinematics", Some(Icon::Film), "New cinematic", "Asks how it starts, and makes it in the open level", R::Act(new_cinematic)),
+    def("cinematic-drafts", M::Animate, "Cinematics", Some(Icon::Film), "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
+    def("films", M::Animate, "Films", Some(Icon::Film), "Captures", "Films, screenshots and Theater's clips", R::Page("films")),
     // Tools.
-    def("check", M::Tools, "", i::SHIELD_CHECK, "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
-    def("device-builds", M::Tools, "", i::MONITOR_SMARTPHONE, "Devices", "Play on your iPhone, iPad, Apple TV, Quest or Xbox, and follow the game there", R::Window(W::DeviceBuilds)),
-    def("account", M::Tools, "", i::USERS, "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
-    def("history", M::Tools, "", i::LOG, "History", "Everything that was done, before and after, and the way back to it", R::Page("history")),
-    def("git", M::Tools, "", i::DIFF, "Git", "Keep a project's folder in Git: commit, branch, look back", R::Page("git")),
-    def("training", M::Tools, "Bots", i::SWORDS, "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
-    def("settings", M::Tools, "Settings", i::COG, "Settings", "What ick tells you of when you look at something else", R::Page("settings")).key(K::Row("settings")),
-    def("kit", M::Tools, "Kit", i::PALETTE, "Component kit", "Every part of the window in every state", R::Page("kit")),
+    def("check", M::Tools, "", Some(Icon::Done), "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
+    def("device-builds", M::Tools, "", Some(Icon::Device), "Devices", "Play on your iPhone, iPad, Apple TV, Quest or Xbox, and follow the game there", R::Window(W::DeviceBuilds)),
+    def("account", M::Tools, "", Some(Icon::Players), "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
+    def("history", M::Tools, "", Some(Icon::Clock), "History", "Everything that was done, before and after, and the way back to it", R::Page("history")),
+    def("git", M::Tools, "", Some(Icon::Folder), "Git", "Keep a project's folder in Git: commit, branch, look back", R::Page("git")),
+    def("training", M::Tools, "Bots", Some(Icon::Bot), "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
+    def("settings", M::Tools, "Settings", Some(Icon::Settings), "Settings", "What ick tells you of when you look at something else", R::Page("settings")).key(K::Row("settings")),
+    def("kit", M::Tools, "Kit", Some(Icon::Building), "Component kit", "Every part of the window in every state", R::Page("kit")),
     // Window: the tabs, and the window itself.
-    def("next-tab", M::Window, "Tabs", i::SKIP_FORWARD, "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).key(K::NextPage).when(tabs),
-    def("previous-tab", M::Window, "Tabs", i::SKIP_BACK, "Previous tab", "The tab to the left of the one in front", R::Act(previous_tab)).key(K::PreviousPage).when(tabs),
-    def("close-page", M::Window, "Tabs", i::CLOSE, "Close page", "Close the page in front, asking about its edits", R::Act(close_page)).key(K::ClosePage).when(closable),
-    def("close-others", M::Window, "Tabs", i::CLOSE, "Close others", "Close other saved documents; edits stay", R::Act(close_others)).key(K::CloseOthers).when(others_saved),
-    def("reopen-closed", M::Window, "Tabs", i::UNDO, "Reopen closed tab", "Bring back the tag tab closed last", R::Act(reopen_closed)).key(K::ReopenClosed).when(reopenable),
-    def("minimize", M::Window, "", i::MAXIMIZE, "Minimize", "Put the window in the Dock", R::System(System::Minimize)),
-    def("zoom", M::Window, "", i::MAXIMIZE, "Zoom", "Fill the screen with the window", R::System(System::Zoom)),
-    def("bring-all-to-front", M::Window, "Front", i::LAYERS, "Bring All to Front", "Every ick window in front", R::System(System::BringAllToFront)),
+    def("next-tab", M::Window, "Tabs", Some(Icon::Forward), "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).key(K::NextPage).when(tabs),
+    def("previous-tab", M::Window, "Tabs", Some(Icon::Back), "Previous tab", "The tab to the left of the one in front", R::Act(previous_tab)).key(K::PreviousPage).when(tabs),
+    def("close-page", M::Window, "Tabs", Some(Icon::Close), "Close page", "Close the page in front, asking about its edits", R::Act(close_page)).key(K::ClosePage).when(closable),
+    def("close-others", M::Window, "Tabs", Some(Icon::Close), "Close others", "Close other saved documents; edits stay", R::Act(close_others)).key(K::CloseOthers).when(others_saved),
+    def("reopen-closed", M::Window, "Tabs", Some(Icon::Undo), "Reopen closed tab", "Bring back the tag tab closed last", R::Act(reopen_closed)).key(K::ReopenClosed).when(reopenable),
+    def("minimize", M::Window, "", None, "Minimize", "Put the window in the Dock", R::System(System::Minimize)),
+    def("zoom", M::Window, "", None, "Zoom", "Fill the screen with the window", R::System(System::Zoom)),
+    def("bring-all-to-front", M::Window, "Front", None, "Bring All to Front", "Every ick window in front", R::System(System::BringAllToFront)),
     // Help.
-    def("guide", M::Help, "", i::INFO, "The guide", "The first steps, what can be made, and how each editor works", R::Page("guide")).key(K::Row("guide")),
-    def("cheat-sheet", M::Help, "", i::COMMAND, "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
+    def("guide", M::Help, "", Some(Icon::Help), "The guide", "The first steps, what can be made, and how each editor works", R::Page("guide")).key(K::Row("guide")),
+    def("cheat-sheet", M::Help, "", Some(Icon::Key), "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
 ];
 
 /// Ids the menus had before, and the command each is now.
@@ -862,7 +863,7 @@ mod tests {
         for d in CATALOGUE {
             assert!(ids.insert(d.id), "{} is listed twice", d.id);
             assert!(labels.insert(d.label.to_lowercase()), "{:?} names two commands", d.label);
-            assert!(!d.icon.is_empty() && !d.label.is_empty(), "{}", d.id);
+            assert!(!d.label.is_empty(), "{}", d.id);
             let n = d.explain.chars().count();
             assert!((1..=60).contains(&n) && !d.explain.contains('\n'), "{}: {n} characters", d.id);
         }
@@ -879,6 +880,53 @@ mod tests {
         // The menus come in the bar's order.
         let ranks: Vec<usize> = CATALOGUE.iter().map(|d| d.menu.rank()).collect();
         assert!(ranks.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    #[test]
+    fn file_menu_keeps_plain_rows_and_distinct_save_icons() {
+        for (id, icon) in [
+            ("games", None),
+            ("save", Some(Icon::Save)),
+            ("save-all", Some(Icon::SaveAll)),
+            ("close-scenario", None),
+            ("bring-back-map", None),
+            ("quit", None),
+        ] {
+            assert_eq!(get(id).icon, icon, "{id}");
+        }
+        assert!(off(&App::new(), get("save-all")).is_some());
+    }
+
+    #[test]
+    fn commands_share_the_drawn_icons_of_their_tools_and_pages() {
+        for (id, icon) in [
+            ("new-map", Icon::New),
+            ("copy", Icon::Copy),
+            ("paste", Icon::Paste),
+            ("duplicate", Icon::Duplicate),
+            ("delete", Icon::Delete),
+            ("snap-to-ground", Icon::Drop),
+            ("focus-selected", Icon::Target),
+            ("move-gizmo", Icon::Move),
+            ("scale-gizmo", Icon::Scale),
+            ("building-tool", Icon::Building),
+            ("play", Icon::Play),
+            ("pause", Icon::Pause),
+            ("stop", Icon::Stop),
+            ("rebuild-game", Icon::Refresh),
+            ("profiler", Icon::Profile),
+            ("training", Icon::Bot),
+        ] {
+            assert_eq!(get(id).icon, Some(icon), "{id}");
+        }
+    }
+
+    #[test]
+    fn alternate_ids_resolve_to_the_same_drawn_icons() {
+        assert_eq!(get("quick-open").icon, Some(Icon::Search));
+        assert_eq!(get("game-modes").icon, Some(Icon::Rules));
+        assert_eq!(get("clips").icon, Some(Icon::Film));
+        assert!(find("not-a-command").is_none());
     }
 
     /// No key is shown on two commands, every key a command shows is a
