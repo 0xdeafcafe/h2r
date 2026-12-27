@@ -90,7 +90,7 @@ async function holdMade(p: Package, path: string): Promise<{ map: MapReport; han
 /** Open a map, with a patch laid over it when Studio keeps one. A patch that
  * does not go on is said, and the disc's own map opens. `bytes` has the patch
  * and then the files of a map built here. */
-async function openMap({ path, sha256, patch: patchLen, made: own }: MapAsk, bytes = new Uint8Array()) {
+async function openMap({ path, sha256, patch: patchLen, made: own }: MapAsk, bytes: Uint8Array = new Uint8Array()) {
   const disc = opened;
   if (!disc) throw new Error("Open your disc first: a map's sounds and pictures are on it.");
   const file = fileName(path);
@@ -164,7 +164,7 @@ async function save(name: string, patches: Uint8Array) {
 }
 
 /** Export the saved structure, also when the package was saved after the map opened. */
-async function exportStructure({ file, sha256, fromDisc }: StructureAsk, patch = new Uint8Array()) {
+async function exportStructure({ file, sha256, fromDisc }: StructureAsk, patch: Uint8Array = new Uint8Array()) {
   const disc = opened;
   const map = current;
   if (!disc || !map || fileName(map.path) !== file) throw new Error("Open the level to export its structure.");
@@ -247,7 +247,7 @@ function everyMap(disc: Opened): DiscFile[] {
 
 /** Build a package on the levels of the open disc, and hand Studio a row for
  * each it changes. What stops the build asks for nothing more. */
-async function pack({ ask: what, files }: PackAsk, bytes = new Uint8Array()) {
+async function pack({ ask: what, files }: PackAsk, bytes: Uint8Array = new Uint8Array()) {
   try {
     if (!opened) throw new Error("Open your Halo 2 disc first: a package is built on its levels.");
     const rows = await buildPackage(what, everyMap(opened), parted(files, bytes), (at) => push({ kind: "packing", ...at }));
@@ -260,7 +260,7 @@ async function pack({ ask: what, files }: PackAsk, bytes = new Uint8Array()) {
 
 /** Make a level of the open disc for the original Xbox, and hand Studio what
  * came of it. The file stays here. What stops the job asks for nothing more. */
-async function xbox({ ask: what, own, files }: XboxAsk, bytes = new Uint8Array()) {
+async function xbox({ ask: what, own, files }: XboxAsk, bytes: Uint8Array = new Uint8Array()) {
   try {
     if (!opened) throw new Error("open your Halo 2 disc first");
     const before = own ? own.files.reduce((n, f) => n + f.len, 0) : 0;
@@ -274,7 +274,7 @@ async function xbox({ ask: what, own, files }: XboxAsk, bytes = new Uint8Array()
 
 /** Build a map of the visitor's own out of the open disc, and hand Studio what
  * changed of its files. What stops the build asks for nothing more. */
-async function buildMap({ ask: what, own, mesh }: BuildAsk, bytes = new Uint8Array()) {
+async function buildMap({ ask: what, own, mesh }: BuildAsk, bytes: Uint8Array = new Uint8Array()) {
   try {
     const disc = opened;
     if (!disc) throw new Error("Open your Halo 2 disc first: a map is built out of it.");
