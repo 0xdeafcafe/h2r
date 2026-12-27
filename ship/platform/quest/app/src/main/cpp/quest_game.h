@@ -8,6 +8,11 @@
 struct game;
 void quest_init(JavaVM *vm, jobject context);
 void quest_release(void);
+// The person's own computer (crates/apps/h2host/src/link.rs), before anything
+// else: `inside` is the app's private folder. True when it is paired.
+bool quest_link_begin(const char *files, const char *inside);
+// The first words are written to `words` while the game waits for its files.
+bool quest_link_held(char words[256]);
 struct game *quest_start(void *window, uint32_t width, uint32_t height,
                          const char *files, const char *libs,
                          const uint8_t *stamp, size_t bytes, char error[256]);

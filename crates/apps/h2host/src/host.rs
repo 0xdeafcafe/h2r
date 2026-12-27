@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 
-use crate::{Layout, overlay, text, touch};
+use crate::{Layout, link, overlay, text, touch};
 
 /// Kernel calls kept in memory for the report, as `h2 play` keeps.
 const TRACE_LIMIT: usize = 4096;
@@ -229,6 +229,19 @@ pub unsafe fn start_in(
     size: (u32, u32),
     layout: Layout,
 ) -> Result<(app::embedded::Embedded, Arc<settings::Store>)> {
+    // SAFETY: the caller's contract.
+    let started = unsafe { start_arranged(layer, size, link::arrange(layout)) };
+    if let Err(e) = &started {
+        link::ended(&format!("{e:#}"));
+    }
+    started
+}
+
+unsafe fn start_arranged(
+    layer: *mut c_void,
+    size: (u32, u32),
+    layout: Layout,
+) -> Result<(app::embedded::Embedded, Arc<settings::Store>)> {
     layout.prepare_import()?;
     let missing = layout.missing();
     if !missing.is_empty() {
@@ -258,8 +271,15 @@ pub unsafe fn start_in(
             unsafe { std::env::set_var(k, v) };
         }
     }
+    for (k, v) in link::environment() {
+        // SAFETY: as above. On Android only the activity's own threads run
+        // by now, and they read none of these names; an app without a paired
+        // computer gets here with nothing to set.
+        unsafe { std::env::set_var(k, v) };
+    }
     let xbe = check_bundle(&layout)?;
-    let (store, problems) = boot::setting_defs::load(&layout.data, &[]);
+    let module = std::fs::read_to_string(&layout.stamp).unwrap_or_default();
+    let (store, problems) = boot::setting_defs::load(&layout.data, &link::flags());
     for p in problems {
         eprintln!("h2host: {p}");
     }
@@ -269,6 +289,7 @@ pub unsafe fn start_in(
     let shell = unsafe {
         app::embedded::Embedded::start(config, layer, size, guest(layout, Arc::clone(&store), xbe))
     }?;
+    link::runs(module.trim());
     Ok((shell, store))
 }
 
@@ -316,6 +337,52 @@ fn check_bundle(layout: &Layout) -> Result<Vec<u8>> {
         eprintln!("h2host: packages' bumps are kept whole: {why}");
     }
     Ok(xbe)
+}
+
+/// The app's first call: listens for the computer the person paired with this
+/// device, if they did and the app is built for it ([`link`]). The paths are
+/// those of [`h2host_start`].
+///
+/// # Safety
+/// NUL-terminated paths, or `documents` null.
+#[cfg(target_vendor = "apple")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2host_link_begin(
+    bundle: *const c_char,
+    caches: *const c_char,
+    documents: *const c_char,
+) {
+    if let (Some(bundle), Some(caches)) = (path(bundle), path(caches)) {
+        let layout = Layout::new(&bundle, &caches, path(documents).as_deref());
+        let at = link::Where::for_apple(&caches, &std::env::temp_dir());
+        link::begin(at, &layout, None);
+    }
+}
+
+/// What to show while the game waits for the computer, or null when it may
+/// start. Ask a few times a second; the words are valid until the next call.
+/// Main thread only.
+#[cfg(target_vendor = "apple")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2host_link_held() -> *const c_char {
+    thread_local! {
+        static WORDS: std::cell::RefCell<CString> = std::cell::RefCell::default();
+    }
+    match link::held() {
+        None => std::ptr::null(),
+        Some(why) => WORDS.with_borrow_mut(|words| {
+            *words = message(&why);
+            words.as_ptr()
+        }),
+    }
+}
+
+/// The app is on the screen again: its system may have closed what it
+/// listened on.
+#[cfg(target_vendor = "apple")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2host_link_woke() {
+    link::woke();
 }
 
 fn path(p: *const c_char) -> Option<PathBuf> {
@@ -444,6 +511,7 @@ pub unsafe extern "C" fn h2host_status(host: *mut H2Host) -> i32 {
         // The console's only word on it: the app shows it on screen, and a
         // boot that failed before the menu otherwise looks like a hang.
         eprintln!("h2host: {text}");
+        link::ended(&text);
         t.message = message(&text);
     }
     code

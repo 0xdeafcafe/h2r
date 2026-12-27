@@ -1,0 +1,340 @@
+//! The person's own computer beside the app (docs/apps/device-play/device-link.md).
+//!
+//! Only a build that `h2-device` makes has any of it: the feature `link` is
+//! off in every package given to others, and there each call here answers as
+//! if no computer were near. With it, nothing listens until the person has
+//! paired this device.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use crate::Layout;
+
+/// The folders and the socket the link uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Where {
+    /// What `devicectl` or `adb` writes to and reads from.
+    pub shared: PathBuf,
+    /// What only the app reads: the pairing.
+    pub private: PathBuf,
+    /// What the computer sent. It may be sent again.
+    pub content: PathBuf,
+    /// Where a sent module is loaded from, where the system lets one be.
+    pub module: Option<PathBuf>,
+    /// The game's agent, which only the link reaches.
+    pub agent: PathBuf,
+}
+
+impl Where {
+    /// The tvOS and iOS apps: everything in Caches, which a computer reaches
+    /// with `devicectl device copy`. Executable code stays in the app. The
+    /// socket is in the app's temporary folder because the path of a socket
+    /// has room for 103 bytes and the container's own takes 89.
+    pub fn for_apple(caches: &Path, temporary: &Path) -> Self {
+        Self {
+            shared: caches.join("H2Link"),
+            private: caches.join("H2Paired"),
+            content: caches.join("H2Content"),
+            module: None,
+            agent: temporary.join("h2.sock"),
+        }
+    }
+
+    /// The Quest app: `files` is its folder on the shared storage, `inside`
+    /// the one no other app and no cable reaches.
+    pub fn for_android(files: &Path, inside: &Path) -> Self {
+        Self {
+            shared: files.join("H2Link"),
+            private: inside.join("paired"),
+            content: files.join("H2Content"),
+            module: Some(inside.join("module")),
+            agent: inside.join("h2.sock"),
+        }
+    }
+}
+
+/// `layout` with what the computer sent in place of what the app came with.
+pub fn with_sent(mut layout: Layout, at: &Where) -> Layout {
+    let disc = at.content.join("disc");
+    if disc.join("default.xbe").is_file() && disc.join("maps/mainmenu.map").is_file() {
+        layout.disc = disc;
+        layout.external_games = None;
+    }
+    let seed = at.content.join("seed");
+    if seed.is_dir() {
+        layout.sent_cache = Some(seed);
+    }
+    if let Some(dir) = &at.module {
+        let module = dir.join(crate::layout::ANDROID_MODULE);
+        let stamp = module.with_added_extension("stamp");
+        if module.is_file() && stamp.is_file() {
+            layout.module = module;
+            layout.stamp = stamp;
+        }
+    }
+    layout
+}
+
+/// The environment of a game started as `level` and `play` say.
+pub fn environment(at: &Where, level: Option<&str>, play: bool) -> Vec<(&'static str, OsString)> {
+    let mut out = vec![("H2_AGENT", at.agent.clone().into_os_string())];
+    if let Some(level) = level {
+        out.push(("H2_LEVEL", level.into()));
+    }
+    if play {
+        out.push(("H2_MAP_DIR", at.content.join("play").into_os_string()));
+    }
+    out
+}
+
+pub use linked::*;
+
+#[cfg(all(feature = "link", unix))]
+mod linked {
+    use std::sync::OnceLock;
+
+    use device_link::host::{App, Host, Next, begin as listen};
+    use device_link::store::Places;
+
+    use super::{Layout, OsString, Where, with_sent};
+
+    struct Link {
+        host: Host,
+        at: Where,
+    }
+
+    static LINK: OnceLock<Option<Link>> = OnceLock::new();
+
+    fn link() -> Option<&'static Link> {
+        LINK.get()?.as_ref()
+    }
+
+    /// Listens for the paired computer, if there is one. The app's first act:
+    /// what it prints from here on is the log the computer follows, and goes
+    /// to `also`. `layout` is where the app would find the game without it.
+    pub fn begin(at: Where, layout: &Layout, also: Option<fn(&str)>) {
+        LINK.get_or_init(|| {
+            let missing = !with_sent(layout.clone(), &at).missing().is_empty();
+            let app = App {
+                shared: at.shared.clone(),
+                private: at.private.clone(),
+                places: Places {
+                    content: at.content.clone(),
+                    data: layout.data.clone(),
+                    module: at.module.clone(),
+                },
+                commit: app::BuildInfo::baked().sha.to_owned(),
+                build: option_env!("H2_DEVICE_BUILD")
+                    .unwrap_or_default()
+                    .to_owned(),
+            };
+            let held = missing.then(|| {
+                "The game's files are not here yet. Play on this device from your computer."
+                    .to_owned()
+            });
+            match listen(app, held) {
+                Ok(host) => host.map(|host| {
+                    if let Err(e) = host.tail().catch(also) {
+                        eprintln!("device link: no log for the computer: {e}");
+                    }
+                    Link { host, at }
+                }),
+                // The game plays without a computer.
+                Err(e) => {
+                    eprintln!("device link: {e:#}");
+                    None
+                }
+            }
+        });
+    }
+
+    /// Whether a paired computer may be there.
+    pub fn on() -> bool {
+        link().is_some()
+    }
+
+    /// The words to show while the game waits for the computer.
+    pub fn held() -> Option<String> {
+        match link()?.host.next() {
+            Next::Wait(why) => Some(why),
+            Next::Go(_) => None,
+        }
+    }
+
+    pub fn arrange(layout: Layout) -> Layout {
+        match link() {
+            Some(link) => with_sent(layout, &link.at),
+            None => layout,
+        }
+    }
+
+    /// What the computer asked of this start.
+    pub fn environment() -> Vec<(&'static str, OsString)> {
+        let Some(link) = link() else {
+            return Vec::new();
+        };
+        let Next::Go(start) = link.host.next() else {
+            return Vec::new();
+        };
+        super::environment(&link.at, start.level.as_deref(), start.play)
+    }
+
+    /// The settings of this run only.
+    pub fn flags() -> Vec<settings::Flag> {
+        let Some(Next::Go(start)) = link().map(|l| l.host.next()) else {
+            return Vec::new();
+        };
+        start
+            .set
+            .into_iter()
+            .map(|(key, value)| settings::Flag {
+                key,
+                value,
+                flag: "--set",
+            })
+            .collect()
+    }
+
+    pub fn runs(module: &str) {
+        if let Some(link) = link() {
+            link.host.runs(link.at.agent.clone(), module.to_owned());
+        }
+    }
+
+    pub fn ended(why: &str) {
+        if let Some(link) = link() {
+            link.host.ended(why);
+        }
+    }
+
+    /// The app is on the screen again.
+    pub fn woke() {
+        if let Some(link) = link() {
+            link.host.woke();
+        }
+    }
+}
+
+#[cfg(not(all(feature = "link", unix)))]
+mod linked {
+    use super::{Layout, OsString, Where};
+
+    pub fn begin(_: Where, _: &Layout, _: Option<fn(&str)>) {}
+
+    pub fn on() -> bool {
+        false
+    }
+
+    pub fn held() -> Option<String> {
+        None
+    }
+
+    pub fn arrange(layout: Layout) -> Layout {
+        layout
+    }
+
+    pub fn environment() -> Vec<(&'static str, OsString)> {
+        Vec::new()
+    }
+
+    pub fn flags() -> Vec<settings::Flag> {
+        Vec::new()
+    }
+
+    pub fn runs(_: &str) {}
+
+    pub fn ended(_: &str) {}
+
+    pub fn woke() {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("h2-host-link-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_sent_disc_is_played_only_when_it_is_whole() {
+        let dir = temp("disc");
+        let at = Where::for_apple(&dir.join("Caches"), &dir);
+        let app = Layout::new(&dir.join("H2.app"), &dir.join("Caches"), None);
+        assert_eq!(with_sent(app.clone(), &at), app);
+        let disc = at.content.join("disc");
+        std::fs::create_dir_all(disc.join("maps")).unwrap();
+        std::fs::write(disc.join("default.xbe"), b"XBEH").unwrap();
+        assert_eq!(with_sent(app.clone(), &at), app);
+        std::fs::write(disc.join("maps/mainmenu.map"), b"menu").unwrap();
+        std::fs::create_dir_all(at.content.join("seed")).unwrap();
+        let sent = with_sent(app.clone(), &at);
+        assert_eq!(sent.disc, disc);
+        assert_eq!(sent.external_games, None);
+        assert_eq!(sent.sent_cache, Some(at.content.join("seed")));
+        assert_eq!(sent.module, app.module, "code stays in an Apple app");
+        assert_eq!(sent.data, app.data);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_headset_loads_a_sent_module_with_its_stamp() {
+        let dir = temp("module");
+        let at = Where::for_android(&dir.join("files"), &dir.join("inside"));
+        let app = Layout::for_android(&dir.join("files"), &dir.join("lib"));
+        let module = at.module.clone().unwrap().join("libh2game.so");
+        std::fs::create_dir_all(module.parent().unwrap()).unwrap();
+        std::fs::write(&module, b"new").unwrap();
+        assert_eq!(with_sent(app.clone(), &at).module, app.module, "no stamp");
+        std::fs::write(module.with_added_extension("stamp"), b"stamp").unwrap();
+        let sent = with_sent(app, &at);
+        assert_eq!(sent.module, module);
+        assert_eq!(sent.stamp, module.with_added_extension("stamp"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_start_says_its_level_and_maps_in_the_environment() {
+        let at = Where::for_android(Path::new("/f"), Path::new("/i"));
+        assert_eq!(
+            environment(&at, None, false),
+            [("H2_AGENT", OsString::from("/i/h2.sock"))]
+        );
+        assert_eq!(
+            environment(&at, Some("coagulation"), true)[1..],
+            [
+                ("H2_LEVEL", OsString::from("coagulation")),
+                ("H2_MAP_DIR", OsString::from("/f/H2Content/play")),
+            ]
+        );
+    }
+
+    /// A socket's path has room for 103 bytes on Apple's systems.
+    #[test]
+    fn the_agents_socket_fits_in_an_apple_container() {
+        let container =
+            "/private/var/mobile/Containers/Data/Application/01234567-89AB-CDEF-0123-456789ABCDEF";
+        let at = Where::for_apple(
+            &Path::new(container).join("Library/Caches"),
+            &Path::new(container).join("tmp"),
+        );
+        assert!(at.agent.as_os_str().len() <= 100, "{}", at.agent.display());
+    }
+
+    #[cfg(not(all(feature = "link", unix)))]
+    #[test]
+    fn a_build_for_others_has_no_link() {
+        let dir = temp("none");
+        let layout = Layout::new(&dir, &dir, None);
+        begin(Where::for_apple(&dir, &dir), &layout, None);
+        assert!(!on() && held().is_none() && environment().is_empty() && flags().is_empty());
+        assert!(
+            !dir.join("H2Link").exists(),
+            "nothing for a computer to find"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

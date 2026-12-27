@@ -6455,6 +6455,7 @@ dependencies = [
  "cloud-saves",
  "content",
  "content-hash",
+ "device-link",
  "device-pack",
  "input",
  "kernel",
