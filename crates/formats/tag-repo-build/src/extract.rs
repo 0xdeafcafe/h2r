@@ -59,17 +59,25 @@ pub(crate) const NOISY_SIZES: [&[u8; 4]; 2] = [b"matg", b"scnr"];
 /// One cache's file and its raw starts.
 pub struct RawFile<R> {
     map: Map<R>,
-    /// Sorted local raw starts (and region bounds) of the file.
-    starts: Vec<u32>,
+    /// Sorted local raw starts (and region bounds) of the file, found when a
+    /// resource with no stored length is first met: they take a read of all
+    /// its tags.
+    starts: Option<Vec<u32>>,
     len: u64,
 }
 
 impl<R: Read + Seek> RawFile<R> {
     /// Index the raw starts of `map`.
-    pub fn new(schema: &Schema, mut map: Map<R>) -> Result<Self> {
-        let starts = raw_starts(schema, &mut map)?;
+    pub fn new(schema: &Schema, map: Map<R>) -> Result<Self> {
+        let mut file = RawFile::unread(map);
+        file.starts = Some(raw_starts(schema, &mut file.map)?);
+        Ok(file)
+    }
+
+    /// `map` with its raw starts still to be indexed.
+    fn unread(map: Map<R>) -> Self {
         let len = map.storage_length();
-        Ok(RawFile { map, starts, len })
+        RawFile { map, starts: None, len }
     }
 
     fn read(&mut self, offset: u32, len: u32) -> Result<Vec<u8>> {
@@ -78,18 +86,29 @@ impl<R: Read + Seek> RawFile<R> {
 
     /// Length of the resource at `offset`: `size` when trusted, else up to
     /// the next start that is not a sibling (and at least `size`).
-    fn extent(&self, offset: u32, size: Option<u32>, exact: bool, siblings: &[u32]) -> u32 {
+    fn extent(
+        &mut self,
+        schema: &Schema,
+        offset: u32,
+        size: Option<u32>,
+        exact: bool,
+        siblings: &[u32],
+    ) -> Result<u32> {
         let cap = u32::try_from(self.len.saturating_sub(u64::from(offset))).unwrap_or(u32::MAX);
         if exact && let Some(s) = size.filter(|s| *s > 0) {
-            return s.min(cap);
+            return Ok(s.min(cap));
         }
-        let i = self.starts.partition_point(|&x| x <= offset);
-        let next = self.starts[i..]
+        let starts = match &mut self.starts {
+            Some(starts) => starts,
+            none => none.insert(raw_starts(schema, &mut self.map)?),
+        };
+        let i = starts.partition_point(|&x| x <= offset);
+        let next = starts[i..]
             .iter()
             .copied()
             .find(|x| !siblings.contains(x))
             .unwrap_or(offset.saturating_add(cap));
-        size.unwrap_or(0).max(next - offset).min(cap)
+        Ok(size.unwrap_or(0).max(next - offset).min(cap))
     }
 }
 
@@ -122,6 +141,15 @@ impl<R: Read + Seek> SharedFiles<R> {
             self.files[i] = Some(RawFile::new(schema, map)?);
         }
         Ok(())
+    }
+
+    /// Add a shared cache of which nothing but its index is read until a
+    /// pointer goes into it: most resources have their length stored, and
+    /// those need no more of it than their own bytes.
+    pub fn set_unread(&mut self, file: ResourceFile, map: Map<R>) {
+        if let Some(i) = shared_slot(file) {
+            self.files[i] = Some(RawFile::unread(map));
+        }
     }
 }
 
@@ -717,9 +745,12 @@ impl<'a, 's, R: Read + Seek> Walker<'a, 's, R> {
             .collect();
         let len = match (locale_len, shared_slot(p.file)) {
             (Some(n), _) => u32::try_from(n).map_err(|_| Error::Map(map::Error::Limit))?,
-            (None, None) => self.src.map.extent(p.offset, size, exact, &siblings),
-            (None, Some(i)) => match self.src.shared.files[i].as_ref() {
-                Some(f) => f.extent(p.offset, size, exact, &siblings),
+            (None, None) => {
+                let schema = self.src.schema;
+                self.src.map.extent(schema, p.offset, size, exact, &siblings)?
+            }
+            (None, Some(i)) => match self.src.shared.files[i].as_mut() {
+                Some(f) => f.extent(self.src.schema, p.offset, size, exact, &siblings)?,
                 None if self.src.shared.unread_ok => {
                     // No cache to read: the pointer alone (length as
                     // stored, no hash). Enough to compare places.

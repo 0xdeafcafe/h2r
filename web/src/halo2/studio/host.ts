@@ -17,7 +17,7 @@ import type { DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, LevelFile, Sc
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
 import { keep, kept as keptFiles } from "./kept";
-import { askedFiles, droppedSounds, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
+import { askedFiles, discFiles, droppedSounds, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -101,13 +101,13 @@ async function openScenario() {
   push({ kind: "scenario", file, files: new Uint8Array(r.files) });
 }
 
-/** Read the parts of the open map's files that Studio asks for. Every ask is
+/** Read the parts of the disc's files that Studio asks for. Every ask is
  * answered, so what waits for it can say why it has nothing. */
 async function readBytes(q: BytesAsk) {
   try {
     const disc = opened;
     if (!disc || !current) throw new Error("The disc this map came from is not open any more.");
-    const files: LevelFile[] = levelFiles(maps, current).map(({ name, map }) => ({ name, ...whereIs(disc, map) }));
+    const files: LevelFile[] = discFiles(maps, current).map(({ name, map }) => ({ name, ...whereIs(disc, map) }));
     if (disc.executable) files.push({ name: EXECUTABLE, handle: disc.executable.handle, inside: disc.executable.inside });
     const r = await ask<FilesRead>({ op: "files.read", files: askedFiles(files, q) });
     push({ kind: "bytes", id: q.id, files: new Uint8Array(r.files) });
