@@ -28,6 +28,7 @@ pub mod build;
 pub mod carried;
 pub mod cut;
 pub mod draw;
+pub mod edit;
 pub mod files;
 pub mod library;
 pub mod light;

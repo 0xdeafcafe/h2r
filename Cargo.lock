@@ -11431,6 +11431,7 @@ dependencies = [
  "sky-clouds",
  "sky-edit",
  "sky-light",
+ "skybox",
  "sound-clips",
  "sound-edit",
  "starter-map",

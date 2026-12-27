@@ -1,9 +1,10 @@
 # Skybox
 
-Status: In progress. The document, the pieces and the build are written; the
-screen waits for its drawing.
-Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`), `crates/tools/workspace/src/skybox_item.rs`.
-Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests/`, `crates/tools/workspace/src/skybox_item_tests.rs`.
+Status: In progress. The document, the pieces, the build, Studio's picture of
+the sky in the level and the calls are written; the screen waits for its
+drawing.
+Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`.
+Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests/`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`.
 Switch: none.
 
 ```text
@@ -160,6 +161,7 @@ only a sky's transparent parts whose shader has a sky pass
 | A brighter alpha piece than its picture | The same: strength over 1 only brightens a glow |
 | Where shadows baked for a level of the disc lie | A bake of its lightmap ("The level's light") |
 | The hour's light, once built | The renderer reading the document each frame |
+| The light's colour in Studio's own picture of a level of the disc: it has the document's way and strength in the colour of the level's tag. The built sky has the colour | The live sun taking a colour beside its angles |
 
 ## The level's light
 
@@ -190,12 +192,14 @@ A level made here is baked under its own sky and needs none of this.
 
 ## Calls
 
-`skybox.library`, `skybox.open`, `skybox.read`, `skybox.pieces`,
-`skybox.add`, `skybox.split`, `skybox.check`, and `sky.do` for each edit.
+`skybox.library`, `skybox.open`, `skybox.pieces`, `skybox.add`,
+`skybox.split`, `skybox.mesh`, `skybox.render`, `skybox.pick` and
+`skybox.check` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
+and `level_sky.do` for each edit.
 
 ## Not verified
 
-How any built sky looks in a running game, and a disc level's baked light once
+Any of it on a real disc: how a built sky looks in a running game, and a disc level's baked light once
 changed. The painted dome is a compressed picture of 2,048 by 1,024, so a dark
 gradient may show bands. The library's kinds are guessed from the names of
 shaders and the shape of a piece.

@@ -123,6 +123,7 @@ mod palettes;
 mod place;
 mod level_sky;
 mod level_water;
+mod skybox;
 mod terrain;
 mod water;
 mod inspect;

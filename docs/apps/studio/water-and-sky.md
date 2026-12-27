@@ -247,12 +247,15 @@ in the list leads by its share and the rest fill what is left (**Test**
 | File in `sources/<map>/` | Is |
 |---|---|
 | `sky.json` | the `Sky` |
-| `sky/<name>.png` | the pictures it names |
+| `sky/<name>.png`, `sky/<name>.glb` | the pictures and the meshes it names |
 | `sky-worn.json` | what the map was last built with; the build writes it |
 | `water.json` | the `Waters` |
 
 The folder is the open map's own package, or for a level of the disc the
-package edits go to. A file that does not read is named (`problem`) and never
+package edits go to. There the sky is an item of kind `skybox` as well
+(`level_docs::give_level`), so the game puts it in the level when it loads it.
+While the package lacks a file the sky names there is no item, and `problem`
+says which file. A file that does not read is named (`problem`) and never
 written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`).
 
 | Rule | Test |
@@ -263,6 +266,9 @@ written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`)
 | All ground under the ground's water level is under water, with no document too | `all_below_the_ground_s_water_level_is_under_water_with_no_document` |
 | A level with no height sheet takes rectangles and outlines, and names the lakes and rivers left out | `a_level_with_no_height_sheet_has_pools_and_no_lakes_or_rivers` |
 | **Build** of a map made here puts its sky in; `built` says whether the open map wears it | `a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in` |
+
+| A level of the disc has its sky as an item of the package, for as long as all of its files are there | `a_level_of_the_disc_has_its_sky_as_an_item_of_the_package` |
+| Its light is in the sky tag, so the environment file leaves it out | `a_level_of_the_disc_has_its_light_once_in_the_tag_or_in_the_file` |
 
 The calls are in [the agent API](agent-api/agent-api-extensions.md#sky-and-water-of-a-level).
 
@@ -354,7 +360,7 @@ picture, in the World (`level-view`) and in Studio's viewport alike:
 
 | Part | Is | Left out |
 |---|---|---|
-| `Dome` | the whole sky as one picture: its backdrop, sun, layers and pieces. The picture a build would give the level (**Test** `a_map_made_here_shows_the_dome_a_build_would_give_it`) | clouds that drift |
+| `Dome` | the whole sky as one picture: its backdrop, sun, layers and pieces. The picture a build would give the level (**Test** `a_map_made_here_shows_the_dome_a_build_would_give_it`). Pieces are cut from the open disc (`app::sky_scene`) | clouds that drift |
 | `Haze` | the fog at the eye as one ramp by depth | fog that stands beside the eye's area |
 | `Pool` | each body of water's own mesh, with its depth, foam and ripples, under the light of the level's sky | waves that move; anything but the sky in its mirror |
 

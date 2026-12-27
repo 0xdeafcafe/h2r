@@ -1,0 +1,43 @@
+use super::*;
+
+/// A disc with nothing on it.
+fn empty() -> Skies {
+    Skies::new(Box::new(|map: &str| Err(format!("the disc has no {map}"))))
+}
+
+fn sky_with(from: sky_edit::Cut) -> Sky {
+    let mut sky = Sky::default();
+    let layer = Layer::new("far", Kind::Piece(Piece::new(from, [1_000.0, 0.0, 0.0])));
+    sky.apply(&Op::PutLayer { layer, at: None }).unwrap();
+    sky
+}
+
+#[test]
+fn a_piece_the_disc_does_not_have_is_named_and_the_paint_stays() {
+    let cut = GameCut { map: "nowhere".into(), model: "m".into(), section: 0, part: 0, bit: None, shader: "s".into() };
+    let sky = sky_with(sky_edit::Cut::Game(cut));
+    let paint = Picture { width: 8, height: 4, rgba: [1, 2, 3, 255].repeat(32) };
+    let (picture, notes) = empty().over(&sky, &Arc::default(), 12.0, &paint);
+    assert!(picture == paint);
+    assert!(notes.len() == 1 && notes[0].contains("far") && notes[0].contains("nowhere"), "{notes:?}");
+}
+
+#[test]
+fn a_mesh_that_was_changed_is_read_again() {
+    let files = |wide: f32| {
+        let point = |y: f32, z: f32| skybox::Point { at: [0.0, y, z], normal: [-1.0, 0.0, 0.0], uv: [0.0; 2] };
+        let points = vec![point(-wide, 0.0), point(wide, 0.0), point(0.0, wide)];
+        let shape = skybox::Shape { points, triangles: vec![[0, 1, 2]] };
+        let mut out = Files::default();
+        out.meshes.insert("spire".into(), skybox::Mesh { shape, picture: None });
+        Arc::new(out)
+    };
+    let (skies, sky) = (empty(), sky_with(sky_edit::Cut::Own { mesh: "spire".into() }));
+    let wide = |files: &Arc<Files>| {
+        let shown = skies.shown(&sky, files, 12.0);
+        assert_eq!((shown.scene.missing.len(), shown.paints.len()), (0, 1));
+        let [lo, hi] = shown.scene.pieces[0].shape.bounds().unwrap();
+        hi[1] - lo[1]
+    };
+    assert_eq!((wide(&files(10.0)), wide(&files(25.0))), (20.0, 50.0));
+}

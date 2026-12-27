@@ -118,6 +118,13 @@ pub struct Canvas {
     pub pixels: Vec<[f32; 3]>,
 }
 
+/// The colour a picture all round has one way from the eye.
+pub fn towards(painted: &Picture, [x, y, z]: [f32; 3]) -> [f32; 3] {
+    let round = 0.5 - y.atan2(x) / std::f32::consts::TAU;
+    let c = painted.sample_clamped([round, 0.5 - z.clamp(-1.0, 1.0).asin() / std::f32::consts::PI]);
+    [c[0], c[1], c[2]]
+}
+
 /// The pieces over `painted`, the whole sky as one picture: once round, and
 /// from straight up at its top to straight down, as a panorama is laid.
 pub fn all_round(scene: &Scene, paints: &[Paint], painted: &Picture) -> Picture {
@@ -130,11 +137,7 @@ pub fn all_round(scene: &Scene, paints: &[Paint], painted: &Picture) -> Picture 
     let size = [side, side];
     let ways = [(0.0, 0.0), (90.0, 0.0), (180.0, 0.0), (270.0, 0.0), (0.0, 90.0), (0.0, -90.0)];
     let across = 2.0 * (1.0 + 2.0 / side as f32).atan().to_degrees();
-    let of = |[x, y, z]: [f32; 3]| {
-        let round = 0.5 - y.atan2(x) / std::f32::consts::TAU;
-        let c = painted.sample_clamped([round, 0.5 - z.clamp(-1.0, 1.0).asin() / std::f32::consts::PI]);
-        [c[0], c[1], c[2]]
-    };
+    let of = |way| towards(painted, way);
     let sides = ways.map(|(azimuth, up)| {
         let camera = Camera { eye: [0.0; 3], azimuth, up, across };
         let mut canvas = Canvas::new(side, side, [0.0; 3]);

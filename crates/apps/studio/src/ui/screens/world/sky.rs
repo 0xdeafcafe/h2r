@@ -286,6 +286,7 @@ impl Sky {
         }
         match cx.app.level_sky_built() {
             Built::Never => land::say(ui, Level::Info, "Studio's picture shows it. The game keeps the sky this level was made with"),
+            Built::Given => land::say(ui, Level::Info, "The game has it the next time it loads this level"),
             Built::No => land::say(ui, Level::Info, "Studio's picture shows it. Build the map to see it in the game"),
             Built::Drawing => land::say(ui, Level::Info, "It is being drawn for the game"),
             Built::Yes => {}

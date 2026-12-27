@@ -12,6 +12,7 @@ use tags::defs::{Defs, Record, StructDef, Target, Val, default_record, encode};
 use tags::repo::{Body, LooseTag, Node, Origin, RawRes, Region, TagKey, TagSource, Tree, Value, sha256};
 
 use crate::build::{Drawn, Shader, dome, model, needs, prepare, runs, sections};
+use crate::edit::{at_home, own, seen_at, split};
 use crate::record::key;
 use crate::{Cutter, Error, Look, Mesh, Model, Picture, Point, Prepared, Result, Shape, Sources, library, open};
 
@@ -250,11 +251,14 @@ fn blank() -> TagSet {
 /// A moon far off and hills before it, both on the one template; the sky has
 /// them twice as large.
 fn harbour() -> Disc {
+    harbour_with(sheet([500.0, 0.0, 0.0], 400.0, 3))
+}
+
+fn harbour_with(hills: Shape) -> Disc {
     let mut made = blank();
     let mut ids = Vec::new();
     let mut drawn = Vec::new();
-    for (name, shape) in [("moon", sheet([900.0, 0.0, 300.0], 200.0, 1)), ("hills", sheet([500.0, 0.0, 0.0], 400.0, 3))]
-    {
+    for (name, shape) in [("moon", sheet([900.0, 0.0, 300.0], 200.0, 1)), ("hills", hills)] {
         ids.push(made.add_tag(FourCC(*b"shad"), &shader(name).path, TagPayload::Empty).unwrap());
         drawn.push(Drawn { shape, shader: Shader::Taken(shader(name)) });
     }
@@ -480,4 +484,61 @@ fn the_library_lists_each_part_the_game_draws() {
     let layer = Layer::new(sky.free_id("hills"), Kind::Piece(piece));
     sky.apply(&Op::PutLayer { at: None, layer }).unwrap();
     assert!(ready(&sky, &mut disc, &mut cutter).notes.is_empty());
+}
+
+#[test]
+fn a_piece_of_the_library_goes_in_as_its_own_sky_has_it_or_where_it_is_put() {
+    let (mut disc, mut cutter) = (harbour(), Cutter::default());
+    let sky = opened(&mut disc, &mut cutter);
+    let Kind::Piece(moon) = &sky.layers[0].kind else { panic!("a piece") };
+    let Cut::Game(cut) = &moon.from else { panic!("a cut") };
+    let home = at_home(&mut cutter, &mut disc, cut).unwrap();
+    assert_eq!(&home, moon);
+
+    let west = seen_at(home, [90.0, 10.0], None);
+    let at = west.at.each_ref().map(|n| n.at(0.0));
+    let far = 1800.0f32.hypot(600.0);
+    assert!(near(at, sky_edit::way(90.0, 10.0).map(|v| v * far), 0.5), "{at:?}");
+    assert!((west.turn[0].at(0.0) - 90.0).abs() < 1e-3, "it still faces the eye");
+    let mesh = seen_at(own("spire"), [0.0, 0.0], Some(50.0));
+    assert!(near(mesh.at.each_ref().map(|n| n.at(0.0)), [50.0, 0.0, 0.0], 1e-3));
+}
+
+#[test]
+fn a_piece_falls_into_its_bits_and_each_stays_where_it_was() {
+    let (near_one, far_one) = (sheet([500.0, 300.0, 0.0], 200.0, 2), sheet([700.0, -300.0, 0.0], 400.0, 1));
+    let mut both = near_one.clone();
+    let first = both.points.len() as u32;
+    both.points.extend(far_one.points.iter().copied());
+    both.triangles.extend(far_one.triangles.iter().map(|t| t.map(|i| i + first)));
+    let (mut disc, mut cutter) = (harbour_with(both), Cutter::default());
+    let mut sky = opened(&mut disc, &mut cutter);
+    sky.turn = 30.0;
+    let Kind::Piece(hills) = &mut sky.layers[1].kind else { panic!("a piece") };
+    hills.turn[0] = 45.0.into();
+    let whole = crate::Scene::at(&sky, 12.0, &mut cutter, &mut disc);
+    let ops = split(&mut cutter, &mut disc, &sky, "hills").unwrap();
+    for op in &ops {
+        sky.apply(op).unwrap();
+    }
+    let ids: Vec<&str> = sky.layers.iter().map(|l| &*l.id).collect();
+    assert_eq!(ids, ["moon", "hills-1", "hills-2"]);
+    let bits = crate::Scene::at(&sky, 12.0, &mut cutter, &mut disc);
+    assert_eq!(bits.missing, Vec::new());
+    // Every corner there was is there, and no other.
+    let corners = |scene: &crate::Scene, from: usize| -> Vec<[f32; 3]> {
+        scene.pieces[from..]
+            .iter()
+            .flat_map(|p| p.shape.triangles.iter().flat_map(move |&t| p.shape.corners(t).map(|c| c.at)))
+            .collect()
+    };
+    let (was, is) = (corners(&whole, 1), corners(&bits, 1));
+    assert_eq!(was.len(), is.len());
+    assert!(is.iter().all(|a| was.iter().any(|b| near(*a, *b, 0.5))));
+    assert!(bits.pieces[1].shape.middle()[0].hypot(bits.pieces[1].shape.middle()[1]) > 1_400.0, "the furthest first");
+
+    let why = |id: &str, disc: &mut Disc, cutter: &mut Cutter| split(cutter, disc, &sky, id).unwrap_err().to_string();
+    assert!(why("moon", &mut disc, &mut cutter).contains("all in one bit"));
+    assert!(why("hills-1", &mut disc, &mut cutter).contains("one bit already"));
+    assert!(why("nobody", &mut disc, &mut cutter).contains("no nobody"));
 }
