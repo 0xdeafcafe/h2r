@@ -449,7 +449,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("]"), X::Scene, "A stronger brush"),
     shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
-    shell(key("E"), X::Scene, C::Take(T::Fog), "Fog and mist"),
+    shell(key("M"), X::Scene, C::Take(T::Fog), "Fog and mist"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
     shell(key("Tab"), X::Scene, C::Take(T::Geometry), "Geometry: the level's own surface"),
     shell(key("H"), X::Scene, C::Take(T::Building), "Building: whole buildings, made and pulled into shape"),

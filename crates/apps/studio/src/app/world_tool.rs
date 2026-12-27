@@ -52,7 +52,7 @@ pub enum WorldTool {
 
 impl WorldTool {
     /// The strip's order.
-    pub const ALL: [WorldTool; 21] = [
+    pub const ALL: [WorldTool; 22] = [
         WorldTool::Select,
         WorldTool::Move,
         WorldTool::Rotate,

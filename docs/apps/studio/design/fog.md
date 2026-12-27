@@ -4,7 +4,7 @@ Status: Partly built. The tool, its calls, the document, Studio's picture and th
 Code: Studio `crates/apps/studio/src/app/level_fog.rs`, `viewport/fog_tool.rs`, `ui/screens/world/fog.rs`, `ui/kit/haze.rs`, `api/fog.rs`; the document `crates/formats/content/src/fog_doc.rs`; the build `crates/tools/workspace/src/fog_item.rs`; the sums and the presets `crates/tools/sky-edit/src/air.rs`, `mist.rs`, `fogs.rs`; the picture `crates/tools/level-picture/src/air.rs` and `mist.wgsl`.
 Switch: none.
 
-**Fog** in the World's strip (E) sets how thick the air of a level is, and lays
+**Fog** in the World's strip (M) sets how thick the air of a level is, and lays
 mist on its ground. It shows no control that the chosen lighting ignores.
 
 ```text

@@ -34,7 +34,7 @@ click does. Everything else stays put. The frame round it is
 | B | Paint | Paint | One dab | One stroke |
 | W | Water | Water | Picks a sheet | A new sheet on the ground |
 | K | Sky | Sky and air | Picks the sun, a moon, clouds or a piece; again, what is behind it | Turns what **Drag turns** says |
-| E | Fog | Fog and mist | | The ring, how far one sees. The arrow, how high the mist lies |
+| M | Fog | Fog and mist | | The ring, how far one sees. The arrow, how high the mist lies |
 | L | Light | Light | Picks a light, or puts one where there is none | Moves it |
 | H | Building | Building | Puts it down. On an arrow, shows what else fits there | Moves it. On an arrow, adds bays or storeys, or takes them away |
 | Tab | Geometry | Geometry | Picks a point, edge, face or whole piece | A box or a lasso; on a handle, moves it |

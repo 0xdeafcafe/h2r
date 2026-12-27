@@ -848,8 +848,9 @@ impl Level {
         {
             did.push(Did::Take(WorldTool::Sky));
         }
-        let fog = app.world_tool() == WorldTool::Fog;
-        let far = super::fog::sight_words(app);
+        #[cfg(feature = "native")]
+        let (fog, far) = (app.world_tool() == WorldTool::Fog, super::fog::sight_words(app));
+        #[cfg(feature = "native")]
         if Row::new("level-fog", "Fog and mist")
             .icon(Icon::Fog)
             .note(&far)
