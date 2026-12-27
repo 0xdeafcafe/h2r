@@ -111,7 +111,7 @@ pub mod new_light;
 pub mod package_doc {
     mod files;
     mod map_patch;
-    pub use map_patch::put_map_patch;
+    pub use map_patch::{kept_map_patch, put_map_patch};
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
 pub(crate) mod object_light;

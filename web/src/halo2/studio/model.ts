@@ -9,7 +9,8 @@ import type { DiscReport } from "../report";
 export type HostEvent =
   | { kind: "reading"; name: string }
   | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[]; executable: number }
-  | { kind: "opened"; file: string; ranges: Uint8Array }
+  | { kind: "opened"; file: string; ranges: Uint8Array; laid: boolean }
+  | { kind: "unlaid"; file: string; why: string }
   | { kind: "scenario"; file: string; files: Uint8Array }
   | { kind: "bytes"; id: number; files: Uint8Array }
   | { kind: "bytes"; id: number; why: string }
@@ -42,6 +43,10 @@ export function hostEvents(name: string, report: DiscReport): HostEvent[] {
   }
   return out;
 }
+
+/** What Studio asks to open: a map's path, and the SHA-256 of the map that
+ * the patch beside it was made for. */
+export interface MapAsk { path: string; sha256?: string }
 
 /** The last part of a map's path: a disc lists `/maps/zanzibar.map`. */
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;

@@ -168,12 +168,23 @@ pub struct Patched {
     pub bytes: usize,
 }
 
-/// The patch from the map `base` to itself with a level's `changes` in it,
-/// which a package keeps (`save::carry::patch_carried`). `what` is its
-/// description.
-pub fn patch(base: &[u8], changes: &[u8], what: &str) -> Result<(Patched, Vec<u8>), String> {
-    let (sum, patch) = scenario_edit::save::carry::patch_carried(base, changes, what).map_err(|e| e.to_string())?;
-    Ok((Patched { sha256: sum.to_string(), bytes: patch.len() }, patch))
+/// The map `base` with a level's `changes` in it, whole.
+pub fn edited(base: &[u8], changes: &[u8]) -> Result<Vec<u8>, String> {
+    scenario_edit::save::carry::edited(base, changes).map_err(|e| e.to_string())
+}
+
+/// The patch from the map `base` to `edited`, which a package keeps
+/// (`save::carry::patch_between`). `what` is its description.
+pub fn patch(base: &[u8], edited: &[u8], what: &str) -> (Patched, Vec<u8>) {
+    let (sum, patch) = scenario_edit::save::carry::patch_between(base, edited, what);
+    (Patched { sha256: sum.to_string(), bytes: patch.len() }, patch)
+}
+
+/// The map `base` with the `patch` that a package keeps of it laid over it.
+/// `sha256` is of the map it was made for.
+pub fn lay(base: Vec<u8>, sha256: &str, patch: &[u8]) -> Result<Vec<u8>, String> {
+    let sum = sha256.parse().map_err(|_| "it names no map".to_owned())?;
+    scenario_edit::save::carry::lay_patch(base, sum, patch).map_err(|e| e.to_string())
 }
 
 /// One buffer: `"H2RS"`, the version, the file count, then each file's

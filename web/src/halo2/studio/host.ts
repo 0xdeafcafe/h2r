@@ -12,18 +12,24 @@
 // shows one and asks for them. A save goes back to the worker as patches
 // and comes out as a download.
 
-import { ask, open, type Opened } from "../disc";
-import type { DocOpened, DocPatched, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
+import { ask, open, type Opened, type Where } from "../disc";
+import type { DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
 import { keep, kept as keptFiles } from "./kept";
-import { askedFiles, droppedSounds, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent } from "./model";
+import { askedFiles, droppedSounds, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
 let maps: MapReport[] = [];
 let current: MapReport | null = null;
+/** The open map with a package's patch laid over it, as a file of the
+ * worker's: it is read, and saved, in the place of the disc's. */
+let laid: { map: MapReport; handle: number } | null = null;
 let kept: Remembered | null = null;
+
+/** Where the worker finds `map`. */
+const whereIs = (disc: Opened, map: MapReport): Where => (laid?.map === map ? { handle: laid.handle } : disc.where(map));
 
 const push = (e: HostEvent) => queue.push(e);
 const fail = (e: unknown) => {
@@ -46,19 +52,41 @@ async function openFiles(files: File[], name: string) {
   });
   maps = opened.report.maps;
   current = null;
+  // The worker let go of every file with the disc before.
+  laid = null;
   queue.push(...hostEvents(name, opened.report));
-  // A single map needs no pick.
-  if (maps.length === 1) await openMap(maps[0]!.path);
 }
 
-async function openMap(path: string) {
+/** Open a map, with `patch` laid over it when Studio keeps one. A patch that
+ * does not go on is said, and the disc's own map opens. */
+async function openMap({ path, sha256 }: MapAsk, patch?: Uint8Array) {
+  const disc = opened;
   const m = maps.find((x) => x.path === path);
-  if (!opened || !m) throw new Error(`${path} is not a map of the open disc.`);
+  if (!disc || !m) throw new Error(`${path} is not a map of the open disc.`);
   const file = fileName(path);
   push({ kind: "reading", name: file });
-  const r = await ask<DocOpened>({ op: "doc.open", ...opened.where(m) });
+  let next: typeof laid = null;
+  if (sha256 && patch) {
+    try {
+      const r = await ask<DocLaid>({ op: "doc.lay", ...disc.where(m), name: file, sha256, patch: patch.slice().buffer });
+      next = { map: m, handle: r.handle };
+    } catch (e) {
+      push({ kind: "unlaid", file, why: (e as Error).message ?? String(e) });
+    }
+  }
+  // The map before is read until this one is there.
+  let r: DocOpened;
+  try {
+    r = await ask<DocOpened>({ op: "doc.open", ...(next ? { handle: next.handle } : disc.where(m)) });
+  } catch (e) {
+    if (next) await ask({ op: "doc.unlay", handle: next.handle });
+    throw e;
+  }
+  const before = laid;
+  laid = next;
   current = m;
-  push({ kind: "opened", file, ranges: new Uint8Array(r.ranges) });
+  if (before) await ask({ op: "doc.unlay", handle: before.handle });
+  push({ kind: "opened", file, ranges: new Uint8Array(r.ranges), laid: laid !== null });
 }
 
 /** Read the open map's level: its placements and structure. */
@@ -68,7 +96,7 @@ async function openScenario() {
   if (!disc || !m) throw new Error("No map is open.");
   const file = fileName(m.path);
   push({ kind: "reading", name: `the level ${file}` });
-  const files = levelFiles(maps, m).map(({ name, map }) => ({ name, ...disc.where(map) }));
+  const files = levelFiles(maps, m).map(({ name, map }) => ({ name, ...whereIs(disc, map) }));
   const r = await ask<ScenarioOpened>({ op: "scenario.open", files });
   push({ kind: "scenario", file, files: new Uint8Array(r.files) });
 }
@@ -79,7 +107,7 @@ async function readBytes(q: BytesAsk) {
   try {
     const disc = opened;
     if (!disc || !current) throw new Error("The disc this map came from is not open any more.");
-    const files: LevelFile[] = levelFiles(maps, current).map(({ name, map }) => ({ name, ...disc.where(map) }));
+    const files: LevelFile[] = levelFiles(maps, current).map(({ name, map }) => ({ name, ...whereIs(disc, map) }));
     if (disc.executable) files.push({ name: EXECUTABLE, handle: disc.executable.handle, inside: disc.executable.inside });
     const r = await ask<FilesRead>({ op: "files.read", files: askedFiles(files, q) });
     push({ kind: "bytes", id: q.id, files: new Uint8Array(r.files) });
@@ -90,19 +118,20 @@ async function readBytes(q: BytesAsk) {
 
 async function save(name: string, patches: Uint8Array) {
   if (!opened || !current) throw new Error("No map is open.");
-  const r = await ask<DocSaved>({ op: "doc.save", ...opened.where(current), patches: patches.slice().buffer });
+  const r = await ask<DocSaved>({ op: "doc.save", ...whereIs(opened, current), patches: patches.slice().buffer });
   download(r.blob, name);
   push({ kind: "saved", name, bytes: r.bytes });
 }
 
-/** Make the patch that a package keeps of the open map's geometry. The
- * answer names the map, so Studio knows whose it is. */
+/** Make the patch that a package keeps of the open map's geometry: from the
+ * disc's own map, whatever is laid over it. The answer names the map, so
+ * Studio knows whose it is. */
 async function patch(text: string, changes: Uint8Array) {
   const m = current;
   if (!opened || !m) throw new Error("No map is open.");
   const file = fileName(m.path);
   try {
-    const r = await ask<DocPatched>({ op: "doc.patch", ...opened.where(m), text, changes: changes.slice().buffer });
+    const r = await ask<DocPatched>({ op: "doc.patch", ...opened.where(m), over: laid?.handle, text, changes: changes.slice().buffer });
     push({ kind: "patched", file, sha256: r.sha256, patch: new Uint8Array(r.patch) });
   } catch (e) {
     push({ kind: "patched", file, why: (e as Error).message ?? String(e) });
@@ -159,7 +188,7 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       await openFiles(await reopen(kept), kept.name);
       break;
     case "openMap":
-      await openMap(text);
+      await openMap(JSON.parse(text) as MapAsk, bytes);
       break;
     case "openScenario":
       await openScenario();

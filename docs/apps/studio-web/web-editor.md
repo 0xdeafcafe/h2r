@@ -76,7 +76,8 @@ sequenceDiagram
     H->>W: isoList, isoMap per map (disc.ts open)
     W->>D: read_at, a few KB at a time
     H-->>S: {kind: "disc", maps}
-    S->>H: request("openMap", path)
+    S->>H: request("openMap", path, saved geometry)
+    H->>W: doc.lay {handle, inside, patch}, when geometry was saved
     H->>W: doc.open {handle, inside}
     W->>W: ranges::record: WebDoc::load over a Recorder
     W-->>H: the ranges buffer (transferred)
@@ -90,7 +91,7 @@ sequenceDiagram
 ```
 
 - **The disc.** File > Open disc image (Ctrl or Cmd O) and Open game folder (Ctrl or Cmd Shift O) are the site's pickers (`remember.ts`, `pickIso` and `pickFolder`: `showOpenFilePicker` and `showDirectoryPicker` where the browser has them, which keep the handle in the site's IndexedDB). The entry is the one the home screen keeps, so a disc opened in Studio is the one the game continues with, and the other way round: File > Continue with *name*, and Home's first command, reopen it (`reopen`, which asks the browser for permission again on that click). Elsewhere they are plain file inputs (`.iso`/`.xiso`, `webkitdirectory`) and nothing is remembered. File > Open map files takes loose `.map` files. A disc image or `.map` files dropped on the canvas open the same way (`model.ts`, `routeDrop`), and WAV and FLAC files open as sounds (`droppedSounds`); a folder goes through the folder picker. A picker opens on the frame after the menu item or key, inside the browser's user-activation window.
-- **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home. A disc with one map opens it at once.
+- **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home. Studio asks for the map of a disc with one at once.
 - **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which `TagDoc::load` opens by its path; a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
 - **A level.** Studio asks the worker for the map's scenario document as soon as its tags are open (`h2w_scenario_open`), and File > Open the level asks again when it could not be read. The worker opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)). It comes to the front unless another page was opened meanwhile.
 - **Unsaved edits.** Picking another map while the open one has edits warns; picking it again opens it and drops them. One thing is read at a time.
@@ -99,8 +100,8 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 
 | Direction | Form | Kinds |
 |---|---|---|
-| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `patched {file, sha256, patch: Uint8Array}` or `patched {file, why}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickScript`, `pickSound`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
+| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array, laid}` (`laid`: with its saved geometry), `unlaid {file, why}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `patched {file, sha256, patch: Uint8Array}` or `patched {file, why}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickScript`, `pickSound`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -156,7 +157,8 @@ File > Save patched copy (Ctrl or Cmd S) sends the changes to the disc worker, w
 
 - `h2w_doc_save` reads the map from the disc again and writes it through the lossless `MapEditor`. The copy is made in the worker's memory and comes back as a `Blob`, which the host downloads as `<map>.edited.map`.
 - The level's edits count as saved when the copy is written (`Session::landed`).
-- Geometry's **Save the geometry** makes a patch and not a map. `patch` sends the geometry's changes alone (`Session::carry_geometry`), the worker writes them over the disc's map in memory and answers the difference (`h2w_doc_patch`, `scenario-core`'s `patch_carried`), and the page keeps it in Unsorted as the `map-patch` item `h2studio` makes ([bsp-editing.md](../studio/bsp-editing.md)). Save patched copy has the geometry in it too.
+- Geometry's **Save the geometry** makes a patch and not a map. `patch` sends the geometry's changes alone (`Session::carry_geometry`), the worker writes them over the open map in memory and answers its difference from the disc's (`h2w_doc_patch`, `scenario-core`'s `edited` and `patch_between`), and the page keeps it in Unsorted as the `map-patch` item `h2studio` makes ([bsp-editing.md](../studio/bsp-editing.md)). Save patched copy has the geometry in it too.
+- Saved geometry is laid over its map when the map opens. `openMap` sends the patch with the SHA-256 of the map it was made for (`WebStudio::ask_map`, `package_doc::kept_map_patch`). The worker checks the disc's map against it, makes the patched map (`h2w_doc_lay`, `scenario-core`'s `lay_patch`) and holds it as a file of its own, which every later request reads in the place of the disc's: the tags, the level, the bytes on demand and Save patched copy. A second save is a patch from the disc's map too, so it holds both edits. A patch that does not go on is said, and the level opens as the disc has it. The Geometry pane's **Open the disc's own shape** opens the level without it (`Ask::Bare`); the patch stays kept until the next save.
 - A map with no edits is not saved. A change the native save refuses is refused before anything is sent, and a buffer of another version is refused by the worker.
 
 A material of the visitor's own is a file, not a part of the map. File > New material and Open material (`.h2shader`) put one in a tab, Ctrl or Cmd S with it in front downloads it under its own name (`App::save_material` in `crates/apps/studio/src/app/browser/materials.rs`), and it stays open while maps come and go. Closing one with unsaved changes warns; closing it again drops them.
@@ -178,7 +180,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc, its maps and their edits are not kept. File > Save patched copy is what keeps an edit of the map. The ground is no part of that copy. A geometry patch that is kept is not laid over the level again when it opens.
+- The disc, its maps and their edits are not kept. File > Save patched copy is what keeps an edit of the map. The ground is no part of that copy.
 - A browser that cannot keep a file says so in the Log.
 
 | Tool | File |

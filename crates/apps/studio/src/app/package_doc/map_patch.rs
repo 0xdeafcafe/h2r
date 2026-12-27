@@ -16,6 +16,22 @@ pub fn mesh_patch_files(map: &str) -> (String, String) {
     (format!("maps/{map}/geometry.bps"), format!("maps/{map}/geometry.base.toml"))
 }
 
+/// The geometry edits of `map` that the local package `id` keeps: the
+/// SHA-256 of the disc map they were made for, and the patch. None when it
+/// keeps none.
+pub fn kept_map_patch(data: &Path, id: &str, map: &str) -> Res<Option<(Sha256, Vec<u8>)>> {
+    let (patch_file, base_file) = mesh_patch_files(&map.to_ascii_lowercase());
+    let k = known(data);
+    let Ok((loaded, dir)) = k.local(id) else { return Ok(None) };
+    let items = &loaded.package.manifest.items;
+    if !items.iter().any(|i| i.kind == Kind::MapPatch && i.source.as_deref() == Some(patch_file.as_str())) {
+        return Ok(None);
+    }
+    let read = |rel: &str| fs::read(dir.join(rel)).map_err(|e| Failed(format!("{rel}: {e}")));
+    let base = ::workspace::PatchBase::parse(&read(&base_file)?).map_err(Params)?;
+    Ok(Some((base.sha256, read(&patch_file)?)))
+}
+
 /// What [`put_map_patch`] did.
 pub struct PatchPut {
     /// The `map-patch` item's place in the manifest.

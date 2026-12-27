@@ -1349,7 +1349,7 @@ impl Session {
 
     /// `changes` and none of the scenario's other edits, for a writer that
     /// has the map's bytes and makes a patch of them
-    /// (`save::carry::patch_carried`).
+    /// (`save::carry::edited`).
     pub fn carry_geometry(&self, changes: crate::GeometryChanges) -> Result<Vec<u8>> {
         let doc = self.doc.as_ref().ok_or(Error::Save("no map is open"))?;
         crate::save::carry::carry_geometry(&doc.scenario, changes)

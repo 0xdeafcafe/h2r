@@ -146,10 +146,10 @@ What each waits for:
 
 | Step | Native | Browser |
 |---|---|---|
-| the level's parts, a part's mesh, the whole surface | a thread of its own (`app/side_reads.rs`) | `App::poll_reads` tries each read once a frame until its bytes are here ([web-editor.md](web-editor.md#bytes-read-on-demand)), and then the action that needed it runs again (`app/browser/side_reads.rs`). The page stands still while the surface is made |
+| the level's parts, a part's mesh, the whole surface | a thread of its own (`app/side_reads.rs`) | `App::poll_reads` tries each read once a frame until its bytes are here ([web-editor.md](web-editor.md#bytes-read-on-demand)), and then the action that needed it runs again (`app/browser/side_reads.rs`). A long one is read a batch a frame, 48 parts of the level or 24 meshes (`Part` there), and the pane says how far it is |
 | how much opens | the whole level | up to 200,000 faces together (`WHOLE_FACES` in `app/browser/geometry.rs`, some 650 bytes a face). Of a larger level one part opens at a time |
 | the picture | the game's renderer | the level's triangles, without those of a part that has edits, and that part's mesh in their place (`viewport/edited_surface.rs`) |
-| Save | a `map-patch` item in the open package, or the map itself | the worker makes the patch, and the page keeps it in Unsorted ([web-editor.md](web-editor.md#saving)) |
+| Save | a `map-patch` item in the open package, or the map itself | the worker makes the patch, the page keeps it in Unsorted, and the level opens with it the next time ([web-editor.md](web-editor.md#saving)) |
 
 ### What the page is sent
 

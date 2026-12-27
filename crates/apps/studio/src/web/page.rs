@@ -73,8 +73,9 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             if let Some(why) = too_big(&file, u64::from(ranges.length())) {
                 return Some(Incoming::Failed(why));
             }
-            Incoming::Opened { file, ranges: ranges.to_vec() }
+            Incoming::Opened { file, ranges: ranges.to_vec(), laid: field(e, "laid").is_truthy() }
         }
+        "unlaid" => Incoming::Unlaid { file: string(e, "file"), why: string(e, "why") },
         "scenario" => {
             let file = string(e, "file");
             let files = field(e, "files").dyn_into::<Uint8Array>().ok()?;
@@ -132,7 +133,10 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickFolder => host_request("pickFolder", "", None),
         Request::PickMap => host_request("pickMap", "", None),
         Request::ContinueLast => host_request("continue", "", None),
-        Request::OpenMap(path) => host_request("openMap", &path, None),
+        Request::OpenMap { path, lay } => {
+            let ask = serde_json::json!({ "path": path, "sha256": lay.as_ref().map(|l| &l.sha256) });
+            host_request("openMap", &ask.to_string(), lay.map(|l| Uint8Array::from(&l.patch[..])))
+        }
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),

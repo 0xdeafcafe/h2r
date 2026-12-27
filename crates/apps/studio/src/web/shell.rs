@@ -19,7 +19,7 @@ use super::editor::{Editor, Gpu};
 use super::files::Files;
 use super::gated;
 use super::kept::Kept;
-use super::start::{Ask, Disc};
+use super::start::{Ask, Disc, Lay};
 use crate::theme::{self, icon};
 
 /// The most Studio holds for one map's tags: the bytes the disc worker's
@@ -100,7 +100,11 @@ pub enum Incoming {
     Disc { name: String, maps: Vec<DiscMap>, executable: u64 },
     /// A map's document, as the byte ranges the disc worker's load read
     /// (`h2_web::ranges::Ranges::encode`): its file name and the buffer.
-    Opened { file: String, ranges: Vec<u8> },
+    /// `laid` when its saved geometry ([`Lay`]) is in it.
+    Opened { file: String, ranges: Vec<u8>, laid: bool },
+    /// The saved geometry of the map `file` did not go on it, and the disc's
+    /// own opens.
+    Unlaid { file: String, why: String },
     /// The open map's scenario document, as the parts of its files the disc
     /// worker's read of it touched (`h2_web::scenario::encode`).
     Scenario { file: String, files: Vec<u8> },
@@ -136,8 +140,9 @@ pub enum Request {
     PickMap,
     /// Open the disc or folder the site remembers.
     ContinueLast,
-    /// Open the map at this [`DiscMap::path`] of the open disc.
-    OpenMap(String),
+    /// Open the map at this [`DiscMap::path`] of the open disc, with its
+    /// saved geometry laid over it.
+    OpenMap { path: String, lay: Option<Lay> },
     /// Read the scenario document of the map opened last.
     OpenScenario,
     /// Read parts of the open map's files (`h2_web::on_demand`).
@@ -263,7 +268,11 @@ impl WebStudio {
         match event {
             Incoming::Reading(name) => self.editor.start_mut().reading = Some(name),
             Incoming::Disc { name, maps, executable } => self.open_disc(Disc { name, maps, executable }),
-            Incoming::Opened { file, ranges } => self.open_ranges(file, ranges),
+            Incoming::Opened { file, ranges, laid } => self.open_ranges(file, ranges, laid),
+            Incoming::Unlaid { file, why } => {
+                let why = format!("The geometry you saved for {file} is not shown: {why}. The level opens as the disc has it, and the saved geometry is still kept");
+                self.say(Tone::Bad, why);
+            }
             Incoming::Scenario { file, files } => self.open_scenario(file, files),
             Incoming::Bytes { id, got } => {
                 if let Some(disc) = &self.editor.start().bytes {
@@ -310,12 +319,20 @@ impl WebStudio {
         let start = self.editor.start_mut();
         start.disc = Some(disc);
         start.discs += 1;
+        // A single map needs no pick.
+        let only = match start.disc.as_ref().map(|disc| &disc.maps[..]) {
+            Some([map]) => Some(map.path.clone()),
+            _ => None,
+        };
         self.editor.show_home();
+        if let Some(path) = only {
+            self.ask_map(&path);
+        }
     }
 
     /// Open a map's tags from the ranges the disc worker sent, in place of
     /// the map that is open, and ask for its level.
-    pub fn open_ranges(&mut self, file: String, sent: Vec<u8>) {
+    pub fn open_ranges(&mut self, file: String, sent: Vec<u8>, laid: bool) {
         self.read();
         let loaded = Ranges::decode(&sent).and_then(|r| match too_big(&file, r.held()) {
             Some(why) => Err(why),
@@ -334,8 +351,10 @@ impl WebStudio {
                 files.install();
                 self.files = files;
                 self.editor.start_mut().bytes = Some(bytes);
-                self.say(Tone::Info, format!("Opened {file}: {} tags", self.editor.tags()));
-                self.editor.start_mut().file = Some(file);
+                let with = if laid { ", with the geometry you saved" } else { "" };
+                self.say(Tone::Info, format!("Opened {file}: {} tags{with}", self.editor.tags()));
+                let start = self.editor.start_mut();
+                (start.file, start.laid) = (Some(file), laid);
                 if level {
                     self.ask_scenario();
                 }
@@ -439,8 +458,22 @@ impl WebStudio {
     }
 
     /// Ask the page for the map at `path` of the open disc. With edits to
-    /// the open map, the first ask warns and the second opens it.
+    /// the open map, the first ask warns and the second opens it. Geometry
+    /// that was saved of it is laid over it.
     pub fn ask_map(&mut self, path: &str) {
+        self.ask_map_with(path, true);
+    }
+
+    /// Ask for the open map again, as the disc has it.
+    pub fn ask_bare(&mut self) {
+        let maps = self.editor.start().disc.iter().flat_map(|disc| &disc.maps);
+        let open = maps.filter(|m| Some(m.file()) == self.file()).map(|m| m.path.clone()).next();
+        if let Some(path) = open {
+            self.ask_map_with(&path, false);
+        }
+    }
+
+    fn ask_map_with(&mut self, path: &str, saved: bool) {
         if let Some(name) = self.editor.start().reading.clone() {
             return self.say(Tone::Info, format!("{name} is being read: open {path} after it"));
         }
@@ -456,12 +489,18 @@ impl WebStudio {
         self.switch_to = None;
         // The level before goes first: two do not fit beside each other.
         self.editor.close_level();
-        self.requests.push(Request::OpenMap(path.to_owned()));
+        let lay = if saved { self.editor.saved_geometry(path.rsplit(['/', '\\']).next().unwrap_or(path)) } else { None };
+        self.requests.push(Request::OpenMap { path: path.to_owned(), lay });
     }
 
     /// The open map's file name.
     pub fn file(&self) -> Option<&str> {
         self.editor.start().file.as_deref()
+    }
+
+    #[cfg(test)]
+    pub fn editor(&self) -> &Editor {
+        &self.editor
     }
 
     /// The files a document opens, the open map's among them.
@@ -534,6 +573,7 @@ impl WebStudio {
                 Ask::Files => self.requests.push(Request::PickMap),
                 Ask::Last => self.requests.push(Request::ContinueLast),
                 Ask::Map(path) => self.ask_map(&path),
+                Ask::Bare => self.ask_bare(),
                 Ask::Picture => self.requests.push(Request::PickPicture),
                 Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),

@@ -391,18 +391,22 @@ fn a_carried_geometry_edit_is_a_patch_of_its_own() {
     let new: Vec<u8> = was[..4].iter().map(|b| !b).collect();
     let edit = GeometryChanges { patches: vec![(at, new.clone())], ..GeometryChanges::default() };
     let carried = carry::carry_geometry(&s, edit.clone()).unwrap();
-    let (sum, patch) = carry::patch_carried(&src, &carried, "geometry").unwrap();
+    let edited = carry::edited(&src, &carried).unwrap();
+    let (sum, patch) = carry::patch_between(&src, &edited, "geometry");
     assert_eq!(sum, content_hash::Sha256::of(&src));
 
     let mut wants = Cursor::new(Vec::new());
     carry::write_carried(&mut source.open().unwrap(), &carried, &mut wants).unwrap();
     let wants = wants.into_inner();
     assert_eq!(wants.len(), src.len());
-    let content::patch::Patch::Ppf(patch) = content::patch::Patch::parse(&patch).unwrap() else { panic!("the length is the same") };
-    let mut made = content::patch::Overlay::new(src.len() as u64);
-    made.apply(&patch.patch).unwrap();
-    let made = made.materialise(src.clone());
-    assert!(made == wants, "the patch makes the edited map");
+    let made = carry::lay_patch(src.clone(), sum, &patch).unwrap();
+    assert!(made == wants && edited == wants, "the patch makes the edited map");
+    let why = carry::lay_patch(made.clone(), sum, &patch).unwrap_err().to_string();
+    assert!(why.contains("another copy of the map"), "{why}");
+    // One that makes the map longer is of the other format.
+    let long = [&made[..], &[7; 4096]].concat();
+    let (sum, patch) = carry::patch_between(&src, &long, "geometry");
+    assert!(carry::lay_patch(src.clone(), sum, &patch).unwrap() == long);
     let mut kept = map::Map::from_reader(Cursor::new(wants)).unwrap();
     assert_eq!(kept.read_tag_bytes(other.id).unwrap()[..4], new);
     let weapon = |bytes: &[u8]| map::Map::from_reader(Cursor::new(bytes.to_vec())).unwrap().read_tag_bytes(tag).unwrap();
