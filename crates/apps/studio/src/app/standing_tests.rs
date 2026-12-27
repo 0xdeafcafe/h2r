@@ -288,6 +288,155 @@ fn a_building_of_the_players_own_stands_beside_the_packs() {
     assert_eq!(app.stage(), Stage::Built, "a map built with it is not built for it again");
 }
 
+/// The ground under a map of the player's own building, which has a floor of
+/// its own four units square.
+fn on_ground(app: &mut App) -> (Placements, u32) {
+    use structure_pack::{Packed, pack};
+    let recipe = serde_json::json!({
+        "key": "temple-1", "name": "Temple", "level": "invented", "style": "human", "kind": "tower",
+        "ground": 0.0, "cut": [{"rooms": [3]}],
+    });
+    let summary = pack::Summary {
+        recipe: serde_json::from_value(recipe).unwrap(),
+        from: "Invented".into(),
+        size: [4.0, 4.0, 3.0],
+        triangles: 0,
+        objects: 0,
+        holes_closed: 0,
+        holes_left: 0,
+        joints: 0,
+        rims: 1,
+        solid_faces: 0,
+        ladders: 0,
+        open: 0.0,
+        open_objects: 0,
+        things: Vec::new(),
+        parted: 0,
+        missing: Vec::new(),
+    };
+    let temple = Packed {
+        summary,
+        materials: Vec::new(),
+        faces: Vec::new(),
+        openings: Vec::new(),
+        collision: Default::default(),
+        things: Vec::new(),
+        rims: vec![vec![[-2.0, -2.0, 0.0], [2.0, -2.0, 0.0], [2.0, 2.0, 0.0], [-2.0, 2.0, 0.0]]],
+        joints: Vec::new(),
+    };
+    starter_map::placed::keep_building(&app.data_root(), &temple).unwrap();
+    let ground = ground_edit::Recipe { at: [-1, -1], blocks: [2, 2], z: 0.0, steps: Vec::new() };
+    app.desk_mut().terrain_lay(ground).unwrap();
+    while app.terrain.opening().is_some() {
+        app.desk_mut().terrain_tick();
+    }
+    let was = app.standing.now.clone();
+    let mut with = was.clone();
+    let building = Building { key: "temple-1".into(), name: "Temple".into(), file: "temple.building.yaml".into() };
+    let id = with.add_building(&building, Stand { at: [-10.0, -10.0, 0.0], turn: 0.0 }, None).unwrap();
+    assert!(app.buildings_moved(&was, &with), "it is met where it is put back");
+    app.standing.built = with.clone();
+    app.set_structures(with.clone()).unwrap();
+    (with, id)
+}
+
+/// Where the middle of each join of the ground is.
+fn joins(app: &App) -> Vec<[f32; 2]> {
+    let middle = |j: &ground_edit::Join| [0, 1].map(|k| (j.outline.iter().map(|p| p[k]).sum::<f32>() / j.outline.len() as f32).round());
+    app.terrain.sheet().unwrap().ground().joins().iter().map(middle).collect()
+}
+
+#[test]
+fn the_ground_goes_with_a_building_and_comes_back_when_the_build_does_not_start() {
+    let (_t, mut app) = yard("standing-ground");
+    let (with, id) = on_ground(&mut app);
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+    app.run_stand(StandAction::Drag { id, at: [12.0, 8.0, 0.0], turn: 0.0 });
+    app.run_stand(StandAction::Release);
+    assert_eq!(joins(&app), [[-10.0, -10.0]], "not before the build");
+
+    app.source = None;
+    let to = app.standing.now.clone();
+    assert!(app.build_standing("yard", Kind::Multiplayer, to.clone()).is_err());
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+    assert!(app.standing.ground.is_none());
+
+    // A build that ran and was not written.
+    assert!(app.buildings_moved(&with, &to));
+    assert_eq!(joins(&app), [[12.0, 8.0]]);
+    let rev = app.terrain.sheet().map(|s| s.rev());
+    app.standing.ground = Some(Ground { from: with.clone(), to: to.clone(), rev });
+    app.ground_back();
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+    // And one during which the ground was worked on as well.
+    assert!(app.buildings_moved(&with, &to));
+    app.standing.ground = Some(Ground { from: with, to, rev });
+    app.ground_back();
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+}
+
+#[test]
+fn the_ground_lets_go_of_a_building_that_is_deleted_and_meets_it_again() {
+    let (_t, mut app) = yard("standing-ground-undo");
+    let (with, id) = on_ground(&mut app);
+    app.run_stand(StandAction::Remove(id));
+    let without = app.standing.now.clone();
+    assert!(app.buildings_moved(&with, &without));
+    assert!(joins(&app).is_empty());
+    app.dispatch(Action::Undo);
+    let again = app.standing.now.clone();
+    assert!(app.buildings_moved(&without, &again));
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+    assert!(!app.buildings_moved(&again, &again));
+}
+
+#[test]
+fn a_build_waits_while_the_ground_opens() {
+    let (_t, mut app) = yard("standing-ground-opens");
+    let (_, id) = on_ground(&mut app);
+    app.terrain = Default::default();
+    app.run_stand(StandAction::Drag { id, at: [12.0, 8.0, 0.0], turn: 0.0 });
+    app.run_stand(StandAction::Release);
+    let (from, to) = (app.standing.built.clone(), app.standing.now.clone());
+    assert!(app.buildings_wait(&from, &to).is_some());
+    assert!(app.buildings_wait(&from, &from).is_none(), "only for a building that moves");
+    app.open_ground_for(&to);
+    assert!(app.buildings_wait(&from, &to).is_none());
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+}
+
+#[test]
+fn what_the_building_tool_changed_is_not_brought_back() {
+    let (_t, mut app) = yard("standing-tool");
+    let temple = |key: &str| Building { key: key.into(), name: "Temple".into(), file: "temple.building.yaml".into() };
+    let at = |x: f32| Stand { at: [x, 0.0, 0.0], turn: 0.0 };
+    // A copy that is not built yet has the number the tool gives its own.
+    app.run_stand(StandAction::Duplicate(1));
+    let mut built = app.standing.built.clone();
+    let id = built.add_building(&temple("temple-1"), at(30.0), None).unwrap();
+    assert_eq!(id, 2);
+    assert!(app.standing.take_in(&built));
+    assert_eq!(app.standing.now.placed.len(), 3);
+    assert_eq!(app.standing.get(2).unwrap().key, "temple-1");
+    assert_eq!(app.standing.get(3).unwrap().key, "tower");
+    app.standing.built = built.clone();
+
+    // Another takes its place, then Undo in the tool takes it away.
+    let before = built.clone();
+    built.add_building(&temple("temple-2"), at(40.0), Some(id)).unwrap();
+    assert!(app.standing.take_in(&built));
+    app.standing.built = built;
+    assert_eq!((app.standing.get(2).unwrap().key.as_str(), app.standing.now.placed.len()), ("temple-2", 3));
+    let mut none = before;
+    none.remove(id).unwrap();
+    assert!(app.standing.take_in(&none));
+    app.standing.built = none.clone();
+    assert!(app.standing.get(2).is_none() && app.standing.get(3).is_some());
+    app.dispatch(Action::Undo);
+    assert!(app.standing.now.stands_as(&none), "nor does Undo of the copy bring it back");
+    assert!(!app.standing.take_in(&none));
+}
+
 #[test]
 fn a_build_that_failed_says_why_and_waits_for_a_change_or_the_button() {
     let (_t, mut app) = yard("standing-failed");

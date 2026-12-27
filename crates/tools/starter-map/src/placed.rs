@@ -129,14 +129,14 @@ fn buildings(data_root: &Path) -> Pack {
     }
 }
 
-/// The geometry of building `key`.
-pub fn read_building(data_root: &Path, key: &str) -> Result<Packed> {
-    buildings(data_root).file(key)
-}
-
 /// Whether the geometry of building `key` is there.
 pub fn has_building(data_root: &Path, key: &str) -> bool {
     data_root.join(BUILDINGS).join(file_of(key)).is_file()
+}
+
+/// Building `key` as it was kept.
+pub fn building(data_root: &Path, key: &str) -> Result<Packed> {
+    buildings(data_root).file(key)
 }
 
 /// Keeps a building's geometry, sealed as made from the player's disc, so
@@ -233,7 +233,7 @@ pub(crate) fn read_all(data_root: &Path, placed: &Placements) -> Result<Vec<Pack
                     b.name, b.file, p.id
                 )));
             }
-            read.insert(&p.key, read_building(data_root, &b.key)?);
+            read.insert(&p.key, building(data_root, &b.key)?);
             continue;
         }
         let pack = match &mut pack {

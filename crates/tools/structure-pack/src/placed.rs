@@ -285,6 +285,19 @@ impl Placements {
         }
     }
 
+    /// Stands number `id` here as it does in `from`, in place of any that
+    /// has the number.
+    pub fn put(&mut self, from: &Placements, id: u32) -> Result<(), String> {
+        let gone = || format!("no structure {id} stands in the map");
+        let p = from.get(id).ok_or_else(gone)?.clone();
+        self.remove(id);
+        let new = self.add_as(from, id, p.stand())?;
+        if let Some(at) = self.get_mut(new) {
+            *at = p;
+        }
+        Ok(())
+    }
+
     /// What the level says of structure `key`.
     pub fn recipe(&self, key: &str) -> Option<&Recipe> {
         self.recipes.iter().find(|r| r.key == key)
@@ -442,6 +455,11 @@ mod tests {
         assert_eq!(two.add_as(&p, 2, stand(20.0)), Ok(4));
         assert!(!two.stands_as(&p) && two.buildings.len() == 1);
         assert!(two.add_as(&p, 9, stand(20.0)).is_err());
+        two.remove(1).unwrap();
+        two.put(&p, 2).unwrap();
+        two.put(&p, 1).unwrap();
+        assert_eq!((two.get(1), two.get(2)), (p.get(1), p.get(2)));
+        assert_eq!((two.placed.len(), two.recipes.len()), (4, 1));
         p.remove(2).unwrap();
         p.remove(3).unwrap();
         assert!(p.buildings.is_empty() && p.recipes.len() == 1);

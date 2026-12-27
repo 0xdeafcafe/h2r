@@ -62,9 +62,9 @@ impl Provider for Structure {
             ),
             def(
                 m::STRUCTURE_PLACED,
-                "The structures of the pack that stand in package `map` (default the open one): `id` (its number in this map, which never changes), `key`, name, `at` (world units, the middle of it at the height of the ground), `turn` (degrees from +x towards +y its front faces) and how many things it brought. `waiting` lists where they are to stand when the map is not built with that yet (moved in the window, and not built since), else null. `built` is what the last build said of them, with what was left out and why. The package keeps the recipe and the place in `sources/<map>/placed.toml`, never the geometry. NO_DOCUMENT when no package is open",
+                "The structures of the pack, and the buildings of the Building tool, that stand in package `map` (default the open one): `id` (its number in this map, which never changes), `key`, name, `at` (world units, the middle of it at the height of the ground), `turn` (degrees from +x towards +y its front faces) and how many things it brought. A building has the `file` it is kept in. `waiting` lists where they are to stand when the map is not built with that yet (moved in the window, and not built since), else null. `built` is what the last build said of them, with what was left out and why. The package keeps the recipe and the place in `sources/<map>/placed.toml`, never the geometry. NO_DOCUMENT when no package is open",
                 r#"{"map?":"string (a package; default the open one)"}"#,
-                r#"{"map":"string","path":"string","structures":"[{id,key,name,at,turn,things}]","waiting":"[{id,key,name,at,turn,things}]|null","built":"{structures,triangles,things,left_out}|null"}"#,
+                r#"{"map":"string","path":"string","structures":"[{id,key,name,file,at,turn,things}]","waiting":"[{id,key,name,file,at,turn,things}]|null","built":"{structures,triangles,things,left_out}|null"}"#,
                 "{}",
             ),
             def(
@@ -96,7 +96,7 @@ fn invalid(msg: impl Into<String>) -> RpcError {
 }
 
 /// A structure failure as the error code it has always had.
-fn rpc(e: StructureError) -> RpcError {
+pub(super) fn rpc(e: StructureError) -> RpcError {
     match e {
         StructureError::Invalid(m) => err(code::INVALID_PARAMS, m),
         StructureError::Refused(m) => err(code::REFUSED, m),
@@ -259,7 +259,7 @@ fn get(app: &mut App, p: &P) -> Reply {
 }
 
 /// `k` as a boolean, none when absent.
-fn opt_bool(p: &P, k: &str) -> Result<Option<bool>, RpcError> {
+pub(super) fn opt_bool(p: &P, k: &str) -> Result<Option<bool>, RpcError> {
     p.get(k)
         .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, format!("{k} is true or false"))))
         .transpose()
@@ -300,6 +300,7 @@ fn placed_rows(placed: &Placements) -> Vec<Value> {
             "id": s.id,
             "key": s.key,
             "name": placed.name(&s.key),
+            "file": placed.building(&s.key).map(|b| &b.file),
             "at": s.at,
             "turn": s.turn,
             "things": s.things.len(),

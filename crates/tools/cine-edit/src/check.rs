@@ -285,6 +285,15 @@ impl Timeline {
                 });
                 need(whole, || "a key is not finite".into())?;
             }
+            Stand::With {
+                actor,
+                offset,
+                turn,
+            } => {
+                self.known(actor)?;
+                finite("offset", offset)?;
+                finite("turn", turn)?;
+            }
             Stand::Keys { .. } | Stand::Path(_) => {}
         }
         match &c.look {

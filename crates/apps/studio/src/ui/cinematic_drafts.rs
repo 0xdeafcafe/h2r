@@ -56,7 +56,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                 let (start, _) = event.span;
                 let label = format!(
                     "{}   {} {}###cue-{start}",
-                    super::cinematics::clock(event.tick),
+                    crate::app::cinematics::timeline::timecode(event.tick),
                     event.call,
                     event.args.join(" ")
                 );

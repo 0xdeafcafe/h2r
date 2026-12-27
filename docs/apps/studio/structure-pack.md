@@ -447,6 +447,7 @@ say how far the map is (`Stage`):
 | ... once more with what changed since | Something moved during the build. That build is not written, and another follows |
 | Built again once its edits are saved | The map has unsaved edits. **Save and build** is there and over the picture |
 | Built once you stop playing, the World is in front, or the rocks are built in | Opening the map anew would be in the way |
+| Built once the ground has stopped changing | A building of the player's own moved, and the ground is opening or being worked on |
 | The map was not built, and why | **Try again**, and **Use my pack's cut** when the pack cuts one another way than the map has it |
 
 The build runs beside the window, and nothing of the map is locked. It asks
@@ -455,6 +456,12 @@ structures moved in the meantime is left as it is. The map that opens
 afterwards is seen from the same place, with the same structure selected. Undo
 of the structures goes on past it; that of the placements begins anew, as with
 every map that opens.
+
+A [building of the player's own](building-tool.md#standing-one-in-a-map) takes the
+ground with it: just before the build the ground lets go of it where it stood
+and meets it where it stands. The ground goes back if that build is not
+written. What the Building tool or the rocks of the brush build into the map
+meanwhile is taken over as it is, in every step of Undo.
 
 `structure.place` makes the same changes through the API, and its change is one
 step of Undo when the map is open.
@@ -476,8 +483,8 @@ its doors, lights and the like ─► rows of the map's scenario
 | Call | What it does |
 |---|---|
 | `structure.pack` | Lists the pack: key, name, tags, size, triangles, holes left, what comes along, a picture |
-| `structure.placed` | Lists what stands in a map, and what the last build left out |
-| `structure.place` | Adds, moves and removes any number of them in one build. `renew` takes the pack's cut of those that stand there |
+| `structure.placed` | Lists what stands in a map, buildings of [the Building tool](building-tool.md#in-studio) with their `file`, and what the last build left out |
+| `structure.place` | Adds, moves and removes any number of them in one build. The ground follows a building that is moved or removed. `renew` takes the pack's cut of those that stand there |
 
 `placing.toml`, beside it, has the same form. It is there while the structures
 are to stand another way than the map is built with, so that closing the map

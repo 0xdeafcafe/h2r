@@ -220,7 +220,7 @@ Free functions that take the whole `App` change their parameter the same way:
 | `ui::forge_palette::{armed, armed_block, place_at_hit}`, `forge_variants.armed` | `viewport.rs`, `tools` | `Stage::{forge_armed, forge_block, forge_place, forge_disarm}` | nothing armed |
 | `camera_track_opened`, `camera_track_gesture`, `camera_track_end_gesture`, `api::camera_track::scrub_at` | `camera_track` | `Stage::{camera_track_opened, camera_track_gesture, camera_track_end_gesture, camera_track_scrub}`: the end writes a package | no track is open |
 | `ui::path_tool::{panel, pieces_dialog}` | `ViewportView::draw` | `Stage::path_panel` | nothing |
-| `ui::camera_track::point_menu`, `ui::cinematics::authored::world_menu` | `camera_track`, `cinematics` | `Stage::camera_track_menu`, `Stage::authored_menu` | nothing |
+| `ui::camera_track::point_menu`, `ui::screens::cinematic::world_menu` | `camera_track`, `cinematics` | `Stage::camera_track_menu`, `Stage::authored_menu` | nothing |
 | `browsing`, `nav_location`, `level_tab` | `decals`, `placements`, and the tools that ask which tab is up | `Desk::browsing`, `Desk::location`, `Desk::level_tab` | the tag form's open tag |
 | `shown_map_name`, `open_shown_map`, `shown_raw_files` | `placements` (the hill's look) | `MapFiles` | the files the worker sent |
 | `source` | `blockout_textured` (the starter's texture maps) | `MapFiles` | none: the block-out draws plain |

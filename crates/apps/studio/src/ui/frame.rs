@@ -468,6 +468,11 @@ impl Studio {
             )
             .filled(true)
             .build();
+        // The Cinematic looks through a shot with the level's own camera: it
+        // goes back before anything else is seen with it.
+        if page != Page::Cinematics {
+            super::screens::cinematic::rest(app, &mut self.viewport.camera);
+        }
         app.frame.dock_seen.clear();
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
         self.page_frame(ui, app, gpu, page, r, actions);

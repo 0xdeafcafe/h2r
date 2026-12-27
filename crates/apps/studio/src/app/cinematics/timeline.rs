@@ -1,12 +1,9 @@
 //! The Cinematics timeline as tracks of items (docs/apps/studio/cinematics.md,
 //! "The timeline panel"): what the panel draws and `cine.read`'s `tracks`, made
-//! from the set piece and the scenario's cutscene blocks alone. No UI: the
-//! view's zoom, pan, snap, in and out range and time display ([`View`]), the
-//! ruler's steps and labels ([`ruler_step`], [`ruler_label_in`]), the
-//! transport's times ([`time_in`]), the overview bar's window
-//! ([`overview_window`], [`view_of_window`]), a pinch's zoom
-//! ([`pinch_factor`]) and Studio's play in a range ([`play_at`]) are numbers
-//! the panel and the tests read.
+//! from the set piece and the scenario's cutscene blocks alone. No UI: what is
+//! in sight, the snap and the in and out range ([`View`]), the times
+//! ([`time_in`]) and Studio's play in a range ([`play_at`]) are numbers the
+//! page and the tests read.
 //!
 //! | Track | Items | From |
 //! |---|---|---|
@@ -301,15 +298,6 @@ pub enum TimeDisplay {
 }
 
 impl TimeDisplay {
-    /// The next in the transport's toggle: timecode, frames, seconds.
-    pub fn next(self) -> Self {
-        match self {
-            TimeDisplay::Timecode => TimeDisplay::Frames,
-            TimeDisplay::Frames => TimeDisplay::Seconds,
-            TimeDisplay::Seconds => TimeDisplay::Timecode,
-        }
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             TimeDisplay::Timecode => "timecode",
@@ -323,194 +311,36 @@ impl TimeDisplay {
     }
 }
 
-/// The zoom, pan and snap of the timeline, its in and out range (the work
-/// area) and how it writes times.
+/// What the timeline shows and how Studio plays: the ticks in sight, the
+/// snap, the in and out range (the work area), how it writes times and how
+/// fast it plays.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
-    /// Points a tick.
-    pub zoom: f32,
-    /// The tick at the left edge.
-    pub pan: f32,
+    /// The first and the last tick in sight; `None` is all of it.
+    pub sight: Option<[f32; 2]>,
     pub snap: bool,
     /// The in and out points Studio's play keeps to ([`play_at`]), set on
     /// the ruler; `None` plays the whole cutscene.
     pub range: Option<(u32, u32)>,
     pub time: TimeDisplay,
+    /// How fast Studio plays: 1 is the game's own speed.
+    pub speed: f32,
+    /// The timeline shows every curve, tall enough to work on.
+    pub curves: bool,
+    /// The picture through a shot has its thirds and its safe areas drawn.
+    pub guides: bool,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { zoom: 0.0, pan: 0.0, snap: true, range: None, time: TimeDisplay::Timecode }
+        Self { sight: None, snap: true, range: None, time: TimeDisplay::Seconds, speed: 1.0, curves: false, guides: false }
     }
 }
 
-/// The closest a zoom goes: a tick 40 points wide.
-pub const ZOOM_MAX: f32 = 40.0;
-/// How near (points) a drag must come to a mark to snap to it.
-pub const SNAP_POINTS: f32 = 6.0;
-
-impl View {
-    /// Whether the view has been fitted yet (a zero zoom has not).
-    pub fn ready(&self) -> bool {
-        self.zoom > 0.0
-    }
-
-    /// The whole of `ticks` across `width` points.
-    pub fn fit(&mut self, ticks: u32, width: f32) {
-        self.zoom = (width / ticks.max(1) as f32).clamp(self.zoom_min(ticks, width), ZOOM_MAX);
-        self.pan = 0.0;
-    }
-
-    /// The furthest a zoom goes out: the cutscene a quarter of the width.
-    pub fn zoom_min(&self, ticks: u32, width: f32) -> f32 {
-        (width / 4.0 / ticks.max(1) as f32).min(ZOOM_MAX)
-    }
-
-    pub fn x(&self, tick: f32) -> f32 {
-        (tick - self.pan) * self.zoom
-    }
-
-    pub fn tick(&self, x: f32) -> f32 {
-        if self.zoom <= 0.0 || !x.is_finite() {
-            return self.pan;
-        }
-        self.pan + x / self.zoom
-    }
-
-    /// Zoom by `factor` keeping the tick under `x` where it is.
-    pub fn zoom_at(&mut self, factor: f32, x: f32, ticks: u32, width: f32) {
-        if !factor.is_finite() || factor <= 0.0 {
-            return;
-        }
-        let under = self.tick(x);
-        self.zoom = (self.zoom * factor).clamp(self.zoom_min(ticks, width), ZOOM_MAX);
-        self.pan = under - x / self.zoom;
-        self.clamp_pan(ticks, width);
-    }
-
-    /// Zoom to `zoom` points a tick keeping the tick under `x` where it
-    /// is (the zoom slider, about the canvas's middle).
-    pub fn zoom_to(&mut self, zoom: f32, x: f32, ticks: u32, width: f32) {
-        if self.zoom > 0.0 && zoom.is_finite() && zoom > 0.0 {
-            self.zoom_at(zoom / self.zoom, x, ticks, width);
-        }
-    }
-
-    /// Move the view by `dx` points.
-    pub fn pan_by(&mut self, dx: f32, ticks: u32, width: f32) {
-        if self.zoom > 0.0 && dx.is_finite() {
-            self.pan -= dx / self.zoom;
-            self.clamp_pan(ticks, width);
-        }
-    }
-
-    /// Keep the view on the cutscene: never before its first tick, never
-    /// past its end. A cutscene shorter than the canvas starts at the
-    /// left edge.
-    fn clamp_pan(&mut self, ticks: u32, width: f32) {
-        let shown = width / self.zoom.max(1e-6);
-        let hi = (ticks as f32 - shown).max(0.0);
-        self.pan = if self.pan.is_finite() { self.pan.clamp(0.0, hi) } else { 0.0 };
-    }
-
-    /// Pan so ticks `a` to `z` are on screen with a little room either
-    /// side; a span wider than the view shows its start. Leaves a view
-    /// that already shows them alone.
-    pub fn reveal(&mut self, a: u32, z: u32, ticks: u32, width: f32) {
-        if !self.ready() {
-            return;
-        }
-        let shown = width / self.zoom;
-        let room = shown * 0.05;
-        let (a, z) = (a.min(z) as f32, a.max(z) as f32);
-        if z - a > shown - 2.0 * room || a < self.pan + room {
-            self.pan = a - room;
-        } else if z > self.pan + shown - room {
-            self.pan = z - shown + room;
-        }
-        self.clamp_pan(ticks, width);
-    }
-
-    /// This view held to the cutscene ([`Self::clamp_pan`]): a view kept
-    /// from another length, or a canvas that grew, never shows past an end.
-    pub fn clamped(mut self, ticks: u32, width: f32) -> View {
-        if self.ready() {
-            self.clamp_pan(ticks, width);
-        }
-        self
-    }
-
-    /// The tick a drag to `x` lands on: the nearest of `marks` within
-    /// [`SNAP_POINTS`], else (snapping) the ruler's minor step, else the
-    /// tick itself. Never below 0.
-    pub fn snapped(&self, x: f32, marks: &[u32]) -> u32 {
-        let raw = self.tick(x).max(0.0);
-        if !self.snap {
-            return raw.round() as u32;
-        }
-        let near = marks
-            .iter()
-            .map(|&m| (m, (self.x(m as f32) - x).abs()))
-            .filter(|(_, d)| *d <= SNAP_POINTS)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((m, _)) = near {
-            return m;
-        }
-        let (_, minor) = ruler_step(self.zoom);
-        ((raw / minor as f32).round() * minor as f32) as u32
-    }
-}
-
-/// The ruler's steps in ticks at `zoom` (points a tick): a major step with
-/// a label at least 70 points apart, and a minor step between. Every
-/// major step reads as a round time: a frame, a tenth or a fifth of a
-/// second, half a second, then whole seconds and minutes.
-pub fn ruler_step(zoom: f32) -> (u32, u32) {
-    const MAJOR: [(u32, u32); 13] = [
-        (1, 1),
-        (3, 1),
-        (6, 3),
-        (15, 3),
-        (30, 6),
-        (60, 15),
-        (150, 30),
-        (300, 60),
-        (600, 150),
-        (900, 300),
-        (1800, 300),
-        (3600, 900),
-        (9000, 1800),
-    ];
-    let z = if zoom > 0.0 && zoom.is_finite() { zoom } else { 1.0 };
-    MAJOR
-        .into_iter()
-        .find(|(major, _)| *major as f32 * z >= 70.0)
-        .unwrap_or(MAJOR[MAJOR.len() - 1])
-}
+/// The slowest and the fastest Studio plays.
+pub const SPEEDS: [f32; 2] = [0.1, 4.0];
 
 const TPS: u32 = hs::cinematic::TICKS_PER_SECOND;
-
-/// Whole seconds as a person reads them: `12s` under a minute, `1:05`
-/// from one.
-fn whole_seconds(s: u32) -> String {
-    if s < 60 { format!("{s}s") } else { format!("{}:{:02}", s / 60, s % 60) }
-}
-
-/// A label on the ruler at `tick` when its labels are `major` ticks apart
-/// ([`ruler_step`]): whole seconds as `12s` (or `1:05` past a minute);
-/// between them tenths (`1.5s`) while the labels are a tenth or more
-/// apart, else the frame in its second (`15f`, 30 to a second).
-pub fn ruler_label(tick: u32, major: u32) -> String {
-    let (s, f) = (tick / TPS, tick % TPS);
-    if f == 0 {
-        return whole_seconds(s);
-    }
-    if major < 3 {
-        return format!("{f}f");
-    }
-    let tenths = ((f * 10 + TPS / 2) / TPS).min(9);
-    if s < 60 { format!("{s}.{tenths}s") } else { format!("{}:{:02}.{tenths}", s / 60, s % 60) }
-}
 
 /// The transport's timecode: minutes, seconds and frames (`mm:ss.ff`, 30
 /// frames to a second; a frame is a tick).
@@ -532,75 +362,6 @@ pub fn time_in(tick: u32, display: TimeDisplay) -> String {
         TimeDisplay::Frames => format!("{tick}f"),
         TimeDisplay::Seconds => format!("{:.2}s", tick as f32 / TPS as f32),
     }
-}
-
-/// A ruler label as `display` writes it: [`ruler_label`] for the
-/// timecode, the frame count, or seconds (to a tenth where the labels are
-/// closer than a second).
-pub fn ruler_label_in(tick: u32, major: u32, display: TimeDisplay) -> String {
-    match display {
-        TimeDisplay::Timecode => ruler_label(tick, major),
-        TimeDisplay::Frames => format!("{tick}"),
-        TimeDisplay::Seconds if major % TPS == 0 => format!("{}s", tick / TPS),
-        TimeDisplay::Seconds => format!("{:.1}s", tick as f32 / TPS as f32),
-    }
-}
-
-/// The overview bar's window: the visible ticks of `view` (`width` points
-/// of canvas) as `[left, right]` points along a bar `bar` points wide that
-/// holds the whole cutscene of `ticks`, held inside the bar.
-pub fn overview_window(view: &View, ticks: u32, width: f32, bar: f32) -> [f32; 2] {
-    if !view.ready() || bar <= 0.0 {
-        return [0.0, bar.max(0.0)];
-    }
-    let per = bar / ticks.max(1) as f32;
-    let a = (view.pan * per).clamp(0.0, bar);
-    let z = ((view.pan + width / view.zoom) * per).clamp(a, bar);
-    [a, z]
-}
-
-/// The view whose visible ticks are the overview's window `[left, right]`
-/// (points along a `bar` wide bar for `ticks`): the window's drag pans, an
-/// end's drag zooms. The zoom keeps to the view's limits.
-pub fn view_of_window(view: &View, [a, z]: [f32; 2], ticks: u32, width: f32, bar: f32) -> View {
-    if bar <= 0.0 || width <= 0.0 {
-        return *view;
-    }
-    let per = ticks.max(1) as f32 / bar;
-    let (from, to) = (a.min(z) * per, a.max(z) * per);
-    let mut next = *view;
-    next.zoom = (width / (to - from).max(1.0)).clamp(view.zoom_min(ticks, width), ZOOM_MAX);
-    next.pan = from;
-    next.clamp_pan(ticks, width);
-    next
-}
-
-/// The zoom factor of a trackpad pinch of `delta` (the window's
-/// magnification: positive spreads the fingers), held to between a half
-/// and double a frame.
-pub fn pinch_factor(delta: f32) -> f32 {
-    if !delta.is_finite() { 1.0 } else { (1.0 + delta).clamp(0.5, 2.0) }
-}
-
-/// The zoom slider's place for `zoom`: 0 all the way out
-/// ([`View::zoom_min`]) to 1 all the way in ([`ZOOM_MAX`]), on a log scale
-/// so each part of the slider zooms by the same factor.
-pub fn zoom_share(zoom: f32, ticks: u32, width: f32) -> f32 {
-    let lo = View::default().zoom_min(ticks, width).max(1e-6);
-    if ZOOM_MAX <= lo || !zoom.is_finite() || zoom <= 0.0 {
-        return 0.0;
-    }
-    ((zoom.max(lo).ln() - lo.ln()) / (ZOOM_MAX.ln() - lo.ln())).clamp(0.0, 1.0)
-}
-
-/// The zoom at slider place `share` ([`zoom_share`]'s inverse).
-pub fn zoom_of_share(share: f32, ticks: u32, width: f32) -> f32 {
-    let lo = View::default().zoom_min(ticks, width).max(1e-6);
-    if ZOOM_MAX <= lo {
-        return lo;
-    }
-    let s = if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 };
-    (lo.ln() + s * (ZOOM_MAX.ln() - lo.ln())).exp().clamp(lo, ZOOM_MAX)
 }
 
 /// An in and out range made sound for a cutscene `ticks` long: in before

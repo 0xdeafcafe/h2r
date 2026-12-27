@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 
 use scenario_edit::Stood;
 use scenario_edit::geometry::{self, Bounds, Camera, Vec3};
-use starter_map::placed::{Add, Building, Change, Pack, Placed, Placements, Sketch, Stand, Summary, keep_waiting, load_waiting, read_building};
+use starter_map::Kind;
+use starter_map::placed::{Add, Building, Change, Pack, Placed, Placements, Sketch, Stand, Summary, keep_waiting, load_waiting};
 
 use super::shell::Page;
 use super::{App, ToolKind};
@@ -95,6 +96,15 @@ struct Step {
     after: Placements,
 }
 
+/// The ground, moved with the player's own buildings for a build that has not
+/// written its map yet.
+struct Ground {
+    from: Placements,
+    to: Placements,
+    /// The sheet as that left it (`Sheet::rev`).
+    rev: Option<u64>,
+}
+
 /// What the build's opening of the map puts back.
 struct Back {
     camera: Camera,
@@ -129,6 +139,9 @@ pub(crate) struct Standing {
     /// The session does not have `now` yet.
     stale: bool,
     back: Option<Back>,
+    ground: Option<Ground>,
+    /// The ground is opening or being changed, so that it cannot follow yet.
+    ground_waits: bool,
 }
 
 impl Standing {
@@ -143,24 +156,37 @@ impl Standing {
         };
     }
 
-    /// The map came back built with more than was asked for here, as the
-    /// rocks of the brush are: those stand in every step too, so that no undo
-    /// takes them away.
-    fn take_in(&mut self, built: &Placements) {
-        let known = |p: &&Placed| !self.built.get(p.id).is_some_and(|q| q.key == p.key);
-        let more: Vec<Placed> = built.placed.iter().filter(known).cloned().collect();
+    /// The map came back built another way than was asked for here, by the
+    /// rocks of the brush or the Building tool. What that changed holds in
+    /// every step too, so that no undo takes it back. Whether there was any.
+    fn take_in(&mut self, built: &Placements) -> bool {
+        let same = |p: &Placed, q: &Placed| p.key == q.key && p.stand() == q.stand();
+        let put = built.placed.iter().filter(|p| !self.built.get(p.id).is_some_and(|q| same(p, q)));
+        let put: Vec<u32> = put.map(|p| p.id).collect();
+        let gone: Vec<u32> = self.built.placed.iter().map(|p| p.id).filter(|id| built.get(*id).is_none()).collect();
+        if put.is_empty() && gone.is_empty() {
+            return false;
+        }
+        // A number given out here meanwhile makes room for the map's.
+        let taken: Vec<u32> = put.iter().copied().filter(|id| self.built.get(*id).is_none()).collect();
         let steps = self.steps.iter_mut().chain(&mut self.undone).flat_map(|s| [&mut s.before, &mut s.after]);
-        for all in steps.chain([&mut self.now]) {
-            for p in &more {
-                let Ok(id) = all.add_as(built, p.id, p.stand()) else { continue };
-                // Under its own number, if nothing here has it.
-                if all.get(p.id).is_none()
-                    && let Some(added) = all.get_mut(id)
-                {
-                    added.id = p.id;
+        let mut lists: Vec<&mut Placements> = steps.chain([&mut self.now]).collect();
+        let last = lists.iter().flat_map(|all| &all.placed).chain(&built.placed).map(|p| p.id).max().unwrap_or(0);
+        for all in &mut lists {
+            for (id, free) in taken.iter().zip(last + 1..) {
+                if let Some(p) = all.get_mut(*id) {
+                    p.id = free;
                 }
             }
+            for id in &gone {
+                all.remove(*id);
+            }
+            for id in &put {
+                // It stands in `built`, with what it is.
+                let _ = all.put(built, *id);
+            }
         }
+        true
     }
 
     pub(crate) fn shape(&self, key: &str) -> Option<&Arc<Shape>> {
@@ -230,6 +256,9 @@ impl App {
         if self.standing.stale {
             self.show_structures();
         }
+        if self.new_map_running().is_none() {
+            self.ground_back();
+        }
         self.build_structures();
     }
 
@@ -257,8 +286,9 @@ impl App {
             }
         };
         let s = &mut self.standing;
+        let mut more = false;
         if s.package.as_deref() == Some(&name) {
-            s.take_in(&built);
+            more = s.take_in(&built);
         } else {
             s.leave();
             s.package = Some(name);
@@ -272,6 +302,9 @@ impl App {
         // One the pack did not have may be there since.
         s.shapes.retain(|_, r| !matches!(r, Reading::There(None)));
         let back = s.back.take();
+        if more {
+            self.keep_structures();
+        }
         self.read_shapes();
         self.show_structures();
         if let Some(back) = back {
@@ -327,7 +360,7 @@ impl App {
             let read = move || -> Read {
                 let packed = match pack {
                     Some(pack) => pack.read(&of),
-                    None if own => read_building(&data, &of),
+                    None if own => starter_map::placed::building(&data, &of),
                     None => return None,
                 };
                 Some(Arc::new(Sketch::of(&packed.ok()?).into()))
@@ -602,6 +635,9 @@ impl App {
         if self.new_map_running().is_some() {
             return Stage::Waits("Another map is being built first");
         }
+        if s.ground_waits {
+            return Stage::Waits("The map is built once the ground has stopped changing");
+        }
         self.structures_rest().map_or(Stage::Soon, Stage::Waits)
     }
 
@@ -640,11 +676,66 @@ impl App {
         if s.changed.is_some_and(|at| at.elapsed() < SETTLE) {
             return crate::perf::keep_drawing("structures");
         }
-        let (Some(name), now) = (s.package.clone(), s.now.clone()) else { return };
+        let (Some(name), built, now) = (s.package.clone(), s.built.clone(), s.now.clone()) else { return };
+        self.standing.ground_waits = s.ground.is_some() || self.buildings_wait(&built, &now).is_some();
+        if self.standing.ground_waits {
+            return;
+        }
         let kind = self.made_by_new_map(&name, "structures stand in").map(|(_, kind)| kind);
-        let started = kind.map_err(|e| e.to_string()).and_then(|kind| self.start_place_structures(&name, kind, now));
+        let started = kind.map_err(|e| e.to_string()).and_then(|kind| self.build_standing(&name, kind, now));
         if let Err(why) = started {
             self.structures_failed(&name, why);
+        }
+    }
+
+    /// Starts the build of the open map `name` with `to`. The ground is one of
+    /// the map's documents, which the build reads, so it follows the player's
+    /// own buildings first, and goes back when the build does not start.
+    pub(super) fn build_standing(&mut self, name: &str, kind: Kind, to: Placements) -> Result<(), String> {
+        if self.new_map_running().is_some() {
+            return Err("a map is being built already".into());
+        }
+        self.ground_back();
+        if self.standing.ground.is_some() {
+            return Err("the ground is still changing".into());
+        }
+        let from = self.standing.built.clone();
+        if let Some(why) = self.buildings_wait(&from, &to) {
+            return Err(why);
+        }
+        if self.buildings_moved(&from, &to) {
+            let rev = self.terrain.sheet().map(|s| s.rev());
+            self.standing.ground = Some(Ground { from, to: to.clone(), rev });
+        }
+        let started = self.start_place_structures(name, kind, to);
+        if started.is_err() {
+            self.ground_back();
+        }
+        started
+    }
+
+    /// Opens the ground, when a build of the open map with `to` moves a
+    /// building on it: a call has no frames to wait for that in.
+    pub(super) fn open_ground_for(&mut self, to: &Placements) {
+        let from = self.standing.built.clone();
+        if self.buildings_wait(&from, to).is_some() {
+            while self.terrain.opening().is_some() {
+                self.desk_mut().terrain_tick();
+            }
+        }
+    }
+
+    /// The build came to nothing: the ground goes back to where the map still
+    /// has the buildings. While it is being changed itself it does so later.
+    fn ground_back(&mut self) {
+        if self.standing.ground.is_none() || self.terrain.busy() {
+            return;
+        }
+        let Some(g) = self.standing.ground.take() else { return };
+        if g.rev.is_some() && self.terrain.sheet().map(|s| s.rev()) == g.rev {
+            self.desk_mut().terrain_undo_redo(true);
+        } else {
+            self.buildings_moved(&g.to, &g.from);
         }
     }
 
@@ -668,6 +759,9 @@ impl App {
     /// open, so that it opens anew where it was seen from.
     pub(super) fn structures_built(&mut self, name: &str, placed: &Placements, secs: f32) -> bool {
         self.standing.took = Some(secs);
+        if self.standing.package.as_deref() == Some(name) {
+            self.standing.ground = None;
+        }
         let dir = self.structure_package_dir(name).map_err(|e| e.to_string());
         let done = dir.and_then(|dir| {
             let waiting = load_waiting(&dir, name).map_err(|e| e.to_string())?;

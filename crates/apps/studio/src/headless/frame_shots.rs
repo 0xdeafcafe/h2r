@@ -158,7 +158,7 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Geometry => "pane-world-geometry",
             LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => "pane-world-tools",
             LevelTab::Scripts => "scripts",
-            LevelTab::Cinematics => "##cine-document",
+            LevelTab::Cinematics => "screen-cinematic",
         };
         let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
         assert!(pane[2] > pane[0], "{name} has room to draw");
@@ -171,12 +171,9 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Cinematics => {
                 let region = |id: &str| h.scene.windows.iter()
                     .find(|w| w.name.contains(id)).unwrap_or_else(|| panic!("missing {id}")).rect;
-                let stage = region("##cine-stage");
-                let tracks = region("##cine-timeline");
-                assert!(region("##cine-outline")[2] <= stage[0]);
-                assert!(stage[2] <= region("##cine-inspector")[0]);
-                assert!(stage[3] <= region("##cine-transport")[1]);
-                assert!(stage[3] <= tracks[1] && (tracks[2] - pane[2]).abs() < 2.0);
+                assert!(region("pane-cinematic-cinematic")[2] <= pane[0], "what is in it is at the left");
+                assert!(pane[2] <= region("pane-cinematic-properties")[0], "what is picked is at the right");
+                assert!(pane[3] <= region("pane-cinematic-timeline")[1], "the tracks are under the picture");
             }
             _ => {
                 let picture = world(&h).unwrap_or_else(|| panic!("{name}: missing World"));

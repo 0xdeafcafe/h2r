@@ -18,6 +18,7 @@ mod texture_editor_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
 mod structure_tests;
+mod building_tests;
 mod blockout_edit_tests;
 mod plan_tests;
 mod plan_draft_tests;
@@ -879,6 +880,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::CINE_NEW
         | m::CINE_SAVE
         | m::CINE_SHOT_IMPORT
+        | m::CINE_TIMELINE
+        | m::CINE_EDIT
+        | m::CINE_ABOUT
+        | m::CINE_FILL
+        | m::CINE_PICK
+        | m::CINE_MINE
+        | m::CINE_SHOT_HERE
         | m::CINEMATIC_POINT_ADD
         | m::CINEMATIC_POINT_REMOVE
         | m::CINEMATIC_FLAG_ADD
@@ -2657,6 +2665,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::STRUCTURE_PLACE
                 )
                     && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
+            // Buildings need a disc, one in hand, or a map to stand in
+            // (`building_tests`).
+            (None, Err(e))
+                if d.name.starts_with("building.") && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT) => {}
             // A plan needs a package with a block-out document, and Accept
             // and Discard a proposal (`plan_tests` runs them).
             (None, Err(e))

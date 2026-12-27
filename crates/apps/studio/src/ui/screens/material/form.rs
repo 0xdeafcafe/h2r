@@ -2,15 +2,15 @@
 //! its pictures, colours and numbers, what moves them, its settings and
 //! what has it. Each row is one of the document's edits.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dear_imgui_rs::{TextureId, Ui};
 use map::TagId;
-use shader_edit::instance::{Driver, Edit, NodeId, Plain, Setting, ShaderTag, Slot, SlotKind, SlotValue, choices, curve_words};
+use shader_edit::instance::{Driver, Edit, Lane, Named, Names, NodeId, Plain, Setting, ShaderTag, Slot, SlotKind, SlotValue, choices, curve_words};
 use tags::registry::Kind;
 
 use super::disc::Disc;
-use super::words;
+use super::{preview, words};
 use crate::app::material::MaterialAction;
 use crate::app::shader::{ShaderRead, SlotKind as ReadKind};
 use crate::app::{Action, NavAction, TagDoc, tag_api};
@@ -21,11 +21,18 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::screens::parts::row;
+use crate::ui::screens::parts::{named as named_field, row, thumbnail};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
 const SECTIONS: usize = 7;
+/// The one of what is not known, which starts folded.
+const UNKNOWN: usize = SECTIONS - 1;
+/// A picture in its row, two fields tall.
+const THUMB: [f32; 2] = [96.0, 2.0 * size::FIELD + space::ICON];
+/// Under this a number with its name has a line of its own.
+const NUMBER_W: f32 = 104.0;
+const SMALL_FIELD_W: f32 = 140.0;
 /// The alpha beside a colour, the list of what moves a curve.
 const ALPHA_W: f32 = 60.0;
 const MOVER_W: f32 = 128.0;
@@ -39,13 +46,17 @@ pub(super) struct Form {
     open: [bool; SECTIONS],
     run: u64,
     typing: bool,
+    /// The slots whose seldom changed numbers were asked for.
+    more: BTreeSet<Slot>,
     /// The pictures of its bitmaps that are ready, by path.
     pub thumbs: BTreeMap<String, TextureId>,
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { pick: Pick::default(), open: [true; SECTIONS], run: 0, typing: false, thumbs: BTreeMap::new() }
+        let mut open = [true; SECTIONS];
+        open[UNKNOWN] = false;
+        Self { pick: Pick::default(), open, run: 0, typing: false, more: BTreeSet::new(), thumbs: BTreeMap::new() }
     }
 }
 
@@ -56,6 +67,108 @@ struct Of {
     tag: TagId,
     off: Option<&'static str>,
     wide: bool,
+}
+
+/// What is known of the material's slots.
+#[derive(Clone, Copy)]
+struct Source<'a> {
+    shader: &'a ShaderTag,
+    names: &'a Names,
+    read: Option<&'a ShaderRead>,
+}
+
+/// The slots by where the form shows them.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Slots {
+    pictures: Vec<Slot>,
+    colours: Vec<Slot>,
+    numbers: Vec<Slot>,
+    unknown: Vec<Slot>,
+}
+
+impl Slots {
+    /// Numbers that are a colour are with the colours, and a colour of
+    /// which one number is read is with the numbers.
+    fn of(shader: &ShaderTag, names: &Names) -> Self {
+        let mut out = Self::default();
+        for kind in [SlotKind::Bitmap, SlotKind::Colour, SlotKind::Vector] {
+            for slot in (0..shader.slots(kind)).map(|n| Slot::new(kind, n)) {
+                let list = match names.of(slot) {
+                    Some(n) if n.known => match (kind, n.colour) {
+                        (SlotKind::Bitmap, _) => &mut out.pictures,
+                        (_, true) => &mut out.colours,
+                        _ => &mut out.numbers,
+                    },
+                    _ => &mut out.unknown,
+                };
+                list.push(slot);
+            }
+        }
+        out
+    }
+}
+
+/// The numbers of a slot in a line.
+struct Line<'a> {
+    at: &'a str,
+    /// What they are the numbers of.
+    does: &'a str,
+    /// They go from 0 to 1.
+    amount: bool,
+    change: Change,
+    off: Option<&'a str>,
+}
+
+impl Line<'_> {
+    /// `lanes` of `v` in `w` points, side by side where there is room.
+    /// Whether one was changed.
+    fn draw(&self, ui: &Ui, lanes: &[Lane], v: &mut [f32; 4], w: f32) -> bool {
+        let [x, y] = ui.cursor_screen_pos();
+        let n = lanes.len().max(1) as f32;
+        let each = ((w - space::WORD * (n - 1.0)) / n).floor();
+        let beside = lanes.len() == 1 || each >= NUMBER_W;
+        let mut moved = false;
+        for (k, lane) in lanes.iter().enumerate() {
+            let k = k as f32;
+            let (left, top, w) = if beside { (x + k * (each + space::WORD), y, each) } else { (x, y + k * (size::FIELD + space::ICON), w) };
+            ui.set_cursor_screen_pos([left, top]);
+            let id = format!("{}-{}", self.at, lane.at);
+            let mut field = |w: f32| {
+                let number = Number::new(&id, Tip::new(lane.name, self.does), w).change(self.change).off(self.off);
+                let number = if self.amount { number.ends([0.0, 1.0]).step(0.01, 2) } else { number.step(0.01, 3) };
+                moved |= number.show(ui, &mut v[lane.at]);
+            };
+            // One alone has the row's own name.
+            if lanes.len() == 1 { field(w) } else { named_field(ui, lane.name, w, field) }
+        }
+        moved
+    }
+}
+
+/// The numbers few change, and the others.
+fn split(lanes: &[Lane]) -> (Vec<Lane>, Vec<Lane>) {
+    let (rest, main): (Vec<Lane>, Vec<Lane>) = lanes.iter().copied().partition(|l| l.name.starts_with("Shift ") || l.name.starts_with("Slant"));
+    if main.is_empty() { (main, rest) } else { (rest, main) }
+}
+
+/// A colour's row, with how much of it where the material reads that.
+/// What was asked of the row, and whether the colour was changed.
+fn colour(cx: &mut Cx<'_, '_>, at: &str, (named, used): (&Named, &str), c: &mut [f32; 3], much: Option<&mut f32>, of: Of) -> (RowHit, bool) {
+    let ui = cx.ui;
+    let tip = Tip::new(&named.name, "A colour the material reads").note(used);
+    let said = words::hex(*c);
+    let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, at);
+    let mut moved = false;
+    let hit = row(ui, of.wide, &Property { id: at, tip, change: stands.change, was: &stands.was, value: &said, off: of.off, ..Property::default() }, |w| {
+        let beside = if much.is_some() { ALPHA_W + space::FIELD } else { 0.0 };
+        moved |= field::colour(ui, at, tip, c, w - beside, stands.change, of.off);
+        if let Some(a) = much {
+            ui.same_line_with_spacing(0.0, space::FIELD);
+            let tip = Tip::new("How much", "How much there is of the colour").note(used);
+            moved |= Number::new(&format!("{at}-alpha"), tip, ALPHA_W).ends([0.0, 1.0]).step(0.01, 2).off(of.off).show(ui, a);
+        }
+    });
+    (hit, moved)
 }
 
 /// Where a slot's part is, as `tag.set` names it.
@@ -130,18 +243,18 @@ impl Form {
         let owners: Vec<(TagId, String, bool)> = disc.owners(cx.app).iter().map(|u| (u.object, u.name.clone(), u.in_scenario)).collect();
         let Some(Ok(open)) = &disc.doc else { return };
         let shader = &open.shader;
-        let read = disc.read.as_ref().and_then(|r| r.as_ref().ok());
+        let from = Source { shader, names: &disc.names, read: disc.read.as_ref().and_then(|r| r.as_ref().ok()) };
+        let Slots { pictures, colours, numbers, unknown: slots } = Slots::of(shader, &disc.names);
         let mut shows = self.open;
         form::form(ui, "material-disc-form", || {
-            let lists = [(SlotKind::Bitmap, "Pictures"), (SlotKind::Colour, "Colours"), (SlotKind::Vector, "Numbers")];
-            for (n, (kind, title)) in lists.into_iter().enumerate() {
-                let count = shader.slots(kind);
-                if count == 0 {
+            let lists = [(&pictures, "Pictures"), (&colours, "Colours"), (&numbers, "Numbers")];
+            for (n, (list, title)) in lists.into_iter().enumerate() {
+                if list.is_empty() {
                     continue;
                 }
-                form::section(ui, &format!("material-{title}"), title, &count.to_string(), &mut shows[n], || {
-                    for index in 0..count {
-                        self.slot(cx, shader, read, Slot::new(kind, index), of);
+                form::section(ui, &format!("material-{title}"), title, &list.len().to_string(), &mut shows[n], || {
+                    for slot in list {
+                        self.slot(cx, from, *slot, of);
                     }
                 });
             }
@@ -160,8 +273,12 @@ impl Form {
             });
             form::section(ui, "material-users", "Used by", &owners.len().to_string(), &mut shows[5], || users(cx, shader, &owners));
             let unknown = disc.unknown();
-            if !unknown.is_empty() {
-                form::section(ui, "material-unknown", "Not known", &unknown.len().to_string(), &mut shows[6], || {
+            let count = slots.len() + unknown.len();
+            if count > 0 {
+                form::section(ui, "material-unknown", "Not known", &count.to_string(), &mut shows[UNKNOWN], || {
+                    for slot in &slots {
+                        self.slot(cx, from, *slot, of);
+                    }
                     for (n, line) in unknown.iter().enumerate() {
                         Row::new(&format!("material-unknown-{n}"), line).icon(Icon::Info).does(line).list().show(ui);
                     }
@@ -178,9 +295,9 @@ impl Form {
         cx.studio.tags.panel.follow_level(cx.app, tag);
         let Some(Ok(open)) = &disc.doc else { return };
         let shader = &open.shader;
-        let read = disc.read.as_ref().and_then(|r| r.as_ref().ok());
+        let from = Source { shader, names: &disc.names, read: disc.read.as_ref().and_then(|r| r.as_ref().ok()) };
         match disc.picked() {
-            Some(NodeId::Slot(slot)) => self.slot(cx, shader, read, *slot, of),
+            Some(NodeId::Slot(slot)) => self.slot(cx, from, *slot, of),
             Some(NodeId::Curve(index)) => self.curve(cx, shader, disc.moved(*index), *index, of),
             Some(NodeId::Shader) => {
                 for setting in shader.settings() {
@@ -192,58 +309,139 @@ impl Form {
         }
     }
 
-    fn slot(&mut self, cx: &mut Cx<'_, '_>, shader: &ShaderTag, read: Option<&ShaderRead>, slot: Slot, of: Of) {
-        let Some(value) = shader.value(slot) else { return };
-        let name = shader.name(slot);
-        let used = used(read, slot);
+    fn slot(&mut self, cx: &mut Cx<'_, '_>, from: Source<'_>, slot: Slot, of: Of) {
+        let (Some(value), Some(named)) = (from.shader.value(slot), from.names.of(slot)) else { return };
+        let used = used(from.read, slot);
         match value {
-            SlotValue::Bitmap { path, image, softness } => self.picture(cx, slot, (&name, &used), (path.as_deref().unwrap_or(""), image, softness), of),
+            SlotValue::Bitmap { path, image, softness } => self.picture(cx, slot, (named, &used), (path.as_deref().unwrap_or(""), image, softness), of),
             SlotValue::Colour(argb) => {
-                let at = path(slot, "color");
-                let tip = Tip::new(&name, "A colour the material reads").note(&used);
                 let (mut c, mut a) = colour_of(argb);
-                let said = words::hex(c);
-                let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &at);
-                let mut moved = false;
-                let hit = row(cx.ui, of.wide, &Property { id: &at, tip, change: stands.change, was: &stands.was, value: &said, off: of.off, ..Property::default() }, |w| {
-                    moved |= field::colour(cx.ui, &at, tip, &mut c, w - ALPHA_W - space::FIELD, stands.change, of.off);
-                    cx.ui.same_line_with_spacing(0.0, space::FIELD);
-                    let tip = Tip::new("How much", "How much there is of the colour: what the material takes from it is its own").note(&used);
-                    moved |= Number::new(&format!("{at}-alpha"), tip, ALPHA_W).ends([0.0, 1.0]).step(0.01, 2).off(of.off).show(cx.ui, &mut a);
-                });
-                self.end(cx, &at, &hit, moved.then(|| Edit::Colour { slot: slot.index, argb: argb_of(c, a) }), of);
+                if named.colour {
+                    let much = named.lanes.iter().any(|l| l.at == 3).then_some(&mut a);
+                    let (hit, moved) = colour(cx, &path(slot, "color"), (named, &used), &mut c, much, of);
+                    self.end(cx, &path(slot, "color"), &hit, moved.then(|| Edit::Colour { slot: slot.index, argb: argb_of(c, a) }), of);
+                } else {
+                    // One of its four alone is a number from 0 to 1.
+                    let mut v = [c[0], c[1], c[2], a];
+                    self.numbers(cx, slot, (named, &used), &mut v, of);
+                }
             }
             SlotValue::Vector(mut v) => {
-                let at = path(slot, "vector");
-                let tip = Tip::new(&name, "Four numbers the material reads").note(&used);
-                let said = v.map(words::number).join(" ");
-                let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &at);
-                let mut moved = false;
-                let hit = row(cx.ui, of.wide, &Property { id: &at, tip, change: stands.change, was: &stands.was, value: &said, off: of.off, ..Property::default() }, |w| {
-                    let field = Vector { id: &at, tip, width: w, speed: 0.01, decimals: 3, unit: "", steers: false, change: stands.change, off: of.off };
-                    moved = field.show(cx.ui, &mut v).changed;
-                });
-                self.end(cx, &at, &hit, moved.then_some(Edit::Vector { slot: slot.index, value: v }), of);
+                if named.colour {
+                    let [r, g, b, a] = &mut v;
+                    let mut c = [*r, *g, *b];
+                    let much = named.lanes.iter().any(|l| l.at == 3).then_some(a);
+                    let at = path(slot, "vector");
+                    let (hit, moved) = colour(cx, &at, (named, &used), &mut c, much, of);
+                    (*r, *g, *b) = (c[0], c[1], c[2]);
+                    self.end(cx, &at, &hit, moved.then_some(Edit::Vector { slot: slot.index, value: v }), of);
+                } else {
+                    self.numbers(cx, slot, (named, &used), &mut v, of);
+                }
             }
         }
     }
 
-    /// A picture, which of its images draws and how soft it is.
-    fn picture(&mut self, cx: &mut Cx<'_, '_>, slot: Slot, (name, used): (&str, &str), (now, image, softness): (&str, i32, f32), of: Of) {
+    /// The numbers of a slot, each by its name. What few change, where a
+    /// picture starts and its slant, is a line of its own that shows when
+    /// it is not 0 or was asked for.
+    fn numbers(&mut self, cx: &mut Cx<'_, '_>, slot: Slot, (named, used): (&Named, &str), v: &mut [f32; 4], of: Of) {
         let ui = cx.ui;
-        let at = path(slot, "bitmap");
+        let part = if slot.kind == SlotKind::Colour { "color" } else { "vector" };
+        let at = path(slot, part);
+        let (rest, main) = split(&named.lanes);
+        let opened = self.more.contains(&slot);
+        let shows = !rest.is_empty() && (opened || rest.iter().any(|l| v[l.at] != 0.0));
+        let does = if named.known { "Numbers the material reads" } else { "Four numbers the material reads: what they do is not known" };
+        let tip = Tip::new(&named.name, does).note(used);
+        let said = v.map(words::number).join(" ");
+        let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &at);
+        let (mut moved, mut more) = (false, false);
+        let line = Line { at: &at, does: &named.name, amount: slot.kind == SlotKind::Colour, change: stands.change, off: of.off };
+        let hit = row(ui, of.wide, &Property { id: &at, tip, change: stands.change, was: &stands.was, value: &said, off: of.off, ..Property::default() }, |w| {
+            if named.lanes.is_empty() {
+                moved = Vector { id: &at, tip, width: w, speed: 0.01, decimals: 3, unit: "", steers: false, change: stands.change, off: of.off }.show(ui, v).changed;
+                return;
+            }
+            let [x, y] = ui.cursor_screen_pos();
+            let asks = !rest.is_empty() && !shows;
+            let tool = if asks { size::FIELD + space::FIELD } else { 0.0 };
+            moved |= line.draw(ui, &main, v, w - tool);
+            let foot = ui.item_rect_max()[1];
+            if asks {
+                ui.set_cursor_screen_pos([x + w - size::FIELD, y]);
+                let names = rest.iter().map(|l| l.name.to_lowercase()).collect::<Vec<_>>().join(", ");
+                more = Tool::new(&format!("{at}-more"), Icon::More, "More", &format!("Shows {names}")).side(size::FIELD).show(ui);
+            }
+            if shows {
+                ui.set_cursor_screen_pos([x, foot + space::ICON]);
+                moved |= line.draw(ui, &rest, v, w);
+            }
+        });
+        if more {
+            self.more.insert(slot);
+        }
+        let edit = moved.then(|| match slot.kind {
+            SlotKind::Colour => Edit::Colour { slot: slot.index, argb: argb_of([v[0], v[1], v[2]], v[3]) },
+            _ => Edit::Vector { slot: slot.index, value: *v },
+        });
+        self.end(cx, &at, &hit, edit, of);
+    }
+
+    /// A picture: itself, small, beside the tag it is, which of its images
+    /// draws and how soft it is.
+    fn picture(&mut self, cx: &mut Cx<'_, '_>, slot: Slot, (named, used): (&Named, &str), (now, image, softness): (&str, i32, f32), of: Of) {
+        let ui = cx.ui;
+        let places = [path(slot, "bitmap"), path(slot, "image"), path(slot, "lod_offset")];
+        let [at, image_at, soft_at] = &places;
         let list = format!("##{at}-list");
         let known = cx.app.shown_tags().tags().iter().any(|t| t.group == words::BITM && t.name == now);
-        let tip = Tip::new(name, "A picture the material reads").note(used).picture(self.thumbs.get(now).copied());
-        let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &at);
+        let does = if named.does.is_empty() { "A picture the material reads" } else { named.does };
+        let small = self.thumbs.get(now).copied();
+        let tip = Tip::new(&named.name, does).note(used).picture(small);
+        let stands = places.each_ref().map(|p| cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, p));
+        // The row is marked as the most of its three.
+        let most = [Change::Level, Change::Everywhere].into_iter().find_map(|c| stands.iter().find(|s| s.change == c));
+        let (change, was) = most.map_or((Change::None, ""), |s| (s.change, s.was.as_str()));
+        let has = if now.is_empty() { 1 } else { images(cx.app.shown_tags(), now) };
         let (mut asked, mut picked) = (None, None);
-        let hit = row(ui, of.wide, &Property { id: &at, tip, change: stands.change, was: &stands.was, value: now, off: of.off, ..Property::default() }, |w| {
-            let field = TagField { id: &at, tip, icon: Icon::Picture, path: now, class: "bitm", missing: !now.is_empty() && !known, takes: &["bitm"], width: w, change: stands.change, off: of.off };
+        let (mut n, mut levels) = (image as f32, softness);
+        let (mut other, mut softer) = (false, false);
+        let hit = row(ui, of.wide, &Property { id: at, tip, change, was, value: now, off: of.off, ..Property::default() }, |w| {
+            let [x, y] = ui.cursor_screen_pos();
+            let side = if of.wide { THUMB } else { [w, THUMB[1]] };
+            let pressed = thumbnail(ui, &format!("{at}-thumb"), &tip, small, preview::SMALL, side);
+            // Beside it where there is room, else under it.
+            let (left, top) = if of.wide { (x + THUMB[0] + space::WORD, y) } else { (x, y + THUMB[1] + space::ICON) };
+            let w = x + w - left;
+            ui.set_cursor_screen_pos([left, top]);
+            let field = TagField { id: at, tip, icon: Icon::Picture, path: now, class: "bitm", missing: !now.is_empty() && !known, takes: &["bitm"], width: w, change: stands[0].change, off: of.off };
             ui.group(|| asked = field.show(ui));
-            if asked == Some(TagHit::Pick) {
+            if asked == Some(TagHit::Pick) || pressed && of.off.is_none() {
                 self.pick.open(ui, &list);
             }
             picked = self.pick.show(ui, cx.app.shown_tags(), &list, &[words::BITM], now);
+            let line = top + size::FIELD + space::ICON;
+            let half = ((w - space::WORD) * 0.5).max(1.0);
+            let last = has - 1;
+            // One alone, or two with no room beside each other, take it all.
+            let (half, soft) = match (has > 1, half >= SMALL_FIELD_W) {
+                (true, true) => (half, [left + half + space::WORD, line]),
+                (true, false) => (w, [left, line + size::FIELD + space::ICON]),
+                (false, _) => (w, [left, line]),
+            };
+            if has > 1 {
+                ui.set_cursor_screen_pos([left, line]);
+                named_field(ui, "Image", half, |w| {
+                    let tip = Tip::new("Image", "Which of the picture's images it reads");
+                    other = Number::new(image_at, tip, w).ends([0.0, f32::from(last)]).step(0.1, 0).unit(&format!("of {last}")).change(stands[1].change).off(of.off).show(ui, &mut n);
+                });
+            }
+            ui.set_cursor_screen_pos(soft);
+            named_field(ui, "Softness", half, |w| {
+                let tip = Tip::new("Softness", "Above 0 it is softer far away, below 0 sharper");
+                softer = Number::new(soft_at, tip, w).step(0.05, 2).unit("levels").change(stands[2].change).off(of.off).show(ui, &mut levels);
+            });
         });
         let to = match asked {
             Some(TagHit::Open) => {
@@ -254,33 +452,19 @@ impl Form {
             Some(TagHit::Drop(path)) => Some(Some(path)),
             _ => picked.map(Some),
         };
-        let edit = to.map(|path| {
-            let images = path.as_deref().map_or(1, |p| images(cx.app.shown_tags(), p));
-            Edit::Bitmap { slot: slot.index, path, images }
-        });
-        self.end(cx, &at, &hit, edit, of);
-
-        let has = if now.is_empty() { 1 } else { images(cx.app.shown_tags(), now) };
-        if has > 1 {
-            let at = path(slot, "image");
-            let tip = Tip::new("Image", "Which of the picture's images it reads");
-            let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &at);
-            let mut n = image as f32;
-            let mut moved = false;
-            let hit = row(ui, of.wide, &Property { id: &at, tip, change: stands.change, was: &stands.was, off: of.off, ..Property::default() }, |w| {
-                let last = f32::from(has - 1);
-                moved = Number::new(&format!("{at}-n"), tip, w).ends([0.0, last]).step(0.1, 0).unit(&format!("of {}", has - 1)).change(stands.change).off(of.off).show(ui, &mut n);
-            });
-            self.end(cx, &at, &hit, moved.then(|| Edit::Image { slot: slot.index, image: n.round() as i32 }), of);
+        let edits = [
+            to.map(|path| {
+                let images = path.as_deref().map_or(1, |p| images(cx.app.shown_tags(), p));
+                Edit::Bitmap { slot: slot.index, path, images }
+            }),
+            other.then(|| Edit::Image { slot: slot.index, image: n.round() as i32 }),
+            softer.then_some(Edit::Softness { slot: slot.index, levels }),
+        ];
+        for ((place, stands), edit) in places.iter().zip(&stands).zip(edits) {
+            // The mark puts back each of them that was changed.
+            let hit = RowHit { reset: hit.reset && stands.change != Change::None, ..RowHit::default() };
+            self.end(cx, place, &hit, edit, of);
         }
-        let at = path(slot, "lod_offset");
-        let tip = Tip::new("Softness", "Above 0 it is softer far away, below 0 sharper");
-        let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &at);
-        let (mut levels, mut moved) = (softness, false);
-        let hit = row(ui, of.wide, &Property { id: &at, tip, change: stands.change, was: &stands.was, off: of.off, ..Property::default() }, |w| {
-            moved = Number::new(&format!("{at}-n"), tip, w).step(0.05, 2).unit("levels").change(stands.change).off(of.off).show(ui, &mut levels);
-        });
-        self.end(cx, &at, &hit, moved.then_some(Edit::Softness { slot: slot.index, levels }), of);
     }
 
     /// A curve and what moves along it.
@@ -454,6 +638,19 @@ mod tests {
             let (c, a) = colour_of(argb);
             assert_eq!(argb_of(c, a), argb, "{argb:#x}");
         }
+    }
+
+    #[test]
+    fn where_a_picture_starts_is_out_of_the_way() {
+        let lane = |at, name| Lane { at, name };
+        let tiling = [lane(0, "Across"), lane(1, "Down"), lane(2, "Shift across"), lane(3, "Shift down")];
+        let (rest, main) = split(&tiling);
+        assert_eq!((rest, main), (tiling[2..].to_vec(), tiling[..2].to_vec()));
+        let row = [lane(0, "Scale"), lane(1, "Slant down"), lane(3, "Shift")];
+        let (rest, main) = split(&row);
+        assert_eq!((rest, main), (vec![row[1]], vec![row[0], row[2]]));
+        // Nothing but them is not out of the way.
+        assert_eq!(split(&tiling[2..]), (Vec::new(), tiling[2..].to_vec()));
     }
 
     #[test]

@@ -22,14 +22,7 @@
 1 ui/chain_row.rs
 1 ui/changes_page.rs
 4 ui/changes_page/history.rs
-8 ui/cinematic_authored.rs
-24 ui/cinematic_curves.rs
 3 ui/cinematic_drafts.rs
-10 ui/cinematic_frame.rs
-18 ui/cinematic_lanes.rs
-21 ui/cinematic_marks.rs
-75 ui/cinematic_timeline.rs
-30 ui/cinematics.rs
 18 ui/clouds_editor.rs
 1 ui/console/ask.rs
 1 ui/console/director.rs
@@ -61,7 +54,6 @@
 11 ui/imports_page.rs
 1 ui/inspector.rs
 4 ui/interact.rs
-1 ui/level_editors.rs
 2 ui/library/converted.rs
 3 ui/light_ab.rs
 1 ui/light_env.rs
