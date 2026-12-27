@@ -605,6 +605,9 @@ pub fn build_over_with(
         (bytes, pieces, installed.report.tag_memory)
     };
 
+    // The pictures of its ground are the disc's.
+    let bytes = if template.land.is_some() { placed::marked(&bytes)? } else { bytes };
+
     // 3. The placements.
     let (session, placed) = place(template, req, bytes)?;
     let modes = match kind {
@@ -1268,7 +1271,8 @@ fn rebuild(
     )?;
     let timings = run_timings(imported.as_ref(), &floor.report, started);
 
-    let floor_bytes = if structures.is_empty() { floor.bytes } else { placed::marked(&floor.bytes)? };
+    let of_the_disc = !structures.is_empty() || template.land.is_some();
+    let floor_bytes = if of_the_disc { placed::marked(&floor.bytes)? } else { floor.bytes };
 
     // The package saved in place: the new map its first layer, and what the
     // structures bring its only edits.

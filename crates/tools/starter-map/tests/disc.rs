@@ -1136,6 +1136,14 @@ fn a_new_map_is_ground_under_a_sky() -> Res<()> {
     assert!(starter_map::sky::read(&sources)?.is_some(), "the sky is the package's to change");
     let ground = starter_map::ground::read(&sources)?.ok_or("its ground")?;
     assert_eq!(starter_map::ground::read_built(&sources), Some(ground));
+    // Its pictures are the disc's, so the map and the package's layer say so.
+    // What the package keeps to build it from does not.
+    let marked = |bytes: Vec<u8>| content::disc_mark::holds(&bytes);
+    assert!(marked(starter_map::package_map(dir.path(), "field")?), "the built map is marked");
+    assert!(marked(std::fs::read(written.dir.join("field.map"))?));
+    for file in ["terrain.json", "terrain-built.json", "blockout.yaml", "sky.json"] {
+        assert!(!marked(std::fs::read(sources.join(file))?), "{file} is the player's own");
+    }
 
     // A game that is to show the ground as live patches is told which parts
     // it is drawn as, and what is solid without it.
@@ -1147,6 +1155,7 @@ fn a_new_map_is_ground_under_a_sky() -> Res<()> {
     // Built again as it is saved, its scenario and all.
     let kept = starter_map::build_again(dir.path(), "field", &disc)?;
     assert_eq!(kept.name, "field");
+    assert!(marked(starter_map::package_map(dir.path(), "field")?), "and marked again");
 
     // Built again from the package, it is the same map.
     let again = Template::named(starter_map::FIRST)?.of_package(&sources, Kind::Multiplayer)?;
