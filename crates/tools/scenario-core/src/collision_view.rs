@@ -431,6 +431,20 @@ pub fn structure_collision(bytes: &[u8], base: u32) -> crate::Result<Option<Bsp>
     Ok(Some(Bsp::decode_structure(bytes, base, at)?))
 }
 
+/// Every collision BSP of a structure BSP payload loaded at `base`: the
+/// structure's own, `None` in front of it, then each instanced object's
+/// with its place among the definitions.
+pub fn structure_trees(bytes: &[u8], base: u32) -> crate::Result<Vec<(Option<usize>, Bsp)>> {
+    use tags::structure::{InstancedGeometryDefinition, instance_definitions};
+    let mut out: Vec<(Option<usize>, Bsp)> =
+        structure_collision(bytes, base)?.into_iter().map(|bsp| (None, bsp)).collect();
+    let view = TagView::new(bytes, base);
+    for (i, definition) in instance_definitions(&view)?.into_iter().enumerate() {
+        out.push((Some(i), InstancedGeometryDefinition::collision(&view, definition)?));
+    }
+    Ok(out)
+}
+
 /// The shader of each collision material of a structure BSP payload loaded
 /// at `base`: what [`CollisionSurface::material`] numbers, for the
 /// structure's own surfaces and for its instances' alike. `sbsp +0x0c`,
@@ -709,5 +723,21 @@ mod tests {
         assert_eq!(read.vertices, room().vertices);
         let empty = vec![0u8; 0x200];
         assert_eq!(structure_collision(&empty, base).unwrap(), None);
+    }
+
+    #[test]
+    fn a_structures_trees_are_read_from_a_map_whatever_their_size() {
+        for (bsp, depth) in [(fixture::collision_room(fixture::ROOM_AT), 0), (fixture::collision_chain(300), 300)] {
+            let bytes = fixture::fixture_with_tree(&bsp);
+            let len = bytes.len() as u64;
+            let mut map = Map::from_region(std::io::Cursor::new(bytes), 0, len).unwrap();
+            let id = geometry::scenario_bsps(&mut map).unwrap()[0];
+            let address = map.tag(id).unwrap().location.unwrap().address;
+            let bytes = map.read_tag_bytes(id).unwrap();
+            let trees = structure_trees(&bytes, address).unwrap();
+            assert_eq!(trees.len(), 1);
+            assert_eq!(trees[0].0, None, "the structure's own");
+            assert_eq!(trees[0].1.depth(), Some(depth));
+        }
     }
 }

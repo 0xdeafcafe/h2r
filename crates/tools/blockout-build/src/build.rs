@@ -13,13 +13,16 @@
 //! 3. The drawn faces are a one-bay stage mesh, lit by the layout's sun and
 //!    sky fill (`content_kit::stage::light`), with the texture coordinates
 //!    of the world position, so tiles run on across brushes.
-//! 4. The collision is each solid compiled on its own and merged into the
+//! 4. The collision is each solid compiled on its own and merged, one
+//!    after another, into planes that part the solids
+//!    (`collision_build::scaffold`) or into the first solid of a few: the
 //!    level (`collision_build::merge`), so brushes that touch never give
 //!    the compiler coplanar overlapping surfaces; each is checked with
 //!    `collision_build::verify::check`.
 
 use std::collections::BTreeMap;
 
+use collision_build::scaffold::{Box3, scaffold};
 use collision_build::{Polygon, verify};
 use content_kit::stage::brushed::{Brushed, Lighting, Material};
 use content_kit::stage::mesh::{Face, Mesh, Surface};
@@ -35,7 +38,7 @@ use crate::{Error, Result};
 
 /// The build's version: part of its key. Bump it when the same document
 /// would give other bytes.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// How far off a face a point is tried for being buried, world units.
 const OFFSET: f64 = 0.01;
@@ -374,9 +377,11 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         }
     }
 
-    // The level: the first solid compiled, the others merged into it.
+    // The level: each solid compiled and merged into the space the planes
+    // between them part, or into the first when they are few.
     let count = palette.materials.len();
-    let mut level: Option<Bsp> = None;
+    let boxes: Vec<Box3> = per_solid.iter().map(|(_, polys)| box_of(polys)).collect();
+    let mut level: Option<Bsp> = scaffold(&boxes);
     for (si, polys) in &per_solid {
         let id = brush_of(doc, &all[*si]);
         let compiled = collision_build::build(polys)
@@ -397,6 +402,9 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         }
     }
     let level = level.ok_or_else(|| Error::Build("no collision".into()))?;
+    if let Some(deep) = collision_build::too_deep(&level) {
+        return Err(Error::Build(deep.to_string()));
+    }
     // Each merge leaves path-clean references, so the full check holds.
     let problems = verify::check(&level, count);
 
@@ -428,6 +436,18 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         chart: None,
     };
     Ok(Built { brushed, report, owners })
+}
+
+/// The least and the greatest corner of a solid's faces.
+fn box_of(polygons: &[Polygon]) -> Box3 {
+    let mut out = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
+    for p in polygons.iter().flat_map(|p| &p.points) {
+        for k in 0..3 {
+            out[0][k] = out[0][k].min(p[k]);
+            out[1][k] = out[1][k].max(p[k]);
+        }
+    }
+    out
 }
 
 /// The id of the brush a solid's first face belongs to.

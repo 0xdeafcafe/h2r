@@ -14,11 +14,11 @@
 //!   plane with bit 15 set when it faces the plane's back.
 //! - **Edges** (`edges.rs`): the winged-edge table, so `Bsp::surface_ring`
 //!   gives each surface's ring in its input winding.
-//! - **3D tree** (`tree.rs`): recursive partition on a surface's plane
-//!   (fewest splits, then best balance, ties by lowest plane index),
-//!   splitting straddling fragments. Fragments on the plane stay at the
-//!   node. An empty side is solid when a one-sided fragment at the node
-//!   faces away from it and none faces it, else an open leaf.
+//! - **3D tree** (`tree.rs`): recursive partition on a surface's plane or,
+//!   where those divide badly, on a plane across an axis that no surface
+//!   lies on, splitting straddling fragments. Fragments on the plane stay
+//!   at the node. An empty side is solid when a one-sided fragment at the
+//!   node faces away from it and none faces it, else an open leaf.
 //! - **References and 2D trees** (`tree.rs`, `tree2d.rs`): each open leaf
 //!   takes one reference per plane on its path where it borders surfaces
 //!   seen from its side, its flip bit set when the leaf is on the plane's
@@ -31,7 +31,8 @@
 //! ([`TWO_SIDED`]) is open on both sides.
 //!
 //! What the packed fields cannot hold is refused ([`Limits::HALO2`], or
-//! [`Limits::STRUCTURE`] for a level's structure).
+//! [`Limits::STRUCTURE`] for a level's structure), and so is a tree the
+//! game would not walk to the end of ([`too_deep`]).
 //! [`verify::check`] is the acceptance: `Bsp::validate`, the centroid
 //! walk, the reference side and the leaf flag rule; [`query`] is the
 //! engine's walks, which tests run random segments through.
@@ -54,7 +55,7 @@
 //! [`merge`] appends a compiled solid to a level's BSP keeping every
 //! existing index, and [`level`] adds a solid to a structure's level
 //! collision with its per-leaf block and MOPP (docs/tools/mesh-edit/modeling.md,
-//! slice 11).
+//! slice 11). [`scaffold`] parts the space first where many are merged.
 
 pub mod cell;
 pub mod coll;
@@ -67,6 +68,7 @@ pub mod merge;
 mod prep;
 pub mod query;
 pub mod rebuild;
+pub mod scaffold;
 mod tree;
 mod tree2d;
 pub mod verify;
@@ -84,6 +86,13 @@ pub const TWO_SIDED: u8 = 0x1;
 pub const NO_BREAKABLE: u8 = 0xff;
 /// Most vertices in one ring.
 pub const MAX_RING: usize = 8;
+/// How many nodes down the game's walks of a tree give up
+/// (`sim_collision::bsp::MAX_DEPTH`).
+pub const WALKED_DEPTH: usize = 256;
+/// The deepest tree a build gives: what is left of [`WALKED_DEPTH`] is for
+/// solids added to the level after ([`merge`], at least six nodes each).
+/// A level made of real ground has 30 to 50 (the disc's deepest has 79).
+pub const MAX_DEPTH: usize = 192;
 
 /// One input polygon: convex and planar, wound counter-clockwise seen from
 /// its open side.
@@ -254,6 +263,12 @@ pub enum Error {
         value: usize,
         max: usize,
     },
+    #[error(
+        "the collision's {tree} is {depth} levels deep and the most it may be is {most}: the game stops looking {walked} levels down, and a player past that finds no ground and has no body",
+        most = MAX_DEPTH,
+        walked = WALKED_DEPTH
+    )]
+    Deep { tree: &'static str, depth: usize },
     #[error("polygons {a} and {b} overlap on one plane")]
     Overlap { a: usize, b: usize },
     #[error("surface {surface} uses material {material}, past the tag's {materials}")]
@@ -267,6 +282,16 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// [`Error::Deep`] when a tree of `bsp`'s has more than [`MAX_DEPTH`]
+/// nodes one below the other. A tree that loops is refused as well.
+pub fn too_deep(bsp: &Bsp) -> Option<Error> {
+    let trees = [("tree", bsp.depth()), ("tree over the surfaces of one plane", bsp.depth_2d())];
+    trees.into_iter().find_map(|(tree, depth)| match depth {
+        None => Some(Error::Invalid(format!("the collision's {tree} loops"))),
+        Some(depth) => (depth > MAX_DEPTH).then_some(Error::Deep { tree, depth }),
+    })
+}
 
 /// Compiles `polygons` with the default [`Options`].
 pub fn build(polygons: &[Polygon]) -> Result<Compiled> {
@@ -286,7 +311,7 @@ pub(crate) fn compile(
     portals: &[Vec<[f32; 3]>],
     opts: &Options,
 ) -> Result<(Compiled, prep::Prepared, Vec<tree::Kept>)> {
-    let prepared = prep::prepare(polygons, portals, opts.weld)?;
+    let mut prepared = prep::prepare(polygons, portals, opts.weld)?;
     if prepared.surfaces.is_empty() {
         return Err(Error::Empty);
     }
@@ -298,8 +323,9 @@ pub(crate) fn compile(
     let edges = edges::build(&prepared)?;
     limits.check("edge", edges.edges.len())?;
 
+    let built = tree::build(&mut prepared, limits);
     let source = |s: usize| prepared.surfaces[s].source;
-    let tree = tree::build(&prepared, limits).map_err(|e| match e {
+    let tree = built.map_err(|e| match e {
         Error::Overlap { a, b } => Error::Overlap {
             a: source(a),
             b: source(b),
@@ -334,6 +360,9 @@ pub(crate) fn compile(
             .map(|(p, &e)| Vertex { point: *p, edge: e })
             .collect(),
     };
+    if let Some(deep) = too_deep(&bsp) {
+        return Err(deep);
+    }
     let compiled = Compiled {
         bsp,
         surface_source: prepared.surfaces.iter().map(|s| s.source).collect(),
@@ -350,6 +379,9 @@ mod build_tests;
 #[cfg(test)]
 #[path = "coll_tests.rs"]
 mod coll_tests;
+#[cfg(test)]
+#[path = "depth_tests.rs"]
+mod depth_tests;
 #[cfg(test)]
 #[path = "disjoint_tests.rs"]
 mod disjoint_tests;

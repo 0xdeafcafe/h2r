@@ -88,7 +88,7 @@ impl Level {
     /// materials) and appends them to the level. Refused, with nothing
     /// changed, when a material is past the list, the solid reaches no
     /// open space of the level, a limit is passed, or the merged BSP
-    /// fails `Bsp::validate`.
+    /// fails `Bsp::validate` or is deeper than the game walks.
     pub fn add_solid(&self, polygons: &[Polygon], opts: &Options) -> Result<Added> {
         self.check()?;
         let piece = build_with(polygons, opts)?;
@@ -114,6 +114,9 @@ impl Level {
         }
         if let Some(problem) = bsp.validate(self.materials).into_iter().next() {
             return Err(Error::Invalid(format!("the merged level does not validate: {problem}")));
+        }
+        if let Some(deep) = crate::too_deep(&bsp) {
+            return Err(deep);
         }
         let mut leaves = self.leaves.clone();
         for &host in &merged.stand_ins {

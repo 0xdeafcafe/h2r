@@ -343,6 +343,7 @@ pub mod new_line;
 pub mod voices;
 pub mod voice_inventory;
 pub mod flag_rules;
+pub mod level_tree;
 pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;
@@ -1189,6 +1190,8 @@ pub struct App {
     pub saves: saves::Saves,
     /// Whether the open map was built from the disc ([`disc_mark`]).
     open_map_mark: disc_mark::OpenMap,
+    /// Whether the game can walk the open map's collision ([`level_tree`]).
+    open_map_trees: level_tree::OpenMap,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
     pending: Option<(Action, Unsaved)>,
@@ -1683,6 +1686,7 @@ impl App {
             reads: Default::default(),
             saves: Default::default(),
             open_map_mark: Default::default(),
+            open_map_trees: Default::default(),
             pending: None,
             data_root: None,
             bot_nav: Default::default(),

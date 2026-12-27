@@ -885,6 +885,7 @@ impl App {
             self.rocks_seen_again(key);
         }
         self.warn_left_out_flags();
+        self.warn_deep_level();
         self.told_of_this_map();
         Ok(())
     }
