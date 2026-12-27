@@ -384,6 +384,8 @@ pub(super) fn clip_reason(text: &str) -> (String, bool) {
 /// The reason under the title, clipped ([`clip_reason`]): wrapped, or on
 /// one line with it on hover in a compact card.
 fn why(ui: &Ui, text: &str, compact: bool, width: f32) {
+    let text = crate::plain::shown(text);
+    let text = &*text;
     let (shown, _) = clip_reason(text);
     if compact {
         ui.text(theme::fit(ui, &shown, width));

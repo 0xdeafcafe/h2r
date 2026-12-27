@@ -252,7 +252,7 @@ impl App {
                 write.label = label.clone();
                 self.tags.write(write)?;
             }
-            other => return Err(format!("{}: not a field write ({other:?})", field.path())),
+            _ => return Err(format!("{}: not a field write", field.path())),
         }
         self.tags.seal();
         self.push_tag_patches();
@@ -419,7 +419,7 @@ impl App {
                     write.label = label.clone();
                     self.tags.write(write)
                 }
-                Ok(other) => Err(format!("{path}: not a field write ({other:?})")),
+                Ok(_) => Err(format!("{path}: not a field write")),
                 Err(e) => Err(e),
             };
             if let Err(e) = done {

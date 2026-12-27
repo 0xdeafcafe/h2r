@@ -70,6 +70,28 @@ impl BlockKind {
         }
     }
 
+    /// What a person calls one entry of the block.
+    pub const fn noun(self) -> &'static str {
+        match self {
+            Self::Scenery => "scenery",
+            Self::Vehicles => "vehicle",
+            Self::Equipment => "equipment",
+            Self::Weapons => "weapon",
+            Self::Machines => "machine",
+            Self::SoundScenery => "sound scenery",
+            Self::Crates => "crate",
+            Self::StartingLocations => "spawn point",
+            Self::NetgameFlags => "netgame flag",
+            Self::NetgameEquipment => "netgame equipment",
+            Self::StartingEquipment => "starting equipment",
+            Self::DeviceGroups => "device group",
+            Self::Controls => "control",
+            Self::LightFixtures => "light",
+            Self::Decals => "decal",
+            Self::Creatures => "creature",
+        }
+    }
+
     /// Look up a block kind by its script name.
     pub fn from_name(name: &str) -> Option<Self> {
         BLOCKS.iter().map(|b| b.kind).find(|k| k.name() == name)

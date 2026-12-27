@@ -309,7 +309,7 @@ fn ms(v: Option<f32>) -> String {
 /// A row of plain words.
 fn words_row(ui: &Ui, words: &str, ink: [f32; 4], w: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    touch::text(ui, &crate::theme::paint(), x + space::EDGE, y, size::BAND, w - 2.0 * space::EDGE, ink, words);
+    touch::text(ui, &crate::theme::paint(), x + space::EDGE, y, size::BAND, w - 2.0 * space::EDGE, ink, &crate::plain::shown(words));
     touch::end_at(ui, [x, y + size::BAND]);
 }
 

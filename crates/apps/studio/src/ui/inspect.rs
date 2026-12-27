@@ -167,7 +167,7 @@ fn strip(ui: &Ui, app: &mut App) {
     ui.same_line();
     controls::readout(ui, "ticks per step", None);
     if let Some(note) = &app.pairing.inspect.note {
-        controls::readout(ui, note, Some(theme::WARN));
+        controls::readout(ui, &crate::plain::told(note), Some(theme::WARN));
     }
 }
 

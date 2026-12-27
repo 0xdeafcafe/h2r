@@ -45,10 +45,23 @@ say the same and leave the button to the page.
 | Starting failed | What failed and why | **Start the game** or **Choose a game** |
 | It was asked a moment ago | Waiting for the game to answer | |
 | It has not answered for 3 s | For how many seconds it has not | **Choose a game** |
+| It is busy with a level | The game is loading, and for how long it has been asked | **Choose a game** |
 | It answered with a failure | The game does not answer, and why | **Choose a game** |
 
 What was read stays on the page when the game stops answering, with its age
 over it.
+
+## While it loads a level
+
+A game that loads a level is slow to answer, which is nothing wrong. Each part
+keeps the last value the game gave for it, and **The game is loading: read 6 s
+ago** stands over them. The age is that of the last read with nothing left out.
+
+A line comes once the game has given its value: there are no dashes. A call that
+fails with no load under way is said as a warning, without the call's name or the
+system's code; the Log has the raw text (`plain::told`). What the game does not
+offer is named by what it would have said, as in "This game does not say which
+process it is".
 
 ## Objects
 

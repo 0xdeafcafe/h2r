@@ -106,7 +106,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
         in_game_line(ui, &state);
     }
     if let Some(why) = app.geometry_save_refusal() {
-        ui.text_wrapped(format!("Save refused: {why}"));
+        ui.text_wrapped(format!("Save refused: {}", crate::plain::said(&why)));
     }
     // The hovered collision box tool shows its box in the World.
     if let Some((lo, hi)) = preview {

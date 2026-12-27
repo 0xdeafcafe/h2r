@@ -1274,8 +1274,8 @@ impl App {
         let r = self.session.add_entry_with(block, at, &fields);
         if let Some(index) = self.ok_or_log(r) {
             self.info(format!(
-                "placed {block:?} {index} for the level check at {:.2}, {:.2}, {:.2}",
-                at[0], at[1], at[2]
+                "placed {} {index} for the level check at {:.2}, {:.2}, {:.2}",
+                block.noun(), at[0], at[1], at[2]
             ));
             self.frame_selection();
             self.recheck_readiness();

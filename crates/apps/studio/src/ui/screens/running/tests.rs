@@ -186,3 +186,62 @@ fn a_pass_is_left_out_and_drawn_again() {
         );
     });
 }
+
+/// While a level loads the pane says so, with the age of what it shows, and
+/// a line comes only once the game has given its value.
+#[test]
+fn a_load_is_said_as_one_and_no_line_stands_without_its_value() {
+    use crate::play::engine::live::Failed;
+    let late = |method: &'static str| {
+        let message = format!("{method}: Resource temporarily unavailable (os error 35)");
+        Answer { method, result: Err(Failed { code: None, message, late: true }) }
+    };
+    page("running-load", LinkPage::Session, |h, app| {
+        let line = |h: &Headless, id: &str| h.scene.find(&format!("pane-running-session>###running-{id}")).is_ok();
+        let loading = json!({"at": {"map": "ascension", "phase": "loading"}, "load": {"stage": "copy", "fraction": 0.2}});
+        let live = &mut app.pairing.engine_live;
+        live.answer_for_test(1, Job::Session, vec![ok("session.status", loading), late("session.takeover_info")]);
+        frames(h, app, 4);
+        assert_eq!(lacks(app, Which::Session, Instant::now()), [(Level::Info, "The game is loading".to_owned())]);
+        assert!(line(h, "map") && line(h, "load"), "what it said");
+        for id in ["pid", "window", "uptime", "footprint", "tier", "build", "background"] {
+            assert!(!line(h, id), "{id}: the game has not said");
+        }
+
+        let live = &mut app.pairing.engine_live;
+        live.answer_for_test(1, Job::Session, vec![
+            ok("session.status", json!({"at": {"map": "ascension", "phase": "gameplay"}})),
+            ok("session.takeover_info", json!({"window": true, "pid": 4242})),
+        ]);
+        live.answer_for_test(1, Job::Session, vec![late("session.status")]);
+        let later = Instant::now() + Duration::from_secs(9);
+        let said = lacks(app, Which::Session, later);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].1.starts_with("The game is loading: read ") && said[0].1.ends_with(" s ago"), "{said:?}");
+        frames(h, app, 4);
+        assert!(line(h, "pid") && line(h, "window"), "its last answers stay");
+    });
+}
+
+/// A call that fails with the game up is said without its name or the
+/// system's code, and the raw text is kept for the Log.
+#[test]
+fn a_failed_call_is_said_in_plain_words() {
+    use crate::play::engine::live::Failed;
+    let raw = "game.code: Broken pipe (os error 32)";
+    let mut app = App::new();
+    let failed = Failed { code: None, message: raw.into(), late: false };
+    let absent = Failed { code: Some(agent_proto::code::METHOD_NOT_FOUND), message: "host.memory: no such method".into(), late: false };
+    app.pairing.engine_live.answer_for_test(1, Job::Session, vec![
+        ok("session.status", json!({"at": {}})),
+        Answer { method: "host.memory", result: Err(absent) },
+        Answer { method: "game.code", result: Err(failed) },
+    ]);
+    plain::taken();
+    let said = lacks(&app, Which::Session, Instant::now());
+    assert_eq!(said, [
+        (Level::Warning, "The connection was lost".to_owned()),
+        (Level::Info, "This game does not say how much memory it holds".to_owned()),
+    ]);
+    assert!(plain::taken().iter().any(|line| line == raw));
+}

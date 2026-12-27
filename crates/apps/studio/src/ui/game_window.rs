@@ -67,7 +67,7 @@ impl GameWindowUi {
         let stats = picture.stats(now);
         match &stats.state {
             State::Failed(why) => {
-                ui.text_wrapped(format!("The game's picture did not open: {why}"));
+                ui.text_wrapped(format!("The game's picture did not open: {}", crate::plain::said(why)));
                 return;
             }
             State::Connecting => {

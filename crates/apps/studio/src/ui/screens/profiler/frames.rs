@@ -236,7 +236,7 @@ impl Frames {
 
         let words = match (&told.gpu, cx.app.profiler.showing().and_then(|r| r.no_gpu.as_deref())) {
             (Some(s), _) => format!("On the GPU: mean {} ms, longest {}. Its frames have numbers of their own, so none can be put under a frame above", ms(s.mean), ms(s.max)),
-            (None, Some(why)) => format!("No GPU times: {why}"),
+            (None, Some(why)) => format!("No GPU times: {}", crate::plain::told(why)),
             (None, None) => "No frame has been timed on the GPU yet".to_owned(),
         };
         words_row(ui, &words, t::LABEL, w);

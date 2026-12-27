@@ -287,7 +287,7 @@ fn open_pair(wire: agent_proto::picture_surface::Pair) -> Result<SurfacePair, St
     let surfaces = [SharedSurface::lookup(wire.ids[0])?, SharedSurface::lookup(wire.ids[1])?, SharedSurface::lookup(wire.ids[2])?];
     for s in &surfaces {
         if s.size() != wire.size {
-            return Err(format!("shared surface {} is {:?}, the game said {:?}", s.id(), s.size(), wire.size));
+            return Err("its size is not the one the game gave".to_owned());
         }
     }
     Ok(SurfacePair { generation: wire.generation, size: wire.size, surfaces })

@@ -284,7 +284,7 @@ impl crate::app::App {
     pub fn cinematic_prop(&mut self, block: BlockKind, index: usize, on: bool) -> Result<(), Refusal> {
         let exists = self.session.markers().iter().any(|m| m.block == block && m.index == index);
         if on && !exists {
-            return Err(Refusal::Params(format!("no {block:?} placement {index}")));
+            return Err(Refusal::Params(format!("no {} {index}", block.noun())));
         }
         self.cinematics.props.retain(|p| *p != (block, index));
         if on {

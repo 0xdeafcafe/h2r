@@ -20,7 +20,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     let perf = app.pairing.engine.perf();
     if toggles.is_empty() && perf.is_none() {
         let waiting = match app.pairing.engine.note.as_deref() {
-            Some(note) => note.to_owned(),
+            Some(note) => crate::plain::told(note),
             None => "Waiting for the game's passes and timing".to_owned(),
         };
         ui.text_disabled(waiting);

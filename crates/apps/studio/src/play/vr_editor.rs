@@ -224,6 +224,7 @@ impl SettingGroup {
 /// A VR line in the editor's words (design-standards.md, "Editor words"):
 /// no method names, no `VR frame:` prefixes, the known causes said plainly.
 pub fn plain_words(line: &str) -> String {
+    let line = crate::plain::said(line);
     let lower = line.to_ascii_lowercase();
     if lower.contains("no headset pose") {
         return "No headset is sending its pose. Put the headset on, or send a test pose.".into();
@@ -250,21 +251,13 @@ pub fn plain_words(line: &str) -> String {
     {
         rest = tail.trim();
     }
-    let kept: Vec<&str> = rest.split(';').map(str::trim).filter(|c| !c.is_empty() && !names_a_method(c)).collect();
+    let kept: Vec<&str> = rest.split(';').map(str::trim).filter(|c| !c.is_empty() && !crate::plain::names_a_method(c)).collect();
     let text = if kept.is_empty() { "The game didn't answer.".to_owned() } else { kept.join("; ") };
     let mut chars = text.chars();
     match chars.next() {
         Some(c) => c.to_uppercase().chain(chars).collect(),
         None => text,
     }
-}
-
-/// Whether a clause names an agent method (`vr.pose.set`).
-fn names_a_method(clause: &str) -> bool {
-    clause.split_whitespace().any(|w| {
-        let w = w.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
-        w.split('.').count() >= 2 && w.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
-    })
 }
 
 /// The Video settings the editor edits in place.

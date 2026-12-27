@@ -2613,7 +2613,7 @@ impl App {
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {
-                    self.info(format!("added {kind:?} {n}"));
+                    self.info(format!("added {} {n}", kind.noun()));
                 }
             }
             Action::FrameAll => self.frame_level_camera(),

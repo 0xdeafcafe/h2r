@@ -224,8 +224,8 @@ pub fn line(text: &str) -> String {
 }
 
 /// An error's text as a person reads it: never a debug dump. The first
-/// line, without an `Error:` lead, with a Rust I/O error's `Os { ... }`
-/// form cut down to its message, and a struct or backtrace tail dropped.
+/// line, without an `Error:` lead, a system error in plain words
+/// ([`crate::plain::said`]), and a struct or backtrace tail dropped.
 pub fn plain(raw: &str) -> String {
     let mut text = raw.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_owned();
     for lead in ["Error: ", "error: ", "ERROR: "] {
@@ -233,13 +233,7 @@ pub fn plain(raw: &str) -> String {
             text = rest.to_owned();
         }
     }
-    // `Os { code: 2, kind: NotFound, message: "No such file or directory" }`.
-    if let Some(at) = text.find("Os {")
-        && let Some(message) = text[at..].split("message: \"").nth(1)
-        && let Some(message) = message.split('"').next()
-    {
-        text = format!("{}{message}", &text[..at]);
-    }
+    text = crate::plain::said(&text);
     // A debug-printed struct that follows the sentence: `Foo { a: 1 }`.
     if let Some(at) = text.find(" { ")
         && text.ends_with('}')
@@ -741,7 +735,7 @@ mod tests {
         assert_eq!(plain("Error: the map is truncated.\n   at src/map.rs:12"), "the map is truncated");
         assert_eq!(
             plain("open maps/a.map: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }"),
-            "open maps/a.map: No such file or directory"
+            "open maps/a.map: it is not there"
         );
         assert_eq!(plain("the tag did not read: Bad { at: 12, want: 4 }"), "the tag did not read");
         assert_eq!(plain("  \n\n"), "No reason was given");

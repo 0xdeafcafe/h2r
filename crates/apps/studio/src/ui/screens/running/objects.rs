@@ -124,10 +124,12 @@ impl Objects {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
         let ui = cx.ui;
-        let mut said = lacks(cx.app, Which::Objects);
+        let now = Instant::now();
+        let mut said = lacks(cx.app, Which::Objects, now);
         let live = &cx.app.pairing.engine_live;
         let table = live.objects.table.as_ref();
-        if let Some(words) = table.filter(|_| !live.hold).and_then(|t| old(t.at, Instant::now())) {
+        let loading = live.gate(Which::Objects).loading;
+        if let Some(words) = table.filter(|_| !live.hold && !loading).and_then(|t| old(t.at, now)) {
             said.push((Level::Warning, format!("{words}: the list is as it was then")));
         }
         let mut rows = table.map(|t| t.value.rows.clone()).unwrap_or_default();
@@ -136,6 +138,7 @@ impl Objects {
             self.listed.clear();
             let filtered = live.query.filtered();
             let (words, hint, act) = match table.map(|t| current(live, &t.value)) {
+                None if loading => ("The game is loading", "Its objects are listed once the level is in", None),
                 None => ("The game did not list its objects", "It is asked again every second", None),
                 Some(false) => ("Looking", "The game is asked for them", None),
                 Some(true) if filtered => (
