@@ -286,6 +286,7 @@ impl Boards {
         over.level(ui, self.level, "Bumps", on_level || self.level_held);
         over.divide(ui, self.line, ["Stretch", "Squares"], near || self.line_held);
         over.scale(ui, ["Coarse", "Sharp"], &[t::ERROR, t::LABEL, t::LINK]);
+        Over::new(from, [size[0], size[1] - 32.0]).said(ui, Icon::Done, "Worn once");
         end_at(ui, [from[0], from[1] + size[1]]);
     }
 

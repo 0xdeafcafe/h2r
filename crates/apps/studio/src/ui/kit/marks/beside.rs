@@ -6,6 +6,7 @@ use dear_imgui_rs::Ui;
 use super::Over;
 use crate::theme;
 use crate::ui::kit::bar::glass;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, mid, text};
 
@@ -104,6 +105,19 @@ impl Over {
             fill(&dl, [edge(n as f32), top], [edge(n as f32 + 1.0), top + SCALE[1]], *ink);
         }
         text(ui, &dl, left + SCALE[0] + space::WORD, y, size::TOOL, b + 1.0, t::LABEL, to);
+    }
+
+    /// The chip at its foot on the left: a line about what is picked, after
+    /// an icon.
+    pub(crate) fn said(&self, ui: &Ui, icon: Icon, words: &str) {
+        let room = self.max[0] - self.min[0] - 2.0 * space::WORD;
+        let lead = space::WORD + size::ICON + space::ICON;
+        let w = (lead + ui.calc_text_size(words)[0].ceil() + space::WORD).min(room);
+        let [x, y] = [self.min[0] + space::WORD, self.max[1] - space::WORD - size::TOOL];
+        ui.set_cursor_screen_pos([x, y]);
+        glass(ui, [w, size::TOOL]);
+        icon::draw(ui, icon, [x + space::WORD, mid(y, size::TOOL, size::ICON)]);
+        text(ui, &theme::paint(), x + lead, y, size::TOOL, w - lead - space::WORD + 1.0, t::TEXT, words);
     }
 
     /// The chip at its top on the left: what it is a picture of.
