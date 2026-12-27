@@ -362,10 +362,10 @@ fn a_new_sound_is_given_more_takes_and_each_is_saved_by_itself() {
     };
     let (id, first) = to(&mut app, 0, Some("ambient_machinery"), 300);
     let first = first.unwrap().path;
-    assert_eq!(app.mix_new_takes(id), 1);
+    assert_eq!(app.mix_takes(id).count, 1);
     let (other, second) = to(&mut app, 1, None, 500);
     let second = second.unwrap().path;
-    assert_eq!((app.mix_new_takes(id), app.mix_new_takes(other)), (2, 2), "the first tab knows of it too");
+    assert_eq!((app.mix_takes(id).count, app.mix_takes(other).count), (2, 2), "the first tab knows of it too");
 
     let wav = |path: &std::path::Path| Wave::from_wav(&std::fs::read(path.to_string_lossy().replace(".mix.yaml", ".wav")).unwrap()).unwrap().frames();
     let doc = || SoundDoc::from_yaml(&std::fs::read_to_string(first.to_string_lossy().replace(".mix.yaml", ".sound.yaml")).unwrap()).unwrap();
@@ -424,6 +424,42 @@ fn a_take_of_another_pitch_range_is_saved_over_and_the_rest_stay() {
     edit(&mut app, id, Edit::Target(Some(Target { range: 2, ..Target::new(SND) })));
     let why = app.mix_save(id, None).unwrap_err();
     assert!(why.contains("2 pitch ranges"), "{why}");
+}
+
+#[test]
+fn a_sound_of_the_level_is_given_a_take_more_and_the_rest_stay() {
+    let t = Temp::new("added");
+    let mut app = app_on(&t, sound_map());
+    let to = |app: &mut App, permutation: usize, frames: usize| {
+        let path = file(&t, "a.wav", 1000, frames);
+        let id = open(app, &path);
+        edit(app, id, Edit::Target(Some(Target { permutation, ..Target::new(SND) })));
+        (id, app.mix_save(id, None).map(|saved| saved.path))
+    };
+    // It has one: the next is its second, and there is no third before that.
+    let (early, refused) = to(&mut app, 2, 300);
+    assert!(refused.unwrap_err().contains("so 1 is the next"));
+    assert_eq!(app.mix_takes(early).count, 1);
+    let (second, path) = to(&mut app, 1, 300);
+    let path = path.unwrap();
+    assert!(path.ends_with("sources/sounds/blaster/blaster-1.mix.yaml"), "{}", path.display());
+    let takes = app.mix_takes(second);
+    assert_eq!((takes.count, takes.saved.as_ref()), (2, Some(&path)));
+    let frames = |name: &str| Wave::from_wav(&std::fs::read(path.with_file_name(name)).unwrap()).unwrap().frames();
+    assert_eq!((frames("blaster-0.wav"), frames("blaster-1.wav")), (38_400, 300));
+
+    // Then a third, and the first is saved over: the added ones stay.
+    assert!(to(&mut app, 2, 400).1.is_ok());
+    assert!(to(&mut app, 0, 500).1.is_ok());
+    assert_eq!(["blaster-0.wav", "blaster-1.wav", "blaster-2.wav"].map(frames), [500, 300, 400]);
+    let doc = SoundDoc::from_yaml(&std::fs::read_to_string(path.with_file_name("blaster-0.sound.yaml")).unwrap()).unwrap();
+    assert_eq!(doc.permutations.len(), 2);
+
+    // It opens again as the tracks it was made from.
+    app.dispatch(Action::CloseDoc(Doc::Sound(second)));
+    let tag = crate::app::audition::sound_named(app.shown_tags(), SND).unwrap();
+    let again = app.mix_open_sound(tag, 0, 1).unwrap();
+    assert_eq!(mix(&app, again).path.as_ref(), Some(&path));
 }
 
 #[test]

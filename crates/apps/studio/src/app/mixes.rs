@@ -122,6 +122,16 @@ pub struct Mixes {
     into: Option<(u64, Option<u64>, u64)>,
 }
 
+/// The takes of the sound a document goes into, once the package is built that
+/// a save of it goes to.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Takes {
+    /// How many there are, in the pitch range it goes into.
+    pub count: usize,
+    /// The document the take it goes into was last saved with.
+    pub saved: Option<PathBuf>,
+}
+
 /// Where a file that is being read goes.
 enum Goes {
     /// It is one of the document's own.
@@ -176,9 +186,8 @@ pub struct Mix {
     drawn: bool,
     /// The game's sound it goes into, by the map and path it was read for.
     own: Option<(String, Option<play::Own>)>,
-    /// How many takes the new sound has that it goes into, by the packages'
-    /// revision, the package and the sound's path.
-    takes: Option<((u64, String, String), usize)>,
+    /// The takes of the sound it goes into, by what they were read for.
+    takes: Option<(String, Takes)>,
 
     /// The stretch of time that is picked, on its tracks.
     pub stretch: Option<Selection>,

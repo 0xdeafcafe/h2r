@@ -153,7 +153,7 @@ const MARK: MethodDef = def(
 
 const TARGET: MethodDef = def(
     m::MIX_TARGET,
-    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes; one of the package's own can be given one more, the number after its last), range (which pitch range, of a sound of the level that has several), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping ({track, alternate}) says tag is a looping sound, an lsnd: path, and which of its tracks. clear takes the target away. reach is the distances in effect, null with no level open to say, and takes how many the sound has in that pitch range, 0 for one that is not saved yet. One undo step",
+    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes, or the number after its last for one more), range (which pitch range, of a sound of the level that has several), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping ({track, alternate}) says tag is a looping sound, an lsnd: path, and which of its tracks. clear takes the target away. reach is the distances in effect, null with no level open to say, and takes how many the sound has in that pitch range with those the package adds, 0 for one that is not saved yet. One undo step",
     r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","range?":"integer","looping?":"{track,alternate?}|null","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean"}"#,
     r#"{"mix":"integer","revision":"integer","changed":"boolean","target":"object|null","in_level":"boolean","takes":"integer","reach":"[number,number]|null"}"#,
     r#"{"tag":"sounds\\clip","class":"ui","distance":[2,30]}"#,
@@ -722,12 +722,7 @@ fn target(app: &mut App, p: &P) -> Reply {
     };
     edit(app, id, Edit::Target(to), |app, _| {
         let target = app.mixes.get(id).ok().and_then(|m| m.project().target.clone());
-        let own = app.mix_own(id);
-        let takes = match (&own, &target) {
-            (Some(own), Some(target)) => own.info.ranges.get(target.range).map_or(0, Vec::len),
-            _ => app.mix_new_takes(id),
-        };
-        json!({"target": target, "in_level": own.is_some(), "takes": takes, "reach": app.mix_reach(id)})
+        json!({"target": target, "in_level": app.mix_own(id).is_some(), "takes": app.mix_takes(id).count, "reach": app.mix_reach(id)})
     })
 }
 

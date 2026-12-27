@@ -836,6 +836,9 @@ package
   them. Without one they are the map's audio, decoded as for play, with
   their gain and skip fraction. A codec stream needs the source's
   executable.
+- The number after a pitch range's last permutation adds one, as loud as the
+  range's first, that is never skipped. Reverting the sound's patch takes it
+  away again.
 - Another sound of the same leaf name in the package gets the folder
   `<leaf>-2`, so neither writes over the other.
 - A voiced permutation keeps its mouth curve. A replaced one of a class that

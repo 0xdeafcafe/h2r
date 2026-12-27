@@ -254,7 +254,7 @@ fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
         app.mix_save(id, None).unwrap();
         frames(h, app, 3);
         assert!(h.scene.find(take).is_ok());
-        assert_eq!(app.mix_new_takes(id), 1);
+        assert_eq!(app.mix_takes(id).count, 1);
     });
 }
 

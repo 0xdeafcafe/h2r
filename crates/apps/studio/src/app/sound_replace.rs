@@ -21,11 +21,13 @@
 //! keeps it, whether the map or the package gave it one; a replaced one gets
 //! a new curve at its new length from `sound_edit::lipsync::auto`, and so
 //! does one that had none when the sound's class moves a mouth. Every pitch
-//! range of the sound is written, each with the pitches it plays.
+//! range of the sound is written, each with the pitches it plays. A range can
+//! be given takes more than the map's sound has, one after its last.
 //!
 //! The replacement plays here at once ([`App::sound_replacement`]); a
 //! paired game hears it after the package builds (`game.preview` with
 //! `what: "sound"` on the built map).
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -132,17 +134,40 @@ pub(super) fn take_file(stem: &str, range: usize, permutation: usize) -> String 
     }
 }
 
-/// The takes an earlier replacement wrote at `stem`, each its file's audio
-/// and its settings, and what it said of the sound; none when there is no
-/// whole one with a take for each of `ranges`, the pitch range of each.
-fn written(dir: &Path, stem: &str, ranges: &[usize]) -> Option<(Vec<(Wave, Permutation)>, Placing)> {
+/// A take by its pitch range and its place in it.
+type Place = (usize, usize);
+
+/// The places of the takes a replacement's settings list, in their order.
+fn places(doc: &SoundDoc) -> Vec<Place> {
+    let mut next = BTreeMap::new();
+    let ranges = std::iter::once(0).chain(doc.permutations.iter().map(|p| p.range));
+    ranges
+        .map(|range| {
+            let next = next.entry(range).or_insert(0);
+            *next += 1;
+            (range, *next - 1)
+        })
+        .collect()
+}
+
+/// The settings an earlier replacement wrote at `stem`; none when there is
+/// no whole one: it has a take for each of the map's, `counts` of them in
+/// each pitch range, and may have more.
+fn settings_at(dir: &Path, stem: &str, counts: &[usize]) -> Option<SoundDoc> {
     let first = format!("{stem}-0.wav");
     let text = std::fs::read_to_string(dir.join(::workspace::import::sidecar_path(&first))).ok()?;
     let doc = SoundDoc::from_yaml(&text).ok().filter(|d| d.replace)?;
-    let has = std::iter::once(0).chain(doc.permutations.iter().map(|p| p.range));
-    if !has.eq(ranges.iter().copied()) {
-        return None;
-    }
+    let has = places(&doc);
+    let whole = has.iter().all(|(r, _)| *r < counts.len()) && counts.iter().enumerate().all(|(r, n)| (0..*n).all(|i| has.contains(&(r, i))));
+    whole.then_some(doc)
+}
+
+/// The takes an earlier replacement wrote at `stem`, each its file's audio
+/// and its settings, and what it said of the sound ([`settings_at`]).
+fn written(dir: &Path, stem: &str, counts: &[usize]) -> Option<(BTreeMap<Place, (Wave, Permutation)>, Placing)> {
+    let first = format!("{stem}-0.wav");
+    let doc = settings_at(dir, stem, counts)?;
+    let at = places(&doc);
     let own = Permutation { edits: doc.edits, mouth: doc.mouth, ..Permutation::new(&first) };
     let takes = std::iter::once(own)
         .chain(doc.permutations)
@@ -150,7 +175,9 @@ fn written(dir: &Path, stem: &str, ranges: &[usize]) -> Option<(Vec<(Wave, Permu
             let bytes = std::fs::read(dir.join(&p.file)).ok()?;
             Some((Wave::from_wav(&bytes).ok()?, p))
         })
-        .collect::<Option<Vec<_>>>()?;
+        .zip(at)
+        .map(|(take, at)| Some((at, take?)))
+        .collect::<Option<BTreeMap<_, _>>>()?;
     Some((takes, Placing { class: doc.class, distance: doc.distance, pitch_cents: doc.pitch_cents }))
 }
 
@@ -206,9 +233,28 @@ impl App {
             .map_err(|e| format!("{}: {e}", file.display()))
     }
 
+    /// How many takes sound `id` has in each of its pitch ranges once
+    /// `package` is built: the map's, and those the package adds.
+    pub fn sound_takes_with(&mut self, id: TagId, package: &str) -> Result<Vec<usize>, String> {
+        let info = self.sound_info(id).map_err(|e| e.to_string())?;
+        let counts: Vec<usize> = info.ranges.iter().map(Vec::len).collect();
+        let tag = super::edit_lines::tag_ref(self.shown_tags(), id).ok_or("the sound has no path in this map")?;
+        let patches = self.patches_read(package)?;
+        let Some(first) = patches.iter().filter(|p| p.tag == tag).find_map(|p| p.raw.as_ref()) else { return Ok(counts) };
+        let Some(stem) = first.source.strip_suffix("-0.wav") else { return Ok(counts) };
+        let dir = self.data_root().join(::workspace::PACKAGES_DIR).join(package);
+        let Some(doc) = settings_at(&dir, stem, &counts) else { return Ok(counts) };
+        let mut has = vec![0; counts.len()];
+        for (range, _) in places(&doc) {
+            has[range] += 1;
+        }
+        Ok(has)
+    }
+
     /// [`Self::sound_replace`] with audio that is in no file yet: a mix.
     /// The other takes stay as an earlier replacement in the package left
-    /// them, else as the map has them.
+    /// them, else as the map has them. One past the last of its range is a
+    /// take more, as loud as the range's first.
     pub fn sound_replace_with(
         &mut self,
         id: TagId,
@@ -218,22 +264,20 @@ impl App {
         package: Option<&str>,
     ) -> Result<Replaced, String> {
         let info = self.sound_info(id).map_err(|e| e.to_string())?;
-        let takes = info.ranges.get(range).map(Vec::len).ok_or_else(|| format!("range {range}: the sound has {} pitch ranges", info.ranges.len()))?;
-        if permutation >= takes {
-            return Err(format!("permutation {permutation}: pitch range {range} of the sound has {takes}"));
+        let counts: Vec<usize> = info.ranges.iter().map(Vec::len).collect();
+        if range >= counts.len() {
+            return Err(format!("range {range}: the sound has {} pitch ranges", counts.len()));
         }
-        // Every take, range by range: its range, its place in it and what
-        // the map says of it.
-        let perms: Vec<_> = info
-            .ranges
-            .into_iter()
-            .enumerate()
-            .flat_map(|(r, takes)| takes.into_iter().enumerate().map(move |(i, perm)| (r, i, perm)))
-            .collect();
-        if perms.first().is_none_or(|(r, i, _)| (*r, *i) != (0, 0)) {
+        if counts[0] == 0 {
             return Err("the sound's first pitch range has no takes, which a replacement cannot write".into());
         }
-        let ranges: Vec<usize> = perms.iter().map(|(r, ..)| *r).collect();
+        let mut has = self.sound_takes_with(id, &self.patch_package(package))?;
+        if permutation > has[range] {
+            return Err(format!("permutation {permutation}: pitch range {range} of the sound has {}, so {0} is the next", has[range]));
+        }
+        has[range] = has[range].max(permutation + 1);
+        // Every take, range by range.
+        let places: Vec<Place> = has.iter().enumerate().flat_map(|(r, n)| (0..*n).map(move |i| (r, i))).collect();
         let tag = super::edit_lines::tag_ref(self.shown_tags(), id).ok_or("the sound has no path in this map")?;
         let path = tag.split_once(':').map_or(tag.as_str(), |(_, p)| p).to_owned();
         let leaf = path.rsplit('\\').next().unwrap_or(&path).to_owned();
@@ -246,7 +290,7 @@ impl App {
         .map_err(|e| e.to_string())?;
         let (pkg, dir) = self.package_dir_for(package)?;
         let stem = stem_of(&tag, &leaf, &self.patches_read(&pkg)?);
-        let (earlier, said) = written(&dir, &stem, &ranges).unzip();
+        let (earlier, said) = written(&dir, &stem, &counts).unzip();
         // The first take has the say of what the sound is. Another adds to it.
         let placing = match (new.placing, said) {
             (Some(new), Some(said)) if (range, permutation) != (0, 0) => new.over(said),
@@ -259,12 +303,16 @@ impl App {
         // Every take, the replaced one new.
         let mut takes = Vec::new();
         let mut mouth_ticks_new = None;
-        for (at, (r, i, perm)) in perms.iter().enumerate() {
-            let (r, i) = (*r, *i);
-            let old_mouth = self.sound_mouth(id, r, i).map_err(|e| e.to_string())?;
+        for (r, i) in places {
+            // One that is added has none of the map's to go by.
+            let own = info.ranges[r].get(i);
+            let old_mouth = match own {
+                Some(_) => self.sound_mouth(id, r, i).map_err(|e| e.to_string())?,
+                None => None,
+            };
             let settings = |edits, mouth: Vec<u8>| Permutation {
-                gain_db: f64::from(perm.gain_db),
-                skip_fraction: f64::from(perm.skip_fraction),
+                gain_db: own.or(info.ranges[r].first()).map_or(0.0, |p| f64::from(p.gain_db)),
+                skip_fraction: own.map_or(0.0, |p| f64::from(p.skip_fraction)),
                 edits,
                 mouth: mouth.into(),
                 range: r,
@@ -282,7 +330,7 @@ impl App {
                     false => Vec::new(),
                 };
                 (new.wave.clone(), settings(new.edits.clone(), curve))
-            } else if let Some(take) = earlier.as_ref().and_then(|e: &Vec<(Wave, Permutation)>| e.get(at)) {
+            } else if let Some(take) = earlier.as_ref().and_then(|e: &BTreeMap<Place, (Wave, Permutation)>| e.get(&(r, i))) {
                 take.clone()
             } else {
                 let clip = self

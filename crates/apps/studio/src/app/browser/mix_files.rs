@@ -113,9 +113,11 @@ impl App {
         None
     }
 
-    /// No package has a new sound to have takes.
-    pub fn mix_new_takes(&mut self, _id: u64) -> usize {
-        0
+    /// The takes the level's sound has: no package adds any.
+    pub fn mix_takes(&mut self, id: u64) -> super::Takes {
+        let range = self.mixes.get(id).ok().and_then(|m| Some(m.project().target.as_ref()?.range));
+        let own = self.mix_own(id).zip(range);
+        super::Takes { count: own.and_then(|(own, range)| Some(own.info.ranges.get(range)?.len())).unwrap_or(0), saved: None }
     }
 
     pub(super) fn loop_saved(&self, _target: &Target) -> Option<PathBuf> {

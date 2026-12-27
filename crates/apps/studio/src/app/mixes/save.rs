@@ -26,6 +26,7 @@ use super::super::audition::sound_named;
 use super::super::music::write_file;
 use super::super::sound_replace::{NewTake, Placing, take_file};
 use super::super::{App, package_doc};
+use super::Takes;
 use super::files::{mix_beside, parts_of};
 
 /// What a save wrote.
@@ -65,6 +66,14 @@ impl NewSound {
         1 + self.doc.permutations.len()
     }
 
+    /// The file of take `at`, when there is one.
+    fn has(&self, at: usize) -> Option<&str> {
+        match at.checked_sub(1) {
+            None => Some(&self.source),
+            Some(i) => self.doc.permutations.get(i).map(|p| p.file.as_str()),
+        }
+    }
+
     /// The file take `at` goes in, past the first: its own when it has one,
     /// and never another sound's.
     fn file(&self, at: usize) -> String {
@@ -80,11 +89,15 @@ impl App {
     /// The document take `permutation` of pitch range `range` of sound `tag`
     /// was last made with, in the package Studio saves to.
     pub(super) fn mix_saved(&self, tag: &str, range: usize, permutation: usize) -> Option<PathBuf> {
-        let package = self.patch_package(None);
-        let patches = self.patches_read(&package).ok()?;
+        self.saved_in(&self.patch_package(None), tag, range, permutation)
+    }
+
+    /// [`Self::mix_saved`] in `package`.
+    fn saved_in(&self, package: &str, tag: &str, range: usize, permutation: usize) -> Option<PathBuf> {
+        let patches = self.patches_read(package).ok()?;
         let first = patches.iter().filter(|p| p.tag == tag).find_map(|p| p.raw.as_ref())?;
         let stem = first.source.strip_suffix("-0.wav")?;
-        let dir = self.data_root().join(::workspace::PACKAGES_DIR).join(&package);
+        let dir = self.data_root().join(::workspace::PACKAGES_DIR).join(package);
         let path = mix_beside(&dir.join(take_file(stem, range, permutation)));
         path.is_file().then_some(path)
     }
@@ -225,21 +238,46 @@ impl App {
         Ok(Some(NewSound { dir, source, doc }))
     }
 
-    /// How many takes the new sound that sound `id` goes into has, in the
-    /// package a save of it goes to: none before its first save.
-    pub fn mix_new_takes(&mut self, id: u64) -> usize {
-        let Ok(mix) = self.mixes.get(id) else { return 0 };
-        let Some(target) = mix.project().target.as_ref().filter(|t| t.looping.is_none()) else { return 0 };
+    /// The takes of the sound that sound `id` goes into: the level's with
+    /// those the package adds that a save of it goes to, or those of a sound
+    /// of the package's own, which has none before its first save. A looping
+    /// sound's are its loop's, as the level has them.
+    pub fn mix_takes(&mut self, id: u64) -> Takes {
+        let Ok(mix) = self.mixes.get(id) else { return Takes::default() };
+        let Some(target) = mix.project().target.clone() else { return Takes::default() };
+        if target.looping.is_some() {
+            let count = self.mix_own(id).and_then(|own| own.info.ranges.first().map(Vec::len));
+            return Takes { count: count.unwrap_or(0), saved: None };
+        }
+        let Ok(mix) = self.mixes.get(id) else { return Takes::default() };
+        let package = self.patch_package(mix.package.as_deref());
+        let map = self.shown_map_name().unwrap_or_default();
         // Asked every frame: read once until a package changes.
-        let key = (self.package_sets.rev(), self.patch_package(mix.package.as_deref()), target.tag.clone());
+        let key = format!("{}|{package}|{map}|{}|{}|{}", self.package_sets.rev(), target.tag, target.range, target.permutation);
         if let Some((k, takes)) = &mix.takes
             && *k == key
         {
-            return *takes;
+            return takes.clone();
         }
-        let takes = self.new_sound(&key.1, &key.2).ok().flatten().map_or(0, |s| s.takes());
+        let takes = match sound_named(self.shown_tags(), &target.tag) {
+            Some(tag) => {
+                let has = self.sound_takes_with(tag, &package).ok();
+                let whole = super::super::edit_lines::tag_ref(self.shown_tags(), tag);
+                Takes {
+                    count: has.and_then(|has| has.get(target.range).copied()).unwrap_or(0),
+                    saved: whole.and_then(|tag| self.saved_in(&package, &tag, target.range, target.permutation)),
+                }
+            }
+            None => match self.new_sound(&package, &target.tag).ok().flatten() {
+                Some(sound) => Takes {
+                    count: sound.takes(),
+                    saved: sound.has(target.permutation).map(|file| mix_beside(&sound.dir.join(file))).filter(|p| p.is_file()),
+                },
+                None => Takes::default(),
+            },
+        };
         if let Ok(mix) = self.mixes.get_mut(id) {
-            mix.takes = Some((key, takes));
+            mix.takes = Some((key, takes.clone()));
         }
         takes
     }

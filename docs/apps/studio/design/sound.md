@@ -196,7 +196,7 @@ Longer or shorter, Backwards and Take out noise go on a clip only.
 | Sound | The game's sound, or looping sound, this is saved over. Dragged from the Library |
 | New sound | The path of one that is not in the level. With no path, Save calls it what its tab is |
 | Pitch range | Of a sound with other takes for other pitches: the takes that are saved over are of this one. Every range keeps the pitches it plays |
-| Take | The game picks one of a sound's takes each time it plays. This one is saved over, the others stay. A new sound that has been saved has **One more** |
+| Take | The game picks one of a sound's takes each time it plays. This one is saved over, the others stay. **One more** adds a take. **Open that take** opens its tracks, when it was saved from here |
 | Kind | What kind of sound it is, its class. The game sets how loud it is, what it turns down and how many play at once by it |
 | Full to | How near it is at its loudest |
 | Gone by | How far away it is silent |

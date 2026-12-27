@@ -22,12 +22,12 @@ pub(super) use record::{leave, press};
 use super::{Held, ask, chain, edit, heard, look, says_db, tracks};
 use crate::app::audition::SoundInfo;
 use crate::app::{Action, tag_api};
-use crate::app::mixes::{ClipSet, Edit, LineOp, TrackSet, Whose, heard_at, rounds};
+use crate::app::mixes::{ClipSet, Edit, LineOp, MixAction, TrackSet, Whose, heard_at, rounds};
 #[cfg(feature = "native")]
 use crate::app::shell::Doc;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Change as Mark, Combo, Number, Shown, TagField, TagHit, TextField};
+use crate::ui::kit::field::{Change as Mark, Number, Shown, TagField, TagHit, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
@@ -39,8 +39,7 @@ use crate::ui::shell::Cx;
 /// path of its own, and without one.
 #[cfg(feature = "native")]
 const SAVED: [&str; 2] = ["Saved as a new sound of the package", "Save makes a new sound of it, called what its tab is"];
-/// Said of a new sound that has been saved before: this take is one it has,
-/// or one more.
+/// Said of a sound that has takes: this one is one of them, or one more.
 const AGAIN: [&str; 2] = ["This take of it is saved over, the others stay", "Saved as one more take of it"];
 #[cfg(not(feature = "native"))]
 const SAVED: [&str; 2] = ["Save downloads it as a WAV. h2studio puts it in the game"; 2];
@@ -260,31 +259,46 @@ pub(super) struct Side {
     near: Option<usize>,
 }
 
-/// Which of the game's sound's takes it is saved over.
-fn take(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: &SoundInfo) {
-    let takes: Vec<String> = own
-        .ranges
-        .get(now.range)
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(n, p)| match &p.name {
-            Some(name) => format!("{}, {name}", n + 1),
-            None => format!("{}", n + 1),
+/// Which of the takes it goes into of a sound that has some: `own`, the
+/// level's, or one the package has. One more can be asked for where a save
+/// puts it in the package. Whether there are any.
+fn take(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>) -> bool {
+    let takes = cx.app.mix_takes(id);
+    if takes.count == 0 {
+        return false;
+    }
+    let named = |n: usize| own?.ranges.get(now.range)?.get(n)?.name.as_ref();
+    let mut words: Vec<String> = (0..takes.count)
+        .map(|n| match named(n) {
+            Some(name) => format!("{} of {}, {name}", n + 1, takes.count),
+            None => format!("{} of {}", n + 1, takes.count),
         })
         .collect();
-    if takes.is_empty() {
-        return;
+    // A looping sound's start, loop and end go by the takes its loop has.
+    let adds = cfg!(feature = "native") && now.looping.is_none();
+    if adds {
+        words.push("One more".to_owned());
     }
     let ui = cx.ui;
-    let words: Vec<&str> = takes.iter().map(String::as_str).collect();
-    let shown = format!("{} of {}", now.permutation + 1, takes.len());
-    let tip = Tip::new("Take", "The game picks one of a sound's takes each time it plays. This one is saved over, the others stay");
-    let mut picked = None;
-    land::property(ui, "sound-into-take", tip, None, |w| picked = Combo::new("sound-into-take", tip, &shown, w).choose(ui, &words, now.permutation));
-    if let Some(permutation) = picked.filter(|n| *n != now.permutation) {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let tip = Tip::new("Take", "The game picks one of a sound's takes each time it plays");
+    if let Some(permutation) = land::one_of(ui, "sound-into-take", tip, &words, now.permutation.min(words.len() - 1)) {
         ask(cx, id, Edit::Target(Some(Target { permutation, ..now.clone() })));
     }
+    if adds {
+        land::say(ui, Level::Info, AGAIN[usize::from(now.permutation >= takes.count)]);
+    }
+    // The take has tracks of its own, which are not these.
+    let here = cx.app.mixes.get(id).ok().and_then(|m| m.path.clone());
+    if let Some(path) = takes.saved.filter(|p| Some(p) != here.as_ref()) {
+        let mut open = false;
+        let tip = Tip::new("Its tracks", "It was saved from the Sound screen");
+        land::property(ui, "sound-into-tracks", tip, None, |w| open = Button::new("sound-into-open", "Open that take", "Its tracks, in a tab of their own").width(w).show(ui));
+        if open {
+            cx.actions.push(Action::Mix(MixAction::Open(path)));
+        }
+    }
+    true
 }
 
 /// Which pitch range of the game's sound it goes into, of one that has
@@ -306,24 +320,6 @@ fn pitch(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: &SoundInfo) {
         // The other range has its own takes.
         ask(cx, id, Edit::Target(Some(Target { range, permutation: 0, ..now.clone() })));
     }
-}
-
-/// Which take of a new sound it is, once the sound has been saved, and one
-/// more. Whether it has been.
-fn new_take(cx: &mut Cx<'_, '_>, id: u64, now: &Target) -> bool {
-    let takes = cx.app.mix_new_takes(id);
-    if takes == 0 {
-        return false;
-    }
-    let mut words: Vec<String> = (1..=takes).map(|n| format!("{n} of {takes}")).collect();
-    words.push("One more".to_owned());
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let tip = Tip::new("Take", "The game picks one of a sound's takes each time it plays");
-    if let Some(permutation) = land::one_of(cx.ui, "sound-into-take", tip, &words, now.permutation.min(takes)) {
-        ask(cx, id, Edit::Target(Some(Target { permutation, ..now.clone() })));
-    }
-    land::say(cx.ui, Level::Info, AGAIN[usize::from(now.permutation >= takes)]);
-    true
 }
 
 /// What the path of a tag dropped on the sound's own is: a sound, or the
@@ -569,7 +565,7 @@ impl Side {
         }
         let Some(own) = own else {
             self.text(ui, "sound-into-path", Tip::new("New sound", "The path of a sound that is not in this level: folders, then its name"), "sounds\\my_sound", id, Words::Path, path);
-            let again = now.as_ref().is_some_and(|now| new_take(cx, id, now));
+            let again = now.as_ref().is_some_and(|now| take(cx, id, now, None));
             if !again {
                 land::say(ui, Level::Info, SAVED[usize::from(now.is_none())]);
             }
@@ -583,7 +579,7 @@ impl Side {
             land::say(ui, Level::Info, SAVED[0]);
         }
         pitch(cx, id, &now, &own.info);
-        take(cx, id, &now, &own.info);
+        take(cx, id, &now, Some(&own.info));
         self.kind(cx, id, &now, Some(&own.info), held);
     }
 

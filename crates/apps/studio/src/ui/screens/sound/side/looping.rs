@@ -148,9 +148,7 @@ impl Side {
                 ask(cx, id, Edit::Target(Some(Target { looping: Some(all[n].into), permutation: 0, ..now.clone() })));
             }
         }
-        if let Some(own) = own {
-            super::take(cx, id, now, own);
-        }
+        super::take(cx, id, now, own);
         let doc = cx.app.shown_tags();
         let names = all[on].pieces.map(|p| p.and_then(|t| doc.tag(t)).map_or_else(|| "None".to_owned(), |t| leaf(&t.name).to_owned()));
         for (shown, (key, words, does)) in names.iter().zip([
