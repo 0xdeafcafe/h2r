@@ -786,8 +786,8 @@ impl App {
     /// A file dropped on the window, or picked on the Start Page. A disc is
     /// the Start Page's answer while it asks for one. A film opens in the
     /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
-    /// PNG over the Bitmaps canvas replaces its image, or the selection
-    /// (docs/apps/studio/texture-editor.md); a sound goes on a track of the
+    /// picture goes on the one in front as a layer
+    /// (docs/apps/studio/design/picture.md); a sound goes on a track of the
     /// one in front, a clip into the graph in front, a camera animation into
     /// the cinematic in front. Any
     /// other source file (a WAV, a PNG, a model YAML) goes into the package

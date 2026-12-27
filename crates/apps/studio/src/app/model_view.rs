@@ -188,6 +188,13 @@ impl From<Preset> for Orbit {
 }
 
 impl Orbit {
+    /// Look from `by` further round and up, `nearer` times as near.
+    pub(crate) fn turn(&mut self, by: [f32; 2], nearer: f32) {
+        self.yaw -= by[0];
+        self.pitch = (self.pitch + by[1]).clamp(-1.5, 1.5);
+        self.zoom = (self.zoom / nearer.max(0.01)).clamp(0.05, 20.0);
+    }
+
     /// The camera for a picture of `size` framing `bounds` (the model's
     /// rest bounds, so a playing animation does not move the camera).
     pub fn camera(&self, bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {

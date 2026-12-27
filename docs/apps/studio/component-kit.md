@@ -491,7 +491,8 @@ A plot has one scale. Two measures are two plots, or a switch over one.
   controller moves it. Return keeps it, Escape goes back. The rig is
   `ui/kit/steer.rs`: it is drawn over a stage, answers how far it was moved
   or turned, and holds no value of its own. Tab goes to the thing and to a
-  knob on each ring, and the arrows do what a drag does; Shift is finer.
+  knob on each ring, and the arrows do what a drag does; Shift is finer. A
+  thing that turns only some ways has only those rings (`Rig::turns`).
 - A controller works in the native build while Studio is the window in front.
   The kit reads Dear ImGui's gamepad keys, which `src/pads.rs` fills while
   something asks (`pads::want`). A game reads the controller itself, so while
@@ -588,7 +589,21 @@ under its picture and facts, and only what it takes is there:
 
 A press picks a result and a press on the picked one opens it. One that is off
 can be picked, and says why. Closing the pane puts the focus back where it
-was. `find::window` is its window and `find::title` the bar over a page it
+was.
+
+The picture is made off the window's thread, so typing never waits for one
+(`App::tag_picture`, [level-palettes.md](level-palettes.md#pictures)):
+
+| Picked | Its picture |
+|---|---|
+| An object, a model or a render model | The model at rest, as in the Library and larger. The Library's own stands in while it is made |
+| An animation graph, a collision or a physics model | The model of the same name |
+| A shader or a bitmap | Its first picture |
+| A tag with unsaved changes, or one the disc lacks | What the Tag Explorer's card shows, read once the pick holds still |
+| An effect, a sound, a level | The effect as it plays, the sound's player, the level's own picture |
+| Anything else, and until a picture comes | Its icon |
+
+`find::window` is its window and `find::title` the bar over a page it
 turns to.
 
 ## Live previews

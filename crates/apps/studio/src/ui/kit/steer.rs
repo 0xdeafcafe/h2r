@@ -187,6 +187,8 @@ pub(crate) struct Rig<'a> {
     /// Half the width and height of what it sees, a unit away, for one that
     /// sees; and how far off that is drawn.
     pub sees: Option<([f32; 2], f32)>,
+    /// Which rings it has: the one that leans it, tilts it and turns it.
+    pub turns: [bool; 3],
 }
 
 /// The rig's own items, drawn before the picture under it.
@@ -236,7 +238,8 @@ impl Rig<'_> {
         let rings = self.rings();
         let knobs = std::array::from_fn(|n| {
             let (name, does) = RINGS[n];
-            item(["roll", "tilt", "turn"][n], self.lens.see(self.on_ring(&rings[n], KNOB_AT[n])), KNOB, Tip::new(name, does))
+            let at = self.lens.see(self.on_ring(&rings[n], KNOB_AT[n])).filter(|_| self.turns[n]);
+            item(["roll", "tilt", "turn"][n], at, KNOB, Tip::new(name, does))
         });
         ui.set_cursor_screen_pos(self.lens.min);
         Grips { body, knobs }
@@ -246,7 +249,7 @@ impl Rig<'_> {
     fn under(&self, mouse: [f32; 2]) -> Option<(usize, f32)> {
         let centre = self.lens.depth(self.stand.at);
         let mut best: Option<(bool, f32, usize, f32)> = None;
-        for (n, ring) in self.rings().iter().enumerate() {
+        for (n, ring) in self.rings().iter().enumerate().filter(|(n, _)| self.turns[*n]) {
             for i in 0..SEGMENTS * 2 {
                 let angle = i as f32 * std::f32::consts::PI / SEGMENTS as f32;
                 let p = self.on_ring(ring, angle);
@@ -357,7 +360,7 @@ impl Rig<'_> {
         let _in = dl.clip(min, max);
         self.paint_sight(ui);
         let centre = self.lens.depth(self.stand.at);
-        for (n, ring) in self.rings().iter().enumerate() {
+        for (n, ring) in self.rings().iter().enumerate().filter(|(n, _)| self.turns[*n]) {
             let on = hot == Some(Part::Ring(n));
             let ink = theme::AXES[n];
             // The far half is dim, and under the near one.
@@ -431,10 +434,12 @@ impl Rig<'_> {
     }
 }
 
-/// What the steered thing sees, `size` big at the cursor, under `words`. A
-/// press looks through it.
-pub(crate) fn sight(ui: &Ui, id: &str, words: &str, picture: Option<TextureId>, size: [f32; 2]) -> bool {
-    let on = touch(ui, &format!("##{id}"), size, &Tip::new(words, "A press looks through it"));
+/// The other view of the steered thing, `size` big at the cursor, under its
+/// name: what it sees, or while it is looked through, the thing itself.
+/// Whether it was pressed, which changes the two over.
+pub(crate) fn sight(ui: &Ui, id: &str, tip: Tip<'_>, picture: Option<TextureId>, size: [f32; 2]) -> bool {
+    let words = tip.name;
+    let on = touch(ui, &format!("##{id}"), size, &tip);
     let dl = theme::paint();
     fill(&dl, on.min, on.max, t::WELL);
     if let Some(picture) = picture {
@@ -474,8 +479,8 @@ fn over(key: Key) -> f32 {
     if v.is_finite() && v > DEAD { (v.min(1.0) - DEAD) / (1.0 - DEAD) } else { 0.0 }
 }
 
-/// The controller as Dear ImGui has it: the left stick moves over the
-/// ground, the triggers down and up, the right stick turns and tilts, the
+/// The controller as Dear ImGui has it: the left stick goes ahead and to
+/// the sides, the triggers down and up, the right stick turns and tilts, the
 /// bumpers lean. A keeps, B goes back. All still where none is connected.
 pub(crate) fn pad(ui: &Ui) -> Pad {
     if theme::posed().is_some() {
@@ -502,7 +507,7 @@ mod tests {
     fn rig() -> Rig<'static> {
         let lens = Lens { eye: [0.0, -10.0, 0.0], across: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], away: [0.0, 1.0, 0.0], tall: 0.5, min: [0.0; 2], max: [800.0, 600.0] };
         let stand = Stand { at: [0.0; 3], axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] };
-        Rig { id: "rig", name: "Camera", icon: Icon::Camera, stand, up: [0.0, 0.0, 1.0], lens, sees: None }
+        Rig { id: "rig", name: "Camera", icon: Icon::Camera, stand, up: [0.0, 0.0, 1.0], lens, sees: None, turns: [true; 3] }
     }
 
     fn close(a: [f32; 2], b: [f32; 2]) -> bool {
@@ -517,6 +522,15 @@ mod tests {
         assert!(close(lens.see([0.0, 0.0, 5.0]).unwrap(), [400.0, 0.0]));
         assert!(close(lens.see([5.0, 0.0, 0.0]).unwrap(), [700.0, 300.0]));
         assert!(lens.see([0.0, -11.0, 0.0]).is_none(), "behind the eye");
+    }
+
+    #[test]
+    fn a_ring_it_does_not_have_is_not_taken() {
+        let all = rig();
+        let on = all.lens.see(all.on_ring(&all.rings()[2], 0.4)).unwrap();
+        assert_eq!(all.under(on).map(|(n, _)| n), Some(2));
+        let tilts = Rig { turns: [false, true, false], ..rig() };
+        assert_ne!(tilts.under(on).map(|(n, _)| n), Some(2));
     }
 
     #[test]
