@@ -111,9 +111,14 @@ fn row(index: usize) -> Use {
     Use::Placed { block: WEAPONS, index }
 }
 
-/// The tag each weapon of the level is.
+/// The full tag path of each weapon placed on the level.
 fn weapons(level: &Scenario) -> Vec<String> {
-    (0..level.block(WEAPONS).len()).map(|i| level.tag_name(level.object_tag(WEAPONS, i).unwrap().id).unwrap().to_owned()).collect()
+    (0..level.block(WEAPONS).len())
+        .map(|i| {
+            let id = level.object_tag(WEAPONS, i).unwrap().id;
+            level.tags[&id].name.clone().unwrap()
+        })
+        .collect()
 }
 
 fn placed(app: &App) -> Vec<String> {
