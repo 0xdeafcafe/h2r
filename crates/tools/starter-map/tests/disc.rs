@@ -1112,3 +1112,36 @@ fn a_big_mesh_is_cut_into_rooms() -> Res<()> {
     assert!(missed.is_empty(), "clusters no yaw reaches: {missed:?}");
     Ok(())
 }
+
+/// The map File > New map makes: ground of the levels' own grass and rock
+/// under a sky, built, written and built again from what its package keeps.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn a_new_map_is_ground_under_a_sky() -> Res<()> {
+    let maps = disc_maps()?;
+    let disc = |stem: &str| read_map(&maps, stem);
+    let dir = tempfile::tempdir()?;
+    let req = Request::new("Field", Kind::Multiplayer)?;
+    let template = Template::named(starter_map::FIRST)?;
+    let built = build_with(&template, &req, &disc, None)?;
+    say!("{}", timing_line("ground", &built.report.timings));
+    for note in &built.report.notes {
+        say!("{note}");
+    }
+    let imported = built.report.imported.as_ref().ok_or("the ground's report")?;
+    assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+    assert!(built.report.notes.iter().any(|n| n.starts_with("ground: ")));
+    let written = write(&built, dir.path(), false)?;
+    let sources = written.dir.join("sources").join("field");
+    assert!(starter_map::sky::read(&sources)?.is_some(), "the sky is the package's to change");
+    let ground = starter_map::ground::read(&sources)?.ok_or("its ground")?;
+    assert_eq!(starter_map::ground::read_built(&sources), Some(ground));
+
+    // Built again from the package, it is the same map.
+    let again = Template::named(starter_map::FIRST)?.of_package(&sources, Kind::Multiplayer)?;
+    let again = build_with(&again, &req, &disc, None)?;
+    assert_eq!(again.report.stage.triangles, built.report.stage.triangles);
+    assert_eq!(again.report.stage.collision_surfaces, built.report.stage.collision_surfaces);
+    write_again(&again, dir.path(), &disc)?;
+    Ok(())
+}

@@ -1,0 +1,156 @@
+//! A map's own ground in its build: no disc. The pictures here are plain
+//! squares in place of a level's.
+
+use ground_edit::{Brush, Op, Step, Stroke};
+
+use super::*;
+use crate::template::{Kind as MapKind, Template};
+
+fn no_disc(stem: &str) -> std::result::Result<Vec<u8>, String> {
+    Err(format!("no {stem} here"))
+}
+
+/// One block with a hill in the middle of it.
+fn hill() -> Recipe {
+    let raise = Op::Stroke(Stroke::new(Brush::Raise { by: 4.0 }, vec![[16.0, 16.0]], 10.0));
+    Recipe { at: [0, 0], blocks: [1, 1], z: 0.5, steps: vec![Step::new("Hill", vec![raise])] }
+}
+
+/// `recipe` with a plain picture for every material that shows.
+fn plainly(recipe: &Recipe) -> Ready {
+    let mut ready = shaped(recipe).expect("a ground");
+    let shows = |k: usize| ready.pairs.iter().any(|p| p.contains(&k));
+    let cloth = |k: usize| Cloth {
+        picture: Arc::new(Picture {
+            name: format!("plain_{k}"),
+            image: Image { width: 8, height: 8, pixels: [k as u8, 0, 0, 255].repeat(64) },
+        }),
+        across: 16.0,
+        made_of: "hard_terrain_stone",
+    };
+    let count = ready.ground.paint().materials.len();
+    let cloths = (0..count).map(|k| shows(k).then(|| cloth(k))).collect();
+    ready.cloths = cloths;
+    ready
+}
+
+#[test]
+fn the_ground_builds_to_faces_lit_as_one_and_a_solid_block() {
+    let ready = plainly(&hill().dressed(Look::GrassAndRock).expect("the look"));
+    let (scene, options) = ready.under(None).expect("a scene");
+    let mut built = structure_import::build(&scene, &options, &|_| None).expect("the ground builds");
+    assert!(built.report.problems.is_empty(), "{:?}", built.report.problems);
+    assert!(!built.brushed.collision.surfaces.is_empty());
+    ready.dress(&mut built.brushed, [0.6, 0.0, 0.8]).expect("dressed");
+    let b = &built.brushed;
+    b.check().expect("the kit takes it");
+    assert_eq!(b.materials.len(), ready.pairs.len());
+    assert!(b.materials.iter().all(|m| matches!(m, Material::Blend(b) if b.times == [[2, 2]; 2])));
+    let chart = b.chart.as_ref().expect("its light");
+    assert_eq!(chart.faces.len(), b.mesh.faces.len(), "nothing but ground stands here");
+    assert_eq!((chart.from, chart.size, chart.columns), ([0.0; 2], [32.0; 2], 249));
+    assert_eq!(b.lighting, Lighting::Quick);
+}
+
+#[test]
+fn a_wall_goes_down_from_every_edge_and_faces_out() {
+    let ready = shaped(&hill()).expect("a ground");
+    let sides = ready.sides();
+    let (under, walls) = sides.split_last().expect("an underside");
+    let low = under[0][2];
+    assert_eq!(low, 0.0 - DEEP, "whole units under the lowest place, at 0.5");
+    assert!(under.iter().all(|p| p[2] == low) && under.len() == 4);
+    // The tops of the walls go once round the sheet.
+    let round: f32 = walls.iter().map(|w| (w[0][0] - w[1][0]).abs() + (w[0][1] - w[1][1]).abs()).sum();
+    assert!((round - 4.0 * 32.0).abs() < 1e-3, "{round}");
+    for w in walls {
+        let [a, b] = [1, 2].map(|k| [0, 1, 2].map(|i| w[k][i] - w[k - 1][i]));
+        let out = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2]];
+        let from_middle = [w[0][0] - 16.0, w[0][1] - 16.0];
+        assert!(out[0] * from_middle[0] + out[1] * from_middle[1] > 0.0, "{w:?} faces in");
+    }
+    // Something may be built under a hole, so nothing closes it off below.
+    let mut open = hill();
+    let hole = Op::Stroke(Stroke::new(Brush::Hole { fill: false }, vec![[8.0, 8.0]], 2.0));
+    open.steps.push(Step::new("Hole", vec![hole]));
+    let sides = shaped(&open).expect("a ground").sides();
+    assert!(sides.iter().all(|s| s[0][2] != s[2][2]), "an underside over a hole");
+}
+
+#[test]
+fn a_material_is_read_from_the_level_that_has_it_and_a_missing_level_is_named() {
+    // Bare ground is the plain material, which no disc is needed for.
+    let bare = ready(&hill(), "coagulation", &no_disc).expect("the plain material");
+    assert_eq!(bare.cloths.len(), 1);
+    let recipe = hill().dressed(Look::GrassAndRock).expect("the look");
+    let grass = recipe.make().expect("a ground").paint().materials[0].name.clone();
+    let level = disc_ground::source(&grass).expect("a listed material").map;
+    let why = ready(&recipe, "coagulation", &no_disc).expect_err("no disc").to_string();
+    assert!(why.contains(&grass) && why.contains(&format!("no {level} here")), "{why}");
+}
+
+#[test]
+fn the_ground_a_new_map_has_is_a_field_with_hills_all_round() {
+    let t = Template::named(crate::FIRST).expect("the first template");
+    let recipe = t.land.as_ref().expect("its ground").recipe().expect("its steps");
+    let ready = plainly(&recipe);
+    let z = |x: f32, y: f32| ready.ground.at_place([x, y]).expect("ground").z;
+    let mut places: Vec<[f32; 3]> = t.multiplayer.spawns.iter().map(|s| s.at).collect();
+    places.extend(t.multiplayer.flags.iter().map(|f| f.at));
+    places.extend(t.multiplayer.items.iter().map(|i| i.at));
+    places.push(t.campaign.start.at);
+    places.push(t.campaign.ai.squad.at);
+    places.extend(&t.campaign.ai.zone.firing_positions);
+    for at in places {
+        let under = ready.ground.at_place([at[0], at[1]]).expect("ground under it");
+        assert!(under.slope < 25.0, "{at:?} is on a slope of {} degrees", under.slope);
+        assert!((ready.over(at)[2] - under.z - at[2]).abs() < 1e-4, "{at:?}");
+    }
+    // Whoever stands in the field sees hills wherever they look.
+    let middle = z(0.0, 0.0);
+    for i in 0..72 {
+        let (y, x) = (i as f32 * 5.0).to_radians().sin_cos();
+        let top = (36..62).map(|r| z(x * r as f32, y * r as f32)).fold(f32::MIN, f32::max);
+        assert!(top - middle > 2.0, "{} degrees round the hills are {} high", i * 5, top - middle);
+    }
+    assert!(ready.faces.len() < Budget::default().triangles + 1, "{}", ready.faces.len());
+}
+
+#[test]
+fn a_package_s_ground_and_sky_lead_over_the_template_s() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let at = dir.path();
+    let t = Template::named(crate::FIRST).expect("the first template");
+    assert!(t.sky_preset.is_some());
+    // A package that keeps neither has neither.
+    let bare = t.clone().of_package(at, MapKind::Multiplayer).expect("an empty folder");
+    assert!(bare.land.is_none() && bare.sky_preset.is_none() && bare.worn.is_none());
+
+    keep(at, Some(&hill())).expect("written");
+    let own = t.of_package(at, MapKind::Multiplayer).expect("its ground");
+    assert_eq!(own.land, Some(Land::of(hill())));
+    assert!(own.ground_ready().is_err(), "its materials are not read yet");
+    let (own, sky) = own.prepared(MapKind::Multiplayer, &no_disc).expect("plain ground");
+    assert!(own.ground_ready().expect("read").is_some() && sky.is_none());
+    // Places are over this ground: the hill is 4 over 0.5.
+    assert!((own.stood([16.0, 16.0, 0.05])[2] - 4.55).abs() < 0.01);
+
+    assert_eq!(read_built(at), None, "not built yet");
+    keep_built(at, Some(&hill())).expect("written");
+    assert_eq!(read_built(at), read(at).expect("read"));
+    keep_built(at, None).expect("taken away");
+    assert_eq!(read_built(at), None);
+}
+
+#[test]
+fn a_template_starts_under_the_sky_it_names() {
+    let mut t = Template::named(crate::FIRST).expect("the first template");
+    t.land = None;
+    let (ready, sky) = t.prepared(MapKind::Multiplayer, &no_disc).expect("a sky");
+    assert_eq!(sky, sky_edit::presets::named("clear day"));
+    let sun = ready.worn.expect("drawn").worn.lamp;
+    assert!(sun.up > 10.0 && sun.power > 0.3, "a day has a sun and shadows: {sun:?}");
+    t.sky_preset = Some("plaid".into());
+    let why = t.prepared(MapKind::Multiplayer, &no_disc).expect_err("no such sky").to_string();
+    assert!(why.contains("plaid") && why.contains("clear day"), "{why}");
+}

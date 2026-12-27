@@ -250,7 +250,7 @@ pub fn laid<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource, shader: T
     Ok(Laid::of(&faces))
 }
 
-/// A listed material's shader as its level has it.
+/// A ground's shader as its level has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     /// For [`laid`].
@@ -263,21 +263,26 @@ pub struct Found {
 impl Found {
     /// `source` in `map`, the map it is listed for.
     pub fn open<R: Read + Seek>(map: &mut Map<R>, source: &Source) -> Result<Found> {
-        let base = |e: &dyn std::fmt::Display| Error::Base(format!("{}: {e}", source.shader));
-        let tag = map.tag(map::TagQuery::NameInGroup(source.shader, tags::shader::SHAD)).map_err(|e| base(&e))?;
+        Self::named(map, source.shader, source.part)
+    }
+
+    /// `part` of the shader `path` in `map`.
+    pub fn named<R: Read + Seek>(map: &mut Map<R>, path: &str, part: Part) -> Result<Found> {
+        let base = |e: &dyn std::fmt::Display| Error::Base(format!("{path}: {e}"));
+        let tag = map.tag(map::TagQuery::NameInGroup(path, tags::shader::SHAD)).map_err(|e| base(&e))?;
         let shader = tag.id;
         let address = tag.location.ok_or_else(|| base(&"no payload"))?.address;
         // Shaders share compiled data, so it is read out of the whole map's.
         let meta = tags::shader::Metadata::read(map).map_err(|e| base(&e))?;
         let read = tags::shader::ShaderInstance::decode(&meta, address).map_err(|e| base(&e))?;
         let compiled = read.compiled().map_err(|e| base(&e))?;
-        let named = |id: TagId| map.tag(id).ok().and_then(|t| t.name.clone()).unwrap_or_default();
+        let name = |id: TagId| map.tag(id).ok().and_then(|t| t.name.clone()).unwrap_or_default();
         let bitmaps: Vec<TagId> = compiled.bitmaps.iter().map(|b| b.bitmap).collect();
-        let names: Vec<String> = bitmaps.iter().map(|&b| named(b)).collect();
-        let template = named(compiled.template);
+        let names: Vec<String> = bitmaps.iter().map(|&b| name(b)).collect();
+        let template = name(compiled.template);
         let mix = Mix::of(&template, &names, &compiled.vectors)
             .ok_or_else(|| base(&format!("{template:?} is no ground's template")))?;
-        Ok(Found { shader, mix, part: source.part, bitmaps })
+        Ok(Found { shader, mix, part, bitmaps })
     }
 
     /// Its [`tile`]. `decode` gives a bitmap's first picture.
