@@ -445,7 +445,7 @@ mod tests {
         let at = see(|b| b.at).unwrap();
         assert!(at.iter().all(|v| (0.4..0.6).contains(v)), "{at:?}");
         assert_eq!(see(|b| b.turn), [0.0; 2]);
-        drag(&mut h, &mut app, &format!("{stage},40"), &format!("{stage},60"));
+        drag(&mut h, &mut app, &format!("{stage}@100,90"), &format!("{stage}@200,120"));
         assert!(see(|b| b.turn[0] > 0.3 && b.turn[1] > 0.0));
         assert_eq!(see(|b| b.at), Some(at), "a drag is no click");
         h.step(&mut app, &Step::Wheel(1.0)).unwrap();
@@ -495,7 +495,7 @@ mod tests {
         assert!(see(|b| b.size_open));
         assert!(h.scene.find("##kit-bare-key-2").is_ok(), "its keys show with no names beside them");
         assert_eq!(see(|b| b.size), 0.4, "a press scales nothing");
-        drag(&mut h, &mut app, "##kit-curve-all", "##kit-curve-all,10");
+        drag(&mut h, &mut app, "##kit-curve-all", "##kit-curve-all@150,14");
         let size = see(|b| b.size);
         assert!(size > 0.5, "{size}");
         assert_eq!(see(|b| b.size_was), None, "the drag is over");

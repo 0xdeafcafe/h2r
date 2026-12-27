@@ -64,7 +64,7 @@ click does. Everything else stays put. The frame round it is
 | Hover | A thin outline and its name after 400 ms |
 | Z | Lights off and on |
 | End | Drops the selection to the surface under it |
-| Escape | The drag, then the selection, then back to Select |
+| Escape | The drag, then the selection, then back to Select. With the pointer over the level it is the tool's, even while a pane has the keyboard |
 
 | Dropped on it | Does |
 |---|---|
