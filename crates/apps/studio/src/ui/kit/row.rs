@@ -192,6 +192,7 @@ impl<'a> Row<'a> {
         let w = ui.content_region_avail()[0].max(size::ROW);
         let trail = if self.trail.is_some() { size::ROW } else { 0.0 };
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [w - trail, size::ROW], &Tip::new(self.words, self.does).note(self.note)));
+        crate::ui::interact::copy_row(ui, &[self.words]);
         let dl = theme::paint();
         fill(&dl, [x, y], [x + w, y + size::ROW], row_fill(&on, self.selected, self.focused));
         let lit = self.selected && self.focused;
@@ -407,7 +408,7 @@ pub(crate) fn table_row_with(
     let _off = theme::off(ui, off);
     let words = cells.first().copied().unwrap_or("");
     let tip = Tip::new(words, cells.get(1).copied().unwrap_or(""));
-    drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
+    let hit = drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
         let lead = match icon.filter(|_| n == 0) {
             Some(icon) => {
                 icon::draw(ui, icon, [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
@@ -416,7 +417,9 @@ pub(crate) fn table_row_with(
             None => 0.0,
         };
         cell(ui, &columns[n], [x + lead, y], w - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
-    })
+    });
+    crate::ui::interact::copy_row(ui, cells);
+    hit
 }
 
 /// A table's row whose cells the page draws, for one that holds more than
@@ -478,7 +481,9 @@ impl ChoiceRow<'_> {
         let words = self.cells.first().copied().unwrap_or("");
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
-            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Focused("Return"))))
+            let hit = tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Focused("Return"))));
+            crate::ui::interact::copy_row(ui, self.cells);
+            hit
         };
         let mut on = part(id, 0.0, from);
         if from + wide < w {
