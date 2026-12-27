@@ -52,7 +52,9 @@ packages, baked light, saves, pictures.
 
 A file is made in `incoming/` from the version that is there and the blocks
 that are not, and takes its place once it is whole. A lost connection loses at
-most the block under way.
+most the block under way. When the computer stops a transfer, it finishes sending
+at a block boundary and waits for the device to close the connection after it
+has saved the blocks it received.
 
 ## Rules and limits
 
