@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 use crate::air::{Fog, Weather, Wind};
 use crate::day::Day;
 use crate::dial::{self, Slot};
+use crate::piece::{MAX_PIECES, Piece};
 use crate::{Colour, Number, Result, bad, within};
 
-/// The most layers a sky has.
-pub const MAX_LAYERS: usize = 32;
+/// The most layers a sky has, pieces among them.
+pub const MAX_LAYERS: usize = 32 + MAX_PIECES;
 /// The most fog areas a map has.
 pub const MAX_FOGS: usize = 64;
 /// Names the parts of a sky have, so no layer and no fog may.
@@ -25,9 +26,12 @@ pub struct Sky {
     /// the horizon. Off for a map in space.
     pub horizon: bool,
     /// Degrees everything but the sun is turned, counter-clockwise seen from
-    /// above: the picture, stars, the ring, hills, models, and bodies with a
+    /// above: the picture, stars, the ring, hills, pieces, and bodies with a
     /// place of their own. The sun and what is across from it go by the day.
     pub turn: f32,
+    /// How much of the eye's own movement the sky makes with it: 1 goes with
+    /// the eye, so nobody comes nearer to any of it; 0 stands on the level.
+    pub follows: f32,
     /// Before the backdrop and the sun, the furthest first.
     pub layers: Vec<Layer>,
     /// Changes to the light the sky gives the map.
@@ -73,6 +77,8 @@ pub enum Backdrop {
     Gradient(Gradient),
     /// One picture all round.
     Picture(Picture),
+    /// One colour, for a sky whose dome is a piece of it, or a map in space.
+    Plain(Colour),
 }
 
 /// Colours from straight up to straight down.
@@ -167,8 +173,8 @@ pub enum Kind {
     Clouds(Clouds),
     /// Hills or a skyline far off.
     Far(Far),
-    /// A model of the game's or the map's own, as a retail sky is.
-    Model(Model),
+    /// Scenery that is a shape, as a sky of the game's is made of.
+    Piece(Piece),
 }
 
 /// Stars come out as the sun goes down.
@@ -289,29 +295,6 @@ impl Default for Far {
     }
 }
 
-/// A sky model, or a piece of far scenery.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Model {
-    /// Its name among the game's or the map's models.
-    pub model: String,
-    /// From the map's origin, or from the eye when it goes with it.
-    #[serde(default)]
-    pub at: [f32; 3],
-    /// Degrees about z, then y, then x.
-    #[serde(default)]
-    pub turn: [f32; 3],
-    #[serde(default = "whole")]
-    pub size: f32,
-    /// It goes where the eye goes, so nobody comes nearer to it, and it is
-    /// behind the whole map.
-    #[serde(default = "yes")]
-    pub with_eye: bool,
-}
-
-fn whole() -> f32 {
-    1.0
-}
 
 /// What the author changes in the light the sky gives ([`crate::light`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -349,6 +332,7 @@ impl Default for Sky {
             backdrop: Backdrop::default(),
             horizon: true,
             turn: 0.0,
+            follows: 1.0,
             layers: vec![
                 Layer::new("stars", Kind::Stars(Stars::default())),
                 Layer::new("clouds", Kind::Clouds(Clouds::default())),
@@ -379,6 +363,9 @@ pub enum Op {
     },
     Turn {
         degrees: f32,
+    },
+    Follows {
+        by: f32,
     },
     Light {
         light: Lit,
@@ -470,6 +457,7 @@ impl Sky {
             Op::Backdrop { backdrop } => Op::Backdrop { backdrop: replace(&mut next.backdrop, backdrop) },
             Op::Horizon { on } => Op::Horizon { on: replace(&mut next.horizon, on) },
             Op::Turn { degrees } => Op::Turn { degrees: replace(&mut next.turn, degrees) },
+            Op::Follows { by } => Op::Follows { by: replace(&mut next.follows, by) },
             Op::Light { light } => Op::Light { light: replace(&mut next.light, light) },
             Op::Weather { weather } => Op::Weather { weather: replace(&mut next.weather, weather) },
             Op::Wind { wind } => Op::Wind { wind: replace(&mut next.wind, wind) },
@@ -523,6 +511,10 @@ impl Sky {
         if self.layers.len() > MAX_LAYERS {
             return Err(bad("sky", format!("{} layers; it holds {MAX_LAYERS}", self.layers.len())));
         }
+        let pieces = self.layers.iter().filter(|l| matches!(l.kind, Kind::Piece(_))).count();
+        if pieces > MAX_PIECES {
+            return Err(bad("sky", format!("{pieces} pieces; it holds {MAX_PIECES}")));
+        }
         if self.fog.len() > MAX_FOGS {
             return Err(bad("fog", format!("{} areas; a map holds {MAX_FOGS}", self.fog.len())));
         }
@@ -543,6 +535,7 @@ impl Sky {
         }
         self.day.check()?;
         within("sky's turn", self.turn, -360.0, 360.0)?;
+        within("how much the sky goes with the eye", self.follows, -1.0, 1.0)?;
         dial::check(self)?;
         if let Backdrop::Picture(picture) = &self.backdrop {
             named("sky's picture", &picture.name)?;
@@ -582,12 +575,7 @@ impl Layer {
                 part("raggedness", clouds.ragged, 0.0, 1.0)
             }
             Kind::Far(far) => part("width", far.wide, 1.0, 180.0),
-            Kind::Model(model) => {
-                named(&format!("{}'s model", self.id), &model.model)?;
-                model.at.iter().try_for_each(|&v| part("place", v, -1e6, 1e6))?;
-                model.turn.iter().try_for_each(|&v| part("turn", v, -360.0, 360.0))?;
-                part("size", model.size, 1e-4, 1e4)
-            }
+            Kind::Piece(piece) => piece.check(&self.id),
         }
     }
 }

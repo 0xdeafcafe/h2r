@@ -251,7 +251,7 @@ impl Sky {
             let asked = layers::draw(cx, dials, &mut layer);
             self.layer = layer;
             self.edit(cx, &asked);
-            air::not_drawn(cx, sky, &[("model", "models in the sky")]);
+
         }
         let count = if sky.fog.is_empty() { "none".to_owned() } else { sky.fog.len().to_string() };
         if self.band(ui, Part::Fog, "sky-fog", "Fog", &count) {

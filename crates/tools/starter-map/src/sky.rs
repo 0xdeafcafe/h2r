@@ -5,7 +5,8 @@
 //! | In the package, `sources/<map>/` | Is |
 //! |---|---|
 //! | [`FILE`] | the document (`sky_edit::Sky`), as JSON |
-//! | [`PICTURES`]`/<name>.png` | the pictures it names: its backdrop, and the art on its bodies and its ring |
+//! | [`PICTURES`]`/<name>.png` | the pictures it names: its backdrop, and the art on its bodies, its ring and its pieces |
+//! | [`PICTURES`]`/<name>.glb` | the meshes of the map's own among its pieces |
 //! | [`WORN_FILE`] | what the map was last built with ([`Worn`]); the build writes it |
 //!
 //! The document is in linear light. The game multiplies a texture's bytes by
@@ -122,13 +123,22 @@ pub fn read_worn(sources: &Path) -> Option<Worn> {
 /// The file of picture `name` in `sources`. A name that would leave the
 /// folder is refused.
 pub fn picture_file(sources: &Path, name: &str) -> Result<std::path::PathBuf> {
+    file_of(sources, "picture", name, "png")
+}
+
+/// The file of mesh `name` in `sources`, refused as a picture's is.
+pub fn mesh_file(sources: &Path, name: &str) -> Result<std::path::PathBuf> {
+    file_of(sources, "mesh", name, "glb")
+}
+
+fn file_of(sources: &Path, what: &str, name: &str, ending: &str) -> Result<std::path::PathBuf> {
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ' ');
     if name.is_empty() || name.len() > 64 || !name.chars().all(plain) {
         return Err(Error::Sky(format!(
-            "picture {name:?}: 1 to 64 letters, digits, spaces, '-' and '_', with no ending"
+            "{what} {name:?}: 1 to 64 letters, digits, spaces, '-' and '_', with no ending"
         )));
     }
-    Ok(sources.join(PICTURES).join(format!("{name}.png")))
+    Ok(sources.join(PICTURES).join(format!("{name}.{ending}")))
 }
 
 /// Reads and decodes the pictures `sky` names from `sources`.

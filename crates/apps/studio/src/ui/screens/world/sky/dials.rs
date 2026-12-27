@@ -33,7 +33,7 @@ fn part_of<'a>(sky: &Sky, part: &'a str) -> &'a str {
         Some(Kind::Ring(_)) => "ring",
         Some(Kind::Clouds(_)) => "clouds",
         Some(Kind::Far(_)) => "far",
-        Some(Kind::Model(_)) => "model",
+        Some(Kind::Piece(_)) => "piece",
         None if sky.fog.iter().any(|f| f.id == part) => "fog",
         None => part,
     }
@@ -51,6 +51,7 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("sky", "middle") => ("Part way up", "The colour a third of the way up", 0.0),
         ("sky", "horizon") => ("Horizon", "The colour at the horizon. Fog in the sky's colour takes it too", 0.0),
         ("sky", "below") => ("Below", "The colour under the horizon", 0.0),
+        ("sky", "colour") => ("Colour", "What is behind everything", 0.0),
         ("sky", "strength") => ("Strength", "How bright it is", 4.0),
         ("sky", "darkens") => ("Darkens", "How much of it goes when the sun does", 1.0),
         ("sky", "turn") => ("Turned", "Which way the picture faces", 360.0),
@@ -83,6 +84,13 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("orb", "roll") => ("Rolled", "How far it is turned over", 360.0),
         ("orb", "size") => ("Size", "How far across it is", 40.0),
         ("stars", "size") => ("Size", "How far across the largest is", 1.0),
+        ("piece", "x") => ("North", "How far north its middle is", 2_000.0),
+        ("piece", "y") => ("West", "How far west its middle is", 2_000.0),
+        ("piece", "z") => ("Up", "How far up its middle is", 2_000.0),
+        ("piece", "heading") => ("Heading", "How far it is turned round, from above", 360.0),
+        ("piece", "tip") => ("Tips", "How far its front is tipped down", 180.0),
+        ("piece", "roll") => ("Rolls", "How far it leans to a side", 180.0),
+        ("piece", "size") => ("Size", "Times its own size", 4.0),
         ("far", "high") => ("Height", "How high the highest stands over the horizon", 30.0),
         ("far", "haze") => ("Haze", "How much the air takes of them: more is further off", 1.0),
         _ => return None,
@@ -182,6 +190,20 @@ mod tests {
                 let (part, field) = dial.name.rsplit_once('.').unwrap();
                 assert!(words(part_of(&sky, part), field).is_some(), "{name}: {}", dial.name);
             }
+        }
+    }
+
+    #[test]
+    fn every_number_of_a_piece_and_of_a_plain_sky_has_words() {
+        let ship = sky_edit::Piece::new(sky_edit::Cut::Own { mesh: "ship".into() }, [0.0; 3]);
+        let sky = Sky {
+            backdrop: sky_edit::Backdrop::Plain([0.0; 3].into()),
+            layers: vec![sky_edit::Layer::new("ship", Kind::Piece(ship))],
+            ..Sky::default()
+        };
+        for dial in sky.dials(12.0) {
+            let (part, field) = dial.name.rsplit_once('.').unwrap();
+            assert!(words(part_of(&sky, part), field).is_some(), "{}", dial.name);
         }
     }
 
