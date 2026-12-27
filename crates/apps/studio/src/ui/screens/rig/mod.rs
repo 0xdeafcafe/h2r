@@ -367,7 +367,7 @@ impl Rig {
         let ui = cx.ui;
         let named = if ui.is_key_pressed(Key::A) {
             self.making.add(cx.app, c)
-        } else if ui.is_key_pressed(Key::F2) && cx.app.pose.selected.is_some() {
+        } else if crate::ui::kit::rename::pressed(ui) && cx.app.pose.selected.is_some() {
             self.making.ask();
             true
         } else {

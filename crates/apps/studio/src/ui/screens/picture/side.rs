@@ -430,7 +430,7 @@ fn name_row(ui: &Ui, app: &mut App, doc: Doc, typed: &mut Option<String>) {
         TextField::new("picture-name", tip, "A name", w).show(ui, &mut text);
         if ui.is_item_active() {
             *typed = Some(text);
-        } else if ui.is_item_deactivated_after_edit() && text.trim() != now {
+        } else if crate::ui::kit::rename::finish(ui, true) == Some(true) && text.trim() != now {
             to = Some(text);
         }
     });

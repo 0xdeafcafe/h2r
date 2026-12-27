@@ -28,6 +28,7 @@ use crate::ui::kit::field::{Boxed, Change, Combo, Number};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -51,6 +52,7 @@ const NO_FILES: &str = "File pickers open in the window only";
 pub(super) struct Presets {
     /// The name or the line under it, while it is typed.
     held: Held,
+    naming: Option<Draft<(String, String)>>,
     /// Only the values the preset sets.
     changed: bool,
     /// The sections that were opened or folded, by id.
@@ -149,6 +151,18 @@ impl Presets {
                 words_in(ui, "None yet.");
             }
             for (n, p) in listed.iter().enumerate() {
+                if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.1 == p.name && draft.of.0 == cx.app.rules.display_name()) {
+                    if let Some(name) = draft.row(ui, "preset-row-name", size::ROW) {
+                        self.naming = None;
+                        if let Some(name) = name {
+                            if selected.as_ref() != Some(&p.name) {
+                                edit(cx, PresetEdit::Select(p.name.clone()));
+                            }
+                            asked = Some(PresetEdit::Rename(name));
+                        }
+                    }
+                    continue;
+                }
                 let count = self.counts.as_ref().and_then(|c| c.get(n)).copied();
                 let note = count.map_or_else(|| p.values_text(), Count::words);
                 let does: Vec<String> = [p.about.clone(), count.and_then(Count::rest)].into_iter().flatten().collect();
@@ -156,7 +170,14 @@ impl Presets {
                 let on = selected.as_ref() == Some(&p.name);
                 let id = format!("preset-{}", p.name);
                 let hit = Row::new(&id, &p.name).list().icon(Icon::Settings).note(&note).does(&does).selected(on, cx.focused).show(ui);
-                if on && hit.at.key(ui, Key::Delete) {
+                let mut rename = hit.rename;
+                if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                    rename |= MenuRow::new("preset-row-rename", "Rename").does("Changes the name players pick").key(Bound::Own("F2")).show(ui);
+                }
+                if rename {
+                    self.naming = Some(Draft::new((cx.app.rules.display_name(), p.name.clone()), &p.name));
+                    crate::perf::keep_drawing("preset rename");
+                } else if on && hit.at.key(ui, Key::Delete) {
                     asked = Some(PresetEdit::Delete);
                 } else if (hit.clicked || hit.opened) && !on {
                     asked = Some(PresetEdit::Select(p.name.clone()));

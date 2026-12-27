@@ -16,7 +16,8 @@ use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Row};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::rename::Draft;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, feedback};
@@ -30,6 +31,7 @@ pub(super) struct Clips {
     typed: String,
     /// A press starts a new clip from the one pressed.
     from: bool,
+    naming: Option<Draft<u64>>,
 }
 
 /// A row of the list.
@@ -180,6 +182,18 @@ impl Clips {
         match line {
             Line::Group(words) => row::group(ui, words),
             Line::New { doc, name, frames } => {
+                if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of == *doc) {
+                    if let Some(name) = draft.row(ui, "clip-rename", size::ROW) {
+                        self.naming = None;
+                        if let Some(name) = name {
+                            match app.anim_rename(*doc, &name) {
+                                Ok(()) => app.info(format!("Named {name}")),
+                                Err(why) => app.error(why),
+                            }
+                        }
+                    }
+                    return;
+                }
                 let on = shown == Some(Clip::Draft(*doc));
                 let kept = app.anim_doc_status(*doc).is_ok_and(|d| d.in_package());
                 let (id, note) = (format!("clip-new-{doc}"), plural(*frames, "frame", "frames"));
@@ -187,8 +201,14 @@ impl Clips {
                 if hit.clicked {
                     self.press(app, Clip::Draft(*doc));
                 }
+                let mut rename = hit.rename;
                 if let Some(_menu) = menu::context(ui, &id, &hit.at) {
                     copy_row(ui, app, Clip::Draft(*doc));
+                    rename |= MenuRow::new("clip-row-rename", "Rename").does("Changes the clip name").key(Bound::Own("F2")).show(ui);
+                }
+                if rename {
+                    self.naming = Some(Draft::new(*doc, name));
+                    crate::perf::keep_drawing("clip rename");
                 }
             }
             Line::Other { doc, name, map } => {

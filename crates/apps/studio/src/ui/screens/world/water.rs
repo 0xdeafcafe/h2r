@@ -24,6 +24,8 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
@@ -177,6 +179,7 @@ impl Target {
 }
 
 pub(super) struct Water {
+    naming: Option<Draft<String>>,
     /// The picked one, its look, how it looks, how it moves, being in it, and
     /// all there is.
     open: [bool; 6],
@@ -188,7 +191,7 @@ pub(super) struct Water {
 impl Default for Water {
     fn default() -> Self {
         let [picked, looks, numbers, moves, all] = [true; 5];
-        Self { open: [picked, looks, numbers, moves, false, all], picked: Default::default(), looks: Default::default(), sheet: Default::default() }
+        Self { naming: None, open: [picked, looks, numbers, moves, false, all], picked: Default::default(), looks: Default::default(), sheet: Default::default() }
     }
 }
 
@@ -236,7 +239,7 @@ impl Water {
         }
     }
 
-    fn list(cx: &mut Cx<'_, '_>) {
+    fn list(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         // Water takes any level; low ground needs ground to be low.
         if cx.app.terrain.sheet().is_some() {
@@ -250,9 +253,22 @@ impl Water {
         }
         let bodies = cx.app.level_water().map_or_else(Vec::new, |w| w.bodies.clone());
         for body in &bodies {
+            if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of == body.id) {
+                if let Some(name) = draft.row(ui, "water-row-name", size::ROW) {
+                    self.naming = None;
+                    if let Some(name) = name {
+                        cx.app.pool_pick(Some(body.id.clone()));
+                        let done = cx.app.pool_rename(&name);
+                        told(cx.app, done);
+                    }
+                }
+                continue;
+            }
             let on = cx.app.water.pools.picked.as_ref() == Some(&body.id);
             let does = format!("{}: {}", pools::kind(&body.shape), look::words(&body.look));
-            let hit = Row::new(&format!("waters-{}", body.id), &pools::words(&body.id))
+            let id = format!("waters-{}", body.id);
+            let words = pools::words(&body.id);
+            let hit = Row::new(&id, &words)
                 .icon(Icon::Water)
                 .note(&note(body))
                 .list()
@@ -260,7 +276,14 @@ impl Water {
                 .does(&does)
                 .trail_on_hover(Icon::Delete, "Remove", "Takes this water out of the level")
                 .show(ui);
-            if hit.trail {
+            let mut rename = hit.rename;
+            if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                rename |= MenuRow::new("water-row-rename", "Rename").does("Changes the water name").key(Bound::Own("F2")).show(ui);
+            }
+            if rename {
+                self.naming = Some(Draft::new(body.id.clone(), &words));
+                crate::perf::keep_drawing("water rename");
+            } else if hit.trail {
                 let done = cx.app.pool_remove_whole(&body.id);
                 told(cx.app, done);
             } else if hit.opened {
@@ -350,7 +373,7 @@ impl Water {
         let (n, _) = count(cx.app);
         form::band(ui, "water-all", "In this level", &n.to_string(), &mut self.open[5]);
         if self.open[5] {
-            Self::list(cx);
+            self.list(cx);
         }
     }
 }

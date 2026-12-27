@@ -249,7 +249,7 @@ impl Making {
                     ui.set_keyboard_focus_here();
                 }
                 TextField::new("rig-name-field", tip, "Name the bone", w).show(ui, name);
-                if ui.is_item_deactivated_after_edit() {
+                if crate::ui::kit::rename::finish(ui, true) == Some(true) {
                     given = Some(name.trim().to_owned());
                 } else if !ui.is_item_active() && *name != now {
                     name.clone_from(&now);

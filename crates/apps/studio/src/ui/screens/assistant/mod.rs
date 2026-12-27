@@ -31,6 +31,7 @@ use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::card::Shown;
 use crate::ui::kit::field::TextField;
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Row};
@@ -108,7 +109,7 @@ pub(super) struct Assistant {
     /// Every conversation is listed, not only those of what is open.
     all: bool,
     /// The conversation whose name is being typed.
-    renames: Option<(String, String)>,
+    renames: Option<Draft<String>>,
     said: said::Said,
     say: say::Foot,
     asks: asks::Asks,
@@ -250,20 +251,15 @@ impl Assistant {
     fn listed(&mut self, cx: &mut Cx<'_, '_>, one: &Listed) {
         let ui = cx.ui;
         let Listed { id, name, note } = one;
-        if let Some((_, typed)) = self.renames.as_mut().filter(|(of, _)| of == id) {
+        if let Some(draft) = self.renames.as_mut().filter(|draft| &draft.of == id) {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            let first = !ui.is_any_item_active();
-            if first {
-                ui.set_keyboard_focus_here();
-            }
             let tip = Tip::new("Name", "What the conversation is called in the list. Return keeps it");
-            TextField::new("assistant-name", tip, "Name", ui.content_region_avail()[0] - 2.0 * space::EDGE).show(ui, typed);
-            if ui.is_item_deactivated() {
-                let (id, typed) = (id.to_owned(), typed.clone());
+            let field = TextField::new("assistant-name", tip, "Name", ui.content_region_avail()[0] - 2.0 * space::EDGE);
+            if let Some(name) = draft.show(ui, field) {
                 self.renames = None;
-                if !ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-                    self.wrong = cx.app.assistant_rename(&id, &typed).err().unwrap_or_default();
+                if let Some(name) = name {
+                    self.wrong = cx.app.assistant_rename(id, &name).err().unwrap_or_default();
                 }
             }
             return;
@@ -280,14 +276,14 @@ impl Assistant {
         let more = format!("assistant-more-{id}");
         if let Some(_menu) = menu::context(ui, &more, &hit.at) {
             if MenuRow::new("assistant-rename", "Rename").does("Gives it another name in the list").show(ui) {
-                self.renames = Some((id.clone(), name.clone()));
+                self.renames = Some(Draft::new(id.clone(), name));
             }
             if MenuRow::new("assistant-delete", "Delete").does("Takes it off this computer. What it changed stays").icon(Icon::Delete).danger().show(ui) {
                 self.wrong = cx.app.assistant_forget(id).err().unwrap_or_default();
             }
         }
         if hit.rename {
-            self.renames = Some((id.clone(), name.clone()));
+            self.renames = Some(Draft::new(id.clone(), name));
         } else if hit.clicked {
             cx.app.assistant_show(id);
             self.say.take();

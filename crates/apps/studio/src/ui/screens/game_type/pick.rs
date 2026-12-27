@@ -269,8 +269,9 @@ pub(super) fn rename_band(cx: &mut Cx<'_, '_>) -> f32 {
     }
     let tip = Tip::new("The new name", "Changes the name and every use of it").key(Bound::Own("Return"));
     TextField::new("rules-rename", tip, "", RENAME_W).show(ui, &mut ren.name);
-    let entered = ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter);
-    let left = ui.is_key_pressed(Key::Escape) && (ui.is_item_deactivated() || !typing);
+    let finished = crate::ui::kit::rename::finish(ui, false);
+    let entered = finished == Some(true);
+    let left = finished == Some(false) || (!typing && crate::ui::interact::page_escape(ui));
     let buttons = [
         ("rules-rename-go", "Rename", "Changes the name and every use of it", Tone::Primary),
         ("rules-rename-cancel", "Cancel", "Leaves the name as it is", Tone::Plain),

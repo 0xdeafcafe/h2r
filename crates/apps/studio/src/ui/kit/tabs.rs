@@ -23,6 +23,7 @@ pub(crate) enum TabHit {
     Fill,
     /// A right click, or the menu key: its menu is asked for.
     Menu,
+    Rename,
 }
 
 /// An open document's tab.
@@ -104,6 +105,7 @@ impl DocTab<'_> {
         let tip = Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"));
         tab_focus(ui, TAB, index);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [hit_width, size::TAB], &tip));
+        super::focus::row(ui);
         let at = x + self.name_at();
         let (name, room) = (self.shown(), (width - self.after_name(tools) - self.name_at()).max(0.0));
         cut_to(&name, &theme::fit(ui, &name, room));
@@ -134,6 +136,8 @@ impl DocTab<'_> {
         }
         if on.asks_menu(ui) {
             hit = Some(TabHit::Menu);
+        } else if super::rename::requested(ui, &on) {
+            hit = Some(TabHit::Rename);
         }
         // A thing held over it opens it, so the drop can go inside.
         if !self.on && !drag::carries(TAB) && drag::sprung(ui, &on) {

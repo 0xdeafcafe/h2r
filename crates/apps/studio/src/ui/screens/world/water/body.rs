@@ -130,7 +130,7 @@ impl Picked {
             TextField::new("water-name", tip, "", w).show(ui, &mut text);
             if ui.is_item_active() {
                 self.typed = Some((id.to_owned(), text.clone()));
-            } else if ui.is_item_deactivated_after_edit() {
+            } else if crate::ui::kit::rename::finish(ui, true) == Some(true) {
                 asked = Some(text);
             }
         });

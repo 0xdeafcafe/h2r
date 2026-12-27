@@ -19,6 +19,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -85,6 +86,7 @@ enum Do {
 pub(in crate::ui::screens) struct List {
     /// The name being typed, and whose it is.
     typed: Option<(String, String)>,
+    naming: Option<Draft<String>>,
 }
 
 impl List {
@@ -95,7 +97,7 @@ impl List {
         let ui = cx.ui;
         let sky = dials.sky;
         let mut asked = Vec::new();
-        let done = rows(cx, dials.hour, "", &mut asked);
+        let done = rows(cx, dials.hour, "", &mut asked, &mut self.naming);
         if sky.layers.is_empty() {
             land::say(ui, Level::Info, "Nothing painted is in the sky but its colours");
         }
@@ -116,9 +118,9 @@ impl List {
     }
 
     /// Only the rows, those with `find` in their name.
-    pub(in crate::ui::screens) fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str) -> Asked {
+    pub(in crate::ui::screens) fn rows(&mut self, cx: &mut Cx<'_, '_>, hour: f32, find: &str) -> Asked {
         let mut asked = Vec::new();
-        let done = rows(cx, hour, find, &mut asked);
+        let done = rows(cx, hour, find, &mut asked, &mut self.naming);
         (asked, done)
     }
 
@@ -136,7 +138,7 @@ impl List {
             TextField::new("sky-layer-name", tip, "", w).show(ui, &mut text);
             if ui.is_item_active() {
                 self.typed = Some((id.to_owned(), text.clone()));
-            } else if ui.is_item_deactivated_after_edit() {
+            } else if rename::finish(ui, true) == Some(true) {
                 asked = Some(text);
             }
         });
@@ -174,7 +176,7 @@ fn says(kind: &Kind, hour: f32) -> String {
     }
 }
 
-fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Result<(), String> {
+fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming: &mut Option<Draft<String>>) -> Result<(), String> {
     let ui = cx.ui;
     let find = find.trim().to_lowercase();
     let rows: Vec<sky_list::Row> = cx.app.sky_rows();
@@ -183,10 +185,21 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
     let [x, top] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
     let mut act = None;
+    let mut named = Ok(());
     for row in &rows {
         let on = picked.has(&row.item);
         let name = row.name();
         if !name.to_lowercase().contains(&find) {
+            continue;
+        }
+        if let Some(draft) = naming.as_mut().filter(|draft| row.item.layer() == Some(draft.of.as_str())) {
+            if let Some(name) = draft.row(ui, "sky-layer-rename", size::ROW) {
+                *naming = None;
+                if let Some(name) = name {
+                    cx.app.sky_pick(vec![row.item.clone()]);
+                    named = cx.app.sky_arrange(&Arrange::Rename(name));
+                }
+            }
             continue;
         }
         let face = row.item.layer().and_then(|id| cx.app.sky_small_picture(id)).and_then(|(key, face)| cx.studio.map_list.picture(cx.gpu, &key, &face));
@@ -212,6 +225,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
             _ => ("Hide", "Takes it out of the sky and keeps it here. With Option all the others are hidden, and again all are shown"),
         };
         let hit = line.trail_on_hover(Icon::Show, eye, does).show(ui);
+        let mut rename = hit.rename;
         if hit.at.hovered {
             over = Some(row.item.clone());
         }
@@ -242,6 +256,14 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
         }
         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
             act = act.or(row_menu(ui, &rows, &picked));
+            if row.item.layer().is_some() {
+                menu::rule(ui);
+                rename |= MenuRow::new("sky-rename", "Rename").does("Changes the layer name").key(Bound::Own("F2")).show(ui);
+            }
+        }
+        if rename && let Some(layer) = row.item.layer() {
+            *naming = Some(Draft::new(layer.to_owned(), &name));
+            crate::perf::keep_drawing("sky layer rename");
         }
     }
     let foot = ui.cursor_screen_pos()[1];
@@ -258,7 +280,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
     }
     drag::scroll_near_edge(ui);
     cx.app.sky_over_row(over);
-    done(cx.app, act)
+    named.and(done(cx.app, act))
 }
 
 fn done(app: &mut App, act: Option<Do>) -> Result<(), String> {

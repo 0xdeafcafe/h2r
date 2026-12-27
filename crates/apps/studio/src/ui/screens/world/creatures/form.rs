@@ -183,7 +183,7 @@ impl Form {
             TextField::new("flock-name", tip, "", w).show(ui, &mut text);
             if ui.is_item_active() {
                 self.typed = Some((f, text));
-            } else if ui.is_item_deactivated_after_edit() && text != name {
+            } else if crate::ui::kit::rename::finish(ui, true) == Some(true) && text != name {
                 set = Some(text);
             }
         });

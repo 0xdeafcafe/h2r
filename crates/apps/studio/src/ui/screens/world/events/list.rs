@@ -10,6 +10,7 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{self, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -29,6 +30,7 @@ pub(super) struct List {
     sorted: Option<(usize, bool)>,
     /// What is typed in the last line.
     typed: String,
+    naming: Option<Draft<(usize, String)>>,
 }
 
 impl List {
@@ -119,6 +121,18 @@ impl List {
         let mut acts = Vec::new();
         scroll(ui, "##event-rows", room, || {
             for i in found {
+                let event = &now.list.events[i];
+                if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.0 == i && draft.of.1 == event.name) {
+                    if let Some(name) = draft.row(ui, "event-rename-field", size::ROW) {
+                        self.naming = None;
+                        if let Some(name) = name {
+                            let mut to = event.clone();
+                            to.name = name;
+                            acts.push(EventAction::Set { event: i, to: Box::new(to) });
+                        }
+                    }
+                    continue;
+                }
                 let cells = cells(now, i);
                 let cells: [&str; 6] = std::array::from_fn(|n| cells[n].as_str());
                 let icon = if now.problems(i).next().is_some() { Icon::Warning } else { Icon::Event };
@@ -128,8 +142,14 @@ impl List {
                     acts.push(EventAction::Select(Some(i)));
                 }
                 acts.extend(keys(ui, &on, i, now.list.events.len(), ordered));
+                let mut rename = rename::requested(ui, &on);
                 if let Some(_menu) = menu::context(ui, &id, &on) {
+                    rename |= MenuRow::new("event-rename", "Rename").does("Changes the event name").key(Bound::Own("F2")).show(ui);
                     acts.extend(menu_rows(ui, i, now.list.events.len(), ordered, try_off.as_deref()));
+                }
+                if rename {
+                    self.naming = Some(Draft::new((i, event.name.clone()), &event.name));
+                    crate::perf::keep_drawing("event rename");
                 }
             }
             let tip = Tip::new("New event", "Type its name and press Return");

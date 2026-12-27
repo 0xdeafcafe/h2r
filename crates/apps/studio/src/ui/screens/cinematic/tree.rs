@@ -3,16 +3,16 @@
 
 use std::collections::BTreeSet;
 
-use ::workspace::cinematic::timeline::{Clip, Kind, Sound, SoundSource, What};
+use ::workspace::cinematic::timeline::{Change, Clip, Kind, Sound, SoundSource, What};
 use scenario_edit::geometry::Vec3;
 
 use super::drops::POINT;
-use super::{act, menus, own, stage, tracks};
+use super::{act, change, menus, own, stage, tracks};
 use crate::app::cinematics::authored::Pick;
 use crate::app::cinematics::set_piece::ActorKind;
 use crate::app::cinematics::sheet::{clip_name, is_helper, leaf, seconds};
 use crate::app::cinematics::timeline::Target;
-use crate::app::cinematics::{See, line, path};
+use crate::app::cinematics::{See, acts, line, path};
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App, CinematicAction};
 use crate::ui::interact::{self, Panel};
@@ -21,7 +21,8 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::find::fits;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
@@ -85,11 +86,12 @@ pub(super) struct Tree {
     shut: BTreeSet<&'static str>,
     /// Leaves out the groups with nothing in them.
     short: bool,
+    naming: Option<Draft<(String, Of)>>,
 }
 
 impl Default for Tree {
     fn default() -> Self {
-        Self { find: String::new(), shut: BTreeSet::from(["points", "level", "helpers"]), short: false }
+        Self { find: String::new(), shut: BTreeSet::from(["points", "level", "helpers"]), short: false, naming: None }
     }
 }
 
@@ -357,7 +359,7 @@ impl Tree {
             }
             if open {
                 for e in entries {
-                    row(cx, e);
+                    row(cx, e, &mut self.naming);
                 }
             }
         }
@@ -369,9 +371,19 @@ impl Tree {
 }
 
 /// One row, and what a press, a drag and a right click on it do.
-fn row(cx: &mut Cx<'_, '_>, e: Entry) {
+fn row(cx: &mut Cx<'_, '_>, e: Entry, naming: &mut Option<Draft<(String, Of)>>) {
     let ui = cx.ui;
     let id = format!("cine-row-{}", e.id);
+    let scope = || own(cx.app).map(|(doc, _)| doc.script.clone()).or_else(|| cx.app.cinematics.row().map(|row| row.name.clone()));
+    if let Some(draft) = naming.as_mut().filter(|draft| draft.of.1 == e.of && scope().as_ref() == Some(&draft.of.0)) {
+        if let Some(name) = draft.row(ui, "cine-row-name", size::ROW) {
+            *naming = None;
+            if let Some(name) = name {
+                cx.actions.extend(renamed(cx.app, &e.of, name));
+            }
+        }
+        return;
+    }
     let hit = Row::new(&id, &e.words).icon(e.icon).note(&e.note).tree(1, None).selected(e.on, cx.focused).dim(e.dim).does(e.does).show(ui);
     if let Of::Mine(Pick::Point(_)) = e.of {
         drag::carry(ui, &hit.at, || Carried {
@@ -392,24 +404,50 @@ fn row(cx: &mut Cx<'_, '_>, e: Entry) {
     if !menued {
         return;
     }
-    let Some(_menu) = menu::context(ui, &id, &hit.at) else { return };
-    match &e.of {
-        Of::Mine(Pick::Clip(clip)) => {
-            if let Some((_, line)) = own(cx.app) {
-                menus::clip(cx, &line, *clip);
-            }
+    let may_name = matches!(e.of, Of::Mine(Pick::Clip(_)) | Of::Somebody(..) | Of::Moment { .. });
+    let mut start = may_name && hit.rename;
+    if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+        if may_name {
+            start |= MenuRow::new("cine-row-rename", "Rename").does("Changes the name shown here").key(Bound::Own("F2")).show(ui);
+            menu::rule(ui);
         }
-        Of::Mine(pick) => menus::thing(cx, *pick),
-        Of::Somebody(_, name) => {
-            if let Some((_, line)) = own(cx.app) {
-                menus::actor(cx, &line, name, true);
+        match &e.of {
+            Of::Mine(Pick::Clip(clip)) => {
+                if let Some((_, line)) = own(cx.app) {
+                    menus::clip(cx, &line, *clip);
+                }
             }
+            Of::Mine(pick) => menus::thing(cx, *pick),
+            Of::Somebody(_, name) => {
+                if let Some((_, line)) = own(cx.app) {
+                    menus::actor(cx, &line, name, true);
+                }
+            }
+            Of::Script(_) => menus::mine(cx),
+            Of::Scene(name) => menus::scene(cx, name),
+            Of::Moment { mine, key } => menus::moment(cx, *mine, *key),
+            Of::Point(_) => {}
         }
-        Of::Script(_) => menus::mine(cx),
-        Of::Scene(name) => menus::scene(cx, name),
-        Of::Moment { mine, key } => menus::moment(cx, *mine, *key, &e.words),
-        Of::Point(_) => {}
     }
+    if start && let Some(scene) = own(cx.app).map(|(doc, _)| doc.script.clone()).or_else(|| cx.app.cinematics.row().map(|row| row.name.clone())) {
+        *naming = Some(Draft::new((scene, e.of), &e.words));
+        crate::perf::keep_drawing("cinematic rename");
+    }
+}
+
+fn renamed(app: &App, of: &Of, name: String) -> Option<Action> {
+    Some(match of {
+        Of::Mine(Pick::Clip(id)) => change(vec![acts::called(*id, &name)]),
+        Of::Somebody(_, actor) => {
+            let (_, line) = own(app)?;
+            let mut to = line.actor(actor)?.clone();
+            to.name = name;
+            change(vec![Change::SetActor { actor: actor.clone(), to }])
+        }
+        Of::Moment { mine: true, key } => change(vec![Change::SetMark { mark: *key, from: None, to: None, text: Some(name) }]),
+        Of::Moment { mine: false, key } => act(CinematicAction::MarkerSet { index: *key as usize, tick: None, name: Some(name) }),
+        _ => return None,
+    })
 }
 
 /// What a press on a row does.

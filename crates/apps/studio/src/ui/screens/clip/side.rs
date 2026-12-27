@@ -184,10 +184,14 @@ impl Side {
         self.name.take_if(|(doc, _)| Some(*doc) != s.doc);
         let mut name = self.name.as_ref().map_or_else(|| s.summary.name.clone(), |n| n.1.clone());
         let mut changed = false;
+        let mut cancelled = false;
         property(ui, "clip-name", tip, "", off, |w| {
             changed = TextField::new("clip-name-field", tip, "Name the clip", w).off(off).show(ui, &mut name);
+            cancelled = crate::ui::kit::rename::finish(ui, true) == Some(false);
         });
-        if changed {
+        if cancelled {
+            self.name = None;
+        } else if changed {
             self.name = s.doc.map(|doc| (doc, name));
         }
         if !ui.is_any_item_active()
