@@ -1229,12 +1229,12 @@ impl App {
                 let label = format!("delete variant {}", v.name);
                 // An object that starts as a look it has not got is drawn
                 // with no parts: the first one left takes over.
-                let usual = looks::usual_name(self.shown_tags(), &setup.target).is_some_and(|n| n == v.name);
-                let next = setup.variants.iter().find(|o| o.index != index).filter(|_| usual);
-                let object = setup.target.tag;
+                let next = setup.variants.iter().find(|o| o.index != index);
+                let starts = self.naming_look(&setup, index);
                 self.tag_step(label.clone(), |app| {
                     block(app, hlmt, "variants", BlockOp::Remove(index as u32))?;
-                    next.map_or(Ok(()), |next| set(app, object, "default_variant", json!(next.name)))
+                    let Some(next) = next else { return Ok(()) };
+                    starts.iter().try_for_each(|object| set(app, *object, "default_variant", json!(next.name)))
                 })?;
                 self.model_view.state.variant = None;
                 self.model_view.state.overrides.clear();
@@ -1252,12 +1252,11 @@ impl App {
                 }
                 let name = free_name(&setup, &name)?;
                 let label = format!("rename variant {index} to {name}");
-                // The object names the look it starts as.
-                let usual = looks::usual_name(self.shown_tags(), &setup.target).is_some_and(|n| n == v.name);
-                let object = setup.target.tag;
+                // An object names the look it starts as.
+                let starts = self.naming_look(&setup, index);
                 self.tag_step(label.clone(), |app| {
                     set(app, hlmt, &format!("variants[{index}].name"), json!(name))?;
-                    if usual { set(app, object, "default_variant", json!(name)) } else { Ok(()) }
+                    starts.iter().try_for_each(|object| set(app, *object, "default_variant", json!(name)))
                 })?;
                 Ok(label)
             }

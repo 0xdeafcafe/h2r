@@ -89,8 +89,8 @@ the variant. Save leaves hidden regions unchanged.
 | Usual (`model.setup.set {usual}`) | the object's `default_variant`. A `hlmt` alone has none and is refused |
 | Chance (`model.setup.set {chance}`) | one permutation's probability among a region's choices, listing it when it is not; the last choice with a chance cannot lose it |
 | New | a variant that draws exactly the picture: a blank `region_map` (all -1) and the name; then every region's pick, a second step |
-| Delete | removes the variant element. The object that starts as it starts as the first one left |
-| Rename | the variant's `name` string ID, and the object's `default_variant` when it names it |
+| Delete | removes the variant element. Every object of the map that names it in `default_variant` starts as the first one left. `model.look.users` (`app/model_view/users.rs`) lists what else names it: placements, squads, collections, characters and colours, which keep the name |
+| Rename | the variant's `name` string ID, and the `default_variant` of every object that names it. What else names it keeps the old name |
 
 Writes use `tag_api::set_field` and `tag_api::block` through
 `App::tag_step`. A browsed map is refused. A choice is written with its

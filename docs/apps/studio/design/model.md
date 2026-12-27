@@ -4,8 +4,7 @@ Status: Partly built, in the desktop window. One thing's parts, its looks, what
 damage does to it, its shape and what it bumps into. Looks, Damage, the clips
 and bringing clips are built. Shape has the mesh tools of
 [the modelling panel](../../../tools/mesh-edit/modeling.md) for a model of the
-open level. Bumps, the list of what uses a look before it is deleted and the
-empty states are not built.
+open level. Bumps and the empty states are not built.
 Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_damage.rs`, `crates/apps/studio/src/ui/modeling.rs`.
 Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`.
 Switch: none.
@@ -62,6 +61,12 @@ wear, or none, and what to fit.
 
 What the look carries is drawn on its point, with what it carries itself, and
 goes when damage breaks it off. **Fitted**, in **Show**, leaves it out.
+
+A look that something uses is not deleted at once. ick lists the things that
+start with it, what the level has in it, its squads, and the collections,
+characters and colours that name it. A click opens one. What starts with it
+starts with the first look left; the others keep asking for it by name. Scripts
+are not read.
 
 A cell that is the same as the look you compare with is grey. **Only what
 differs** hides the rows that match. A part with several versions and a chance
@@ -163,7 +168,7 @@ the bone it follows. **Make from the shape** builds the skin.
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,

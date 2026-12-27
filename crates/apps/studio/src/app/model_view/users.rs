@@ -14,7 +14,7 @@ use tags::registry::{Field, Kind, Layout};
 use super::Setup;
 use crate::app::App;
 use crate::app::edit_lines;
-use crate::app::tag_doc::TagDoc;
+use crate::app::tag_doc::{Access, TagDoc};
 use crate::fields::reference::datum;
 
 /// The lists of the level whose things can be placed in a look.
@@ -193,6 +193,16 @@ impl App {
         let Some(look) = Look::of(&self.tags, setup, index) else { return Vec::new() };
         let all = self.placed_in(&look).into_iter();
         all.filter(|(_, _, thing)| *thing == setup.target.tag).map(|(kind, i, _)| (kind, i)).collect()
+    }
+
+    /// The things of the open level whose own field says that they start
+    /// with look `index` of `setup`'s model, and that can be told another.
+    pub(super) fn naming_look(&self, setup: &Setup, index: usize) -> Vec<TagId> {
+        let doc = &self.tags;
+        let Some(look) = Look::of(doc, setup, index) else { return Vec::new() };
+        let says = |id: &TagId| Row::of(doc, *id).is_some_and(|r| r.text("default_variant").is_some());
+        let open = |id: &TagId| doc.tag(*id).is_some_and(|t| t.access == Access::Edit);
+        look.starts.iter().copied().filter(|id| says(id) && open(id)).collect()
     }
 
     /// Everything of the open level that uses look `index` of `setup`'s

@@ -121,6 +121,23 @@ fn a_tag_of_the_map_cannot_name_a_copy() {
 }
 
 #[test]
+fn a_look_says_what_uses_it() {
+    let t = Temp::new("users");
+    let (mut app, mut api) = open(&t);
+    let ask = json!({"tag": MODEL, "look": "default"});
+    let starts = json!([{"name": BIPED, "how": "starts with it", "times": 1}]);
+    let users = call(&mut api, &mut app, m::MODEL_LOOK_USERS, ask.clone());
+    assert_eq!(users["uses"], starts, "it names no look, so it starts with the first");
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": BIPED, "path": "default_variant", "value": "default"}));
+    assert_eq!(call(&mut api, &mut app, m::MODEL_LOOK_USERS, ask.clone())["uses"], starts);
+    // The copy wears a look of its own model.
+    own_health(&mut api, &mut app);
+    assert_eq!(call(&mut api, &mut app, m::MODEL_LOOK_USERS, ask)["uses"], starts);
+    let own = call(&mut api, &mut app, m::MODEL_LOOK_USERS, json!({"tag": OWN, "look": 0}));
+    assert_eq!(own["uses"][0]["name"], OWN);
+}
+
+#[test]
 fn a_package_keeps_it_and_the_map_opens_with_it() {
     let t = Temp::new("keep");
     let (mut app, mut api) = open(&t);

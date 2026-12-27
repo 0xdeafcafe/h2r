@@ -22,15 +22,24 @@ const OWN_HEALTH: MethodDef = def(
     r#"{"tag":"bipd:invented\\stickman","look":"default"}"#,
 );
 
+const USERS: MethodDef = def(
+    m::MODEL_LOOK_USERS,
+    "What of the open level uses a look: the things that start with it, those the level has in it, its squads, and the collections, characters and colours that name it. Read it before model.setup.set {delete}: a thing that starts with the look then starts with the first one left, and the others keep its name. The level's scripts are not read",
+    r#"{"tag":"string (hlmt, vehi, bipd, weap or another object)","look":"string|integer (its name or its place)"}"#,
+    r#"{"look":"string","uses":"[{name,how,times}]"}"#,
+    r#"{"tag":"bipd:invented\\stickman","look":"default"}"#,
+);
+
 impl Provider for ModelLooks {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![OWN_HEALTH]
+        vec![OWN_HEALTH, USERS]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         match method {
             m::MODEL_LOOK_OWN_HEALTH => Some(own_health(app, &p)),
+            m::MODEL_LOOK_USERS => Some(users(app, &p)),
             _ => None,
         }
     }
@@ -50,6 +59,12 @@ fn target(app: &mut App, p: &P) -> Result<(TagId, Setup, usize), agent_proto::Rp
         err(code::INVALID_PARAMS, format!("look: the model has {}, no {look}", has.join(", ")))
     })?;
     Ok((tag, setup, index))
+}
+
+fn users(app: &mut App, p: &P) -> Reply {
+    let (_, setup, index) = target(app, p)?;
+    let uses: Vec<Value> = app.look_uses(&setup, index).iter().map(|u| u.to_json()).collect();
+    Ok(json!({ "look": setup.variants[index].name, "uses": uses }))
 }
 
 fn own_health(app: &mut App, p: &P) -> Reply {
