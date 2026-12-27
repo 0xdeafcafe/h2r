@@ -11,7 +11,7 @@ use super::Pen;
 use super::levels::Levels;
 use crate::app::content_sources::{opens, source_id};
 use crate::app::frame::plural;
-use crate::app::level_catalog::{ContentSummary, StartState};
+use crate::app::level_catalog::ContentSummary;
 use crate::app::workspace::disc_summary;
 use crate::app::{Action, App};
 use crate::ui::file_dialog::FileDialog;
@@ -64,7 +64,7 @@ impl Disc {
     /// it is being read. With a session held the page leads with that, and
     /// says itself when its disc is gone.
     pub(super) fn shows(&self, app: &App, found: &ContentSummary) -> bool {
-        let none = found.state() == StartState::Empty && !app.session.is_open() && app.continue_check().is_none();
+        let none = found.nothing_opens() && !app.session.is_open() && app.continue_check().is_none();
         self.asked || self.reading.is_some() || none
     }
 
@@ -100,7 +100,7 @@ impl Disc {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, found: &ContentSummary) {
         cx.app.frame.disc_asked = true;
         pen.w = pen.w.min(WIDE);
-        let first = found.state() == StartState::Empty;
+        let first = found.nothing_opens();
         if let Some(path) = cx.app.frame.disc_dropped.take() {
             self.path = path.display().to_string();
             self.begin(cx, first);
