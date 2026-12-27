@@ -2,13 +2,14 @@
 //! disc's pictures and sounds, or a file: each part says that it is not
 //! here, and why, in the place it would be.
 
-use dear_imgui_rs::{ChildFlags, StyleVar, Ui};
+use dear_imgui_rs::{ChildFlags, StyleVar, Ui, WindowFlags};
 
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
 use crate::app::shell::kind_here;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
+use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
@@ -30,7 +31,9 @@ pub(super) fn wave(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     cx.studio.tags.data_active = false;
     let _edge = ui.push_style_var(StyleVar::WindowPadding([grid::EDGE; 2]));
     let flags = ChildFlags::NAV_FLATTENED | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-    ui.child_window("##sound-wave-page").size(room).child_flags(flags).build(ui, || crate::ui::sound::page(ui, cx.app, &mut cx.studio.sound, t.id));
+    theme::scroll_region(ui, "##sound-wave-page", room, WindowFlags::empty(), flags, "the sound's page, which scrolls", || {
+        crate::ui::sound::page(ui, cx.app, &mut cx.studio.sound, t.id);
+    });
 }
 
 /// The rows of the whole tag's menu that the page can do, and the ones that

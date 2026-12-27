@@ -74,10 +74,12 @@ impl Held {
             let (_, held) = each
                 .find(|(o, _)| *o == e["owner"])
                 .unwrap_or_else(|| panic!("no such owner: {e}"));
-            let (now, was) = (bytes(&e["bytes"]), bytes(&e["was"]));
+            let now = bytes(&e["bytes"]);
             let at = e["offset"].as_u64().unwrap() as usize;
-            assert_eq!(held[at..at + was.len()], was, "{e}");
-            held[at..at + now.len()].copy_from_slice(&now);
+            let there = &mut held[at..at + now.len()];
+            // The bytes themselves, or their hash where there are many.
+            assert_eq!(e["was"], was_json(there), "{e}");
+            there.copy_from_slice(&now);
         }
         batches.len()
     }
