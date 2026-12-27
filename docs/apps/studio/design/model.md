@@ -3,8 +3,9 @@
 Status: Partly built, in the desktop window. One thing's parts, its looks, what
 damage does to it, its shape and what it bumps into. Looks, Damage, Shape,
 Bumps, the clips, bringing clips and starting from a thing of the game are
-built. Bringing in a model, building one from a box and having one made are
-not: their cards rest and say so.
+built. Bringing in a model and building one from a box are not: their cards
+rest and say so. Nothing here makes a model from words, since no generator
+Studio can ask makes one.
 Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
 Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`.
 Switch: none.
@@ -251,7 +252,7 @@ In Shape:
 
 | State | Shows |
 |---|---|
-| Nothing yet | Start from one in the game, bring in a model, build it here, have one made. The right pane lists what it still needs, and the other panes say what will be there |
+| Nothing yet | Start from one in the game, bring in a model, build it here. The right pane lists what it still needs, and the other panes say what will be there |
 | Just brought in | The same list, with what came with the model ticked and a field on the rest. A copy of yours shows it until it is whole |
 | Loading | The last picture, then the plain shape, then its pictures. Not built: the model is read before the page draws |
 | A picture is missing | That part in plain grey. **Made of** in Properties takes another. Magenta is not built |

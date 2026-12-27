@@ -30,7 +30,6 @@ const LIST: &str = "##model-start-list";
 /// Why the ways that need a new model made rest.
 const NO_FILE: &str = "ick can't make a game model of a file yet. Start from one in the game";
 const NO_BOX: &str = "ick can't make a new model from nothing yet. Start from one in the game, and change its shape";
-const NO_WORDS: &str = "Nothing that makes models is set up. Start from one in the game";
 
 /// What the status bar says meanwhile.
 pub(super) const HINT: &str = "Return picks a thing of the game to start from. What it still needs is at the right.";
@@ -80,7 +79,6 @@ impl Blank {
             ("model-start-game", Icon::Vehicle, "Start from one in the game", "Its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
             ("model-start-file", Icon::Download, "Bring in a model", "GLB, glTF or OBJ", "Makes a model of a file", Some(NO_FILE)),
             ("model-start-box", Icon::Crate, "Build it here", "Starts with a box, 1 unit across", "Makes a box, and goes to Shape", Some(NO_BOX)),
-            ("model-start-made", Icon::Star, "Have one made", "From words, or from a picture of your own", "Asks for what it looks like", Some(NO_WORDS)),
         ];
         let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
         let step = PICTURE_ROW + space::ICON;
