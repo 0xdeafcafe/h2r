@@ -13,7 +13,7 @@ use crate::volumes::{self, Frame};
 pub const NEW_VOLUME_SIZE: Vec3 = [2.0, 2.0, 2.0];
 
 impl Session {
-    fn scenario_or_closed(&self) -> Result<&Scenario> {
+    pub(super) fn scenario_or_closed(&self) -> Result<&Scenario> {
         self.scenario().ok_or(Error::Save("no map is open"))
     }
 
