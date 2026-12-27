@@ -140,7 +140,7 @@ stands still, its clouds and its mist have that sky's light instead.
 
 | Number | From the sky document | On the clouds |
 |---|---|---|
-| `lamp`, `through` | the sun or the moon, whichever casts, as the ground gets it; the share the painted clouds let through | `lamp / through` in place of `sun_tint` times `sun_strength`: clouds with depth are not under the painted ones |
+| `lamp`, `through` | the sun or the moon, whichever casts, as the ground gets it; the share the painted clouds let through | `lamp / through` in place of `sun_tint` times `sun_strength`: clouds with depth are not under the painted ones. A fifth of the way to white (`WHITER`), as light that scatters many times loses its colour: a deep orange moon leaves them tan |
 | `above` | the sky's light from above | in place of `ambient`, which is used where there is no sky cube |
 | `below` | the light from below | not used; the mist takes it |
 

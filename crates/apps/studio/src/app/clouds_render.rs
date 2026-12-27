@@ -270,6 +270,7 @@ mod tests {
         // Under a sky of the level's own it is that sky's light.
         let own = OwnLight { lamp: [0.3, 0.1, 0.0], above: [0.02; 3], below: [0.0; 3], through: 1.0 };
         let (moonlit, _) = by_day(&layer, Daylight { to_sun: up(45.0), authored: up(45.0), own: Some(own) });
-        assert_eq!((moonlit.sun_tint, moonlit.sun_strength), (own.lamp, 1.0));
+        assert_eq!((moonlit.sun_tint[0], moonlit.sun_strength), (own.lamp[0], 1.0));
+        assert!(moonlit.sun_tint[2] < 0.5 * moonlit.sun_tint[0], "orange: {:?}", moonlit.sun_tint);
     }
 }

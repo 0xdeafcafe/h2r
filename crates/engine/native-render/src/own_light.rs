@@ -37,11 +37,17 @@ pub fn now() -> Option<OwnLight> {
     if crate::sun_live::time_now().is_some() { None } else { state().light() }
 }
 
+/// How far a lamp's colour goes to white on the clouds. A light scatters many
+/// times in a cloud, so a deep orange moon leaves it tan and not orange.
+const WHITER: f32 = 0.2;
+
 /// A cloud layer under `own`, whatever light the layer was given for the sky
 /// it was made for: its sun or moon in place of the layer's, and its light
 /// from above where there is no sky cube.
 pub fn on_clouds(look: &SkyClouds, own: &OwnLight) -> SkyClouds {
-    SkyClouds { sun_tint: own.over_clouds(), sun_strength: 1.0, ambient: own.above, ..*look }
+    let lamp = own.over_clouds();
+    let most = lamp.into_iter().fold(0.0, f32::max);
+    SkyClouds { sun_tint: lamp.map(|c| c + (most - c) * WHITER), sun_strength: 1.0, ambient: own.above, ..*look }
 }
 
 /// Declares the `own.*` params. With one of them unset the map load's holds.
@@ -64,7 +70,9 @@ mod tests {
         let day = SkyClouds::default();
         let amber = SkyClouds { sun_tint: [1.0, 0.7, 0.5], sun_strength: 0.3, ..day };
         let lit = on_clouds(&day, &own);
-        assert_eq!((lit.sun_tint, lit.sun_strength, lit.ambient), (own.over_clouds(), 1.0, own.above));
+        let (lamp, tint) = (own.over_clouds(), lit.sun_tint);
+        assert_eq!((tint[0], lit.sun_strength, lit.ambient), (lamp[0], 1.0, own.above));
+        assert!(tint[0] > tint[1] && tint[1] > tint[2] && tint[2] > lamp[2], "orange, and paler than the moon: {tint:?}");
         assert_eq!(on_clouds(&amber, &own), on_clouds(&day, &own));
         assert_eq!((lit.coverage, lit.silver), (day.coverage, day.silver), "the rest is the layer's");
     }
