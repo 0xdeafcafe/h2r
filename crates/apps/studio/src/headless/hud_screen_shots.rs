@@ -106,6 +106,9 @@ fn a_map_of_the_pages_own_is_picked_changed_and_saved() {
     let mut app = App::new();
     app.set_data_root(dir.join("data"));
     app.dispatch(Action::OpenSource(map));
+    // It is no level, so its tags are looked in. With them put away there is
+    // no HUD to list, and the maps show unfolded.
+    app.inline(|app| app.dispatch(Action::BrowseTags(None)));
     app.dispatch(Action::OpenPage("hud".into()));
     h.frames(&mut app, 4).unwrap();
     assert_eq!(app.visible_doc(), Some(Doc::Hud));
