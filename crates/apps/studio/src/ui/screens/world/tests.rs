@@ -299,6 +299,73 @@ fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
     });
 }
 
+#[test]
+fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
+    // High enough for the whole pane to be there without scrolling.
+    world_of([1440.0, 2600.0], "world-sky", |h, app| {
+        press(h, app, "strip-world>##sky");
+        for part in ["pane-world-sky>###sky-start-clear-day", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-at-dusk", "tools-world>##sky-run"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-world-sky>###sky-fog").is_err(), "a level with no sky of its own has no parts of one");
+        press(h, app, "pane-world-sky>###sky-start-golden-evening");
+        let fogs = |app: &App| app.level_sky().map(|s| s.fog.len());
+        assert_eq!(fogs(app), Some(1));
+        press(h, app, "pane-world-sky>###sky-at-dawn");
+        assert_eq!(app.level_sky().map(|s| s.day.hour(0.0)), Some(6.5));
+        press(h, app, "pane-world-sky>###sky-fog-add");
+        assert_eq!(fogs(app), Some(2));
+        assert!(h.scene.find("pane-world-sky>###sky-fog-fog-1").is_ok(), "with two there is a list");
+        app.dispatch(Action::Undo);
+        frames(h, app, 2);
+        assert_eq!(fogs(app), Some(1), "Undo is the sky's while its tool is in hand");
+        press(h, app, "pane-world-sky>###sky-drop");
+        assert!(app.level_sky().is_none());
+        app.dispatch(Action::Undo);
+        assert_eq!(app.level_sky().map(|s| s.day.hour(0.0)), Some(6.5), "whole, as it was");
+    });
+}
+
+#[test]
+fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
+    world_of([1440.0, 2600.0], "world-day", |h, app| {
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-start-clear-day");
+        // The middle of the line is noon.
+        press(h, app, "pane-world-sky>##sky-day-line");
+        let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
+        assert!((hour(app) - 12.0).abs() < 0.2, "{}", hour(app));
+        press(h, app, "pane-world-sky>###sky-fog-add");
+        press(h, app, "pane-world-sky>##sky-fog-1-thickest-key");
+        let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "fog-1.thickest").unwrap().keys.len();
+        assert_eq!(keys(app), 1);
+        press(h, app, "pane-world-sky>###sky-at-night");
+        press(h, app, "pane-world-sky>##sky-fog-1-thickest-key");
+        assert_eq!(keys(app), 2, "another hour, another key");
+        press(h, app, "tools-world>##sky-run");
+        assert!(matches!(app.level_sky().unwrap().day.clock, sky_edit::Clock::Runs { .. }));
+        press(h, app, "tools-world>##sky-run");
+        assert!(matches!(app.level_sky().unwrap().day.clock, sky_edit::Clock::Still { .. }), "it stops where it is");
+    });
+}
+
+#[test]
+fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
+    world_of([1440.0, 2600.0], "world-sky-layers", |h, app| {
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-start-night-under-the-ring");
+        let names = |app: &App| app.level_sky().unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
+        let was = names(app);
+        press(h, app, "pane-world-sky>###sky-layer-moon");
+        assert!(h.scene.find("pane-world-sky>###sky-place").is_ok(), "a moon's own numbers");
+        press(h, app, "pane-world-sky>###sky-further");
+        let at = |names: &[String]| names.iter().position(|n| n == "moon").unwrap();
+        assert_eq!(at(&names(app)) + 1, at(&was));
+        press(h, app, "pane-world-sky>###sky-layer-remove");
+        assert_eq!(names(app).len() + 1, was.len());
+    });
+}
+
 const PROPERTIES: &str = "pane-world-properties";
 
 /// Types `words` into the number `id` of Properties.

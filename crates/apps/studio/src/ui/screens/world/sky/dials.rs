@@ -1,0 +1,201 @@
+//! The sky's numbers and colours as rows. Each may be the same all day, or
+//! have keys: the key at its right puts one at the hour the sky stands at, and
+//! a change then is for that hour.
+
+use sky_edit::{Dial, Kind, Op, Sky, Worth};
+
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::Number;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::screens::world::{land, swatch};
+use crate::ui::shell::Cx;
+
+const RUNS: &str = "The day runs: let it stand still to change what has keys";
+/// A key this near to the hour is the one the pane is at.
+const NEAR: f32 = 0.02;
+
+/// What a row says.
+#[derive(Debug, PartialEq)]
+struct Words {
+    name: &'static str,
+    does: &'static str,
+    /// Where its bar is full. A larger number still fits.
+    most: f32,
+}
+
+/// What a dial is a part of: a part of the sky, the kind of a layer, or fog.
+fn part_of<'a>(sky: &Sky, part: &'a str) -> &'a str {
+    match sky.layer(part).map(|l| &l.kind) {
+        Some(Kind::Stars(_)) => "stars",
+        Some(Kind::Moon(_) | Kind::Planet(_)) => "orb",
+        Some(Kind::Ring(_)) => "ring",
+        Some(Kind::Clouds(_)) => "clouds",
+        Some(Kind::Far(_)) => "far",
+        Some(Kind::Model(_)) => "model",
+        None if sky.fog.iter().any(|f| f.id == part) => "fog",
+        None => part,
+    }
+}
+
+/// `None` for a number no row was written for.
+fn words(part: &str, field: &str) -> Option<Words> {
+    let (name, does, most) = match (part, field) {
+        ("sun", "strength") => ("Strength", "How strong the light of the sun is: 1 is full daylight", 4.0),
+        ("sun", "colour") => ("Colour", "Its colour overhead. It reddens by itself when it is low", 0.0),
+        ("sun", "size") => ("Size", "How far across its disc is. 0 shows none", 20.0),
+        ("sun", "glow") => ("Glow", "How bright the sky round it is", 1.0),
+        ("sun", "redden") => ("Reddens", "How much the air reddens and dims it when it is low", 1.0),
+        ("sky", "top") => ("Overhead", "The colour straight up", 0.0),
+        ("sky", "middle") => ("Part way up", "The colour a third of the way up", 0.0),
+        ("sky", "horizon") => ("Horizon", "The colour at the horizon. Fog in the sky's colour takes it too", 0.0),
+        ("sky", "below") => ("Below", "The colour under the horizon", 0.0),
+        ("sky", "strength") => ("Strength", "How bright it is", 4.0),
+        ("sky", "darkens") => ("Darkens", "How much of it goes when the sun does", 1.0),
+        ("sky", "turn") => ("Turned", "Which way the picture faces", 360.0),
+        ("sky", "tint") => ("Tint", "A colour over the picture", 0.0),
+        ("light", "strength") => ("Sky's light", "How much light the sky gives beside the sun", 4.0),
+        ("light", "above") => ("From above", "The light from straight up", 0.0),
+        ("light", "below") => ("From below", "The light the ground gives back", 0.0),
+        ("light", "moon") => ("Moonlight", "How strong a full moon is, of full daylight", 1.0),
+        ("rain", "amount") => ("Rain", "How much falls: 0 is none, 1 as heavy as it gets", 1.0),
+        ("rain", "speed") => ("Rain falls at", "How fast it comes down", 10.0),
+        ("snow", "amount") => ("Snow", "How much falls: 0 is none, 1 as heavy as it gets", 1.0),
+        ("snow", "speed") => ("Snow falls at", "How fast it comes down", 5.0),
+        ("lightning", "often") => ("Lightning", "How often it strikes", 20.0),
+        ("lightning", "strength") => ("Flash", "How bright a strike is, of full daylight", 4.0),
+        ("wind", "towards") => ("Blows towards", "0 is north, 90 west. Clouds go this way", 360.0),
+        ("wind", "speed") => ("Speed", "How fast it blows", 20.0),
+        ("wind", "gusts") => ("Gusts", "How uneven it is", 1.0),
+        ("fog", "starts") => ("Starts", "How far off it begins", 500.0),
+        ("fog", "full") => ("Full at", "How far off it is at its thickest", 1_000.0),
+        ("fog", "thickest") => ("Hides", "How much of what is there it hides at its thickest", 1.0),
+        ("fog", "colour") => ("Colour", "The fog's own colour", 0.0),
+        ("clouds", "strength") => ("Shows", "How much of them is seen", 1.0),
+        (_, "strength") => ("Strength", "How bright it is", 4.0),
+        (_, "tint") => ("Tint", "A colour over it", 0.0),
+        ("clouds", "cover") => ("Cover", "The share of the sky they cover", 1.0),
+        ("clouds", "height") => ("Height", "How high they are over the map", 1_000.0),
+        ("clouds", "drift") => ("Drift", "How fast they go, the wind's way", 20.0),
+        ("orb", "azimuth") => ("Towards", "Which way it is: 0 is north, 90 west", 360.0),
+        ("orb", "up") => ("Height", "How far up it is", 90.0),
+        ("orb", "roll") => ("Rolled", "How far it is turned over", 360.0),
+        ("orb", "size") => ("Size", "How far across it is", 40.0),
+        ("stars", "size") => ("Size", "How far across the largest is", 1.0),
+        ("far", "high") => ("Height", "How high the highest stands over the horizon", 30.0),
+        ("far", "haze") => ("Haze", "How much the air takes of them: more is further off", 1.0),
+        _ => return None,
+    };
+    Some(Words { name, does, most })
+}
+
+/// How a unit is written, how far a point of a drag goes, and its decimals.
+fn unit(unit: &'static str) -> (&'static str, f32, usize) {
+    match unit {
+        "degrees" => ("\u{b0}", 0.25, 1),
+        "units" => ("units", 0.5, 1),
+        "units a second" => ("units a second", 0.02, 2),
+        "a minute" => ("a minute", 0.05, 1),
+        _ => ("", 0.005, 2),
+    }
+}
+
+/// Every dial of a sky as it is at an hour.
+pub(super) struct Dials<'a> {
+    pub sky: &'a Sky,
+    pub hour: f32,
+    /// The hour is on its way: a key would be put at another each frame.
+    pub runs: bool,
+    all: Vec<Dial>,
+}
+
+impl<'a> Dials<'a> {
+    pub(super) fn new(sky: &'a Sky, hour: f32, runs: bool) -> Self {
+        Self { sky, hour, runs, all: sky.dials(hour) }
+    }
+
+    /// The hours anything has a key at.
+    pub(super) fn keys(&self) -> Vec<f32> {
+        let mut keys: Vec<f32> = self.all.iter().flat_map(|d| d.keys.iter().copied()).collect();
+        keys.sort_by(f32::total_cmp);
+        keys.dedup();
+        keys
+    }
+
+    /// The rows of `part`, all of them or those named in `only`. What a press
+    /// or a drag asked for.
+    pub(super) fn show(&self, cx: &Cx<'_, '_>, part: &str, only: &[&str]) -> Option<Op> {
+        let mut asked = None;
+        for dial in &self.all {
+            let Some((of, field)) = dial.name.rsplit_once('.') else { continue };
+            if of == part && (only.is_empty() || only.contains(&field)) {
+                asked = self.row(cx, dial, of, field).or(asked);
+            }
+        }
+        asked
+    }
+
+    fn row(&self, cx: &Cx<'_, '_>, dial: &Dial, part: &str, field: &str) -> Option<Op> {
+        let ui = cx.ui;
+        let said = words(part_of(self.sky, part), field)?;
+        let id = format!("sky-{part}-{field}");
+        let keyed = !dial.keys.is_empty();
+        let here = dial.keys.iter().any(|k| (k - self.hour).abs() < NEAR);
+        let off = (keyed && self.runs).then_some(RUNS);
+        let tip = Tip::new(said.name, said.does).note(if keyed { "It has keys: a change is for this hour" } else { "" });
+        let (mut worth, mut changed, mut flipped) = (dial.worth, false, false);
+        land::property(ui, &id, tip, None, |width| {
+            let w = width - size::FIELD - space::ICON;
+            changed = match &mut worth {
+                Worth::Number { value, range: [lo, hi], unit: of } => {
+                    let (of, step, decimals) = unit(*of);
+                    let ends = [*lo, said.most.max(*value).min(*hi)];
+                    Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
+                }
+                Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, off),
+            };
+            ui.same_line_with_spacing(0.0, space::ICON);
+            let (name, does) = match (here, keyed) {
+                (true, _) => ("Take the key away", "It has a key at this hour. Without its last one it is the same all day"),
+                (false, true) => ("Key it here", "Keeps what it is now at this hour, among its other keys"),
+                (false, false) => ("Change it over the day", "Puts a key at this hour. Go to another hour and change it there, and it goes from one to the other"),
+            };
+            let off = self.runs.then_some(RUNS);
+            flipped = Tool::new(&format!("{id}-key"), Icon::Key, name, does).key(Bound::None).side(size::FIELD).switch(here).off(off).show(ui);
+        });
+        if flipped {
+            return self.sky.flip_key(&dial.name, self.hour).ok();
+        }
+        changed.then(|| self.sky.turn_dial(&dial.name, self.hour, worth).ok()).flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_dial_of_every_preset_has_words() {
+        for (name, sky) in sky_edit::presets::all() {
+            for dial in sky.dials(12.0) {
+                let (part, field) = dial.name.rsplit_once('.').unwrap();
+                assert!(words(part_of(&sky, part), field).is_some(), "{name}: {}", dial.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_layer_goes_by_its_kind_and_not_by_its_name() {
+        let mut sky = Sky::default();
+        sky.layers = vec![sky_edit::Layer::new("sun-2", Kind::Clouds(sky_edit::Clouds::default()))];
+        assert_eq!((part_of(&sky, "sun-2"), part_of(&sky, "sun")), ("clouds", "sun"));
+    }
+
+    #[test]
+    fn the_keys_of_the_day_are_each_marked_once() {
+        let (_, sky) = sky_edit::presets::all().into_iter().find(|(name, _)| *name == "a day that runs").unwrap();
+        let keys = Dials::new(&sky, 12.0, false).keys();
+        assert!(!keys.is_empty() && keys.windows(2).all(|p| p[0] < p[1]), "{keys:?}");
+    }
+}

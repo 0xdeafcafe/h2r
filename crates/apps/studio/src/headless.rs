@@ -1517,6 +1517,7 @@ mod tests {
             "##world-properties-placed",
             "##world-properties-volume",
             "##water-pane",
+            "##sky-pane",
             "##old-path",
             "##old-tools",
             "##old-environment",

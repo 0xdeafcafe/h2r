@@ -38,10 +38,16 @@ fn over_white(colour: [f32; 3]) -> f32 {
 /// A colour in linear light, as a person picks one. One brighter than white
 /// keeps how bright it is. Whether it changed.
 pub(super) fn colour(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3]) -> bool {
+    let mut moved = false;
+    land::property(ui, id, tip, None, |w| moved = colour_in(ui, id, tip, value, w, None));
+    moved
+}
+
+/// The field of [`colour`], `width` wide.
+pub(super) fn colour_in(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], width: f32, off: Option<&str>) -> bool {
     let bright = over_white(*value);
     let mut shown = value.map(|v| coded(v / bright));
-    let mut moved = false;
-    land::property(ui, id, tip, None, |w| moved = field::colour(ui, id, tip, &mut shown, w, Change::None, None));
+    let moved = field::colour(ui, id, tip, &mut shown, width, Change::None, off);
     if moved {
         *value = shown.map(|v| linear(v) * bright);
     }

@@ -1,8 +1,8 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in; the panes
-of Sky and Light show the older lists. [What each tool adds](../screens.md#the-worlds-tools)
+Place, Path, Volume, Ground, Paint, Water, Sky, Light and Geometry are in; the pane
+of Light shows the older list. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
@@ -168,7 +168,8 @@ Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 Skies as pictures, the day as a curve with the sun on it, clouds, fog, night
 and weather. Dragging the sun along the curve sets the hour. **Run the day**
-plays it. **Clock** says whether it stands still, runs, or is a script's.
+plays it. **Clock** says whether it stands still, runs, or is a script's. Its
+parts: [the Sky tool](../water-and-sky.md#the-sky-tool).
 
 ### Light
 
@@ -236,7 +237,7 @@ Xbox, or the level is over it.
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
 | Ground, paint | `terrain.state`, `terrain.do`, `terrain.look`, `terrain.tool`; `palettes.list` and `place.scatter` for things |
 | Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
-| Sky | `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` |
+| Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
 | Light | `light.list`, `light.edit`, `light.place`, `lighting.bake`, `world.lighting` |
 | Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |
 | Building | `Library`, `Target` and `fits` in `crates/tools/building-kit` |

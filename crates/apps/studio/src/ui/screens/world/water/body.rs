@@ -6,9 +6,9 @@ use water_edit::{Body, Level as Everywhere, Note, Op, Shape, Under, Waters};
 use super::Target;
 use crate::app::pools;
 use crate::app::shortcuts::Command;
-use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Change, TextField, Vector};
+use crate::ui::kit::field::TextField;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::properties::shown;
@@ -45,21 +45,6 @@ fn number(cx: &Cx<'_, '_>, id: &'static str, tip: Tip<'_>, usual: Option<f32>, v
     land::number(cx.ui, id, tip, usual, value, |n| n.ends(ends).step(step, 2).unit(unit))
 }
 
-fn pair(cx: &Cx<'_, '_>, id: &'static str, tip: Tip<'static>, value: &mut [f32; 2]) -> bool {
-    let mut changed = false;
-    land::property(cx.ui, id, tip, None, |width| {
-        let field = Vector { id, tip, width, speed: 0.05, decimals: 2, unit: "", steers: false, change: Change::None, off: None };
-        changed = field.show(cx.ui, value).changed;
-    });
-    changed
-}
-
-fn check(cx: &Cx<'_, '_>, id: &'static str, name: &'static str, words: &'static str, does: &'static str, on: &mut bool) -> bool {
-    let mut changed = false;
-    land::property(cx.ui, id, Tip::new(name, does), None, |_| changed = button::check(cx.ui, id, &Tip::new(words, does), on, false, None));
-    changed
-}
-
 impl Picked {
     /// Where `body` lies and how large it is, over its buttons.
     pub(super) fn place(&mut self, cx: &mut Cx<'_, '_>, body: &Body) {
@@ -77,11 +62,11 @@ impl Picked {
         match &mut next.shape {
             Shape::Rectangle { at, size, turn, .. } => {
                 let tip = Tip::new("Size", "How far it goes along X and along Y. A corner in the picture drags it").note("World units");
-                if pair(cx, "water-size", tip, size) {
+                if land::pair(cx.ui, "water-size", tip, size) {
                     *size = size.map(|side| side.max(pools::LEAST));
                     changed = true;
                 }
-                changed |= pair(cx, "water-middle", Tip::new("Middle", "Where its middle is. Drag the water in the picture to move it").note("World units"), at);
+                changed |= land::pair(cx.ui, "water-middle", Tip::new("Middle", "Where its middle is. Drag the water in the picture to move it").note("World units"), at);
                 let tip = Tip::new("Turned", "How far it is turned, seen from above");
                 changed |= number(cx, "water-turn", tip, Some(0.0), turn, [-360.0, 360.0], 0.5, "\u{b0}");
             }
@@ -92,7 +77,7 @@ impl Picked {
             }
             Shape::Lake { at, .. } => {
                 let tip = Tip::new("Fills from", "The ground round this place that is lower than the water is under it").note("World units");
-                changed |= pair(cx, "water-from", tip, at);
+                changed |= land::pair(cx.ui, "water-from", tip, at);
             }
             Shape::River { path, deep, speed } => {
                 changed |= number(cx, "water-deep", Tip::new("Depth", "How deep it is where nothing holds it up"), None, deep, [0.05, 16.0], 0.01, "units");
@@ -275,11 +260,11 @@ pub(super) fn under(cx: &mut Cx<'_, '_>, on: &Target, was: &Under, floats: bool)
     let mut next = was.clone();
     let mut floats = floats;
     land::say(cx.ui, Level::Info, NOT_YET);
-    let mut changed = check(cx, "water-floats", "Things", "Float on it", "Whether what can float does", &mut floats);
+    let mut changed = land::tick(cx.ui, "water-floats", "Things", "Float on it", "Whether what can float does", &mut floats);
     let tip = Tip::new("See for", "How far one sees with one's head under it");
     changed |= number(cx, "water-fog", tip, Some(usual.fog), &mut next.fog, [0.1, 100.0], 0.05, "units");
     changed |= swatch::colour(cx.ui, "water-under", Tip::new("Colour", "What it fades to under water"), &mut next.colour);
-    changed |= check(cx, "water-drown", "A player", "Drowns in it", "Whether one who stays under dies. Otherwise they swim", &mut next.drown);
+    changed |= land::tick(cx.ui, "water-drown", "A player", "Drowns in it", "Whether one who stays under dies. Otherwise they swim", &mut next.drown);
     if changed {
         on.under(cx, next, floats);
     }
