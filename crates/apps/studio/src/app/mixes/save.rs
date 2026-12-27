@@ -151,6 +151,8 @@ impl App {
     /// what its tab is.
     pub fn mix_save(&mut self, id: u64, package: Option<&str>) -> Result<Saved, String> {
         self.mix_finish(id)?;
+        // Whether it goes over a sound of the level's is asked of its tags.
+        self.sync_tags();
         let mix = self.mixes.get_mut(id)?;
         let target = match &mix.project().target {
             Some(target) => target.clone(),

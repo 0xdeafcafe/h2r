@@ -247,6 +247,7 @@ mod tests {
         let t = Temp::new("games-api");
         let (mut app, mut api) = (App::new(), Api::new());
         app.set_data_root(t.0.join("data"));
+        app.set_content_folder(t.0.join("disc"));
         let folder = crate::app::games::tests::custom_edition(&t.0.join("mine"), &["timberland"]);
         let mut call = |app: &mut App, method: &str, params: Value| api.call(app, method, params);
         call(&mut app, m::GAMES_ADD, json!({"path": folder})).unwrap();

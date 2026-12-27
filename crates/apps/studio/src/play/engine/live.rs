@@ -743,6 +743,8 @@ pub struct Live {
     worker: Option<Worker>,
     next_id: u64,
     last_wanted: Option<Instant>,
+    #[cfg(test)]
+    posed: bool,
 }
 
 impl Live {
@@ -1076,10 +1078,17 @@ impl Live {
     /// Tests: a read of `which` for session `nonce` left in flight, as a
     /// pump would send it; its id.
     pub(crate) fn in_flight_for_test(&mut self, nonce: u64, which: Which) -> u64 {
+        self.posed = true;
         self.rekey(Some(nonce));
         self.next_id += 1;
         self.gates[which.index()].in_flight = Some(self.next_id);
         self.next_id
+    }
+
+    /// Tests: what it holds stands for a game that is not there, so
+    /// Studio's frame leaves it, and what is asked of that game, as they are.
+    pub(crate) fn posed(&self) -> bool {
+        self.posed
     }
 
     /// Tests: `answers` as the game's reply to a read of `job` for

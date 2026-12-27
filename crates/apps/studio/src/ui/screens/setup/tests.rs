@@ -6,6 +6,7 @@ use dear_imgui_rs::Key;
 use super::*;
 use crate::app::game_setup::campaign::{CampaignEdit, LevelState, Pickable};
 use crate::app::game_setup::skulls::SkullsEdit;
+use crate::app::shell::LinkPage;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button as Mouse, Step};
 
@@ -104,7 +105,7 @@ fn a_campaign_with_no_level_to_play_says_where_they_come_from() {
             assert!(h.scene.find(&format!("{MISSIONS}###campaign-from-{from}")).is_ok(), "{from}");
         }
         press(h, app, &format!("{MISSIONS}###campaign-from-games"));
-        assert_ne!(app.front_doc(), Some(Doc::Campaigns), "Games is in front");
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Games), "Games is in front");
     });
 }
 
@@ -146,8 +147,15 @@ fn n_opens_the_list_of_levels_and_escape_closes_it() {
         assert!(!open(h));
         step(h, app, Step::Key(Key::N, 1));
         assert!(open(h));
+        step(h, app, Step::Type("one".into()));
+        step(h, app, Step::Key(Key::Escape, 1));
+        assert!(open(h), "with words in the search, they go first");
         step(h, app, Step::Key(Key::Escape, 1));
         assert!(!open(h));
+        step(h, app, Step::Key(Key::N, 1));
+        assert!(open(h));
+        step(h, app, Step::Key(Key::Escape, 1));
+        assert!(!open(h), "the search has the keyboard and no words");
         assert_eq!(order(app).len(), 3);
     });
 }

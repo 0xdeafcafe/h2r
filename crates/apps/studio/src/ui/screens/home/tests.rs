@@ -221,7 +221,7 @@ fn what_is_taken_off_the_list_can_be_put_back() {
     h.capture(&mut app, 4).unwrap();
     h.step(&mut app, &Step::Click(drawn(&h, "home-was-")[0].clone(), Button::Right)).unwrap();
     h.capture(&mut app, 2).unwrap();
-    h.step(&mut app, &click("###home-menu-forget")).unwrap();
+    h.step(&mut app, &click("###menu-home-menu-forget")).unwrap();
     h.capture(&mut app, 2).unwrap();
     assert!(rows(&h).is_empty());
     assert_eq!(app.recent_levels().len(), 1);
@@ -316,6 +316,10 @@ fn the_tick_says_whether_the_page_shows_when_ick_opens() {
     let t = Temp::new("home-shown");
     let mut app = bare(&t, "data");
     h.capture(&mut app, 4).unwrap();
+    // The column is longer than this window: the tick is at its foot.
+    h.step(&mut app, &Step::Move("###home-new-level".into())).unwrap();
+    h.step(&mut app, &Step::Wheel(-30.0)).unwrap();
+    h.capture(&mut app, 2).unwrap();
     for hidden in [true, false] {
         h.step(&mut app, &click("###start-shown")).unwrap();
         assert_eq!(app.frame.start_hidden, hidden);

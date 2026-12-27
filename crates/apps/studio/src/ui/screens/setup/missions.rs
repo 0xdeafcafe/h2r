@@ -91,18 +91,21 @@ impl Source {
     }
 }
 
-/// The page with no level to add: where levels come from.
+/// The page with no level to add: where levels come from, in as many rows as
+/// the page's width needs.
 pub(super) fn no_levels(cx: &mut Cx<'_, '_>) {
     const GAP: f32 = space::WORD;
     let ui = cx.ui;
     let [x, y] = ui.cursor_screen_pos();
     let top = (cx.room[1] * 0.35).min(200.0);
     feedback::empty(ui, "campaign-no-levels", Icon::Flag, "No campaign level is here", "Open some, then put them in the order they are played", None, [cx.room[0], top]);
-    let wide = Source::ALL.len() as f32 * (CARD[0] + GAP) - GAP;
+    let along = (((cx.room[0] - GAP) / (CARD[0] + GAP)) as usize).clamp(1, Source::ALL.len());
+    let wide = along as f32 * (CARD[0] + GAP) - GAP;
     let left = x + ((cx.room[0] - wide) * 0.5).max(GAP).floor();
     for (n, from) in Source::ALL.into_iter().enumerate() {
+        let (row, column) = ((n / along) as f32, (n % along) as f32);
         let (id, words, note, does, icon) = from.says();
-        ui.set_cursor_screen_pos([left + n as f32 * (CARD[0] + GAP), y + top]);
+        ui.set_cursor_screen_pos([left + column * (CARD[0] + GAP), y + top + row * (CARD[1] + GAP)]);
         let id = format!("campaign-from-{id}");
         let card = Card { id: &id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) };
         if card.show(ui).clicked {
@@ -247,15 +250,21 @@ impl Missions {
 }
 
 /// The search over the levels, with the keyboard as the list opens.
-/// Whether Return picks the first found.
+/// Whether Return picks the first found. A popup leaves Escape to the field
+/// that has the keyboard: here it empties the search, and with no words in
+/// it closes the list.
 fn find(ui: &Ui, typed: &mut String) -> bool {
     let opening = ui.is_window_appearing();
     if opening {
         typed.clear();
         ui.set_keyboard_focus_here();
     }
+    let done = !opening && typed.is_empty() && ui.is_key_pressed(Key::Escape);
     let tip = Tip::new("Find a level", "Shows only the levels with these words in their name, map or game");
     search(ui, "campaign-find", tip, "Find a level", typed, LIST_W);
+    if done {
+        ui.close_current_popup();
+    }
     let enter = ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter);
     !opening && enter && !typed.trim().is_empty()
 }

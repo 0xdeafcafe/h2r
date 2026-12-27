@@ -310,7 +310,8 @@ fn a_conversion_that_runs_can_not_be_taken_off() {
     page("games-runs", three(), |h, app, ids| {
         app.install_for_test(&ids[2], None);
         press(h, app, &format!("###games-row-{}", ids[2]), Button::Left);
-        assert!(!has(h, "###games-convert"), "it is under way");
+        // By the whole id: "Converted" has one that starts the same.
+        assert!(!h.scene.items.iter().any(|i| i.label.ends_with("###games-convert")), "it is under way");
         key(h, app, K::Delete);
         assert!(!has(h, "###games-take-off-ok"));
         press(h, app, &format!("###games-row-{}", ids[1]), Button::Left);
