@@ -554,7 +554,8 @@ pub struct Launch {
 }
 
 /// The settings the original's own picture is, for its one run: each is what
-/// `h2` calls the game's own.
+/// `h2` calls the game's own. `scripts/xbox-boot-check.sh` has them and
+/// [`ORIGINAL_OFF`] too: change both together.
 pub const ORIGINAL_SETS: [&str; 8] = [
     "graphics.preset=retail",
     "graphics.lighting=retail",

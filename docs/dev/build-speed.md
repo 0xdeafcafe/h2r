@@ -35,6 +35,8 @@ crate dependency changes and live reload.
 
 It refuses to start while another `h2 play` runs. Headless `h2 run` and `h2 serve` have no native renderer, so they do not reproduce render crashes.
 
+`scripts/xbox-boot-check.sh MAP...` plays map files written for the original Xbox with what this build adds off ([xbox-export.md](../apps/studio/xbox-export.md#tried-on-the-originals-loader)).
+
 Two sweeps run the same build over many levels, one game at a time, and write a `summary.tsv` beside one log per level:
 
 | Script | What it plays | What it reports |

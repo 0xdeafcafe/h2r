@@ -14,6 +14,7 @@ Domain `runtime`; it depends on `analyze`, `ir`, `lift`, `runtime` and
   by hash, skipped without it).
 - `src/code.rs`: `Original`, `Code`, `Assembled`: lift a function and step it.
 - `src/cpu.rs`: the interpreter's CPU state.
+- `src/map_load.rs`: `Loader` puts a map file through retail's own loader.
 
 ## Tests
 

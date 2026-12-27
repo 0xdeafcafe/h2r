@@ -257,7 +257,7 @@ Only a console can show:
 
 | What | Why nothing here can | Size |
 |---|---|---|
-| That the game loads the file at all, in place of a map of the disc and from an installed package | the checks here are ours, or the original's own code on memory and a disc that are ours | S |
+| That the game loads the file at all, in place of a map of the disc and from an installed package | [the original's own loading code](apps/studio/xbox-export.md#tried-on-the-originals-loader) is run here on memory and a disc that are ours | S |
 | That it has room: the console has 64 MB for everything, and tag memory, textures and geometry are streamed through caches of the original's size | this build's pools and caches are larger | S |
 | How fast it runs, and what a level with everything in view does | this build draws with another renderer on another processor | S |
 | That each picture shows: a smaller copy, one of half its bytes, one at the largest size on the disc | the console's own graphics chip reads the texture | S |

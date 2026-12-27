@@ -203,6 +203,9 @@ workspace_library(
             "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:term-keys",
         ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows-sys",
+        ],
         "DEFAULT": [],
     }),
 )
@@ -331,6 +334,7 @@ workspace_test(
         "//crates/platform/sky-light:sky-light",
         "//crates/platform/sound-clips:sound-clips",
         "//crates/platform/wma:wma",
+        "//crates/runtime/lifted:lifted",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
         "//crates/runtime/vfs:vfs",
@@ -376,6 +380,9 @@ workspace_test(
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:term-keys",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows-sys",
         ],
         "DEFAULT": [],
     }),
@@ -548,6 +555,9 @@ workspace_binary(
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:term-keys",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows-sys",
         ],
         "DEFAULT": [],
     }),

@@ -1,7 +1,7 @@
 # One project, two games: the original Xbox
 
 Status: Partly built. The export, the check in Problems, the window and the preview are written and have tests on an invented map. No exported file has been played by a console.
-Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the window), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`.
+Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the window), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`, and with the disc [those on the original's loader](#tried-on-the-originals-loader).
 Switch: the Original Xbox switch in Problems, and **Preview as** in the World's bar.
 
 A level made in Studio is one project with two outputs: a map for this build
@@ -166,6 +166,36 @@ this to a person. What it stands on:
 | A map in an installed package is opened from the package, and listed from the package's `patch.lvl`, one map to a package | the same | nothing for a console. `h2 maps install` writes such packages for this build ([maps-new-maps.md](../../formats/content/maps-new-maps.md)) |
 | A package's `ContentMeta.xbx` is signed with the console's own hard disk key | the same, 7 | holds no console's key and asks for none, so a package made here is refused by a console |
 
+## Tried on the original's loader
+
+The nearest thing to the console here is the original's own code for reading
+a map. The tests run it on the interpreter, over the player's `default.xbe`,
+in tag memory of the console's size and at its addresses
+(`lifted::map_load::Loader`):
+
+| The original's | Asks |
+|---|---|
+| `0x122870`, `0x12130` | the header's signatures, size, type, name and version, and the build string |
+| `0x123110` | the sum of all that follows the header, a megabyte at a time |
+| `0x1228f0` | that the tags fit the arena, and that they have their mark; then it publishes them |
+| `0x122c10` | each tag by its datum, through the group table |
+| `0x122b40` | each structure BSP into its place, clear of the tags |
+
+Whether a level names the `mainmenu`, `shared` and `single_player_shared` maps
+of the same disc is a stretch in the middle of the copy to the cache, so that
+one is read here and not run (`map_load::names_its_maps`).
+
+| Test | What goes through it | Run |
+|---|---|---|
+| `crates/tools/starter-map/tests/original_xbox.rs` | four of the disc's maps as they are, three of them written again, and each template of New map | `H2_DISC`, `H2_XBE`: `cargo xtask test -p starter-map --disc -E 'binary(original_xbox)'` |
+| `crates/apps/studio/src/headless/xbox_disc.rs` | a multiplayer level and a level of the campaign, sculpted in Studio | the same: `cargo xtask test -p studio --disc -E 'test(xbox_disc)'` |
+| `scripts/xbox-boot-check.sh MAP...` | exported files played in this build with what is ours off, for 600 ticks, after which the player must have a body | `H2_DISC`, `H2_IMAGE` |
+
+The loader reads no further than this: what a tag says inside, how it draws
+and how it sounds is the game's own work after the load. This build plays the
+file with larger pools than the console has, so a boot shows that the
+original's code runs the level, not that a console has the room.
+
 ## Rules and limits
 
 - The file is made of the level as it is open. One that changed while the
@@ -179,7 +209,8 @@ this to a person. What it stands on:
 
 ## Not verified
 
-- No console has played an exported file.
+- No console has played an exported file, and the tests on the original's
+  loader read the disc, so only a machine with one runs them.
 - The preview has tests on an invented map alone: the disc's levels and new
   maps are to be played in it.
 - The largest picture on the disc is 1,398,144 bytes. That the original takes
