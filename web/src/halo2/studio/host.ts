@@ -37,6 +37,9 @@ let laid: { map: MapReport; handle: number } | null = null;
  * worker's: no disc has it. */
 let made: { map: MapReport; handle: number } | null = null;
 const discs = browserDisc();
+const storage = discs.storage;
+const showStorage = () => push({ kind: "discStorage", data: JSON.stringify(storage.view()) });
+const refreshStorage = () => storage.refresh().then(showStorage);
 let kept: DiscChoice | null = null;
 let discTurn = 0;
 
@@ -76,7 +79,8 @@ async function openFiles(files: File[], name: string) {
     if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
   });
   const source = pick(files);
-  discs.offer(source.kind === "iso" ? source.image : null);
+  storage.offer(source.kind === "iso" ? source.image : null);
+  showStorage();
   maps = opened.report.maps;
   current = null;
   // The worker let go of every file with the disc before.
@@ -370,6 +374,15 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       if (!kept) throw new Error("This browser has no disc remembered.");
       await openFiles(await readChoice(kept) ?? [], kept.record.name);
       break;
+    case "keepDisc":
+      await storage.keep(showStorage);
+      break;
+    case "cancelDiscCopy":
+      storage.cancel();
+      break;
+    case "removeDiscCopy":
+      await storage.remove(showStorage);
+      break;
     case "openMap":
       await openMap(JSON.parse(text) as MapAsk, bytes);
       break;
@@ -521,5 +534,7 @@ export function install(canvas: HTMLElement) {
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
   remember(true).catch(fail);
+  discs.onChange(() => { void refreshStorage(); });
+  void refreshStorage();
   keptFiles().then((files) => queue.push(...files.map((f) => ({ kind: "kept" as const, ...f })))).catch(fail);
 }

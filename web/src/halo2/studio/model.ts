@@ -40,6 +40,7 @@ export type HostEvent =
   | { kind: "structureExported"; name: string; notes: string[] }
   | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
+  | { kind: "discStorage"; data: string }
   | { kind: "kept"; path: string; bytes: Uint8Array }
   | { kind: "failed"; why: string };
 

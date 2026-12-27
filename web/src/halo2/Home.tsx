@@ -35,9 +35,9 @@ import type { MessageButton } from "../xdash/message";
 import { LEVEL_MOVE } from "../xdash/level";
 import { Report } from "./DiscReport";
 import { BIOS_SECONDS } from "./bios";
-import { canRemember, discId, forget, forgetExtra, last, lastExtras, discardLegacyScore, mark, pickExtra, pickFolder, pickIso, reopenExtra, type Remembered } from "./remember";
+import { canRemember, discId, forget, forgetExtra, last, lastExtras, discardLegacyScore, mark, pickExtra, pickFolder, pickIso, reopenExtra } from "./remember";
 import { EXTRA_INFO, EXTRA_KINDS, addDisc, addedDiscs, extraImage, onDiscs, removeDisc, setFolders, type ExtraKind } from "./extraDiscs";
-import { FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
+import { type Marked, FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
 import { failureHead, failureLeaves, introWanted, launches } from "./bootFlow";
@@ -160,6 +160,10 @@ export function Home(props: { where: Accessor<Where> }) {
   const [onCd, setOnCd] = createSignal(false);
   const [drag, setDrag] = createSignal(false);
   const discs = browserDisc();
+  const storage = discs.storage;
+  const [discStorage, setDiscStorage] = createSignal(storage.view());
+  const showStorage = () => setDiscStorage(storage.view());
+  const refreshStorage = () => storage.refresh().then(showStorage);
   const [choice, setChoice] = createSignal<DiscChoice | null>(null);
   const kept = () => choice()?.record ?? null;
   let discTurn = 0;
@@ -220,6 +224,8 @@ export function Home(props: { where: Accessor<Where> }) {
   let gone = false;
   onMount(() => {
     const owner = getOwner();
+    onCleanup(discs.onChange(() => { void refreshStorage(); }));
+    void refreshStorage();
     if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting({ source: "handle", record: demoRemembered(), files: null }));
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
     if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch" || DEMO === "quit") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch" || DEMO === "quit") { setStage("run"); setFetched("cached"); setBuilt("cached"); } if (DEMO === "quit") stepSeat("glass"); });
@@ -442,7 +448,7 @@ export function Home(props: { where: Accessor<Where> }) {
       clearInterval(watch);
     });
   });
-  onCleanup(() => { gone = true; discs.close(); timers.forEach(clearTimeout); player?.stop(); room()?.stop(); releaseXdash(); });
+  onCleanup(() => { gone = true; storage.cancel(); discs.close(); timers.forEach(clearTimeout); player?.stop(); room()?.stop(); releaseXdash(); });
   // Out of sight, the room does nothing; it draws a fresh frame as it is uncovered (room.ts, `cover`).
   createEffect(() => room()?.cover(roomCovered(shown(), report())));
   // The game gone, the dashboard has the tube back. Full screen keeps the
@@ -589,7 +595,7 @@ export function Home(props: { where: Accessor<Where> }) {
     boot = of ? { disc: of, settled: false } : null;
     // Its last boot broke ("Try … anyway"): this one has no launch show (bootFlow.ts).
     setRetry(!!of && !!lastFailure(kept()));
-    if (of) markKept((r) => started(r, of, Date.now()));
+    if (of) markKept(of, (r) => started(r, of, Date.now()));
     /** The read failed: for the remembered disc, a boot that broke. */
     const readFailed = (why: string) => {
       bootBroke(why || FAILED.read);
@@ -600,7 +606,8 @@ export function Home(props: { where: Accessor<Where> }) {
       if (id !== readId) return;
       setOpened(disc);
       const source = pick(files);
-      discs.offer(source.kind === "iso" ? source.image : null);
+      storage.offer(source.kind === "iso" ? source.image : null);
+      showStorage();
       if (canBoot(disc.report)) play();
       else readFailed(warnings()[0]?.text ?? "");
     } catch (e) {
@@ -666,10 +673,9 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The remembered disc's marks, in order: each changes the record in the
    * page at once and then in IndexedDB. */
   let marks: Promise<unknown> = Promise.resolve();
-  function markKept(change: (r: Remembered) => Remembered) {
-    const selected = choice();
-    if (selected?.source === "handle") setChoice({ ...selected, record: change(selected.record) });
-    marks = marks.then(() => mark(change));
+  function markKept(id: DiscId, change: (r: Marked) => Marked) {
+    setChoice((selected) => selected && { ...selected, record: { ...selected.record, boot: change(selected.record).boot } } as DiscChoice);
+    marks = marks.then(() => mark(id, change));
   }
   /** The remembered disc's boot broke, before its picture or after: it
    * won't start by itself again until a boot comes up fine. */
@@ -677,7 +683,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const b = boot;
     if (!b) return;
     b.settled = true;
-    markKept((r) => broke(r, b.disc, shortReason(why), Date.now()));
+    markKept(b.disc, (r) => broke(r, b.disc, shortReason(why), Date.now()));
   }
   /** The remembered disc's boot came up fine (FINE_SECONDS past its first
    * picture, or a quit to the dashboard): its mark goes. */
@@ -685,13 +691,13 @@ export function Home(props: { where: Accessor<Where> }) {
     const b = boot;
     if (!b || b.settled) return;
     b.settled = true;
-    markKept((r) => fine(r, b.disc));
+    markKept(b.disc, (r) => fine(r, b.disc));
   }
   /** The game gone before a verdict (Back): the boot leaves no mark of its own. */
   function bootLeft() {
     const b = boot;
     boot = null;
-    if (b && !b.settled) markKept((r) => abandoned(r, b.disc));
+    if (b && !b.settled) markKept(b.disc, (r) => abandoned(r, b.disc));
   }
 
   /** The permission's words on the TV (boot-design-2, "The permission");
@@ -1086,7 +1092,8 @@ export function Home(props: { where: Accessor<Where> }) {
   function leave() {
     readId++;
     discTurn++;
-    discs.offer(null);
+    storage.offer(null);
+    showStorage();
     bootLeft();
     player?.stop();
     player = null;
@@ -1414,6 +1421,18 @@ export function Home(props: { where: Accessor<Where> }) {
             </button>
           )}
         </Show>
+        <Show when={discStorage().keep}>
+          {(label) => <button type="button" class="land-music" onClick={() => void storage.keep(showStorage)}>{label()}</button>}
+        </Show>
+        <Show when={discStorage().remove}>
+          {(label) => <button type="button" class="land-music" onClick={() => void storage.remove(showStorage)}>{label()}</button>}
+        </Show>
+        <Show when={discStorage().progress !== null}>
+          <progress aria-label="Copying the disc" max={100} value={discStorage().progress ?? 0} />
+          <span>{discStorage().progress}%</span>
+          <button type="button" class="land-music" onClick={() => storage.cancel()}>Cancel</button>
+        </Show>
+        <Show when={discStorage().message}><span role="status">{discStorage().message}</span></Show>
         <Show when={roomErr()}><span role="status">3D room unavailable</span></Show>
         <p class="land-notice"><a href={REPO}>h2r on GitHub</a></p>
       </footer>

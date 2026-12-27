@@ -6,7 +6,8 @@
 // whose boot broke is not started by itself again.
 
 import { isFont } from "./files";
-import type { DiscId, Marked } from "./bootMark";
+import { sameDisc, type DiscId, type Marked } from "./bootMark";
+import type { KeptImage } from "./discCopy";
 import type { ExtraKind } from "./extraDiscs";
 
 type Handle =FileSystemFileHandle | FileSystemDirectoryHandle;
@@ -42,9 +43,10 @@ function db(): Promise<IDBDatabase> {
 async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const d = await db();
   return new Promise((ok, err) => {
-    const r = run(d.transaction("disc", mode).objectStore("disc"));
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => err(r.error);
+    const t = d.transaction("disc", mode);
+    const r = run(t.objectStore("disc"));
+    t.oncomplete = () => { d.close(); ok(r.result); };
+    t.onabort = () => { d.close(); err(t.error); };
   });
 }
 
@@ -56,6 +58,15 @@ export async function last(): Promise<Remembered | null> {
     return null;
   }
 }
+
+// The OPFS file and its publication record belong to the same disc as
+// the remembered handle. The IDB transaction must commit before it is opened.
+const COPY = "kept-image";
+export const readCopy = async (): Promise<KeptImage | null> =>
+  (await tx("readonly", (s) => s.get(COPY)) as KeptImage | undefined) ?? null;
+export const publishCopy = async (record: KeptImage) => { const { boot } = await imageBoot(record);
+  await tx("readwrite", (s) => s.put({ ...record, boot }, COPY)); };
+export const clearCopy = async () => { await tx("readwrite", (s) => s.delete(COPY)); };
 
 /** Reclaim the private soundtrack copy made by older versions of Home. */
 export async function discardLegacyScore() {
@@ -73,29 +84,43 @@ async function keep(r: Remembered) {
 /** Which disc the record is (`bootMark.ts`, `sameDisc`). */
 export const discId = (r: Remembered): DiscId => ({ kind: r.kind, name: r.name, size: r.size, modified: r.modified });
 
-/** Change the remembered disc's record in one transaction (its boot mark);
- * the record as it is after, or null without one. */
-export async function mark(change: (r: Remembered) => Remembered): Promise<Remembered | null> {
-  if (!canRemember()) return null;
+/** Keep the boot mark with its matching source, in one transaction. */
+export async function mark(id: DiscId, change: (r: Marked) => Marked): Promise<void> {
   try {
     const d = await db();
-    return await new Promise<Remembered | null>((ok, err) => {
+    await new Promise<void>((ok, err) => {
       const t = d.transaction("disc", "readwrite");
       const s = t.objectStore("disc");
-      let out: Remembered | null = null;
-      const g = s.get("last");
-      g.onsuccess = () => {
-        const r = g.result as Remembered | undefined;
-        if (!r) return;
-        out = change(r);
-        if (out !== r) s.put(out, "last");
-      };
-      t.oncomplete = () => ok(out);
-      t.onerror = () => err(t.error);
+      const keys = ["last", COPY, "boot-image"];
+      let matched = false;
+      for (const key of keys) {
+        const g = s.get(key);
+        g.onsuccess = () => {
+          const r = g.result as Marked | undefined;
+          if (r && sameDisc(r, id)) {
+            matched = true;
+            const next = change(r);
+            if (next !== r) s.put(next, key);
+          } else if (key === "boot-image" && !matched) {
+            const next = change(id);
+            if (next.boot) s.put(next, key);
+          }
+        };
+      }
+      t.oncomplete = () => { d.close(); ok(); };
+      t.onabort = () => { d.close(); err(t.error); };
     });
   } catch {
-    return null;
+    // When storage is unavailable the current page can still keep the mark.
   }
+}
+
+export async function imageBoot(id: DiscId): Promise<Marked> {
+  const sources = await Promise.all([
+    last(), readCopy().catch(() => null),
+    tx("readonly", (s) => s.get("boot-image")).catch(() => null) as Promise<Marked | null>,
+  ]);
+  return sources.find((record) => record && sameDisc(record, id) && record.boot) ?? id;
 }
 
 /** Pick a disc image with the browser's picker and remember it. */

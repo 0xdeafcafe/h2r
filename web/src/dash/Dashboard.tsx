@@ -85,7 +85,8 @@ import { emblemArt, packEmblem } from "../lib/art";
 import { emblemPath } from "../lib/emblem";
 import { appearanceOf } from "../state/appearance";
 import { dashShown, takeFromRoom, takeOpening, throughTheTv } from "../RoomDoor";
-import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/remember";
+import { canRemember, grant, pickIso } from "../halo2/remember";
+import { browserDisc, type DiscChoice } from "../halo2/browserDisc";
 import { siteUrl } from "../halo2/siteBlobs";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, roomPath, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
 
@@ -945,11 +946,7 @@ export default function Dashboard() {
     }
   }
 
-  /** Studio, on the room's PC, with the remembered disc: the click lets the
-   * browser grant it now, as for playing. */
-  async function openEditor() {
-    const r = disc();
-    if (r && !(await grant(r).catch(() => false))) return;
+  function openEditor() {
     location.assign(STUDIO_PAGE);
   }
 
@@ -966,7 +963,7 @@ export default function Dashboard() {
       if ((x as DOMException).name !== "AbortError") throughTheTv(navigate, ROOMS[0]);
       return;
     }
-    const r = await last();
+    const r = await browserDiscs.resolve();
     setDisc(r);
     if (r) throughTheTv(navigate, roomPath(ROOMS[0], "play"));
   }
@@ -1096,21 +1093,25 @@ export default function Dashboard() {
   });
   onMount(() => document.addEventListener("keydown", onKey));
   // A disc remembered from the room: the Games screen's disc tile plays it, through the TV.
-  const [disc, setDisc] = createSignal<Remembered | null>(null);
-  void last().then(setDisc);
+  const browserDiscs = browserDisc();
+  const [disc, setDisc] = createSignal<DiscChoice | null>(null);
+  const refreshDisc = () => { void browserDiscs.resolve().then(setDisc); };
+  refreshDisc();
+  browserDiscs.onChange(refreshDisc);
+  onCleanup(() => browserDiscs.close());
   async function playDisc() {
     const r = disc();
     if (!r || leaving()) return;
     // A click lets the browser ask now, so the room reads the disc without
     // asking; from a pad (no gesture) the room's TV asks with AskQuestion.
-    await grant(r).catch(() => false);
+    if (r.source === "handle" && !r.files) await grant(r.record).catch(() => false);
     throughTheTv(navigate, roomPath(ROOMS[0], "play"));
   }
   // The Games screen's model (gamesModel.ts): the disc remembered here, the
   // player's hours, recent matches and cloud saves.
   const [boxArt, setBoxArt] = createSignal<string | null>(null);
   void siteUrl("room/cover.webp").then(setBoxArt, () => {});
-  const gamesModel = createGamesModel(() => disc(), boxArt);
+  const gamesModel = createGamesModel(() => disc()?.record ?? null, boxArt);
   const server = () => live.wellKnown()?.id ?? new URL(live.server().base).host;
   onCleanup(() => document.removeEventListener("keydown", onKey));
 

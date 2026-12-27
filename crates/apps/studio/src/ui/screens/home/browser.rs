@@ -108,6 +108,7 @@ impl Screen for Home {
             } else {
                 first(ui, cx.app, &mut pen);
             }
+            disc_storage(ui, cx.app, &mut pen);
             self.made.draw(ui, cx.app, &mut pen, focused);
             if !beside {
                 parts::good_to_know(ui, &mut pen, &FACTS);
@@ -195,6 +196,34 @@ fn ways(ui: &Ui, app: &mut App) {
     end_at(ui, [left, list.y + space::WORD]);
     if let Some(ask) = asked {
         app.start.ask(ask);
+    }
+}
+
+fn disc_storage(ui: &Ui, app: &mut App, pen: &mut Pen) {
+    let storage = &app.start.disc_storage;
+    if storage.keep.is_empty() && storage.remove.is_empty() && storage.progress.is_none() && storage.message.is_empty() {
+        return;
+    }
+    pen.put(ui, |w| start::section_note(ui, "Disc settings", &storage.message, w));
+    let mut inner = pen.inside(INSET);
+    let mut ask = None;
+    if let Some(percent) = storage.progress {
+        let words = format!("Copying the disc ({percent}%)");
+        inner.put(ui, |w| start::outcome(ui, Icon::Disc, &words, "", w));
+        inner.put(ui, |w| feedback::progress(ui, w, Some(percent as f32 / 100.0)));
+        if inner.buttons(ui, &[Button::new("disc-copy-cancel", "Cancel", "Stops writing the copy")]).is_some() {
+            ask = Some("cancelDiscCopy");
+        }
+    }
+    if !storage.keep.is_empty() && inner.buttons(ui, &[Button::new("disc-copy-keep", &storage.keep, "Saves the disc for either page")]).is_some() {
+        ask = Some("keepDisc");
+    }
+    if !storage.remove.is_empty() && inner.buttons(ui, &[Button::new("disc-copy-remove", &storage.remove, "Deletes the copy in this browser")]).is_some() {
+        ask = Some("removeDiscCopy");
+    }
+    pen.y = inner.y + INSET;
+    if let Some(kind) = ask {
+        app.start.ask(Ask::DiscStorage(kind));
     }
 }
 

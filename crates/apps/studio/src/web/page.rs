@@ -216,6 +216,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             }
         }
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
+        "discStorage" => Incoming::DiscStorage(serde_json::from_str(&string(e, "data")).ok()?),
         "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
         "failed" => Incoming::Failed(string(e, "why")),
         _ => return None,
@@ -238,6 +239,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickFolder => host_request("pickFolder", "", None),
         Request::PickMap => host_request("pickMap", "", None),
         Request::ContinueLast => host_request("continue", "", None),
+        Request::DiscStorage(kind) => host_request(kind, "", None),
         Request::OpenMap { path, lay, own } => {
             let (sum, mut bytes) = lay.map(|l| (l.sha256, l.patch)).unzip();
             let patch = bytes.as_ref().map_or(0, Vec::len);
