@@ -189,7 +189,7 @@ fn disc_tag_data_lined() -> Result<()> {
     let mut failures = Vec::new();
     for [w, height] in [[1440, 900], [1100, 800]] {
         let size = format!("{w}x{height}");
-        let mut h = match Headless::new([w as f32, height as f32], 1.0) {
+        let mut h = match Headless::new([w as f32, height as f32], 2.0) {
             Ok(h) => h,
             Err(e) => {
                 failures.push(format!("{size}: {e:#}"));
@@ -203,6 +203,10 @@ fn disc_tag_data_lined() -> Result<()> {
         if let Err(e) = page(&mut h, &mut app, id, &path) {
             failures.push(format!("{}: {e:#}", path.display()));
             continue;
+        }
+        if let (Some(form), Some(y)) = (app.tag_views.live.drawn.form, h.studio.tags.panel.drawn_y.get(8).copied()) {
+            h.mouse([form[2] - 24.0, y + 10.0], false);
+            h.screenshot(&mut app, 4, &out.join(format!("look-lined-{size}-hover.png")))?;
         }
         let rows = &h.studio.tags.panel.drawn_y;
         let pitch = crate::ui::kit::tokens::size::FORM_ROW;
