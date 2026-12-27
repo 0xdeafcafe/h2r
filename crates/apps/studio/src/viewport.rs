@@ -12,7 +12,10 @@ pub(crate) mod daylight;
 pub(crate) mod desk;
 #[cfg(not(feature = "native"))]
 pub(crate) mod edit_picture;
+#[cfg(any(test, not(feature = "native")))]
+mod edited_surface;
 pub(crate) mod gameplay;
+mod geometry_tool;
 pub(crate) mod gizmo_look;
 pub(crate) mod gizmo_mark;
 #[cfg(not(feature = "native"))]
@@ -50,11 +53,8 @@ pub(crate) mod blockout;
 #[cfg(feature = "native")]
 pub(crate) mod blockout_textured;
 pub(crate) mod brush;
-#[cfg(feature = "native")]
 pub(crate) mod bsp_area;
-#[cfg(feature = "native")]
 mod bsp_build;
-#[cfg(feature = "native")]
 pub(crate) mod bsp_whole;
 #[cfg(feature = "native")]
 pub(crate) mod building_tool;
@@ -81,7 +81,6 @@ pub(crate) mod launch;
 pub(crate) mod level;
 mod light_tool;
 mod lighting;
-#[cfg(feature = "native")]
 pub(crate) mod mesh_tool;
 #[cfg(feature = "native")]
 mod paint;
@@ -813,12 +812,12 @@ impl ViewportView {
         }
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
-        let editing_mesh = level_tools::editing_mesh(&stage.desk());
+        let editing_mesh = geometry_tool::editing_mesh(&stage.desk());
         // Double-click focuses what is under the cursor: a live object or a
         // placement, else the surface. An armed tool takes the click
         // instead.
         // In edit mode it selects the loop under the cursor.
-        let objects = level_tools::objects(&stage.desk());
+        let objects = geometry_tool::objects(&stage.desk());
         if press.pressed && !self.tool_armed() && !stage.forge_armed()
             && !editing_mesh && objects
         {
@@ -898,7 +897,7 @@ impl ViewportView {
                 } else if let Some((_, id)) = structure_hit(stage.desk().session, &ray, stage.desk().layers, &[]) {
                     actions.push(StageAction::SelectStructure(Some(id)));
                     actions.push(StageAction::FocusSelected);
-                } else if let Some(action) = level_tools::area_at(stage, &ray) {
+                } else if let Some(action) = geometry_tool::area_at(stage, &ray) {
                     actions.push(action);
                 } else if let Some(surface) = stage.desk().session.pick_surface(&ray, stage.desk().layers) {
                     actions.push(StageAction::SelectSurface(Some(surface)));
@@ -927,7 +926,7 @@ impl ViewportView {
             return r;
         }
         // The geometry mode has no placement gizmo: only edit mode's own.
-        let objects = level_tools::objects(&stage.desk());
+        let objects = geometry_tool::objects(&stage.desk());
         let session = stage.desk().session;
         let shown = objects
             && (session.selected_stood().is_some()

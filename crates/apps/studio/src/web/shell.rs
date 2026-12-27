@@ -108,6 +108,9 @@ pub enum Incoming {
     Bytes { id: u32, got: Result<Vec<u8>, String> },
     /// The disc worker wrote the patched map and the browser downloads it.
     Saved { name: String, bytes: u64 },
+    /// The patch asked for by [`Request::Patch`] of the map `file`: the
+    /// SHA-256 of the map and the patch, or why there is none.
+    Patched { file: String, got: Result<(String, Vec<u8>), String> },
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -144,6 +147,10 @@ pub enum Request {
     /// `h2_web::ranges::encode_patches`) from the disc and download it as
     /// `name`.
     Save { name: String, patches: Vec<u8> },
+    /// Make the patch from the open map to itself with a level's geometry
+    /// `changes` in it (`h2_web::scenario::patch`), for a package to keep.
+    /// `text` is its description.
+    Patch { text: String, changes: Vec<u8> },
     /// Show the picker for a material saved before (`.h2shader`).
     PickMaterial,
     /// Show the picker for a picture (PNG or JPEG).
@@ -267,6 +274,10 @@ impl WebStudio {
                 self.read();
                 self.editor.saved(bytes);
                 self.say(Tone::Info, format!("Saved {name}: {bytes} bytes. Your browser downloads it"));
+            }
+            Incoming::Patched { file, got } => {
+                self.read();
+                self.editor.geometry_patched(&file, got);
             }
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
@@ -526,6 +537,7 @@ impl WebStudio {
                 Ask::Picture => self.requests.push(Request::PickPicture),
                 Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),
+                Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
@@ -645,6 +657,11 @@ impl WebStudio {
             let no_redo = (!self.editor.can_redo()).then_some("Nothing to redo");
             if theme::menu_item(ui, format!("{} Redo", icon::REDO), Some("Ctrl+Shift+Z"), false, no_redo) {
                 self.editor.redo();
+            }
+            ui.separator();
+            let allowed = self.editor.unverified_geometry();
+            if theme::menu_item(ui, "Allow unverified geometry writes", None, allowed, None) {
+                self.editor.allow_unverified_geometry(!allowed);
             }
         }
         if let Some(_m) = ui.begin_menu("Window") {

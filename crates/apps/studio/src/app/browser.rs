@@ -39,6 +39,11 @@ pub(crate) mod art_reads;
 pub(crate) mod attach;
 pub mod audition;
 pub mod byte_map;
+pub mod bsp_areas;
+pub mod bsp_build;
+pub mod bsp_edit;
+pub mod bsp_surgery;
+pub mod bsp_whole;
 pub mod byte_place;
 /// What a cloud cover does to the light.
 pub mod clouds {
@@ -70,6 +75,7 @@ pub mod game_setup {
     pub use super::script_page::{GameSetup, SetupAction};
     pub use map_mode::MapMode;
 }
+pub mod geometry_kind;
 pub mod graph;
 pub mod graph_picture;
 pub mod index_links;
@@ -99,17 +105,15 @@ pub mod mesh_tool;
 pub mod mixes;
 pub mod model_damage;
 pub mod model_view;
-/// A page opens no model's shape to edit.
-pub(crate) mod modeling {
-    mod section;
-    pub(crate) use section::section_edit;
-}
+pub mod modeling;
 pub mod navigation;
 pub mod new_light;
 /// The packages the World's tools keep their documents in.
 pub mod package_doc {
     mod files;
     pub(super) use files::keep_item;
+    mod map_patch;
+    pub use map_patch::put_map_patch;
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
 pub(crate) mod object_light;
@@ -182,6 +186,8 @@ pub mod disc;
 pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
+#[path = "browser/geometry.rs"]
+mod geometry_page;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
@@ -194,6 +200,8 @@ mod script_page;
 mod patch_lines;
 #[path = "browser/played.rs"]
 mod played;
+#[path = "browser/side_reads.rs"]
+pub mod side_reads;
 #[path = "browser/tables.rs"]
 mod tables;
 
@@ -249,6 +257,8 @@ pub enum Action {
     LinkBsp(BspSwitch),
     /// Let a full list of the level grow.
     SetAllowGrowth(bool),
+    /// See `App::set_allow_unverified_geometry`.
+    SetAllowUnverifiedGeometry(bool),
     /// A new entry where the camera looks.
     Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
@@ -266,6 +276,11 @@ pub enum Action {
     Structure(tag_structure::Command),
     Disc(disc::DiscAction),
     Material(material::MaterialAction),
+    /// The level's geometry.
+    Bsp(bsp_edit::BspAction),
+    Model(modeling::ModelAction),
+    Area(bsp_areas::AreaAction),
+    LeaveGeometry,
     Encounter(EncounterAction),
     Event(EventAction),
     GameSetup(game_setup::SetupAction),
@@ -350,6 +365,13 @@ pub struct App {
     sky_scene: sky_scene::State,
     /// Path.
     pub path_tool: path_tool::PathTool,
+    /// Geometry: the areas of the level, what is open of them and its edits.
+    pub areas: bsp_areas::BspAreas,
+    pub bsp: bsp_edit::BspEdit,
+    pub modeling: modeling::Modeling,
+    pub surgery: bsp_surgery::Surgery,
+    /// What Geometry reads of the disc.
+    pub reads: side_reads::SideReads,
     /// The part of the sky or of the light that is asked for.
     pub env_tab: env_tab::EnvTab,
     /// Squad.
@@ -428,6 +450,11 @@ impl App {
             sky_list: Default::default(),
             sky_scene: Default::default(),
             path_tool: Default::default(),
+            areas: Default::default(),
+            bsp: Default::default(),
+            modeling: Default::default(),
+            surgery: Default::default(),
+            reads: Default::default(),
             env_tab: Default::default(),
             encounters: Default::default(),
             events: Default::default(),
@@ -505,8 +532,17 @@ impl App {
         if let Some(id) = self.front_sound() {
             return self.mixes.get(id).map_or((false, false), |m| m.can());
         }
+        if self.geometry_takes_undo() {
+            return (self.modeling.session.can_undo(), self.modeling.session.can_redo());
+        }
         let (undo, redo) = self.map_can();
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
+    }
+
+    /// Whether Undo is the level geometry's: while an area or the whole of it
+    /// is open and the World in front.
+    fn geometry_takes_undo(&self) -> bool {
+        self.front_page() == shell::Page::World && (self.modeling.session.active.is_some() || self.bsp.whole.is_some())
     }
 
     /// Whose the next step is while a tool of the World that has edits of its
@@ -636,6 +672,8 @@ impl App {
                     self.step_sound(id, action == Action::Undo);
                 }
             }
+            Action::Undo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Undo),
+            Action::Redo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Redo),
             Action::Undo => {
                 if !self.map_step(true) {
                     self.edit_nothing(true);
@@ -689,6 +727,7 @@ impl App {
                 self.session.set_allow_growth(allow);
                 self.tags.allow_growth = allow;
             }
+            Action::SetAllowUnverifiedGeometry(allow) => self.set_allow_unverified_geometry(allow),
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {
@@ -721,6 +760,10 @@ impl App {
             }
             Action::StringIds(ask) => self.string_ids_asked = Some(ask),
             Action::Material(action) => self.run_material(action),
+            Action::Bsp(action) => self.run_bsp(action),
+            Action::Model(action) => self.run_model(action),
+            Action::Area(action) => self.run_area(action),
+            Action::LeaveGeometry => self.leave_geometry(),
             Action::Encounter(action) => self.run_encounter(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
@@ -800,6 +843,10 @@ impl App {
             filter: &self.filter,
             terrain: &self.terrain,
             water: &self.water,
+            areas: &self.areas,
+            bsp: &self.bsp,
+            modeling: &self.modeling,
+            surgery: &self.surgery,
             lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
             encounters: &self.encounters,
@@ -825,6 +872,10 @@ impl App {
             loaded_map: self.map.as_deref(),
             terrain: &mut self.terrain,
             water: &mut self.water,
+            areas: &mut self.areas,
+            bsp: &mut self.bsp,
+            modeling: &self.modeling,
+            surgery: &self.surgery,
             lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
             encounters: &self.encounters,

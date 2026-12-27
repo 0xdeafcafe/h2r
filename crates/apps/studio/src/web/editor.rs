@@ -165,6 +165,21 @@ impl Editor {
         }
     }
 
+    /// The patch of the level's geometry for the map `file`, or why there
+    /// is none.
+    pub fn geometry_patched(&mut self, file: &str, got: Result<(String, Vec<u8>), String>) {
+        self.app.geometry_patched(file, got);
+    }
+
+    /// Whether a save may write a level's geometry.
+    pub fn unverified_geometry(&self) -> bool {
+        self.app.modeling.allow_unverified
+    }
+
+    pub fn allow_unverified_geometry(&mut self, allow: bool) {
+        self.app.dispatch(Action::SetAllowUnverifiedGeometry(allow));
+    }
+
     /// Files of the last visit came back: the ground, the water and the sky
     /// are read again, unless there is one already.
     pub fn files_came_back(&mut self) {
@@ -309,6 +324,7 @@ impl Editor {
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, pos: [f32; 2], size: [f32; 2]) {
         self.app.read_tables();
         self.app.poll_mixes();
+        self.app.poll_reads();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.
             self.studio.picture.close(gpu);

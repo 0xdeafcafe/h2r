@@ -44,9 +44,14 @@ pub const GATED: &[Gated] = &[
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "Building and geometry in a level",
-        why: "a building is made of pieces of every level on the disc, and the page reads only the shape of the level's own surface",
-        instead: "the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad and Event",
+        name: "A building in a level",
+        why: "it is made of pieces of every level on the disc",
+        instead: "the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad, Geometry and Event",
+    },
+    Gated {
+        name: "Painting a texture on the level, and a part's own tool panel",
+        why: "a texture is painted in the Picture editor's documents, and the panel is h2studio's older one",
+        instead: "Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
     },
     Gated {
         name: "A light with a look of its own",

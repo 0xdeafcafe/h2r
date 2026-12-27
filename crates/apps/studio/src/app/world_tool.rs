@@ -10,17 +10,12 @@ use scenario_edit::BlockKind;
 #[cfg(feature = "native")]
 use scenario_edit::native_view::Lighting;
 
-#[cfg(feature = "native")]
 use super::bsp_areas::AreaMode;
-#[cfg(feature = "native")]
 use super::bsp_edit::BspAction;
-#[cfg(feature = "native")]
 use super::bsp_whole::WholeAction;
 use super::shortcuts::{self, Command, Run};
 use super::terrain::Holding;
-#[cfg(feature = "native")]
-use super::Action;
-use super::App;
+use super::{Action, App};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum WorldTool {
@@ -239,16 +234,7 @@ impl App {
             WorldTool::Water => self.desk_mut().water_set_tool(true)?,
             WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
             WorldTool::Paint => self.paint_hold(None)?,
-            WorldTool::Geometry => {
-                // The whole level, not the one area picked last: a level
-                // with none to open says so (`WholeAction::Open`).
-                self.areas.sync(&self.session);
-                self.areas.mode = AreaMode::Geometry;
-                self.areas.hover = None;
-                if self.bsp.whole.is_none() && !self.reads.opening() {
-                    self.dispatch(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: None, instances: false })));
-                }
-            }
+            WorldTool::Geometry => self.hold_geometry(),
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
         }
@@ -300,7 +286,8 @@ impl App {
         match self.world.hand {
             _ if self.path_tool.on => WorldTool::Path,
             _ if self.water.on => WorldTool::Water,
-            WorldTool::Path | WorldTool::Water => WorldTool::Select,
+            _ if self.areas.mode == AreaMode::Geometry => WorldTool::Geometry,
+            WorldTool::Path | WorldTool::Water | WorldTool::Geometry => WorldTool::Select,
             tool => tool,
         }
     }
@@ -308,11 +295,10 @@ impl App {
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Fog | WorldTool::Light | WorldTool::Squad | WorldTool::Event => (!self.session.is_open()).then(|| "Open a level first".into()),
+            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Fog | WorldTool::Light | WorldTool::Squad | WorldTool::Event | WorldTool::Geometry => (!self.session.is_open()).then(|| "Open a level first".into()),
             WorldTool::Water => self.water_off(),
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
             WorldTool::Building => Some("Not in the browser: a building is made of pieces of every level on the disc, and stands in a map made in h2studio".into()),
-            WorldTool::Geometry => Some("Not in the browser: the page reads the shape of the level's surface, not the data an edit of it writes".into()),
             _ => Some("Not in the browser".into()),
         }
     }
@@ -333,6 +319,7 @@ impl App {
                 self.fog.drag = None;
                 self.fog_let_go();
             }
+            WorldTool::Geometry => self.leave_geometry(),
             _ => {}
         }
         match tool {
@@ -340,6 +327,7 @@ impl App {
             WorldTool::Water => self.desk_mut().water_set_tool(true)?,
             WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
             WorldTool::Paint => self.paint_hold(None)?,
+            WorldTool::Geometry => self.hold_geometry(),
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
         }
@@ -347,6 +335,19 @@ impl App {
         self.lighting_tool.grab = None;
         self.world.hand = tool;
         Ok(())
+    }
+}
+
+impl App {
+    /// Take Geometry: the whole level, not the one area picked last. A level
+    /// with none to open says so (`WholeAction::Open`).
+    fn hold_geometry(&mut self) {
+        self.areas.sync(&self.session);
+        self.areas.mode = AreaMode::Geometry;
+        self.areas.hover = None;
+        if self.bsp.whole.is_none() && !self.reads.opening() {
+            self.dispatch(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: None, instances: false })));
+        }
     }
 }
 

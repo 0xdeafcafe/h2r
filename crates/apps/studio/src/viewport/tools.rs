@@ -336,7 +336,7 @@ impl ViewportView {
         if press.double
             && !press.extend
             && matches!(&actions[before..], [StageAction::Select(None)])
-            && let Some(action) = super::level_tools::area_at(stage, &pointer.ray)
+            && let Some(action) = super::geometry_tool::area_at(stage, &pointer.ray)
         {
             actions.truncate(before);
             actions.push(action);

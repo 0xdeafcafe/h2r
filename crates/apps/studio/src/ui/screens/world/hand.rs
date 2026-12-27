@@ -104,10 +104,10 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(super::fog::Fog::default()));
     all.push(Box::new(super::light::Light::default()));
     all.push(Box::new(super::squads::Squads::default()));
+    all.push(Box::new(super::geometry::Geometry::default()));
     #[cfg(feature = "native")]
     {
         all.push(Box::new(building::Building::default()));
-        all.push(Box::new(super::geometry::Geometry::default()));
         all.push(Box::new(creatures::Creatures::default()));
     }
     all.push(Box::new(events::Events::default()));
@@ -130,8 +130,7 @@ pub(super) struct Away {
 
 /// The words are the native tools' own (`tests::the_browser_names_the_tools_it_lacks`).
 #[cfg(any(test, not(feature = "native")))]
-pub(super) const AWAY: [Away; 3] = [
-    Away { tool: WorldTool::Geometry, icon: Icon::Mesh, name: "Geometry", does: "Reshapes the level's own surface, and what players walk into with it" },
+pub(super) const AWAY: [Away; 2] = [
     Away { tool: WorldTool::Building, icon: Icon::Building, name: "Building", does: "Makes whole buildings, pulls them into shape and stands them in the level" },
     Away { tool: WorldTool::Creature, icon: Icon::Creature, name: "Creature", does: "Puts flocks and herds in the level, and says how they go about" },
 ];

@@ -92,6 +92,13 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             Incoming::Bytes { id: field(e, "id").as_f64().unwrap_or(0.0) as u32, got }
         }
         "saved" => Incoming::Saved { name: string(e, "name"), bytes: field(e, "bytes").as_f64().unwrap_or(0.0) as u64 },
+        "patched" => {
+            let got = match field(e, "patch").dyn_into::<Uint8Array>() {
+                Ok(patch) => Ok((string(e, "sha256"), patch.to_vec())),
+                Err(_) => Err(string(e, "why")),
+            };
+            Incoming::Patched { file: string(e, "file"), got }
+        }
         kind @ ("file" | "dropped") => {
             let name = string(e, "name");
             let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
@@ -129,6 +136,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
+        Request::Patch { text, changes } => host_request("patch", &text, Some(Uint8Array::from(&changes[..]))),
         Request::PickMaterial => host_request("pickMaterial", "", None),
         Request::PickPicture => host_request("pickPicture", "", None),
         Request::PickScript => host_request("pickScript", "", None),

@@ -373,6 +373,45 @@ fn carried_changes_write_the_bytes_of_a_save() {
     assert!(carry::write_carried(&mut source.open().unwrap(), &more, &mut Cursor::new(Vec::new())).is_err());
 }
 
+/// A level's geometry goes to a package as a patch from the disc's map. The
+/// other edits of the scenario are not in it.
+#[test]
+fn a_carried_geometry_edit_is_a_patch_of_its_own() {
+    let t = Temp::new("carried-geometry");
+    let src = fixture_at_end();
+    let (_, source) = t.map("source.map", &src);
+    let mut s = read(&source);
+    s.set(BlockKind::Weapons, 1, "position", Value::Vec3([10.0, 11.5, 12.0])).unwrap();
+    // The first payload that is not the scenario's.
+    let mut map = source.open().unwrap();
+    let tag = map.scenario().unwrap().id;
+    let other = map.tags().iter().find(|x| x.id != tag && x.location.is_some_and(|l| l.size >= 4)).unwrap().clone();
+    let at = other.location.unwrap().address;
+    let was = map.read_tag_bytes(other.id).unwrap();
+    let new: Vec<u8> = was[..4].iter().map(|b| !b).collect();
+    let edit = GeometryChanges { patches: vec![(at, new.clone())], ..GeometryChanges::default() };
+    let carried = carry::carry_geometry(&s, edit.clone()).unwrap();
+    let (sum, patch) = carry::patch_carried(&src, &carried, "geometry").unwrap();
+    assert_eq!(sum, content_hash::Sha256::of(&src));
+
+    let mut wants = Cursor::new(Vec::new());
+    carry::write_carried(&mut source.open().unwrap(), &carried, &mut wants).unwrap();
+    let wants = wants.into_inner();
+    assert_eq!(wants.len(), src.len());
+    let content::patch::Patch::Ppf(patch) = content::patch::Patch::parse(&patch).unwrap() else { panic!("the length is the same") };
+    let mut made = content::patch::Overlay::new(src.len() as u64);
+    made.apply(&patch.patch).unwrap();
+    let made = made.materialise(src.clone());
+    assert!(made == wants, "the patch makes the edited map");
+    let mut kept = map::Map::from_reader(Cursor::new(wants)).unwrap();
+    assert_eq!(kept.read_tag_bytes(other.id).unwrap()[..4], new);
+    let weapon = |bytes: &[u8]| map::Map::from_reader(Cursor::new(bytes.to_vec())).unwrap().read_tag_bytes(tag).unwrap();
+    assert_eq!(weapon(&made), weapon(&src), "the weapon that was moved is not in it");
+
+    let why = GeometryChanges { refusal: Some("it is off".into()), ..edit };
+    assert!(carry::carry_geometry(&s, why).unwrap_err().to_string().contains("it is off"));
+}
+
 /// The structures' lists of the decals go with a carried save too.
 #[test]
 fn a_carried_save_takes_a_decal_out_of_its_structure() {
