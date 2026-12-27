@@ -1,4 +1,4 @@
-//! A colour's field: a swatch that opens the picker beside it, its hex to
+//! A colour's field: a swatch that opens the picker under it, its hex to
 //! type, and for one that can be stronger than white or seen through, how
 //! strong and how much. A swatch let go on it gives it its colour.
 
@@ -9,11 +9,12 @@ use key_curves::Value;
 
 use super::Hit;
 use super::gradient::{raw, squares, with};
+use super::picker::{self, Of};
+use super::swatches;
 use super::value::{Colour, Kept, parse};
 use crate::theme;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, Input, Number, input};
-use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -35,6 +36,7 @@ pub(crate) struct ColourField<'a> {
     most: f32,
     change: Change,
     off: Option<&'a str>,
+    opens: bool,
 }
 
 thread_local! {
@@ -58,7 +60,7 @@ pub(super) fn settled(ui: &Ui, id: u32, changed: bool) -> Hit {
 impl<'a> ColourField<'a> {
     /// A colour whose numbers are `kept` so.
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, width: f32, kept: Kept) -> Self {
-        Self { id, tip, width, kept, most: 1.0, change: Change::None, off: None }
+        Self { id, tip, width, kept, most: 1.0, change: Change::None, off: None, opens: false }
     }
 
     /// It can be this many times stronger than white.
@@ -74,6 +76,13 @@ impl<'a> ColourField<'a> {
 
     pub(crate) fn off(mut self, why: Option<&'a str>) -> Self {
         self.off = why;
+        self
+    }
+
+    /// Something else than a press opens its picker this frame: Return on
+    /// its row.
+    pub(crate) fn opens(mut self, opens: bool) -> Self {
+        self.opens = opens;
         self
     }
 
@@ -106,15 +115,14 @@ impl<'a> ColourField<'a> {
         }
         line(&dl, on.min, on.max, self.change.colour().unwrap_or(on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT)));
         on.ring(ui, &dl, false);
-        drag::carry(ui, &on, || Carried { what: Cargo::Colour(*c), name: words.clone(), icon: Icon::Colour, picture: None, count: 1 });
-        let mut changed = false;
+        swatches::carry(ui, &on, *c);
+        let of = Of { id: on.id, name: self.tip.name, kept: self.kept, most: self.most, sheer, off: self.off };
+        let mut changed = picker::follow(ui, &of, c);
         let list = format!("##{}-picker", self.id);
-        if on.clicked && self.off.is_none() {
+        if (on.clicked || self.opens) && self.off.is_none() && picker::open(&of, *c) {
             menu::open_below(ui, &list, false);
         }
-        if let Some(_picker) = menu::popup(ui, &list) {
-            changed |= ui.color_picker3("##picker", &mut c.shown);
-        }
+        changed |= picker::popup(ui, &list, &of, c);
         if self.off.is_none()
             && let Some(Carried { what: Cargo::Colour(to), .. }) =
                 drag::land(ui, on.min, on.max, |c| matches!(c.what, Cargo::Colour(_)).then(|| Ok("Copy the colour here".into())))
@@ -137,7 +145,11 @@ impl<'a> ColourField<'a> {
             let tip = Tip::new("How much", "How much there is of the colour");
             changed |= self.number(ui, "alpha", tip, [0.0, 1.0], "", &mut c.alpha);
         }
-        settled(ui, on.id, changed)
+        let hit = settled(ui, on.id, changed);
+        if hit.done {
+            swatches::used(*c);
+        }
+        hit
     }
 
     fn hex(&self, ui: &Ui, width: f32, c: &mut Colour) -> bool {
