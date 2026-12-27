@@ -122,10 +122,12 @@ async function preparePlace(choice: HandleChoice, selected?: string): Promise<Ha
         return { ...choice, files: null, problem };
       }
       const image = images[0]!;
-      if (record.isoPath !== image.path) await saveIsoPath(record, image.path);
+      // A lone ISO can open without committing to its path. If another is
+      // added, offer the choice on the next visit.
+      if (selected !== undefined && record.isoPath !== image.path) await saveIsoPath(record, image.path);
       const file = chosenImage(image.file);
       const identity = await imageBoot(imageId(file));
-      return { ...choice, files: [file], identity, record: { ...record, isoPath: image.path, boot: identity.boot } };
+      return { ...choice, files: [file], identity, record: { ...record, isoPath: path ? image.path : undefined, boot: identity.boot } };
     } catch (error) {
       return { ...choice, files: null, problem: `Could not read ${record.name}. ${(error as Error).message}` };
     }
