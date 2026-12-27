@@ -191,7 +191,7 @@ fn a_text_is_read_with_the_calls_round_it() {
     assert_eq!(wrong, [true, false, true], "a method that is only called `say` says nothing");
 }
 
-/// `session.methods`, the Chat's tools and the command pane read the methods
+/// `session.methods`, the assistant's tools and the command pane read the methods
 /// from one table, whose texts are said as it is made.
 #[test]
 fn every_method_is_described_in_each_systems_words() {

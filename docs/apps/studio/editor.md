@@ -139,8 +139,8 @@ no menu bar of its own: the menus are the system's
 - **Command pane** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
   them), packages, items, voices, maps, placements and commands.
-  Text that none of them names goes to the agent's conversation in the
-  Chat ([studio-chat.md](studio-chat.md#one-bar)).
+  Text that none of them names goes to the assistant
+  ([assistant.md](assistant.md#the-command-pane)).
   Cmd/Ctrl+P opens it too. Keys: [component-kit.md](component-kit.md#command-pane).
 - **View → Home** (Cmd+1) brings the pinned first tab forward. The strip below the toolbar
   switches between the open level, tags and other documents. The toolbar's

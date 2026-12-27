@@ -1,9 +1,9 @@
 //! "Ask Agent": one request about what the owner is looking at, sent to the
-//! Chat as an Agent request (`app::agent_edit`, docs/apps/studio/studio-chat.md,
+//! assistant as an Agent request (`app::agent_edit`, docs/apps/studio/assistant.md,
 //! "Agent requests"). The subject (tag or squad, map, package, scope) is
 //! captured when the box opens and shown above the request; a box whose
 //! subject is no longer what is in front does not send. Once sent, the box
-//! shows the request where it was asked: what the Chat changed, original
+//! shows the request where it was asked: what the assistant changed, original
 //! against proposed, its review, and the owner's Roll back, One undo step
 //! and End. Accept stays in the Review panel.
 
@@ -83,7 +83,7 @@ pub(super) fn button(
     let popup = format!("Ask Agent###{id}-box");
     let why = subject.is_none().then_some(off);
     let mut open = controls::action_off(ui, label, id, why);
-    tips::says(ui, "Asks the Chat for a change to this. It runs on your Rush account");
+    tips::says(ui, "Asks the assistant for a change to this. It answers in its own panel");
     if let Some(view) = &view
         && chip_width.is_none_or(|w| w >= ui.calc_text_size("…")[0])
     {
@@ -148,9 +148,9 @@ pub(super) fn button(
             }
         }
         ui.set_next_item_width(420.0);
-        let entered = tips::told(ui, ui.input_text(format!("##{id}-request"), &mut draft.request).hint("Describe the change").enter_returns_true(true).build(), "Request: what Chat is to change here, in your own words. Enter sends it");
+        let entered = tips::told(ui, ui.input_text(format!("##{id}-request"), &mut draft.request).hint("Describe the change").enter_returns_true(true).build(), "Request: what the assistant is to change here, in your own words. Enter sends it");
         let sent_ask = ask(&opened, subject.as_ref(), &draft.request);
-        let sent = tips::told(ui, controls::action_off(ui, "Send to Chat", &format!("{id}-send"), sent_ask.as_ref().err().copied()), "Asks Chat to make the change to what is named above");
+        let sent = tips::told(ui, controls::action_off(ui, "Send", &format!("{id}-send"), sent_ask.as_ref().err().copied()), "Asks the assistant to make the change to what is named above");
         ui.same_line();
         ui.text_colored(theme::DIM, "It stages the change here and leaves it for your review");
         if (sent || entered)
@@ -180,7 +180,7 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
     if view.changes.is_empty() {
         let line = match view.calls {
             0 => "Nothing staged yet".to_owned(),
-            n => format!("{n} edits by the Chat"),
+            n => format!("{n} edits by the assistant"),
         };
         ui.text_colored(theme::DIM, line);
     } else {
@@ -211,16 +211,16 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
     }
     let agent = |a: AgentAction| Action::Script(ScriptAction::Agent(a));
     let off = |r: &Result<(), String>| r.as_ref().err().cloned();
-    if tips::told(ui, controls::action_off(ui, "Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()), "Undoes every edit Chat made for this request") {
+    if tips::told(ui, controls::action_off(ui, "Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()), "Undoes every edit the assistant made for this request") {
         actions.push(agent(AgentAction::RollBack(view.id)));
     }
     ui.same_line();
-    if tips::told(ui, controls::action_off(ui, "One undo step", &format!("{id}-group"), off(&view.group).as_deref()), "Joins Chat's edits for this request, so one Undo takes them all back") {
+    if tips::told(ui, controls::action_off(ui, "One undo step", &format!("{id}-group"), off(&view.group).as_deref()), "Joins the assistant's edits for this request, so one Undo takes them all back") {
         actions.push(agent(AgentAction::Group(view.id)));
     }
     ui.same_line();
     let end = (!view.phase.open()).then_some("The request is closed");
-    if tips::told(ui, controls::action_off(ui, "End request", &format!("{id}-end"), end), "Stops Chat from editing for this request. What it changed stays") {
+    if tips::told(ui, controls::action_off(ui, "End request", &format!("{id}-end"), end), "Stops the assistant from editing for this request. What it changed stays") {
         actions.push(agent(AgentAction::End(view.id)));
     }
 }
@@ -234,7 +234,7 @@ pub(super) fn tag_subject(app: &App) -> Option<AskScope> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::chat_session::EditContext;
+    use crate::assistant::requests::EditContext;
 
     fn squad(index: usize) -> AskScope {
         AskScope {

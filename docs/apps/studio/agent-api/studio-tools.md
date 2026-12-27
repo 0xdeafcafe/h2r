@@ -98,7 +98,7 @@ undoes nothing and says so.
 ## The owner's gates
 
 Studio refuses these to an assistant, whatever it was told and however the call
-comes: through a tool, through the Chat's socket, or from a row of
+comes: through a tool, through the assistant's socket, or from a row of
 `command.run` (`tools/gate.rs`, `Api::call_now`).
 
 | `why` | What | Examples |
@@ -130,7 +130,7 @@ before a Studio is open.
 | `--window` | only the one that is open |
 | `--headless` | only one of its own |
 | `-- ARGS` | what one of its own is started with: `-- --map court.map` |
-| `--asks` | also a `permission` tool, through which a client asks the owner in Studio's Chat (`assistant.ask`) |
+| `--asks` | also a `permission` tool, through which a client asks the owner in Studio's Assistant pane (`assistant.ask`) |
 
 It settles on a Studio with the first call and stays with it, for the edits so
 far are there. A Studio of its own ends with it: it runs with `--with-stdin`,
@@ -159,4 +159,4 @@ says when a page of `docs/formats` is missing there.
 ## Related
 
 - [Agent API](agent-api.md): the methods under the tools
-- [Studio Chat](../studio-chat.md): the assistant in Studio
+- [The assistant](../assistant.md): the assistant in Studio

@@ -53,7 +53,7 @@ struct Own {
 }
 
 /// The assistants' socket of the window that listens on `ordinary`, whose
-/// calls Studio holds to what an assistant may do (`studio::app::chat_session`
+/// calls Studio holds to what an assistant may do (`studio::api::server`
 /// names it).
 pub(super) fn chat_socket(ordinary: &Path) -> PathBuf {
     let part = |part: Option<&std::ffi::OsStr>| part.and_then(|s| s.to_str()).map(str::to_owned);

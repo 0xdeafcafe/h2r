@@ -680,7 +680,7 @@ read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 | `package.share.words` | `{id}` | `{id, package_id, name, sent}` once Live has the title, description and picture that were newer here; `sent` names them. `REFUSED` when Live does not have the package as it is here |
 | `package.shared` | `{id}` | what Live has of it: `nothing`, the `same` as here, the same contents with other `words` (`newer` names the parts), or only `older` ones |
 
-`package.share` and `package.share.words` are the owner's: the Chat never has them. [Package](../design/package.md#sharing)
+`package.share` and `package.share.words` are the owner's: the assistant never has them. [Package](../design/package.md#sharing)
 says what is checked, and where. Code: `app/package_share.rs`,
 `app/live_account/send.rs`.
 

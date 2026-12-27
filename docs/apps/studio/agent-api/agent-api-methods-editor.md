@@ -89,7 +89,7 @@ Notes on some:
 ## Where the owner looks
 
 `view.aim` (`api/aim.rs`) reads where the viewport looks, changing
-nothing: what "here" means when the owner asks the [Chat](../studio-chat.md)
+nothing: what "here" means when the owner asks the [assistant](../assistant.md)
 to place something.
 
 | Field | What it is |

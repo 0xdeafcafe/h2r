@@ -233,7 +233,7 @@ On a Mac the update also writes `~/Applications/ick.app`, with its own copy of S
 | [Cinematics](docs/apps/studio/cinematics.md) | Record a take, scrub the timeline, set up camera rigs and edit curves for motion and lighting. Retime shots and line up sound cues. Open [films and screenshots](docs/apps/studio/films.md) alongside the map. |
 | [Playtests](docs/apps/studio/playtest.md) | Pick the sandbox and starting loadout, run bot matches and inspect routes, deaths and spawn pressure on the map. |
 | [Projects](docs/apps/studio/project-history.md) | Create a local branch, review changes per asset, stage, commit and restore them in Git. Check a package before [sharing it over Live](docs/formats/content/maps.md). |
-| [Chat](docs/apps/studio/studio-chat.md) | Use Claude or Codex through Rush to work in the open project, inspect changes and review renders. |
+| [Assistant](docs/apps/studio/assistant.md) | Use your own Claude or Codex to work in the open project, look at each change and undo it. |
 
 ## Halo 2 in VR
 

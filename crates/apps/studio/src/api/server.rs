@@ -118,9 +118,9 @@ impl Listener {
         ))
     }
 
-    /// The Chat's listener at `path` beside this one: its calls join this
+    /// The listener of the assistant's tools at `path`: its calls join this
     /// listener's queue as [`Actor::Chat`], the owner's API but the
-    /// owner's verdicts (docs/apps/studio/studio-chat.md, "Scope").
+    /// owner's verdicts (docs/apps/studio/assistant.md, "Scope").
     /// Dropping it stops accepting and removes the file.
     #[cfg(any(unix, windows))]
     pub fn chat(&self, path: &Path) -> std::io::Result<Listener> {
@@ -160,7 +160,7 @@ impl IncursionDoor {
     /// macOS has a 104-byte sun_path including the terminator. Use the
     /// ordinary socket directory even when the run data path is much longer.
     pub(crate) fn path(&self, run: &str) -> Result<PathBuf, String> {
-        let name = format!("i-{}", crate::app::chat_session::short_id(run));
+        let name = format!("i-{}", crate::app::rush_session::short_id(run));
         let path = self.1.with_file_name(&name);
         if cfg!(unix) && path.as_os_str().len() >= 104 {
             let path = std::env::temp_dir().join(name);
@@ -186,10 +186,19 @@ impl IncursionDoor {
 /// The Director's listener beside the ordinary socket: `studio.sock` gives
 /// `studio-director.sock`.
 pub fn director_socket(ordinary: &Path) -> std::path::PathBuf {
+    beside(ordinary, "director")
+}
+
+/// The listener of the assistant's tools: `studio-chat.sock`.
+pub fn chat_socket(ordinary: &Path) -> std::path::PathBuf {
+    beside(ordinary, "chat")
+}
+
+fn beside(ordinary: &Path, what: &str) -> std::path::PathBuf {
     let stem = ordinary.file_stem().and_then(|s| s.to_str()).unwrap_or("studio");
     let name = match ordinary.extension().and_then(|e| e.to_str()) {
-        Some(ext) => format!("{stem}-director.{ext}"),
-        None => format!("{stem}-director"),
+        Some(ext) => format!("{stem}-{what}.{ext}"),
+        None => format!("{stem}-{what}"),
     };
     ordinary.with_file_name(name)
 }
@@ -201,7 +210,7 @@ enum Door {
     Ordinary,
     /// The agent listener: bind first, then the scope.
     Agent(Arc<Grants>),
-    /// The Chat's listener: no binding; the owner's verdicts refused.
+    /// The assistant's tools: no binding; the owner's verdicts refused.
     Chat,
     /// The Director's listener: no binding; only its three methods admitted.
     Director,

@@ -1,17 +1,16 @@
 //! New lines: a voice says a line that is not on the disc, and the line
 //! becomes a sound of the open package. One **draft** is one new line: a
-//! voice, the text (typed, or written by the Chat), its **takes**
+//! voice, the text (typed, or written by the assistant), its **takes**
 //! (`app::voice_takes`), and **Keep**. A voice is set up first (its lines
 //! from the user's disc, their words, what it learns), in steps of the jobs
 //! `app::voices` runs. docs/apps/studio/voice-cloning.md, "New lines"; the
 //! agent API's `voice.newline.*`; the Voice screen (`ui/screens/voice`).
 //!
-//! Nothing here leaves the machine except the request to the Chat, which
+//! Nothing here leaves the machine except the request to the assistant, which
 //! carries the character's name, the scene the user wrote and the tag's
 //! path, never a dataset line or any audio, and the text of a line the
 //! announcer says, which Fish Audio is sent.
 
-use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -32,63 +31,6 @@ pub const MAX_TEXT: usize = 500;
 pub const MAX_VARIANTS: usize = 12;
 /// The data item that records the subtitle of every kept line.
 pub const RECORD: &str = "dialogue/new-lines.json";
-
-
-// ---------- the Chat ----------
-
-/// Sends one message into the Chat's Rush session. The seam the tests
-/// replace.
-pub trait ChatSend: Send + Sync {
-    fn send(&self, session: &str, text: &str) -> Result<(), String>;
-}
-
-/// `rush session send <id>` with the text on stdin.
-#[derive(Default)]
-pub struct RushSend;
-
-impl ChatSend for RushSend {
-    fn send(&self, session: &str, text: &str) -> Result<(), String> {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        let rush = crate::app::rush_run::find_rush()?;
-        let mut cmd = Command::new(rush);
-        for k in super::chat_session::inherited_agent_env() {
-            cmd.env_remove(k);
-        }
-        let mut child = cmd
-            .args(["session", "send", &super::chat_session::short_id(session)])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("rush session send: {e}"))?;
-        child
-            .stdin
-            .take()
-            .ok_or("rush session send: no stdin")?
-            .write_all(text.as_bytes())
-            .map_err(|e| format!("rush session send: {e}"))?;
-        let out = child.wait_with_output().map_err(|e| format!("rush session send: {e}"))?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(format!(
-                "rush session send: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            ))
-        }
-    }
-}
-
-/// Where a request to the Chat is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Asked {
-    /// Being handed to Rush.
-    Sending,
-    /// In the Chat's hands: its answer is `voice.newline.offer`.
-    Sent,
-    Failed(String),
-}
 
 // ---------- the voices' one-time setup ----------
 
@@ -258,11 +200,12 @@ pub struct Draft {
     /// The game sound it was started from (its folder places the new tag).
     pub from_tag: Option<String>,
     pub character: Option<String>,
-    /// The scene, as the user wrote it: what the Chat is told.
+    /// The scene, as the user wrote it: what the assistant is told.
     pub context: String,
     pub text: String,
     pub variants: Vec<String>,
-    pub ask: Option<Arc<Mutex<Asked>>>,
+    /// The assistant was asked for lines.
+    pub asked: bool,
     pub how: How,
     pub takes: Vec<Take>,
     /// The take Space plays and Return keeps.
@@ -272,10 +215,6 @@ pub struct Draft {
 }
 
 impl Draft {
-    pub fn asked(&self) -> Option<Asked> {
-        self.ask.as_ref().map(|a| a.lock().expect("ask").clone())
-    }
-
     pub fn take(&self, n: usize) -> Option<&Take> {
         self.takes.iter().find(|t| t.n == n)
     }
@@ -289,35 +228,18 @@ impl Draft {
 }
 
 /// The new-lines state of the [`App`].
+#[derive(Default)]
 pub struct NewLines {
     pub drafts: Vec<Draft>,
     next_id: u64,
     pub setups: Vec<Setup>,
-    sender: Arc<dyn ChatSend>,
     /// The draft the Voice screen shows.
     pub open: Option<u64>,
     /// The take that is being said.
     pub(super) saying: Option<voice_takes::Saying>,
 }
 
-impl Default for NewLines {
-    fn default() -> Self {
-        NewLines {
-            drafts: Vec::new(),
-            next_id: 0,
-            setups: Vec::new(),
-            sender: Arc::new(RushSend),
-            open: None,
-            saying: None,
-        }
-    }
-}
-
 impl NewLines {
-    pub fn set_sender(&mut self, s: Arc<dyn ChatSend>) {
-        self.sender = s;
-    }
-
     pub fn draft(&self, id: u64) -> Option<&Draft> {
         self.drafts.iter().find(|d| d.id == id)
     }
@@ -422,8 +344,8 @@ fn csv_fields(line: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// The prompt the Chat gets for a draft.
-pub fn chat_prompt(d: &Draft, name: &str, count: usize) -> String {
+/// What the assistant is asked for a draft.
+pub fn lines_prompt(d: &Draft, name: &str, count: usize) -> String {
     let scene = if d.context.trim().is_empty() {
         "(none given: ask the user, or keep the lines general)".to_owned()
     } else {
@@ -437,7 +359,7 @@ pub fn chat_prompt(d: &Draft, name: &str, count: usize) -> String {
          Each line is one or two short spoken sentences in {name}'s own manner, at most 200 \
          characters, with no stage directions and no speaker name. Make them differ in \
          wording, not just in order.\n\
-         Answer by calling the Studio socket: voice.newline.offer {{\"draft\": {draft}, \
+         Give them to the editor with its method voice.newline.offer {{\"draft\": {draft}, \
          \"lines\": [\"...\", ...]}}. Do not generate audio yourself; Studio does that on \
          {here}.",
         here = host_shell::words::this_computer(),
@@ -800,7 +722,7 @@ impl App {
             context: context.trim().to_owned(),
             text: text.trim().to_owned(),
             variants: Vec::new(),
-            ask: None,
+            asked: false,
             how: How::default(),
             takes: Vec::new(),
             picked: None,
@@ -847,15 +769,9 @@ impl App {
         }
     }
 
-    /// Asks the Chat for `count` variants. The answer comes back as
+    /// Asks the assistant for `count` variants. The answer comes back as
     /// [`App::new_line_offer`].
     pub fn new_line_write(&mut self, id: u64, count: usize, context: Option<&str>) -> Result<String, VoiceError> {
-        let session = self.chat_session().map(str::to_owned).ok_or_else(|| {
-            VoiceError::Setup(
-                "the Chat has no session yet: open View > Chat and sign in to Rush first, or write the line yourself".into(),
-            )
-        })?;
-        let sender = self.voices.new_lines.sender.clone();
         let Some(c) = self.draft_of(id)?.character.clone() else {
             return Err(VoiceError::Invalid("pick the character first".into()));
         };
@@ -869,21 +785,13 @@ impl App {
                 "context: say what is happening in the scene, so the lines fit it".into(),
             ));
         }
-        let prompt = chat_prompt(d, &name, count.clamp(1, MAX_VARIANTS));
-        let state = Arc::new(Mutex::new(Asked::Sending));
-        d.ask = Some(state.clone());
-        let text = prompt.clone();
-        std::thread::spawn(move || {
-            let r = sender.send(&session, &text);
-            *state.lock().expect("ask") = match r {
-                Ok(()) => Asked::Sent,
-                Err(e) => Asked::Failed(e),
-            };
-        });
+        let prompt = lines_prompt(d, &name, count.clamp(1, MAX_VARIANTS));
+        self.ask_assistant(prompt.clone()).map_err(VoiceError::Setup)?;
+        self.draft_of(id)?.asked = true;
         Ok(prompt)
     }
 
-    /// Takes the variants (the Chat's answer, or an agent's own) as the
+    /// Takes the variants (the assistant's answer, or an agent's own) as the
     /// draft's. Empty and over-long lines are refused whole.
     pub fn new_line_offer(&mut self, id: u64, lines: &[String]) -> Result<usize, VoiceError> {
         let mut out = Vec::new();
@@ -1109,11 +1017,7 @@ impl App {
                 v
             })
             .collect();
-        let ask = d.asked().map(|a| match a {
-            Asked::Sending => json!({"state": "sending"}),
-            Asked::Sent => json!({"state": "sent"}),
-            Asked::Failed(w) => json!({"state": "failed", "why": w}),
-        });
+        let ask = d.asked.then(|| json!({"state": "sent"}));
         Some(json!({
             "draft": d.id,
             "tag": d.from_tag,

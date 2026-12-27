@@ -40,13 +40,14 @@ pub(super) mod cells;
 mod choices;
 mod colours;
 mod live;
+mod speech;
 mod start;
 mod steer;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 12] = [
+pub(crate) const PARTS: [&str; 13] = [
     "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",
-    "Home and splash", "Colour", "Steer in 3D",
+    "Home and splash", "Colour", "Steer in 3D", "Conversation",
 ];
 
 /// A state a specimen is held in.
@@ -131,6 +132,7 @@ struct Sample {
     split: f32,
     boards: boards::Boards,
     steer: steer::Steer,
+    speech: speech::Speech,
     cells: cells::Table,
     lines: lines::Pick,
     bytes: bytes::Bytes,
@@ -168,6 +170,7 @@ impl Default for Sample {
             split: 200.0,
             boards: boards::Boards::default(),
             steer: steer::Steer::default(),
+            speech: speech::Speech::default(),
             cells: cells::Table::default(),
             lines: lines::Pick::default(),
             bytes: bytes::Bytes::default(),
@@ -225,7 +228,8 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             8 => command(ui, &mut s),
             9 => start::draw(ui, fonts),
             10 => colours::draw(ui, &mut s.colours),
-            _ => steer::draw(ui, &mut s.steer),
+            11 => steer::draw(ui, &mut s.steer),
+            _ => speech::draw(ui, &mut s.speech),
         }
     });
 }
@@ -1051,6 +1055,7 @@ mod tests {
             home_and_splash: "Home and splash",
             colour: "Colour",
             steer_in_3d: "Steer in 3D",
+            conversation: "Conversation",
         }
 
         #[test]

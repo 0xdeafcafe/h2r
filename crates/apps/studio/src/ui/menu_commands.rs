@@ -65,7 +65,7 @@ impl Studio {
             About => None,
             GameWarmsUp => (app.pairing.game_start() != GameStart::Auto).then_some("Only when the game starts when needed"),
             NewMap | NewAsset | DeviceBuilds | CommandBar | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Chat | CheatSheet | Back | Forward => None,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | CheatSheet | Back | Forward => None,
         }
     }
 
@@ -86,7 +86,7 @@ impl Studio {
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
             Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
-            Chat => self.chat_shown(app),
+            Assistant => app.frame.assistant.out,
             FoldPanes => self.shell.folded(),
             LockLayout => app.frame.panel.locked,
             SidePanel => !app.home_front() && app.frame.dock.side_open(),
@@ -161,7 +161,7 @@ impl Studio {
                 app.leave_home();
                 app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
             }
-            Chat => self.toggle_chat(app),
+            Assistant => Self::toggle_assistant(app),
             CheatSheet => interact::toggle_sheet(app),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
             // ahead leaves it where it is.

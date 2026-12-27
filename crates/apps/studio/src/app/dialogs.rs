@@ -115,9 +115,6 @@ impl Default for NewMapForm {
 pub struct Dialogs {
     /// The command pane's first text.
     pub command_query: Option<String>,
-    /// The pane was opened from the Chat (mode `agent`): its Ask
-    /// row comes first, so Enter sends the text to the agent.
-    pub command_agent: bool,
     pub new_map: Option<NewMapForm>,
     /// The build running was asked for by the dialog (or File > New scenario):
     /// the new map opens in block-out ([`App::land_new_map`]).
@@ -198,13 +195,6 @@ impl App {
     /// Opens or closes dialog `id` (`shell.dialog`). `fields` presets the
     /// New map dialog (`name`, `kind`, `starter`). `window` is whether a
     /// Studio window draws. The dialog's id is answered.
-    /// The Chat's row: the command pane, empty, its Ask row first.
-    pub fn open_bar_for_agent(&mut self) {
-        self.dialogs.command_query = Some(String::new());
-        self.dialogs.command_agent = true;
-        self.dialogs.queue("command-bar", true);
-    }
-
     pub fn dialog_set(&mut self, id: &str, open: bool, fields: &Value, window: bool) -> Result<&'static str, DialogError> {
         let info = DIALOGS.iter().find(|d| d.id == id || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();
@@ -222,20 +212,16 @@ impl App {
             }
             ("command-bar", _) => {
                 let mut query = String::new();
-                let mut agent = false;
                 if !fields.is_null() {
                     let object = fields.as_object().ok_or_else(|| DialogError::Invalid("command-bar fields must be an object".into()))?;
                     for (key, value) in object {
                         match (key.as_str(), value.as_str()) {
                             ("query", Some(q)) if !q.contains('\0') => query = q.to_owned(),
-                            ("mode", Some("agent")) => agent = true,
-                            ("mode", Some("all")) => {}
-                            _ => return Err(DialogError::Invalid("command-bar accepts a text query and mode all or agent".into())),
+                            _ => return Err(DialogError::Invalid("command-bar accepts a text query".into())),
                         }
                     }
                 }
                 self.dialogs.command_query = open.then_some(query);
-                self.dialogs.command_agent = open && agent;
                 self.dialogs.queue(info.id, open);
             }
             ("new-map", true) => {

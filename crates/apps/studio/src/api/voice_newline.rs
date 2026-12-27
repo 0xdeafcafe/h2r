@@ -2,7 +2,7 @@
 //! [`super::seams`]): `voice.newline.voices`, `.setup`, `.cancel`, `.start`, `.write`,
 //! `.offer`, `.pick`, `.set`, `.generate`, `.say_all`, `.status`, `.play`,
 //! `.keep`, `.batch` and `.discard`, over `app::new_line`, so the Voice
-//! screen and the Chat run one path. docs/apps/studio/agent-api/agent-api-media.md,
+//! screen and an agent run one path. docs/apps/studio/agent-api/agent-api-media.md,
 //! "New lines"; docs/apps/studio/voice-cloning.md.
 
 use std::time::Duration;
@@ -50,21 +50,21 @@ const CANCEL: MethodDef = def(
 );
 const START: MethodDef = def(
     m::VOICE_NEWLINE_START,
-    "Start a new line: a draft. `tag` is the game sound it goes beside (the character defaults to the voice its path maps to, and the kept tag sits in its folder); `character` picks the voice; `context` is the scene (what the Chat writes the line for); `text` is the line when it is already written. Returns the draft",
+    "Start a new line: a draft. `tag` is the game sound it goes beside (the character defaults to the voice its path maps to, and the kept tag sits in its folder); `character` picks the voice; `context` is the scene (what the assistant writes the line for); `text` is the line when it is already written. Returns the draft",
     r#"{"tag?":"string (a snd! path)","character?":"string (an id of voice.newline.voices)","context?":"string","text?":"string"}"#,
     DRAFT,
     r#"{"character":"cortana","text":"Hold on, Chief."}"#,
 );
 const WRITE: MethodDef = def(
     m::VOICE_NEWLINE_WRITE,
-    "Ask the Chat (the Rush session in ick's Console) to write in-character variants for the draft: it is sent the character's name, the scene `context` and the tag's path, never a dataset line or audio. The Chat answers with voice.newline.offer; `status` shows `ask`. REFUSED when the Chat has no session yet (View > Chat). An agent that is the Chat writes the lines itself and calls voice.newline.offer",
+    "Ask the assistant to write in-character variants for the draft: it is sent the character's name, the scene `context` and the tag's path, never a dataset line or audio. The assistant answers with voice.newline.offer; `status` shows `ask`. REFUSED when nobody answers there (its connection is on the panel). An agent writes the lines itself and calls voice.newline.offer",
     r#"{"draft":"integer","context?":"string (the scene; required when the draft has none)","count?":"integer (1 to 12, default 5)"}"#,
     r#"{"draft":"integer","asked":"boolean","count":"integer","prompt":"string"}"#,
     r#"{"draft":1,"context":"The player enters the hangar."}"#,
 );
 const OFFER: MethodDef = def(
     m::VOICE_NEWLINE_OFFER,
-    "Give the draft its variants (the Chat's answer to voice.newline.write, or lines an agent wrote): 1 to 12 lines of at most 500 characters. A draft with no text takes the first as its text",
+    "Give the draft its variants (the assistant's answer to voice.newline.write, or lines an agent wrote): 1 to 12 lines of at most 500 characters. A draft with no text takes the first as its text",
     r#"{"draft":"integer","lines":"[string]"}"#,
     DRAFT,
     r#"{"draft":1,"lines":["Hangar's hot, Chief.","Contacts inbound."]}"#,
@@ -508,19 +508,12 @@ impl Provider for VoiceNewLine {
 }
 
 /// For the table's examples: the fake sidecar with Cortana's dataset
-/// built, a Chat that takes any message, a draft 1 of hers, and with
+/// built, an assistant that takes any message, a draft 1 of hers, and with
 /// `takes` its takes made and a package to keep them in.
 #[cfg(test)]
 pub(crate) fn test_draft(app: &mut App, takes: bool) {
-    struct Null;
-    impl crate::app::new_line::ChatSend for Null {
-        fn send(&self, _: &str, _: &str) -> Result<(), String> {
-            Ok(())
-        }
-    }
     super::voice_clone::test_setup(app, true, true);
-    app.voices.new_lines.set_sender(std::sync::Arc::new(Null));
-    app.set_chat_session(Some("0123abcd-0123-4abc-8abc-0123456789ab".into()));
+    crate::assistant::tests::Fakes::install(app);
     let id = app
         .new_line_start(None, Some("cortana"), "The hangar.", "Hold on, Chief.")
         .expect("a draft");
