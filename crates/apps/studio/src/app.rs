@@ -47,6 +47,7 @@ pub mod game_window;
 pub mod window_capture;
 mod favourites;
 mod kept;
+pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
@@ -1133,6 +1134,7 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
     pub(crate) thing_pictures: thing_pictures::ThingPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
@@ -1496,6 +1498,7 @@ impl App {
             place_tools: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            building: Default::default(),
             structure_shelf: Default::default(),
             thing_pictures: Default::default(),
             water: Default::default(),
