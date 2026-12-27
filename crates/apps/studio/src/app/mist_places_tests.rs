@@ -194,6 +194,24 @@ fn mist_is_copied_pasted_and_named_apart() {
 }
 
 #[test]
+fn the_list_has_the_order_it_is_given() {
+    let (_t, mut app) = open("mist-order");
+    for x in [0.0, 8.0, 16.0] {
+        app.mist_new(square([x, 0.0], 4.0), 0.0).unwrap();
+    }
+    app.mist_to("mist-1", 3).unwrap();
+    assert_eq!(names(&app), ["mist-2", "mist-3", "mist-1"]);
+    app.mist_to("mist-1", 1).unwrap();
+    assert_eq!(names(&app), ["mist-2", "mist-1", "mist-3"]);
+    app.mist_to("mist-1", 1).unwrap();
+    app.mist_to("mist-1", 2).unwrap();
+    assert_eq!(names(&app), ["mist-2", "mist-1", "mist-3"], "either side of itself is where it is");
+    undo(&mut app);
+    assert_eq!(names(&app), ["mist-2", "mist-3", "mist-1"]);
+    assert!(app.mist_to("mist-9", 0).is_err());
+}
+
+#[test]
 fn one_is_shown_alone_and_all_are_again() {
     let (_t, mut app) = open("mist-only");
     app.set_level_mist(Some(app.usual_mist())).unwrap();

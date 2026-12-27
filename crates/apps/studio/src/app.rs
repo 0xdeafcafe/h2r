@@ -129,7 +129,7 @@ pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
-pub mod fog_day;
+pub mod day_rows;
 mod fog_shore;
 pub mod level_fog;
 pub mod mist_places;

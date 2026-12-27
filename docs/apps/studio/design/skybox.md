@@ -41,7 +41,7 @@ and its hour are the same ones: a layer added there is in the list here.
 | The picture, its marks and what a press takes hold of | `picture.rs`, over `app/sky_screen.rs` and `app/sky_outside.rs` |
 | In this sky: the list, and the colours behind it all | `left.rs` |
 | Picked and Sky: the numbers | `side.rs` |
-| The day | `day.rs` |
+| The day | `../world/day.rs`, over `app/day_rows.rs`: the Fog tool's too |
 | Pieces of the game's skies | `library.rs`, over `app/sky_shelf.rs`; the thread that reads them `app/sky_shelf/read.rs`, native only |
 | The window that opens a sky | `open.rs`; in the browser `no_open.rs`, which says why there is none |
 
@@ -190,10 +190,18 @@ them. What Studio's own picture leaves out is said at the top of it.
 ## The day
 
 **The day** at the foot is the kit's [timeline](../component-kit.md#the-timeline)
-over 24 hours. Its first track is the horizon's colour, the next are what is
-picked and what else has keys, nearest first. A track is painted in the colour
-its part has at each hour, and a key on it stands for all of that part's keys
-at that hour.
+over 24 hours. Its first track is the horizon's colour, the next are what is in
+the sky, nearest first, and then what else has keys. A track is painted in the
+colour its part has at each hour, and a key on it stands for all of that part's
+keys at that hour. It is the [Fog tool's pane](fog.md#by-the-hour) with the
+sky's rows first.
+
+| Button | Does |
+|---|---|
+| Play, or Space | Lets the day run, or stand still |
+| Key, or K | A key on the picked track |
+| Layers | Adds the level's mists, and the parts of the sky that have no keys yet |
+| The arrow before a name | A track for each number and colour of that part, with its own keys. A number's track has a line, and a key on it drags up for more |
 
 | Gesture | Does |
 |---|---|

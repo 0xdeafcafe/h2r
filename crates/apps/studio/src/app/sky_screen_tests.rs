@@ -120,6 +120,16 @@ fn a_key_that_is_moved_takes_its_value_to_the_hour_it_goes_to() {
     assert!(!has_key(&sky, &size, 6.0) && has_key(&sky, &size, 9.0) && has_key(&sky, &size, 18.0));
     assert!(near(number(&sky, "moon", "size", 9.0).unwrap().0, 4.0));
     assert!(near(number(&sky, "moon", "size", 18.0).unwrap().0, 8.0));
+    // One that is moved up as well has the new size where it goes, and no
+    // number goes past its range.
+    raised(&mut sky, &size, 9.0, 6.0).unwrap();
+    assert!(near(number(&sky, "moon", "size", 9.0).unwrap().0, 6.0));
+    raised(&mut sky, &size, 9.0, 1e9).unwrap();
+    let (value, range) = number(&sky, "moon", "size", 9.0).unwrap();
+    assert!(near(value, range[1]));
+    let before = sky.clone();
+    raised(&mut sky, &size, 12.0, 5.0).unwrap();
+    assert_eq!(sky, before, "there is no key at noon");
     // Two that change places keep their own sizes.
     let mut sky = was.clone();
     keys_moved(&mut sky, &[(vec![size.clone()], 6.0, 18.0), (vec![size.clone()], 18.0, 6.0)]).unwrap();
