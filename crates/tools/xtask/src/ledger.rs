@@ -17,6 +17,9 @@ use anyhow::Result;
 use crate::git;
 use crate::workspace::{OutsideInputs, Workspace, is_global};
 
+mod resolved;
+pub use resolved::resolved;
+
 /// Environment variables that change what cargo builds or what tests do.
 pub fn keyed_env(name: &str) -> bool {
     matches!(name, "RUSTFLAGS" | "RUSTDOCFLAGS" | "CARGO_ENCODED_RUSTFLAGS")
@@ -76,6 +79,31 @@ pub fn key_text(ws: &Workspace, outside: &OutsideInputs, inputs: &Inputs, packag
 
 /// Reads the inputs for `packages` from git and the environment.
 pub fn read_inputs(ws: &Workspace, outside: &OutsideInputs, packages: &BTreeSet<String>, command: &str) -> Result<Inputs> {
+    read(ws, outside, packages, command, false)
+}
+
+/// CI also keys each selected package by its resolved compiler units (see
+/// `resolved`). A local xtask without that resolution keeps the full lock.
+pub fn read_ci_inputs(ws: &Workspace, outside: &OutsideInputs, packages: &BTreeSet<String>, command: &str) -> Result<Inputs> {
+    check_lfs(&git::git(&ws.root, &["lfs", "ls-files", "--json"])?)?;
+    read(ws, outside, packages, command, true)
+}
+
+// Git trees and outside file IDs already include each committed pointer
+// (and hence its SHA-256). A pointer in the working tree is also clean
+// according to git diff, but is not the input the test should see.
+fn check_lfs(list: &str) -> Result<()> {
+    #[derive(serde::Deserialize)]
+    struct Listing { files: Vec<File> }
+    #[derive(serde::Deserialize)]
+    struct File { name: String, checkout: bool }
+    for file in serde_json::from_str::<Listing>(list)?.files {
+        anyhow::ensure!(file.checkout, "Git LFS pointer was not materialised: {}", file.name);
+    }
+    Ok(())
+}
+
+fn read(ws: &Workspace, outside: &OutsideInputs, packages: &BTreeSet<String>, command: &str, ci: bool) -> Result<Inputs> {
     let root = &ws.root;
     let members = ws.test_members(packages);
     let listing = git::git(root, &["ls-tree", "-r", "-t", "-z", "--full-tree", "HEAD"])?;
@@ -116,12 +144,16 @@ pub fn read_inputs(ws: &Workspace, outside: &OutsideInputs, packages: &BTreeSet<
     let mut common = format!("command {command}\n");
     let globals = ["Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".config/nextest.toml", ".cargo"];
     for g in globals {
+        if ci && g == "Cargo.lock" {
+            continue;
+        }
         common.push_str(&format!("{g}={}\n", head.id(g).unwrap_or("absent")));
     }
     let rustc = std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
         .arg("-vV")
         .current_dir(root)
         .output()?;
+    anyhow::ensure!(rustc.status.success(), "rustc -vV failed");
     common.push_str(&String::from_utf8_lossy(&rustc.stdout));
     common.push_str(&format!("machine {} {}\n", std::env::consts::OS, std::env::consts::ARCH));
     let mut env: Vec<(String, String)> = std::env::vars().filter(|(k, _)| keyed_env(k)).collect();
@@ -198,6 +230,21 @@ mod tests {
         assert!(key_text(&ws, &outside, &i, "x").is_some());
         i.global_dirty = true;
         assert_eq!(key_text(&ws, &outside, &i, "x"), None);
+    }
+
+    #[test]
+    fn lfs_inputs_must_be_materialised_and_track_the_pointer_blob() {
+        check_lfs(r#"{"files":[{"name":"content/font.ttf","checkout":true}]}"#).unwrap();
+        let err = check_lfs(r#"{"files":[{"name":"content/font.ttf","checkout":false}]}"#).unwrap_err();
+        assert!(err.to_string().contains("content/font.ttf"));
+        let ws = ws();
+        let mut i = inputs();
+        let path = "content/font.ttf";
+        let outside = OutsideInputs::from([(path.into(), BTreeMap::from([("a".into(), false)]))]);
+        i.outside_ids.insert(path.into(), "pointer-1".into());
+        let before = key_text(&ws, &outside, &i, "t").unwrap();
+        i.outside_ids.insert(path.into(), "pointer-2".into());
+        assert_ne!(before, key_text(&ws, &outside, &i, "t").unwrap());
     }
 
     #[test]
