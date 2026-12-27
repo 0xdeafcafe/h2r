@@ -41,10 +41,11 @@ impl Where {
     }
 
     /// The Quest app: `files` is its folder on the shared storage, `inside`
-    /// the one no other app and no cable reaches.
+    /// the one no other app reaches, and a cable only as the app itself
+    /// (`adb shell run-as`), which a build for others does not allow.
     pub fn for_android(files: &Path, inside: &Path) -> Self {
         Self {
-            shared: files.join("H2Link"),
+            shared: inside.join("H2Link"),
             private: inside.join("paired"),
             content: files.join("H2Content"),
             module: Some(inside.join("module")),
@@ -124,9 +125,6 @@ mod linked {
                     module: at.module.clone(),
                 },
                 commit: app::BuildInfo::baked().sha.to_owned(),
-                build: option_env!("H2_DEVICE_BUILD")
-                    .unwrap_or_default()
-                    .to_owned(),
             };
             let held = missing.then(|| {
                 "The game's files are not here yet. Play on this device from your computer."

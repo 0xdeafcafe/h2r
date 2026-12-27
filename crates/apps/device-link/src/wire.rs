@@ -3,6 +3,7 @@
 //! and the connection goes on after it.
 
 use std::io::{BufRead, Read, Write};
+use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -165,8 +166,10 @@ pub enum State {
 pub struct Status {
     /// The commit the app was built from.
     pub commit: String,
-    /// What the app was built of, as the computer that built it named it.
-    pub build: String,
+    /// Where [`Set::Play`] and [`Set::Shots`] are there, to name a file of
+    /// them to the game's agent.
+    pub play: PathBuf,
+    pub shots: PathBuf,
     pub pid: u32,
     pub state: State,
     /// Seconds since the app started.

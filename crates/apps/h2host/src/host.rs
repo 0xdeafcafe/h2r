@@ -289,7 +289,10 @@ unsafe fn start_arranged(
     let shell = unsafe {
         app::embedded::Embedded::start(config, layer, size, guest(layout, Arc::clone(&store), xbe))
     }?;
-    link::runs(module.trim());
+    if link::on() {
+        shell.answer_shots();
+        link::runs(module.trim());
+    }
     Ok((shell, store))
 }
 

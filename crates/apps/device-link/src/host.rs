@@ -40,8 +40,6 @@ pub struct App {
     pub private: PathBuf,
     pub places: Places,
     pub commit: String,
-    /// What it was built of ([`Status::build`]).
-    pub build: String,
 }
 
 /// The device's end of the link, while the app runs.
@@ -233,7 +231,8 @@ impl Host {
         let (free, whole) = room(&self.0.app.places.content);
         Status {
             commit: self.0.app.commit.clone(),
-            build: self.0.app.build.clone(),
+            play: self.0.app.places.content.join("play"),
+            shots: self.0.app.places.content.join("shots"),
             pid: std::process::id(),
             state: now.state.clone(),
             for_s: self.0.began.elapsed().as_secs_f32(),
