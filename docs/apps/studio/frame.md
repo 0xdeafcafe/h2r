@@ -901,6 +901,7 @@ What stands over the list is the same for every scope
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
 | Pages | the sidebar stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Strings, Fonts, Make and Clouds; `LinkPage::library_beside`). Every other page (Start, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Tag > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** in a notice above its hero when there is no tag tree |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
+| A page with panes | the World, a tag's tab and the other pages drawn by `ui/shell/docks.rs` have the library as a pane, at any window width, with no strip and no overlay. `LibraryState::pane` says whether it shows; `LibraryState::ask` shows or shuts it at the next draw |
 
 Every row is one line (`kit::row::Row`, 18 points): its class's icon
 (`ui/tags/class.rs`), the tag's file name with its class as the extension

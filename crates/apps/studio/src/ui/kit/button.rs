@@ -8,7 +8,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, line, mid, text, tight, touch};
+use super::touch::{Touch, end_at, fill, finish, in_hand, label, line, mid, text, tight, touch};
 use crate::theme::{self, Paint};
 
 /// What a [`Button`] is for.
@@ -238,6 +238,13 @@ impl<'a> Tool<'a> {
         let _off = theme::off(ui, self.off);
         let tip = Tip::new(self.name, self.does).key(self.key);
         let on = touch(ui, &format!("##{}", self.id), [self.side, self.side], &tip);
+        if on.id == 0 {
+            // Its bar has no room for it.
+            if self.on {
+                in_hand();
+            }
+            return None;
+        }
         let dl = theme::paint();
         let face = if self.on {
             on.ease(t::ACCENT, t::ACCENT_HOVER, t::ACCENT_PRESS)

@@ -28,7 +28,7 @@ use crate::ui::shell::Cx;
 /// How high the bar of colours is, and how many of them it has.
 const HIGH: f32 = 172.0;
 const COLOURS: usize = 46;
-const FIND_TIP: Tip<'_> = Tip { name: "Search this sky", does: "Shows only what has this in its name", note: "", key: Bound::Panel("Search this sky"), picture: None };
+const FIND_TIP: Tip<'_> = Tip { name: "Search this sky", does: "Shows only what has this in its name", note: "", key: Bound::Shell(Command::Find), picture: None };
 
 /// A colour of the way up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
