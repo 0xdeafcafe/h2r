@@ -263,6 +263,10 @@ the file out again. A package from a file that takes the place of one with the
 same id is one entry too, so the old one comes back whole. A package that was
 not here before starts with no history: it is off until it is turned on.
 
+A sound or music that is replaced again keeps the file it had, so **Undo it**
+has that one back. The same holds for a mix, a mouth, and the words of a line.
+The game plays it once its map is loaded again.
+
 **Try something** saves everything and marks the moment. Then a person works
 and plays as always. The page says since when, with **Keep it** and **Drop
 it**. Drop it, and everything goes back to that moment as a new entry, so what
@@ -432,8 +436,7 @@ this with 20,000 entries: one counts the changes that are read
   it is now.
 - A map that was replaced has no picture before and after. What it holds is
   said in words.
-- A sound or music that is replaced a second time is not in the history: the
-  file that was there is written over.
+
 - What comes from another game goes to the store of tags, which is no package,
   and is no entry.
 - A package cannot be put in a repository from its Properties. The Git page

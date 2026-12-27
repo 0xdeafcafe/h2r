@@ -464,6 +464,8 @@ impl App {
             record(package, &dir, note, rows)?;
             self.packages_changed();
         }
+        let names: Vec<String> = files.iter().map(|f| f.file.clone()).collect();
+        self.sound_files_back(package, &names)?;
         if let Some(made) = self.past_changes(package).changes().nth(had).map(|c| c.id.clone()) {
             self.past_made(package, &made);
         }

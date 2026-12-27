@@ -35,7 +35,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ::workspace::patches::{self, Patch, RawOp};
+use ::workspace::patches::{Patch, RawOp};
 use map::TagId;
 use sim_sound::looping::Segment;
 use sim_sound::segments::playing::{self, Segments};
@@ -45,9 +45,10 @@ use sound_edit::{Edit, SoundDoc, Wave};
 
 use super::audition::sound_named;
 use super::fx::DocBytes;
-use super::into_package::write_file;
+use super::into_package::Puts;
 use super::lsnd::u32_at;
 pub use super::lsnd::*;
+use super::patch_store::patches_replace;
 use super::{App, TagDoc};
 
 // A track has a piece for each of the engine's segments, in their order.
@@ -792,6 +793,7 @@ impl App {
         let sets = super::edit_lines::of_tag(doc, id).map(|e| e.set).unwrap_or_default();
         let (pkg, dir) = self.package_dir_for(package)?;
         let data = self.data_root();
+        let mut puts = Puts::new(&dir);
         let mut files = Vec::new();
         let mut items = Vec::new();
         let mut raws = Vec::new();
@@ -804,51 +806,46 @@ impl App {
                 replace: true,
                 ..SoundDoc::default()
             };
-            write_file(&dir, &wav, &swap.wave.to_wav())?;
-            write_file(&dir, &sidecar, doc.to_yaml().as_bytes())?;
+            puts.file(&wav, &swap.wave.to_wav())?;
+            puts.file(&sidecar, doc.to_yaml().as_bytes())?;
             items.push((content::package::Kind::Data, sidecar.clone(), None));
             files.push(wav.clone());
             files.push(sidecar);
             raws.push((tag.clone(), wav));
         }
-        super::package_doc::ensure_items(&data, &pkg, &items).map_err(|e| e.to_string())?;
+        puts.items(&data, &pkg, &items)?;
         let maps = self.default_maps(&lsnd);
-        let mut written = Vec::new();
-        self.patches_edit(&pkg, |list| {
-            // The remix's earlier patches, and any other replacement of a
-            // sound it now replaces (one raw patch per tag).
-            list.retain(|p| {
-                p.label.as_deref() != Some(label.as_str())
-                    && !(p.raw.is_some() && raws.iter().any(|(t, _)| *t == p.tag))
+        let mut new: Vec<Patch> = Vec::new();
+        for (tag, wav) in &raws {
+            new.push(Patch {
+                id: String::new(),
+                label: Some(label.clone()),
+                tag: tag.clone(),
+                maps: maps.clone(),
+                on: true,
+                block: Vec::new(),
+                set: Vec::new(),
+                raw: Some(RawOp {
+                    image: None,
+                    source: wav.clone(),
+                    inputs: Vec::new(),
+                    was: None,
+                }),
+                new: None,
+                take: None,
             });
-            for (tag, wav) in &raws {
-                let id = patches::next_id(list);
-                list.push(Patch {
-                    id: id.clone(),
-                    label: Some(label.clone()),
-                    tag: tag.clone(),
-                    maps: maps.clone(),
-                    on: true,
-                    block: Vec::new(),
-                    set: Vec::new(),
-                    raw: Some(RawOp {
-                        image: None,
-                        source: wav.clone(),
-                        inputs: Vec::new(),
-                        was: None,
-                    }),
-                    new: None,
-                    take: None,
-                });
-                written.push(id);
-            }
-            for line in &sets {
-                let id = patches::next_id(list);
-                let mut p = Patch::set(&id, &lsnd, maps.clone(), line.clone());
-                p.label = Some(label.clone());
-                list.push(p);
-                written.push(id);
-            }
+        }
+        for line in &sets {
+            let mut p = Patch::set("", &lsnd, maps.clone(), line.clone());
+            p.label = Some(label.clone());
+            new.push(p);
+        }
+        // The remix's earlier patches go, and any other replacement of a
+        // sound it now replaces (one raw patch per tag).
+        let gone = |p: &Patch| p.label.as_deref() == Some(label.as_str()) || (p.raw.is_some() && raws.iter().any(|(t, _)| *t == p.tag));
+        let mut written = Vec::new();
+        self.patches_edit_with(&pkg, puts, |list| {
+            written = patches_replace(list, gone, new);
             Ok(())
         })?;
         Ok(Saved {

@@ -31,7 +31,7 @@ use sound_edit::{Permutation, SoundDoc, Target};
 use tags::repo::TagKey;
 
 use super::super::audition::sound_named;
-use super::super::into_package::write_file;
+use super::super::into_package::Puts;
 use super::super::art_reads::is_reading;
 use super::super::lsnd::SND;
 use super::super::sound_replace::{NewTake, Placing, take_file};
@@ -217,6 +217,7 @@ impl App {
             Ok(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
         };
         let parts = parts_of(path);
+        let mut puts = Puts::new(dir);
         let mut files = vec![inside(path)?];
         for (key, source) in &document.sources {
             let part = parts.join(&source.file);
@@ -224,13 +225,14 @@ impl App {
             // A part's name says what is in it, so one that is there is it.
             if !part.fs_is_file() {
                 let wave = mix.waves.get(key).ok_or_else(|| format!("{key} is not read yet"))?;
-                write_file(dir, &name, &wave.to_wav())?;
+                puts.file(&name, &wave.to_wav())?;
             }
             files.push(name);
         }
-        write_file(dir, &files[0], document.to_yaml().as_bytes())?;
+        puts.file(&files[0], document.to_yaml().as_bytes())?;
         let items: Vec<_> = files.into_iter().map(|f| (Kind::Data, f, None)).collect();
-        package_doc::ensure_items(&self.data_root(), package, &items).map_err(|e| e.to_string())?;
+        puts.items(&self.data_root(), package, &items)?;
+        puts.record(package)?;
         // Files that were there already are not what the lock has.
         package_doc::relock(dir).map_err(|e| e.to_string())?;
         Ok(())
@@ -360,7 +362,7 @@ impl App {
         (doc.replace, doc.class, doc.distance, doc.pitch_cents) = (false, placing.class, placing.distance, placing.pitch_cents);
         let data = self.data_root();
         let mut items = Vec::new();
-        let (dir, first, rel) = match had.filter(|_| at > 0) {
+        let (mut puts, first, rel) = match had.filter(|_| at > 0) {
             Some(had) => {
                 ::workspace::import::encode(&clip)?;
                 let file = had.file(at);
@@ -371,9 +373,10 @@ impl App {
                 }
                 doc.check()?;
                 self.mouths_leave(&package, &target.tag)?;
-                write_file(&had.dir, &file, wav)?;
+                let mut puts = Puts::new(&had.dir);
+                puts.file(&file, wav)?;
                 items.push((Kind::Sound, file.clone(), None));
-                (had.dir, had.source, file)
+                (puts, had.source, file)
             }
             None => {
                 doc.edits.clear();
@@ -383,13 +386,14 @@ impl App {
                 let path = package_doc::put_sound(&data, &package, "", Some((target.tag.as_str(), Default::default())), wav).map_err(|e| e.to_string())?;
                 let dir = super::super::sound_replace::package_dir_in(&data, &package)?;
                 let rel = path.strip_prefix(&dir).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
-                (dir, rel.clone(), rel)
+                (Puts::new(&dir), rel.clone(), rel)
             }
         };
         let sidecar = ::workspace::import::sidecar_path(&first);
-        write_file(&dir, &sidecar, doc.to_yaml().as_bytes())?;
+        puts.file(&sidecar, doc.to_yaml().as_bytes())?;
         items.push((Kind::Data, sidecar, None));
-        package_doc::ensure_items(&data, &package, &items).map_err(|e| e.to_string())?;
+        puts.items(&data, &package, &items)?;
+        puts.record(&package)?;
         Ok((package, rel))
     }
 

@@ -219,6 +219,7 @@ impl App {
         let mut files: Vec<Row> = plan.files.iter().map(|f| f.row.clone()).collect();
         files.extend(manifest.into_iter().flat_map(|(_, rows)| rows));
         let before = journal::read(&dir)?.changes.len();
+        let names: Vec<String> = plan.files.iter().map(|f| f.file.clone()).collect();
         match plan.patches {
             Some(list) => {
                 self.patches_write_as(pkg, &list, note, files)?;
@@ -228,6 +229,7 @@ impl App {
                 self.packages_changed();
             }
         }
+        self.sound_files_back(pkg, &names)?;
         let after = journal::read(&dir)?;
         after
             .changes

@@ -30,6 +30,7 @@ use sources::put_source;
 mod files;
 pub(super) use files::{Moved, move_files, relock};
 pub(super) use files::{keep_item, sound_sources, tag_sources};
+pub(super) use files::add_items;
 pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
 use files::Refusal::{Failed, Params, Refused};
 use files::{Res, Wrote, changed, commit, journal_file, known, new_with_item, ordered, set_file};

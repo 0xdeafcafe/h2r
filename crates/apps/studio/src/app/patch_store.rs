@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 
 use super::frame::{Edited, PatchBrief, Scope};
 use super::graph::Address;
+use super::into_package::Puts;
 use super::package_doc;
 use crate::App;
 
@@ -507,6 +508,43 @@ impl App {
         Ok((list, receipt))
     }
 
+    /// [`Self::patches_edit`] with the files `puts` that the patches play:
+    /// one change, so taking it back has the earlier files again.
+    pub(super) fn patches_edit_with(
+        &mut self,
+        pkg: &str,
+        puts: Puts,
+        f: impl FnOnce(&mut Vec<Patch>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let written = self.patches_read(pkg).and_then(|mut list| {
+            f(&mut list)?;
+            self.patches_write_as(pkg, &list, ::workspace::journal::Note::default(), puts.rows())?;
+            Ok(list)
+        });
+        match written {
+            Ok(list) => {
+                self.note_files(pkg, &list, &puts.files());
+                Ok(())
+            }
+            // The files are written, which is a change of its own then.
+            Err(why) => {
+                puts.record(pkg)?;
+                Err(why)
+            }
+        }
+    }
+
+    /// The running game does not have the patches of `list` whose files are
+    /// among `files`, or beside one, until its map is reloaded: those are
+    /// others now, and the patch is the same.
+    pub(super) fn note_files(&mut self, pkg: &str, list: &[Patch], files: &[String]) {
+        let folder = |file: &str| file.rsplit_once('/').map(|(folder, _)| folder.to_owned());
+        let wrote = |p: &Patch| p.raw.as_ref().is_some_and(|raw| files.iter().any(|file| *file == raw.source || (file.contains('/') && folder(file) == folder(&raw.source))));
+        for p in list.iter().filter(|p| p.on && wrote(p)) {
+            self.patch_state.waiting.insert((pkg.to_owned(), p.id.clone()), p.effect());
+        }
+    }
+
     /// Makes the `set` patches of `tag` that `owned` names exactly `lines`
     /// (`path`, value, `from`): the write target's other patches are left
     /// alone, and the package is written only when its patches change. The
@@ -728,6 +766,27 @@ pub(super) fn what_words(p: &Patch) -> String {
         return format!("Taken from {}", take.from);
     }
     String::new()
+}
+
+/// Puts `new` into `list` in place of the patches that `gone` picks. One of
+/// the same tag, for its audio or for the same field, has the id of the one
+/// that goes: it is that patch, changed. The ids of the new ones.
+pub(super) fn patches_replace(list: &mut Vec<Patch>, gone: impl Fn(&Patch) -> bool, new: Vec<Patch>) -> Vec<String> {
+    let mut known = list.clone();
+    let (mut went, stay): (Vec<Patch>, Vec<Patch>) = std::mem::take(list).into_iter().partition(|p| gone(p));
+    *list = stay;
+    let same = |a: &Patch, b: &Patch| a.tag == b.tag && a.raw.is_some() == b.raw.is_some() && a.set.first().map(|l| &l.path) == b.set.first().map(|l| &l.path);
+    let mut ids = Vec::new();
+    for mut patch in new {
+        patch.id = match went.iter().position(|old| same(old, &patch)) {
+            Some(at) => went.remove(at).id,
+            None => patches::next_id(&known),
+        };
+        ids.push(patch.id.clone());
+        known.push(patch.clone());
+        list.push(patch);
+    }
+    ids
 }
 
 /// A line that adds, takes out or moves an element: the list, and what is
