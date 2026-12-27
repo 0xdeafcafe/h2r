@@ -243,6 +243,24 @@ call waits until the picture is whole. Its answer names the `light`, says in
 `plain: true` a call asks for the plain one, as the Forge palette's small
 pictures and `check.sweep` do.
 
+### What a picture lacks
+
+The renderer names what it leaves out by the numbers of its model
+(`level_objects::host::LeftOut`). No screen shows that text
+(`app::picture_lacks`):
+
+| Where | What it says |
+|---|---|
+| The foot of the picture | **Not as in the game: 2 moving layers of headlights are not drawn**: what is missing, by the name of its material. One or two things; of more, the first and how many are under **Notes** in Problems |
+| Problems | A note for each layer, or for each other thing, of the last 16 objects pictured (area `pictures`). It opens the material, the painted bitmap, or the object when neither is known |
+| Material, its list of what the preview does not show | The same words |
+| The log, with Debug shown | The renderer's text in full, once a map |
+| `left_out` and `gaps` of the agent API | The renderer's text in full |
+
+A refusal that has numbers, paths or code in it is **Shown plainly: the game's
+renderer cannot draw this one**, and the log has the rest. The browser build
+has no Problems panel.
+
 ### What moves in it
 
 A material can move by itself: a glow that swings between two colours, a

@@ -14,6 +14,7 @@ use super::bench::{self, Making};
 use super::{Hand, NEAR, is_hand, mirror, posed, rest, stay, stays, tell, unpicked};
 use crate::app::App;
 use crate::app::anim::FacePose;
+use crate::app::picture_lacks;
 use crate::app::pose::{Character, RigBench, RigPane, Space, Tool};
 use crate::app::pose_ik;
 use crate::app::pose_stage::Shown;
@@ -232,7 +233,7 @@ impl View {
         }
         if let Some((axis, turn)) = &hand.turning {
             over.hint(ui, &format!("Turn about {}: {turn}", ["X", "Y", "Z"][*axis]));
-        } else if let Some(words) = cx.studio.pose.waits().map(str::to_owned).or_else(|| said_of(&app.pose.shown)) {
+        } else if let Some(words) = cx.studio.pose.waits().map(str::to_owned).or_else(|| said_of(app)) {
             over.hint(ui, &words);
         }
         if bench == RigBench::Match {
@@ -497,13 +498,12 @@ fn picked(under: &[usize], now: Option<usize>, next: bool) -> Option<usize> {
 }
 
 /// What there is to say of the picture itself.
-pub(in crate::ui::screens) fn said_of(shown: &Shown) -> Option<String> {
-    match shown {
+pub(in crate::ui::screens) fn said_of(app: &App) -> Option<String> {
+    match &app.pose.shown {
         Shown::None => None,
         Shown::Loading => Some("Shown plainly while the game's picture is made".to_owned()),
-        Shown::Preview(why) => Some(format!("Shown plainly: {why}")),
-        Shown::Game(gaps) if gaps.is_empty() => None,
-        Shown::Game(gaps) => Some(format!("Not as in the game: {}", gaps.join(", "))),
+        Shown::Preview(why) => Some(picture_lacks::plainly(why)),
+        Shown::Game(_) => picture_lacks::said(&app.pose.lacks),
     }
 }
 
@@ -530,6 +530,21 @@ fn differs(turn: [f32; 3], moved: [f32; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::picture_lacks::tests::{HEADLIGHTS, pass};
+
+    /// The line under him is in words, however the renderer put it.
+    #[test]
+    fn what_is_said_of_him_holds_no_debug_text() {
+        let mut app = App::new();
+        let gaps = vec![pass(HEADLIGHTS, 108, 0)];
+        app.pose.lacks = app.tell_lacks(map::TagId(1), &gaps);
+        app.pose.shown = Shown::Game(gaps);
+        let lacks = said_of(&app).unwrap();
+        app.pose.shown = Shown::Preview("model 0xe75c05e7 section 108: ObjectAnimation { property: 0 }".to_owned());
+        for line in [lacks, said_of(&app).unwrap()] {
+            assert!(!["0x", "{", "section"].iter().any(|raw| line.contains(raw)), "{line}");
+        }
+    }
 
     #[test]
     fn a_click_with_option_goes_to_the_bone_behind() {

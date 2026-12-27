@@ -14,12 +14,14 @@
 //!  the frame's AfterLights slot, as the game's ViewSlot::Late
 //! ```
 mod at_rest;
+mod left_out;
 mod loader;
 
 use super::*;
 use scene_extract::layout::sky_rows::{self, Matrix, TagPose};
 pub use scene_extract::layout::sky_rows::SkyConstants;
 pub use at_rest::{AtRest, Import, Stands};
+pub use left_out::{Lacks, LeftOut};
 pub use loader::{HostLoader, HostRead};
 pub use map::{MapReader, NativeMap};
 pub use engine::render::level_light::ObjectLight;
@@ -785,7 +787,7 @@ pub struct Placed {
     /// What it left out, each named (a definition that did not load, a
     /// part with no layer-3 program, the sorted layer's parts when the
     /// stage draws none of them).
-    pub left_out: Vec<String>,
+    pub left_out: Vec<LeftOut>,
     /// The sorted layer's (layer 15) parts the stage drew
     /// ([`HostObjects::stage_sorted`]); 0 for [`HostObjects::stage`].
     pub sorted: usize,
@@ -859,7 +861,8 @@ impl HostObjects {
                 None => by_section.push((s.model, s.section, 1)),
             }
         }
-        placed.left_out.extend(by_section.into_iter().map(|(model, section, n)| format!("model {model:#010x} section {section}: {n} sorted-layer parts")));
+        let sorted = |(model, section, n): (u32, u16, usize)| LeftOut::new(Lacks::Piece, format!("model {model:#010x} section {section}: {n} sorted-layer parts"));
+        placed.left_out.extend(by_section.into_iter().map(sorted));
         placed
     }
 
@@ -896,11 +899,11 @@ impl HostObjects {
                 continue;
             }
             let Some((mode, rest)) = self.rest.get(&p.definition.0) else {
-                placed.left_out.push(format!("definition {:#010x}: not loaded", p.definition.0));
+                placed.left_out.push(LeftOut::new(Lacks::Object, format!("definition {:#010x}: not loaded", p.definition.0)));
                 continue;
             };
             let Some(cover) = coverage.get(mode) else {
-                placed.left_out.push(format!("render model {:#010x}: no coverage", mode.0));
+                placed.left_out.push(LeftOut::new(Lacks::Object, format!("render model {:#010x}: no coverage", mode.0)));
                 continue;
             };
             let at = matrix(&p.placement);
@@ -908,7 +911,7 @@ impl HostObjects {
                 Ok(posed) => posed,
                 Err(why) => {
                     // The pose is not this model's: it draws at rest, named.
-                    placed.left_out.push(format!("object {:#x}: its pose ({why}); drawn at rest", p.key));
+                    placed.left_out.push(LeftOut::new(Lacks::Pose, format!("object {:#x}: its pose ({why}); drawn at rest", p.key)));
                     rest.pose.clone()
                 }
             };
@@ -925,7 +928,7 @@ impl HostObjects {
             }) {
                 Ok(instance) => instance,
                 Err(why) => {
-                    placed.left_out.push(format!("object {:#x}: instance {why:?}", p.key));
+                    placed.left_out.push(LeftOut::new(Lacks::Object, format!("object {:#x}: instance {why:?}", p.key)));
                     continue;
                 }
             };
@@ -936,14 +939,15 @@ impl HostObjects {
                 let rows = match pose.rows(node, map) {
                     Ok(rows) => rows,
                     Err(why) => {
-                        placed.left_out.push(format!("model {:#010x} section {section}: its rows ({why})", mode.0));
+                        placed.left_out.push(LeftOut::new(Lacks::Piece, format!("model {:#010x} section {section}: its rows ({why})", mode.0)));
                         continue;
                     }
                 };
                 let (mut first, mut drawn) = (Vec::new(), Vec::new());
                 for &(part, shader) in &view.layer3 {
                     if !cover.ranges.contains_key(&(section, part)) {
-                        placed.left_out.push(format!("model {:#010x} section {section} part {part}: no layer-3 program", mode.0));
+                        let text = format!("model {:#010x} section {section} part {part}: no layer-3 program", mode.0);
+                        placed.left_out.push(LeftOut::new(Lacks::Material { shader: TagId(shader) }, text));
                         continue;
                     }
                     let flags = if cover.triangle_lists.get(&(section, part)).copied().unwrap_or(false) {
@@ -988,7 +992,10 @@ impl HostObjects {
                     if layer == native_render::object_program_gpu::PRT_LAYER && cover.prt.is_some() {
                         // The stream and the constants are the entry's, which
                         // the game makes per object (`engine::render::prt`).
-                        placed.left_out.push(format!("model {:#010x} section {section} parts {these:?}: layer 5 reads the object's light transfer, which only the running game makes", mode.0));
+                        placed.left_out.extend(parts.iter().map(|&(part, shader, ..)| {
+                            let text = format!("model {:#010x} section {section} part {part}: layer 5 reads the object's light transfer, which only the running game makes", mode.0);
+                            LeftOut::new(Lacks::Light { shader: TagId(shader) }, text)
+                        }));
                         continue;
                     }
                     named += &format!(", layer {layer} {these:?}");
@@ -1383,7 +1390,7 @@ pub struct ItemsPlanned {
     /// The parts planned.
     pub parts: usize,
     /// Each part pass the planner refused, named.
-    pub refused: Vec<String>,
+    pub refused: Vec<LeftOut>,
     /// A pipeline of the draws is still compiling: none is drawn. False
     /// from [`plan_layer`], which asks for no pipeline.
     pub warming: bool,
@@ -1463,10 +1470,7 @@ fn plan_layer(
             }
             // The game's draw returns before it draws: nothing to match.
             Err(LayerPlanRefusal::InputsUnsupplied(_)) => {}
-            Err(why) => out.refused.push(format!(
-                "model {:#010x} section {} part {} pass {} (layer {layer}): {why:?}",
-                item.model, item.key.section, item.key.part, item.pass
-            )),
+            Err(why) => out.refused.push(LeftOut::item(layer, item, &why)),
         }
     }
     out.c18 = entry.c18;
@@ -1709,12 +1713,12 @@ impl HostObjects {
     ) -> Result<usize, String> {
         let mut scene = scene_of_its_own().map_err(|why| format!("prewarm: {why}"))?;
         let placement = HostPlacement { key: 0, definition, placement: frame_scene::NodeMatrix::IDENTITY, light: None, nodes: None, colours: None };
-        let drawn = self.stage_as(&mut scene, &[placement], Some(defaults), time, target, true)?;
+        let mut drawn = self.stage_as(&mut scene, &[placement], Some(defaults), time, target, true)?;
         if drawn.stage.is_none() {
             return Err(if drawn.placed.left_out.is_empty() {
                 "no part of it has a draw".to_owned()
             } else {
-                drawn.placed.left_out.join("; ")
+                drawn.placed.take_lines().join("; ")
             });
         }
         Ok(drawn.placed.parts)

@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
-use level_objects::host::{HostObjects, HostPlacement, ObjectLight};
+use level_objects::host::{HostObjects, HostPlacement, LeftOut, ObjectLight};
 use map::TagId;
 use native_render::debug_mode::DebugMode;
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
@@ -34,6 +34,7 @@ use super::App;
 use super::art_reads::{Again, MapKey};
 use super::model_view::Posed;
 use super::object_light::{by_its_colours, level_light};
+use super::picture_lacks::Lack;
 use super::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use super::pose_background::Background;
 use crate::viewport::Gpu;
@@ -62,7 +63,7 @@ struct Whole {
     /// its pipelines still compile, and what of the object it left out.
     error: Option<String>,
     warming: bool,
-    left_out: Vec<String>,
+    left_out: Vec<LeftOut>,
 }
 
 impl Whole {
@@ -282,13 +283,16 @@ pub(crate) struct ObjectPicture {
     shows: Option<(u64, Shot)>,
     /// How long what moves in it takes to come round, in seconds.
     swing: Option<f64>,
+    /// What it lacks, in words.
+    lacks: Vec<String>,
 }
 
 impl ObjectPicture {
     /// The object to draw is the first of `objects` of the shown map as it
     /// is now.
     pub(crate) fn follow(&mut self, app: &mut App, objects: &[TagId], ctx: Option<&gfx::GfxContext>) -> Stands<'_> {
-        let app = &*app;
+        let log = app;
+        let app = &*log;
         let Some(&object) = objects.first() else { return Stands::Refused("there is nothing to draw") };
         let of = (app.art_map(), object);
         if self.of.as_ref() != Some(&of) {
@@ -299,10 +303,12 @@ impl ObjectPicture {
             let back = self.kept.swap(last, &of);
             self.of = Some(of);
             (self.whole, self.refused, self.shows) = (back, None, None);
+            self.lacks.clear();
             self.swing = None;
             self.load = Again::default();
         }
         let now = app.shown_tags().rev();
+        let mut raw = None;
         // Twice, so the next is started in the frame the last comes in.
         for _ in 0..2 {
             let read = self
@@ -317,9 +323,15 @@ impl ObjectPicture {
             });
             match done {
                 Some((rev, Ok(whole))) => (self.whole, self.refused) = (Some((rev, whole)), None),
-                Some((rev, Err(why))) => (self.whole, self.refused) = (None, Some((rev, why))),
+                Some((rev, Err(why))) => {
+                    raw = Some(why.clone());
+                    (self.whole, self.refused) = (None, Some((rev, why)));
+                }
                 None => break,
             }
+        }
+        if let Some(why) = raw {
+            log.log_mut().log_debug(format!("object picture: {why}"));
         }
         if self.load.busy() {
             crate::perf::keep_drawing("object read");
@@ -342,12 +354,9 @@ impl ObjectPicture {
         ))
     }
 
-    /// What the last frame left out of it, each named.
-    pub(crate) fn left_out(&self) -> Vec<String> {
-        self.whole
-            .as_ref()
-            .map(|(_, w)| lock(w).left_out.clone())
-            .unwrap_or_default()
+    /// What the picture lacks, in words.
+    pub(crate) fn lacks(&self) -> &[String] {
+        &self.lacks
     }
 
     /// How long what moves by itself in it takes to come round, the slowest
@@ -411,9 +420,10 @@ impl ObjectPicture {
             };
             self.tick = self.tick.wrapping_add(1);
             self.frame = Some(frame.draw(renderer, (w, h), self.tick));
-            let (error, warming) = {
+            let (error, warming, lacks) = {
                 let whole = lock(whole);
-                (whole.error.clone(), whole.warming)
+                let lacks: Vec<Lack> = whole.left_out.iter().cloned().map(Lack::from).collect();
+                (whole.error.clone(), whole.warming, lacks)
             };
             if let Some(why) = error {
                 (self.whole, self.refused, self.shows) = (None, Some((rev, why)), None);
@@ -425,6 +435,13 @@ impl ObjectPicture {
             } else {
                 self.keep(gpu, view, &Background::colour(clear), [w, h]);
                 self.shows = Some((rev, shot));
+                let words = app.lack_words(&lacks);
+                if self.lacks != words {
+                    self.lacks = words;
+                    for lack in &lacks {
+                        app.log_mut().log_debug(format!("object picture: {}", lack.text));
+                    }
+                }
             }
         }
         self.id

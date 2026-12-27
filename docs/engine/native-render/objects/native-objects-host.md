@@ -102,7 +102,9 @@ after its animation, and its casters take the same nodes.
 A pose that is not one matrix per node draws at rest, named. A part with
 no layer-3 program is left out and named
 (`Placed::left_out`). So are the sorted layer's parts, unless the stage
-draws them ([the sorted layer](#the-sorted-layer)).
+draws them ([the sorted layer](#the-sorted-layer)). Each entry has the full
+text for a log and what it is of (`Lacks`: a layer of a material, a material, a
+piece), for a host that says it in its own words.
 
 The game samples the lightmap under each object to light it; that sample
 runs on guest memory. A host gives a light (`HostPlacement::light`, a

@@ -881,6 +881,7 @@ impl App {
             self.rocks_seen_again(key);
         }
         self.warn_left_out_flags();
+        self.told_of_this_map();
         Ok(())
     }
 }

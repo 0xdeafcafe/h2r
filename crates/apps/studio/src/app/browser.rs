@@ -168,6 +168,7 @@ pub mod panel_state {
 pub mod panes;
 pub mod path_tool;
 pub mod patch_store;
+pub mod picture_lacks;
 pub mod pools;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
