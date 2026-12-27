@@ -2,6 +2,8 @@
 //! picture, a property's row in a pane or a form, and the undo step of a
 //! value that is typed or dragged.
 
+pub(super) mod facts;
+
 use dear_imgui_rs::{TextureId, Ui};
 use map::{FourCC, TagId};
 

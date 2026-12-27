@@ -1,6 +1,6 @@
 //! The words and the shapes of a tag's values for one level
 //! (`app/level_values.rs`), for the form that shows them. A level in the
-//! browser has none of its own: there are no packages there to keep them in.
+//! browser has none of its own: a tag's edits go into no package there.
 use map::TagId;
 use serde_json::Value;
 

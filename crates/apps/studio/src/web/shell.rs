@@ -133,9 +133,9 @@ pub enum Incoming {
     /// are none. A cut that was stopped sends nothing.
     Cut { level: String, got: Result<Cut, String> },
     /// A file of the visitor's own that was picked: a material, a script, a
-    /// sound or a picture.
+    /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
-    /// A sound of the visitor's own that was dropped on the window.
+    /// A sound or a package that was dropped on the window.
     Dropped { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
@@ -181,6 +181,8 @@ pub enum Request {
     PickScript,
     /// Show the picker for a sound (`.wav`, `.flac`).
     PickSound,
+    /// Show the picker for the archive of a package (`.h2pkg`).
+    PickPackage,
     /// Cut the buildings out of this level of the disc, unless the browser
     /// has them from before (docs/apps/studio-web/web-editor.md,
     /// "Buildings").
@@ -262,6 +264,11 @@ fn is_sound(name: &str) -> bool {
     ["wav", "flac"].iter().any(|s| end.eq_ignore_ascii_case(s))
 }
 
+/// Whether the file `name` is the archive of a package.
+fn is_package(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".h2pkg")
+}
+
 /// How a log line reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -329,6 +336,7 @@ impl WebStudio {
             Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
@@ -602,7 +610,11 @@ impl WebStudio {
         self.editor.frame(ui, gpu, area.work_pos(), area.work_size());
         // A drag writes its file when it is let go of.
         if !ui.is_mouse_down(MouseButton::Left) {
-            self.requests.extend(self.kept.changed(&self.files).into_iter().map(|(path, bytes)| Request::Keep { path, bytes }));
+            let changed = self.kept.changed(&self.files);
+            if !changed.is_empty() {
+                self.editor.files_changed();
+            }
+            self.requests.extend(changed.into_iter().map(|(path, bytes)| Request::Keep { path, bytes }));
         }
         self.ask_bytes();
         for ask in self.editor.start_mut().take() {
@@ -616,6 +628,8 @@ impl WebStudio {
                 Ask::Picture => self.requests.push(Request::PickPicture),
                 Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),
+                Ask::Package => self.requests.push(Request::PickPackage),
+                Ask::Copy => self.save(),
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
                 Ask::Cut(level) => self.requests.push(Request::Cut(level)),
                 Ask::StopCut => self.requests.push(Request::StopCut),
@@ -724,7 +738,9 @@ impl WebStudio {
             if theme::menu_item(ui, "Close map", None, false, no_map) {
                 self.close();
             }
-            gated_item(ui, "Open package or project...", "Packages and projects");
+            if theme::MenuEntry::new("Open a package...").icon(icon::PACKAGE).show(ui) {
+                self.requests.push(Request::PickPackage);
+            }
             ui.separator();
             if theme::MenuEntry::new("Back to h2r").show(ui) {
                 self.requests.push(Request::Navigate("../".to_owned()));
@@ -752,6 +768,9 @@ impl WebStudio {
             gated_item(ui, "HUD", "HUD editor");
             if theme::MenuEntry::new("Game type script").show(ui) {
                 self.editor.show_script();
+            }
+            if theme::MenuEntry::new("Changes").icon(icon::PACKAGE).show(ui) {
+                self.editor.show_changes();
             }
             for tool in gated::TOOLS {
                 gated_item(ui, tool, gated::TOOLS_ROW);

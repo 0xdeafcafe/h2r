@@ -4,8 +4,6 @@
 /// The browser build has no files of films and screenshots.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod captures;
-/// The browser build has no packages to change.
-#[cfg(feature = "native")]
 pub(in crate::ui) mod changes;
 /// The browser build has no camera tracks of a package.
 #[cfg(feature = "native")]
@@ -34,7 +32,6 @@ mod library;
 pub(in crate::ui) mod lips;
 mod material;
 mod model;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod package;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod playlists;
@@ -121,6 +118,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(model::Model::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(sound::Sound::default()),
+        Box::new(package::Package::default()),
+        Box::new(changes::Changes::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
     ]

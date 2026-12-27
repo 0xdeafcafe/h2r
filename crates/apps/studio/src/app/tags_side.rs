@@ -293,9 +293,9 @@ fn day_words(now: u64, at: u64, zone_now: i64, zone_at: i64) -> String {
         // The first of January 1970 was a Thursday.
         (_, 2..=6) => WEEK[(then + 4).rem_euclid(7) as usize].to_owned(),
         _ => {
-            let (year, month, date) = super::films::civil(then);
+            let (year, month, date) = super::dates::civil(then);
             let words = format!("{date} {}", MONTHS[month.clamp(1, 12) as usize - 1]);
-            if year == super::films::civil(today).0 { words } else { format!("{words} {year}") }
+            if year == super::dates::civil(today).0 { words } else { format!("{words} {year}") }
         }
     }
 }

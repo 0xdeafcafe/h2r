@@ -236,6 +236,15 @@ mod tests {
     }
 
     #[test]
+    fn a_package_that_is_picked_or_dropped_is_no_picture_or_sound() {
+        let mut s = WebStudio::new();
+        s.incoming(Incoming::File { name: "mine.h2pkg".into(), bytes: Vec::new() });
+        s.incoming(Incoming::Dropped { name: "Theirs.H2PKG".into(), bytes: Vec::new() });
+        s.incoming(Incoming::Dropped { name: "beep.wav".into(), bytes: Vec::new() });
+        assert_eq!(s.editor().packages, ["mine.h2pkg", "Theirs.H2PKG"]);
+    }
+
+    #[test]
     fn the_buildings_of_a_level_come_after_word_of_how_far_they_are() {
         let mut s = WebStudio::new();
         let level = || "05a_deltaapproach".to_owned();

@@ -9,20 +9,52 @@
 //! moves it in, so a refused archive leaves the packages as they were.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ::workspace::patches::{self, Patch};
-use ::workspace::{Loaded, forbidden_files, h2pkg, lock_findings, read_lock};
+use ::workspace::{Loaded, forbidden_files, h2pkg, lock_findings, read_lock, store_findings};
 use content::disc_mark::{self, Way};
 use content::package::{LOCK_FILE, Lock, MANIFEST_FILE, valid_slug};
+use hostfs::{self as fs, PathExt};
 use serde_json::{Value, json};
 
-use super::Refusal::{Failed, Params, Refused};
-use super::{Res, enable, exportable, known, root};
+use super::files::Refusal::{Failed, Params, Refused};
+use super::files::{Res, known, loaded_local, root};
+use super::load_set::enable;
+
+/// The local package `id` and its folder, when it may be sent: no file a
+/// package may not hold, nothing the store holds where there is one, every
+/// named file inside the folder.
+pub(in crate::app) fn exportable(data: &Path, store: Option<&Path>, id: &str) -> Res<(Loaded, PathBuf)> {
+    if !valid_slug(id) {
+        return Err(Params(format!("invalid package id {id:?}")));
+    }
+    let (loaded, dir) = loaded_local(data, id)?;
+    let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+    disc_mark::check_package(&loaded.package.manifest, files, Way::Export)
+        .map_err(|e| Refused(e.to_string()))?;
+    let mut refused = forbidden_files(&dir);
+    refused.extend(store.into_iter().flat_map(|store| store_findings(store, &loaded)).map(|f| f.what));
+    if !refused.is_empty() {
+        return Err(Refused(refused.join("\n")));
+    }
+    let package_dir = dir.fs_canonicalize().map_err(|e| Failed(e.to_string()))?;
+    for name in loaded.files.keys() {
+        let source = dir.join(name).fs_canonicalize().map_err(|e| Failed(format!("{name}: {e}")))?;
+        if !source.starts_with(&package_dir)
+            || source == package_dir.join(MANIFEST_FILE)
+            || source == package_dir.join(LOCK_FILE)
+        {
+            return Err(Refused(format!("{name:?} is not an exportable package source")));
+        }
+    }
+    Ok((loaded, dir))
+}
 
 /// The package folder `id` as `.h2pkg` bytes: the manifest, the lock, the
-/// patch list and the files the manifest names.
-pub fn pack(data: &Path, store: &Path, id: &str) -> Res<Vec<u8>> {
+/// patch list and the files the manifest names. `store` is the root of the
+/// tag store, where there is one.
+pub fn pack(data: &Path, store: Option<&Path>, id: &str) -> Res<Vec<u8>> {
     let (loaded, dir) = exportable(data, store, id)?;
     let mut files: BTreeMap<String, Vec<u8>> = loaded.files.clone();
     files.insert(
@@ -30,7 +62,7 @@ pub fn pack(data: &Path, store: &Path, id: &str) -> Res<Vec<u8>> {
         loaded.package.manifest.to_toml().into_bytes(),
     );
     files.insert(LOCK_FILE.to_owned(), loaded.package.lock.to_toml().into_bytes());
-    match std::fs::read(dir.join(patches::FILE)) {
+    match fs::read(dir.join(patches::FILE)) {
         Ok(bytes) if !bytes.is_empty() => {
             disc_mark::check(patches::FILE, &bytes, Way::Export).map_err(|e| Refused(e.to_string()))?;
             files.insert(patches::FILE.to_owned(), bytes);
@@ -138,9 +170,9 @@ pub fn install(data: &Path, archive: &Archive, replace: bool) -> Res {
     }
     let staging = data
         .join("staging")
-        .join(format!("import-{}-{}", archive.id, std::process::id()));
+        .join(format!("import-{}-{}", archive.id, hostfs::tmp_id()));
     let fail = |p: &Path, e: std::io::Error| Failed(format!("{}: {e}", p.display()));
-    let _ = std::fs::remove_dir_all(&staging);
+    let _ = fs::remove_dir_all(&staging);
     let written = (|| -> Res<()> {
         for (name, bytes) in &archive.files {
             if !h2pkg::safe_path(name) {
@@ -148,9 +180,9 @@ pub fn install(data: &Path, archive: &Archive, replace: bool) -> Res {
             }
             let path = staging.join(name);
             if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| fail(parent, e))?;
+                fs::create_dir_all(parent).map_err(|e| fail(parent, e))?;
             }
-            std::fs::write(&path, bytes).map_err(|e| fail(&path, e))?;
+            fs::write(&path, bytes).map_err(|e| fail(&path, e))?;
         }
         let loaded = Loaded::from_dir(&staging).map_err(|e| Refused(e.to_string()))?;
         let lock = read_lock(&staging)
@@ -167,19 +199,19 @@ pub fn install(data: &Path, archive: &Archive, replace: bool) -> Res {
         Ok(())
     })();
     if let Err(e) = written {
-        let _ = std::fs::remove_dir_all(&staging);
+        let _ = fs::remove_dir_all(&staging);
         return Err(e);
     }
     let dest = root(data).join(&archive.id);
     let moved = (|| -> Res<()> {
-        std::fs::create_dir_all(root(data)).map_err(|e| fail(&root(data), e))?;
-        if dest.exists() {
-            std::fs::remove_dir_all(&dest).map_err(|e| fail(&dest, e))?;
+        fs::create_dir_all(root(data)).map_err(|e| fail(&root(data), e))?;
+        if dest.fs_exists() {
+            fs::remove_dir_all(&dest).map_err(|e| fail(&dest, e))?;
         }
-        std::fs::rename(&staging, &dest).map_err(|e| fail(&dest, e))
+        fs::rename(&staging, &dest).map_err(|e| fail(&dest, e))
     })();
     if let Err(e) = moved {
-        let _ = std::fs::remove_dir_all(&staging);
+        let _ = fs::remove_dir_all(&staging);
         return Err(e);
     }
     // Off until it is ticked: a package that was sent is not trusted to run.

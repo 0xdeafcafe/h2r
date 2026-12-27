@@ -7,12 +7,18 @@
 //! The world is the Index's maps with each map's class from its manifest.
 //! A tree that is not there (a map opened from a file) gives a world of the
 //! open map and the maps its patches name, each holding what its patches
-//! name, and no guard is read: the build's own `from` check stays.
-use std::collections::{BTreeMap, HashMap};
+//! name, and no guard is read: the build's own `from` check stays. The
+//! browser build, which has no tree, is always that.
+use std::collections::BTreeMap;
+#[cfg(feature = "native")]
+use std::collections::HashMap;
+#[cfg(feature = "native")]
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ::tags::repo::{LooseTag, TagKey, TagRepo, format};
+use ::tags::repo::TagKey;
+#[cfg(feature = "native")]
+use ::tags::repo::{LooseTag, TagRepo, format};
 use ::workspace::SetLine;
 use ::workspace::patches::{self, MapInfo, Patch, Receipt, Resolution, World};
 use content::package::{MapScope, Maps};
@@ -30,10 +36,12 @@ pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
 #[derive(Default)]
 pub struct PatchState {
     /// The class of each map of the tree, read once per tree.
+    #[cfg(feature = "native")]
     classes: Option<(PathBuf, BTreeMap<String, MapScope>)>,
     /// The tree as a world, made once per Index and tree: every action
     /// invalidates the rows (`App::run`), and making it per call was most
     /// of a frame (each map's tag list, for every map).
+    #[cfg(feature = "native")]
     world: Option<(PathBuf, Arc<super::graph::Index>, Arc<super::cross_game::Converted>, Arc<World>)>,
     /// The Patches window's rows, read again when a package was written.
     rows: Option<(u64, PatchView)>,
@@ -45,6 +53,7 @@ pub struct PatchState {
     pub waiting: BTreeMap<(String, String), &'static str>,
     /// The edit strip's "New from this" or "Bring into", asked and not yet
     /// written ([`bring`]).
+    #[cfg(feature = "native")]
     pub bring: Option<bring::BringOpen>,
     /// An archive read and waiting for **Import** (`app::package_stack`).
     pub import: Option<super::package_stack::ImportOpen>,
@@ -61,8 +70,11 @@ pub struct PatchState {
 impl PatchState {
     /// The tree changed: the classes are read again.
     pub fn forget(&mut self) {
-        self.classes = None;
-        self.world = None;
+        #[cfg(feature = "native")]
+        {
+            self.classes = None;
+            self.world = None;
+        }
         self.rows = None;
     }
 }
@@ -114,6 +126,7 @@ pub struct PickerRow {
 }
 
 /// A guard over the tree's files: each variant is read once.
+#[cfg(feature = "native")]
 pub fn tree_guard(
     root: PathBuf,
 ) -> impl FnMut(&TagKey, Option<&str>, &SetLine) -> Result<Option<String>, String> {
@@ -152,6 +165,7 @@ pub fn resolution_json(patch: &Patch, r: &Resolution) -> Value {
 
 impl App {
     /// The class of each map of the tree, from its manifest.
+    #[cfg(feature = "native")]
     pub fn map_classes(&mut self) -> Result<BTreeMap<String, MapScope>, String> {
         let root = self.tags_root();
         if let Some((r, c)) = &self.patch_state.classes
@@ -171,6 +185,7 @@ impl App {
 
     /// The tree as a world; `None` when there is no Index (no tree, or it
     /// is not built).
+    #[cfg(feature = "native")]
     fn tree_world(&mut self) -> Option<Arc<World>> {
         let ix = self.index().ok()?;
         let root = self.tags_root();
@@ -211,6 +226,7 @@ impl App {
     /// The world patches `list` are resolved over, and whether it is the
     /// tree's (with a guard) or the open map's alone.
     pub fn patch_world(&mut self, list: &[Patch]) -> (Arc<World>, bool) {
+        #[cfg(feature = "native")]
         if let Some(w) = self.tree_world() {
             return (w, true);
         }
@@ -257,11 +273,12 @@ impl App {
         &self,
         tree: bool,
     ) -> Box<dyn FnMut(&TagKey, Option<&str>, &SetLine) -> Result<Option<String>, String>> {
+        #[cfg(feature = "native")]
         if tree {
-            Box::new(tree_guard(self.tags_root()))
-        } else {
-            Box::new(|_, _, _| Ok(None))
+            return Box::new(tree_guard(self.tags_root()));
         }
+        let _ = tree;
+        Box::new(|_, _, _| Ok(None))
     }
 
     /// The maps a new patch of `tag` (`<group>:<path>`) takes: the scope of
@@ -719,8 +736,10 @@ fn reach_words(maps: &Maps) -> String {
     }
 }
 
+#[cfg(feature = "native")]
 pub mod bring;
+#[cfg(feature = "native")]
 pub mod sky_acquire;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 pub(crate) mod tests;

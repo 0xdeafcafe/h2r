@@ -205,6 +205,7 @@ pub mod fx;
 pub mod font_edit;
 /// Films and screenshots: the browser, the film player and the screenshot
 /// viewer's document (docs/apps/studio/films.md).
+pub mod dates;
 pub mod films;
 pub mod glyph_set;
 pub mod shader;
@@ -248,6 +249,7 @@ pub mod links;
 pub mod edit_lines;
 mod doc_save;
 pub mod edit_target;
+pub mod working_package;
 pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
@@ -1541,7 +1543,7 @@ pub struct App {
     /// (`app::package_set`).
     pub(crate) package_sets: package_set::Cache,
     /// `edit_target` as last read, and when (`edit_target.rs`).
-    pub(crate) edit_target_seen: std::sync::Mutex<Option<(std::time::Instant, PathBuf, Option<String>)>>,
+    pub(crate) edit_target_seen: working_package::Seen,
 }
 
 impl Default for App {

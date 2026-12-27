@@ -212,7 +212,7 @@ impl LibraryUi {
         self.package_marks.as_ref().and_then(|m| m.shipped.get(address)).map(String::as_str)
     }
 
-    /// The browser reads no packages.
+    /// The browser marks no tag as a package's.
     #[cfg(not(feature = "native"))]
     fn package_mark(&self, _address: &str) -> Option<&'static str> {
         None

@@ -4,17 +4,13 @@
 
 use std::path::Path;
 
-use dear_imgui_rs::Ui;
-
 use crate::app::App;
 use crate::app::films::{self, ClipRow, FilmRow, Key, ShotRow};
-use crate::theme;
 use crate::ui::kit::card::Shown;
-use crate::ui::kit::field::note;
-use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Tip;
 use crate::ui::shell::Cx;
+
+pub(super) use crate::ui::screens::parts::facts::{band, counted, fact};
 
 /// The names the page's pictures have on the GPU.
 const PICTURES: &str = "captures-";
@@ -165,11 +161,6 @@ pub(super) fn level(app: &App, map: &str) -> String {
     level_of(app, map).unwrap_or_else(|| films::title_words(map))
 }
 
-/// `1 clip`, `3 clips`.
-pub(in crate::ui::screens) fn counted(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
-}
-
 /// The team by its number, and nothing in a game with none.
 pub(super) fn team(team: i32) -> String {
     if team < 0 { String::new() } else { boot::theater_ui::adapter::team_name(team) }
@@ -186,21 +177,6 @@ fn time_of_day(ms: u64) -> String {
 /// The last part of a path.
 pub(super) fn leaf(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
-/// A fact in a pane: what it is called, and what it is, whole in its tip.
-pub(in crate::ui::screens) fn fact(ui: &Ui, id: &str, name: &str, does: &str, words: &str) {
-    let tip = Tip::new(name, does).note(words);
-    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| note(ui, &theme::fit(ui, words, w)));
-}
-
-/// A band of a pane that stays as it was left. Whether it is open.
-pub(in crate::ui::screens) fn band(ui: &Ui, shut: &mut std::collections::BTreeSet<&'static str>, id: &'static str, words: &str, count: &str) -> bool {
-    let mut open = !shut.contains(id);
-    if form::band(ui, id, words, count, &mut open) {
-        if open { shut.remove(id) } else { shut.insert(id) };
-    }
-    open
 }
 
 #[cfg(test)]

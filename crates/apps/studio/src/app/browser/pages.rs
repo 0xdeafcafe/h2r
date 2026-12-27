@@ -3,9 +3,9 @@
 //! the menus and the screens are the native build's own.
 //!
 //! The native window's tabs also hold the documents of tools the browser has
-//! not got (playlists, a HUD, a package), and each keeps a dock layout. Here
-//! a tab is the level, a tag, a material of our own or the script, and what is
-//! in front is read from the chain first, as there: [`App::front_page`].
+//! not got (playlists, a HUD), and each keeps a dock layout. Here a tab is the
+//! level, a tag, a material of our own, a sound or the script, and what is in
+//! front is read from the chain first, as there: [`App::front_page`].
 
 use map::TagId;
 use tags::repo::TagKey;
@@ -65,7 +65,7 @@ impl Tabs {
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Shortcuts => None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Shortcuts | LinkPage::Packages => None,
         other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
     }
 }
@@ -156,6 +156,7 @@ impl App {
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Rules => self.rules.display_name(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
+            Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
             // No other document opens here.
             _ => String::new(),
         }
@@ -185,6 +186,7 @@ impl App {
             Page::Doc(Doc::Material(id)) => format!("material:{id}"),
             Page::Doc(Doc::Rules) => "rules".to_owned(),
             Page::Doc(Doc::Sound(id)) => format!("mix:{id}"),
+            Page::Doc(Doc::Package) => format!("package:{}", self.package_document.id().unwrap_or_default()),
             other => format!("{other:?}"),
         }
     }
@@ -243,11 +245,12 @@ impl App {
     }
 
     /// No map is open: its tabs go with it, and the materials of our own,
-    /// the script and the sounds stay.
+    /// the script, the sounds, the package and the tool pages stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_)));
-        self.tabs = Tabs { open, ..Tabs::default() };
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::Package));
+        let links = std::mem::take(&mut self.tabs.links);
+        self.tabs = Tabs { open, links, ..Tabs::default() };
         self.frame.chain = Default::default();
     }
 
@@ -284,6 +287,8 @@ impl App {
                 self.add_tag(doc, false);
             }
             Doc::Sound(id) if self.mixes.get(id).is_ok() => self.add_tag(doc, false),
+            // One tab, for the package read last.
+            Doc::Package if self.package_document.read.is_some() => self.add_tag(doc, false),
             _ => return self.error("that document is not in the browser: open it in h2studio"),
         }
         self.focus_doc(doc);
@@ -549,6 +554,10 @@ impl App {
             self.open_doc(Doc::Sound(id));
             return Ok(());
         }
+        if let Some(id) = key.strip_prefix("package:") {
+            self.open_package_document(id);
+            return Ok(());
+        }
         if let Some(page) = LinkPage::from_key(key) {
             if let Some(why) = page_off(page) {
                 return Err(why);
@@ -570,14 +579,19 @@ impl App {
         if let Some(why) = page_off(page) {
             return self.error(why);
         }
-        self.keep_link();
-        if page != LinkPage::Home && !self.tabs.links.contains(&page) {
-            self.tabs.links.push(page);
-        }
+        self.hold_page(page);
         // The guide comes back on the page it was left on.
         let address = if page == LinkPage::Guide { crate::app::guide::address(&format!("guide:{}", self.guide_page())) } else { None };
         let link = Link { address: address.unwrap_or_else(|| page.address("")), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
         self.frame.chain.open(link);
+    }
+
+    /// Link page `page` is on the strip, and the tab in front keeps its link.
+    fn hold_page(&mut self, page: LinkPage) {
+        self.keep_link();
+        if page != LinkPage::Home && !self.tabs.links.contains(&page) {
+            self.tabs.links.push(page);
+        }
     }
 
     /// Take link page `page` off the strip. In front, it gives way to the
@@ -633,9 +647,9 @@ impl App {
                 if matches!(address, Address::Tag { .. }) && self.tag_at(&address).is_none() {
                     return Err(format!("the open map has no {address}"));
                 }
-                self.keep_link();
-                if let Some(page) = LinkPage::of(&address).filter(|p| *p != LinkPage::Home && !self.tabs.links.contains(p)) {
-                    self.tabs.links.push(page);
+                match LinkPage::of(&address) {
+                    Some(page) => self.hold_page(page),
+                    None => self.keep_link(),
                 }
                 let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), None);
                 self.frame.chain.hop(Link { address, lens, selection: None, scope });

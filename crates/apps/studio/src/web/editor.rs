@@ -38,15 +38,13 @@ pub struct Editor {
     app: App,
     studio: Studio,
     saving: Option<Saving>,
-    /// The revision of the tags a copy saved without the level has.
-    saved: Option<u64>,
     /// The tag that came to the front with the map.
     first: Option<Doc>,
 }
 
 impl Editor {
     pub fn new() -> Self {
-        Self { app: App::new(), studio: Studio::new(), saving: None, saved: None, first: None }
+        Self { app: App::new(), studio: Studio::new(), saving: None, first: None }
     }
 
     /// What there is to open, which Home shows.
@@ -77,7 +75,6 @@ impl Editor {
             app.load_tags(&name, &mut map)
         })?;
         self.saving = None;
-        self.saved = None;
         let tags = app.tags.tags();
         let scenario = tags.iter().find(|t| t.group == FourCC(*b"scnr")).map(|t| t.id);
         self.first = scenario.or_else(|| tags.first().map(|t| t.id)).map(Doc::Tag);
@@ -115,7 +112,6 @@ impl Editor {
     /// Close the map.
     pub fn close(&mut self) {
         self.saving = None;
-        self.saved = None;
         self.first = None;
         self.app.close_map();
     }
@@ -127,10 +123,7 @@ impl Editor {
 
     /// Whether the map has edits no copy has.
     pub fn edited(&self) -> bool {
-        match self.scenario() {
-            Some(level) => level.is_dirty(),
-            None => self.app.tags.has_edits() && self.saved != Some(self.app.tags.rev()),
-        }
+        self.app.map_edited()
     }
 
     /// What a copy named `name` changes, or nothing without an edit
@@ -160,7 +153,7 @@ impl Editor {
             Some(Saving::Level(job)) => {
                 self.app.session.landed(&job, &Saved::File(bytes));
             }
-            Some(Saving::Tags(rev)) => self.saved = Some(rev),
+            Some(Saving::Tags(rev)) => self.app.tags_saved = Some(rev),
             None => {}
         }
     }
@@ -204,9 +197,25 @@ impl Editor {
         level_docs::read_again(&mut self.app);
         self.app.flocks_came_back();
         self.app.time_of_day_came_back();
+        self.app.package_files_changed();
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
         }
+    }
+
+    /// The page's files changed: what is shown of the packages is read again.
+    pub fn files_changed(&mut self) {
+        self.app.package_files_changed();
+    }
+
+    /// The archive of a package was picked or dropped.
+    pub fn package_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.package_came(name, bytes);
+    }
+
+    /// Bring what the visitor's packages change to the front.
+    pub fn show_changes(&mut self) {
+        self.app.open_tool_page(LinkPage::Packages);
     }
 
     /// Whether a material of the visitor's own is in front.

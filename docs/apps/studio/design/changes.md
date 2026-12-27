@@ -100,6 +100,14 @@ names are listed, and the page says so.
 
 It is one package alone. `package.diff` answers for the whole load order.
 
+## In the browser
+
+The page is the same one over the packages in the browser's own storage
+([web-editor.md](../../studio-web/web-editor.md#packages)). Export downloads
+the `.h2pkg`, Import takes one from a picker or a drop, and there is no folder
+to show. A tag's edits are the open map's there, so **Not saved yet** has one
+row for the map, and saving it downloads the patched copy.
+
 ## Keys
 
 | Key | Does |

@@ -75,6 +75,7 @@ mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
 mod package_bar;
+mod package_dialogs;
 mod bring;
 mod pending_edits;
 mod play;
@@ -130,13 +131,12 @@ use crate::app::shortcuts::{self, Context};
 use crate::app::world_tool::WorldTool;
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::{Axis as ModalAxis, Kind as ModalKind};
-use crate::app::{Action, Answer, App, Doc, EditChoice, NavAction, SaveTarget, Surface};
+use crate::app::{Action, Answer, App, Doc, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{Gpu, ViewportView};
 use layout::Keys;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
-const EDIT_TARGET: &str = "Edit target###edit-target";
 const OPEN_PACKAGE: &str = "Open package###open-package";
 
 fn open_panel(app: &mut App, id: &str) {
@@ -2139,81 +2139,7 @@ impl Studio {
             }
         }
 
-        // The package picker (the bar's New package...): a local package, or a new one.
-        if app.edits.picker.is_some() && !ui.is_popup_open(EDIT_TARGET) {
-            ui.open_popup(EDIT_TARGET);
-        }
-        if let Some(_m) = controls::auto_dialog(ui, EDIT_TARGET, None) {
-            match app.edits.picker.take() {
-                None => ui.close_current_popup(),
-                Some(mut picker) => {
-                    let width = controls::dialog_width(ui, 400.0);
-                    let mut answer = None;
-                    let packages = app.local_packages();
-                    if !packages.is_empty() {
-                        theme::section(ui, "Use a local package");
-                        for (id, name) in packages {
-                            if package_row(ui, "edit-target", &id, &name, width) {
-                                answer = Some(EditChoice::Existing(id));
-                            }
-                        }
-                    }
-                    theme::section(ui, "Create a package");
-                    // The name takes the keyboard as the picker opens, and
-                    // again (selected) after a Create that failed.
-                    if std::mem::take(&mut picker.focus) {
-                        ui.set_keyboard_focus_here();
-                    }
-                    ui.set_next_item_width(width);
-                    let before = picker.new_name.clone();
-                    let enter = ui
-                        .input_text("##new-package-name", &mut picker.new_name)
-                        .hint("New package name")
-                        .enter_returns_true(true)
-                        .build();
-                    if picker.new_name != before {
-                        picker.error = None;
-                    }
-                    // The id the name makes, checked before anything closes:
-                    // a taken one offers that package or a free id.
-                    let check = crate::app::edit_target::new_package(&picker.new_name, &app.known_packages());
-                    let off = check.refusal();
-                    if let Some(why) = &picker.error {
-                        controls::note(ui, why, Some(theme::ERROR));
-                    } else if let crate::app::edit_target::NewPackage::Free(id) = &check {
-                        controls::note(ui, &format!("Package ID {id}. Edits go to it once it is made."), None);
-                    } else if let crate::app::edit_target::NewPackage::Taken { id, name, local, free } = &check {
-                        controls::note(ui, &format!("Package ID {id} already exists"), Some(theme::ERROR));
-                        controls::action_group(ui, |row| {
-                            if *local && row.ghost(&format!("Use existing {name}"), "edit-target-existing") {
-                                answer = Some(EditChoice::Existing(id.clone()));
-                            }
-                            if row.ghost(&format!("Create as {free}"), "edit-target-free") {
-                                answer = Some(EditChoice::NewAs(picker.new_name.clone(), free.clone()));
-                            }
-                        });
-                    }
-                    controls::action_group(ui, |row| {
-                        if row.ghost("Cancel", "edit-target-cancel") || ui.is_key_pressed(Key::Escape) {
-                            answer = Some(EditChoice::Cancel);
-                        }
-                        if row.primary_action_off("Create and use package", "edit-target-new", off.as_deref())
-                            || (enter && off.is_none())
-                        {
-                            answer = Some(EditChoice::New(picker.new_name.clone()));
-                        }
-                    });
-                    // The picker stays until the choice is made: a Create
-                    // that fails reopens nothing and keeps the name
-                    // (`App::choose_edit_target`).
-                    if let Some(choice) = answer {
-                        actions.push(Action::ChooseEditTarget(choice));
-                    }
-                    app.edits.picker = Some(picker);
-                }
-            }
-        }
-
+        package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions);
         bring::dialog(ui, app);
@@ -2268,7 +2194,7 @@ impl Studio {
     }
 }
 
-/// Both package pickers use the whole row as the target. Show the
+/// The package list uses the whole row as the target. Show the
 /// directory only when it adds information to the display name.
 fn package_row(ui: &Ui, prefix: &str, id: &str, name: &str, width: f32) -> bool {
     let title = if name.is_empty() { id } else { name };

@@ -35,7 +35,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "A model's Shape, Bumps, Wrap and Bring clips",
-        why: "what they make is kept in a package, or its pane is not built for the page yet",
+        why: "what they make is a new tag, which a package's build adds to a map, or the pane is not built for the page yet",
         instead: "the Model page's Looks, Damage and Clips",
     },
     Gated {
@@ -84,13 +84,13 @@ pub const GATED: &[Gated] = &[
         instead: "the Library lists the open map's tags, and the ones you changed",
     },
     Gated {
-        name: "Packages and projects",
-        why: "the page has no way to put a package folder in its files yet",
-        instead: "the disc's maps, opened from File > Open disc image or Open game folder",
+        name: "A package built, shared or played, and projects",
+        why: "a build reads the whole disc, Live is reached from h2studio, and a project is a folder on the computer",
+        instead: "the package's page and Tools > Changes make it and export it, and h2studio opens the file",
     },
     Gated {
         name: "A value for one level alone",
-        why: "it is kept in a package",
+        why: "it is kept in a package, and a tag's edits here go into the copy of the map",
         instead: "an edit changes the tag wherever the map uses it",
     },
     Gated {
@@ -120,7 +120,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "A sound put into the game",
-        why: "it is kept in a package",
+        why: "a package's build does that, and it reads the whole disc",
         instead: "File > Save the sound downloads the finished WAV",
     },
     Gated {
