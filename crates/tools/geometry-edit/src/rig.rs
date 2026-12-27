@@ -242,7 +242,7 @@ impl GeometrySession {
                 return Err(e);
             }
         };
-        self.record(before, merge);
+        self.record(before, merge, "change the weights");
         self.put_mesh(t, &ops, mesh);
         self.rev += 1;
         Ok(last)

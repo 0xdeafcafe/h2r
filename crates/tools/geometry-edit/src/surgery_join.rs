@@ -37,7 +37,7 @@ impl GeometrySession {
             ));
         }
         let joined = join(first, left, second, right).map_err(refuse)?;
-        self.record(self.state.clone(), None);
+        self.record(self.state.clone(), None, "join two pieces");
         self.state.snipped[a.0].placements.clear();
         self.state.snipped[b.0].placements.clear();
         let index = self.state.snipped.len();
