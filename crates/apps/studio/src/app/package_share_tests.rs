@@ -5,7 +5,7 @@ use super::*;
 use crate::app::live_account::tests as live;
 use crate::play::testing::Temp;
 
-const EDITS: &str = "- tag: 'weap:objects\\weapons\\rifle'\n  set:\n    - {path: x, value: 1}\n";
+const EDITS: &str = "- tag: 'weap:objects\\weapons\\rifle'\n  set:\n    - {path: weapon_power_on_time, value: 1}\n";
 
 /// Package `mine` under `data`, with `head` in its `[package]` table and
 /// `items` after it.

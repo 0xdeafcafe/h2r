@@ -332,6 +332,7 @@ fn bevel_refuses_what_it_cannot_cut() {
     let mut m = fixtures::cube(2.0);
     let (e0, e1) = (edge(&m, 0, 1), edge(&m, 0, 2));
     select_edges(&mut m, &[e0, e1]);
+    assert_eq!(m.can_bevel(), Err(bad("bevelled edges share a vertex")));
     refused(&mut m, MeshOp::Bevel { width: 0.25 }, bad("bevelled edges share a vertex"));
 
     // A boundary edge has one face.
@@ -342,9 +343,11 @@ fn bevel_refuses_what_it_cannot_cut() {
 
     // A width of nothing, and no selection.
     let mut m = fixtures::cube(2.0);
+    assert_eq!(m.can_bevel(), Err(MeshError::NothingSelected));
     refused(&mut m, MeshOp::Bevel { width: 0.25 }, MeshError::NothingSelected);
     let e = edge(&m, 0, 1);
     select_edges(&mut m, &[e]);
+    assert_eq!(m.can_bevel(), Ok(()));
     refused(&mut m, MeshOp::Bevel { width: 0.0 }, bad("width: more than zero"));
 }
 

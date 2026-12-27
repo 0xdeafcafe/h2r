@@ -100,6 +100,7 @@ another tag. A frame shows through walls and is never too small to see.
 
 | Part | Does |
 |---|---|
+| A placement's row | Its whole name, then what it is in the room left |
 | A group's row | Its count. A group with none is grey, and one with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover | Hides it here. The game still has it |

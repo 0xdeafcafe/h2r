@@ -12,6 +12,7 @@ use ::tags::repo::TagKey;
 
 use super::{Link, Scope};
 use crate::app::graph::Address;
+use crate::app::shell::{LinkPage, Page};
 use crate::app::{App, Doc, NavAction, Pick, places, tag_api};
 
 /// The address of a placement of the open level.
@@ -64,6 +65,9 @@ impl App {
     /// Keep the camera computed by the map loader. The first frame only
     /// needs a new fit if the pane changed shape during the read.
     pub(in crate::app) fn accept_opening_camera(&mut self, fitted_aspect: Option<f32>) {
+        if self.loaded_map() != self.frame.level_seen.as_deref() {
+            self.level_landed();
+        }
         self.see_level();
         let has_world = !self.session.world().0.is_empty();
         self.frame.level_framed =
@@ -163,6 +167,12 @@ impl App {
             return;
         };
         self.frame.level_started = Some(map.clone());
+        // A link page in front came after the level (`App::level_landed`):
+        // the level is behind it.
+        let page = self.frame.chain.current().and_then(|l| LinkPage::of(&l.address));
+        if page.is_some_and(|page| page != LinkPage::Home) {
+            return;
+        }
         self.frame.chain.restore(None);
         self.frame.chain.hop(Link {
             address: Address::tag(&key),
@@ -407,6 +417,15 @@ impl App {
                 if let Some(states) = states.filter(|_| !picked) {
                     let state = states.first().cloned().unwrap_or_default();
                     self.dispatch(crate::app::Action::UiPick(Pick::Native { screen: name, state }));
+                }
+            }
+            // A package's HUD has no tag that opens a tab: with no page of
+            // a level or a document to be on, its page is the HUD tool's.
+            Some(Address::Other { kind, .. }) if kind == "hud" => {
+                if self.front_page() == Page::Link(LinkPage::Home) {
+                    self.tabs.hold(Doc::Hud);
+                    self.open_doc(Doc::Hud);
+                    self.frame.front_seen = self.front_doc();
                 }
             }
             // A hop to a brush picks it.

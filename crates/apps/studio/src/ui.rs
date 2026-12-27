@@ -111,7 +111,7 @@ mod asset_maker;
 mod destination;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
-/// The tag workspace's start page and status-line bar.
+/// What the Games page keeps.
 mod workspace;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 pub mod rules_slot;
@@ -278,8 +278,7 @@ pub struct Studio {
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
     forge_palette: forge_palette::Palette,
-    /// The tag workspace's start page and status-line bar
-    /// (`app::workspace`).
+    /// What the Games page keeps.
     pub(crate) workspace: workspace::WorkspaceUi,
     /// The names of the level, and what uses each (`ui::string_ids`).
     string_ids: string_ids::StringIds,
@@ -297,6 +296,13 @@ impl Studio {
     #[cfg(test)]
     pub(crate) fn level_shows_game(&self) -> bool {
         self.play.level_game_visible()
+    }
+
+    /// Whether the page in front is a screen, drawn from the kit
+    /// (`ui::screens`), and not an old page of `ui::controls`.
+    #[cfg(test)]
+    pub(crate) fn has_screen(&self, app: &App) -> bool {
+        self.shell.has(app, app.front_page())
     }
 
     /// The Pose stage's last picture by the game's renderer, read back.
@@ -696,8 +702,9 @@ impl Studio {
         app.frame.hovered_before = app.frame.hovered.clone();
         let bar_span = span("ui.bar");
         let top = self.chrome(ui, app, gpu, &mut actions);
-        if let Some(target) = app.device_build.open_target.take() {
-            self.workspace.open_target(app, target);
+        // The page picks the device when it is drawn.
+        if app.device_build.open_target.is_some() {
+            screens::devices::open(app);
         }
         if !app.home_front() {
             chain_row::peek_card(ui, app);

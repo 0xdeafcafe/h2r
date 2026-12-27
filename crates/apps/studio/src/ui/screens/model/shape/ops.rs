@@ -70,9 +70,12 @@ fn round_number(v: f32) -> f32 {
     if !(v.is_finite() && v > 0.0) {
         return 0.01;
     }
-    let size = 10f32.powf(v.log10().floor());
-    let first = v / size;
-    size * if first < 1.5 { 1.0 } else if first < 3.5 { 2.0 } else if first < 7.5 { 5.0 } else { 10.0 }
+    // Whole powers of ten: a part of one is divided by it, for 0.05 to be 0.05.
+    let places = v.log10().floor() as i32;
+    let size = 10f32.powi(places.abs());
+    let first = if places < 0 { v * size } else { v / size };
+    let round = if first < 1.5 { 1.0 } else if first < 3.5 { 2.0 } else if first < 7.5 { 5.0 } else { 10.0 };
+    if places < 0 { round / size } else { round * size }
 }
 
 impl Numbers {
@@ -291,7 +294,9 @@ impl Op {
         match self {
             Self::Pull if sel.mode() == SelectMode::Face => (faces == 0).then_some("Pick the faces to pull out first"),
             Self::Pull => (!open()).then_some("Pick faces, or edges with a face on one side only"),
-            Self::Bevel | Self::Divide => (edges == 0).then_some("Pick the edges first"),
+            Self::Bevel | Self::Divide if edges == 0 => Some("Pick the edges first"),
+            Self::Bevel => mesh.can_bevel().is_err().then_some("Pick edges between two faces, and apart from each other"),
+            Self::Divide => None,
             Self::Cut => (near.is_none() && edges == 0).then_some("Point at the edge to cut across, or pick it"),
             Self::Join => (edges < 2).then_some("Pick two open edges to join, or the edges round a hole"),
             Self::Weld | Self::Merge => (points < 2).then_some("Pick two or more points first"),
@@ -501,9 +506,15 @@ mod tests {
         // Far enough for the corners of the face to meet.
         n.set(Slot::Weld, 2.0);
         for op in [Op::Pull, Op::Inset, Op::Bevel, Op::Cut, Op::Divide, Op::Weld, Op::Merge, Op::Smooth, Op::Unwrap] {
+            let mut m = m.clone();
+            if op == Op::Bevel {
+                assert!(op.off(&m, None).is_some(), "the sides of a face meet");
+                let side = m.selection().edges().min().unwrap();
+                run(&mut m, &[MeshOp::Mode { mode: SelectMode::Edge }, MeshOp::Select { ids: vec![side.0], how: SelectHow::Set }]);
+            }
             assert_eq!(op.off(&m, None), None, "{op:?}");
-            let mut done = m.clone();
-            run(&mut done, &op.build(&n, &Seed::of(&m, None)));
+            let steps = op.build(&n, &Seed::of(&m, None));
+            run(&mut m, &steps);
         }
     }
 

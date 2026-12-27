@@ -47,10 +47,11 @@ impl Art {
 }
 
 /// Put it on the GPU, if it was asked for last frame (`Studio::frame`,
-/// which has it).
+/// which has it). While it shows it is looked up every frame, asked for or
+/// not: its id is of the renderer of that frame, and of no other.
 #[cfg(feature = "native")]
 pub(crate) fn upload(gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut crate::ui::map_list::MapListUi) {
-    if WANTED.replace(false) {
+    if WANTED.replace(false) || SHOWN.get().is_some() {
         SHOWN.set(Art::Splash.pixels().and_then(|p| Some((pictures.picture(gpu, "kit:splash", p)?, [p.width, p.height]))));
     }
 }

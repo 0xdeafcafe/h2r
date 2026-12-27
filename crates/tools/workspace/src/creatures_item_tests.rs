@@ -108,3 +108,38 @@ fn creatures_that_cannot_be_written_are_refused_by_name() {
     refused(set(), &[package("mine", vec![lost])], "which the map does not have");
     refused(base(), &[mine], "which the map does not have");
 }
+
+/// A play copy: the level's volumes outgrew the scenario, so their list is
+/// past the map's tags with a new name, and the old one is left in it.
+#[test]
+fn a_scenario_an_edit_grew_takes_the_flocks() {
+    let volumes = |n: usize| {
+        let mut b = vec![0; n * VOLUMES.1 as usize];
+        for row in b.chunks_mut(VOLUMES.1 as usize) {
+            row[0x20..0x24].copy_from_slice(&1.0f32.to_le_bytes());
+        }
+        b
+    };
+    let mut map = Map::from_reader(Cursor::new(set().build().unwrap().0)).unwrap();
+    let pair = map.scenario().unwrap().location.unwrap().address + VOLUMES.0;
+    let offset = map.file_offset(pair + 4, 4).unwrap();
+    let old = u32::from_le_bytes(map.read_file_range(offset, 4).unwrap().try_into().unwrap());
+    let mut edit = map.edit();
+    edit.patch_metadata(old, &volumes(2)).unwrap();
+    edit.add_string("gulls_area").unwrap();
+    let at = edit.append_metadata(&volumes(3), 16).unwrap();
+    edit.patch_metadata(pair, &[3u32.to_le_bytes(), at.to_le_bytes()].concat()).unwrap();
+    let mut copy = Cursor::new(Vec::new());
+    edit.write_to(&mut copy).unwrap();
+
+    let want = vec![flock("gulls", 2)];
+    let (bytes, _) = crate::build_map(copy.get_ref(), &[package("mine", want.clone())], &target()).unwrap();
+    assert_eq!(built(&bytes), want);
+    let mut map = Map::from_reader(Cursor::new(&bytes)).unwrap();
+    assert!(map.strings().iter().flatten().any(|s| s == "gulls_area"));
+    let scenario = map.scenario().unwrap().clone();
+    let tag = map.read_tag_bytes(scenario.id).unwrap();
+    let view = TagView::new(&tag, scenario.location.unwrap().address);
+    let list = view.block(view.at(0, 0x3e0).unwrap(), VOLUMES.0 as usize, VOLUMES.1 as usize).unwrap();
+    assert_eq!(list.iter().collect::<Vec<_>>().concat(), volumes(3));
+}
