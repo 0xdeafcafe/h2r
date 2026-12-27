@@ -47,7 +47,8 @@ pub(super) fn draw(ui: &Ui, s: &mut Steer) {
     const SIZE: [f32; 2] = [720.0, 480.0];
     ui.text_colored(t::LABEL, "Drag a ring to turn it, drag the camera to move it, drag beside them to look round. Tab to one and the arrows do the same");
     let min = ui.cursor_screen_pos();
-    let rig = Rig { id: "kit-steer", name: "Camera", icon: Icon::Camera, stand: s.stand, up: [0.0, 0.0, 1.0], lens: s.lens(min, SIZE), sees: Some(([0.7, 0.5], 1.6)) };
+    let (up, sees) = ([0.0, 0.0, 1.0], Some(([0.7, 0.5], 1.6)));
+    let rig = Rig { id: "kit-steer", name: "Camera", icon: Icon::Camera, stand: s.stand, up, lens: s.lens(min, SIZE), sees, turns: [true; 3] };
     let grips = rig.grips(ui);
     let tip = Tip::new("Round it", "A drag looks round and the wheel goes nearer");
     let hit = Stage { id: "kit-steer-round", tip, picture: None, icon: Icon::Mesh, words: "", busy: false }.show(ui, SIZE);
@@ -66,7 +67,7 @@ pub(super) fn draw(ui: &Ui, s: &mut Steer) {
     const SEES: [f32; 2] = [200.0, 150.0];
     ui.set_cursor_screen_pos([min[0] + SIZE[0] - SEES[0] - space::WORD, min[1] + SIZE[1] - SEES[1] - space::WORD]);
     still(ui, "##kit-steer-corner", SEES, || {
-        if steer::sight(ui, "kit-steer-sees", "What it sees", None, SEES) {
+        if steer::sight(ui, "kit-steer-sees", Tip::new("What it sees", "A press looks through it"), None, SEES) {
             s.pressed += 1;
         }
     });
