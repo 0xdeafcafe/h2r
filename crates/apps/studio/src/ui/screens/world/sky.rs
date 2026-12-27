@@ -611,7 +611,7 @@ mod tests {
     fn a_day_the_sun_can_make_is_what_the_pane_starts_with() {
         let mut sky = Doc::default();
         let day = Day { clock: Clock::Still { hour: 8.0 }, path: Path::Fixed { azimuth: 180.0, up: 45.0 } };
-        sky.apply(Op::Day { day }).unwrap();
-        sky.apply(Op::Day { day: Day { path: Day::default().path, ..day } }).unwrap();
+        sky.apply(&Op::Day { day }).unwrap();
+        sky.apply(&Op::Day { day: Day { path: Day::default().path, ..day } }).unwrap();
     }
 }

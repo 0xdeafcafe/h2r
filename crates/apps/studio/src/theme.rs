@@ -2302,6 +2302,16 @@ fn push_frame(var: dear_imgui_rs::sys::ImGuiStyleVar, v: f32) {
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(var, v) };
 }
 
+/// A window with no padding, no round corners and no border, for one that
+/// draws its own: pushed on the raw stack around its Begin, where a token
+/// may not be dropped once it is open. Take the three back with
+/// [`pop_vars`] as soon as it has begun.
+pub(crate) fn push_flat_window() {
+    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, [0.0; 2]);
+    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_WindowRounding, 0.0);
+    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_WindowBorderSize, 0.0);
+}
+
 /// A table's cell padding on the raw stack, for a table that is its own
 /// window scope (a scrolling one), where a token may not be dropped. Dear
 /// ImGui reads the padding at Begin and again at every row, so it stays
@@ -5473,7 +5483,7 @@ pub mod icon {
     pub const SHIELD: &str = "\u{e158}";
     pub const USERS: &str = "\u{e1a4}";
     pub const SOUND: &str = "\u{e1ab}";
-    /// A posed model (the Animation window), play, cinematics. U+E566 is
+    /// A posed model (the Clip screen), play, cinematics. U+E566 is
     /// not in the Lucide subset, so this is the zap glyph.
     pub const RUN: &str = ZAP;
     pub const COG: &str = "\u{e30b}";

@@ -62,7 +62,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Picture | `bitm`, a new picture | Paint, Wrap, Make | Bitmaps, Pixels, New picture, image editor |
 | Rig | A character's or a weapon's bones | Bones, Weights, Pose, Grip | Pose, skeleton, VR grip |
 | Animation graph | `jmad` | Graph, List | Animation's graph |
-| Clip | One animation | Timeline, Curves | Animation window, camera track |
+| Clip | One animation | Timeline, Check | camera track |
 | Cinematic | A cinematic | Timeline, Curves | Cinematics page, drafts, theatre recordings |
 | Sound | `snd!`, `lsnd` | Wave, Loops, Lips | Sound editor, music, lip sync |
 | Voice | A character's voice | Lines, Set up | Voice document, new line |
@@ -162,8 +162,8 @@ and the file of the same name.
 | Library | `library/*`, `sidebar_tags/*`, `tag_explorer.rs`, `tag_tree.rs`, `frame/sidebar.rs`, `tag_preview.rs` |
 | Model | `model_edit.rs`, `level_assets.rs`, `modeling/*`, `uv.rs` |
 | Picture | `textures.rs`, `pixels.rs`, `image_gen/*`, `new_asset/*`, `asset_maker.rs` |
-| Rig | `pose/*`, `anim/skeleton.rs`, `vr_grip.rs` |
-| Animation graph, Clip | `anim.rs`, `anim/edit.rs`, `anim/pose.rs`, `anim/checks.rs`, `camera_track.rs` |
+| Rig | `pose/*`, `vr_grip.rs` |
+| Animation graph, Clip | `screens/clip/`, `camera_track.rs` |
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `screens/sound/`, `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
 | Voice | `screens/voice/` |

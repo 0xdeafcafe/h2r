@@ -54,6 +54,7 @@ impl App {
             Doc::Tag(id) => {
                 if let Some((tag, doc, placement)) = &self.anim.save_selection
                     && *tag == id
+                    && self.clip_in_front()
                     && self.anim_doc_tag(*doc).ok() == Some(id)
                 {
                     return Some(Action::SaveAnimation {

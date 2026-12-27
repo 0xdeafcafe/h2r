@@ -8,17 +8,15 @@ use structure_pack::Joint;
 
 use crate::chunk::Chunk;
 use crate::form::Form;
-use crate::grow::{End, FACES, Styled, ends, mirrors};
+use crate::grow::{End, FACES, Styled, Way, ends, mirrors};
 use crate::judge::{APART, Judged, judge};
 use crate::luck::Luck;
 use crate::mass::{Axis, Mass, Side};
 use crate::section::CLOSED;
 use crate::step::{Seam, Step, apply};
 use crate::wing::{Cuts, Place};
-use crate::{Error, Result, chunks};
+use crate::{Error, METRES, Result, chunks};
 
-/// Metres to a unit.
-const METRES: f32 = 3.048;
 /// Wings whose cuts lie this near each other, across the wing, are one.
 const WING: f32 = 1.5;
 /// The most wings that get a handle, the ones with the most in them first.
@@ -420,6 +418,12 @@ impl Styled {
             }
             ways
         };
+        self.worth(held, ways, count)
+    }
+
+    /// What comes of the ways on that leave a building no worse, no two
+    /// alike, nearest the game's own first.
+    pub(crate) fn worth(&self, held: &Held, ways: Vec<Way>, count: usize) -> Vec<Fit> {
         let mut out: Vec<Fit> = Vec::new();
         for way in ways {
             let Ok(done) = self.take(held, way.step.clone()) else {

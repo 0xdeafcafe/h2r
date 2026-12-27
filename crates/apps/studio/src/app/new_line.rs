@@ -252,6 +252,7 @@ pub struct Kept {
 }
 
 /// One new line.
+#[derive(Clone)]
 pub struct Draft {
     pub id: u64,
     /// The game sound it was started from (its folder places the new tag).

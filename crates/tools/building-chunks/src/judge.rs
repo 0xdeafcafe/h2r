@@ -12,7 +12,8 @@ use building_kit::{Material, MaterialKind};
 use serde::Serialize;
 
 use crate::body::bodies;
-use crate::mass::Mass;
+use crate::mass::{Axis, Mass, Side};
+use crate::patch::Block;
 use crate::source::HIDDEN;
 use crate::stairs::{Stairs, stairs};
 
@@ -52,6 +53,10 @@ const HIGH: [f32; 2] = [0.75, 7.0];
 /// The least share of its box it fills, and of its two sides that is wall.
 const FILLS: f32 = 0.4;
 const FRAMED: f32 = 0.6;
+/// How far from an opening its wall is looked for, in squares: past a trim
+/// round it. And how deep one that is seen right through is taken to be.
+const BESIDE: usize = 6;
+const THROUGH: f32 = 2.0;
 /// How far before a pane its frame may lie behind it.
 const PANE: f32 = 0.3;
 /// One this near the ground is a way in, the others are windows.
@@ -276,6 +281,8 @@ impl Band {
 struct Seen {
     wide: usize,
     high: usize,
+    /// Where the first square begins, in units.
+    left: f32,
     /// By square: how near, and into `faces`.
     cells: Vec<Option<(f32, u32)>>,
     /// By square: how near the nearest glass is.
@@ -356,6 +363,7 @@ fn see(mass: &Mass, looks: &[Looks], from: [f32; 2], top: f32) -> (Seen, Vec<Sho
     let mut seen = Seen {
         wide,
         high,
+        left: across[0],
         cells: vec![None; wide * high],
         glass: vec![f32::NEG_INFINITY; wide * high],
     };
@@ -465,6 +473,31 @@ fn before(values: impl Iterator<Item = f32>, reach: usize) -> Vec<f32> {
 struct Opening {
     middle: f32,
     sill: f32,
+    wide: f32,
+    high: f32,
+    /// How near the wall it is in is, and the back of it.
+    wall: f32,
+    back: f32,
+}
+
+/// A doorway, window or arch of a building.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize)]
+pub struct Door {
+    /// The side it is on.
+    pub axis: Axis,
+    pub side: Side,
+    /// From its wall to its back.
+    pub block: Block,
+    /// Where its wall is, along the axis.
+    pub wall: f32,
+}
+
+impl Door {
+    /// How wide and how high it is.
+    pub fn size(&self) -> [f32; 2] {
+        let k = 1 - self.axis.index();
+        [k, 2].map(|k| self.block.high[k] - self.block.low[k])
+    }
 }
 
 /// The openings of one side: squares with wall nearer than them on both
@@ -556,9 +589,31 @@ fn openings(seen: &Seen, faces: &[Shown]) -> Vec<Opening> {
         let framed = sides.sum::<usize>() as f32 / (2 * rows.len()) as f32;
         let fills = cells.len() as f32 * CELL * CELL / (size[0] * size[1]);
         if fits(size[0], WIDE) && fits(size[1], HIGH) && fills >= FILLS && framed >= FRAMED {
+            let row = (foot + head) / 2;
+            let beside = (1..=BESIDE).flat_map(|n| [from.checked_sub(n), Some(to - 1 + n)]);
+            let beside = beside.flatten().filter(|x| *x < wide);
+            let beside: Vec<f32> = beside
+                .map(|x| near[row * wide + x])
+                .filter(|x| x.is_finite())
+                .collect();
+            // What most of them say, and the nearest to it of those.
+            let like = |x: f32| beside.iter().filter(|y| (*y - x).abs() < 0.02).count();
+            let mut wall = near[row * wide + from];
+            let mut most = 0;
+            for x in &beside {
+                if like(*x) > most {
+                    (wall, most) = (*x, like(*x));
+                }
+            }
+            let back = cells.iter().map(|i| near[*i]).filter(|x| x.is_finite());
+            let back = back.fold(f32::INFINITY, f32::min);
             out.push(Opening {
                 middle: 0.5 * (from + to) as f32 * CELL,
                 sill: foot as f32 * CELL,
+                wide: size[0],
+                high: size[1],
+                wall,
+                back: if back < wall { back } else { wall - THROUGH },
             });
         }
     }
@@ -589,9 +644,9 @@ fn evenly(places: &[f32]) -> Option<f32> {
     Some((1.0 - off.sqrt() / mean.max(1e-6)).max(0.0))
 }
 
-/// Measures a building. `materials` are its palette's.
-pub fn judge(mass: &Mass, materials: &[Material]) -> Judged {
-    let looks: Vec<Looks> = materials
+/// What each of a palette's materials does to what is seen.
+fn looks(materials: &[Material]) -> Vec<Looks> {
+    materials
         .iter()
         .map(|m| match m.kind {
             MaterialKind::Dressing => Looks::Nothing,
@@ -600,7 +655,54 @@ pub fn judge(mass: &Mass, materials: &[Material]) -> Judged {
             MaterialKind::Light => Looks::Lit,
             _ => Looks::Solid,
         })
-        .collect();
+        .collect()
+}
+
+/// The doorways, windows and arches on a building's four sides, side by side
+/// and from the lowest up.
+pub fn doors(mass: &Mass, materials: &[Material]) -> Vec<Door> {
+    let Some(([_, high], _)) = mass.standing() else {
+        return Vec::new();
+    };
+    let looks = looks(materials);
+    let mut out = Vec::new();
+    for (i, from) in FROM.into_iter().take(4).enumerate() {
+        let (seen, faces) = see(mass, &looks, from, high[2]);
+        let (axis, side) = [
+            (Axis::X, Side::High),
+            (Axis::Y, Side::High),
+            (Axis::X, Side::Low),
+            (Axis::Y, Side::Low),
+        ][i];
+        // Nearer is further out along the axis, and right as `see` has it.
+        let out_of = if side == Side::High { 1.0 } else { -1.0 };
+        let right = if axis == Axis::X { from[0] } else { -from[1] };
+        for o in openings(&seen, &faces) {
+            let corner = |along: f32, near: f32, z: f32| -> Vec3 {
+                let (deep, along) = (out_of * near, right * (seen.left + along));
+                match axis {
+                    Axis::X => [deep, along, z],
+                    _ => [along, deep, z],
+                }
+            };
+            let half = 0.5 * o.wide;
+            out.push(Door {
+                axis,
+                side,
+                block: Block::between(
+                    corner(o.middle - half, o.back, o.sill),
+                    corner(o.middle + half, o.wall, o.sill + o.high),
+                ),
+                wall: out_of * o.wall,
+            });
+        }
+    }
+    out
+}
+
+/// Measures a building. `materials` are its palette's.
+pub fn judge(mass: &Mass, materials: &[Material]) -> Judged {
+    let looks = looks(materials);
     let [holes, hanging] = mass.gaping();
     let found = bodies(mass);
     let mut out = Judged {
@@ -741,6 +843,21 @@ mod tests {
         let judged = judge(&m, &stone());
         assert_eq!((judged.openings, judged.doors), (4, 4), "{judged:?}");
         assert!(judged.rhythm.unwrap() > 0.95);
+    }
+
+    #[test]
+    fn a_door_is_told_with_where_its_wall_is() {
+        let found = doors(&crate::fixtures::doored(3, 1), &stone());
+        assert_eq!(found.len(), 1, "{found:?}");
+        let door = found[0];
+        assert_eq!((door.axis, door.side), (Axis::Y, Side::Low));
+        assert!(door.wall.abs() < 1e-4, "{door:?}");
+        let ([wide, high], block) = (door.size(), door.block);
+        assert!((wide - 1.0).abs() <= 0.25 && (high - 2.0).abs() <= 0.25);
+        assert!(
+            (block.low[0] - 3.0).abs() <= 0.25 && block.low[2] == 0.0,
+            "{block:?}"
+        );
     }
 
     #[test]

@@ -71,6 +71,7 @@ fn a_biped_extracts_as_a_skinned_glb_with_its_clip_and_an_obj() {
     let glb = ending(&files, "stickman.glb");
     assert!(glb.starts_with(&out), "{glb:?} is under the folder asked for");
     let bytes = std::fs::read(&glb).unwrap();
+    assert!(::content::disc_mark::holds(&bytes), "it says it is the disc's");
     let doc = glb_json(&bytes);
     // The two nodes are the skin's joints, named from the render model.
     let names: Vec<&str> = doc["nodes"].as_array().unwrap().iter().filter_map(|n| n["name"].as_str()).collect();
@@ -225,6 +226,7 @@ fn a_structure_extracts_as_a_glb_with_its_collision_and_an_obj() {
     assert_eq!((&r["failed"], &r["files"]), (&json!(0), &json!(3)), "{r}");
     let files = written(&r);
     let read = |path: PathBuf| structure_import::gltf::read(&std::fs::read(path).unwrap(), None).unwrap();
+    assert!(::content::disc_mark::holds(&std::fs::read(ending(&files, ".glb")).unwrap()));
     let scene = read(ending(&files, ".glb"));
     let floor = scene.meshes.iter().find(|m| m.name == "cluster_0").expect("the cluster's mesh");
     assert_eq!(floor.triangles.len(), 2);

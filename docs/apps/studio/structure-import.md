@@ -300,6 +300,7 @@ A map's own mesh with no collision mesh is solid where it is drawn. A scene with
 | Transparent parts | Kept |
 | Units and axes | Metres, Y up: the game's Z-up positions and normals turn `(x, y, z)` to `(x, z, -y)` and scale by 3.048; the winding is kept |
 | GLB layout | One node and glTF mesh per mesh; one primitive per material used, in first-use order; every scene material is written in order; identical pictures are written once, as PNG at the `png` crate's fastest deflate with every row filtered `Up` (`picture::encode_png`): the file is an intermediate, so speed counts over size |
+| Mark | A structure of the disc has the disc mark in a last chunk of type `hdMk`, which readers skip. The structure of a map New map made has none ([structure-pack.md](structure-pack.md#built-from-your-disc)) |
 | Refused | A BSP index past the scenario's BSPs (`INVALID_PARAMS`); a BSP with no geometry |
 
 ## In the window
@@ -334,6 +335,8 @@ structure.export {file: level.glb}  -> edit in Blender -> export .glb or .gltf (
                                                               |
 structure.import {file, map, placements: keep}  <------------+
 ```
+
+A `.glb` taken from the disc marks the map it is imported into, which then stays on the player's machine. Blender leaves the mark out of the file it writes. A mesh with no mark is taken as the player's own work, on their word ([structure-pack.md](structure-pack.md#built-from-your-disc)).
 
 Material names are shader tag paths, so a material left alone matches its shader on import. In a keep rebuild the hidden import shaders do not match, so a renamed or repainted material takes its picture. Blender's `.001` duplicate suffix, the collection prefix and the symbols above are read from the name.
 

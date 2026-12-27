@@ -244,7 +244,7 @@ Xbox, or the level is over it.
 | Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
 | Light | `light.list`, `light.edit`, `light.place`, `light.new`, `lighting.bake`, `world.lighting` |
 | Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |
-| Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |
+| Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.parts`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
 | In the game | `game.play`, `game.possession` |

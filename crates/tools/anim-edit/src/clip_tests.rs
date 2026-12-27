@@ -429,6 +429,26 @@ fn footfalls_are_found_where_the_foot_is_down_and_still() {
     assert!(contacts(&doc, &on, [0.2, 0.0, 0.0]).unwrap().is_empty());
 }
 
+#[test]
+fn a_foot_that_slides_is_found_at_its_furthest() {
+    let (_, rest) = body();
+    let on = Body {
+        rest: &rest,
+        overlay: false,
+    };
+    let mut doc = clip(31);
+    doc.set_key(0, Kind::Translation, 0, [0.0, 0.0, 1.9, 0.0], None)
+        .unwrap();
+    assert!(slides(&doc, &on, [0.0; 3]).unwrap().is_empty());
+    // The hips drift forward over feet that should stand.
+    doc.set_key(0, Kind::Translation, 30, [0.3, 0.0, 1.9, 0.0], None)
+        .unwrap();
+    let found = slides(&doc, &on, [0.0; 3]).unwrap();
+    let left = found.iter().find(|s| s.foot == 3).expect("the left foot");
+    assert_eq!(left.frame, 30, "{found:?}");
+    assert!((left.by - 0.3).abs() < 1e-3, "{}", left.by);
+}
+
 fn wave() -> AnimDoc {
     let mut doc = AnimDoc::new("wave".into(), 11, body().0).unwrap();
     for (f, d) in [(0, 10.0), (10, 50.0)] {

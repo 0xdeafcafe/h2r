@@ -34,6 +34,9 @@ fn a_building_is_offered_opened_and_changed() {
     let r = call(&mut api, &mut app, m::BUILDING_HANDLES, json!({}));
     let handles = r["handles"].as_array().unwrap();
     let adds = handles.iter().find(|h| h["adds"] == true).unwrap();
+    let r = call(&mut api, &mut app, m::BUILDING_PARTS, json!({}));
+    let storey = r["parts"].as_array().unwrap().iter().find(|p| p["id"] == "storey-1").unwrap();
+    assert!(storey["height"].as_f64().unwrap() > 0.0 && storey["heights"].as_array().unwrap().len() == 2, "{storey}");
     call(&mut api, &mut app, m::BUILDING_STEP, json!({"handle": adds["id"], "times": 1}));
     let more = settled(&mut api, &mut app);
     assert!(more["hand"]["did"].as_array().unwrap().len() > state["hand"]["did"].as_array().unwrap().len());
@@ -55,9 +58,16 @@ fn a_building_call_names_what_is_wrong() {
         (m::BUILDING_OPEN, json!({"file": "hall"}), code::NO_DOCUMENT),
         // Nothing is in hand.
         (m::BUILDING_HANDLES, json!({}), code::REFUSED),
+        (m::BUILDING_PARTS, json!({}), code::REFUSED),
         (m::BUILDING_CHECKS, json!({}), code::REFUSED),
         (m::BUILDING_STEP, json!({"handle": "up", "times": 1}), code::REFUSED),
         (m::BUILDING_STEP, json!({"handle": "up"}), code::INVALID_PARAMS),
+        (m::BUILDING_STEP, json!({"handle": "storey-1", "height": 0}), code::INVALID_PARAMS),
+        (m::BUILDING_STEP, json!({"handle": "opening-1", "close": true, "times": 1}), code::INVALID_PARAMS),
+        (m::BUILDING_FITS, json!({}), code::INVALID_PARAMS),
+        (m::BUILDING_FITS, json!({"at": [0, 0, 1], "adds": "box"}), code::INVALID_PARAMS),
+        (m::BUILDING_FITS, json!({"at": [0, 0, 1], "adds": "stairs"}), code::REFUSED),
+        (m::BUILDING_OFFER, json!({"like": "shape"}), code::REFUSED),
         (m::BUILDING_STEP, json!({"undo": true}), code::REFUSED),
         (m::BUILDING_FITS, json!({"handle": "up"}), code::REFUSED),
         (m::BUILDING_SAVE, json!({}), code::REFUSED),
