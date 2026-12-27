@@ -144,6 +144,7 @@ impl Lay {
         if world_tool::piece_block(id).is_some() {
             return;
         }
+        other_games::physics(cx, id);
         let words = match cx.app.piece_model(id) {
             Model::Reading => {
                 crate::perf::keep_drawing("piece model");

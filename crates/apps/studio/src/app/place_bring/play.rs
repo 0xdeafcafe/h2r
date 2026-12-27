@@ -13,6 +13,7 @@ use ::content::package::{Header, Item, Kind, Lock, Manifest, Maps, PACKAGE_FORMA
 use ::content::store::write_atomic;
 use ::tags::defs::fourcc_text;
 use ::workspace::assets::Takes;
+use ::workspace::edits::key_text;
 use ::workspace::{Loaded, Report, Target};
 use content_hash::Sha256;
 use map::{Map, TagId};
@@ -20,6 +21,7 @@ use scenario_edit::Scenario;
 use scenario_edit::marker_view::game_markers::record::tail_len;
 
 use super::super::App;
+use super::Coming;
 
 /// The package the build over the copy is of. It is written nowhere.
 const PACKAGE: &str = "brought";
@@ -49,9 +51,18 @@ pub(in crate::app) fn build_over(
     Ok(built.report)
 }
 
-/// The package that adds `takes`, each a tag's group, its path and the map
-/// it is taken from, and has the level `doc`.
-fn package(map: &str, takes: &[(String, String, String)], doc: String) -> Result<Loaded, String> {
+/// One take of [`package`].
+struct Take {
+    group: String,
+    path: String,
+    /// The map it is from.
+    from: String,
+    /// The Halo 2 vehicle whose physics it runs, when not its own.
+    drive: Option<String>,
+}
+
+/// The package that adds `takes` and has the level `doc`.
+fn package(map: &str, takes: &[Take], doc: String) -> Result<Loaded, String> {
     let maps = || Maps::Names(vec![map.to_owned()]);
     let item = |kind: Kind, source: &str, tag: Option<String>| Item {
         kind,
@@ -66,10 +77,14 @@ fn package(map: &str, takes: &[(String, String, String)], doc: String) -> Result
     };
     let mut files = BTreeMap::new();
     let mut items = Vec::new();
-    for (n, (group, path, from)) in takes.iter().enumerate() {
-        let source = format!("{n}/taken.{group}.yaml");
-        items.push(item(Kind::Tag, &source, Some(path.clone())));
-        files.insert(source, format!("take: '{from}'\n").into_bytes());
+    for (n, take) in takes.iter().enumerate() {
+        let source = format!("{n}/taken.{}.yaml", take.group);
+        items.push(item(Kind::Tag, &source, Some(take.path.clone())));
+        let mut text = format!("take: '{}'\n", take.from);
+        if let Some(drive) = &take.drive {
+            text += &format!("drive: '{drive}'\n");
+        }
+        files.insert(source, text.into_bytes());
     }
     let source = level_doc::file(map);
     items.push(item(Kind::Level, &source, None));
@@ -113,7 +128,7 @@ impl App {
     /// Put what the level has from other maps into the play copy `file` of
     /// `map`, which was written without. `None` when it has nothing; the
     /// copy is as it was when this fails.
-    pub fn brought_into(&self, file: &Path, map: &str) -> Result<Option<String>, String> {
+    pub fn brought_into(&mut self, file: &Path, map: &str) -> Result<Option<String>, String> {
         let placed = self.brought_placed();
         if placed.is_empty() {
             return Ok(None);
@@ -124,12 +139,15 @@ impl App {
         let mut copy = Scenario::read(&mut copy).map_err(|e| what(e.to_string()))?;
         let doc = scenario.left_out_doc(&mut copy, map, &|id| placed.contains(&id)).map_err(|e| what(e.to_string()))?;
         let Some(doc) = doc else { return Ok(None) };
-        let takes: Vec<(String, String, String)> = self
-            .place_bring
-            .coming
-            .iter()
-            .filter(|(id, _)| placed.contains(id))
-            .map(|(_, c)| (fourcc_text(c.key.group), c.key.path.clone(), c.from.clone()))
+        let coming: Vec<Coming> = self.place_bring.coming.iter().filter(|(id, _)| placed.contains(id)).map(|(_, c)| c.clone()).collect();
+        let takes: Vec<Take> = coming
+            .into_iter()
+            .map(|c| Take {
+                group: fourcc_text(c.key.group),
+                drive: self.drive_of(&c.key).as_ref().map(key_text),
+                path: c.key.path,
+                from: c.from,
+            })
             .collect();
         let package = package(map, &takes, doc.to_toml()?)?;
         let report = build_over(file, map, &[package], &BTreeSet::from([PACKAGE.to_owned()]), &self.tags_root()).map_err(what)?;

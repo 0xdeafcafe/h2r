@@ -2604,6 +2604,7 @@ fn every_method_in_methods_has_a_test() {
                         // Nor a converted thing to take
                         // (api/tests/other_games_tests.rs takes them).
                         | m::OTHER_GAMES_TAKE
+                        | m::OTHER_GAMES_PHYSICS
                         // No candidate to keep without an owner; a script run needs
                         // the macOS sandbox (api/tests/asset_maker_tests.rs runs them).
                         | m::MAKE_LIKE_KEEP

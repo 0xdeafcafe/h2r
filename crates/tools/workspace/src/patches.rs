@@ -89,6 +89,10 @@ pub struct TakeOp {
     pub from: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hash: Option<String>,
+    /// A converted vehicle's physics: the Halo 2 vehicle (`vehi:<path>`)
+    /// whose drive it runs. Its own game's when it is not named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<String>,
 }
 
 /// One patch.
@@ -207,6 +211,7 @@ impl Patch {
             take: Some(TakeOp {
                 from: from.trim().to_owned(),
                 hash,
+                drive: None,
             }),
         })
     }
@@ -286,8 +291,17 @@ impl Patch {
                 return Err(format!("patch {}: a copy is a tag of the group it copies", self.id));
             }
         }
-        if self.take.as_ref().is_some_and(|t| t.from.trim().is_empty()) {
-            return Err(format!("patch {}: take names no map", self.id));
+        if let Some(take) = &self.take {
+            if take.from.trim().is_empty() {
+                return Err(format!("patch {}: take names no map", self.id));
+            }
+            if let Some(drive) = &take.drive {
+                let vehi = map::FourCC(*b"vehi");
+                let (of, _) = parse_group_ref(drive).map_err(|e| format!("patch {}: drive: {e}", self.id))?;
+                if of != vehi || group != vehi {
+                    return Err(format!("patch {}: `drive` puts a vehicle on a vehicle's physics", self.id));
+                }
+            }
         }
         if op == OpKind::Raw {
             let ok = [b"bitm", b"snd!", b"mode"].iter().any(|g| **g == group.0);
@@ -784,6 +798,9 @@ pub fn lower(
                 let mut body = format!("take: '{}'\n", take.from);
                 if let Some(h) = &take.hash {
                     body.push_str(&format!("hash: '{h}'\n"));
+                }
+                if let Some(d) = &take.drive {
+                    body.push_str(&format!("drive: '{d}'\n"));
                 }
                 out.files.insert(source.clone(), body.into_bytes());
                 out.items

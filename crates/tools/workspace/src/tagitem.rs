@@ -50,6 +50,7 @@ use map::FourCC;
 use serde::Deserialize;
 use serde_yaml_ng::{Mapping, Value};
 use tags::defs::{Record, Str, StructDef, Val, default_record, from_built, parse_fourcc};
+use tags::repo::TagKey;
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
@@ -76,15 +77,42 @@ struct TagFile {
     /// The donor's variant, when it is not the main content.
     #[serde(default)]
     hash: Option<String>,
+    /// A taken vehicle's physics: the Halo 2 vehicle (`vehi:<path>`) whose
+    /// drive it runs in place of its own game's.
+    #[serde(default)]
+    drive: Option<String>,
+}
+
+/// What a taking file says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Taken {
+    /// The map the tag is taken from.
+    pub from: String,
+    /// The donor's variant, when it is not the main content.
+    pub hash: Option<String>,
+    /// The Halo 2 vehicle whose drive a taken vehicle runs.
+    pub drive: Option<TagKey>,
+}
+
+impl TagFile {
+    /// The tag `drive` names.
+    fn donor(&self) -> Result<Option<TagKey>, String> {
+        let Some(drive) = &self.drive else { return Ok(None) };
+        match crate::edits::parse_key(drive)? {
+            key if key.group == FourCC(*b"vehi") => Ok(Some(key)),
+            key => Err(format!("drive: {key} is not a vehicle")),
+        }
+    }
 }
 
 /// A `tag` item's file that takes a tag from another map instead of building
-/// one (`take: <map>`): the map and the variant. `None` for a file that
-/// builds a tag, or that does not parse.
-pub fn taken(source: &[u8]) -> Option<(String, Option<String>)> {
+/// one (`take: <map>`): what it says. `None` for a file that builds a tag,
+/// or that does not parse; a `drive` that names no vehicle is the error.
+pub fn taken(source: &[u8]) -> Option<Result<Taken, String>> {
     let text = std::str::from_utf8(source).ok()?;
     let file: TagFile = serde_yaml_ng::from_str(text).ok()?;
-    file.take.map(|from| (from, file.hash))
+    let from = file.take.clone()?;
+    Some(file.donor().map(|drive| Taken { from, hash: file.hash, drive }))
 }
 
 const TAKEN_WHY: &str = "a taken tag is the tree's own, not one to author";
@@ -271,7 +299,10 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let (group, path, file) = parse(job)?;
     let key = Cx::key(group, &path);
     if let Some(from) = &file.take {
-        return cx.take(&key, from).map_err(Failure::from);
+        return cx.take(&key, from, file.donor()?.as_ref()).map_err(Failure::from);
+    }
+    if file.drive.is_some() {
+        return Err("`drive` is a taken vehicle's: this file has no `take`".into());
     }
     // An override takes the asset at `key`; anything else adds a free path.
     let over = match job.item.replaces.as_deref() {
@@ -336,7 +367,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 pub(crate) fn loose(
     job: &Job<'_>,
     below: &mut dyn tags::repo::TagSource,
-    candidates: &[tags::repo::TagKey],
+    candidates: &[TagKey],
 ) -> Result<tags::repo::LooseTag, Failure> {
     let (group, path, file) = parse(job)?;
     let key = Cx::key(group, &path);
@@ -350,7 +381,7 @@ pub(crate) fn loose(
         .into());
     }
     let def = def_of(group)?;
-    let read = |below: &mut dyn tags::repo::TagSource, k: &tags::repo::TagKey| {
+    let read = |below: &mut dyn tags::repo::TagSource, k: &TagKey| {
         below
             .read(k)
             .map_err(|e| format!("reading {k}: {e}"))?

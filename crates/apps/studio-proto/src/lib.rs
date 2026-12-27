@@ -960,6 +960,7 @@ pub mod method {
     // docs/apps/studio/other-games.md).
     pub const OTHER_GAMES_LIST: &str = "other_games.list";
     pub const OTHER_GAMES_TAKE: &str = "other_games.take";
+    pub const OTHER_GAMES_PHYSICS: &str = "other_games.physics";
     // The Water tool (api/water.rs; docs/apps/studio/water.md).
     pub const WATER_TOOL: &str = "water.tool";
     pub const WATER_LIST: &str = "water.list";

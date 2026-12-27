@@ -12,6 +12,8 @@ use tag_repo_build::build::{SoundAnswer, add_closure};
 use tags::repo::{TagKey, TagRepo, TagSource};
 
 use crate::edits::{key_text, parse_key};
+pub use crate::sandbox_source::refit::halo2_physics;
+use crate::sandbox_source::refit::Refit;
 use crate::take_sounds::{Home, Homes, SND, TakeSounds};
 use crate::{donor, reach};
 
@@ -39,8 +41,17 @@ pub enum Why {
     Broke(String),
 }
 
-/// Add `key` to `set`, the map `map`, as the map `from` of `tree` holds it.
-pub(crate) fn add(tree: &Path, set: &mut TagSet, key: &TagKey, from: &str, map: &str, brought: &mut Brought) -> Result<Added, Why> {
+/// Add `key` to `set`, the map `map`, as the map `from` of `tree` holds it;
+/// a vehicle on the physics of the Halo 2 vehicle `drive`, when one is named.
+pub(crate) fn add(
+    tree: &Path,
+    set: &mut TagSet,
+    key: &TagKey,
+    from: &str,
+    drive: Option<&TagKey>,
+    map: &str,
+    brought: &mut Brought,
+) -> Result<Added, Why> {
     let what = |why: String| Why::Refused(format!("taking {} from {from}: {why}", key_text(key)));
     let held: BTreeSet<TagKey> = set
         .slots
@@ -51,6 +62,9 @@ pub(crate) fn add(tree: &Path, set: &mut TagSet, key: &TagKey, from: &str, map: 
     let mut copies = Brought::new();
     let halo2 = repo.has_manifest(from);
     let mut src: Box<dyn TagSource> = if halo2 {
+        if let Some(drive) = drive {
+            return Err(what(format!("{from} is a Halo 2 map, whose vehicles run Halo 2's physics: `drive` {} says nothing", key_text(drive))));
+        }
         Box::new(TagRepo::for_map(tree, from).map_err(|e| what(e.to_string()))?)
     } else {
         // A converted level's: at the copies that level reads.
@@ -58,7 +72,10 @@ pub(crate) fn add(tree: &Path, set: &mut TagSet, key: &TagKey, from: &str, map: 
         match donor::take_layer(tree, from, key, map, &held).map_err(Why::Refused)? {
             Some((layer, _)) => {
                 copies.extend(layer.copies().map(|(k, copy)| (k.clone(), copy.map(str::to_owned))));
-                Box::new(layer)
+                match drive {
+                    Some(drive) => Box::new(Refit::of(tree, layer, key, drive).map_err(what)?),
+                    None => Box::new(layer),
+                }
             }
             None => return Err(what("the tag tree has no such map".into())),
         }
@@ -350,7 +367,7 @@ mod tests {
         had.push(blocks::PITCH_RANGES, &[9; 12], false);
         had.install(&mut set, "invented\\gestalt").unwrap();
         let mut brought = Brought::new();
-        let mut take = |set: &mut TagSet, path: &str| add(&root, set, &TagKey::new(cc(b"effe"), path), "halo1_glade", "tiny", &mut brought).unwrap();
+        let mut take = |set: &mut TagSet, path: &str| add(&root, set, &TagKey::new(cc(b"effe"), path), "halo1_glade", None, "tiny", &mut brought).unwrap();
         let cart = take(&mut set, "halo1\\cart");
         assert_eq!((cart.keys.len(), cart.sounds), (3, 2), "{:?}", cart.keys);
         // The horn is the map's by now, at the copy this level reads.

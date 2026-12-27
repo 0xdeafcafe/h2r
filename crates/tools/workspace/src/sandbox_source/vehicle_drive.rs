@@ -349,22 +349,15 @@ impl<S: TagSource> SandboxSource<S> {
                     self.drives.settled.insert(tag.key.clone(), NO_OWN_DRIVE);
                     continue;
                 };
-                let write: fn(&Record, &OwnDrive, &[f32; 3], &[f32; 4]) -> std::result::Result<Points, String> =
-                    match own.kind {
-                        DriveKind::Wheeled => wheeled::points,
-                        DriveKind::Tread => tread::points,
-                        DriveKind::Boat | DriveKind::Plane | DriveKind::Hover | DriveKind::Flying => lift::points,
-                        DriveKind::Turret => {
-                            self.drives.settled.insert(tag.key.clone(), TURRET);
-                            continue;
-                        }
-                    };
+                if own.kind == DriveKind::Turret {
+                    self.drives.settled.insert(tag.key.clone(), TURRET);
+                    continue;
+                }
                 let Some(step) = self.drive_donor(step, own.kind)? else {
                     self.drives.settled.insert(tag.key.clone(), NO_TYPE_DONOR);
                     continue;
                 };
-                let plan = self.plan_drive(&tag, &own, step, write)?;
-                self.drives.vehicles.insert(tag.key.clone(), plan);
+                self.refit_as(&tag, &own, step)?;
             } else if let Some(maker) = self.drive_set.maker(&target) {
                 let rec = self.rec_of(&tag)?;
                 let kind = vehicle_kind(&rec).ok_or_else(|| {
@@ -395,6 +388,26 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(())
     }
 
+    /// Plan the refit of `tag`, whose own drive is `own`, from the step's
+    /// donor.
+    pub(super) fn refit_as(&mut self, tag: &LooseTag, own: &OwnDrive, step: Step) -> Result<()> {
+        let write: fn(&Record, &OwnDrive, &[f32; 3], &[f32; 4]) -> std::result::Result<Points, String> = match own.kind {
+            DriveKind::Wheeled => wheeled::points,
+            DriveKind::Tread => tread::points,
+            DriveKind::Boat | DriveKind::Plane | DriveKind::Hover | DriveKind::Flying => lift::points,
+            DriveKind::Turret => return Err(self.fail(&tag.key, TURRET)),
+        };
+        let plan = self.plan_drive(tag, own, step, write)?;
+        self.drives.vehicles.insert(tag.key.clone(), plan);
+        Ok(())
+    }
+
+    /// The type of drive the Halo 2 vehicle `vehicle` says it has.
+    pub(super) fn vehicle_type(&mut self, vehicle: &TagKey) -> Result<Option<DriveKind>> {
+        let Some(tag) = self.inner.read(vehicle)? else { return Ok(None) };
+        Ok(vehicle_kind(&self.rec_of(&tag)?))
+    }
+
     /// The movement model words of `object`'s own sandbox and of the
     /// gameplay axis's sandbox `axis` (empty when it has none).
     fn drive_models(&self, object: &TagKey, axis: &str) -> (String, String) {
@@ -406,7 +419,7 @@ impl<S: TagSource> SandboxSource<S> {
         (word(own), word(x))
     }
 
-    fn own_drive(&mut self, reader: &'static dyn DriveReader, tag: &LooseTag) -> Result<Option<OwnDrive>> {
+    pub(super) fn own_drive(&mut self, reader: &'static dyn DriveReader, tag: &LooseTag) -> Result<Option<OwnDrive>> {
         let inner = &mut self.inner;
         let own = reader.read(tag, &mut |k| inner.read(k));
         own.map_err(|e| self.fail(&tag.key, format!("{FACET}: {e}")))

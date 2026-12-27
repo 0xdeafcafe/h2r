@@ -22,6 +22,7 @@ use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource};
 use crate::build::Loaded;
 use crate::builders::Job;
 use crate::maps::taken_by;
+use crate::tagitem::Taken;
 
 /// Under `<data>/workspace/`.
 pub const GENERATED_DIR: &str = "generated";
@@ -128,23 +129,29 @@ pub fn make(
 }
 
 /// The tags the `tag` items of map `name` take from other maps
-/// (`take: <map>` in the item's file): each tag's key and the map it comes
-/// from. A file that is not a tag item's, or that names no group, is the
-/// error.
-pub fn take_keys(packages: &[Loaded], name: &str) -> Result<Vec<(TagKey, String)>, String> {
-    let mut out: Vec<(TagKey, String)> = Vec::new();
+/// (`take: <map>` in the item's file): each tag's key and what its file
+/// says. A file that is not a tag item's, or that names no group, is the
+/// error; so is one vehicle taken on two vehicles' physics, as the map holds
+/// it once.
+pub fn take_keys(packages: &[Loaded], name: &str) -> Result<Vec<(TagKey, Taken)>, String> {
+    let mut out: Vec<(TagKey, Taken)> = Vec::new();
     for (p, i, item) in tag_items(packages, name) {
         let Some(source) = item.source.as_ref().and_then(|s| p.files.get(s)) else {
             continue;
         };
-        let Some((from, _)) = crate::tagitem::taken(source) else {
+        let Some(taken) = crate::tagitem::taken(source) else {
             continue;
         };
         let at = what(p, i, item);
+        let taken = taken.map_err(|e| format!("{at}: {e}"))?;
         let key = crate::load::added_tag(item)
             .ok_or_else(|| format!("{at}: a taken tag needs `tag` and a <path>.<group>.yaml source"))?;
-        if !out.iter().any(|(k, _)| *k == key) {
-            out.push((key, from));
+        match out.iter().find(|(k, _)| *k == key) {
+            Some((_, had)) if had.drive != taken.drive => {
+                return Err(format!("{at}: {key} is taken by another package on other physics, and a map holds one of it"));
+            }
+            Some(_) => {}
+            None => out.push((key, taken)),
         }
     }
     Ok(out)
