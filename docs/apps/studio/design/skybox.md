@@ -4,7 +4,7 @@ Status: In progress. The document, the pieces, the build, Studio's picture of
 the sky in the level and the calls are written; the screen waits for its
 drawing.
 Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`.
-Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests/`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`.
+Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`.
 Switch: none.
 
 ```text
