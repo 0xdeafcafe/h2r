@@ -1,0 +1,39 @@
+screen: layout.scoreboard
+view: scoreboard
+options:
+  lines: 8
+  columns: 3
+backing: shell
+states:
+  rest:
+    focus: 0
+  full:
+    focus: 0
+widgets:
+  title:
+    text: "Title"
+  head.name:
+    text: "Player"
+  head.0:
+    text: "Score"
+  head.1:
+    text: "Kills"
+  head.2:
+    text: "Deaths"
+rows:
+  row.0:
+    kind: action
+    text: "Player 1"
+    values: ["25", "25", "11"]
+  row.1:
+    kind: action
+    text: "Player 2"
+    values: ["19", "19", "14"]
+  row.2:
+    kind: action
+    text: "Player 3"
+    values: ["12", "12", "20"]
+  row.3:
+    kind: action
+    text: "Player 4"
+    values: ["4", "4", "15"]

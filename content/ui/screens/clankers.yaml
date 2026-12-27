@@ -9,6 +9,8 @@ states:
     focus: 4
   focus-7:
     focus: 7
+  full:
+    focus: 2
 settings:
   host: menu
   icon: clankers

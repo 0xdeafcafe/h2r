@@ -293,6 +293,10 @@ pub struct ScreenDoc {
     /// Fixed rows, by row id (`row.0`).
     #[serde(default)]
     pub rows: IndexMap<String, RowDoc>,
+    /// What the list says in place of its rows, by state: `loading`,
+    /// `empty` or `failed` ([`crate::ui_kit::views::BLANKS`]).
+    #[serde(default)]
+    pub blank: IndexMap<String, BlankDoc>,
     /// A Forge page's rows bound to a property of the thing it shows, by
     /// id (`prop.0`), in order (docs/extensions/forge/forge-map-variants-ui.md, "The
     /// Properties page"). Apart from `rows`, which are fixed by position.
@@ -311,11 +315,23 @@ pub struct ScreenDoc {
     pub links: links::Links,
 }
 
+/// What a list says while it has no rows to show.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlankDoc {
+    /// The one line in the rows' place.
+    pub text: String,
+    /// What it means, or what to do about it, in the description.
+    pub help: Option<String>,
+}
+
 /// A screen's row of cards ([`crate::ui_kit::card`]).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardsDoc {
-    /// `row` or `carousel` ([`CARD_LAYOUTS`]).
+    /// `row`, `grid` or `carousel` ([`CARD_LAYOUTS`]); the view's, on one
+    /// that gives it (`crate::ui_kit::views`).
+    #[serde(default)]
     pub layout: String,
     /// The feature source that gives the cards in the game
     /// ([`crate::ui_kit::card::bound`]); the doc's own are the sample.
@@ -345,7 +361,7 @@ pub struct CardDoc {
 }
 
 /// The layouts a card row may have.
-pub const CARD_LAYOUTS: [&str; 2] = ["row", "carousel"];
+pub const CARD_LAYOUTS: [&str; 3] = ["row", "grid", "carousel"];
 
 /// A screen's floating menu ([`crate::ui_kit::floating`]).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -507,6 +523,8 @@ pub struct StateDoc {
     /// A floating menu on a world anchor: where the point is projected in
     /// this state, UI units.
     pub point: Option<[i16; 2]>,
+    /// The tab that is on, from 0.
+    pub tab: Option<usize>,
 }
 
 /// One widget: its component and what the screen gives it.
@@ -600,12 +618,12 @@ pub const KINDS: [&str; 4] = ["list", "dialog", "code_entry", "picker"];
 /// Each kind's layouts.
 pub const LAYOUTS: [(&str, &[&str]); 4] = [
     ("list", &["controls", "level_select", "moved"]),
-    ("dialog", &["settings", "large"]),
+    ("dialog", &["settings", "large", "small"]),
     ("code_entry", &["large"]),
     ("picker", &["picker", "large"]),
 ];
 pub const BACKINGS: [&str; 4] = ["shell", "over", "screen", "none"];
-pub const ROW_KINDS: [&str; 8] = ["", "action", "open", "value", "pick", "info", "text", "disabled"];
+pub const ROW_KINDS: [&str; 9] = ["", "action", "open", "value", "pick", "info", "text", "disabled", "heading"];
 
 /// The openers a doc may name.
 pub fn opener_named(name: &str) -> Option<crate::ui_kit::view::Opener> {
@@ -860,6 +878,11 @@ impl ScreenDoc {
             }
             if c.items.len() < 2 {
                 return err("cards.items".into(), "a card row has two cards or more".into());
+            }
+            if let Some(most) = crate::ui_kit::card::Layout::named(&c.layout).and_then(|l| l.most())
+                && c.items.len() > most
+            {
+                return err("cards.items".into(), format!("a grid shows {most} cards and does not slide: write fewer, or show them as a row"));
             }
             if let Some(id) = ordered(c.items.keys().collect(), "card.") {
                 return err(format!("cards.items.{id}"), "card ids are card.0, card.1, ... in order".into());

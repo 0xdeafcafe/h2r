@@ -1,0 +1,26 @@
+screen: layout.list.states
+view: list
+options:
+  place: left
+  description: side
+backing: shell
+states:
+  loading:
+    focus: 0
+  empty:
+    focus: 0
+  failed:
+    focus: 0
+widgets:
+  title:
+    text: "Title"
+blank:
+  loading:
+    text: "Loading"
+    help: "Looking for games."
+  empty:
+    text: "No games"
+    help: "Nobody is playing. Start a game and others can join it."
+  failed:
+    text: "Could not load"
+    help: "The games could not be read. Check the connection, then try again."

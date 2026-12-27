@@ -11,7 +11,7 @@ use crate::ui_kit::spec::{PaneText, ScreenSpec};
 use crate::ui_kit::view::{Justify, Opener};
 
 /// Every specimen and layout page, as `NAMES` lists them.
-pub const PAGES: [&str; 33] = [
+pub const PAGES: [&str; 44] = [
     "design.title",
     "design.body",
     "design.panel-text",
@@ -45,6 +45,17 @@ pub const PAGES: [&str; 33] = [
     "layout.list.top",
     "layout.list.table",
     "layout.detail",
+    "layout.dialog.small",
+    "layout.dialog.notice",
+    "layout.dialog.progress",
+    "layout.list.columns",
+    "layout.list.tabs",
+    "layout.list.sections",
+    "layout.list.states",
+    "layout.form",
+    "layout.scoreboard",
+    "layout.cards.grid",
+    "layout.floating",
 ];
 
 /// Component `name`'s font and colour (a text component of design.yaml).
@@ -340,6 +351,9 @@ pub fn states(name: &str) -> Option<Vec<(String, ScreenSpec)>> {
         // The views' pages are their docs' (`crate::ui_kit::views`).
         _ if name.starts_with("layout.") => {
             let doc = crate::ui_kit::data::screen(name)?;
+            if doc.cards.is_some() || doc.floating.is_some() {
+                return crate::ui_kit::screens::live(name).map(|l| l.specs());
+            }
             crate::ui_kit::views::states_of(&doc).unwrap_or_else(|e| panic!("{e}"))
         }
         _ => return None,
