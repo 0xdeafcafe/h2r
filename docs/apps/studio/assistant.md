@@ -1,7 +1,7 @@
 # The assistant
 
-Status: Built. A conversation with the owner's own Claude or Codex, in a pane of the editor. Skills and MCP servers of the owner's own, chosen in Settings, are not built.
-Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `labels.rs`, `requests.rs`, `says.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs` and `ui/kit/markdown.rs` (its parts), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, and the captures in `headless/frame_shots.rs`.
+Status: Built. A conversation with the owner's own Claude or Codex, in a pane of the editor. Skills and MCP servers of the owner's own are added in Settings.
+Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `extras.rs` skills and servers of tools, `serve.rs` how a server is started and tested, `labels.rs`, `requests.rs`, `says.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs` and `ui/kit/markdown.rs` (its parts), `ui/screens/settings/assistant.rs` (Settings), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, and the captures in `headless/frame_shots.rs`.
 Switch: none.
 
 ```text
@@ -95,12 +95,14 @@ claude -p --input-format=stream-json --output-format=stream-json --verbose
   --include-partial-messages --permission-mode=default --strict-mcp-config
   --setting-sources=user --mcp-config=<ick's own server> --allowedTools=mcp__studio
   --permission-prompt-tool=mcp__studio__permission --append-system-prompt=<rules>
-  [--model=<m>] --session-id=<id> | --resume=<id>
+  [--add-dir=<the added skills>] [--model=<m>] --session-id=<id> | --resume=<id>
 ```
 
 - **Only the owner's settings are read.** The working folder can be a package from
   somebody else, whose hooks and servers must not run
   (`--setting-sources=user`, `--strict-mcp-config`).
+- **Servers the owner added** are in `--mcp-config` beside ick's own and not in
+  `--allowedTools`, so each of their tools is asked about.
 - **What needs a yes** comes through the permission tool to `assistant.ask`,
   which holds the call until the owner answers in the panel.
 - **Stop** is an interrupt, as `Ctrl+C` gives it.
@@ -114,6 +116,12 @@ JSON lines over stdin and stdout: `initialize`, `account/read`,
 `turn/interrupt`. It runs with `approvalPolicy: on-request` and `sandbox:
 workspace-write`. Its approval requests are answered by their own ids. An
 earlier message that was changed is a fork at the turn before it.
+
+Servers the owner added have `default_tools_approval_mode: prompt`. In a
+folder that is not ick's source, what the folder says is left out: it is
+`untrusted`, `project_doc_max_bytes` is 0 (no `AGENTS.md`) and the skills in
+its `.agents/skills` are off. A form of a server's that has no fields is a
+permission, asked in the panel. One with fields is declined.
 
 A key goes in `ICK_OPENAI_KEY`, which only the provider of that conversation
 reads and `shell_environment_policy.exclude` keeps from its commands.
@@ -132,6 +140,50 @@ learns what a tool did from the reply of `tools.call` (`App::assistant_ran`):
 its rows, its undo step, its review, its picture, and a refusal with the
 owner's step in it. Without a socket (`--no-listen`) there are no tools, and
 the conversation says so.
+
+## Skills
+
+A skill is a folder with a `SKILL.md`: a page the assistant reads before a
+kind of work. **Tools > Settings**, or **Skills and tools** on the connections
+page, lists them.
+
+| Skills | Where they are | When the assistant is told of them |
+|---|---|---|
+| ick's own (`extras::OWN`) | In the program, as `doc:skills/<id>` of the `read` tool | With the guide's page, when their editor is in front (`extras::fitting`). Each has a switch |
+| The owner's | A copy in `<data>/studio/assistant/skills/<name>` | In the rules of each conversation they are on for: the path and what it says of itself |
+
+- **Adding one** is from a folder or an `https` link: a `SKILL.md`, or a
+  repository or folder that `git` fetches. The dialog shows each skill found:
+  where it is from, its files, the scripts and programs in it, the tools it
+  says it uses, and links out of its folder, which stay behind. It is copied
+  when **Add** is pressed, and not if it changed since it was shown.
+- **On** is everywhere, with the packages picked, or off (`extras::On`). A
+  change counts from the next message.
+- A skill gives no permission. The programs read it as a text, so neither its
+  `allowed-tools` nor commands written into it act by themselves.
+- A package's skills are never looked for, added or run. The settings are the
+  owner's, in `assistant.json`.
+
+## Servers of tools
+
+An MCP server is a program on this computer or an address on the web. It is
+added in Settings by a name and its command or link, with the keys it needs.
+
+```text
+ Claude or Codex ── h2studio assistant-server <settings> <name> ── the command
+                               │ keys, from the Keychain        └─ or the link
+```
+
+| Step | What happens |
+|---|---|
+| Add | The dialog shows the whole command, and says that it runs on the owner's computer each time a conversation begins, or the address that is sent to. **Add it** also tests it |
+| Keys | In the system's password store, services `ick-tools-<server>-<key>`. The settings have only their names. `assistant-server` (`serve.rs`) gives them to the program as variables, or to the address as headers, so none is on a command line |
+| Start | The command is taken apart as a shell does, and no shell runs it. It does not get the owner's Claude or Codex key, nor the way to the editor (`serve::NOT_THEIRS`) |
+| Use | Each tool is asked about in the panel |
+| Test | Starts it, asks for its tools, and ends it. The row lists them by name, or says why there are none |
+| Remove | Takes its keys out too |
+
+On and off are as for skills.
 
 ## The command pane
 
@@ -301,6 +353,11 @@ against a process that finds the ordinary socket: that is the owner's API.
 - The browser build has no assistant: a page cannot start the programs that
   answer, and a key has no safe place in one (`web/gated.rs`).
 - API keys need the macOS Keychain or Windows Credential Manager.
+- Skills and servers are not in the browser build either.
+- A link to a repository takes `git`. One that asks for a sign-in is not
+  fetched: add its folder instead.
+- A server that has a sign-in page of its own (OAuth) cannot be added by its
+  link. A key in a header can.
 - On Linux the sign-in has to be typed in a terminal: ick opens none there.
 - A conversation is on the machine it was had on.
 

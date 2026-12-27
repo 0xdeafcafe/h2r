@@ -52,6 +52,13 @@ impl Connect {
             if button::toggle(ui, "assistant-on-ick", &tip, &mut on, false, None) {
                 cx.app.assistant_settings(|s| s.on_ick = on);
             }
+            self.down(cx, x);
+            let does = "Opens the settings, where you add skills and tools of your own";
+            if Button::new("assistant-extras", "Skills and tools", does).show(ui)
+                && let Err(why) = cx.app.open_page("settings")
+            {
+                self.wrong = why;
+            }
             let [_, y] = ui.cursor_screen_pos();
             end_at(ui, [x, y + space::WORD]);
         });
