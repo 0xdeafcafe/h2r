@@ -6,9 +6,10 @@
 //! document and writes back the lists that differ. A field of a row the
 //! document does not name (another tag reference, an inner list) stays the
 //! map's own. The scripts it changes are compiled into the map's
-//! ([`crate::level_scripts`]), and its camera points are the map's own,
-//! moved. A map takes one level document: two would each count their rows
-//! from the map as shipped.
+//! ([`crate::level_scripts`]), its camera points are the map's own, moved,
+//! and its recordings the map's own, changed ([`crate::level_recordings`]).
+//! A map takes one level document: two would each count their rows from the
+//! map as shipped.
 use std::collections::BTreeMap;
 
 use content::level_doc::cameras::{CamerasDoc, PLACE, POINTS};
@@ -24,6 +25,7 @@ use crate::build::{Cx, Failure};
 use crate::builders::Job;
 use crate::cinematic::install::{Scripts, group_of};
 use crate::edits::{key_text, parse_key};
+use crate::level_recordings;
 use crate::level_scripts;
 use crate::map_tail::{LISTS, Laid};
 use crate::structures::structures;
@@ -130,6 +132,10 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     });
     let written = written.and_then(|()| match &doc.cameras {
         Some(cameras) => write_cameras(&base, &mut block, cameras),
+        None => Ok(()),
+    });
+    let written = written.and_then(|()| match &doc.recordings {
+        Some(recordings) => level_recordings::write(&base, &mut block, recordings),
         None => Ok(()),
     });
     if let Err(why) = written {

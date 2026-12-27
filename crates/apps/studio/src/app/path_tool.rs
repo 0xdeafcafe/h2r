@@ -522,10 +522,12 @@ impl App {
             let level = self.session.scenario();
             let scripts = level.is_some_and(scenario_edit::Scenario::scripts_said);
             let cameras = level.is_some_and(|s| s.cameras_doc().is_ok());
+            let recordings = level.is_some_and(scenario_edit::Scenario::recordings_said);
             beyond.retain(|kind| match *kind {
                 "placements" | "areas" | "AI marks" | "encounters" | "plants" | "creatures" | "fog" => false,
                 "scripts" => !scripts,
                 "cinematics" => !cameras,
+                "recordings" => !recordings,
                 "bitmaps" => !pictures,
                 _ => true,
             });

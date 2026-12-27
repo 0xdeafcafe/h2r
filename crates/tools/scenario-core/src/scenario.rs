@@ -553,6 +553,8 @@ pub struct Scenario {
     /// The recordings block's writes. See [`Self::set_recording_changes`].
     recording_patches: Vec<(u32, Vec<u8>)>,
     recording_grown: Vec<TagGrown>,
+    /// The same as a level document says it. See [`Self::keep_recordings`].
+    recording_doc: Option<content::level_doc::RecordingsDoc>,
     /// The script tables' writes. See [`Self::set_script_changes`].
     script_patches: Vec<(u32, Vec<u8>)>,
     script_grown: Vec<TagGrown>,
@@ -842,6 +844,7 @@ impl Scenario {
             tag_strings: Vec::new(),
             recording_patches: Vec::new(),
             recording_grown: Vec::new(),
+            recording_doc: None,
             script_patches: Vec::new(),
             script_grown: Vec::new(),
             script_doc: None,
@@ -1181,9 +1184,10 @@ impl Scenario {
     /// and "plants", "fog" and "creatures" as documents of their own
     /// ([`plants`], [`fog`], [`flocks`]), which the whole map does not
     /// write. "scripts" are in the level document as far as
-    /// [`Self::scripts_said`], and "cinematics" when [`Self::cameras_doc`]
-    /// is no error. The rest (the resized data, and the recordings,
-    /// bitmaps and sounds written into the map) saves
+    /// [`Self::scripts_said`], "recordings" when [`Self::recordings_said`],
+    /// and "cinematics" when [`Self::cameras_doc`] is no error. The rest
+    /// (the resized data, and the bitmaps and sounds written into the map)
+    /// saves
     /// only with the whole map: Export map, or a map package.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let writes = |g: &GeometryChanges| {
@@ -1552,6 +1556,21 @@ impl Scenario {
         self.recording_patches = patches;
         self.recording_grown = grown;
         Ok(())
+    }
+    /// Say what the recordings block's writes are in a level document, or
+    /// none for the map's own. Whoever makes them says it, as with
+    /// [`Self::keep_scripts`].
+    pub fn keep_recordings(&mut self, doc: Option<content::level_doc::RecordingsDoc>) {
+        self.recording_doc = doc;
+    }
+    /// The changed recordings as a level document says them.
+    pub fn recordings_doc(&self) -> Option<&content::level_doc::RecordingsDoc> {
+        self.recording_doc.as_ref()
+    }
+    /// Whether [`Self::recordings_doc`] says the block's writes.
+    pub fn recordings_said(&self) -> bool {
+        let written = !self.recording_patches.is_empty() || !self.recording_grown.is_empty();
+        written == self.recording_doc.is_some()
     }
     /// The recordings block's in-place writes and grown streams.
     pub fn recording_changes(&self) -> (&[(u32, Vec<u8>)], &[TagGrown]) {

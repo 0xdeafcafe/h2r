@@ -436,17 +436,23 @@ fn bad(api: &mut Api, app: &mut App, method: &str, params: Value) -> String {
 }
 
 #[test]
-fn a_written_stream_says_that_no_package_keeps_it() {
-    let t = Temp::new("recordings-beyond");
+fn every_change_of_the_block_is_said_in_the_levels_document() {
+    let t = Temp::new("recordings-said");
     let mut app = open(scripts::scripted_source(&t.0, true), &t);
     app.edits_to_target();
     let mut api = Api::new();
-    for speed in [-3, -4] {
-        call(&mut api, &mut app, m::RECORDING_WRITE, json!({"name": "Arrive", "initial": {"aiming_speed": speed}}));
-    }
-    let said = app.log().iter().filter(|l| l.status.text().starts_with("Save does not keep a change to the map's recordings")).count();
-    assert_eq!(said, 1);
-    assert_eq!(app.edits_beyond_lines(), ["recordings"]);
+    let said = |app: &App| app.session.scenario().unwrap().recordings_doc().cloned();
+    call(&mut api, &mut app, m::RECORDING_WRITE, json!({"name": "Arrive", "initial": {"aiming_speed": -3}}));
+    let doc = said(&app).unwrap();
+    assert_eq!((doc.order, doc.changed.len()), (None, 1));
+    assert_eq!(doc.changed[0].stream.len(), 1, "the one field: {:?}", doc.changed[0].stream);
+    assert!(app.edits_beyond_lines().is_empty(), "a package keeps it");
+    app.recording_remove(2).unwrap();
+    assert_eq!(said(&app).unwrap().order.as_deref(), Some("0-1"));
+    app.recording_step(false).unwrap();
+    app.recording_step(false).unwrap();
+    assert_eq!(said(&app), None);
+    assert!(!app.session.is_dirty());
 }
 
 #[test]

@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use ::content::creatures_doc;
 use ::content::level_doc::{self, LevelDoc, ScriptsDoc};
 use ::content::package::{Kind, Maps};
+use ::workspace::level_recordings::{self, BlockChanges};
 use ::workspace::level_scripts::{self, Writes};
 use ::workspace::patches::Patch;
 use scenario_edit::{BlockKind, Command, LevelWrites, Scenario, TagGrown};
@@ -80,6 +81,7 @@ fn kept(doc: &LevelDoc) -> String {
         (doc.encounters.is_some(), "squads"),
         (doc.scripts.is_some(), "scripts"),
         (doc.cameras.is_some(), "camera points"),
+        (doc.recordings.is_some(), "recordings"),
     ];
     let has: Vec<&str> = parts.into_iter().filter(|(has, _)| *has).map(|(_, name)| name).collect();
     has.join(" and ")
@@ -89,6 +91,16 @@ fn kept(doc: &LevelDoc) -> String {
 pub(super) fn grown(w: &Writes) -> Vec<TagGrown> {
     let table = w.grown.iter();
     table.map(|g| TagGrown { root: g.root, count: g.count, bytes: g.bytes.clone() }).collect()
+}
+
+/// A block of writes as a session takes them: the patches, and what grew.
+type Taken = (Vec<(u32, Vec<u8>)>, Vec<TagGrown>);
+
+/// The writes to a map's recordings, as a session takes them.
+pub(super) fn recorded(w: BlockChanges) -> Taken {
+    let stream = w.grown.into_iter();
+    let grown = stream.map(|g| TagGrown { root: g.root, count: g.bytes.len() as u32, bytes: g.bytes });
+    (w.patches, grown.collect())
 }
 
 /// What a level save did.
@@ -110,9 +122,9 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if cfg!(not(feature = "native")) {
-            "tag edits, placements, areas, AI marks, squads, scripts, camera points, creatures and level geometry only"
+            "tag edits, placements, areas, AI marks, squads, scripts, camera points, recordings, creatures and level geometry only"
         } else if self.level_goes_to_package() {
-            "tag edits, pictures, placements, areas, AI marks, squads, scripts, camera points, plants, creatures, fog and level geometry only"
+            "tag edits, pictures, placements, areas, AI marks, squads, scripts, camera points, recordings, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
@@ -274,10 +286,15 @@ impl App {
             let made = self.compiled_scripts(&level, scripts)?;
             writes.scripts = Some((made.patches.clone(), grown(&made)));
         }
+        if let Some(recordings) = &doc.recordings {
+            let source = self.session.source().ok_or("no map is open")?;
+            let mut map = source.open().map_err(|e| e.to_string())?;
+            writes.recordings = Some(recorded(level_recordings::lay(&mut map, recordings)?));
+        }
         self.session.open_level(doc, writes).map_err(|e| e.to_string())?;
-        // The Scripts tool reads them from the level.
+        // The Scripts tool reads them from the level, the recordings too.
         #[cfg(feature = "native")]
-        if doc.scripts.is_some() {
+        if doc.scripts.is_some() || doc.recordings.is_some() {
             self.scripts.for_rev = None;
         }
         #[cfg(feature = "native")]
@@ -374,8 +391,8 @@ impl App {
         self.tool_store().level_paths_file(self.session.map_name()?)
     }
 
-    /// Save the open level's placements, areas, squads and scripts as a
-    /// level document: in the package that has it, else in `target`. The
+    /// Save what was changed of the open level ([`kept`]) as a level
+    /// document: in the package that has it, else in `target`. The
     /// patches read into it leave their packages then. Answers what to say
     /// of it; none when there was nothing to write.
     pub(super) fn save_level(&mut self, target: &str) -> Result<Option<String>, String> {

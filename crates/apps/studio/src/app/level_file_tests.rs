@@ -398,6 +398,54 @@ fn a_moved_camera_point_is_kept_moved_and_taken_out() {
     assert_eq!(points(&mut t.open()), was);
 }
 
+#[test]
+fn a_changed_recording_is_kept_moved_and_taken_out() {
+    use crate::app::recordings::Op;
+    let t = Temp::new("recordings");
+    crate::app::scripts::tests::scripted_source(&t.0, true);
+    let rows = |app: &mut App| -> Vec<_> {
+        app.sync_scripts();
+        app.recordings_loaded().unwrap().iter().map(|r| r.recorded.clone()).collect()
+    };
+    let mut app = t.open();
+    let was = rows(&mut app);
+    // `arrive` grows by an event, and `empty` goes.
+    let ops = [Op::Insert { index: 0, kind: 9, delay: 2, payload: vec![0xff, 2] }];
+    app.recording_write(0, &ops).unwrap();
+    app.recording_remove(2).unwrap();
+    let now = rows(&mut app);
+    assert_eq!(now.len(), 2);
+    assert!(now[0].stream.len() > was[0].stream.len());
+    assert!(app.edits_beyond_lines().is_empty(), "nothing needs a copy");
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("recordings in mine"), "{}", said(&app));
+    assert!(!app.is_dirty());
+    let changes = app.session.scenario().unwrap().changes();
+    assert!(!changes.tag_grown.is_empty(), "the stream outgrew its place");
+
+    // It opens with growth off: the level has the room already.
+    let mut again = t.open();
+    assert_eq!(rows(&mut again), now);
+    assert_eq!(again.session.scenario().unwrap().changes(), changes);
+    assert!(!again.is_dirty(), "what was opened is saved");
+    again.session.set_allow_growth(false);
+    let shorter = [Op::Remove { index: 0 }];
+    again.recording_write(0, &shorter).unwrap();
+    assert!(again.recording_step(false).unwrap());
+    assert!(!again.is_dirty(), "undone");
+    assert!(again.recording_write(0, &ops).is_err(), "a stream grows");
+    assert_eq!(rows(&mut again), now);
+
+    t.package("other");
+    again.packages_changed();
+    let moved = again.move_rows("mine", "other", &[level_row()]).unwrap();
+    assert_eq!((moved.rows, moved.left.len()), (1, 0), "{moved:?}");
+    let mut there = t.open();
+    assert_eq!(rows(&mut there), now);
+    assert_eq!(there.revert_rows("other", &[level_row()]).unwrap(), 1);
+    assert_eq!(rows(&mut t.open()), was);
+}
+
 /// A level whose script no longer compiles is not saved, nor half of it.
 #[test]
 fn a_script_that_names_what_the_level_lost_stops_the_save() {

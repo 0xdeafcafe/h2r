@@ -163,12 +163,12 @@ Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the 
 | Edited | Goes in as |
 |---|---|
 | a tag | patches (`App::save_tags`): for every map, or for the open one alone, as the tag's reach says ([editor-tags.md](../studio/editor-tags.md)) |
-| what is placed on the level, moved or taken off it, its volumes, the areas and the AI marks of its flags, its squads with their starts, zones and orders, its scripts and its cutscene camera points | the level's document, `levels/<map>.level.toml` ([level-document.md](../../tools/scenario-edit/level-document.md)), with the recipes of its paths beside it |
+| what is placed on the level, moved or taken off it, its volumes, the areas and the AI marks of its flags, its squads with their starts, zones and orders, its scripts, its cutscene camera points and its recordings | the level's document, `levels/<map>.level.toml` ([level-document.md](../../tools/scenario-edit/level-document.md)), with the recipes of its paths beside it |
 | its flocks | `levels/<map>.creatures.toml` ([creatures-document.md](../../tools/scenario-edit/creatures-document.md)) |
 | the level's geometry | its map patch, which the disc's worker makes. Geometry's **Save the geometry** saves it alone |
 | what no package holds (`App::edits_beyond_lines`) | nothing: it is named as not saved, and File > **Save patched copy** downloads the whole map with it |
 
-- The page has no Scripts tool and no Cinematics page. A script or a camera point changed on the computer is in the level's document, so it is in the level the page opens, saves and downloads.
+- The page has no Scripts or Recordings tool and no Cinematics page. A script, a recording or a camera point changed on the computer is in the level's document, so it is in the level the page opens, saves and downloads.
 - A level opens with the document the packages that are on have for it, and with the placement patches they hold (`App::open_saved_level`). Files of the last visit that come after the level are laid when they come, unless it is edited already.
 - A level's document has one home. Moved to another package, it is saved there from then on. Taken out, the level is the disc's own when it next opens, and a save while it is still open puts it in the package saves go to (`App::settle_level_home`).
 - A level that places a light or a thing which only a package's build adds is not shown, and the Log says so. Save leaves its document as it is.

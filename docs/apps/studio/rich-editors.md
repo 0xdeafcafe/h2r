@@ -1073,13 +1073,16 @@ the entries and hands the scenario session the diff
 element bytes that differ, a stream no longer than its source's written
 over it with the size patched, and a longer stream as a
 `scenario_edit::TagGrown` at the slot's `(size, address)` pair, appended
-to the metadata on save behind **Allow growing full blocks**. The old
-streams stay as dead bytes.
+to the metadata on save behind **Allow growing full blocks**, but for the
+room the level has already. The old streams stay as dead bytes.
 
 Nothing is written by the tag editor, which
 does not own the scenario tag's bytes; the diff counts as an unsaved
-change and goes out with **Export map...**. No package holds it, which the
-first edit says. A refused diff changes nothing.
+change. Where saves go to a package, what changed of each recording is in
+the level's document
+([level-document.md](../../tools/scenario-edit/level-document.md#the-recordings)),
+which **Save** writes. **Export map...** writes the diff with the map. A
+refused diff changes nothing.
 
 **Remove** moves the later elements down and lowers the count. It is
 refused when a script plays the recording, when a script plays a later

@@ -237,9 +237,9 @@ impl Scenario {
     }
 
     /// The level document of the scenario's placements, names, volumes,
-    /// areas, labels, encounters, scripts and camera points for map `map`:
-    /// none when they are the map's own. An added row keeps the number the
-    /// first document gave it.
+    /// areas, labels, encounters, scripts, camera points and recordings for
+    /// map `map`: none when they are the map's own. An added row keeps the
+    /// number the first document gave it.
     pub fn level_doc(&mut self, map: &str) -> Result<Option<LevelDoc>> {
         for b in &self.blocks {
             for id in &b.ids {
@@ -262,6 +262,7 @@ impl Scenario {
         doc.scripts = self.scripts_doc().cloned();
         // What it can't say stays in `edits_beyond_lines`.
         doc.cameras = self.cameras_doc().unwrap_or_default();
+        doc.recordings = self.recordings_doc().cloned();
         Ok((!doc.is_empty()).then_some(doc))
     }
 
@@ -339,7 +340,8 @@ impl Scenario {
     pub fn load_level(&mut self, doc: &LevelDoc) -> Result<()> {
         let marked = self.areas_modified() || !self.flag_labels().is_empty();
         let scripted = self.scripts_doc().is_some() || !self.script_patches.is_empty() || !self.script_grown.is_empty();
-        let marked = marked || !self.cinematic_patches.is_empty();
+        let recorded = self.recordings_doc().is_some() || !self.recordings_said();
+        let marked = marked || recorded || !self.cinematic_patches.is_empty();
         if self.level_modified() || marked || scripted || self.encounters.is_modified() {
             return Err(declined("the level has edits already"));
         }
@@ -377,9 +379,11 @@ impl Scenario {
         if let Some(encounters) = &doc.encounters {
             next.take_encounters(encounters, &find)?;
         }
-        // Its tables come with [`Self::set_script_changes`], from whoever
-        // compiles them.
+        // The scripts' tables come with [`Self::set_script_changes`], from
+        // whoever compiles them, and the recordings' bytes with
+        // [`Self::set_recording_changes`].
         next.keep_scripts(doc.scripts.clone());
+        next.keep_recordings(doc.recordings.clone());
         if let Some(cameras) = &doc.cameras {
             let patches = self.camera_patches(cameras).map_err(declined)?;
             next.set_cinematic_changes(patches)?;

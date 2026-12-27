@@ -6,11 +6,15 @@ use super::*;
 
 /// What a level document says in words of its own that a session has no
 /// reader for, as the bytes to write: patches by guest address, and the
-/// blocks that grew. Its reader is `workspace::level_scripts`.
+/// blocks that grew. Their readers are `workspace::level_scripts` and
+/// `workspace::level_recordings`.
 #[derive(Clone, Debug, Default)]
 pub struct LevelWrites {
     /// [`LevelDoc::scripts`], as [`Session::set_script_changes`] takes it.
     pub scripts: Option<(Vec<(u32, Vec<u8>)>, Vec<crate::TagGrown>)>,
+    /// [`LevelDoc::recordings`], as [`Session::set_recording_changes`] takes
+    /// it.
+    pub recordings: Option<(Vec<(u32, Vec<u8>)>, Vec<crate::TagGrown>)>,
 }
 
 impl Session {
@@ -29,6 +33,14 @@ impl Session {
         match said {
             Ok(scripts) => doc.scenario.keep_scripts(scripts),
             Err(()) => doc.scenario.scripts_unsaid(),
+        }
+    }
+
+    /// Say what the recordings' writes are in the level document
+    /// ([`Scenario::keep_recordings`]).
+    pub fn keep_recordings(&mut self, said: Option<content::level_doc::RecordingsDoc>) {
+        if let Some(doc) = &mut self.doc {
+            doc.scenario.keep_recordings(said);
         }
     }
 
@@ -66,10 +78,16 @@ impl Session {
         if writes.scripts.is_some() != level.scripts.is_some() {
             return Err(Error::Save("the level's scripts are not compiled"));
         }
+        if writes.recordings.is_some() != level.recordings.is_some() {
+            return Err(Error::Save("the level's recordings are not read"));
+        }
         let mut with = doc.scenario.clone();
         with.load_level(level)?;
         if let Some((patches, grown)) = writes.scripts {
             with.set_script_changes(patches, grown)?;
+        }
+        if let Some((patches, grown)) = writes.recordings {
+            with.set_recording_changes(patches, grown)?;
         }
         doc.scenario = with;
         doc.saved = doc.scenario.changes();

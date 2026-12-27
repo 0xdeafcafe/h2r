@@ -1577,17 +1577,24 @@ impl Session {
 
     /// Replace the recordings block's writes (see
     /// [`Scenario::set_recording_changes`]), which save with the map and
-    /// count toward [`Self::is_dirty`]. A grown stream is refused while
-    /// growth is off.
+    /// count toward [`Self::is_dirty`]. A stream that grows past what the
+    /// level has already is refused while growth is off.
     pub fn set_recording_changes(
         &mut self,
         patches: Vec<(u32, Vec<u8>)>,
         grown: Vec<crate::TagGrown>,
     ) -> Result<()> {
-        if !grown.is_empty() && !self.allow_growth {
+        let allow = self.allow_growth;
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        // A recording that went from before a grown one moves its place.
+        let held = doc.scenario.recording_changes().1;
+        let grows = |g: &crate::TagGrown| {
+            let mut held = held.iter().chain(&doc.saved.tag_grown);
+            !held.any(|h| h.bytes == g.bytes || (h.root == g.root && h.count >= g.count))
+        };
+        if !allow && grown.iter().any(grows) {
             return Err(Error::Refused(GROWTH_OFF));
         }
-        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         let (old_patches, old_grown) = {
             let (p, g) = doc.scenario.recording_changes();
             (p.to_vec(), g.to_vec())
@@ -1622,7 +1629,10 @@ impl Session {
         let allow = self.allow_growth;
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         let held = doc.scenario.script_changes().1;
-        let grows = |g: &crate::TagGrown| !held.iter().any(|h| h.root == g.root && h.count >= g.count);
+        let grows = |g: &crate::TagGrown| {
+            let mut held = held.iter().chain(&doc.saved.tag_grown);
+            !held.any(|h| h.root == g.root && h.count >= g.count)
+        };
         if !allow && grown.iter().any(grows) {
             return Err(Error::Refused(SCRIPT_GROWTH_REFUSAL));
         }

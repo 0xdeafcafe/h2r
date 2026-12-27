@@ -169,6 +169,7 @@ pub mod stored_picture;
 mod plants_item;
 mod structures;
 pub mod level_sandbox;
+pub mod level_recordings;
 pub mod level_scripts;
 mod rewrite;
 mod sound;

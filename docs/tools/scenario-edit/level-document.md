@@ -1,15 +1,15 @@
 # The level document
 
-Status: Partly built. Resized data, recordings, bitmaps and sounds are not in it.
-Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/formats/content/src/level_doc/encounters.rs` (`EncountersDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/scenario-core/src/scenario/level_encounters.rs`, `crates/tools/scenario-core/src/scenario/cameras.rs` (the camera points), `crates/tools/workspace/src/level_item.rs` (the build), `crates/tools/workspace/src/level_scripts.rs` (the scripts, for both), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
+Status: Partly built. Resized data, bitmaps and sounds are not in it.
+Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/formats/content/src/level_doc/encounters.rs` (`EncountersDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/scenario-core/src/scenario/level_encounters.rs`, `crates/tools/scenario-core/src/scenario/cameras.rs` (the camera points), `crates/tools/workspace/src/level_item.rs` (the build), `crates/tools/workspace/src/level_scripts.rs` and `crates/tools/workspace/src/level_recordings.rs` (the scripts and the recordings, for both), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
 Switch: none.
 
-What a level's author changed of its placements, its squads, its scripts and
-its cutscene camera points, as a file of ours in a package. The editor writes
-it, and the package build turns it into the map's scenario. A row nobody
-touched is only its number, and a script or a camera point nobody touched is
-not in it. The source of a script the author changed has the lines of the
-map's own script they kept.
+What a level's author changed of its placements, its squads, its scripts, its
+cutscene camera points and its recordings, as a file of ours in a package. The
+editor writes it, and the package build turns it into the map's scenario. A
+row nobody touched is only its number, and a script, a camera point or a
+recording nobody touched is not in it. The source of a script the author
+changed has the lines of the map's own script they kept.
 
 ```
  Studio                     package                      game's map
@@ -220,8 +220,43 @@ editor keeps the edit as writes to the scenario
 (`Scenario::set_cinematic_changes`), and the document is what those writes say
 (`Scenario::cameras_doc`).
 
-The same package item holds the squads, the scripts and the camera points, so
-on Changes they are listed, moved and taken out with the placements.
+### The recordings
+
+`[recordings]` has what changed of the map's own recordings
+(`content::level_doc::RecordingsDoc`):
+
+```toml
+[recordings]
+rows = 12
+hash = "0f1e2d3c4b5a6978"
+order = "0-4 6-11"
+
+[[recordings.recording]]
+at = 3
+name = "arrive"
+ticks = 42
+stream = ["72 4 0000803f", "96 2"]
+```
+
+| Key | What it says |
+|---|---|
+| `rows`, `hash` | the map's recordings with their streams, counted and hashed |
+| `order` | those the level has, by their place in the map. Left out when it has them all |
+| `at`, `name` | a recording that changed, by its place and the map's name for it |
+| `renamed`, `version`, `control_version`, `ticks` | what of it is not the map's: a take can have a name of its own |
+| `stream` | each change of the stream: where it is in the map's, how many bytes go, and the ones put there |
+
+So a moved event is a few bytes, and a take is the whole of its own stream. A
+map's recordings are not added to
+([rich-editors.md](../../apps/studio/rich-editors.md#recordings)).
+
+`workspace::level_recordings` is the one reader and writer. `said` says the
+Recordings tool's entries at each edit, `laid` makes them again when the level
+opens, and the build puts the same ones into the map.
+
+The same package item holds the squads, the scripts, the camera points and the
+recordings, so on Changes they are listed, moved and taken out with the
+placements.
 
 ## The build
 
@@ -251,7 +286,8 @@ structure is noted as left out.
 | encounters other than the ones the document was made over | their own hash, checked as the rows' are |
 | a script that does not compile | the script, the line and what is wrong are in the refusal |
 | a script of the map other than the one that was changed | its own source is hashed (`was`) |
-| camera points other than the ones the document was made over | their own count and hash |
+| camera points or recordings other than the ones the document was made over | their own count and hash |
+| a recording's stream past 4 MB | the bound every reader of one has (`hs::recording::MAX_STREAM`) |
 | a second document for one scenario | each counts its rows from the map as shipped |
 | a tag the map does not have | named in the refusal |
 
@@ -309,7 +345,6 @@ save  the level ──> levels/<map>.level.toml     the patches ──> out of t
 
   | Edit | Why no package has it |
   |---|---|
-  | The map's recordings | an edited stream is mostly the game's own bytes |
   | A mouth that came with one of the map's own sounds | it is drawn over the map's own bytes ([lips.md](../../apps/studio/lips.md#what-is-kept)) |
 - A pathfinding reference is not edited: an added row's is a copy of a
   row's of the map.
