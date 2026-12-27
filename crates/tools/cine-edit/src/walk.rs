@@ -5,12 +5,19 @@
 //! game's own scenes move everybody so. The build makes such an animation of
 //! what the Body track plays and the way the Movement track takes
 //! ([`Walk`]).
+//!
+//! No call opens a mouth either. The build lays the shapes a Face clip keys
+//! over the same animation, and makes one that stays in place where the
+//! actor stands.
+
+use key_curves::mouth::Amounts;
 
 use crate::compile::tick;
 use crate::play::{Flat, Player};
 use crate::timeline::{Body, Kind, Vec3, What};
 
-/// An animation the build makes of an actor on its way.
+/// An animation the build makes of an actor on its way, or talking where it
+/// stands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Walk {
     /// The path of the graph the script plays it from, which holds nothing
@@ -20,6 +27,8 @@ pub struct Walk {
     pub plays: Vec<Play>,
     /// One for each of its frames, a tick each.
     pub steps: Vec<Step>,
+    /// The object whose character has the mouth shapes, when a step has any.
+    pub face: Option<String>,
 }
 
 impl Walk {
@@ -45,6 +54,8 @@ pub struct Step {
     pub yaw: f64,
     /// The first is under the rest, and there is always one.
     pub poses: Vec<Pose>,
+    /// How much of each shape the mouth makes, over the poses.
+    pub mouth: Amounts,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,9 +73,11 @@ pub struct Pose {
 /// than the script plays keep it going until the script stops it.
 const SPARE: u32 = 2;
 
-/// The part of a move that shows: until the actor's next one starts.
+/// The part of a move that shows, until the actor's next one starts. Or
+/// where an actor stands and a Face clip moves its mouth.
 #[derive(Clone)]
 pub(crate) struct Way<'a> {
+    /// The Movement clip, or the first Face clip on it.
     pub flat: &'a Flat,
     pub from: u32,
     pub to: u32,
@@ -72,17 +85,40 @@ pub(crate) struct Way<'a> {
     pub bodies: Vec<&'a Flat>,
 }
 
-/// Every actor's ways, by when they start.
+/// An actor's clips of a kind, by when they start.
+fn clips<'a>(
+    flat: &'a [Flat],
+    actor: Option<&'a str>,
+    kind: Kind,
+) -> impl Iterator<Item = &'a Flat> {
+    flat.iter()
+        .filter(move |f| f.kind == kind && actor.is_some() && f.actor.as_deref() == actor)
+}
+
+/// The animations an actor's body plays from one tick to another.
+fn bodies<'a>(flat: &'a [Flat], actor: Option<&'a str>, from: u32, to: u32) -> Vec<&'a Flat> {
+    clips(flat, actor, Kind::Body)
+        .filter(|b| matches!(b.clip.what, What::Body(Body::Animation { .. })))
+        .filter(|b| tick(b.start) < to && tick(b.end) > from)
+        .collect()
+}
+
+/// Every actor's ways, by when they start, and then where they stand and
+/// move their mouths.
 pub(crate) fn ways(player: &Player) -> Vec<Way<'_>> {
-    let flat = player.flat();
-    let of = |f: &Flat, kind: Kind| {
-        let actor = f.actor.clone();
-        flat.iter()
-            .filter(move |o| o.kind == kind && o.actor.is_some() && o.actor == actor)
-    };
+    let mut ways = moves(player.flat());
+    for actor in player.cast() {
+        let more = still(player.flat(), &actor.name, &ways);
+        ways.extend(more);
+    }
+    ways
+}
+
+fn moves(flat: &[Flat]) -> Vec<Way<'_>> {
     let mut ways = Vec::new();
     for f in flat.iter().filter(|f| f.kind == Kind::Move) {
-        let others = || of(f, Kind::Move).filter(move |o| !std::ptr::eq(*o, f));
+        let actor = f.actor.as_deref();
+        let others = || clips(flat, actor, Kind::Move).filter(move |o| !std::ptr::eq(*o, f));
         // Of two that start at once, the upper row's is the one.
         if others().any(|o| o.start == f.start && o.row < f.row) {
             continue;
@@ -95,24 +131,84 @@ pub(crate) fn ways(player: &Player) -> Vec<Way<'_>> {
         if from >= to {
             continue;
         }
-        let bodies = of(f, Kind::Body)
-            .filter(|b| tick(b.start) < to && tick(b.end) > from)
-            .filter(|b| matches!(b.clip.what, What::Body(Body::Animation { .. })))
-            .collect();
         ways.push(Way {
             flat: f,
             from,
             to,
-            bodies,
+            bodies: bodies(flat, actor, from, to),
         });
     }
     ways
 }
 
+/// Whether a clip moves a mouth.
+pub(crate) fn talks(f: &Flat) -> bool {
+    let What::Face(face) = &f.clip.what else {
+        return false;
+    };
+    face.mouth.as_ref().is_some_and(|m| !m.is_empty())
+}
+
+/// Where an actor stands and a Face clip moves its mouth: all of what the
+/// Body track plays in one go there, so that nothing starts over when the
+/// mouth does, without what `ways` have the actor for.
+fn still<'a>(flat: &'a [Flat], actor: &'a str, ways: &[Way<'_>]) -> Vec<Way<'a>> {
+    let actor = Some(actor);
+    let talks: Vec<&Flat> = clips(flat, actor, Kind::Face)
+        .filter(|f| talks(f))
+        .collect();
+    if talks.is_empty() {
+        return Vec::new();
+    }
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for b in bodies(flat, actor, 0, u32::MAX) {
+        let (from, to) = (tick(b.start), tick(b.end));
+        match runs.last_mut() {
+            Some((_, end)) if from <= *end => *end = to.max(*end),
+            _ => runs.push((from, to)),
+        }
+    }
+    let mine = |w: &&Way<'_>| w.flat.actor.as_deref() == actor && w.walked();
+    for way in ways.iter().filter(mine) {
+        runs = way.leaves(runs);
+    }
+    let still = runs.into_iter().filter_map(|(from, to)| {
+        let on = |f: &&&Flat| tick(f.start) < to && tick(f.end) > from;
+        Some(Way {
+            flat: talks.iter().find(on).copied()?,
+            from,
+            to,
+            bodies: bodies(flat, actor, from, to),
+        })
+    });
+    still.collect()
+}
+
 impl Way<'_> {
-    /// Where the actor is at a tick of it, and which way it faces.
+    /// Whether the actor goes anywhere on it.
+    pub fn moves(&self) -> bool {
+        self.flat.kind == Kind::Move
+    }
+
+    /// Whether an animation has the actor on it.
+    pub fn walked(&self) -> bool {
+        !self.bodies.is_empty() && self.steps() <= Walk::STEPS_MAX
+    }
+
+    /// The parts of `spans` it leaves.
+    pub fn leaves(&self, spans: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+        let parts = |(a, b): (u32, u32)| [(a, b.min(self.from)), (a.max(self.to), b)];
+        let parts = spans.into_iter().flat_map(parts);
+        parts.filter(|(a, b)| a < b).collect()
+    }
+
+    /// Where the actor is at a tick of it, and which way it faces. One that
+    /// stands is at no distance from where it stood.
     pub fn place(&self, player: &Player, tick: u32) -> Option<(Vec3, f64)> {
         let f = self.flat;
+        if !self.moves() {
+            return Some(([0.0; 3], 0.0));
+        }
         player.moved(f, f64::from(tick).clamp(f.start, f.end))
     }
 
@@ -126,6 +222,7 @@ impl Way<'_> {
         if self.bodies.is_empty() {
             return None;
         }
+        let who = self.flat.actor.as_deref()?;
         let (origin, facing) = self.place(player, self.from)?;
         let (sin, cos) = (libm::sin(facing), libm::cos(facing));
         let mut plays = Vec::new();
@@ -138,12 +235,16 @@ impl Way<'_> {
                 position: [cos * x + sin * y, cos * y - sin * x, z],
                 yaw: yaw - facing,
                 poses: self.poses(&mut plays, f64::from(tick)),
+                mouth: player.mouth_of(who, f64::from(tick)).unwrap_or_default(),
             });
         }
+        let talks = steps.iter().any(|s| s.mouth != Amounts::default());
+        let actor = player.cast().iter().find(|a| a.name == who);
         Some(Walk {
             graph: String::new(),
             plays,
             steps,
+            face: actor.filter(|_| talks).map(|a| a.object.clone()),
         })
     }
 

@@ -1,6 +1,7 @@
-//! The animations a cinematic's actors go their ways by: at each tick the
-//! poses its Body track has there, mixed as the timeline mixes them, with the
-//! first bone put where the way is.
+//! The animations a cinematic's actors go their ways by, and talk with: at
+//! each tick the poses its Body track has there, mixed as the timeline mixes
+//! them, with the mouth its Face track has laid over them and the first bone
+//! put where the way is.
 use std::collections::BTreeMap;
 
 use anim_edit::{AnimDoc, Node};
@@ -10,6 +11,7 @@ use tags::anim_keys::{Kind, Tolerance, lerp, reduce};
 use tags::anim_sample::{NodeTransform, Pose, hamilton};
 
 use crate::animation::alone::{self, Found};
+use crate::animation::face::{Character, Mouth};
 use crate::build::Cx;
 
 const JMAD: FourCC = FourCC(*b"jmad");
@@ -22,9 +24,14 @@ pub(super) struct Made {
     doc: AnimDoc,
 }
 
-/// The animations of `walks`, made of the map's own. Everything that stands
-/// in the way is named at once.
-pub(super) fn made(cx: &Cx<'_>, walks: &[Walk]) -> Result<Vec<Made>, Vec<String>> {
+/// The animations of `walks`, made of the map's own. `unit` is the character
+/// of an object by its name. Everything that stands in the way is named at
+/// once.
+pub(super) fn made(
+    cx: &Cx<'_>,
+    walks: &[Walk],
+    unit: impl Fn(&str) -> Option<TagId>,
+) -> Result<Vec<Made>, Vec<String>> {
     // Each is read once, however many walks take from it.
     let mut read: BTreeMap<(&str, &str), Option<Found>> = BTreeMap::new();
     let mut problems = Vec::new();
@@ -35,6 +42,18 @@ pub(super) fn made(cx: &Cx<'_>, walks: &[Walk]) -> Result<Vec<Made>, Vec<String>
         }
         let found = found(cx, key.0, key.1);
         read.insert(key, found.map_err(|why| problems.push(why)).ok());
+    }
+    let mut characters: BTreeMap<&str, Option<Character>> = BTreeMap::new();
+    for object in walks.iter().filter_map(|w| w.face.as_deref()) {
+        if characters.contains_key(object) {
+            continue;
+        }
+        let found = unit(object).ok_or_else(|| "the map has nobody by that name".to_owned());
+        let found = found.and_then(|id| Character::read(cx, id));
+        if let Err(why) = &found {
+            problems.push(format!("the mouth of {object}: {why}"));
+        }
+        characters.insert(object, found.ok());
     }
     let mut out = Vec::new();
     for walk in walks {
@@ -48,7 +67,14 @@ pub(super) fn made(cx: &Cx<'_>, walks: &[Walk]) -> Result<Vec<Made>, Vec<String>
             .collect();
         // What isn't there has been named already.
         let Some(clips) = clips else { continue };
-        match make(cx, walk, &clips) {
+        let face = match &walk.face {
+            None => None,
+            Some(object) => match characters.get(object.as_str()) {
+                Some(Some(face)) => Some(face),
+                _ => continue,
+            },
+        };
+        match make(cx, walk, &clips, face) {
             Ok(made) => out.push(made),
             Err(why) => problems.push(format!("{}: {why}", walk.graph)),
         }
@@ -78,13 +104,19 @@ fn found(cx: &Cx<'_>, graph: &str, animation: &str) -> Result<Found, String> {
         .ok_or_else(|| format!("no animation {animation:?} in {graph}"))
 }
 
-fn make(cx: &Cx<'_>, walk: &Walk, clips: &[&Found]) -> Result<Made, String> {
+fn make(
+    cx: &Cx<'_>,
+    walk: &Walk,
+    clips: &[&Found],
+    face: Option<&Character>,
+) -> Result<Made, String> {
     let play = walk.plays.first().ok_or("it is made of nothing")?;
     let like = cx
         .find(&Cx::key(JMAD, &play.graph))
         .ok_or("its graph left the map")?;
     let nodes = alone::nodes(cx, like)?;
-    let poses = bake(walk, clips, &nodes)?;
+    let mouth = face.map(|f| f.on(&nodes)).transpose()?;
+    let poses = bake(walk, clips, &nodes, mouth.as_ref())?;
     let keys = reduce(&poses, Tolerance::DEFAULT);
     Ok(Made {
         graph: walk.graph.clone(),
@@ -94,7 +126,12 @@ fn make(cx: &Cx<'_>, walk: &Walk, clips: &[&Found]) -> Result<Made, String> {
 }
 
 /// A pose for each step, of the skeleton `nodes`.
-fn bake(walk: &Walk, clips: &[&Found], nodes: &[Node]) -> Result<Vec<Pose>, String> {
+fn bake(
+    walk: &Walk,
+    clips: &[&Found],
+    nodes: &[Node],
+    mouth: Option<&Mouth>,
+) -> Result<Vec<Pose>, String> {
     // Each clip's own place for a node, by its name.
     let places: Vec<Vec<Option<usize>>> = clips
         .iter()
@@ -119,6 +156,9 @@ fn bake(walk: &Walk, clips: &[&Found], nodes: &[Node]) -> Result<Vec<Pose>, Stri
     hold(&mut poses, nodes.len());
 
     for (pose, step) in poses.iter_mut().zip(&walk.steps) {
+        if let Some(mouth) = mouth {
+            mouth.over(pose, &step.mouth)?;
+        }
         for (to, node) in pose.nodes.iter_mut().zip(nodes) {
             if node.parent < 0 {
                 if !to.has_rotation || !to.has_translation {

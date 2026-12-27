@@ -409,6 +409,7 @@ through as they do.
 | Cutscene flag | **Add → A mark in the level**; its fields; Delete | as a point (a turn sets its yaw and pitch) | `cinematic.flag.add`, `.set`, `.remove` |
 | Title | T, a drag, its words at the right, Delete | | `cinematic.title.set`, `.remove` |
 | Shot | C, or a camera point dragged onto the timeline; its ends, its fields and its menu | **Shot from here** | `cine.shot.here`, `cine.edit` |
+| A mouth | ⇧L on a line or a Face clip, **Shape the mouth** in its menu, **Shape their mouth** in a line's fields, **From the lines** in a face's ([below](#a-mouth-on-the-timeline)) | | `cine.mouth`; `cine.edit` for its keys |
 | JMA shot | **Bring in a camera** (at the picked mark) | | `cine.shot.import` |
 | Save | ⌘S, or the unsaved-edits list | | `cine.save` |
 
@@ -454,6 +455,7 @@ map's own scripts teach it the rest.
 | A title with words | a row of the scenario's titles, set as the game's own chapter titles are, and a string `<script>_<title>` in its title list |
 | A subtitle | a string `<script>_line_<n>` in the scenario's subtitle list |
 | An actor's way along a path | an animation of its own, `walk` in a `jmad` at `cinematics\<script>\<actor>_walk` ([below](#an-actor-on-its-way)) |
+| The mouth of a Face clip | the same kind of animation, with the shapes in its poses, for as long as the Body track plays under it ([below](#a-mouth-on-the-timeline)) |
 | Sounds, effects and graphs the script names | references from the scenario, so the map loads them |
 
 | `start` | What runs it |
@@ -499,6 +501,7 @@ the level starts it. To stop one, end its script and run its end script.
 |---|---|
 | Not yet played in the game | only the tables have been checked, by tests on made-up maps |
 | An actor's way | the clip has been read back by our own reader, not played in the game. The ground isn't looked at: the actor is at the height of the path |
+| A mouth | the clip has been read back by our own reader, not played in the game. The picture in Studio shows no mouth moving |
 | A weapon in a hand | not seen in the game. Its own scenes tie scenery that looks like a weapon to the hand, and not the weapon itself, so whether a real one falls, or can be picked up, is not known |
 | A long mix | how the game plays one sound of more than 65 seconds that doesn't loop is not known: one of the sound's length fields stops there |
 | A mix's class | how loud the game plays each class in a cinematic has not been listened to |
@@ -524,6 +527,39 @@ the first animation's graph and nothing else).
 | Poses are mixed as the timeline mixes them, a later Body clip over an earlier one by its fade | a stop or a turn can blend in on the way |
 | The feet move as fast as the Body track's animation does | match the way's speed to the animation's, or the feet slide. Use an animation that walks in place: the travel of one that moves adds to the way |
 | With nothing on the Body track | the actor is put at the start and then at the end, and the build's report says so |
+
+#### A mouth on the timeline
+
+A Face clip holds [mouth keys](../../tools/cine-edit/mouth-keys.md): how much
+there is of each of five shapes. `App::cinematic_mouth`
+(`app/cinematics/mouth.rs`) makes them from what is said.
+
+| Asked on | It shapes |
+|---|---|
+| a line | the face of whoever says it: a Face clip as long as the line, one over it whose mouth nobody has set, or else a new one |
+| a Face clip | its own mouth, by every line of that actor's under it |
+
+| A line's words are | The shapes follow |
+|---|---|
+| its subtitle, or else what the level's strings say for its sound | the words, where they are said |
+| not known | the sound alone, and Studio says so |
+
+It is one step of Undo, and every shape can then be keyed by hand: a row
+each under the Face track, and a field each at the right (**Shaped here**
+turns them on without a line).
+
+No script call moves a mouth by shapes. The build lays them over the
+animation the Body track plays and bakes the two into one clip, as it does
+for [an actor on its way](#an-actor-on-its-way).
+
+| Rule | What follows |
+|---|---|
+| A shape is the character's own overlay clip, `mouth_open` and the others, and `talk` for `open` ([animation-documents.md](../../tools/anim-edit/animation-documents.md#the-characters-shapes)) | the same keys play on any character. One with neither `mouth_open` nor `talk` stops the build, by name |
+| Where the actor stands, all the Body track plays in one go is baked | nothing starts over when the mouth does |
+| Two actors who do the same share a clip only with the same face | each has its own shapes |
+| With no animation under it, or one longer than an animation can be | the mouth stays shut there, and the build's report says so |
+| A line whose sound has a mouth of its own | the game plays that as well, so the jaw opens further than the keys say |
+| A body animation that moves the actor itself | that movement is not in the baked clip: use a way on the Movement track |
 
 ## The screen
 

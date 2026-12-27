@@ -166,7 +166,7 @@ impl Sheet {
 
 /// The values a clip can have keys on, by the timeline's own names, and as
 /// the page writes them.
-pub const PROPS: [(&str, &str); 18] = [
+pub const PROPS: [(&str, &str); 22] = [
     ("fov", "Lens"),
     ("position", "Place"),
     ("turn", "Turn"),
@@ -178,7 +178,11 @@ pub const PROPS: [(&str, &str); 18] = [
     ("shake_shift", "Shake"),
     ("shake_turn", "Shake, turning"),
     ("yaw", "Faces"),
-    ("mouth", "Mouth"),
+    ("mouth_open", "Mouth open"),
+    ("mouth_wide", "Mouth wide"),
+    ("mouth_round", "Lips round"),
+    ("mouth_teeth", "Teeth on lip"),
+    ("mouth_closed", "Lips shut"),
     ("volume_db", "Loudness"),
     ("colour", "Colour"),
     ("brightness", "Brightness"),
@@ -192,7 +196,8 @@ fn ends_of(prop: &str) -> Option<[f64; 2]> {
     Some(match prop {
         "fov" => [10.0, 110.0],
         "roll" | "yaw" => [-std::f64::consts::PI, std::f64::consts::PI],
-        "along" | "focus_blur" | "mouth" | "amount" => [0.0, 1.0],
+        "along" | "focus_blur" | "amount" => [0.0, 1.0],
+        shape if shape.starts_with("mouth_") => [0.0, 1.0],
         "volume_db" => [-40.0, 12.0],
         "hour" => [0.0, 24.0],
         "shake_shift" => [0.0, 0.5],
@@ -207,7 +212,8 @@ fn said(prop: &str, v: f64) -> String {
         "fov" => format!("{v:.0}\u{b0}"),
         "roll" | "yaw" | "turn" | "shake_turn" => format!("{:.0}\u{b0}", v.to_degrees()),
         "volume_db" => format!("{v:.0} dB"),
-        "along" | "focus_blur" | "mouth" | "amount" => format!("{:.0}%", v * 100.0),
+        "along" | "focus_blur" | "amount" => format!("{:.0}%", v * 100.0),
+        shape if shape.starts_with("mouth_") => format!("{:.0}%", v * 100.0),
         _ => format!("{v:.1}"),
     }
 }

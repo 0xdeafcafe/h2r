@@ -84,6 +84,26 @@ fn a_shape_nobody_posed_opens_the_jaw_by_its_amount() {
 }
 
 #[test]
+fn a_shape_is_carried_to_another_skeleton_by_its_bones_names() {
+    let mut from = change(Some(20.0), Some([0.0; 3]));
+    from.nodes[0].has_rotation = true;
+    let other: Vec<Node> = ["hips", "jaw"]
+        .map(|name| Node {
+            name: Some(name.into()),
+            parent: -1,
+        })
+        .into();
+    // The lip and the head have keys that do nothing, so nobody misses them.
+    let made = carried(&from, &nodes(), &other).unwrap();
+    assert!(!made.nodes[0].has_rotation && made.nodes[1].has_rotation);
+    assert!(turned(&made.nodes[1], 20.0));
+    let why = carried(&from, &nodes(), &other[..1]).unwrap_err();
+    assert_eq!(why, "the skeleton has no jaw");
+    let nothing = change(None, None);
+    assert!(carried(&nothing, &nodes(), &other[..1]).is_ok());
+}
+
+#[test]
 fn the_jaw_is_measured_against_open() {
     let mut face = Face::default();
     assert_eq!(face.jaw(Some(JAW)), Amounts::JAW);

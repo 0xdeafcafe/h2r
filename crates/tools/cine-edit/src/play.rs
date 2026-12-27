@@ -6,14 +6,15 @@
 
 use std::collections::BTreeMap;
 
+use key_curves::mouth::{Amounts, Shape};
 use key_curves::nearest_turn;
 use serde::Serialize;
 
 use crate::doc::{Cinematic, Flag, Point};
 use crate::shake::noise;
 use crate::timeline::{
-    Actor, Body, Camera, Clip, Fade, Kind, Look, MAIN, RATE, SoundSource, Spot, Stand, Timeline,
-    Vec3, What,
+    Actor, Body, Camera, Clip, Face, Fade, Kind, Look, MAIN, RATE, SoundSource, Spot, Stand,
+    Timeline, Vec3, What,
 };
 
 /// The most clips the main sequence comes to with every nested one laid out.
@@ -63,7 +64,9 @@ pub struct Acting {
     pub yaw: f64,
     /// More than one while they blend.
     pub body: Vec<Posed>,
-    pub mouth: Option<f64>,
+    /// How much of each shape the mouth makes. Nothing when no clip says,
+    /// and the line's own lip sync moves it.
+    pub mouth: Option<Amounts>,
     pub expression: Option<String>,
     /// Nothing when no clip says, and `Some(None)` for empty hands.
     pub weapon: Option<Option<String>>,
@@ -479,6 +482,24 @@ impl Player {
         Some((frame.position, yaw))
     }
 
+    /// How much of each shape an actor's mouth makes, by the Face clip that
+    /// has the say: the last to start of those with a mouth. None where
+    /// none shows.
+    pub fn mouth_of(&self, actor: &str, t: f64) -> Option<Amounts> {
+        let mine = |f: &&Flat| f.actor.as_deref() == Some(actor) && f.shows(t);
+        let (f, keys) = (self.flat.iter().rev().filter(mine)).find_map(|f| {
+            let What::Face(Face { mouth: Some(m), .. }) = &f.clip.what else {
+                return None;
+            };
+            Some((f, m))
+        })?;
+        let mut weights = keys.weights_at(f.content(t));
+        for shape in Shape::ALL {
+            weights.set(shape, weights.get(shape) * f.weight(t));
+        }
+        Some(weights)
+    }
+
     fn acting(&self, actor: &Actor, t: f64) -> Acting {
         let (position, yaw) = self
             .place_of(&actor.name, t)
@@ -488,7 +509,7 @@ impl Player {
             position,
             yaw,
             body: Vec::new(),
-            mouth: None,
+            mouth: self.mouth_of(&actor.name, t),
             expression: None,
             weapon: None,
         };
@@ -509,9 +530,6 @@ impl Player {
                     });
                 }
                 What::Face(face) => {
-                    if let Some(mouth) = &face.mouth {
-                        acting.mouth = Some(mouth.at(time).clamp(0.0, 1.0) * weight);
-                    }
                     if face.expression.is_some() {
                         acting.expression.clone_from(&face.expression);
                     }

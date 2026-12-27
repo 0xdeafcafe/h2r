@@ -38,6 +38,37 @@ fn words_go_where_they_belong_and_a_name_is_never_empty() {
     assert_eq!(title.as_deref(), Some("The arrival"));
 }
 
+/// The button that shapes a mouth says what it waits for, and a row of a
+/// shape nothing has set yet sets it alone.
+#[test]
+fn a_mouth_waits_for_somebody_to_say_something() {
+    let mut doc = Document::new("Lake", "example");
+    let cast = acts::cast(&doc.to_timeline(), "miranda", [0.0; 3], 0.0).unwrap();
+    let says = |speaker: Option<&str>| What::Dialogue(Line { sound: "d\\line".into(), speaker: speaker.map(str::to_owned), subtitle: String::new() });
+    let face = Face { mouth: None, expression: Some("angry".into()) };
+    let mut put = line::put(None, "face", 0, 30, What::Face(face.clone()));
+    if let Change::AddClip { actor, .. } = &mut put {
+        *actor = Some("miranda".into());
+    }
+    let made = line::change(&mut doc, &[cast, line::put(None, "line", 40, 20, says(None)), put]).unwrap();
+    let id = *made.last().unwrap();
+    let line = doc.to_timeline();
+    let said = line::clips(&line, Kind::Dialogue)[0].clone();
+    assert_eq!(mute(&line, &said), Some("Pick who says it first"));
+    assert!(mute(&line, line.main.clip(id).unwrap()).unwrap().contains("nothing while its bar lasts"));
+    let theirs = vec![acts::with(said.id, says(Some("miranda"))), Change::MoveClips { clips: vec![said.id], by: -20, to: None, ripple: Ripple::Off }];
+    line::change(&mut doc, &theirs).unwrap();
+    let line = doc.to_timeline();
+    assert_eq!(mute(&line, line.main.clip(said.id).unwrap()), None);
+    assert_eq!(mute(&line, line.main.clip(id).unwrap()), None);
+
+    let open = shaped(&face, Shape::Open, 0.4).unwrap();
+    assert_eq!(open.expression, face.expression);
+    let both = shaped(&open, Shape::Wide, 1.0).unwrap().mouth.unwrap();
+    assert_eq!((both.get(Shape::Open), both.get(Shape::Wide)), (Some(&Keyed::Fixed(0.4)), Some(&Keyed::Fixed(1.0))));
+    assert_eq!(both.get(Shape::Round), None);
+}
+
 #[test]
 fn a_part_that_gets_another_name_keeps_its_tracks() {
     let mut doc = Document::new("Lake", "example");

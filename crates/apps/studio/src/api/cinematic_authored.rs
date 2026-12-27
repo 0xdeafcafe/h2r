@@ -156,9 +156,17 @@ const SHOT_HERE: MethodDef = def(
     r#"{"cinematic":"the_arrival","tick":30}"#,
 );
 
-pub(super) const METHODS: [MethodDef; 17] = [
+const MOUTH: MethodDef = def(
+    m::CINE_MOUTH,
+    "Shape a mouth by what is said (Shift L on the Cinematic screen). clip is a line (dialogue), whose speaker gets a face clip as long as it, or a face clip, which takes every line of its actor's under it. The shapes are the words' where they are said: the subtitle, or what the level's strings say for the sound. by_sound names the lines nothing has the words of, whose shapes follow the sound. The build lays them over the animation the Body track plays. REFUSED when nobody says the line, nothing is said under the face, or a sound can't be decoded. One undo step, and the face clip is picked",
+    r#"{"cinematic?":"string (default the shown one)","clip":"integer (an id)"}"#,
+    r#"{"clip":"integer (the face clip)","actor":"string","by_sound":"[string]","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","clip":4}"#,
+);
+
+pub(super) const METHODS: [MethodDef; 18] = [
     NEW, SAVE, SHOT_IMPORT, POINT_ADD, POINT_REMOVE, FLAG_ADD, FLAG_SET, FLAG_REMOVE, TITLE_SET, TITLE_REMOVE, TIMELINE, EDIT, ABOUT,
-    FILL, PICK, MINE, SHOT_HERE,
+    FILL, PICK, MINE, SHOT_HERE, MOUTH,
 ];
 
 pub(super) fn call(app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -181,6 +189,7 @@ pub(super) fn call(app: &mut App, method: &str, params: &Value) -> Option<Reply>
         m::CINE_PICK => pick(app, p),
         m::CINE_MINE => mine(app, p),
         m::CINE_SHOT_HERE => shot_here(app, p),
+        m::CINE_MOUTH => mouth(app, p),
         _ => return None,
     })
 }
@@ -447,6 +456,13 @@ fn shot_here(app: &mut App, p: &P) -> Reply {
     let at = at.unwrap_or(app.cinematics.playhead);
     let clip = app.cinematic_shot_here(Some(&name), at).map_err(refusal)?;
     answer(app, &name, json!({"clip": clip}))
+}
+
+fn mouth(app: &mut App, p: &P) -> Reply {
+    let clip = p.opt_u64("clip")?.ok_or_else(|| err(code::INVALID_PARAMS, "clip: the id of a line or a face (cine.timeline has them)"))?;
+    let name = named(app, p, "cinematic")?;
+    let made = app.cinematic_mouth(Some(&name), clip).map_err(refusal)?;
+    answer(app, &name, json!({"clip": made.clip, "actor": made.actor, "by_sound": made.by_sound}))
 }
 
 /// `cinematic.point.set` on the shown package cinematic's point (`index`

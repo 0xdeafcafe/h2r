@@ -388,7 +388,7 @@ pub enum Act {
     Speaker { who: Option<String> },
 }
 
-fn refused(e: SoundError) -> String {
+pub(super) fn refused(e: SoundError) -> String {
     match e {
         SoundError::Refused(why) | SoundError::Failed(why) => why,
     }

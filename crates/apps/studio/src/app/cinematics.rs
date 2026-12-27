@@ -46,6 +46,7 @@ pub mod history;
 pub mod lanes;
 pub mod line;
 pub mod markers;
+pub mod mouth;
 pub mod seek;
 pub mod set_piece;
 pub mod sheet;
@@ -329,6 +330,9 @@ pub enum CinematicAction {
     Line(Vec<::workspace::cinematic::Change>),
     /// A shot from the World view at a tick of the shown package cinematic.
     ShotHere(u32),
+    /// Shape the mouth of the line or the face that clip of the shown
+    /// package cinematic is ([`mouth`]).
+    Mouth(u64),
     /// Copy the shown cutscene of the level into the package.
     Mine,
     /// Pick a point, flag, title or shot of the shown package cinematic.
@@ -1530,6 +1534,7 @@ impl super::App {
             }
             CinematicAction::Line(changes) => self.cinematic_line(None, &changes).map(|made| self.cinematic_pick_made(&made)),
             CinematicAction::ShotHere(tick) => self.cinematic_shot_here(None, tick).map(|_| ()),
+            CinematicAction::Mouth(clip) => self.cinematic_mouth(None, clip).map(|made| self.info(made.says())),
             CinematicAction::Mine => self.cinematic_mine(None).map(|name| {
                 self.info(format!("Copied to {name}: everything in it can change (unsaved until Save)"));
             }),

@@ -518,5 +518,6 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 }
 
 pub(crate) mod alone;
+pub(crate) mod face;
 #[cfg(test)]
 mod tests;

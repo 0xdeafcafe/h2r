@@ -4,9 +4,10 @@
 //! line's keys play on any face.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map;
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::{Curve, Keyed, Problem};
 
@@ -90,6 +91,13 @@ impl Amounts {
     }
 }
 
+/// The number of each shape, by its name.
+impl Serialize for Amounts {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(self.iter())
+    }
+}
+
 /// A weight that isn't one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Outside {
@@ -122,10 +130,29 @@ impl TryFrom<BTreeMap<Shape, Keyed<f64>>> for MouthKeys {
     type Error = Outside;
 
     fn try_from(curves: BTreeMap<Shape, Keyed<f64>>) -> Result<Self, Outside> {
-        for (shape, weight) in &curves {
-            check(*shape, weight)?;
-        }
-        Ok(Self(curves))
+        let keys = Self(curves);
+        keys.check()?;
+        Ok(keys)
+    }
+}
+
+impl<'a> IntoIterator for &'a MouthKeys {
+    type Item = (&'a Shape, &'a Keyed<f64>);
+    type IntoIter = btree_map::Iter<'a, Shape, Keyed<f64>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+/// To change the weights in place. Nothing looks at what they become:
+/// [`MouthKeys::check`] does.
+impl<'a> IntoIterator for &'a mut MouthKeys {
+    type Item = (&'a Shape, &'a mut Keyed<f64>);
+    type IntoIter = btree_map::IterMut<'a, Shape, Keyed<f64>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter_mut()
     }
 }
 
@@ -159,6 +186,11 @@ impl MouthKeys {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Whether every weight is 0 to 1.
+    pub fn check(&self) -> Result<(), Outside> {
+        self.0.iter().try_for_each(|(s, w)| check(*s, w))
     }
 
     /// Give a shape its weight over time.

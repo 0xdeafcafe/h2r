@@ -600,6 +600,7 @@ Shapes and every `cine.set` edit: [cinematics.md](../cinematics.md#interfaces).
 | `cine.pick` | `{clip?, track?, point?, flag?}` | `{picked}`: what the properties and the gizmo take; nothing given picks nothing |
 | `cine.mine` | `{name?}` | `{name, cinematic}`: a copy of the level's own cutscene in the package |
 | `cine.shot.here` | `{cinematic?, tick?}` | `{clip, cinematic}`: a shot from the World view, at the playhead by default |
+| `cine.mouth` | `{cinematic?, clip}` | `{clip, actor, by_sound, cinematic}`: the mouth of whoever says the line `clip`, or of the Face clip `clip`, shaped by what is said; `by_sound` names the lines nobody has the words of ([A mouth on the timeline](../cinematics.md#a-mouth-on-the-timeline)) |
 
 Each package cinematic edit is one undo step of the cinematic's history.
 `cinematic` (point, flag and title methods) and `name` (`cine.*`) name the

@@ -905,6 +905,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINE_PICK
         | m::CINE_MINE
         | m::CINE_SHOT_HERE
+        | m::CINE_MOUTH
         | m::CINEMATIC_POINT_ADD
         | m::CINEMATIC_POINT_REMOVE
         | m::CINEMATIC_FLAG_ADD

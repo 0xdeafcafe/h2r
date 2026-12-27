@@ -372,6 +372,11 @@ no other file.
 Any other shape with no clip shows as `open`, by as much as it opens the
 jaw, so a character with a jaw alone still talks.
 
+A build lays the same shapes over a cinematic's actors
+([cinematics.md](../../apps/studio/cinematics.md#a-mouth-on-the-timeline)). It
+takes `mouth_open` or `talk` and never the guess: a character with neither
+stops it, by name.
+
 To make one, pose the face in any document and keep that frame
 (`anim.mouth.shapes` with `set`). It takes the bones under the head, or the
 bones named, as one undo step of the shape's clip.

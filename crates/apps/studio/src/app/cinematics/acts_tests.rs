@@ -181,7 +181,7 @@ fn a_key_here_leaves_the_camera_point_and_a_lens_starts_from_the_games() {
     // The lens has no value until it is set: the first key is the game's.
     let line = doc.to_timeline();
     let track = line.main.track_of(low.id).unwrap().id;
-    assert!(key_on(&line, track, "mouth", 100, None).is_err());
+    assert!(key_on(&line, track, "mouth_open", 100, None).is_err());
     assert!(key_on(&line, track, "fov", 400, None).unwrap_err().contains("no clip"));
     line::change(&mut doc, &key_on(&line, track, "fov", 100, None).unwrap()).unwrap();
     let fov = camera(&doc, 1).fov.unwrap();

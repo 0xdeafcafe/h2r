@@ -47,6 +47,30 @@ fn a_wrong_name_or_weight_is_refused() {
 }
 
 #[test]
+fn a_mouth_is_changed_in_place_and_then_checked() {
+    let mut mouth = read(json!({"open": 0.25, "wide": 0.5})).unwrap();
+    for (shape, weight) in &mut mouth {
+        if *shape == Shape::Wide {
+            *weight = Keyed::Fixed(1.5);
+        }
+    }
+    let (open, wide) = (mouth.get(Shape::Open), mouth.get(Shape::Wide));
+    assert_eq!(
+        (open, wide),
+        (Some(&Keyed::Fixed(0.25)), Some(&Keyed::Fixed(1.5)))
+    );
+    let said = mouth.check().unwrap_err().to_string();
+    assert_eq!(said, "wide is 1.5: a weight is 0 to 1");
+    // Amounts are written by the shapes' names.
+    let mut amounts = Amounts::default();
+    amounts.set(Shape::Open, 0.5);
+    assert_eq!(
+        serde_json::to_value(amounts).unwrap(),
+        json!({"closed": 0.0, "open": 0.5, "round": 0.0, "teeth": 0.0, "wide": 0.0})
+    );
+}
+
+#[test]
 fn weights_past_one_are_shared_out() {
     let mouth = read(json!({"open": 1.0, "wide": 1.0})).unwrap();
     let at = mouth.weights_at(3.0);

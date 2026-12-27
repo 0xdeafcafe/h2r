@@ -867,7 +867,8 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
             level.problems.push(format!("it has a {key} already"));
         }
     }
-    let walked = walks::made(cx, &compiled.walks).unwrap_or_else(|why| {
+    let unit = |object: &str| level.unit(object);
+    let walked = walks::made(cx, &compiled.walks, unit).unwrap_or_else(|why| {
         level.problems.extend(why);
         Vec::new()
     });

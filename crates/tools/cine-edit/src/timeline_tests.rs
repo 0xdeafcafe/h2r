@@ -1,3 +1,4 @@
+use key_curves::mouth::{MouthKeys, Shape};
 use key_curves::{Curve, Ease, Keyed};
 use path_array::ControlPoint;
 
@@ -22,6 +23,13 @@ pub fn ramp(from: f64, to: f64, ticks: f64) -> Keyed<f64> {
     let mut curve = Curve::one(0.0, from).unwrap();
     curve.set(ticks, to).unwrap();
     Keyed::Curve(curve)
+}
+
+/// A mouth that makes one shape.
+pub fn mouth(shape: Shape, weight: Keyed<f64>) -> MouthKeys {
+    let mut keys = MouthKeys::default();
+    keys.set(shape, weight).unwrap();
+    keys
 }
 
 /// Adds a track with one clip, and gives back the clip.
@@ -147,7 +155,7 @@ pub fn every_kind() -> Cinematic {
         (
             0,
             What::Face(Face {
-                mouth: Some(ramp(0.0, 1.0, 10.0)),
+                mouth: Some(mouth(Shape::Open, ramp(0.0, 1.0, 10.0))),
                 expression: Some("angry".into()),
             }),
         ),
@@ -278,6 +286,31 @@ fn every_kind_of_clip_reads_back() {
     let back = Cinematic::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(back, doc);
     assert_eq!(back.to_yaml(), text);
+}
+
+#[test]
+fn a_mouth_has_a_value_for_each_shape_it_makes() {
+    let mut keys = mouth(Shape::Open, ramp(0.0, 1.0, 10.0));
+    keys.set(Shape::Wide, Keyed::Fixed(0.5)).unwrap();
+    let mut what = What::Face(Face {
+        mouth: Some(keys),
+        expression: None,
+    });
+    let names = |what: &What| -> Vec<_> { what.props().iter().map(|(n, _)| *n).collect() };
+    assert_eq!(names(&what), ["mouth_open", "mouth_wide"]);
+    for (name, prop) in what.props_mut() {
+        if let (PropMut::Number(v), "mouth_wide") = (prop, name) {
+            *v = Keyed::Fixed(1.5);
+        }
+    }
+    // A change through a value is looked at with the rest of the document.
+    let mut doc = blank();
+    add(doc.timeline.as_mut().unwrap(), MAIN, 0, 10, what);
+    let why = doc.check().unwrap_err().to_string();
+    assert!(
+        why.contains("the mouth's wide is 1.5: a weight is 0 to 1"),
+        "{why}"
+    );
 }
 
 #[test]

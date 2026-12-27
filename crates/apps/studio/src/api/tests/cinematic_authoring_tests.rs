@@ -29,6 +29,10 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     if name == m::CINE_NEW || name == m::CINE_MINE {
         return;
     }
+    if name == m::CINE_MOUTH {
+        assert_eq!(saying(api, app, t, "Open up"), 4, "the example's clip");
+        return;
+    }
     if name == m::CINE_FILL {
         call(api, app, m::CINE_NEW, json!({"title": "The arrival", "template": "empty"}));
         return;
@@ -47,6 +51,20 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::CINE_SHOT_IMPORT => super::camera_track_tests::jma_file(&t.path("out/dolly.jma"), 31),
         _ => {}
     }
+}
+
+/// `the_arrival`, empty but for miranda, who says the invented sound (52
+/// ticks) from tick 30 with the subtitle `words`: the line's id.
+fn saying(api: &mut Api, app: &mut App, t: &Temp, words: &str) -> u64 {
+    let map = t.path("mouth.map");
+    std::fs::write(&map, crate::api::sound::tests::mouth_map()).unwrap();
+    call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    call(api, app, m::CINE_NEW, json!({"title": "The arrival", "template": "empty"}));
+    let who = json!({"name": "miranda", "object": "miranda", "position": [0, 0, 0]});
+    let what = json!({"kind": "dialogue", "sound": r"objects\test\blaster", "speaker": "miranda", "subtitle": words});
+    let changes = json!([{"do": "add_actor", "actor": who}, {"do": "add_clip", "actor": "miranda", "at": 30, "len": 52, "what": what}]);
+    let v = call(api, app, m::CINE_EDIT, json!({"changes": changes}));
+    v["made"].as_array().unwrap().last().unwrap().as_u64().unwrap()
 }
 
 /// A test's window: the cutscene map, the target and the two-shot
@@ -382,4 +400,71 @@ fn an_empty_one_fills_and_a_levels_own_becomes_the_packages() {
     assert!(!v["cinematic"]["points"].as_array().unwrap().is_empty(), "{v}");
     undo(&mut app, false);
     assert!(app.cinematics.authored.doc(&mine).is_none());
+}
+
+/// The clip `id` of `the_arrival`, and how much of each shape its mouth
+/// makes at a tick.
+fn face(app: &App, id: u64) -> (::workspace::cinematic::timeline::Clip, ::workspace::cinematic::Player) {
+    let doc = app.cinematics.authored.doc("the_arrival").unwrap();
+    (doc.to_timeline().main.clip(id).unwrap().clone(), ::workspace::cinematic::Player::new(doc).unwrap())
+}
+
+/// A line gives the face of whoever says it a mouth, on a clip of its own;
+/// a second go changes that clip; and one step takes it away.
+#[test]
+fn a_line_shapes_the_mouth_of_whoever_says_it() {
+    use ::workspace::cinematic::key_curves::mouth::Shape;
+    let t = Temp::new("cine-mouth");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    author(&mut api, &mut app, &t);
+    let line = saying(&mut api, &mut app, &t, "Open up");
+    let v = call(&mut api, &mut app, m::CINE_MOUTH, json!({"clip": line}));
+    assert_eq!((v["actor"].as_str(), v["by_sound"].clone()), (Some("miranda"), json!([])));
+    let id = v["clip"].as_u64().unwrap();
+    assert_eq!(app.cinematics.authored.picked, Some(Pick::Clip(id)));
+    let (clip, player) = face(&app, id);
+    assert_eq!((clip.at, clip.len), (30, 52), "as long as the line");
+    let most = |shape: Shape| (30..82).filter_map(|t| player.mouth_of("miranda", f64::from(t))).map(|a| a.get(shape)).fold(0.0, f64::max);
+    for shape in [Shape::Open, Shape::Closed] {
+        assert!(most(shape) > 0.5, "{}: {} at most, in \"Open up\"", shape.name(), most(shape));
+    }
+    assert_eq!(player.mouth_of("miranda", 29.0), None, "her own before it");
+
+    // Nobody has written what is said: the sound decides, and it says so.
+    let what = json!({"kind": "dialogue", "sound": r"objects\test\blaster", "speaker": "miranda"});
+    call(&mut api, &mut app, m::CINE_EDIT, json!({"changes": [{"do": "set_clip", "clip": line, "what": what}]}));
+    let v = call(&mut api, &mut app, m::CINE_MOUTH, json!({"clip": id}));
+    assert_eq!((v["clip"].as_u64(), v["by_sound"].clone()), (Some(id), json!(["blaster"])));
+    undo(&mut app, false);
+    undo(&mut app, false);
+    assert_eq!(face(&app, id).0, clip, "as the words had it");
+    undo(&mut app, false);
+    let doc = app.cinematics.authored.doc("the_arrival").unwrap();
+    assert!(doc.to_timeline().main.clip(id).is_err(), "one step took the bar away");
+}
+
+#[test]
+fn a_mouth_with_nothing_said_is_refused_by_name() {
+    let t = Temp::new("cine-mouth-no");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    author(&mut api, &mut app, &t);
+    let line = saying(&mut api, &mut app, &t, "Open up");
+    let mut why = |app: &mut App, params: Value| {
+        let e = api.call(app, m::CINE_MOUTH, params).unwrap_err();
+        (e.code, e.message)
+    };
+    assert_eq!(why(&mut app, json!({})).0, code::INVALID_PARAMS);
+    assert_eq!(why(&mut app, json!({"clip": 9999})).0, code::INVALID_PARAMS);
+    let edit = |app: &mut App, change: Value| call(&mut Api::new(), app, m::CINE_EDIT, json!({"changes": [change]}));
+    let v = edit(&mut app, json!({"do": "add_clip", "actor": "miranda", "at": 100, "len": 10, "what": {"kind": "face"}}));
+    let quiet = v["made"].as_array().unwrap().last().unwrap().clone();
+    let (code, says) = why(&mut app, json!({"clip": quiet}));
+    assert_eq!(code, code::REFUSED);
+    assert!(says.contains("miranda says nothing while it lasts"), "{says}");
+    edit(&mut app, json!({"do": "set_clip", "clip": line, "what": {"kind": "dialogue", "sound": r"sound\gone", "speaker": "miranda"}}));
+    let (code, says) = why(&mut app, json!({"clip": line}));
+    assert_eq!(code, code::REFUSED);
+    assert!(says.contains("gone: the level does not have the sound"), "{says}");
 }

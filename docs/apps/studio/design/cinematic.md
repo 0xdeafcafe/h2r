@@ -103,6 +103,7 @@ The timeline's keys, and:
 | J, L | The key, edge or mark before, and after |
 | K | A key on what is picked |
 | M, ⇧M | Turns the picked track off or on, a mark here |
+| ⇧L | Shapes the mouth of the picked line or face |
 | I, O | The part that repeats starts here, ends here |
 | F | Shows what is picked, or all of it |
 | G | The thirds and the safe areas |
@@ -138,5 +139,5 @@ They work with the picture, the timeline or either pane in hand
 `cinematic.flag.remove`, `cinematic.title.set`, `cinematic.title.remove`,
 `cinematic.undo`, `cine.new`, `cine.read`, `cine.set`, `cine.timeline`,
 `cine.edit`, `cine.about`, `cine.fill`, `cine.pick`, `cine.mine`,
-`cine.shot.here`, `cine.shot.import`, `cine.save`, `camera_track.read`,
+`cine.shot.here`, `cine.mouth`, `cine.shot.import`, `cine.save`, `camera_track.read`,
 `camera_track.set`, `camera_track.import`, `camera_track.assign`.

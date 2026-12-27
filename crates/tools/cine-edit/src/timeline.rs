@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use key_curves::mouth::{MouthKeys, Shape};
 use key_curves::{Ease, Keyed, Value};
 use path_array::ControlPoint;
 use serde::{Deserialize, Serialize};
@@ -450,9 +451,10 @@ pub struct Move {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Face {
-    /// How open the mouth is, 0 to 1. Without it, the line's own lip sync.
+    /// How much of each shape the mouth makes. Without it, the line's own
+    /// lip sync.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mouth: Option<Keyed<f64>>,
+    pub mouth: Option<MouthKeys>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expression: Option<String>,
 }
@@ -644,6 +646,18 @@ impl Prop<'_> {
     }
 }
 
+/// The name of the weight of a shape a Face clip's mouth makes, among
+/// [`What::props`].
+pub fn mouth_prop(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Closed => "mouth_closed",
+        Shape::Open => "mouth_open",
+        Shape::Round => "mouth_round",
+        Shape::Teeth => "mouth_teeth",
+        Shape::Wide => "mouth_wide",
+    }
+}
+
 /// Writes one body for [`What::props`] and [`What::props_mut`], which
 /// differ only in how they borrow.
 macro_rules! props {
@@ -685,7 +699,9 @@ macro_rules! props {
             }
             What::Face(f) => {
                 if let Some(mouth) = $($as)+ f.mouth {
-                    all.push(("mouth", $prop::Number(mouth)));
+                    for (shape, weight) in mouth {
+                        all.push((mouth_prop(*shape), $prop::Number(weight)));
+                    }
                 }
             }
             What::Sound(s) => all.push(("volume_db", $prop::Number($($as)+ s.volume_db))),
