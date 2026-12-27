@@ -102,6 +102,10 @@ pub mod asset_maker;
 #[cfg(feature = "native")]
 pub mod codex_link;
 #[cfg(feature = "native")]
+pub mod console_shell;
+#[cfg(all(windows, feature = "native"))]
+pub mod console_window;
+#[cfg(feature = "native")]
 pub mod imagegen;
 pub mod imgui_errors;
 #[cfg(feature = "native")]

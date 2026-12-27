@@ -51,7 +51,7 @@ pub(super) fn configure(cmd: &mut CommandBuilder, shell: &Path, app: &App) -> Re
     cmd.env("STUDIO_CONSOLE_TAGS", root.join("tags"));
     let h2 = crate::play::launch::find_h2(None).unwrap_or_else(|| "h2".into());
     cmd.env("STUDIO_CONSOLE_H2", h2);
-    match shell.file_name().and_then(|s| s.to_str()) {
+    match shell.file_stem().and_then(|s| s.to_str()) {
         Some("bash") => {
             let rc = root.join("bashrc");
             fs::write(&rc, include_str!("completion/bash"))?;
@@ -75,6 +75,11 @@ pub(super) fn configure(cmd: &mut CommandBuilder, shell: &Path, app: &App) -> Re
             cmd.arg("-i");
             cmd.arg("-C");
             cmd.arg(include_str!("completion/fish"));
+        }
+        Some("pwsh" | "powershell") => {
+            // Text, not a file: a script file may be forbidden to run. The
+            // user's profile is read first.
+            cmd.args(["-NoLogo", "-NoExit", "-Command", include_str!("completion/powershell")]);
         }
         _ => {} // An unknown shell gets its native PTY startup.
     }

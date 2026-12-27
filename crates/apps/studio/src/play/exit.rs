@@ -44,7 +44,7 @@ pub struct Exited {
     /// by them (`play::crash_report`).
     pub pid: Option<u32>,
     pub since: Option<std::time::SystemTime>,
-    /// The macOS crash report of a game stopped by a signal, once found.
+    /// The crash report of a game that crashed, once found.
     pub report: Option<super::crash_report::CrashReport>,
 }
 
@@ -77,6 +77,12 @@ impl Exited {
             None => how,
         };
         Self { code, signal, why, tail, log: log.map(Path::to_path_buf), ..Self::default() }
+    }
+
+    /// The system stopped it: a signal, or on Windows the code of an
+    /// exception nobody handled.
+    pub fn crashed(&self) -> bool {
+        self.signal.is_some() || self.code.and_then(crash_name).is_some()
     }
 
     /// `game.status`' and `view.stats`' `exited`.
@@ -215,6 +221,8 @@ mod tests {
     fn the_reason_names_the_exception_windows_stopped_it_for() {
         let e = Exited::new(Some(0xc000_0005_u32 as i32), None, "", None);
         assert_eq!(e.why, "The game crashed with code 0xc0000005 (access violation)");
+        assert!(e.crashed() && Exited::new(None, Some(11), "", None).crashed());
+        assert!(!Exited::new(Some(1), None, "", None).crashed(), "it ended itself");
         assert_eq!(Exited::new(Some(101), None, "", None).why, "The game exited with code 101");
     }
 

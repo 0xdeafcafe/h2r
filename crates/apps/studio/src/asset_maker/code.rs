@@ -5,8 +5,10 @@
 //! that answers `--describe` with its parameters and, run as `gen --out <dir>
 //! --params <file>`, writes `out.png` or `out.wav` into the directory. The
 //! binary runs under `sandbox-exec` on macOS: it reads anything but writes
-//! only its output directory, and has no network. Elsewhere there is no
-//! sandbox, so nothing runs (docs/apps/studio/asset-makers.md, "The sandbox").
+//! only its output directory, and has no network. On Windows it runs in an
+//! AppContainer (`app_container`), which reads no file of the user's either.
+//! Elsewhere there is no sandbox, so nothing runs
+//! (docs/apps/studio/asset-makers.md, "The sandbox").
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -203,9 +205,18 @@ fn go_cache() -> PathBuf {
     agent_proto::cache_dir().join("asset-maker").join("go-build")
 }
 
-/// Whether this machine has the sandbox sidecar.
+/// Whether this machine has a sandbox. Every Windows that Studio runs on
+/// has AppContainers.
 pub fn sandbox_available() -> bool {
-    cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file()
+    cfg!(windows) || (cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file())
+}
+
+/// `path` whole, with no links. Windows' own answer starts with `\\?\`,
+/// which Go and `icacls` do not take for a folder's name.
+fn whole(path: &Path) -> std::io::Result<PathBuf> {
+    let path = std::fs::canonicalize(path)?;
+    let plain = path.to_str().filter(|_| cfg!(windows)).and_then(|p| p.strip_prefix(r"\\?\")).filter(|p| !p.starts_with("UNC"));
+    Ok(plain.map(PathBuf::from).unwrap_or(path))
 }
 
 /// What a program printed, and whether it exited 0.
@@ -277,7 +288,7 @@ fn build(script: &Path, out: &Path) -> Result<PathBuf, RunError> {
     let tmp = out.join(".tmp");
     let cache = go_cache();
     std::fs::create_dir_all(&cache).map_err(|e| fail("failed", format!("{}: {e}", cache.display()), String::new()))?;
-    let bin = tmp.join("gen");
+    let bin = tmp.join(format!("gen{}", std::env::consts::EXE_SUFFIX));
     let _ = std::fs::remove_file(&bin);
     let mut cmd = Command::new(go);
     cmd.arg("build")
@@ -297,6 +308,11 @@ fn build(script: &Path, out: &Path) -> Result<PathBuf, RunError> {
         .env("GOTOOLCHAIN", "local")
         .env("CGO_ENABLED", "0")
         .current_dir(&tmp);
+    // What a program on Windows cannot start or find its scratch folder
+    // without.
+    if let Some(root) = std::env::var_os("SystemRoot").filter(|_| cfg!(windows)) {
+        cmd.env("SystemRoot", root).env("TEMP", &tmp).env("TMP", &tmp);
+    }
     let ran = exec(cmd, BUILD_TIMEOUT, "go build")?;
     if !ran.ok {
         return Err(fail(
@@ -314,24 +330,39 @@ fn run_script(script: &Path, out: &Path, args: &[String]) -> Result<Ran, RunErro
     if !sandbox_available() {
         return Err(fail(
             "sandbox_unavailable",
-            "a generator runs only inside a sandbox, and this machine has none (macOS sandbox-exec)".into(),
+            "a generator runs only inside a sandbox, and this machine has none (macOS's sandbox-exec, Windows' AppContainer)".into(),
         ));
     }
     std::fs::create_dir_all(out.join(".tmp")).map_err(|e| fail("failed", format!("{}: {e}", out.display())))?;
-    let out = std::fs::canonicalize(out).map_err(|e| fail("failed", format!("{}: {e}", out.display())))?;
-    let script = std::fs::canonicalize(script).map_err(|e| fail("failed", format!("{}: {e}", script.display())))?;
+    let out = whole(out).map_err(|e| fail("failed", format!("{}: {e}", out.display())))?;
+    let script = whole(script).map_err(|e| fail("failed", format!("{}: {e}", script.display())))?;
     let bin = build(&script, &out)?;
-    let profile = profile(&out).map_err(|e| fail("failed", e))?;
+    sandboxed(&bin, args, &out)
+}
+
+#[cfg(windows)]
+fn sandboxed(bin: &Path, args: &[String], out: &Path) -> Result<Ran, RunError> {
+    let fail = |kind, why: String| RunError { kind, why, log: String::new() };
+    match super::app_container::run(bin, args, out, &["out.png", "out.wav"], TIMEOUT) {
+        Ok(Some(ended)) => Ok(Ran { ok: ended.ok, stdout: ended.stdout, stderr: ended.stderr }),
+        Ok(None) => Err(fail("timeout", format!("the generator ran longer than {} seconds", TIMEOUT.as_secs()))),
+        Err(e) => Err(fail("failed", format!("the generator did not run in its sandbox: {e}"))),
+    }
+}
+
+#[cfg(not(windows))]
+fn sandboxed(bin: &Path, args: &[String], out: &Path) -> Result<Ran, RunError> {
+    let profile = profile(out).map_err(|why| RunError { kind: "failed", why, log: String::new() })?;
     let mut cmd = Command::new("/usr/bin/sandbox-exec");
     cmd.arg("-p")
         .arg(profile)
-        .arg(&bin)
+        .arg(bin)
         .args(args)
         .env_clear()
         .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
-        .env("HOME", &out)
+        .env("HOME", out)
         .env("TMPDIR", out.join(".tmp"))
-        .current_dir(&out);
+        .current_dir(out);
     exec(cmd, TIMEOUT, "the generator")
 }
 
@@ -367,7 +398,7 @@ pub fn run(script: &Path, out: &Path, params: &Map<String, Value>, kind: &str) -
     std::fs::write(&file, serde_json::to_vec_pretty(params).expect("plain data"))
         .map_err(|e| fail("failed", format!("{}: {e}", file.display())))?;
     // A relative `--out` would be read from the sandbox's cwd: say it whole.
-    let abs = std::fs::canonicalize(out).map_err(|e| fail("failed", e.to_string()))?;
+    let abs = whole(out).map_err(|e| fail("failed", e.to_string()))?;
     let args = vec!["--out".into(), abs.display().to_string(), "--params".into(), abs.join("params.json").display().to_string()];
     let ran = run_script(script, out, &args)?;
     let log = clip(&format!("{}{}", ran.stdout, ran.stderr), LOG_KEEP);
@@ -492,7 +523,7 @@ mod tests {
 
     /// A fake generator: one PNG whose size is a parameter, and a try to
     /// write outside the output directory that the sandbox must refuse.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn a_script_runs_in_the_sandbox_and_can_write_only_its_output() {
         if go_tool().is_none() {
@@ -570,7 +601,52 @@ func main() {{
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(target_os = "macos")]
+    /// What else the AppContainer and its job keep from a script: the
+    /// user's files, the network and other programs.
+    #[cfg(windows)]
+    #[test]
+    fn a_script_reads_no_file_calls_nobody_and_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let secret = dir.path().join("secret.txt");
+        std::fs::write(&secret, "a key").unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let script = dir.path().join("gen.go");
+        std::fs::write(
+            &script,
+            format!(
+                r#"package main
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"time"
+)
+
+func main() {{
+	_, read := os.ReadFile({secret:?})
+	_, called := net.DialTimeout("tcp", {address:?}, 2*time.Second)
+	started := exec.Command(os.Getenv("SystemRoot") + "\\System32\\whoami.exe").Run()
+	fmt.Println(read != nil, called != nil, started != nil)
+	os.WriteFile("mine.txt", []byte("x"), 0o644)
+	_, mine := os.ReadFile("mine.txt")
+	fmt.Println(mine == nil, len(os.Getenv("PATH")))
+}}
+"#,
+                secret = secret.display().to_string(),
+                address = listener.local_addr().unwrap().to_string(),
+            ),
+        )
+        .unwrap();
+        // It leaves no picture: its log is what is asked for.
+        let e = run(&script, &dir.path().join("run"), &Map::new(), "png").unwrap_err();
+        assert_eq!((e.kind, e.log.replace("\r\n", "\n").as_str()), ("no_output", "true true true\ntrue 0"), "{}", e.why);
+        let left: Vec<_> = std::fs::read_dir(dir.path().join("run")).unwrap().map(|f| f.unwrap().file_name()).collect();
+        assert!(!left.iter().any(|name| name.to_string_lossy().starts_with(".run-")), "its folder went: {left:?}");
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn a_script_that_leaves_nothing_or_fails_or_is_not_go_says_so() {
         if go_tool().is_none() {

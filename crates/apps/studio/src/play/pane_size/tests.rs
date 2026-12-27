@@ -13,7 +13,7 @@ impl Link for Calls {
 }
 
 #[test]
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn world_camera_overscan_control_preserves_the_unrounded_pane_and_lens() {
     let mut fit = Fit::default();
     assert_eq!(fit.launch_size([939, 598]), [1034, 658]);

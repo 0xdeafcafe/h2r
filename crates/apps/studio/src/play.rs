@@ -98,6 +98,7 @@ mod rendered_bsp;
 mod physics_lab;
 mod profiler;
 mod rebuild;
+pub mod running_copy;
 pub mod try_it;
 pub use edits::Apply;
 pub use effect::LinkTone;
@@ -1695,7 +1696,7 @@ impl Play {
         let mut exited = exit::Exited::of(&status, self.log_path.as_deref());
         exited.pid = Some(c.id());
         exited.since = self.spawned_at.and_then(|t| std::time::SystemTime::now().checked_sub(now.saturating_duration_since(t)));
-        self.crash_look = exited.signal.is_some().then_some((now, now));
+        self.crash_look = exited.crashed().then_some((now, now));
         self.child_exited(app, exited, now);
         true
     }
@@ -1730,10 +1731,10 @@ impl Play {
         true
     }
 
-    /// Once a frame after the own game was stopped by a signal: its macOS
-    /// crash report is looked for every [`crash_report::LOOK_EVERY`] for
-    /// [`crash_report::LOOK_FOR`] (ReportCrash writes it a moment after
-    /// the exit), and kept on the exit for the World and `game.status`.
+    /// Once a frame after the own game crashed: its crash report is looked
+    /// for every [`crash_report::LOOK_EVERY`] for [`crash_report::LOOK_FOR`]
+    /// (macOS writes it a moment after the exit), and kept on the exit for
+    /// the World and `game.status`.
     fn look_for_crash_report(&mut self, app: &mut App, now: Instant) {
         let Some((exited_at, next)) = self.crash_look else { return };
         if now < next {

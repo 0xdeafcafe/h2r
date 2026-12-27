@@ -299,9 +299,9 @@ h2 update --no-install        # build and update the image, install nothing
 | Step | Does | Skipped when |
 | --- | --- | --- |
 | `pull` | `git pull --ff-only` with `--pull` | no `--pull`; a tree with uncommitted changes stops the update before anything is touched |
-| `rust` | `h2`, `h2studio` and `level-view` in one `cargo build --profile play`, the selection of `cargo h2-all` | the receipt (`<git dir>/h2-update`) names this commit, its binaries are still there, it was built from a clean tree, and only `docs/`, `.github/` or top-level `*.md` changed since. `--force` runs cargo anyway. |
+| `rust` | `h2`, `h2studio` and `level-view` in one `cargo build --profile play`, the selection of `cargo h2-all`. On Windows a program of the build that is running, this `h2` too, is renamed first (`Aside`) and removed by a later update | the receipt (`<git dir>/h2-update`) names this commit, its binaries are still there, it was built from a clean tree, and only `docs/`, `.github/` or top-level `*.md` changed since. `--force` runs cargo anyway. |
 | `image` | the new `h2` runs Play's module check (`boot::tier::plan`, then `boot::tier::prepare`) on Play's image folder (`--out`, else `$H2_IMAGE`, else `$TMPDIR/h2boot`) | its stamp matches: `image up to date`, with no compile |
-| `install` | copies `h2`, `h2studio` and `level-view` side by side into the folder of the running `h2` when it is an installed copy, else `~/.cargo/bin`; `--install DIR` picks another | `--no-install`, or the files there are already these |
+| `install` | copies `h2`, `h2studio` and `level-view` side by side into the folder of the running `h2` when it is an installed copy, else `~/.cargo/bin`; `--install DIR` picks another. On Windows one that is running there is renamed first | `--no-install`, or the files there are already these |
 | `app` | macOS: writes [`ick.app`](#ick-in-the-dock) to `~/Applications` (`--app-dir DIR` picks another) to run the installed `h2 studio` | `--no-app`, `--no-install` |
 | `dock` | macOS, with `--dock` only: adds `ick.app` to the Dock | a Dock tile for that path is already there |
 

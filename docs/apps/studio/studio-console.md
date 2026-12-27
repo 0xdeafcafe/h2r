@@ -26,7 +26,7 @@ Run job / job.start --> job catalogue --> h2 child, Studio operation or install
                                recent log   JSONL   Problems
 ```
 
-The window owns one shell session for every page. The PTY gives the foreground command its terminal dimensions and carries control keys, including Ctrl+C. Bash, Zsh and Fish use their own line editor with a completion function for `h2`.
+The window owns one shell session for every page. The PTY gives the foreground command its terminal dimensions and carries control keys, including Ctrl+C. Bash, Zsh, Fish and PowerShell use their own line editor with a completion function for `h2`. On Windows the shell is `pwsh` where it is installed, else Windows PowerShell (`console_shell.rs`): `cmd.exe` completes no program's words.
 
 Studio embeds the MIT-licensed Rust core from [Terminal Decline v0.4.0](https://github.com/0xdeafcafe/terminal-decline/releases/tag/v0.4.0). The workspace pins its `vte` fork alongside `term-core`.
 

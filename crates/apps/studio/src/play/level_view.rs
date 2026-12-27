@@ -502,7 +502,8 @@ impl Process {
             .prefix(&format!("h2studio-level-{pid}-"))
             .tempdir()
             .map_err(|e| format!("a folder for its maps: {e}"))?;
-        let child: OwnedChild = std::process::Command::new(program)
+        let copy = super::running_copy::of(program).map_err(|e| e.to_string())?;
+        let child: OwnedChild = std::process::Command::new(copy)
             .arg("--socket")
             .arg(&socket)
             .env(agent_proto::editor::PARENT_ENV, pid.to_string())

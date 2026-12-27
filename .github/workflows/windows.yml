@@ -82,7 +82,13 @@ jobs:
         run: cargo test --locked -p gfx --lib surface -- --nocapture
       - name: Watch and end other processes
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p agent-proto --lib process::
+        run: "cargo test --locked -p agent-proto --lib process::"
+      - name: Leave a crash report
+        if: ${{ !cancelled() }}
+        run: "cargo test --locked -p agent-proto --lib crash::"
+      - name: Replace a program that runs
+        if: ${{ !cancelled() }}
+        run: "cargo test --locked -p cli --bin h2 update_cmd::"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
@@ -104,6 +110,124 @@ jobs:
           $env:H2_EXPECT_NO_CLANG = '1'
           cargo test --locked -p recomp --features desktop-runtime --lib windows_auto_without_clang_builds_the_fast_tier -- --nocapture
           exit $LASTEXITCODE
+
+  # Studio's tests, built once and run in groups (studio.yml does the same on
+  # a Mac). Beside the jobs here, so they add no time to the others.
+  studio-build:
+    name: Build Studio tests
+    runs-on: windows-latest
+    timeout-minutes: 90
+    outputs:
+      archive: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      # Tests compare the text of sources and fixtures, which end lines in LF.
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/lfs
+      - uses: ./.github/actions/windows-toolchain
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          shared-key: windows-studio-tests
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Install nextest
+        shell: bash
+        run: |
+          bin="$(cygpath -u "$RUNNER_TEMP")/nextest"
+          mkdir -p "$bin"
+          curl -LsSf https://get.nexte.st/0.9/windows-tar | tar zxf - -C "$bin"
+          cygpath -w "$bin" >> "$GITHUB_PATH"
+      - name: Archive Studio and protocol tests
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: 4
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          H2_GAPS: panic
+          H2_BUILD_SHA: unknown
+          H2_BUILD_BRANCH: unknown
+          H2_BUILD_UNIX: "0"
+        run: >-
+          cargo nextest archive --locked --profile xtask -p studio -p studio-proto -p level-view
+          --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
+      - id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-studio-tests
+          path: |
+            ${{ runner.temp }}/nextest/cargo-nextest.exe
+            ${{ runner.temp }}/nextest/studio.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  studio:
+    name: Studio (${{ matrix.group }})
+    needs: studio-build
+    if: ${{ !cancelled() && needs.studio-build.outputs.archive != '' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: api
+            filter: "package(=studio) & test(/^api::/)"
+          - group: app
+            filter: "package(=studio) & test(/^app::/)"
+          - group: rest
+            filter: "package(=studio-proto) | package(=level-view) | (package(=studio) & not test(/^(api|app)::/))"
+    steps:
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+      # Tests read sources and LFS fixtures from the workspace.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/lfs
+      # make.code's generators run with Go (asset_maker/code.rs).
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: scripts/buck/go.mod
+          cache: false
+      - name: Install Rust
+        shell: bash
+        run: scripts/ci/install-rust.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-studio-tests
+          path: ${{ runner.temp }}/nextest
+      # Skipped by name: what needs a disc, and what draws Studio's own
+      # pages. The runner's only adapter is a software one, minutes slower a
+      # page, and studio.yml draws them all on a Mac.
+      - name: Run archived tests
+        shell: bash
+        env:
+          FILTER: ${{ matrix.filter }}
+          DISC: "test(/_disc(::|$)/) | test(/(^|::)disc_/)"
+          DRAWN: >-
+            test(/^headless::/)
+            | test(/^app::(graph_picture_tests|object_picture|pose_thumbs|ui_screens::scene_stage)::/)
+            | test(/^play::rebuild::renderer_tests::/)
+            | test(/^ui::(bench|controls|file_dialog|frame|new_tag|outliner|shell|splash|states|tool_pages)::/)
+            | test(/^ui::kit::(bar|grid_tests|hex|page)::/)
+            | test(/^ui::play::(loading|recovery)::/)
+            | test(/^ui::screens::(camera_track|captures|changes|cinematic|clip|devices|effect|extract|fonts|game_content|game_type|game_type::presets|games|guide|home|lips|maker|material|package|picture|playlists|profiler|rig::matching|running|script|setup|shortcuts|skybox|sound|strings|training|ui_screens|versions|voice|vr|world|world::building|world::creatures|world::events|world::geometry|world::squads)::tests::/)
+            | test(/^viewport::(level|placements)::/)
+          H2_GAPS: panic
+          H2_STUDIO_NO_GPU: "1"
+        run: |
+          "$RUNNER_TEMP/nextest/cargo-nextest.exe" nextest run \
+            --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst" --workspace-remap "$GITHUB_WORKSPACE" \
+            --profile xtask --no-fail-fast --no-tests=warn --status-level slow --final-status-level fail \
+            -E "($FILTER) & not ($DISC | $DRAWN)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-studio-junit-${{ matrix.group }}
+          path: target/nextest/xtask/junit.xml
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
 
   # The packaged build, kept as a run artifact and not published: release-profile h2.exe, h2studio.exe and
   # level-view.exe, and the lld-link that links the fast tier's module. Starts

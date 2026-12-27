@@ -172,17 +172,12 @@ Windows path:
 
 | Part | What happens | Where | Needs |
 |---|---|---|---|
-| Rebuild the game and the renderer | the linker cannot write over a program that runs, so the build fails while the game or the renderer is up | `Rebuild::start`, `crates/apps/studio/src/app/rebuild.rs` | the running one started from a copy |
-| Make: a script of your own | it says that the machine has no sandbox; a script only runs in one | `sandbox_available`, `crates/apps/studio/src/asset_maker/code.rs` | an AppContainer or a restricted job |
-| A game on a lab machine (`lab://`) | the address is refused | `crates/apps/studio/src/play/link/lab.rs` | the relay's child and pipes on Windows |
-| Devices | Apple's need Xcode. Xbox and Quest run `just`, whose recipes need a Unix shell | `recipe`, `crates/apps/studio/src/device_build.rs` | the recipes in `xtask` |
+| A game on a lab machine (`lab://`) | the address is refused | `crates/apps/studio/src/play/link/lab.rs` | an `h2-lab` for Windows: the crate is Unix only, client and host in one, finds hosts through macOS's Bonjour, and talks to Studio over a socket pair, which Windows has not |
+| Devices | the recipe does not start. Apple's need Xcode. Quest's and Xbox's go through `just` to shell scripts (`scripts/device.sh`, `ship/platform/quest`, `ship/platform/xbox`) | `recipe`, `crates/apps/studio/src/device_build.rs` | the recipes in `xtask`. Xbox first: `xbox.yml` builds its program on Windows, and packing, signing and sending it are what is left |
+| Rebuilding while training rounds or a game from a terminal run | the build fails: both run the build's own file | `SimRounds::start`, `crates/apps/studio/src/app/training/sim.rs` | `play::running_copy::of` there; the terminal's game closed |
 | The Android debug key's check | it says its tool is not there: `/usr/bin/openssl` reads the key | `crates/apps/studio/src/device_build/android_key.rs` | the key read in Rust |
-| A crash report of the game | the exit code is named; there is no report to open | `crates/apps/studio/src/play/crash_report.rs` | a minidump written by `h2` |
-| The Terminal's `h2` completion | the shell opens without it | `crates/apps/studio/src/ui/console/completion.rs` | a PowerShell script |
-| The wider picture around the World's pane | the picture is the pane's size, so a fast turn shows an edge | `crates/apps/studio/src/play/pane_size.rs` | a try on a PC |
-| `h2 update` | it does not find the home folder's build cache, and cannot write over the `h2.exe` that runs it | `crates/apps/cli/src/update_cmd.rs` | the running file moved aside first |
 | Words | many say "this Mac", "Finder" and "Keychain" on every system | `crates/apps/studio/src/ui` | one place for the system's words |
-| A console window | one opens beside Studio's own, as `h2studio.exe` is a command too | `crates/apps/studio/src/main.rs` | a second program without one |
+| A console window | a double click shows one for a moment, until Studio has started again without it | `crates/apps/studio/src/console_window.rs` | a second program that is no console program |
 
 ### Engine, renderer and recompiler
 

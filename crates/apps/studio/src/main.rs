@@ -312,6 +312,19 @@ fn ini_path() -> PathBuf {
 }
 
 fn main() -> Result<()> {
+    #[cfg(windows)]
+    if studio::console_window::leave() {
+        return Ok(());
+    }
+    let ended = run();
+    #[cfg(windows)]
+    if let Err(e) = &ended {
+        studio::console_window::tell(&format!("{e:#}"));
+    }
+    ended
+}
+
+fn run() -> Result<()> {
     // The games, before any subcommand runs: a sandbox file names its games
     // by their keys, and the level store's games are theirs.
     boot::register_games();
