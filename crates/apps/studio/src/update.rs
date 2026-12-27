@@ -402,7 +402,7 @@ impl Update {
                 "the newer build has not been verified yet",
             ));
         }
-        LaunchImage::prepare(&program, &current)
+        LaunchImage::prepare(&program, &current, false)
     }
 
     /// The items the bar shows, Studio's first. A pending update restarts
@@ -513,8 +513,8 @@ pub struct LaunchImage {
 }
 
 impl LaunchImage {
-    fn prepare(program: &Path, expect: &Identity, wait: bool) -> io::Result<Self> {
-        let lock = publication::check(program, expect, wait)?;
+    fn prepare(program: &Path, expect: &Identity, changed: bool) -> io::Result<Self> {
+        let lock = publication::check(program, expect, changed)?;
         let launch = crate::play::running_copy::of(program)?;
         let verified = if launch == program {
             expect.clone()
