@@ -26,20 +26,22 @@ use crate::ui::shell::Cx;
 use crate::viewport::tools::PLACEABLE;
 
 /// A palette shows this many until it is asked for the rest.
-const FEW: usize = 60;
+pub(super) const FEW: usize = 60;
 
 /// What the list keeps between frames (`Studio::pieces`).
 #[derive(Default)]
 pub(in crate::ui) struct Pieces {
     open: BTreeSet<&'static str>,
-    whole: BTreeSet<&'static str>,
+    pub(super) whole: BTreeSet<&'static str>,
     /// Why the disc was not read, until it is tried again.
     why: Option<String>,
     /// What the last search found: the words, how many entries there were,
     /// and which of them each palette has.
     found: Option<(String, usize, Vec<Vec<usize>>)>,
+    /// What the last search found of Halo 1 or Halo 3.
+    pub(super) other: Option<super::other_games::Found>,
     /// The turn of the pictures' store that was uploaded.
-    turn: u32,
+    pub(super) turn: u32,
 }
 
 /// Before the key of an uploaded picture.

@@ -19,6 +19,7 @@ mod materials;
 pub(super) mod mode;
 mod paint;
 pub(super) mod parts;
+pub(in crate::ui) mod other_games;
 pub(in crate::ui) mod pieces;
 mod place;
 mod properties;

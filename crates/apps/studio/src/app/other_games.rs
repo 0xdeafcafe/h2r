@@ -365,6 +365,11 @@ impl App {
         }
     }
 
+    /// Read `game`'s shelf again: the player put a disc in the folder.
+    pub fn other_look_again(&mut self, game: Game) {
+        self.other_games.stale.insert(game.dir());
+    }
+
     fn read_other_game(&mut self, game: Game) {
         let (root, sources) = (self.tags_root(), self.other_sources(game));
         let (tx, rx) = mpsc::channel();

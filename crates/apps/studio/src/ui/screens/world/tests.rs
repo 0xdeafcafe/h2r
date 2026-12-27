@@ -620,6 +620,41 @@ fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
     });
 }
 
+#[test]
+fn the_library_lists_another_game_and_says_what_is_missing() {
+    world("world-other-games", |h, app| {
+        let discs = app.data_root().join("discs");
+        std::fs::create_dir_all(&discs).unwrap();
+        let store = app.tags_root().join("halo1");
+        std::fs::create_dir_all(store.join("levels")).unwrap();
+        std::fs::write(store.join("index"), "weap\thalo1\\weapons\\pistol\\pistol\t00\tdisc\tbloodgulch\t61\t-\n").unwrap();
+        std::fs::write(
+            store.join("levels/bloodgulch.toml"),
+            "stem = \"bloodgulch\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo1\"\nscenario = 'scnr:halo1\\levels\\test\\bloodgulch\\bloodgulch'\n",
+        )
+        .unwrap();
+        app.set_content_for_shot(crate::app::content_sources::Found::for_test(discs, Default::default(), Vec::new()));
+        app.edits_to_target();
+        press(h, app, "strip-world>##place");
+        let pick = |h: &mut Headless, app: &mut App, n: usize| {
+            press(h, app, "pane-world-library>###library-game");
+            press(h, app, &format!("###library-game-{n}"));
+            app.other_games_wait_for_test();
+            frames(h, app, 3);
+        };
+        pick(h, app, 1);
+        press(h, app, "pane-world-library>###weapons");
+        press(h, app, "pane-world-library>###tag:weap:halo1\\weapons\\pistol\\pistol");
+        assert_eq!(app.world.piece.as_deref(), Some("tag:weap:halo1\\weapons\\pistol\\pistol"));
+        assert_eq!(app.world_tool(), WorldTool::Place);
+        pick(h, app, 2);
+        assert!(h.scene.find("pane-world-library>###other-again").is_ok(), "there is no Halo 3, and a way to look again");
+        assert!(h.scene.find("pane-world-library>###weapons").is_err());
+        pick(h, app, 0);
+        assert!(h.scene.find("pane-world-library>###new-entries").is_ok(), "Halo 2's own again");
+    });
+}
+
 const LAMP: &str = r"ligh:objects\test\kit";
 const LIGHT: &str = "pane-world-light";
 
