@@ -422,6 +422,10 @@ impl BipedCalls {
     /// Send a scaled landing or the terminal packet of [`BipedHost::damage_packet`].
     async fn damage(&mut self, object: u32, effect: u32, share: Option<f32>) {
         let s = self.scratch(0x88);
+        self.damage_at(object, effect, share, s).await;
+    }
+
+    async fn damage_at(&mut self, object: u32, effect: u32, share: Option<f32>, s: Scratch) {
         self.put(s.at(0x7c), &0xffffu16.to_le_bytes());
         let g = s.below(GuestCall::new(points::DAMAGE_DATA_INIT.base).edx(s.at(0)).args([effect]));
         let mut regs = self.go("biped damage init d6660", g).await;
@@ -655,8 +659,9 @@ impl BipedHost for BipedCalls {
     async fn ai_hook(&mut self, object: u32) -> bool {
         self.go("biped ai hook 1ec500", GuestCall::new(AI_HOOK).edi(object).esi(object)).await.eax as u8 != 0
     }
-    async fn damage_packet(&mut self, object: u32, effect: u32) {
-        self.damage(object, effect, None).await;
+    async fn damage_packet(&mut self, object: u32, effect: u32, record: u32) {
+        let s = Scratch { base: record, bytes: self.depth() + self.held };
+        self.damage_at(object, effect, None, s).await;
     }
     async fn velocity_at(&mut self, object: u32, out: u32) {
         let g = GuestCall::new(points::OBJECT_ROOT_VELOCITY.base).eax(object).ecx(out).args([0]);

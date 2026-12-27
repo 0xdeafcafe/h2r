@@ -168,7 +168,9 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     }
     let component = component_row(host, handle);
     let out = host.frame(PhysicsOutput::SIZE);
-    let record = host.frame(PhysicsInput::SIZE);
+    // dd990 uses the same local at esp+40 for d6660 and dd0d0. The
+    // physics initializer leaves parts of the damage packet untouched.
+    let record = host.frame(PhysicsInput::SIZE.max(0x88));
 
     let root = host.root(object).await;
     let step = crouch_step(host, object).await;
@@ -180,7 +182,7 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
         if host.read8(globals.addr_of(GameGlobals::ROLE)) != CLIENT {
             let damage = probe::falling_damage(host);
             let effect = host.read32(damage.addr_of(MatgFallingDamage::DISTANCE_DAMAGE));
-            host.damage_packet(object, effect).await;
+            host.damage_packet(object, effect, record).await;
         }
     }
 

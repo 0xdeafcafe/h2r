@@ -161,11 +161,9 @@ const BODY_CLUSTER: usize = 0x28;
 const BODY_CLUSTER_WORD: usize = 0x2c;
 const BODY_BSP: usize = 0x2e;
 
-/// The bytes of guest stack the slots keep below the entry: the location
-/// `0xbf510` writes (eight bytes at the top) and the callouts' own frames
-/// below.
+/// Stack reserved by the map slots and BSP deactivation. Activation has
+/// an aligned frame whose location address is passed to two callouts.
 pub const FRAME_BYTES: u32 = 0x20;
-const LOCATION: u32 = 0x10;
 
 /// What the slots need of the guest and of the table's seam.
 pub trait Host: Callout {
@@ -362,10 +360,14 @@ pub async fn dispose_map<H: Host>(h: &mut H, entry: u32) {
 
 /// `0xb6bb0`.
 pub async fn activate_bsp<H: Host>(h: &mut H, entry: u32) {
-    h.enter(entry.wrapping_sub(FRAME_BYTES));
+    // 0xb6bb0 saves EBP, aligns ESP to eight, reserves 0x1c bytes and
+    // pushes EBX, ESI and EDI. At 0xb6c09 the handle is already pushed
+    // when LEA takes [esp+0x10] for the location shared by LOCATE and ENTER.
+    let frame = (entry.wrapping_sub(4) & !7).wrapping_sub(0x1c + 12);
+    h.enter(frame);
     let scene = h.read_u32(SCENE);
     h.write_u8(scene.wrapping_add(scene::RUNNING), 1);
-    let location = entry.wrapping_sub(LOCATION);
+    let location = frame.wrapping_add(0x0c);
     let mut cursor = 0;
     while let Some(handle) = next(h, &mut cursor) {
         let raw = handle.raw();

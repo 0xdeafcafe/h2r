@@ -112,7 +112,8 @@ fn aim_check(a: &Aim, what: &str) -> bool {
         Stub::new(SEAT_POINT, 0, 0, 0),
         Stub::new(OBJECT_VECTOR, 1, 4, 0),
         Stub { xmm0: a.length.to_bits(), ..Stub::new(NORMALIZE, 0, 0, 0) },
-        Stub { xmm0: a.noise.to_bits(), ..Stub::new(NOISE, 1, 4, 0) },
+        // The second draw reuses the clock and phase registers from the first.
+        Stub { check_live_in: true, xmm0: a.noise.to_bits(), ..Stub::new(NOISE, 1, 4, 0) },
     ];
     // The frame under the three saved registers (`edi`, `esi`, `ebp`, which
     // are not the kernel's to write). In the wander mode (bit 7 clear, and

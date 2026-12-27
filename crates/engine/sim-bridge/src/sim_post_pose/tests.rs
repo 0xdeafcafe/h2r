@@ -993,6 +993,7 @@ const LAYER_RECORDS: u32 = 0x0066_ba00;
 const CHANNEL_GRAPH: u32 = 0x0066_bb00;
 const LAYER_ELEMENT: u32 = 0x0066_bc00;
 const LAYER_TIME: u32 = 0x0066_bd00;
+const EMPTY_GRAPH: u32 = 0x0066_be00;
 const LAYER_GRAPH_TAG: u32 = 0xe3e3_0010;
 const CHANNEL_GRAPH_TAG: u32 = 0xe3e3_0011;
 
@@ -1020,6 +1021,10 @@ fn check_layers(seed: u32) -> bool {
     put(&mut w, points::TAG_ENTRIES.base, TAGS);
     put(&mut w, TAGS + (LAYER_GRAPH_TAG & 0xffff) * 16 + 8, LAYER_GRAPH);
     put(&mut w, TAGS + (CHANNEL_GRAPH_TAG & 0xffff) * 16 + 8, CHANNEL_GRAPH);
+    // bd9e0 looks up the low half and reads the count before checking
+    // for NONE. Give slot 0xffff an empty graph in both memory models.
+    put(&mut w, TAGS + (NONE & 0xffff) * 16 + 8, EMPTY_GRAPH);
+    put(&mut w, EMPTY_GRAPH + 0x44, 0);
     fill(&mut w, LAYER_BLOCK, 0x80, &mut r);
     put(&mut w, LAYER_BLOCK + 0x68, r.pick(&[LAYER_GRAPH_TAG, LAYER_GRAPH_TAG, LAYER_GRAPH_TAG, NONE]));
     put(&mut w, LAYER_GRAPH + 0x44, r.pick(&[0, 1, 2, 3, 3]));
