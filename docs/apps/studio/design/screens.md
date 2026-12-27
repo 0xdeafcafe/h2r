@@ -174,10 +174,9 @@ and the file of the same name.
 | Sound | `screens/sound/`, `screens/lips/`, `sound.rs`, `music.rs`, `dialog_sync.rs` |
 | Voice | `screens/voice/` |
 | Script | built: `screens/script/` |
-| Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
+| Game type | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game content | built: `screens/game_content/` |
 | Skulls, Campaigns | built: `screens/setup/` |
-| Game type: the rest | `game_presets.rs` |
 | Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
 | UI screens | built: `screens/ui_screens/` |
 | Text | `text.rs` |

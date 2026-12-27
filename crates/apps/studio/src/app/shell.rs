@@ -798,13 +798,10 @@ impl App {
                 }
                 None => setup.campaign = Default::default(),
             },
-            // The typed numbers go too: the closed tab leaves nothing
-            // unsaved behind.
             Doc::Rules => {
                 if self.rules.dirty() {
                     self.rules.revert();
                 }
-                self.presets_discard();
             }
             Doc::Material(id) => {
                 let _ = self.shader_graphs.discard(id);

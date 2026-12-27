@@ -81,8 +81,6 @@ pub struct Drawn {
     /// Whether what it shows is a label [`fit_text`] cut, so its … is the
     /// cut mark and not a picker's.
     pub cut: bool,
-    /// A control named by its row, such as a field's value or a repair action.
-    pub field: Option<String>,
 }
 
 thread_local! {
@@ -141,7 +139,6 @@ fn record_shown(kind: Kind, label: &str, shown: &str) {
                 #[cfg(not(feature = "native"))]
                 window: Default::default(),
                 cut,
-                field: None,
             });
         }
     });
@@ -348,24 +345,6 @@ pub(super) fn drop_menu<'ui>(
 /// A labelled property's editable value fills its inspector column.
 pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
-}
-
-/// [`field_menu`] `width` wide, for a form whose fields share one width,
-/// named by `field`, the label of the row it edits: two rows may show one
-/// value ("Map Default").
-pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<popup_anchor::AnchoredPopup<'ui>> {
-    let list = dropdown(ui, text, id, tip, Some(width.min(ui.content_region_avail()[0])), || false, || {});
-    // The menu's own record is the last one drawn: the list's rows come after.
-    name_last_control(field);
-    list
-}
-
-pub(super) fn name_last_control(field: &str) {
-    DRAWN.with(|d| {
-        if let Some(last) = d.borrow_mut().as_mut().and_then(|v| v.last_mut()) {
-            last.field = Some(field.to_owned());
-        }
-    });
 }
 
 fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<popup_anchor::AnchoredPopup<'ui>> {
@@ -950,13 +929,7 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         && !d.label.contains("###here-tabs-")
         // So are the Imports page's: Halo 1 and Halo 3.
         && !d.label.contains("###imports-game-")) {
-        let n = match (d.kind, d.field.as_deref()) {
-            // The number in a repair's subject (Halo 1, Halo 3) is part of
-            // the name. Only captions with trailing counts lose the number.
-            (Kind::Action | Kind::Picker, Some(row)) => row.trim().to_lowercase(),
-            (_, Some(field)) => name(field),
-            (_, None) => name(&d.shown),
-        };
+        let n = name(&d.shown);
         if n.is_empty() {
             continue;
         }
@@ -1215,22 +1188,11 @@ mod tests {
     }
 
     fn d(kind: Kind, label: &str, window: &str) -> Drawn {
-        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into(), cut: false, field: None }
+        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into(), cut: false }
     }
 
     fn item(label: &str, window: &str) -> crate::probe::Item {
         crate::probe::Item { label: label.into(), window: window.into(), rect: [0.0; 4] }
-    }
-
-    #[test]
-    fn repair_buttons_are_named_by_the_problem_they_fix() {
-        let repair = |id: &str, source: &str| Drawn {
-            field: Some(format!("Update · {source} is out of date")),
-            ..d(Kind::Action, &format!("Update###{id}"), "home")
-        };
-        let a = repair("a", "Halo 1 disc");
-        assert!(check(&[], &[a.clone(), repair("b", "Halo 3 disc")]).is_empty());
-        assert_eq!(check(&[], &[a, repair("b", "Halo 1 disc")]).len(), 1);
     }
 
     #[test]

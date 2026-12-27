@@ -2845,27 +2845,6 @@ pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, si
     clicked
 }
 
-/// An [`icon_button_sized`] whose glyph is three dots: the button that
-/// opens a row's menu of its other commands.
-pub fn more_button(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
-    let label = format!("{ELLIPSIS}##{id}");
-    let (clicked, hovered, held) = press_box(ui, &label, [size, size]);
-    let open = ui.is_popup_open(&format!("##{id}-menu"));
-    let colour = if open { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected: open, hovered, held });
-    let (cx, cy) = (x + size * 0.5, y + size * 0.5);
-    for dx in [-5.0, 0.0, 5.0] {
-        dl.add_circle([(cx + dx).round(), cy.round()], 1.6, ink(colour)).build();
-    }
-    nav_ring(ui);
-    if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
-    }
-    clicked
-}
-
 /// A rail: a column of icon tabs down an edge of the window, whichever
 /// side (the World's tools, the Pose page's tools). Its width.
 pub const RAIL_W: f32 = 40.0;

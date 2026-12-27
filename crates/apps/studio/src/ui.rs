@@ -109,7 +109,6 @@ mod hud;
 mod small_picture;
 mod asset_maker;
 mod destination;
-mod game_presets;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 /// The tag workspace's start page and status-line bar.
@@ -243,8 +242,6 @@ pub struct Studio {
     imgui_errors_seen: std::collections::HashSet<crate::imgui_errors::ImguiError>,
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
-    /// The Presets lens of a game type's page.
-    presets: game_presets::PresetsUi,
     text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
@@ -432,7 +429,6 @@ impl Studio {
             log_imgui_errors: true,
             imgui_errors_seen: std::collections::HashSet::new(),
             states: Vec::new(),
-            presets: game_presets::PresetsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),

@@ -4,7 +4,7 @@
 use content::skull_set::{Dial, MAX_NAME, RETAIL, dials};
 use dear_imgui_rs::MouseButton;
 
-use super::{Destination, Kept, Question, button, many, none_saved, property, saved_row, saves, send};
+use super::{Destination, Kept, Question, many, none_saved, property, saved_row, saves, send};
 use crate::app::game_setup::skulls::{Card as Skull, Listed, SkullsEdit, cards};
 use crate::app::game_setup::{Saved, SetupAction};
 use crate::app::shell::Page;
@@ -18,7 +18,7 @@ use crate::ui::kit::row::group;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::parts::{fact, opens, words_in};
+use crate::ui::screens::parts::{button, fact, opens, words_in};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// The narrowest a card is: they share the width that is left.
@@ -155,8 +155,7 @@ impl Skulls {
             let change = if changed { Change::Everywhere } else { Change::None };
             let mut moved = false;
             let hit = Property { id: &id, tip, change, was: &was, value: &now, ..Property::default() }.show(ui, |w, _| {
-                let speed = if d.whole { 0.1 } else { (d.max - d.min) / 200.0 };
-                moved = Number::new(&id, tip, w).step(speed, places).ends([d.min, d.max]).unit(d.unit).change(change).show(ui, &mut value);
+                moved = Number::new(&id, tip, w).step(1.0, places).ends([d.min, d.max]).unit(d.unit).change(change).show(ui, &mut value);
             });
             let copied = hit.copied.and_then(|text| text.trim().parse::<f32>().ok());
             if hit.reset {
