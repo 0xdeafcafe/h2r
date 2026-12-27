@@ -39,7 +39,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_LIKE_KEEP,
-        "The owner's Keep (refused to the Chat): candidate `candidate` of a set into a local package as a `bitmap` item for `tag` (import.bitmap's rules: one linear ARGB8888 image, no mips), with <name>.provenance.json beside the source naming the brief, cards, prompt and generator. The answer is import.bitmap's with `cite`",
+        "The owner's Keep (refused to the Chat): candidate `candidate` of a set into a local package as a `bitmap` item for `tag` (import.bitmap's rules: interface art is one linear ARGB8888 image, any other picture is DXT with its mips when its sides are powers of two), with <name>.provenance.json beside the source naming the brief, cards, prompt and generator. The answer is import.bitmap's with `cite`",
         r#"{"set":"integer","candidate":"integer","package":"string","tag":"string (the bitm path)"}"#,
         r#"{"package":"string","tag":"string","source":"string","provenance":"string|null","cite":"string"}"#,
         r#"{"set":1,"candidate":0,"package":"mine","tag":"ui\\made"}"#,

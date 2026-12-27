@@ -325,13 +325,13 @@ impl Cx<'_, '_> {
     }
 
     /// How many parts of the row are typed in or pick its value, and how
-    /// many it has with its buttons: a colour's alpha, a reference's Open
-    /// and Clear, a string ID's Open, an unnamed value's Show as, then
-    /// Steer in 3D.
+    /// many it has with its buttons: a colour's strength and alpha, a
+    /// reference's Open and Clear, a string ID's Open, an unnamed value's
+    /// Show as, then Steer in 3D.
     fn parts(&self, r: &Row) -> (usize, usize) {
         let f = r.field;
         let (typed, more) = match f.kind {
-            _ if super::colour::form(f).is_some() => (1, usize::from(super::colour::form(f).is_some_and(super::colour::has_alpha))),
+            _ if super::colour::form(f).is_some() => (1, self.colour_numbers(r).len()),
             Kind::Float { count, .. } if self.chosen_view(f, count as usize).is_some() => (1, 0),
             Kind::Int { count, .. } | Kind::Float { count, .. } => (count.max(1) as usize, 0),
             Kind::TagRef { .. } | Kind::Datum { .. } => (1, 2),
@@ -339,6 +339,13 @@ impl Cx<'_, '_> {
             _ => (1, 0),
         };
         (typed, typed + more + usize::from(self.steers(r)))
+    }
+
+    /// The numbers a colour's row has after the colour itself.
+    fn colour_numbers(&self, r: &Row) -> Vec<&'static str> {
+        let Some(form) = super::colour::form(r.field) else { return Vec::new() };
+        let bytes = self.doc.read(self.tag, r.address, r.field.kind.width());
+        bytes.map_or_else(Vec::new, |b| super::colour::numbers(form, &b))
     }
 
     /// The button of the row that Return presses: its part.
@@ -386,12 +393,14 @@ impl Cx<'_, '_> {
                     self.actions.push(super::Action::Tag(super::TagAction::Seal));
                 }
             }
-            // Its alpha is typed; every other part past the value is a
-            // button, which the part itself answers ([`Cx::part_pressed`]).
+            // A colour's own numbers are typed; every other part past the
+            // value is a button, which the part itself answers
+            // ([`Cx::part_pressed`]).
             Some("edit" | "tab_edit") if part >= parts.0 => {
-                if part == 1 && r.read_only.is_none() && super::colour::form(r.field).is_some_and(super::colour::has_alpha) {
+                let number = part.checked_sub(1).and_then(|n| self.colour_numbers(r).get(n).copied());
+                if let Some(id) = number.filter(|_| r.read_only.is_none()) {
                     self.st.cursor.edit_by_keys();
-                    theme::focus_number(self.ui, "##alpha");
+                    theme::focus_number(self.ui, id);
                 }
             }
             Some("cancel") => {

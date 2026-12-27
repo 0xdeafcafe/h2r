@@ -47,6 +47,10 @@ pub(crate) struct Shot<'a> {
 
 /// The two lines under a [`Shot`]'s picture.
 const SHOT_WORDS: f32 = 34.0;
+/// The same in a grid to pick from, inside its face, and how tall the tag
+/// over its picture is.
+const PICK_WORDS: f32 = 2.0 * size::ROW + 2.0;
+const PICK_TAG: f32 = 16.0;
 
 impl Shot<'_> {
     /// How tall one `width` wide is.
@@ -89,6 +93,40 @@ impl Shot<'_> {
         text(ui, &dl, on.min[0], foot + 2.0, 18.0, width, ink, self.tip.name);
         let _small = theme::push_caption(ui);
         text(ui, &dl, on.min[0], foot + 19.0, 14.0, width, t::DIM, self.note);
+        on.ring(ui, &dl, false);
+        on
+    }
+
+    /// How tall one of a grid to pick from is, `width` wide.
+    pub(crate) fn pick_height(width: f32) -> f32 {
+        Self::picture_h(width) + PICK_WORDS
+    }
+
+    /// One of a grid to pick from: its picture over its name and its note,
+    /// on a face that says whether it is picked. `tag` (how long it is, how
+    /// big) stands on glass in the corner of the picture.
+    pub(crate) fn pick(&self, ui: &Ui, width: f32, selected: bool, tag: &str) -> Touch {
+        let _off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::pick_height(width)], &self.tip);
+        let dl = theme::paint();
+        let face = if selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) };
+        fill(&dl, on.min, on.max, face);
+        let foot = on.min[1] + Self::picture_h(width);
+        self.face(ui, &on, foot);
+        let (x, room) = (on.min[0] + space::EDGE, width - 2.0 * space::EDGE);
+        text(ui, &dl, x, foot + 3.0, size::ROW, room, t::TEXT, self.tip.name);
+        {
+            let _small = theme::push_caption(ui);
+            text(ui, &dl, x, foot + size::ROW, size::ROW - 2.0, room, t::DIM, self.note);
+            if !tag.is_empty() {
+                let w = ui.calc_text_size(tag)[0].ceil() + 2.0 * space::ICON;
+                let b = [on.max[0] - space::ICON, foot - space::ICON];
+                let a = [b[0] - w, b[1] - PICK_TAG];
+                fill(&dl, a, b, t::GLASS);
+                text(ui, &dl, a[0] + space::ICON, a[1], PICK_TAG, w, t::LABEL, tag);
+            }
+        }
+        line(&dl, on.min, on.max, if selected { t::SELECTED } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
         on.ring(ui, &dl, false);
         on
     }

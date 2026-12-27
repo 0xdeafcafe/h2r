@@ -87,6 +87,8 @@ fn draw(api: &mut Api, app: &mut App, plan: &Plan, item: &Item, view: &str, out:
         "view": "third_person",
         "biped": biped,
         "pose": view,
+        // Every weapon of a map, to be compared with one another.
+        "plain": true,
         "out": out.display().to_string(),
     }));
     if let Some(size) = &plan.size {

@@ -373,6 +373,55 @@ fn carried_changes_write_the_bytes_of_a_save() {
     assert!(carry::write_carried(&mut source.open().unwrap(), &more, &mut Cursor::new(Vec::new())).is_err());
 }
 
+/// A level's geometry goes to a package as a patch from the disc's map. The
+/// other edits of the scenario are not in it.
+#[test]
+fn a_carried_geometry_edit_is_a_patch_of_its_own() {
+    let t = Temp::new("carried-geometry");
+    let src = fixture_at_end();
+    let (_, source) = t.map("source.map", &src);
+    let mut s = read(&source);
+    s.set(BlockKind::Weapons, 1, "position", Value::Vec3([10.0, 11.5, 12.0])).unwrap();
+    // The first payload that is not the scenario's.
+    let mut map = source.open().unwrap();
+    let tag = map.scenario().unwrap().id;
+    let other = map.tags().iter().find(|x| x.id != tag && x.location.is_some_and(|l| l.size >= 4)).unwrap().clone();
+    let at = other.location.unwrap().address;
+    let was = map.read_tag_bytes(other.id).unwrap();
+    let new: Vec<u8> = was[..4].iter().map(|b| !b).collect();
+    let edit = GeometryChanges { patches: vec![(at, new.clone())], ..GeometryChanges::default() };
+    let carried = carry::carry_geometry(&s, edit.clone()).unwrap();
+    let edited = carry::edited(&src, &carried).unwrap();
+    let (sum, patch) = carry::patch_between(&src, &edited, "geometry");
+    assert_eq!(sum, content_hash::Sha256::of(&src));
+
+    let mut wants = Cursor::new(Vec::new());
+    carry::write_carried(&mut source.open().unwrap(), &carried, &mut wants).unwrap();
+    let wants = wants.into_inner();
+    assert_eq!(wants.len(), src.len());
+    let made = carry::lay_patch(src.clone(), sum, &patch).unwrap();
+    assert!(made == wants && edited == wants, "the patch makes the edited map");
+    let why = carry::lay_patch(made.clone(), sum, &patch).unwrap_err().to_string();
+    assert!(why.contains("has it already"), "{why}");
+    let mut other = src.clone();
+    other.push(0);
+    let why = carry::lay_patch(other.clone(), sum, &patch).unwrap_err().to_string();
+    assert!(why.contains("another copy of the map"), "{why}");
+    // One that makes the map longer is of the other format.
+    let long = [&made[..], &[7; 4096]].concat();
+    let (sum, patch) = carry::patch_between(&src, &long, "geometry");
+    assert!(carry::lay_patch(src.clone(), sum, &patch).unwrap() == long);
+    let why = [long, other].map(|map| carry::lay_patch(map, sum, &patch).unwrap_err().to_string());
+    assert!(why[0].contains("has it already") && why[1].contains("another copy"), "{why:?}");
+    let mut kept = map::Map::from_reader(Cursor::new(wants)).unwrap();
+    assert_eq!(kept.read_tag_bytes(other.id).unwrap()[..4], new);
+    let weapon = |bytes: &[u8]| map::Map::from_reader(Cursor::new(bytes.to_vec())).unwrap().read_tag_bytes(tag).unwrap();
+    assert_eq!(weapon(&made), weapon(&src), "the weapon that was moved is not in it");
+
+    let why = GeometryChanges { refusal: Some("it is off".into()), ..edit };
+    assert!(carry::carry_geometry(&s, why).unwrap_err().to_string().contains("it is off"));
+}
+
 /// The structures' lists of the decals go with a carried save too.
 #[test]
 fn a_carried_save_takes_a_decal_out_of_its_structure() {

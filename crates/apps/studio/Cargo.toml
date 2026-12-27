@@ -35,12 +35,12 @@ native = [
     "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
     "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:rules", "dep:hopper-edit",
-    "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio",
+    "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio", "audio/device", "audio/snapshot", "audio/zstd",
     "dep:wma", "dep:jma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:sound-edit", "dep:effect-edit", "dep:shader-edit", "dep:xiso", "dep:hs", "dep:xbe",
     "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:guest-layout", "dep:ab_glyph",
-    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:water-edit", "dep:perf-recording", "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:level-view", "dep:game-render", "dep:frame-scene", "dep:film",
+    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:skybox", "dep:water-edit", "dep:perf-recording", "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:level-objects", "dep:level-view", "dep:game-render", "dep:frame-scene", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -55,8 +55,25 @@ web = [
     "dep:forge-doc",
     # The picture of a material of our own, and what a map's reader takes.
     "dep:native-render", "dep:assets",
+    # An object of the disc as the game draws it, and the game's own tables.
+    "dep:level-objects", "dep:level-frame", "dep:frame-scene", "dep:frame-types", "dep:xbe",
+    # A sound of the disc or of the visitor's own, played and edited; the
+    # kinds of sound the game has are `workspace`'s.
+    "dep:audio", "dep:wma", "dep:sound-clips", "dep:sound-edit", "dep:workspace",
     # The changes of a tag: their records and the sums of their payloads.
     "dep:serde", "dep:content-hash",
+    # The ground, and the packages the World's tools keep it in.
+    "dep:content", "dep:workspace", "dep:level-packs", "dep:ground-edit",
+    # The water, the sky and the light a level has of its own.
+    "dep:water-edit", "dep:sky-edit", "dep:skybox", "dep:sky-light", "dep:starter-map", "dep:hot-render",
+    # The pictures a sky is made from.
+    "dep:image",
+    # Pieces laid along a curve.
+    "dep:path-array",
+    # A game type's script, and the events of a level, which are lines of one.
+    "dep:rules", "dep:firefight",
+    # The fields of a light tag as a package has them.
+    "dep:serde_yaml_ng",
     "dear-imgui-rs/wasm",
     "dear-imgui-rs/wasm-font-atlas-experimental",
     "dear-imgui-wgpu/webgpu",
@@ -81,6 +98,8 @@ dear-imguizmo = { version = "0.23", default-features = false }
 wgpu = "30"
 # The wgpu instance, with the backends per host (gfx::GpuHost).
 gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"] }
+# A gradient's stops (src/ui/kit/colour/gradient.rs).
+key-curves.workspace = true
 # The host clock: the viewport's and the documents'; the web build sets it
 # from the page's.
 timeline = { path = "../../runtime/timeline" }
@@ -163,6 +182,9 @@ sky-clouds = { path = "../../platform/sky-clouds", optional = true }
 frame-types = { path = "../../platform/frame-types", optional = true }
 # The World viewport's picture through the game's renderer (src/viewport/level.rs).
 level-frame = { path = "../../engine/level-frame", optional = true }
+# The game's object stage with no game running: one object of a map drawn
+# alone (src/app/object_picture.rs, src/app/object_light.rs).
+level-objects = { path = "../../extensions/level-objects", optional = true }
 # The level drawn by the renderer in a process of its own: its protocol
 # (src/play/level_view.rs).
 level-view = { path = "../level-view", optional = true }
@@ -178,9 +200,9 @@ frame-scene = { path = "../../engine/frame-scene", optional = true }
 assets = { workspace = true, optional = true }
 map.workspace = true
 # Sound audition (src/app/audition.rs): the ADPCM decoder, the host output
-# (cpal, through the audio crate's DeviceSink) and the WMA decoder, whose
-# tables come from the user's own default.xbe.
-audio = { path = "../../platform/audio", optional = true }
+# (cpal, through the audio crate's DeviceSink, `native`'s alone) and the WMA
+# decoder, whose tables come from the user's own default.xbe.
+audio = { path = "../../platform/audio", default-features = false, optional = true }
 wma = { path = "../../platform/wma", optional = true }
 sound-clips = { path = "../../platform/sound-clips", optional = true }
 # The engine's looping-sound chain (segment successors, overlays, outs),
@@ -276,6 +298,8 @@ structure-pack = { path = "../../tools/structure-pack", optional = true }
 ground-edit = { path = "../../tools/ground-edit", optional = true }
 # The sky and the water a level has of its own (src/app/environment/level_docs.rs).
 sky-edit = { path = "../../tools/sky-edit", optional = true }
+# Its pieces: the game's own skies cut, drawn and picked (src/app/sky_scene.rs).
+skybox = { path = "../../tools/skybox", optional = true }
 water-edit = { path = "../../tools/water-edit", optional = true }
 perf-recording = { path = "../../tools/perf-recording", optional = true }
 # plan.underlay: the owner's sketch, a PNG or JPEG decoded within bounds with
@@ -324,6 +348,12 @@ wasm-bindgen = { version = "0.2.130", optional = true }
 wasm-bindgen-futures = { version = "0.4.80", optional = true }
 js-sys = { version = "0.3.107", optional = true }
 web-sys = { version = "0.3.107", optional = true, features = [
+    "AudioBuffer",
+    "AudioBufferSourceNode",
+    "AudioContext",
+    "AudioDestinationNode",
+    "AudioNode",
+    "AudioScheduledSourceNode",
     "console",
     "CssStyleDeclaration",
     "Document",

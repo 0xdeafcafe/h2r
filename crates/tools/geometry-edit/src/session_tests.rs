@@ -2,6 +2,7 @@
 //! one BSP (`id(4)`) with one cluster, the 4 by 4 floor quad, whose raw
 //! block is local at `TEX_BLOCK_FILE`.
 use super::*;
+use crate::areas::{self, StructureAreas};
 use map::{Map, RawPointer};
 use mesh_edit::{MeshOp, SelectHow, SelectMode};
 use scenario_edit::fixture::{self, META_FILE, TEX_BLOCK_FILE, TEX_SBSP};
@@ -457,6 +458,30 @@ fn a_target_read_off_the_session_opens_as_one_read_by_it_and_never_replaces_an_o
     let reads = GeometrySession::read_structure(&mut map, &mut Local(bytes.clone()), fixture::id(4), false).unwrap();
     assert_eq!(whole.open_structure_read(reads), vec![cluster()]);
     assert_eq!(whole.active, None, "a whole BSP has no one active cluster");
+}
+
+/// A window with one thread reads a structure a few targets at a time.
+#[test]
+fn a_structure_is_read_part_by_part() {
+    let (bytes, _) = opened();
+    let mut map = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let mut raw = Local(bytes);
+    let mut reader = StructureReader::new(&mut map, fixture::id(4), false).unwrap();
+    assert_eq!(reader.progress(), (0, 1));
+    drop(reader.read(&mut map, &mut raw, 1).unwrap());
+    assert_eq!(reader.progress(), (0, 1), "what is not taken is not kept");
+    let part = reader.read(&mut map, &mut raw, 1).unwrap();
+    reader.take(part);
+    assert_eq!(reader.progress(), (1, 1));
+    let mut whole = GeometrySession::new();
+    assert_eq!(whole.open_structure_read(reader.finish()), vec![cluster()]);
+
+    let all = areas::read_areas(&mut map, &mut raw);
+    let bsp = areas::structures(&map)[0];
+    let areas = StructureAreas::open(&mut map, &mut raw, bsp).unwrap();
+    let parts: Vec<_> = (0..areas.len()).flat_map(|n| areas.read(&mut raw, n..n + 1)).collect();
+    assert_eq!(parts.len(), all.len());
+    assert!(parts.iter().zip(&all).all(|(a, b)| a.target == b.target && a.tris == b.tris));
 }
 
 #[test]

@@ -1,13 +1,14 @@
 //! The HUD bench's kit elements (docs/apps/studio/benches.md, "1. HUD",
 //! slice H2), registered in [`super::seams`]: `hud.kit.list`, `read`, `set`,
-//! `revert`, `new` and `render`. An element of ours is a source file of the package,
+//! `revert`, `new`, `copy`, `delete`, `move` and `render`. An element of ours is a source file of the package,
 //! `content/<package>/huds/<hud>.hud.yaml`, so every write here is a file of
 //! the checkout, never a patch of a map.
 //!
 //! An element names a template, the retail widget whose art, anchor and
 //! registration it copies ([`hud_kit::model::Art::Widget`]). `hud.kit.new`
-//! takes one and copies its placement, so a new element starts as Halo 2's
-//! own and never blank. `differs` lists each field that departs from the
+//! takes one and copies its placement, so a new picture starts as Halo 2's
+//! own and never blank; words and the game's own bar copy none ([`PLAIN`]).
+//! `differs` lists each field that departs from the
 //! template, and a departure with no `why:` fails `check.run`'s `hud.kit`
 //! ([`departures_without_why`]).
 //!
@@ -20,13 +21,16 @@ use std::path::{Path, PathBuf};
 use content::package::{Kind as ItemKind, Manifest};
 use hud_edit::Mode;
 use hud_kit::model::{Anchor, Art, Element, Hud, HudRef, Origin, Value as Cell, Values};
-use hud_kit::{Describe, Source, data, layout::Profile, preview, views};
+use hud_kit::{Describe, Source, data, layout::Profile, pieces, preview, views};
 use map::{FourCC, TagQuery};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
+use crate::app::package_hud::NewPiece;
+use crate::app::pieces::Front;
+use crate::app::shapes::{modes_of, of_shots};
 
 /// The provider.
 #[derive(Default)]
@@ -49,17 +53,38 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::HUD_KIT_SET,
-        "Set one field of an element of the HUD's file: `field` is a dotted path (`at.full`, `at.anchor`, `at.registration`, `longest`, `art.name`, `why`), `value` any JSON (null removes the field). The result is read as a kit HUD before the file is written, so a value the kit refuses is REFUSED and the file stays. The comment lines at the top of the file are kept; comments between elements are not",
+        "Set one field of an element of the HUD's file: `field` is a dotted path (`at.full`, `at.anchor`, `at.registration`, `longest`, `art.name`, `why`), `value` any JSON (null removes the field). The result is read as a kit HUD before the file is written, so a value the kit refuses is REFUSED and the file stays. Its lines are written out again; every other line of the file and every comment stays",
         r#"{"hud":"string","element":"string","field":"string","value":"any"}"#,
         r#"{"path":"string","element":"string","field":"string","differs":"[{field,kit,template}]"}"#,
         r#"{"hud":"kit-example","element":"kit.example.meter","field":"at.full","value":[12,40]}"#,
     ),
     def(
         m::HUD_KIT_NEW,
-        "Add an element made from a template: the retail widget `template` (`<hud>:<widget>`, the hud a tag name, empty for the player's) whose art, anchor, offsets and registration the element copies. `kind` is `icon` (default) or `meter`. With `package` and no file of that name, makes the HUD's file and lists it as a `hud` item in the package's manifest. There is no blank element: a missing or unknown template is REFUSED, and so is a taken id",
-        r#"{"hud":"string","id":"string","template":"string","kind?":"icon|meter","package?":"string"}"#,
+        "Add an element. An `icon` (default) or a `meter` is made from a template: the retail widget `template` (`<hud>:<widget>`, the hud a tag name, empty for the player's) whose art, anchor, offsets and registration the element copies. The other kinds copy none and take no template; `bar` is a meter with the game's own bar. `at` is its number in the order they are drawn, last when left out. With `package` and no file of that name, makes the HUD's file and lists it as a `hud` item in the package's manifest. There is no blank picture: a missing or unknown template is REFUSED, and so is a taken id. The game draws an element once the package's code gives its id a value",
+        r#"{"hud":"string","id":"string","template?":"string","kind?":"icon|meter|text|message|prompt|banner|training|navpoint|bar","at?":"integer","package?":"string"}"#,
         r#"{"path":"string","element":"string","created":"boolean","differs":"[{field,kit,template}]"}"#,
         r#"{"hud":"kit-example","id":"kit.example.copy","template":"ui\\hud\\scoreboard:bomb_defusal","kind":"meter"}"#,
+    ),
+    def(
+        m::HUD_KIT_COPY,
+        "Copy elements of a HUD's file, in the same HUD or into `to`, each with its lines and the comment over it. They go before the element number `at` in the order they are drawn: after the last of them when left out, or after every other in another HUD. A copy whose id is taken is numbered (`sb.arm-2`); `elements` are the new ids. A step of doc.undo",
+        r#"{"hud":"string","elements":"[string]","to?":"string","at?":"integer"}"#,
+        r#"{"path":"string","elements":"[string]"}"#,
+        r#"{"hud":"kit-example","elements":["kit.example.meter"]}"#,
+    ),
+    def(
+        m::HUD_KIT_DELETE,
+        "Take elements out of a HUD's file, each with its lines and the comment over it. `elements` are the ids left, in the order they are drawn. A step of doc.undo",
+        r#"{"hud":"string","elements":"[string]"}"#,
+        r#"{"path":"string","elements":"[string]"}"#,
+        r#"{"hud":"kit-example","elements":["kit.example.meter"]}"#,
+    ),
+    def(
+        m::HUD_KIT_MOVE,
+        "Put elements before the element number `at` in the order they are drawn, in the order they have (`at` as many as there are: last). The game draws every picture before every text, so the order counts among the pictures and among the texts. `elements` are all the ids in their new order. A step of doc.undo",
+        r#"{"hud":"string","elements":"[string]","at":"integer"}"#,
+        r#"{"path":"string","elements":"[string]"}"#,
+        r#"{"hud":"kit-example","elements":["kit.example.meter"],"at":0}"#,
     ),
     def(
         m::HUD_KIT_REVERT,
@@ -70,9 +95,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::HUD_KIT_RENDER,
-        "Draw a checkout HUD or the built-in fullscreen superbounce-all preview to a PNG outside Git. Layout defaults to halo2. State defaults to the first from hud.kit.read. An unregistered HUD has one state, shown. Each offset is the translated anchor offset in the requested mode, null if unavailable.",
-        r#"{"hud":"string","layout?":"halo1|halo2|halo3","state?":"string","mode?":"full|half|quarter","out?":"string"}"#,
-        r#"{"path":"string","width":"integer","height":"integer","layout":"string","sensor":"[x,y]","split_sensor":"[x,y]","pogo_offset":"[x,y]","score_offset":"[x,y]","state":"string","mode":"string","elements":"[{id,anchor,offset,rect,shown,drawn,text}]"}"#,
+        "Draw a checkout HUD or the built-in fullscreen superbounce-all preview to a PNG outside Git. Layout defaults to halo2. State defaults to the first from hud.kit.read. An unregistered HUD has one state, shown. Each offset is the translated anchor offset in the requested mode, null if unavailable. `shapes` draws every mode at 4:3, 16:9 and 21:9 side by side, out at the window's edges or `centred`, and `cells` says where each is; the elements are still those of `mode`.",
+        r#"{"hud":"string","layout?":"halo1|halo2|halo3","state?":"string","mode?":"full|half|quarter","shapes?":"boolean","centred?":"boolean","out?":"string"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","layout":"string","sensor":"[x,y]","split_sensor":"[x,y]","pogo_offset":"[x,y]","score_offset":"[x,y]","state":"string","mode":"string","elements":"[{id,anchor,offset,rect,shown,drawn,text}]","cells?":"[{window,mode,at:[x,y],size:[w,h],frame:[left,top,right,bottom]}]"}"#,
         r#"{"hud":"kit-example","out":"$OUT/kit.png"}"#,
     ),
 ];
@@ -90,6 +115,9 @@ impl Provider for HudKit {
             m::HUD_KIT_SET => Some(set(app, &p)),
             m::HUD_KIT_REVERT => Some(revert(app, &p)),
             m::HUD_KIT_NEW => Some(new(app, &p)),
+            m::HUD_KIT_COPY => Some(copy(app, &p)),
+            m::HUD_KIT_DELETE => Some(delete(app, &p)),
+            m::HUD_KIT_MOVE => Some(move_to(app, &p)),
             m::HUD_KIT_RENDER => Some(render(app, &p)),
             _ => None,
         }
@@ -332,6 +360,36 @@ pub fn widgets_of(from: &HudRef) -> Vec<String> {
     widgets.filter(|w| w.key.kind == hud_edit::WidgetKind::Bitmap && !w.name.is_empty()).map(|w| w.name).collect()
 }
 
+/// A picture of the game's that a new element can be like.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Template {
+    /// Its HUD's tag, empty for the player's.
+    pub hud: String,
+    pub widget: String,
+    /// It fills with a value.
+    pub meter: bool,
+}
+
+/// Every picture of the kit's own map, the player's HUD first.
+pub fn templates() -> Vec<Template> {
+    let Ok(mut src) = Source::synthetic() else { return Vec::new() };
+    let tags = src.map.tags().to_vec();
+    let mut huds: Vec<_> = tags.iter().filter(|t| t.group == FourCC(*b"nhdt") && t.location.is_some()).collect();
+    huds.sort_by_key(|t| t.id != src.player);
+    let meter = |shader: Option<map::TagId>| {
+        let name = shader.and_then(|id| tags.iter().find(|t| t.id == id)).and_then(|t| t.name.as_deref());
+        name.is_some_and(|name| name.ends_with("_meter"))
+    };
+    let mut out = Vec::new();
+    for tag in huds {
+        let hud = if tag.id == src.player { String::new() } else { tag.name.clone().unwrap_or_default() };
+        let Ok(read) = hud_edit::model::read(&mut src.map, tag.id) else { continue };
+        let pictures = read.widgets.iter().filter(|w| w.key.kind == hud_edit::WidgetKind::Bitmap && !w.name.is_empty());
+        out.extend(pictures.map(|w| Template { hud: hud.clone(), widget: w.name.clone(), meter: meter(w.shader()) }));
+    }
+    out
+}
+
 /// Whether the checkout has a kit HUD named `name`.
 pub fn in_checkout(app: &App, name: &str) -> bool {
     app.ui_screens
@@ -400,6 +458,25 @@ fn description(name: &str) -> Option<Box<dyn Describe>> {
         Some(Box::new(views::superbounce_all::All))
     } else {
         views::find(name)
+    }
+}
+
+/// What the file and the code of a registered HUD do not both have.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fed {
+    /// The elements no state gives a value.
+    pub waits: Vec<String>,
+    /// The ids a state gives a value and no element has.
+    pub lost: Vec<String>,
+}
+
+/// Nothing is known of a HUD that is not registered.
+pub fn fed(hud: &Hud) -> Fed {
+    let Some(states) = description(hud.name).map(|d| d.states()) else { return Fed::default() };
+    let given: std::collections::BTreeSet<&str> = states.iter().flat_map(|(_, values)| values.0.iter().map(|(id, _)| *id)).collect();
+    Fed {
+        waits: hud.elements.iter().filter(|e| !given.contains(e.id)).map(|e| e.id.to_owned()).collect(),
+        lost: given.into_iter().filter(|id| hud.element(id).is_none()).map(str::to_owned).collect(),
     }
 }
 
@@ -484,73 +561,109 @@ fn template_of(text: &str) -> Result<(&str, &str), RpcError> {
     }
 }
 
+/// A channel is placed by the game: the zeros only say it is in every shape
+/// of the screen.
+const EVERY_SHAPE: &str = "  at: {anchor: top-left, full: [0, 0], half: [0, 0], quarter: [0, 0]}\n";
+
+/// The elements that copy none of the game's, by the name `hud.kit.new`
+/// has for each, and what it is in words.
+pub const PLAIN: [(&str, &str); 7] = [
+    ("text", "Words"),
+    ("message", "Message"),
+    ("prompt", "Prompt"),
+    ("banner", "Banner"),
+    ("training", "Training box"),
+    ("navpoint", "Navpoint"),
+    ("bar", "The game's bar"),
+];
+
+/// The lines of a new element of a file named `id`.
+pub fn piece_of(what: &NewPiece, id: &str) -> Result<String, RpcError> {
+    let id = pieces::quoted(id);
+    match what {
+        NewPiece::Plain("text") => Ok(format!(
+            "- id: {id}\n  kind: text\n  font: hud\n  justify: start\n  longest: \"New words\"\n  at: {{anchor: top-left, full: [160, 120], half: [160, 60], quarter: [60, 60]}}\n"
+        )),
+        NewPiece::Plain("bar") => Ok(format!(
+            "- id: {id}\n  kind: meter\n  art: {{type: strip-meter}}\n  at: {{anchor: top-left, full: [160, 120], half: [160, 60], quarter: [60, 60]}}\n"
+        )),
+        NewPiece::Plain(kind) if PLAIN.iter().any(|(name, _)| name == kind) => {
+            let longest = if *kind == "navpoint" { "999" } else { "New words" };
+            Ok(format!("- id: {id}\n  kind: {kind}\n  longest: \"{longest}\"\n{EVERY_SHAPE}"))
+        }
+        NewPiece::Plain(kind) => Err(err(code::INVALID_PARAMS, format!("kind: no {kind:?}"))),
+        NewPiece::Like { hud, widget, meter } => like(&id, hud, widget, *meter),
+    }
+}
+
+/// An element with the art, the anchor, the offsets and the registration of
+/// the retail widget `widget` of `hud`.
+fn like(id: &str, hud: &str, widget: &str, meter: bool) -> Result<String, RpcError> {
+    let mut src = Source::synthetic().map_err(failed)?;
+    let tag = if hud.is_empty() {
+        src.player
+    } else {
+        src.map
+            .tag(TagQuery::NameInGroup(hud, FourCC(*b"nhdt")))
+            .ok()
+            .filter(|t| t.location.is_some())
+            .map(|t| t.id)
+            .ok_or_else(|| err(code::REFUSED, format!("template: no HUD {hud:?} in the kit's map")))?
+    };
+    let retail = hud_edit::model::read(&mut src.map, tag).map_err(failed)?;
+    let pictures = || retail.widgets.iter().filter(|w| w.key.kind == hud_edit::WidgetKind::Bitmap);
+    let w = pictures().find(|w| w.name == widget).ok_or_else(|| {
+        let all = pictures().map(|w| w.name.as_str()).collect::<Vec<_>>().join(", ");
+        err(code::REFUSED, format!("template: no bitmap widget {widget:?} in {} ({all})", retail.name))
+    })?;
+    let from = if hud.is_empty() { String::new() } else { format!("hud: {}, ", pieces::quoted(hud)) };
+    let at = |m: Mode| {
+        let (x, y) = w.offset(m);
+        format!("[{x}, {y}]")
+    };
+    let [across, down] = w.registration(Mode::Full);
+    Ok(format!(
+        "- id: {id}\n  kind: {}\n  art: {{type: widget, {from}name: {}}}\n  at: {{anchor: {}, full: {}, half: {}, quarter: {}, registration: [{across:?}, {down:?}]}}\n",
+        if meter { "meter" } else { "icon" },
+        pieces::quoted(widget),
+        anchor_of(w.anchor()),
+        at(Mode::Full),
+        at(Mode::Half),
+        at(Mode::Quarter),
+    ))
+}
+
 fn new(app: &mut App, p: &P) -> Reply {
     let checkout = checkout(app)?;
     let hud_name = p.str("hud")?;
     let id = p.str("id")?;
-    let (template_hud, widget) = template_of(p.str("template")?)?;
-    let kind = match p.opt_str("kind")? {
-        None | Some("icon") => "icon",
-        Some("meter") => "meter",
-        Some(other) => return Err(err(code::INVALID_PARAMS, format!("kind: icon or meter, not {other:?}"))),
+    let template = p.opt_str("template")?;
+    let kind = p.opt_str("kind")?.unwrap_or("icon");
+    let what = match (kind, PLAIN.iter().find(|(name, _)| *name == kind)) {
+        ("icon" | "meter", _) => {
+            let (hud, widget) = template_of(template.unwrap_or_default())?;
+            NewPiece::Like { hud: hud.to_owned(), widget: widget.to_owned(), meter: kind == "meter" }
+        }
+        (_, Some((name, _))) if template.is_none() => NewPiece::Plain(*name),
+        (_, Some(_)) => return Err(err(code::INVALID_PARAMS, format!("template: {kind:?} copies none; leave it out"))),
+        _ => {
+            let plain = PLAIN.map(|(name, _)| name).join(", ");
+            return Err(err(code::INVALID_PARAMS, format!("kind: icon, meter, {plain}, not {kind:?}")));
+        }
     };
-    let mut src = Source::synthetic().map_err(failed)?;
-    let tag = if template_hud.is_empty() {
-        src.player
-    } else {
-        src.map
-            .tag(TagQuery::NameInGroup(template_hud, FourCC(*b"nhdt")))
-            .ok()
-            .filter(|t| t.location.is_some())
-            .map(|t| t.id)
-            .ok_or_else(|| err(code::REFUSED, format!("template: no HUD {template_hud:?} in the kit's map")))?
-    };
-    let retail = hud_edit::model::read(&mut src.map, tag).map_err(failed)?;
-    let w = retail
-        .widgets
-        .iter()
-        .find(|w| w.key.kind == hud_edit::WidgetKind::Bitmap && w.name == widget)
-        .ok_or_else(|| {
-            err(
-                code::REFUSED,
-                format!(
-                    "template: no bitmap widget {widget:?} in {} ({})",
-                    retail.name,
-                    retail
-                        .widgets
-                        .iter()
-                        .filter(|w| w.key.kind == hud_edit::WidgetKind::Bitmap)
-                        .map(|w| w.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            )
-        })?;
-    let at = |m: Mode| {
-        let (x, y) = w.offset(m);
-        json!([x, y])
-    };
-    let mut art = json!({"type": "widget", "name": widget});
-    if !template_hud.is_empty() {
-        art["hud"] = json!(template_hud);
-    }
-    let element = json!({
-        "id": id,
-        "kind": kind,
-        "art": art,
-        "at": {
-            "anchor": anchor_of(w.anchor()),
-            "full": at(Mode::Full),
-            "half": at(Mode::Half),
-            "quarter": at(Mode::Quarter),
-            "registration": w.registration(Mode::Full),
-        },
-    })
-    .to_string();
+    let piece = piece_of(&what, id)?;
+    let at = p.opt_usize("at")?;
 
-    let existing = files(&checkout).into_iter().find(|f| data::parse(&f.text).is_ok_and(|h| h.name == hud_name));
-    let (path, text, created) = match existing {
-        Some(f) => (f.path.clone(), data::add(&f.text, &element), false),
+    let existing = files(&checkout).into_iter().find_map(|f| data::parse(&f.text).ok().filter(|h| h.name == hud_name).map(|h| (f.path, h)));
+    let created = existing.is_none();
+    let path = match existing {
+        Some((path, hud)) => {
+            if hud.element(id).is_some() {
+                return Err(err(code::REFUSED, format!("{id:?} is an element already")));
+            }
+            app.package_insert(hud_name, at, &[piece]).map_err(|e| err(code::REFUSED, e))?;
+            path
+        }
         None => {
             let package = p.opt_str("package")?.ok_or_else(|| {
                 err(code::INVALID_PARAMS, format!("package: no kit HUD {hud_name:?} yet; the package its file goes in"))
@@ -559,19 +672,18 @@ fn new(app: &mut App, p: &P) -> Reply {
                 return Err(err(code::INVALID_PARAMS, format!("hud {hud_name:?}: letters, digits, '-', '_' and '.'")));
             }
             let path = checkout.join("content").join(package).join("huds").join(format!("{hud_name}.hud.yaml"));
-            (path, data::new_hud(hud_name, &element), true)
+            let none = format!("name: {}\nelements: []\n", pieces::quoted(hud_name));
+            let (text, _) = pieces::put(&none, 0, &[piece]).map_err(|e| err(code::REFUSED, e))?;
+            list_item(&checkout, &path)?;
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| failed(format!("{}: {e}", dir.display())))?;
+            }
+            std::fs::write(&path, &text).map_err(|e| failed(format!("{}: {e}", path.display())))?;
+            path
         }
     };
-    let text = text.map_err(|e| err(code::REFUSED, e.to_string()))?;
-    if created {
-        list_item(&checkout, &path)?;
-    }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| failed(format!("{}: {e}", dir.display())))?;
-    }
-    std::fs::write(&path, &text).map_err(|e| failed(format!("{}: {e}", path.display())))?;
-    let hud = data::parse(&text).map_err(|e| err(code::REFUSED, e.to_string()))?;
-    let differs: Vec<Value> = departures(&mut src, &hud)
+    let hud = preview_hud(app, hud_name)?.0;
+    let differs: Vec<Value> = departed(&hud)
         .iter()
         .filter(|d| d.element == id)
         .map(Departure::json)
@@ -582,6 +694,48 @@ fn new(app: &mut App, p: &P) -> Reply {
         "created": created,
         "differs": differs,
     }))
+}
+
+/// The elements a call names: a list with something in it.
+fn ids(p: &P) -> Result<Vec<String>, RpcError> {
+    let list = p.get("elements").and_then(Value::as_array).filter(|l| !l.is_empty());
+    let ids: Option<Vec<String>> = list.and_then(|l| l.iter().map(|id| id.as_str().map(str::to_owned)).collect());
+    ids.ok_or_else(|| err(code::INVALID_PARAMS, "elements: a list of the ids of elements"))
+}
+
+fn copy(app: &mut App, p: &P) -> Reply {
+    let from = p.str("hud")?;
+    let to = p.opt_str("to")?.unwrap_or(from);
+    let ids = ids(p)?;
+    let file = find(&checkout(app)?, to)?;
+    let refused = |e: String| err(code::REFUSED, e);
+    let copies = app.package_take(from, &ids).map_err(refused)?;
+    let at = p.opt_usize("at")?.or_else(|| (to == from).then(|| app.package_after(from, &ids)).flatten());
+    let made = app.package_insert(to, at, &copies).map_err(refused)?;
+    Ok(json!({"path": file.path.display().to_string(), "elements": made}))
+}
+
+/// The file of `name` and the ids it has.
+fn listed(app: &App, name: &str) -> Reply {
+    let file = find(&checkout(app)?, name)?;
+    let ids: Vec<&str> = parse(&file)?.elements.iter().map(|e| e.id).collect();
+    Ok(json!({"path": file.path.display().to_string(), "elements": ids}))
+}
+
+fn delete(app: &mut App, p: &P) -> Reply {
+    let name = p.str("hud")?;
+    let ids = ids(p)?;
+    find(&checkout(app)?, name)?;
+    app.package_delete(name, &ids).map_err(|e| err(code::REFUSED, e))?;
+    listed(app, name)
+}
+
+fn move_to(app: &mut App, p: &P) -> Reply {
+    let name = p.str("hud")?;
+    let (ids, at) = (ids(p)?, p.usize("at")?);
+    find(&checkout(app)?, name)?;
+    app.package_move(name, &ids, at).map_err(|e| err(code::REFUSED, e))?;
+    listed(app, name)
 }
 
 /// Lists the HUD file `path` as a `hud` item of its package's manifest.
@@ -662,6 +816,11 @@ pub struct Drawing {
 
 /// Draw `hud` at one of its states, its first when none is named.
 pub fn shoot(app: &App, hud: &Hud, profile: Profile, mode: Mode, state: Option<&str>) -> Result<Drawing, RpcError> {
+    shoot_all(app, hud, profile, &[mode], state).map(|mut all| all.remove(0))
+}
+
+/// [`shoot`] in each shape of the screen of `modes`.
+pub fn shoot_all(app: &App, hud: &Hud, profile: Profile, modes: &[Mode], state: Option<&str>) -> Result<Vec<Drawing>, RpcError> {
     let (state, values, monitor) = values_of(hud, state)?;
     let hud = profile.adapt(hud);
     let world = description(hud.name).map(|d| d.world(&state)).unwrap_or_default();
@@ -678,20 +837,13 @@ pub fn shoot(app: &App, hud: &Hud, profile: Profile, mode: Mode, state: Option<&
         return Err(err(code::REFUSED, format!("the kit's map lacks: {}", missing.join("; "))));
     }
     let compiled = hud_kit::compile::compile(&hud, &templates).map_err(failed)?;
-    let st = preview::retail_states(mode, src.words).remove(0);
-    let shot = preview::shot_with_layout(
-        &mut src,
-        &hud,
-        &compiled,
-        monitor,
-        &state,
-        &values,
-        &world,
-        &st,
-        Some(profile),
-    )
-    .map_err(|e| failed(format!("{e:#}")))?;
-    Ok(Drawing { shot, hud, state })
+    let mut one = |mode: &Mode| -> Result<Drawing, RpcError> {
+        let st = preview::retail_states(*mode, src.words).remove(0);
+        let shot = preview::shot_with_layout(&mut src, &hud, &compiled, monitor, &state, &values, &world, &st, Some(profile))
+            .map_err(|e| failed(format!("{e:#}")))?;
+        Ok(Drawing { shot, hud: hud.clone(), state: state.clone() })
+    };
+    modes.iter().map(&mut one).collect()
 }
 
 fn render(app: &mut App, p: &P) -> Reply {
@@ -706,6 +858,13 @@ fn render(app: &mut App, p: &P) -> Reply {
     if hud.name == views::superbounce_all::NAME && mode != Mode::Full {
         return Err(err(code::INVALID_PARAMS, "superbounce-all is fullscreen only"));
     }
+    let sheet = if p.bool("shapes")? {
+        let modes = modes_of(&Front::Package(hud.name.to_owned()));
+        let all = shoot_all(app, &hud, profile, modes, p.opt_str("state")?)?;
+        Some(of_shots(all.iter().map(|d| &d.shot), !p.bool("centred")?))
+    } else {
+        None
+    };
     let Drawing { shot, hud, state } = shoot(app, &hud, profile, mode, p.opt_str("state")?)?;
     let out = match p.opt_str("out")? {
         Some(o) => PathBuf::from(o),
@@ -715,7 +874,8 @@ fn render(app: &mut App, p: &P) -> Reply {
     if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| failed(format!("{}: {e}", dir.display())))?;
     }
-    shot.canvas.write_png(&out).map_err(|e| failed(format!("{}: {e:#}", out.display())))?;
+    let canvas = sheet.as_ref().map_or(&shot.canvas, |s| &s.canvas);
+    canvas.write_png(&out).map_err(|e| failed(format!("{}: {e:#}", out.display())))?;
     let elements: Vec<Value> = shot
         .elements
         .iter()
@@ -727,10 +887,10 @@ fn render(app: &mut App, p: &P) -> Reply {
             })
         })
         .collect();
-    Ok(json!({
+    let mut said = json!({
         "path": out.display().to_string(),
-        "width": shot.canvas.width,
-        "height": shot.canvas.height,
+        "width": canvas.width,
+        "height": canvas.height,
         "layout": layout,
         "sensor": profile.sensor,
         "split_sensor": profile.split_sensor,
@@ -739,5 +899,9 @@ fn render(app: &mut App, p: &P) -> Reply {
         "state": state,
         "mode": preview::mode_name(mode),
         "elements": elements,
-    }))
+    });
+    if let Some(sheet) = &sheet {
+        said["cells"] = super::hud::cells(sheet, None);
+    }
+    Ok(said)
 }

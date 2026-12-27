@@ -55,16 +55,18 @@ impl PoseUi {
         Ok(Shot { texture, camera, face })
     }
 
-    /// `c` as `model` stands, `size` texels big and seen by `view`: the Clip
-    /// screen's picture, in the light and before the background the Rig
-    /// screen has. `pose` is another number for every pose asked for.
+    /// `c` as `model` stands, `size` texels big and seen by `view`, by the
+    /// preview: the Clip screen's picture until the game's renderer has one.
+    /// `pose` is another number for every pose asked for.
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::ui) fn stand(
-        &mut self, app: &mut App, gpu: &mut Gpu<'_>, c: &pose::Character, model: &crate::app::anim::PoseModel, pose: u64, view: View, size: [u32; 2],
-    ) -> Result<(TextureId, Camera), [String; 2]> {
+    pub(in crate::ui) fn plain(
+        &mut self, app: &App, gpu: &mut Gpu<'_>, c: &pose::Character, model: &crate::app::anim::PoseModel, pose: u64, view: View, size: [u32; 2],
+    ) -> Result<TextureId, [String; 2]> {
         // No document has this number.
         let key = PictureKey { doc: u64::MAX, object: c.object, revision: pose, bones: app.bones_mark(c.graph), bench: pose::RigBench::Pose, clip: (0, 0), weight: 0 };
-        self.drawn_as(app, gpu, c, model, key, view, size)
+        let (light, background) = app.stage_lit(Default::default(), Default::default());
+        let drawn = Drawn { key, view, size, background, sky: 0, level: 0, light, lit: app.lit(), game: false };
+        self.preview(app, gpu, model, &view.camera(model, size), drawn).map(|id| id.texture_id())
     }
 
     #[allow(clippy::too_many_arguments)]

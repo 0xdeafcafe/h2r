@@ -22,6 +22,7 @@
 //!   map's tag set.
 //! - [`inject`]: the kit added to a multiplayer map's bytes (what the
 //!   `pogo` package's build is compared with).
+//! - [`brought`]: a model from a file as its tags, for any map.
 //! - [`served`]: which weapon tags a map the game was served holds.
 //! - [`placed`]: which weapon tags the map being played holds.
 //!
@@ -40,6 +41,7 @@ tag_defs_data::install_for_tests!();
 
 pub mod atlas;
 pub mod blockout;
+pub mod brought;
 pub mod flood_pod;
 pub mod generate;
 pub mod inject;

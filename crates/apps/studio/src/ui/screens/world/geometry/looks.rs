@@ -11,7 +11,7 @@ use map::TagId;
 use scenario_edit::native_view::preview::{self, MaterialPreview, Shape, material_draws};
 
 use crate::app::App;
-use crate::app::art_reads::MapKey;
+use crate::app::art_reads::{LightKey, MapKey};
 use crate::app::shader::BACKGROUND;
 use crate::viewport::Gpu;
 
@@ -36,22 +36,27 @@ struct Ball {
 
 #[derive(Default)]
 pub(super) struct Looks {
-    /// The map they are of, and the count of its changes when the first of
-    /// them was asked for.
-    of: Option<(MapKey, u64)>,
+    /// The map and the light they are of.
+    of: Option<(MapKey, String)>,
+    /// The count of the map's changes, and the light's floor, when the first
+    /// of them was asked for: the World's own light follows its camera.
+    first: (u64, LightKey),
     all: HashMap<TagId, Option<Ball>>,
 }
 
 impl Looks {
     /// `shader` in a picture of `size` pixels.
     pub(super) fn show(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shader: TagId, size: [u32; 2]) -> Look {
-        let map = app.art_map();
-        if self.of.as_ref().is_some_and(|(of, _)| *of != map) {
+        app.follow_object_lights();
+        let of = (app.art_map(), app.object_light().name);
+        if self.of.as_ref() != Some(&of) {
             self.forget(gpu);
+            self.of = Some(of);
+            self.first = (app.shown_tags().rev(), app.light_key());
         }
-        let rev = self.of.get_or_insert_with(|| (map, app.shown_tags().rev())).1;
+        let (rev, light) = self.first;
         if !self.all.contains_key(&shader) {
-            let Some(got) = app.art_look(&(shader, rev, Shape::Sphere)) else { return Look::Reading };
+            let Some(got) = app.art_look(&(shader, rev, Shape::Sphere, light)) else { return Look::Reading };
             let look = got.and_then(|got| got.drawn).ok().filter(|look| !material_draws(look).drawn.is_empty());
             self.all.insert(shader, look.and_then(|look| Ball::new(gpu, look, size)));
         }

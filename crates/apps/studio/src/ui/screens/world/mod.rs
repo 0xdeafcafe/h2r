@@ -13,30 +13,31 @@ mod blockout;
 #[cfg(feature = "native")]
 mod building;
 #[cfg(feature = "native")]
-mod creatures;
+mod colours;
 #[cfg(feature = "native")]
+mod creatures;
 mod events;
+mod fog;
 #[cfg(feature = "native")]
 mod gauges;
-#[cfg(feature = "native")]
 mod geometry;
-#[cfg(feature = "native")]
 mod ground;
 mod hand;
+mod keyed;
 pub(super) mod land;
 #[cfg(feature = "native")]
 mod lay;
-#[cfg(feature = "native")]
 mod light;
 pub(super) mod level;
 #[cfg(feature = "native")]
+mod level_picture;
 mod materials;
 #[cfg(feature = "native")]
 pub(super) mod mode;
-#[cfg(feature = "native")]
 mod paint;
 pub(super) mod parts;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod other_games;
 mod path;
 #[cfg(feature = "native")]
 mod physics;
@@ -48,19 +49,14 @@ mod playtest;
 mod properties;
 #[cfg(feature = "native")]
 mod round;
-#[cfg(feature = "native")]
 mod sky;
-#[cfg(feature = "native")]
 mod squads;
 #[cfg(feature = "native")]
 mod structures;
-#[cfg(feature = "native")]
 mod swatch;
 pub(super) mod view;
-#[cfg(feature = "native")]
 mod water;
 
-#[cfg(feature = "native")]
 use crate::app::env_tab;
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
@@ -82,6 +78,8 @@ use crate::ui::{Studio, interact};
 use crate::viewport::GizmoOp;
 #[cfg(not(feature = "native"))]
 use crate::viewport::action::queued;
+#[cfg(not(feature = "native"))]
+use crate::viewport::edit_picture::Land;
 use hand::Hand;
 use properties::Properties;
 
@@ -125,10 +123,15 @@ pub(super) struct World {
     asides: aside::Asides,
     #[cfg(feature = "native")]
     beside: Vec<aside::Aside>,
+    /// The frame of the level's picture as the last frame left it.
+    #[cfg(feature = "native")]
+    framing: Option<crate::viewport::framing::Framing>,
     /// The piece carried over the picture last frame: its model stands under
     /// the pointer.
     carried: Option<String>,
     properties: Properties,
+    #[cfg(feature = "native")]
+    colours: colours::Together,
     /// What the browser's picture lacks of the level.
     #[cfg(not(feature = "native"))]
     gaps: usize,
@@ -150,8 +153,12 @@ impl Default for World {
             asides: Default::default(),
             #[cfg(feature = "native")]
             beside: Vec::new(),
+            #[cfg(feature = "native")]
+            framing: None,
             carried: None,
             properties: Properties::default(),
+            #[cfg(feature = "native")]
+            colours: Default::default(),
             #[cfg(not(feature = "native"))]
             gaps: 0,
             #[cfg(not(feature = "native"))]
@@ -174,13 +181,7 @@ fn playing(_app: &App) -> Option<&'static str> {
 
 /// Whether the whole level is open in the Geometry tool.
 fn whole(app: &App) -> bool {
-    #[cfg(feature = "native")]
-    return app.bsp.whole.is_some();
-    #[cfg(not(feature = "native"))]
-    {
-        let _ = app;
-        false
-    }
+    app.bsp.whole.is_some()
 }
 
 /// What a thing carried over the picture is, for `App::drop_check`: a tag
@@ -378,12 +379,14 @@ impl Screen for World {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
+        #[cfg(feature = "native")]
+        self.colours.follow(cx);
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
         }
+        cx.app.follow_outlines();
         // A part of the sky or of the light is asked for: its pane comes in
         // front, opens it and has done with it.
-        #[cfg(feature = "native")]
         if cx.app.env_tab.want.is_some_and(|id| env_tab::tab_of(id) == LevelTab::of_tool(self.held)) {
             cx.show_pane(if self.held == WorldTool::Light { "light" } else { "sky" });
         }
@@ -412,7 +415,6 @@ impl Screen for World {
         }
         self.settle(cx);
         // Tab takes the Geometry tool here, and puts it away.
-        #[cfg(feature = "native")]
         if cx.focused && WorldTool::Geometry.key().is_some() {
             keys::hold_tab();
         }
@@ -420,7 +422,9 @@ impl Screen for World {
         {
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
             let shown = cx.studio.take_world_picture(cx.app);
+            level_picture::lend(cx, self.framing.take());
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+            level_picture::take_back(cx, &mut self.framing);
             // The status bar says what the tool in hand does. The picture's own
             // line stands while the game has the keys or a move is typed.
             if playing(cx.app).is_none() && cx.studio.viewport.modal.is_none() {
@@ -431,13 +435,19 @@ impl Screen for World {
         if !self.picture(cx) {
             return;
         }
+        #[cfg(feature = "native")]
+        let foot = self.colours.over(cx, [x, y], [w, h]);
+        #[cfg(not(feature = "native"))]
+        let foot = false;
         self.landing(cx, [x, y], [x + w, y + h]);
-        if let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
+        if !foot && let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
             bar::facts(ui, [x + space::WORD, y + h - space::WORD], w - 2.0 * space::WORD, &name, &facts);
         }
         #[cfg(feature = "native")]
         {
-            let corner = [x + space::WORD, y + space::WORD];
+            // Under the word at the top of a level as it was.
+            let under = if cx.app.level_colours_open() { size::TOOL + space::WORD } else { 0.0 };
+            let corner = [x + space::WORD, y + space::WORD + under];
             if !structures::ask(cx, corner) {
                 self.bake_ask(cx, corner);
             }
@@ -451,6 +461,8 @@ impl Screen for World {
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
         #[cfg(feature = "native")]
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
+        #[cfg(feature = "native")]
+        panes.extend(colours::panes(app));
         panes
     }
 
@@ -467,7 +479,7 @@ impl Screen for World {
         match id {
             PROPERTIES => self.properties.draw(cx),
             #[cfg(feature = "native")]
-            _ if self.asides.draw(id, cx) => {}
+            _ if self.asides.draw(id, cx) || self.colours.draw(id, cx) => {}
             _ => {
                 let n = self.at(cx.app.world_tool());
                 self.hands[n].pane(id, cx);
@@ -483,13 +495,21 @@ impl Screen for World {
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
         let _rests = theme::off(ui, playing(cx.app));
-        bar::tools(ui, "world-more", w, view::WIDTH, |end, room| match end {
+        #[cfg(feature = "native")]
+        let right = view::WIDTH + colours::width(ui, cx.app);
+        #[cfg(not(feature = "native"))]
+        let right = view::WIDTH;
+        bar::tools(ui, "world-more", w, right, |end, room| match end {
             bar::End::Left => {
                 let whole = std::mem::replace(&mut cx.room[0], room);
                 self.hands[n].options(cx);
                 cx.room[0] = whole;
             }
-            bar::End::Right => view::draw(cx),
+            bar::End::Right => {
+                #[cfg(feature = "native")]
+                colours::tools(ui, cx.app);
+                view::draw(cx);
+            }
         });
         // The World's keys go on after a press here.
         interact::viewport(ui);
@@ -524,12 +544,22 @@ impl Screen for World {
     fn status(&self, app: &App) -> Status {
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
+        #[cfg(feature = "native")]
+        let hint = level_picture::hint(app).unwrap_or(hint);
         #[cfg(not(feature = "native"))]
         let hint = self.moving.clone().unwrap_or(hint);
         let mut cells = hand.cells;
+        #[cfg(feature = "native")]
+        let hint = colours::status(app).map_or(hint, |(says, cell)| {
+            cells.push(cell);
+            says
+        });
         if app.world.structure {
             let does = "A press on the ground or a wall picks that part of it. Press to stop";
             cells.push(Cell { id: "world-structure", words: "Working on the structure".to_owned(), does, acts: true });
+        }
+        if let Some(words) = app.outlined_words() {
+            cells.push(Cell { id: "world-uses", words, does: "Each has a frame in the picture. Press to stop, or Escape with nothing picked", acts: true });
         }
         let at = app.session.selected_transform().map(|t| t.position);
         if let Some([x, y, z]) = at.or(app.tool_options.pointer) {
@@ -550,6 +580,10 @@ impl Screen for World {
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "world-at" {
             cx.actions.push(Action::FocusSelected);
+            return;
+        }
+        if id == "world-uses" {
+            cx.app.stop_outlines();
             return;
         }
         #[cfg(feature = "native")]
@@ -576,7 +610,10 @@ impl World {
         let scale = ui.io().display_framebuffer_scale();
         let size = [cx.room[0] * scale[0], cx.room[1] * scale[1]].map(|v| v.max(1.0) as u32);
         let level = cx.app.level;
-        let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &camera, size) else {
+        let dug = std::mem::take(&mut cx.app.terrain.undrawn);
+        let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
+        let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), air: cx.app.level_veils(), day };
+        let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size) else {
             feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
             return false;
         };

@@ -20,6 +20,7 @@ fn does(name: &str) -> &'static str {
         "clear day" => "Early afternoon, blue, with some cloud",
         "golden evening" => "A low sun and a warm haze",
         "night under the ring" => "Stars, a moon, and the ring overhead",
+        "harvest moon" => "Violet overhead, orange low down, and one huge moon",
         "storm" => "Dark cloud, rain, and lightning",
         "snowfall" => "White cloud and snow, and little to see far off",
         "a day that runs" => "A whole day and night, and then the next",

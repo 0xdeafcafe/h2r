@@ -111,6 +111,14 @@ fn view_rows(cx: &mut Cx<'_, '_>) {
         cx.actions.push(Action::FocusSelected);
     }
     #[cfg(feature = "native")]
+    {
+        menu::rule(ui);
+        let off = cx.app.picture_off();
+        if MenuRow::new("view-picture", "Use it as the level's picture\u{2026}").does("Frames the picture the game lists the level by").off(off).show(ui) {
+            cx.actions.push(Action::LevelPicture);
+        }
+    }
+    #[cfg(feature = "native")]
     played_rows(cx);
     menu::rule(ui);
     menu::sub(ui, "view-speed", "Flying speed", "How fast the camera flies", None, || {

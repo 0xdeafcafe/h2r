@@ -22,6 +22,20 @@ struct TreeTag {
 
 pub(crate) struct QuickTags(BTreeMap<TagKey, TreeTag>);
 
+/// Where a tag of `group` stands among others that a search finds as well
+/// as it: what is driven, held or lived in first, then the other things a
+/// level holds, then a model, then what those are made of.
+pub(super) fn standing(group: &str) -> u8 {
+    match group {
+        "vehi" | "weap" | "bipd" => 0,
+        "hlmt" => 2,
+        _ => {
+            let code = tags::defs::parse_fourcc(&format!("{group:4}"));
+            if code.is_some_and(tags::object::is_object_group) { 1 } else { 3 }
+        }
+    }
+}
+
 impl QuickTags {
     pub fn read(root: &Path, set: &GameSet) -> Self {
         let mut tags = assets::tree(root).unwrap_or_default();
@@ -106,6 +120,7 @@ impl QuickTags {
             ranked.push((
                 (
                     Reverse(score.saturating_add(bonus(&tag.map, &tag.group, &tag.path))),
+                    standing(&tag.group),
                     &tag.name,
                     &tag.path,
                     tag.map.as_str(),
@@ -143,6 +158,7 @@ impl QuickTags {
                 ranked.push((
                     (
                         Reverse(score.saturating_add(bonus(map_name, &tag.group, &key.path))),
+                        standing(&tag.group),
                         &tag.name,
                         &key.path,
                         map_name,
@@ -160,7 +176,7 @@ impl QuickTags {
         ranked.sort_by(|a, b| a.0.cmp(&b.0));
         let hits = ranked
             .into_iter()
-            .map(|((Reverse(score), name, path, map), hit)| {
+            .map(|((Reverse(score), _, name, path, map), hit)| {
                 let (group, detail, action) = match hit {
                     Hit::Mounted(t) => (
                         &t.group,

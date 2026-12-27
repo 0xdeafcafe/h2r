@@ -326,9 +326,10 @@ Moved to [editor-tags.md](editor-tags.md#the-windows-and-the-panel).
 
 The UI builder's preview, checks and pages (docs/extensions/game/ui-builder.md) in
 the editor. `app/ui_screens.rs` (`UiScreens`) holds the state, with no
-UI; `ui/ui_screens.rs` draws it.
+UI. The page that finds and shows them is [design/ui-screens.md](design/ui-screens.md);
+the one that changes a screen is [design/hud-ui.md](design/hud-ui.md).
 
-- **The tree**: two trees of folders under one filter.
+- **The folders**: two trees under one search.
   `boot::ui_kit::screens::NAMES` with each page's named states
   (`Page::states`) is grouped by `app::ui_screens::browse::ours`: the
   first dotted segment of a screen's name is its folder, a bare name that
@@ -338,61 +339,37 @@ UI; `ui/ui_screens.rs` draws it.
   (`preview::Disc::retail_screens`, every `wgit` tag of `mainmenu.map`,
   and the in-game screens of the open level or `shared.map`,
   [main-menu.md](main-menu.md#in-game-screens)) nest by tag path (`browse::retail`) with the folders every tag shares
-  stripped. A filter match shows its folders open.
-- **The grid**: clicking a folder, or the root "Our screens" or
-  "Retail screens", shows everything under it as tiles
-  (`app/ui_screens/gallery.rs`, `ui/ui_screens/gallery.rs`;
-  `UiScreens::gallery.at` is the `Browse` shown), by folder under
-  subheadings, with a breadcrumb back. Each tile is the screen's name, a
-  badge for its findings (ours; retail screens are drawn, not checked)
-  and its thumbnail: ours in their first state (or every state with "All
-  states"), retail as `Disc::render_retail` draws them. Thumbnails take
+  stripped.
+- **The thumbnails** (`app/ui_screens/gallery.rs`; `UiScreens::gallery.at` is
+  the folder asked for last): ours in their first state (or in every state),
+  retail as `Disc::render_retail` draws them (drawn, not checked). They take
   the picture's CPU path (`render_view`, the same checks) on a fresh page
   so the one shown is not disturbed, are shrunk to fit 320 by 240 and
-  cached until the source or art changes. Only visible tiles draw, top
-  first, for about 12 ms a frame (`UiScreens::draw_thumbs`), then upload
-  as `Rgba8Unorm` textures (as the picture's), those off screen dropped
-  past 96. Clicking a tile is `Action::UiPick`, which shows the picture
-  with a breadcrumb back to its folder (`Action::UiBrowse`). The
+  cached until the source or art changes. Only visible ones draw, top
+  first, for about 12 ms a frame (`UiScreens::draw_thumbs`). A pick is
+  `Action::UiPick` and a folder `Action::UiBrowse`. The
   agent API reaches the grid with `ui.select_folder` and its contact sheet
   with `ui.sheet` ([agent-api.md](agent-api/agent-api.md#ui-screens-folders)).
 - **The picture** uses `screens::live(name)` at the selected state.
   `preview::render_view` draws the resulting `View` with the disc from
   `App::sync_ui_disc` or the synthetic source. Retail screens use
-  `Disc::render_retail` with pane 0 and sample data. The renderer uploads
-  the canvas to a linear `Rgba8Unorm` texture when the shot's `rev` changes.
-  The preview shows the selection prompt or drawing error. The inspector
-  shows checks for rendered native screens and widget details on hover.
-  **Main menu** stays available with a disc open.
+  `Disc::render_retail` with pane 0 and sample data. The canvas is uploaded
+  again when the shot's `rev` changes. `UiScreens::posed` draws a screen of ours
+  at a moment of opening or closing, and leaves the picture at rest alone.
 - **Package art** comes from the screen checkout's `content/ui/art`.
   `UiScreens::sync_package_art` supplies those images to the disc used by
   the preview, thumbnails, `ui.check` and `check.run`. It checks for changes
   on source sync, screen reload and the preview's file poll.
   Missing or unreadable required icons remain errors.
-- **Overlays** start with just the selection and its handles.
-  **Rects** outlines widgets (`Widget::pixels`) and marks findings
-  (`layout::Issue::ids`) in red. **Title safe** and **Reserved** show
-  the corresponding areas independently. Hovering a finding highlights
-  its widgets even with the guides off.
-- **Hover** finds the topmost widget under the pointer
-  (`UiScreens::widget_at`) and shows its `View::json` entry in the inspector.
-- **The pad** sends `Action::UiPress(Input)` to the `Live` page; the
-  effect goes to the log. Above it the screen's title, then the focused
-  row (`Focus · row n` faint, then its label). The keys keep the
-  controller's rows (Up Y Back, Left Right X B, Down A Start) while four fit
-  across the inspector, else five rows of two (`ui::ui_screens::pad_layout`). List screens step their real `ListClass`
-  over an in-memory profile store, so nothing is written.
+- **The pad**, on the HUD and menu screen, sends `Action::UiPress(Input)` to the
+  `Live` page; the effect goes to the log. List screens step their real
+  `ListClass` over an in-memory profile store, so nothing is written.
 - **Export** (`Action::UiExport(dir)`): the PNG, the JSON and
   `preview::write_sheet`'s files, refused inside a Git checkout (any
   folder with `.git` at or above it).
 - **Editing** (`Action::UiEdit`, `app/ui_screens/edit.rs`): select,
-  drag, resize, nudge and retype widgets on the picture
-  (`ui/ui_screens/edit.rs`), with a **Selected** section (its edges two a
-  row while each field shows a signed five-digit value beside its steppers,
-  else one a row: `rect_fields`) and an
-  **Elements** table in the inspector ([main-menu.md](main-menu.md)):
-  two-line rows, the element's ID (cut in the middle, whole on hover)
-  over its top left, and its text over its bitmap. Our screens' edits change their
+  drag, resize, nudge and retype widgets on the HUD and menu screen. Our
+  screens' edits change their
   `content/ui/screens/<name>.yaml` docs (`edit::ours`, saved into the
   checkout and reloaded when the files change on disk); a retail
   screen's are tag writes on the open `mainmenu` map, or on the open level
@@ -400,16 +377,13 @@ UI; `ui/ui_screens.rs` draws it.
   `App::tags`), saved with the map. A retail pick is drawn with its
   edits (`Disc::render_retail_edited`: the places moved, and the pane's
   text, button and bitmap blocks as the map's tag document has them)
-  and has a view (`Disc::retail_view_edited`) for the overlays and
-  edits. The Selected section's Hide and Duplicate buttons and
+  and has a view (`Disc::retail_view_edited`) for the outlines and
+  edits. Hiding or copying a piece and
   `ui.set_string` are tag edits past a rect (`edit::retail_tag`). The design, the
   refusals and the `ui.*` edit methods are in docs/extensions/game/ui-builder.md
   "Editing in the editor".
-- **The transport** (`ui/ui_screens/transport.rs`) keeps the transition,
-  Play or Pause, Loop, Tick, Speed, Onion and Rest on one row below the
-  guides. Tick gives up width first, then Speed, Onion and Rest wrap
-  together in a narrower pane. Zoom, Tick and Speed keep their labels
-  outside the fills. `ui.animate` writes the same transition as a filmstrip.
+- **Opening and closing** (`ui/screens/ui_screens/play.rs`) plays beside the
+  list. `ui.animate` writes the same transition as a filmstrip.
 
 **Why the studio depends on `boot`.** The pure parts (view, spec,
 preview, checks) could move to a crate of their own, but the pages can't:
@@ -429,9 +403,9 @@ the thumbnail budget and cache, the contact sheet), `api::tests`
 `app::ui_screens::tests` (the tree, drawing without a disc,
 presses, hover and JSON, findings with their widgets, export and its
 refusal; `with_the_disc` is ignored without `H2_DISC`), and
-`headless::tests::the_ui_screens_tool_steps_a_page_through_its_widgets`,
-which clicks the tree, the pad and hovers the title through the
-test-engine hooks.
+`headless::tests::a_screen_of_ours_is_found_opened_and_stepped_through`,
+which finds a screen, picks a state, opens it and presses the pad through the
+test-engine hooks. The page's own are `ui::screens::ui_screens::tests`.
 
 ## HUD
 
@@ -504,15 +478,15 @@ studio crate only draws them and turns input into actions.
   - `ui.rs`: the ImGui shell and the scenario tool's windows; it only
     turns input into `Action`s and draws `App`. `ui/screens/world`
     holds the World's panes and `ui/outliner.rs` the
-    filter and click rules of a list of placements; `ui/ui_screens.rs` and `ui/tags.rs` draw the
-    other tools.
+    filter and click rules of a list of placements; `ui/tags.rs` draws the
+    tag forms.
   - `app/tag_doc.rs`, `app/tag_api.rs`, `fields.rs`: the Tags tool's
     document, its plain-function API and the reusable field panel;
     `app/tag_browse.rs` (browsing other maps, previews),
     `app/tag_tree.rs` (search and the tree), `app/tag_bundle.rs` (export
     and import), `app/shared_refs.rs` (where tags live) ([Tags](#tags)).
-  - `app/scripts.rs`, `ui/scripts.rs`, `api/scripts.rs`: the Scripts tab
-    of the Map tool, read only ([rich-editors.md](rich-editors.md#scripts)).
+  - `app/scripts.rs`, `ui/screens/script/`, `api/scripts.rs`: the Scripts
+    page ([scripts.md](design/scripts.md)).
   - `app/editing.rs`: multi-selection
     delete and duplicate, placing at the cursor, framing the selection.
   - `camera.rs`: the camera controller's maths (fly, orbit, pan, dolly,

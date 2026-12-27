@@ -25,7 +25,7 @@ fn floor() -> Vec<Tri> {
     ]
 }
 
-fn tree(root: &std::path::Path) {
+pub(super) fn tree(root: &std::path::Path) {
     let k = |t: &str| ::workspace::edits::parse_key(t).unwrap();
     let mut repo = TagRepo::create(root).unwrap();
     for (tag, names) in [(KIT, Some(GRAIN)), (OTHER, Some(GRAIN)), (GRAIN, None)] {
@@ -52,7 +52,7 @@ fn level(t: &Temp) -> (Api, App) {
 }
 
 /// The level opened in a window of its own, with what its package has.
-fn opened(t: &Temp) -> (Api, App) {
+pub(super) fn opened(t: &Temp) -> (Api, App) {
     let mut app = App::new();
     app.set_data_root(t.path("data"));
     app.edits_to_target();
@@ -66,7 +66,7 @@ fn opened(t: &Temp) -> (Api, App) {
     (api, app)
 }
 
-fn stroke(items: Value, over: Value) -> Value {
+pub(super) fn stroke(items: Value, over: Value) -> Value {
     let mut p = json!({
         "items": items,
         "area": {"stroke": {"points": [[20, 20, 0], [40, 20, 0]], "radius": 4}},
@@ -78,18 +78,18 @@ fn stroke(items: Value, over: Value) -> Value {
     p
 }
 
-fn item(tag: &str) -> Value {
+pub(super) fn item(tag: &str) -> Value {
     json!([{"tag": format!("tag:{tag}")}])
 }
 
 /// The path of the tag each weapon row of the level places.
-fn weapons(app: &App) -> Vec<String> {
+pub(super) fn weapons(app: &App) -> Vec<String> {
     let s = app.session.scenario().unwrap();
     let name = |i| s.object_tag(BlockKind::Weapons, i).and_then(|t| s.tags[&t.id].name.clone()).unwrap_or_default();
     (0..s.block(BlockKind::Weapons).len()).map(name).collect()
 }
 
-fn takes(app: &App) -> Vec<String> {
+pub(super) fn takes(app: &App) -> Vec<String> {
     app.patches_read("br").unwrap().into_iter().map(|p| p.tag).collect()
 }
 

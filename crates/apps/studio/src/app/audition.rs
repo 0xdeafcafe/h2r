@@ -24,24 +24,22 @@
 //! device. The device is opened on the first play, never at start-up, and
 //! a machine without one gets [`SoundError::Failed`] with the reason, not
 //! silence. A stop ends the feed; what the sink already queued (under
-//! `TARGET_MS`) still plays out.
+//! `TARGET_MS`) still plays out. The browser's [`Output`] has no thread and
+//! is fed once a frame (`app/browser/audition_output.rs`).
 //!
 //! The window ([`crate::ui`]'s Sound window) and the agent API
 //! (`sound.read`, `sound.play`, `sound.stop`, `sound.mouth`) both go
 //! through the `App` methods here, so they are one path.
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, Instant};
 
-use audio::sink::{AudioSink, NullSink, SinkStats};
+use audio::sink::AudioSink;
 use map::TagId;
-use tags::sound::{
-    Gestalt, Permutation, Sound, SoundHeader,
-};
+use sound_edit::Wave;
+use tags::sound::{Gestalt, Sound, SoundHeader};
 
 use super::App;
+use super::tag_doc::TagDoc;
 
 // The decoder is the `sound-clips` crate's; Studio keeps the output and
 // the playback.
@@ -52,11 +50,27 @@ pub use sound_clips::{
 #[cfg(test)]
 pub(crate) use sound_clips::Raw as raw;
 
+#[cfg(feature = "native")]
+mod native;
+#[cfg(feature = "native")]
+mod output;
+#[cfg(not(feature = "native"))]
+#[path = "browser/audition_output.rs"]
+mod output;
 #[path = "audition_stream.rs"]
 pub mod stream;
+#[cfg(feature = "native")]
 #[path = "audition_read.rs"]
 mod read;
-pub use read::{HeldRead, SoundRead};
+#[cfg(not(feature = "native"))]
+#[path = "browser/audition_read.rs"]
+mod read;
+#[cfg(feature = "native")]
+pub use native::{HeldSound, HeldTake, SoundRow, SoundTag};
+pub use output::Output;
+#[cfg(feature = "native")]
+pub use read::HeldRead;
+pub use read::SoundRead;
 
 /// Feeds one clip's samples (interleaved stereo at the sink's rate) to a
 /// sink, keeping [`Self::TARGET_MS`] of them queued. With a loop region it
@@ -70,7 +84,8 @@ pub struct Playback {
 }
 
 impl Playback {
-    pub const TARGET_MS: u32 = 60;
+    /// The page feeds its sink once a frame, not from a thread.
+    pub const TARGET_MS: u32 = if cfg!(feature = "native") { 60 } else { 200 };
 
     /// Start at frame `from` (clamped to the end).
     pub fn new(samples: Arc<[f32]>, from: usize) -> Self {
@@ -142,13 +157,25 @@ impl Playback {
     }
 }
 
-enum Cmd {
-    Play { samples: Arc<[f32]>, from: usize, region: Option<(usize, usize)> },
-    Stream(Box<dyn stream::Source>),
-    Stop,
+/// The decoded clip as a wave.
+pub fn wave_of(clip: &Clip) -> Wave {
+    Wave {
+        channels: clip.channels,
+        rate: clip.rate,
+        pcm: clip.pcm.to_vec(),
+    }
 }
 
-/// What the audio thread is playing.
+/// The `snd!` called `path` in the document (any case).
+pub fn sound_named(doc: &TagDoc, path: &str) -> Option<TagId> {
+    let path = path.strip_prefix("snd!:").unwrap_or(path);
+    doc.tags()
+        .iter()
+        .find(|t| t.group.0 == *b"snd!" && t.name.eq_ignore_ascii_case(path))
+        .map(|t| t.id)
+}
+
+/// What an output is playing.
 enum Now {
     Clip(Playback),
     Stream(stream::Streaming),
@@ -168,224 +195,6 @@ impl Now {
             }
         };
         (at, done && sink.queued_frames() == 0)
-    }
-}
-
-#[derive(Default)]
-struct Shared {
-    playing: AtomicBool,
-    /// The frame being heard, at the sink's rate; a stream's own place.
-    position: AtomicU64,
-    /// Counts what was asked to play, so who asked knows whether it is
-    /// still theirs.
-    turn: AtomicU64,
-}
-
-/// A headless sink: a `NullSink` whose device time is the wall clock.
-struct Paced {
-    sink: NullSink,
-    last: Instant,
-    owed: f64,
-}
-
-impl Paced {
-    fn new(rate: u32) -> Self {
-        Self {
-            sink: NullSink::new(rate, 1 << 15),
-            last: Instant::now(),
-            owed: 0.0,
-        }
-    }
-}
-
-impl AudioSink for Paced {
-    fn sample_rate(&self) -> u32 {
-        self.sink.sample_rate()
-    }
-    fn queued_frames(&self) -> usize {
-        self.sink.queued_frames()
-    }
-    fn free_frames(&self) -> usize {
-        self.sink.free_frames()
-    }
-    fn write(&mut self, samples: &[f32]) -> usize {
-        self.sink.write(samples)
-    }
-    fn stats(&self) -> SinkStats {
-        self.sink.stats()
-    }
-    fn maintain(&mut self) {
-        let now = Instant::now();
-        self.owed +=
-            now.duration_since(self.last).as_secs_f64() * f64::from(self.sink.sample_rate());
-        self.last = now;
-        let n = (self.owed as usize).min(self.sink.queued_frames());
-        self.owed -= n as f64;
-        if n > 0 {
-            self.sink.advance(n);
-        }
-    }
-}
-
-/// The audio thread and the way to it.
-pub struct Output {
-    tx: Option<mpsc::Sender<Cmd>>,
-    shared: Arc<Shared>,
-    rate: u32,
-    name: &'static str,
-    join: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Output {
-    /// The system's default output device.
-    pub fn device() -> Result<Self, SoundError> {
-        Self::spawn("device", || {
-            audio::output::DeviceSink::open_default()
-                .map(|s| Box::new(s) as Box<dyn AudioSink>)
-                .map_err(|e| format!("no audio output: {e}"))
-        })
-    }
-
-    /// A headless sink at `rate` Hz that plays in real time to nowhere.
-    pub fn paced_null(rate: u32) -> Result<Self, SoundError> {
-        Self::spawn("headless", move || {
-            Ok(Box::new(Paced::new(rate)) as Box<dyn AudioSink>)
-        })
-    }
-
-    fn spawn(
-        name: &'static str,
-        open: impl FnOnce() -> Result<Box<dyn AudioSink>, String> + Send + 'static,
-    ) -> Result<Self, SoundError> {
-        let (tx, rx) = mpsc::channel();
-        let (ready_tx, ready_rx) = mpsc::channel();
-        let shared = Arc::new(Shared::default());
-        let thread_shared = shared.clone();
-        let join = std::thread::Builder::new()
-            .name("audition".into())
-            .spawn(move || match open() {
-                Ok(sink) => {
-                    let _ = ready_tx.send(Ok(sink.sample_rate()));
-                    run(rx, thread_shared, sink);
-                }
-                Err(e) => {
-                    let _ = ready_tx.send(Err(e));
-                }
-            })
-            .map_err(|e| SoundError::Failed(format!("the audio thread did not start: {e}")))?;
-        let rate = ready_rx
-            .recv()
-            .map_err(|_| SoundError::Failed("the audio thread stopped".into()))?
-            .map_err(SoundError::Failed)?;
-        Ok(Self {
-            tx: Some(tx),
-            shared,
-            rate,
-            name,
-            join: Some(join),
-        })
-    }
-
-    /// The sink's rate, Hz.
-    pub fn rate(&self) -> u32 {
-        self.rate
-    }
-
-    pub fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn send(&self, cmd: Cmd) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(cmd);
-        }
-    }
-
-    /// Play `samples` (stereo at [`Self::rate`]) from frame `from`,
-    /// replacing what plays.
-    pub fn play(&self, samples: Arc<[f32]>, from: usize) {
-        self.play_looped(samples, from, None);
-    }
-
-    /// [`Self::play`], repeating frames `region` until stopped.
-    pub fn play_looped(&self, samples: Arc<[f32]>, from: usize, region: Option<(usize, usize)>) {
-        self.begin(from as u64);
-        self.send(Cmd::Play { samples, from, region });
-    }
-
-    fn begin(&self, from: u64) -> u64 {
-        self.shared.position.store(from, Ordering::Relaxed);
-        self.shared.playing.store(true, Ordering::Relaxed);
-        self.shared.turn.fetch_add(1, Ordering::Relaxed) + 1
-    }
-
-    /// Play what `source` makes, replacing what plays: its turn, for
-    /// [`Self::heard`].
-    pub fn stream(&self, source: Box<dyn stream::Source>) -> u64 {
-        let turn = self.begin(source.at());
-        self.send(Cmd::Stream(source));
-        turn
-    }
-
-    /// The place of the stream of `turn` being heard; `None` once it has
-    /// ended, or something else plays.
-    pub fn heard(&self, turn: u64) -> Option<u64> {
-        (self.playing() && self.shared.turn.load(Ordering::Relaxed) == turn).then(|| self.position())
-    }
-
-    pub fn stop(&self) {
-        self.shared.playing.store(false, Ordering::Relaxed);
-        self.send(Cmd::Stop);
-    }
-
-    pub fn playing(&self) -> bool {
-        self.shared.playing.load(Ordering::Relaxed)
-    }
-
-    /// The frame being heard, at [`Self::rate`].
-    pub fn position(&self) -> u64 {
-        self.shared.position.load(Ordering::Relaxed)
-    }
-}
-
-impl Drop for Output {
-    fn drop(&mut self) {
-        // Closing the channel ends the thread's loop.
-        self.tx = None;
-        if let Some(join) = self.join.take() {
-            let _ = join.join();
-        }
-    }
-}
-
-fn run(rx: mpsc::Receiver<Cmd>, shared: Arc<Shared>, mut sink: Box<dyn AudioSink>) {
-    let mut playback: Option<Now> = None;
-    loop {
-        match rx.recv_timeout(Duration::from_millis(5)) {
-            Ok(Cmd::Play { samples, from, region }) => {
-                playback = Some(Now::Clip(Playback::looped(samples, from, region)));
-                shared.playing.store(true, Ordering::Relaxed);
-            }
-            Ok(Cmd::Stream(source)) => {
-                playback = Some(Now::Stream(stream::Streaming::new(source, sink.sample_rate())));
-                shared.playing.store(true, Ordering::Relaxed);
-            }
-            Ok(Cmd::Stop) => {
-                playback = None;
-                shared.playing.store(false, Ordering::Relaxed);
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
-        }
-        sink.maintain();
-        if let Some(p) = &mut playback {
-            let (at, ended) = p.step(&mut *sink);
-            shared.position.store(at, Ordering::Relaxed);
-            if ended {
-                playback = None;
-                shared.playing.store(false, Ordering::Relaxed);
-            }
-        }
     }
 }
 
@@ -452,40 +261,6 @@ fn info_of(header: &SoundHeader, gestalt: &Gestalt, sound: &Sound, text: impl Fn
     }
 }
 
-/// A sound read from the source map that holds it, not from a shown map
-/// ([`App::sound_held`]): what the Wave tab draws with no map open.
-#[derive(Clone)]
-pub struct HeldSound {
-    /// The map it was read from.
-    pub map: String,
-    pub info: SoundInfo,
-    /// Every permutation, pitch range by pitch range.
-    pub takes: Vec<HeldTake>,
-}
-
-/// One permutation of a [`HeldSound`]: its audio, or why it does not decode.
-#[derive(Clone)]
-pub struct HeldTake {
-    pub range: usize,
-    pub permutation: usize,
-    pub clip: Result<Arc<Clip>, String>,
-}
-
-/// One permutation's row in the sound document: its size, its levels
-/// (the numbers `sound.measure` gives it) or why they are not there, and
-/// the length of its mouth curve.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SoundRow {
-    pub range: usize,
-    pub permutation: usize,
-    pub encoded_bytes: u32,
-    /// Measured on the decoded audio, or the refusal's words.
-    pub levels: Result<audio::meter::Levels, String>,
-    /// Ticks of the mouth curve; `None` when the permutation is unvoiced
-    /// or the curve did not read.
-    pub mouth_ticks: Option<usize>,
-}
-
 /// What is playing and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayState {
@@ -496,17 +271,6 @@ pub struct PlayState {
     pub position_ms: u64,
     /// `device` or `headless`, once an output is open.
     pub output: Option<&'static str>,
-}
-
-/// One `snd!` of the shown map and its header's class byte (`+2`, not
-/// named: docs/formats/tags/sound.md), for `sound.measure`'s reference set.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SoundTag {
-    pub id: TagId,
-    pub name: String,
-    pub class: u8,
-    /// How long its longest permutation is.
-    pub ms: u32,
 }
 
 /// A started play.
@@ -542,13 +306,15 @@ pub struct Audition {
     /// The codec tables, and the source they were read for.
     tables: Option<(String, Arc<wma::Tables>)>,
     loaded: Option<Loaded>,
-    /// The reads off the UI thread (`audition_read`).
+    /// The reads the window does not wait for (`audition_read`).
     reads: read::Reads,
     now: Option<(TagId, usize, usize)>,
     draft: Option<(String, String, Option<usize>, bool)>,
     /// The mouth curves redrawn and not yet saved (`app::sound_mouth`).
+    #[cfg(feature = "native")]
     pub(super) mouth: super::sound_mouth::Edits,
     /// The music editor's remixes and decoded pieces (`app::music`).
+    #[cfg(feature = "native")]
     pub(super) music: super::music::Music,
 }
 
@@ -564,21 +330,27 @@ impl Audition {
         self.output.as_ref()?.heard(turn)
     }
 
-    /// Whether a sound is being read off the UI thread: the window keeps
-    /// drawing until it lands (`audition_read`).
+    /// Whether a sound is being read: the window keeps drawing until it
+    /// lands (`audition_read`).
     pub fn is_reading(&self) -> bool {
         self.reads.busy()
     }
 
     fn output(&mut self) -> Result<&Output, SoundError> {
         if self.output.is_none() {
-            self.output = Some(if self.headless {
-                Output::paced_null(48000)?
-            } else {
-                Output::device()?
-            });
+            self.output = Some(self.open()?);
         }
         Ok(self.output.as_ref().expect("opened"))
+    }
+
+    #[cfg(feature = "native")]
+    fn open(&self) -> Result<Output, SoundError> {
+        if self.headless { Output::paced_null(48000) } else { Output::device() }
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn open(&self) -> Result<Output, SoundError> {
+        Output::device()
     }
 
     /// What plays now.
@@ -607,20 +379,9 @@ impl Audition {
 }
 
 impl App {
-    pub(super) fn sound_key(&self, id: TagId) -> (String, TagId) {
-        let source = self
-            .source
-            .as_ref()
-            .map(|s| s.path().display().to_string())
-            .unwrap_or_default();
-        (
-            format!("{source}|{}", self.shown_map_name().unwrap_or_default()),
-            id,
-        )
-    }
-
     fn ensure_sound(&mut self, id: TagId) -> Result<(), SoundError> {
         let key = self.sound_key(id);
+        #[cfg(feature = "native")]
         self.wait_for_read(&key);
         if self.audition.loaded.as_ref().is_some_and(|l| l.key == key) {
             return Ok(());
@@ -635,17 +396,25 @@ impl App {
                 tags::defs::fourcc_text(t.group)
             )));
         }
-        let mut map = self.open_shown_map()?;
-        let failed = |e: tags::Error| SoundError::Failed(e.to_string());
-        let header = tags::sound::read_header(&mut map, id).map_err(failed)?;
         // Another sound of the same map shares its gestalt: keep it, so a
         // run over many sounds (sound.measure's reference set) reads it
         // once.
-        let gestalt = match self.audition.loaded.take() {
-            Some(l) if l.key.0 == key.0 => l.gestalt,
-            _ => Gestalt::read(&mut map).map_err(failed)?,
+        let kept = self.audition.loaded.as_ref().filter(|l| l.key.0 == key.0).map(|l| &l.gestalt);
+        let (header, fresh, sound) = self.disc().read(("sound", u64::from(id.0)), || {
+            let mut map = self.open_shown_map()?;
+            let header = tags::sound::read_header(&mut map, id).map_err(|e| e.to_string())?;
+            let fresh = match kept {
+                Some(_) => None,
+                None => Some(Gestalt::read(&mut map).map_err(|e| e.to_string())?),
+            };
+            let gestalt = kept.or(fresh.as_ref()).expect("one of the two");
+            let sound = gestalt.resolve(&header).map_err(|e| e.to_string())?;
+            Ok((header, fresh, sound))
+        })?;
+        let gestalt = match fresh {
+            Some(gestalt) => gestalt,
+            None => self.audition.loaded.take().expect("kept").gestalt,
         };
-        let sound = gestalt.resolve(&header).map_err(failed)?;
         self.audition.loaded = Some(Loaded {
             key,
             header,
@@ -663,28 +432,6 @@ impl App {
         let l = self.audition.loaded.as_ref().expect("loaded");
         let tags = self.shown_tags();
         Ok(info_of(&l.header, &l.gestalt, &l.sound, |id| tags.string(id).map(str::to_owned)))
-    }
-
-    /// The codec tables, from the source's executable (read once per
-    /// source).
-    fn sound_tables(&mut self) -> Result<Arc<wma::Tables>, SoundError> {
-        let source = self
-            .source
-            .as_ref()
-            .ok_or_else(|| SoundError::Refused(NEEDS_EXECUTABLE.into()))?;
-        let key = source.path().display().to_string();
-        if let Some((k, t)) = &self.audition.tables
-            && *k == key
-        {
-            return Ok(t.clone());
-        }
-        let bytes = source
-            .executable()
-            .map(|(_, bytes)| bytes)
-            .map_err(|_| SoundError::Refused(NEEDS_EXECUTABLE.into()))?;
-        let tables = Arc::new(load_tables(&bytes)?);
-        self.audition.tables = Some((key, tables.clone()));
-        Ok(tables)
     }
 
     /// The decoded audio of permutation `permutation` of pitch range
@@ -718,147 +465,17 @@ impl App {
         } else {
             None
         };
-        let mut files = self.shown_raw_files()?;
-        let clip = {
-            let l = self.audition.loaded.as_ref().expect("loaded");
-            decode_permutation(
-                &header,
-                &l.gestalt,
-                &p,
-                &mut Raw(&mut files),
-                tables.as_deref(),
-            )?
-        };
-        let clip = Arc::new(clip);
+        let l = self.audition.loaded.as_ref().expect("loaded");
+        let take = (u64::from(id.0) << 32) | ((range as u64 & 0xffff) << 16) | (permutation as u64 & 0xffff);
+        let encoded = self.disc().read(("sound clip", take), || {
+            let mut files = self.shown_raw_files()?;
+            l.gestalt.read_encoded(&p, &mut Raw(&mut files)).map_err(|e| e.to_string())
+        })?;
+        let clip = Arc::new(decode(&header, &encoded, tables.as_deref())?);
         if let Some(l) = self.audition.loaded.as_mut() {
             l.clips.insert((range, permutation), clip.clone());
         }
         Ok(clip)
-    }
-
-    /// The mouth curve of permutation `permutation` of pitch range `range`
-    /// of sound `id`: one jaw-aperture byte per 30 Hz tick
-    /// ([`tags::sound::MOUTH_HZ`]), read from the sound's extra-info
-    /// resource. `Ok(None)` when the permutation is unvoiced. Read once,
-    /// then kept; it needs no executable, so it is read even when the
-    /// audio is not decoded.
-    pub fn sound_mouth(
-        &mut self,
-        id: TagId,
-        range: usize,
-        permutation: usize,
-    ) -> Result<Option<Arc<[u8]>>, SoundError> {
-        let stored = self.sound_mouth_stored(id, range, permutation)?;
-        // A redrawn curve shows in place of the stored one until it is
-        // saved or reverted.
-        Ok(self.mouth_edited(id, range, permutation).or(stored))
-    }
-
-    /// Where permutation `permutation` of range `range` of sound `id` keeps
-    /// its mouth curve, with the sound's header and the permutation, for a
-    /// write: the file's own bytes, never an edit's. `None` when unvoiced.
-    pub(super) fn sound_mouth_place(
-        &mut self,
-        id: TagId,
-        range: usize,
-        permutation: usize,
-    ) -> Result<Option<(tags::sound::MouthSpan, Permutation)>, SoundError> {
-        self.ensure_sound(id)?;
-        let (header, p) = {
-            let l = self.audition.loaded.as_ref().expect("loaded");
-            let p = *l
-                .sound
-                .ranges
-                .get(range)
-                .ok_or_else(|| SoundError::Failed(format!("no pitch range {range}")))?
-                .permutations
-                .get(permutation)
-                .ok_or_else(|| {
-                    SoundError::Failed(format!("no permutation {permutation} in range {range}"))
-                })?;
-            (l.header.clone(), p)
-        };
-        let mut files = self.shown_raw_files()?;
-        let l = self.audition.loaded.as_ref().expect("loaded");
-        let span = l
-            .gestalt
-            .mouth_span(&header, &p, &mut Raw(&mut files))
-            .map_err(|e| SoundError::Failed(e.to_string()))?;
-        Ok(span.map(|s| (s, p)))
-    }
-
-    /// The curve as the file stores it ([`Self::sound_mouth`] without the
-    /// redrawn ones).
-    fn sound_mouth_stored(
-        &mut self,
-        id: TagId,
-        range: usize,
-        permutation: usize,
-    ) -> Result<Option<Arc<[u8]>>, SoundError> {
-        self.ensure_sound(id)?;
-        let (header, p) = {
-            let l = self.audition.loaded.as_ref().expect("loaded");
-            if let Some(m) = l.mouths.get(&(range, permutation)) {
-                return Ok(m.clone());
-            }
-            let p = *l
-                .sound
-                .ranges
-                .get(range)
-                .ok_or_else(|| SoundError::Failed(format!("no pitch range {range}")))?
-                .permutations
-                .get(permutation)
-                .ok_or_else(|| {
-                    SoundError::Failed(format!("no permutation {permutation} in range {range}"))
-                })?;
-            (l.header.clone(), p)
-        };
-        let mut files = self.shown_raw_files()?;
-        let curve = {
-            let l = self.audition.loaded.as_ref().expect("loaded");
-            l.gestalt
-                .mouth_curve(&header, &p, &mut Raw(&mut files))
-                .map_err(|e| SoundError::Failed(e.to_string()))?
-                .map(|v| v.into())
-        };
-        if let Some(l) = self.audition.loaded.as_mut() {
-            l.mouths.insert((range, permutation), curve.clone());
-        }
-        Ok(curve)
-    }
-
-    /// Every permutation of sound `id` as the sound document lists it: the
-    /// levels of each ([`audio::meter::measure`] on the clip `sound_clip`
-    /// decodes, the numbers `sound.measure` reports) and its mouth
-    /// curve's length. A permutation that does not decode keeps its row
-    /// with the reason.
-    pub fn sound_rows(&mut self, id: TagId) -> Result<Vec<SoundRow>, SoundError> {
-        if let Some(rows) = self.read_rows(id) {
-            return Ok(rows);
-        }
-        let info = self.sound_info(id)?;
-        let mut rows = Vec::new();
-        for (range, perms) in info.ranges.iter().enumerate() {
-            for (permutation, perm) in perms.iter().enumerate() {
-                let levels = self
-                    .sound_clip(id, range, permutation)
-                    .map(|c| audio::meter::measure(&c.pcm, c.channels, c.rate))
-                    .map_err(|e| e.to_string());
-                let mouth_ticks = self
-                    .sound_mouth(id, range, permutation)
-                    .ok()
-                    .flatten()
-                    .map(|m| m.len());
-                rows.push(SoundRow {
-                    range,
-                    permutation,
-                    encoded_bytes: perm.encoded_bytes,
-                    levels,
-                    mouth_ticks,
-                });
-            }
-        }
-        Ok(rows)
     }
 
     /// Play a permutation from `from_ms` into it, replacing what plays.
@@ -888,62 +505,6 @@ impl App {
         })
     }
 
-    /// Play a permutation from `from_ms`, repeating `region_ms` (`[start,
-    /// end)` in milliseconds of the clip) until stopped when given: the
-    /// Sound window's loop, and `sound.play`'s `loop`.
-    pub fn sound_play_region(
-        &mut self,
-        id: TagId,
-        range: usize,
-        permutation: usize,
-        from_ms: u64,
-        region_ms: Option<(u64, u64)>,
-    ) -> Result<Started, SoundError> {
-        let clip = self.sound_clip(id, range, permutation)?;
-        let out = self.audition.output()?;
-        let rate = out.rate();
-        let frame = |ms: u64| (ms.saturating_mul(u64::from(rate)) / 1000) as usize;
-        out.play_looped(
-            clip.stereo(rate).into(),
-            frame(from_ms),
-            region_ms.map(|(s, e)| (frame(s), frame(e))),
-        );
-        let output = out.name();
-        self.audition.draft = None;
-        self.audition.now = Some((id, range, permutation));
-        Ok(Started {
-            frames: clip.frames(),
-            rate: clip.rate,
-            channels: clip.channels,
-            duration_ms: clip.duration_ms(),
-            from_ms,
-            output,
-        })
-    }
-
-    /// The output's rate, Hz, opening it if it is not open: what
-    /// [`Self::sound_play_stereo`] takes its samples at.
-    pub fn sound_output_rate(&mut self) -> Result<u32, SoundError> {
-        Ok(self.audition.output()?.rate())
-    }
-
-    /// Play interleaved stereo `samples` made at [`Self::sound_output_rate`]
-    /// (the music editor's mix) from frame `from`, repeating `region`
-    /// when given; the output's name.
-    pub fn sound_play_stereo(
-        &mut self,
-        samples: Arc<[f32]>,
-        from: usize,
-        region: Option<(usize, usize)>,
-    ) -> Result<&'static str, SoundError> {
-        let out = self.audition.output()?;
-        out.play_looped(samples, from, region);
-        let name = out.name();
-        self.audition.draft = None;
-        self.audition.now = None;
-        Ok(name)
-    }
-
     /// Plays what `source` makes (the sound editor's mixer), replacing what
     /// plays: its turn, for [`Audition::heard`].
     pub(super) fn sound_stream(&mut self, source: Box<dyn stream::Source>) -> Result<u64, SoundError> {
@@ -951,85 +512,6 @@ impl App {
         self.audition.draft = None;
         self.audition.now = None;
         Ok(turn)
-    }
-
-    /// Plays a clip that is not a tag of the map (the Announcer panel's
-    /// line) through the same output, replacing what plays.
-    pub fn sound_play_clip(&mut self, clip: &Clip) -> Result<Started, SoundError> {
-        let out = self.audition.output()?;
-        let rate = out.rate();
-        out.play(clip.stereo(rate).into(), 0);
-        let output = out.name();
-        self.audition.draft = None;
-        self.audition.now = None;
-        Ok(Started {
-            frames: clip.frames(),
-            rate: clip.rate,
-            channels: clip.channels,
-            duration_ms: clip.duration_ms(),
-            from_ms: 0,
-            output,
-        })
-    }
-
-    /// Render the current package edit list without caching its samples.
-    pub(crate) fn sound_draft_clip(&self, package: &str, source: &str, permutation: Option<usize>) -> Result<Clip, SoundError> {
-        let error = |e| match e {
-            super::assets::CopyRefusal::Params(m) | super::assets::CopyRefusal::Refused(m) => SoundError::Refused(m),
-            super::assets::CopyRefusal::Failed(m) => SoundError::Failed(m),
-        };
-        let sound = super::sound_edit::open(&self.data_root(), package, source).map_err(error)?;
-        let wave = sound.rendered(permutation, None).map_err(error)?;
-        Ok(Clip { rate: wave.rate, channels: wave.channels, pcm: wave.pcm.into() })
-    }
-
-    /// Render the current package edit list on every request, then audition it.
-    pub fn sound_play_draft(&mut self, package: &str, source: &str, permutation: Option<usize>, looping: bool) -> Result<Started, SoundError> {
-        let clip = self.sound_draft_clip(package, source, permutation)?;
-        let out = self.audition.output()?;
-        let rate = out.rate();
-        let samples: Arc<[f32]> = clip.stereo(rate).into();
-        let region = looping.then_some((0, samples.len() / 2));
-        out.play_looped(samples, 0, region);
-        let output = out.name();
-        self.audition.now = None;
-        self.audition.draft = Some((package.into(), source.into(), permutation, looping));
-        Ok(Started { frames: clip.frames(), rate: clip.rate, channels: clip.channels, duration_ms: clip.duration_ms(), from_ms: 0, output })
-    }
-
-    /// Refresh an explicitly started draft loop after an edit; stop a
-    /// one-shot or a loop that can no longer be rendered.
-    pub fn sound_draft_changed(&mut self, package: &str, source: &str) {
-        let Some((p, s, permutation, looping)) = self.audition.draft.clone() else { return; };
-        if p != package || s != source || !self.audition.is_playing() { return; }
-        if !looping || self.sound_play_draft(&p, &s, permutation, true).is_err() {
-            self.sound_stop();
-        }
-    }
-
-    /// Every `snd!` of the shown map, in tag order, with its class: one
-    /// pass over the map's headers (20 bytes each), nothing decoded. A
-    /// header that does not read is left out.
-    pub fn sound_tags(&self) -> Result<Vec<SoundTag>, SoundError> {
-        let mut map = self.open_shown_map()?;
-        let ids: Vec<(TagId, String)> = map
-            .tags()
-            .iter()
-            .filter(|t| t.group.0 == *b"snd!")
-            .map(|t| (t.id, t.name.clone().unwrap_or_default()))
-            .collect();
-        Ok(ids
-            .into_iter()
-            .filter_map(|(id, name)| {
-                let h = tags::sound::read_header(&mut map, id).ok()?;
-                Some(SoundTag {
-                    id,
-                    name,
-                    class: h.class,
-                    ms: h.max_play_time,
-                })
-            })
-            .collect())
     }
 
     /// Stop what plays; whether anything did.

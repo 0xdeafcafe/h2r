@@ -238,6 +238,12 @@ impl Drop for Busy<'_> {
     }
 }
 
+/// How wide one pixel of the screen is, in points: a line this wide is never
+/// thicker, however near a picture is looked at.
+pub(crate) fn hair(ui: &Ui) -> f32 {
+    1.0 / ui.io().display_framebuffer_scale()[0].max(1.0)
+}
+
 /// `a`..`b` filled.
 pub(crate) fn fill(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
     if colour[3] > 0.0 && b[0] > a[0] && b[1] > a[1] {

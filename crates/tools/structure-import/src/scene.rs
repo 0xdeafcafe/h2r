@@ -9,7 +9,8 @@
 
 /// Which axis points up. Y up is glTF's (`+Z` towards the viewer); Z up is
 /// the game's and Blender's (`+X` forward, `+Y` left).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Up {
     Y,
     Z,

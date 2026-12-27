@@ -531,20 +531,6 @@ pub fn group_label(group: FourCC) -> String {
     group_word(group).map_or_else(|| group_code_text(group), str::to_owned)
 }
 
-/// The plural of a [`group_word`] (`Bitmaps`, `Shader templates`,
-/// `Material effects`).
-pub fn plural_word(word: &str) -> String {
-    if word.ends_with('s') {
-        word.to_owned()
-    } else if let Some(stem) = word.strip_suffix('y')
-        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
-    {
-        format!("{stem}ies")
-    } else {
-        format!("{word}s")
-    }
-}
-
 impl KindRow {
     /// Whether this is the default row.
     pub fn is_default(&self) -> bool {

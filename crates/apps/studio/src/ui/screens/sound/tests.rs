@@ -131,6 +131,122 @@ fn every_key_is_a_change_on_what_is_picked() {
 }
 
 #[test]
+fn a_volume_point_is_made_dragged_and_deleted_on_the_waveform() {
+    page("sound-line", |h, app, id| {
+        let points = |app: &App| clips(app, id)[0].volume.points().to_vec();
+        key(h, app, Key::V);
+        let ([left, top, right, _], _) = h.scene.find(&format!("###sound-clip-{}", clips(app, id)[0].id)).unwrap();
+        // Where the line is with no change: four fifths up what is under the
+        // clip's name.
+        let on = [(left + right) * 0.5, top + 26.0];
+        let mouse = |h: &mut Headless, app: &mut App, down: bool, by: f32| {
+            h.mouse([on[0], on[1] + by], down);
+            frames(h, app, 3);
+        };
+        mouse(h, app, false, 0.0);
+        mouse(h, app, true, 0.0);
+        let made = points(app);
+        assert!(made.len() == 1 && made[0].db == 0.0, "a press on the line adds a point and changes nothing: {made:?}");
+        assert!(app.mixes.get(id).unwrap().stretch.is_none());
+        mouse(h, app, true, 12.0);
+        mouse(h, app, true, 25.0);
+        mouse(h, app, false, 25.0);
+        let low = points(app);
+        assert!(low.len() == 1 && (-32.0..-28.0).contains(&low[0].db), "half the track down: {low:?}");
+        assert_eq!(app.mixes.get(id).unwrap().steps().collect::<Vec<_>>(), ["Volume line"], "one step of Undo");
+        key(h, app, Key::UpArrow);
+        assert!(points(app)[0].db > low[0].db, "the arrows move the point");
+        assert_eq!(clips(app, id)[0].gain_db, 0.0, "and not the clip's own volume");
+        key(h, app, Key::Delete);
+        assert_eq!((points(app).len(), clips(app, id).len()), (0, 1), "the point goes and the sound stays");
+    });
+}
+
+#[test]
+fn a_volume_point_goes_at_the_playhead_with_a_key_and_is_set_at_the_right() {
+    page("sound-line-key", |h, app, id| {
+        app.mix_seek(id, 1000, false).unwrap();
+        key(h, app, Key::P);
+        assert_eq!(clips(app, id)[0].volume.points().iter().map(|p| (p.at, p.db)).collect::<Vec<_>>(), [(1000, 0.0)]);
+        for part in ["pane-sound-properties>##sound-point-level", "pane-sound-properties>##sound-point-at"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        // Now the track's own.
+        key(h, app, Key::V);
+        key(h, app, Key::P);
+        let track = app.mixes.get(id).unwrap().project().tracks[0].volume.clone();
+        assert_eq!(track.points().len(), 1);
+        key(h, app, Key::V);
+        assert!(h.scene.find("pane-sound-properties>##sound-point-level").is_err(), "no line is on show");
+    });
+}
+
+#[test]
+fn a_track_shows_its_spectrogram_and_is_cut_on_it() {
+    page("sound-spectrogram", |h, app, id| {
+        let track = app.mixes.get(id).unwrap().project().tracks[0].id;
+        let on = |app: &App| app.mixes.get(id).unwrap().look.spectrograms.contains(&track);
+        press(h, app, &format!("screen-sound>##sound-switch-{track}"));
+        assert!(on(app), "the switch beside its name");
+        for _ in 0..200 {
+            frames(h, app, 1);
+        }
+        assert!(!app.mixes.get(id).unwrap().is_busy(), "worked out a few milliseconds a frame");
+        sweep(h, app, id, 0.25, 0.75);
+        key(h, app, Key::Delete);
+        assert_eq!(clips(app, id).len(), 2, "a stretch of it is picked and cut the same");
+        assert!(!app.mixes.get(id).unwrap().steps().any(|s| s != "Delete"), "how it is drawn is no step");
+        key(h, app, Key::G);
+        assert!(!on(app));
+    });
+}
+
+#[test]
+fn the_part_that_goes_round_has_its_join_drawn_and_heard_with_a_key() {
+    page("sound-round", |h, app, id| {
+        assert!(h.scene.find("pane-sound-properties>###sound-loop-hear").is_err(), "nothing goes round yet");
+        key(h, app, Key::J);
+        assert!(!app.mix_joining(id));
+        app.mix_edit(id, Edit::Repeat(Some(Loop { from: 6400, to: 12_800 })), None).unwrap();
+        app.mix_finish(id).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find("pane-sound-properties>###sound-loop-hear").is_ok());
+        let parts = app.mixes.get_mut(id).unwrap().parts().unwrap();
+        assert_eq!((parts.start.as_ref().map(Wave::frames), parts.body.frames()), (Some(6400), 6400));
+        // Both ends are at the same place in the tone, 128 of its half waves
+        // apart.
+        assert!(!parts.join(5.0).clicks());
+        key(h, app, Key::J);
+        assert!(app.mix_joining(id));
+        key(h, app, Key::J);
+        assert!(!app.mix_joining(id));
+    });
+}
+
+#[test]
+fn record_wants_a_window_and_then_a_take_is_begun_and_ended_by_a_press() {
+    page("sound-record", |h, app, id| {
+        press(h, app, "tools-sound>##sound-record");
+        assert!(app.mix_recorder(id).is_none(), "a script is no person");
+        let heard = crate::app::mixes::record_tests::on(app, id);
+        frames(h, app, 3);
+        for part in ["###sound-input-level", "###sound-take", "###sound-deaf"] {
+            assert!(h.scene.find(&format!("pane-sound-properties>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-sound-properties>###sound-take");
+        assert!(app.mix_recorder(id).unwrap().is_taking());
+        heard.lock().unwrap().extend([0.3; 4410]);
+        frames(h, app, 2);
+        press(h, app, "tools-sound>##sound-record");
+        assert!(!app.mix_recorder(id).unwrap().is_taking());
+        let clips = clips(app, id);
+        assert_eq!(clips.iter().map(|c| (c.take, c.len)).collect::<Vec<_>>(), [(false, u64::from(RATE)), (true, 2205)]);
+        key(h, app, Key::Escape);
+        assert!(app.mix_recorder(id).is_none());
+    });
+}
+
+#[test]
 fn a_change_that_asks_for_a_number_is_put_back_whole() {
     page("sound-ask", |h, app, id| {
         let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });

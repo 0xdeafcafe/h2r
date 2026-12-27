@@ -8,6 +8,7 @@
 //! one is `talk`, or the jaw turned.
 
 use anim_edit::AnimDoc;
+pub use anim_edit::mouth::shape_action;
 use anim_edit::mouth::{Face, MouthKeys, Shape, change_from_rest};
 use map::TagId;
 use tags::anim_sample::{NodeTransform, Pose};
@@ -18,11 +19,6 @@ use super::rig::{branch, node_label};
 use super::{AnimationDocument, doc_index, document_frame, unknown_doc};
 use crate::app::lipsync_face::head_node;
 use crate::app::pose_clip::MAX_FRAMES;
-
-/// The action a shape's clip plays as, and the name of its draft.
-pub fn shape_action(shape: Shape) -> String {
-    format!("mouth_{}", shape.name())
-}
 
 /// Where a shape's pose comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +61,8 @@ pub struct ShapeRow {
 
 pub struct MouthShapes {
     pub face: Face,
+    /// The bones the shapes are of, the graph's.
+    pub nodes: Vec<anim_edit::Node>,
     /// Every shape, by name.
     pub rows: Vec<ShapeRow>,
 }
@@ -101,7 +99,7 @@ impl App {
         for row in &mut rows {
             row.jaw = jaw.get(row.shape);
         }
-        Ok(MouthShapes { face, rows })
+        Ok(MouthShapes { face, nodes, rows })
     }
 
     fn mouth_shape(

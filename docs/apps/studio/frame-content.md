@@ -121,7 +121,7 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 | Console | the views **Log**, **Terminal** and **Director**; for the Log, **Debug** and one Copy at the right | the app log's lines, a terminal, or the [Director](director.md)'s run |
 | Problems | errors, warnings and notes as switches with their counts, the source, a search, **Check** | findings as rows, a repeated one folded under one row with its occurrences; what a row is about at its end as a link, **Copy**, **Copy path** and **Reveal in Finder** in its menu |
 | Output | **Run a job…**, and for the picked job **Stop**, one Copy and **Log file** | the work running in Studio under **Running in ick**, then the jobs; the picked one's output beside them |
-| Changes | **Send**, **Reload the map**, **Respawn**, how many edits wait; at the right the unsaved edits, a link to the [Changes page](changes-page.md) | the game and its settings, what the game already holds, the edits waiting for it by what sending them does, each conflict with **Take the game's value** and **Overwrite** |
+| Changes | **Send**, **Reload the map**, **Respawn**, how many edits wait; at the right the unsaved edits, a link to the [Changes page](design/changes.md) | the game and its settings, what the game already holds, the edits waiting for it by what sending them does, each conflict with **Take the game's value** and **Overwrite** |
 | Review | the state, with counts; **Accept** and **Discard** for the open item | items as rows; the open item beside them, its note, its picture and the words that go back to the agent |
 | Chat | **History**, **New chat**, what the agent asks | the conversation, or how to sign in; **Ask in the command pane** ([studio-chat.md](studio-chat.md)) |
 
@@ -131,9 +131,9 @@ a group to open an individual location. The totals and
 
 ### Tag browser
 
-The tag library is the sidebar at the window's left edge ([The tag library sidebar](frame.md#the-tag-library-sidebar)); its tree stands at that width (280 pt, 220 to 420), so the columns below fold to what fits.
+The [Library](frame.md#the-library) is the pane that lists them; its rows fold to what fits its width.
 
-The tag library's tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
+Its tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
 tag of every map, by path, as a file tree. The unit is the tag path: a tag that
 14 maps hold is one tag. A path splits on `\` and `/` into folders
 (`scenarios > multi > lockout > lockout`), each folder with the count of the
@@ -151,15 +151,15 @@ or closes a folder.
 The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
 
-The tag library lays out from the top left: the tools, the search, the scopes,
+The Library lays out from the top left: the sides and whose tags, the search and its tools,
 then the rows, with no centred block (an index still building is
 a heading and a wrapped line from the same corner). With no tag library, or
 one still building, and no tag open, the list stays quiet and the bench
 beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
 "Empty and first-run states"); with a tag open the list draws the same
 words from its top left. **Set up tag library** has the Start Page ask
-for the disc (`App::frame.home_extract`); **Browse ascension's tags** opens
-Scenario tags, which needs no library.
+for the disc (`App::frame.home_extract`); **Browse ascension's tags** lists
+the open level's, which needs no library.
 
 **Tags of chosen levels...** in the filter's menu opens a searchable list of the
 levels, any number of them on: **No other level has them** keeps the tags those
@@ -173,8 +173,8 @@ search.
 
 **By folder** and **By class** in the filter's menu group the rows by the tag
 path's folders, or under a folder for each class. A named class's folder shows
-its word (**Biped**) and its tooltip gives the code; a class with no word shows its lower-case code alone. Both the
-library and the sidebar name a type from one table (`app/kinds.rs`
+its word (**Biped**) and its tooltip gives the code; a class with no word shows its lower-case code alone. A
+type is named from one table (`app/kinds.rs`
 `GROUP_WORDS`, through `kinds::group_label`), after normalising the stored
 group code to lower case, so `bipd`, `BIPD` and `bipd ` are one Biped folder.
 
@@ -268,8 +268,9 @@ and the picker says why. The field keeps the token.
 **Tag → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
 
-**Animate → Captures** opens the browser of the owner's films and
-screenshots, the film player and the screenshot viewer ([films.md](films.md)).
+**Animate → Captures** opens the owner's films, screenshots and clips, a film
+on its timeline and a screenshot large ([Captures](design/captures.md)).
+What is read and played is in [films.md](films.md).
 
 To place editor text, choose **More → Add map text…** in the map viewport
 and click a surface. Text opens **Map annotations** with that position. Save
@@ -287,7 +288,7 @@ A tag that maps hold in different contents is one tag with variants; a variant
 is one asset of the store's catalogue, so files that differ only in what ties
 them to their map are one variant (`app/graph.rs`, `Index::copies`); without a
 current catalogue it is one file. Browsing by type is the Type filter. It is
-Here on the tag library. A tag row drags onto the Scenario tab, which opens the
+Here on the Library. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
 A tag's data lives in its Bench: the Tag data tab (the head with its path and
@@ -357,7 +358,7 @@ bench shows; none is Here alone.
 
 | Move | Does |
 |---|---|
-| open (`chain.open`) | replaces the links with that one (a pick in the tag library, Scenario tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
+| open (`chain.open`) | replaces the links with that one (a pick in the Library, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
 | hop (`chain.open {follow}`, `Chain::hop`) | a click inside the bench (a reference's Open, a Links chip, a References row): adds a link after the cursor and drops the links past it. An address at or before the cursor moves the cursor back to it, its lens updated, and adds nothing. The chain keeps 12 links, the oldest dropping |
 | back (`chain.back`) | the cursor to the link before, or to `to`; no link closes |
 | forward (`chain.forward`) | the cursor one link on, until a hop drops what lay ahead |
@@ -488,7 +489,7 @@ The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 `pkg (maps)` (`frame::Edited`). A change made from the repository applies to
 every map that has the tag; one made from a level, to that level, marked with a leading dot.
 
-A package's patches are rows of [the Changes page](changes-page.md). A tag's
+A package's patches are rows of [the Changes page](design/changes.md). A tag's
 Changes pane has each patch as the change it makes, and turns it on and off
 ([tag-fields.md](tag-fields.md#changes)). The patch model is in
 [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).
@@ -500,7 +501,7 @@ The toolbar's **Saves to** box (`ui/package_bar.rs`) and the Changes page carry 
 | Control | Does |
 |---|---|
 | **Saves to**: the working package every save goes to (its tooltip adds its ID, its changes and the unsaved edits; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages...** (the Changes page, `[K]`), **New package...**, **Save to** and **Open Changes** ([frame.md](frame.md#saves-to)) |
-| The Changes page | the link page for `pkg:` addresses ([changes-page.md](changes-page.md)): local packages at the left, then **Now** for unsaved edits and package rows, **History** for the shown package's journal, **Against disc** for what it does to each map and **Stack** for the load order. Its header holds **Import…** (reads a `.h2pkg`) and **New package…** |
+| The Changes page | the link page for `pkg:` addresses ([design/changes.md](design/changes.md)): the packages at the left in the order they load, with **New** and **Import** (reads a `.h2pkg`), and the shown one's **Changes**, **History** and **Levels** |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 

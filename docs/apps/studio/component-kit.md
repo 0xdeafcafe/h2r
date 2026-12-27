@@ -217,7 +217,8 @@ draw.
 | Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
-| Colour | Opens the picker beside it | Onto another colour copies it | Return opens; arrows move in it |
+| Colour | Opens the [picker](design/colour.md#the-picker) beside its window. The pin docks it at the page's side, where it follows the next colour that is pressed | Onto another colour copies it | Return opens; arrows step the part last pressed, Return keeps, Escape puts back |
+| Gradient | Opens the picker with its stops | Onto another gradient copies it, stretched to that one's length | Tab goes through the stops, A adds one, Backspace takes it out |
 | Slider | Jumps there | Follows; double click resets | Arrows, Home, End |
 | Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it | Return opens the picker, ⌘Return opens the tag, Delete clears |
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back. For several things that do not agree it says **differ**, and any number typed is a change |
@@ -251,14 +252,16 @@ draw.
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
-| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. `Mark::Wires` draws lines over it, as a skin's outline |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. A screen with no tool in hand moves it on a drag (`View::slide`). `Mark::Wires` draws lines one pixel wide over it, `Mark::Rim` a line 2 wide or in dashes, `Mark::Wash` faces in one tint, `Mark::Tints` faces in colours, `Mark::Line` the line that is being drawn |
+| [What a picture lies on](#what-a-picture-lies-on) | | | |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
+| Fog as a curve (`haze::HazeLine`): how much is hidden by distance, over its colour, with a line at how far one sees | On a handle, takes it | Moves where a fog starts, or where it is full and how much it hides | The arrows move the handle in hand; Shift is finer |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
-| Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself | Opens it | | Return |
+| Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
 | Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
 | What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
@@ -318,9 +321,11 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `bones`, `points` | `tokens::BONE`, `tokens::POINT`. A point says its name when the pointer is near, or it is picked |
 | `skeleton` | A character's bones, each a long white diamond from the joint that turns it, 1.25 thick. A joint is 7 across and 20 to hit, filled once it has moved. The picked one is in the accent |
 | `handle`, `held` | A diamond 10 across on a line to what turns to it, 20 to hit. A gold square round a hand or a foot that stays |
-| `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE`, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
+| `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE` and one pixel of the screen wide, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
+| `wash` | Faces filled in one colour, so that the picture shows through |
 | `arms`, `rings` | Three arms or rings in the axes' colours, 2 thick and 14 to hit, the one taken in gold. Arrows move, square ends size. `arm_at` and `ring_at` say which is there |
-| `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own |
+| `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own: `tokens::BUMP_BODY` for what a thing moves by, `tokens::BUMP_SKIN` for what shots hit. `off_lines` says how near they are to a place |
+| `divide`, `scale`, `title` | Two pictures of one thing with a line between them, 3 wide and 14 to hit, and the name of each at its top: `on_line` says whether the pointer takes it, `along` where to. What a picture's colours go from and to, in a chip at the foot on the left. What it is a picture of, at the top on the left |
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
@@ -341,6 +346,34 @@ zoom, the pan, whether it snaps) and does what each `Hit` asks.
 A drag snaps to the edges and middles of the other parts, of the frames and of
 the picture. The wheel and a pinch zoom, a middle drag or Space pans, F fits
 and 0 shows its own size.
+
+## What a picture lies on
+
+`Unwrapped` (`crates/apps/studio/src/ui/kit/unwrap.rs`) draws how a picture
+is laid on a model, over that picture on an `easel::Easel`. The page reads it
+with `bitmap_edit::unwrap::Unwrap`
+([picture-document.md](../../tools/bitmap-edit/picture-document.md#how-it-lies-on-a-model)),
+gives the lines in the picture's pixels, and puts `marks` on its easel.
+
+| In `Ways`, kept by the page | Its switch, in `tools` and `pick_tools` |
+|---|---|
+| `lines`, `every` | The outline, round each piece or round every face |
+| `look` | The picture, squares in its place, or each face coloured by its stretch |
+| `picks`, `whole` | A press picks a face, or the whole piece it is in |
+
+A page where a press picks a face anyway leaves `pick_tools` out.
+
+Its lines are one pixel of the screen wide however near the picture is
+(`touch::hair`). What is picked has a tint (`tokens::MESH_FACE`) and a white
+line 2 wide round it. What the pointer is on, here or on the model, is gold
+(`MESH_UNDER`). `shares` is what else lies where the picked faces do: half the
+tint, with a dashed line. The page draws the same on its model with
+`marks::Over::wash` and `lines`.
+
+`PieceCard` (`crates/apps/studio/src/ui/kit/piece.rs`) is one piece of a wrap,
+44 wide and 62 high: cut out of the picture to its own shape, with a word under
+it in the colour the page gives, and how many lie on its place at its top right.
+One of over 600 faces shows the box it lies in. A press picks it.
 
 ## The timeline
 
@@ -464,6 +497,21 @@ Left, Right, Home and End go along it.
 
 A plot has one scale. Two measures are two plots, or a switch over one.
 
+## The controllers
+
+Both controllers of a headset, with what each button does beside it. Code:
+`crates/apps/studio/src/ui/kit/pads.rs`. A press on a button or on its words
+answers by its place in the list the page gave, and the page keeps what is
+picked.
+
+| Button | Means |
+|---|---|
+| Filled, blue | Picked |
+| Filled, gold | It waits for a press on the controller |
+| A white edge on its words | It was changed |
+
+Where both do not fit side by side, the right one stands under the left.
+
 ## Tag forms
 
 - One value column. Every field starts and ends at the same place, 440 wide:
@@ -581,8 +629,8 @@ belong to that level alone.
 - A value set for one level has a gold bar and says what it is everywhere else.
   A blue bar is a change everywhere. Clicking the grey value takes the level's
   own value away again.
-- The Tag Explorer has **All tags**, the open level's own tags, and
-  **Changed**. A tag with values for this level has a gold dot in all three.
+- The Library lists every level's tags, the open level's or the changed ones.
+  A tag with values for this level has a gold dot in each.
 - The row's menu moves one value from the level to everywhere, or back.
 
 ## Command pane
@@ -617,7 +665,21 @@ under its picture and facts, and only what it takes is there:
 
 A press picks a result and a press on the picked one opens it. One that is off
 can be picked, and says why. Closing the pane puts the focus back where it
-was. `find::window` is its window and `find::title` the bar over a page it
+was.
+
+The picture is made off the window's thread, so typing never waits for one
+(`App::tag_picture`, [level-palettes.md](level-palettes.md#pictures)):
+
+| Picked | Its picture |
+|---|---|
+| An object, a model or a render model | The model at rest, as in the Library and larger. The Library's own stands in while it is made |
+| An animation graph, a collision or a physics model | The model of the same name |
+| A shader or a bitmap | Its first picture |
+| A tag with unsaved changes, or one the disc lacks | What the Tag Explorer's card shows, read once the pick holds still |
+| An effect, a sound, a level | The effect as it plays, the sound's player, the level's own picture |
+| Anything else, and until a picture comes | Its icon |
+
+`find::window` is its window and `find::title` the bar over a page it
 turns to.
 
 ## Live previews

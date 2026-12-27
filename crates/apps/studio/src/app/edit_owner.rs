@@ -12,7 +12,8 @@
 //! page with a character are the link pages with stacks of their own: the
 //! font, or the pose (its graph's document, `EditOwner::Doc(Doc::Tag(graph))`,
 //! its steps named "Undo Rotate l_forearm"), is the whole chain, and a step it lacks is off rather than taken
-//! from an editor behind the page. The Cinematics page is the cinematic's
+//! from an editor behind the page. The VR page is the same with its own
+//! history ([`EditOwner::Vr`]). The Cinematics page is the cinematic's
 //! history alone ([`EditOwner::Cinematic`]). The game type page's Presets lens is its
 //! own history (`App::presets_step`). A document drawn over the Engine bench
 //! (Skulls, Campaigns, the game type page, Game content) is its own stack,
@@ -54,8 +55,18 @@ pub enum EditOwner {
     /// Undo and Redo and the keys run the same call
     /// (`App::cinematic_history_step`).
     Cinematic,
+    /// The map's timeline with the meshes' steps in it, while a model is in
+    /// front: what is changed there is in several tags and in the open
+    /// meshes (`App::model_step`).
+    Model,
+    /// The VR page's own history: the hold, the scope, the pacing, the
+    /// buttons and the settings changed there (`app::vr_desk`).
+    Vr,
     /// The file of the package's HUD in front (`app::package_hud`).
     PackageHud,
+    /// The saved clips, while the Captures page is in front
+    /// (`app::films::gallery`).
+    Captures,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or the map's timeline in that order (the
     /// one `App::undo_redo` runs). The timeline is the placements' and the
@@ -84,6 +95,13 @@ impl App {
                 RigBench::Match => Vec::new(),
             };
         }
+        if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Films) {
+            return vec![EditOwner::Captures];
+        }
+        if self.vr_in_front() {
+            return vec![EditOwner::Vr];
+        }
+
         // Home and a link page (Strings, Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step
         // from it reveals it first ([`Self::edit_run`]).
@@ -95,6 +113,10 @@ impl App {
         // forward and named, never silently to the session behind the page.
         if matches!(self.front_page(), super::shell::Page::Cinematics) {
             return vec![EditOwner::Cinematic];
+        }
+        // A model's own page: a change to it can be in any of its tags.
+        if self.model_in_front() {
+            return vec![EditOwner::Model];
         }
         if self.package_hud_front().is_some() {
             return vec![EditOwner::PackageHud];
@@ -160,7 +182,10 @@ impl App {
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Cinematic => self.cinematic_can(),
+            EditOwner::Model => self.model_can(),
+            EditOwner::Vr => (self.vr_desk.can_undo(), self.vr_desk.can_redo()),
             EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
+            EditOwner::Captures => self.films.can_step(),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -208,7 +233,7 @@ impl App {
         // document stays an explicit choice, made in that document). Nor does it from a
         // document page holding unsaved edits it has no step for, nor from a
         // clip being matched, whose choices are no steps.
-        let own = self.fonts_in_front() || self.pose_in_front() || self.match_in_front() || self.front_doc_unstepped();
+        let own = self.fonts_in_front() || self.pose_in_front() || self.match_in_front() || self.vr_in_front() || self.front_doc_unstepped();
         if front.is_some() || own {
             return front;
         }
@@ -224,6 +249,12 @@ impl App {
             super::shell::Page::Doc(doc) => !matches!(doc, Doc::Tag(_)) && self.doc_dirty(doc),
             _ => false,
         }
+    }
+
+    /// A model of the open map is in front, with its tag's tab: a browsed
+    /// map's steps are its own draft's.
+    fn model_in_front(&self) -> bool {
+        self.tag_browse.is_none() && self.front_tag_doc().is_some() && self.shows_model(self.front_page())
     }
 
     /// The Fonts page is in front with a font open: Undo and Redo are the
@@ -247,6 +278,11 @@ impl App {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Pose))
             && self.pose.character.is_some()
             && self.pose.bench == bench
+    }
+
+    /// The VR page is in front: Undo and Redo are its own.
+    fn vr_in_front(&self) -> bool {
+        matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Vr))
     }
 
     /// The package's HUD in front, by its name.
@@ -281,8 +317,11 @@ impl App {
             EditOwner::Terrain => "Ground".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
+            EditOwner::Model => self.front_tag_doc().map_or_else(|| "Model".to_owned(), |id| self.doc_title(Doc::Tag(id))),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
+            EditOwner::Vr => "VR".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
+            EditOwner::Captures => "Captures".into(),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             // The Tags tool's own edits are the browsed maps'.
             EditOwner::Tool(ToolKind::Tags) if self.tool_dirty(ToolKind::Tags) => {
@@ -319,6 +358,16 @@ impl App {
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
+            Some(EditOwner::Model) => {
+                if !self.model_step(undo) {
+                    self.edit_nothing(undo);
+                }
+            }
+            Some(EditOwner::Vr) => {
+                if let Some(name) = self.vr_desk.step(undo) {
+                    self.info(format!("{}: {name}", if undo { "Undid" } else { "Redid" }));
+                }
+            }
             Some(EditOwner::PackageHud) => {
                 if let Some(name) = self.package_hud_front()
                     && let Err(why) = self.package_step(&name, undo)
@@ -326,6 +375,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Some(EditOwner::Captures) => match self.films.step(undo) {
+                Ok(name) => self.info(format!("{} {name}", if undo { "Undid" } else { "Redid" })),
+                Err(why) => self.error(why),
+            },
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -344,13 +397,16 @@ impl App {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }
             EditOwner::Font => self.open_link_page(super::shell::LinkPage::Fonts),
+            EditOwner::Vr => self.open_link_page(super::shell::LinkPage::Vr),
             EditOwner::Cinematic => {
                 if let Err(why) = self.open_page("cinematics") {
                     self.error(why);
                 }
             }
+            // The page in front, or nothing.
+            EditOwner::Model => {}
             // It owns a step only while it is in front.
-            EditOwner::PackageHud => {}
+            EditOwner::PackageHud | EditOwner::Captures => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver
@@ -409,6 +465,8 @@ impl App {
             {
                 self.pose_step_title(undo)
             }
+            EditOwner::Captures => self.films.step_name(undo).map(str::to_owned),
+            EditOwner::Vr => self.vr_desk.step_name(undo).map(str::to_owned),
             _ => None,
         }
     }

@@ -124,3 +124,72 @@ fn a_tag_edit_ends_a_drag() {
     app.dispatch(Action::UndoIn(ToolKind::Scenario));
     assert_eq!((flag_x(&app), speed(&app)), (was, json!(2.5)));
 }
+
+/// On a model's page a mesh's step and a tag's are one order, and neither
+/// brings another page forward.
+#[test]
+fn a_models_page_steps_its_meshes_and_its_tags_in_the_order_made() {
+    use super::super::edit_owner::EditOwner;
+    use super::super::modeling::ModelAction;
+    use geometry_edit::mesh_edit::{MeshOp, SelectMode};
+    use geometry_edit::{Target, TargetKind};
+    use scenario_edit::fixture;
+    use tags::collision::ShapeType;
+    use tags::collision::shape_edit::ShapeEdit;
+
+    let t = Temp::new("map-undo-model");
+    let path = t.0.join("objects.map");
+    std::fs::write(&path, fixture::fixture_with_object_collision()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.session.build_scenes = false;
+    app.inline(|app| app.dispatch(Action::OpenSource(path)));
+    let (model, coll, phmo) = (fixture::id(5), fixture::id(6), fixture::id(7));
+    let key = tags::repo::TagKey::new(map::FourCC(*b"hlmt"), "objects\\test\\crate_model");
+    app.frame.chain.hop(super::super::frame::Link {
+        address: super::super::graph::Address::tag(&key),
+        lens: "primary".into(),
+        selection: None,
+        scope: super::super::frame::Scope::Everywhere,
+    });
+    app.dispatch(Action::OpenDoc(Doc::Tag(model)));
+    assert_eq!(app.front_tag_doc(), Some(model));
+
+    let target = Target::new(TargetKind::Coll, coll, 0);
+    let radius = |app: &App| app.physics_model(phmo).unwrap().spheres[0].radius;
+    let lifted = |app: &App| !app.modeling.session.ops(target).is_empty();
+    let was = radius(&app);
+    let grow = TagAction::SetPhysicsShape { tag: phmo, kind: ShapeType::Sphere, index: 0, edit: ShapeEdit::Grow(2.0) };
+    let up = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]];
+    let ops = vec![
+        MeshOp::Mode { mode: SelectMode::Face },
+        MeshOp::SelectAll,
+        MeshOp::Transform { matrix: up, pivot: None },
+    ];
+    app.inline(|app| {
+        app.dispatch(Action::Tag(grow.clone()));
+        app.dispatch(Action::Model(ModelAction::Open(target)));
+        app.dispatch(Action::Model(ModelAction::Apply { target, ops, merge: None }));
+        app.dispatch(Action::Tag(grow));
+    });
+    // Collision that is no longer being worked on is undone as well.
+    app.modeling.session.active = None;
+    let grown = radius(&app);
+    assert!(grown > was * 3.9 && lifted(&app));
+
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Model));
+    app.dispatch(Action::Undo);
+    assert!(radius(&app) < grown && radius(&app) > was && lifted(&app));
+    app.dispatch(Action::Undo);
+    assert!(radius(&app) > was && !lifted(&app));
+    app.dispatch(Action::Undo);
+    assert_eq!(radius(&app), was);
+    assert_eq!((app.edit_owner(true), app.front_tag_doc()), (None, Some(model)));
+
+    app.dispatch(Action::Redo);
+    assert!(radius(&app) > was && !lifted(&app));
+    app.dispatch(Action::Redo);
+    assert!(lifted(&app));
+    app.dispatch(Action::Redo);
+    assert_eq!((radius(&app), app.edit_owner(false)), (grown, None));
+}

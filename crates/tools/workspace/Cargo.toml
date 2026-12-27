@@ -84,6 +84,9 @@ vfs.workspace = true
 # The `model` builder: the primitive YAML's mesh, the atlas and the tags a
 # look is built into; the content stage (`stage`) is its map build.
 content-kit = { path = "../content-kit" }
+# A `model` item that is a mesh file brought in (`structure_import::model`),
+# and a mesh of a sky's own.
+structure-import = { path = "../structure-import" }
 # The stage kit's fresh keep lists (`stage::project_kit`).
 h1-convert = { path = "../../games/h1-convert" }
 
@@ -98,6 +101,9 @@ game = { package = "game-core", path = "../../extensions/game-core", default-fea
 vr-tuning = { path = "../../platform/vr-tuning" }
 sky-light = { path = "../../platform/sky-light" }
 material-look = { path = "../../platform/material-look" }
+# The `skybox` builder: the document and its build.
+sky-edit = { path = "../sky-edit" }
+skybox = { path = "../skybox" }
 # The `material` builder's document (`shader_edit::graph::Graph`).
 shader-edit = { path = "../shader-edit" }
 

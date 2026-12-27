@@ -19,7 +19,6 @@ pub(in crate::ui) mod jump;
 mod levels;
 mod links;
 pub(in crate::ui) mod path;
-#[cfg(feature = "native")]
 mod preview;
 pub(in crate::ui) mod side;
 #[cfg(feature = "native")]
@@ -30,7 +29,7 @@ mod try_it;
 mod views;
 
 #[cfg(not(feature = "native"))]
-use browser::{history, levels, preview};
+use browser::{history, levels, try_it};
 pub(super) use form::missing;
 
 use map::TagId;
@@ -283,12 +282,6 @@ impl Screen for Tag {
             view => views::draw(cx, &t, view),
             #[cfg(not(feature = "native"))]
             View::Kind | View::Grips | View::Live => {}
-        }
-        // The Library's **What uses it** opened the tag.
-        #[cfg(feature = "native")]
-        if std::mem::take(&mut cx.studio.library.show_uses) {
-            cx.app.frame.aside_folded = false;
-            cx.show_pane("used-by");
         }
         let curve = fields::curve::is_open(&cx.studio.tags.panel);
         // Its pane is there from the frame after it opens.

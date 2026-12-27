@@ -4,18 +4,21 @@
 //! placed. Its picture is [`super::thing_pictures`]'s.
 //!
 //! A piece is a tag (`tag:<group>:<path>`), read from a map of the disc that
-//! has it, or from the open level's. A worker reads one at a time and keeps
-//! the map it read last open.
+//! has it, from the open level's, or for a thing of Halo 1 or Halo 3 from a
+//! converted level ([`super::store_models`]). A worker reads one at a time
+//! and keeps the map it read last open.
 
 use std::sync::{Arc, mpsc};
 
 use assets::ResourceFiles;
 use editor_core::MapSource;
 use map::{FourCC, Map, TagId};
-use scenario_edit::native_view::preview::Piece;
+use scenario_edit::native_view::preview::{self, Piece};
+use tags::object::Context;
 
 use super::App;
 use super::pose_thumbs::{self, Home};
+use super::store_models::{self, StoreHome};
 use super::tag_browse::source_raw_files;
 
 /// Models held: the piece in hand, those tried just before it, and those
@@ -33,10 +36,15 @@ pub(crate) enum Model {
 
 /// Where a piece is read from.
 struct Found {
-    home: Home,
-    files: ResourceFiles,
+    at: At,
     group: FourCC,
     path: String,
+}
+
+enum At {
+    Map(Home, ResourceFiles),
+    /// A converted level, built where it is read.
+    Store(StoreHome),
 }
 
 struct Ask {
@@ -70,8 +78,19 @@ fn find<R: std::io::Read + std::io::Seek>(map: &Map<R>, group: FourCC, path: &st
 
 impl Found {
     fn read(self) -> Result<Piece, String> {
-        let object = pose_thumbs::in_map(self.home, self.files, |map| find(map, self.group, &self.path))?;
-        let piece = pose_thumbs::model(object)?;
+        let piece = match self.at {
+            At::Map(home, files) => {
+                let object = pose_thumbs::in_map(home, files, |map| find(map, self.group, &self.path))?;
+                pose_thumbs::model(object)?
+            }
+            At::Store(home) => store_models::with(&home, |open| {
+                let object = open.tag(self.group, &self.path)?;
+                if open.ctx.is_none() {
+                    open.ctx = Some(Context::read(&mut open.map).map_err(|e| format!("the level's tags: {e}"))?);
+                }
+                preview::object(&mut open.map, open.ctx.as_ref().ok_or("no tags")?, &mut open.files, object, None)
+            })?,
+        };
         match piece.bounds() {
             Some(_) => Ok(piece),
             None => Err("its model has no vertices".to_owned()),
@@ -110,16 +129,30 @@ impl App {
             && let (Some(map), Some(source)) = (self.loaded_map(), self.source())
             && let Ok(home) = Home::of(source, map)
         {
-            return Ok(Found { home, files: source_raw_files(source, map), group, path });
+            return Ok(Found { at: At::Map(home, source_raw_files(source, map)), group, path });
+        }
+        let key = tags::repo::TagKey::new(group, &path);
+        if super::cross_game::is_converted(&key) {
+            let disc = self.piece_disc().ok_or("no whole Halo 2 disc is at hand")?;
+            return Ok(Found { at: At::Store(self.store_home(&disc, &key)?), group, path });
         }
         let listed = self.palettes.known().and_then(|c| c.get(id)).map(|e| e.maps.clone());
         let maps = listed.or_else(|| self.foreign_tag(id).map(|(_, maps)| maps)).unwrap_or_default();
         let disc = self.piece_disc().ok_or("no whole disc is at hand")?;
         let last = self.piece_models.map.as_ref().filter(|last| maps.contains(last));
         let map = last.or(maps.first()).ok_or("no map has it")?.clone();
-        let found = Found { home: Home::of(&disc, &map)?, files: source_raw_files(&disc, &map), group, path };
+        let found = Found { at: At::Map(Home::of(&disc, &map)?, source_raw_files(&disc, &map)), group, path };
         self.piece_models.map = Some(map);
         Ok(found)
+    }
+
+    /// Half the longer side of piece `id`'s model across the floor, once it
+    /// is read.
+    pub(crate) fn piece_reach(&self, id: &str) -> Option<f32> {
+        let (_, model) = self.piece_models.models.iter().find(|(of, _)| of.eq_ignore_ascii_case(id))?;
+        let Model::Ready(piece) = model else { return None };
+        let (min, max) = piece.bounds()?;
+        Some(0.5 * (max[0] - min[0]).max(max[1] - min[1]))
     }
 
     /// The model of piece `id`, asked for the first time it is wanted.

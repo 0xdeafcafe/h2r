@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use ::sound_edit::mouth::{self, Options as MouthOptions};
-use ::sound_edit::{Mouth, SoundDoc, Wave, lipsync};
+use ::sound_edit::{Mouth, SoundDoc, Wave, lipsync, words};
 
 use super::App;
 use super::announcer::{Ask, SayParams};
@@ -52,18 +52,21 @@ impl Default for How {
 /// The lip movement a kept line gets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lips {
-    /// Heard from the take.
+    /// The shapes its words need, where they are said.
     #[default]
+    FromWords,
+    /// Heard from the take: as far open as it is loud.
     FromSound,
     /// The mouth stays shut.
     Shut,
 }
 
 impl Lips {
-    pub const ALL: [Lips; 2] = [Lips::FromSound, Lips::Shut];
+    pub const ALL: [Lips; 3] = [Lips::FromWords, Lips::FromSound, Lips::Shut];
 
     pub fn id(self) -> &'static str {
         match self {
+            Lips::FromWords => "words",
             Lips::FromSound => "sound",
             Lips::Shut => "shut",
         }
@@ -71,6 +74,7 @@ impl Lips {
 
     pub fn words(self) -> &'static str {
         match self {
+            Lips::FromWords => "From the words",
             Lips::FromSound => "From the sound",
             Lips::Shut => "Mouth stays shut",
         }
@@ -134,13 +138,22 @@ impl Becomes {
         }
     }
 
-    /// The mouth of the take in `wav`.
-    pub(super) fn mouth(&self, wav: &[u8]) -> Result<Mouth, String> {
+    /// The mouth of the take in `wav`, which says `text`.
+    pub(super) fn mouth(&self, wav: &[u8], text: &str) -> Result<Mouth, String> {
+        let read = || {
+            let wave = Wave::from_wav(wav).map_err(|e| format!("lip movement: {e}"))?;
+            let ticks = lipsync::ticks(wave.frames(), wave.rate);
+            Ok::<_, String>((wave, ticks))
+        };
         match self.lips {
             Lips::Shut => Ok(Mouth::Keys(Default::default())),
+            Lips::FromWords => {
+                let (wave, ticks) = read()?;
+                let keys = words::mouth(&wave, ticks, text);
+                keys.map(Mouth::Keys).map_err(|e| format!("lip movement: {e}. Set Lips to From the sound to keep the line without them"))
+            }
             Lips::FromSound => {
-                let wave = Wave::from_wav(wav).map_err(|e| format!("lip movement: {e}"))?;
-                let ticks = lipsync::ticks(wave.frames(), wave.rate);
+                let (wave, ticks) = read()?;
                 let heard = mouth::hear(&wave, ticks, &MouthOptions::default()).map_err(|e| format!("lip movement: {e}"))?;
                 Ok(Mouth::Keys(heard.keys))
             }

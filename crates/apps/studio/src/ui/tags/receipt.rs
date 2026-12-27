@@ -19,9 +19,9 @@ use crate::app::tag_changes::SaveReceipt;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::changes_page::{self, history};
 use crate::ui::controls;
 use crate::ui::kit::button::Button;
+use crate::ui::screens::changes::moving::{Move, Rename};
 
 /// The bands' memory: the receipt closed, and the recovered draft's line
 /// count (read once per file).
@@ -29,8 +29,8 @@ use crate::ui::kit::button::Button;
 pub struct Bands {
     closed: Option<SaveReceipt>,
     recovered: Option<(PathBuf, usize)>,
-    rename: Option<history::Rename>,
-    moving: Option<changes_page::MoveOpen>,
+    rename: Option<Rename>,
+    moving: Option<Move>,
     error: Option<String>,
 }
 
@@ -232,22 +232,22 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
     if let Some(change) = &r.change {
         if rename {
             st.bands.error = None;
-            st.bands.rename = Some(history::Rename::new(change.clone()));
+            st.bands.rename = Some(Rename::new(change.clone()));
         }
         if moving {
             st.bands.error = None;
-            match changes_page::MoveOpen::from_save(app, change) {
+            match Move::save(app, change) {
                 Ok(dialog) => st.bands.moving = Some(dialog),
                 Err(error) => st.bands.error = Some(error),
             }
         }
         if show {
-            changes_page::open_change(app, &change.package, &change.id);
+            app.open_change(&change.package, &change.id);
         }
-        if let Some(renamed) = history::rename_dialog(ui, app, &mut st.bands.rename) {
+        if let Some(renamed) = Rename::ask(&mut st.bands.rename, ui, app) {
             app.rename_save_receipt(change, renamed.name);
         }
-        close |= changes_page::move_dialog(ui, app, &mut st.bands.moving);
+        close |= Move::ask(&mut st.bands.moving, ui, app);
     }
     if let Some((key, from, to)) = reach {
         let tag = ::workspace::edits::key_text(&key);

@@ -10,7 +10,7 @@ use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui, sys};
 
 use super::tips::{self, Tip};
 use super::tokens as t;
-use super::touch::{Touch, end_at, fill, label, line, touch};
+use super::touch::{Touch, end_at, fill, hair, label, line, touch};
 use crate::theme::{self, Paint};
 
 /// The nearest and the farthest, in points for a pixel.
@@ -31,6 +31,12 @@ const DASHED: usize = 2_000;
 /// A corner to take hold of, half across, and how near the pointer takes it.
 const CORNER: f32 = 4.0;
 const CORNER_HIT: f32 = 10.0;
+/// The most thin lines in sight at once.
+const WIRES: usize = 12_000;
+/// How wide the line round something is.
+const RIM: f32 = 2.0;
+/// How strong the colour of a filled triangle is.
+const TINT: f32 = 0.7;
 /// How faint the picture is round itself.
 const AROUND: f32 = 0.4;
 
@@ -65,11 +71,25 @@ impl View {
         (self.zoom, self.fits) = (1.0, false);
     }
 
+    /// Pixel `at` in the middle, as near as it is.
+    pub(crate) fn go(&mut self, at: [f32; 2]) {
+        (self.mid, self.fits) = (at, false);
+    }
+
     /// The next zoom of [`STEPS`], the middle where it is.
     pub(crate) fn step(&mut self, nearer: bool) {
         let next = if nearer { STEPS.iter().find(|z| **z > self.zoom * 1.001) } else { STEPS.iter().rfind(|z| **z < self.zoom * 0.999) };
         self.zoom = next.copied().unwrap_or(self.zoom);
         self.fits = false;
+    }
+
+    /// Moved by `by` points, as a drag in a screen with no tool in hand
+    /// moves it.
+    pub(crate) fn slide(&mut self, by: [f32; 2]) {
+        if by != [0.0; 2] {
+            self.mid = [0, 1].map(|i| self.mid[i] - by[i] / self.zoom);
+            self.fits = false;
+        }
     }
 
     /// `by` times as near, with pixel `keep` where it is on the screen.
@@ -93,6 +113,10 @@ impl View {
     }
 }
 
+/// A triangle of the picture, in its pixels, and one with a colour for it.
+pub(crate) type Corners = [[f32; 2]; 3];
+pub(crate) type Tinted = (Corners, [u8; 3]);
+
 /// Something over the picture, placed in its pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Mark<'a> {
@@ -100,9 +124,17 @@ pub(crate) enum Mark<'a> {
     Ring { at: [f32; 2], across: f32, whole: f32 },
     /// The line round what is selected, by its edges.
     Dashes(&'a [[[f32; 2]; 2]]),
+    /// The line a drag is drawing, over any picture.
     Line { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
-    /// Thin lines, as round each piece of a model's skin.
+    /// Lines one pixel of the screen wide, as round each piece of a model's
+    /// skin.
     Wires { lines: &'a [[[f32; 2]; 2]], ink: [f32; 4] },
+    /// The lines round something, over any picture: whole, or in dashes.
+    Rim { lines: &'a [[[f32; 2]; 2]], ink: [f32; 4], dashed: bool },
+    /// Triangles filled in one colour, which is as strong as `ink` says.
+    Wash { faces: &'a [Corners], ink: [f32; 4] },
+    /// Triangles filled so that the picture shows through a little.
+    Tints(&'a [Tinted]),
     /// Something to take hold of ([`Lies::on_corner`]).
     Corner { at: [f32; 2], held: bool },
     /// Where a copy is read from.
@@ -214,11 +246,7 @@ impl Easel<'_> {
             ui.set_mouse_cursor(Some(MouseCursor::Hand));
         }
         if middle || space && on.held {
-            let by = io.mouse_delta();
-            if by != [0.0; 2] {
-                view.mid = [0, 1].map(|i| view.mid[i] - by[i] / view.zoom);
-                view.fits = false;
-            }
+            view.slide(io.mouse_delta());
         } else if on.focused {
             for (key, along) in [(Key::LeftArrow, [-1.0, 0.0]), (Key::RightArrow, [1.0, 0.0]), (Key::UpArrow, [0.0, -1.0]), (Key::DownArrow, [0.0, 1.0])] {
                 if on.key(ui, key) {
@@ -329,10 +357,38 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             }
         }
         Mark::Wires { lines, ink } => {
-            for [a, b] in lines.iter() {
-                let (a, b) = (lies.screen(*a), lies.screen(*b));
-                if (0..2).all(|i| a[i].max(b[i]) >= on.min[i] && a[i].min(b[i]) <= on.max[i]) {
-                    dl.add_line(a, b, theme::ink(*ink)).build();
+            let wide = hair(ui);
+            for [a, b] in in_sight(lines, lies, on) {
+                dl.add_line(a, b, theme::ink(*ink)).thickness(wide).build();
+            }
+        }
+        Mark::Rim { lines, ink, dashed } => {
+            let ink = theme::ink(*ink);
+            for [a, b] in in_sight(lines, lies, on) {
+                if *dashed && lines.len() <= DASHED {
+                    for [p, q] in dashes(a, b, on) {
+                        dl.add_line(p, q, ink).thickness(RIM).build();
+                    }
+                } else {
+                    dl.add_line(a, b, ink).thickness(RIM).build();
+                }
+            }
+        }
+        Mark::Wash { faces, ink } => {
+            let draw = ui.get_window_draw_list();
+            for corners in in_view(faces.iter().copied(), lies, on) {
+                let [p, q, s] = corners;
+                draw.add_triangle(p, q, s, theme::ink(*ink)).filled(true).build();
+            }
+        }
+        Mark::Tints(faces) => {
+            let draw = ui.get_window_draw_list();
+            for (corners, [r, g, b]) in faces.iter() {
+                let [p, q, s] = corners.map(|c| lies.screen(c));
+                let near = |i: usize| p[i].max(q[i]).max(s[i]) >= on.min[i] && p[i].min(q[i]).min(s[i]) <= on.max[i];
+                if near(0) && near(1) {
+                    let ink = theme::ink([f32::from(*r) / 255.0, f32::from(*g) / 255.0, f32::from(*b) / 255.0, TINT]);
+                    draw.add_triangle(p, q, s, ink).filled(true).build();
                 }
             }
         }
@@ -359,6 +415,18 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             ui.get_window_draw_list().add_image_quad(*picture, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], theme::ink(*ink));
         }
     }
+}
+
+/// The lines on the screen that are in sight, at most [`WIRES`] of them.
+fn in_sight<'a>(lines: &'a [[[f32; 2]; 2]], lies: &'a Lies, on: &'a Touch) -> impl Iterator<Item = [[f32; 2]; 2]> + 'a {
+    let there = |[a, b]: &[[f32; 2]; 2]| (0..2).all(|i| a[i].max(b[i]) >= on.min[i] && a[i].min(b[i]) <= on.max[i]);
+    lines.iter().map(|l| l.map(|p| lies.screen(p))).filter(there).take(WIRES)
+}
+
+/// The triangles on the screen that are in sight.
+fn in_view<'a>(faces: impl Iterator<Item = Corners> + 'a, lies: &'a Lies, on: &'a Touch) -> impl Iterator<Item = Corners> + 'a {
+    let there = |c: &Corners| (0..2).all(|i| c.iter().any(|p| p[i] >= on.min[i]) && c.iter().any(|p| p[i] <= on.max[i]));
+    faces.map(|c| c.map(|p| lies.screen(p))).filter(there)
 }
 
 /// The light dashes of the line from `a` to `b` that are in sight. They
@@ -418,6 +486,20 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_slides_the_picture_with_the_pointer() {
+        let mut view = View::default();
+        view.settle(SIZE, ROOM);
+        view.slide([0.0; 2]);
+        view.settle(SIZE, [300.0, 200.0]);
+        assert_eq!(view.zoom, 0.75, "at rest it stays fitted");
+        view.settle(SIZE, ROOM);
+        let was = lies(&view, [0.0; 2], ROOM).pixel([400.0, 300.0]);
+        view.slide([30.0, -10.0]);
+        let now = lies(&view, [0.0; 2], ROOM).pixel([430.0, 290.0]);
+        assert!((was[0] - now[0]).abs() < 0.01 && (was[1] - now[1]).abs() < 0.01, "{was:?} {now:?}");
+    }
+
+    #[test]
     fn a_zoom_keeps_the_pixel_under_the_pointer() {
         let mut view = View::default();
         view.settle(SIZE, ROOM);
@@ -450,6 +532,16 @@ mod tests {
             assert!(lies.on_corner(at, lies.pixel([p[0] + 9.0, p[1] - 9.0])));
             assert!(!lies.on_corner(at, lies.pixel([p[0] + 12.0, p[1]])));
         }
+    }
+
+    #[test]
+    fn only_lines_in_sight_are_drawn_and_not_without_end() {
+        let on = Touch { min: [0.0; 2], max: [100.0; 2], ..Touch::default() };
+        let lies = Lies { corner: [10.0, 10.0], zoom: 2.0 };
+        let lines = [[[0.0, 0.0], [5.0, 5.0]], [[60.0, 0.0], [90.0, 5.0]], [[-20.0, 20.0], [90.0, 20.0]]];
+        let seen: Vec<_> = in_sight(&lines, &lies, &on).collect();
+        assert_eq!(seen, [[[10.0, 10.0], [20.0, 20.0]], [[-30.0, 50.0], [190.0, 50.0]]]);
+        assert_eq!(in_sight(&[lines[0]].repeat(WIRES + 5), &lies, &on).count(), WIRES);
     }
 
     #[test]

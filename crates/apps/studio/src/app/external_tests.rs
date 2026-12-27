@@ -93,7 +93,7 @@ fn a_save_in_the_outside_editor_is_read_back_and_compared_with_the_map() {
         }
     );
     assert!(w.summary().contains("invented_added added"), "{}", w.summary());
-    assert!(w.summary().contains("script compiler"), "{}", w.summary());
+    assert!(!w.summary().contains("not built"), "{}", w.summary());
 
     // An edit to helper naming an object the scenario does not have, and
     // the global gone.

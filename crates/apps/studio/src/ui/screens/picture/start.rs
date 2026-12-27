@@ -316,7 +316,7 @@ impl NewPicture {
     fn rows(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, app) = (cx.ui, &mut *cx.app);
         let wrong = self.path(app).err();
-        let tip = Tip::new("Name", "What it is called. A name cannot be changed once the picture is made");
+        let tip = Tip::new("Name", "What it is called. It can be changed later");
         Property { id: "new-picture-name-row", tip, ..Property::default() }.show(ui, |w, _| {
             TextField::new("new-picture-name", tip, "A name", w).show(ui, &mut app.new_asset.form.name);
         });
@@ -352,7 +352,8 @@ impl NewPicture {
             if let Some(size) = side::new_size(ui, size, [w, h]) {
                 self.size = Some(size);
             }
-            side::own_facts(ui, size);
+            let path = format!("{}\\{}", kind(app).folder, app.new_asset.form.name);
+            side::own_facts(ui, &path, size);
         }
         self.folded = !open;
     }

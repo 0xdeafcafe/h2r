@@ -291,3 +291,21 @@ stream:
   periphery_scale: 1.8
   inset_feather: 0.15
   render_scale: 1.4
+# How the eye stream keeps to its time (vr_tuning::pacing). window: frames on
+# their way with no receipt. link_limit_ms and decode_limit_ms: over these a
+# frame is late, and over_frames late ones in a row leave step_down_percent of
+# the rate; calm_s with none late, and as many on time, make it
+# step_up_percent. max_mbps 0 goes by VR Resolution. stale_frames waiting for
+# the link are dropped whole; key_gap_ms keeps whole pictures apart.
+pacing:
+  window: 2
+  link_limit_ms: 20.833
+  decode_limit_ms: 25.0
+  over_frames: 18
+  step_down_percent: 85
+  step_up_percent: 105
+  calm_s: 1.0
+  min_mbps: 20
+  max_mbps: 0
+  stale_frames: 3
+  key_gap_ms: 100.0

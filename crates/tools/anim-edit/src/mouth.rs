@@ -20,6 +20,11 @@ use crate::layers::unkeyed;
 use crate::turn::{conj, hamilton, unit};
 use crate::{AnimDoc, Interp, Key, Node};
 
+/// The action a shape's clip plays as, and the name of its draft.
+pub fn shape_action(shape: Shape) -> String {
+    format!("mouth_{}", shape.name())
+}
+
 /// The shapes a character has a pose for, each a change to its rest.
 #[derive(Clone, Debug, Default)]
 pub struct Face(BTreeMap<Shape, Pose>);
@@ -55,8 +60,13 @@ impl Face {
 
     /// The change to the rest at `tick`.
     pub fn at(&self, keys: &MouthKeys, tick: f64, nodes: usize) -> Result<Pose, String> {
-        let had = keys.weights_at(tick);
-        let mut weights = had;
+        self.with(&keys.weights_at(tick), nodes)
+    }
+
+    /// The change to the rest with as much of each shape as `had` says. A
+    /// channel any shape has it has too, whatever the weights.
+    pub fn with(&self, had: &Amounts, nodes: usize) -> Result<Pose, String> {
+        let mut weights = *had;
         for (shape, weight) in had.iter() {
             if self.get(shape).is_none() {
                 let open = weights.get(Shape::Open) + weight * Amounts::JAW.get(shape);
@@ -126,6 +136,36 @@ fn value(kind: Kind, n: &NodeTransform) -> [f32; 4] {
         Kind::Rotation => n.rotation,
         Kind::Translation => [n.translation[0], n.translation[1], n.translation[2], 0.0],
         Kind::Scale => [n.scale, 0.0, 0.0, 0.0],
+    }
+}
+
+/// What `change` does, for the skeleton `to` in place of its own, `from`,
+/// by the bones' names. Channels it does nothing on are left out, and a
+/// shape that moves only bones the other skeleton hasn't is an error.
+pub fn carried(change: &Pose, from: &[Node], to: &[Node]) -> Result<Pose, String> {
+    let mut nodes = vec![NodeTransform::default(); to.len()];
+    let (mut lost, mut landed) = (Vec::new(), false);
+    for (n, bone) in change.nodes.iter().zip(from) {
+        let moves = |kind| changed(kind, n);
+        if !Kind::ALL.into_iter().any(moves) {
+            continue;
+        }
+        let Some(at) = to.iter().position(|o| o.name == bone.name) else {
+            lost.push(bone.name.as_deref().unwrap_or("a bone without a name"));
+            continue;
+        };
+        nodes[at] = NodeTransform {
+            has_rotation: moves(Kind::Rotation),
+            has_translation: moves(Kind::Translation),
+            has_scale: moves(Kind::Scale),
+            ..*n
+        };
+        landed = true;
+    }
+    if landed || lost.is_empty() {
+        Ok(Pose { nodes })
+    } else {
+        Err(format!("the skeleton has no {}", lost.join(", ")))
     }
 }
 

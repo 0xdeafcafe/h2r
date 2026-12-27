@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use ground_edit::Ground;
 use ground_edit::sheet::LATTICE;
+use hostfs as fs;
 use level_packs::water_authored::Doc;
 use level_packs::water_sheets::{MAX_TRIANGLES, Sheet, SheetLook};
 use level_picture::dress::Pool;
-use serde::Serialize;
 use water_edit::{LEVEL, Op, Pools, Shape, Waters};
 
 use super::level_docs;
@@ -35,7 +35,7 @@ pub(super) fn item_file(map: &str) -> String {
 
 pub(super) fn read(sources: &Path) -> Result<Option<Waters>, String> {
     let at = sources.join(FILE);
-    let bytes = match std::fs::read(&at) {
+    let bytes = match fs::read(&at) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{}: {e}", at.display())),
@@ -188,6 +188,26 @@ fn put(app: &mut App, waters: Option<Waters>) {
     let own = &mut app.pairing.environment.own;
     own.water.put(waters);
     own.water_moved();
+}
+
+/// Does all of `ops` or none, and answers the water before: the caller has
+/// it in a step of its own. `None` when nothing changed.
+pub(in crate::app) fn unlisted(app: &mut App, ops: &[Op]) -> Result<Option<Before>, String> {
+    if ops.is_empty() {
+        return Ok(None);
+    }
+    level_docs::follow(app)?;
+    let was = app.pairing.environment.own.water.open()?.cloned().unwrap_or_default();
+    let mut next = was.clone();
+    for op in ops {
+        next.apply(op).map_err(|e| e.to_string())?;
+    }
+    if next == was {
+        return Ok(None);
+    }
+    let before = Before::now(app, None);
+    put(app, Some(next));
+    Ok(Some(before))
 }
 
 /// The control an op is of. An op that adds or takes away is a step of its

@@ -289,6 +289,40 @@ mod tests {
         assert!(still == 0.0 && flat.params[q::WAVE_HEIGHT] == 0.0 && flat.params[q::TIME_WARP_PERIOD] > 0.0);
     }
 
+    /// The water tool's `halo 3 water` look (`water_edit::Look::presets`) is
+    /// the Halo 3 style: its waves, foam, colour, depth and shine.
+    #[test]
+    fn the_halo_3_look_of_the_water_tool_is_the_halo_3_style() {
+        let (base, _, wave) = styles::make("halo3", 0).expect("the preset");
+        let mut lake = sheet("a", None);
+        lake.look = SheetLook {
+            material: None,
+            colour: [0.012, 0.055, 0.065],
+            clarity: 6.657,
+            waves: [0.24, 8.0, 2.0],
+            ripples: 0.5,
+            crests: 0.6,
+            shine: 0.02,
+        };
+        let (look, amplitude) = look_of(&base, &lake);
+        assert!((amplitude - wave[0]).abs() < 1e-6);
+        for at in [
+            q::DISPLACEMENT_XFORM,
+            q::WAVE_HEIGHT,
+            q::WAVE_HEIGHT_AUX,
+            q::TIME_WARP_PERIOD,
+            q::DETAIL_SLOPE_STEEPNESS,
+            q::WATER_COLOR_PURE,
+            q::WATER_COLOR_PURE + 1,
+            q::WATER_COLOR_PURE + 2,
+            q::FRESNEL_COEFFICIENT,
+        ] {
+            assert!((look.params[at] - base.params[at]).abs() < 1e-5, "{at}: {} and {}", look.params[at], base.params[at]);
+        }
+        assert!((look.params[q::WATER_MURKINESS] - base.params[q::WATER_MURKINESS]).abs() < 1e-3);
+        assert!((look.params[q::FOAM_HEIGHT] / base.params[q::FOAM_HEIGHT] - 1.0).abs() < 0.1, "{} and {}", look.params[q::FOAM_HEIGHT], base.params[q::FOAM_HEIGHT]);
+    }
+
     #[test]
     fn a_river_takes_its_pattern_with_it() {
         let (base, ..) = styles::make("halo3", 0).expect("the preset");

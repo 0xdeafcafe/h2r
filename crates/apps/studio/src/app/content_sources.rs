@@ -272,6 +272,7 @@ impl App {
             }
         }
         if landed {
+            self.other_games.changed();
             self.imports.home_rows = None;
             self.content.rescanning = false;
             self.read_level_pictures();
@@ -291,6 +292,7 @@ impl App {
                     Err(why) => self.error(format!("{source}: the import failed ({why}), so the level did not open")),
                 }
             }
+            self.other_games_installed(&source, result.as_ref().err().map(String::as_str));
             self.content.last = Some((source, result.map(|_| ())));
             if let Some(w) = &self.content.watch {
                 let _ = w.ask.send(Ask::Rescan);
@@ -311,6 +313,7 @@ impl App {
             let Ok(look) = w.found.recv_timeout(left) else { return false };
             if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) {
                 self.content.found = Some(Arc::new(look));
+                self.other_games.changed();
                 self.imports.home_rows = None;
                 self.read_level_pictures();
                 self.poll_content();

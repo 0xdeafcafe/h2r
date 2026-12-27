@@ -6,7 +6,7 @@
 item: stage
 # The build version: part of every build key. Bump it when the same
 # sources would give other bytes.
-version: 2
+version: 3
 # The multiplayer player's biped, whose size the scale references take.
 biped: objects\characters\masterchief\masterchief_mp
 # The global material every stage surface is made of: footsteps, impacts

@@ -889,7 +889,8 @@ wire instead.
 `GET /eyes/wire` with `upgrade: h2-eye-wire/1` is answered `101 Switching
 Protocols`, and the socket then carries `h2-eye-wire/1` messages both ways
 (`crates/extensions/game-vr/src/eye_wire.rs`, the connection in
-`head_pose_server/eye_wire_serve.rs`, pacing in `head_pose_server/eye_feedback.rs`;
+`head_pose_server/eye_wire_serve.rs`, pacing in `vr_tuning::pacing`, on the game's
+clock by `head_pose_server/eye_feedback.rs`;
 the app's side `ship/platform/quest/app/src/main/cpp/eye_wire.c`, `stream.c`,
 `codec.c`). The framing names no transport: the HTTP upgrade only opens
 the socket over `adb reverse`, and a LAN or USB-accessory transport starts
@@ -934,12 +935,12 @@ no HEVC slice setting), so the decoder gets the whole unit and
 
 | Concern | Rule |
 |---|---|
-| Window | at most two frames on the link without a `RECEIVED` (`eye_feedback::WINDOW`) |
+| Window | at most two frames on the link without a `RECEIVED` (`pacing.window`) |
 | Clock | NTP's offset and round trip from each `PING`/`PONG`, keeping the least round trip of the newest 16 (`eye_wire::ClockSync`); a `RECEIVED` time maps onto the game's clock with it (until the first pong, the receipt's arrival stands in) |
-| Rate | The live session adjusts in place. A streak of 18 slow delta receipts (over 20.83 ms one way) or decoder reports (over 25 ms from input queue to decoder output) cuts the rate by 15%. The two streaks are independent. A calm second and 18 healthy receipts restore 5%, up to the configured rate. The floor is 20 Mbit/s (`eye_feedback::Pacer`). |
-| Stale on the game | a ring of three or more units waiting is dropped whole and the encoder asked to recover; any unit after a gap that is neither a key nor a refresh is dropped, until one is (`eye_wire_serve::run`) |
+| Rate | The live session adjusts in place. A streak of 18 slow delta receipts (over 20.83 ms one way) or decoder reports (over 25 ms from input queue to decoder output) cuts the rate by 15%. The two streaks are independent. A calm second and 18 healthy receipts restore 5%, up to the configured rate. The floor is 20 Mbit/s (`vr_tuning::pacing::Pacer`; every number is the tuning's, `pacing`). |
+| Stale on the game | a ring of three or more units waiting (`pacing.stale_frames`) is dropped whole and the encoder asked to recover; any unit after a gap that is neither a key nor a refresh is dropped, until one is (`eye_wire_serve::run`) |
 | Stale in the app | A busy decoder gets another chance at each slice and up to 6 ms at the end. On failure the app sends `DONE` 2 and `RECOVER`. Only a key or refresh resumes decoding. A missing decoder requires a key. The GL thread shows the newest picture and reports superseded pictures as `DONE` 1. |
-| Recovery | `head_eyes::request_recovery`: a refresh P frame from an acknowledged long-term reference (`ForceLTRRefresh`) where the session took `EnableLTR`, else a key (`ForceKeyFrame`), at most one key per 100 ms. A request inside that interval waits until it expires. The app repeats unanswered requests after 250 ms. Each decoded frame's LTR token goes back to the encoder (`head_eyes::ltr_decoded`, `AcknowledgedLTRTokens`) |
+| Recovery | `head_eyes::request_recovery`: a refresh P frame from an acknowledged long-term reference (`ForceLTRRefresh`) where the session took `EnableLTR`, else a key (`ForceKeyFrame`), at most one key per 100 ms (`pacing.key_gap_ms`). A request inside that interval waits until it expires. The app repeats unanswered requests after 250 ms. Each decoded frame's LTR token goes back to the encoder (`head_eyes::ltr_decoded`, `AcknowledgedLTRTokens`) |
 | Keys | the first frame of a connection or an epoch, a feed gap of 250 ms, and recoveries; no periodic key (`hevc_units::KEY_INTERVAL` 0) |
 | End | no `RECEIVED` for two seconds, a newer client (the same one-viewer ticket as `/eyes`), the encoder giving up, or no key within `EYES_KEY_TIMEOUT` (5 s) while none is pending (`key_wait_over`); a stream with no unit for `EYES_SILENT` (3 s) gets a new session and key |
 
@@ -1062,8 +1063,55 @@ The app's `STATS` (once a second) fills `client_fps`, `client_displayed`
 and `client_dropped`; its `DONE` times fill `client_decode_ms` and
 `client_display_ms`. `display_hz` comes from OpenXR's predicted display
 period, independent of fresh pictures shown. `repeated_per_s` stays
-`null` without a count of repeated frames. Studio's Performance view charts these
+`null` without a count of repeated frames. Studio's VR page shows these
 ([game-view.md](../../apps/studio/game-view.md#enable-vr)).
+
+### One frame at a time
+
+`vr.stream.frames {since?, limit?}` answers each eye frame by itself
+(`game_vr::stream_frames`, rows `VrFrameRow` in
+`crates/extensions/agent-proto-vr/src/frames.rs`). A window's median hides the
+one frame in twenty that was late; a row says where that frame was.
+
+| Part | Rule |
+|---|---|
+| Begun | when the readback hands the frame over (`latency::fed`), with the stamps it has: `drawn`, `submitted`, `gpu_done`, `mapped`, `fed`. A frame drawn from no pose, or an old one, has no row, as in the latency line |
+| Filled in | `encoder_in`, `encoded`, `sent` by the encoder and the sender; `received`, `queued`, `decoded`, `displayed` and `pose_to_photon_ms` from the headset's `RECEIVED` and `DONE`, on the game's clock (`ClockSync`, out by half of `clock_rtt_ms` at most) |
+| Ended | `shown`, `superseded`, `busy`, `refused`, `skipped` by the headset; `replaced` in the encoder's inbox; `too_old` or `orphaned` by the sender |
+| Answered | in order, once its end is known; one nobody reports on, a second after its last stamp, with `end` null |
+| Kept | 2048 rows. `next` is the `since` of the next call, `missed` the rows a slow reader lost |
+
+`agent_proto_vr::judged` reads rows and a refresh rate and says which pictures
+came late and why, for Studio's VR page and any other reader:
+
+1. a frame between the two pictures that was let go is the reason;
+2. else the gap is followed back from the panel, stamp by stamp, to the hop
+   where most of it opened;
+3. else the gap is there before the first stamp, so the game began no frame.
+
+A client that reports nothing (`/eyes`) is judged at the socket, and the answer
+says so (`at`). A frame the renderer skipped at its cap of two eye frames has no
+row: it was never read back. `eye_frames_skipped` counts those.
+
+### Measuring without a headset
+
+`vr.stream.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?,
+turn_deg?, eye?, stop?}` runs the whole stream into a stand-in for the headset
+(`game_vr::stand_in`, params in `crates/extensions/agent-proto-vr/src/measure.rs`).
+The stand-in posts a head that turns `turn_deg` to each side every four seconds,
+takes `/eyes/wire` over the loopback in the app's own messages, and reports on
+each frame. It opens the headset service when none is open and closes it after.
+It refuses while anything takes the stream.
+
+| What | How true it is |
+|---|---|
+| Game and encoder, up to `sent` | measured: the same threads, sizes and pacing a headset gets |
+| Link, decoder, panel | pretended: `link_ms` for every frame, its bytes at `link_mbps`, `decode_ms`, and the next refresh at `refresh_hz`. All are 0 unless given, so a plain run is the best any headset could see |
+| Rate steps | the pacer's own, answering the pretended times |
+| Eye size | `eye`, a Quest 3's 1680 x 1760 unless given; `vr.pose.set` asks for a smaller one |
+
+`vr.stream.frames` says `stand_in` while it runs. A pacing value set with
+`vr.tuning.set` holds from the next frame, so two runs compare two settings.
 
 ### Eye frames in flight
 
@@ -1888,6 +1936,7 @@ runs unchanged.
 | `own_body` | the own body: on or off, the neck under and behind the eye, how much height it follows, the near-eye radius and a node's reach ([The own body](#the-own-body)) | `native_render::hand_pose::body` |
 | `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel, how a panel follows the gaze, a cutscene's screen | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
 | `stream` | `foveation`: `inset` (default) or `warp` ("Inset foveation"); `overscan_deg`: the margin drawn past the headset's fov (20; `warp` is sized for 12); for `warp`, `render_scale` (the eye's drawn size over its encoded size, "Frame budget") and `eye_cap` (the largest encoded eye at VR Resolution 100, 2064x2304); for `inset`, `inset_deg` (40), `inset_ppd` (18), `periphery_ppd` (8), `periphery_scale` (1.8) and `inset_feather` (0.15); `ten_bit`: the stream is HEVC Main10 (true, "Ten-bit stream") | `game_vr::head_pose_server::draw_sample` |
+| `pacing` | the eye stream's sender: `window` (2 frames on their way), `link_limit_ms` (20.833), `decode_limit_ms` (25), `over_frames` (18), `step_down_percent` (85), `step_up_percent` (105), `calm_s` (1), `min_mbps` (20), `max_mbps` (0: by VR Resolution), `stale_frames` (3), `key_gap_ms` (100) ([The eye wire](#the-eye-wire)) | `game_vr::head_pose_server::eye_wire_serve`, `game_vr::head_eyes::default_mbps` |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches

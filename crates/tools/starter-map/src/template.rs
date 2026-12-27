@@ -494,6 +494,9 @@ pub struct Template {
     /// template's file.
     #[serde(skip)]
     pub worn: Option<crate::sky::Dressed>,
+    /// The map's own mist ([`crate::fog`]), from its package.
+    #[serde(skip)]
+    pub fog: Option<content::fog_doc::LevelFog>,
     /// `land` with its materials read ([`Template::prepared`]).
     #[serde(skip)]
     pub laid: Option<crate::ground::Ready>,
@@ -702,11 +705,12 @@ impl Template {
     }
 
     /// The template as the package that keeps `sources` (`sources/<map>`)
-    /// has changed it: its ground and its sky are the package's, as they are
-    /// now, and not what a new map starts with.
+    /// has changed it: its ground, its sky and its mist are the package's, as
+    /// they are now, and not what a new map starts with.
     pub fn of_package(self, sources: &std::path::Path, kind: Kind) -> Result<Template> {
         let mut own = self.with_land(crate::ground::read(sources)?);
         own.sky_preset = None;
+        own.fog = crate::fog::read(sources)?;
         let worn = crate::sky::from_package(sources, own.eye(kind))?;
         Ok(own.with_sky(worn))
     }
@@ -729,6 +733,18 @@ impl Template {
             out.laid = Some(crate::ground::ready(&land.recipe()?, self.common(kind).base, disc)?);
         }
         Ok((out, sky))
+    }
+
+    /// The pieces of the map's own sky cut from `disc`, for the map `name`.
+    pub(crate) fn cut_sky(
+        &mut self,
+        kind: Kind,
+        name: &str,
+        disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    ) -> Result<()> {
+        let scenario = self.common(kind).scenario_path(name);
+        let folder = content_kit::stage::kit::Keys::new(&scenario).sky_pieces();
+        self.worn.as_mut().map_or(Ok(()), |worn| worn.cut(&folder, disc))
     }
 
     /// The ground to build, when there is one. One whose materials are not

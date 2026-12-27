@@ -55,6 +55,8 @@ a loose derived map replaces the visible source, including the startup
     `Sprite::cropped`), as a hook would give them; `sprite_at` is where
     a widget's sprite is in its bitmap. The HUD kit's
     preview draws its widgets that way ([hud-kit.md](../hud-kit/hud-kit.md)).
+  - `shapes`: the preview at 4:3, 16:9 and 21:9 in each split screen, side
+    by side (`Sheet`; [Every shape](#every-shape)).
   - `overlay`: the same walk as ordered overlay items
     (`frame_scene::overlay`), for the native renderer's overlay stage
     ([retire-d3d.md](../../graphics/retire-d3d.md#what-replaces-each-subsystem)):
@@ -132,6 +134,25 @@ The scoreboard uses input 66 to move the two score rows in opposite
 directions. Set it to 0 or 1 to check each order. The preview uses the
 tag's own scale curves for the emblems and sample values for the scores,
 timer and game variant when the game supplies no text.
+
+## Every shape
+
+The game lays a HUD out at 640 by 480 whatever the window is. On a window that
+is not 4:3 it draws the art unstretched and moves each piece with the point of
+its view it is held to (`canvas_fit::anchor_fit`, called by
+`render_bridge::ui_layout::group_fit`). `shapes` calls the same function, so its
+sheet has no rule of its own:
+
+| Held to | On a wide window |
+|---|---|
+| A corner (anchors 0 to 3) | Keeps its distance from that edge of the window, or of the 4:3 box with the setting HUD Position (`graphics.hud_position`) at Centred |
+| The middle (4), a mark over the world | Stays in the middle of the window |
+| The top's middle, the bottom's middle, the centre | Only a converted widget, by the high byte of its flags (`tags::hud_fit`) |
+
+`Sheet::put` takes the 640 by 480 picture of one shape of the split screen and
+puts each pixel where the piece that drew it goes: the top one that covers it,
+else the top one it is in the box of. The windows are 480 lines high, so a HUD
+pixel is one pixel of the sheet and an offset reads the same in every cell.
 
 ## Checks
 

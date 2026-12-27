@@ -1,6 +1,6 @@
 //! `change.rows` and `change.move` (docs/apps/studio/agent-api/agent-api-workspace.md,
 //! "Changes"), routed from `api/changes.rs`: what the Changes page does, for agents. `change.rows` lists a
-//! local package's rows as the Now tab does; `change.move` moves rows to
+//! local package's rows; `change.move` moves rows to
 //! another package (made when `new_name` is given), as **Move to…** does
 //! (`App::move_rows`).
 use serde_json::{Value, json};

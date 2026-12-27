@@ -158,12 +158,18 @@ pub struct Dome {
     /// All round, as `content_kit::stage::sky::picture` is laid out: twice as
     /// wide as high, both sides powers of two up to 2048.
     pub picture: std::sync::Arc<crate::stage::texture::Image>,
+    /// The whole of a sky with pieces standing in it, its picture among them,
+    /// in place of the picture on the stage's dome.
+    pub sky: Option<std::sync::Arc<skybox::Prepared>>,
     /// The sky's colour over the horizon: the sky tag's fallback colour.
     pub haze: [f32; 3],
     pub fog: Option<DomeFog>,
+    /// A second one, further off, which the game lays over the first.
+    pub beyond: Option<DomeFog>,
 }
 
-/// The one fog a sky tag gives the outdoors (`sky +0x48`, `fog_a`).
+/// One of the two fogs a sky tag gives the outdoors (`sky +0x48`, `fog_a`,
+/// and `+0x50`, `fog_b`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DomeFog {
     pub colour: [f32; 3],

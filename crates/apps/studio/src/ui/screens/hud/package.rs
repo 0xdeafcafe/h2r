@@ -16,6 +16,7 @@ use crate::app::{Action, App};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::field::{Change, Combo, TextField};
 use crate::ui::kit::form::{Property, RowHit};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::Tip;
@@ -304,6 +305,15 @@ pub(super) fn holds(cx: &mut Cx<'_, '_>, name: &str, p: &Piece, off: Option<&str
     if MenuRow::new("hud-menu-shape", "Draw it in this shape").does("Gives it a place in this shape of the screen, or takes it away").check(drawn).off(off.or(no)).show(ui) {
         let to = if drawn { Json::Null } else { field(&e, None, PLACES[0]) };
         cx.actions.push(set(name, e.id, vec![(PLACES[mode as usize].to_owned(), to)], None));
+    }
+}
+
+/// The row that puts a piece back as it was when its HUD was opened.
+pub(super) fn back(cx: &mut Cx<'_, '_>, name: &str, p: &Piece, off: Option<&str>) {
+    let new = cx.app.package_was(name, &p.id, PLACES[0]).is_none();
+    let off = off.or(new.then_some("It is new. Delete takes it away")).or((!p.changed).then_some("It is as it was"));
+    if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(cx.ui) {
+        cx.actions.push(Action::PackageHud(name.to_owned(), PackageHudAction::PutBack(p.id.clone())));
     }
 }
 

@@ -80,7 +80,7 @@ fn choice(ui: &Ui, id: &str, tip: Tip<'_>, options: &[&str], on: usize, now: &st
 }
 
 /// A row that names a tag. The tag to name in it, `Some(None)` for none.
-fn names_tag(cx: &mut Cx<'_, '_>, desk: &mut Desk, id: &str, tip: Tip<'_>, takes: &[&str], now: Option<&str>, off: Option<&str>) -> Option<Option<String>> {
+pub(super) fn names_tag(cx: &mut Cx<'_, '_>, desk: &mut Desk, id: &str, tip: Tip<'_>, takes: &[&str], now: Option<&str>, off: Option<&str>) -> Option<Option<String>> {
     let mut to = None;
     let names = Names { id, tip, now: now.unwrap_or_default(), takes, off };
     property(cx.ui, &format!("{id}-row"), tip, "", off, |w| to = desk.picking.field(cx, names, w));

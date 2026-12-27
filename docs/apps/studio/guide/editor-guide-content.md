@@ -2,120 +2,62 @@
 
 Status: Built. The walkthroughs follow the controls in Studio.
 
-Sections 7 to 9 of the editor guide: UI Screens, the HUD tool, and tag fields, announcer and voices. The index is [editor-guide.md](editor-guide.md).
+Sections 7 to 9 of the editor guide: UI screens, the HUD tool, and tag fields, announcer and voices. The index is [editor-guide.md](editor-guide.md).
 
-## 7. UI Screens
+## 7. UI screens
 
-**UI Screens** shows the screens h2recomp adds to the game (the Game
+**Tag > UI screens** shows the screens h2recomp adds to the game (the Game
 Options page before a campaign level, the Halo 1 options, multiplayer
-skulls, the co-op screens, the Xbox Live sign-in and account screens)
-the way the game draws them, without starting the game. Use it to see a
-screen in each of its states, try its buttons, check its layout, and
-move, resize or retype its widgets.
+skulls, the co-op screens, the Xbox Live sign-in and account screens) and the
+game's own from your disc, the way the game draws them, without starting the
+game. Use it to find a screen, see it in each of its states and see what is
+wrong with it. Open one to move, resize or retype its pieces.
 
-- **Screens** (left): one filter at the top narrows both trees. **Our
-  screens** groups our screens into folders by the start of their names
-  (`forge.*`, `skulls*`, ...; the design system and the layouts first),
-  each screen with its named states (a list's first, middle and last row
-  focused; the sign-in prompt's pages, such as `code-wrong` or
-  `checking`). Click a state to show it. **Retail screens** lists the
-  game's own screens from your disc, in folders by their tag path. Those
-  are drawn for comparison only. The arrows fold; a click on a folder or
-  on **Our screens** / **Retail screens** shows all of it (see the grid
-  below). The panel scrolls as a whole, so neither tree is squeezed on a
-  short window.
-- **Grid** (centre, after clicking a folder or a root): a preview of every
-  screen in it and under it, by folder. Each tile has the screen's name
-  and a red count when the layout checks found something (a tick when
-  they found nothing; retail screens are not checked). **Size** scales
-  the tiles; **All states** shows every state of our screens instead of
-  the first. Pictures draw as they scroll into view. Click a tile to open
-  that screen; the names above its picture take you back to the grid.
-- **Preview** (centre): the screen at the game's 640 by 480. **Fit**
-  shows it whole and centred in the room under the toolbar (the tool
-  opens in Fit); **100%** draws a picture pixel to a point, and the
-  **Zoom** bar any scale from 25% to 300%, its number the scale shown.
-  Larger than the room, the picture scrolls under the toolbar and the
-  transport, which stay in view.
-  - **Guides** start off, leaving the selected widget outlined.
-    **Rects** outlines every widget and marks problems in red.
-    **Title safe** shows the area a TV always shows in green.
-    **Reserved** marks areas to leave clear in amber.
-  - Hover a widget to see its name. With a disc open the pictures use
-    its art and fonts. Without one they use placeholders ("synthetic")
-    and skip checks that need the art.
-  - **Playback** has its own row above the picture. Pick **Open** or
-    **Close** and press **Play** to watch the transition, or **Loop** to
-    repeat it. Drag **Tick** to scrub through time or **Speed** to play
-    at 0.25 to 2 times the usual rate. **Onion** outlines the widgets a
-    moment before and after the current pose, and **Rest** shows the
-    settled screen.
-  - **Editing**: click a widget to select it. Drag it to move it, or drag
-    one of its eight handles to resize it. It snaps to other widgets'
-    edges and centres; hold Shift to place it freely. The arrow keys
-    nudge it a unit at a time (Shift: 10). Double-click a text to retype
-    it in place: Enter keeps it, Esc cancels. Esc on its own clears the
-    selection. **Undo** and **Redo** step back through your edits, and a
-    whole drag is one step. Each edit is checked at once. With **Rects**
-    on, a widget dragged off the title-safe area turns red.
-- **Inspector** (right):
-  - **Page**: what the screen shows, and a pad: **Up**, **Down**,
-    **Left**, **Right**, **A**, **B**, **X**, **Y**, **Start** and
-    **Back**, in equal columns across the inspector (four while the
-    widest key fits). Each press steps the screen as the game would, and the
-    line under the pad says what it did (`Down: Focus(1)`,
-    `A: Submit("120000")`). Press as many as you like; picking the state
-    again on the left starts over. The screens change nothing on your
-    machine: their settings live in a scratch profile.
-  - **Checks**: what the layout checks found (text that doesn't fit, text
-    on top of other text or art, art off the screen, low contrast, a
-    missing button legend). Hover one to outline its widgets in the
-    picture. "every check passes" when there is nothing.
-  - **Widget**: the hovered widget's details (its name, rectangle, text
-    or art), as the exported JSON has them.
-  - **Selected**: the selected widget's rectangle as numbers you can
-    type, its text, its font, justification and colour, **Copy JSON**
-    (the widget as the agent API gives it), **Revert widget**,
-    **Revert screen** and **Save**. Text you type counts as an unsaved
-    edit straight away: Enter or clicking away makes it an edit, Esc
-    puts the widget's text back, and Save, Undo, closing and picking
-    another widget or screen take what the field shows. Our screens save
-    into the checkout the editor was started from
-    (`content/ui/screens/<name>.yaml`), with **Save** or File > Save;
-    outside a checkout Save is off and the edits stay in memory. When a
-    file changes on disk the screen reloads it, unless you have unsaved
-    edits to it, in which case it says so and **Revert screen** takes the
-    file's version. Closing the tab or quitting lists each edited screen
-    file with its own **Save**; the tab's title names an edited screen
-    when another is shown, and the list on the left marks it. A retail
-    screen's edits are changes to your
-    `mainmenu` map (open it first), saved with the map. A picture has
-    **Generate image...** ([Generating an image](#generating-an-image)).
-    Some widgets
-    can't be edited here and say why: a row's value comes from its
-    setting, rows sit where the list puts them, and a retail screen's
-    texts and title belong to the disc's string table and shared header.
-  - **Widgets**: every widget of the screen. Hover a row to light its
-    widget in the picture; click it to select it.
-  - **Export...**: pick a folder. The editor writes the picture
-    (`<screen>-<state>.png`), its widgets (`<screen>-<state>.json`) and
-    `sheet.png` with every screen in every state. It refuses a folder
-    inside a Git checkout, so pictures of your disc's art never end up in
-    a repository.
+1. **Find it.** The list at the left has **Ours** and **The game's** in
+   folders. Press a folder to see everything in it as pictures, or type a part
+   of a name in **Find a screen**. **Every state** shows each state of our
+   screens as a picture of its own. A number under a picture is how much the
+   checks found on it.
+2. **Look at it.** Press a picture. Properties at the right shows it larger:
+   play how it opens and closes, pick one of its **States** (which row is lit,
+   the sign-in prompt's pages), and read its **Checks** (text that doesn't fit,
+   text on top of other text or art, art off the screen, low contrast, a missing
+   button legend). Without a disc the pictures use placeholders and skip the
+   checks that need the art.
+3. **Change it.** Press **Open**, or press the picture twice. Click a piece to
+   pick it, drag it to move it, or type its values in **Properties**
+   ([the HUD and menu screen](../design/hud-ui.md)). **State** has the pad:
+   each press steps the screen as the game would, and the line under it says what
+   it did (`Down: Focus(1)`). The screens change nothing on your machine: their
+   settings live in a scratch profile.
+4. **Save it.** Our screens save into the checkout the editor was started from
+   (`content/ui/screens/<name>.yaml`), with File > Save; outside a checkout Save
+   is off and the edits stay in memory. When a file changes on disk the screen
+   reads it again, unless you have unsaved edits to it, and then its Properties
+   say so. A screen of the game's is a change to your `mainmenu` map, or to the
+   level it is shown in (open that first), and saves with the map. Closing the
+   tab or quitting lists each edited screen file with its own **Save**.
+5. **Export it.** **Export…** writes the picture (`<screen>-<state>.png`), its
+   pieces (`<screen>-<state>.json`) and `sheet.png` with every screen in every
+   state. It refuses a folder inside a Git checkout, so pictures of your disc's
+   art never end up in a repository.
+
+A press on the tab, or on a folder, goes back to all of them. Every part of the
+page is in [ui-screens.md](../design/ui-screens.md).
 
 To open the editor straight on a screen: `h2studio --ui-screen
 signin-code/code-wrong --ui-press up,right`.
 
 ### Generating an image
 
-**Generate image...** makes a new picture for an image of a bitmap: a
-menu icon, a screen's art or a HUD widget's picture. It is on a selected
-picture in **Selected** here and on a bitmap widget in the HUD tool. Each
-opens that picture's own page at **Make**, in the map open in Studio (for a
-menu, open your `mainmenu` map first). Any other picture has **Make** in the
-switch at the right of its bar.
+**Make** makes a new picture for an image of a bitmap: a
+menu icon, a screen's art or a HUD widget's picture. It is in the
+switch at the right of every picture's bar. **Pictures it draws**, in a
+screen's Properties, opens the ones that screen has, and a bitmap widget in the
+HUD tool has **Generate image...**. The map it goes into is the one open in
+Studio (for a menu, open your `mainmenu` map first).
 
-1. **New image...** on a selected picture here first adds an image to the
+1. **Add one like it**, on a row of **Pictures it draws**, first adds an image to the
    bitmap, the size and format of this one, and makes that: for a bitmap that
    has fewer images than you need, such as `mainmenu`'s eleven game-type
    icons.
@@ -167,12 +109,12 @@ with `review.add` and `image.generate`'s `review`
 1. Open **Review**. The menu over the list narrows it to one state;
    the newest item is first.
 2. Click an item. Its target opens: a picture's image in the Textures
-   tool, a screen in the UI Screens tool, a tag in its editor, a sketch
+   tool, a screen among the UI screens, a tag in its editor, a sketch
    read in the World's Plan layer, the marks drawn over your sketch. The
    pane shows the note beside the list.
 3. Look at the work. A picture shows what the slot holds on the left and
    the agent's candidate on the right; the candidate is not in the map
-   yet. A screen is drawn in the pane as the UI Screens tool draws it.
+   yet. A screen is drawn in the pane as the UI screens page draws it.
 4. Give the verdict:
    - **Accept** keeps the work. A picture's candidate goes into its slot
      as one undo step and is written when you save the map. A sketch
@@ -261,8 +203,8 @@ count spilling out of its box.
 
   - The first row picks **Full**, **Half** or **Quarter** screen (split
     screen; each widget has its own placement for each), **Fit**, **100%**
-    and the **Zoom** bar as in UI Screens (Fit keeps the state rows under
-    the picture in view), and two icon toggles: **Outline every widget** (blue: this HUD;
+    and the **Zoom** bar (Fit shows the picture whole and keeps the state rows
+    under it in view; the bar goes from 25% to 300%), and two icon toggles: **Outline every widget** (blue: this HUD;
     amber: a HUD drawn with it; grey: hidden by its state flags) and
     **Draw the HUD frame**, the frame the game hangs widgets from
     (green): its corners and centre are the anchors.
@@ -332,13 +274,13 @@ projectile's flags, a vehicle's weapon reference. Open a scenario first
 
 ### Find a tag
 
-The **tag library** is the column at the window's left edge. Cmd+L (Ctrl+L
+The **Library** is the pane at the page's left. Cmd+L (Ctrl+L
 outside macOS) shows it and puts the keys in its search.
 
 | Pick | To see |
 |---|---|
-| The level's name | The open level's tags. Tags you changed stand under **Edited** |
-| **All tags** | The whole library's tags |
+| **This level** | The open level's tags |
+| **All levels** | Every level's tags |
 | **Changed** | The tags you or a package changed |
 
 The filter button's menu arranges the list (**By folder**, **By class**, and for

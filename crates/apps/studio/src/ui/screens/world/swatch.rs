@@ -9,7 +9,7 @@ use dear_imgui_rs::{TextureId, Ui};
 use super::land;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::card::{Card, SMALL};
-use crate::ui::kit::field::{self, Change};
+use crate::ui::kit::colour::{ColourField, Kept, value::display};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::end_at;
@@ -19,39 +19,17 @@ const ACROSS: usize = 3;
 /// A made picture's size: a small card's, at one and a half times.
 const SIZE: [u32; 2] = [132, 78];
 
-/// A share of linear light as a display shows it, 0 to 1.
-fn coded(v: f32) -> f32 {
-    let v = v.clamp(0.0, 1.0);
-    if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
-}
-
-fn linear(v: f32) -> f32 {
-    if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-}
-
-/// How much brighter than a display's white `colour` is; 1 for one that is
-/// not.
-fn over_white(colour: [f32; 3]) -> f32 {
-    colour.into_iter().fold(1.0, f32::max)
-}
-
-/// A colour in linear light, as a person picks one. One brighter than white
-/// keeps how bright it is. Whether it changed.
-pub(super) fn colour(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3]) -> bool {
+/// A colour in linear light, as a person picks one, that can be `most` times
+/// as strong as white. Whether it changed.
+pub(super) fn colour(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], most: f32) -> bool {
     let mut moved = false;
-    land::property(ui, id, tip, None, |w| moved = colour_in(ui, id, tip, value, w, None));
+    land::property(ui, id, tip, None, |w| moved = colour_in(ui, id, tip, value, w, most, None));
     moved
 }
 
 /// The field of [`colour`], `width` wide.
-pub(super) fn colour_in(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], width: f32, off: Option<&str>) -> bool {
-    let bright = over_white(*value);
-    let mut shown = value.map(|v| coded(v / bright));
-    let moved = field::colour(ui, id, tip, &mut shown, width, Change::None, off);
-    if moved {
-        *value = shown.map(|v| linear(v) * bright);
-    }
-    moved
+pub(super) fn colour_in(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], width: f32, most: f32, off: Option<&str>) -> bool {
+    ColourField::new(id, tip, width, Kept::Light).strong(most).off(off).show(ui, value).changed
 }
 
 /// `cards` in rows of three. The one that was pressed.
@@ -78,7 +56,7 @@ pub(super) fn paint(light: impl Fn(f32, f32) -> [f32; 3]) -> Picture {
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
-            rgba.extend(light(place(x, w), place(y, h)).map(|v| (coded(v) * 255.0).round() as u8));
+            rgba.extend(light(place(x, w), place(y, h)).map(|v| (display(v) * 255.0).round() as u8));
             rgba.push(255);
         }
     }
@@ -117,14 +95,6 @@ impl<T: Clone + PartialEq> Made<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_colour_is_the_same_after_a_person_saw_it() {
-        for v in [0.0, 0.002, 0.012, 0.18, 1.0] {
-            assert!((linear(coded(v)) - v).abs() < 1e-5, "{v}");
-        }
-        assert_eq!((over_white([0.2, 0.4, 0.1]), over_white([0.2, 3.0, 0.1])), (1.0, 3.0));
-    }
 
     #[test]
     fn a_made_picture_is_whole_and_opaque() {

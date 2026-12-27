@@ -33,6 +33,8 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::fill;
+#[cfg(feature = "native")]
+use crate::ui::screens::world::other_games;
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
@@ -667,13 +669,13 @@ fn head(scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, String) {
 }
 
 pub(super) struct Placed {
-    open: [bool; 6],
+    open: [bool; 7],
     steps: Steps,
 }
 
 impl Default for Placed {
     fn default() -> Self {
-        Self { open: [true; 6], steps: Steps::default() }
+        Self { open: [true; 7], steps: Steps::default() }
     }
 }
 
@@ -692,6 +694,20 @@ impl Placed {
         let mut edited = !asked.edits.is_empty() || !asked.actions.is_empty();
         if let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
             edited |= area::draw(cx, *index, &mut self.open[4]);
+        }
+        // One vehicle of another game, or several of it.
+        #[cfg(feature = "native")]
+        let brought = {
+            let of = |&(kind, index): &(BlockKind, usize)| cx.app.session.scenario()?.object_tag(kind, index).map(|t| t.id);
+            let first = of(&all[0]);
+            first.filter(|_| all.iter().all(|one| of(one) == first)).and_then(|tag| cx.app.brought_piece(tag))
+        };
+        #[cfg(feature = "native")]
+        if let Some(id) = brought.filter(|id| cx.app.physics_of(id).is_some()) {
+            form::band(ui, "placed-physics", "How it moves", "", &mut self.open[6]);
+            if self.open[6] {
+                other_games::physics(cx, &id);
+            }
         }
         #[cfg(feature = "native")]
         self.in_the_game(cx);

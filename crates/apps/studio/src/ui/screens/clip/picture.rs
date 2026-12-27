@@ -9,12 +9,12 @@ use map::TagId;
 use scenario_edit::geometry::{self, Camera};
 use tags::anim_keys::Kind;
 
-use super::super::rig::picture::said_of;
 use super::{bone_name, keyed_here, menus};
 use crate::app::App;
 use crate::app::anim::bench::{Showing, Tool};
 use crate::app::anim::view::Clip;
-use crate::app::anim::{PoseAnswer, grab, parent_of};
+use crate::app::anim::{BACKGROUND, PoseAnswer, grab, parent_of};
+use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stood};
 use crate::app::pose::Character;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -54,6 +54,8 @@ pub(super) struct View {
     /// The pose shown, and its number, another for each.
     made: Option<(Of, u64, Result<PoseAnswer, String>)>,
     count: u64,
+    /// Him by the game's renderer.
+    whole: ObjectPicture,
     /// The hand or foot that is dragged by itself, and where it has got to.
     grip: Option<(usize, [f32; 3])>,
     /// The ring or arrow under the pointer in the last frame.
@@ -162,8 +164,16 @@ impl View {
         let scale = ui.io().display_framebuffer_scale();
         let texels = [0, 1].map(|i| (room[i] * scale[i]).round().max(1.0) as u32);
         let view = cx.app.anim.bench.view;
-        let (texture, camera) = match cx.studio.pose.stand(cx.app, cx.gpu, &c, model, count, view, texels) {
-            Ok(drawn) => drawn,
+        let camera = view.camera(model, texels);
+        // His floor is where his feet are at rest, so that he can leave it.
+        let shot = Shot { camera, size: texels, seconds: 0.0, flat: !cx.app.lit(), background: BACKGROUND, floor: Floor::Under };
+        let stood = Stood { nodes: Some(model.nodes.clone()), ..Stood::alone(c.object) };
+        self.whole.follow(cx.app, &[c.object], cx.gpu.ctx);
+        let whole = self.whole.draw(cx.app, cx.gpu, shot, &[stood]);
+        let said = self.whole.said(whole.is_some());
+        let plain = || cx.studio.pose.plain(cx.app, cx.gpu, &c, model, count, view, texels);
+        let texture = match whole.map_or_else(plain, Ok) {
+            Ok(texture) => texture,
             Err([what, why]) => {
                 feedback::empty(ui, "clip-undrawn", Icon::Warning, &what, &why, None, room);
                 return;
@@ -236,7 +246,7 @@ impl View {
             tips::withdraw();
             over.chip(ui, [mouse[0] + NAME_OFF, mouse[1] + NAME_OFF], &name, t::TEXT);
         }
-        if let Some(words) = s.why.clone().or_else(|| cx.studio.pose.waits().map(str::to_owned)).or_else(|| said_of(&app.pose.shown)) {
+        if let Some(words) = s.why.clone().or(said) {
             over.hint(ui, &words);
         }
         let frame = app.anim.bench.frame();

@@ -55,6 +55,11 @@ impl Panes {
     pub(in crate::ui) fn sync(&mut self, cx: &mut Cx<'_, '_>, t: &TagEntry) {
         let key = TagKey::new(t.group, t.name.clone());
         self.links.sync(cx.app, &mut cx.studio.tags, &key, t.id);
+        // The Library's **What uses it** opened the tag.
+        if std::mem::take(&mut cx.studio.library.show_uses) {
+            cx.app.frame.aside_folded = false;
+            cx.show_pane("used-by");
+        }
         self.changed = changes::count(cx, t.id);
     }
 

@@ -18,6 +18,12 @@ use serde_json::Value;
 use crate::scene::{Material, Mesh, Picture, Scene, Triangle, Up};
 use crate::{Error, Result, picture};
 
+mod pack;
+mod skin;
+
+pub use pack::{pack, settings};
+pub use skin::{Follows, Joint, Skin, read_skinned};
+
 /// A 4 by 4 matrix, `m[row][column]`.
 type M4 = [[f64; 4]; 4];
 
@@ -48,6 +54,12 @@ pub fn read(bytes: &[u8], dir: Option<&Path>) -> Result<Scene> {
 /// it, every buffer and picture being in its binary chunk or a `data:`
 /// uri, so its bytes by themselves read back to the same scene.
 pub fn read_whole(bytes: &[u8], dir: Option<&Path>) -> Result<(Scene, bool)> {
+    read_as(bytes, dir, |_, _| Ok(())).map(|(scene, alone, ())| (scene, alone))
+}
+
+/// The file `bytes`, whether it stands alone, and what `more` reads of it:
+/// it is given the document and the node each mesh of the scene is of.
+fn read_as<T>(bytes: &[u8], dir: Option<&Path>, more: impl FnOnce(&Doc<'_>, &mut Taken) -> Result<T>) -> Result<(Scene, bool, T)> {
     let (json, bin) = split(bytes)?;
     let alone = ["buffers", "images"].iter().all(|key| {
         array(&json, key)
@@ -62,12 +74,12 @@ pub fn read_whole(bytes: &[u8], dir: Option<&Path>) -> Result<(Scene, bool)> {
         dir,
     };
     let materials = doc.materials(&mut notes);
-    let mut meshes = Vec::new();
+    let mut meshes: Vec<(Mesh, usize)> = Vec::new();
     let mut left = Left::default();
     for root in doc.roots() {
         doc.walk(root, &IDENTITY, 0, &mut meshes, &mut notes, &mut left)?;
     }
-    if left.count > 0 && meshes.iter().all(|m| m.triangles.is_empty()) {
+    if left.count > 0 && meshes.iter().all(|(m, _)| m.triangles.is_empty()) {
         return Err(Error::NoTriangles {
             file: "the file".to_owned(),
             left_out: left.count,
@@ -77,15 +89,26 @@ pub fn read_whole(bytes: &[u8], dir: Option<&Path>) -> Result<(Scene, bool)> {
     if let Some(note) = left.note() {
         notes.push(note);
     }
+    let (meshes, nodes) = meshes.into_iter().unzip();
+    let mut taken = Taken { meshes, nodes, notes };
+    let more = more(&doc, &mut taken)?;
     let scene = Scene {
         up: Up::Y,
         metres: Some(1.0),
         materials,
-        meshes,
-        notes,
+        meshes: taken.meshes,
+        notes: taken.notes,
     };
     scene.check().map_err(Error::Read)?;
-    Ok((scene, alone))
+    Ok((scene, alone, more))
+}
+
+/// The meshes read so far, before they are a scene.
+struct Taken {
+    meshes: Vec<Mesh>,
+    /// The node each is of.
+    nodes: Vec<usize>,
+    notes: Vec<String>,
 }
 
 /// The JSON document and a GLB's binary chunk.
@@ -321,7 +344,7 @@ impl Doc<'_> {
         index: usize,
         parent: &M4,
         depth: usize,
-        out: &mut Vec<Mesh>,
+        out: &mut Vec<(Mesh, usize)>,
         notes: &mut Vec<String>,
         left: &mut Left,
     ) -> Result<()> {
@@ -346,7 +369,7 @@ impl Doc<'_> {
                 .unwrap_or("")
                 .to_owned();
             match self.mesh(mesh, &world, name, notes)? {
-                Some(mesh) => out.push(mesh),
+                Some(mesh) => out.push((mesh, index)),
                 None => left.count += 1,
             }
         } else if nodes_of_children(node).is_empty() {
@@ -535,7 +558,9 @@ impl Doc<'_> {
         let want = match ncomp {
             1 => "SCALAR",
             2 => "VEC2",
-            _ => "VEC3",
+            3 => "VEC3",
+            4 => "VEC4",
+            _ => "MAT4",
         };
         if a.get("type").and_then(Value::as_str) != Some(want) {
             return Err(read_err(format!("{at} is not {want}")));

@@ -169,25 +169,35 @@ fn layout_sets_the_panes_of_the_page_in_front() {
     set(&mut api, &mut app, json!({"panes": {"links": "open"}, "put_away": {"left": false}}));
 }
 
-/// `layout.get` reports the tag library sidebar, and `layout.set` shows,
-/// folds and sizes it (kept between 220 and 420 points; null gives 280).
+/// `layout.get` reports the Library of the page in front, and `layout.set`
+/// opens, closes and sizes it: its place's own, as any pane's.
 #[test]
-fn layout_sets_the_tag_library_sidebar() {
+fn layout_sets_the_library_pane() {
     let t = Temp::new("layout-library");
     let mut app = app(&t);
     let mut api = Api::new();
-    app.frame.library.window = 1440.0;
+    app.frame.panes.screen = "world";
     let g = set(&mut api, &mut app, json!({"library_open": true, "library_width": 330}));
     assert_eq!((g["library"]["open"].clone(), g["library"]["width"].clone()), (json!(true), json!(330.0)));
-    let g = set(&mut api, &mut app, json!({"library_width": 9999}));
-    assert_eq!(g["library"]["width"], 420.0);
+    assert_eq!(g["pane_sizes"]["left"], 330.0, "one width, however it is asked for");
     let g = set(&mut api, &mut app, json!({"library_width": null}));
-    assert_eq!(g["library"]["width"], 280.0);
+    assert_eq!(g["library"]["width"], json!(null), "its usual width");
     let g = set(&mut api, &mut app, json!({"library_open": false}));
     assert_eq!(g["library"]["open"], false);
-    app.frame.library.window = 1100.0;
+    assert!(app.frame.panes.layout("world").shut.contains("library"));
+    assert!(app.frame.panes.layout("tag").shut.is_empty(), "another page keeps its own");
+    let g = set(&mut api, &mut app, json!({"library_open": true, "put_away": {"left": true}}));
+    assert_eq!(g["library"]["open"], true, "opening it brings its place back");
+    // The Start Page has it only while it is asked for.
+    app.show_home();
+    app.frame.panes.screen = "start";
+    let g = set(&mut api, &mut app, json!({"side_open": true}));
+    assert_eq!(g["library"]["open"], false);
     let g = set(&mut api, &mut app, json!({"library_open": true}));
-    assert_eq!(g["library"]["overlay"], true);
+    assert_eq!(g["library"]["open"], true);
+    let g = set(&mut api, &mut app, json!({"library_open": false}));
+    assert_eq!(g["library"]["open"], false);
+    assert!(app.frame.panes.layout("start").shut.is_empty());
     for method in [m::SHELL_TABS, m::CHAIN_LAYOUT] {
         assert_eq!(call(&mut api, &mut app, method, json!({}))["library"], g["library"]);
     }
