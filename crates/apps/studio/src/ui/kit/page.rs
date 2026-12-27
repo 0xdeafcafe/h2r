@@ -1022,31 +1022,68 @@ mod tests {
     use crate::ui::kit::touch::roll;
 
     /// Every part of the page draws, each names itself, and Tab reaches
-    /// each one that can be tried.
-    #[test]
-    fn the_page_names_its_parts_and_tab_reaches_them() {
+    /// each one that can be tried: a test for each part, which run at once.
+    mod the_page_names_its_parts_and_tab_reaches_them {
+        use super::super::PARTS;
+        use super::tab_reaches_all_of;
+
+        macro_rules! parts {
+            ($($test:ident: $part:literal,)*) => {
+                const TESTED: &[&str] = &[$($part),*];
+                $(
+                    #[test]
+                    fn $test() {
+                        tab_reaches_all_of($part);
+                    }
+                )*
+            };
+        }
+        parts! {
+            look: "Look",
+            buttons: "Buttons",
+            fields: "Fields",
+            tag_form: "Tag form",
+            rows_and_tabs: "Rows and tabs",
+            panes_and_bars: "Panes and bars",
+            menus_and_messages: "Menus and messages",
+            graph_and_timeline: "Graph and timeline",
+            command_pane: "Command pane",
+            home_and_splash: "Home and splash",
+            colour: "Colour",
+            steer_in_3d: "Steer in 3D",
+        }
+
+        #[test]
+        fn every_part_has_a_test() {
+            assert_eq!(TESTED, PARTS);
+        }
+    }
+
+    fn tab_reaches_all_of(part: &str) {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Headless::new([1500.0, 1000.0], 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
-        for (n, part) in PARTS.iter().enumerate() {
-            show_part(n);
-            h.step(&mut app, &Step::Wait(3)).unwrap();
-            tips::nameless();
-            roll::start();
-            h.step(&mut app, &Step::Wait(1)).unwrap();
-            let nameless = tips::nameless();
-            assert!(nameless.is_empty(), "{part}: parts with no name at {nameless:?}");
-            let mut left = roll::take();
-            assert!(!left.is_empty(), "{part}");
-            for _ in 0..left.len() * 2 + 8 {
-                h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
-                let on = roll::focused();
-                left.retain(|(id, _)| *id != on);
+        show_part(PARTS.iter().position(|p| *p == part).expect("a part of the page"));
+        h.step(&mut app, &Step::Wait(3)).unwrap();
+        tips::nameless();
+        roll::start();
+        h.step(&mut app, &Step::Wait(1)).unwrap();
+        let nameless = tips::nameless();
+        assert!(nameless.is_empty(), "{part}: parts with no name at {nameless:?}");
+        let mut left = roll::take();
+        assert!(!left.is_empty(), "{part}");
+        // Twice round and a few more, or until each has had the ring.
+        for _ in 0..left.len() * 2 + 8 {
+            if left.is_empty() {
+                break;
             }
-            let left: Vec<&String> = left.iter().map(|(_, name)| name).collect();
-            assert!(left.is_empty(), "{part}: Tab never reaches {left:?}");
+            h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
+            let on = roll::focused();
+            left.retain(|(id, _)| *id != on);
         }
+        let left: Vec<&String> = left.iter().map(|(_, name)| name).collect();
+        assert!(left.is_empty(), "{part}: Tab never reaches {left:?}");
     }
 
     /// A right click on a step of a path lists what is beside it, and a

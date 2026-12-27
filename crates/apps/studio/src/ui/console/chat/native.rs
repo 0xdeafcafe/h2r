@@ -189,6 +189,12 @@ impl Conversation {
         self.follow = true;
     }
 
+    /// The read asked for ([`Self::refresh`]) has come back.
+    #[cfg(test)]
+    pub(super) fn settled(&self) -> bool {
+        self.pending.is_none() && self.next.is_some()
+    }
+
     fn current(&self, plan: &Plan) -> Option<&Session> {
         self.snapshot.history.iter().find(|s| s.id == plan.id)
     }

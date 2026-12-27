@@ -144,6 +144,11 @@ impl ConsoleUi {
         self.chat = chat::Chat::with_runner_at(run, rush);
     }
 
+    #[cfg(test)]
+    pub(crate) fn chat_settled(&self) -> bool {
+        self.chat.settled()
+    }
+
     /// Leave the Rush session running.
     pub fn close_chat(&mut self) {
         self.chat.close();
