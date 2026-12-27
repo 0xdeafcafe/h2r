@@ -415,6 +415,7 @@ impl WebStudio {
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_text(&name) => self.editor.text_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_variant(&name) => self.editor.variant_came(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_playlists(&name) => self.editor.playlists_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, true),
@@ -789,7 +790,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -888,7 +889,11 @@ impl WebStudio {
             {
                 self.editor.save_setup();
             }
-            let map_key = (!material && !script && !sound && !picture && !screen && setup.is_none()).then_some("Ctrl+S");
+            let playlists = self.editor.playlists_in_front();
+            if playlists && theme::menu_item(ui, "Save the playlists", Some("Ctrl+S"), false, None) {
+                self.editor.save_playlists();
+            }
+            let map_key = (!material && !script && !sound && !picture && !screen && !playlists && setup.is_none()).then_some("Ctrl+S");
             let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
             if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
                 self.save_map();
@@ -937,6 +942,9 @@ impl WebStudio {
             }
             if theme::MenuEntry::new("Campaigns").show(ui) {
                 self.editor.show_campaigns();
+            }
+            if theme::MenuEntry::new("Playlists").show(ui) {
+                self.editor.show_playlists();
             }
             if theme::MenuEntry::new("Skybox").show(ui) {
                 self.editor.show_skybox();

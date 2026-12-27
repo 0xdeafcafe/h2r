@@ -22,7 +22,7 @@ use super::assets::camera_track;
 use super::edit_owner::{EditOwner, capital};
 use super::game_setup::game_type::Lens;
 use super::map_undo::of_the_sky;
-use super::{Action, App, Doc, ToolKind, commands};
+use super::{Action, App, Doc, ToolKind, playlist_edit};
 
 /// How many steps a held list shows.
 pub const LISTED: usize = 15;
@@ -349,7 +349,7 @@ fn points_change(before: &[Point], after: &[Point]) -> String {
 }
 
 fn playlists_change(before: &[EditHopper], after: &[EditHopper]) -> String {
-    commands::playlist_change(before, after).map_or_else(|| "a step past the save".to_owned(), |(_, what)| what)
+    playlist_edit::playlist_change(before, after).map_or_else(|| "a step past the save".to_owned(), |(_, what)| what)
 }
 
 fn graph_change(before: &Graph, after: &Graph) -> String {

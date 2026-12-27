@@ -184,7 +184,7 @@ pub mod package_doc {
     mod sources;
     pub(super) use closure::build_folders;
     pub(crate) use document::Document;
-    pub(super) use sources::{item_tag, put_after_sounds, put_sound};
+    pub(super) use sources::{document_place, item_tag, put_after_sounds, put_document, put_sound};
     pub(super) use files::{Moved, keep_item, move_files, relock, sound_sources, tag_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
@@ -209,6 +209,9 @@ mod own_picture;
 pub mod panes;
 pub mod path_tool;
 pub mod patch_store;
+pub mod playlist_edit;
+mod playlist_save;
+pub mod playlist_variants;
 pub mod picture_copies;
 pub mod picture_files;
 mod picture_home;
@@ -373,6 +376,8 @@ pub mod pending_edits;
 pub(crate) mod piece_models;
 #[path = "browser/pictures.rs"]
 mod pictures;
+#[path = "browser/playlists.rs"]
+mod playlists;
 #[path = "browser/map_setup.rs"]
 mod map_setup;
 #[path = "browser/game_type.rs"]
@@ -409,6 +414,9 @@ pub use events::{EventAction, EventsTool};
 use log::{Log, LogLine};
 pub use map_facts::MapFacts;
 pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
+pub use playlist_edit::PlaylistEdit;
+pub use playlist_save::PlaylistPlace;
+pub use playlists::PlaylistsFrom;
 pub(crate) use navigation::SelectionRevision;
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::Doc;
@@ -485,6 +493,18 @@ pub enum Action {
     /// Build a new map from a starter (`starter_map::TEMPLATES`).
     NewMap { title: String, kind: starter_map::Kind, template: &'static str },
     SaveRules,
+    /// Open other playlists.
+    OpenPlaylists(PlaylistsFrom),
+    /// Change the open playlists, as one step.
+    EditPlaylist(PlaylistEdit),
+    /// Give a playlist's entry a game type.
+    SetEntryVariant(usize, usize, Box<variants::GameVariant>),
+    /// Save the playlists into the package saves go to.
+    SaveHopper,
+    DownloadPlaylists,
+    /// The picker of a game type, for a playlist's entries.
+    PickGameType,
+    RefreshPickerVariants,
     Script(ScriptAction),
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
@@ -667,6 +687,13 @@ pub struct App {
     pub game_setup: game_setup::GameSetup,
     /// What the disc calls its campaign's levels, and their pictures.
     level_cards: campaign_levels::LevelCards,
+    /// The open playlists.
+    pub hoppers: hopper_edit::HopperSession,
+    /// The playlist shown (0..16).
+    pub hopper_selected: usize,
+    /// The old playlist picked for the one shown, before it is filled from it.
+    pub hopper_preset: Option<usize>,
+    playlists: playlists::Held,
     #[cfg(feature = "web-screens")]
     pub ui_screens: ui_screens::UiScreens,
     #[cfg(feature = "web-screens")]
@@ -827,6 +854,10 @@ impl App {
             piece_models: Default::default(),
             game_setup: Default::default(),
             level_cards: Default::default(),
+            hoppers: hopper_edit::HopperSession::new(),
+            hopper_selected: 0,
+            hopper_preset: None,
+            playlists: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
@@ -941,6 +972,9 @@ impl App {
         }
         if let Some(what) = self.setup_in_front() {
             return self.open_one_can(what);
+        }
+        if self.playlists_in_front() {
+            return (self.hoppers.can_undo(), self.hoppers.can_redo());
         }
         if self.front_page() == shell::Page::Scripts {
             return self.scripts.edit.as_ref().map_or((false, false), |d| (d.depth().0 > 0, d.depth().1 > 0));
@@ -1179,6 +1213,7 @@ impl App {
                     self.step_setup(what, action == Action::Undo);
                 }
             }
+            Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
             Action::Undo | Action::Redo if self.screens_in_front() => self.step_screens(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Doc(Doc::Hud) => self.step_hud(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
@@ -1312,6 +1347,13 @@ impl App {
             Action::GameSetup(action) => self.run_game_setup(action),
             Action::NewMap { title, kind, template } => self.run_new_map(&title, kind, template),
             Action::SaveRules => self.save_rules(),
+            Action::OpenPlaylists(from) => self.playlists_from(from),
+            Action::EditPlaylist(edit) => self.edit_playlist(edit),
+            Action::SetEntryVariant(playlist, entry, v) => self.give_entry_variant(playlist, entry, &v),
+            Action::SaveHopper => self.save_playlists(),
+            Action::DownloadPlaylists => self.download_playlists(),
+            Action::PickGameType => self.pick_game_type(),
+            Action::RefreshPickerVariants => self.playlist_choices_again(),
             Action::Script(action) => self.run_script(action),
             Action::Cinematic(action) => self.run_cinematic(action),
             Action::Sky(action) => {
@@ -1372,6 +1414,12 @@ impl App {
         }
         if let Some(what) = game_setup::Saved::of_doc(doc) {
             return self.step_setup(what, undo);
+        }
+        if doc == Doc::Playlists {
+            if !self.step_playlists(undo) {
+                self.edit_nothing(undo);
+            }
+            return;
         }
         if doc == Doc::Ui {
             return self.step_screens(undo);

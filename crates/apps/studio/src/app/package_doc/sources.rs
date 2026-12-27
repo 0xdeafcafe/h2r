@@ -12,7 +12,7 @@ use super::patches_file::read_patches;
 
 /// `suggested`, or the first `<stem>-<n>.<ext>` no file of the package
 /// holds.
-pub(super) fn free_source(loaded: &Loaded, dir: &Path, suggested: &str) -> String {
+fn free_source(loaded: &Loaded, dir: &Path, suggested: &str) -> String {
     let used = |s: &str| loaded.files.contains_key(s) || fs::symlink_metadata(dir.join(s)).is_ok();
     let mut source = suggested.to_owned();
     let (stem, extension) = suggested.rsplit_once('.').expect("editor sources have extensions");
@@ -22,6 +22,35 @@ pub(super) fn free_source(loaded: &Loaded, dir: &Path, suggested: &str) -> Strin
         suffix += 1;
     }
     source
+}
+
+/// Save an editor's source, updating its original item when it belongs to
+/// this target. A new document gets an unused path even if the title matches.
+pub(in crate::app) fn put_document(
+    data: &Path,
+    id: &str,
+    kind: Kind,
+    origin: Option<&Path>,
+    suggested: &str,
+    bytes: &[u8],
+) -> Res<PathBuf> {
+    put_source(data, id, kind, origin, suggested, None, bytes).map(|(path, _)| path)
+}
+
+/// Where [`put_document`] would write in package `id`, read and not
+/// written: the source of the item `origin` is, and true; else the free
+/// path it would add, and false. What an editor shows as its Save
+/// destination, so the two never disagree.
+pub(in crate::app) fn document_place(data: &Path, id: &str, kind: Kind, origin: Option<&Path>, suggested: &str) -> Res<(String, bool)> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let own = loaded.package.manifest.items.iter().find(|i| {
+        i.kind == kind && i.source.as_ref().is_some_and(|p| origin.is_some_and(|path| path == dir.join(p)))
+    });
+    match own {
+        Some(item) => item.source.clone().map(|s| (s, true)).ok_or_else(|| Refused("the item has no source".into())),
+        None => Ok((free_source(loaded, &dir, suggested), false)),
+    }
 }
 
 /// The tag the `sound` item of `package` with source `source` writes.

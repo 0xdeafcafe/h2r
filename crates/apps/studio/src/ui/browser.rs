@@ -231,6 +231,7 @@ impl Studio {
             _ if screens::clip::has_keys(app) => Context::Clip,
             _ if screens::lips::has_keys(app) => Context::Lips,
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
+            _ if screens::playlists::has_keys(app) => Context::Playlists,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
@@ -297,7 +298,7 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Changes) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

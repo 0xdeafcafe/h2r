@@ -148,6 +148,7 @@ impl App {
                 }
                 Ok(())
             }
+            (Kind::Playlist, Some(file)) => self.open_playlist_item(&dir.join(file)),
             // A sound opens with its tracks, when it was made here, or as it is.
             (Kind::Data, Some(file)) if file.ends_with(".mix.yaml") => self.mix_open(&dir.join(file)).map(drop),
             (Kind::Sound, Some(file)) if !file.ends_with(::sound_edit::mouths::EXTENSION) => self.mix_open_item(package, file).map(drop),

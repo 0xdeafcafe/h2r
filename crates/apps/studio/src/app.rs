@@ -193,7 +193,9 @@ pub mod model_view;
 pub(crate) mod mesh_model;
 pub(crate) mod model_build;
 pub mod modeling;
+pub mod playlist_edit;
 pub mod playlist_live;
+mod playlist_save;
 pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
@@ -367,8 +369,9 @@ pub mod world_tool;
 mod world_show;
 pub(crate) mod work;
 pub mod workspace;
-pub use commands::{PlaylistEdit, Refused};
-pub use doc_save::PlaylistPlace;
+pub use commands::Refused;
+pub use playlist_edit::PlaylistEdit;
+pub use playlist_save::PlaylistPlace;
 pub use edit_target::{EditChoice, EditState, Picker};
 pub use log::{LOG_LIMIT, Log, LogLine, STATUS_INFO_SECS};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
@@ -2905,25 +2908,7 @@ impl App {
         }
         let done = match tool {
             ToolKind::Scenario => self.map_step(undo),
-            // The receipt names the change and the playlist ("Undid
-            // Description change in Rumble Pit"), read from the step
-            // itself, and that playlist comes forward.
-            ToolKind::Playlists => {
-                let before = self.hoppers.hoppers().map(<[_]>::to_vec);
-                let done = if undo { self.hoppers.undo() } else { self.hoppers.redo() };
-                if done {
-                    let change = before.zip(self.hoppers.hoppers()).and_then(|(b, a)| commands::playlist_change(&b, a));
-                    let verb = if undo { "Undid" } else { "Redid" };
-                    match change {
-                        Some((i, what)) => {
-                            self.hopper_selected = i;
-                            self.info(format!("{verb} {what}"));
-                        }
-                        None => self.info(format!("{verb} a step past the save")),
-                    }
-                }
-                done
-            }
+            ToolKind::Playlists => self.step_playlists(undo),
             ToolKind::UiScreens => self.ui_undo_redo(undo),
             // The map's scripts are the map document's while the Scripts
             // surface shows them: a compile is its step, and the action logs
@@ -3125,13 +3110,7 @@ impl App {
                 Ok(n) => self.info(format!("saved {} ({n} bytes)", path.display())),
                 Err(e) => self.error(e.to_string()),
             },
-            Action::SetEntryVariant(h, e, v) => match self.hoppers.set_entry_variant(h, e, &v) {
-                Ok(()) => {
-                    let title = self.hoppers.hoppers().map(|hs| commands::playlist_title(&hs[h])).unwrap_or_default();
-                    self.info(format!("{title}: entry {} plays {}", e + 1, playlist_live::game_name(&v)));
-                }
-                Err(err) => self.error(format!("entry {}: {err}", e + 1)),
-            },
+            Action::SetEntryVariant(h, e, v) => self.give_entry_variant(h, e, &v),
             Action::PlaylistLive(action) => self.run_playlist_live(action),
             Action::LoadVariantFile(path) => {
                 self.refresh_playlist_sources();

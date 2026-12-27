@@ -25,8 +25,8 @@ mod closure;
 pub(super) use closure::build_packages;
 use closure::closure;
 mod sources;
-pub(super) use sources::{item_tag, put_after_sounds, put_sound, sound_maps};
-use sources::{free_source, put_source};
+pub(super) use sources::{document_place, item_tag, put_after_sounds, put_document, put_sound, sound_maps};
+use sources::put_source;
 mod files;
 pub(super) use files::{Moved, move_files, relock};
 pub(super) use files::{keep_item, sound_sources, tag_sources};
@@ -61,35 +61,6 @@ pub(crate) use map_fork::fork_map;
 pub(crate) mod scenery;
 
 // ---- writing the manifest ----
-
-/// Save an editor's source, updating its original item when it belongs to
-/// this target. A new document gets an unused path even if the title matches.
-pub(super) fn put_document(
-    data: &Path,
-    id: &str,
-    kind: Kind,
-    origin: Option<&Path>,
-    suggested: &str,
-    bytes: &[u8],
-) -> Res<PathBuf> {
-    put_source(data, id, kind, origin, suggested, None, bytes).map(|(path, _)| path)
-}
-
-/// Where [`put_document`] would write in package `id`, read and not
-/// written: the source of the item `origin` is, and true; else the free
-/// path it would add, and false. What an editor shows as its Save
-/// destination, so the two never disagree.
-pub(super) fn document_place(data: &Path, id: &str, kind: Kind, origin: Option<&Path>, suggested: &str) -> Res<(String, bool)> {
-    let k = known(data);
-    let (loaded, dir) = k.local(id)?;
-    let own = loaded.package.manifest.items.iter().find(|i| {
-        i.kind == kind && i.source.as_ref().is_some_and(|p| origin.is_some_and(|path| path == dir.join(p)))
-    });
-    match own {
-        Some(item) => item.source.clone().map(|s| (s, true)).ok_or_else(|| Refused("the item has no source".into())),
-        None => Ok((free_source(loaded, &dir, suggested), false)),
-    }
-}
 
 /// Save a grip in its package, checking that the item the editor opened
 /// still points to the same source and that its bytes were unchanged.

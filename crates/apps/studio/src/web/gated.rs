@@ -15,10 +15,10 @@ pub struct Gated {
 }
 
 /// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 2] = ["Playlists", "Modeling"];
+pub const TOOLS: [&str; 1] = ["Modeling"];
 
 /// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Playlists and Modeling tools";
+pub const TOOLS_ROW: &str = "The Modeling tool";
 
 /// Every part the web build leaves out. The order is the pane's.
 pub const GATED: &[Gated] = &[
@@ -79,8 +79,13 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: TOOLS_ROW,
-        why: "each keeps its work in files on the computer, or its page is not built for the browser yet",
+        why: "its page is not built for the browser yet",
         instead: "their tags open from the Library",
+    },
+    Gated {
+        name: "Playlists read from Live and published",
+        why: "Live takes them from an admin who is signed in to h2studio",
+        instead: "Playlists makes them, saves them into the package and gives you the file, which h2studio opens and publishes",
     },
     Gated {
         name: "A campaign's missions started, and levels of Halo and Halo 3 in it",

@@ -410,6 +410,35 @@ impl Editor {
         self.app.dispatch(Action::OpenDoc(Doc::Campaigns));
     }
 
+    /// The playlists, in front.
+    pub fn show_playlists(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::Playlists));
+    }
+
+    /// Whether the playlists that are open are in front.
+    pub fn playlists_in_front(&self) -> bool {
+        self.app.playlists_in_front()
+    }
+
+    /// Save them into the package saves go to. Whether they are.
+    pub fn save_playlists(&mut self) -> bool {
+        let front = self.playlists_in_front();
+        if front {
+            self.app.dispatch(Action::SaveHopper);
+        }
+        front
+    }
+
+    /// Whether the file `name` is of playlists.
+    pub fn takes_playlists(name: &str) -> bool {
+        App::takes_playlists(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn playlists_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.playlists_came(name, bytes);
+    }
+
     /// What saving the skull set or the campaign in front is called, while
     /// one is.
     pub fn setup_in_front(&self) -> Option<&'static str> {

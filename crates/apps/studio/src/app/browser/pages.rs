@@ -228,6 +228,7 @@ impl App {
             Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
             Doc::Skulls => "Skulls".to_owned(),
             Doc::Campaigns => "Campaigns".to_owned(),
+            Doc::Playlists => "Playlists".to_owned(),
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             // No other document opens here.
             _ => String::new(),
@@ -263,6 +264,7 @@ impl App {
             Page::Doc(Doc::Rules) => "rules".to_owned(),
             Page::Doc(Doc::Skulls) => "skulls".to_owned(),
             Page::Doc(Doc::Campaigns) => "campaigns".to_owned(),
+            Page::Doc(Doc::Playlists) => "playlists".to_owned(),
             Page::Doc(doc @ (Doc::Ui | Doc::Hud)) => match self.own_link(doc) {
                 Some(link) => link.address.to_string(),
                 None => if doc == Doc::Ui { "ui" } else { "hud" }.to_owned(),
@@ -285,6 +287,7 @@ impl App {
             Doc::Ui => self.screens_dirty(),
             Doc::Skulls => self.game_setup.skulls.dirty(),
             Doc::Campaigns => self.game_setup.campaign.dirty(),
+            Doc::Playlists => self.hoppers.is_dirty(),
             Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
             _ => false,
         }
@@ -337,7 +340,7 @@ impl App {
     /// the script, the sounds, the package and the tool pages stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Hud | Doc::Skulls | Doc::Campaigns | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Hud | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
         let links = std::mem::take(&mut self.tabs.links);
         self.tabs = Tabs { open, links, ..Tabs::default() };
         self.frame.chain = Default::default();
@@ -375,7 +378,7 @@ impl App {
                 self.rules.opened = true;
                 self.add_tag(doc, false);
             }
-            Doc::Skulls | Doc::Campaigns => self.add_tag(doc, false),
+            Doc::Skulls | Doc::Campaigns | Doc::Playlists => self.add_tag(doc, false),
             Doc::Ui | Doc::Hud => match self.screens_off() {
                 None => self.add_tag(doc, false),
                 Some(why) => return self.error(why),
@@ -529,7 +532,7 @@ impl App {
             Doc::Material(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the material first")
             }
-            Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns if self.doc_dirty(doc) => Some("has changes that are not saved. Close it again to drop them, or save it first"),
+            Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns | Doc::Playlists if self.doc_dirty(doc) => Some("has changes that are not saved. Close it again to drop them, or save it first"),
             Doc::Sound(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the sound first")
             }
@@ -571,6 +574,7 @@ impl App {
                 self.rules.opened = false;
             }
             Doc::Ui => self.close_screens(),
+            Doc::Playlists => self.close_playlists(),
             Doc::Skulls => {
                 self.open_one_discard(Saved::Skulls);
                 self.game_setup.skulls.pending = None;
@@ -737,6 +741,7 @@ impl App {
             "rules" => Some(Doc::Rules),
             "skulls" => Some(Doc::Skulls),
             "campaigns" => Some(Doc::Campaigns),
+            "playlists" => Some(Doc::Playlists),
             _ => None,
         };
         if let Some(doc) = own {

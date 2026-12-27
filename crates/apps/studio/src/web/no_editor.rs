@@ -274,6 +274,22 @@ impl Editor {
 
     pub fn show_campaigns(&mut self) {}
 
+    pub fn show_playlists(&mut self) {}
+
+    pub fn playlists_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_playlists(&mut self) -> bool {
+        false
+    }
+
+    pub fn takes_playlists(_name: &str) -> bool {
+        false
+    }
+
+    pub fn playlists_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
     pub fn setup_in_front(&self) -> Option<&'static str> {
         None
     }

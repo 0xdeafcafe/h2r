@@ -44,7 +44,6 @@ pub(in crate::ui) mod maker;
 mod material;
 mod model;
 pub(in crate::ui) mod package;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod playlists;
 mod parts;
 mod pick;
@@ -156,6 +155,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(script::Scripts::default()),
         Box::new(setup::Skulls::default()),
         Box::new(setup::Campaigns::default()),
+        Box::new(playlists::Playlists::default()),
         #[cfg(feature = "web-screens")]
         Box::new(ui_screens::UiScreens::default()),
     ]
