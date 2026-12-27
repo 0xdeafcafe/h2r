@@ -1,0 +1,253 @@
+//! The editor in the browser's window: the browser build's own `app` and
+//! `ui`, which are the native build's files
+//! (docs/apps/studio-web/viewport-desk.md, "The shell"), over the maps the
+//! page hands in. `web/no_editor.rs` is the same names without them, for
+//! the host tests of the page's logic.
+
+use std::path::Path;
+
+use dear_imgui_rs::Ui;
+use h2_web::scenario::Session;
+use map::FourCC;
+use scenario_edit::{SaveJob, Saved};
+
+use super::files::Files;
+use super::shell::Tone;
+use super::start::Start;
+use crate::app::material::MaterialAction;
+use crate::app::shell::{Doc, LinkPage, Page};
+use crate::app::{Action, App};
+use crate::theme;
+use crate::ui::Studio;
+use crate::ui::frame::Rect;
+
+pub use crate::viewport::Gpu;
+
+/// The save the disc worker is writing.
+enum Saving {
+    /// The level's, its tags' edits among them.
+    Level(SaveJob),
+    /// The tags' alone, as they were at this revision.
+    Tags(u64),
+}
+
+/// The window's screens and the map they show. One is made with the page.
+pub struct Editor {
+    app: App,
+    studio: Studio,
+    saving: Option<Saving>,
+    /// The revision of the tags a copy saved without the level has.
+    saved: Option<u64>,
+    /// The tag that came to the front with the map.
+    first: Option<Doc>,
+}
+
+impl Editor {
+    pub fn new() -> Self {
+        Self { app: App::new(), studio: Studio::new(), saving: None, saved: None, first: None }
+    }
+
+    /// What there is to open, which Home shows.
+    pub fn start(&self) -> &Start {
+        &self.app.start
+    }
+
+    pub fn start_mut(&mut self) -> &mut Start {
+        &mut self.app.start
+    }
+
+    pub fn say(&mut self, tone: Tone, text: &str) {
+        match tone {
+            Tone::Info => self.app.info(text),
+            Tone::Bad => self.app.error(text),
+        }
+    }
+
+    /// Open the tags of the map at `path` of `files`, in place of the map
+    /// that is open, which stays when they cannot be read. The level's own
+    /// tag comes to the front. Whether the map has a level to read.
+    pub fn open_tags(&mut self, files: &Files, path: &Path) -> Result<bool, String> {
+        let app = &mut self.app;
+        files.scoped(|| {
+            let file = hostfs::portable::File::open(path).map_err(|e| e.to_string())?;
+            let mut map = map::Map::from_reader(file).map_err(|e| e.to_string())?;
+            let name = map.header().name.clone();
+            app.load_tags(&name, &mut map)
+        })?;
+        self.saving = None;
+        self.saved = None;
+        let tags = app.tags.tags();
+        let scenario = tags.iter().find(|t| t.group == FourCC(*b"scnr")).map(|t| t.id);
+        self.first = scenario.or_else(|| tags.first().map(|t| t.id)).map(Doc::Tag);
+        if let Some(doc) = self.first {
+            app.dispatch(Action::OpenDoc(doc));
+        }
+        Ok(scenario.is_some())
+    }
+
+    /// How many tags are open.
+    pub fn tags(&self) -> usize {
+        self.app.tags.tags().len()
+    }
+
+    /// Show the level, read from the same map. It comes to the front unless
+    /// another page was opened while it was read.
+    pub fn open_level(&mut self, session: Session) {
+        let waiting = match self.app.front_page() {
+            Page::Doc(doc) => Some(doc) == self.first,
+            Page::Link(page) => page == LinkPage::Home,
+            _ => true,
+        };
+        self.app.open_level(session);
+        if waiting {
+            self.show_level();
+        }
+    }
+
+    /// Close the level alone, for its memory: the tags stay, edits and all.
+    pub fn close_level(&mut self) {
+        self.saving = None;
+        self.app.close_level();
+    }
+
+    /// Close the map.
+    pub fn close(&mut self) {
+        self.saving = None;
+        self.saved = None;
+        self.first = None;
+        self.app.close_map();
+    }
+
+    /// The level, while one is open.
+    pub fn scenario(&self) -> Option<&Session> {
+        self.app.session.is_open().then_some(&self.app.session)
+    }
+
+    /// Whether the map has edits no copy has.
+    pub fn edited(&self) -> bool {
+        match self.scenario() {
+            Some(level) => level.is_dirty(),
+            None => self.app.tags.has_edits() && self.saved != Some(self.app.tags.rev()),
+        }
+    }
+
+    /// What a copy named `name` changes, or nothing without an edit
+    /// (docs/apps/studio-web/web-editor.md, "Saving"). [`Self::saved`] once
+    /// it is written.
+    pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        if !self.edited() {
+            return Ok(None);
+        }
+        if self.app.session.is_open() {
+            let job = self.app.level_copy(name)?;
+            let changes = job.carried().map_err(|e| e.to_string())?;
+            self.saving = Some(Saving::Level(job));
+            return Ok(Some(changes));
+        }
+        let tags = &self.app.tags;
+        if !(tags.grown().is_empty() && tags.grown_trees().is_empty() && tags.new_strings().is_empty()) {
+            return Err("a list is longer or a name is new, and those are written with the level: File > Open the level first".to_owned());
+        }
+        self.saving = Some(Saving::Tags(tags.rev()));
+        Ok(Some(h2_web::ranges::encode_patches(&tags.patches())))
+    }
+
+    /// The copy was written, `bytes` long.
+    pub fn saved(&mut self, bytes: u64) {
+        match self.saving.take() {
+            Some(Saving::Level(job)) => {
+                self.app.session.landed(&job, &Saved::File(bytes));
+            }
+            Some(Saving::Tags(rev)) => self.saved = Some(rev),
+            None => {}
+        }
+    }
+
+    /// Whether a material of the visitor's own is in front.
+    pub fn material_in_front(&self) -> bool {
+        self.app.front_material().is_some()
+    }
+
+    /// A new material, in front.
+    pub fn new_material(&mut self) {
+        self.app.dispatch(Action::Material(MaterialAction::New(None)));
+    }
+
+    /// Open the material whose file is `name` and holds `bytes`.
+    pub fn open_material(&mut self, name: &str, bytes: &[u8]) {
+        self.app.open_material(name, bytes);
+    }
+
+    /// Save the material in front. Whether there is one.
+    pub fn save_material(&mut self) -> bool {
+        let front = self.app.front_material();
+        if let Some(id) = front {
+            self.app.dispatch(Action::Material(MaterialAction::Save(id)));
+        }
+        front.is_some()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.app.can_step().0
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.app.can_step().1
+    }
+
+    pub fn undo(&mut self) {
+        self.app.dispatch(Action::Undo);
+    }
+
+    pub fn redo(&mut self) {
+        self.app.dispatch(Action::Redo);
+    }
+
+    /// Bring the level's own page to the front.
+    pub fn show_level(&mut self) {
+        if let Err(why) = self.app.open_world() {
+            self.app.error(why);
+        }
+    }
+
+    pub fn show_home(&mut self) {
+        self.app.open_tool_page(LinkPage::Home);
+    }
+
+    /// Bring the list of keys to the front.
+    pub fn show_keys(&mut self) {
+        self.app.open_tool_page(LinkPage::Shortcuts);
+    }
+
+    /// Bring the list of what the browser leaves out to the foot of the page.
+    pub fn show_missing(&mut self) {
+        self.studio.show_missing(&mut self.app);
+    }
+
+    pub fn level_in_front(&self) -> bool {
+        self.app.front_page() == Page::World
+    }
+
+    /// One frame over the window from `pos`, `size` big.
+    pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, pos: [f32; 2], size: [f32; 2]) {
+        if !self.app.session.is_open() {
+            // What the picture of a level held goes with it.
+            self.studio.picture.close(gpu);
+        }
+        self.studio.frame(ui, &mut self.app, gpu, Rect::new(pos[0], pos[1], size[0], size[1]));
+    }
+
+    /// The rows of the Window menu: the panes round the page in front,
+    /// ticked while they show, and all of them back where they start.
+    pub fn window_menu(&mut self, ui: &Ui) {
+        for (id, words, shown) in self.studio.panes(&self.app) {
+            if theme::MenuEntry::new(words).checked(shown).show(ui) {
+                self.studio.pick_pane(id);
+            }
+        }
+        ui.separator();
+        if theme::MenuEntry::new("Reset the panes").show(ui) {
+            self.app.frame.panes.reset();
+        }
+    }
+}

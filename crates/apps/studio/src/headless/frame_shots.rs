@@ -105,8 +105,8 @@ fn the_frame_screens_render_with_one_shape() {
     app.set_data_root(t.0.join("empty"));
     app.load_session_snapshot();
     shot(&mut h, &mut app, &dir, "1-first-start");
-    assert!(rect(&h, "first-start").is_some());
-    assert!(rect(&h, "bench-head").is_none(), "the first start fills Here and the Bench");
+    assert!(rect(&h, "screen-start").is_some());
+    assert!(rect(&h, "bench-head").is_none(), "the Start Page is a document");
 
     // The invented tree with its Index, and its map `example` open as Here.
     super::tests::browser_tree(&t.0.join("data"));
@@ -371,7 +371,7 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
-        .filter(|i| i.window == "##edge-row")
+        .filter(|i| i.window == "##edge-row" && i.label != "##edge-row")
         .map(|i| crate::ui::controls::visible(&i.label).to_owned())
         .collect();
     assert!(
@@ -731,7 +731,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     assert!(app.home_front(), "opening the sidebar leaves Home in front");
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(world(&h).is_none(), "the Repository has no World");
-    let tree = rect(&h, "tag-library").expect("the tree");
+    let tree = rect(&h, "pane-start-library").expect("the tree");
     assert!(
         h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")),
         "the folders are rows: {:?}",
@@ -864,8 +864,9 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     let link = app.frame.chain.current().expect("the tag's link");
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
     assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
-    let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
-    assert_eq!(words, "Package: Unsorted · example only", "the chip names the package and this map");
+    let words = super::package_shots::label_of(&h, "###bar-writes");
+    assert!(words.starts_with("Unsorted"), "the toolbar says where edits go: {words}");
+    h.scene.find("###tag-reach").expect("the tag's bar says which levels they change");
     shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
 
     // The next preview leaves the kept tag in the strip.

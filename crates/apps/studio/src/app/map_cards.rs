@@ -541,6 +541,10 @@ impl App {
     pub fn halo2_card(&self, name: &str) -> Option<&Card> {
         self.h2_cards.get(name)
     }
+    /// What the open Halo 2 source calls map `name`, else `name` itself.
+    pub(crate) fn name_of_map(&self, name: &str) -> String {
+        self.halo2_card(name).map_or_else(|| name.to_owned(), |card| card.name.clone())
+    }
     /// Whether the Halo 2 source's cards are still being read.
     pub fn halo2_cards_loading(&self) -> bool {
         self.h2_cards.loading()

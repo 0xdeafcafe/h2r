@@ -360,7 +360,7 @@ impl Disc {
         if let Some(Ok(read)) = &self.read {
             out.extend(read.problems.iter().cloned());
         }
-        if let On::Parts(why) = &self.on {
+        if let (On::Parts(why), Some(Ok(_))) = (&self.on, &self.look) {
             out.push(format!("The preview shows only the parts that have it: {why}"));
         }
         out.extend(self.not_drawn().iter().map(|l| format!("The preview: {l}")));

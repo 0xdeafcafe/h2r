@@ -61,7 +61,8 @@ fn a_dragged_number_goes_by_its_step_and_keeps_its_ends() {
 }
 
 fn page() -> (Headless, App) {
-    let mut h = Headless::new([1500.0, 1400.0], 1.0).unwrap();
+    // Tall enough for the whole part: the grid is at its foot.
+    let mut h = Headless::new([1500.0, 2200.0], 1.0).unwrap();
     let mut app = App::new();
     app.open_page("kit").unwrap();
     show_part(4);

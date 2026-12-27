@@ -405,7 +405,7 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
 /// The colour a drawn piece takes.
 fn ink_colour(ink: Ink) -> [f32; 4] {
     match ink {
-        Ink::Grid => theme::PIXEL_GRID,
+        Ink::Grid => theme::GUIDE_SOFT,
         Ink::Edge => theme::GUIDE_STRONG,
         Ink::Wind(true) | Ink::Handle(true) => theme::ACCENT,
         Ink::Wind(false) => theme::HANDLE_WARM,

@@ -14,8 +14,8 @@ The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`
 is the window title (`<front tab> — ick · <commit>`, the front tab named as the
 strip shows it, `App::front_tab_name`, `brand::title`; the desktop window
 adds the build's short commit, `window_title` in `crates/apps/studio/src/main.rs`), the macOS app
-menu, the About window, the process name, the browser tab, Home's
-wordmark (`theme::wordmark`) and `h2 studio --help`. The docs call it
+menu, the About window, the process name, the browser tab, the Start
+Page's heading and `h2 studio --help`. The docs call it
 Studio.
 
 **About.** The app menu's About ick opens ick's own About window on every
@@ -108,8 +108,8 @@ no menu bar of its own: the menus are the system's
   **Export map...**, **Share map**, open a package, the front editor's file
   commands, quit), Edit (**Command pane...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
-  selection, **Editors** (start the map, playlist, UI screen,
-  HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
+  selection, **Editors** (start the map, playlist, UI screen
+  or HUD editor), gizmo mode (move, rotate, scale) and local or
   world axes, grid and angle snapping), and Game (Play, Stop,
   Pause, Step, Resume and Edit).
 - **The title, menus and toolbar** (`ui/shell/`): the find box, every
@@ -129,7 +129,7 @@ no menu bar of its own: the menus are the system's
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Level** pane and a shared
   **World** surface (Game or Draft). **Level tools** opens Cinematics,
-  Playtests and Simulations, Pending changes or Render passes. **Playtests and Simulations** checks spawns,
+  Playtest, Pending changes or Render passes. **Playtest** checks spawns,
   objectives and routes after each edit ([playtest.md](playtest.md#level-readiness)). The Level pane has the
   placements specific to the level. The Tags home groups reusable
   tags by kind and path, with **Open on map** and **Where used** on each tag.
@@ -453,8 +453,9 @@ the save in [modeling-targets.md](../../tools/mesh-edit/modeling-targets.md). `a
 and hands its writes to the map's save; `ui/modeling.rs` draws the map
 inspector's Modeling section; `api/geometry.rs` is `geometry.*` and
 `mesh.*`. The viewport redraws open structure targets through
-`Viewport::set_native_section`. A model section in edit mode also opens
-the model editor page (`ui/model_edit.rs`, [model-editor.md](model-editor.md)).
+`Viewport::set_native_section`. A model section in edit mode is
+worked on in the Model screen's Shape bench
+([model-editor.md](model-editor.md)).
 The logic lives in `crates/tools/geometry-edit` over `crates/tools/mesh-edit`.
 
 ## Code
@@ -502,7 +503,7 @@ studio crate only draws them and turns input into actions.
   - `ui.rs`: the ImGui shell and the scenario tool's windows; it only
     turns input into `Action`s and draws `App`. `ui/screens/world`
     holds the World's panes and `ui/outliner.rs` the
-    filter and click rules of a list of placements; `ui/playlists.rs`, `ui/ui_screens.rs` and `ui/tags.rs` draw the
+    filter and click rules of a list of placements; `ui/ui_screens.rs` and `ui/tags.rs` draw the
     other tools.
   - `app/tag_doc.rs`, `app/tag_api.rs`, `fields.rs`: the Tags tool's
     document, its plain-function API and the reusable field panel;

@@ -115,12 +115,12 @@ fn the_pin_docks_a_pane_and_puts_it_away() {
     let Some(mut rig) = Rig::new() else { return };
     let page = rig.rect("win:###screen-shortcuts").unwrap();
     rig.click("##edge-row>###edge-problems");
-    rig.click("###problems-Pin");
+    rig.click("##problems-Pin");
     assert_eq!(rig.app.frame.drawer, Some(Drawer::Problems));
     let docked = rig.rect("win:###screen-shortcuts").unwrap();
     assert!(docked[3] < page[3], "{docked:?} {page:?}");
     assert!(rig.rect("win:##edge-row").is_none(), "none is put away");
-    rig.click("###problems-Hide");
+    rig.click("##problems-Hide");
     assert_eq!(rig.app.frame.drawer, None);
     assert_eq!(rig.rect("win:###screen-shortcuts"), Some(page));
 }
@@ -166,7 +166,7 @@ fn a_closed_pane_comes_back_where_it_was_moved() {
     rig.wait();
     let page = rig.rect("win:###screen-shortcuts").unwrap();
     assert!(rig.rect(PLACES).unwrap()[0] >= page[2], "it is at the right of the document");
-    rig.click("###places-Close");
+    rig.click("##places-Close");
     assert!(rig.rect(PLACES).is_none());
     rig.pick("places");
     assert!(rig.rect(PLACES).unwrap()[0] >= page[2]);

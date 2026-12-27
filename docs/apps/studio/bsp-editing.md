@@ -35,7 +35,7 @@ Tab takes it, and the whole level opens as one mesh with it
 (`App::take_world_tool`). It is a hand of the World
 ([screens.md](screens.md#the-worlds-tools)):
 `ui/screens/world/geometry/mod.rs` (`Geometry`) has the options bar, the
-chip and the status bar, `geometry/form.rs` (`Form`) the pane.
+chip and the status bar, `geometry/form.rs` (`Form`) the pane, `geometry/looks.rs` its material cards.
 
 ```
  [Vertex|Edge|Face|Piece] [box][lasso][paint] [move][turn][size] [soft] Reach  Falls off
@@ -64,7 +64,7 @@ chip and the status bar, `geometry/form.rs` (`Form`) the pane.
 | Selection | everything, nothing, the rest, more, less, joined, facing the same way | `WholeAction::Select` | `bsp.whole.select` |
 | Move, turn and size | the three typed, done as one step | `WholeAction::Shape` | `bsp.whole.shape` |
 | Shape the ground | raise, smooth, round off; how far a soft edit reaches | `WholeAction::Shape` | `bsp.whole.shape` |
-| Surface | the selected faces' material, the four most used as cards; the texture's size and turn; painting it ([below](#retexture-and-paint)) | `MeshOp::SetMaterial`, `MeshOp::UvTransform` | `bsp.whole.op`, `bsp.whole.paint` |
+| Surface | the selected faces' material, the four most used as cards, each on a ball in the level's light, or its texture when nothing of it draws alone (`looks.rs`); the texture's size and turn; painting it ([below](#retexture-and-paint)) | `MeshOp::SetMaterial`, `MeshOp::UvTransform` | `bsp.whole.op`, `bsp.whole.paint` |
 | Room | which structure is open, the room the selection is in, the placed pieces, collision kept in step and what the picture shows of it | `WholeAction::Open`, `WholeSelect::Room`, `BspAction::KeepCollision`, `CollisionView`, `RebuildCollision` | `bsp.whole.open`, `bsp.whole.select {room}`, `area.mode`, `bsp.mesh.rebuild_collision` |
 | Pieces | take the rest of a piece, move it, copy it, make it a placed piece, set placed pieces into their rooms, as a save does ([bsp-surgery.md](bsp-surgery.md)) | `BspAction::Surgery` | `bsp.mesh.snip`, `bsp.mesh.transform`, `bsp.mesh.settle` |
 | Limits and saving | sealed or not, how full the level is, why a room would be refused, where the edits have got to in the paired game, **Save the geometry** | `BspAction::Save` | `bsp.whole.check`, `bsp.mesh.save` |
@@ -178,7 +178,7 @@ Light tool on its baked light ([light-lens.md](light-lens.md#bake)).
 
 For the edit target, `geometry_map` writes the geometry changes alone
 over the disc map, `content::patch::diff` makes the PPF or BPS against
-the disc bytes, and `put_map_patch` (the model editor's save too, over
+the disc bytes, and `put_map_patch` (a render model's save too, over
 the same geometry changes) writes `maps/<map>/geometry.bps` and
 `maps/<map>/geometry.base.toml` (`map`, `sha256`, `title`) and keeps the
 map's one item. The map's other edits stay the
@@ -398,7 +398,7 @@ shader's base map (`base_name`) and its face count.
 | Slice | faces | the plane, which half stays, capped or open |
 | Bridge, Fill (F) | two open loops of one area; a closed chain of edges | |
 | Mirror | the selection, or a copy of it | the plane |
-| Copy a half over | the half in front of the plane, in place of the other | the plane |
+| Copy half | the half in front of the plane, in place of the other | the plane |
 | Weld | corners nearer than a distance | distance |
 | Delete (X) | what the select mode picks | |
 

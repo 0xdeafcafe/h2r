@@ -2,7 +2,12 @@
 //! (its scenario path, size and checksum), the card its name, description and
 //! picture come from, and the game types its markers support. Every value is
 //! read from the map or its package; none is made up.
+use scenario_edit::geometry::Gameplay;
+use scenario_edit::marker_view::{self, Placed, game_markers};
+use scenario_edit::{Scenario, Session};
+
 use super::App;
+#[cfg(feature = "native")]
 use super::map_cards::Card;
 
 /// The game types a level's markers make playable, in the order a
@@ -29,10 +34,32 @@ pub struct MapFacts {
     pub game_types: Vec<&'static str>,
 }
 
+/// Every marker of the open map as the viewport draws it: the document's
+/// areas and the scenario's spawn zones included.
+pub(crate) fn placed_now(session: &Session, scenario: &Scenario) -> Vec<Placed> {
+    let mut placed = marker_view::placed_with(
+        session.markers(),
+        |m| Gameplay::of(Some(scenario), m),
+        |m| {
+            scenario
+                .object_tag(m.block, m.index)
+                .map_or(game_markers::Item::Equipment, |r| {
+                    marker_view::item_of_group(r.group.0)
+                })
+        },
+        |m| session.has_placement_model(m),
+        session.volumes(),
+        |m| session.marker_area(m),
+    );
+    placed.extend(marker_view::placed_zones(&scenario.spawn_zones().zones));
+    placed
+}
+
 impl App {
     /// The open level's card: its package's when it has one, a store
     /// level's (a converted Halo 1 or Halo 3 level, `App::store_level_card`),
     /// else the source's.
+    #[cfg(feature = "native")]
     pub fn level_card(&self) -> Option<&Card> {
         let name = self.loaded_map()?;
         let store = self.store_card.as_ref().filter(|_| self.store_loaded.as_deref() == Some(name));
@@ -52,7 +79,7 @@ impl App {
         let map = self.session.source()?.open().ok()?;
         let header = map.header();
         let kinds: std::collections::HashSet<&'static str> =
-            crate::api::markers::placed_now(self, scenario).iter().map(|p| p.marker.kind.name()).collect();
+            placed_now(&self.session, scenario).iter().map(|p| p.marker.kind.name()).collect();
         let game_types = GAME_TYPES
             .iter()
             .filter(|(_, kind)| kinds.contains(kind))
@@ -83,6 +110,7 @@ pub struct LevelCounts {
     pub cinematics: Option<usize>,
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// The BSP and face counts alone: cheap enough for the card's summary.
     pub fn level_outline(&mut self) -> LevelCounts {
@@ -105,6 +133,22 @@ impl App {
         counts.scripts = self.scripts_loaded().ok().map(|l| l.entries.iter().filter(|e| e.kind != "global").count());
         counts.cinematics = self.cinematics.rows.as_ref().and_then(|r| r.as_ref().ok()).map(Vec::len);
         counts
+    }
+}
+
+/// The browser's: what the level it opened says. Its scripts and scenes are
+/// not read there.
+#[cfg(not(feature = "native"))]
+impl App {
+    pub fn level_counts(&self) -> LevelCounts {
+        let (world, _) = self.session.world();
+        let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
+        for corner in world.iter().flat_map(|t| t.p) {
+            bounds.add(corner);
+        }
+        let bsps = self.session.scenario().and_then(|s| s.structure_bsps().ok()).map_or(0, |b| b.len());
+        let size = (!bounds.is_empty()).then(|| std::array::from_fn(|i| bounds.max[i] - bounds.min[i]));
+        LevelCounts { bsps, faces: world.len(), size, ..LevelCounts::default() }
     }
 }
 

@@ -4,9 +4,9 @@
 //! swatch, the sky), and a choice that changes the look is a tile showing
 //! it. No control here is a number box: a number shows faint under the
 //! pointer or while dragging, and a double-click types an exact one.
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
-use dear_imgui_rs::{ChildFlags, Key, MouseButton, StyleColor, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::{Kind, record};
 use crate::theme::tool_glyph::ToolGlyph;
@@ -692,8 +692,6 @@ pub fn direction_ball(ui: &Ui, id: &str, yaw: &mut f32, pitch: &mut f32, size: f
 thread_local! {
     /// The handle a [`range_bar`] drag took hold of: the upper one or not.
     static RANGE_UPPER: Cell<bool> = const { Cell::new(false) };
-    /// Each [`last_op`] popover's height last frame, by ID.
-    static POPOVER_H: RefCell<Vec<(String, f32)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Which handle of a range a press at `at` takes: the upper one when it
@@ -872,7 +870,7 @@ pub fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: bool, fain
 /// kind, a state). Not a control.
 pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
     let h = theme::CONTROL_H_COMPACT;
-    let w = count_badge_width(ui, text);
+    let w = mark_badge_width(ui, text);
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([w, h]);
     let dl = theme::paint();
@@ -888,67 +886,9 @@ pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
     record(Kind::Readout, text);
 }
 
-/// The width a [`count_badge`] of `text` takes.
-pub fn count_badge_width(ui: &Ui, text: &str) -> f32 {
+/// The width a [`mark_badge`] of `text` takes.
+fn mark_badge_width(ui: &Ui, text: &str) -> f32 {
     2.0 * theme::BADGE_PAD + 16.0 + theme::TIGHT + theme::caption_width(ui, text)
-}
-
-/// A passive count or fact (`39 built-in`): `mark` and `text` in the dim
-/// ink inside a hairline outline, no fill, so it never outweighs a control
-/// beside it. A solid [`mark_badge`] is for a selection or an exceptional
-/// state. Not a control.
-pub fn count_badge(ui: &Ui, mark: Mark, text: &str) {
-    let h = theme::CONTROL_H_COMPACT;
-    let w = count_badge_width(ui, text);
-    let [x, y] = ui.cursor_screen_pos();
-    ui.dummy([w, h]);
-    let dl = theme::paint();
-    dl.add_rect([x + 0.5, y + 1.5], [x + w - 0.5, y + h - 1.5], ink(ui, theme::RULE_STRONG)).rounding(theme::pill_r(h - 2.0)).build();
-    paint_mark(ui, &dl, mark, [x + theme::BADGE_PAD + 8.0, y + h * 0.5], ink(ui, theme::FAINT));
-    theme::caption_text(
-        ui,
-        &dl,
-        [x + theme::BADGE_PAD + 16.0 + theme::TIGHT, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
-        ink(ui, theme::DIM),
-        text,
-    );
-    drop(dl);
-    record(Kind::Readout, text);
-}
-
-/// The last operation's options, by the viewport (Blender's adjust last
-/// operation): a small card whose lower left corner sits at `corner`,
-/// headed by the operation's `mark` and `title`, `note` a line under it
-/// (what else the edit touches), then `body`, the operation's visual
-/// controls. It shows only while there is a last operation to adjust.
-pub fn last_op(ui: &Ui, id: &str, corner: [f32; 2], mark: Mark, title: &str, note: Option<&str>, body: impl FnOnce()) {
-    let height = POPOVER_H.with(|p| p.borrow().iter().find(|(k, _)| k == id).map_or(72.0, |(_, h)| *h));
-    let back = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([corner[0], corner[1] - height]);
-    {
-        let _bg = ui.push_style_color(StyleColor::ChildBg, theme::POPUP);
-        let _radius = ui.push_style_var(dear_imgui_rs::StyleVar::ChildRounding(theme::CONTAINER_R));
-        let _edge = ui.push_style_color(StyleColor::Border, theme::RULE_STRONG);
-        let flags = ChildFlags::BORDERS
-            | ChildFlags::AUTO_RESIZE_X
-            | ChildFlags::AUTO_RESIZE_Y
-            | ChildFlags::ALWAYS_AUTO_RESIZE
-            | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-        theme::flagged_pane(ui, &format!("##{id}"), flags, || {
-            let _face = theme::panel_face(ui);
-            last_op_head(ui, mark, title, note);
-            body();
-        });
-    }
-    let drawn = ui.item_rect_size()[1];
-    POPOVER_H.with(|p| {
-        let mut p = p.borrow_mut();
-        match p.iter_mut().find(|(k, _)| k == id) {
-            Some(entry) => entry.1 = drawn,
-            None => p.push((id.to_owned(), drawn)),
-        }
-    });
-    ui.set_cursor_screen_pos(back);
 }
 
 /// The head of a last-operation card or strip: the operation's mark and
@@ -1077,13 +1017,5 @@ mod tests {
         // Both handles together: a press above takes the upper one.
         assert!(nearer_upper(0.6, 0.5, 0.5));
         assert!(!nearer_upper(0.4, 0.5, 0.5));
-    }
-
-    #[test]
-    fn the_clock_reads_hours_and_minutes() {
-        assert_eq!(clock(0.0), "00:00");
-        assert_eq!(clock(0.5), "12:00");
-        assert_eq!(clock(14.5 / 24.0), "14:30");
-        assert_eq!(clock(1.0), "00:00");
     }
 }

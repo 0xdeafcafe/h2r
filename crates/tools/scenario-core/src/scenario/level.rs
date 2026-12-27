@@ -225,8 +225,9 @@ impl Scenario {
         Ok(out)
     }
 
-    /// The scenario tag as a document names it.
-    pub(super) fn level_tag(&self) -> Result<String> {
+    /// The scenario tag as a document names it, and as [`Self::load_level`]
+    /// asks for it: the tag's own path, which a map's header may not say.
+    pub fn level_tag(&self) -> Result<String> {
         self.tags
             .get(&self.tag)
             .and_then(|t| t.name.as_ref())

@@ -21,7 +21,7 @@ use shader_edit::graph::{
 };
 use wgpu::util::DeviceExt;
 
-use super::tag_browse::AnyMap;
+use super::edited_map::AnyMap;
 use super::{App, tag_api};
 
 /// The game's textures are drawn as they are held, with no sRGB step.
@@ -977,6 +977,7 @@ fn sky(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
 
 // ----------------------------------------------------------- from the map
 
+#[cfg(feature = "native")]
 impl App {
     /// The bitmaps `paths` name, from the shown map, each with why it is
     /// not there when it is not.

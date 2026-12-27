@@ -1,4 +1,4 @@
-//! The model editor's methods (docs/apps/studio/model-editor.md, "Agent
+//! A render model's mesh methods (docs/apps/studio/model-editor.md, "Agent
 //! API"): open a render model by name, select by mode, ids, a world box or
 //! a grow, apply the editor's ops by name, read the live counts and save
 //! into the edit target. Each edit is one `ModelAction::Apply`, so it is
@@ -16,7 +16,7 @@ use crate::app::modeling::ModelAction;
 
 pub(super) const OPEN: MethodDef = def(
     m::MESH_OPEN,
-    "Open a render model (`mode`) of the open map in the model editor: `tag` is its id, its path or a unique part of the path (`warthog`); `section` picks a section, else the one with the most triangles. Enters edit mode on it (as geometry.open) and lists the model's sections",
+    "Open a render model (`mode`) of the open map for editing: `tag` is its id, its path or a unique part of the path (`warthog`); `section` picks a section, else the one with the most triangles. Enters edit mode on it (as geometry.open) and lists the model's sections",
     r#"{"tag":"string","section?":"integer"}"#,
     r#"{"target":"string","geometry":"render|collision|both","model":"string","name":"string","sections":"[{target,index,vertices,triangles,local,open}]","stats":"{verts,edges,faces,triangles,selected_verts,selected_edges,selected_faces}"}"#,
     r#"{"tag":"warthog"}"#,

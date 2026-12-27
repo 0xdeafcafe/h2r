@@ -1,6 +1,7 @@
 //! The Sound screen's documents over invented sounds (no game data).
 use std::path::{Path, PathBuf};
 
+use scenario_edit::fixture::META_FILE;
 use sound_edit::Target;
 use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
 use sound_edit::{SoundDoc, Wave};
@@ -296,10 +297,19 @@ fn a_sound_of_the_level_is_saved_over_and_opens_again_on_its_tracks() {
     assert_eq!(mix(&app, again).path, Some(saved.path));
 }
 
+/// [`mouth_map`] with audio in its second take too: the first's.
+fn two_takes() -> Vec<u8> {
+    let mut b = mouth_map();
+    let takes = META_FILE + 0x1200 + 0x64;
+    // Its size, its first chunk and how many it has.
+    b.copy_within(takes + 8..takes + 16, takes + 16 + 8);
+    b
+}
+
 #[test]
 fn saving_one_take_keeps_what_another_was_saved_as() {
     let t = Temp::new("takes");
-    let mut app = app_on(&t, mouth_map());
+    let mut app = app_on(&t, two_takes());
     let tag = crate::app::music::sound_named(app.shown_tags(), SND).unwrap();
     let save = |app: &mut App, take: usize, frames: u64| {
         let id = app.mix_open_sound(tag, 0, take).unwrap();

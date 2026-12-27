@@ -1,6 +1,7 @@
 //! What the browser build leaves out, and why (docs/apps/studio-web/web-editor.md,
-//! "Limits"). The shell shows this list in its **Not in the browser**
-//! panel, and each menu item for a left-out part points at its row.
+//! "Limits"). The **Not in the browser** pane shows this list, and each
+//! menu item for a left-out part points at its row. A page shows these
+//! words, so they name nothing only a reader of the code knows.
 
 /// One part of Studio the browser build does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,33 +14,59 @@ pub struct Gated {
     pub instead: &'static str,
 }
 
+/// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
+pub const TOOLS: [&str; 7] = ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation", "Sound"];
+
+/// The row of [`GATED`] that [`TOOLS`] point at.
+pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools";
+
 /// The level's art, the HUD editor and every other part the web build
-/// leaves out. The order is the panel's.
+/// leaves out. The order is the pane's.
 pub const GATED: &[Gated] = &[
     Gated {
         name: "The level's art",
-        why: "the disc worker's read of a level leaves out its models, textures and light, and the sky and the lit objects draw through the game's renderer (docs/apps/studio-web/viewport-desk.md, \"The picture\")",
-        instead: "Tools > Scenario draws the level's shape in grey, with its placements, volumes and gizmo",
+        why: "the page reads a level without its models, textures and light, and the sky and the lit objects are drawn by the game's renderer",
+        instead: "the level's shape in grey, with its placements, volumes and gizmo",
     },
     Gated {
-        name: "Block-out, cinematics, encounters and lighting in a level",
+        name: "Pictures and sounds of a tag",
+        why: "the page reads the map's tags, not the texture, model and sound data beside them",
+        instead: "the tag's form, its bytes and what uses it",
+    },
+    Gated {
+        name: "Block-out, cinematics, encounters, creatures and lighting in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "HUD editor",
-        why: "its panel is part of the native editor; hud-edit itself builds for the browser",
-        instead: "the HUD's tags open in Tag data",
+        name: "Water, sky, ground, paint, building and geometry in a level",
+        why: "each works on the level's art or on files beside the map",
+        instead: "the World's Select, Move, Rotate, Size, Place and Volume",
     },
     Gated {
-        name: "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools",
-        why: "their panels are part of the native editor, and the open map's file has only the bytes the tag and scenario documents read (docs/apps/studio-web/studio-crates.md, \"Opening a map in a document\")",
-        instead: "their tags open in Tag data",
+        name: "A material of the disc drawn on something",
+        why: "the page has neither its pictures nor the models it is on",
+        instead: "its form, its nodes and its code; a material of your own is drawn, its pictures grey",
+    },
+    Gated {
+        name: "HUD editor",
+        why: "it draws the HUD with the game's textures, which the page does not read",
+        instead: "the HUD's tags open from the Library",
+    },
+    Gated {
+        name: TOOLS_ROW,
+        why: "each reads the map's textures, models, animation or sound, or files on the computer, and the page has only the map's tags",
+        instead: "their tags open from the Library",
     },
     Gated {
         name: "Game types",
-        why: "the script's language, check and scenarios are the rules crate, which builds for the browser, but its editor reads and watches files and its screen is drawn from the native editor (docs/apps/studio/design/game-types.md, \"In a browser\")",
+        why: "the script editor reads and watches files on the computer",
         instead: "h2 rules checks and runs a script, and the VS Code extension edits one",
+    },
+    Gated {
+        name: "Every map's tags at once",
+        why: "the Library's index of every map is built from files extracted from the disc",
+        instead: "the Library lists the open map's tags, and the ones you changed",
     },
     Gated {
         name: "Packages and projects",
@@ -47,9 +74,9 @@ pub const GATED: &[Gated] = &[
         instead: "the disc's maps, opened from File > Open disc image or Open game folder",
     },
     Gated {
-        name: "Native file dialogs",
-        why: "rfd opens the desktop's dialogs",
-        instead: "the browser's file and folder pickers, or a disc image, folder or .map dropped on the window",
+        name: "A value for one level alone",
+        why: "it is kept in a package",
+        instead: "an edit changes the tag wherever the map uses it",
     },
     Gated {
         name: "Saving over the source",
@@ -58,48 +85,53 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Play and pair",
-        why: "starts the game with std::process::Command and talks to it over a Unix socket; libc::kill checks it",
+        why: "a page cannot start the game or reach one that runs",
         instead: "none",
     },
     Gated {
         name: "Agent API socket",
-        why: "a Unix socket server on its own thread; a page has neither",
-        instead: "the same methods answer inside the page (h2_web::api)",
+        why: "a page cannot listen for other programs",
+        instead: "the same methods answer inside the page",
     },
     Gated {
         name: "Console",
-        why: "portable-pty starts a shell",
-        instead: "none",
+        why: "a page cannot start a shell",
+        instead: "the Log pane shows what was said and done",
     },
     Gated {
         name: "Sound audition",
-        why: "plays through cpal",
+        why: "the page reads no sound data",
         instead: "none",
     },
     Gated {
         name: "Announcer voice and image generation",
-        why: "ureq with TLS for the voice service, and the Codex CLI through std::process::Command",
+        why: "they call a voice service and a program on the computer",
         instead: "none",
     },
     Gated {
         name: "Screenshots and scripted input",
-        why: "Dear ImGui's test engine is native-only",
+        why: "the test engine that takes them is not in the page",
         instead: "none",
     },
     Gated {
         name: "Windows outside the main window",
-        why: "Dear ImGui in the browser draws one canvas: no multi-viewport",
-        instead: "panels dock inside the page",
+        why: "the page has one canvas",
+        instead: "panes dock inside it",
     },
     Gated {
-        name: "Clipboard",
-        why: "dear-imgui-rs 0.23 wires no clipboard on wasm32",
-        instead: "copying works inside the page",
+        name: "The browser's own keys",
+        why: "the browser may keep Ctrl or Cmd W, T, N and Tab for its own tabs",
+        instead: "a tab's cross closes it, and the middle button does too",
     },
     Gated {
-        name: "Saved layout",
-        why: "the native editor keeps its layout in an ini file on disk",
-        instead: "the default layout every visit; View > Reset layout restores it",
+        name: "The computer's clipboard",
+        why: "the page is not wired to it",
+        instead: "copying and pasting work inside the page",
+    },
+    Gated {
+        name: "The layout from visit to visit",
+        why: "h2studio keeps its panes in a file on the computer",
+        instead: "the default panes every visit; Window > Reset the panes brings them back",
     },
 ];
 

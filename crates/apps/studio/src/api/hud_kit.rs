@@ -1,6 +1,6 @@
 //! The HUD bench's kit elements (docs/apps/studio/benches.md, "1. HUD",
 //! slice H2), registered in [`super::seams`]: `hud.kit.list`, `read`, `set`,
-//! `new` and `render`. An element of ours is a source file of the package,
+//! `revert`, `new` and `render`. An element of ours is a source file of the package,
 //! `content/<package>/huds/<hud>.hud.yaml`, so every write here is a file of
 //! the checkout, never a patch of a map.
 //!
@@ -62,6 +62,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"hud":"kit-example","id":"kit.example.copy","template":"ui\\hud\\scoreboard:bomb_defusal","kind":"meter"}"#,
     ),
     def(
+        m::HUD_KIT_REVERT,
+        "Put an element back as it was when Studio first opened its HUD, `why` with it, and write the file. doc.undo takes this and every hud.kit.set back while the HUD is in front. The reply is hud.kit.read's",
+        r#"{"hud":"string","element":"string"}"#,
+        r#"{"hud":"string","package":"string|null","path":"string|null","states":"[string]","elements":"[{id,kind,at,art,why?,differs:[{field,kit,template}]}]"}"#,
+        r#"{"hud":"kit-example","element":"kit.example.meter"}"#,
+    ),
+    def(
         m::HUD_KIT_RENDER,
         "Draw a checkout HUD or the built-in fullscreen superbounce-all preview to a PNG outside Git. Layout defaults to halo2. State defaults to the first from hud.kit.read. An unregistered HUD has one state, shown. Each offset is the translated anchor offset in the requested mode, null if unavailable.",
         r#"{"hud":"string","layout?":"halo1|halo2|halo3","state?":"string","mode?":"full|half|quarter","out?":"string"}"#,
@@ -81,6 +88,7 @@ impl Provider for HudKit {
             m::HUD_KIT_LIST => Some(list(app)),
             m::HUD_KIT_READ => Some(read(app, &p)),
             m::HUD_KIT_SET => Some(set(app, &p)),
+            m::HUD_KIT_REVERT => Some(revert(app, &p)),
             m::HUD_KIT_NEW => Some(new(app, &p)),
             m::HUD_KIT_RENDER => Some(render(app, &p)),
             _ => None,
@@ -300,23 +308,28 @@ pub fn departures(src: &mut Source, hud: &Hud) -> Vec<Departure> {
     out
 }
 
-/// The file of the kit HUD `name` (a name or a file stem) in the checkout,
-/// for the bench's Draft to watch.
-pub fn kit_file(app: &App, name: &str) -> Option<PathBuf> {
-    let checkout = app.ui_screens.edit.ours.package_checkout()?;
-    find(&checkout, name).ok().map(|f| f.path)
+/// The package, the path and the text of the kit HUD `name` (a name or a
+/// file stem) in the checkout.
+pub fn found(app: &App, name: &str) -> Result<(String, PathBuf, String), String> {
+    let checkout = checkout(app).map_err(|e| e.message)?;
+    find(&checkout, name).map(|f| (f.package, f.path, f.text)).map_err(|e| e.message)
 }
 
-/// The Draft and its visible fields come from the same shot.
-pub fn draft(app: &mut App, name: &str, layout: &str, state: &str) -> Result<(PathBuf, Value), String> {
-    let out = studio_proto::output_dir().join("hud").join(format!("{name}-kit-draft.png"));
-    let params = json!({"hud": name, "layout": layout, "state": state, "out": out});
-    render(app, &P(&params)).map(|result| (out, result)).map_err(|e| e.message)
+/// [`departures`] from the kit's own map.
+pub fn departed(hud: &Hud) -> Vec<Departure> {
+    Source::synthetic().map(|mut src| departures(&mut src, hud)).unwrap_or_default()
 }
 
-/// `hud.kit.read` for the bench's rail.
-pub fn read_json(app: &mut App, name: &str) -> Result<Value, String> {
-    read(app, &P(&json!({"hud": name}))).map_err(|e| e.message)
+/// The pictures of `from` an element's art can copy, by their widgets' names.
+pub fn widgets_of(from: &HudRef) -> Vec<String> {
+    let Ok(mut src) = Source::synthetic() else { return Vec::new() };
+    let id = match from {
+        HudRef::Player => Some(src.player),
+        HudRef::Named(n) => src.map.tag(TagQuery::NameInGroup(n, FourCC(*b"nhdt"))).ok().map(|t| t.id),
+    };
+    let read = id.and_then(|id| hud_edit::model::read(&mut src.map, id).ok());
+    let widgets = read.into_iter().flat_map(|h| h.widgets);
+    widgets.filter(|w| w.key.kind == hud_edit::WidgetKind::Bitmap && !w.name.is_empty()).map(|w| w.name).collect()
 }
 
 /// Whether the checkout has a kit HUD named `name`.
@@ -391,7 +404,7 @@ fn description(name: &str) -> Option<Box<dyn Describe>> {
 }
 
 /// The names of the states `hud.kit.render` draws for `hud`.
-fn state_names(hud: &Hud) -> Vec<String> {
+pub fn state_names(hud: &Hud) -> Vec<String> {
     match description(hud.name) {
         Some(d) => d.states().into_iter().map(|(n, _)| n.to_owned()).collect(),
         None => vec!["shown".to_owned()],
@@ -430,15 +443,14 @@ fn read(app: &mut App, p: &P) -> Reply {
 }
 
 fn set(app: &mut App, p: &P) -> Reply {
-    let checkout = checkout(app)?;
-    let f = find(&checkout, p.str("hud")?)?;
+    let name = p.str("hud")?;
+    let f = find(&checkout(app)?, name)?;
     let element = p.str("element")?;
     let field = p.str("field")?;
     let value = p.get("value").ok_or_else(|| err(code::INVALID_PARAMS, "value is required"))?;
-    let text = data::edit(&f.text, element, field, &value.to_string())
-        .map_err(|e| err(code::REFUSED, e.to_string()))?;
-    std::fs::write(&f.path, &text).map_err(|e| failed(format!("{}: {e}", f.path.display())))?;
-    let hud = data::parse(&text).map_err(|e| err(code::REFUSED, e.to_string()))?;
+    // The screen's own route, so it is a step of its Undo.
+    app.package_put(name, element, &[(field.to_owned(), value.clone())], None).map_err(|e| err(code::REFUSED, e))?;
+    let hud = preview_hud(app, name)?.0;
     let mut src = Source::synthetic().map_err(failed)?;
     let differs: Vec<Value> = departures(&mut src, &hud)
         .iter()
@@ -451,6 +463,14 @@ fn set(app: &mut App, p: &P) -> Reply {
         "field": field,
         "differs": differs,
     }))
+}
+
+fn revert(app: &mut App, p: &P) -> Reply {
+    let name = p.str("hud")?;
+    let element = p.str("element")?;
+    find(&checkout(app)?, name)?;
+    app.package_put_back(name, element).map_err(|e| err(code::REFUSED, e))?;
+    read(app, p)
 }
 
 /// The template `<hud>:<widget>`.
@@ -632,20 +652,18 @@ fn values_of(hud: &Hud, state: Option<&str>) -> Result<(String, Values, bool), R
     Ok((name, values, monitor))
 }
 
-fn render(app: &mut App, p: &P) -> Reply {
-    let layout = p.opt_str("layout")?.unwrap_or("halo2");
-    let profile = Profile::named(layout)
-        .ok_or_else(|| err(code::INVALID_PARAMS, "layout: halo1, halo2 or halo3"))?;
-    let (hud, _) = preview_hud(app, p.str("hud")?)?;
-    let mode = match p.opt_str("mode")? {
-        Some(s) => preview::parse_mode(s).ok_or_else(|| err(code::INVALID_PARAMS, "mode: full, half or quarter"))?,
-        None => Mode::Full,
-    };
-    if hud.name == views::superbounce_all::NAME && mode != Mode::Full {
-        return Err(err(code::INVALID_PARAMS, "superbounce-all is fullscreen only"));
-    }
-    let (state, values, monitor) = values_of(&hud, p.opt_str("state")?)?;
-    let hud = profile.adapt(&hud);
+/// A HUD of a package as `hud.kit.render` draws it.
+pub struct Drawing {
+    pub shot: preview::Shot,
+    /// It as the layout places it.
+    pub hud: Hud,
+    pub state: String,
+}
+
+/// Draw `hud` at one of its states, its first when none is named.
+pub fn shoot(app: &App, hud: &Hud, profile: Profile, mode: Mode, state: Option<&str>) -> Result<Drawing, RpcError> {
+    let (state, values, monitor) = values_of(hud, state)?;
+    let hud = profile.adapt(hud);
     let world = description(hud.name).map(|d| d.world(&state)).unwrap_or_default();
     let mut src = Source::synthetic().map_err(failed)?;
     // Keep the kit map, but use the open map's glyphs when available.
@@ -673,6 +691,22 @@ fn render(app: &mut App, p: &P) -> Reply {
         Some(profile),
     )
     .map_err(|e| failed(format!("{e:#}")))?;
+    Ok(Drawing { shot, hud, state })
+}
+
+fn render(app: &mut App, p: &P) -> Reply {
+    let layout = p.opt_str("layout")?.unwrap_or("halo2");
+    let profile = Profile::named(layout)
+        .ok_or_else(|| err(code::INVALID_PARAMS, "layout: halo1, halo2 or halo3"))?;
+    let (hud, _) = preview_hud(app, p.str("hud")?)?;
+    let mode = match p.opt_str("mode")? {
+        Some(s) => preview::parse_mode(s).ok_or_else(|| err(code::INVALID_PARAMS, "mode: full, half or quarter"))?,
+        None => Mode::Full,
+    };
+    if hud.name == views::superbounce_all::NAME && mode != Mode::Full {
+        return Err(err(code::INVALID_PARAMS, "superbounce-all is fullscreen only"));
+    }
+    let Drawing { shot, hud, state } = shoot(app, &hud, profile, mode, p.opt_str("state")?)?;
     let out = match p.opt_str("out")? {
         Some(o) => PathBuf::from(o),
         None => studio_proto::output_dir().join("hud").join(format!("{}-kit.png", hud.name)),

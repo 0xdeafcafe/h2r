@@ -5,9 +5,13 @@ use map::TagId;
 use scenario_edit::BlockKind;
 
 use super::hand::Hand;
+#[cfg(feature = "native")]
 use super::lay::{self, Lay};
-use super::{parts, path};
+use super::parts;
+#[cfg(feature = "native")]
+use super::path;
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::app::piece_models::{HELD, Model};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::{self, WorldTool};
@@ -20,12 +24,14 @@ use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place as Side, Status};
+#[cfg(feature = "native")]
 use crate::viewport::ghost::{Next, Stand, Way as Comes};
 use crate::viewport::tools::PLACEABLE;
 
 const PANE: &str = "place";
 /// The most kinds of thing from other maps shown at once: a model is held
 /// for each, and some for what is in hand.
+#[cfg(feature = "native")]
 const BROUGHT: usize = HELD - 8;
 
 /// Place: the piece in hand goes down at each press, or all over an area.
@@ -33,6 +39,7 @@ const BROUGHT: usize = HELD - 8;
 pub(super) struct Place {
     /// The piece the picture was armed with.
     armed: Option<String>,
+    #[cfg(feature = "native")]
     lay: Lay,
 }
 
@@ -53,11 +60,13 @@ const WAYS: [(Way, &str, Icon, &str, &str); 3] = [
     (Way::Scatter, "place-scatter", Icon::Point, "Scatter", "Lays many of them over an area you drag"),
 ];
 
+#[cfg(feature = "native")]
 fn way(app: &App) -> Way {
     if app.place_scatters() { Way::Scatter } else { Way::One }
 }
 
 /// The ways, one of them on: Place and Path are one tool to whoever places.
+#[cfg(feature = "native")]
 fn ways(cx: &mut Cx<'_, '_>, now: Way) {
     let ui = cx.ui;
     let along = cx.app.place_along_off();
@@ -82,6 +91,7 @@ fn ways(cx: &mut Cx<'_, '_>, now: Way) {
 }
 
 /// The model of piece `id`, once it is read.
+#[cfg(feature = "native")]
 pub(super) fn model(cx: &mut Cx<'_, '_>, id: &str) -> Option<std::sync::Arc<scenario_edit::native_view::preview::Piece>> {
     match cx.app.piece_model(id) {
         Model::Ready(piece) => Some(piece),
@@ -139,32 +149,44 @@ impl Hand for Place {
         let ui = cx.ui;
         parts::snap(cx);
         bar::gap(ui);
-        let now = way(cx.app);
-        ways(cx, now);
-        bar::gap(ui);
+        #[cfg(feature = "native")]
+        {
+            let now = way(cx.app);
+            ways(cx, now);
+            bar::gap(ui);
+        }
+        #[cfg(feature = "native")]
         let scatter = cx.app.place_scatters();
+        // The browser puts one down at a press.
+        #[cfg(not(feature = "native"))]
+        let scatter = false;
         let on = cx.app.tool_options.gravity || scatter;
         let off = scatter.then_some("A scatter always lies on the ground");
         let does = "Rests each new thing on the ground under it";
         if Tool::new("place-drop", Icon::Drop, "Rest on the ground", does).switch(on).off(off).show(ui) {
             cx.app.tool_options.gravity = !on;
         }
-        bar::next(ui);
-        let (on, does) = (lay::leans(cx), "Tips each new thing to lie flat on a slope");
-        if Tool::new("place-lean", Icon::Ramp, "Lean with the slope", does).switch(on).show(ui) {
-            lay::set_leans(cx, !on);
-        }
-        bar::next(ui);
-        let (on, does) = (lay::turns(cx), "Turns each new thing a different way");
-        if Tool::new("place-turn", Icon::Refresh, "Turn each one", does).switch(on).show(ui) {
-            lay::set_turns(cx, !on);
+        #[cfg(feature = "native")]
+        {
+            bar::next(ui);
+            let (on, does) = (lay::leans(cx), "Tips each new thing to lie flat on a slope");
+            if Tool::new("place-lean", Icon::Ramp, "Lean with the slope", does).switch(on).show(ui) {
+                lay::set_leans(cx, !on);
+            }
+            bar::next(ui);
+            let (on, does) = (lay::turns(cx), "Turns each new thing a different way");
+            if Tool::new("place-turn", Icon::Refresh, "Turn each one", does).switch(on).show(ui) {
+                lay::set_turns(cx, !on);
+            }
         }
     }
 
+    #[cfg(feature = "native")]
     fn panes(&self, _app: &App) -> Vec<Pane> {
         vec![Pane::new(PANE, "Place", Icon::Crate, Side::Right).size(size::RIGHT.0)]
     }
 
+    #[cfg(feature = "native")]
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, room, way) = (cx.ui, cx.room, way(cx.app));
         scroll(ui, "##place-pane", room, || self.lay.draw(cx, way));
@@ -178,11 +200,16 @@ impl Hand for Place {
 
     fn status(&self, app: &App) -> Status {
         let hint = match app.world.piece.as_deref() {
+            #[cfg(feature = "native")]
             Some(piece) if app.place_scatters() && app.place_tools.scatter.region.is_some() => {
                 format!("Place, in the pane, lays {} there. Drag again for another area.", piece_words(piece))
             }
+            #[cfg(feature = "native")]
             Some(piece) if app.place_scatters() => format!("Drag over the ground to scatter {}. Esc puts the tool away.", piece_words(piece)),
             Some(piece) => format!("Click to place {}. Esc puts the tool away.", piece_words(piece)),
+            #[cfg(not(feature = "native"))]
+            None => "Hold the tool for a new entry, then click in the picture. A tag of the Library is dragged there.".to_owned(),
+            #[cfg(feature = "native")]
             None => "Pick a piece in the Library, or hold the tool for a new entry. Then click in the picture.".to_owned(),
         };
         Status { hint, cells: Vec::new() }
@@ -206,13 +233,16 @@ impl Hand for Place {
 
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
         cx.studio.viewport.disarm();
+        #[cfg(feature = "native")]
         cx.app.place_scatter(false);
         self.armed = None;
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        #[cfg(feature = "native")]
         self.ghosts(cx);
         let view = &mut cx.studio.viewport;
+        #[cfg(feature = "native")]
         if cx.app.place_scatters() {
             // One a menu armed goes down first.
             if view.tool_armed() && self.armed.is_none() {
@@ -240,12 +270,13 @@ impl Hand for Place {
 
 /// What the picture shows whatever the tool: the things placed from other
 /// maps, whose models the game does not have, and the piece `carried` over it.
+#[cfg(feature = "native")]
 pub(super) fn coming(cx: &mut Cx<'_, '_>, carried: Option<String>) {
     let ghost = &mut cx.studio.viewport.tools.ghost;
     ghost.next = None;
     ghost.standing.clear();
     let mut brought: Vec<(TagId, Vec<Stand>)> = Vec::new();
-    if cx.app.brought().next().is_some() {
+    if cx.app.places_brought() {
         let app = &*cx.app;
         for m in app.session.markers().iter().filter(|m| app.layers.placement(m.block)) {
             let Some(tag) = m.object.filter(|tag| app.brought_piece(*tag).is_some()) else { continue };
@@ -269,6 +300,7 @@ pub(super) fn coming(cx: &mut Cx<'_, '_>, carried: Option<String>) {
     }
 }
 
+#[cfg(feature = "native")]
 impl Place {
     /// What the picture shows before it is there: the one the next press
     /// puts down, or every one of a scatter.
@@ -287,11 +319,13 @@ impl Place {
 }
 
 /// Path: things laid out along a line drawn on the ground.
+#[cfg(feature = "native")]
 #[derive(Default)]
 pub(super) struct Path {
     pane: path::Pane,
 }
 
+#[cfg(feature = "native")]
 impl Hand for Path {
     fn tool(&self) -> WorldTool {
         WorldTool::Path

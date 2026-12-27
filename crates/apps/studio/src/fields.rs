@@ -41,9 +41,11 @@ pub mod curve;
 pub mod find;
 mod flags;
 pub mod form;
+#[cfg(feature = "native")]
 pub mod fx;
 mod level;
 mod marks;
+#[cfg(feature = "native")]
 pub mod model_view;
 mod paste;
 pub mod picker;
@@ -554,10 +556,13 @@ impl PanelState {
         self.link = Link::of(app);
         self.browsing = app.browsing().is_some();
         self.recent = app.saved_tags(true);
-        self.issues = match (self.link, &app.pairing.link) {
-            (Link::Off, _) | (_, None) => None,
-            (_, Some(link)) => Some(link.issues.clone()),
-        };
+        #[cfg(feature = "native")]
+        {
+            self.issues = match (self.link, &app.pairing.link) {
+                (Link::Off, _) | (_, None) => None,
+                (_, Some(link)) => Some(link.issues.clone()),
+            };
+        }
     }
 
     /// Keep a settings change the panel made (call after drawing).

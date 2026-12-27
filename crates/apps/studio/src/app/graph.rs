@@ -36,6 +36,7 @@ use tags::repo::store::{EXTRACT_FILE, Manifest, extraction_order};
 use tag_repo_build::catalogue::{self, CATALOGUE_FILE};
 use tags::repo::{TagKey, TagRepo, hex, sha256};
 
+#[cfg(feature = "native")]
 use super::App;
 
 /// The Index file's first line.
@@ -1129,6 +1130,7 @@ fn load_or_build_while(
 // ---- the app's side ------------------------------------------------------
 
 /// A build or load running on a thread.
+#[cfg(feature = "native")]
 #[derive(Default)]
 pub struct Job {
     done: AtomicUsize,
@@ -1140,6 +1142,7 @@ pub struct Job {
 }
 
 /// The Index as the app holds it.
+#[cfg(feature = "native")]
 #[derive(Default)]
 pub struct GraphState {
     /// The tree the Index (or the running job) is for.
@@ -1152,6 +1155,7 @@ pub struct GraphState {
     error: Option<String>,
 }
 
+#[cfg(feature = "native")]
 impl GraphState {
     /// Forget everything, and stop a running build: nothing reads its
     /// result, and it would hold a core until it had read the whole tree.
@@ -1164,9 +1168,11 @@ impl GraphState {
 }
 
 /// The Index is not ready: `index_status` says how far it is.
+#[cfg(feature = "native")]
 #[derive(Debug)]
 pub struct NotReady(pub Value);
 
+#[cfg(feature = "native")]
 impl App {
     /// Start reading or building the Index of the tags tree, unless it is
     /// current or running. A tree that is not there is no Index.

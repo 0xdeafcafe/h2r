@@ -67,6 +67,15 @@ pub(crate) mod wire {
 pub(crate) const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.25];
 pub(crate) const STRIPE: [f32; 4] = [0.0, 0.0, 0.0, 0.35];
 pub(crate) const LABEL_SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.5];
+/// The bars over and under a wide picture.
+pub(crate) const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+/// A mark on a picture of any colour: its line, the edge round the line,
+/// and what is less than the line.
+pub(crate) const MARK: [f32; 4] = [1.0; 4];
+pub(crate) const MARK_EDGE: [f32; 4] = [0.0, 0.0, 0.0, 0.8];
+pub(crate) const MARK_PART: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
+/// The lower half of a day's line: the ground under its sky.
+pub(crate) const DAY_GROUND: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
 /// The Kit page's stand-in for the 3D picture, top and foot.
 pub(crate) const SAMPLE_VIEW: [[f32; 4]; 2] = [[0.24, 0.42, 0.58, 1.0], [0.42, 0.42, 0.29, 1.0]];
 
@@ -90,6 +99,10 @@ pub(crate) const ON_NOW: [f32; 4] = PLAY_ON;
 /// Over a picture: a model's bones, and the points things go on.
 pub(crate) const BONE: [f32; 4] = [0.941, 0.894, 0.259, 1.0];
 pub(crate) const POINT: [f32; 4] = [0.8, 0.475, 0.655, 1.0];
+/// Over a picture: the edges of the mesh that is worked on, and a face of it
+/// that is picked.
+pub(crate) const MESH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.28];
+pub(crate) const MESH_FACE: [f32; 4] = [ACCENT[0], ACCENT[1], ACCENT[2], 0.32];
 /// Under the pointer, and pressed, on a bar of any colour.
 pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];

@@ -78,7 +78,6 @@ impl Sources {
 /// The annotations the outliner's filter names (`Desk::filter`, matched
 /// as the outliner matches a row): each with a member row the filter
 /// names. Empty with no filter or no map; a trigger volume has no row.
-#[cfg(feature = "native")]
 pub(super) fn filtered(desk: &Desk<'_>, index: &[Annotation]) -> BTreeSet<Target> {
     let query = desk.filter.trim();
     let Some(scenario) = desk.session.scenario().filter(|_| !query.is_empty()) else {
@@ -93,12 +92,6 @@ pub(super) fn filtered(desk: &Desk<'_>, index: &[Annotation]) -> BTreeSet<Target
         })
         .map(|a| a.target)
         .collect()
-}
-
-/// No outliner filters what this build draws.
-#[cfg(not(feature = "native"))]
-pub(super) fn filtered(_desk: &Desk<'_>, _index: &[Annotation]) -> BTreeSet<Target> {
-    BTreeSet::new()
 }
 
 /// Keep the current viewing angle and lens when framing a count. In an

@@ -33,19 +33,19 @@ fn motion_keeps_the_canvas_and_tracks_visible_at_both_window_sizes() {
         };
         let windows = got["windows"].as_array().unwrap();
         let pane = |id: &str| -> [f32; 4] {
-            let w = windows.iter().find(|w| w["name"].as_str().is_some_and(|s| s.contains(id)))
+            let w = windows.iter().find(|w| w["name"].as_str().is_some_and(|s| s.ends_with(id)))
                 .unwrap_or_else(|| panic!("missing {id} at {width}: {windows:?}"));
             serde_json::from_value(w["rect"].clone()).unwrap()
         };
-        let view = pane("##anim-rig-view");
-        let tracks = pane("##anim-track-dock");
+        let view = pane("###screen-clip");
+        let tracks = pane("###pane-clip-timeline");
         assert!(view[2] - view[0] >= 300.0 && view[3] - view[1] >= 140.0, "{view:?}");
         assert!(tracks[1] >= view[3] && tracks[3] <= height as f32, "{view:?} {tracks:?}");
         assert!(tracks[3] - tracks[1] >= 95.0 && tracks[0] <= view[0] && tracks[2] >= view[2], "{tracks:?}");
         if width == 1600 {
-            let tree = pane("##anim-rig-skeleton");
-            let pose = pane("##anim-rig-pose");
-            assert!(tree[2] <= view[0] && view[2] <= pose[0] && pose[2] <= width as f32, "{windows:?}");
+            let tree = pane("###pane-clip-bones");
+            let side = pane("###pane-clip-properties");
+            assert!(tree[2] <= view[0] && view[2] <= side[0] && side[2] <= width as f32, "{windows:?}");
         }
     }
 }

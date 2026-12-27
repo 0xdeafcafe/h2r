@@ -255,7 +255,11 @@ pub struct EditHopper {
     pub name: String,
     pub title: String,
     pub description: String,
+    /// The kind's first three rules: the sizes ([`crate::players`]).
     pub ranges: [u32; 3],
+    /// The rest of the kind's rules (`live_proto::hopper::Rules::params`
+    /// from `[3]` on): the size difference and the party sizes.
+    pub limits: [u32; 7],
     pub dwords: Vec<u32>,
     pub records: Vec<EditRecord>,
     /// Make this hopper a playlist of this template's kind when written
@@ -313,6 +317,7 @@ pub fn create_playlist(h: &mut EditHopper, template: u32) -> bool {
     // be written over its validated table.
     h.name = String::new();
     h.ranges = d.ranges;
+    h.limits = limits(&scratch, 0);
     h.dwords = d.dwords;
     true
 }
@@ -350,6 +355,12 @@ pub fn builtin_record(map_id: u32, key: &str) -> Option<EditRecord> {
     })
 }
 
+/// [`EditHopper::limits`] of hopper `i`.
+fn limits(file: &HopperFile, i: usize) -> [u32; 7] {
+    let d = file.descriptor(i).expect("index in range");
+    std::array::from_fn(|k| d.params[3 + k])
+}
+
 /// The working copy of a file: all 16 hoppers, each record pointing at its
 /// own slot.
 pub fn load(file: &HopperFile) -> Vec<EditHopper> {
@@ -382,6 +393,7 @@ pub fn load(file: &HopperFile) -> Vec<EditHopper> {
                 title: text.title,
                 description: text.description,
                 ranges: h.ranges,
+                limits: limits(file, i),
                 dwords: h.dwords,
                 records,
                 template: None,
@@ -489,6 +501,7 @@ fn same_in_file(a: &EditHopper, b: &EditHopper) -> bool {
         title,
         description,
         ranges,
+        limits,
         dwords,
         records,
         template,
@@ -501,6 +514,7 @@ fn same_in_file(a: &EditHopper, b: &EditHopper) -> bool {
         && *title == b.title
         && *description == b.description
         && *ranges == b.ranges
+        && *limits == b.limits
         && *dwords == b.dwords
         && *template == b.template
         && *clear == b.clear
@@ -614,6 +628,11 @@ pub fn apply(base: &HopperFile, edited: &[EditHopper]) -> Result<HopperFile, App
             d.dwords = h.dwords.clone();
             d.record_count = h.records.len() as u32;
             out.set_hopper(i, &d)?;
+        }
+        if h.template.is_some() || h.limits != was.limits {
+            let mut d = out.descriptor(i)?;
+            d.params[3..].copy_from_slice(&h.limits);
+            out.set_descriptor(i, &d)?;
         }
         // A template wrote its own text, so the playlist's goes back on.
         if h.template.is_some() || h.title != was.title || h.description != was.description {

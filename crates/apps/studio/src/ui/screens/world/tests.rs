@@ -12,6 +12,7 @@ use crate::app::world_tool;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
 use crate::script::{Button, Step};
+use crate::ui::content_rows;
 
 fn frames(h: &mut Headless, app: &mut App, count: usize) {
     for _ in 0..count {
@@ -82,8 +83,13 @@ fn a_tool_pressed_is_in_hand_with_its_handles_and_escape_puts_place_away() {
         press(h, app, "strip-world>##place");
         assert_eq!(h.studio.viewport.placing, Some((BlockKind::Weapons, None)));
         assert!(h.scene.find("tools-world>##place-drop").is_ok(), "the bar is Place's");
-        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
-        frames(h, app, 2);
+        // Place has the keyboard in the search for a piece: the first Escape
+        // leaves that, and the next, over the picture, is the tool's.
+        h.step(app, &Step::Move("win:screen-world".into())).unwrap();
+        for _ in 0..2 {
+            h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+            frames(h, app, 2);
+        }
         assert_eq!(app.world_tool(), WorldTool::Select);
         assert!(!h.studio.viewport.tool_armed());
         assert_eq!(h.studio.viewport.op, GizmoOp::Translate);
@@ -150,6 +156,57 @@ fn a_mode_that_the_level_cannot_take_says_why_and_offers_another() {
 }
 
 #[test]
+fn physics_has_a_pane_until_it_is_put_away() {
+    world("world-physics", |h, app| {
+        press(h, app, "strip-world>##place");
+        content_rows::run(app, content_rows::Row::EnginePhysics);
+        frames(h, app, 4);
+        assert!(h.scene.find("win:pane-world-physics").is_ok());
+        assert_eq!(app.world_tool(), WorldTool::Place, "the tool in hand stays");
+        assert!(h.scene.find("pane-world-physics>###physics-near").is_err(), "no game runs the level");
+        press(h, app, "pane-world-physics>###physics-run");
+        press(h, app, "pane-world-physics>###physics-step");
+        assert!(app.pairing.requests.is_empty(), "both are off with no game");
+        press(h, app, "pane-world-physics>###physics-shapes");
+        assert!(h.scene.items.iter().any(|i| i.label.contains("physics-model")), "a model can be picked with no game");
+        press(h, app, "pane-world-physics>##aside-leave");
+        assert!(!app.physics_lab.open);
+        assert!(h.scene.find("win:pane-world-physics").is_err());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_thing_of_the_game_is_followed_and_let_go() {
+    use crate::play::testing::fake;
+    world_of([1440.0, 1600.0], "world-physics-game", |h, app| {
+        let game = fake::Game::start("world-physics", "example", agent_proto::sim::SessionKind::Local);
+        game.allow_world_query();
+        let play = &mut h.studio.play.play;
+        play.pair(app, agent_proto::Endpoint::Unix(game.path.clone()));
+        fake::until(play, app, "the level", |p, _| p.map() == Some("example"));
+        content_rows::run(app, content_rows::Row::EnginePhysics);
+        frames(h, app, 4);
+        assert!(app.physics_lab.live());
+        let thing = agent_proto::havok::Body { entity: "000000aa".into(), state: "active".into(), object: Some("crate.1".into()), ..Default::default() };
+        app.physics_lab.bodies = vec![thing];
+        frames(h, app, 2);
+        press(h, app, "pane-world-physics>###physics-body-000000aa");
+        assert_eq!(app.physics_lab.subject().and_then(|s| s.object.as_deref()), Some("crate.1"));
+        app.physics_lab.record(0, [1.0, 0.0, 0.0]);
+        frames(h, app, 2);
+        assert!(h.scene.find("pane-world-physics>##physics-speed").is_ok());
+        app.physics_lab.pick(0);
+        frames(h, app, 2);
+        press(h, app, "pane-world-physics>###physics-latest");
+        assert!(app.physics_lab.following());
+        press(h, app, "pane-world-physics>###physics-stop");
+        assert!(app.physics_lab.subject().is_none());
+        assert!(h.scene.find("pane-world-physics>##physics-speed").is_err());
+    });
+}
+
+#[test]
 fn block_out_has_a_pane_while_it_is_on() {
     world("world-blockout", |h, app| {
         let doc = "map: yard\nbase: coagulation\ngrid: 16\nbrushes:\n  - {id: ramp, kind: ramp, shape: ramp, size: [512, 256, 128], at: [0, 0, 0]}\n";
@@ -159,13 +216,30 @@ fn block_out_has_a_pane_while_it_is_on() {
         press(h, app, "pane-world-blockout>##blockout-cut");
         assert!(app.blockout.new_cut);
         press(h, app, "pane-world-blockout>###blockout-shape");
-        press(h, app, "###blockout-shape-2");
+        press(h, app, "###menu-blockout-shape-2");
         assert_eq!(app.blockout.tool, "wall");
         assert!(h.scene.find("pane-world-blockout>###brush-form").is_err(), "none is picked");
         app.blockout.selected = Some("ramp".into());
         frames(h, app, 4);
         assert!(h.scene.find("pane-world-blockout>###brush-form").is_ok());
         press(h, app, "pane-world-blockout>###blockout-leave");
+        assert!(!app.blockout.on);
+        assert!(h.scene.find("win:pane-world-blockout").is_err());
+    });
+}
+
+#[test]
+fn escape_leaves_block_out_and_its_tools_are_the_strips() {
+    world("world-blockout-out", |h, app| {
+        let doc = "map: yard\nbase: coagulation\ngrid: 16\nbrushes:\n  - {id: ramp, kind: ramp, shape: ramp, size: [512, 256, 128], at: [0, 0, 0]}\n";
+        app.blockout.open_in_memory("yard", blockout_build::Document::parse(doc).unwrap(), None);
+        frames(h, app, 4);
+        for part in ["##select", "##move", "##rotate", "##scale"] {
+            assert!(h.scene.find(&format!("strip-world>{part}")).is_ok(), "{part}");
+        }
+        assert!(app.blockout.on);
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 3);
         assert!(!app.blockout.on);
         assert!(h.scene.find("win:pane-world-blockout").is_err());
     });
@@ -210,13 +284,13 @@ fn the_bar_changes_the_snap_the_light_and_what_is_shown() {
         let snap = h.studio.viewport.snap;
         assert!(snap.grid && snap.angle);
         press(h, app, "tools-world>###world-grid");
-        press(h, app, "###world-grid-3");
+        press(h, app, "###menu-world-grid-3");
         assert_eq!(h.studio.viewport.snap.grid_step, 1.0);
         let lit = app.lighting;
         press(h, app, "tools-world>##world-light");
         assert_ne!(app.lighting, lit);
         press(h, app, "tools-world>###world-show");
-        press(h, app, "###show-often-0");
+        press(h, app, "###menu-show-often-0");
         assert!(app.layers.marked(LayerId::SpawnPoints), "Player starts");
     });
 }
@@ -604,6 +678,11 @@ fn several_say_where_they_differ_and_a_typed_value_goes_to_them_all() {
 #[test]
 fn a_volume_is_worked_on_in_the_same_pane() {
     world("world-volume", |h, app| {
+        let map = app.data_root().join("volumes.map");
+        std::fs::create_dir_all(app.data_root()).unwrap();
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_volumes_at_end()).unwrap();
+        app.dispatch(Action::OpenSource(map));
+        frames(h, app, 4);
         app.dispatch(Action::SelectVolume(Some(0)));
         frames(h, app, 3);
         assert_eq!(app.session.selected_volume(), Some(0));
@@ -804,5 +883,23 @@ fn a_light_is_picked_from_the_list_copied_and_taken_away() {
         // A kind of light folds away.
         press(h, app, &format!("{LIGHT}>###lights-placed"));
         assert!(h.scene.find(&format!("{LIGHT}>###lights-placed:0")).is_err());
+    });
+}
+
+#[test]
+fn the_playtest_pane_checks_the_level_and_leads_to_the_matches() {
+    world("world-playtest", |h, app| {
+        app.choose_level_tab(LevelTab::Playtest);
+        frames(h, app, 4);
+        assert!(h.scene.find("pane-world-playtest>##playtest-check").is_ok());
+        press(h, app, "pane-world-playtest>###playtest-review");
+        assert!(app.map_review.open, "Map Review opens in it");
+        press(h, app, "pane-world-playtest>##playtest-physics");
+        assert!(h.scene.find("win:pane-world-physics").is_ok(), "it has a pane of its own");
+        press(h, app, "pane-world-physics>##aside-leave");
+        assert!(!app.physics_lab.open);
+        press(h, app, "pane-world-playtest>##playtest-spots");
+        assert_eq!(app.training.view, crate::app::training::View::Superbounce);
+        assert!(h.scene.find("win:screen-training").is_ok());
     });
 }

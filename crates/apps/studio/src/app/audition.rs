@@ -505,6 +505,8 @@ pub struct SoundTag {
     pub id: TagId,
     pub name: String,
     pub class: u8,
+    /// How long its longest permutation is.
+    pub ms: u32,
 }
 
 /// A started play.
@@ -1024,6 +1026,7 @@ impl App {
                     id,
                     name,
                     class: h.class,
+                    ms: h.max_play_time,
                 })
             })
             .collect())

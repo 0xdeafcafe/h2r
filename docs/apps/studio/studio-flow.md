@@ -64,7 +64,7 @@ also lists commands such as `Open editor: Playlists` (a Live admin's alone). The
 the Browser's **Voices** kind, the command pane or **Open with** on a
 dialogue sound.
 
-The floating Sound, Animation and Generate windows become the
+The floating Sound and Animation windows become the
 centre of their document or a pane of it, as studio-redesign's "What goes
 away" says. A tab's editor is always in the centre.
 
@@ -241,7 +241,7 @@ Open and another font in the Font editor all ask one list (`app/pending_edits.rs
 | The rules script (`Rules script · title`), its rules and presets | yes | no (it outlives the map); closing the game type page asks about it in one row | the file, rules and presets together, as the game type page saves it | put back as last opened or saved, the typed numbers dropped | the game type page on its Rules lens, while the same file is open |
 | A skull set, a campaign, by name (`Skull set · Winter tour`) | yes | no | as their tab saves | goes with the exit | the tab |
 | An animation | yes | no | in its own editor: the row says so | goes with the exit | the graph's tag with that clip picked, while its map is open |
-| A Pixels draft (`Pixels · bitm:path`), one row a bitmap | yes | no | as the bench saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | the bitmap's page with that draft in the bench, while the open map holds the bitmap; else the row says to open its map or Save |
+| A picture with unsaved layers (`Picture · bitm:path`), one row a bitmap | yes | no | as its page saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | its page, while the open map holds the bitmap; else the row says to open its map or Save |
 | A cutscene draft (`Cinematic draft · name · map (did not compile: why)`), a shot edit whose recompile failed (`App::cinematic_draft_rows`) | yes | the open map's | in no list: the map's scripts do not hold it; the row says so (`PendingEdit::saved_by`) | dropped (`App::cinematic_drop_draft`) | the Cinematics page on that cutscene, while its map is open |
 | A package cinematic (`Cinematic · title · map (package source, unsaved)`): it differs from what the edit target holds (`App::cinematic_authored_unsaved`) | yes | the open map's | written to the edit target as package source (`App::cinematic_save`); with no target the row says so | the package's put back, a new one dropped (`App::cinematic_authored_revert`) | the Cinematics page on it, while its map is open |
 | A Forge variant, a pose, a shader override (`Shader override · tag · pass N`, one row a pass), a HaloScript draft (`HaloScript draft name (map)`, by its map and name) | yes | no | in its own editor: the row's Review tooltip says where (`PendingEdit::saved_by`); a shader override is pushed to the paired game, not saved | goes with the exit | the Forge or pose tab; the shader tag's page, while the open map holds that tag; the Scripts tool with that script or global selected, while its map is open (`App::reveal_script_draft`); otherwise the row says which map to open |
@@ -468,28 +468,10 @@ shows the manifest, credit, lock and items. An item opens through the same
 `item:` route as its Browser row. Local packages can be renamed and set as
 the edit target.
 
-Its header is the kit's page header (`controls::page_header`): the
-package's name as the one heading, a line with `package`, its id and
-origin, and **Build**, **Play**, **Publish...**, **Export...**, **Set as
-edit target** and **Rename...** in one wrapping group, each greyed with its
-reason. **Rename...** opens with the name selected and taking the keyboard;
-Enter or **Rename** writes it, Escape or **Cancel** leaves it. It changes the
-display name only, and says that the package ID stays. Under it
-the **Map** picker (its label on the picker's centre line), **Enabled**
-and **New package...**, then **Items** as a table of aligned Name and
-Kind columns, at most 760 pt wide (`ui/package.rs`).
+[Package](design/package.md) is its page: the items as pictures by kind, its
+picture and words, its marks, **Send to a game**, **Share** and **Export**.
 
-**Check**, **Build**, **Play** and **Export...** use the corresponding
-`package.*` calls. The page and the status bar say what each did in words
-(`package_doc::receipt`: "Renamed Review to ReviewUX. Package ID stays
-ux-5."); the Log keeps the reply. The toolbar's **Saves to** box names the
-working package by its display name, its tooltip adding the ID. Build takes a map of the open
-source or all applicable maps. Play takes one map and uses the paired
-game. Export creates a folder with the manifest, lock and named files.
-**Publish...** is disabled pending the Live package service (PK14 in
-[studio-redesign.md](studio-redesign.md)).
-
-**New package...** in the Packages root or the package document creates
+**New package...** in the Packages root or the toolbar's **Saves to** list creates
 a local package, makes it the edit target and opens it. Its name field has
 the keyboard and Enter creates; the ID the name makes is checked as it is
 typed (`edit_target::new_package`), and a taken one is named before
@@ -581,7 +563,7 @@ headless. S denotes under 800 lines including tests and M under 2,500.
 |---|---|---|---|---|---|
 | FL0 (built) | **Ways to Voices**: the editors and Voices in the command pane; a line for a sound | S | nothing | `app/commands.rs`, `app/voices.rs`, `app.rs`, `ui/sound.rs` | `go_to_anything_finds_every_voice_and_every_editor`; `a_sound_starts_one_line_row_that_targets_it` |
 | FL1 (built) | **The link table**: `app/links.rs`, `asset.links`; tag references by role, packages of a tag, variant and script, sound and voice, package and items | M | nothing | `app/links.rs` (new), `api/assets.rs`, `api/tests/links_tests.rs` (new) | on an invented map and package: a weapon lists its model under Model and its sound under Sounds; the model lists the weapon under Used by; a variant lists its script and the script the variant; a tag an edit line touches lists the package; a sound under an invented character's path lists that voice |
-| FL2 (built) | **The document header**: the strip on every surface, with the trail, the origin, the edit target, **Links** and **Open with** drawn from FL1 | M | FL1 | `ui/doc_header.rs` (new), `ui.rs`, `ui/tags.rs`, `ui/playlists.rs`, `ui/ui_screens.rs`, `ui/hud.rs`, `ui/textures.rs`, `headless.rs` | each kind's document draws the header at 1000 by 420 with no stray child window; the header's text for an invented weapon names its package and its roles; following a link and going Back returns the first tab with its selection |
+| FL2 (built) | **The document header**: the strip on every surface, with the trail, the origin, the edit target, **Links** and **Open with** drawn from FL1 | M | FL1 | `ui/doc_header.rs` (new), `ui.rs`, `ui/tags.rs`, `ui/screens/playlists/`, `ui/ui_screens.rs`, `ui/hud.rs`, `ui/textures.rs`, `headless.rs` | each kind's document draws the header at 1000 by 420 with no stray child window; the header's text for an invented weapon names its package and its roles; following a link and going Back returns the first tab with its selection |
 | FL3 (built) | **Command pane search**: the rows of `asset.list` for every root, packages and items, and every menu command | S | nothing | `app/commands.rs`, `ui/palette.rs`, `api/ui_screens.rs`, `app/tests.rs` | with no map open, a query finds a tag of an invented tree, a package, an item and a command, each under its kind; running each opens its document |
 | FL4 (built) | **Items open**: item rows open the editor of what they build; the **Game types** and **Playlists** kinds; script and variant tabs with `item:` ids | M | FL2 | `app/assets.rs`, `ui/browser.rs`, `app/shell.rs`, `app/rules_edit.rs`, `ui.rs`, `api/shell.rs` | a double-click on an invented package's `rules`, `variant`, `sound` and `edits` items opens the script editor, the variant's settings, the sound editor and the edited tag; `shell.open {asset: "item:..."}` leaves the same tabs |
 | FL5 (built) | **Voices as documents**: `Doc::Voice`, the **Voices** kind, the [Voice screen](design/voice.md) (Lines, Set up), a new line from a sound | M | FL2, FL4 | `ui/screens/voice/`, `ui/sound.rs`, `app/shell.rs`, `app/assets.rs`, `app/voice_batch.rs`, `api/voice_clone.rs` | with the fake sidecar: the Voices kind lists every character with its dataset state; a line said for an invented sound is a row whose target is that sound; a voice with no dataset opens on Set up |
@@ -589,7 +571,7 @@ headless. S denotes under 800 lines including tests and M under 2,500.
 | FL7 (built) | **One save**: variants, scripts, playlists, animation clips and spoken lines save as items of the edit target through the header and Cmd/Ctrl+S | M | FL4 | `app/doc_save.rs`, `app/edit_target.rs`, `app/package_doc.rs`, `app/voice_batch.rs`, `ui/doc_header.rs`, `ui/screens/clip/` | with a target set, saving an invented variant, script, playlist, animation and voice line each adds or updates one item of the target and writes nothing outside `<data>/packages/`; with none, each goes to Unsorted (`scratch`) and nothing asks |
 | FL8 (built) | **One undo**: the editors' own Undo buttons run `Action::UndoDoc` on the front document; the mouth curve, Modeling, Textures and Animation steps are steps of their tab | S | nothing | `app/shell.rs` (`Stack`, `undo_redo_doc`, `doc_can`), `app/tag_doc.rs` (`next_step`), `app/sound_mouth.rs`, `app/textures.rs`, `app/anim/document.rs`, `ui/sound.rs`, `ui/modeling.rs`, `ui/textures.rs`, `ui/screens/clip/`, `ui/scripts.rs`, `crates/tools/anim-edit` (`AnimDoc::share_steps`) | a mouth redraw and a field edit on one invented sound undo in the order made with Cmd+Z; two documents keep two stacks; no `ui/` module holds an undo button that is not `UndoDoc` |
 | FL9 (built) | **One preview**: **In game** in the header and menu, sent to the one session, with the Game panel showing the result | M | FL2 | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs`, `play.rs`, `ui/screens/game_type/game.rs` | the button and API queue the same unsaved variant record, and the launch uses it; the fake own game receives `rules.reload` for the open script; session kinds use the plans from `game.preview {doc}` |
-| FL10 (built) | **The package document**: the manifest, the items, **Check**, **Build**, **Play**, **Publish...**, **Export...**, **Set as edit target**, **New package...**, and **Add to package** from any header | M | FL4 (built) | `ui/package.rs` (new), `app/package_doc.rs`, `ui/browser.rs`, `ui.rs` | local actions show their `package.*` replies; a new package made in the window is the edit target and is listed by `package.list`; Live publishing depends on PK14 |
+| FL10 (built) | **The package document**: the manifest, the items, **Check**, **Build**, **Play**, **Publish...**, **Export...**, **Set as edit target**, **New package...**, and **Add to package** from any header | M | FL4 (built) | `ui/screens/package/`, `app/package_doc.rs`, `ui/browser.rs`, `ui.rs` | local actions show their `package.*` replies; a new package made in the window is the edit target and is listed by `package.list`; Live publishing depends on PK14 |
 | FL11 (built) | **New from this**: **New from this...** on a Browser row and in the header (the window form of `asset.copy`), **Import sound...** (`import.sound`) and **Add model...** (`import.model`), each opening the new document | M | FL10 | `ui/browser.rs`, `ui/doc_header.rs`, `app/assets.rs`, `api/import.rs` | a weapon copied from an invented one opens as a tab marked **new in** the target and holds no bytes of its source; an imported WAV opens in the sound editor |
 | FL12 (built) | **The guide by task**: [editor-guide.md](guide/editor-guide.md) and [editor.md](editor.md) describe the header, links and the four patterns, with the three journeys as walkthroughs | S | FL5 to FL10 | `docs/apps/studio/guide/editor-guide.md`, `docs/apps/studio/editor.md`, `headless.rs` (the screenshots list) | `cargo xtask docs-check docs/editor` is clean; the screenshots regenerate from documents |
 | FL13 (built) | **Where used and Show edits**: the Browser's link views over FL1's table | S | FL1 | `app/assets/browse.rs` (new), `ui/browser.rs`, `ui/doc_header.rs`, `api/assets.rs` | on an invented map and package, `asset.where_used` on a model lists the weapon, and `asset.edits` on an edited tag lists the item and its lines; the Browser draws the same rows and **Clear** brings the list back |

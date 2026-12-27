@@ -5,7 +5,7 @@
 use dear_imgui_rs::{TextureId, Ui};
 use map::{FourCC, TagId};
 
-use crate::app::{Action, App, NavAction, tag_api};
+use crate::app::{Action, App, tag_api};
 use crate::fields::picker;
 use crate::theme;
 use crate::ui::kit::bar;
@@ -17,6 +17,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, fill, line, mid, scroll, still, text, touch};
+use crate::ui::tags::go_to_tag;
 
 /// Objects, and the collections that stand for their first.
 const OBJECTS: [FourCC; 3] = [FourCC(*b"obje"), FourCC(*b"itmc"), FourCC(*b"vehc")];
@@ -58,6 +59,12 @@ impl Run {
     }
 }
 
+/// A picture's texels for `room` points.
+pub(super) fn texels(ui: &Ui, room: [f32; 2]) -> [u32; 2] {
+    let scale = ui.io().display_framebuffer_scale();
+    [0, 1].map(|i| ((room[i] * scale[i].max(1.0)).round() as u32).clamp(8, 4096))
+}
+
 /// The last part of a tag's path.
 pub(super) fn leaf(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or(path)
@@ -66,7 +73,7 @@ pub(super) fn leaf(path: &str) -> &str {
 /// Opens the tag of `group` at `path` in a tab, or says it is not here.
 pub(super) fn open_tag(app: &mut App, group: FourCC, path: &str, actions: &mut Vec<Action>) {
     match tag_api::find_tag(app.shown_tags(), &format!("{group}:{path}")) {
-        Some(tag) => actions.push(Action::Navigate(NavAction::Go { tag, path: None, element: None })),
+        Some(tag) => go_to_tag(app, tag, actions),
         None => app.error(format!("{path} is not in this level")),
     }
 }

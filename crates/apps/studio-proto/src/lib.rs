@@ -212,6 +212,10 @@ pub mod method {
     pub const PACKAGE_CHECK: &str = "package.check";
     pub const PACKAGE_BUILD: &str = "package.build";
     pub const PACKAGE_EXPORT: &str = "package.export";
+    pub const PACKAGE_PICTURE: &str = "package.picture";
+    pub const PACKAGE_SHARE_CHECK: &str = "package.share.check";
+    pub const PACKAGE_SHARE: &str = "package.share";
+    pub const PACKAGE_SHARED: &str = "package.shared";
     pub const PACKAGE_STACK: &str = "package.stack";
     pub const PACKAGE_MOVE: &str = "package.move";
     pub const PACKAGE_IMPORT_CHECK: &str = "package.import.check";
@@ -571,6 +575,11 @@ pub mod method {
     pub const LIPSYNC_READ: &str = "lipsync.read";
     pub const LIPSYNC_SET: &str = "lipsync.set";
     pub const LIPSYNC_AUTO: &str = "lipsync.auto";
+    // The Lips screen: a line, its words and the mouth that says them
+    // (api/lips.rs, app/lips.rs).
+    pub const LIPS_VIEW: &str = "lips.view";
+    pub const LIPS_DO: &str = "lips.do";
+    pub const LIPS_LINES: &str = "lips.lines";
     // The lipsync face: the actor's head by the curve (api/lipsync.rs,
     // app/lipsync_face.rs).
     pub const LIPSYNC_FACE: &str = "lipsync.face";
@@ -765,6 +774,21 @@ pub mod method {
     pub const PLAYTEST_RESULT: &str = "playtest.result";
     pub const PLAYTEST_CANCEL: &str = "playtest.cancel";
     pub const PLAYTEST_COMPARE: &str = "playtest.compare";
+    // Clanker training (docs/apps/studio/design/training.md; api/training.rs).
+    pub const TRAIN_SETUP: &str = "train.setup";
+    pub const TRAIN_START: &str = "train.start";
+    pub const TRAIN_PAUSE: &str = "train.pause";
+    pub const TRAIN_STOP: &str = "train.stop";
+    pub const TRAIN_RESUME: &str = "train.resume";
+    pub const TRAIN_STATUS: &str = "train.status";
+    pub const TRAIN_STEP: &str = "train.step";
+    pub const TRAIN_RUNS: &str = "train.runs";
+    pub const TRAIN_OPEN: &str = "train.open";
+    pub const TRAIN_WATCH: &str = "train.watch";
+    pub const TRAIN_SAVE: &str = "train.save";
+    pub const TRAIN_MODELS: &str = "train.models";
+    pub const TRAIN_COMPARE: &str = "train.compare";
+    pub const TRAIN_PLAY: &str = "train.play";
 
     pub const PLAYLIST_OPEN: &str = "playlist.open";
     pub const PLAYLIST_LIST: &str = "playlist.list";
@@ -772,6 +796,10 @@ pub mod method {
     pub const PLAYLIST_SET: &str = "playlist.set";
     pub const PLAYLIST_ENTRY: &str = "playlist.entry";
     pub const PLAYLIST_ENTRY_VARIANT: &str = "playlist.entry_variant";
+    pub const PLAYLIST_LIVE_OPEN: &str = "playlist.live.open";
+    pub const PLAYLIST_LIVE_CHANGES: &str = "playlist.live.changes";
+    pub const PLAYLIST_LIVE_PUBLISH: &str = "playlist.live.publish";
+    pub const PLAYLIST_LIVE_RESTORE: &str = "playlist.live.restore";
 
     pub const COMMAND_LIST: &str = "command.list";
     pub const COMMAND_RUN: &str = "command.run";
@@ -1110,7 +1138,7 @@ pub mod method {
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";
     pub const MESH_SCULPT: &str = "mesh.sculpt";
-    // The model editor (docs/apps/studio/model-editor.md, "Agent API").
+    // A render model's mesh (docs/apps/studio/model-editor.md, "Agent API").
     pub const MESH_OPEN: &str = "mesh.open";
     pub const MESH_OP: &str = "mesh.op";
     pub const MESH_STATS: &str = "mesh.stats";
@@ -1184,6 +1212,7 @@ pub mod method {
     pub const IMAGE_APPLY: &str = "image.apply";
     pub const IMAGE_ACCEPT: &str = "image.accept";
     pub const IMAGE_DISCARD: &str = "image.discard";
+    pub const IMAGE_STOP: &str = "image.stop";
     pub const IMAGE_REFIT: &str = "image.refit";
     // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
     pub const MAKE_KINDS: &str = "make.kinds";
@@ -1262,6 +1291,12 @@ pub mod method {
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
     pub const ENCOUNTERS_CHECK: &str = "encounters.check";
     pub const ENCOUNTERS_LIVE: &str = "encounters.live";
+    // The Creature tool: flocks and herds (docs/apps/studio/creatures.md).
+    pub const CREATURE_LIST: &str = "creature.list";
+    pub const CREATURE_KINDS: &str = "creature.kinds";
+    pub const CREATURE_SELECT: &str = "creature.select";
+    pub const CREATURE_EDIT: &str = "creature.edit";
+    pub const CREATURE_TOOL: &str = "creature.tool";
     // The Event tool (docs/apps/studio/events.md).
     pub const EVENTS_LIST: &str = "events.list";
     pub const EVENTS_SELECT: &str = "events.select";
@@ -1435,6 +1470,8 @@ pub mod method {
     pub const MODEL_DAMAGE_READ: &str = "model.damage.read";
     pub const MODEL_DAMAGE_SET: &str = "model.damage.set";
     pub const MODEL_DAMAGE_HIT: &str = "model.damage.hit";
+    pub const MODEL_LOOK_OWN_HEALTH: &str = "model.look.own_health";
+    pub const MODEL_LOOK_USERS: &str = "model.look.users";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";
@@ -1456,6 +1493,7 @@ pub mod method {
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
     pub const HUD_KIT_READ: &str = "hud.kit.read";
     pub const HUD_KIT_SET: &str = "hud.kit.set";
+    pub const HUD_KIT_REVERT: &str = "hud.kit.revert";
     pub const HUD_KIT_NEW: &str = "hud.kit.new";
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";

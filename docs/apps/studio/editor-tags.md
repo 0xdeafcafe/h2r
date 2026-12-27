@@ -393,7 +393,7 @@ and a lower-case code for a group with no word ([The tag library sidebar](frame.
 [Tag browser](frame-content.md#tag-browser)).
 
 [`tags.side`](agent-api/agent-api-workspace.md) reads the selection
-(`app/tags_side.rs` `TagsSide::view`) and recent levels.
+(`app/tags_side/folder.rs` `TagsSide::view`) and recent levels.
 Its `view` is `empty`, `folder` or `tag`. A folder selection lasts until
 a tag is picked, the front tag changes or the caller clears the selection.
 The API lists the folder's tags as `gallery` data, with direct children
@@ -412,7 +412,7 @@ card's click dispatch the same action as the picker.
 
 The sidebar shows library setup and indexing messages in **All tags**
 (`ui/library.rs`, `app/tags_side.rs`). **No tag library yet** offers
-**Set up tag library**, which opens the setup form on Home.
+**Set up tag library**, which has the Start Page ask for the disc.
 With a level open, the level's scope
 can list the level's tags while the library builds.
 

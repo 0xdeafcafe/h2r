@@ -168,7 +168,7 @@ a dial that was set back.
 | Group | Parameters | Where |
 |---|---|---|
 | Sun | `sun.*` ([game-view.md](game-view.md), "Sun") | not as dials: [Sun](#sun) and [The day](#the-day). The hour is sent as `render.sun`'s `time` in clock hours, so the game moves the sun, and the moon at night, the way the map's world turns ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"); under Lighting Dynamic |
-| Atmosphere | `sky.*`, `atmo.*`, `fog.aerial` | Sky, **The air** |
+| Atmosphere | `sky.*`, `atmo.*`, `fog.aerial` | Sky, **The air**. `atmo.scale` and `fog.aerial` have no row: no pass reads the haze they set ([inspect.md](inspect.md)) |
 | Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | Light, **How the baked light is drawn** |
 | No-bake light | every `nobake.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | Light, **Everything else** |
 | Clouds | `clouds.*`, render overrides over the `clds` tag (`clouds.set`) | not drawn: the Clouds band says how many are set, and **Let go of them** resets them |

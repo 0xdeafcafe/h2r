@@ -217,7 +217,7 @@ one move a frame (`play::MOVE_EVERY`).
 
 ### The shell
 
-The window keeps **Home** pinned first, followed by the other open
+The window keeps **Start** pinned first, followed by the other open
 pages and documents. The kind of the tab in front picks the window's
 layout, a dock layout with its own panels. The layout is a private
 mapping (`app::shell::Scope`): nothing in the UI or the agent API sets
@@ -225,7 +225,7 @@ it, and no bar names it.
 
 | Tab in front | Layout | Shows |
 |---|---|---|
-| Home | Project | [Needs attention](home.md#needs-attention), the hero, recent levels and start tiles |
+| Start | Project | The last level, those before it, the ways in and [what needs an answer](home.md#needs-attention) |
 | A level, its scripts, bitmaps or Forge variants | Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending |
 | A game variant, playlists, screen, HUD, the script editor or a voice | Engine | game types, playlists, screens, HUDs, the script editor, voices, Game |
 | A tag | Disc | every tag field by field, bytes, the sound and animation editors, Game |
@@ -269,7 +269,7 @@ have no right column and no Game):
   their windows draw over. The commands that bring a panel of another
   layout forward (`shell.panel`) switch the layout through
   `App::set_scope`, which is crate-private.
-- **Home** stays pinned first and has no close button. Bringing it
+- **Start** stays pinned first and has no close button. Bringing it
   forward leaves every document open (`Action::ShowHome`, Cmd+1, Go,
   `shell.front`). Click a document tab to return to its editor.
   `App::home_front` says whether Home is in front.
@@ -340,7 +340,7 @@ have no right column and no Game):
   its own, and back ([game-view.md](game-view.md), "Pop out").
 - **Editors as centre tabs.** The sound and animation editors dock
   beside Disc's viewport, the voice document in Engine's centre, a Forge
-  variant in its level's. The Generate image window floats.
+  variant in its level's.
 - **Browser** (left). One tree for everything Studio can open, in place
   of the Maps list, the Tags tab, the Variants and Playlists lists, the
   screen folders and the HUD list.
@@ -366,9 +366,9 @@ have no right column and no Game):
   [agent-api-media.md](agent-api/agent-api-media.md#reviews)), is a tab
   of the drawer under the page, opened by its tab, View, `shell.panel`
   or an item opened for review. The Chat is a tab
-  of the Console ([studio-chat.md](studio-chat.md)). **Playtest**
-  (`ui/playtest.rs`), the result of the last playtest run
-  ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
+  of the Console ([studio-chat.md](studio-chat.md)). The result of the last
+  playtest run is a page ([playtest.md](playtest.md#the-layers-and-the-page)).
+  **Cinematics**
   ([cinematics.md](cinematics.md)) and **Pending** are
   tabs beside Game in Level.
 **Command pane.** Cmd/Ctrl+K or Cmd/Ctrl+P searches everything with a name,
@@ -524,7 +524,7 @@ Studio's own game, starting it if needed. The
 | a model (`mode`, `coll`, `phmo`) | the model view and the Modeling tools | | the Modeling section |
 | an animation graph (`jmad`) | the animation editor | the Timeline | nothing (new) |
 | a sound (`snd!`, `lsnd`, `udlg`) | the sound editor | the Timeline | the Sound window and the voice document |
-| a bitmap (`bitm`) | the canvas: paint, import, export | | the Textures tool, image generation |
+| a bitmap (`bitm`) | the picture: paint, wrap, make | | the Picture screen |
 | a shader (`shad`, `stem`, `spas`) | the Shader tab and its preview | | the field panel |
 | an effect (`effe`, `prt3` and their kin) | the effect editor | the Timeline; the paired game as preview | the field panel |
 | a screen (`wgit`) or our screen YAML | the 640 by 480 canvas | Problems | the UI Screens tool |
@@ -605,7 +605,7 @@ the end of the frame.
 | A command that stops the window (open a source, open a Halo 1 source, check for problems) is held one frame behind a notice naming its step, then runs; picking a map is held the same frame, then reads on a worker while the notice shows its stage, a bar and **Cancel** ([loading.md](loading.md)) | `Studio::finish_actions`, `Studio::run_held`, `Studio::busy_notice` in `ui.rs` |
 | A tooltip is one line in plain words, at most 90 characters, with no full stop and the shortcut in brackets at its end: `Preview in game (Cmd+Enter)` | `states::tip`, `states::tip_key` |
 | Help longer than a line is behind a **?** beside the control, in a popover | `states::help` |
-| In a dialog the command is the rightmost button, with **Cancel** to its left | `ui.rs`, `ui/browser.rs`, `ui/forge_palette.rs`, `ui/console/form.rs`, `ui/new_map_dialog.rs`, `ui/new_asset.rs`, `ui/new_tag.rs` |
+| In a dialog the command is the rightmost button, with **Cancel** to its left | `ui.rs`, `ui/browser.rs`, `ui/forge_palette.rs`, `ui/console/form.rs`, `ui/new_map_dialog.rs`, `ui/new_tag.rs` |
 | Labels are in sentence case and name things as the user sees them: no method names | `ui/`, `fields/` |
 
 The held commands run on the UI thread: the notice is on screen while
@@ -755,6 +755,7 @@ maps = "multiplayer"
 | `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`cine_edit::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | the map's `scnr`: camera points, cutscene flags, actors and scripts ([cinematics.md](cinematics.md#in-a-built-map)); Studio compiles it to the cutscene script it times and plays | sim |
 | `level` | one map's level document, `levels/<map>.level.toml` (`content::level_doc::LevelDoc`: the placements, names and volumes that differ from the map's own, by row id), written by Studio's Save; `maps` names its map ([level-document.md](../../tools/scenario-edit/level-document.md)) | the map's scenario with those rows (built: `workspace::level_item`); one for a map; lists under **Levels** | sim |
 | `plants` | the plants laid in one map, `levels/<map>.plants.toml` (`content::plants_doc::PlantsDoc`); `maps` names its map ([plants-document.md](../../tools/scenario-edit/plants-document.md)) | the map's decorator caches with those plants, after every other item (built: `workspace::plants_item`); one for a map | client |
+| `creatures` | the flocks of one map, `levels/<map>.creatures.toml` (`content::creatures_doc::CreaturesDoc`), written by Studio's Save; `maps` names its map ([creatures-document.md](../../tools/scenario-edit/creatures-document.md)) | the map's flocks in place of its own, after every other item and the level document (built: `workspace::creatures_item`); no code of its own | sim |
 | `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record; or, with no source, `preset = "<game type>/<preset name>"`, a preset of a game type the set holds ([rules-presets.md](../../formats/rules/rules-presets.md#preset-references)) | the boot list reads script-based and preset entries in manifest order | sim |
@@ -1544,17 +1545,16 @@ marks runs of three or more samples in a row at full scale
 (`clip_runs`); a lone sample at full scale is Xbox ADPCM's overshoot,
 which the decoder clamps to the rail, and only the Peak cell's tooltip
 counts it. Under the waveform the transport: **Play** or **Stop**,
-**Loop** and the playhead over the length. The waveform and
-the mouth track sit under the rows on one time axis; an **Actor** row
-picks whose head draws beside the mouth track with its `talk` overlay at
-the playhead's weight ([rich-editors.md](rich-editors.md), "Lipsync
-face"). Only speech has the **Lines** pane under it: a sound of a
+**Loop** and the playhead over the length. A sound with a voiced
+permutation has **Wave** and **Lips** at its top: Lips is its words and
+the mouth that says them, on the speaker's face ([lips.md](lips.md)).
+Only speech has the **Lines** pane under it: a sound of a
 dialogue class (unit_dialog, cortana_mission, cortana_cinematic,
 mission_dialog, cinematic_dialog), one with a voiced permutation, or one
 with lines already started (`ui::sound::is_dialogue`). The Tag data
 tab's aside keeps a play toggle and the length only. `sound.read`,
 `sound.play`, `sound.stop`, `sound.mouth`, `sound.face`,
-`sound.measure` and `lipsync.*` are the API; they wait for a read of the
+`sound.measure`, `lips.*` and `lipsync.*` are the API; they wait for a read of the
 same sound in flight rather than read it twice.
 
 **No map open.** A sound no shown map holds is read, on a worker, from
@@ -1903,7 +1903,7 @@ Rows are in build order.
 | AN5 (built) | **Retarget and glTF**: `anim.retarget`, `anim.import`, the node table | M | AN3 | a clip retargeted to a skeleton with one renamed and one longer bone keeps the end position within a bound; unmatched nodes are listed. `crates/tools/anim-edit/src/retarget/tests.rs`, `gltf/tests.rs` and `api/anim/transfer_tests.rs` |
 | AN6 | **Animation in the game** (built: `world.object.animate`, `game.preview {what: "animation"}`; the channel start is unconfirmed on a running game): the game's `world.object.animate`, `game.preview {what: "animation"}` | S | AN4 | on the fake game the preview sends spawn, animate, wait and capture in order |
 | A2, A3, A4 | **Mouth curves** (rich-editors) | S, S, M | A1; M1 for A3 | as there |
-| SN1 (built) | **The sound editor as a document** (built: `ui/sound.rs` draws the sound of its Wave tab's address, `App::sound_rows`, `App::sound_read`): the audition as a document, permutations with loudness, the mouth track row | S | SH1 | an invented sound opens as a tab; each permutation row carries `sound.measure`'s numbers |
+| SN1 (built) | **The sound editor as a document** (built: `ui/sound.rs` draws the sound of its Wave tab's address, `App::sound_rows`, `App::sound_read`): the audition as a document, permutations with loudness | S | SH1 | an invented sound opens as a tab; each permutation row carries `sound.measure`'s numbers |
 | SN2 | **Import and encode** (built): `import.sound`, the `sound` builder, resample, ADPCM, the gestalt merge moved to `workspace::import` | M | PK2 | an invented WAV builds to a `snd!` that `app/audition.rs` decodes to the same samples within the codec's error; the gestalt of an invented map gains its rows and keeps the others |
 | SN3 (built) | **Waveform edits** (built: `crates/tools/sound-edit`, `app/sound_edit.rs`, `api/sound_edit.rs`): the edit list, `sound.edit`, `sound.render`, permutations as files | M | SN1, SN2 | each op on an invented wave gives the expected samples; the source file's bytes never change; reorder and undo give the earlier render |
 | SN4 (built: `App::voice_commit_sound`, `api/voice.rs`) | **Voices into packages**: `voice.commit` and cloned lines to the edit target | S | PK7 | a committed line is a `sound` item; a dataset or weights path is refused |

@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use dear_imgui_rs::Ui;
 
-use super::image_gen::picture;
+use super::small_picture::picture;
 use super::map_list::MapListUi;
 use crate::ai::budget;
 use crate::app::concepts::{CellState, ConceptAction, Outcome};

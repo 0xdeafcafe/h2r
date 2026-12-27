@@ -527,3 +527,49 @@ fn plants_of_a_level_with_none_are_drawn_unlit() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_place_is_known_as_near_as_a_cache_keeps_it() {
+    let stand = [[0.5, -3.0, 2.0], [100.253, 0.001, -7.996]];
+    let places: Places = stand.into_iter().collect();
+    for p in stand {
+        let corner = p.map(|v: f32| (v / CELL).floor() * CELL);
+        let read = unpack_position(pack_position(p, corner), corner);
+        assert!(places.has(read), "{p:?} {read:?}");
+    }
+    // Either side of a bucket's edge is one place still.
+    assert!(places.has([0.4995, -3.0005, 1.9995]));
+    assert!(!places.has([0.52, -3.0, 2.0]));
+    assert!(!places.has([0.5, -3.0, 2.1]));
+    assert!(!Places::default().has([0.0; 3]));
+}
+
+#[test]
+fn a_group_is_drawn_without_the_plants_somebody_else_draws() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    let at = [[1.0, 1.0, 1.0], [2.0, 3.0, 1.0], [5.0, 3.0, 1.0]];
+    let grass = at.map(|[x, y, z]| plant(x, y, z, 2));
+    grid.add(0, &look(), &grass, &mut files).unwrap();
+    let own = grid.drawn(&kinds, &mut files).unwrap();
+    let count = |of: &[Drawn]| of.iter().map(Drawn::count).sum::<usize>();
+    assert_eq!(count(&own), 3);
+    let theirs: Places = [at[1]].into_iter().collect();
+    let left: Vec<Drawn> = own.iter().map(|d| d.without(&theirs)).collect();
+    assert_eq!(count(&left), 2);
+    for d in &left {
+        assert_eq!(d.vertices.len(), d.count() * 4 * 0x1c);
+        for (b, quad) in d
+            .instances
+            .chunks_exact(Drawn::INSTANCE)
+            .zip(d.vertices.chunks_exact(4 * 0x1c))
+        {
+            let stands = unpack_position(u32_at(b, 4), d.corner);
+            assert!(!near(stands, at[1]));
+            let foot = [f32_at(quad, 0), f32_at(quad, 4), f32_at(quad, 8)];
+            assert!(near(foot, stands), "its own quad: {foot:?} {stands:?}");
+        }
+    }
+    let all: Places = at.into_iter().collect();
+    assert_eq!(count(&own.iter().map(|d| d.without(&all)).collect::<Vec<_>>()), 0);
+}
