@@ -6,7 +6,7 @@ Code: `crates/apps/studio/src/ui/screens/model/shape/wrap.rs`, `crates/apps/stud
 Switch: none.
 
 ```text
- [Looks|Damage|Shape|Wrap|Bumps]  Material [metal]  Wearing [Its picture|Checker|Stretch]
+ [Looks|Damage|Shape|Wrap|Bumps]  Material [metal]  Wearing [Its picture|Squares|Stretch]
 +--+---------------------------+-+---------------------------+  +-------------+
 |to|                           | |                           |  | Piece 1     |
 |ol|  the model                |=|  its picture, flat, with  |  | Place       |
@@ -46,7 +46,7 @@ points; under that they stand one over the other.
 | **Pack** (P) | Fits every piece in the picture with the gap between them |
 | **Straighten** | Lines the nearest edge up with the picture |
 | 1, 2, 3, 4 | Point, edge, face, piece |
-| Q | Picture, checker, stretch |
+| Q | Picture, squares, stretch |
 | Tab, F | Next piece, fill both sides with it |
 | ⌘↓ | Opens the picture. ⌘↑ comes back |
 
@@ -61,7 +61,7 @@ against the usual for that material. 1.0× is the usual.
 | `e4e4e0` | The usual |
 | `2e6cd0` | Three times the usual or more: sharp |
 
-**Checker** puts squares of 8, 16, 32 or 64 dots on the model. Neither view is
+**Squares** puts squares of 8, 16, 32 or 64 dots on the model. Neither view is
 saved. **Even out** gives a piece, or all of them, the usual sharpness and
 packs them again; the new sizes show as outlines first.
 
