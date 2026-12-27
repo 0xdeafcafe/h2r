@@ -11,6 +11,28 @@ import (
 )
 
 const xmmHeader = "entry\tlane\tstatus\tcaller_count\n"
+const laneAccessHeader = "entry\treads\twrites"
+
+// Original instruction analysis may include skipped addresses and omit
+// unknown callees. Use it only to contradict a claim of no writes.
+func laneWrites(export string) (map[string]uint32, error) {
+	rows, err := oxTable(export, "lane-access.tsv", laneAccessHeader)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	writes := make(map[string]uint32, len(rows))
+	for entry, row := range rows {
+		if !oxAddress(row[1]) || !oxAddress(row[2]) {
+			return nil, fmt.Errorf("lane-access.tsv: invalid mask at %s", entry)
+		}
+		mask, _ := strconv.ParseUint(row[2], 16, 32)
+		writes[entry] = uint32(mask)
+	}
+	return writes, nil
+}
 
 type xmmProof struct {
 	unchanged bool
@@ -31,6 +53,10 @@ func readXMMResults(export string, entries map[string][]string) (map[string]xmmP
 	if !ok {
 		return nil, fmt.Errorf("results-xmm.tsv: invalid header")
 	}
+	writes, err := laneWrites(export)
+	if err != nil {
+		return nil, err
+	}
 	var lanes [32]string
 	for i := range lanes {
 		lanes[i] = fmt.Sprintf("xmm%d_%d", i/4, i%4)
@@ -44,7 +70,7 @@ func readXMMResults(export string, entries map[string][]string) (map[string]xmmP
 		}
 		extra := strings.Split(entry[7], ",")
 		proof := xmmProof{unchanged: true}
-		for _, lane := range lanes {
+		for bit, lane := range lanes {
 			line++
 			row, rest, found := strings.Cut(body, "\n")
 			body = rest
@@ -61,6 +87,9 @@ func readXMMResults(export string, entries map[string][]string) (map[string]xmmP
 			}
 			switch status {
 			case "unchanged":
+				if writes[at]&(1<<bit) != 0 {
+					return nil, fmt.Errorf("results-xmm.tsv:%d: %s %s unchanged but lane-access.tsv reports a possible write", line, at, lane)
+				}
 				continue
 			case "returned", "restored":
 			case "unproven":

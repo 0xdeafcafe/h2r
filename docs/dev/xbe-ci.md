@@ -112,7 +112,10 @@ plus `stack_results` and `partial_cleanup` for call recovery.
 instruction. The installer retains entries with XMM results and requires
 proof that all 32 XMM lanes are unchanged for indirect bindings. The
 pinned export supplies integer results only in its proof table, so
-indirect bindings stay disabled.
+indirect bindings stay disabled. When an export includes both
+`results-xmm.tsv` and `lane-access.tsv`, installation fails if the
+original instructions can write a lane reported as unchanged.
+An absent access row grants no permission to omit inputs.
 The pinned converter may dispatch only seven result words. The installer checks the
 entire generated body of each entry and its linked Rust callees, including
 those outside the discovery graph. Any other dispatch width leaves the

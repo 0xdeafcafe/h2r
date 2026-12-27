@@ -28,6 +28,24 @@ func TestCallbackXMMProof(t *testing.T) {
 		return c
 	}
 	const reason = "incomplete callback XMM results"
+	for name, rows := range map[string]string{
+		"low lane":  "00001000\t00000000\t00000001\n",
+		"high lane": "00003000\t00000000\t80000000\n",
+		"bad reads": "00001000\tFFFFFFFF\t00000000\n",
+		"bad mask":  "00001000\t00000000\t0\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := fixture()
+			c.export["lane-access.tsv"] = laneAccessHeader + "\n" + rows
+			c.refused(t, "lane-access.tsv")
+		})
+	}
+	t.Run("reads and non-exported writes do not contradict restoration", func(t *testing.T) {
+		c := fixture()
+		c.export["lane-access.tsv"] = laneAccessHeader + "\n00001000\tffffffff\t00000001\n00002000\t00000000\tffffffff\n"
+		c.replace(t, c.export, "results-xmm.tsv", "00001000\txmm0_0\tunchanged", "00001000\txmm0_0\trestored")
+		c.retained(t, reason)
+	})
 	t.Run("absent", func(t *testing.T) {
 		c := fixture()
 		delete(c.export, "results-xmm.tsv")
