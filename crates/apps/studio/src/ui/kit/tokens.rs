@@ -70,6 +70,16 @@ pub(crate) const LABEL_SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.5];
 /// The Kit page's stand-in for the 3D picture, top and foot.
 pub(crate) const SAMPLE_VIEW: [[f32; 4]; 2] = [[0.24, 0.42, 0.58, 1.0], [0.42, 0.42, 0.29, 1.0]];
 
+/// The night under the ring, and the words, the edge and the foot of a
+/// picture of it.
+pub(crate) const SPACE: [f32; 4] = [0.02, 0.027, 0.047, 1.0];
+pub(crate) const SPLASH_LABEL: [f32; 4] = [0.784, 0.824, 0.863, 1.0];
+pub(crate) const SPLASH_TEXT: [f32; 4] = [0.875, 0.898, 0.918, 1.0];
+pub(crate) const SPLASH_DIM: [f32; 4] = [0.553, 0.596, 0.639, 1.0];
+pub(crate) const SPLASH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.165];
+/// Between two rows of a box on a page.
+pub(crate) const ROW_LINE: [f32; 4] = [0.188, 0.188, 0.2, 1.0];
+
 /// The status bar while the game has the controls, and with nothing open.
 pub(crate) const PLAYING: [f32; 4] = [0.796, 0.333, 0.012, 1.0];
 pub(crate) const NOTHING_OPEN: [f32; 4] = [0.431, 0.14, 0.46, 1.0];

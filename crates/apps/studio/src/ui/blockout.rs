@@ -6,8 +6,7 @@
 //! A click picks the brush (`Blockout::selected`, the pick the World makes),
 //! and the pick is a hop to its bench (`app::frame::sync`). The picture, the
 //! grid, the gauges and the handles are `viewport/blockout.rs`; the brush's
-//! settings are the bench, `ui/frame/brush_lens.rs`; the grid size is in the
-//! World's View menu (`ui/layers.rs`).
+//! settings are the World's Block-out pane, `ui/screens/world/blockout.rs`.
 
 use super::outliner;
 use crate::app::blockout::Blockout;

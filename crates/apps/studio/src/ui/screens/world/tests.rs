@@ -6,6 +6,7 @@ use scenario_edit::BlockKind;
 use scenario_edit::layers::LayerId;
 
 use super::*;
+use crate::app::game_setup::MapMode;
 use crate::app::world_tool;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
@@ -126,7 +127,46 @@ fn a_tool_brings_its_pane_and_the_old_tools_bring_theirs() {
         assert_eq!(app.world_tool(), WorldTool::Light);
         app.choose_level_tab(LevelTab::Playtest);
         frames(h, app, 3);
-        assert!(h.scene.find("win:pane-world-tools").is_ok());
+        assert!(h.scene.find("win:pane-world-playtest").is_ok());
+        press(h, app, "pane-world-playtest>##aside-leave");
+        assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
+        assert!(h.scene.find("win:pane-world-playtest").is_err(), "Done puts the pane away");
+    });
+}
+
+#[test]
+fn a_mode_that_the_level_cannot_take_says_why_and_offers_another() {
+    world("world-mode", |h, app| {
+        for (mode, pane) in [(MapMode::Firefight, "firefight"), (MapMode::Siege, "siege")] {
+            app.choose_level_tab(mode.tab());
+            frames(h, app, 3);
+            assert!(h.scene.find(&format!("win:pane-world-{pane}")).is_ok(), "{pane}");
+            let part = if app.map_mode_blocker().is_some() { format!("{pane}-off") } else { format!("{pane}-save") };
+            assert!(h.scene.items.iter().any(|i| i.label.contains(&part)), "{part}");
+        }
+        assert!(h.scene.find("win:pane-world-firefight").is_err(), "one is in front at a time");
+    });
+}
+
+#[test]
+fn block_out_has_a_pane_while_it_is_on() {
+    world("world-blockout", |h, app| {
+        let doc = "map: yard\nbase: coagulation\ngrid: 16\nbrushes:\n  - {id: ramp, kind: ramp, shape: ramp, size: [512, 256, 128], at: [0, 0, 0]}\n";
+        app.blockout.open_in_memory("yard", blockout_build::Document::parse(doc).unwrap(), None);
+        frames(h, app, 4);
+        assert!(app.blockout.on);
+        press(h, app, "pane-world-blockout>##blockout-cut");
+        assert!(app.blockout.new_cut);
+        press(h, app, "pane-world-blockout>###blockout-shape");
+        press(h, app, "###blockout-shape-2");
+        assert_eq!(app.blockout.tool, "wall");
+        assert!(h.scene.find("pane-world-blockout>###brush-form").is_err(), "none is picked");
+        app.blockout.selected = Some("ramp".into());
+        frames(h, app, 4);
+        assert!(h.scene.find("pane-world-blockout>###brush-form").is_ok());
+        press(h, app, "pane-world-blockout>###blockout-leave");
+        assert!(!app.blockout.on);
+        assert!(h.scene.find("win:pane-world-blockout").is_err());
     });
 }
 
@@ -577,5 +617,69 @@ fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
         assert!(at[3] - at[1] >= crate::ui::kit::card::PICTURE_ROW - 1.0, "with room for its picture");
         press(h, app, &card);
         assert_eq!(app.world.piece.as_deref(), Some("tag:scen:objects\\test\\rock"));
+    });
+}
+
+const LAMP: &str = r"ligh:objects\test\kit";
+const LIGHT: &str = "pane-world-light";
+
+/// `test` with Light in hand over a level that has one light tag and no light.
+fn lit(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 2600.0], 1.0).unwrap();
+    let dir = Temp::new(name);
+    let map = dir.map("example");
+    std::fs::write(&map, scenario_edit::fixture::fixture_with_spare(*b"ligh")).unwrap();
+    let mut app = App::new();
+    app.set_data_root(dir.0.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    app.dispatch(Action::Select(None));
+    frames(&mut h, &mut app, 4);
+    press(&mut h, &mut app, "strip-world>##light");
+    test(&mut h, &mut app);
+}
+
+#[test]
+fn the_light_pane_is_of_the_next_light_until_one_is_picked() {
+    lit("world-light", |h, app| {
+        for part in ["tools-world>##light-point", "tools-world>##light-spot", "pane-world-light>###light-like"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        press(h, app, "tools-world>##light-spot");
+        assert!(app.lighting_tool.next.spot);
+
+        // The level is in no package, so what a press puts down is one it has.
+        assert!(app.light_lay([1.0, 2.0, 0.0], [0.0, 0.0, -1.0]).is_err());
+        app.lighting_tool.next.like = Some(LAMP.to_owned());
+        app.light_lay([1.0, 2.0, 0.0], [0.0, 0.0, -1.0]).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.light_picked().map(|r| r.id.as_str()), Some("placed:0"));
+        let bake = crate::app::lighting::Bake::Baked;
+        app.light_edit("placed:0", &crate::app::lighting::Edit { bake: Some(bake), ..Default::default() }, false);
+        frames(h, app, 3);
+        for part in ["###light-tag", "###light-pattern", "###light-lights", "###light-flicker", "###light-flare-tag", "###lights-placed:0"] {
+            assert!(h.scene.find(&format!("{LIGHT}>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find(&format!("{LIGHT}>###light-like")).is_err(), "the next light waits until none is picked");
+        press(h, app, "tools-world>##light-point");
+        assert!(app.light_picked().is_none() && h.scene.find(&format!("{LIGHT}>###light-like")).is_ok());
+    });
+}
+
+#[test]
+fn a_light_is_picked_from_the_list_copied_and_taken_away() {
+    lit("world-light-list", |h, app| {
+        crate::app::lighting::add(app, LAMP, [0.0, 0.0, 2.0]).unwrap();
+        frames(h, app, 3);
+        press(h, app, &format!("{LIGHT}>###lights-placed:0"));
+        assert_eq!(app.session.selected(), Some((BlockKind::LightFixtures, 0)), "it is selected in the level too");
+        press(h, app, "tools-world>##light-copy");
+        assert_eq!(app.lighting_tool.selected.as_deref(), Some("placed:1"));
+        assert!(h.scene.find(&format!("{LIGHT}>###light-user-placed:0")).is_ok(), "both are said to use the tag");
+        press(h, app, "tools-world>##light-delete");
+        assert_eq!((app.lighting_tool.rows.iter().filter(|r| r.placement.is_some()).count(), app.lighting_tool.selected.as_deref()), (1, None));
+        // A kind of light folds away.
+        press(h, app, &format!("{LIGHT}>###lights-placed"));
+        assert!(h.scene.find(&format!("{LIGHT}>###lights-placed:0")).is_err());
     });
 }

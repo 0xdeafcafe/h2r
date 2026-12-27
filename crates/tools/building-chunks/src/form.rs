@@ -33,6 +33,7 @@ impl Form {
         let uses = |s: &&Source| {
             let joined = |step: &Step| match step {
                 Step::Join { with, .. } | Step::Attach { with, .. } => *with == s.key,
+                Step::Swap { with, .. } => with.as_ref() == Some(&s.key),
                 _ => false,
             };
             s.key == *base || steps.iter().any(joined)

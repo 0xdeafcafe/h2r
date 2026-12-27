@@ -73,6 +73,12 @@ pub struct Manifest {
     /// listed and built as a saved one is. They change no byte of the map.
     #[serde(default, rename = "pack", skip_serializing_if = "Vec::is_empty")]
     pub packs: Vec<Layer>,
+    /// How to have the first [`patches`](Self::patches), a map built from
+    /// its maker's disc: this file goes to other players in its place, and
+    /// they build it from theirs ([`crate::map_recipe`]). Not part of the
+    /// `MapId`, which has the built map's own hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<Layer>,
     /// Format 2 has exactly one local Forge layer.
     #[serde(default, rename = "forge", skip_serializing_if = "Vec::is_empty")]
     pub forge: Vec<ForgeLayer>,
@@ -329,6 +335,15 @@ pub struct Layer {
     pub sha256: Sha256,
 }
 
+/// A file of a package that is sent to other players ([`Manifest::travels`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sent<'a> {
+    pub file: &'a str,
+    pub sha256: Sha256,
+    /// `recipe`, `patch` or `pack`.
+    pub kind: &'static str,
+}
+
 /// One `[[forge]]` layer tying a document to its local materialisation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -380,6 +395,8 @@ pub enum ManifestError {
     Format(u32),
     #[error("[[forge]]: {0}")]
     Forge(&'static str),
+    #[error("[recipe] {0}")]
+    Recipe(&'static str),
     #[error("package name is empty")]
     EmptyName,
     #[error("base map name {0:?} is not a plain map name")]
@@ -441,6 +458,7 @@ impl Manifest {
             },
             patches: Vec::new(),
             packs: Vec::new(),
+            recipe: None,
             forge: Vec::new(),
             result: None,
             list: None,
@@ -552,7 +570,8 @@ impl Manifest {
             return Err(ManifestError::DerivedWithoutLayer);
         }
         self.validate_variants()?;
-        let files = self.patches.iter().chain(&self.packs).map(|l| &l.file);
+        self.validate_recipe()?;
+        let files = self.patches.iter().chain(&self.packs).chain(&self.recipe).map(|l| &l.file);
         let files = files.chain(self.variants.iter().map(|v| &v.file));
         for f in files.chain(&self.package.image) {
             relative(f)?;
@@ -582,6 +601,30 @@ impl Manifest {
             }
         }
         Ok(())
+    }
+
+    fn validate_recipe(&self) -> Result<(), ManifestError> {
+        let Some(recipe) = &self.recipe else { return Ok(()) };
+        if !self.base.derived || self.patches.is_empty() || !self.forge.is_empty() {
+            return Err(ManifestError::Recipe("needs derived = true and the map it builds as the first [[patch]]"));
+        }
+        if relative(&recipe.file)?.extension().and_then(|e| e.to_str()) != Some(crate::map_recipe::EXTENSION) {
+            return Err(ManifestError::Recipe("names no .h2recipe file"));
+        }
+        Ok(())
+    }
+
+    /// What of the package goes to other players, in order: its layers, with
+    /// the recipe in place of the map it builds.
+    pub fn travels(&self) -> Vec<Sent<'_>> {
+        fn sent<'a>(l: &'a Layer, kind: &'static str) -> Sent<'a> {
+            Sent { file: &l.file, sha256: l.sha256, kind }
+        }
+        let built = usize::from(self.recipe.is_some());
+        let recipe = self.recipe.iter().map(|l| sent(l, "recipe"));
+        let patches = self.patches.iter().skip(built).map(|l| sent(l, "patch"));
+        let packs = self.packs.iter().map(|l| sent(l, "pack"));
+        recipe.chain(patches).chain(packs).collect()
     }
 
     fn validate_forge(&self) -> Result<(), ManifestError> {
@@ -616,6 +659,7 @@ impl Manifest {
         self.patches
             .iter()
             .chain(&self.packs)
+            .chain(&self.recipe)
             .map(|l| &l.file)
             .chain(self.forge.iter().flat_map(|l| [&l.document_file, &l.file]))
     }
@@ -627,7 +671,7 @@ impl Manifest {
     /// manifest (docs/apps/studio/home.md, "Device builds").
     pub fn files(&self) -> Vec<(&str, Option<Sha256>)> {
         let mut out: Vec<(&str, Option<Sha256>)> = Vec::new();
-        for l in self.patches.iter().chain(&self.packs) {
+        for l in self.patches.iter().chain(&self.packs).chain(&self.recipe) {
             out.push((l.file.as_str(), Some(l.sha256)));
         }
         for v in &self.variants {
@@ -741,6 +785,39 @@ mod tests {
         variant.package.mode = Some("firefight".into());
         variant.base.derived = true;
         assert!(variant.validate().is_err(), "a mode variant has a retail base");
+    }
+
+    #[test]
+    fn a_recipe_travels_in_place_of_the_map_it_builds() {
+        let hash = |s: &str| s.parse::<Sha256>().unwrap();
+        let mut m = Manifest::retail("field", hash(H1));
+        (m.base.derived, m.base.sha256) = (true, None);
+        m.patches = vec![
+            Layer { file: "field.map".into(), sha256: hash(H1) },
+            Layer { file: "edits.bps".into(), sha256: hash(H2) },
+        ];
+        let without = m.map_id();
+        assert_eq!(m.travels().iter().map(|s| s.file).collect::<Vec<_>>(), ["field.map", "edits.bps"]);
+        m.recipe = Some(Layer { file: "field.h2recipe".into(), sha256: hash(H2) });
+        m.validate().unwrap();
+        assert_eq!(Manifest::from_toml(&m.to_toml()).unwrap(), m);
+        assert_eq!(m.map_id(), without, "the MapId is over the built map");
+        let sent = m.travels();
+        assert_eq!(sent.iter().map(|s| (s.file, s.kind)).collect::<Vec<_>>(), [
+            ("field.h2recipe", "recipe"),
+            ("edits.bps", "patch"),
+        ]);
+        assert!(m.files().iter().any(|(f, _)| *f == "field.h2recipe"), "a device has it too");
+
+        let mut wrong = m.clone();
+        wrong.recipe = Some(Layer { file: "field.map".into(), sha256: hash(H2) });
+        assert!(matches!(wrong.validate(), Err(ManifestError::Recipe(_))));
+        wrong = m.clone();
+        wrong.recipe = Some(Layer { file: "../field.h2recipe".into(), sha256: hash(H2) });
+        assert!(matches!(wrong.validate(), Err(ManifestError::Escapes(_))));
+        wrong = m;
+        (wrong.base.derived, wrong.base.sha256) = (false, Some(hash(H1)));
+        assert!(matches!(wrong.validate(), Err(ManifestError::Recipe(_))));
     }
 
     fn sample() -> String {

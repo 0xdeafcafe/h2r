@@ -28,7 +28,7 @@ use crate::selection::wand;
 use crate::text::{GlyphSource, Text};
 use crate::warp::{Warp, warped, warped_mask};
 
-/// What a clone or healing stroke reads.
+/// What a clone, a healing or a softening stroke reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CopyFrom {
@@ -63,9 +63,13 @@ pub enum Ink {
         from: CopyFrom,
         at: [f32; 2],
     },
-    /// The layer's own pixels as they were, each the mean of those up to
-    /// `radius` from it: what the stroke goes over is softer.
-    Soften { radius: u32 },
+    /// The pixels as they were, each the mean of those up to `radius` from
+    /// it: what the stroke goes over is softer.
+    Soften {
+        #[serde(default)]
+        from: CopyFrom,
+        radius: u32,
+    },
 }
 
 /// What of a layer a stroke paints.
@@ -400,7 +404,7 @@ impl Document {
             Ink::Erase => Put::Erase,
             Ink::Clone { from, at } => self.copy_from(paint, from, at, false)?,
             Ink::Heal { from, at } => self.copy_from(paint, from, at, true)?,
-            Ink::Soften { radius } => self.softer(paint, radius)?,
+            Ink::Soften { from, radius } => self.softer(paint, from, radius)?,
         };
         self.active = Some(Box::new(Painting {
             layer: id,
@@ -416,7 +420,7 @@ impl Document {
         Ok(())
     }
 
-    fn softer(&self, paint: &Paint, radius: u32) -> Result<Put, Error> {
+    fn softer(&self, paint: &Paint, from: CopyFrom, radius: u32) -> Result<Put, Error> {
         if paint.target == Target::Mask {
             return Err(Error::Params(
                 "a mask takes a colour, not a copy".to_owned(),
@@ -427,8 +431,8 @@ impl Document {
                 "a radius of {radius} is not in 1 to {MAX_RADIUS}"
             )));
         }
-        let c = self.canvas(paint.layer)?;
-        let soft = box_blur(c, c.bounds(), radius, paint.brush.across.repeat);
+        let c = self.source(paint, from)?;
+        let soft = box_blur(&c, c.bounds(), radius, paint.brush.across.repeat);
         let rgba: Vec<u8> = soft
             .iter()
             .flatten()
@@ -452,17 +456,21 @@ impl Document {
         if at.iter().any(|v| !v.is_finite()) {
             return Err(Error::Params("the source is not a point".to_owned()));
         }
-        let source = match from {
-            CopyFrom::Own => self.canvas(paint.layer)?.clone(),
-            CopyFrom::Layer(id) => self.canvas(id)?.clone(),
-            CopyFrom::Picture => self.composite_canvas()?,
-        };
         Ok(Put::Copy {
-            source,
+            source: self.source(paint, from)?,
             at,
             offset: None,
             heal,
         })
+    }
+
+    /// What a stroke that puts pixels down reads.
+    fn source(&self, paint: &Paint, from: CopyFrom) -> Result<Canvas, Error> {
+        match from {
+            CopyFrom::Own => self.canvas(paint.layer).cloned(),
+            CopyFrom::Layer(id) => self.canvas(id).cloned(),
+            CopyFrom::Picture => self.composite_canvas(),
+        }
     }
 
     /// Goes on with the stroke to `s`. Returns where the layer changed; a

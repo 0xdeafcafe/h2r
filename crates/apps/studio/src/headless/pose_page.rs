@@ -3,8 +3,9 @@
 //! 1100x760, 900x640 and 760x640 (docs/apps/studio/design/rig.md): the
 //! first open picking Master Chief, the tools (Turn, the hand dragged by
 //! itself and its elbow, Look at), nothing picked, the panes, the states
-//! (no source, the catalogue reading, the picker, no match, another map)
-//! and Cmd+Z taking back a turned arm (a step of the graph's document).
+//! (no source, the catalogue reading, the picker, no match, another map),
+//! Cmd+Z taking back a turned arm (a step of the graph's document) and a
+//! stranger's clip matched to him.
 //! PNGs in `<temp>/studio-frame-shots/pose/`.
 use std::path::{Path, PathBuf};
 
@@ -222,7 +223,87 @@ fn bones_changed(h: &mut Headless, app: &mut App, forearm: usize) {
     h.frames(app, 3).unwrap();
 }
 
-/// The 1440 captures of one kind: his bones changed, Cmd+Z, the poses, the picker, a vehicle, the longest name and another map.
+/// A clip of an invented skeleton, named as the usual tools name theirs, that
+/// raises its left arm for a second and lets it down again. Written in `dir`.
+fn wave(dir: &Path) -> PathBuf {
+    let mut nodes: Vec<(String, Option<usize>, [f32; 3])> = vec![("Hips".into(), None, [0.0, 1.0, 0.0])];
+    for (name, at) in [("Spine", [0.0, 0.1, 0.0]), ("Spine1", [0.0, 0.12, 0.0]), ("Neck", [0.0, 0.27, 0.0]), ("Head", [0.0, 0.1, 0.02])] {
+        nodes.push((name.into(), Some(nodes.len() - 1), at));
+    }
+    for (side, x) in [("Left", 1.0f32), ("Right", -1.0)] {
+        let mut limb = |on: usize, parts: &[(&str, [f32; 3])]| {
+            let mut above = on;
+            for (name, at) in parts {
+                nodes.push((format!("{side}{name}"), Some(above), [at[0] * x, at[1], at[2]]));
+                above = nodes.len() - 1;
+            }
+            above
+        };
+        let hand = limb(2, &[("Shoulder", [0.05, 0.2, 0.0]), ("Arm", [0.12, 0.0, 0.0]), ("ForeArm", [0.28, 0.0, 0.0]), ("Hand", [0.26, 0.0, 0.0])]);
+        for (name, at) in [("Index1", [0.09, 0.0, 0.03]), ("Ring1", [0.09, 0.0, -0.02]), ("Pinky1", [0.08, 0.0, -0.04]), ("Thumb1", [0.03, -0.01, 0.03])] {
+            limb(hand, &[(format!("Hand{name}").as_str(), at)]);
+        }
+        limb(0, &[("UpLeg", [0.09, -0.05, 0.0]), ("Leg", [0.0, -0.42, 0.0]), ("Foot", [0.0, -0.42, -0.01]), ("ToeBase", [0.0, -0.08, 0.12])]);
+    }
+    let (s, c) = 30f32.to_radians().sin_cos();
+    let still = [0.0, 0.0, 0.0, 1.0];
+    let times = [0.0f32, 1.0, 2.0];
+    let turns = [[still; 3], [still, [0.0, 0.0, s, c], still]];
+    let floats = times.iter().chain(turns.iter().flatten().flatten());
+    std::fs::write(dir.join("wave.bin"), floats.flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    let below = |n: usize| nodes.iter().enumerate().filter(|(_, b)| b.1 == Some(n)).map(|(i, _)| i).collect::<Vec<_>>();
+    let written: Vec<serde_json::Value> = nodes
+        .iter()
+        .enumerate()
+        .map(|(n, (name, _, at))| match below(n) {
+            none if none.is_empty() => serde_json::json!({"name": name, "translation": at}),
+            below => serde_json::json!({"name": name, "translation": at, "children": below}),
+        })
+        .collect();
+    let channels: Vec<serde_json::Value> = nodes
+        .iter()
+        .enumerate()
+        .map(|(n, (name, ..))| serde_json::json!({"sampler": usize::from(name == "LeftArm"), "target": {"node": n, "path": "rotation"}}))
+        .collect();
+    let file = serde_json::json!({
+        "asset": {"version": "2.0"},
+        "nodes": written,
+        "buffers": [{"uri": "wave.bin", "byteLength": 108}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 12}, {"buffer": 0, "byteOffset": 12, "byteLength": 48}, {"buffer": 0, "byteOffset": 60, "byteLength": 48}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "SCALAR"},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4"},
+            {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC4"},
+        ],
+        "animations": [{"name": "wave", "samplers": [{"input": 0, "output": 1}, {"input": 0, "output": 2}], "channels": channels}],
+    });
+    let path = dir.join("wave.gltf");
+    std::fs::write(&path, file.to_string()).unwrap();
+    path
+}
+
+/// The stranger's clip matched to him: nothing open, then its arm up.
+fn clip_matched(h: &mut Headless, app: &mut App) {
+    app.pose.bench = RigBench::Match;
+    show(h, app, RigPane::Properties);
+    shot(h, app, "rig-match-none");
+    let dir = super::frame_shots::out_dir().join("pose");
+    app.match_open(&wave(&dir)).unwrap();
+    let worked = app.match_worked().unwrap();
+    let open = app.pose.matching.open().unwrap().clone();
+    for (name, words) in [("Hips", &["pelvis"][..]), ("LeftArm", &["l", "upperarm"]), ("LeftHand", &["l", "hand"]), ("RightLeg", &["r", "calf"])] {
+        let source = open.labels.iter().position(|l| l == name).unwrap();
+        let his = worked.row(source).and_then(|m| m.target).map(|n| app.pose_bone_name(n));
+        assert_eq!(his, Some(app.pose_bone_name(bone(app, words))), "{name}");
+    }
+    let pinky = open.labels.iter().position(|l| l == "LeftHandPinky1").unwrap();
+    app.match_pick(pinky);
+    app.pose.matching.play.scrub(30.0, open.frames());
+    shot(h, app, "rig-match");
+    app.pose.bench = RigBench::Pose;
+}
+
+/// The 1440 captures of one kind: his bones changed, a clip matched, Cmd+Z, the poses, the picker, a vehicle, the longest name and another map.
 fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     // Cmd+Z takes a turned bone back; Shift+Cmd+Z turns it again.
     app.pose_reset(None).unwrap();
@@ -236,6 +317,8 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     assert_eq!(app.pose_keyed(forearm).unwrap(), [true, false], "Shift+Cmd+Z turned it again");
 
     bones_changed(h, app, forearm);
+    clip_matched(h, app);
+    app.pose.selected = Some(forearm);
 
     // The poses, one of them being named.
     app.pose.save_asked = true;

@@ -20,6 +20,7 @@ impl Studio {
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder => None,
             ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
+            ShareMap => app.share_map_off(),
             // Local packages open with no scenario; its own are listed when one is.
             OpenPackage => None,
             CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
@@ -48,6 +49,7 @@ impl Studio {
             }
             // The held editor game can step without a session pause.
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
+            Blockout => (!app.session.is_open()).then_some("Open a scenario first"),
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
             // The side panel is the old World's (`app::dock`).
             SidePanel | DockSide if frame::full_width_editor(app) || self.shell.has(app, app.front_page()) => {
@@ -68,6 +70,7 @@ impl Studio {
             SnapGrid => self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle,
             SlideGround => app.tool_options.slide,
+            Blockout => app.blockout.on,
             PauseEditing => app.pairing.pause_while_editing,
             GameAudio => app.pairing.game_audio,
             GameInBackground => app.pairing.game_start() == GameStart::Background,
@@ -96,6 +99,7 @@ impl Studio {
             OpenSource => self.open_source_dialog(actions),
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),
+            ShareMap => app.run_share_map(),
             // The scenario closes here, not from the strip: World is pinned
             // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
             // asked about first.
@@ -117,6 +121,9 @@ impl Studio {
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,
             SlideGround => app.tool_options.slide = !app.tool_options.slide,
+            Blockout => {
+                app.blockout_toggle(!app.blockout.on);
+            }
             Play => self.play.play_shortcut(app),
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,

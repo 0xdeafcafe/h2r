@@ -1667,6 +1667,8 @@ impl ApplicationHandler for Runner {
                 } else if let Some(import) = self.app.mix_file_drop(&path) {
                     // A sound goes on a track of the one in front.
                     self.app.dispatch(import);
+                } else if self.app.clip_file_drop(&path) {
+                    // A clip out of another tool is one of the graph in front.
                 } else if let Some(shot) = self.app.cinematic_file_drop(&path) {
                     // A camera animation is a shot of the cinematic in front.
                     for action in shot {

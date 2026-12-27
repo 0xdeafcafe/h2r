@@ -5,13 +5,14 @@
 
 use map::{AddressSpace, Map, RawPointer, TagId};
 use std::io::{Read, Seek, Write};
+use tags::decal_rows::Row;
 
 use super::{PreviewSnapshot, write_snapshot};
 use crate::scenario::{BspPatch, Changes, GeometryGrown, MovedRaw, RawAppend, RawPatch, Scenario, TagGrown, TagMove, TreeGrown};
 use crate::{Error, Result};
 
 const MAGIC: &[u8; 4] = b"H2SC";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const CUT: Error = Error::Save("the carried changes are cut short");
 
 /// Whether `bytes` are carried changes.
@@ -29,7 +30,7 @@ pub fn carry(scenario: &Scenario) -> Result<Vec<u8>> {
 /// long, with no scenario read: the tag editor's, when the level itself is
 /// not open.
 pub fn carry_changes(tag: TagId, address: u32, size: u32, changes: Changes) -> Result<Vec<u8>> {
-    encode(&PreviewSnapshot { tag, address, size, changes, area_record: None, tags: None })
+    encode(&PreviewSnapshot { tag, address, size, changes, decals: Default::default(), area_record: None, tags: None })
 }
 
 /// Stream `map` with the changes [`carry`] put in `bytes` into `out`: the
@@ -104,6 +105,9 @@ fn encode(s: &PreviewSnapshot) -> Result<Vec<u8>> {
         });
     });
     o.list(s.area_record.as_slice(), |o, r| o.bytes(r));
+    for rows in [&s.decals.0, &s.decals.1] {
+        o.list(rows, |o, r| o.0.extend_from_slice(r));
+    }
     Ok(o.0)
 }
 
@@ -148,10 +152,11 @@ fn decode(bytes: &[u8]) -> Result<PreviewSnapshot> {
         ..Changes::default()
     };
     let area_record = i.list(In::bytes)?.pop();
+    let decals = (i.list(In::row)?, i.list(In::row)?);
     if !i.0.is_empty() {
         return Err(Error::Save("bytes after the carried changes"));
     }
-    Ok(PreviewSnapshot { tag, address, size, changes, area_record, tags: None })
+    Ok(PreviewSnapshot { tag, address, size, changes, decals, area_record, tags: None })
 }
 
 /// Little-endian words, and lists and bytes after their length.
@@ -201,6 +206,10 @@ impl<'a> In<'a> {
 
     fn u64(&mut self) -> Result<u64> {
         Ok(u64::from(self.u32()?) | u64::from(self.u32()?) << 32)
+    }
+
+    fn row(&mut self) -> Result<Row> {
+        Row::try_from(self.take(size_of::<Row>())?).map_err(|_| CUT)
     }
 
     fn bytes(&mut self) -> Result<Vec<u8>> {

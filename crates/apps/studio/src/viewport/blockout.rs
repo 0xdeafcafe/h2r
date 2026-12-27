@@ -6,8 +6,8 @@
 //! handle to push or pull it. While the Plan tool is on, the pointer draws
 //! the draft's marks instead ([`plan_input`], `app::plan_marks`). The state
 //! and the edits are
-//! `app::blockout`; the placement picker and the brush's bench are
-//! `ui/blockout.rs` and `ui/frame/brush_lens.rs`.
+//! `app::blockout`; the placement picker is `ui/blockout.rs`, and the
+//! brush's settings are `ui/screens/world/blockout.rs`.
 //!
 //! Over the game's picture the Draft preview is the edges of what
 //! `blockout_build::build` made of the document at the last edit

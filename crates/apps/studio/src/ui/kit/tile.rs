@@ -7,7 +7,7 @@ use dear_imgui_rs::{TextureId, Ui};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, mid, text, tight, touch};
+use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme;
 
 /// How tall a tile is.
@@ -67,11 +67,13 @@ pub(crate) const LAYER: f32 = 42.0;
 const LAYER_PICTURE: f32 = 32.0;
 
 /// What was done to a [`Layer`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct LayerHit {
     pub clicked: bool,
     /// Its eye was pressed.
     pub eye: bool,
+    /// The layer but for its eye: for its menu, and to drag it by.
+    pub touch: Touch,
 }
 
 /// A layer: one on top of the next, as in a picture editor.
@@ -104,7 +106,7 @@ impl Layer<'_> {
         fill(&dl, [x, y], [x + w, y + LAYER], ground);
         let mut hit = LayerHit::default();
         if let Some(shown) = self.shown {
-            let (name, does) = if shown { ("Hide", "Hides the layer in the 3D view") } else { ("Show", "Shows the layer in the 3D view") };
+            let (name, does) = if shown { ("Hide", "Hides the layer. Option hides the others") } else { ("Show", "Shows the layer") };
             let eye = tight(ui, || touch(ui, &format!("##{}-eye", self.id), [eye_w, LAYER], &Tip::new(name, does)));
             icon::draw_at(ui, Icon::Show, [eye.min[0] + space::ICON, mid(y, LAYER, size::ICON)], size::ICON, if shown { 1.0 } else { 0.3 });
             eye.ring(ui, &dl, self.selected);
@@ -137,6 +139,7 @@ impl Layer<'_> {
         on.ring(ui, &dl, lit);
         end_at(ui, [x, y + LAYER]);
         hit.clicked = on.clicked;
+        hit.touch = on;
         hit
     }
 }

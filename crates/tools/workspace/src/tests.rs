@@ -573,6 +573,7 @@ fn every_kind_has_a_builder_in_manifest_order() {
             Kind::Cinematic,
             Kind::Level,
             Kind::Plants,
+            Kind::Creatures,
         ]
     );
 }

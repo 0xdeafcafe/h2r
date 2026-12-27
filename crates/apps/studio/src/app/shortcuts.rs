@@ -43,6 +43,10 @@ pub enum Context {
     Package,
     /// The Playlists screen: what Xbox Live's playlists play.
     Playlists,
+    /// The Voice screen: its lines and its steps.
+    Voice,
+    /// The Clip screen: a clip's bones and its timeline.
+    Clip,
     /// The Textures canvas.
     Textures,
     /// The UI Screens canvas.
@@ -59,7 +63,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 17] = [
+    pub const ALL: [Context; 19] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -72,6 +76,8 @@ impl Context {
         Context::Sound,
         Context::Package,
         Context::Playlists,
+        Context::Voice,
+        Context::Clip,
         Context::Textures,
         Context::UiScreens,
         Context::Script,
@@ -91,6 +97,8 @@ impl Context {
             | Context::Sound
             | Context::Package
             | Context::Playlists
+            | Context::Voice
+            | Context::Clip
             | Context::Textures
             | Context::UiScreens
             | Context::Script
@@ -134,6 +142,8 @@ impl Context {
             Context::Sound => "sound",
             Context::Package => "package",
             Context::Playlists => "playlists",
+            Context::Voice => "voice",
+            Context::Clip => "clip",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -157,6 +167,8 @@ impl Context {
             Context::Sound => "Sound",
             Context::Package => "Package",
             Context::Playlists => "Playlists",
+            Context::Voice => "Voice",
+            Context::Clip => "Clip",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -387,6 +399,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
     shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
     shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
+    shell(alt_cmd("P"), X::Global, C::Row("profiler"), "The running game's frame times"),
     shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("W"), X::Global, C::CloseOthers, "Close the other saved documents"),
@@ -606,6 +619,59 @@ pub const TABLE: &[Shortcut] = &[
     panel(alt("Up"), X::Playlists, "Move the map up"),
     panel(alt("Down"), X::Playlists, "Move the map down"),
     panel(key("Delete"), X::Playlists, "Take the map out"),
+    over(panel(key("Space"), X::Voice, "Play what is picked, or stop")),
+    panel(key("Enter"), X::Voice, "Keep the take, or open the line"),
+    over(panel(cmd("Enter"), X::Voice, "Say the line")),
+    panel(key("Left"), X::Voice, "The take before"),
+    panel(key("Right"), X::Voice, "The take after"),
+    panel(key("Up"), X::Voice, "The line above"),
+    panel(key("Down"), X::Voice, "The line below"),
+    panel(key("A"), X::Voice, "Say the take again"),
+    panel(key("C"), X::Voice, "Hear it beside a real line"),
+    panel(key("N"), X::Voice, "Start another line"),
+    panel(key("1"), X::Voice, "Show the lines"),
+    panel(key("2"), X::Voice, "Show the steps that set it up"),
+    panel(key("Delete"), X::Voice, "Remove the picked line"),
+    panel(key("Escape"), X::Voice, "Stop the takes, or what plays"),
+    // The Clip screen (`ui::screens::clip`). The kit's timeline answers
+    // some of these while it has the keyboard, and the page the rest.
+    over(panel(key("Space"), X::Clip, "Play it here, or stop")),
+    panel(key("Home"), X::Clip, "To the start"),
+    panel(key("End"), X::Clip, "To the end"),
+    panel(key(","), X::Clip, "A frame back"),
+    panel(key("."), X::Clip, "A frame on"),
+    panel(key("J"), X::Clip, "The frame with a key before"),
+    panel(key("L"), X::Clip, "The frame with a key after"),
+    panel(key("I"), X::Clip, "The part that repeats starts here"),
+    panel(key("O"), X::Clip, "The part that repeats ends here"),
+    panel(key("K"), X::Clip, "Key what is picked here, or the whole body"),
+    panel(key("A"), X::Clip, "Key as I go, or not"),
+    panel(shift("K"), X::Clip, "What the game does at this frame"),
+    panel(key("Q"), X::Clip, "Pick bones and change nothing"),
+    panel(key("E"), X::Clip, "Turn the bone picked"),
+    panel(key("W"), X::Clip, "Move the bone picked"),
+    panel(key("R"), X::Clip, "Size the bone picked"),
+    panel(key("G"), X::Clip, "Move a hand or a foot with its limb, or alone"),
+    panel(key("H"), X::Clip, "Show his bones, or not"),
+    panel(key("M"), X::Clip, "Mirror what is picked, or the whole clip"),
+    panel(cmd("C"), X::Clip, "Copy the keys picked, or those here"),
+    panel(cmd("V"), X::Clip, "Put the copied keys here"),
+    panel(shift_cmd("V"), X::Clip, "Put the copied keys on the other side"),
+    panel(cmd("D"), X::Clip, "Duplicate what is picked"),
+    panel(key("Delete"), X::Clip, "Delete what is picked"),
+    panel(cmd("Down"), X::Clip, "His bones"),
+    panel(cmd("Up"), X::Clip, "His clips"),
+    panel(key("1"), X::Clip, "Seen from the front"),
+    panel(key("2"), X::Clip, "Seen from the side"),
+    panel(key("3"), X::Clip, "Seen from between the two"),
+    panel(key("4"), X::Clip, "Seen from the back"),
+    panel(key("0"), X::Clip, "Seen as it was at first"),
+    panel(key("F"), X::Clip, "Show what is picked, or all of it"),
+    panel(key("Up"), X::Clip, "The bone it hangs from, or the picked keys higher"),
+    panel(key("Down"), X::Clip, "A bone that hangs from it, or the picked keys lower"),
+    panel(key("Left"), X::Clip, "The bone beside it, or the picked keys earlier"),
+    panel(key("Right"), X::Clip, "The bone on its other side, or the picked keys later"),
+    panel(key("Escape"), X::Clip, "Let go of the keys picked, then the bones"),
     // The Textures canvas (`ui::textures`).
     panel(key("B"), X::Textures, "Brush"),
     panel(key("E"), X::Textures, "Eraser"),

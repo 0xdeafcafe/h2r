@@ -62,6 +62,18 @@ impl Frame {
     pub fn point(&self, [x, y, z]: Vec3) -> Vec3 {
         self.vector([x - self.middle[0], y - self.middle[1], z])
     }
+
+    /// The building's own direction for one of [`Frame::vector`]'s.
+    pub fn own_vector(&self, [x, y, z]: Vec3) -> Vec3 {
+        let [c, s] = self.front;
+        [c * x - s * y, s * x + c * y, z]
+    }
+
+    /// The building's own place for one of [`Frame::point`]'s.
+    pub fn own(&self, p: Vec3) -> Vec3 {
+        let [x, y, z] = self.own_vector(p);
+        [x + self.middle[0], y + self.middle[1], z]
+    }
 }
 
 /// A building ready to stand in a level.

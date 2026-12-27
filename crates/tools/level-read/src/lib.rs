@@ -7,6 +7,8 @@
 //!   its collision and what is placed in it.
 //! - [`chunks`]: a building style's own structures, cut out, closed and kept
 //!   in a cache folder, as `building_chunks` builds with them.
+//! - [`cutter`]: the structures and buildings a shared level names, cut again
+//!   on the machine of whoever builds it.
 //! - [`palettes`]: everything the maps place, and the loose rocks and plants
 //!   in the levels' own geometry, sorted into `level_palettes::Catalogue`.
 //! - [`pack`]: the player's pack of structures, written to their data
@@ -19,6 +21,7 @@
 
 pub mod building;
 pub mod chunks;
+pub mod cutter;
 pub mod looks;
 pub mod pack;
 pub mod palettes;

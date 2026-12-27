@@ -101,6 +101,30 @@ fn map_new_names_why_it_cannot_start() {
 }
 
 #[test]
+fn map_share_names_why_it_cannot_start() {
+    let t = Temp::new("map-share");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let mut why = |params: Value| {
+        let r = api.call(&mut app, m::MAP_SHARE, params);
+        let says = r.as_ref().expect_err("refused").message.clone();
+        (code_of(r), says)
+    };
+    assert_eq!(why(json!({})).0, code::NO_DOCUMENT, "no package is open");
+    assert_eq!(why(json!({"map": "../yard"})).0, code::INVALID_PARAMS);
+    let (code, says) = why(json!({"map": "yard"}));
+    assert!(code == code::REFUSED && says.contains("made by map.new"), "{says}");
+    // One New map made, and no whole disc to build it from.
+    let dir = t.path("data").join("maps").join("yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"kind":"multiplayer","template":"ground"}"#).unwrap();
+    let (code, says) = why(json!({"map": "yard"}));
+    assert!(code == code::REFUSED && says.starts_with("Open your Halo 2 disc first"), "{says}");
+    assert!(app.sharing().is_none());
+    assert_eq!(std::fs::read_dir(t.path("data").join("maps")).unwrap().count(), 1, "nothing written");
+}
+
+#[test]
 fn maps_custom_lists_the_packages_studio_made() {
     let t = Temp::new("maps-custom");
     let mut app = app(&t);

@@ -362,6 +362,10 @@ pub struct MapDocument {
     /// counts when this is absent ([`MapDocument::credit`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit: Option<Credit>,
+    /// In no list: only who is given its `MapId` finds it, as a lobby on it
+    /// gives it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlisted: bool,
 }
 
 impl MapDocument {
@@ -377,6 +381,7 @@ impl MapDocument {
             category: None,
             source_url: None,
             credit: None,
+            unlisted: false,
         }
     }
 
@@ -402,6 +407,9 @@ impl MapDocument {
         }
         if self.staged_for.as_deref().is_some_and(|id| !pack_id_ok(id)) {
             return Err("invalid staged pack id".into());
+        }
+        if self.unlisted && self.staged_for.is_some() {
+            return Err("a member of a pack is listed with it, so it is not unlisted".into());
         }
         known_ids(&self.features, &FEATURES).map_err(|e| format!("features: {e}"))?;
         known_ids(&self.gametypes, &GAMETYPES).map_err(|e| format!("gametypes: {e}"))?;
@@ -553,12 +561,12 @@ pub struct BaseInfo {
     pub derived: bool,
 }
 
-/// One layer of a listed package.
+/// One layer of a listed package, as it is sent (`Manifest::travels`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayerInfo {
     pub sha256: Sha256,
     pub size: u64,
-    /// `patch` or `pack`.
+    /// `recipe`, `patch` or `pack`.
     pub kind: String,
 }
 

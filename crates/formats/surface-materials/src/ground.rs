@@ -32,6 +32,9 @@ use crate::{Error, Result};
 /// The world units a [`tile`] is across: some 49 metres, so its first
 /// picture's own changes show and its repeat is far apart.
 pub const TILE: f32 = 16.0;
+/// What the name of every shader starts with that a build makes for the
+/// ground of the map it builds.
+pub const BUILT: &str = "ground_over_";
 /// Cells a side of the first picture's map of what is on the land.
 const USED: usize = 64;
 /// The most of a tile that may be of the shader's other pictures.
@@ -248,6 +251,12 @@ pub fn laid<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource, shader: T
         }
     }
     Ok(Laid::of(&faces))
+}
+
+/// Whether the shader at the tag path `shader` is one a build made for a
+/// map's own ground.
+pub fn draws_built(shader: &str) -> bool {
+    shader.rsplit('\\').next().is_some_and(|leaf| leaf.starts_with(BUILT)) && shader.contains("\\import\\")
 }
 
 /// The parts of the clusters of `map`'s structures that are drawn with a

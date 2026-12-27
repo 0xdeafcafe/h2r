@@ -381,6 +381,37 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     Ok(())
 }
 
+/// A mesh with the disc's mark marks the map built with it, new or in place of
+/// a structure, and every build after; a mesh of the player's own does not.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn a_mesh_taken_from_the_disc_marks_its_map() -> Res<()> {
+    use content::disc_mark;
+
+    let maps = disc_maps()?;
+    let disc = |stem: &str| read_map(&maps, stem);
+    let data = tempfile::tempdir()?;
+    let at = data.path().join("room.glb");
+    let glb = glb::write(&room())?;
+    std::fs::write(&at, &glb)?;
+    let own = Mesh::read(&at, Options::default())?;
+    std::fs::write(&at, disc_mark::seal_glb(&glb).ok_or("not a glb")?)?;
+    let taken = Mesh::read(&at, Options::default())?;
+
+    let request = Request::new("Taken", Kind::Multiplayer)?;
+    let built = build_with(&Template::named("empty")?, &request, &disc, Some(&taken))?;
+    let written = write(&built, data.path(), false)?;
+    let marked = || -> Res<bool> { Ok(disc_mark::holds(&package_map(data.path(), &written.name)?)) };
+    assert!(marked()?, "a new map");
+    restructure(data.path(), &written.name, &own, &disc)?;
+    assert!(!marked()?, "nothing of the disc's geometry is in it any more");
+    restructure(data.path(), &written.name, &taken, &disc)?;
+    assert!(marked()?, "in place of its structure");
+    starter_map::build_again(data.path(), &written.name, &disc)?;
+    assert!(marked()?, "built again from what the package keeps");
+    Ok(())
+}
+
 /// A structure of a pack, made up here, stands in a map of brushes: the map
 /// is marked, keeps its scenario and says which and where; taken away, the
 /// map is as it was and unmarked.
@@ -1169,5 +1200,91 @@ fn a_new_map_is_ground_under_a_sky() -> Res<()> {
     assert_eq!(again.report.stage.triangles, built.report.stage.triangles);
     assert_eq!(again.report.stage.collision_surfaces, built.report.stage.collision_surfaces);
     write_again(&again, dir.path(), &disc)?;
+    Ok(())
+}
+
+/// Cuts nothing: the map shared here has no structure in it.
+struct NoCutter;
+
+impl structure_pack::Cutter for NoCutter {
+    fn levels(&self, _: &str) -> Result<Vec<String>, String> {
+        Err("no building is in this map".into())
+    }
+    fn structures(&self, _: &std::path::Path, _: &[structure_pack::Recipe]) -> Result<(), String> {
+        Err("no structure is in this map".into())
+    }
+    fn building(
+        &self,
+        _: &std::path::Path,
+        _: &structure_pack::placed::Building,
+        _: &str,
+    ) -> Result<structure_pack::Packed, String> {
+        Err("no building is in this map".into())
+    }
+}
+
+/// A map with ground is shared as its recipe, which holds nothing of the
+/// disc, and builds to the same bytes for another player, who has none of
+/// the maker's folders.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn a_shared_map_is_the_same_for_whoever_builds_it() -> Res<()> {
+    use content::map_recipe::MapRecipe;
+    use scenario_edit::edit::Op;
+    use scenario_edit::{BlockKind, Command, Session, SetField, Value};
+    use starter_map::shared::{self, Tools};
+
+    let maps = disc_maps()?;
+    let disc = |stem: &str| read_map(&maps, stem);
+    let line = |what: &str| say!("{what}");
+    let tools = Tools { disc: &disc, cut: &NoCutter, say: &line };
+    let maker = tempfile::tempdir()?;
+    let req = Request::new("Field", Kind::Multiplayer)?;
+    let built = build_with(&Template::named(starter_map::FIRST)?, &req, &disc, None)?;
+    let written = write(&built, maker.path(), false)?;
+
+    // Built again and with a start moved, as a map someone has worked on.
+    starter_map::build_again(maker.path(), "field", &disc)?;
+    let source = scenario_edit::MapSource {
+        path: "field.map".into(),
+        region: None,
+        store: None,
+        bytes: Some(package_map(maker.path(), "field")?.into()),
+        shared: None,
+    };
+    let mut s = Session::new();
+    s.build_scenes = false;
+    s.set_data_root(maker.path());
+    s.open_derived(source, "field", Some("field".into()), "")?;
+    let start = SetField {
+        block: BlockKind::StartingLocations,
+        index: 0,
+        field: "position",
+        value: Value::Vec3([1.0, 2.0, 30.0]),
+    };
+    s.apply(Command { label: "Move".into(), ops: vec![Op::Set(start)], merge: None })?;
+    s.rewrite_package()?;
+
+    let sent = shared::share(maker.path(), "field", &tools)?;
+    say!("shared: {} bytes of recipe, left out {:?}", sent.bytes, sent.left_out);
+    assert!(sent.left_out.is_empty(), "{:?}", sent.left_out);
+    assert!(shared::copy_of(maker.path(), "field").is_some_and(|c| c.current && c.dir == sent.dir));
+    let recipe = std::fs::read(sent.dir.join("field.h2recipe"))?;
+    assert!(!content::disc_mark::holds(&recipe), "the recipe is the player's own");
+    assert!(recipe.len() < 1 << 20, "{} bytes: a picture or a face is in it", recipe.len());
+    assert!(MapRecipe::decode(&recipe)?.level.is_some(), "the start that was moved");
+    let map = std::fs::read(sent.dir.join("field.map"))?;
+    assert!(content::disc_mark::holds(&map), "the built map still says what it is");
+    let listed = content::Manifest::from_toml(&std::fs::read_to_string(sent.dir.join("manifest.toml"))?)?;
+    assert!(!listed.package.studio_made(), "it is listed as it is for whoever gets it");
+
+    let player = tempfile::tempdir()?;
+    let theirs = shared::build(&recipe, player.path(), &tools)?;
+    assert!(theirs == map, "{} and {} bytes, and not the same", theirs.len(), map.len());
+
+    // Shared again with nothing changed, it is the same map.
+    let again = shared::share(maker.path(), "field", &tools)?;
+    assert_eq!((again.map_id, again.recipe), (sent.map_id, sent.recipe));
+    assert!(written.dir.join("report.json").is_file(), "the working map is left alone");
     Ok(())
 }

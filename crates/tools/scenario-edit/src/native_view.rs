@@ -329,6 +329,9 @@ pub struct NativeLoad {
     /// It is drawn by its base maps and pages alone
     /// ([`sketch::Shape::sketch`]).
     sketch: bool,
+    /// Each material's shader, by its tag path; none for a load built from
+    /// images.
+    names: Arc<[String]>,
 }
 
 /// The light on a level's floors ([`NativeLoad::level_light`]), kept
@@ -360,7 +363,8 @@ impl LevelLights {
 /// stored, 0 to 1, with no conversion to linear light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FloorSample {
-    /// The lightmap page's texel.
+    /// The lightmap page's texel, the one the game reads
+    /// ([`game_texel`]).
     pub page: [f32; 3],
     /// The base map's texel, as fine as the load holds it.
     pub base: [f32; 3],
@@ -390,6 +394,36 @@ impl Floor<'_> {
     fn page_texel(&self) -> [u8; 3] {
         nearest(self.page, self.mix(|v| v.lightmap_uv).map(|v| v.clamp(0.0, 1.0)))
     }
+}
+
+/// The texel the game's object sample reads of a lightmap page at `uv`
+/// (`0x001362b0`): the nearest to `uv` less half a texel, its place in the
+/// page then taken as a row and a column of a page that is stored swizzled
+/// (`0x00136140` on the locked texture, whose swizzle flag is never set). So
+/// it is another texel of the same page than the one that is drawn there,
+/// and an object in a shadow may take the light of a lit place
+/// (`engine::sim_lightmap::sample::texture`).
+fn game_texel(image: &Image, uv: [f32; 2]) -> [u8; 3] {
+    let (w, h) = (image.width, image.height);
+    if !w.is_power_of_two() || !h.is_power_of_two() {
+        return nearest(image, uv.map(|v| v.clamp(0.0, 1.0)));
+    }
+    let axis = |t: f32, n: u32| (n as f32 * t - 0.5).round_ties_even() as i32 as u32 & (n - 1);
+    let [x, y] = unswizzled(axis(uv[1], h) * w + axis(uv[0], w), [w, h]);
+    let at = (y * w + x) as usize * 4;
+    [0, 1, 2].map(|k| image.rgba[at + k])
+}
+
+/// The column and row of the texel stored `index`th in a swizzled image of
+/// `size`, each a power of two (`0x000358d0` the other way): the bits of the
+/// two in turn, the column's first, as many as the shorter side has, and the
+/// longer side's rest above them.
+fn unswizzled(index: u32, [w, h]: [u32; 2]) -> [u32; 2] {
+    let bits = w.ilog2().min(h.ilog2());
+    let every_other = |v: u32| (0..bits).fold(0, |out, b| out | (v >> (2 * b) & 1) << b);
+    let rest = (index >> (2 * bits)) << bits;
+    let [x, y] = [every_other(index), every_other(index >> 1)];
+    if w > h { [x | rest, y] } else { [x, y | rest] }
 }
 
 /// The texel of `image` at `uv`, each 0 to 1. The image is not empty.
@@ -449,7 +483,7 @@ impl NativeLoad {
         decoded: &sketch::Decoded,
     ) -> Self {
         let game_pages = shape.game_pages();
-        let sketch::Shape { index, loaded, pages, base: mut base_bitmaps, .. } = shape;
+        let sketch::Shape { index, loaded, pages, base: mut base_bitmaps, names, .. } = shape;
         let mut base = HashMap::new();
         base_bitmaps.retain(|&m, &mut bitmap| {
             let image = decoded.base.get(&bitmap).cloned().or_else(|| load::decode_first(map, files, bitmap));
@@ -496,6 +530,7 @@ impl NativeLoad {
         out.checksum = Some(loaded.checksum);
         out.index = Some(index);
         out.lightmap_error = loaded.lightmap_error;
+        out.names = names;
         out
     }
 
@@ -555,6 +590,7 @@ impl NativeLoad {
             checksum: None,
             index: None,
             sketch: false,
+            names: Arc::default(),
         }
     }
 
@@ -779,7 +815,13 @@ impl NativeLoad {
             .get(&floor.draw.material)
             .filter(|i| i.width > 0 && i.height > 0 && i.rgba.len() >= i.width as usize * i.height as usize * 4)
             .map_or([0.5; 3], |image| stored(nearest(image, floor.mix(|v| v.uv).map(|v| v.rem_euclid(1.0)))));
-        Some((floor.z, FloorSample { page: stored(floor.page_texel()), base, way: floor.mix(|v| v.lighting) }))
+        // A page with a palette is retail's, stored swizzled. A colour page
+        // is a converted level's, which the game reads where it is drawn.
+        let page = match floor.draw.lightmap {
+            Some(LightmapKey { palette: Some(_), .. }) => game_texel(floor.page, floor.mix(|v| v.lightmap_uv)),
+            _ => floor.page_texel(),
+        };
+        Some((floor.z, FloorSample { page: stored(page), base, way: floor.mix(|v| v.lighting) }))
     }
 
     /// The highest lightmapped floor under `p`, or just above it.
@@ -1133,6 +1175,35 @@ pub struct NativeWorld {
     /// models ([`Self::set_casters`]): the game's world's sun frame casts
     /// them under Dynamic.
     casters: (u64, Vec<frame_scene::NearbyCaster>),
+    /// Each material's shader, by its tag path.
+    names: Arc<[String]>,
+    /// The clusters some of whose parts are left out, each with where its
+    /// vertices were ([`Self::leave_out`]); `None` with nothing left out.
+    folded: Option<Vec<(Owner, Vec<[f32; 3]>)>>,
+}
+
+/// Where the vertices of cluster `owner` go so that its parts of a material
+/// `gone` takes cover nothing: all of theirs to one point, but those another
+/// part has too. With where they are; `None` when it has no such part.
+fn folded(world: &World, owner: Owner, gone: &dyn Fn(u16) -> bool) -> Option<[Vec<[f32; 3]>; 2]> {
+    let run = world.section(owner)?;
+    let first = run.first_vertex as usize;
+    let were: Vec<[f32; 3]> = world.vertices.get(first..first + run.vertex_count as usize)?.iter().map(|v| v.position).collect();
+    let (mut goes, mut stays) = (vec![false; were.len()], vec![false; were.len()]);
+    let opaque = world.draws.iter().map(|d| (d.owner, d.material, d.first_index, d.index_count));
+    let blended = world.transparents.iter().map(|d| (d.owner, d.material, d.first_index, d.index_count));
+    for (_, material, from, count) in opaque.chain(blended).filter(|d| d.0 == owner) {
+        // A shader level draws its material's own parts.
+        let base = native_render::world::material_level(material).map_or(material, |(base, _)| base);
+        let of = if gone(base) { &mut goes } else { &mut stays };
+        for &i in world.indices.get(from as usize..(from + count) as usize)? {
+            *of.get_mut((i as usize).checked_sub(first)?)? = true;
+        }
+    }
+    let alone = |i: &usize| goes[*i] && !stays[*i];
+    let point = were[(0..were.len()).find(alone)?];
+    let now = were.iter().enumerate().map(|(i, p)| if alone(&i) { point } else { *p }).collect();
+    Some([were, now])
 }
 
 /// Each part's bounds centre, the layered draws' and the transparents',
@@ -1351,6 +1422,8 @@ impl NativeWorld {
             game_parts,
             sketch: load.sketch,
             casters: (0, Vec::new()),
+            names: Arc::clone(&load.names),
+            folded: None,
         }
     }
 
@@ -1383,6 +1456,8 @@ impl NativeWorld {
             game_parts: Some(game.parts.clone()),
             sketch: false,
             casters: (0, Vec::new()),
+            names: Arc::default(),
+            folded: None,
         }
     }
 
@@ -1473,6 +1548,33 @@ impl NativeWorld {
         uvs: Option<&[[f32; 2]]>,
     ) -> bool {
         self.gpu.set_section_vertices(queue, owner, positions, normals, uvs)
+    }
+
+    /// With `out`, the clusters' parts whose shader `with` takes by its tag
+    /// path are drawn no more, in any look, and without it they are again.
+    /// Costs nothing when they are so already.
+    pub fn leave_out(&mut self, queue: &wgpu::Queue, with: &dyn Fn(&str) -> bool, out: bool) {
+        if out == self.folded.is_some() {
+            return;
+        }
+        if let Some(were) = self.folded.take() {
+            for (owner, positions) in were {
+                self.gpu.set_section_vertices(queue, owner, &positions, None, None);
+            }
+            return;
+        }
+        let mut held = Vec::new();
+        if self.names.iter().any(|name| with(name)) {
+            let gone = |material: u16| self.names.get(usize::from(material)).is_some_and(|name| with(name));
+            let world = self.gpu.world();
+            let clusters = world.sections.iter().map(|s| s.owner).filter(|o| matches!(o, Owner::Cluster(_)));
+            let all: Vec<_> = clusters.filter_map(|o| Some((o, folded(world, o, &gone)?))).collect();
+            for (owner, [were, now]) in all {
+                self.gpu.set_section_vertices(queue, owner, &now, None, None);
+                held.push((owner, were));
+            }
+        }
+        self.folded = Some(held);
     }
 
     /// Whether this world drew a section for `owner`.

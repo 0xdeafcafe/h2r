@@ -4,7 +4,7 @@
 use building_kit::Style;
 
 use super::{picture, told};
-use crate::app::building::{Ask, COUNT, FIRST};
+use crate::app::building::{Ask, COUNT, FIRST, Like};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::{CARD, Card};
 use crate::ui::kit::feedback::{self, Level};
@@ -26,6 +26,8 @@ pub(super) struct Offer {
     /// How long and how high, in metres.
     long: Option<f32>,
     high: Option<f32>,
+    /// In the shape of the one in hand, to take its place.
+    shape: bool,
     /// The card pressed last.
     picked: Option<u32>,
 }
@@ -60,13 +62,21 @@ impl Offer {
         Some((at, styles.get(at)?))
     }
 
+    fn is_shaped(&self, cx: &Cx<'_, '_>) -> bool {
+        self.shape && cx.app.building.hand().is_some()
+    }
+
     /// Makes buildings of the style picked, others than the last ones.
     fn make(&self, cx: &mut Cx<'_, '_>, styles: &[Style]) {
         let Some((_, style)) = self.style(cx, styles) else { return };
         let last = cx.app.building.offer();
         let seed = if last.tried == 0 { 0 } else { last.seed.wrapping_add(1) };
         let mut ask = Ask { seed, count: COUNT, ..Ask::default() };
-        (ask.wish.long, ask.wish.high) = (self.long.map(|m| m / METRES), self.high.map(|m| m / METRES));
+        if self.is_shaped(cx) {
+            ask.like = Some(Like::Shape);
+        } else {
+            (ask.wish.long, ask.wish.high) = (self.long.map(|m| m / METRES), self.high.map(|m| m / METRES));
+        }
         let done = cx.app.building_offer(Some(&style.key), ask);
         told(cx.app, done);
     }
@@ -81,10 +91,16 @@ impl Offer {
                 self.style = Some(styles[n].key.clone());
             }
         }
-        let tip = Tip::new("Length", "How long a building is, about");
-        land::optional(ui, "building-long", tip, "Any", 40.0, &mut self.long, |n| n.ends([5.0, 150.0]).unit("m"));
-        let tip = Tip::new("Height", "How high a building is, about");
-        land::optional(ui, "building-high", tip, "Any", 15.0, &mut self.high, |n| n.ends([3.0, 80.0]).unit("m"));
+        if cx.app.building.hand().is_some() {
+            let does = "Makes buildings as near as can be in shape to the one in hand. The one you press takes its place, under its name";
+            land::tick(ui, "building-shape", "Shape", "Of the one in hand", does, &mut self.shape);
+        }
+        if !self.is_shaped(cx) {
+            let tip = Tip::new("Length", "How long a building is, about");
+            land::optional(ui, "building-long", tip, "Any", 40.0, &mut self.long, |n| n.ends([5.0, 150.0]).unit("m"));
+            let tip = Tip::new("Height", "How high a building is, about");
+            land::optional(ui, "building-high", tip, "Any", 15.0, &mut self.high, |n| n.ends([3.0, 80.0]).unit("m"));
+        }
 
         if let Some(at) = cx.app.building.progress() {
             let of = (at.of > 0).then(|| at.done as f32 / at.of as f32);

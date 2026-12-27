@@ -1,8 +1,8 @@
 //! Rig and pose authoring on an animation document: the skeleton as a
 //! searchable tree, the value a channel holds at a frame (its keys, or the
 //! rest it falls back to), keying a pose in one undo step, key edits over a
-//! frame range, and whether a document is saved. The Animation window
-//! (`ui/anim`) and the agent API (`anim.nodes`, `anim.key_pose`,
+//! frame range, and whether a document is saved. The Clip screen
+//! (`ui/screens/clip`) and the agent API (`anim.nodes`, `anim.key_pose`,
 //! `anim.keys`, the `status` of `anim.read {doc}`) share these, so the
 //! window and an agent make the same document
 //! (docs/apps/studio/animation-editor.md).

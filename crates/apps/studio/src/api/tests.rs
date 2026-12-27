@@ -797,13 +797,30 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::VOICE_NEWLINE_WRITE
         | m::VOICE_NEWLINE_OFFER
         | m::VOICE_NEWLINE_PICK
+        | m::VOICE_NEWLINE_SET
         | m::VOICE_NEWLINE_GENERATE
+        | m::VOICE_NEWLINE_SAY_ALL
         | m::VOICE_NEWLINE_BATCH
         | m::VOICE_NEWLINE_DISCARD => super::voice_newline::test_draft(app, false),
         m::VOICE_NEWLINE_STATUS | m::VOICE_NEWLINE_PLAY | m::VOICE_NEWLINE_KEEP => {
             // A draft of Cortana's with a take, and a package for it.
             super::voice_newline::test_draft(app, true);
         }
+        m::VOICE_READ => {
+            super::voice_clone::test_setup(app, false, false);
+        }
+        m::VOICE_STATE
+        | m::VOICE_LISTEN
+        | m::VOICE_STOP
+        | m::VOICE_LINES
+        | m::VOICE_LINE_PLAY
+        | m::VOICE_COMPARE
+        | m::VOICE_MADE_OPEN
+        | m::VOICE_MADE_REMOVE
+        | m::VOICE_CAST_SET
+        | m::VOICE_CAST_ADD
+        | m::VOICE_VIEW => super::voice_screen::test_voice(app, false),
+        m::VOICE_CAST_REMOVE => super::voice_screen::test_voice(app, true),
         m::VOICE_SAY | m::VOICE_LIST => {
             // The fake voice (never the service), a headless output.
             app.audition.headless = true;
@@ -919,8 +936,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/clip.wav"), import_tests::tone(1, 22_050, 640)).unwrap();
             app.audition.headless = true;
-            c(m::MIX_OPEN, json!({"file": t.path("out/clip.wav").display().to_string(), "wait": true}));
-            c(m::MIX_TRACK, json!({"op": "add"}));
+            call(api, app, m::MIX_OPEN, json!({"file": t.path("out/clip.wav").display().to_string(), "wait": true}));
+            call(api, app, m::MIX_TRACK, json!({"op": "add"}));
         }
         m::EVENTS_LIST | m::EVENTS_SELECT | m::EVENTS_EDIT | m::EVENTS_TRY => {
             // A script of the level's own, with an event.
@@ -1274,6 +1291,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_LOOK
         | m::POSE_BROW
         | m::POSE_ANIMATION_SAVE
+        | m::POSE_MATCH
         | m::POSE_SELECT
         | m::POSE_CAMERA
         | m::POSE_PANEL
@@ -1286,6 +1304,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             }
             if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
                 call(api, app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
+            }
+            if name == m::POSE_MATCH {
+                let out = t.path("out");
+                std::fs::create_dir_all(&out).unwrap();
+                super::anim::transfer_tests::gltf(&out, ["body", "arm"], 1);
             }
             if matches!(name, m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE) {
                 call(api, app, m::POSE_PRESET_SAVE, json!({"name": "wave"}));
@@ -1356,6 +1379,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::ANIM_GRAPH_FIND
         | m::ANIM_GRAPH_CLIP
         | m::ANIM_GRAPH_EDIT
+        | m::CLIP_VIEW
+        | m::CLIP_DO
         | m::ANIM_SAVE => {
             let map = t.path("timeline.map");
             std::fs::write(&map, super::anim::read_tests::read_map()).unwrap();
@@ -1382,7 +1407,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
                 assert_eq!(opened["doc"], 1, "the example's document");
             }
+            if name == m::CLIP_DO {
+                call(api, app, m::CLIP_VIEW, json!({"tag": r"jmad:invented\stickman", "bones": ["arm"]}));
+            }
         }
+        n if n.starts_with("profiler.") => super::profiler::test_setup(app, &t.0, n),
         n if n.starts_with("hud.") => {
             // The HUD fixture's map as the source (it has no scenario).
             let map = t.path("hudtest.map");
@@ -2668,6 +2697,10 @@ fn every_method_in_methods_has_a_test() {
                     && e.message.contains("two different BSPs") => {}
             (None, Err(e))
                 if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            // Only a map made by map.new has a recipe
+            // (`map_share_names_why_it_cannot_start`).
+            (None, Err(e))
+                if d.name == m::MAP_SHARE && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
             (None, Err(e))
                 if d.name == m::SCENERY_PLACE && e.code == code::REFUSED && e.message.contains("mine") => {}
             // The gauges are read from the disc's base map, and a build
