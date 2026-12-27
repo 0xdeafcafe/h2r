@@ -396,15 +396,66 @@ pub(super) fn item_tag(data: &Path, package: &str, source: &str) -> Option<Strin
 /// The folder of package `id` and its `sound` items: the path of the tag
 /// each is for, and its source. Unsorted has none before it is made.
 pub(super) fn sound_sources(data: &Path, id: &str) -> Res<(PathBuf, Vec<(String, String)>)> {
+    tag_sources(data, id, Kind::Sound)
+}
+
+/// The folder of package `id` and its items of `kind`: the path of the tag
+/// each is for, and its source. Unsorted has none before it is made.
+pub(super) fn tag_sources(data: &Path, id: &str, kind: Kind) -> Res<(PathBuf, Vec<(String, String)>)> {
     let k = known(data);
     let (loaded, dir) = match k.need(id) {
         Ok(found) => found,
         Err(Params(_)) if id == "scratch" => return Ok((root(data).join(id), Vec::new())),
         Err(e) => return Err(e),
     };
-    let sounds = loaded.package.manifest.items.iter().filter(|i| i.kind == Kind::Sound);
-    let sounds = sounds.filter_map(|i| i.tag.clone().zip(i.source.clone())).collect();
-    Ok((dir.clone().unwrap_or_else(|| root(data).join(id)), sounds))
+    let items = loaded.package.manifest.items.iter().filter(|i| i.kind == kind);
+    let items = items.filter_map(|i| i.tag.clone().zip(i.source.clone())).collect();
+    Ok((dir.clone().unwrap_or_else(|| root(data).join(id)), items))
+}
+
+/// Writes `text` as `source`, the file of the tag at path `tag` that names
+/// sounds of package `id`'s own. The build has only the tags of the items
+/// before an item, so its item goes after the last of them.
+pub(super) fn put_after_sounds(data: &Path, id: &str, source: &str, tag: &str, text: &str) -> Res<()> {
+    if !safe_path(source) {
+        return Err(Refused(format!("{source:?} is not a path inside the package")));
+    }
+    let (loaded, dir) = known(data).local(id).map(|(l, dir)| (l.clone(), dir))?;
+    let path = dir.join(source);
+    let old = std::fs::read(&path).ok();
+    let mut manifest = loaded.package.manifest.clone();
+    let mine = |i: &Item| i.kind == Kind::Tag && i.source.as_deref() == Some(source);
+    let item = manifest.items.iter().find(|i| mine(i)).cloned().unwrap_or_else(|| Item {
+        kind: Kind::Tag,
+        source: Some(source.to_owned()),
+        inputs: Vec::new(),
+        tag: Some(tag.to_owned()),
+        maps: Maps::default(),
+        replaces: None,
+        was: None,
+        like: None,
+        preset: None,
+    });
+    manifest.items.retain(|i| !mine(i));
+    let patches = read_patches(data, id)?;
+    let own = |i: &Item| i.kind == Kind::Sound && !::workspace::patches::is_lowered(&patches, i);
+    let at = manifest.items.iter().rposition(own).map_or(0, |n| n + 1);
+    manifest.items.insert(at, item);
+    let failed = |e: std::io::Error| Failed(format!("{}: {e}", path.display()));
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(failed)?;
+    }
+    content::store::write_atomic(&path, text.as_bytes()).map_err(failed)?;
+    if let Err(why) = commit(data, &dir, &manifest) {
+        let _ = match &old {
+            Some(old) => content::store::write_atomic(&path, old),
+            None => std::fs::remove_file(&path),
+        };
+        return Err(why);
+    }
+    let mut wrote = Wrote::manifest(&loaded.package.manifest, &manifest);
+    wrote.files.push((source, old.as_deref(), Some(text.as_bytes())));
+    wrote.record(id, &dir, Vec::new())
 }
 
 /// Sounds have an identity even across sessions: their target tag or clip

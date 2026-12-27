@@ -26,6 +26,13 @@ const MOMENT_MS: u64 = 90;
 const CLASS_NEAR: u16 = 0x400;
 const CLASS_FAR: u16 = 0x800;
 
+/// The distances `info`'s sound has of its own, and not of its class.
+#[cfg(feature = "native")]
+pub(super) fn own_reach(info: &super::super::audition::SoundInfo) -> Option<[f64; 2]> {
+    let of_class = info.flags & (CLASS_NEAR | CLASS_FAR) != 0;
+    info.playback.as_ref().filter(|_| !of_class).map(|p| p.distance.map(f64::from))
+}
+
 /// How loud the game plays a sound of these distances `away` from it, both
 /// in world units, as a factor: `0x12ac20`, whose port is
 /// `sim_bridge`'s `distance_gain`.

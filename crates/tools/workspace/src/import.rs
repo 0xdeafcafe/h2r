@@ -273,23 +273,18 @@ impl Heard {
     }
 }
 
-/// Write `clip` into the build as the `snd!` at `path`, and its rows into
-/// the map's gestalt (made if the map has none).
-/// `mouth` is its mouth curve, none for a sound nobody says.
-pub fn install(
-    cx: &mut Cx<'_>,
-    path: &str,
-    clip: &Clip,
-    class: u8,
-    mouth: Vec<u8>,
-    heard: Heard,
-) -> Result<(), String> {
+/// Write `takes` into the build as the `snd!` at `path`, and its rows into
+/// the map's gestalt (made if the map has none). A sound of one take gives it
+/// its own name.
+pub fn install(cx: &mut Cx<'_>, path: &str, takes: &[Part], class: u8, heard: Heard) -> Result<(), String> {
     let key = Cx::key(SND, path);
     cx.check_free(&key)?;
-    let encoded = encode(clip)?;
-    let leaf = key.path.rsplit('\\').next().unwrap_or(&key.path);
-    let mut sound = converted(leaf, class, &encoded);
-    sound.ranges[0].permutations[0].mouth = mouth;
+    let mut sound = made(class, takes)?;
+    if let [range] = sound.ranges.as_mut_slice()
+        && let [only] = range.permutations.as_mut_slice()
+    {
+        key.path.rsplit('\\').next().unwrap_or(&key.path).clone_into(&mut only.name);
+    }
     heard.put(&mut sound);
     // The gestalt this sound joins, as the build first found it.
     let before = SoundGestalt::slot(cx.set).and_then(|slot| {
@@ -317,72 +312,60 @@ pub fn install(
     Ok(())
 }
 
-/// One permutation of a sound written over a sound of the map
-/// ([`replace`]): its name, samples, gain (dB, the permutation's `+4`),
-/// skip fraction (0 to 1) and mouth curve (30 Hz aperture bytes; empty for
-/// an unvoiced line).
+/// One permutation of a sound: its name, pitch range, samples, gain (dB,
+/// the permutation's `+4`), skip fraction (0 to 1) and mouth curve (30 Hz
+/// aperture bytes; empty for an unvoiced line).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
     pub name: String,
+    /// The first is of range 0, and each range follows the one before it.
+    pub range: usize,
     pub clip: Clip,
     pub gain_db: f64,
     pub skip_fraction: f64,
     pub mouth: Vec<u8>,
 }
 
-/// The format every part of a replaced sound is written in: the rate the
-/// fastest part needs ([`target_rate`]), stereo when any part is.
-fn shared_format(parts: &[Part]) -> ((u8, u32), u16) {
-    let rate = parts.iter().map(|p| p.clip.rate).max().unwrap_or(0);
-    let channels = parts.iter().map(|p| p.clip.channels).max().unwrap_or(1);
-    (target_rate(rate), channels)
+impl Part {
+    /// `clip` as it is, said by nobody.
+    pub fn of(name: &str, clip: Clip) -> Self {
+        Part { name: name.to_owned(), range: 0, clip, gain_db: 0.0, skip_fraction: 0.0, mouth: Vec::new() }
+    }
 }
 
-/// The sound `parts` make, one pitch range of one permutation per part,
-/// over `old`, the `snd!` bytes it replaces: its flags and class are kept
-/// (`class` names another), its playback and scale rows are copied from
-/// `gestalt` so its gain, pitch and distances stay, and its rate,
-/// encoding, compression and length are the parts'. Its promotion, custom
-/// playback and other pitch ranges are not kept.
-pub fn replacement(
-    old: &[u8],
-    gestalt: &SoundGestalt,
-    parts: &[Part],
-    class: Option<u8>,
-) -> Result<ConvertedSound, String> {
-    use tag_writers::sounds::gestalt::blocks;
-    if old.len() < snd::LEN {
-        return Err(format!("the sound it replaces is {} bytes, not a snd!", old.len()));
-    }
-    if parts.is_empty() {
-        return Err("a replaced sound needs one permutation at least".into());
-    }
-    let (rate, channels) = shared_format(parts);
-    let encoded = parts
+/// `parts` as the one format every permutation of a sound is written in: the
+/// rate the fastest part needs ([`target_rate`]), stereo when any part is.
+fn encode_all(parts: &[Part]) -> Result<Vec<Encoded>, String> {
+    let rate = parts.iter().map(|p| p.clip.rate).max().unwrap_or(0);
+    let channels = parts.iter().map(|p| p.clip.channels).max().unwrap_or(1);
+    let format = target_rate(rate);
+    parts
         .iter()
-        .map(|p| encode_at(&p.clip, rate, channels).map_err(|e| format!("{}: {e}", p.name)))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut sound = converted(&parts[0].name, class.unwrap_or(old[snd::CLASS]), &encoded[0]);
-    sound.header[snd::FLAGS..snd::FLAGS + 2].copy_from_slice(&old[snd::FLAGS..snd::FLAGS + 2]);
-    let longest = encoded
-        .iter()
-        .map(|e| e.frames as u64 * 1000 / u64::from(e.rate))
-        .max()
-        .unwrap_or(0);
-    sound.header[snd::MAX_PLAY_TIME..snd::MAX_PLAY_TIME + 4]
-        .copy_from_slice(&(longest as u32).to_le_bytes());
-    let playback = usize::from(u16::from_le_bytes([old[snd::PLAYBACK], old[snd::PLAYBACK + 1]]));
-    if playback < gestalt.count(blocks::PLAYBACKS) {
-        sound.playback.copy_from_slice(gestalt.element(blocks::PLAYBACKS, playback));
-    }
-    let scale = usize::from(old[snd::SCALE]);
-    if scale != 0xff && scale < gestalt.count(blocks::SCALES) {
-        sound.scale.copy_from_slice(gestalt.element(blocks::SCALES, scale));
-    }
-    let range = &mut sound.ranges[0];
-    range.permutations.clear();
+        .map(|p| encode_at(&p.clip, format, channels).map_err(|e| format!("{}: {e}", p.name)))
+        .collect()
+}
+
+/// The sound `parts` make, with no more said of it than a new one has: its
+/// ranges have no name, and their parameters are zero.
+fn made(class: u8, parts: &[Part]) -> Result<ConvertedSound, String> {
+    let encoded = encode_all(parts)?;
+    let (first, first_name) = encoded
+        .first()
+        .zip(parts.first())
+        .map(|(e, p)| (e, p.name.as_str()))
+        .ok_or("a sound needs one permutation at least")?;
+    let mut sound = converted(first_name, class, first);
+    sound.ranges.clear();
+    let mut longest = 0;
     for (part, e) in parts.iter().zip(&encoded) {
+        if part.range == sound.ranges.len() {
+            sound.ranges.push(RangeOut { name: String::new(), parameters: [0; 10], permutations: Vec::new() });
+        }
+        let last = sound.ranges.len();
+        let range = sound.ranges.last_mut().filter(|_| part.range + 1 == last);
+        let range = range.ok_or_else(|| format!("{}: pitch range {} does not follow the one before it", part.name, part.range))?;
         let millis = e.frames as u64 * 1000 / u64::from(e.rate);
+        longest = longest.max(millis);
         range.permutations.push(PermutationOut {
             name: part.name.clone(),
             skip_fraction: (part.skip_fraction.clamp(0.0, 1.0) * 32767.0).round() as i16,
@@ -391,6 +374,84 @@ pub fn replacement(
             mouth: part.mouth.clone(),
             chunks: e.adpcm.chunks(CHUNK_LEN).map(<[u8]>::to_vec).collect(),
         });
+    }
+    let ranges = sound.ranges.len();
+    sound.header[snd::PITCH_RANGE_COUNT] =
+        u8::try_from(ranges).map_err(|_| format!("{ranges} pitch ranges: a sound has 255 at most"))?;
+    sound.header[snd::MAX_PLAY_TIME..snd::MAX_PLAY_TIME + 4].copy_from_slice(&(longest as u32).to_le_bytes());
+    Ok(sound)
+}
+
+/// The import name of row `n` of the gestalt's names, or none where it or
+/// its text is not there.
+fn import_name(gestalt: &SoundGestalt, strings: &[Option<String>], n: usize) -> String {
+    use tag_writers::sounds::gestalt::blocks;
+    if n >= gestalt.count(blocks::IMPORT_NAMES) {
+        return String::new();
+    }
+    let id = gestalt.element(blocks::IMPORT_NAMES, n);
+    // A string ID: its index is the low 24 bits.
+    let index = u32::from_le_bytes([id[0], id[1], id[2], 0]) as usize;
+    strings.get(index).cloned().flatten().unwrap_or_default()
+}
+
+/// The sound `parts` make, a permutation each in the pitch range it says,
+/// over `old`, the `snd!` bytes it replaces: its flags and class are kept
+/// (`class` names another), its playback and scale rows are copied from
+/// `gestalt` so its gain, pitch and distances stay, and its rate,
+/// encoding, compression and length are the parts'. Each range keeps its
+/// name (out of `strings`, the map's) and the pitches it plays, and the
+/// sound its custom playback. A range that is left out is gone from it, and
+/// then so is its promotion, whose rules count its ranges. What a Halo 1 sound
+/// says of its promotion past its header is not kept.
+pub fn replacement(
+    old: &[u8],
+    gestalt: &SoundGestalt,
+    strings: &[Option<String>],
+    parts: &[Part],
+    class: Option<u8>,
+) -> Result<ConvertedSound, String> {
+    use tag_writers::sounds::gestalt::blocks;
+    if old.len() < snd::LEN {
+        return Err(format!("the sound it replaces is {} bytes, not a snd!", old.len()));
+    }
+    let half = |b: &[u8], at: usize| usize::from(u16::from_le_bytes([b[at], b[at + 1]]));
+    let mut sound = made(class.unwrap_or(old[snd::CLASS]), parts)?;
+    sound.header[snd::FLAGS..snd::FLAGS + 2].copy_from_slice(&old[snd::FLAGS..snd::FLAGS + 2]);
+    let had = usize::from(old[snd::PITCH_RANGE_COUNT]);
+    if sound.ranges.len() > had.max(1) {
+        return Err(format!("{} pitch ranges: the sound has {had}", sound.ranges.len()));
+    }
+    let first = half(old, snd::FIRST_PITCH_RANGE);
+    for (n, range) in sound.ranges.iter_mut().enumerate().take(had) {
+        if first + n >= gestalt.count(blocks::PITCH_RANGES) {
+            break;
+        }
+        // Its name, then its parameters.
+        let row = gestalt.element(blocks::PITCH_RANGES, first + n);
+        range.name = import_name(gestalt, strings, half(row, 0));
+        let parameters = half(row, 2);
+        if parameters < gestalt.count(blocks::PITCH_RANGE_PARAMETERS) {
+            range.parameters.copy_from_slice(gestalt.element(blocks::PITCH_RANGE_PARAMETERS, parameters));
+        }
+    }
+    // Both are rows of the gestalt, which keeps them where they are.
+    let mut keep = |at: usize, block: usize| {
+        if usize::from(old[at]) < gestalt.count(block) {
+            sound.header[at] = old[at];
+        }
+    };
+    keep(snd::CUSTOM_PLAYBACK, blocks::CUSTOM_PLAYBACKS);
+    if sound.ranges.len() == had {
+        keep(snd::PROMOTION, blocks::PROMOTIONS);
+    }
+    let playback = half(old, snd::PLAYBACK);
+    if playback < gestalt.count(blocks::PLAYBACKS) {
+        sound.playback.copy_from_slice(gestalt.element(blocks::PLAYBACKS, playback));
+    }
+    let scale = usize::from(old[snd::SCALE]);
+    if scale != 0xff && scale < gestalt.count(blocks::SCALES) {
+        sound.scale.copy_from_slice(gestalt.element(blocks::SCALES, scale));
     }
     Ok(sound)
 }
@@ -405,7 +466,7 @@ pub fn replace(cx: &mut Cx<'_>, path: &str, parts: &[Part], class: Option<u8>, h
     cx.touch(id)?;
     let old = cx.read_block(id)?.bytes;
     let gestalt = SoundGestalt::from_set(cx.set).map_err(|e| format!("the map's sound gestalt: {e}"))?;
-    let mut sound = replacement(&old, &gestalt, parts, class)?;
+    let mut sound = replacement(&old, &gestalt, &cx.set.strings, parts, class)?;
     heard.put(&mut sound);
     let ugh = SoundGestalt::slot(cx.set).and_then(|slot| {
         let slot = &cx.set.slots[slot];
