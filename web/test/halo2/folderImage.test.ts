@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { folderImage, type FolderFile } from "../../src/halo2/folderImage";
-import { folderFiles, gameFolder } from "../../src/halo2/gameFolder";
+import { droppedFiles, folderFiles, gameFolder } from "../../src/halo2/gameFolder";
 
 const sector = 2048;
 function part(path: string, text = path): FolderFile {
@@ -101,4 +101,41 @@ test("reading a handle walks live files again and skips hidden entries", async (
   expect((await folderFiles(root)).map((file) => file.webkitRelativePath)).toEqual(["game/new.map"]);
   names = Array.from({ length: 10_000 }, () => ".hidden");
   await expect(folderFiles(root)).rejects.toThrow("10,000");
+});
+
+test("a dropped native directory keeps its handle and the full paths", async () => {
+  const native = {
+    kind: "directory",
+    name: "game",
+    async *values() {
+      yield { kind: "file", name: "default.xbe", getFile: async () => part("default.xbe").file };
+    },
+  };
+  const entry = {
+    kind: "file",
+    getAsFile: () => null,
+    getAsFileSystemHandle: async () => native,
+  };
+  const { files, handle } = await droppedFiles({ items: [entry], files: [] } as unknown as DataTransfer);
+  expect(handle).toBe(native as unknown as FileSystemDirectoryHandle);
+  expect(files.map((file) => file.webkitRelativePath)).toEqual(["game/default.xbe"]);
+});
+
+test("webkit drop reads all directory batches where lasting handles are unavailable", async () => {
+  const file = (name: string) => ({
+    name, isDirectory: false,
+    file: (give: (file: File) => void) => give(part(name).file),
+  });
+  const batches = [[file("default.xbe")], [file("media.dat")], []];
+  const entry = {
+    kind: "file",
+    getAsFile: () => null,
+    webkitGetAsEntry: () => ({
+      name: "game", isDirectory: true,
+      createReader: () => ({ readEntries: (give: (entries: unknown[]) => void) => give(batches.shift()!) }),
+    }),
+  };
+  const { files, handle } = await droppedFiles({ items: [entry], files: [] } as unknown as DataTransfer);
+  expect(handle).toBeNull();
+  expect(files.map((file) => file.webkitRelativePath)).toEqual(["game/default.xbe", "game/media.dat"]);
 });

@@ -1,16 +1,11 @@
-// Remembering the visitor's disc between visits, where the browser can
-// (the File System Access API: Chromium browsers). The handle to their own
-// file or folder is kept in this site's IndexedDB. An allowed handle can be read on startup. A handle that
-// needs the browser to ask again waits for a click. Elsewhere the page keeps using a plain file input. The
-// record also keeps how the disc's last boot went (./bootMark.ts): a disc
-// whose boot broke is not started by itself again.
+// The browser game and Studio share the read-only place and disc copy in
+// the h2r IndexedDB disc store. File objects stay in the current page,
+// except for the browser-private copy the visitor explicitly asks to keep.
 
 import { folderFiles, type DiscHandle } from "./gameFolder";
 import { sameDisc, type DiscId, type Marked } from "./bootMark";
 import type { KeptImage } from "./discCopy";
 import type { ExtraKind } from "./extraDiscs";
-
-type Handle = DiscHandle;
 
 interface PickerWindow {
   showOpenFilePicker?(o?: object): Promise<FileSystemFileHandle[]>;
@@ -26,7 +21,14 @@ const w = globalThis as unknown as PickerWindow;
 /** Whether this browser can keep a disc between visits. */
 export const canRemember = () => typeof w.showOpenFilePicker === "function" && typeof w.showDirectoryPicker === "function" && "indexedDB" in globalThis;
 
-export interface Remembered extends Marked { handle: Handle }
+export type PlaceMode = "iso-file" | "iso-directory" | "game-directory";
+
+export interface Remembered extends Marked {
+  handle: DiscHandle;
+  place?: PlaceMode;
+  placeId?: string;
+  isoPath?: string;
+}
 
 function db(): Promise<IDBDatabase> {
   return new Promise((ok, err) => {
@@ -62,10 +64,26 @@ export async function last(): Promise<Remembered | null> {
 // The OPFS file and its publication record belong to the same disc as
 // the remembered handle. The IDB transaction must commit before it is opened.
 const COPY = "kept-image";
+const bootKey = (id: DiscId) => JSON.stringify(["boot", id.kind, id.name, id.size, id.modified]);
 export const readCopy = async (): Promise<KeptImage | null> =>
   (await tx("readonly", (s) => s.get(COPY)) as KeptImage | undefined) ?? null;
-export const publishCopy = async (record: KeptImage) => { const { boot } = await imageBoot(record);
-  await tx("readwrite", (s) => s.put({ ...record, boot }, COPY)); };
+export async function publishCopy(record: KeptImage) {
+  const d = await db();
+  return new Promise<void>((ok, err) => {
+    const t = d.transaction("disc", "readwrite");
+    const s = t.objectStore("disc");
+    const handle = s.get("last");
+    const other = s.get(bootKey(record));
+    other.onsuccess = () => {
+      const remembered = handle.result as Remembered | undefined;
+      const boot = remembered && sameDisc(remembered, record) && remembered.boot
+        ? remembered.boot : (other.result as Marked | undefined)?.boot;
+      s.put({ ...record, boot }, COPY);
+    };
+    t.oncomplete = () => { d.close(); ok(); };
+    t.onabort = () => { d.close(); err(t.error); };
+  });
+}
 export const clearCopy = async () => { await tx("readwrite", (s) => s.delete(COPY)); };
 
 /** Reclaim the private soundtrack copy made by older versions of Home. */
@@ -74,15 +92,36 @@ export async function discardLegacyScore() {
 }
 
 export async function forget(): Promise<void> {
-  if (canRemember()) await tx("readwrite", (s) => s.delete("last")).catch(() => {});
+  if (canRemember()) await tx("readwrite", (s) => s.delete("last"));
 }
 
-async function keep(r: Remembered) {
-  await tx("readwrite", (s) => s.put(r, "last")).catch(() => {});
+export async function savePlace(handle: DiscHandle, place: PlaceMode, files: readonly File[]) {
+  const identity = handle.kind === "file" && files[0]
+    ? { size: files[0].size, modified: files[0].lastModified }
+    : {};
+  const record: Remembered = {
+    ...identity, name: handle.name, kind: handle.kind === "file" ? "iso" : "folder",
+    handle, place, placeId: crypto.randomUUID(),
+  };
+  await tx("readwrite", (s) => s.put(record, "last"));
+  return record;
 }
 
-/** Which disc the record is (`bootMark.ts`, `sameDisc`). */
-export const discId = (r: Remembered): DiscId => ({ kind: r.kind, name: r.name, size: r.size, modified: r.modified });
+/** Store a relative path only if its directory is still the shared place. */
+export async function saveIsoPath(record: Remembered, path: string) {
+  const d = await db();
+  return new Promise<void>((ok, err) => {
+    const t = d.transaction("disc", "readwrite");
+    const s = t.objectStore("disc");
+    const get = s.get("last");
+    get.onsuccess = () => {
+      const current = get.result as Remembered | undefined;
+      if (current?.placeId === record.placeId && current) s.put({ ...current, isoPath: path }, "last");
+    };
+    t.oncomplete = () => { d.close(); ok(); };
+    t.onabort = () => { d.close(); err(t.error); };
+  });
+}
 
 /** Keep the boot mark with its matching source, in one transaction. */
 export async function mark(id: DiscId, change: (r: Marked) => Marked): Promise<void> {
@@ -91,7 +130,8 @@ export async function mark(id: DiscId, change: (r: Marked) => Marked): Promise<v
     await new Promise<void>((ok, err) => {
       const t = d.transaction("disc", "readwrite");
       const s = t.objectStore("disc");
-      const keys = ["last", COPY, "boot-image"];
+      const fallback = bootKey(id);
+      const keys = ["last", COPY, fallback];
       let matched = false;
       for (const key of keys) {
         const g = s.get(key);
@@ -100,8 +140,11 @@ export async function mark(id: DiscId, change: (r: Marked) => Marked): Promise<v
           if (r && sameDisc(r, id)) {
             matched = true;
             const next = change(r);
-            if (next !== r) s.put(next, key);
-          } else if (key === "boot-image" && !matched) {
+            if (next !== r) {
+              if (key === fallback && !next.boot) s.delete(key);
+              else s.put(next, key);
+            }
+          } else if (key === fallback && !matched) {
             const next = change(id);
             if (next.boot) s.put(next, key);
           }
@@ -118,50 +161,30 @@ export async function mark(id: DiscId, change: (r: Marked) => Marked): Promise<v
 export async function imageBoot(id: DiscId): Promise<Marked> {
   const sources = await Promise.all([
     last(), readCopy().catch(() => null),
-    tx("readonly", (s) => s.get("boot-image")).catch(() => null) as Promise<Marked | null>,
+    tx("readonly", (s) => s.get(bootKey(id))).catch(() => null) as Promise<Marked | null>,
   ]);
   return sources.find((record) => record && sameDisc(record, id) && record.boot) ?? id;
 }
 
-/** Pick a disc image with the browser's picker and remember it. */
-export async function pickIso(): Promise<File[]> {
-  const [h] = await w.showOpenFilePicker!({
+/** Pick the place itself. The directory picker always requests read access. */
+export async function pickPlaceHandle(mode: PlaceMode): Promise<DiscHandle | null> {
+  if (mode !== "iso-file") return w.showDirectoryPicker!({ id: "h2r-folder", mode: "read" });
+  const [handle] = await w.showOpenFilePicker!({
     id: "h2r-disc",
     types: [{ description: "Xbox disc image", accept: { "application/octet-stream": [".iso", ".xiso"] } }],
   });
-  if (!h) return [];
-  const f = await h.getFile();
-  await keep({ kind: "iso", name: h.name, size: f.size, modified: f.lastModified, handle: h });
-  return [f];
+  return handle ?? null;
 }
 
-/** Pick a game folder with the browser's picker and remember it. */
-export async function pickFolder(): Promise<File[]> {
-  const h = await w.showDirectoryPicker!({ id: "h2r-folder" });
-  await keep({ kind: "folder", name: h.name, handle: h });
-  return folderFiles(h);
-}
-
-/** Ask the browser to let the page read the remembered disc again; true when
- * it may. Call from a click (another page may then reopen it without one). */
-export async function grant(r: Remembered): Promise<boolean> {
-  const p = r.handle as unknown as Permissioned;
-  const ask = { mode: "read" as const };
-  return (await p.queryPermission?.(ask)) === "granted" || (await p.requestPermission?.(ask)) === "granted";
-}
-
-/** The remembered disc's files. Only a click may request permission. */
-export async function reopen(r: Remembered, ask: boolean): Promise<File[] | null> {
-  const p = r.handle as unknown as Permissioned;
+export async function placePermission(handle: DiscHandle, ask: boolean): Promise<PermissionState> {
+  const p = handle as unknown as Permissioned;
   const mode = { mode: "read" as const };
-  if ((await p.queryPermission?.(mode)) !== "granted") {
-    if (!ask) return null;
-    if ((await p.requestPermission?.(mode)) !== "granted") {
-      throw new Error(`The browser didn't allow reading ${r.name} again. Open it from the menu instead.`);
-    }
-  }
-  if (r.handle.kind === "file") return [await r.handle.getFile()];
-  return folderFiles(r.handle);
+  const permission = (await p.queryPermission?.(mode)) ?? "prompt";
+  return permission === "prompt" && ask ? (await p.requestPermission?.(mode)) ?? permission : permission;
+}
+
+export function readPlaceFiles(handle: DiscHandle): Promise<File[]> {
+  return handle.kind === "file" ? handle.getFile().then((file) => [file]) : folderFiles(handle);
 }
 
 // The other discs (extraDiscs.ts): one remembered record a kind, in their

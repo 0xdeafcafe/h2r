@@ -192,6 +192,7 @@ pub enum Request {
     /// Open the disc or folder the site remembers.
     ContinueLast,
     DiscStorage(&'static str),
+    DiscIso(String),
     /// Open the map at this [`DiscMap::path`] of the open disc, or the one
     /// made here at [`made::path_of`], whose package is `own`, with its saved
     /// geometry laid over it.
@@ -792,6 +793,7 @@ impl WebStudio {
                 Ask::Files => self.requests.push(Request::PickMap),
                 Ask::Last => self.requests.push(Request::ContinueLast),
                 Ask::DiscStorage(kind) => self.requests.push(Request::DiscStorage(kind)),
+                Ask::DiscIso(path) => self.requests.push(Request::DiscIso(path)),
                 Ask::Map(path) => self.ask_map(&path),
                 Ask::Bare => self.ask_bare(),
                 Ask::Picture => self.requests.push(Request::PickPicture),

@@ -85,7 +85,7 @@ import { emblemArt, packEmblem } from "../lib/art";
 import { emblemPath } from "../lib/emblem";
 import { appearanceOf } from "../state/appearance";
 import { dashShown, takeFromRoom, takeOpening, throughTheTv } from "../RoomDoor";
-import { canRemember, grant, pickIso } from "../halo2/remember";
+import { canRemember, placePermission } from "../halo2/remember";
 import { browserDisc, type DiscChoice } from "../halo2/browserDisc";
 import { siteUrl } from "../halo2/siteBlobs";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, roomPath, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
@@ -957,8 +957,8 @@ export default function Dashboard() {
   async function openIso() {
     if (!canRemember()) { throughTheTv(navigate, ROOMS[0]); return; }
     try {
-      const files = await pickIso();
-      if (!files.length) return;
+      const found = await browserDiscs.pick("iso-file");
+      if (!found?.files?.length) return;
     } catch (x) {
       if ((x as DOMException).name !== "AbortError") throughTheTv(navigate, ROOMS[0]);
       return;
@@ -1104,7 +1104,7 @@ export default function Dashboard() {
     if (!r || leaving()) return;
     // A click lets the browser ask now, so the room reads the disc without
     // asking; from a pad (no gesture) the room's TV asks with AskQuestion.
-    if (r.source === "handle" && !r.files) await grant(r.record).catch(() => false);
+    if (r.source === "handle" && !r.files) await placePermission(r.record.handle, true).catch(() => {});
     throughTheTv(navigate, roomPath(ROOMS[0], "play"));
   }
   // The Games screen's model (gamesModel.ts): the disc remembered here, the

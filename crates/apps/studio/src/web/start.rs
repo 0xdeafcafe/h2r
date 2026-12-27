@@ -32,6 +32,7 @@ pub enum Ask {
     /// The disc or folder the site remembers.
     Last,
     DiscStorage(&'static str),
+    DiscIso(String),
     /// The map at this [`DiscMap::path`].
     Map(String),
     /// The open map again as the disc has it, without the geometry that was
@@ -110,6 +111,14 @@ pub struct DiscStorage {
     pub remove: String,
     pub progress: Option<u32>,
     pub message: String,
+    pub place: String,
+    pub handles: bool,
+    pub keep_note: String,
+    pub copy_name: String,
+
+    pub load: String,
+    pub note: String,
+    pub isos: Vec<String>,
 }
 
 #[derive(Debug, Default)]

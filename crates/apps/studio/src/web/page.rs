@@ -241,6 +241,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickMap => host_request("pickMap", "", None),
         Request::ContinueLast => host_request("continue", "", None),
         Request::DiscStorage(kind) => host_request(kind, "", None),
+        Request::DiscIso(path) => host_request("selectDiscIso", &path, None),
         Request::OpenMap { path, lay, own } => {
             let (sum, mut bytes) = lay.map(|l| (l.sha256, l.patch)).unzip();
             let patch = bytes.as_ref().map_or(0, Vec::len);

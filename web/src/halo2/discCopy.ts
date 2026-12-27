@@ -50,7 +50,7 @@ export async function saveImage(store: CopyStore, image: File, signal: AbortSign
   if (quota !== undefined && usage !== undefined && image.size > quota - usage) {
     throw noRoom(image.size, Math.max(0, quota - usage));
   }
-  await store.persist().catch(() => false);
+  void store.persist().catch(() => false);
   signal.throwIfAborted();
   try {
     await store.write(image, signal, progress);
