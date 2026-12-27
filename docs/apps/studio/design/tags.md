@@ -102,6 +102,7 @@ game on this machine is being played. In the [browser](../../studio-web/web-edit
 
 | Part | Does |
 |---|---|
+| [Larger pictures](upscale.md) | Check space and time, build a local 2x or 4x pack, stop a build or switch the pack on for the next level |
 | Pieces, Tags, Art | Things to place, every tag by folder, or the art bible's cards and articles where there are some |
 | All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |

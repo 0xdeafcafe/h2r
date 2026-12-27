@@ -42,6 +42,7 @@ mod change_rows;
 pub(crate) mod blockout;
 mod blockout_doc;
 mod structure;
+mod upscale;
 mod building;
 mod blockout_edit;
 mod plan;

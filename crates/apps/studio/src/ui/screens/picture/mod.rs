@@ -24,6 +24,7 @@ mod side;
 mod start;
 mod stripe;
 mod tools;
+mod upscale;
 mod who;
 mod worn;
 mod wrap;
@@ -167,6 +168,7 @@ pub(in crate::ui) struct Picture {
     colour: Colour,
     frames: Frames,
     preview: Preview,
+    upscale: upscale::Page,
     /// The view that is drawn, and which sides of it. The ones that are
     /// asked for are the app's.
     view: View,
@@ -216,12 +218,13 @@ pub(in crate::ui) struct Picture {
     ready: Option<(usize, Front)>,
 }
 
-/// The views as [`View::ALL`] has them, and the tag's fields.
-const VIEWS: [(&str, &str); 4] = [
+/// The views as [`View::ALL`] has them, the tag's fields and the local pack.
+const VIEWS: [(&str, &str); 5] = [
     ("Paint", "The picture, to paint on"),
     ("Wrap", "How what wears it lies on it, face by face"),
     ("Make", "Has pictures made from words, or from a picture of your own"),
     ("Form", "Every field of the tag, by its name"),
+    ("Upscale", "Compare the original and the larger copy"),
 ];
 
 /// As [`Sides::ALL`] has them.
@@ -301,6 +304,9 @@ impl Picture {
         if let Some(tag) = at.tag() {
             self.at = self.frames.follow(cx.app, tag, self.at);
         }
+        if cx.app.pixels.make_from.is_some() {
+            cx.app.upscale_view(None, 0.5);
+        }
         if let Some(make) = &cx.app.pixels.make_from {
             self.at = make.at.unwrap_or(self.at);
             cx.app.pixels.page.view = View::Make;
@@ -349,6 +355,11 @@ impl Picture {
         }
         self.read_material(cx.app, at);
         self.off = self.why_not(cx.app, at);
+        if cx.app.upscale_showing().is_some() {
+            self.off = Some("Go to Paint to make changes".into());
+        } else {
+            self.upscale.leave(cx);
+        }
         if self.state == State::Open && self.off.is_none() {
             cx.app.pixels.take_files();
         } else {
@@ -510,6 +521,9 @@ impl Picture {
         ui.set_cursor_screen_pos([x, y]);
         if many.is_some() {
             room[1] = (room[1] - frames::ROW).max(1.0);
+        }
+        if let Some((model, line)) = cx.app.upscale_showing() {
+            return self.upscale.draw(cx, room, model, line);
         }
         if self.dropped.is_some_and(|f| f < ui.frame_count()) {
             for path in std::mem::take(&mut cx.app.pixels.dropped) {
@@ -824,21 +838,25 @@ impl Screen for Picture {
 
     fn bars(&self, app: &App) -> Bars {
         let some = front(app, app.front_page()).is_some_and(Front::is_there);
-        Bars { tools: some, strip: some }
+        Bars { tools: some, strip: some && app.upscale_showing().is_none() }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(at) = self.ready(cx).filter(|at| at.is_there()) else { return };
         // Only a level's tag has fields to show.
-        let views = &VIEWS[..if at.tag().is_some() { VIEWS.len() } else { VIEWS.len() - 1 }];
+        let views = &VIEWS[..if at.tag().is_some() { VIEWS.len() } else { View::ALL.len() }];
         let ui = cx.ui;
         let see = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON + tools::SEE_W + bar::NEXT + size::TOOL;
         let open = self.state == State::Open;
-        let two = open && self.view != View::Make;
+        let comparing = cx.app.upscale_showing().filter(|_| open && at.tag().is_some());
+        let two = comparing.is_none() && open && self.view != View::Make;
         let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
-        let right = see + bar::GAP + sides + tabs::switch_width(ui, views);
+        let right = tabs::switch_width(ui, views) + if comparing.is_none() { see + bar::GAP + sides } else { 0.0 };
         bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
             bar::End::Left => {
+                if let Some((model, line)) = comparing {
+                    return self.upscale.tools(cx, model, line);
+                }
                 let from = ui.cursor_screen_pos()[0];
                 if two && let Some(made) = &self.made {
                     self.turn = tools::paint_on(ui, made).or(self.turn);
@@ -850,7 +868,7 @@ impl Screen for Picture {
                 tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
             }
             bar::End::Right => {
-                if open {
+                if open && comparing.is_none() {
                     bar::word(ui, "See");
                     let over = self.over.as_ref().is_some_and(Over::is_there);
                     tools::sees(ui, cx.app, &mut self.see, over, &mut self.copy);
@@ -867,10 +885,21 @@ impl Screen for Picture {
                     }
                     bar::gap(ui);
                 }
-                if let Some(to) = tabs::switch(ui, "picture-view", views, self.view as usize) {
-                    match View::ALL.get(to) {
-                        Some(&view) => self.go(cx, view),
-                        None => tag::show(cx.app, "data"),
+                let selected = if comparing.is_some() { VIEWS.len() - 1 } else { self.view as usize };
+                if let Some(to) = tabs::switch(ui, "picture-view", views, selected) {
+                    if to == VIEWS.len() - 1 {
+                        if comparing.is_none() {
+                            self.wrap.leave(cx);
+                            self.sheet.leave(cx.app);
+                            self.bands.leave(&mut self.run);
+                            cx.app.upscale_view(Some(false), 0.5);
+                        }
+                    } else {
+                        cx.app.upscale_view(None, 0.5);
+                        match View::ALL.get(to) {
+                            Some(&view) => self.go(cx, view),
+                            None => tag::show(cx.app, "data"),
+                        }
                     }
                 }
             }
@@ -893,7 +922,7 @@ impl Screen for Picture {
             return tag::missing(cx);
         }
         match self.state.clone() {
-            State::Open if self.view == View::Make => self.make(cx, at),
+            State::Open if self.view == View::Make && cx.app.upscale_showing().is_none() => self.make(cx, at),
             State::Open => self.paint(cx, at),
             State::Loading => {
                 feedback::empty(cx.ui, "picture-loading", Icon::Picture, "Reading the picture", "", None, cx.room);
@@ -919,6 +948,11 @@ impl Screen for Picture {
         };
         if self.state != State::Open {
             return Status { hint: String::new(), cells };
+        }
+        if let Some((model, _)) = app.upscale_showing() {
+            let hint = if model { "Choose and turn the model in Preview. Drag the line or use the arrow keys." }
+                else { "Drag the line or use the arrow keys. Zoom with + and -, fit with 0." };
+            return Status { hint: hint.into(), cells };
         }
         if let Some(d) = &app.pixels.doc {
             let words = format!("{} \u{d7} {}", d.width(), d.height());

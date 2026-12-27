@@ -732,6 +732,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     }
     seen::show(app, p, way.map(|(way, _)| way))?;
     app.bitmap_preview.orbit = orbit;
+    if to.is_some() { app.upscale_view(None, 0.5); }
     let page = &mut app.pixels.page;
     page.view = to.unwrap_or(page.view);
     page.look = look.unwrap_or(page.look);
