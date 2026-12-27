@@ -373,6 +373,21 @@ fn carried_changes_write_the_bytes_of_a_save() {
     assert!(carry::write_carried(&mut source.open().unwrap(), &more, &mut Cursor::new(Vec::new())).is_err());
 }
 
+/// The structures' lists of the decals go with a carried save too.
+#[test]
+fn a_carried_save_takes_a_decal_out_of_its_structure() {
+    let t = Temp::new("carried-decals");
+    let (bytes, _) = crate::fixture::fixture_with_decals();
+    let (_, source) = t.map("source.map", &bytes);
+    let mut s = read(&source);
+    s.remove(BlockKind::Decals, 0).unwrap();
+    let kept = t.0.join("kept.map");
+    save_as(&source, &s, &kept).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    carry::write_carried(&mut source.open().unwrap(), &carry::carry(&s).unwrap(), &mut out).unwrap();
+    assert_eq!(out.into_inner(), std::fs::read(&kept).unwrap());
+}
+
 /// The tag editor's changes with no scenario read.
 #[test]
 fn carried_tag_changes_need_no_level() {
@@ -394,4 +409,55 @@ fn carried_tag_changes_need_no_level() {
     let refused = Changes { level_refusal: Some("it names a tag the map has not got".into()), ..changes };
     let why = carry::carry_changes(tag, at.address, at.size, refused).unwrap_err().to_string();
     assert!(why.contains("names a tag"), "{why}");
+}
+
+/// The rows a map's structure has, and each cluster's run of them.
+fn structure_decals(path: &Path, bsp: map::TagId) -> (Vec<Row>, Vec<[u8; 4]>) {
+    let mut map = Map::open(path).unwrap();
+    map.validate_checksum().unwrap();
+    let address = map.tag(bsp).unwrap().location.unwrap().address;
+    let bytes = decal_rows::read_structure(&mut map, bsp).unwrap();
+    let decals = StructureDecals::read(&TagView::new(&bytes, address)).unwrap();
+    (decals.rows(), decals.runs().unwrap())
+}
+
+#[test]
+fn a_saves_structure_has_the_decals_its_scenario_has() {
+    let t = Temp::new("decals");
+    let (bytes, bsp) = crate::fixture::fixture_with_decals();
+    let (path, source) = t.map("source.map", &bytes);
+    let (shipped, _) = structure_decals(&path, bsp);
+    let mut s = read(&source);
+    let mark = |s: &mut Scenario, normal: [f32; 3], at: [f32; 3]| {
+        let mut e = s.new_entry(BlockKind::Decals, Some(0), Some(at)).unwrap();
+        e[2..4].copy_from_slice(&decal_rows::turn_onto(normal).map(|b| b as u8));
+        let row = decal_rows::built(e.as_slice().try_into().unwrap()).unwrap();
+        s.add(BlockKind::Decals, e).unwrap();
+        row
+    };
+    // One on a wall of the other cluster, one on the first's ceiling.
+    let wall = mark(&mut s, [-1.0, 0.0, 0.0], [6.0, 0.0, 2.0]);
+    let ceiling = mark(&mut s, [0.0, 0.0, -1.0], [-5.0, 0.0, 4.0]);
+    let grown = t.0.join("grown.map");
+    save_as(&source, &s, &grown).unwrap();
+    let expected = (vec![shipped[0], ceiling, wall], vec![[0, 0, 2, 0], [2, 0, 1, 0]]);
+    assert_eq!(structure_decals(&grown, bsp), expected);
+
+    // Over that save, whose list is out of the structure: one moved, then
+    // all taken off.
+    let source = MapSource::file(&grown);
+    let mut s = read(&source);
+    s.set(BlockKind::Decals, 1, "position", Value::Vec3([-6.0, 0.0, 2.0])).unwrap();
+    let moved = t.0.join("moved.map");
+    save_as(&source, &s, &moved).unwrap();
+    let (rows, runs) = structure_decals(&moved, bsp);
+    assert_eq!((rows.len(), runs), (3, vec![[0, 0, 3, 0], [255, 255, 0, 0]]));
+    assert_eq!(rows[..2], [shipped[0], ceiling]);
+    assert_eq!(rows[2][0xc..], wall[0xc..]);
+    for _ in 0..3 {
+        s.remove(BlockKind::Decals, 0).unwrap();
+    }
+    let bare = t.0.join("bare.map");
+    save_as(&source, &s, &bare).unwrap();
+    assert_eq!(structure_decals(&bare, bsp), (vec![], vec![[255, 255, 0, 0]; 2]));
 }

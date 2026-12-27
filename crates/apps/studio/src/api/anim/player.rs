@@ -46,9 +46,9 @@ pub(super) const PLAY: MethodDef = def(
 
 pub(super) const SAMPLE: MethodDef = def(
     m::ANIM_SAMPLE,
-    "Draw the Model tab's picture to a PNG outside Git: the model with its picks, posed at a frame of the animation playing (or the one named), seen from a camera preset, textured (the native object renderer; shaded with a note where there is none), shaded or wireframe, with bones and markers drawn over. The params apply to this picture only",
-    r#"{"tag":"string","animation?":"string|null (default: anim.play's)","frame?":"number (default: the head's)","overlay?":"{animation: string, weight: number}|null","variant?":"integer","picks?":"{region: permutation|null}","shading?":"string (textured, shaded or wireframe)","bones?":"boolean","markers?":"boolean","camera?":"string (three_quarter, front, back, left, right or top)","root_motion?":"boolean","size?":"[w,h] (default [640,480])","out?":"string"}"#,
-    r#"{"tag":"string","animation":"{name,graph,kind,frames,inherited}|null","frame":"number","frames":"integer","shading":"string","picks":"[{region,permutation}]","triangles":"integer","png":"string","width":"integer","height":"integer","covered":"integer","notes":"[string]"}"#,
+    "Draw the Model tab's picture to a PNG outside Git: the model with its picks, posed at a frame of the animation playing (or the one named), seen from a camera preset, textured (the native object renderer; shaded with a note where there is none), shaded or wireframe, with bones and markers drawn over. What the variant carries (a turret, a pack) is drawn where it is fitted unless `fitted` is false. The params apply to this picture only",
+    r#"{"tag":"string","animation?":"string|null (default: anim.play's)","frame?":"number (default: the head's)","overlay?":"{animation: string, weight: number}|null","variant?":"integer","picks?":"{region: permutation|null}","shading?":"string (textured, shaded or wireframe)","bones?":"boolean","markers?":"boolean","fitted?":"boolean (default true)","camera?":"string (three_quarter, front, back, left, right or top)","root_motion?":"boolean","size?":"[w,h] (default [640,480])","out?":"string"}"#,
+    r#"{"tag":"string","animation":"{name,graph,kind,frames,inherited}|null","frame":"number","frames":"integer","shading":"string","picks":"[{region,permutation}]","triangles":"integer","fitted":"[{marker,triangles}]","png":"string","width":"integer","height":"integer","covered":"integer","notes":"[string]"}"#,
     r#"{"tag":"bipd:invented\\stickman","animation":"combat:idle","frame":2,"shading":"shaded","bones":true,"out":"$OUT/sample.png"}"#,
 );
 
@@ -387,6 +387,9 @@ impl Anim {
         if p.has("markers") {
             state.markers = p.bool("markers")?;
         }
+        if p.has("fitted") {
+            state.fitted = p.bool("fitted")?;
+        }
         if p.has("root_motion") {
             state.root_motion = p.bool("root_motion")?;
         }
@@ -432,6 +435,7 @@ impl Anim {
             "shading": state.shading.id(),
             "picks": setup.regions.iter().map(|r| json!({"region": r.name, "permutation": r.picked})).collect::<Vec<_>>(),
             "triangles": posed.piece.triangles(),
+            "fitted": posed.things.iter().map(|t| json!({"marker": t.marker, "triangles": t.piece.triangles()})).collect::<Vec<_>>(),
             "png": out.display().to_string(),
             "width": canvas.width,
             "height": canvas.height,

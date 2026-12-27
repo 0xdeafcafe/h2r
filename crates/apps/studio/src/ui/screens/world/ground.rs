@@ -26,14 +26,14 @@ const PANE: &str = "ground";
 
 pub(super) struct Ground {
     /// Which of the pane's parts are open: the tool's, the whole ground's,
-    /// the water's, the checks.
-    open: [bool; 4],
+    /// the water's, the checks, the built map's.
+    open: [bool; 5],
     water: Draft<Option<f32>>,
 }
 
 impl Default for Ground {
     fn default() -> Self {
-        Self { open: [true; 4], water: Draft::default() }
+        Self { open: [true; 5], water: Draft::default() }
     }
 }
 
@@ -251,6 +251,44 @@ fn checks(ui: &Ui, app: &App) {
     land::say(ui, level, &format!("{} of {MAX_BLOCKS} ground blocks used", tally.blocks));
 }
 
+/// What the built map has of the ground, what puts the rest in, and the
+/// floor plate it can take the place of.
+fn built(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let mut asked = Ok(());
+    if !cx.app.terrain_plates().is_empty() {
+        land::say(ui, Level::Info, "The level still has its floor plate as well");
+        land::acts(ui, |_| {
+            let does = "Leaves the ground in its place. What stands on the plate stands on the ground";
+            if Button::new("ground-plate", "Take the floor plate away", does).show(ui) {
+                asked = cx.app.terrain_take_plates().map(drop);
+            }
+        });
+    }
+    if cx.app.new_map_running().is_some() {
+        land::say(ui, Level::Info, "A map is being built");
+        land::progress(ui, None);
+        crate::perf::keep_drawing("ground-build");
+    } else if cx.app.terrain.as_built() {
+        land::say(ui, Level::Done, "The built map has the ground as it is");
+    } else if cx.app.opened_package().is_none() {
+        land::say(ui, Level::Info, "Only a map you made can have its ground built in");
+    } else {
+        let words = if cx.app.terrain.in_map() { "The ground has changed since the map was built" } else { "The built map does not have this ground yet" };
+        land::say(ui, Level::Info, words);
+        let unsaved = cx.app.session.is_dirty().then_some("Save the level first: the ground is built into the saved map");
+        land::acts(ui, |_| {
+            let build = Button::new("ground-build", "Build it in", "Builds the ground into the map, so it is there without Studio");
+            if build.off(unsaved).show(ui) {
+                asked = cx.app.terrain_build().map_err(|e| e.to_string());
+            }
+        });
+    }
+    if let Err(why) = asked {
+        cx.app.info(why);
+    }
+}
+
 impl Ground {
     fn water(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
@@ -299,6 +337,10 @@ impl Ground {
         form::band(ui, "ground-checks", "Checks", "", &mut self.open[3]);
         if self.open[3] {
             checks(ui, cx.app);
+        }
+        form::band(ui, "ground-built", "In the built map", "", &mut self.open[4]);
+        if self.open[4] {
+            built(cx);
         }
     }
 }

@@ -44,10 +44,24 @@ impl Default for ClipForm {
     }
 }
 
+/// The bands folded or opened by hand; the others are as they start.
+#[derive(Default)]
+pub(super) struct Bands(BTreeMap<&'static str, bool>);
+
+impl Bands {
+    /// A band, and whether what is under it shows.
+    pub(super) fn show(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, starts: bool) -> bool {
+        let mut open = self.0.get(id).copied().unwrap_or(starts);
+        if band(ui, id, words, note, &mut open) {
+            self.0.insert(id, open);
+        }
+        open
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Side {
-    /// The bands folded or opened by hand; the others are as they start.
-    open: BTreeMap<&'static str, bool>,
+    bands: Bands,
     /// The turn as it is dragged, by its bone: three angles come back from a
     /// turn as others than went in.
     turn: Option<(usize, [f32; 3])>,
@@ -83,16 +97,11 @@ fn limb_of(app: &App, node: usize) -> Option<Limb> {
 impl Side {
     /// Goes to the clip his pose is saved as.
     pub(super) fn to_clip(&mut self) {
-        self.open.insert("rig-clip", true);
+        self.bands.0.insert("rig-clip", true);
     }
 
-    /// A band, and whether what is under it shows.
     fn band(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, starts: bool) -> bool {
-        let mut open = self.open.get(id).copied().unwrap_or(starts);
-        if band(ui, id, words, note, &mut open) {
-            self.open.insert(id, open);
-        }
-        open
+        self.bands.show(ui, id, words, note, starts)
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, view: &View) {

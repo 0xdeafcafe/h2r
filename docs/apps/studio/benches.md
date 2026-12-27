@@ -71,7 +71,8 @@ The preview method is `game.preview` with `game.result` (`studio_proto::GAME_PRE
 
 The owner's rule: a HUD element copies Halo 2 exactly, through the
 [HUD kit](../../tools/hud-kit/hud-kit.md). The bench draws retail widgets and kit
-elements in one picture and never offers a blank element.
+elements in one picture and never offers a blank element. A retail HUD opens on
+the [HUD and menu screen](design/hud-ui.md); this page is a package's.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
@@ -121,7 +122,7 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 
 | API | Methods |
 |---|---|
-| Have | `hud.list`, `hud.read`, `hud.set`, `hud.move`, `hud.render`, `hud.check`, `check.run` (`hud`, `hud.kit`), `game.preview {what: "hud"}`, `image.*` |
+| Have | `hud.list`, `hud.read`, `hud.select`, `hud.set`, `hud.move`, `hud.anchor`, `hud.revert`, `hud.render`, `hud.check`, `check.run` (`hud`, `hud.kit`), `game.preview {what: "hud"}`, `image.*` |
 | Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.new {template}`, `hud.kit.render`, `hud.state`, `bench.compare` |
 | Add to the game | `hud.kit.reload`, `hud.inputs.set` |
 
@@ -138,7 +139,8 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 The owner's rules: UI is defined in content packages
 ([adding-ui.md](../../extensions/game/adding-ui.md), "Decisions"), a choice opens a dialog,
 and an icon is a flat white silhouette. So the bench writes package files, never a `wgit`
-patch, and its checks hold the other two.
+patch, and its checks hold the other two. The game's menus and the screens of
+ours open on the [HUD and menu screen](design/hud-ui.md).
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
@@ -500,7 +502,7 @@ refused `prt3` walk by name ([native-particles.md](../../engine/native-render/ob
 
 | API | Methods |
 |---|---|
-| Have | `effect.*` (the effect as a timeline: [effect-documents.md](../../tools/effect-edit/effect-documents.md)), `fx.read` (the Effect, Particle and Decal tabs: [rich-editors.md](rich-editors.md#effects-particles-decals-and-sky)), `tag.open`, `tag.subject`, `tag.set`, `tag.block.*`, `function.read`, `function.set`, `function.sample`, `function.colours`, `tag.colours`, `bitmap.sequence.*`, `bitmap.sprite.*`; the game's `render.particles`, `render.effects`, `render.flares`, `render.view`, `render.capture_clip` |
+| Have | `effect.*` (the effect as a timeline: [effect-documents.md](../../tools/effect-edit/effect-documents.md)), `fx.read` (what an effect, a particle or a decal holds: [rich-editors.md](rich-editors.md#effects-particles-decals-and-sky)), `tag.open`, `tag.subject`, `tag.set`, `tag.block.*`, `function.read`, `function.set`, `function.sample`, `function.colours`, `tag.colours`, `bitmap.sequence.*`, `bitmap.sprite.*`; the game's `render.particles`, `render.effects`, `render.flares`, `render.view`, `render.capture_clip` |
 | Add to Studio | `effect.fire {tag, loop?, at?, surface?}` (planned in the method table), `effect.stats`, `decal.test` |
 | Add to the game | `effect.play`, `effect.stop`, `decal.place`, `decal.clear` |
 

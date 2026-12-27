@@ -31,7 +31,7 @@ fn every_terrain_method_has_a_short_one_line_help() {
     let mut api = Api::new();
     let brief = call(&mut api, &mut app, m::METHODS, json!({"prefix": "terrain.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 8, "{brief:?}");
+    assert_eq!(brief.len(), 10, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
@@ -57,6 +57,29 @@ fn a_level_has_no_sheet_until_one_is_laid_and_is_not_laid_over() {
     assert_eq!(code_of(api.call(&mut app, m::TERRAIN_NEW, json!({}))), code::REFUSED, "it would throw the ground away");
     let again = call(&mut api, &mut app, m::TERRAIN_NEW, json!({"at": [0, 0], "blocks": [1, 1], "replace": true}));
     assert_eq!(again["ground"]["blocks"], json!([1, 1]));
+}
+
+#[test]
+fn a_floor_plate_is_named_and_taken_and_a_level_without_one_says_so() {
+    let t = Temp::new("terrain-plate-call");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    let refused = api.call(&mut app, m::TERRAIN_NEW, json!({"take_plate": true}));
+    assert_eq!(code_of(refused), code::REFUSED);
+    let state = call(&mut api, &mut app, m::TERRAIN_STATE, json!({}));
+    assert_eq!((&state["ground"], &state["plate"]), (&Value::Null, &json!([])), "nothing was laid");
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_BUILD, json!({}))), code::NO_DOCUMENT, "the disc's own level");
+
+    app.open_package_for_test("yard");
+    let at = content::store::maps_dir(&app.data_root()).join("yard").join("sources").join("yard");
+    std::fs::create_dir_all(&at).unwrap();
+    let floor = "grid: 16\nbrushes:\n  - { id: floor, kind: floor, shape: floor_plate, size: [2048, 2048, 16], at: [-10.24, -10.24, -0.16] }\n";
+    std::fs::write(at.join(starter_map::BLOCKOUT_FILE), floor).unwrap();
+    assert_eq!(call(&mut api, &mut app, m::TERRAIN_STATE, json!({}))["plate"], json!(["floor"]));
+    let laid = call(&mut api, &mut app, m::TERRAIN_NEW, json!({"at": [-1, -1], "blocks": [2, 2], "take_plate": true}));
+    assert!((laid["ground"]["z"].as_f64().unwrap() - 0.02).abs() < 1e-4, "{laid}");
+    assert_eq!((&laid["plate"], &laid["ground"]["in_map"]), (&json!([]), &json!(false)));
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_TAKE_PLATE, json!({}))), code::REFUSED, "it is gone");
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_BUILD, json!({}))), code::REFUSED, "map.new did not make this one");
 }
 
 #[test]

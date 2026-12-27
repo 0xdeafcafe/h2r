@@ -302,7 +302,7 @@ impl Doc {
             Doc::Hud => ToolKind::Hud,
             // The script editor draws over the Engine scope's surface.
             Doc::Rules => ToolKind::Playlists,
-            Doc::SourceAsset(_) | Doc::Material(_) => ToolKind::Tags,
+            Doc::SourceAsset(_) | Doc::Material(_) | Doc::Sound(_) => ToolKind::Tags,
             // The voice document draws over the field panel's surface,
             // as the sound editor does (`ui::voices::window`).
             Doc::Voice => ToolKind::Tags,
@@ -330,6 +330,7 @@ impl Doc {
             Doc::Forge => "forge",
             Doc::SourceAsset(_) => "item",
             Doc::Material(_) => "material",
+            Doc::Sound(_) => "mix",
             Doc::Package => "package",
             Doc::Tag(_) => return None,
         })
@@ -628,6 +629,7 @@ impl App {
             },
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Doc::Material(id) => format!("material:{id}"),
+            Doc::Sound(id) => format!("mix:{id}"),
             Doc::Voice => format!("voice:{}", self.voices.doc.as_deref().unwrap_or_default()),
             Doc::Forge => self
                 .forge_variants
@@ -656,6 +658,7 @@ impl App {
         match doc {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
+            Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
             Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
             // The page's name until a file is open: no document yet.
             Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
@@ -720,11 +723,14 @@ impl App {
     /// is dirty while it has changed bytes in an unsaved map.
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
-            Doc::Tag(id) => self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id),
+            Doc::Tag(id) => {
+                (self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id)) || self.picture_dirty(id)
+            }
             // The game type page: its script, its variant and its map setup.
             Doc::Rules => super::game_setup::game_type::Lens::ALL.iter().any(|&lens| self.game_type_dirty(lens)),
             Doc::SourceAsset(_) => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
+            Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
             // Lines that are said and not kept are the batch's, not a
             // document's edits: nothing to ask about on close.
             Doc::Voice => false,
@@ -750,7 +756,7 @@ impl App {
     pub fn doc_edits(&self, doc: Doc) -> Vec<super::game_setup::game_type::Lens> {
         use super::game_setup::game_type::Lens;
         let own = match doc {
-            Doc::Skulls | Doc::Campaigns | Doc::Material(_) => self.doc_dirty(doc),
+            Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_) => self.doc_dirty(doc),
             Doc::Rules => self.game_type_dirty(Lens::Presets),
             _ => return Vec::new(),
         };
@@ -802,6 +808,11 @@ impl App {
             Doc::Material(id) => {
                 let _ = self.shader_graphs.discard(id);
             }
+            Doc::Sound(id) => {
+                if let Ok(mix) = self.mixes.get_mut(id) {
+                    mix.discard();
+                }
+            }
             _ => {}
         }
     }
@@ -847,6 +858,7 @@ impl App {
                 .shader_graphs
                 .get(id)
                 .map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo())),
+            Doc::Sound(id) => self.mixes.get(id).map_or((false, false), |m| m.can()),
             // The skull set's and the campaign's own histories.
             Doc::Skulls => {
                 let s = &self.game_setup.skulls.steps;
@@ -890,7 +902,7 @@ impl App {
             Doc::Forge => self.forge_variants.open.is_some(),
             Doc::Package => self.package_document.id().is_some(),
             Doc::Tag(_) => false,
-            Doc::SourceAsset(_) | Doc::Material(_) => false,
+            Doc::SourceAsset(_) | Doc::Material(_) | Doc::Sound(_) => false,
         }
     }
 
@@ -933,9 +945,10 @@ impl App {
                 self.tabs.remove(doc);
             }
         }
-        // Each open material has its tab, wherever it was opened from.
-        let materials: Vec<Doc> = self.shader_graphs.all().iter().map(|g| Doc::Material(g.id)).collect();
-        for &doc in &materials {
+        // Each open material and sound has its tab, wherever it was opened from.
+        let materials = self.shader_graphs.all().iter().map(|g| Doc::Material(g.id));
+        let own: Vec<Doc> = materials.chain(self.mixes.all().iter().map(|m| Doc::Sound(m.id))).collect();
+        for &doc in &own {
             self.tabs.add(Tab { doc, map: None, item: None, item_path: None, bench: None, preview: false });
         }
         // A script tab's item id answers only its own file.
@@ -965,7 +978,7 @@ impl App {
             .iter()
             .filter(|t| match t.doc {
                 Doc::Tag(_) => t.map != loaded,
-                Doc::Material(_) => !materials.contains(&t.doc),
+                Doc::Material(_) | Doc::Sound(_) => !own.contains(&t.doc),
                 _ => false,
             })
             .map(|t| t.doc)
@@ -1464,6 +1477,12 @@ impl App {
             Doc::Material(id) => {
                 let _ = self.shader_graphs.close(id, true);
             }
+            Doc::Sound(id) => {
+                if self.mix_playing() == Some(id) {
+                    self.mix_stop(false);
+                }
+                self.mixes.close(id);
+            }
             Doc::Map => {
                 self.close_tool(ToolKind::Scenario);
                 self.close_tool(ToolKind::Textures);
@@ -1652,6 +1671,14 @@ impl App {
                 Ok(true) => {}
                 Ok(false) => self.edit_nothing(undo),
                 Err(why) => self.error(why),
+            }
+            return;
+        }
+        if let Doc::Sound(id) = doc {
+            let done = self.mixes.get_mut(id).ok().and_then(|m| m.undo_redo(undo));
+            self.mix_follow(id);
+            if done.is_none() {
+                self.edit_nothing(undo);
             }
             return;
         }

@@ -176,3 +176,17 @@ fn a_target_is_saved_with_the_document_and_checked() {
     assert!(with(|t| t.tag = "snd!:a".into()));
     assert!(with(|t| t.tag = r"..\a".into()));
 }
+
+#[test]
+fn a_drag_is_worked_out_from_where_it_began_and_can_be_let_go_of() {
+    let mut history = crate::History::new(Project::new(8_000));
+    let track = history.edit("Track", |p| Ok(p.add_track("a"))).unwrap();
+    let louder = |db: f64| move |p: &mut Project| p.track_mut(track).map(|t| t.gain_db += db);
+    history.edit("Volume", louder(1.0)).unwrap();
+    history.instead("Volume", louder(3.0)).unwrap();
+    assert_eq!(history.project().track(track).unwrap().gain_db, 3.0);
+    assert_eq!(history.steps().collect::<Vec<_>>(), ["Track", "Volume"]);
+    history.forget();
+    assert_eq!(history.project().track(track).unwrap().gain_db, 0.0);
+    assert_eq!(history.redo(), None);
+}

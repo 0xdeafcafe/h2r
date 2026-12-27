@@ -535,6 +535,24 @@ pub mod method {
     // A permutation replaced from a WAV or FLAC file as a package patch
     // (api/sound.rs, app/sound_replace.rs).
     pub const SOUND_REPLACE: &str = "sound.replace";
+    // The Sound screen's documents of many tracks (api/mix.rs, app/mixes.rs,
+    // docs/tools/sound-edit/sound-editor.md).
+    pub const MIX_OPEN: &str = "mix.open";
+    pub const MIX_READ: &str = "mix.read";
+    pub const MIX_SAVE: &str = "mix.save";
+    pub const MIX_SOURCE: &str = "mix.source";
+    pub const MIX_UNDO: &str = "mix.undo";
+    pub const MIX_PLAY: &str = "mix.play";
+    pub const MIX_STOP: &str = "mix.stop";
+    pub const MIX_PICK: &str = "mix.pick";
+    pub const MIX_CLIP: &str = "mix.clip";
+    pub const MIX_RANGE: &str = "mix.range";
+    pub const MIX_CHANGE: &str = "mix.change";
+    pub const MIX_TRACK: &str = "mix.track";
+    pub const MIX_EFFECT: &str = "mix.effect";
+    pub const MIX_MARK: &str = "mix.mark";
+    pub const MIX_TARGET: &str = "mix.target";
+    pub const MIX_MEASURE: &str = "mix.measure";
     // The music editor over looping sounds (api/lsnd.rs, app/music.rs).
     pub const LSND_READ: &str = "lsnd.read";
     pub const LSND_SET: &str = "lsnd.set";
@@ -554,6 +572,7 @@ pub mod method {
     // The Pixels bench's paint document over a bitmap tag (api/pixels.rs).
     pub const PIXELS_IMPORT: &str = "pixels.import";
     pub const PIXELS_STROKE: &str = "pixels.stroke";
+    pub const PIXELS_LAYER: &str = "pixels.layer";
     pub const PIXELS_MIPS: &str = "pixels.mips";
     pub const PIXELS_SAVE: &str = "pixels.save";
     // The Pixels bench's 3D preview: the bitmap on an object that uses
@@ -931,6 +950,8 @@ pub mod method {
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";
     pub const TERRAIN_NEW: &str = "terrain.new";
+    pub const TERRAIN_TAKE_PLATE: &str = "terrain.take_plate";
+    pub const TERRAIN_BUILD: &str = "terrain.build";
     pub const TERRAIN_DO: &str = "terrain.do";
     pub const TERRAIN_LOOK: &str = "terrain.look";
     pub const TERRAIN_UNDO: &str = "terrain.undo";
@@ -1069,6 +1090,7 @@ pub mod method {
     pub const BSP_MESH_SNIP: &str = "bsp.mesh.snip";
     pub const BSP_MESH_TRANSFORM: &str = "bsp.mesh.transform";
     pub const BSP_MESH_SEALED: &str = "bsp.mesh.sealed";
+    pub const BSP_MESH_SETTLE: &str = "bsp.mesh.settle";
 
     // The whole BSP as one editable mesh (docs/apps/studio/bsp-editing.md,
     // "The whole BSP"). Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`.
@@ -1322,6 +1344,7 @@ pub mod method {
     pub const ANIM_MOUTH_CLIP: &str = "anim.mouth.clip";
     // A render model's bones, markers and weights (the same page).
     pub const RIG_READ: &str = "rig.read";
+    pub const RIG_BONES: &str = "rig.bones";
     pub const RIG_BIND: &str = "rig.bind";
     pub const RIG_PAINT: &str = "rig.paint";
     pub const RIG_WEIGHTS: &str = "rig.weights";
@@ -1380,6 +1403,9 @@ pub mod method {
     pub const HUD_RENDER: &str = "hud.render";
     pub const HUD_CHECK: &str = "hud.check";
     pub const HUD_STATE: &str = "hud.state";
+    pub const HUD_SELECT: &str = "hud.select";
+    pub const HUD_ANCHOR: &str = "hud.anchor";
+    pub const HUD_REVERT: &str = "hud.revert";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
@@ -1395,6 +1421,26 @@ pub mod method {
     pub const MODEL_PHYSICS_SET: &str = "model.physics.set";
     // The live physics inspector (api/physics_lab.rs; docs/apps/studio/physics-lab.md).
     pub const PHYSICS_INSPECT: &str = "physics.inspect";
+    // The Profiler (api/profiler.rs; docs/apps/studio/design/profiler.md).
+    pub const PROFILER_STATUS: &str = "profiler.status";
+    pub const PROFILER_SHOW: &str = "profiler.show";
+    pub const PROFILER_WATCH: &str = "profiler.watch";
+    pub const PROFILER_FRAMES: &str = "profiler.frames";
+    pub const PROFILER_FRAME: &str = "profiler.frame";
+    pub const PROFILER_COSTS: &str = "profiler.costs";
+    pub const PROFILER_HITCHES: &str = "profiler.hitches";
+    pub const PROFILER_DRAWING: &str = "profiler.drawing";
+    pub const PROFILER_MEMORY: &str = "profiler.memory";
+    pub const PROFILER_RECORD: &str = "profiler.record";
+    pub const PROFILER_STOP: &str = "profiler.stop";
+    pub const PROFILER_KEEP: &str = "profiler.keep";
+    pub const PROFILER_RECORDINGS: &str = "profiler.recordings";
+    pub const PROFILER_OPEN: &str = "profiler.open";
+    pub const PROFILER_COMPARE: &str = "profiler.compare";
+    pub const PROFILER_GOOD: &str = "profiler.good";
+    pub const PROFILER_RENAME: &str = "profiler.rename";
+    pub const PROFILER_DELETE: &str = "profiler.delete";
+    pub const PROFILER_GO: &str = "profiler.go";
     pub const MODEL_COLLISION_FROM_RENDER: &str = "model.collision_from_render";
     pub const MODEL_RENDER: &str = "model.render";
     pub const MODEL_GRIP_DRAFT: &str = "model.grip_draft";

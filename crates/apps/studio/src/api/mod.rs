@@ -115,6 +115,7 @@ mod light_tools;
 mod lighting;
 mod pose;
 mod physics_lab;
+mod profiler;
 mod environment;
 mod sky;
 mod path;
@@ -164,6 +165,7 @@ pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
 pub(crate) mod encounters;
 pub(crate) mod events;
+mod mix;
 pub(crate) mod recordings;
 pub(crate) mod scripts;
 pub mod scope;
@@ -1240,8 +1242,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::UI_RENDER,
-        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout)",
-        r#"{"out?":"string"}"#,
+        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits",
+        r#"{"out?":"string","before?":"boolean"}"#,
         r#"{"path":"string","width":"integer","height":"integer","findings":"integer"}"#,
         r#"{"out":"$OUT/screen.png"}"#,
     ),
@@ -1500,6 +1502,7 @@ impl Api {
         };
         seams::register(&mut api);
         api.register(Box::new(physics_lab::PhysicsLabApi));
+        api.register(Box::new(profiler::ProfilerApi));
         api.builtin_count = api.providers.len();
         api
     }
@@ -1618,6 +1621,7 @@ impl Api {
         if !matches!(method, m::STUDIO_PERF | m::STUDIO_THREADS | m::RULES_VIEW
             | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS)
             && !method.starts_with("session.")
+            && !profiler::reads(method)
         {
             app.packages_changed();
         }

@@ -4,7 +4,7 @@
 //! out from there, and moving the keyboard between them. Where they are
 //! kept is `app::panes`.
 
-use dear_imgui_rs::{Condition, PopupQueryFlags, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::{PopupQueryFlags, StyleVar, Ui, WindowFlags};
 
 use super::focus::{self, Holder, Part};
 use super::places::{self, Placed};
@@ -772,7 +772,7 @@ fn targets(ui: &Ui, items: &[Item], docked: &[Group], placed: &Placed, r: Rect, 
     let has = |place| docked.iter().any(|g| g.place == place);
     let on = placed.panes.iter().map(|(place, at)| (Some(*place), *at)).chain([(None, placed.document)]);
     let flags = (frame::PANE - WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS) | FLAGS | WindowFlags::NO_INPUTS | WindowFlags::NO_BACKGROUND;
-    ui.window("###dock-targets").flags(flags).position(r.pos, Condition::Always).size(r.size, Condition::Always).build(|| {
+    pinned(ui.window("###dock-targets"), r, WindowFlags::empty()).flags(flags).build(|| {
         for (on, at) in on {
             let end = [at.pos[0] + at.size[0], at.pos[1] + at.size[1]];
             let Some((side, id)) = pane::dock_guide(ui, at.pos, end, DOCK, |side| landing(on, side, has).is_some()) else { continue };

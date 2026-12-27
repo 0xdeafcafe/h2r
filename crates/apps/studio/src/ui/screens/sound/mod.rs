@@ -1,0 +1,450 @@
+//! The Sound: tracks of waveforms to cut, mix and put into a sound of the
+//! game (docs/apps/studio/design/sound.md). The document is the tracks
+//! ([`tracks`]) under the tools ([`tools`]), and at the right is what is
+//! picked, where the sound goes and how it is heard there ([`side`]).
+//!
+//! Everything it does to the sound is an [`Edit`], as `mix.*`'s calls are.
+
+mod chain;
+mod side;
+mod tools;
+mod tracks;
+
+use std::collections::BTreeMap;
+
+use dear_imgui_rs::{FocusedFlags, Key, MouseButton, PopupQueryFlags, Ui};
+use sound_edit::Project;
+use sound_edit::envelope::Shape;
+use sound_edit::project::{Change, Loop, On, Ripple};
+
+use crate::app::mixes::{Edit, MixAction, TrackSet};
+use crate::app::shell::{Doc, Page};
+use crate::app::{Action, App};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::timeline::Item;
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::{drag, feedback, keys as kit_keys, menu};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+const PROPERTIES: &str = "properties";
+const MENU: &str = "##sound-menu";
+/// Where a sound is brought to, dBFS.
+const EVEN: f64 = -1.0;
+
+/// The step of Undo that a drag, or a field in hand, makes.
+#[derive(Default)]
+struct Held {
+    last: u64,
+    run: Option<u64>,
+}
+
+impl Held {
+    /// The step of what is in hand now.
+    fn run(&mut self) -> u64 {
+        if let Some(run) = self.run {
+            return run;
+        }
+        let run = self.fresh();
+        self.run = Some(run);
+        run
+    }
+
+    /// A step of its own.
+    fn fresh(&mut self) -> u64 {
+        self.last += 1;
+        self.last
+    }
+
+    /// Nothing is in hand any more: the next change is a step of its own.
+    fn settle(&mut self, ui: &Ui) {
+        if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() {
+            self.run = None;
+        }
+    }
+}
+
+fn act(action: MixAction) -> Action {
+    Action::Mix(action)
+}
+
+/// `edit` of sound `mix`, as a frame of step `run` or a step of its own.
+fn edit(mix: u64, edit: Edit, run: Option<u64>) -> Action {
+    act(MixAction::Edit { mix, edit: Box::new(edit), run })
+}
+
+/// The same from the pointer or a key.
+fn ask(cx: &mut Cx<'_, '_>, mix: u64, one: Edit) {
+    cx.actions.push(edit(mix, one, None));
+}
+
+fn says_db(db: f64) -> String {
+    format!("{db:+.1} dB")
+}
+
+/// `frames` as minutes, seconds and thousandths.
+fn says_time(frames: u64, rate: u32) -> String {
+    let ms = frames * 1000 / u64::from(rate.max(1));
+    format!("{}:{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000)
+}
+
+/// The sound `app` has in front.
+fn front(app: &App) -> Option<u64> {
+    match app.front_page() {
+        Page::Doc(Doc::Sound(id)) => Some(id),
+        _ => None,
+    }
+}
+
+/// Whether the keyboard is the Sound's.
+pub(in crate::ui) fn has_keys(app: &App) -> bool {
+    front(app).is_some()
+}
+
+/// Whether a stretch or a clip of sound `id` is picked.
+fn picked(app: &App, id: u64) -> bool {
+    app.mixes.get(id).is_ok_and(|m| m.stretch.is_some() || !m.picked.is_empty())
+}
+
+fn play(cx: &mut Cx<'_, '_>, id: u64) {
+    let playing = cx.app.mix_playing() == Some(id);
+    // Shift leaves the playhead where the sound has got to.
+    let stay = cx.ui.io().key_shift();
+    cx.actions.push(act(if playing { MixAction::Stop { stay } } else { MixAction::Play(id) }));
+}
+
+/// Take what is picked out, or with Shift leave silence there.
+fn remove(cx: &mut Cx<'_, '_>, id: u64) {
+    if picked(cx.app, id) {
+        let ripple = if cx.ui.io().key_shift() { Ripple::Off } else { Ripple::Tracks };
+        ask(cx, id, Edit::Remove { on: None, ripple });
+    }
+}
+
+/// Play it over again, or once.
+fn repeat(app: &mut App, id: u64) {
+    if let Ok(mix) = app.mixes.get_mut(id) {
+        mix.repeat = !mix.repeat;
+    }
+    app.mix_follow(id);
+}
+
+/// Pick all of it.
+fn pick_all(app: &mut App, id: u64) {
+    if let Ok(mix) = app.mixes.get_mut(id) {
+        mix.stretch = tracks::all(mix.project());
+        mix.picked.clear();
+    }
+    app.mix_follow(id);
+}
+
+/// Turn the picked track off or on, or play it alone.
+fn track(cx: &mut Cx<'_, '_>, id: u64, set: impl FnOnce(&sound_edit::project::Track) -> TrackSet) {
+    let one = cx.app.mixes.get(id).ok().and_then(|mix| {
+        let track = mix.lane.and_then(|t| mix.project().track(t).ok()).or(mix.project().tracks.first())?;
+        Some(Edit::Track { track: track.id, set: set(track) })
+    });
+    if let Some(one) = one {
+        ask(cx, id, one);
+    }
+}
+
+fn mute(cx: &mut Cx<'_, '_>, id: u64) {
+    track(cx, id, |t| TrackSet { mute: Some(!t.mute), ..TrackSet::default() });
+}
+
+fn alone(cx: &mut Cx<'_, '_>, id: u64) {
+    track(cx, id, |t| TrackSet { solo: Some(!t.solo), ..TrackSet::default() });
+}
+
+/// The picked clips to the track over them, or under them.
+fn to_row(cx: &mut Cx<'_, '_>, id: u64, rows: i64) {
+    let clips = cx.app.mixes.get(id).map(|m| m.picked.clone()).unwrap_or_default();
+    if !clips.is_empty() {
+        ask(cx, id, Edit::Move { clips, by: 0, rows, ripple: Ripple::Off });
+    }
+}
+
+/// Ask for a sound's file and put it on the picked track, at the playhead.
+fn import(cx: &mut Cx<'_, '_>, id: u64) {
+    if !cx.studio.dialogs {
+        cx.app.info("There is no file dialog here: mix.source takes the path");
+        return;
+    }
+    let file = crate::ui::file_dialog::FileDialog::new().set_title("Import a sound").add_filter("Sound", &["wav", "WAV", "flac", "FLAC"]).pick_file();
+    if let Some(file) = file {
+        let (track, at) = cx.app.mixes.get(id).map_or((None, 0), |m| (m.lane, m.head));
+        cx.actions.push(act(MixAction::Import { mix: id, file, track, at }));
+    }
+}
+
+/// Set one end of the part that repeats at the playhead.
+fn mark(cx: &mut Cx<'_, '_>, id: u64, start: bool) {
+    let Ok(mix) = cx.app.mixes.get(id) else { return };
+    let head = cx.app.mix_head(id);
+    let was = mix.project().loop_points.unwrap_or(Loop { from: 0, to: mix.end() });
+    let part = if start { Loop { from: head, ..was } } else { Loop { to: head, ..was } };
+    if part.from < part.to {
+        ask(cx, id, Edit::Repeat(Some(part)));
+    }
+}
+
+fn pressed(ui: &Ui, key: Key) -> bool {
+    ui.is_key_pressed_with_repeat(key, false)
+}
+
+#[derive(Default)]
+pub(super) struct Sound {
+    /// How each open sound is looked at.
+    views: BTreeMap<u64, tracks::View>,
+    held: Held,
+    tools: tools::Tools,
+    side: side::Side,
+    /// What the menu that is open is of, and the time it was asked at.
+    menu: (Option<Item>, f32),
+    /// What is dragged goes anywhere, and catches on nothing.
+    free: bool,
+}
+
+impl Sound {
+    fn view(&mut self, id: u64) -> &mut tracks::View {
+        self.views.entry(id).or_default()
+    }
+
+    /// The page's keys (`app::shortcuts`, "Sound"). The timeline answers
+    /// its own while it has the keyboard: `theirs`.
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, theirs: bool) {
+        let ui = cx.ui;
+        let io = ui.io();
+        let busy = io.want_text_input() || ui.is_any_item_active() || ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP) || self.view(id).span.held() || drag::carrying();
+        if busy || !has_keys(cx.app) {
+            return;
+        }
+        let some = picked(cx.app, id);
+        if io.key_super() || io.key_ctrl() {
+            if io.key_alt() || io.key_shift() {
+                return;
+            }
+            if pressed(ui, Key::A) {
+                pick_all(cx.app, id);
+            }
+            if pressed(ui, Key::X) && some {
+                ask(cx, id, Edit::Cut(None));
+            }
+            if pressed(ui, Key::C) && some {
+                ask(cx, id, Edit::Copy(None));
+            }
+            if ui.is_key_pressed(Key::V) && cx.app.mixes.has_copied() {
+                ask(cx, id, Edit::Paste { at: None, track: None, ripple: Ripple::Tracks });
+            }
+            if ui.is_key_pressed(Key::D) && some && !theirs {
+                ask(cx, id, Edit::Double(None));
+            }
+            if pressed(ui, Key::B) {
+                ask(cx, id, Edit::Split { clips: None, at: None });
+            }
+            if pressed(ui, Key::I) {
+                import(cx, id);
+            }
+            return;
+        }
+        if io.key_alt() {
+            for (key, rows) in [(Key::UpArrow, -1), (Key::DownArrow, 1)] {
+                if theirs && ui.is_key_pressed(key) {
+                    to_row(cx, id, rows);
+                }
+            }
+            return;
+        }
+        if pressed(ui, Key::Space) && !theirs && !kit_keys::steering() {
+            play(cx, id);
+        }
+        if (pressed(ui, Key::Delete) || pressed(ui, Key::Backspace)) && !theirs {
+            remove(cx, id);
+        }
+        if io.key_shift() {
+            return;
+        }
+        if pressed(ui, Key::Escape) {
+            if cx.app.mix_playing() == Some(id) {
+                cx.actions.push(act(MixAction::Stop { stay: false }));
+            } else if let Ok(mix) = cx.app.mixes.get_mut(id) {
+                mix.stretch = None;
+                mix.picked.clear();
+            }
+        }
+        if pressed(ui, Key::L) {
+            repeat(cx.app, id);
+        }
+        if pressed(ui, Key::T) {
+            ask(cx, id, Edit::AddTrack { name: None });
+        }
+        if project.tracks.is_empty() {
+            return;
+        }
+        for (key, one) in [
+            (Key::LeftBracket, Change::FadeIn { shape: Shape::Linear }),
+            (Key::RightBracket, Change::FadeOut { shape: Shape::Linear }),
+            (Key::R, Change::Reverse),
+            (Key::N, Change::Level { dbfs: EVEN }),
+        ] {
+            if pressed(ui, key) {
+                ask(cx, id, tracks::change(one));
+            }
+        }
+        for (key, db) in [(Key::UpArrow, 1.0), (Key::DownArrow, -1.0)] {
+            if theirs && ui.is_key_pressed(key) {
+                ask(cx, id, tracks::change(Change::Volume { db }));
+            }
+        }
+        if pressed(ui, Key::X) {
+            ask(cx, id, Edit::Across { on: None, frames: None, shape: Shape::EqualPower });
+        }
+        if pressed(ui, Key::K) {
+            ask(cx, id, Edit::Keep(None));
+        }
+        if pressed(ui, Key::M) {
+            mute(cx, id);
+        }
+        if pressed(ui, Key::S) {
+            alone(cx, id);
+        }
+        if theirs {
+            return;
+        }
+        for (key, at) in [(Key::Home, 0), (Key::End, project.end())] {
+            if pressed(ui, key) {
+                cx.actions.push(act(MixAction::Seek { mix: id, at, heard: false }));
+            }
+        }
+        for (key, start) in [(Key::I, true), (Key::O, false)] {
+            if pressed(ui, key) {
+                mark(cx, id, start);
+            }
+        }
+        if pressed(ui, Key::F) {
+            self.view(id).find(project);
+        }
+    }
+
+    /// The page of a sound with nothing in it.
+    fn empty(cx: &mut Cx<'_, '_>, id: u64) {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let room = cx.room;
+        let reading = cx.app.mixes.get(id).is_ok_and(|m| m.reading() > 0);
+        if reading {
+            feedback::empty(ui, "sound-reading", Icon::Wave, "Reading the sound", "Its waveform shows as soon as it is read", None, room);
+        } else if feedback::empty(ui, "sound-import", Icon::Wave, "Drop a sound here", "A WAV or a FLAC, or a sound from the Library", Some(("Import", "Picks a file")), room) {
+            import(cx, id);
+        }
+        if let Some(what) = drag::land(ui, [x, y], [x + room[0], y + room[1]], tracks::takes)
+            && let drag::Cargo::Tag { path, .. } = what.what
+        {
+            cx.actions.push(act(MixAction::Take { mix: id, sound: path, track: None, at: 0 }));
+        }
+    }
+}
+
+impl Screen for Sound {
+    fn id(&self) -> &'static str {
+        "sound"
+    }
+
+    fn shows(&self, _app: &App, page: Page) -> bool {
+        matches!(page, Page::Doc(Doc::Sound(_)))
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        let Page::Doc(Doc::Sound(id)) = cx.page else { return };
+        let ui = cx.ui;
+        self.views.retain(|v, _| cx.app.mixes.get(*v).is_ok());
+        let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
+        let theirs = !project.tracks.is_empty() && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
+        self.keys(cx, id, &project, theirs);
+        if project.tracks.is_empty() {
+            Self::empty(cx, id);
+        } else {
+            let mut view = self.views.remove(&id).unwrap_or_default();
+            if let Some(menu) = view.draw(cx, id, &project, &mut self.held, self.free) {
+                self.menu = menu;
+            }
+            self.views.insert(id, view);
+        }
+        if let Some(_menu) = menu::here(ui, MENU) {
+            let (item, at) = self.menu;
+            self.tools.menu(cx, id, &project, item, tracks::frames(at, project.rate));
+        }
+        self.held.settle(ui);
+        crate::theme::settle_cursor(ui);
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0)]
+    }
+
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        if let Page::Doc(Doc::Sound(id)) = cx.page {
+            self.side.draw(cx, id, &mut self.held);
+        }
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let Page::Doc(Doc::Sound(id)) = cx.page else { return };
+        let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
+        if self.tools.draw(cx, id, &project, &mut self.held, &mut self.free) {
+            self.view(id).find(&project);
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let Some(mix) = front(app).and_then(|id| app.mixes.get(id).ok()) else { return Status::default() };
+        let rate = mix.rate();
+        let hint = match (&mix.stretch, mix.picked.len()) {
+            _ if mix.reading() > 0 => "Reading the sound.".to_owned(),
+            _ if mix.project().tracks.is_empty() => "Drop a sound here, or press Import.".to_owned(),
+            (Some(s), _) => {
+                let tracks = if s.tracks.len() == 1 { "1 track".to_owned() } else { format!("{} tracks", s.tracks.len()) };
+                format!("{} of {tracks}. Delete closes the gap, Shift+Delete leaves silence.", says_time(s.to - s.from, rate))
+            }
+            (None, 1) => "One clip is picked. A change is on it.".to_owned(),
+            (None, n) if n > 1 => format!("{n} clips are picked. A change is on them."),
+            _ => "Drag over a waveform to pick a stretch. A change with nothing picked is on all of it.".to_owned(),
+        };
+        let mut cells = Vec::new();
+        if mix.behind() > 0 {
+            cells.push(Cell { id: "sound-behind", words: format!("{} to work out", mix.behind()), does: "Clips that are heard as they were until a change to them is worked out", acts: false });
+        }
+        cells.push(match mix.level() {
+            Some(level) if level.over > 0 => Cell { id: "sound-loud", words: format!("Too loud: {} samples", level.over), does: "They are louder than a file can hold and would be cut off. Press to bring the whole sound down", acts: true },
+            Some(level) if level.peak > 0.0 => Cell { id: "sound-peak", words: format!("Loudest {:.1} dB", 20.0 * level.peak.log10()), does: "How far the loudest point is under the most a file can hold", acts: false },
+            _ => Cell { id: "sound-peak", words: "Loudest: none".into(), does: "How loud its loudest point is", acts: false },
+        });
+        cells.push(Cell { id: "sound-rate", words: format!("{} Hz", mix.output().rate), does: "The samples a second it is saved with", acts: false });
+        Status { hint, cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == "sound-loud"
+            && let Some(mix) = front(cx.app)
+        {
+            chain::even(cx, mix);
+        }
+    }
+}
+
+/// What is picked, for what is off without it.
+fn needs(some: bool) -> Option<&'static str> {
+    (!some).then_some("Pick a stretch or a clip first")
+}
+
+/// What a change is on now, and whether there is any sound there.
+fn on(app: &App, id: u64) -> Option<On> {
+    app.mixes.get(id).ok().map(|m| m.on()).filter(|on| app.mixes.get(id).is_ok_and(|m| tracks::holds(m.project(), on)))
+}
+
+#[cfg(test)]
+mod tests;

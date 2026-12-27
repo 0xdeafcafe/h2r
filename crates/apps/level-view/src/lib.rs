@@ -12,8 +12,10 @@
 //! no game crate.
 
 pub mod carried;
+pub mod decals;
 pub mod draw;
 pub mod fog;
+pub mod ground;
 pub mod level;
 pub mod picture;
 pub mod read;

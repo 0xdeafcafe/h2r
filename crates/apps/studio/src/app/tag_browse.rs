@@ -29,10 +29,10 @@
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use editor_core::MapSource;
 use editor_core::tag_bundle;
+use game_render::native_objects_glue::host::{MapReader, NativeMap};
 use map::{Map, ResourceFile, TagId};
 use serde_json::{Value, json};
 
@@ -67,9 +67,6 @@ pub struct Browse {
     pub doc: TagDoc,
     /// What Save and the Changes account keep of its draft.
     pub(super) notes: super::edit_target::DraftNotes,
-    /// The bitmap preview: the tag it is of and the picture, or why there
-    /// is none.
-    pub preview: Option<(TagId, Result<Arc<Picture>, String>)>,
 }
 
 /// A map reader of any kind. A worker can have it.
@@ -183,7 +180,7 @@ fn raw_regions(source: &MapSource, map: &str) -> Vec<(ResourceFile, PathBuf, u64
     out
 }
 
-fn source_raw_files(source: &MapSource, map: &str) -> assets::ResourceFiles {
+pub(super) fn source_raw_files(source: &MapSource, map: &str) -> assets::ResourceFiles {
     let mut files = assets::ResourceFiles::new();
     for (file, path, base, length) in raw_regions(source, map) {
         let _ = files.set(file, assets::Region { path, base, length });
@@ -196,9 +193,15 @@ type Reader = (Box<dyn ReadSeek>, Option<(u64, u64)>, String);
 
 /// The map `reader` opens with `patches` laid over it, by address.
 fn open_edited(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, Vec<u8>)>) -> Result<AnyMap, String> {
+    let (r, region, name) = edited_reader(reader, patches)?;
+    open_reader(r, region, &name)
+}
+
+/// The reader [`open_edited`] opens the map from.
+fn edited_reader(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, Vec<u8>)>) -> Result<Reader, String> {
     let (r, region, name) = reader()?;
     if patches.is_empty() {
-        return open_reader(r, region, &name);
+        return Ok((r, region, name));
     }
     let plain = open_reader(r, region, &name)?;
     let base = region.map_or(0, |(at, _)| at);
@@ -211,7 +214,7 @@ fn open_edited(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, V
         runs.push((base + at, bytes));
     }
     let (r, region, name) = reader()?;
-    open_reader(Box::new(Patched::new(r, runs)), region, &name)
+    Ok((Box::new(Patched::new(r, runs)), region, name))
 }
 
 enum At {
@@ -228,17 +231,32 @@ pub(crate) struct ShownMap {
 impl ShownMap {
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
+        let ((r, region, name), files) = self.reader()?;
+        Ok((open_reader(r, region, &name)?, files))
+    }
+
+    /// The same, for the game's own loader.
+    pub(crate) fn open_native(self) -> Result<(NativeMap, assets::ResourceFiles), String> {
+        let ((r, region, name), files) = self.reader()?;
+        let r: Box<dyn MapReader> = Box::new(r);
+        let map = match region {
+            None => Map::from_reader(r),
+            Some((base, len)) => Map::from_region(r, base, len),
+        };
+        Ok((map.map_err(|e| format!("{name}: {e}"))?, files))
+    }
+
+    fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
         match self.at {
             At::File { path, region, files } => {
                 let reader = || Ok((file_reader(&path)?, region, path.display().to_string()));
-                Ok((open_edited(reader, self.patches)?, files))
+                Ok((edited_reader(reader, self.patches)?, files))
             }
             At::Open(source) => {
-                let reader = || session_reader(&source);
-                let map = open_edited(reader, self.patches)?;
+                let reader = edited_reader(|| session_reader(&source), self.patches)?;
                 let mut files = assets::ResourceFiles::new();
                 scenario_edit::scene::set_resource_files(&mut files, &source).map_err(|e| e.to_string())?;
-                Ok((map, files))
+                Ok((reader, files))
             }
         }
     }
@@ -380,7 +398,6 @@ impl App {
             map: name.to_owned(),
             doc,
             notes: Default::default(),
-            preview: None,
         })
     }
 
@@ -595,8 +612,7 @@ impl App {
 
     /// Map `map` of the source opened for the game's loader (read on a
     /// worker thread), as the Tags tool's browse opens the shown map.
-    pub(crate) fn source_native_map(&self, map: &str) -> Result<game_render::native_objects_glue::host::NativeMap, String> {
-        use game_render::native_objects_glue::host::MapReader;
+    pub(crate) fn source_native_map(&self, map: &str) -> Result<NativeMap, String> {
         let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
         let (path, region) = src.location(map).map_err(|e| format!("{e:#}"))?;
         let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -789,40 +805,6 @@ pub(crate) fn bitmap_picture<R: Read + Seek>(
 }
 
 impl App {
-    /// [`super::Action::TagPreview`]: decode bitmap tag `id` of the shown
-    /// map for the Tags tool (kept until another is asked for).
-    pub(super) fn preview_tag(&mut self, id: TagId) {
-        self.reads.forget(Kind::Picture);
-        let want = Want::Picture {
-            rev: self.session.world_rev(),
-            map: self.browsing().map(str::to_owned),
-            tag: id,
-        };
-        if self.read_waits(&want, Some(Then::Run(super::Action::TagPreview(id)))) {
-            return;
-        }
-        let r = match self.take_picture(&want) {
-            Some(read) => read,
-            None => self.bitmap_picture(id, 0),
-        }
-        .map(Arc::new);
-        if let Err(e) = &r {
-            self.error(format!("preview: {e}"));
-        }
-        match self.tag_browse.as_mut() {
-            Some(b) => b.preview = Some((id, r)),
-            None => self.tag_preview = Some((id, r)),
-        }
-    }
-
-    /// The bitmap preview of tag `id` of the shown map, once asked for.
-    pub fn tag_picture(&self, id: TagId) -> Option<&Result<Arc<Picture>, String>> {
-        let p = match &self.tag_browse {
-            Some(b) => b.preview.as_ref(),
-            None => self.tag_preview.as_ref(),
-        }?;
-        (p.0 == id).then_some(&p.1)
-    }
 
     /// What tag `id` of the shown map's resources are: for a bitmap its
     /// images, for a sound its pitch ranges, permutations and chunks

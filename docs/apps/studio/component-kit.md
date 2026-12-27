@@ -230,10 +230,20 @@ short shows its whole name.
 | Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
+| [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
+| A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
+| Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself | Opens it | | Return |
+| Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
+| Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
+| What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
+| Under way (`start::work`): its words, how far, a 4 point bar, and a cross when it can be stopped | The cross stops it | | Tab |
+| Source (`start::source`): how it stands, its cells, and one link | The link does it | | Tab |
+| Steps (`start::steps`), and the splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
@@ -290,6 +300,24 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
+## A flat picture
+
+`Flat` (`crates/apps/studio/src/ui/kit/flat.rs`) is a picture with parts that
+are taken hold of: a HUD, a menu. The page describes the parts (a box in the
+picture's pixels, a name, why it can't move or be sized), keeps a `View` (the
+zoom, the pan, whether it snaps) and does what each `Hit` asks.
+
+| Hit | From |
+|---|---|
+| `Pick` | A press, Tab, Escape. Again on the same place picks the part beneath |
+| `Put` | A drag of the part or of a grip: whole boxes as it goes, `done` with the last |
+| `Nudge` | An arrow, with Shift by ten; with Option it sizes. `again` while the key is held |
+| `Open`, `Menu` | A double click or Return; a right press |
+
+A drag snaps to the edges and middles of the other parts, of the frames and of
+the picture. The wheel and a pinch zoom, a middle drag or Space pans, F fits
+and 0 shows its own size.
+
 ## The timeline
 
 One part, in Effect, Clip, Lips, Cinematic and Sound. A screen gives it tracks and
@@ -303,11 +331,12 @@ says what may be dropped. It never draws its own.
 
 | Size | Points |
 |---|---|
-| Names | 240, drags 160 to 480 |
+| Names | 240, drags 120 to 480 by their edge, in the ruler or at any track; a double click puts them back |
 | A track, a clip in it | 20, 16 |
 | A curve or a wave opened | 44, drags 20 to 240 |
 | A key | 10, with 20 to hit |
 | Ruler | Lines 8 and 4 high, names at least 40 apart |
+| The name's strip of a clip with a waveform | 14, over the waveform |
 | Fade and trim ends | 6 wide inside the clip |
 
 | Colour | Track |
@@ -323,6 +352,8 @@ says what may be dropped. It never draws its own.
 | `66508c` | The face |
 | `4d5f87` | A part of a model |
 
+A clip with no length is a moment, and its name is beside it. A track's
+curves have one colour, or one each: X, Y and Z of a turn or a place.
 Keys are gold diamonds, a picked one white. The playhead is one white line
 through every track. Picked clips have a white edge.
 
@@ -341,6 +372,18 @@ through every track. Picked clips have a white edge.
 | Hover a name | Mute, only this, lock |
 | Wheel, ⌘ wheel, middle drag | Up and down, zooms on the pointer, pans |
 | Right click | Split, trim to here, copy, paste, delete, close the gap |
+
+A `Span::sweeping` timeline is for sound. A clip there has its waveform
+(`Clip::wave`) under a strip with its name.
+
+| On sound | Does |
+|---|---|
+| Drag over a waveform or an empty lane | Picks a stretch of time (`Span::stretch`) on every track it passes |
+| Click there | Puts the playhead there and picks the clip |
+| Drag an end of the stretch, ⇧ click | Takes that end, or the nearer one |
+| Drag the strip | Moves the clip, and up or down to another track (`Span::rows`) |
+| Left, Right | The playhead or the picked clips by 0.01 s. With ⇧, the end of the stretch |
+| Escape | Puts back what is in hand |
 
 | Key | Does |
 |---|---|
@@ -361,7 +404,24 @@ Drag a point; its handles show when it is picked. Smooth, straight, held and
 eased are in the right click menu.
 
 Time shows as the screen's own: seconds for Effect, Sound and Cinematic, frames for a
-Clip. The game runs 30 a second and everything lands on one of them.
+Clip, milliseconds for one frame in the Profiler. The game runs 30 a second and
+everything lands on one of them but there.
+
+## The strip of bars
+
+One value a frame, the newest at the right, with named lines across. Code:
+`crates/apps/studio/src/ui/kit/chart.rs`. The page keeps which bar is picked.
+
+| Bar | Means |
+|---|---|
+| Its own colour | Under the first line |
+| Gold | Past the first line |
+| Red | The page marked it: a hitch |
+| A red cap | It goes past the top |
+| A shade behind it | Some before it are missing |
+
+With more values than there is room for, a bar is the longest of those it stands for,
+and its tooltip says of how many.
 
 ## Tag forms
 

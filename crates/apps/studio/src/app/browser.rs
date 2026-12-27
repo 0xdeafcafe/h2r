@@ -26,6 +26,7 @@ use crate::viewport::placing::ToolOptions;
 use crate::viewport::stage::Stage;
 
 pub mod byte_map;
+pub mod byte_place;
 pub mod crumbs;
 mod editing;
 pub mod edit_lines;
@@ -115,6 +116,7 @@ pub enum Action {
     SelectVolume(Option<usize>),
     SelectSurface(Option<usize>),
     SelectNav(Option<NavPick>),
+    SelectStructure(Option<u32>),
     FocusSelected,
     FrameAll,
     GestureSet { position: [f32; 3], ypr: [f32; 3] },
@@ -308,6 +310,7 @@ impl App {
             Action::SelectVolume(index) => self.pick_volume(index),
             Action::SelectSurface(index) => self.pick_surface(index),
             Action::SelectNav(pick) => self.pick_nav(pick),
+            Action::SelectStructure(id) => self.pick_structure(id),
             Action::FocusSelected => self.frame_selection(),
             Action::FrameAll => self.session.frame_all(),
             Action::GestureSet { position, ypr } => self.gesture(|s| s.gesture_set(position, ypr)),

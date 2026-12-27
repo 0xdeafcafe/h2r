@@ -1,6 +1,6 @@
 //! A structure split into the pieces the building tool builds with: its
 //! walls, floors, roofs and the rest, each with its role
-//! (docs/apps/studio/building-tool.md, "Pieces").
+//! (docs/tools/building-kit/building-pieces.md, "Pieces").
 
 use building_kit::{Library, Opening, Settings, Structure, Style};
 

@@ -79,12 +79,24 @@ impl Stage for App {
         Some(self)
     }
 
+    fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {
+        Some(self)
+    }
+
     fn light_position(&mut self, id: &str) -> Option<Vec3> {
         lighting::find(self, id)?.position
     }
 
     fn move_light(&mut self, id: &str, to: Vec3) -> Result<(), String> {
         lighting::edit(self, id, &Edit { position: Some(to), ..Edit::default() }, false).map(drop)
+    }
+
+    fn pick_light(&mut self, id: Option<String>) {
+        App::light_pick(self, id);
+    }
+
+    fn lay_light(&mut self, at: Vec3, ray: Vec3) -> Result<(), String> {
+        self.light_lay(at, ray)
     }
 
     fn brush_laid(&mut self) {

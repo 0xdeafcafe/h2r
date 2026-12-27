@@ -7,14 +7,10 @@
 //! Environment tool shows this section for a custom map only
 //! (`app::light_bake::gate`); with any other map it says why and draws no
 //! control.
-use std::cell::RefCell;
-use std::time::{Duration, Instant};
-
 use dear_imgui_rs::Ui;
 
 use super::controls;
 use super::map_list::MapListUi;
-use crate::app::lightmap_status::{self, BspDisk};
 use crate::app::lightmaps_view::{age, local_stamp};
 use crate::app::{Action, App};
 use crate::app::light_bake::{self, BakeAsk, BakeStatus, Bsps, Reload, TIERS};
@@ -60,21 +56,6 @@ pub fn draw(ui: &Ui, app: &mut App, pics: &mut MapListUi, gpu: &mut Gpu<'_>) {
     recipe(ui, app, &map);
 }
 
-/// The map's lightmaps on disk, read again at most every 2 s.
-pub(super) fn disk_of(app: &App, map: &str) -> Vec<BspDisk> {
-    thread_local! {
-        static DISK: RefCell<Option<(Instant, String, Vec<BspDisk>)>> = const { RefCell::new(None) };
-    }
-    DISK.with(|d| {
-        let mut d = d.borrow_mut();
-        let fresh = d.as_ref().is_some_and(|(at, m, _)| m == map && at.elapsed() < Duration::from_secs(2));
-        if !fresh {
-            *d = Some((Instant::now(), map.to_owned(), lightmap_status::read_disk(&app.data_root(), map)));
-        }
-        d.as_ref().map(|(_, _, v)| v.clone()).unwrap_or_default()
-    })
-}
-
 /// How the World shades (the preview of the bake), and the density's
 /// legend while it is chosen.
 fn shading(ui: &Ui, app: &mut App) {
@@ -94,7 +75,7 @@ fn shading(ui: &Ui, app: &mut App) {
 
 /// One row a BSP: its atlas, size, bake time and age, and whether it is old.
 fn bsps(ui: &Ui, app: &mut App, map: &str, pics: &mut MapListUi, gpu: &mut Gpu<'_>) {
-    let disk = disk_of(app, map);
+    let disk = app.lightmaps_on_disk(map);
     if disk.is_empty() {
         controls::note(ui, "No lightmap baked for this map yet", Some(theme::FAINT));
     }

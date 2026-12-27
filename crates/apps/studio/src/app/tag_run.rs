@@ -98,7 +98,10 @@ impl App {
             action => {
                 let doc = self.tags_of_mut(of);
                 let mark = doc.undo_len();
-                if action != TagAction::Seal {
+                // The end of a step moves nothing: where the step before it
+                // put a list's entries stays to be asked, and was followed.
+                let edits = action != TagAction::Seal;
+                if edits {
                     doc.sorted.clear();
                 }
                 #[cfg(feature = "native")]
@@ -119,7 +122,9 @@ impl App {
                 if done.is_ok() {
                     #[cfg(feature = "native")]
                     self.note_reach(of, was);
-                    self.follow_order(of);
+                    if edits {
+                        self.follow_order(of);
+                    }
                 }
                 done
             }

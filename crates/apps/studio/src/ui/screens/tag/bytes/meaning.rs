@@ -9,6 +9,7 @@ use tags::registry::{Field, Kind};
 
 use super::{Bytes, at, colour};
 use crate::app::byte_map::{self, Reading};
+use crate::app::byte_place::{Against, Beside};
 use crate::app::field_addr::FieldPath;
 use crate::app::frame::plural;
 use crate::app::tag_doc::{TagDoc, TagEntry};
@@ -33,17 +34,6 @@ const HEX: u32 = 32;
 const THERE: usize = 8;
 /// Data and resources listed at most.
 const LISTED: usize = 200;
-
-/// What the bytes are set beside.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-enum Against {
-    #[default]
-    Disc,
-    Saved,
-    /// A kept point, by its name.
-    Kept(String),
-    Tag(TagId),
-}
 
 /// A row that is typed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,8 +62,8 @@ pub(super) struct Side {
     listed: bool,
     typing: Option<Typing>,
     against: Against,
-    /// The runs that differ from what it is set beside, and of what.
-    differs: Option<((TagId, u64, Against), Vec<(u32, u32)>)>,
+    /// The tag beside that, and what it was made of.
+    beside: Option<((TagId, u64, Against), Beside)>,
     /// The other tags of the class, by name, and the tag they are for.
     others: Option<(TagId, usize, Vec<(String, TagId)>)>,
 }
@@ -143,25 +133,6 @@ fn part(lo: u32, len: u32, caret: u32, wide: u32) -> u32 {
     lo + (caret.saturating_sub(lo) / wide).min(len / wide - 1) * wide
 }
 
-/// The bytes at `from` of what `b` is set beside.
-fn there(app: &App, b: &Bytes, id: TagId, from: u32, len: u32) -> Option<Vec<u8>> {
-    let doc = app.shown_tags();
-    let address = b.map.base + from;
-    match &b.side.against {
-        Against::Disc => doc.read_disc(id, address, len),
-        Against::Saved => doc.read_source(id, address, len).map(<[u8]>::to_vec),
-        #[cfg(feature = "native")]
-        Against::Kept(name) => app.checkpoint_bytes(id, name, address, len),
-        // No point of a tag is kept in the browser.
-        #[cfg(not(feature = "native"))]
-        Against::Kept(_) => None,
-        Against::Tag(other) => {
-            let t = doc.tag(*other).filter(|t| from.checked_add(len).is_some_and(|end| end <= t.size))?;
-            doc.read(*other, t.address + from, len)
-        }
-    }
-}
-
 /// The other tags of `t`'s class by their own names, or by path where two
 /// have one name.
 fn others(doc: &TagDoc, t: &TagEntry) -> Vec<(String, TagId)> {
@@ -199,7 +170,7 @@ fn row(ui: &Ui, typing: &mut Option<Typing>, done: &mut Vec<Typing>, (at, len): 
         What::As(r) => format!("tag-bytes-{}", r.id()),
     };
     let tip = Tip::new(line.name, line.does);
-    let property = Property { id: &id, tip, change: line.change, value: line.shown, off: line.off, ..Property::default() };
+    let property = Property { id: &id, tip, change: line.change, value: line.shown, fixed: matches!(line.what, What::At), off: line.off, ..Property::default() };
     let new = |text: String, live| Typing { what: line.what, at, len, was: line.shown.to_owned(), text, live };
     let hit = property.show(ui, |w, _| {
         let _code = line.code.then(|| theme::push_code(ui));
@@ -285,7 +256,7 @@ fn head(ui: &Ui, app: &App, b: &mut Bytes, id: TagId, done: &mut Vec<Typing>, ac
     let line = Line { what: What::At, name: "At", does, shown: &place, code: false, change: Change::None, off: None };
     row(ui, &mut b.side.typing, done, (lo, len), &line);
     let long = plural(len as usize, "byte", "bytes");
-    Property { id: "tag-bytes-length", tip: Tip::new("Length", "How many bytes are picked"), value: &long, ..Property::default() }.show(ui, |w, _| words(ui, w, &long));
+    Property { id: "tag-bytes-length", tip: Tip::new("Length", "How many bytes are picked"), value: &long, fixed: true, ..Property::default() }.show(ui, |w, _| words(ui, w, &long));
 
     let count = node.map_or(0, |n| n.count);
     let to = match (&kind, b.holds()) {
@@ -374,16 +345,10 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
         b.side.against = Against::Disc;
     }
     let now = (id, doc.rev(), b.side.against.clone());
-    if b.side.differs.as_ref().is_none_or(|(of, _)| *of != now) {
-        // A tag of the class can be shorter, or longer.
-        let len = match &b.side.against {
-            Against::Tag(other) => doc.tag(*other).map_or(0, |t| t.size).min(b.map.size),
-            _ => b.map.size,
-        };
-        let both = doc.read(id, b.map.base, len).zip(there(app, b, id, 0, len));
-        b.side.differs = Some((now, both.map(|(now, then)| byte_map::diff_runs(&now, &then)).unwrap_or_default()));
+    if b.side.beside.as_ref().is_none_or(|(of, _)| *of != now) {
+        b.side.beside = Some((now, app.bytes_beside(&b.map, &b.side.against)));
     }
-    let runs = b.side.differs.as_ref().map_or(0, |(_, runs)| runs.len());
+    let runs = b.side.beside.as_ref().map_or(0, |(_, beside)| beside.differs.len());
     let note = if runs == 0 { "the same".to_owned() } else { plural(runs, "difference", "differences") };
     if !band(ui, &mut b.side.shut, 1, "tag-bytes-compare", "Compare with", &note) {
         return;
@@ -392,13 +357,13 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     let names: Vec<&str> = copies.iter().map(|(name, _)| *name).chain(list.iter().map(|(name, _)| name.as_str())).collect();
     let tip = Tip::new("Copy", "Which copy of the tag, or which other tag, the bytes are set beside");
     let mut picked = None;
-    Property { id: "tag-bytes-copy-of", tip, value: names[on], ..Property::default() }.show(ui, |w, _| {
+    Property { id: "tag-bytes-copy-of", tip, value: names[on], fixed: true, ..Property::default() }.show(ui, |w, _| {
         picked = Combo::new("tag-bytes-against", tip, names[on], w).choose(ui, &names, on);
     });
     let picked = picked.map(|n| copies.get(n).map_or_else(|| Against::Tag(list[n - copies.len()].1), |(_, copy)| copy.clone()));
 
     let (lo, len) = (b.caret.span().0, b.caret.len());
-    let then = there(app, b, id, lo, len);
+    let then = b.side.beside.as_ref().and_then(|(_, beside)| beside.read(lo, len));
     let hex = match &then {
         Some(bytes) => byte_map::hex_text(&bytes[..bytes.len().min(THERE)]),
         None => "No such bytes".to_owned(),
@@ -407,7 +372,7 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     let (r, ..) = readings(field.as_ref(), len)[0];
     let from = (part(lo, len, b.caret.at(), r.width() as u32) - lo) as usize;
     let value = then.as_ref().and_then(|bytes| shown(doc, r, bytes.get(from..)?)).unwrap_or_default();
-    Property { id: "tag-bytes-there", tip: Tip::new("There", "The same bytes there, and what they read as"), value: &hex, ..Property::default() }.show(ui, |w, _| {
+    Property { id: "tag-bytes-there", tip: Tip::new("There", "The same bytes there, and what they read as"), value: &hex, fixed: true, ..Property::default() }.show(ui, |w, _| {
         let [x, y] = ui.cursor_screen_pos();
         let used = {
             let _code = theme::push_code(ui);
@@ -433,7 +398,7 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     if let Some(bytes) = then.filter(|_| take) {
         b.write(doc, id, lo, bytes, actions);
     }
-    let run = b.side.differs.as_ref().filter(|_| next).and_then(|(_, runs)| byte_map::step_change(runs, b.caret.at(), true).or(runs.first().copied()));
+    let run = b.side.beside.as_ref().filter(|_| next).and_then(|(_, there)| byte_map::step_change(&there.differs, b.caret.at(), true).or(there.differs.first().copied()));
     if let Some((from, len)) = run {
         b.pick_run(from, len);
     }

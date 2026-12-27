@@ -4,6 +4,7 @@
 //! geometry, and the run tools. The session remembers one choice per level.
 //! A tag's editor is not among them: a tag opens in the one editor,
 //! whichever home it was found in.
+use super::world_tool::WorldTool;
 #[cfg(feature = "native")]
 use super::{Action, App, Doc};
 
@@ -94,6 +95,18 @@ impl LevelTab {
         })
     }
 
+    /// The tab a World tool stands for, which the picture's overlays still
+    /// ask for.
+    pub fn of_tool(tool: WorldTool) -> Self {
+        match tool {
+            WorldTool::Sky => Self::Environment,
+            WorldTool::Light => Self::Lighting,
+            WorldTool::Squad => Self::Encounters,
+            WorldTool::Geometry => Self::Geometry,
+            _ => Self::Outliner,
+        }
+    }
+
     /// A tab by its id or its label, case aside.
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL
@@ -148,6 +161,24 @@ impl App {
         }
         self.frame.level_tabs.insert(key, tab);
         true
+    }
+
+    /// `tool` was taken after `was`. The Sky's, the Light's, the Squad's and the
+    /// Geometry tool's tabs come and go with them, so nothing that reads the
+    /// tab later takes the tool before it again. A tab of the old panel's
+    /// (Playtest, Siege) stays in front.
+    pub(super) fn tab_with_tool(&mut self, was: WorldTool, tool: WorldTool) {
+        let (Some(key), Some(now)) = (self.level_tab_key(), self.level_tab()) else {
+            return;
+        };
+        let tab = LevelTab::of_tool(tool);
+        if tab == now || (tab == LevelTab::Outliner && now != LevelTab::of_tool(was)) {
+            return;
+        }
+        if tab == LevelTab::Geometry {
+            self.frame.level_tab_before = Some(now);
+        }
+        self.frame.level_tabs.insert(key, tab);
     }
 
     /// Done and Esc in the BSP editor (the Geometry tool): back to the tool

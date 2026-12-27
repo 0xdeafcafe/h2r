@@ -76,6 +76,30 @@ fn placed_object_samples_the_nearest_floor_across_bsps() {
 }
 
 #[test]
+fn an_object_s_light_is_the_texel_the_game_reads_and_not_the_one_drawn() {
+    // A swizzled image's texels in the order they are stored.
+    let square: Vec<[u32; 2]> = (0..6).map(|i| super::unswizzled(i, [4, 4])).collect();
+    assert_eq!(square, [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [3, 0]]);
+    let wide: Vec<[u32; 2]> = (3..9).map(|i| super::unswizzled(i, [8, 2])).collect();
+    assert_eq!(wide, [[1, 1], [2, 0], [3, 0], [2, 1], [3, 1], [4, 0]]);
+    assert_eq!(super::unswizzled(4, [2, 4]), [0, 2]);
+
+    // Each texel its own column and row.
+    let rgba = (0..16u8).flat_map(|i| [i % 4, i / 4, 0, 255]).collect();
+    let page = Image::from_levels(vec![(4, 4, rgba)]).unwrap();
+    let at = |x: f32, y: f32| {
+        let [r, g, _] = super::game_texel(&page, [(x + 0.5) / 4.0, (y + 0.5) / 4.0]);
+        [r, g]
+    };
+    // The first row is the block at the corner, then the one beside it.
+    assert_eq!([at(0.0, 0.0), at(1.0, 0.0), at(2.0, 0.0), at(3.0, 0.0)], [[0, 0], [1, 0], [0, 1], [1, 1]]);
+    assert_eq!(at(0.0, 1.0), [2, 0]);
+    assert_eq!(at(3.0, 3.0), [3, 3]);
+    // Past the edge it goes round.
+    assert_eq!(at(4.0, 0.0), at(0.0, 0.0));
+}
+
+#[test]
 fn a_page_is_read_at_the_surface_that_faces_the_right_way() {
     let mut builder = WorldBuilder::new();
     let mut section = quad(0, 0.0, true);
@@ -1802,4 +1826,34 @@ fn one_upload_draws_every_look_and_names_the_gap() {
         let n = picture.iter().filter(|p| lit(p)).count();
         assert_eq!(n > 100, drawn, "{look:?}: {n} pixels drawn");
     }
+}
+
+/// A ghost is opaque where its model stands and clear everywhere else, and
+/// two pieces with one tag number are still two.
+#[test]
+fn a_ghost_is_clear_but_for_what_stands() {
+    use super::preview::{Ghost, Piece};
+    let Some((device, queue)) = device() else { return };
+    let piece = |colour: [u8; 4]| Piece {
+        model: NativeModel { object: TagId(7), model: quad_model(0.0), base: HashMap::from([(0u16, Image::solid(colour))]) },
+        mode: TagId(7),
+        untextured: Vec::new(),
+        picked: Vec::new(),
+        skeleton: Vec::new(),
+        node_names: Vec::new(),
+    };
+    let (red, green) = (piece([230, 20, 20, 255]), piece([20, 220, 40, 255]));
+    let mut ghost = Ghost::new(&device, &queue, &[&red, &green], [64, 64]);
+    let camera = Camera { target: [0.0; 3], yaw: 0.0, pitch: 1.3, distance: 8.0, ..Camera::default() };
+    let upright = turned(1.0, [0.0; 3], [0.0; 3]);
+    for (n, brightest) in [(0, 0), (1, 1)] {
+        ghost.render(&device, &queue, &[(n, upright)], &camera);
+        let pixels = read_pixels(&device, &queue, ghost.texture());
+        let middle = pixels[32 * 64 + 32];
+        assert_eq!(middle[3], 255, "{middle:?}");
+        assert!((0..3).all(|k| k == brightest || middle[k] < middle[brightest]), "{middle:?}");
+        assert_eq!(pixels[0], [0; 4], "the corner is clear");
+    }
+    ghost.render(&device, &queue, &[], &camera);
+    assert!(read_pixels(&device, &queue, ghost.texture()).iter().all(|p| *p == [0; 4]));
 }

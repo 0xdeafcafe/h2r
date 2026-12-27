@@ -48,6 +48,8 @@ mod bsp_build;
 #[cfg(feature = "native")]
 pub(crate) mod bsp_whole;
 #[cfg(feature = "native")]
+pub(crate) mod building_tool;
+#[cfg(feature = "native")]
 pub(crate) mod camera_keys;
 #[cfg(feature = "native")]
 pub(crate) mod camera_track;
@@ -64,9 +66,13 @@ pub(crate) mod event_tool;
 #[cfg(feature = "native")]
 mod game_setup;
 #[cfg(feature = "native")]
+pub(crate) mod ghost;
+#[cfg(feature = "native")]
 pub(crate) mod launch;
 #[cfg(feature = "native")]
 pub(crate) mod level;
+#[cfg(feature = "native")]
+mod light_tool;
 #[cfg(feature = "native")]
 mod lighting;
 #[cfg(feature = "native")]
@@ -93,6 +99,10 @@ mod spots_overlay;
 pub(crate) mod status_rows;
 #[cfg(feature = "native")]
 pub(crate) mod terrain_tool;
+#[cfg(feature = "native")]
+mod pool_tool;
+#[cfg(feature = "native")]
+mod structures;
 #[cfg(feature = "native")]
 pub(crate) mod water_tool;
 #[cfg(feature = "native")]
@@ -881,6 +891,9 @@ impl ViewportView {
                 } else if let Some(pick) = stage.desk().session.pick_nav(&ray, stage.desk().layers) {
                     actions.push(StageAction::SelectNav(Some(pick)));
                     actions.push(StageAction::FocusSelected);
+                } else if let Some((_, id)) = structure_hit(stage.desk().session, &ray, stage.desk().layers, &[]) {
+                    actions.push(StageAction::SelectStructure(Some(id)));
+                    actions.push(StageAction::FocusSelected);
                 } else if let Some(action) = level_tools::area_at(stage, &ray) {
                     actions.push(action);
                 } else if let Some(surface) = stage.desk().session.pick_surface(&ray, stage.desk().layers) {
@@ -911,7 +924,10 @@ impl ViewportView {
         }
         // The geometry mode has no placement gizmo: only edit mode's own.
         let objects = level_tools::objects(&stage.desk());
-        let shown = objects && stage.desk().session.selected().is_some_and(|(kind, _)| stage.desk().layers.placement(kind));
+        let session = stage.desk().session;
+        let shown = objects
+            && (session.selected_stood().is_some()
+                || session.selected().is_some_and(|(kind, _)| stage.desk().layers.placement(kind)));
         let at = GizmoAt {
             surface: GizmoSurface::Viewport,
             camera: *camera,
@@ -1103,6 +1119,7 @@ impl ViewportView {
             // surface under the pointer, not the handle's axes.
             let sliding = using
                 && op == Operation::TRANSLATE
+                && stage.desk().session.selected_stood().is_none()
                 && (stage.desk().tool_options.slide || ui.io().key_shift());
             if sliding {
                 self.slide_step(ui, stage, at, &snap);
@@ -1416,7 +1433,8 @@ const CYCLE_DEPTH: usize = 16;
 /// same spot, cycles through). Each is the tightest of its kind under the
 /// pointer: a placement, else a trigger volume, else a shown navigation
 /// thing, else a collision surface (placements sit inside volumes and
-/// navigation lies over the collision it was made from). Anything behind
+/// navigation lies over the collision it was made from), and a ready-made
+/// structure comes before the surfaces it is made of. Anything behind
 /// the shown structure is left out, unless X-ray is on.
 pub(crate) fn pick_stack(
     session: &Session,
@@ -1429,20 +1447,31 @@ pub(crate) fn pick_stack(
     let mut offset = 0.0_f32;
     while stack.len() < CYCLE_DEPTH {
         let at = geometry::Ray { origin: geometry::add(ray.origin, geometry::scale(ray.dir, offset)), dir: ray.dir };
-        let Some((t, action)) = pick_nearest(session, &at, layers, linked, projected) else { break };
+        let Some((t, action)) = pick_nearest(session, &at, layers, linked, projected, &stack) else { break };
+        // What a structure is made of can be picked behind it.
+        if !matches!(action, StageAction::SelectStructure(_)) {
+            offset += t.max(0.0) + 0.05;
+        }
         stack.push(action);
-        offset += t.max(0.0) + 0.05;
     }
     stack
 }
 
+/// The nearest ready-made structure along `ray` that is none of `but` and
+/// that nothing hides.
+fn structure_hit(session: &Session, ray: &geometry::Ray, layers: &Layers, but: &[u32]) -> Option<(f32, u32)> {
+    session.stood_hit(ray, but).filter(|(t, _)| gameplay::in_front(session, ray, layers, *t))
+}
+
 /// The thing [`pick_stack`] puts first along `ray`, and how far along it is.
+/// `taken` is what it has already: no structure is in it twice.
 fn pick_nearest(
     session: &Session,
     ray: &geometry::Ray,
     layers: &Layers,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
+    taken: &[StageAction],
 ) -> Option<(f32, StageAction)> {
     if let Some((t, row)) = gameplay::pick_t(session, ray, layers, linked, projected) {
         return Some((t, StageAction::Select(Some(row))));
@@ -1454,6 +1483,16 @@ fn pick_nearest(
         && gameplay::in_front(session, ray, layers, t)
     {
         return Some((t, StageAction::SelectNav(Some(pick))));
+    }
+    let but: Vec<u32> = taken
+        .iter()
+        .filter_map(|a| match a {
+            StageAction::SelectStructure(id) => *id,
+            _ => None,
+        })
+        .collect();
+    if let Some((t, id)) = structure_hit(session, ray, layers, &but) {
+        return Some((t, StageAction::SelectStructure(Some(id))));
     }
     session.pick_surface_t(ray, layers).map(|(t, surface)| (t, StageAction::SelectSurface(Some(surface))))
 }
@@ -1492,6 +1531,9 @@ fn selection_label(desk: &desk::Desk<'_>) -> String {
     }
     if let Some(pick) = desk.session.selected_nav() {
         return nav::label(desk.session, pick);
+    }
+    if let Some(s) = desk.session.selected_stood() {
+        return s.name.clone();
     }
     match (desk.session.selected(), desk.session.scenario()) {
         _ if n > 1 => format!("{n} placements"),

@@ -45,7 +45,7 @@ fn an_event_is_made_read_back_changed_and_undone() {
     assert_eq!(e["if"], "always");
     assert_eq!((&e["after"], &e["repeat"]), (&json!("2 s"), &json!("Once")));
     assert_eq!(e["do"], "Message “Behind you”, checkpoint");
-    let rules = call(&mut api, &mut app, m::RULES_GET, json!({}));
+    let rules = call(&mut api, &mut app, m::RULES_GET, json!({"text": true}));
     assert!(rules.to_string().contains("on enter(yard"), "{rules}");
 
     let v = call(&mut api, &mut app, m::EVENTS_SELECT, json!({"event": 0, "action": 1}));

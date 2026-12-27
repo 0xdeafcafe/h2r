@@ -388,6 +388,14 @@ pub(crate) struct CopyTo {
     pub to: std::collections::BTreeSet<TagId>,
 }
 
+/// A name of the level to give another (**Rename it everywhere**), and
+/// what is typed for it.
+#[derive(Clone, Debug)]
+pub(crate) struct RenameName {
+    pub from: String,
+    pub to: String,
+}
+
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
@@ -410,6 +418,8 @@ pub struct PanelState {
     pub open_bytes: std::cell::Cell<bool>,
     /// **Copy to other tags**, while its dialog is open.
     pub(crate) copy_to: Option<CopyTo>,
+    /// **Rename it everywhere**, while its dialog is open.
+    pub(crate) rename: Option<RenameName>,
     /// **Find who else sets it**: what to look for in every tag.
     pub(crate) find_others: Option<String>,
     /// The settings drawn with ([`PanelState::follow`]); a change waits

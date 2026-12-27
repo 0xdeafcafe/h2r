@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{ItemFlags, TableColumnFlags, TableColumnWidth, TableFlags, TableOptions, TableSizingPolicy, Ui};
+use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, TableOptions, TableSizingPolicy, Ui};
 
 use super::bar::{self, Status};
 use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
@@ -25,7 +25,7 @@ use super::tabs::{self, DocTab};
 use super::tile::{Layer, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{busy, end_at, fill, line, scroll, text};
+use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
 use super::words::{Words, paragraph};
 use crate::app::shortcuts::Command;
 use crate::theme::{self, Fonts, Pose};
@@ -34,9 +34,11 @@ use crate::ui::controls::popup_anchor;
 mod boards;
 mod bytes;
 pub(super) mod cells;
+mod start;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 9] = ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane"];
+pub(crate) const PARTS: [&str; 10] =
+    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Start and splash"];
 
 /// A state a specimen is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +117,7 @@ struct Sample {
     wheels: bool,
     lit: usize,
     tab: usize,
+    head: usize,
     split: f32,
     boards: boards::Boards,
     cells: cells::Table,
@@ -148,6 +151,7 @@ impl Default for Sample {
             wheels: true,
             lit: 0,
             tab: 1,
+            head: 0,
             split: 200.0,
             boards: boards::Boards::default(),
             cells: cells::Table::default(),
@@ -198,7 +202,8 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             5 => panes(ui, &mut s),
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
-            _ => command(ui, &mut s),
+            8 => command(ui, &mut s),
+            _ => start::draw(ui, fonts, &mut s.head),
         }
     });
 }
@@ -228,7 +233,7 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
             let _id = ui.push_id(&format!("{name}-{n}"));
             // Only the first can be tried: the rest are not on Tab's way.
             let held = state != State::Live;
-            let _still = held.then(|| (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true)));
+            let _still = held.then(|| passed_by(ui));
             let _pose = theme::pose(state.pose());
             let _busy = busy(ui, (state == State::Busy).then_some("Reading the tag"));
             draw(state);
@@ -874,7 +879,7 @@ fn floats(ui: &Ui) {
     bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0, false);
     ui.dummy([1.0, space::EDGE]);
     {
-        let _still = (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true));
+        let _still = passed_by(ui);
         menu::popup_face(ui, || {
             let row = |pose, row: MenuRow<'_>| {
                 let _pose = theme::pose(Some(pose));

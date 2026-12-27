@@ -29,7 +29,7 @@ use crate::geometry_write::{ResourceData, SectionData, encode_section, pack_norm
 use crate::{Error, Result};
 
 mod look;
-pub use look::read_look;
+pub use look::{MetadataBytes, read_look, read_look_at};
 
 /// The `(count, address)` pair in the BSP's root.
 pub const CACHE_BLOCK: usize = 0x234;
@@ -242,6 +242,79 @@ struct Record {
     changed: bool,
 }
 
+/// One group's plants as the game draws them: what of its cell's record a
+/// draw takes, on its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawn {
+    /// The scenario's palette entry the set is.
+    pub set: i8,
+    pub class: u8,
+    pub variant: u8,
+    /// The least corner of the cell, which the instances' places are from.
+    pub corner: [f32; 3],
+    /// The middle of the plants, and how far the furthest is from it.
+    pub centre: [f32; 3],
+    pub radius: f32,
+    /// [`Drawn::INSTANCE`] bytes a plant.
+    pub instances: Vec<u8>,
+    /// Four corners a plant in the kind's drawn stream. Empty for a model.
+    pub vertices: Vec<u8>,
+}
+
+impl Drawn {
+    /// Bytes an instance.
+    pub const INSTANCE: usize = INSTANCE;
+
+    /// How many plants there are.
+    pub fn count(&self) -> usize {
+        self.instances.len() / INSTANCE
+    }
+}
+
+impl PlantKind {
+    /// The type and stride of the vertices a kind's quads are drawn from
+    /// ([`Drawn::vertices`]); `None` for a kind with no quads.
+    pub fn stream(self) -> Option<(u8, u8)> {
+        Stream::of(self).map(|s| (s.descriptor[0], s.descriptor[1]))
+    }
+}
+
+/// `plants` of the palette entry `set` as a build would lay them, for a
+/// picture of them before one. They are lit by the nearest plant any of
+/// `grids` has, and no grid is changed.
+pub fn baked(
+    set: i8,
+    look: &SetLook,
+    plants: &[Plant],
+    grids: &mut [PlantGrid],
+    raw: &mut dyn RawSource,
+) -> Result<Vec<Drawn>> {
+    let Some(first) = plants.first() else {
+        return Ok(Vec::new());
+    };
+    if set < 0 {
+        return bad("a decorator set outside the palette");
+    }
+    let mut own = PlantGrid::empty(first.position);
+    if let Some(grid) = grids.first() {
+        // In step with the cells a build puts them in.
+        own.origin = grid.origin;
+    }
+    for plants in own.sorted(look, plants)? {
+        let stands = plants[0].0.position;
+        let mut near = Vec::new();
+        for grid in grids.iter_mut() {
+            if let Some(at) = cell_of(grid.origin, grid.cells, stands) {
+                near.extend(grid.lit_near(at, raw)?);
+            }
+        }
+        let at = own.reach(stands)?;
+        own.lay(at, set, look, &plants, &near, raw)?;
+    }
+    let kind = |_, class: u8| look.classes.get(usize::from(class)).map(|c| c.kind);
+    own.drawn(&kind, raw)
+}
+
 /// The decorator cache of one BSP.
 #[derive(Clone, Debug)]
 pub struct PlantGrid {
@@ -421,6 +494,71 @@ impl PlantGrid {
         Ok(out)
     }
 
+    /// Every group the game draws, as it draws it. `kind` says how a set's
+    /// class draws; a group of one it does not know, and of a kind no
+    /// shipped level draws from the cache, is left out.
+    pub fn drawn(
+        &mut self,
+        kind: &dyn Fn(i8, u8) -> Option<PlantKind>,
+        raw: &mut dyn RawSource,
+    ) -> Result<Vec<Drawn>> {
+        let mut out = Vec::new();
+        for (at, leaf) in self.leaves.clone() {
+            let Some(record) = leaf.record else { continue };
+            let corner = self.corner(at);
+            for g in &leaf.groups {
+                let Some(kind) = kind(g.set, g.class).filter(|k| k.is_laid()) else {
+                    continue;
+                };
+                if g.cluster < 0 || g.ranges[1] <= 0 {
+                    continue;
+                }
+                let s = self.section(record, raw)?;
+                let part = |bytes: Option<&[u8]>, range: usize, stride: usize| {
+                    let [first, count] = [g.ranges[range], g.ranges[range + 1]]
+                        .map(|v| usize::from(v.max(0) as u16) * stride);
+                    bytes
+                        .and_then(|b| b.get(first..first + count))
+                        .map(<[u8]>::to_vec)
+                        .ok_or(Error::Invalid(
+                            "a decorator group's plants are past its record",
+                        ))
+                };
+                let instances = part(s.resource(ResourceKind::Block, 0, 0), 0, INSTANCE)?;
+                let vertices = match Stream::of(kind) {
+                    Some(stream) => {
+                        let field = stream.source + 16;
+                        let at = usize::from(field);
+                        let descriptor = s.section.get(at..at + 12);
+                        if !descriptor
+                            .is_some_and(|d| d[..2] == stream.descriptor && u32_at(d, 8) == 0)
+                        {
+                            return bad("a decorator record's quads are in another format");
+                        }
+                        let bytes = s
+                            .resources
+                            .iter()
+                            .find(|r| r.kind == ResourceKind::VertexBuffer && r.field == field)
+                            .and_then(|r| r.bytes.as_deref());
+                        part(bytes, 2, usize::from(stream.descriptor[1]))?
+                    }
+                    None => Vec::new(),
+                };
+                out.push(Drawn {
+                    set: g.set,
+                    class: g.class,
+                    variant: g.variant,
+                    corner,
+                    centre: unpack_position(g.centre, corner),
+                    radius: f32::from(g.radius) * CELL / 255.0,
+                    instances,
+                    vertices,
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// The least corner of a leaf.
     fn corner(&self, at: [u32; 3]) -> [f32; 3] {
         std::array::from_fn(|i| self.origin[i] + (at[i] as f32 - (self.cells / 2) as f32) * CELL)
@@ -516,35 +654,43 @@ impl PlantGrid {
             return bad("a decorator set outside the palette");
         }
         let mut next = self.clone();
+        for plants in next.sorted(look, plants)? {
+            let at = next.reach(plants[0].0.position)?;
+            let near = next.lit_near(at, raw)?;
+            next.lay(at, set, look, &plants, &near, raw)?;
+        }
+        *self = next;
+        Ok(())
+    }
+
+    /// `plants` by the cell each stands in, with the class and variant it
+    /// is of. The grid grows to hold them all.
+    fn sorted(&mut self, look: &SetLook, plants: &[Plant]) -> Result<Vec<Vec<(Plant, u8, u8)>>> {
         let mut by_cell: BTreeMap<[i64; 3], Vec<(Plant, u8, u8)>> = BTreeMap::new();
         for p in plants {
             if p.cluster < 0 {
                 return bad("a plant stands outside the level");
             }
-            next.reach(p.position)?;
+            self.reach(p.position)?;
             let (class, variant) = choose(look, p)?;
             // By the world, as the grid may still grow.
             let cell =
                 std::array::from_fn(|i| ((p.position[i] - self.origin[i]) / CELL).floor() as i64);
             by_cell.entry(cell).or_default().push((*p, class, variant));
         }
-        for plants in by_cell.into_values() {
-            let at = next.reach(plants[0].0.position)?;
-            next.lay(at, set, look, &plants, raw)?;
-        }
-        *self = next;
-        Ok(())
+        Ok(by_cell.into_values().collect())
     }
 
+    /// Lay `plants` in the cell `at`, each lit as the nearest of `near`.
     fn lay(
         &mut self,
         at: [u32; 3],
         set: i8,
         look: &SetLook,
         plants: &[(Plant, u8, u8)],
+        near: &[([f32; 3], Lit)],
         raw: &mut dyn RawSource,
     ) -> Result<()> {
-        let near = self.lit_near(at, raw)?;
         let corner = self.corner(at);
         let record = match self.leaves.get(&at).and_then(|l| l.record) {
             Some(r) => r,

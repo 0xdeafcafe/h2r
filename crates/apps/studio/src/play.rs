@@ -85,6 +85,7 @@ pub mod stage;
 pub mod stage_act;
 mod subject;
 mod sim_pause;
+mod hud_hold;
 pub mod step;
 pub mod mode_switch;
 mod light_reload;
@@ -92,6 +93,7 @@ mod terrain;
 mod water;
 mod rendered_bsp;
 mod physics_lab;
+mod profiler;
 mod rebuild;
 pub mod try_it;
 pub use edits::Apply;
@@ -337,6 +339,8 @@ struct ScriptPreview {
 
 /// A pairing with a game, launched or attached.
 pub struct Play {
+    /// The threads that read the game for the Profiler (`play::profiler`).
+    profiling: profiler::Profiling,
     link: Option<Link>,
     closing_links: Vec<link::ClosingLink>,
     /// The endpoint to retry after the link drops.
@@ -552,6 +556,7 @@ impl Default for Play {
 impl Play {
     pub fn new() -> Self {
         Self {
+            profiling: Default::default(),
             link: None,
             closing_links: Vec::new(),
             retry: None,
@@ -2227,6 +2232,7 @@ impl Play {
         self.inspect_pump(app);
         self.world_pick_pump(app, now);
         self.physics_lab_pump(app, now);
+        self.profiler_pump(app, now);
         self.vr_tick(now);
         self.bench_tick(app, now);
         self.editor_tick(app, now);
@@ -2997,6 +3003,7 @@ impl Play {
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
             (Purpose::WorldPick(serial), result) => self.world_pick_answer(app, serial, result),
             (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),
+            (Purpose::Profiler(jump), result) => self.profiler_answer(app, &jump, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::ForgeCapacity, result) => self.forge_capacity_answer(app, result),

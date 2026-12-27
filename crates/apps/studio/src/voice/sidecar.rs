@@ -38,6 +38,9 @@ pub const MODEL_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
 /// `whisper-cli` on the `PATH` or where Homebrew puts it).
 pub const CLI_ENV: &str = "H2_WHISPER_CLI";
 
+/// Why this Mac says nothing new.
+pub const NO_MODEL: &str = "No voice that runs on this Mac can say new lines yet";
+
 /// The sample rate whisper.cpp reads.
 const WHISPER_RATE: u32 = 16_000;
 
@@ -120,6 +123,13 @@ pub trait Sidecar: Send {
 pub trait Launcher: Send + Sync {
     /// Whether `backend` is installed (the tool and the weights).
     fn installed(&self, backend: Backend) -> bool;
+    /// Whether what it starts can say a line and be taught a voice, or why
+    /// not: asked before anything is installed for it. Hearing words is not
+    /// part of this.
+    fn speaks(&self, backend: Backend) -> Result<(), VoiceError> {
+        let _ = backend;
+        Ok(())
+    }
     /// Installs `backend`: the long step, run on a job's thread.
     fn install(
         &self,
@@ -210,6 +220,11 @@ impl Launcher for Managed {
         self.cli().is_some()
             && self.model(b).is_file()
             && v["stamp"].as_str() == Some(stamp(b).as_str())
+    }
+
+    /// whisper.cpp hears words. It says none.
+    fn speaks(&self, _b: Backend) -> Result<(), VoiceError> {
+        Err(VoiceError::Setup(NO_MODEL.into()))
     }
 
     fn install(&self, b: Backend, progress: &mut dyn FnMut(&Progress)) -> Result<(), VoiceError> {

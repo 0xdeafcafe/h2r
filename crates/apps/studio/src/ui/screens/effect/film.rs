@@ -11,13 +11,13 @@ use dear_imgui_rs::{FocusedFlags, Key, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use effect_edit::{ItemId, List};
 use map::TagId;
-use native_render::particle_system::Spawn;
+use scenario_edit::native_view::preview::Matrix;
 
 use super::lines::{self, Seg, View};
 use super::{Open, value::number};
 use crate::app::art_reads::{Got, MapKey, Thing};
 use crate::app::fx::preview::{self, Dot, MAX_PARTICLES};
-use crate::app::fx::render::{self, picture};
+use crate::app::fx::render::{self, Batch, Look, picture};
 use crate::app::fx::{self, Effect, Particle};
 use crate::app::{App, TagDoc};
 use crate::ui::kit::button::{Button, Tool};
@@ -266,8 +266,12 @@ impl Film {
         }
     }
 
-    /// Where `system` is on the object.
-    fn frame(&self, read: &Effect, system: &fx::System) -> Option<scenario_edit::native_view::preview::Matrix> {
+    /// Where `system` is on the object, or the way it goes.
+    fn frame(&self, read: &Effect, system: &fx::System) -> Option<Matrix> {
+        if let Some(way) = read.way(system) {
+            let [forward, left, up] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|v| way.turned(v));
+            return Some(Matrix { forward, left, up, ..Matrix::IDENTITY });
+        }
         let name = read.locations.get(usize::try_from(system.location).ok()?)?;
         let (of, got) = self.thing.as_ref()?;
         let thing = got.as_ref().ok().filter(|_| Some(*of) == self.from)?;
@@ -276,38 +280,39 @@ impl Film {
 
     /// Asks for the particles in `draws`. Whether any is not in yet, and why
     /// the game would not draw one.
-    fn fetch(&mut self, app: &mut App, draws: &[(TagId, Vec<Spawn>)]) -> (bool, Option<(TagId, String)>) {
+    fn fetch(&mut self, app: &mut App, draws: &[Batch]) -> (bool, Option<(TagId, String)>) {
         let rev = app.shown_tags().rev();
         if self.prints.0 != rev {
             self.prints = (rev, HashMap::new());
         }
         let (mut busy, mut refused) = (false, None);
-        for (tag, _) in draws {
-            let now = *self.prints.1.entry(*tag).or_insert_with(|| print(app.shown_tags(), *tag));
-            if self.systems.get(tag).is_none_or(|(was, _)| *was != now) {
-                match app.art_system(&(*tag, now)) {
+        for tag in render::particles(draws) {
+            let now = *self.prints.1.entry(tag).or_insert_with(|| print(app.shown_tags(), tag));
+            if self.systems.get(&tag).is_none_or(|(was, _)| *was != now) {
+                match app.art_system(&(tag, now)) {
                     Some(got) => {
-                        self.systems.insert(*tag, (now, got));
+                        self.systems.insert(tag, (now, got));
                     }
                     None => busy = true,
                 }
             }
-            if let Some((_, Err(why))) = self.systems.get(tag) {
-                refused.get_or_insert_with(|| (*tag, why.clone()));
+            if let Some((_, Err(why))) = self.systems.get(&tag) {
+                refused.get_or_insert_with(|| (tag, why.clone()));
             }
         }
         (busy, refused)
     }
 
     /// The picture, `size` in texels.
-    fn paint(&mut self, gpu: &mut Gpu<'_>, camera: &frame_scene::RenderCamera, draws: &[(TagId, Vec<Spawn>)], size: [u32; 2]) {
+    fn paint(&mut self, gpu: &mut Gpu<'_>, camera: &frame_scene::RenderCamera, draws: &[Batch], size: [u32; 2]) {
         let mut key = vec![u32::from(self.light), size[0], size[1]];
         key.extend(camera.position.iter().chain(&camera.forward).map(|f| f.to_bits()));
-        for (tag, births) in draws {
+        let tags = render::particles(draws);
+        for tag in &tags {
             let print = self.systems.get(tag).map_or(0, |(print, _)| *print);
-            key.extend([tag.0, print as u32, (print >> 32) as u32, births.len() as u32]);
-            key.extend(births.iter().flat_map(|b| [b.age.to_bits(), b.position[0].to_bits(), b.position[1].to_bits(), b.position[2].to_bits()]));
+            key.extend([print as u32, (print >> 32) as u32]);
         }
+        draws.iter().for_each(|b| b.key(&mut key));
         if self.face.as_ref().is_none_or(|f| f.stage.size() != size) {
             let stage = render::Stage::new(gpu.device, size);
             let kept = self.face.take().map(|f| f.id);
@@ -320,7 +325,7 @@ impl Film {
         if self.drawn.as_ref() == Some(&key) {
             return;
         }
-        for (tag, _) in draws {
+        for tag in &tags {
             if let Some((print, Ok(system))) = self.systems.get(tag)
                 && let Err(why) = face.stage.prepare(gpu.device, gpu.queue, *print, system)
             {
@@ -413,7 +418,7 @@ impl Film {
         match of {
             Of::Particle(tag, p) => {
                 let spacing = picture::alone_spacing(p);
-                draws = vec![(tag, render::strip(picture::ALONE, picture::ALONE_LIFE, spacing))];
+                draws = vec![Batch { particle: tag, look: Look::ONE, births: render::strip(picture::ALONE, picture::ALONE_LIFE, spacing) }];
                 camera = render::strip_camera(picture::ALONE, spacing, size);
                 self.count = picture::ALONE;
                 strip = Some(lines::strip_at(self.time, spacing, aspect));

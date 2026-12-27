@@ -40,7 +40,7 @@ use crate::ui::kit::{bar, feedback, menu, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// The Timeline's height to start.
-const LINE_H: f32 = 264.0;
+const LINE_H: f32 = 328.0;
 const SPEED_W: f32 = 72.0;
 const FROM_W: f32 = 168.0;
 const SHOW_W: f32 = 76.0;
@@ -71,7 +71,7 @@ impl Front {
 }
 
 fn front(app: &App, page: Page) -> Option<Front> {
-    if matches!(page, Page::Doc(Doc::Material(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics) {
+    if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics) {
         return None;
     }
     let (link, key) = tag::front(app).filter(|_| !app.textures_in_front())?;

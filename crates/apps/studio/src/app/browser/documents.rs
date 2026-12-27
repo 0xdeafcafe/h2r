@@ -139,6 +139,21 @@ impl App {
         None
     }
 
+    /// The package Save writes to: none.
+    pub fn write_target_name(&self) -> String {
+        "a package".to_owned()
+    }
+
+    pub fn package_name(&self, id: &str) -> String {
+        id.to_owned()
+    }
+
+    pub(crate) fn put_refusal(&self, _tag: TagId) -> Option<&'static str> {
+        Some("Not in the browser: the page has no packages. Save the map to keep every change")
+    }
+
+    pub(crate) fn put_in_package(&mut self, _tag: TagId) {}
+
     pub(crate) fn reach_in_force(&self, _of: TagsOf, _tag: &str) -> Reach {
         Reach::Everywhere
     }

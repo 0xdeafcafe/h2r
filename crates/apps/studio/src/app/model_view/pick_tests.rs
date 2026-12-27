@@ -33,7 +33,7 @@ fn the_nearest_part_under_the_pointer_is_the_one() {
     );
     let shapes = [far.clone(), near];
     let camera = front();
-    let found = |uv| at(&shapes, &camera, 1.0, uv).map(|s| s.region.as_str());
+    let found = |uv| at(&shapes, &camera, 1.0, uv).map(|(s, _)| s.region.as_str());
     assert_eq!(found([0.5, 0.5]), Some("near"));
     let (lo, _) = far.place(&camera, 1.0).unwrap();
     assert_eq!(

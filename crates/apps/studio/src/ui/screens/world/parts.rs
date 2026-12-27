@@ -105,6 +105,9 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
         let words = session.volumes().map(|v| v.caption(volume)).unwrap_or_default();
         return Some((words, "Trigger volume".to_owned()));
     }
+    if let Some(s) = session.selected_stood() {
+        return Some((s.name.clone(), "Structure".to_owned()));
+    }
     let all = session.selection();
     let &[(kind, index)] = all.as_slice() else {
         return (!all.is_empty()).then(|| (format!("{} selected", all.len()), String::new()));
@@ -143,5 +146,6 @@ pub(super) fn lines(ui: &Ui, icon: Icon, ink: [f32; 4], words: &str) {
 
 /// How many things are selected.
 pub(super) fn count(app: &App) -> usize {
-    app.session.selection().len().max(usize::from(app.session.selected_volume().is_some()))
+    let one = app.session.selected_volume().is_some() || app.session.selected_stood().is_some();
+    app.session.selection().len().max(usize::from(one))
 }

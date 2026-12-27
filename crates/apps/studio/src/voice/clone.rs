@@ -11,28 +11,31 @@
 //! through.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use content_hash::Sha256;
 use serde_json::{Value, json};
 
 use super::dataset::{self, Line};
-use super::sidecar::{Backend, Launcher, Sidecar};
+use super::maker::{Learnt, Lesson, Maker, NEEDS_MINUTES, Standing, StopWith};
+use super::sidecar::{Backend, Launcher, Progress, Sidecar};
 use super::{Pcm, Request, VoiceError, VoiceSource, audio};
 
 /// A character's fine-tune record, in `<character>/model/`.
 pub const TRAINED: &str = "trained.json";
 
-/// The clone.
+/// The clone. A copy shares the running sidecar, so a take can be said on
+/// another thread.
+#[derive(Clone)]
 pub struct CloneVoice {
     launcher: Arc<dyn Launcher>,
     pub backend: Backend,
     /// `<data root>/voices`: the characters' directories.
     pub voices_dir: PathBuf,
     /// The running sidecar, kept between lines (the model stays loaded).
-    sidecar: Option<(Backend, Box<dyn Sidecar>)>,
+    sidecar: Arc<Mutex<Option<(Backend, Box<dyn Sidecar>)>>>,
     /// The reference the last line was said from.
-    pub last_reference: Option<Line>,
+    last_reference: Arc<Mutex<Option<Line>>>,
 }
 
 impl CloneVoice {
@@ -41,13 +44,18 @@ impl CloneVoice {
             launcher,
             backend,
             voices_dir,
-            sidecar: None,
-            last_reference: None,
+            sidecar: Arc::default(),
+            last_reference: Arc::default(),
         }
     }
 
     pub fn launcher(&self) -> &Arc<dyn Launcher> {
         &self.launcher
+    }
+
+    /// The reference the last line was said from.
+    pub fn last_reference(&self) -> Option<Line> {
+        self.last_reference.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// The character's fine-tune, when it was made for this backend and
@@ -68,15 +76,21 @@ impl CloneVoice {
         }
     }
 
-    fn sidecar(&mut self) -> Result<&mut Box<dyn Sidecar>, VoiceError> {
-        if self
-            .sidecar
-            .as_ref()
-            .is_none_or(|(b, _)| *b != self.backend)
-        {
-            self.sidecar = Some((self.backend, self.launcher.launch(self.backend)?));
+    /// Asks the running sidecar to say `params`, started if there is none.
+    fn ask(&self, params: Value, stop_with: StopWith<'_>) -> Result<Value, VoiceError> {
+        let mut slot = self.sidecar.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.as_ref().is_none_or(|(b, _)| *b != self.backend) {
+            *slot = Some((self.backend, self.launcher.launch(self.backend)?));
         }
-        Ok(&mut self.sidecar.as_mut().expect("launched").1)
+        let side = &mut slot.as_mut().expect("launched").1;
+        stop_with(side.stopper());
+        let answer = side.call("say", params, &mut |_| {});
+        stop_with(None);
+        if answer.is_err() {
+            // A sidecar that failed may be gone: start a new one next time.
+            *slot = None;
+        }
+        answer
     }
 }
 
@@ -108,13 +122,67 @@ pub fn say_params(
             "text": reference.text,
         },
         "checkpoint": checkpoint.map(|p| p.display().to_string()),
+        "seed": req.seed,
         "out": out.display().to_string(),
     })
 }
 
-impl VoiceSource for CloneVoice {
-    fn say(&mut self, req: &Request) -> Result<Pcm, VoiceError> {
+impl Maker for CloneVoice {
+    fn id(&self) -> &'static str {
+        "local"
+    }
+
+    fn name(&self) -> &'static str {
+        "This Mac"
+    }
+
+    fn stays(&self) -> bool {
+        true
+    }
+
+    fn standing(&self, voice: &str) -> Standing {
+        let can = self.launcher.speaks(self.backend).map_err(|e| e.readable());
+        let dir = self.voices_dir.join(voice);
+        let built = dir.join(dataset::MANIFEST).is_file();
+        let say = can.clone().and_then(|()| {
+            if built { Ok(()) } else { Err("It has no lines to copy the voice from yet. Set it up first".to_owned()) }
+        });
+        let train = can.and_then(|()| {
+            if self.backend.trains() { Ok(()) } else { Err(format!("{} copies a voice from one line. It is not taught", self.backend.id())) }
+        });
+        let learnt = self.trained(voice).map(|(v, _)| {
+            let minutes = v["minutes"].as_f64().unwrap_or(0.0);
+            match v["steps"].as_u64() {
+                Some(steps) => format!("{steps} steps on {minutes:.1} minutes"),
+                None => format!("{minutes:.1} minutes"),
+            }
+        });
+        Standing { say, train, needs_minutes: NEEDS_MINUTES, learnt }
+    }
+
+    fn train(&self, lesson: &Lesson, on: &mut dyn FnMut(&Progress), stop_with: StopWith<'_>) -> Result<Learnt, VoiceError> {
+        self.launcher.speaks(self.backend)?;
+        if !self.launcher.installed(self.backend) {
+            self.launcher.install(self.backend, on)?;
+        }
+        let mut side = self.launcher.launch(self.backend)?;
+        stop_with(side.stopper());
+        let mut params = json!({
+            "backend": self.backend.id(),
+            "manifest": lesson.manifest.display().to_string(),
+            "out": lesson.out.display().to_string(),
+        });
+        if let Some(n) = lesson.steps {
+            params["steps"] = json!(n);
+        }
+        let r = side.call("train", params, on)?;
+        let weights = r["checkpoint"].as_str().ok_or_else(|| VoiceError::Model("the fine-tune named no checkpoint".into()))?;
+        Ok(Learnt { weights: PathBuf::from(weights), steps: r["steps"].as_u64() })
+    }
+
+    fn take(&self, req: &Request, stop_with: StopWith<'_>) -> Result<Pcm, VoiceError> {
         dataset::check_id(&req.voice)?;
+        self.launcher.speaks(self.backend)?;
         if !self.launcher.installed(self.backend) {
             return Err(VoiceError::Setup(format!(
                 "the local voice model ({}) is not installed",
@@ -136,12 +204,7 @@ impl VoiceSource for CloneVoice {
                 .map_err(|e| VoiceError::Io(format!("{}: {e}", d.display())))?;
         }
         let params = say_params(self.backend, req, &reference, checkpoint.as_deref(), &out);
-        let answer = self.sidecar()?.call("say", params, &mut |_| {});
-        if answer.is_err() {
-            // A sidecar that failed may be gone: start a new one next time.
-            self.sidecar = None;
-        }
-        answer?;
+        self.ask(params, stop_with)?;
         let bytes = std::fs::read(&out).map_err(|e| {
             VoiceError::Model(format!(
                 "the voice sidecar wrote no audio to {}: {e}",
@@ -153,11 +216,18 @@ impl VoiceSource for CloneVoice {
         if said.samples.is_empty() {
             return Err(VoiceError::Audio("the local voice said nothing".into()));
         }
-        self.last_reference = Some(reference);
+        *self.last_reference.lock().unwrap_or_else(|e| e.into_inner()) = Some(reference);
         Ok(Pcm {
             rate: audio::RATE,
             samples: dataset::resample(&said.samples, said.rate, audio::RATE),
         })
+    }
+
+}
+
+impl VoiceSource for CloneVoice {
+    fn say(&mut self, req: &Request) -> Result<Pcm, VoiceError> {
+        self.take(req, &|_| {})
     }
 
     fn ready(&mut self) -> Result<(), VoiceError> {

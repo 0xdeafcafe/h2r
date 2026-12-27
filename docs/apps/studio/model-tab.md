@@ -201,7 +201,14 @@ The transport is `app::anim::Transport` at 30 Hz: play, pause, stop
 | Wireframe | `raster::surface` with `wire`: the triangles' edges |
 | Bones, Markers | each node to its parent, the markers as dots: draw-list lines in the window, drawn into the PNG by `anim.sample` |
 
-The camera frames the rest bounds (`preview::framing_fill`, fill 0.8), so
+What the look carries is drawn with it (`model_view::fitted`): each object at
+its marker, by its own marker, in its default look, with what it carries
+itself. **Show**, **Fitted** leaves it out, and so does damage whose step
+breaks it off. It is read once from the map's file (`attach::hung`), so an
+unsaved edit of the carried object does not show.
+
+The camera frames the rest bounds with what is carried
+(`preview::framing_fill`, fill 0.8), so
 neither a playing clip nor a geometry edit moves it. Presets: three-quarter, front (+x),
 back, left (+y), right, top.
 

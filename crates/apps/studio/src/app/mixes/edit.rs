@@ -1,0 +1,364 @@
+//! What can be done to an open sound, each one step of undo.
+use serde::Deserialize;
+use sound_edit::Target;
+use sound_edit::envelope::{Fade, Shape};
+use sound_edit::fx::{Chain, Effect};
+use sound_edit::project::{Change, Edge, Loop, On, Project, Ripple, Selection};
+
+use super::{Copied, Mix};
+
+/// Frames a fade across takes when no stretch says, ms.
+const ACROSS_MS: u64 = 20;
+
+/// A change. An `on` of `None` is what is picked ([`Mix::on`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    Cut(Option<On>),
+    /// Changes nothing but the clipboard.
+    Copy(Option<On>),
+    /// At the playhead and on the picked track by default, or over the
+    /// stretch.
+    Paste { at: Option<u64>, track: Option<u64>, ripple: Ripple },
+    /// A copy straight after itself.
+    Double(Option<On>),
+    /// Takes it out: [`Ripple::Off`] leaves silence.
+    Remove { on: Option<On>, ripple: Ripple },
+    /// Takes out everything else on those tracks.
+    Keep(Option<Selection>),
+    Change { on: Option<On>, change: Change },
+    Across { on: Option<On>, frames: Option<u64>, shape: Shape },
+    /// Cuts the picked clips at `at`, or every clip there.
+    Split { clips: Option<Vec<u64>>, at: Option<u64> },
+    Move { clips: Vec<u64>, by: i64, rows: i64, ripple: Ripple },
+    Trim { clip: u64, edge: Edge, to: u64, ripple: Ripple },
+    Clips { clips: Vec<u64>, set: ClipSet },
+    AddTrack { name: Option<String> },
+    RemoveTrack(u64),
+    MoveTrack { track: u64, to: usize },
+    Track { track: u64, set: TrackSet },
+    /// The finished sound's own volume, dB.
+    Volume(f64),
+    Effect { on: Whose, op: EffectOp },
+    /// The part that repeats.
+    Repeat(Option<Loop>),
+    Target(Option<Target>),
+}
+
+/// Settings of clips; one left out stays.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClipSet {
+    pub name: Option<String>,
+    pub gain_db: Option<f64>,
+    pub pan: Option<f64>,
+    pub mute: Option<bool>,
+    pub fade_in: Option<Fade>,
+    pub fade_out: Option<Fade>,
+}
+
+/// Settings of a track; one left out stays.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TrackSet {
+    pub name: Option<String>,
+    pub gain_db: Option<f64>,
+    pub pan: Option<f64>,
+    pub mute: Option<bool>,
+    pub solo: Option<bool>,
+}
+
+/// Whose effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    Clip(u64),
+    Track(u64),
+    /// The finished sound's.
+    Mix,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EffectOp {
+    Add { effect: Effect, at: Option<usize> },
+    Set { index: usize, effect: Option<Effect>, on: Option<bool> },
+    Move { from: usize, to: usize },
+    Remove(usize),
+    /// A ready made chain, after what is there.
+    Lay(Chain),
+}
+
+fn put<T>(to: &mut T, from: Option<T>) {
+    if let Some(v) = from {
+        *to = v;
+    }
+}
+
+fn chain(p: &mut Project, whose: Whose) -> Result<&mut Chain, String> {
+    Ok(match whose {
+        Whose::Clip(id) => &mut p.clip_mut(id)?.effects,
+        Whose::Track(id) => &mut p.track_mut(id)?.effects,
+        Whose::Mix => &mut p.effects,
+    })
+}
+
+/// The step's name for a change of a clip's or a track's settings.
+fn set_name(name: bool, gain: bool, pan: bool, mute: bool, other: &'static str) -> &'static str {
+    match (name, gain, pan, mute) {
+        (true, ..) => "Rename",
+        (_, true, ..) => "Volume",
+        (_, _, true, _) => "Left and right",
+        (.., true) => "Mute",
+        _ => other,
+    }
+}
+
+impl Mix {
+    /// The clips `on` touches as it is now.
+    fn clips_of(&self, on: &On) -> Vec<u64> {
+        match on {
+            On::Clips(ids) => ids.clone(),
+            On::Range(sel) => {
+                let tracks = self.project().tracks.iter().filter(|t| sel.tracks.contains(&t.id));
+                tracks.flat_map(|t| &t.clips).filter(|c| c.at < sel.to && c.end() > sel.from).map(|c| c.id).collect()
+            }
+        }
+    }
+
+    /// Lets go of what was taken away, the playhead where it began.
+    fn unpick(&mut self) {
+        if let Some(sel) = self.stretch.take() {
+            self.head = sel.from;
+        }
+        self.picked.clear();
+    }
+
+    pub(super) fn copy(&self, on: &On) -> Result<Copied, String> {
+        if self.clips_of(on).is_empty() {
+            return Err("there is no sound there to copy".into());
+        }
+        let clips = self.project().copy_on(on)?;
+        let sounds = clips
+            .sources()
+            .filter_map(|key| Some((key.to_owned(), self.pool.get(key)?.clone(), self.waves.get(key)?.clone())))
+            .collect();
+        Ok(Copied { clips, sounds })
+    }
+
+    /// Makes `edit`: the clips that are new or were changed.
+    pub(super) fn edit(
+        &mut self,
+        edit: Edit,
+        run: Option<u64>,
+        copied: &mut Option<Copied>,
+    ) -> Result<Vec<u64>, String> {
+        let picked = |on: Option<On>, mix: &Mix| on.unwrap_or_else(|| mix.on());
+        match edit {
+            Edit::Copy(on) => {
+                *copied = Some(self.copy(&picked(on, self))?);
+                Ok(Vec::new())
+            }
+            Edit::Cut(on) => {
+                let on = picked(on, self);
+                let held = self.copy(&on)?;
+                self.step("Cut", run, |p| p.take_out(&on, Ripple::Tracks))?;
+                *copied = Some(held);
+                self.unpick();
+                Ok(Vec::new())
+            }
+            Edit::Remove { on, ripple } => {
+                let on = picked(on, self);
+                let name = if ripple == Ripple::Off { "Silence" } else { "Delete" };
+                self.step(name, run, |p| p.take_out(&on, ripple))?;
+                // Silence leaves the stretch, for what is put there next.
+                if ripple == Ripple::Off {
+                    self.picked.clear();
+                } else {
+                    self.unpick();
+                }
+                Ok(Vec::new())
+            }
+            Edit::Paste { at, track, ripple } => {
+                let held = copied.as_ref().ok_or("nothing is copied")?;
+                for (key, audio, wave) in &held.sounds {
+                    self.pool.share(key, audio.clone());
+                    self.waves.insert(key.clone(), wave.clone());
+                }
+                let over = self.stretch.clone().filter(|_| at.is_none());
+                let lane = track.or(over.as_ref().and_then(|s| s.tracks.first().copied())).or(self.lane);
+                let at = at.or(over.as_ref().map(|s| s.from)).unwrap_or(self.head);
+                let ids = self.step("Paste", run, |p| {
+                    if let Some(sel) = &over {
+                        p.delete(sel, ripple)?;
+                    }
+                    p.paste(&held.clips, at, lane, ripple)
+                })?;
+                self.unpick();
+                self.head = at + held.clips.frames();
+                self.picked.clone_from(&ids);
+                Ok(ids)
+            }
+            Edit::Double(on) => {
+                let on = picked(on, self);
+                let held = self.copy(&on)?;
+                let sel = match &on {
+                    On::Range(sel) => sel.clone(),
+                    On::Clips(ids) => self.project().span_of(ids)?,
+                };
+                // The rows of a copy are those of its tracks, from the top.
+                let rows = self.project().tracks.iter().map(|t| t.id);
+                let top = rows.filter(|t| sel.tracks.contains(t)).next();
+                let ids = self.step("Copy after", run, |p| p.paste(&held.clips, sel.to, top, Ripple::Tracks))?;
+                self.unpick();
+                self.picked.clone_from(&ids);
+                Ok(ids)
+            }
+            Edit::Keep(sel) => {
+                let sel = sel.or_else(|| self.stretch.clone()).ok_or("pick a stretch of time to keep")?;
+                self.step("Keep only this", run, |p| p.trim_to(&sel))?;
+                Ok(self.clips_of(&On::Range(sel)))
+            }
+            Edit::Change { on, change } => {
+                let on = picked(on, self);
+                let ids = self.step(change.name(), run, |p| p.change(&on, change))?;
+                // A stretch that got longer is still the stretch.
+                if let (On::Range(_), Change::Stretch { .. }, Some(sel)) = (&on, change, &mut self.stretch)
+                    && let Ok(now) = self.history.project().span_of(&ids)
+                {
+                    sel.to = now.to;
+                }
+                Ok(ids)
+            }
+            Edit::Across { on, frames, shape } => {
+                let on = picked(on, self);
+                let frames = frames.unwrap_or(match &on {
+                    On::Range(sel) => sel.to - sel.from,
+                    On::Clips(_) => u64::from(self.rate()) * ACROSS_MS / 1000,
+                });
+                self.step("Fade across", run, |p| p.fade_across(&on, frames, shape))?;
+                Ok(self.clips_of(&on))
+            }
+            Edit::Split { clips, at } => {
+                let at = at.unwrap_or(self.head);
+                let some = clips.or_else(|| (!self.picked.is_empty()).then(|| self.picked.clone()));
+                let there: Vec<u64> = self
+                    .project()
+                    .tracks
+                    .iter()
+                    .flat_map(|t| &t.clips)
+                    .filter(|c| c.at < at && at < c.end() && some.as_ref().is_none_or(|s| s.contains(&c.id)))
+                    .map(|c| c.id)
+                    .collect();
+                if there.is_empty() {
+                    return Err("no clip is at the playhead to cut".into());
+                }
+                self.step("Split", run, |p| there.iter().map(|&c| p.split(c, at)).collect())
+            }
+            Edit::Move { clips, by, rows, ripple } => {
+                self.step("Move", run, |p| p.move_clips(&clips, by, rows, ripple))?;
+                Ok(clips)
+            }
+            Edit::Trim { clip, edge, to, ripple } => {
+                self.step("Trim", run, |p| p.trim(clip, edge, to, ripple))?;
+                Ok(vec![clip])
+            }
+            Edit::Clips { clips, set } => {
+                let faded = set.fade_in.is_some() || set.fade_out.is_some();
+                let other = if faded { "Fade" } else { "Clip" };
+                let s = &set;
+                let name = set_name(s.name.is_some(), s.gain_db.is_some(), s.pan.is_some(), s.mute.is_some(), other);
+                self.step(name, run, |p| {
+                    for &id in &clips {
+                        let clip = p.clip_mut(id)?;
+                        put(&mut clip.name, set.name.clone());
+                        put(&mut clip.gain_db, set.gain_db);
+                        put(&mut clip.pan, set.pan);
+                        put(&mut clip.mute, set.mute);
+                        put(&mut clip.fade_in, set.fade_in);
+                        put(&mut clip.fade_out, set.fade_out);
+                    }
+                    Ok(())
+                })?;
+                Ok(clips)
+            }
+            Edit::AddTrack { name } => {
+                let name = name.unwrap_or_else(|| format!("Track {}", self.project().tracks.len() + 1));
+                let id = self.step("New track", run, |p| Ok(p.add_track(&name)))?;
+                self.lane = Some(id);
+                Ok(vec![id])
+            }
+            Edit::RemoveTrack(id) => self.step("Remove track", run, |p| p.remove_track(id)).map(|_| Vec::new()),
+            Edit::MoveTrack { track, to } => {
+                self.step("Move track", run, |p| p.move_track(track, to))?;
+                Ok(vec![track])
+            }
+            Edit::Track { track, set } => {
+                let s = &set;
+                let name = set_name(s.name.is_some(), s.gain_db.is_some(), s.pan.is_some(), s.mute.is_some(), "Solo");
+                self.step(name, run, |p| {
+                    let t = p.track_mut(track)?;
+                    put(&mut t.name, set.name.clone());
+                    put(&mut t.gain_db, set.gain_db);
+                    put(&mut t.pan, set.pan);
+                    put(&mut t.mute, set.mute);
+                    put(&mut t.solo, set.solo);
+                    Ok(())
+                })?;
+                Ok(vec![track])
+            }
+            Edit::Volume(db) => {
+                self.step("Volume", run, |p| {
+                    p.gain_db = db;
+                    Ok(())
+                })?;
+                Ok(Vec::new())
+            }
+            Edit::Effect { on, op } => {
+                let name = match &op {
+                    EffectOp::Add { .. } | EffectOp::Lay(_) => "Add an effect",
+                    EffectOp::Remove(_) => "Remove an effect",
+                    _ => "Effect",
+                };
+                self.step(name, run, |p| {
+                    let chain = chain(p, on)?;
+                    match op {
+                        EffectOp::Add { effect, at } => chain.insert(effect, at).map(drop),
+                        EffectOp::Set { index, effect, on } => {
+                            let slot = chain.slot_mut(index)?;
+                            put(&mut slot.effect, effect);
+                            put(&mut slot.on, on);
+                            Ok(())
+                        }
+                        EffectOp::Move { from, to } => chain.reorder(from, to),
+                        EffectOp::Remove(index) => chain.remove(index).map(drop),
+                        EffectOp::Lay(made) => {
+                            chain.slots.extend(made.slots);
+                            Ok(())
+                        }
+                    }
+                })?;
+                Ok(if let Whose::Clip(id) = on { vec![id] } else { Vec::new() })
+            }
+            Edit::Repeat(part) => {
+                self.step("Repeat", run, |p| {
+                    p.loop_points = part;
+                    Ok(())
+                })?;
+                Ok(Vec::new())
+            }
+            Edit::Target(target) => {
+                self.step("Goes into", run, |p| {
+                    p.target = target;
+                    Ok(())
+                })?;
+                Ok(Vec::new())
+            }
+        }
+    }
+
+    /// The drag `run` let go of with Escape: as if it had not begun.
+    pub(super) fn put_back(&mut self, run: u64) {
+        if self.run.take() == Some(run) {
+            self.history.forget();
+            let _ = self.settle();
+        }
+    }
+}

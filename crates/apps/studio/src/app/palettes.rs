@@ -151,6 +151,11 @@ impl Palettes {
         self.read.as_ref().map(|(_, catalogue)| &**catalogue)
     }
 
+    /// [`Self::known`], to keep while the app is changed.
+    pub(crate) fn held(&self) -> Option<Arc<Catalogue>> {
+        self.read.as_ref().map(|(_, catalogue)| catalogue.clone())
+    }
+
     pub(crate) fn shelf(&self) -> &Shelf {
         self.shelf.now()
     }

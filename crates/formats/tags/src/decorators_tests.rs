@@ -440,3 +440,90 @@ fn a_bsp_is_read_with_its_plants_where_a_build_put_them() {
         assert!(stood.iter().any(|(_, at)| near(*at, p.position)), "{:?}", p.position);
     }
 }
+
+fn kinds(_: i8, class: u8) -> Option<PlantKind> {
+    look().classes.get(usize::from(class)).map(|c| c.kind)
+}
+
+#[test]
+fn a_group_draws_its_own_plants_and_their_quads() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    let of = |class| [plant(1.0, 1.0, 1.0, class), plant(2.0, 3.0, 1.0, class)];
+    for class in [2, 0, 1] {
+        grid.add(class as i8, &look(), &of(class), &mut files)
+            .unwrap();
+    }
+    grid.add(3, &look(), &of(2), &mut files).unwrap();
+    let mut back = read(&bsp(&grid, &mut files));
+    let drawn = back.drawn(&kinds, &mut files).unwrap();
+    let got: Vec<_> = drawn
+        .iter()
+        .map(|d| (d.set, d.class, d.count(), d.vertices.len()))
+        .collect();
+    let grass = 2 * 4 * 0x1c;
+    assert_eq!(
+        got,
+        [
+            (2, 2, 2, grass),
+            (0, 0, 2, 0),
+            (1, 1, 2, 2 * 4 * 0x14),
+            (3, 2, 2, grass)
+        ]
+    );
+    for d in &drawn {
+        assert!(near(d.centre, [1.5, 2.0, 1.0]), "{:?}", d.centre);
+        assert!(d.radius > 1.0);
+        for (b, stands) in d
+            .instances
+            .chunks_exact(Drawn::INSTANCE)
+            .zip([[1.0; 3], [2.0, 3.0, 1.0]])
+        {
+            assert!(near(unpack_position(u32_at(b, 4), d.corner), stands));
+        }
+    }
+    // The foot of a grass is the head of its vertex.
+    let foot = |v: &[u8]| [f32_at(v, 0), f32_at(v, 4), f32_at(v, 8)];
+    assert!(near(foot(&drawn[3].vertices[4 * 0x1c..]), [2.0, 3.0, 1.0]));
+    // A set nobody knows draws nothing.
+    assert!(back.drawn(&|_, _| None, &mut files).unwrap().is_empty());
+}
+
+#[test]
+fn plants_are_drawn_before_a_build_as_the_build_lays_them() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    grid.add(0, &look(), &[plant(1.0, 1.0, 1.0, 0)], &mut files)
+        .unwrap();
+    let r = grid.leaves.values().next().unwrap().record.unwrap();
+    let s = grid.section(r, &mut files).unwrap();
+    let b = s.resource_mut(ResourceKind::Block, 0, 0).unwrap();
+    put_u32(b, 8, 0x0011_2233);
+
+    let new = [
+        plant(2.0, 1.0, 1.0, 2),
+        plant(9.0, 1.0, 1.0, 2),
+        plant(40.0, 1.0, 1.0, 1),
+    ];
+    let mut grids = [grid.clone()];
+    let seen = baked(4, &look(), &new, &mut grids, &mut files).unwrap();
+    assert_eq!(grids[0].count(), 1, "nothing is added");
+    grid.add(4, &look(), &new, &mut files).unwrap();
+    let mut built = grid.drawn(&kinds, &mut files).unwrap();
+    built.retain(|d| d.set == 4);
+    assert_eq!(seen, built);
+    assert_eq!(u32_at(&seen[0].instances, 8), 0x0011_2233);
+}
+
+#[test]
+fn plants_of_a_level_with_none_are_drawn_unlit() {
+    let mut files = Files::default();
+    let seen = baked(0, &look(), &[plant(5.0, 5.0, 0.0, 0)], &mut [], &mut files).unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(u32_at(&seen[0].instances, 8), UNLIT.ground);
+    assert!(
+        baked(0, &look(), &[], &mut [], &mut files)
+            .unwrap()
+            .is_empty()
+    );
+}

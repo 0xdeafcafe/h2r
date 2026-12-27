@@ -84,6 +84,23 @@ pub(super) mod preview {
     }
 }
 
+/// The dialog that says which levels a package's change is for.
+pub(super) mod levels {
+    use dear_imgui_rs::Ui;
+
+    use crate::app::App;
+
+    pub(in super::super) enum Levels {}
+
+    impl Levels {
+        pub(in super::super) fn of(_app: &App, _package: &str, _id: &str, _words: &str) -> Result<Self, String> {
+            Err("Not in the browser: the page has no packages".to_owned())
+        }
+    }
+
+    pub(in super::super) fn draw(_ui: &Ui, _app: &mut App, _ask: &mut Option<Levels>) {}
+}
+
 /// The History pane.
 pub(super) mod history {
     use super::{Cx, Icon, TagEntry, feedback};

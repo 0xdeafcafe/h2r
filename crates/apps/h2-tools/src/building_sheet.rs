@@ -1,4 +1,4 @@
-//! A picture sheet of building modules (docs/apps/studio/building-tool.md,
+//! A picture sheet of building modules (docs/tools/building-kit/building-pieces.md,
 //! "The disc report"), for a person to judge how a level was cut. Each
 //! module is drawn from its real faces twice, both times from the same
 //! side: alone with its joins coloured, and in orange where it stood among

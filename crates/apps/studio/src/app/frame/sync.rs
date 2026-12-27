@@ -413,7 +413,7 @@ impl App {
     /// Brings the HUD tool to the `nhdt` of `key`: the map that holds it
     /// opened (once), the HUD picked. A `hudg` has no picture of its own.
     fn show_hud(&mut self, key: &TagKey) {
-        if fourcc_text(key.group) != "nhdt" {
+        if fourcc_text(key.group) != "nhdt" || self.hud_show_tag(&key.path) {
             return;
         }
         let map = self

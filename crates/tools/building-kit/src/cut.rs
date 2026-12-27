@@ -1,4 +1,4 @@
-//! Faces to fragments (docs/apps/studio/building-tool.md, "Cutting"): the
+//! Faces to fragments (docs/tools/building-kit/building-pieces.md, "Cutting"): the
 //! level's triangles joined over their shared edges, not across a valley,
 //! a material change or a room opening; then flights of steps joined, the
 //! back of a niche joined to its wall, and patches too small to use joined

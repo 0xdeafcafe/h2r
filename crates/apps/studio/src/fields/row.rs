@@ -234,7 +234,7 @@ fn root_def(
     };
     let Some(def) = tags::defs::Defs::builtin()
         .group(entry.group)
-        .filter(|d| d.size == layout.size)
+        .filter(|d| d.root_len(entry.format) == layout.size)
     else {
         return (None, None);
     };

@@ -1,4 +1,6 @@
-//! Lines from text: the voice sources behind the [`VoiceSource`] trait
+//! Lines from text. Whatever makes a take, says how a voice stands or learns
+//! one is behind the [`maker::Maker`] trait; under it are the voice sources
+//! behind the [`VoiceSource`] trait
 //! (Fish Audio, [`fish`]; a local clone of a game character, [`clone`]),
 //! Fish Audio's key in the macOS Keychain ([`key`]), the audio clean-up
 //! ([`audio`]) and the cache of what a voice already said. The clone's
@@ -6,7 +8,7 @@
 //! speech to text runs in whisper.cpp, a process Studio installs and drives
 //! ([`sidecar`]). The pipeline that ties them to the open map's sounds is
 //! `app::announcer` (and `app::voices` for the clone's datasets and
-//! jobs); the agent API's `voice.*` and the Voices window both go through
+//! jobs); the agent API's `voice.*` and the Voice screen both go through
 //! it. docs/apps/studio/announcer.md, docs/apps/studio/voice-cloning.md.
 //!
 //! Nothing here touches the network except [`fish`] and the clone's
@@ -20,6 +22,7 @@ pub mod dataset;
 pub mod fish;
 pub mod inventory;
 pub mod key;
+pub mod maker;
 pub mod sidecar;
 
 #[cfg(test)]
@@ -57,6 +60,9 @@ pub struct Request {
     /// clip id or a source tag (`None`: the clone picks one). Fish Audio
     /// does not use it.
     pub reference: Option<String>,
+    /// Which of the ways to say it: a model draws another take from another
+    /// number. 0 is the first.
+    pub seed: u64,
 }
 
 /// Who says a line.
@@ -88,6 +94,7 @@ impl Request {
             model: None,
             speed: 1.0,
             reference: None,
+            seed: 0,
         }
         .checked()
     }
@@ -148,6 +155,9 @@ impl Request {
         if let Some(r) = &self.reference {
             canon.push_str("\0reference\0");
             canon.push_str(r);
+        }
+        if self.seed != 0 {
+            canon.push_str(&format!("\0seed\0{}", self.seed));
         }
         Sha256::of(canon.as_bytes()).to_string()
     }
@@ -221,7 +231,7 @@ impl fmt::Display for VoiceError {
 impl std::error::Error for VoiceError {}
 
 impl VoiceError {
-    /// The error as the Voices window says it: sentences, no traceback.
+    /// The error as the Voice screen says it: sentences, no traceback.
     pub fn readable(&self) -> String {
         match self {
             VoiceError::Model(s) => readable(s),
@@ -315,6 +325,7 @@ impl Cache {
             "model": req.model,
             "speed": req.speed,
             "reference": req.reference,
+            "seed": req.seed,
         });
         write_atomic(
             &self.dir.join(format!("{key}.json")),
@@ -351,6 +362,7 @@ impl Cache {
                 model: v["model"].as_str().map(str::to_owned),
                 speed: v["speed"].as_f64().unwrap_or(1.0) as f32,
                 reference: v["reference"].as_str().map(str::to_owned),
+                seed: v["seed"].as_u64().unwrap_or(0),
             };
             let at = e
                 .metadata()

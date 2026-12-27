@@ -1,10 +1,10 @@
 # Raw Dear ImGui calls still made outside the kit, by file (raw.rs). Lines may
 # only fall.
 2 fields/colour.rs
-13 fields/curve.rs
-29 fields/fx.rs
+12 fields/curve.rs
+2 fields/fx.rs
 2 fields/fx/hover.rs
-28 fields/fx/look.rs
+10 fields/fx/sky.rs
 2 fields/paste.rs
 2 fields/picker.rs
 2 fields/shader.rs
@@ -58,7 +58,6 @@
 1 ui/light_env.rs
 1 ui/light_env/clusters.rs
 1 ui/light_inspect.rs
-1 ui/lighting.rs
 6 ui/lipsync.rs
 3 ui/lipsync_face.rs
 2 ui/mesh_ask.rs

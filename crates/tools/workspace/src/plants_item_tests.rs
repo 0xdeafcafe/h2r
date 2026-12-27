@@ -4,11 +4,13 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use content::plants_doc::{Plants, file};
-use map::build::{BspField, TagSet};
+use map::build::{BspField, TagPayload, TagSet};
 use map::Map;
 use tags::decorators::read_bsp;
+use tags::geometry::TagView;
 
 use super::*;
+use crate::structures::{DESCRIPTOR, DESCRIPTORS, STRUCTURE};
 use crate::tests::{base, cc, pkg, target};
 use crate::{Loaded, build, build_map, check_package};
 

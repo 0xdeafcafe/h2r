@@ -20,6 +20,7 @@ use level_objects::host::{
     sampled_light,
 };
 use map::{MapReader, TagId};
+use native_render::decal_material::OFFSET_CONSTANT_ADDRESS;
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
 use native_render::object_streams::StreamFormats;
 use native_render::stage_images::StagePalettes;
@@ -46,17 +47,25 @@ pub struct Tables {
     constants: Result<SkyConstants, String>,
     /// The screen fog's constants.
     pub fog: Result<Arc<scene_extract::fog_screen::Image>, String>,
+    /// How far a decal is lifted off its surface
+    /// (`decal_material::OFFSET_CONSTANT_ADDRESS`).
+    pub decal_offset: Result<u32, String>,
 }
 
 impl Tables {
     /// The tables of `xbe`, whose bytes are `file`.
     pub fn read(file: &[u8], xbe: &xbe::Xbe<'_>, palette: Option<&ScenePalette>) -> Self {
+        let offset = xbe
+            .bytes_at(OFFSET_CONSTANT_ADDRESS, 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .map_err(|e| format!("the executable: {e}"));
         Self {
             palettes: ScenePalette::stage_palettes(palette),
             formats: native_view::stream_formats(xbe),
             defaults: native_view::object_defaults(xbe),
             constants: native_view::sky_constants(xbe),
             fog: scene_extract::fog_screen::Image::read(file).map(Arc::new),
+            decal_offset: offset,
         }
     }
 
@@ -69,16 +78,17 @@ impl Tables {
             defaults: None,
             constants: Err(format!("the executable: {why}")),
             fog: Err(format!("the executable: {why}")),
+            decal_offset: Err(format!("the executable: {why}")),
         }
     }
 }
 
 /// The device and formats the stages' pipelines are made for.
-fn target(device: &wgpu::Device) -> level_objects::Target {
+pub fn target(device: &wgpu::Device) -> level_objects::Target {
     (device.clone(), COLOUR_FORMAT, DEPTH_FORMAT)
 }
 
-fn open(source: &MapSource) -> Result<map::NativeMap, String> {
+pub fn open(source: &MapSource) -> Result<map::NativeMap, String> {
     source
         .open_with(|r| Box::new(r) as Box<dyn MapReader>)
         .map_err(|e| e.to_string())

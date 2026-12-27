@@ -110,7 +110,7 @@ footer drawer or a second library.
 | The map's tags | Scenario > **Scenario tags**: every tag the map holds, by type, with type chips and a path filter, and the picked tag's fields under the list, beside the World. The scenario tag is one row of it | Cmd+L |
 | The selected thing's editor | the **Bench**: a placement's Properties, or a tag's editor (model, animation, texture, sound, effect, sky, shader, or the field form) | a click on a tag anywhere: a list, a Links row, a reference field |
 | The environment | Scenario > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
-| Every light of the level | Scenario > **Lighting** ([lighting-editor.md](lighting-editor.md)): placed lights, light tags, emitters, the sun and sky; the selected light's look, its placements and solo or mute | the tool rail |
+| Every light of the level | The World's **Light** ([lighting-editor.md](lighting-editor.md)): placed lights, light tags, emitters, the sun and sky; the selected light's look, its placements and solo or mute | the tool rail |
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |
@@ -1484,7 +1484,7 @@ checked on a running game.
 | `anim.key {doc, node, channel, frame, value?, interp?, remove?}` | set or remove a key |
 | `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides, feet or joints, and the clips laid over it |
 | `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys`, `anim.mouth.clip` | a character's mouth shapes, a line's keys by shape, from its audio or by hand, and the clip they make |
-| `rig.read`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` | a render model's bones and markers, and how much of a section follows each bone |
+| `rig.read`, `rig.bones`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` | a render model's bones and markers, and how much of a section follows each bone |
 | `anim.new {tag, name, frames}`, `anim.duplicate {tag, animation, name}` or `anim.duplicate {doc, name}` | create a new animation document |
 | `anim.save {doc, package?, mode?, class?, weapon_type?, action?}` | save a map-scoped `.anim.yaml` item in the edit target or a specified local package |
 | `anim.check {doc, model?}` | per-node codec quantisation and loop seam, and feet under the model-space ground plane |

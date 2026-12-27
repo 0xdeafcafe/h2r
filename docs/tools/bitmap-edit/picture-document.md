@@ -40,9 +40,16 @@ Layers blend in the encoded values, as Photoshop CS4 does. The Textures
 tool's own `Brush` blends in linear light
 ([modeling.md](../mesh-edit/modeling.md)).
 
+A texture's alpha is often not how clear a pixel is: it holds the shine, or
+where the player's colour goes. `Document::set_apart` keeps such an alpha
+out of the blending. Paint over the image leaves it as it was, and only a
+layer marked `fourth` changes it, by how light its paint is.
+
 An undo step is the state before the edit. Pixels are in tiles of 256 that
 states share, so a step costs only the tiles its edit wrote
-(`Document::history_bytes`).
+(`Document::history_bytes`). `Document::as_one` makes the steps of several
+edits one. `Document::take_in` puts in what another tool
+wrote to the same picture, and is no step.
 
 ## A stroke
 
@@ -58,10 +65,13 @@ with `Error::Busy`.
 | `spacing` | between stamps, as a share of the size |
 | `pressure` | what pressing harder changes: size, opacity, flow |
 | `tip` | a picture in place of the round tip |
+| `across` | where else it paints: the other side of the middle (`mirror`), and in at the opposite edge (`repeat`) |
 
 The stroke is a sheet of coverage over the pixels as they were when it
-began. The ink is put through that sheet: a colour, the eraser, a clone, or
-a heal, which tones its copy to the pixels round the stroke when it ends.
+began. The ink is put through that sheet: a colour, the eraser, a clone, a
+heal, which tones its copy to the pixels round the stroke when it ends, or
+the pixels made softer. A clone, a heal and a softening read the layer, another
+one, or what the picture shows (`CopyFrom`).
 
 ## On a model
 
@@ -132,9 +142,10 @@ to bring back.
 ## Rules and limits
 
 - A picture is at most `MAX_SIZE` pixels on a side.
-- Alpha is coverage. An opaque stroke on a layer over a texture whose alpha
-  is a shader's mask makes that alpha opaque: paint the texture's own layer
-  with `lock_alpha`, or its colour channels alone.
+- Alpha is coverage unless the document keeps it apart: an opaque stroke on
+  a layer then makes the pixel opaque.
+- A clear pixel keeps the colour the image had under it in the PNG a save
+  writes and in `Document::kept_rect`.
 - On a model the brush is round, and the clone stamp and the healing brush
   are refused.
 - A face with no size on the picture, or that lies over more than 16

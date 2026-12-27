@@ -10,9 +10,10 @@
 //! refusal keeps the edges that would have opened
 //! ([`GeometrySession::surgery_refusal`]) for the World to draw.
 //!
-//! A snipped definition lives in the session's undo state until it is
-//! saved; growing the structure's definition and placement blocks is not
-//! built, so a save with one is refused by name ([`SNIPPED_SAVE_REFUSAL`]).
+//! A snipped definition lives in the session's undo state. A save holds it
+//! as part of the rooms: [`GeometrySession::settle_pieces`] puts each
+//! placement into the cluster it was cut from, and until then a save is
+//! refused by name ([`SNIPPED_SAVE_REFUSAL`]).
 
 use std::sync::Arc;
 
@@ -28,7 +29,7 @@ use super::{Error, GeometrySession};
 use crate::target::{Target, TargetKind};
 
 /// Why a save with a snipped instance is refused.
-pub const SNIPPED_SAVE_REFUSAL: &str = "a piece snipped to an instance is not saved yet: the structure's instanced geometry blocks do not grow (bsp-surgery.md, slice 6); undo the snip or snip it within the structure";
+pub const SNIPPED_SAVE_REFUSAL: &str = "a placed piece is not part of the level yet: set it into the level first, as Save the geometry does (bsp.mesh.settle)";
 
 /// One placement of a snipped definition, as Halo 2 holds one
 /// (`tags::structure::InstancedGeometryInstance`): a uniform scale, an
@@ -158,7 +159,75 @@ pub enum Snip {
     Instance { definition: usize, placement: usize },
 }
 
+/// The steps that put placed pieces into the level, or why they cannot go
+/// in, with the edges that would open.
+type Settling = Result<Vec<(Target, Vec<MeshOp>)>, (Error, Option<Seal>)>;
+
 impl GeometrySession {
+    /// How many placed pieces the structures have that are not part of
+    /// their rooms.
+    pub fn placed_pieces(&self) -> usize {
+        self.state.snipped.iter().map(|d| d.placements.len()).sum()
+    }
+
+    /// Each placement as faces of the cluster its piece was cut from.
+    fn settling(&self) -> Settling {
+        let mut steps: Vec<(Target, Vec<MeshOp>)> = Vec::new();
+        for d in &self.state.snipped {
+            for p in &d.placements {
+                let turn = Affine { rows: std::array::from_fn(|r| [p.basis[0][r], p.basis[1][r], p.basis[2][r], 0.0]) };
+                let op = d.mesh.as_piece(&d.caps, |v| p.apply(v), |v| turn.apply_vector(v));
+                match steps.iter_mut().find(|(t, _)| *t == d.from) {
+                    Some((_, ops)) => ops.push(op),
+                    None => steps.push((d.from, vec![op])),
+                }
+            }
+        }
+        for (t, ops) in &steps {
+            let mut mesh = Mesh::clone(self.mesh(*t).ok_or_else(|| (Error::NotOpen(t.id()), None))?);
+            mesh.apply_all(ops).map_err(|(i, e)| (Error::Op(i, e), None))?;
+            let before = self.sealed(t.tag);
+            let added = self.sealed_with(t.tag, Some((*t, &mesh))).added_since(&before, 0);
+            if !added.is_sealed() {
+                let reason = format!(
+                    "a placed piece stands where the level would not stay sealed: {} open and {} non-manifold edges; move it clear of what it touches",
+                    added.open.len(),
+                    added.non_manifold.len()
+                );
+                return Err((Error::Refused { target: t.id(), reason }, Some(added)));
+            }
+        }
+        Ok(steps)
+    }
+
+    /// Why [`Self::settle_pieces`] would be refused now, but for what the
+    /// level's collision says.
+    pub fn settle_refusal(&self) -> Option<String> {
+        self.settling().err().map(|(e, _)| e.to_string())
+    }
+
+    /// Every placed piece put into the room it was cut from, as faces of
+    /// it: what a save holds. A piece that stands flat in a face is
+    /// stitched into it, any other stays a closed shell. One undo step,
+    /// with the level collision rebuilt in step; refused whole, with the
+    /// edges, unless the structures stay sealed. How many went in.
+    pub fn settle_pieces(&mut self) -> Result<usize, Error> {
+        let pieces = self.placed_pieces();
+        if pieces == 0 {
+            return Ok(0);
+        }
+        self.seal();
+        self.surgery_refusal = None;
+        let steps = self.settling().map_err(|(e, seal)| {
+            self.surgery_refusal = seal;
+            e
+        })?;
+        self.apply_many(&steps, None)?;
+        // The step's undo state was taken before this, with the pieces.
+        self.state.snipped.clear();
+        Ok(pieces)
+    }
+
     /// The seal of `structure` over its open clusters, as edited.
     pub fn sealed(&self, structure: TagId) -> Seal {
         self.sealed_with(structure, None)

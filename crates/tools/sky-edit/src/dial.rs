@@ -8,7 +8,7 @@ use key_curves::Keyed;
 use serde::Serialize;
 
 use crate::air::Tint;
-use crate::doc::{Backdrop, Kind, Place, Sky};
+use crate::doc::{Backdrop, Kind, Op, Place, Sky};
 use crate::{Colour, Number, Result, bad, day, within};
 
 /// A number or a colour in the document.
@@ -150,7 +150,62 @@ pub(crate) fn check(sky: &Sky) -> Result<()> {
     Ok(())
 }
 
+/// A key this near to an hour is the one of that hour.
+const NEAR: f64 = 0.02;
+
+/// The hour of the key `value` has at `hour`, or `hour`.
+fn key_at<V: key_curves::Value>(value: &Keyed<V>, hour: f32) -> f64 {
+    let hour = f64::from(hour);
+    let near = |c: &key_curves::Curve<V>| c.keys().iter().map(|k| k.at).find(|at| (at - hour).abs() < NEAR);
+    value.curve().and_then(near).unwrap_or(hour)
+}
+
+fn turned<V: key_curves::Value>(name: &str, value: &Keyed<V>, hour: f32, to: V) -> Result<Keyed<V>> {
+    let mut value = value.clone();
+    value.set(key_at(&value, hour), to).map_err(|_| bad(name, "it is not a number"))?;
+    Ok(value)
+}
+
+fn flipped<V: key_curves::Value>(name: &str, value: &Keyed<V>, hour: f32) -> Result<Keyed<V>> {
+    let mut next = value.clone();
+    let at = key_at(&next, hour);
+    if !next.unkey(at) {
+        // What it is there over the whole day, past midnight too.
+        let now = day::at(value, hour);
+        next.key(at).and_then(|()| next.set(at, now)).map_err(|_| bad(name, "it is not a number"))?;
+    }
+    Ok(next)
+}
+
 impl Sky {
+    /// The op that gives a dial a value at an hour, as a panel does: one with
+    /// keys gets a key there, one without changes for the whole day.
+    pub fn turn_dial(&self, name: &str, hour: f32, to: Worth) -> Result<Op> {
+        let mut sky = self.clone();
+        let named = name.to_owned();
+        match (find(&mut sky, name)?, to) {
+            (Slot::Number { value, .. }, Worth::Number { value: to, .. }) => {
+                Ok(Op::Number { value: turned(name, value, hour, to)?, name: named })
+            }
+            (Slot::Colour(value), Worth::Colour(to)) => {
+                Ok(Op::Colour { value: turned(name, value, hour, to)?, name: named })
+            }
+            (Slot::Number { .. }, _) => Err(bad(name, "it is a number")),
+            (Slot::Colour(_), _) => Err(bad(name, "it is a colour")),
+        }
+    }
+
+    /// The op that puts a key at an hour, or takes away the one that is
+    /// there. Without its last key a dial is the same all day.
+    pub fn flip_key(&self, name: &str, hour: f32) -> Result<Op> {
+        let mut sky = self.clone();
+        let named = name.to_owned();
+        match find(&mut sky, name)? {
+            Slot::Number { value, .. } => Ok(Op::Number { value: flipped(name, value, hour)?, name: named }),
+            Slot::Colour(value) => Ok(Op::Colour { value: flipped(name, value, hour)?, name: named }),
+        }
+    }
+
     /// Every number and colour as it is at an hour.
     pub fn dials(&self, hour: f32) -> Vec<Dial> {
         fn keys<V: key_curves::Value>(value: &Keyed<V>) -> Vec<f32> {

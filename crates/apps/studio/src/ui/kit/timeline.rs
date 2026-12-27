@@ -5,6 +5,8 @@
 //! answers ([`Hit`]); the timeline changes nothing itself. Times are in
 //! seconds.
 
+mod sweep;
+
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::{FocusedFlags, Key as Press, MouseButton, MouseCursor, Ui, sys};
@@ -40,6 +42,7 @@ const NEARER: f32 = 1.15;
 
 /// What a bar is, by its colour.
 pub(crate) use super::tokens::ink;
+pub(crate) use sweep::{Stretch, Wave};
 
 /// How times are written on the ruler.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -48,9 +51,11 @@ pub(crate) enum Clock {
     Seconds,
     /// Frames, this many a second.
     Frames(f32),
+    /// Thousandths of a second, for what happens inside a frame.
+    Millis,
 }
 
-/// A bar.
+/// A bar. One that ends where it starts is a moment: its name is beside it.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Clip<'a> {
     /// Its number, unlike any other bar's of the timeline.
@@ -67,6 +72,10 @@ pub(crate) struct Clip<'a> {
     pub trims: [bool; 2],
     /// How long it fades in and out, for one that can.
     pub fades: Option<[f32; 2]>,
+    /// The sound of it, drawn under a strip with its name.
+    pub wave: Option<Wave<'a>>,
+    /// It is there and does nothing.
+    pub faint: bool,
 }
 
 /// A key, on a curve or alone on its track.
@@ -88,6 +97,8 @@ pub(crate) struct Track<'a> {
     pub does: &'a str,
     /// At the right of its name: where it plays, how long it is.
     pub note: &'a str,
+    /// Under its name, on a track tall enough.
+    pub under: &'a str,
     /// It has tracks under it, and whether they show.
     pub folds: Option<bool>,
     /// Its height, for one with a curve; 0 is a plain track.
@@ -97,6 +108,10 @@ pub(crate) struct Track<'a> {
     /// Its curve as times and heights, 0 to 1. With two, the space between
     /// them is filled.
     pub lines: Vec<Vec<[f32; 2]>>,
+    /// The colour of each of `lines`, for curves that are not one value's
+    /// least and most: the space between them is not filled. Empty: all of
+    /// them have the one colour.
+    pub inks: &'a [[f32; 4]],
     /// The numbers at the top and the foot of its curve.
     pub ends: Option<[&'a str; 2]>,
     /// The loudness of its sound over the time of its first bar, 0 to 1.
@@ -181,7 +196,8 @@ enum Hand {
     Head,
     Range { from: f32 },
     Names,
-    Clips { from: f32, was: Vec<(u32, f32, f32)>, first: usize, moved: bool, alone: u32 },
+    Clips { from: f32, was: Vec<(u32, f32, f32)>, first: usize, rows: [usize; 3], moved: bool, alone: u32 },
+    Sweep(sweep::Sweep),
     Trim { clip: u32, end: usize, was: [f32; 2], moved: bool },
     Spread { clip: u32, end: usize, was: [f32; 2], moved: bool },
     Fade { clip: u32, end: usize, was: [f32; 2], moved: bool },
@@ -203,11 +219,27 @@ pub(crate) struct Span {
     pinch: f32,
     /// Bring this track into sight.
     go: Option<u32>,
+    /// A drag over sound picks a stretch of it.
+    sweeps: bool,
+    pub stretch: Option<Stretch>,
+    rows: i32,
 }
 
 impl Default for Span {
     fn default() -> Self {
-        Self { from: 0.0, wide: 0.0, head: 0.0, picked: BTreeSet::new(), names: NAMES[0], hand: Hand::None, pinch: 0.0, go: None }
+        Self {
+            from: 0.0,
+            wide: 0.0,
+            head: 0.0,
+            picked: BTreeSet::new(),
+            names: NAMES[0],
+            hand: Hand::None,
+            pinch: 0.0,
+            go: None,
+            sweeps: false,
+            stretch: None,
+            rows: 0,
+        }
     }
 }
 
@@ -239,6 +271,9 @@ impl Span {
     /// Pick one thing alone.
     pub(crate) fn pick(&mut self, item: Item) {
         self.picked = BTreeSet::from([item]);
+        if matches!(item, Item::Clip(_)) {
+            self.stretch = None;
+        }
     }
 
     pub(crate) fn show_track(&mut self, track: u32) {
@@ -262,6 +297,8 @@ impl Span {
     /// what is picked changed.
     fn press(&mut self, item: Item, more: bool) -> bool {
         let was = self.picked.clone();
+        // A stretch and bars are not picked at once.
+        let had = matches!(item, Item::Clip(_)) && self.stretch.take().is_some();
         if more {
             if !self.picked.remove(&item) {
                 self.picked.insert(item);
@@ -269,7 +306,7 @@ impl Span {
         } else if !self.picked.contains(&item) {
             self.pick(item);
         }
-        was != self.picked
+        had || was != self.picked
     }
 }
 
@@ -318,8 +355,24 @@ fn steps(clock: Clock, per: f32) -> (f32, usize) {
         (600.0, 5),
     ];
     const FRAMES: [(f32, usize); 11] = [(1.0, 1), (2.0, 2), (5.0, 5), (10.0, 5), (30.0, 3), (60.0, 6), (150.0, 5), (300.0, 5), (900.0, 3), (1800.0, 6), (9000.0, 5)];
+    const MILLIS: [(f32, usize); 13] = [
+        (0.01, 5),
+        (0.05, 5),
+        (0.1, 5),
+        (0.2, 4),
+        (0.5, 5),
+        (1.0, 5),
+        (2.0, 4),
+        (5.0, 5),
+        (10.0, 5),
+        (20.0, 4),
+        (50.0, 5),
+        (100.0, 5),
+        (500.0, 5),
+    ];
     let (list, each): (&[(f32, usize)], f32) = match clock {
         Clock::Seconds => (&SECONDS, 1.0),
+        Clock::Millis => (&MILLIS, 0.001),
         Clock::Frames(rate) => (&FRAMES, 1.0 / rate.max(1.0)),
     };
     let fits = list.iter().find(|(s, _)| s * each * per >= APART).or(list.last());
@@ -330,6 +383,9 @@ fn steps(clock: Clock, per: f32) -> (f32, usize) {
 fn said(clock: Clock, at: f32, step: f32) -> String {
     match clock {
         Clock::Frames(rate) => format!("{}", (at * rate).round()),
+        Clock::Millis if step < 0.000_1 => format!("{:.2} ms", at * 1000.0),
+        Clock::Millis if step < 0.001 => format!("{:.1} ms", at * 1000.0),
+        Clock::Millis => format!("{:.0} ms", at * 1000.0),
         Clock::Seconds if step < 0.1 => format!("{at:.2} s"),
         Clock::Seconds if step < 1.0 || at < 60.0 => format!("{at:.1} s"),
         Clock::Seconds => format!("{}:{:02}", (at / 60.0) as u32, (at % 60.0).round() as u32),
@@ -431,19 +487,7 @@ impl Timeline<'_> {
         let dl = theme::paint();
         fill(&dl, corner, [x + wide, foot], t::PANE);
         // The names' column, whose edge drags.
-        if names > 0.0 {
-            ui.set_cursor_screen_pos([x + names - 3.0, y]);
-            let edge = aside(ui, || touch(ui, &format!("##{}-names", self.id), [6.0, size::RULER], &Tip::new("Names", "Drag to make the names wider. Double click puts them back")));
-            if edge.hovered || edge.held {
-                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-            }
-            if live && edge.pressed {
-                span.hand = Hand::Names;
-            }
-            if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-                span.names = NAMES[0];
-            }
-        }
+        self.edge(ui, "names", [x + names, y], size::RULER, live, span);
         ui.set_cursor_screen_pos([x + names, y]);
         let tip = Tip::new("Ruler", "Click to go there, drag to play under the pointer. Shift and a drag sets the part that repeats").key(Bound::Own("Space"));
         let on = touch(ui, &format!("##{}-ruler", self.id), [(wide - names).max(1.0), size::RULER], &tip);
@@ -477,6 +521,7 @@ impl Timeline<'_> {
         let now = match self.clock {
             Clock::Seconds => format!("{:.3} of {:.2} s", span.head, self.length),
             Clock::Frames(rate) => format!("{} of {} frames", (span.head * rate).round(), (self.length * rate).round()),
+            Clock::Millis => format!("{:.2} of {:.2} ms", span.head * 1000.0, self.length * 1000.0),
         };
         if names > 0.0 {
             text(ui, &dl, x + space::EDGE, y, size::RULER, names - 2.0 * space::EDGE, t::DIM, &now);
@@ -516,6 +561,28 @@ impl Timeline<'_> {
         }
     }
 
+    /// The edge between the names and the bars, `high` tall from `at`.
+    /// Whether it is under the pointer or in the hand.
+    fn edge(&self, ui: &Ui, id: &str, at: [f32; 2], high: f32, live: bool, span: &mut Span) -> bool {
+        if span.names <= 0.0 {
+            return false;
+        }
+        ui.set_cursor_screen_pos([at[0] - 3.0, at[1]]);
+        let tip = Tip::new("Names", "Drag to make the names wider. Double click puts them back");
+        let edge = aside(ui, || touch(ui, &format!("##{}-{id}", self.id), [6.0, high.max(1.0)], &tip));
+        let lit = edge.hovered || edge.held;
+        if lit {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+        }
+        if live && edge.pressed {
+            span.hand = Hand::Names;
+        }
+        if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            span.names = NAMES[0];
+        }
+        lit
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn rows(&self, ui: &Ui, room: [f32; 2], names: f32, across: &Across, live: bool, span: &mut Span, hits: &mut Vec<Hit>) {
         let [x, top] = ui.cursor_screen_pos();
@@ -537,6 +604,7 @@ impl Timeline<'_> {
         }
         // What takes a press is laid from the top down: the first one under
         // the pointer has it.
+        let lit = self.edge(ui, "names-edge", [x + names, sight], room[1], live, span);
         let mut drawn: Vec<Drawn> = Vec::new();
         for (n, row) in rows.iter().enumerate() {
             if names > 0.0 && (row.top + row.high < sight || row.top > sight + room[1]) {
@@ -557,7 +625,8 @@ impl Timeline<'_> {
         let ground = aside(ui, || touch(ui, &format!("##{}-lanes", self.id), [width, all], &Tip::new("Timeline", "Drag to pick what is in the box")));
         if ground.hovered {
             super::tips::withdraw();
-            ui.set_mouse_cursor(Some(MouseCursor::Arrow));
+            let over = span.sweeps && mouse[0] > x + names && !self.tracks.is_empty();
+            ui.set_mouse_cursor(Some(if over { MouseCursor::TextInput } else { MouseCursor::Arrow }));
         }
         if live {
             self.press(ui, &ground, &rows, x + names, across, span, hits);
@@ -577,12 +646,13 @@ impl Timeline<'_> {
             line(&dl, a, b, t::LINK);
         }
         let clip = dl.clip([x + names, sight], [x + width, sight + room[1]]);
+        self.paint_stretch(&dl, &rows, across, span);
         let end = across.x(self.length);
         fill(&dl, [end, sight], [x + width, sight + room[1]], t::SHADE);
         let head = across.x(span.head).round();
         fill(&dl, [head, sight], [head + 1.0, sight + room[1]], t::ON_SELECTED);
         drop(clip);
-        fill(&dl, [x + names - 1.0, sight], [x + names, sight + room[1]], t::LINE);
+        fill(&dl, [x + names - 1.0, sight], [x + names, sight + room[1]], if lit { t::LINK } else { t::LINE });
         if let Some(takes) = self.takes
             && let Some(what) = drag::land(ui, [x + names, sight], [x + width, sight + room[1]], |c| takes(c))
         {
@@ -600,7 +670,7 @@ impl Timeline<'_> {
         aside(ui, || {
             if track.high > 0.0 {
                 ui.set_cursor_screen_pos([x, row.top + row.high - 3.0]);
-                let foot = touch(ui, &format!("##{}-high-{}", self.id, track.id), [names, 4.0], &Tip::new("Height", "Drag to make the curve taller"));
+                let foot = touch(ui, &format!("##{}-high-{}", self.id, track.id), [names, 4.0], &Tip::new("Height", "Drag to make it taller"));
                 if foot.hovered || foot.held {
                     ui.set_mouse_cursor(Some(MouseCursor::ResizeNS));
                 }
@@ -610,7 +680,11 @@ impl Timeline<'_> {
             }
             if let Some(muted) = track.muted {
                 ui.set_cursor_screen_pos([x, row.top]);
-                let does = if muted { "Plays it again" } else { "Leaves it out while you look, and changes nothing" };
+                let does = match (muted, span.sweeps) {
+                    (true, _) => "Plays it again",
+                    (false, false) => "Leaves it out while you look, and changes nothing",
+                    (false, true) => "Leaves it out of the sound",
+                };
                 let tick = touch(ui, &format!("##{}-mute-{}", self.id, track.id), [TICK_W, line_h], &Tip::new(if muted { "Turn on" } else { "Mute" }, does));
                 if live && tick.clicked {
                     hits.push(Hit::Muted(track.id));
@@ -728,6 +802,7 @@ impl Timeline<'_> {
                 ui.set_mouse_cursor(Some(match part {
                     Part::Middle if c.moves => MouseCursor::Hand,
                     Part::Middle => MouseCursor::Arrow,
+                    Part::Body => MouseCursor::TextInput,
                     Part::End(_) => MouseCursor::ResizeEW,
                     Part::Fade(_) => MouseCursor::ResizeNWSE,
                 }));
@@ -736,7 +811,10 @@ impl Timeline<'_> {
                 continue;
             }
             let item = Item::Clip(c.id);
-            if on.pressed || (on.focused && on.clicked) {
+            let shift = ui.io().key_shift();
+            if on.pressed && part == Part::Body && (shift || !more) {
+                span.hand = self.sweep(span, across.at(mouse[0]), row.track, Some(c.id), across, shift);
+            } else if on.pressed || (on.focused && on.clicked) {
                 if span.press(item, more) {
                     hits.push(Hit::Picked);
                 }
@@ -745,8 +823,9 @@ impl Timeline<'_> {
                     span.hand = match part {
                         Part::End(end) => Hand::Trim { clip: c.id, end, was, moved: false },
                         Part::Fade(end) => Hand::Fade { clip: c.id, end, was: c.fades.unwrap_or_default(), moved: false },
-                        Part::Middle => self.hold(span, c.id, across.at(mouse[0])),
+                        Part::Middle | Part::Body => self.hold(span, c.id, across.at(mouse[0])),
                     };
+                    span.rows = 0;
                 }
             }
             if on.hovered && double {
@@ -764,18 +843,23 @@ impl Timeline<'_> {
         let all = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.moves && picked.contains(&c.id));
         let was: Vec<(u32, f32, f32)> = all.map(|c| (c.id, c.from, c.to)).collect();
         match was.iter().position(|w| w.0 == clip) {
-            Some(first) => Hand::Clips { from, was, first, moved: false, alone: clip },
+            Some(first) => {
+                let rows = sweep::rows_of(self.tracks, &was, first);
+                Hand::Clips { from, was, first, rows, moved: false, alone: clip }
+            }
             None => Hand::None,
         }
     }
 
     fn menu_on(&self, ui: &Ui, on: &Touch, item: Item, across: &Across, span: &mut Span, hits: &mut Vec<Hit>) {
         if on.hovered && ui.is_mouse_clicked(MouseButton::Right) {
-            if !span.picked.contains(&item) {
+            let at = self.held(across.at(ui.io().mouse_pos()[0]));
+            let swept = span.stretch.as_ref().is_some_and(|s| (s.from..=s.to).contains(&at));
+            if !swept && !span.picked.contains(&item) {
                 span.pick(item);
                 hits.push(Hit::Picked);
             }
-            hits.push(Hit::Menu { on: Some(item), at: self.held(across.at(ui.io().mouse_pos()[0])) });
+            hits.push(Hit::Menu { on: Some(item), at });
         }
     }
 
@@ -796,6 +880,8 @@ impl Timeline<'_> {
                 let value = (1.0 - (mouse[1] - r.top - 4.0) / (r.high - 8.0).max(1.0)).clamp(0.0, 1.0);
                 hits.push(Hit::AddKey { track: self.tracks[r.track].id, at: self.held(at), value: Some(value) });
             }
+        } else if ground.pressed && span.sweeps && mouse[0] > lane {
+            span.hand = self.sweep(span, at, sweep::row_at(rows, mouse[1]), None, across, ui.io().key_shift());
         } else if ground.pressed {
             let more = ui.io().key_shift() || ui.io().key_super() || ui.io().key_ctrl();
             let base = if more { span.picked.clone() } else { BTreeSet::new() };
@@ -832,7 +918,11 @@ impl Timeline<'_> {
                 span.hand = hand;
                 return;
             }
-            Hand::Clips { from, was, first, moved, alone } => {
+            Hand::Sweep(s) => {
+                self.sweeps(s, at, sweep::row_at(rows, mouse[1]), past, down, across, span, hits);
+                !down
+            }
+            Hand::Clips { from, was, first, rows: own, moved, alone } => {
                 *moved |= past;
                 if *moved {
                     let not: BTreeSet<Item> = was.iter().map(|w| Item::Clip(w.0)).collect();
@@ -846,7 +936,11 @@ impl Timeline<'_> {
                     let least = was.iter().map(|w| w.1).fold(f32::INFINITY, f32::min);
                     let by = (to - a).max(-least);
                     let clips: Vec<(u32, f32)> = was.iter().map(|w| (w.0, w.1 + by)).collect();
-                    let changed = clips.iter().any(|(id, from)| self.clip(*id).is_none_or(|c| (c.from - from).abs() > 1e-6));
+                    let mut changed = clips.iter().any(|(id, from)| self.clip(*id).is_none_or(|c| (c.from - from).abs() > 1e-6));
+                    if span.sweeps {
+                        let rows = sweep::down_to(*own, sweep::row_at(rows, mouse[1]), self.tracks.len());
+                        changed |= std::mem::replace(&mut span.rows, rows) != rows;
+                    }
                     if changed || !down {
                         hits.push(Hit::Moved { clips, done: !down });
                     }
@@ -994,8 +1088,9 @@ impl Timeline<'_> {
             unsafe { sys::igSetKeyOwner(key as sys::ImGuiKey, owner, 0) };
             ui.is_key_pressed(key)
         };
+        let any = !span.picked.is_empty() || span.stretch.is_some();
         if command {
-            if ui.is_key_pressed(Press::D) && !span.picked.is_empty() {
+            if ui.is_key_pressed(Press::D) && any {
                 hits.push(Hit::Duplicate);
             }
             return;
@@ -1035,18 +1130,19 @@ impl Timeline<'_> {
         {
             hits.push(Hit::AddKey { track, at: span.head, value: None });
         }
-        if (ui.is_key_pressed(Press::Delete) || ui.is_key_pressed(Press::Backspace)) && !span.picked.is_empty() {
+        if (ui.is_key_pressed(Press::Delete) || ui.is_key_pressed(Press::Backspace)) && any {
             hits.push(Hit::Delete);
         }
         let (clips, keys) = (span.clips(), span.keys());
-        if clips.is_empty() && keys.is_empty() {
+        if clips.is_empty() && keys.is_empty() && !span.sweeps {
             return;
         }
-        let far = frame * if shift { 10.0 } else { 1.0 };
+        let far = if span.sweeps { self.nudged() } else { frame * if shift { 10.0 } else { 1.0 } };
         for (key, by) in [(Press::LeftArrow, -far), (Press::RightArrow, far)] {
-            if !pressed(key) {
+            if !pressed(key) || span.sweeps && self.nudge(span, by.signum(), shift, hits) {
                 continue;
             }
+            span.rows = 0;
             let moving = || self.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.moves && clips.contains(&c.id));
             if moving().next().is_some() {
                 let by = by.max(-moving().map(|c| c.from).fold(f32::INFINITY, f32::min));
@@ -1056,6 +1152,11 @@ impl Timeline<'_> {
                 let all = self.tracks.iter().flat_map(|t| &t.keys).filter(|k| keys.contains(&k.id));
                 hits.push(Hit::KeysMoved { keys: all.map(|k| Key { at: (k.at + by).max(0.0), ..*k }).collect(), done: true });
             }
+        }
+        if span.sweeps {
+            // The screen's, and not the keyboard's ring's.
+            pressed(Press::UpArrow);
+            pressed(Press::DownArrow);
         }
         let up = if shift { 0.1 } else { 0.01 };
         for (key, by) in [(Press::UpArrow, up), (Press::DownArrow, -up)] {
@@ -1068,6 +1169,9 @@ impl Timeline<'_> {
 
     /// Look at the picked bars and keys, or at all of it.
     fn show_picked(&self, span: &mut Span) {
+        if span.near() {
+            return;
+        }
         let (clips, keys) = (span.clips(), span.keys());
         let bars = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| clips.contains(&c.id)).flat_map(|c| [c.from, c.to]);
         let points = self.tracks.iter().flat_map(|t| &t.keys).filter(|k| keys.contains(&k.id)).map(|k| k.at);
@@ -1083,8 +1187,13 @@ impl Timeline<'_> {
 
     /// Escape puts back what is in hand.
     fn put_back(&self, span: &mut Span, hits: &mut Vec<Hit>) -> bool {
+        span.rows = 0;
         match std::mem::take(&mut span.hand) {
             Hand::None => return false,
+            Hand::Sweep(s) => {
+                s.put_back(span);
+                hits.push(Hit::Picked);
+            }
             Hand::Clips { was, moved: true, .. } => hits.push(Hit::Moved { clips: was.iter().map(|w| (w.0, w.1)).collect(), done: true }),
             Hand::Trim { clip, was, moved: true, .. } => hits.push(Hit::Trimmed { clip, from: was[0], to: was[1], done: true }),
             Hand::Spread { clip, was, moved: true, .. } => hits.push(Hit::Spread { clip, spread: was, done: true }),
@@ -1123,6 +1232,11 @@ impl Timeline<'_> {
         for c in &track.clips {
             let on = clips.iter().find(|(id, _)| *id == c.id).map(|(_, on)| on);
             self.paint_clip(ui, dl, c, row, across, on, track, span, faint);
+            if c.to <= c.from {
+                let (_, end) = clip_at(c, row, across);
+                let room = beside(track, c, across, b[0]) - end[0] - space::ICON;
+                text(ui, dl, end[0] + space::ICON, row.top, row.high, room, theme::faded(t::TEXT, faint), c.name);
+            }
         }
         self.paint_lines(dl, track, row, across, faint);
         for k in &track.keys {
@@ -1176,6 +1290,9 @@ impl Timeline<'_> {
         let note_w = ui.calc_text_size(note)[0].min((right - at) * 0.5);
         text(ui, dl, at, row.top, line_h, right - at - note_w - 2.0 * space::EDGE, theme::faded(words, faint), track.name);
         text(ui, dl, right - note_w - space::EDGE, row.top, line_h, note_w + 1.0, theme::faded(dim, faint), note);
+        if row.high >= 2.0 * size::TRACK {
+            text(ui, dl, at, row.top + line_h, line_h, right - at - space::EDGE, theme::faded(dim, faint), track.under);
+        }
         finish(ui, dl, a, b, name.focused, picked);
     }
 
@@ -1189,7 +1306,11 @@ impl Timeline<'_> {
             fill(dl, [across.x(least), foot], [across.x(most), b[1]], theme::faded(motion::blend(colour, t::ON_SELECTED, 0.4), 0.8 * faint));
         }
         let lit = on.map_or(0.0, |on| motion::hover_key(ui, on.id, on.hovered || on.held));
+        let faint = if c.faint { 0.4 * faint } else { faint };
         wash(dl, a, b, theme::faded(motion::blend(colour, t::ON_SELECTED, 0.12 * lit), faint));
+        if let Some(wave) = &c.wave {
+            self.paint_wave(ui, dl, wave, a, b, colour, across, faint);
+        }
         if let (Some([rise, fall]), true) = (c.fades, b[0] - a[0] > 2.0 * CORNER) {
             let ink = theme::ink(t::STRIPE);
             for (from, long) in [(a[0], rise * across.per), (b[0], -fall * across.per)] {
@@ -1212,8 +1333,10 @@ impl Timeline<'_> {
                 x += 1.0;
             }
         }
-        let left = a[0].max(ui.window_pos()[0]);
-        text(ui, dl, left + space::ICON, a[1], b[1] - a[1], b[0] - left - 2.0 * space::ICON, theme::faded(t::ON_SELECTED, faint), c.name);
+        if c.to > c.from {
+            let left = a[0].max(ui.window_pos()[0]);
+            text(ui, dl, left + space::ICON, a[1], sweep::strip(c, b[1] - a[1]), b[0] - left - 2.0 * space::ICON, theme::faded(t::ON_SELECTED, faint), c.name);
+        }
         if picked {
             dl.add_rect(a, b, theme::ink(t::ON_SELECTED)).thickness(1.5).build();
         }
@@ -1225,13 +1348,14 @@ impl Timeline<'_> {
     /// A track's curve, or its two with the space between them.
     fn paint_lines(&self, dl: &Paint, track: &Track<'_>, row: &Row, across: &Across, faint: f32) {
         let place = |p: &[f32; 2]| [across.x(p[0]), height_of(p[1], row)];
-        if let [a, b, ..] = &track.lines[..] {
+        if let ([a, b, ..], true) = (&track.lines[..], track.inks.is_empty()) {
             for (p, q) in a.windows(2).zip(b.windows(2)) {
                 dl.add_poly(&[place(&p[0]), place(&p[1]), place(&q[1]), place(&q[0])], theme::ink(theme::faded(t::LINK, 0.18 * faint)));
             }
         }
-        for l in &track.lines {
-            dl.add_polyline(l.iter().map(place).collect(), theme::ink(theme::faded(t::LINK, faint))).thickness(1.5).build();
+        for (n, l) in track.lines.iter().enumerate() {
+            let ink = track.inks.get(n).copied().unwrap_or(t::LINK);
+            dl.add_polyline(l.iter().map(place).collect(), theme::ink(theme::faded(ink, faint))).thickness(1.5).build();
         }
     }
 }
@@ -1240,6 +1364,8 @@ impl Timeline<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     Middle,
+    /// Its waveform, which a drag picks a stretch of.
+    Body,
     End(usize),
     Fade(usize),
 }
@@ -1260,6 +1386,7 @@ fn part_of(c: &Clip<'_>, a: [f32; 2], b: [f32; 2], p: [f32; 2], across: &Across)
     match p[0] {
         x if c.trims[1] && x >= b[0] - near => Part::End(1),
         x if c.trims[0] && x <= a[0] + near => Part::End(0),
+        _ if sweep::is_body(c, a[1], p[1]) => Part::Body,
         _ => Part::Middle,
     }
 }
@@ -1274,6 +1401,13 @@ fn trimmed(was: [f32; 2], end: usize, to: f32, step: f32) -> [f32; 2] {
 fn clip_at(c: &Clip<'_>, row: &Row, across: &Across) -> ([f32; 2], [f32; 2]) {
     let x = across.x(c.from);
     ([x, row.top + 2.0], [across.x(c.to).max(x + LEAST), row.top + row.high - 2.0])
+}
+
+/// How far across the name of the moment `c` goes: to the next bar of its
+/// track, or to `end`.
+fn beside(track: &Track<'_>, c: &Clip<'_>, across: &Across, end: f32) -> f32 {
+    let next = track.clips.iter().filter(|o| o.id != c.id && o.from >= c.from).map(|o| across.x(o.from));
+    next.fold(end, f32::min)
 }
 
 fn height_of(value: f32, row: &Row) -> f32 {
@@ -1309,6 +1443,19 @@ mod tests {
         assert_eq!(steps(Clock::Seconds, 600.0).0, 0.1);
         assert_eq!([(0.5, 0.1), (0.25, 0.05), (90.0, 30.0)].map(|(at, step)| said(Clock::Seconds, at, step)), ["0.5 s", "0.25 s", "1:30"]);
         assert_eq!(said(Clock::Frames(30.0), 0.5, 0.1), "15");
+        // A 60th of a second across 800 points.
+        assert_eq!(steps(Clock::Millis, 48_000.0).0, 0.002);
+        assert_eq!([(0.012, 0.002), (0.0125, 0.000_5), (0.000_25, 0.000_05)].map(|(at, step)| said(Clock::Millis, at, step)), ["12 ms", "12.5 ms", "0.25 ms"]);
+    }
+
+    /// A moment's name goes up to the next bar, whichever order the bars
+    /// are in, and to the end of the row after the last.
+    #[test]
+    fn a_moments_name_stops_at_the_next_bar() {
+        let track = Track { id: 1, clips: vec![clip(1, 1.5, 1.5), clip(2, 0.5, 0.5), clip(3, 0.0, 0.2)], ..Track::default() };
+        let across = Across { x: 100.0, from: 0.0, per: 200.0 };
+        let to = |n: usize| beside(&track, &track.clips[n], &across, 640.0);
+        assert_eq!([to(1), to(0), to(2)], [400.0, 640.0, 200.0]);
     }
 
     #[test]

@@ -42,7 +42,7 @@ pub struct ViewCx<'a, 'g> {
     pub gpu: &'a mut Gpu<'g>,
     pub pictures: &'a mut MapListUi,
     pub panel: &'a mut PanelState,
-    /// The effects family's views' state (`super::fx`).
+    /// The sky's view's state (`super::fx`).
     pub fx: &'a mut super::fx::FxUi,
 }
 
@@ -73,43 +73,43 @@ pub const TAG_VIEWS: &[TagView] = &[
         groups: &[crate::app::shader::SHAD],
         draw: super::shader::placeholder,
     },
-    // The effects family (`super::fx`; rich-editors.md, "Effects,
-    // particles, decals and sky").
+    // An effect and the kinds beside it (docs/apps/studio/design/effect.md):
+    // ui/screens/effect draws them. The sky's view is `super::fx::sky`.
     TagView {
         id: "effect",
         label: "Effect",
         groups: &[crate::app::fx::EFFE],
-        draw: super::fx::draw_effect,
+        draw: super::fx::placeholder,
     },
     TagView {
         id: "particle",
         label: "Particle",
         groups: &[crate::app::fx::PRT3],
-        draw: super::fx::draw_particle,
+        draw: super::fx::placeholder,
     },
     TagView {
         id: "decal",
         label: "Decal",
         groups: &[crate::app::fx::DECA],
-        draw: super::fx::look::draw_decal,
+        draw: super::fx::placeholder,
     },
     TagView {
         id: "sky",
         label: "Sky",
         groups: &[crate::app::fx::SKY],
-        draw: super::fx::look::draw_sky,
+        draw: super::fx::sky::draw_sky,
     },
     TagView {
         id: "flare",
         label: "Flare",
         groups: &[crate::app::fx::LENS],
-        draw: super::fx::look::draw_lens,
+        draw: super::fx::placeholder,
     },
     TagView {
         id: "light",
         label: "Light",
         groups: &[crate::app::fx::LIGH],
-        draw: super::fx::look::draw_light,
+        draw: super::fx::placeholder,
     },
     // The Clouds editor (docs/apps/studio/clouds-editor.md): ui/tags.rs
     // draws it with the app mutable, as it edits the tag.

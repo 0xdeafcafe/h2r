@@ -1,7 +1,7 @@
 # Water and sky for a new map
 
-Status: Partly built. Studio keeps, edits, draws and builds both documents, through `level_sky.*` and `level_water.*`. The World screen has no panes for them.
-Code: the documents `crates/tools/sky-edit` (`Sky::apply`, `Sky::at`, `Now::light`) and `crates/tools/water-edit` (`Waters::apply`, `Waters::lay`, `Laid::mesh`); in Studio `crates/apps/studio/src/app/environment/` (`level_docs.rs`, `level_sky.rs`, `level_water.rs`) and `crates/apps/studio/src/api/level_sky.rs`, `level_water.rs`; the picture `crates/tools/level-picture/src/dress.rs`; the build `crates/tools/starter-map/src/sky.rs`; the game's water `crates/formats/level-packs/src/water_sheets.rs` and `crates/extensions/game-render/src/native_water_authored/sheets.rs`. Tests: `src/tests/` in the two documents' crates, `*_tests.rs` beside Studio's files and in `api/tests/`.
+Status: Partly built. Studio keeps, edits, draws and builds both documents, through `level_sky.*` and `level_water.*`. The World screen's Water and Sky tools make and change them.
+Code: the documents `crates/tools/sky-edit` (`Sky::apply`, `Sky::at`, `Now::light`) and `crates/tools/water-edit` (`Waters::apply`, `Waters::lay`, `Laid::mesh`); in Studio `crates/apps/studio/src/app/environment/` (`level_docs.rs`, `level_sky.rs`, `level_water.rs`) and `crates/apps/studio/src/api/level_sky.rs`, `level_water.rs`; the Water tool `crates/apps/studio/src/app/pools.rs`, `crates/apps/studio/src/viewport/pool_tool.rs` and `crates/apps/studio/src/ui/screens/world/water.rs`; the Sky tool `crates/apps/studio/src/ui/screens/world/sky.rs`; the picture `crates/tools/level-picture/src/dress.rs`; the build `crates/tools/starter-map/src/sky.rs`; the game's water `crates/formats/level-packs/src/water_sheets.rs` and `crates/extensions/game-render/src/native_water_authored/sheets.rs`. Tests: `src/tests/` in the two documents' crates, `*_tests.rs` beside Studio's files and in `api/tests/`.
 Switch: none.
 
 An author puts water and a sky on ground they have made. Each is one document
@@ -166,6 +166,10 @@ A `Number` or a `Colour` is one value or a curve keyed by the hour
 (**Test** `a_keyed_number_goes_over_midnight_without_a_jump`). `Sky::dials`
 lists each by name (`sun.strength`, `clouds.cover`, `mist.starts`) with its
 range, unit and keys, and `Op::Number` and `Op::Colour` set one.
+`Sky::turn_dial` gives the op for a value at an hour: a key there for one
+with keys, the whole day for one without. `Sky::flip_key` puts a key at an
+hour or takes it away (**Test**
+`a_dial_with_keys_takes_a_value_at_an_hour_and_one_without_takes_it_all_day`).
 
 `Day::hour_at(way)` gives the hour a sun dragged along its path stands for,
 and `Day::heights` the line of a day bar.
@@ -251,6 +255,80 @@ written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`)
 | **Build** of a map made here puts its sky in; `built` says whether the open map wears it | `a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in` |
 
 The calls are in [the agent API](agent-api/agent-api-extensions.md#sky-and-water-of-a-level).
+
+## The Water tool
+
+**Water** in the World's strip makes these bodies and changes them. The
+options bar has the three ways to make one.
+
+| Way | Gesture on ground with no water | Makes |
+|---|---|---|
+| **Sheet** | drag | a `Rectangle` between the corners, an eighth of a unit over the ground the drag began on. Its size stands beside it while it is dragged |
+| **Fill the ground** | press in a hollow | a `Lake` there, as high as the hollow holds before it runs over |
+| **Stream** | press for each bend, from its source down; Return or a double click ends it | a `River`. Delete takes the last bend back, Escape all of them |
+
+The last two are off, with why, on a level with no ground sheet.
+
+| Gesture on water | Does |
+|---|---|
+| Press | picks it, and its numbers are in the pane |
+| Drag what is picked | moves it |
+| Drag a corner or a bend | moves that one. A rectangle keeps its turn and the corner across |
+| Double click an edge | another corner, or a bend. A rectangle becomes an `Outline` |
+| Drag the arrow over its middle, or Shift and the wheel | its height. A lake's arrow holds at each height it would run over at |
+| Delete | the picked corner, else the water |
+| Escape | lets go of the gesture, then of what is picked, then puts the tool away |
+
+Places go by a sixteenth of a unit. A drag is one step of Undo.
+
+| In the pane | Has |
+|---|---|
+| The picked water | its name, height, size, place, turn, depth, and for a stream its speed and width; **Dig its bed** cuts the ground with `river::dig`, which is a step of the ground's |
+| **Look** | each look as a picture. A press gives it to the picked water, or with none picked to the next one made |
+| **How it looks** | the look's numbers. They change all water of that look; **Keep as new** makes a look for this water alone, **As it was** puts a preset back |
+| **Moves**, **Being in it** | flow; whether things float, how far one sees under water, whether it drowns |
+| **In this level** | **All low ground**, the ground's own water level, then each body, then what [`water.add` placed](water.md) and the water the level came with |
+
+What a gesture makes of a body is `app::pools`, with no screen. **Tests:**
+`app::pools`, `one_drag_on_the_ground_is_a_sheet_of_water`,
+`a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture`.
+
+The pane does not say which look the game will draw otherwise
+([What the game draws](#what-the-game-draws)), and there is no sound under
+water.
+
+## The Sky tool
+
+**Sky** in the World's strip. The options bar runs the day and sets the time;
+the sun has its handle in the picture. The pane, from the top:
+
+| Band | Has |
+|---|---|
+| **Skies** | each preset as a picture of itself, towards its sun or its ring. A press gives the level that sky, whole. Under them, whether the game has it yet, and **Take the sky away** |
+| **The day** | the sun's height over the hours with the sun on it, and a gold mark at each hour something has a key. A press or a drag sets the hour, Left and Right a quarter of one. Dawn, Noon, Dusk, Night; the **Clock** stands or runs, and how long a day takes; the way the sun goes |
+| **Sun** | strength, colour, size, glow, how much the air reddens it |
+| **Behind it all** | the colours from overhead down, or a picture from the disk; the horizon; how far all of it is turned |
+| **In the sky** | clouds, hills, moons, planets, the ring and stars, the nearest at the top. Its eye hides one. Under the list, the numbers of the picked one, **Nearer**, **Further** and **Remove** |
+| **Fog** | where it starts and is full, how much it hides, the sky's colour or its own, up to what height it lies, everywhere or in a part of the map. With more than one, a list |
+| **Weather**, **Wind** | rain, snow, lightning, thunder; the wind's way, speed and gusts |
+| **Its light** | how strong the sky's light and the moon's are, and the light from above and from below when they are not the sky's |
+| **On a running game** | the Environment tool's older list |
+
+A level with no sky of its own has the first two bands and the last, open: its
+day is the one the game's environment has ([time of day](light-lens.md)), and a
+script that moves the sun is said.
+
+| Rule | Test |
+|---|---|
+| A sky, an hour and fog are each a press, and each a step of Undo | `a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back` |
+| The key beside a number puts a key at this hour or takes it away. What has keys is off while the day runs | `the_day_is_dragged_and_a_number_takes_keys_over_it` |
+| What is added goes behind what is nearer: stars, then bodies, clouds, hills | `what_is_added_goes_behind_what_is_nearer` |
+| Every number the document has is in the pane with words of its own | `every_dial_of_every_preset_has_words` |
+| What the game does not draw is said under it, once the sky has some | `only_what_the_sky_has_and_the_game_lacks_is_said` |
+
+Fog in a part of the map has numbers and no handles in the picture. The places
+rain is kept from are the API's to put down, and a sky model has no part here
+to add one with.
 
 ## In Studio's picture
 

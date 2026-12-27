@@ -20,7 +20,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::adjustment::Adjustment;
-use crate::blend::{BlendMode, bytes, composite, fractions};
+use crate::blend::{BlendMode, bytes, composite, fractions, luma};
 use crate::canvas::{Canvas, check_size};
 use crate::error::Error;
 use crate::mask::Mask;
@@ -77,6 +77,9 @@ pub struct Node {
     pub blend: BlendMode,
     /// Painting keeps each pixel's alpha (CS4's Lock transparent pixels).
     pub lock_alpha: bool,
+    /// It paints the alpha of a picture whose alpha is a channel of its own
+    /// ([`Document::set_apart`]): white 255 and black 0, by its luma.
+    pub fourth: bool,
     /// What of it shows, on top of its opacity.
     pub mask: Option<LayerMask>,
     /// What a text layer says. Painting on the layer drops it and keeps the
@@ -102,6 +105,7 @@ impl Node {
             opacity: 1.0,
             blend: BlendMode::Normal,
             lock_alpha: false,
+            fourth: false,
             mask: None,
             text: None,
             content,
@@ -140,6 +144,7 @@ impl Node {
         let same = self.id == other.id
             && self.visible == other.visible
             && self.opacity == other.opacity
+            && self.fourth == other.fourth
             && self.blend == other.blend;
         if !same {
             return all;
@@ -218,6 +223,8 @@ pub enum Change {
     Opacity(f32),
     Blend(BlendMode),
     LockAlpha(bool),
+    /// Whether it paints the picture's own alpha.
+    Fourth(bool),
     /// A group's.
     PassThrough(bool),
     /// An adjustment layer's.
@@ -231,17 +238,33 @@ pub(crate) struct State {
     pub height: u32,
     pub nodes: Vec<Arc<Node>>,
     pub format: String,
+    /// The alpha is a channel of its own, not how clear a pixel is.
+    pub apart: bool,
     pub selection: Option<Arc<Mask>>,
 }
 
 impl State {
+    /// `r` (inside the picture) as the layers show it.
+    fn draw(&self, r: Rect) -> Vec<u8> {
+        if self.apart {
+            draw_apart(&self.nodes, r)
+        } else {
+            draw(&self.nodes, r)
+        }
+    }
+
+    fn canvas(&self) -> Result<Canvas, Error> {
+        canvas_of(self.width, self.height, |r| self.draw(r))
+    }
+
     pub fn bounds(&self) -> Rect {
         Rect::new(0, 0, self.width, self.height)
     }
 
     /// Where the picture may differ from `other`'s.
     fn changed_rect(&self, other: &State) -> Rect {
-        if (self.width, self.height) != (other.width, other.height) {
+        let same = (self.width, self.height) == (other.width, other.height);
+        if !same || self.apart != other.apart {
             return self.bounds();
         }
         changed(&self.nodes, &other.nodes, self.bounds())
@@ -406,12 +429,52 @@ pub(crate) fn draw(nodes: &[Arc<Node>], r: Rect) -> Vec<u8> {
     out.into_iter().flat_map(bytes).collect()
 }
 
+/// As [`draw`], for a picture whose alpha is a channel of its own: every
+/// pixel of the lowest layer is whole, what lies over it hides none of its
+/// alpha, and the alpha is what the layers that are the fourth make of it.
+fn draw_apart(nodes: &[Arc<Node>], r: Rect) -> Vec<u8> {
+    let Some((base, over)) = nodes.split_first() else {
+        return draw(nodes, r);
+    };
+    let Some(under) = base.canvas() else {
+        return draw(nodes, r);
+    };
+    let (_, px) = under.read_rect(r);
+    let shown = f32::from(u8::from(base.visible));
+    let start = |p: &[u8]| fractions([p[0], p[1], p[2], p[3]]);
+    let mut out: Vec<[f32; 4]> = px
+        .chunks_exact(4)
+        .map(|p| {
+            let [r, g, b, _] = start(p);
+            [r, g, b, shown]
+        })
+        .collect();
+    let (fourth, colour): (Vec<_>, Vec<_>) = over.iter().cloned().partition(|n| n.fourth);
+    render(&colour, r, &mut out);
+    let mut alpha: Vec<[f32; 4]> = px
+        .chunks_exact(4)
+        .map(|p| {
+            let a = start(p)[3];
+            [a, a, a, 1.0]
+        })
+        .collect();
+    render(&fourth, r, &mut alpha);
+    for (o, a) in out.iter_mut().zip(&alpha) {
+        o[3] = luma([a[0], a[1], a[2]]);
+    }
+    out.into_iter().flat_map(bytes).collect()
+}
+
 /// `nodes` drawn over nothing on a canvas of their size.
 fn draw_canvas(nodes: &[Arc<Node>], width: u32, height: u32) -> Result<Canvas, Error> {
+    canvas_of(width, height, |r| draw(nodes, r))
+}
+
+fn canvas_of(width: u32, height: u32, draw: impl Fn(Rect) -> Vec<u8>) -> Result<Canvas, Error> {
     let mut c = Canvas::new(width, height, [0; 4])?;
     for (tx, ty) in c.tiles_in(c.bounds()) {
         let r = c.tile_rect(tx, ty);
-        c.write_changed(r, &draw(nodes, r))?;
+        c.write_changed(r, &draw(r))?;
     }
     Ok(c)
 }
@@ -445,6 +508,7 @@ pub struct Document {
     saved: Option<usize>,
     next: u32,
     rev: u64,
+    made: u64,
     dirty: Rect,
     pub(crate) active: Option<Box<Painting>>,
 }
@@ -459,6 +523,7 @@ impl Document {
                 height,
                 nodes: Vec::new(),
                 format: String::new(),
+                apart: false,
                 selection: None,
             },
             undo: Vec::new(),
@@ -466,6 +531,7 @@ impl Document {
             saved: Some(0),
             next: 1,
             rev: 0,
+            made: 0,
             dirty: Rect::default(),
             active: None,
         })
@@ -480,6 +546,7 @@ impl Document {
                 height: canvas.height(),
                 nodes: vec![Arc::new(Node::new(id, name, Content::Pixels(canvas)))],
                 format: String::new(),
+                apart: false,
                 selection: None,
             },
             undo: Vec::new(),
@@ -487,6 +554,7 @@ impl Document {
             saved: Some(0),
             next: 2,
             rev: 0,
+            made: 0,
             dirty: Rect::default(),
             active: None,
         }
@@ -532,12 +600,22 @@ impl Document {
         if r.is_empty() {
             return (r, Vec::new());
         }
-        (r, draw(&self.state.nodes, r))
+        (r, self.state.draw(r))
+    }
+
+    /// As [`Document::composite_rect`], with [`Document::composite_kept`]'s
+    /// colours.
+    pub fn kept_rect(&self, r: Rect) -> (Rect, Vec<u8>) {
+        let (r, mut px) = self.composite_rect(r);
+        if let Some(c) = self.under() {
+            keep_colour(&mut px, &c.read_rect(r).1);
+        }
+        (r, px)
     }
 
     /// The picture on a canvas.
     pub fn composite_canvas(&self) -> Result<Canvas, Error> {
-        draw_canvas(&self.state.nodes, self.width(), self.height())
+        self.state.canvas()
     }
 
     /// The picture, row-major RGBA8.
@@ -553,14 +631,16 @@ impl Document {
     /// whose alpha is a mask of its own: the game shows what is under a 0.
     pub fn composite_kept(&self) -> Vec<u8> {
         let mut out = self.composite();
-        if let Some(c) = lowest(&self.state.nodes) {
-            for (o, p) in out.chunks_exact_mut(4).zip(c.to_rgba().chunks_exact(4)) {
-                if o[3] == 0 {
-                    o[..3].copy_from_slice(&p[..3]);
-                }
-            }
+        if let Some(c) = self.under() {
+            keep_colour(&mut out, &c.to_rgba());
         }
         out
+    }
+
+    /// Where a clear pixel has its colour from. An alpha of its own makes no
+    /// pixel clear.
+    fn under(&self) -> Option<&Canvas> {
+        lowest(&self.state.nodes).filter(|_| !self.state.apart)
     }
 
     /// The colour the picture shows at a pixel.
@@ -573,6 +653,12 @@ impl Document {
 
     pub fn undo_len(&self) -> usize {
         self.undo.len()
+    }
+
+    /// How many undo steps were ever made: one more means the last call
+    /// made one, also when the oldest was dropped for it.
+    pub fn steps_made(&self) -> u64 {
+        self.made
     }
 
     pub fn redo_len(&self) -> usize {
@@ -633,6 +719,7 @@ impl Document {
             self.saved = None;
         }
         self.redo.clear();
+        self.made += 1;
         self.undo.push(Step {
             kind,
             state: before,
@@ -663,6 +750,35 @@ impl Document {
         self.push(kind, before);
         self.note(r);
         Ok(Some(out))
+    }
+
+    /// The steps `f` makes are one step, undone and made again together. When
+    /// `f` fails the picture is as it was.
+    pub fn as_one<T>(
+        &mut self,
+        f: impl FnOnce(&mut Document) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
+        let before = self.state.clone();
+        let (undo, redo) = (std::mem::take(&mut self.undo), std::mem::take(&mut self.redo));
+        let (saved, made) = (self.saved, self.made);
+        let done = f(self);
+        // A stroke `f` left open is none of its steps.
+        self.cancel_stroke();
+        let kind = self.undo.first().map(|s| s.kind);
+        (self.undo, self.redo, self.saved, self.made) = (undo, redo, saved, made);
+        match (&done, kind) {
+            (Err(_), Some(_)) => {
+                let r = before.changed_rect(&self.state);
+                self.state = before;
+                self.note(r);
+            }
+            (Ok(_), Some(kind)) => self.push(kind, before),
+            (_, None) => {}
+        }
+        done
     }
 
     /// Undoes the last step; what it was, or `None` with nothing to undo or
@@ -890,6 +1006,7 @@ impl Document {
             (Change::Opacity(v), _) => *v == node.opacity,
             (Change::Blend(v), _) => *v == node.blend,
             (Change::LockAlpha(v), _) => *v == node.lock_alpha,
+            (Change::Fourth(v), _) => *v == node.fourth,
             (Change::PassThrough(v), Content::Group(g)) => *v == g.pass_through,
             (Change::Adjustment(v), Content::Adjustment(a)) => v == a,
             (Change::PassThrough(_), _) => {
@@ -910,6 +1027,7 @@ impl Document {
                 (Change::Opacity(v), _) => n.opacity = v,
                 (Change::Blend(v), _) => n.blend = v,
                 (Change::LockAlpha(v), _) => n.lock_alpha = v,
+                (Change::Fourth(v), _) => n.fourth = v,
                 (Change::PassThrough(v), Content::Group(g)) => g.pass_through = v,
                 (Change::Adjustment(v), Content::Adjustment(a)) => *a = v,
                 // Refused above.
@@ -925,6 +1043,7 @@ impl Document {
     pub fn merge_down(&mut self, id: NodeId) -> Result<(), Error> {
         let (w, h) = (self.width(), self.height());
         self.edit(StepKind::Structure, |s| {
+            let apart = s.apart;
             let (list, i) = siblings(&mut s.nodes, id).ok_or(Error::NoNode(id))?;
             if i == 0 || list[i - 1].canvas().is_none() {
                 return Err(Error::Params(format!(
@@ -934,7 +1053,15 @@ impl Document {
             let mut under = Node::clone(&list[i - 1]);
             let blend = std::mem::take(&mut under.blend);
             let pair = [Arc::new(under.clone()), Arc::clone(&list[i])];
-            under.content = Content::Pixels(draw_canvas(&pair, w, h)?);
+            under.content = Content::Pixels(if apart && i == 1 {
+                canvas_of(w, h, |r| draw_apart(&pair, r))?
+            } else if apart && pair[0].fourth != pair[1].fourth {
+                return Err(Error::Params(format!(
+                    "one of {id} and the layer under it paints the alpha and the other does not"
+                )));
+            } else {
+                draw_canvas(&pair, w, h)?
+            });
             under.blend = blend;
             under.opacity = 1.0;
             under.mask = None;
@@ -1015,6 +1142,29 @@ impl Document {
         });
     }
 
+    /// Whether the alpha is a channel of its own (a texture's shine, its
+    /// team colour) and not how clear a pixel is. Then paint over the lowest
+    /// layer leaves its alpha as it is, and a layer that is the `fourth`
+    /// changes the alpha and no colour. Setting what is set is no step.
+    pub fn set_apart(&mut self, apart: bool) {
+        if apart != self.state.apart {
+            // The edit refuses nothing.
+            let _ = self.edit(StepKind::Structure, |s| {
+                s.apart = apart;
+                Ok(Some(()))
+            });
+        }
+    }
+
+    pub fn is_apart(&self) -> bool {
+        self.state.apart
+    }
+
+    /// As [`Document::set_apart`], part of opening the picture: no step.
+    pub fn open_apart(&mut self, apart: bool) {
+        self.state.apart = apart;
+    }
+
     /// As [`Document::set_format`], part of opening the picture: no step.
     pub fn open_format(&mut self, format: &str) {
         self.state.format = format.to_owned();
@@ -1027,6 +1177,30 @@ impl Document {
             c.write_changed(r, rgba)?;
             Ok(())
         })
+    }
+
+    /// Has the picture show `rgba` in `r`: pixels that another tool wrote.
+    /// They go into the picture's one layer, or into a layer `name` over the
+    /// others. It is no undo step, and the steps there are stay as they were.
+    pub fn take_in(&mut self, name: &str, r: Rect, rgba: &[u8]) -> Result<(), Error> {
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
+        let plain = |n: &Node| {
+            let whole = n.visible && n.opacity == 1.0 && n.blend == BlendMode::Normal;
+            whole && n.mask.is_none() && n.canvas().is_some()
+        };
+        let top = self.nodes().last().filter(|n| plain(n));
+        let own = top.filter(|n| self.nodes().len() == 1 || n.name == name);
+        let own = own.map(|n| n.id);
+        let (undo, redo, made) = (self.undo.clone(), std::mem::take(&mut self.redo), self.made);
+        let done = match own {
+            Some(id) => Ok(id),
+            None => self.add_layer(name, Place::Top),
+        }
+        .and_then(|id| self.write_pixels(id, r, rgba));
+        (self.undo, self.redo, self.made, self.saved) = (undo, redo, made, None);
+        done.map(drop)
     }
 
     /// Performs `f` on a layer's pixels: one step when any changed. Answers
@@ -1048,6 +1222,15 @@ impl Document {
             Ok((changed > 0).then_some(changed))
         })?;
         Ok(done.unwrap_or(0))
+    }
+}
+
+/// Gives each clear pixel of `px` the colour `under` has there.
+fn keep_colour(px: &mut [u8], under: &[u8]) {
+    for (o, p) in px.chunks_exact_mut(4).zip(under.chunks_exact(4)) {
+        if o[3] == 0 {
+            o[..3].copy_from_slice(&p[..3]);
+        }
     }
 }
 

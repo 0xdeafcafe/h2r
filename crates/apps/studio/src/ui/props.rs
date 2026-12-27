@@ -8,6 +8,7 @@
 //! and a label that does not fit it puts its value on the line under it
 //! rather than being cut.
 use dear_imgui_rs::{Key, MouseButton, Ui};
+use scenario_edit::layout::FieldDef;
 
 use crate::app::props;
 use crate::theme::{self, ValueBar, icon};
@@ -341,19 +342,19 @@ pub(super) fn integer(ui: &Ui, id: &str, value: i64, mixed: bool, width: f32, (l
 }
 
 /// A bar in degrees over an angle kept in one signed byte
-/// (`app::props::half_turn_degrees`): the byte it is turned to, when that is
+/// (`app::props::byte_degrees`): the byte it is turned to, when that is
 /// another than `raw`.
-pub(super) fn half_turn(ui: &Ui, id: &str, raw: i64, mixed: bool) -> (Option<i64>, Edited) {
-    let mut deg = props::half_turn_degrees(raw);
+pub(super) fn byte_angle(ui: &Ui, f: &FieldDef, raw: i64, mixed: bool) -> (Option<i64>, Edited) {
+    let mut deg = props::byte_degrees(f, raw);
     let mut out = Edited::default();
     let w = ui.content_region_avail()[0].min(NUMBER_BAR_MAX);
     // All a byte holds, so a point of drag is a step of it or more.
-    let (lo, hi) = (props::half_turn_degrees(-128), props::half_turn_degrees(127));
+    let (lo, hi) = (props::byte_degrees(f, -128), props::byte_degrees(f, 127));
     let bar = ValueBar { label: if mixed { "Mixed" } else { "" }, lo, hi, decimals: 1, unit: "" };
-    let changed = theme::value_bar(ui, id, &mut deg, w, bar);
+    let changed = theme::value_bar(ui, &format!("##{}-turn", f.name), &mut deg, w, bar);
     out.done |= ui.is_item_deactivated_after_edit();
     out.menu |= right_clicked(ui);
-    let n = props::half_turn_byte(deg);
+    let n = props::degrees_byte(f, deg);
     ui.set_item_tooltip(if mixed {
         "Mixed: the first selected placement's value is shown".to_owned()
     } else {
@@ -572,7 +573,7 @@ mod tests {
 
     #[test]
     fn transform_numbers_keep_a_gutter_and_stack_before_the_digits_touch_it() {
-        assert_eq!(axis_layout(188.0, 34.0), (true, 45.0));
+        assert_eq!(axis_layout(188.0, 34.0), (true, 44.0));
         for room in [188.0, 246.0, 400.0] {
             let (inline, width) = axis_layout(room, 34.0);
             assert!(inline && width >= 42.0);
