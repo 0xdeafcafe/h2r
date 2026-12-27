@@ -116,7 +116,8 @@ of `WorldTool::ALL`, so a tool that is not written has no button.
 
 Work that is no tool's (block-out, Firefight, Siege, a playtest) is an
 `Aside` of `ui/screens/world/aside.rs`: a pane that is there while it is in
-front, whatever tool is in hand.
+front, whatever tool is in hand. When Physics or the block-out is put away
+from the front, another that is still there takes its place.
 
 What Place puts down is `app.world.piece`: `tag:<class>:<path>`, or
 `kind:<block>` for a new entry of a block (`world_tool::block_piece`). The
