@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::kept::Kept;
 
-const CHOICES: &str = "assistant.json";
+const CHOICES: &str = "assistants.json";
 
 /// Where an assistant's `change` goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,17 +42,17 @@ struct Choices {
     works_in: WorksIn,
 }
 
-pub(crate) struct Assistant {
+pub(crate) struct Assistants {
     choices: Kept<Choices>,
 }
 
-impl Default for Assistant {
+impl Default for Assistants {
     fn default() -> Self {
         Self { choices: Kept::named(CHOICES) }
     }
 }
 
-impl Assistant {
+impl Assistants {
     pub(super) fn at(root: &Path) -> Self {
         Self { choices: Kept::at(root, CHOICES) }
     }
@@ -73,10 +73,10 @@ mod tests {
     #[test]
     fn the_choice_is_there_for_the_next_studio() {
         let dir = tempfile::tempdir().unwrap();
-        let mut one = Assistant::at(dir.path());
+        let mut one = Assistants::at(dir.path());
         assert_eq!(one.works_in(), WorksIn::Live, "edits are seen as they are made until the owner says otherwise");
         one.set_works_in(WorksIn::Copy).unwrap();
-        assert_eq!(Assistant::at(dir.path()).works_in(), WorksIn::Copy);
+        assert_eq!(Assistants::at(dir.path()).works_in(), WorksIn::Copy);
         for to in [WorksIn::Live, WorksIn::Copy] {
             assert_eq!(WorksIn::parse(to.word()), Some(to));
         }

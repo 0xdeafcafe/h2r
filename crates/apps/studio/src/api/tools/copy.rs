@@ -16,7 +16,7 @@ use studio_proto::{code, method as m};
 
 use super::super::{Api, P, Reply, err, review};
 use super::{Answer, Desk, RpcError, bring};
-use crate::app::assistant::WorksIn;
+use crate::app::assistants::WorksIn;
 use crate::app::change_sets::{ChangeSet, Fit, Stands, summary};
 use crate::app::patch_store::SCRATCH;
 use crate::app::review::{Kind, State, Target};
@@ -87,7 +87,7 @@ pub(super) fn copies_here(desk: &Desk) -> bool {
 /// Why an assistant works in the owner's own level; `None` when it is to
 /// work in a copy.
 fn live(api: &Api, app: &App) -> Option<&'static str> {
-    if app.assistant.works_in() == WorksIn::Live {
+    if app.assistants.works_in() == WorksIn::Live {
         return Some("the owner has it so");
     }
     if !api.window {
@@ -114,9 +114,9 @@ pub(super) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
 fn setting(app: &mut App, p: &P) -> Reply {
     if let Some(word) = p.opt_str("works_in")? {
         let to = WorksIn::parse(word).ok_or_else(|| err(code::INVALID_PARAMS, format!("works_in: live or copy (not {word:?})")))?;
-        app.assistant.set_works_in(to).map_err(|e| err(code::FAILED, format!("the setting was not kept: {e}")))?;
+        app.assistants.set_works_in(to).map_err(|e| err(code::FAILED, format!("the setting was not kept: {e}")))?;
     }
-    Ok(json!({"works_in": app.assistant.works_in().word()}))
+    Ok(json!({"works_in": app.assistants.works_in().word()}))
 }
 
 fn copies() -> PathBuf {
