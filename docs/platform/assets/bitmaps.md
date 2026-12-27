@@ -30,8 +30,8 @@ all 3 maps: zero decode failures, 100% of images satisfy
   on linear images, both/neither storage flags and non-square cubes are errors.
 * `P8` (lightmaps) and `P8Bump` carry no palette in the tag; they are shown as
   raw-index luminance (layout verified, not colour). A `P8Bump` image is
-  written back from those numbers (`assets::encode`), its mips through the
-  table of 256 directions the caller reads from the game's executable
+  written from directions (`assets::encode`): each texel is the nearest in
+  the table of 256 the caller reads from the game's executable
   (`Planes::palette`, `tags::lighting::scene_palette`).
 * Raw pointer selectors Local / MainMenu / Shared / SinglePlayerShared were all
   observed and resolve to sibling maps on the disc.

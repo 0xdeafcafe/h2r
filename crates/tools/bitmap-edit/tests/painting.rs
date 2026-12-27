@@ -132,6 +132,37 @@ fn a_stroke_stores_only_the_tiles_it_touched() {
 }
 
 #[test]
+fn what_a_stroke_covered_goes_on_another_picture() {
+    let (mut d, id) = doc(16, 16, WHITE);
+    let stroke = paint(id, hard(8.0, BLACK));
+    d.stroke(&stroke, &path(&[[8.0, 8.0]])).unwrap();
+    assert!(d.take_cover().is_none(), "nobody asked for it");
+    d.undo();
+    d.keep_cover();
+    d.stroke(&stroke, &path(&[[8.0, 8.0]])).unwrap();
+    let cover = d.take_cover().unwrap();
+    assert_eq!((cover.value(8, 8), cover.value(2, 2)), (255, 0));
+    assert!(d.take_cover().is_none());
+
+    // Half as large, it lies in the same place.
+    let mut other = Document::new(8, 8).unwrap();
+    let layer = other.add_layer("pressed", Place::Top).unwrap();
+    assert!(other.put_through(layer, [0, 0, 0, 255], &cover).unwrap() > 0);
+    assert_eq!(px(&other, layer, 4, 4), BLACK);
+    assert_eq!(px(&other, layer, 1, 1), [0; 4]);
+    assert_eq!(other.undo_len(), 2);
+    d.keep_cover();
+    d.begin_stroke(&stroke).unwrap();
+    d.cancel_stroke();
+    d.stroke(&paint(id, hard(4.0, WHITE)), &path(&[[8.0, 8.0]]))
+        .unwrap();
+    assert!(
+        d.take_cover().is_none(),
+        "it was asked for the one that was dropped"
+    );
+}
+
+#[test]
 fn a_stroke_goes_through_the_selection() {
     let (mut d, id) = doc(16, 16, WHITE);
     select(&mut d, 0, 0, 4, 16);

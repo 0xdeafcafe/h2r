@@ -62,6 +62,24 @@ impl Painted {
     }
 }
 
+/// How the paint is laid on a read.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Laid {
+    /// Not only as often as it leaves time for the brush.
+    pub at_once: bool,
+    /// The read is of the map as it is now. In one of an earlier map the
+    /// pixels that are stored now are not known: paint that was saved stays on
+    /// it, and is not taken back, until it is read again.
+    pub fresh: bool,
+}
+
+/// `now` with what `holds` has and it has not, which stays.
+fn still_there(holds: &[Paint], mut now: Vec<Paint>) -> Vec<Paint> {
+    let gone: Vec<Paint> = holds.iter().filter(|had| !now.iter().any(|has| has.tag == had.tag)).copied().collect();
+    now.extend(gone);
+    now
+}
+
 /// The bitmaps whose pixels are not the same in `was` and `now`, each with
 /// how many images it has.
 fn changed(was: &[Paint], now: &[Paint]) -> Vec<(TagId, u32)> {
@@ -89,16 +107,17 @@ impl App {
 
     /// Lays what is painted on the shown map's pictures on the textures of
     /// `whole`, which was read from it. One that is painted on right now is
-    /// laid as often as it leaves time for the brush, or `at_once`.
-    pub(super) fn paint_objects(&mut self, whole: &Arc<Mutex<Whole>>, queue: &wgpu::Queue, at_once: bool) {
+    /// laid as [`Laid`] has it.
+    pub(super) fn paint_objects(&mut self, whole: &Arc<Mutex<Whole>>, queue: &wgpu::Queue, laid: Laid) {
         let now = self.object_paint();
         let (stages, map) = {
             let mut whole = lock(whole);
+            let now = if laid.fresh { now } else { still_there(&whole.painted.holds, now) };
             let todo = changed(&whole.painted.holds, &now);
             if todo.is_empty() {
                 return;
             }
-            if !at_once && !whole.painted.is_due() {
+            if !laid.at_once && !whole.painted.is_due() {
                 crate::perf::keep_drawing("painting on an object");
                 return;
             }
@@ -188,6 +207,16 @@ mod tests {
         assert_eq!(changed(&[paint(1, 4), paint(2, 7)], &[paint(1, 5), paint(2, 7)]), [(TagId(1), 1)]);
         assert_eq!(changed(&[paint(1, 4), paint(2, 7)], &[paint(2, 7)]), [(TagId(1), 1)], "its stored pixels come back");
         assert!(changed(&[paint(2, 7)], &[paint(2, 7)]).is_empty());
+    }
+
+    /// What was saved is not in the map an earlier read is of, so it stays as
+    /// it was laid; what is painted after that is laid still.
+    #[test]
+    fn saved_paint_stays_on_a_read_of_the_map_before() {
+        let holds = [paint(1, 4), paint(2, 7)];
+        let now = still_there(&holds, vec![paint(2, 8)]);
+        assert_eq!(changed(&holds, &now), [(TagId(2), 2)]);
+        assert!(changed(&holds, &still_there(&holds, Vec::new())).is_empty());
     }
 
     #[test]

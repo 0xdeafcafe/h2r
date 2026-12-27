@@ -11,7 +11,7 @@ use scenario_edit::native_view::preview;
 
 use super::{App, GraphKey, Mode, Painted, Subject, Texels, User, Worn, render_in, shading};
 use crate::api::models::held::Standing;
-use crate::api::models::seen::{self, Bases, Seen, Stance, Way, Wears};
+use crate::api::models::seen::{self, Bases, OTHERS, Seen, Stance, Way, Wears};
 use crate::app::art_reads::Got;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::Orbit;
@@ -36,6 +36,8 @@ pub(crate) struct Ways {
     pub weapon: bool,
     /// How many models and how many pictures it has among them.
     pub counts: [usize; 2],
+    /// It has no model for whoever holds it, nor arms nor a pose.
+    pub bare: bool,
     /// Who can hold it, by number and name, and who does.
     pub players: Vec<(usize, String)>,
     pub player: Option<usize>,
@@ -174,10 +176,26 @@ impl Ways {
             path: seen.path,
             weapon: seen.weapon,
             counts,
+            bare: seen.bare,
             players: seen.players,
             player: seen.player,
             each: each.collect(),
         }
+    }
+
+    /// What `way` is called: who holds it by name when it is not a player.
+    pub(crate) fn title(&self, way: Way) -> String {
+        let who = self.player.filter(|p| way == Way::Held && *p >= OTHERS);
+        let who = who.and_then(|p| self.players.iter().find(|(n, _)| *n == p));
+        who.map_or_else(
+            || way.label(self.weapon).to_owned(),
+            |(_, name)| format!("Held by {name}"),
+        )
+    }
+
+    /// Where in the object's tag what it lacks to be seen `way` is set up.
+    pub(crate) fn set_up(&self, way: Way) -> Option<&'static str> {
+        (self.bare && way == Way::Hands).then_some("first_person")
     }
 
     pub(crate) fn way(&self, way: Way) -> Result<&Sight, String> {

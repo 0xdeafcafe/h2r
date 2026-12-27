@@ -117,7 +117,7 @@ pub fn materials(piece: &Piece) -> Vec<u16> {
 
 /// The pictures of `shader` by their names, each with its tiling. One that
 /// shows what is round the model does not lie on it.
-fn named_sheets(shader: &ShaderTag, find: impl Fn(&str) -> Option<TagId>) -> Vec<Sheet> {
+pub(crate) fn named_sheets(shader: &ShaderTag, find: impl Fn(&str) -> Option<TagId>) -> Vec<Sheet> {
     let names = shader.names();
     let each = |kind| (0..shader.slots(kind)).map(move |n| Slot::new(kind, n));
     let tiles: Vec<(String, Option<Tile>)> = each(SlotKind::Vector)

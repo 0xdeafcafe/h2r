@@ -386,7 +386,7 @@ impl Screen for NewPicture {
         let views = &VIEWS[..VIEWS.len() - 1];
         let mut to = None;
         bar::ends(ui, cx.room[0], tabs::switch_width(ui, views), |end| match end {
-            bar::End::Left => tools::options(ui, cx.app, &mut self.hand, Some(NOT_YET)),
+            bar::End::Left => tools::options(ui, cx.app, &mut self.hand, None, Some(NOT_YET)),
             bar::End::Right => to = tabs::switch(ui, "new-picture-view", views, 0),
         });
         if to == Some(super::View::Make as usize) {

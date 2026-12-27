@@ -46,6 +46,12 @@ pub fn install_wave_tables(xbe: &xbe::Xbe<'_>) -> Result<(), String> {
 #[derive(Clone, Debug)]
 pub struct ScenePalette([u32; 256]);
 
+impl From<[u32; 256]> for ScenePalette {
+    fn from(words: [u32; 256]) -> Self {
+        Self(words)
+    }
+}
+
 impl ScenePalette {
     /// Read the palette copied at startup from the open source's Xbox image
     /// (`tags::lighting::scene_palette`, which the light bake reads too).

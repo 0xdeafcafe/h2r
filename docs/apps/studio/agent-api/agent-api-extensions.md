@@ -622,8 +622,10 @@ the window and the API stay one path.
   shared cache is copied into the map as a new raw block, or the image has
   a reshape), `new` (an added image: the whole tag is written again at
   the end of the metadata and the tag's index entry pointed at the copy,
-  the other tags keeping their bytes), or `none` for P8, P8Bump, V8U8 and
-  G8B8, which are read only.
+  the other tags keeping their bytes), or `none` for P8, V8U8 and G8B8,
+  which are read only. A P8Bump image is painted as the directions its
+  numbers stand for, and is read only while the game's executable, which
+  has them, is not open.
   A save the map cannot take (a new raw block where the metadata does not
   end the file) is `REFUSED` with the reason. `doc.diff` lists the edited
   layers by tile and the pending reshapes; `doc.list` says the doc is

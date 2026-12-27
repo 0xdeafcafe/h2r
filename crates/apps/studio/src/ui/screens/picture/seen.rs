@@ -6,9 +6,10 @@
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, TextureId};
+use shader_edit::instance::{Glow, Swing};
 
-use crate::api::models::seen::{Way, Wears};
-use crate::app::App;
+use crate::api::models::seen::{OTHERS, Way, Wears};
+use crate::app::{Action, App, NavAction};
 use crate::app::bitmap_preview::{FarPaint, Sight, Ways};
 use crate::app::object_picture::ObjectPicture;
 use crate::app::pixels::{Sides, View};
@@ -25,7 +26,7 @@ use crate::ui::screens::model::free;
 use crate::ui::screens::parts::{texels, words_in};
 use crate::ui::shell::Cx;
 
-use super::who;
+use super::{glows, who};
 
 const KEY: &str = "picture-seen";
 /// The least a card is wide, before they go under one another.
@@ -35,6 +36,12 @@ const PICTURE_H: f32 = 72.0;
 /// What is under it: its name, and what is said of it.
 const WORDS: f32 = 2.0 * size::ROW;
 const PLAYER_W: f32 = 120.0;
+const HELD_BY: &str = "Held by";
+/// Of one swing of a glow, side by side on a card: the most there are, the
+/// fewest, and how wide each is before one is left out.
+const MOMENTS: usize = 5;
+const FEWEST: usize = 3;
+const MOMENT_W: f32 = 56.0;
 
 /// The way whose number was pressed.
 pub(super) fn key(cx: &Cx<'_, '_>) -> Option<Way> {
@@ -87,19 +94,24 @@ fn far_lacks(far: Option<FarPaint>) -> Option<[&'static str; 3]> {
     }
 }
 
+const SET_UP: [&str; 3] =
+    ["No arms or pose", "Set it up", "Goes to its first_person list, in its fields: a model for whoever holds it, and the arms' animations. Until it has them the one on the ground stands in"];
+
 /// What was pressed on a card.
 enum Press {
     See,
-    PaintToo,
+    /// The button for what it lacks.
+    Mend,
 }
 
 struct Card<'a> {
     way: Way,
-    weapon: bool,
+    name: &'a str,
     sight: Result<&'a Sight, &'a str>,
     picture: Option<TextureId>,
     on: bool,
-    /// Its picture of its own lacks the paint.
+    /// What it lacks that a button can give it: its picture of its own the
+    /// paint, or a hand to hold it.
     lacks: Option<[&'static str; 3]>,
 }
 
@@ -107,7 +119,7 @@ impl Card<'_> {
     /// Draws it `room` large. What of it was pressed.
     fn show(&self, cx: &Cx<'_, '_>, room: [f32; 2]) -> Option<Press> {
         let ui = cx.ui;
-        let name = self.way.label(self.weapon);
+        let name = self.name;
         let (says, warns) = match self.sight {
             Ok(sight) => (said(sight), self.lacks.map(|[why, ..]| why).or(sight.lacks.as_deref())),
             Err(why) => (why.to_owned(), None),
@@ -149,10 +161,10 @@ impl Card<'_> {
         let mut to = None;
         let mut left = end[0] - space::ICON - at;
         if let Some([_, word, does]) = self.lacks {
-            let button = Button::new("picture-seen-paint-far", word, does).beside_field();
+            let button = Button::new(if self.way == Way::Hands { "picture-seen-set-up" } else { "picture-seen-paint-far" }, word, does).beside_field();
             let from = (end[0] - button.natural(ui)).max(at);
             ui.set_cursor_screen_pos([from, foot[1] + size::ROW]);
-            to = button.show(ui).then_some(Press::PaintToo);
+            to = button.show(ui).then_some(Press::Mend);
             left = from - space::ICON - at;
         }
         text(ui, &dl, at, foot[1] + size::ROW, size::ROW, left, ink, warns.unwrap_or(&says));
@@ -164,18 +176,80 @@ impl Card<'_> {
     }
 }
 
+/// Where the card of a swing goes among cells of which `columns` lie side by
+/// side and `n` are taken: its first cell, how many it has, and how many rows
+/// there are. It has two, and one when that keeps them all in a row.
+fn after(n: usize, columns: usize) -> (usize, usize, usize) {
+    let wide = if n + 1 == columns { 1 } else { columns.min(2) };
+    let left = columns - n % columns;
+    let at = if wide <= left { n } else { n + left };
+    (at, wide, at / columns + 1)
+}
+
+/// What one swing of `glow` does, in words, and how long it is.
+fn swing_words(glow: &Glow, long: f32) -> [String; 2] {
+    let long = format!("{:.1}", long);
+    let long = long.strip_suffix(".0").unwrap_or(&long);
+    let title = format!("One swing of the glow, {long} second{}", if long == "1" { "" } else { "s" });
+    let goes = match (glow.swing, glow.dark_first()) {
+        (Swing::Gently | Swing::Evenly, true) => "Dark, then bright, then back again. ",
+        (Swing::Gently | Swing::Evenly, false) => "Bright, then dark, then back again. ",
+        _ => "",
+    };
+    [title, format!("{goes}Drag across to stop it anywhere")]
+}
+
+/// One swing of `glow`, `room` large: `moments` of it side by side, each in
+/// the glow's own colour until it is drawn. A drag across it stands the clock.
+fn swing(cx: &mut Cx<'_, '_>, glow: &Glow, long: f32, moments: &[Option<TextureId>], room: [f32; 2]) {
+    let ui = cx.ui;
+    let start = ui.cursor_screen_pos();
+    let end = [start[0] + room[0], start[1] + room[1]];
+    let foot = [end[0], end[1] - WORDS];
+    let [title, does] = swing_words(glow, long);
+    let tip = Tip::new(&title, "From its start to its end. Drag across to stop it anywhere, on everything that is drawn as in the game");
+    let on = touch(ui, &label(&title, "picture-seen-swing"), room, &tip);
+    let dl = theme::paint();
+    fill(&dl, on.min, end, on.ease(theme::FLAT_BUTTON, t::BUTTON_HOVER, t::BUTTON_PRESS));
+    let of = moments.len().max(1) as f32;
+    let at = |n: usize| (start[0] + room[0] * n as f32 / of).round();
+    for (n, picture) in moments.iter().enumerate() {
+        let (a, b) = ([at(n), start[1]], [at(n + 1) - if n + 1 < moments.len() { 1.0 } else { 0.0 }, foot[1]]);
+        match picture {
+            // It was drawn as wide as it is high.
+            Some(picture) => cover(ui, (*picture, [1, 1]), a, b, [0.5; 2]),
+            None => {
+                let shade = glow.shades.get(((n as f32 + 0.5) / of * glow.shades.len() as f32) as usize);
+                let [r, g, b_] = shade.map_or([0.0; 3], |c| glows::rgb(*c));
+                fill(&dl, a, b, [r, g, b_, 1.0]);
+            }
+        }
+    }
+    glows::across(ui, &mut cx.app.object_clock, &on, foot, f64::from(long));
+    let (x, wide) = (start[0] + space::ICON, room[0] - 2.0 * space::ICON);
+    text(ui, &dl, x, foot[1], size::ROW, wide, t::TEXT, &theme::fit(ui, &title, wide));
+    text(ui, &dl, x, foot[1] + size::ROW, size::ROW, wide, t::DIM, &theme::fit(ui, &does, wide));
+    on.ring(ui, &dl, false);
+}
+
 /// The pictures of the cards by the game's renderer.
 #[derive(Default)]
 pub(super) struct Cards {
     each: Vec<(Way, ObjectPicture)>,
-    /// The one whose turn it is while the brush is down.
+    /// The moments of a swing, from its start.
+    moments: [ObjectPicture; MOMENTS],
+    /// The one whose turn it is while the brush is down, those of a swing
+    /// after the others.
     turn: usize,
+    /// How many are before a swing's.
+    others: usize,
 }
 
 impl Cards {
     /// Those of `ways` the game draws, `size` large, once they are read.
-    /// While something is painted one of them follows each frame.
-    fn in_game(&mut self, cx: &mut Cx<'_, '_>, ways: &Ways, size: [u32; 2]) -> Vec<(Way, TextureId)> {
+    /// While something is painted one of them follows each frame, or one of
+    /// the `moments` of a swing.
+    fn in_game(&mut self, cx: &mut Cx<'_, '_>, ways: &Ways, size: [u32; 2], moments: usize) -> Vec<(Way, TextureId)> {
         if cx.gpu.ctx.is_none() {
             return Vec::new();
         }
@@ -183,8 +257,9 @@ impl Cards {
         let each = ways.each.iter().filter_map(|(way, sight)| Some((*way, cx.app.bitmap_way_in_game(sight.as_ref().ok()?, *way, size, Some(seconds))?)));
         let all: Vec<_> = each.collect();
         let paints = cx.app.picture_painting();
-        self.turn = self.turn.wrapping_add(1);
-        let turn = self.turn % all.len().max(1);
+        self.others = all.len();
+        self.turn = (self.turn + 1) % (all.len() + moments).max(1);
+        let turn = self.turn;
         let mut out = Vec::new();
         for (n, (way, (stood, shot))) in all.into_iter().enumerate() {
             let at = self.each.iter().position(|(w, _)| *w == way).unwrap_or_else(|| {
@@ -201,13 +276,32 @@ impl Cards {
         out
     }
 
-    /// The pane.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        draw(cx, self);
+    /// `n` moments of a swing `long` seconds, evenly through it, of the thing
+    /// as the page has it.
+    fn swing(&mut self, cx: &mut Cx<'_, '_>, sight: Option<(Way, &Sight)>, (long, n): (f32, usize), high: f32) -> Vec<Option<TextureId>> {
+        let Some((way, sight)) = sight.filter(|_| cx.gpu.ctx.is_some()) else { return vec![None; n] };
+        let size = texels(cx.ui, [high; 2]);
+        let paints = cx.app.picture_painting();
+        let turn = self.turn.checked_sub(self.others);
+        let mut out = Vec::new();
+        for (k, picture) in self.moments.iter_mut().enumerate().take(n) {
+            let seconds = f64::from((k as f32 + 0.5) / n as f32 * long);
+            let last = picture.last().filter(|_| paints && turn != Some(k));
+            out.push(last.or_else(|| {
+                let (stood, shot) = cx.app.bitmap_way_in_game(sight, way, size, Some(seconds))?;
+                picture.stands(cx.app, cx.gpu, shot, &stood)
+            }));
+        }
+        out
+    }
+
+    /// The pane, with one swing of `glow` when that is painted and swings.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, glow: Option<&Glow>) {
+        draw(cx, self, glow.and_then(|g| Some((g, g.seconds?))));
     }
 }
 
-fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards) {
+fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, glow: Option<(&Glow, f32)>) {
     let ui = cx.ui;
     let ways = match cx.app.bitmap_ways() {
         None => {
@@ -226,16 +320,20 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards) {
     let room = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)];
     let gap = space::ICON;
     let all = ways.each.len();
-    let columns = (((room[0] - gap) / (CARD_W + gap)).floor() as usize).clamp(1, all.max(1));
+    let cells = all + if glow.is_some() { 2 } else { 0 };
+    let columns = (((room[0] - gap) / (CARD_W + gap)).floor() as usize).clamp(1, cells.max(1));
     let wide = ((room[0] - gap) / columns as f32 - gap).floor().max(1.0);
-    let rows = all.div_ceil(columns);
+    let last = glow.map(|_| after(all, columns));
+    let rows = last.map_or(all.div_ceil(columns), |(.., rows)| rows);
     let least = PICTURE_H + WORDS;
     let high = if rows == 1 { (room[1] - gap).max(least) } else { (wide * 0.62).round().max(PICTURE_H) + WORDS };
     let inside = [wide, high - WORDS];
     // Small while it changes, and sharp once it rests.
     let paints = cx.app.picture_painting();
     let large = if paints { inside.map(|v| (v.round() as u32).max(8)) } else { texels(ui, inside) };
-    let game = cards.in_game(cx, &ways, texels(ui, inside));
+    let last = last.map(|(at, cells, _)| (at, cells as f32 * (wide + gap) - gap));
+    let moments = last.map_or(0, |(_, w)| ((w / MOMENT_W) as usize).clamp(FEWEST, MOMENTS));
+    let game = cards.in_game(cx, &ways, texels(ui, inside), moments);
     let drawn: Vec<Way> = game.iter().map(|(way, _)| *way).collect();
     let pictures = match cx.app.bitmap_cards(&ways, large, 1, &drawn) {
         Ok((pictures, whole)) => {
@@ -248,6 +346,11 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards) {
     };
     let users = cx.app.pixels.tag.clone().map(|tag| cx.app.bitmap_users(&tag).unwrap_or_default()).unwrap_or_default();
     let on = cx.app.bitmap_way(&users);
+    let shown = on.filter(|w| *w != Way::Far).into_iter().chain([Way::Ground]).find_map(|w| Some((w, ways.way(w).ok()?)));
+    let moments = match glow {
+        Some((_, long)) => cards.swing(cx, shown, (long, moments), inside[1]),
+        None => Vec::new(),
+    };
     let far = ways.way(Way::Far).ok().and_then(|sight| match &sight.wears {
         Wears::Other { picture, .. } => cx.app.bitmap_far(picture),
         _ => None,
@@ -255,29 +358,46 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards) {
     let mut to = None;
     scroll(ui, "##picture-seen-cards", room, || {
         let [x, y] = ui.cursor_screen_pos();
+        let cell = |n: usize| [x + gap + (n % columns) as f32 * (wide + gap), y + (n / columns) as f32 * (high + gap)];
         for (n, (way, sight)) in ways.each.iter().enumerate() {
-            let (column, row) = ((n % columns) as f32, (n / columns) as f32);
-
-            ui.set_cursor_screen_pos([x + gap + column * (wide + gap), y + row * (high + gap)]);
+            ui.set_cursor_screen_pos(cell(n));
             let picture = pictures.iter().find(|(w, _)| w == way);
             let picture = match game.iter().find(|(w, _)| w == way) {
                 Some((_, id)) => Some(*id),
                 None => picture.and_then(|(w, p)| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}-{}", w.id()), p)),
             };
             let sight = sight.as_ref().map_err(String::as_str);
-            let lacks = far_lacks(far).filter(|_| *way == Way::Far);
-            let card = Card { way: *way, weapon: ways.weapon, sight, picture, on: on == Some(*way), lacks };
+            let lacks = match way {
+                Way::Far => far_lacks(far),
+                _ => ways.set_up(*way).filter(|_| sight.is_ok()).map(|_| SET_UP),
+            };
+            let card = Card { way: *way, name: &ways.title(*way), sight, picture, on: on == Some(*way), lacks };
             to = card.show(cx, [wide, high]).map(|press| (*way, press)).or(to.take());
+        }
+        if let Some(((glow, long), (at, w))) = glow.zip(last) {
+            ui.set_cursor_screen_pos(cell(at));
+            swing(cx, glow, long, &moments, [w, high]);
         }
         end_at(ui, [x, y + rows as f32 * (high + gap)]);
     });
     match to {
         Some((way, Press::See)) => show(cx.app, way),
-        Some((_, Press::PaintToo)) => match cx.app.bitmap_paint_far() {
-            Ok(tag) => cx.app.info(format!("Painted on {} too", leaf(&tag))),
-            Err(why) => cx.app.info(why),
-        },
+        Some((way, Press::Mend)) => mend(cx, &ways, way),
         None => {}
+    }
+}
+
+/// Gives the thing what it lacks to be seen `way`, or goes to where that is
+/// set up.
+fn mend(cx: &mut Cx<'_, '_>, ways: &Ways, way: Way) {
+    if let Some(field) = ways.set_up(way) {
+        cx.actions.push(Action::OpenFields { asset: format!("tag:weap:{}", ways.path), map: None });
+        cx.actions.push(Action::Navigate(NavAction::Go { tag: ways.object, path: Some(field.to_owned()), element: None }));
+        return;
+    }
+    match cx.app.bitmap_paint_far() {
+        Ok(tag) => cx.app.info(format!("Painted on {} too", leaf(&tag))),
+        Err(why) => cx.app.info(why),
     }
 }
 
@@ -291,8 +411,8 @@ fn head(cx: &mut Cx<'_, '_>, ways: &Arc<Ways>) {
     let ui = cx.ui;
     let [models, pictures] = ways.counts;
     let words = format!("1 {}, {}, {}", if ways.weapon { "weapon" } else { "object" }, many(models, "model"), many(pictures, "picture"));
-    let who = ways.players.len() > 1;
-    let hands = if who { bar::GAP + ui.calc_text_size("Hands")[0].ceil() + 2.0 * space::ICON + PLAYER_W } else { 0.0 };
+    let who = ways.players.len() > 1 || ways.player.is_some_and(|p| p >= OTHERS);
+    let hands = if who { bar::GAP + ui.calc_text_size(HELD_BY)[0].ceil() + 2.0 * space::ICON + PLAYER_W } else { 0.0 };
     let mut to = None;
     bar::pane_tools(ui, cx.room[0], who::only_wide(ui) + hands, |end| match end {
         End::Left => bar::said(ui, &words),
@@ -304,13 +424,42 @@ fn head(cx: &mut Cx<'_, '_>, ways: &Arc<Ways>) {
             bar::gap(ui);
             let names: Vec<&str> = ways.players.iter().map(|(_, name)| name.as_str()).collect();
             let on = ways.players.iter().position(|(p, _)| Some(*p) == ways.player).unwrap_or(names.len());
-            bar::word(ui, "Hands");
-            let tip = Tip::new("Hands", "Who holds it, in your hands and in someone else's");
+            bar::word(ui, HELD_BY);
+            let tip = Tip::new(HELD_BY, "Who holds it, in your hands and in someone else's: a player, or whoever this level gives it to");
             let combo = Combo::new("picture-seen-hands", tip, names.get(on).copied().unwrap_or(""), PLAYER_W).bar();
             to = combo.choose(ui, &names, on).map(|n| ways.players[n].0);
         }
     });
     if let Some(player) = to {
         cx.app.bitmap_held_by(player);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_swing_is_after_the_other_cards_and_twice_as_wide_where_it_fits() {
+        assert_eq!(after(4, 6), (4, 2, 1));
+        assert_eq!(after(2, 4), (2, 2, 1));
+        assert_eq!(after(4, 5), (4, 1, 1), "no row of its own for want of one column");
+        assert_eq!(after(4, 4), (4, 2, 2));
+        assert_eq!(after(4, 3), (4, 2, 2));
+        assert_eq!(after(5, 3), (6, 2, 3), "not cut by the end of a row");
+        assert_eq!(after(4, 1), (4, 1, 5));
+    }
+
+    #[test]
+    fn a_swing_is_told_from_its_start() {
+        let mut glow = Glow { slot: 0, curve: Some(0), colours: vec![0x5a1400, 0xffa63c], swing: Swing::Gently, seconds: Some(8.0), by: None, shades: vec![0x5a1400] };
+        let [title, does] = swing_words(&glow, 8.0);
+        assert_eq!(title, "One swing of the glow, 8 seconds");
+        assert!(does.starts_with("Dark, then bright"), "{does}");
+        glow.colours.reverse();
+        assert!(swing_words(&glow, 8.0)[1].starts_with("Bright, then dark"));
+        glow.swing = Swing::Jumps;
+        assert_eq!(swing_words(&glow, 1.0), ["One swing of the glow, 1 second".to_owned(), "Drag across to stop it anywhere".to_owned()]);
+        assert_eq!(swing_words(&glow, 2.5)[0], "One swing of the glow, 2.5 seconds");
     }
 }

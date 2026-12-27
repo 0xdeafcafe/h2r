@@ -29,10 +29,11 @@
 //!   painted by hand ([`Painted`], [`encode_lod_painted`]) is stored from
 //!   its own pixels, and the levels after it still from mip 0.
 //! * **`P8Bump`** texels are numbers into the game's own table of 256
-//!   directions ([`Planes::palette`]), which the caller has: the number is
-//!   stored as it is, and a mip's texel is the one nearest to the mean
-//!   direction of its box, as clear as most of it. Without the table only
-//!   an image with no mips is written.
+//!   directions ([`Planes::palette`]), which the caller has. Its pixels
+//!   here are the directions, not the numbers: one the table has is stored
+//!   as its number, any other as the nearest, and a mip's texel is the one
+//!   nearest to the mean direction of its box, as clear as most of it.
+//!   Without the table it is not written.
 //!
 //! # Tiles
 //!
@@ -102,8 +103,8 @@ pub struct Planes<'a> {
     pub height: u32,
     pub depth: u32,
     pub planes: &'a [&'a [u8]],
-    /// What the numbers of a `P8Bump` image stand for, as `R,G,B,A`. Not
-    /// read for any other.
+    /// What the numbers of a `P8Bump` image stand for, as `R,G,B,A`: its
+    /// planes hold those. Not read for any other.
     pub palette: Option<&'a [[u8; 4]; 256]>,
 }
 
@@ -167,7 +168,7 @@ pub struct Painted<'a> {
 /// Whether [`encode_lod`] and [`encode_tiles`] write `format`: the colour
 /// formats of `FORMAT_TABLE` with known channels. The data formats (P8,
 /// bump, V8U8, G8B8) and the float formats are not pictures. `P8Bump` is
-/// written where it stands, from its own numbers, and nothing is made one.
+/// written where it stands, by its table, and nothing is made one.
 pub fn writable(format: tags::PixelFormat) -> bool {
     use tags::PixelFormat as P;
     matches!(
@@ -310,13 +311,41 @@ fn cut(rgba: &[u8], width: u32, r: PixelRect) -> Vec<u8> {
         .collect()
 }
 
-/// Level `k`'s texels over `r` of an image of numbers into `palette`, as
-/// [`box_region`] has a picture's: the number in every channel.
-fn number_region(src: &Planes, palette: &[[u8; 4]; 256], face: u32, k: u32, z: u32, r: PixelRect) -> Vec<u8> {
+/// How `p`, a direction as a colour, leans, and whether it is clear.
+fn leans(p: &[u8]) -> [i32; 4] {
+    let way = |c: usize| 2 * i32::from(p[c]) - 255;
+    [way(0), way(1), way(2), if p[3] < 128 { -1 } else { 1 }]
+}
+
+/// The number of direction `p` in `palette`: its own, or the nearest's.
+fn number(palette: &[[u8; 4]; 256], p: &[u8]) -> u8 {
+    let own = palette.iter().position(|e| e == p);
+    own.map_or_else(|| nearest(palette, leans(p)), |n| n as u8)
+}
+
+/// `rgba`, directions, as their numbers in `palette`, in every channel.
+fn numbers(palette: &[[u8; 4]; 256], rgba: &[u8]) -> Vec<u8> {
+    let mut known: BTreeMap<[u8; 4], u8> = BTreeMap::new();
+    let each = rgba.as_chunks::<4>().0.iter();
+    each.flat_map(|p| [*known.entry(*p).or_insert_with(|| number(palette, p)); 4])
+        .collect()
+}
+
+/// Level `k`'s texels over `r` of an image of directions, as [`box_region`]
+/// has a picture's: the number in `palette` in every channel.
+fn number_region(
+    src: &Planes,
+    palette: &[[u8; 4]; 256],
+    face: u32,
+    k: u32,
+    z: u32,
+    r: PixelRect,
+) -> Vec<u8> {
     let (sw, sh, sd) = (src.width as usize, src.height as usize, src.depth as usize);
     let k = k.min(31);
     let plane = src.planes[face as usize * sd + ((z as usize) << k).min(sd - 1)];
     let mut known: BTreeMap<[i32; 4], u8> = BTreeMap::new();
+    let mut alike: BTreeMap<[u8; 4], u8> = BTreeMap::new();
     let mut out = Vec::with_capacity(r.w as usize * r.h as usize * 4);
     for y in r.y..r.y + r.h {
         let y0 = (y as usize) << k;
@@ -324,18 +353,22 @@ fn number_region(src: &Planes, palette: &[[u8; 4]; 256], face: u32, k: u32, z: u
         for x in r.x..r.x + r.w {
             let x0 = (x as usize) << k;
             let x1 = (((x as usize) + 1) << k).min(sw).max(x0 + 1);
-            let first = plane[(y0 * sw + x0) * 4];
+            let first = &plane[(y0 * sw + x0) * 4..][..4];
             let mut sum = [0i32; 4];
             let mut same = true;
             for yy in y0..y1 {
                 for p in plane[(yy * sw + x0) * 4..(yy * sw + x1) * 4].chunks_exact(4) {
-                    let e = palette[usize::from(p[0])];
-                    (0..3).for_each(|c| sum[c] += 2 * i32::from(e[c]) - 255);
-                    sum[3] += if e[3] < 128 { -1 } else { 1 };
-                    same &= p[0] == first;
+                    let way = leans(p);
+                    (0..4).for_each(|c| sum[c] += way[c]);
+                    same &= p == first;
                 }
             }
-            let n = if same { first } else { *known.entry(sum).or_insert_with(|| nearest(palette, sum)) };
+            let n = if same {
+                let of = [first[0], first[1], first[2], first[3]];
+                *alike.entry(of).or_insert_with(|| number(palette, first))
+            } else {
+                *known.entry(sum).or_insert_with(|| nearest(palette, sum))
+            };
             out.extend([n; 4]);
         }
     }
@@ -345,23 +378,43 @@ fn number_region(src: &Planes, palette: &[[u8; 4]; 256], face: u32, k: u32, z: u
 /// The entry of `palette` that looks most the way `sum` does, among those as
 /// clear as `sum[3]` says.
 fn nearest(palette: &[[u8; 4]; 256], sum: [i32; 4]) -> u8 {
-    let long = (0..3).map(|c| f64::from(sum[c]).powi(2)).sum::<f64>().sqrt().max(1.0);
+    let long = (0..3)
+        .map(|c| f64::from(sum[c]).powi(2))
+        .sum::<f64>()
+        .sqrt()
+        .max(1.0);
     let far = |n: u8| {
         let e = palette[usize::from(n)];
-        let apart = (0..3).map(|c| (f64::from(sum[c]) / long * 255.0 - f64::from(2 * i32::from(e[c]) - 255)).powi(2)).sum::<f64>();
-        apart + if (e[3] < 128) == (sum[3] < 0) { 0.0 } else { 1e9 }
+        let apart = (0..3)
+            .map(|c| {
+                (f64::from(sum[c]) / long * 255.0 - f64::from(2 * i32::from(e[c]) - 255)).powi(2)
+            })
+            .sum::<f64>();
+        apart
+            + if (e[3] < 128) == (sum[3] < 0) {
+                0.0
+            } else {
+                1e9
+            }
     };
-    (0..=255u8).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(0)
+    (0..=255u8)
+        .min_by(|a, b| far(*a).total_cmp(&far(*b)))
+        .unwrap_or(0)
 }
 
 /// `planes` as `image` is written from them: only one of numbers has a
-/// table to them, and one with smaller sizes needs it.
+/// table to them, and it needs it.
 fn read_as<'a>(image: &Image, planes: &Planes<'a>) -> Result<Planes<'a>> {
     let numbers = image.format == tags::PixelFormat::P8Bump;
-    if numbers && planes.palette.is_none() && (image.mip_count > 0 || image.lods[1..].iter().any(Option::is_some)) {
-        return Err(invalid("the smaller sizes of a P8Bump image need the game's own table of directions"));
+    if numbers && planes.palette.is_none() {
+        return Err(invalid(
+            "a P8Bump image needs the game's own table of directions",
+        ));
     }
-    Ok(Planes { palette: planes.palette.filter(|_| numbers), ..*planes })
+    Ok(Planes {
+        palette: planes.palette.filter(|_| numbers),
+        ..*planes
+    })
 }
 
 // ---- DXT ----------------------------------------------------------------
@@ -562,7 +615,10 @@ fn encode_region(
     }
     let texel = desc.format.texel();
     let read = |z: u32, r: PixelRect| match painted {
-        Some(rgba) => cut(rgba, lv.width, r),
+        Some(rgba) => match src.palette {
+            Some(palette) => numbers(palette, &cut(rgba, lv.width, r)),
+            None => cut(rgba, lv.width, r),
+        },
         None => match src.palette {
             Some(palette) => number_region(src, palette, face, mip, z, r),
             None => box_region(src, face, mip, z, r),

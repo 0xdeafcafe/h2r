@@ -256,6 +256,7 @@ impl App {
         let mut floor = self.map_newest();
         if meshes {
             steps.extend(self.modeling.session.steps(undo).map(|(serial, what)| (serial, what.into())));
+            // What was painted on a mesh's picture since goes before it.
             steps.extend(self.textures.painted_steps(undo).map(|(serial, does)| (serial, does.into())));
             let painted = self.textures.painted_since(true).map(|(_, serial)| serial);
             floor = floor.max(self.modeling.session.step_serial()).max(painted);

@@ -1282,6 +1282,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::MODEL_GRIP_DRAFT | m::PIXELS_SEEN => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
+        // The invented floor that glows.
+        m::PIXELS_MATERIAL => {
+            super::models::tests::open_court(app, &t.path("glow.map"), &scenario_edit::fixture::fixture_with_glow());
+        }
         // The sweep's invented kit (a biped, four weapons), as court.map;
         // the result's example reads sweep 1.
         m::CHECK_SWEEP | m::CHECK_SWEEP_RESULT => {

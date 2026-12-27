@@ -271,6 +271,8 @@ pub mod patch_store;
 pub mod picture_files;
 mod picture_copies;
 pub(crate) mod picture_levels;
+pub(crate) mod picture_material;
+mod picture_press;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod recolour;
@@ -1445,6 +1447,7 @@ pub struct App {
     pub textures: textures::Textures,
     /// The picture being painted (`app::pixels`).
     pub pixels: pixels::Pixels,
+    pub(crate) picture_material: picture_material::PictureMaterial,
     /// The picture's 3D preview: the bitmap on an object that uses it
     /// (`app::bitmap_preview`).
     pub bitmap_preview: bitmap_preview::BitmapPreview,
@@ -1777,6 +1780,7 @@ impl App {
             look: Default::default(),
             textures: Default::default(),
             pixels: Default::default(),
+            picture_material: Default::default(),
             bitmap_preview: Default::default(),
             recolours: Default::default(),
             ai: Default::default(),

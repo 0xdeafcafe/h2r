@@ -7,13 +7,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use dear_imgui_rs::{TextureId, Ui};
 use map::TagId;
 use shader_edit::instance::{Driver, Edit, Lane, Named, Names, NodeId, Plain, Setting, ShaderTag, Slot, SlotKind, SlotValue, choices, curve_words};
-use tags::registry::Kind;
 
 use super::disc::Disc;
 use super::{preview, words};
 use crate::app::material::MaterialAction;
 use crate::app::shader::{ShaderRead, SlotKind as ReadKind};
-use crate::app::{Action, TagDoc, tag_api};
+use crate::app::{Action, tag_api};
 use crate::ui::kit::button::{Flag, Tool, flags};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TagField, TagHit, TextField, Vector, note};
@@ -226,16 +225,6 @@ fn argb_of([r, g, b]: [f32; 3], a: f32) -> u32 {
     [a, r, g, b].iter().fold(0, |n, v| n << 8 | (v.clamp(0.0, 1.0) * 255.0).round() as u32)
 }
 
-/// How many images the bitmap at `path` has.
-fn images(doc: &TagDoc, path: &str) -> u16 {
-    let count = || {
-        let id = tag_api::find_tag(doc, &format!("bitm:{path}"))?;
-        let (at, _, f) = tag_api::resolve(doc, id, "bitmaps").ok()?;
-        let Kind::Block(child) = &f.kind else { return None };
-        doc.block(id, at + f.offset, child).map(|(n, _)| n.min(u32::from(u16::MAX)) as u16)
-    };
-    count().unwrap_or(1).max(1)
-}
 
 /// Where in the material a slot is read, in words for its tooltip.
 fn used(read: Option<&ShaderRead>, slot: Slot) -> String {
@@ -472,7 +461,7 @@ impl Form {
         // The row is marked as the most of its three.
         let most = [Change::Level, Change::Everywhere].into_iter().find_map(|c| stands.iter().find(|s| s.change == c));
         let (change, was) = most.map_or((Change::None, ""), |s| (s.change, s.was.as_str()));
-        let has = if now.is_empty() { 1 } else { images(cx.app.shown_tags(), now) };
+        let has = if now.is_empty() { 1 } else { tag_api::bitmap_images(cx.app.shown_tags(), now) };
         let (mut asked, mut picked) = (None, None);
         let (mut n, mut levels) = (image as f32, softness);
         let (mut other, mut softer) = (false, false);
@@ -523,7 +512,7 @@ impl Form {
         };
         let edits = [
             to.map(|path| {
-                let images = path.as_deref().map_or(1, |p| images(cx.app.shown_tags(), p));
+                let images = path.as_deref().map_or(1, |p| tag_api::bitmap_images(cx.app.shown_tags(), p));
                 Edit::Bitmap { slot: slot.index, path, images }
             }),
             other.then(|| Edit::Image { slot: slot.index, image: n.round() as i32 }),
