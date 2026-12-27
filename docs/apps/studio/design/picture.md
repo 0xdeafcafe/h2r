@@ -111,10 +111,16 @@ another object has the last two, **As it stands** and **From far**.
 | Paints on it as it is there | A press on the card, or 1 to 4 with the pointer on the model: the page has it that way, held as it is held |
 | Changes who holds it | **Hands**, when more than one can |
 | Says what is missing | A yellow line: no hands, or no way of holding it |
+| Paints its small picture from far too | **Paint it too**, on **From far** while what is painted is not on that one. **Paint it again** after more paint |
 
 `api::models::seen` reads them once, on a worker: the first-person model in
 its rest clip, the weapon in the hand of the player's unit, the model by
-itself, and its sections for the furthest distance. `app::bitmap_preview::ways`
+itself, and its sections for the furthest distance. What is painted is what
+differs from the lowest layer. `app::bitmap_preview::far` takes it to the small
+picture by its place on the thing, as the two models lie on their pictures each
+in its own way, and puts it there as one step in a layer called "From" and the
+picture's name. That picture is then unsaved like any other that was painted,
+and Save keeps both. `app::bitmap_preview::ways`
 draws them on the CPU, so paint that no map has yet is on them. What only the
 level wears has no such cards.
 
@@ -195,6 +201,7 @@ paint.
 |---|---|
 | A stripe | `pixels.stripe` |
 | Everywhere it is seen | `pixels.seen`, and `way` of `pixels.view` and `bitmap.preview` |
+| Paint it too | `paint_far` of `pixels.seen` |
 | Painting | `bitmap.paint`, `bitmap.fill`, `bitmap.move`, `bitmap.turn`, `bitmap.adjust` |
 | Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |

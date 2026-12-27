@@ -509,3 +509,68 @@ fn a_stroke_that_is_lifted_paints_nothing_on_the_way() {
         assert_eq!(px(&d, id, 17, 32), BLACK);
     }
 }
+
+/// A square with its left half painted, and a small model of it a little off
+/// with a back, whose picture lies the other way round.
+#[test]
+fn paint_is_taken_to_another_model_of_the_same_thing() {
+    let square = |z: f32, back: bool| {
+        let p = [[0.0, 0.0, z], [1.0, 0.0, z], [1.0, 1.0, z], [0.0, 1.0, z]];
+        if back { [p[1], p[0], p[3], p[2]] } else { p }
+    };
+    let whole = [[0.0, 0.0], [16.0, 0.0], [16.0, 16.0], [0.0, 16.0]];
+    let near = MeshMap::new(&quad(square(0.0, false), whole, 16.0), 16, 16, 0).unwrap();
+    // Four pixels wide: the front on the left half, turned end for end, and
+    // the back on the right.
+    let mut faces = quad(
+        square(0.1, false),
+        [[2.0, 0.0], [0.0, 0.0], [0.0, 2.0], [2.0, 2.0]],
+        4.0,
+    )
+    .to_vec();
+    faces.extend(quad(
+        square(-0.1, true),
+        [[2.0, 0.0], [4.0, 0.0], [4.0, 2.0], [2.0, 2.0]],
+        4.0,
+    ));
+    let far = MeshMap::new(&faces, 4, 4, 1).unwrap();
+
+    let mut paint = Vec::new();
+    for _y in 0..16 {
+        for x in 0..16 {
+            paint.extend(if x < 8 { RED } else { [0, 0, 255, 0] });
+        }
+    }
+    let made = near.taken_to(&paint, &far).unwrap();
+    let at = |x: usize, y: usize| <[u8; 4]>::try_from(&made[(y * 4 + x) * 4..][..4]).unwrap();
+    assert_eq!(
+        (at(1, 0), at(1, 1)),
+        (RED, RED),
+        "the painted half is on the right of it"
+    );
+    assert_eq!(
+        (at(0, 0)[3], at(0, 1)[3]),
+        (0, 0),
+        "and what is not painted stays as it was"
+    );
+    // Nothing of this model looks the way the back does: it has what is
+    // nearest, for want of its own.
+    assert_eq!((at(2, 0)[3], at(3, 0)), (0, RED));
+    // Under the pieces the padding goes on with them, and past it is nothing.
+    assert_eq!((at(1, 2), at(1, 3)), (at(1, 1), at(1, 0)));
+
+    // Half of a pixel is half painted, in the whole colour.
+    let one = MeshMap::new(
+        &quad(
+            square(0.0, false),
+            [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            1.0,
+        ),
+        1,
+        1,
+        0,
+    )
+    .unwrap();
+    assert_eq!(near.taken_to(&paint, &one).unwrap(), [255, 0, 0, 128]);
+    assert!(near.taken_to(&paint[4..], &one).is_err());
+}

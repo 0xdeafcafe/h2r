@@ -485,6 +485,9 @@ fn what_wears_the_picture_is_seen_every_way_with_the_paint_on_it() {
     call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "brush", "points": [[2.0, 2.0]], "size": 400, "hardness": 1, "color": "#ff00ff"}));
     call(&mut api, &mut app, m::PIXELS_SEEN, ask);
     assert_ne!(std::fs::read(&file).unwrap(), was);
+    // It has no small copy for the paint to go on too.
+    let e = api.call(&mut app, m::PIXELS_SEEN, json!({"paint_far": true}));
+    assert_eq!(code_of(e), code::INVALID_PARAMS);
 
     // One of them is on the page until another thing is.
     let size = json!([96, 72]);

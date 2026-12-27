@@ -1,7 +1,7 @@
 # The picture document, painting and developing
 
 Status: Partly built. Studio's [Picture](../../apps/studio/design/picture.md) screen paints it, flat and on the model; developing and the format output have no tool yet.
-Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `mesh/stripe.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
+Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `mesh/{stripe,over}.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
 Tests: `crates/tools/bitmap-edit/tests/{document,selection,painting}.rs`, `src/{mesh,pad,develop}_tests.rs`, `src/mesh/stripe_tests.rs`; `workspace::picture_output::tests`.
 Switch: none.
 
@@ -122,6 +122,13 @@ resizing the picture leaves it a stripe.
 `MeshMap::stripe_lines` the lines round the bands, each on the picture and on
 the model. `MeshMap::way_on` is how far along a way a pixel goes on one face,
 which is how a band is dragged on the picture.
+
+### Onto another model of the same thing
+
+`MeshMap::taken_to` takes paint to the picture of another model that stands in
+the same place, such as the small one a thing has from far away. Each pixel
+there has the mean of what is painted on the nearest part of this model that
+looks its way.
 
 ## How it lies on a model
 

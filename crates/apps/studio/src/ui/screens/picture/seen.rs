@@ -9,10 +9,11 @@ use dear_imgui_rs::{Key, TextureId};
 
 use crate::api::models::seen::{Way, Wears};
 use crate::app::App;
-use crate::app::bitmap_preview::{Sight, Ways};
+use crate::app::bitmap_preview::{FarPaint, Sight, Ways};
 use crate::app::pixels::{Sides, View};
 use crate::theme;
 use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -72,32 +73,54 @@ fn many_faces(n: usize) -> String {
     format!("{} face{}", theme::thousands(n), if n == 1 { "" } else { "s" })
 }
 
+/// What is missing on the small picture it has from far away, the word on
+/// the button for it and what that does.
+fn far_lacks(far: Option<FarPaint>) -> Option<[&'static str; 3]> {
+    match far? {
+        FarPaint::There => None,
+        FarPaint::Not => Some(["Not painted yet", "Paint it too", "What you painted goes on its small picture as well, in a layer of its own"]),
+        FarPaint::Behind => Some(["Painted before your last changes", "Paint it again", "Its layer on the small picture is made again from what is painted now"]),
+    }
+}
+
+/// What was pressed on a card.
+enum Press {
+    See,
+    PaintToo,
+}
+
 struct Card<'a> {
     way: Way,
     weapon: bool,
     sight: Result<&'a Sight, &'a str>,
     picture: Option<TextureId>,
     on: bool,
+    /// Its picture of its own lacks the paint.
+    lacks: Option<[&'static str; 3]>,
 }
 
 impl Card<'_> {
-    /// Draws it `room` large. Whether it was pressed.
-    fn show(&self, cx: &Cx<'_, '_>, room: [f32; 2]) -> bool {
+    /// Draws it `room` large. What of it was pressed.
+    fn show(&self, cx: &Cx<'_, '_>, room: [f32; 2]) -> Option<Press> {
         let ui = cx.ui;
         let name = self.way.label(self.weapon);
         let (says, warns) = match self.sight {
-            Ok(sight) => (said(sight), sight.lacks.as_deref()),
+            Ok(sight) => (said(sight), self.lacks.map(|[why, ..]| why).or(sight.lacks.as_deref())),
             Err(why) => (why.to_owned(), None),
         };
+        let start = ui.cursor_screen_pos();
+        let end = [start[0] + room[0], start[1] + room[1]];
         let number = Way::ALL.iter().position(|w| *w == self.way).map_or("", |n| ["1", "2", "3", "4"][n]);
         let does = warns.map_or_else(|| format!("{says}. A press has the page paint on it as it is seen here"), |why| format!("{says}. {why}"));
         let mut tip = Tip::new(name, &does);
         tip.key = Bound::Own(number);
         let _off = theme::off(ui, self.sight.err());
-        let on = touch(ui, &label(name, &format!("picture-seen-{}", self.way.id())), room, &tip);
+        // The row with a button in it is not a part of what is pressed.
+        let pressed = [room[0], room[1] - if self.lacks.is_some() { size::ROW } else { 0.0 }];
+        let on = touch(ui, &label(name, &format!("picture-seen-{}", self.way.id())), pressed, &tip);
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, if self.on { t::SELECTED_CARD } else { on.ease(theme::FLAT_BUTTON, t::BUTTON_HOVER, t::BUTTON_PRESS) });
-        let foot = [on.max[0], on.max[1] - WORDS];
+        fill(&dl, on.min, end, if self.on { t::SELECTED_CARD } else { on.ease(theme::FLAT_BUTTON, t::BUTTON_HOVER, t::BUTTON_PRESS) });
+        let foot = [end[0], end[1] - WORDS];
         fill(&dl, on.min, foot, t::WELL);
         let wide = room[0] - 2.0 * space::ICON;
         match self.picture {
@@ -115,13 +138,21 @@ impl Card<'_> {
             icon::draw_at(ui, Icon::Warning, [x, mid(foot[1] + size::ROW, size::ROW, size::ICON)], size::ICON, 1.0);
             at += size::ICON + space::ICON;
         }
-        let left = (on.max[0] - space::ICON - at).max(1.0);
-        text(ui, &dl, at, foot[1] + size::ROW, size::ROW, left, ink, &theme::fit(ui, warns.unwrap_or(&says), left));
+        let mut to = None;
+        let mut left = end[0] - space::ICON - at;
+        if let Some([_, word, does]) = self.lacks {
+            let button = Button::new("picture-seen-paint-far", word, does).beside_field();
+            let from = (end[0] - button.natural(ui)).max(at);
+            ui.set_cursor_screen_pos([from, foot[1] + size::ROW]);
+            to = button.show(ui).then_some(Press::PaintToo);
+            left = from - space::ICON - at;
+        }
+        text(ui, &dl, at, foot[1] + size::ROW, size::ROW, left, ink, warns.unwrap_or(&says));
         if self.on {
-            line(&dl, on.min, on.max, t::LINK);
+            line(&dl, on.min, end, t::LINK);
         }
         on.ring(ui, &dl, self.on);
-        on.clicked
+        to.or(on.clicked.then_some(Press::See))
     }
 }
 
@@ -165,6 +196,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     };
     let users = cx.app.pixels.tag.clone().map(|tag| cx.app.bitmap_users(&tag).unwrap_or_default()).unwrap_or_default();
     let on = cx.app.bitmap_way(&users);
+    let far = ways.way(Way::Far).ok().and_then(|sight| match &sight.wears {
+        Wears::Other { picture, .. } => cx.app.bitmap_far(picture),
+        _ => None,
+    });
     let mut to = None;
     scroll(ui, "##picture-seen-cards", room, || {
         let [x, y] = ui.cursor_screen_pos();
@@ -175,15 +210,25 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
             let picture = pictures.iter().find(|(w, _)| w == way);
             let picture = picture.and_then(|(w, p)| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}-{}", w.id()), p));
             let sight = sight.as_ref().map_err(String::as_str);
-            if (Card { way: *way, weapon: ways.weapon, sight, picture, on: on == Some(*way) }).show(cx, [wide, high]) {
-                to = Some(*way);
-            }
+            let lacks = far_lacks(far).filter(|_| *way == Way::Far);
+            let card = Card { way: *way, weapon: ways.weapon, sight, picture, on: on == Some(*way), lacks };
+            to = card.show(cx, [wide, high]).map(|press| (*way, press)).or(to.take());
         }
         end_at(ui, [x, y + rows as f32 * (high + gap)]);
     });
-    if let Some(way) = to {
-        show(cx.app, way);
+    match to {
+        Some((way, Press::See)) => show(cx.app, way),
+        Some((_, Press::PaintToo)) => match cx.app.bitmap_paint_far() {
+            Ok(tag) => cx.app.info(format!("Painted on {} too", leaf(&tag))),
+            Err(why) => cx.app.info(why),
+        },
+        None => {}
     }
+}
+
+/// The last name of a tag's path.
+fn leaf(tag: &str) -> &str {
+    tag.rsplit(['\\', ':']).next().unwrap_or(tag)
 }
 
 /// How many models and pictures it has, and who holds it.

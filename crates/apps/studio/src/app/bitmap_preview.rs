@@ -43,8 +43,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use bitmap_edit::Canvas as Flat;
 use bitmap_edit::unwrap::{self, Look};
+use bitmap_edit::{Canvas as Flat, LayerId};
 use map::{FourCC, TagId};
 use native_render::gpu::Image;
 use scenario_edit::geometry::{self, Camera};
@@ -59,14 +59,16 @@ use super::art_reads::Got;
 use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
 use super::tag_browse::AnyMap;
-use crate::api::models::seen::Way;
+use crate::api::models::seen::{self, Bases, Way};
 
 mod bands;
+mod far;
 mod shading;
 mod shared;
 mod skin;
 mod ways;
 pub(crate) use bands::{CM, Striped};
+pub(crate) use far::FarPaint;
 pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
 pub(crate) use skin::{Marked, Met, Skin};
 pub(crate) use ways::{Sight, Ways, looks};
@@ -423,6 +425,8 @@ pub struct Worn {
     /// The materials that show the picture.
     painted: Vec<u16>,
     others: HashMap<u16, Image>,
+    /// Where those are from.
+    bases: Bases,
     /// The bone that moves each of the mesh's places the most, and what the
     /// model calls each bone. A surface of the level has none.
     bones: Vec<u8>,
@@ -430,7 +434,7 @@ pub struct Worn {
 }
 
 impl Worn {
-    fn of_piece(piece: &Piece, painted: Vec<u16>) -> Self {
+    fn of_piece(piece: &Piece, painted: Vec<u16>, bases: Bases) -> Self {
         let model = &piece.model;
         let others = model
             .base_materials()
@@ -443,12 +447,18 @@ impl Worn {
             mesh: piece_mesh(piece),
             painted,
             others: others.collect(),
+            bases,
             bones: model.model.vertices.iter().map(most).collect(),
             names: piece.node_names.clone(),
         }
     }
 
-    fn others(&self) -> HashMap<u16, Texels<'_>> {
+    /// The pictures of its other materials, those in `over` as they are
+    /// painted.
+    fn others<'a>(
+        &'a self,
+        over: &'a HashMap<(TagId, usize), Arc<Picture>>,
+    ) -> HashMap<u16, Texels<'a>> {
         let each = self.others.iter().map(|(m, i)| {
             let texels = Texels {
                 width: i.width,
@@ -457,7 +467,18 @@ impl Worn {
             };
             (*m, texels)
         });
-        each.collect()
+        let mut all: HashMap<u16, Texels<'_>> = each.collect();
+        for (m, picture, image) in &self.bases {
+            if let Some(p) = over.get(&(*picture, *image)) {
+                let texels = Texels {
+                    width: p.width,
+                    height: p.height,
+                    rgba: &p.rgba,
+                };
+                all.insert(*m, texels);
+            }
+        }
+        all
     }
 }
 
@@ -678,10 +699,18 @@ pub struct BitmapPreview {
     skin: Option<((GraphKey, String, [u32; 2]), Got<Arc<Skin>>)>,
     /// Squares as large as the picture.
     checker: Option<Arc<Picture>>,
+    /// Other pictures of what wears it that are painted too, as they are now.
+    over: Vec<(Painted, Arc<Picture>)>,
+    /// What was put on the pictures things have from far away.
+    far: Vec<far::Over>,
     /// The last pictures and what each was drawn from: the pane's, and the
     /// large one that is painted on.
     shown: Vec<(Stamp, Arc<Shown>)>,
 }
+
+/// A picture of the open map that is painted and not saved: which one, and
+/// its bitmap's place in the Textures tool and count of changes.
+type Painted = ((TagId, usize), (u64, u64));
 
 /// What a picture was drawn from.
 #[derive(Clone, Debug, PartialEq)]
@@ -693,6 +722,7 @@ struct Stamp {
     mode: Mode,
     look: Look,
     changes: u64,
+    others: Vec<Painted>,
     orbit: [u32; 3],
     on: Option<([f32; 3], [f32; 3])>,
     size: [u32; 2],
@@ -970,18 +1000,74 @@ impl App {
                     mesh: surface_mesh(surface),
                     painted,
                     others: HashMap::new(),
+                    bases: Vec::new(),
                     bones: Vec::new(),
                     names: Vec::new(),
                 });
             }
+            let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"));
             let piece = if tag == mode {
                 preview::render_model(&mut map, &mut files, mode)?
             } else {
-                let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-                preview::object(&mut map, &ctx, &mut files, tag, None)?
+                let ctx = ctx.as_ref().map_err(Clone::clone)?;
+                preview::object(&mut map, ctx, &mut files, tag, None)?
             };
-            Ok(Worn::of_piece(&piece, painted))
+            let meta = ctx.as_ref().ok().map(|c| &c.meta);
+            let bases = seen::bases(&mut map, meta, &piece);
+            Ok(Worn::of_piece(&piece, painted, bases))
         })
+    }
+
+    /// The other pictures `worn` wears that are painted and not saved.
+    fn painted(&self, worn: &Worn) -> Vec<Painted> {
+        let textures = &self.textures;
+        let each = worn
+            .bases
+            .iter()
+            .filter(|(m, ..)| !worn.painted.contains(m));
+        let each = each.filter_map(|(_, tag, image)| {
+            let open = textures.open.get(tag)?;
+            let layer = open.bitmap.layer(LayerId::new(*image as u32, 0, 0))?;
+            let now = (textures.generation, open.bitmap.rev());
+            layer.is_edited().then_some(((*tag, *image), now))
+        });
+        let mut all: Vec<Painted> = each.collect();
+        all.sort_unstable_by_key(|((tag, image), _)| (tag.0, *image));
+        all.dedup();
+        all
+    }
+
+    /// The pixels of each of `all`, kept while they stay as they are.
+    fn painted_over<'a>(
+        &mut self,
+        all: impl Iterator<Item = &'a Painted>,
+    ) -> HashMap<(TagId, usize), Arc<Picture>> {
+        let mut out = HashMap::new();
+        for painted in all {
+            let ((tag, image), _) = *painted;
+            if out.contains_key(&(tag, image)) {
+                continue;
+            }
+            let kept = &mut self.bitmap_preview.over;
+            let held = kept
+                .iter()
+                .find(|(p, _)| p == painted)
+                .map(|(_, p)| p.clone());
+            let picture = held.or_else(|| {
+                let open = self.textures.open.get(&tag)?;
+                let canvas = &open.bitmap.layer(LayerId::new(image as u32, 0, 0))?.canvas;
+                let picture = Arc::new(Picture {
+                    width: canvas.width(),
+                    height: canvas.height(),
+                    rgba: canvas.to_rgba(),
+                });
+                kept.retain(|((which, _), _)| *which != (tag, image));
+                kept.push((*painted, picture.clone()));
+                Some(picture)
+            });
+            out.extend(picture.map(|p| ((tag, image), p)));
+        }
+        out
     }
 
     fn read_users(
@@ -1127,6 +1213,15 @@ impl App {
             Look::Checker | Look::Stretch => Mode::Mapping,
         };
         let o = self.bitmap_preview.orbit;
+        let user = match &subject {
+            Subject::User(k) => users.iter().find(|u| u.key() == *k),
+            Subject::Shape(_) => None,
+        };
+        let worn = user.map(|user| (user, self.bitmap_worn(user)));
+        let others = match &worn {
+            Some((_, Ok(worn))) => self.painted(worn),
+            _ => Vec::new(),
+        };
         let stamp = Stamp {
             map: self.anim_graph_key(TagId::NULL),
             tag: tag.clone(),
@@ -1135,6 +1230,7 @@ impl App {
             mode,
             look,
             changes: self.bitmap_preview.changes,
+            others: others.clone(),
             orbit: [o.yaw.to_bits(), o.pitch.to_bits(), o.zoom.to_bits()],
             on: o.on,
             size,
@@ -1142,11 +1238,7 @@ impl App {
         if let Some((_, shown)) = self.bitmap_preview.shown.iter().find(|(s, _)| *s == stamp) {
             return Ok(shown.clone());
         }
-        let user = match &subject {
-            Subject::User(k) => users.iter().find(|u| u.key() == *k),
-            Subject::Shape(_) => None,
-        };
-        let worn = user.map(|user| (user, self.bitmap_worn(user)));
+        let over = self.painted_over(others.iter());
         let (wide, high) = self
             .bitmap_preview
             .flat
@@ -1174,7 +1266,7 @@ impl App {
         if let Some((user, worn)) = worn {
             match worn {
                 Ok(worn) => {
-                    let (mesh, others) = (&worn.mesh, worn.others());
+                    let (mesh, others) = (&worn.mesh, worn.others(&over));
                     let camera = mesh.bounds().map(|b| o.camera(b, size));
                     drawn = Some(match mode {
                         Mode::Mapping => {

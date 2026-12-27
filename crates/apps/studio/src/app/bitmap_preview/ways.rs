@@ -9,9 +9,9 @@ use map::TagId;
 use scenario_edit::geometry::{self, Camera};
 use scenario_edit::native_view::preview;
 
-use super::{App, GraphKey, Mode, Subject, Texels, User, Worn, render_in, shading};
+use super::{App, GraphKey, Mode, Painted, Subject, Texels, User, Worn, render_in, shading};
 use crate::api::models::held::Standing;
-use crate::api::models::seen::{self, Seen, Stance, Way, Wears};
+use crate::api::models::seen::{self, Bases, Seen, Stance, Way, Wears};
 use crate::app::art_reads::Got;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::Orbit;
@@ -59,6 +59,7 @@ pub(crate) struct Sight {
 pub(super) struct Card {
     of: (Arc<Ways>, Way),
     changes: u64,
+    others: Vec<Painted>,
     mode: Mode,
     size: [u32; 2],
     picture: Arc<Picture>,
@@ -67,7 +68,7 @@ pub(super) struct Card {
 /// What the page keeps of them (`BitmapPreview::ways`).
 #[derive(Default)]
 pub(super) struct Kept {
-    read: Option<(WaysKey, Got<Arc<Ways>>)>,
+    pub(super) read: Option<(WaysKey, Got<Arc<Ways>>)>,
     cards: Vec<Card>,
 }
 
@@ -86,12 +87,17 @@ fn posed((piece, nodes): &Standing) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
 }
 
 impl Worn {
-    /// `things` as they stand, the first the one that wears the picture on
-    /// its materials `painted`.
-    pub(super) fn standing(things: &[Standing], painted: Vec<u16>) -> Option<Self> {
+    /// `things` as they stand, each with where its colours are from. The
+    /// first is the one that wears the picture, on its materials `painted`.
+    pub(super) fn standing(
+        things: &[Standing],
+        bases: &[Bases],
+        painted: Vec<u16>,
+    ) -> Option<Self> {
         let mut all: Option<Self> = None;
         for (n, thing) in things.iter().enumerate() {
-            let mut one = Self::of_piece(&thing.0, Vec::new());
+            let bases = bases.get(n).cloned().unwrap_or_default();
+            let mut one = Self::of_piece(&thing.0, Vec::new(), bases);
             (one.mesh.positions, one.mesh.normals) = posed(thing);
             let Some(whole) = &mut all else {
                 one.mesh.front = one.mesh.bounds();
@@ -112,6 +118,8 @@ impl Worn {
             whole
                 .others
                 .extend(one.others.into_iter().map(|(m, i)| (m | by, i)));
+            let bases = one.bases.into_iter();
+            whole.bases.extend(bases.map(|(m, p, i)| (m | by, p, i)));
         }
         all.filter(|w| !w.mesh.triangles.is_empty())
     }
@@ -124,7 +132,7 @@ impl Sight {
             _ => Vec::new(),
         };
         let nothing = || "Its model has no faces".to_owned();
-        let worn = Worn::standing(&stance.things, painted).ok_or_else(nothing)?;
+        let worn = Worn::standing(&stance.things, &stance.bases, painted).ok_or_else(nothing)?;
         Ok(Self {
             faces: stance.faces(),
             wears: stance.wears.clone(),
@@ -341,6 +349,11 @@ impl App {
         self.bitmap_preview.follow(now);
         let tag = self.pixels.tag.clone().ok_or("no picture is open")?;
         let (role, _) = self.bitmap_role(&tag);
+        let each = ways.each.iter();
+        let each = each.filter_map(|(way, s)| Some((*way, self.painted(&s.as_ref().ok()?.worn))));
+        let painted: Vec<(Way, Vec<Painted>)> = each.collect();
+        let others_of = |way: Way| painted.iter().find(|(w, _)| *w == way).map(|(_, p)| p);
+        let over = self.painted_over(painted.iter().flat_map(|(_, p)| p));
         let preview = &mut self.bitmap_preview;
         let (changes, mode) = (preview.changes, preview.mode);
         let (now, rgba) = preview.flat.as_ref().ok_or("no picture is open")?;
@@ -362,7 +375,9 @@ impl App {
                 && c.size[0] >= size[0]
                 && c.size[1] >= size[1]
         };
-        let held = |c: &Card, sight: &Sight| is_now(c) || still(c, sight);
+        let held = |c: &Card, sight: &Sight| {
+            others_of(c.of.1) == Some(&c.others) && (is_now(c) || still(c, sight))
+        };
         let mut behind: Vec<(u64, Way)> = Vec::new();
         for (way, sight) in &ways.each {
             let Ok(sight) = sight else { continue };
@@ -377,7 +392,7 @@ impl App {
         for (_, way) in behind.into_iter().take(most) {
             let sight = ways.way(way)?;
             let (worn, camera) = (&sight.worn, Some(sight.camera(way, size)));
-            let others = worn.others();
+            let others = worn.others(&over);
             let drawn = match mode {
                 Mode::Mapping => render_in(
                     &worn.mesh,
@@ -407,6 +422,7 @@ impl App {
             cards.push(Card {
                 of: (ways.clone(), way),
                 changes,
+                others: others_of(way).cloned().unwrap_or_default(),
                 mode,
                 size,
                 picture,
@@ -463,8 +479,10 @@ mod tests {
             n
         });
         let holder = (piece.clone(), far.collect());
-        let alone = Worn::standing(&ground.things, painted.clone()).unwrap();
-        let both = Worn::standing(&[ground.things[0].clone(), holder], painted.clone()).unwrap();
+        let alone = Worn::standing(&ground.things, &ground.bases, painted.clone()).unwrap();
+        let bases = [ground.bases[0].clone(), ground.bases[0].clone()];
+        let both = [ground.things[0].clone(), holder];
+        let both = Worn::standing(&both, &bases, painted.clone()).unwrap();
         assert_eq!(both.mesh.triangles.len(), 2 * alone.mesh.triangles.len());
         assert_eq!(both.mesh.bounds(), alone.mesh.bounds());
         let wears = |w: &Worn| {
@@ -474,6 +492,7 @@ mod tests {
         };
         assert_eq!(wears(&both), wears(&alone));
         assert_eq!(both.others.len(), 2 * alone.others.len());
+        assert!(!alone.bases.is_empty() && both.bases.len() == 2 * alone.bases.len());
         // It stands ten off, and looks the way it did.
         let n = alone.mesh.positions.len();
         assert!((both.mesh.positions[n][2] - both.mesh.positions[0][2] - 10.0).abs() < 1e-3);

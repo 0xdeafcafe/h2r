@@ -58,16 +58,45 @@ impl Way {
 pub(crate) enum Wears {
     /// That one, on these of its materials.
     Same(Vec<u16>),
-    /// One of its own: its path and its size.
-    Other { picture: String, size: [u32; 2] },
+    /// One of its own, on these of its materials: its path and its size.
+    Other { picture: String, size: [u32; 2], on: Vec<u16> },
     /// None that reads.
     Nothing,
+}
+
+/// The picture and which of its images each material has its colours from.
+pub(crate) type Bases = Vec<(u16, TagId, usize)>;
+
+/// The [`Bases`] of `piece`; `meta` is of its map.
+pub(crate) fn bases(map: &mut AnyMap, meta: Option<&tags::object::Metadata>, piece: &Piece) -> Bases {
+    let shaders = tags::model::material_shaders(map, piece.mode, meta).unwrap_or_default();
+    let mut known: Vec<(TagId, Option<(TagId, usize)>)> = Vec::new();
+    let all = materials(piece).into_iter().filter_map(|m| {
+        let shader = *shaders.get(usize::from(m))?;
+        let picture = known.iter().find(|(s, _)| *s == shader).map(|(_, p)| *p).unwrap_or_else(|| {
+            let picture = preview::base_map_of(map, shader);
+            known.push((shader, picture));
+            picture
+        });
+        picture.map(|(picture, image)| (m, picture, image))
+    });
+    all.collect()
+}
+
+fn materials(piece: &Piece) -> Vec<u16> {
+    let model = &piece.model.model;
+    let mut drawn: Vec<u16> = model.draws.iter().chain(&model.transparents).map(|d| d.material).collect();
+    drawn.sort_unstable();
+    drawn.dedup();
+    drawn
 }
 
 /// A thing as it is seen one way.
 pub(crate) struct Stance {
     /// The thing itself, then who holds it.
     pub things: Vec<Standing>,
+    /// Of each of them.
+    pub bases: Vec<Bases>,
     pub wears: Wears,
 
     /// Why it is not just as in the game.
@@ -151,13 +180,9 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn wears(&mut self, piece: &Piece) -> Wears {
+    fn wears(&mut self, piece: &Piece, bases: &Bases) -> Wears {
         let Ok(shaders) = tags::model::material_shaders(self.map, piece.mode, Some(&self.ctx.meta)) else { return Wears::Nothing };
-        let model = &piece.model.model;
-        let mut drawn: Vec<u16> = model.draws.iter().chain(&model.transparents).map(|d| d.material).collect();
-        drawn.sort_unstable();
-        drawn.dedup();
-        let shaders: Vec<(u16, TagId)> = drawn.into_iter().filter_map(|m| Some((m, *shaders.get(usize::from(m))?))).collect();
+        let shaders: Vec<(u16, TagId)> = materials(piece).into_iter().filter_map(|m| Some((m, *shaders.get(usize::from(m))?))).collect();
         let ours: Vec<u16> = shaders
             .iter()
             .filter(|(_, shader)| native_render::load::shader_bitmaps(self.map, *shader).is_ok_and(|(_, all)| all.contains(&self.picture)))
@@ -166,18 +191,20 @@ impl Reader<'_> {
         if !ours.is_empty() {
             return Wears::Same(ours);
         }
-        let own = shaders.iter().find_map(|(_, shader)| {
-            let (picture, image) = preview::base_map_of(self.map, *shader)?;
-            let name = self.ctx.catalog.get(picture)?.name.clone()?;
-            let is = tags::Image::read(self.map, picture, image).ok()?;
-            Some(Wears::Other { picture: name, size: [u32::from(is.dimensions[0]), u32::from(is.dimensions[1])] })
+        let own = bases.iter().find_map(|(_, picture, image)| {
+            let name = self.ctx.catalog.get(*picture)?.name.clone()?;
+            let is = tags::Image::read(self.map, *picture, *image).ok()?;
+            let on = bases.iter().filter(|(_, p, i)| (p, i) == (picture, image)).map(|(m, ..)| *m);
+            Some(Wears::Other { picture: name, size: [u32::from(is.dimensions[0]), u32::from(is.dimensions[1])], on: on.collect() })
         });
         own.unwrap_or(Wears::Nothing)
     }
 
     fn stance(&mut self, things: Vec<Standing>, lacks: Option<String>) -> Stance {
-        let wears = things.first().map_or(Wears::Nothing, |(piece, _)| self.wears(piece));
-        Stance { things, wears, lacks }
+        let bases: Vec<Bases> = things.iter().map(|(piece, _)| bases(self.map, Some(&self.ctx.meta), piece)).collect();
+        let first = things.first().zip(bases.first());
+        let wears = first.map_or(Wears::Nothing, |((piece, _), bases)| self.wears(piece, bases));
+        Stance { things, bases, wears, lacks }
     }
 
     /// The first-person model, in the hands of `player`.
