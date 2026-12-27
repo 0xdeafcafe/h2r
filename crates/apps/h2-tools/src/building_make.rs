@@ -200,10 +200,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
 
     for m in &best {
         let form = styled.form(m, &style.key).to_yaml()?;
-        let file = o
-            .out
-            .join("each")
-            .join(format!("{stem}-{}.yaml", m.seed));
+        let file = o.out.join("each").join(format!("{stem}-{}.yaml", m.seed));
         std::fs::write(file, form)?;
     }
     if o.pictures {
@@ -296,7 +293,10 @@ fn of_the_game(styled: &Styled) -> String {
             why.push("met no ground".into());
         }
         if s.cliff {
-            why.push("stands on a cliff".into());
+            why.push("stood on a cliff".into());
+        }
+        if s.plinth > 0.0 {
+            why.push(format!("on a plinth up to {:.1} m high", s.plinth * METRES));
         }
         if s.levels.len() > 1 {
             why.push(format!("in {} levels", s.levels.len()));
