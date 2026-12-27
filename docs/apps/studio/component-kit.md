@@ -308,6 +308,7 @@ says what may be dropped. It never draws its own.
 | A curve or a wave opened | 44, drags 20 to 240 |
 | A key | 10, with 20 to hit |
 | Ruler | Lines 8 and 4 high, names at least 40 apart |
+| The name's strip of a clip with a waveform | 14, over the waveform |
 | Fade and trim ends | 6 wide inside the clip |
 
 | Colour | Track |
@@ -341,6 +342,18 @@ through every track. Picked clips have a white edge.
 | Hover a name | Mute, only this, lock |
 | Wheel, ⌘ wheel, middle drag | Up and down, zooms on the pointer, pans |
 | Right click | Split, trim to here, copy, paste, delete, close the gap |
+
+A `Span::sweeping` timeline is for sound. A clip there has its waveform
+(`Clip::wave`) under a strip with its name.
+
+| On sound | Does |
+|---|---|
+| Drag over a waveform or an empty lane | Picks a stretch of time (`Span::stretch`) on every track it passes |
+| Click there | Puts the playhead there and picks the clip |
+| Drag an end of the stretch, ⇧ click | Takes that end, or the nearer one |
+| Drag the strip | Moves the clip, and up or down to another track (`Span::rows`) |
+| Left, Right | The playhead or the picked clips by 0.01 s. With ⇧, the end of the stretch |
+| Escape | Puts back what is in hand |
 
 | Key | Does |
 |---|---|
