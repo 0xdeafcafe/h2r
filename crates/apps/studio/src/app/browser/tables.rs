@@ -53,6 +53,7 @@ impl App {
                 Ok((lay, level)) => (self.tables.lay, self.tables.level) = (Some(lay), Some(level)),
                 Err(why) => {
                     (self.tables.lay, self.tables.level) = (None, None);
+                    ::workspace::bumps::lend(None);
                     self.info(format!("Materials are drawn without the game's own tables: {why}"));
                 }
             }
@@ -62,6 +63,8 @@ impl App {
             && let Some(lay) = &self.tables.lay
         {
             lay(&mut self.session);
+            // What is saved here keeps bumps as the game does.
+            ::workspace::bumps::lend(self.bump_table());
         }
     }
 }

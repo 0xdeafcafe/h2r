@@ -102,7 +102,8 @@ impl App {
                 .map(|s| s.format)
                 .ok_or_else(|| format!("image {image} of {} has no record", open.name))?,
         };
-        if !crate::imagegen::fit::writable(assets::write::made_as(format)) {
+        // Bumps kept as numbers have the table of them here, or were refused.
+        if format != tags::PixelFormat::P8Bump && !crate::imagegen::fit::writable(format) {
             return Err(format!(
                 "image {image} of {} is {format:?}, not a picture format ick writes",
                 open.name

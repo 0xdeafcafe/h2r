@@ -6,9 +6,11 @@
 use std::ops::Range;
 
 use assets::encode::{Painted, Planes, encode_lod, made_level};
+use assets::far::level_for;
 use tags::Image;
 
 use crate::build::Cx;
+use crate::bumps::Table;
 
 /// An image's small copy in its record: its place in the region, its length,
 /// its format, its width, height and depth.
@@ -109,10 +111,7 @@ impl Small {
         // Its width is after its format, in one word, and its height is next.
         let wide = u32_at(record, RECORD.start + 8) >> 16;
         let high = u32_at(record, RECORD.start + 12) & 0xffff;
-        let had = wide.max(high).max(1);
-        let level = (0u32..32)
-            .find(|&n| (width >> n).max(height >> n) <= had)
-            .unwrap_or(0);
+        let level = level_for((width, height), [wide, high]);
         let small = match painted.iter().find(|p| p.level == level) {
             Some(p) => (p.width, p.height, p.rgba.to_vec()),
             None => made_level(width, height, rgba, level),
@@ -126,13 +125,15 @@ impl Small {
     }
 
     /// Puts it in the map for `image`, whose record is `record`, in the
-    /// format the image is kept in now. A copy cannot have rows with a gap
-    /// after them, so an image kept that way has none.
+    /// format the image is kept in now, bumps as numbers into `table`. A copy
+    /// cannot have rows with a gap after them, so an image kept that way has
+    /// none.
     pub(crate) fn keep(
         self,
         cx: &mut Cx<'_>,
         image: &Image,
         record: &mut [u8],
+        table: Option<&Table>,
     ) -> Result<(), String> {
         if image.is_linear() {
             record[RECORD].fill(0);
@@ -147,7 +148,7 @@ impl Small {
             height: self.height,
             depth: 1,
             planes: &[&self.rgba],
-            palette: None,
+            palette: table,
         };
         let bytes = encode_lod(&small, 0, &planes).map_err(|e| e.to_string())?;
         let mut far = Far::default();

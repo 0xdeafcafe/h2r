@@ -314,7 +314,7 @@ impl NewPicture {
                 self.size = Some(size);
             }
             let path = format!("{}\\{}", kind(app).folder, app.new_asset.form.name);
-            side::own_facts(ui, &path, size);
+            side::own_facts(ui, app, &path, size);
         }
         self.folded = !open;
     }

@@ -528,6 +528,7 @@ fn run_one(args: Vec<String>) -> Result<()> {
     let out = common.out();
     let data = common.data();
     let xbe = boot::read_xbe(&disc)?;
+    crate::lend_bumps(&xbe);
     use boot::tier::Choice;
     let choice = match &common.tier {
         Some(t) => Choice::parse(t)?,
@@ -723,6 +724,7 @@ fn run_host_child(args: Vec<String>) -> Result<()> {
     let disc = PathBuf::from(disc);
     let data_root = PathBuf::from(data);
     let xbe = boot::read_xbe(&disc)?;
+    crate::lend_bumps(&xbe);
     let module = boot::tier::clang_dylib(Path::new(&image));
     std::fs::create_dir_all(&data_root)?;
     let path = data_root.join("sim-match.json");

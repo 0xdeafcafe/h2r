@@ -28,7 +28,7 @@
 //! `scenario_edit::TagMove`, docs/tools/mesh-edit/modeling.md, "Adding images"),
 //! with every image record's writes made in the new copy.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -58,7 +58,7 @@ struct OwnSize {
 }
 /// The 256 ways a `P8Bump` picture's numbers stand for ([`App::bump_table`]).
 /// Its canvas has those, and what it is written by has the table.
-pub(crate) type BumpTable = [[u8; 4]; 256];
+pub(crate) use ::workspace::bumps::Table as BumpTable;
 
 /// Why an export is refused inside a Git checkout.
 #[cfg(feature = "native")]
@@ -184,6 +184,9 @@ pub struct OpenBitmap {
     pub stored_sequences: Vec<Sequence>,
     /// What the tag says it is used for (`bitmap_preview::USAGES`).
     pub usage: Option<u16>,
+    /// The images whose small copy for far away another picture of the map
+    /// has too (`tags::low_detail_places`).
+    pub far_shared: Vec<usize>,
 }
 
 /// Bitmap `tag` of `source`, named `name`, every image decoded. Touches no
@@ -267,10 +270,17 @@ pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String, table: 
     let stored_sequences = parts
         .as_ref()
         .map_or_else(|_| Vec::new(), |p| p.sequences.clone());
+    let places = match b.images.iter().any(|i| i.low_detail.is_some()) {
+        true => tags::low_detail_places(&mut map).map_err(|e| e.to_string())?,
+        false => BTreeMap::new(),
+    };
+    let shared = |i: &tags::Image| i.low_detail.is_some() && places.get(&i.wire.low_detail_offset).is_some_and(|n| *n > 1);
+    let far_shared = b.images.iter().enumerate().filter(|(_, i)| shared(i)).map(|(n, _)| n).collect();
     Ok(OpenBitmap {
         tag,
         name,
         images,
+        far_shared,
         bitmap,
         images_at: b.header.images.address,
         parts,
@@ -546,15 +556,19 @@ impl Textures {
         let Some(sized) = self.sized.get(&(tag, image)) else {
             return asked;
         };
-        let src = self.open.get(&tag)?.images.get(image)?.source.as_ref()?;
+        let info = self.open.get(&tag)?.images.get(image)?;
+        let src = info.source.as_ref()?;
         let was = (u32::from(src.dimensions[0]), u32::from(src.dimensions[1]));
         match asked {
             Some(r) if (r.width, r.height) != was => Some(r),
-            _ => Some(Reshape {
-                width: sized.canvas.width(),
-                height: sized.canvas.height(),
-                format: asked.map_or(assets::write::made_as(src.format), |r| r.format),
-            }),
+            _ => {
+                let (width, height) = (sized.canvas.width(), sized.canvas.height());
+                // Bumps kept as numbers are locked without the table of them.
+                let table = info.locked.is_none();
+                let format = asked.map_or(src.format, |r| r.format);
+                let format = assets::write::made_as(format, [width, height], table);
+                Some(Reshape { width, height, format })
+            }
         }
     }
 
@@ -1332,12 +1346,14 @@ impl App {
         }
         let src = info.source.as_ref().ok_or("the image has no record")?;
         let current = asked.map_or(src.format, |r| r.format);
-        if current == PixelFormat::P8Bump && size.is_none_or(|(w, h)| [w, h] == [0, 1].map(|i| u32::from(src.dimensions[i]))) {
-            return Ok(current);
-        }
         let (w, h) = size
             .or_else(|| asked.map(|r| (r.width, r.height)))
             .unwrap_or((u32::from(src.dimensions[0]), u32::from(src.dimensions[1])));
+        // Blocks of four colours show on bumps: they are numbers, or whole.
+        if self.are_bumps(&open.name, Some(tag), image) {
+            let table = self.bump_table().is_some();
+            return Ok(assets::write::made_as(PixelFormat::P8Bump, [w, h], table));
+        }
         let to = Reshape {
             width: w,
             height: h,
@@ -1462,7 +1478,7 @@ impl App {
     /// executable. `None` with no disc to read it from.
     pub(crate) fn bump_table(&self) -> Option<BumpTable> {
         let words = self.session.scene_palette.as_ref()?.words();
-        Some(std::array::from_fn(|n| tags::lighting::palette_rgba(words, n as u8)))
+        Some(::workspace::bumps::table_of(words))
     }
 
     /// Puts pictures repainted with step `serial` of a model's meshes into
@@ -1644,6 +1660,7 @@ impl App {
         pixels: Option<bitmap_edit::Canvas>,
     ) -> Result<usize, String> {
         self.ensure_bitmap(tag)?;
+        let table = self.bump_table().is_some();
         let open = self.open_mut(tag)?;
         let name = open.name.clone();
         if let Err(why) = &open.parts {
@@ -1680,11 +1697,11 @@ impl App {
                 .cloned()
                 .ok_or_else(|| format!("image {from} has no stored record"))?,
         };
-        let want = Reshape {
-            width: width.unwrap_or(u32::from(src.dimensions[0])),
-            height: height.unwrap_or(u32::from(src.dimensions[1])),
-            format: format.unwrap_or(assets::write::made_as(src.format)),
-        };
+        let width = width.unwrap_or(u32::from(src.dimensions[0]));
+        let height = height.unwrap_or(u32::from(src.dimensions[1]));
+        let format = format.unwrap_or(src.format);
+        let format = assets::write::made_as(format, [width, height], table);
+        let want = Reshape { width, height, format };
         bitmap_edit::check_size(want.width, want.height).map_err(|e| e.to_string())?;
         let (mut record, img) = bitmap_grow::added_image(&record, &src)?;
         let (img, fields) = assets::write::reshaped(&img, want).map_err(|e| e.to_string())?;
@@ -2113,6 +2130,16 @@ impl App {
                 format,
             } => {
                 self.ensure_bitmap(tag)?;
+                let table = self.bump_table().is_some();
+                if format == Some(PixelFormat::P8Bump) {
+                    let name = &self.textures.open[&tag].name;
+                    if !self.are_bumps(name, Some(tag), image) {
+                        return Err("p8bump is for bumps, whose pixels are directions".to_owned());
+                    }
+                    if !table {
+                        return Err("p8bump needs the game's list of directions, and no disc is open".to_owned());
+                    }
+                }
                 self.textures.asked.insert((tag, image));
                 let was = self.textures.reshape.get(&(tag, image)).copied();
                 let open = self.open_mut(tag)?;
@@ -2134,7 +2161,7 @@ impl App {
                 let want = Reshape {
                     width: w,
                     height: h,
-                    format: format.unwrap_or(if its_size { current.format } else { assets::write::made_as(current.format) }),
+                    format: format.unwrap_or_else(|| assets::write::made_as(current.format, [w, h], table)),
                 };
                 let same = its_size && want.format == src.format;
                 // Refuse now what the save would refuse later.
@@ -2565,6 +2592,7 @@ fn plan_for(
         },
         dirty: &dirty,
         reshape,
+        far_shared: open.far_shared.contains(&info.index),
     };
     plan_image(&edit, files)
         .map(Some)

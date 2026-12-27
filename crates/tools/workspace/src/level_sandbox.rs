@@ -505,6 +505,7 @@ fn image_id(level: &LevelRef, built: BuiltInputs, packages: &[Loaded], variant: 
         assets: variant
             .map(|key| ("variant:recipe".to_owned(), Sha256::of(key.as_bytes())))
             .into_iter()
+            .chain(crate::level::bumps_of(packages))
             .collect(),
         packages: packages.iter().map(|p| p.package.id).collect::<Vec<PackageId>>(),
         built: Some(built),

@@ -33,9 +33,11 @@ pub use assets::encode::Painted;
 use assets::encode::{
     Dirty, PixelRect, Planes, Span, encode_lod_painted, encode_tiles, made_level,
 };
-use assets::write::{Reshape, reshaped, suggest_format};
+use assets::write::{Reshape, made_as, reshaped, suggest_format};
 use bitmap_edit::{Canvas, Document, Rect, spread_colour};
 use tags::{Image, PixelFormat, TextureKind};
+
+use crate::bumps::Table;
 
 /// How many rings of clear pixels [`Clear::Spread`] colours: past the four
 /// that share a DXT block, as far as three mips read.
@@ -74,7 +76,7 @@ pub fn format_name(format: PixelFormat) -> Option<&'static str> {
     NAMES.iter().find(|(_, f)| *f == format).map(|(n, _)| *n)
 }
 
-const NAMES: [(&str, PixelFormat); 12] = [
+const NAMES: [(&str, PixelFormat); 13] = [
     ("a8", PixelFormat::A8),
     ("y8", PixelFormat::Y8),
     ("ay8", PixelFormat::Ay8),
@@ -87,18 +89,22 @@ const NAMES: [(&str, PixelFormat); 12] = [
     ("dxt1", PixelFormat::Dxt1),
     ("dxt3", PixelFormat::Dxt3),
     ("dxt5", PixelFormat::Dxt5),
+    // Directions, as numbers into the game's table of them.
+    ("p8bump", PixelFormat::P8Bump),
 ];
 
 /// The pictures flattened, one after another, all of one size.
-struct Flat {
+struct Flat<'t> {
     width: u32,
     height: u32,
     depth: u32,
     planes: Vec<Vec<u8>>,
+    /// What bumps kept as numbers point into.
+    table: Option<&'t Table>,
 }
 
-impl Flat {
-    fn new(image: &Image, pictures: &[&Document], clear: Clear) -> Result<Flat, String> {
+impl<'t> Flat<'t> {
+    fn new(image: &Image, pictures: &[&Document], clear: Clear) -> Result<Flat<'t>, String> {
         let first = pictures.first().ok_or("an image needs a picture")?;
         let (width, height) = (first.width(), first.height());
         let mut planes = Vec::with_capacity(pictures.len());
@@ -126,6 +132,7 @@ impl Flat {
             height,
             depth,
             planes,
+            table: None,
         })
     }
 
@@ -137,7 +144,7 @@ impl Flat {
             height: self.height,
             depth: self.depth,
             planes: &planes,
-            palette: None,
+            palette: self.table,
         })
     }
 }
@@ -169,13 +176,15 @@ pub fn write(
 
 /// As [`write`], for the 2D picture `rgba` (`width` by `height`) and those
 /// of its smaller copies that were `painted` by hand. One for a level the
-/// image does not store is not written.
+/// image does not store is not written. Bumps are kept as numbers into
+/// `table`, and whole without it.
 pub fn write_flat(
     image: &Image,
     (width, height): (u32, u32),
     rgba: Vec<u8>,
     format: Option<PixelFormat>,
     painted: &[Painted],
+    table: Option<&Table>,
 ) -> Result<Output, String> {
     if image.kind != TextureKind::D2 {
         return Err("it is not one flat picture".into());
@@ -185,11 +194,12 @@ pub fn write_flat(
         height,
         depth: 1,
         planes: vec![rgba],
+        table,
     };
     flat.write(image, format, painted)
 }
 
-impl Flat {
+impl Flat<'_> {
     fn write(
         &self,
         image: &Image,
@@ -198,7 +208,7 @@ impl Flat {
     ) -> Result<Output, String> {
         let flat = self;
         let format = match format {
-            Some(f) => f,
+            Some(f) => made_as(f, [flat.width, flat.height], flat.table.is_some()),
             // By the pictures as they are: spreading changes no alpha.
             None => flat.with(|p| suggest_format(p, image.format)),
         };

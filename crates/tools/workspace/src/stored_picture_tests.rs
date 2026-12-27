@@ -5,6 +5,7 @@ use tags::repo::TagKey;
 
 use super::*;
 use crate::bitmap_images::tests::retail;
+use crate::bumps::tests::{invented, with};
 use crate::pixels::encode_png;
 use crate::tests::{base, cc, pkg, target};
 use crate::{Loaded, build, check_package};
@@ -360,6 +361,23 @@ fn the_small_copy_for_far_away_is_made_from_the_new_picture() {
     assert_eq!(size, [4, 8, 1]);
     assert!(is_all(&level, RED));
 
+    // Bumps in the game's list are numbers from far away too.
+    let ask = Stored {
+        format: Some(PixelFormat::P8Bump),
+        copies: true,
+    };
+    let (mut set, region) = made(0x209);
+    let p = picture(
+        Some(0),
+        &[
+            ("a.png", &flat(32, 16, [210, 128, 210, 255])),
+            ("a.stored.toml", ask.to_toml().as_bytes()),
+        ],
+    );
+    with(invented(), || build(&mut set, &[p], &target(), None)).unwrap();
+    let (_, size, level) = small(&set, region);
+    assert_eq!((size, number(&level)), ([8, 4, 1], Some(20)));
+
     // The game cannot read one kept in rows, as this picture has to be.
     let (mut set, region) = made(0x209);
     let was = set.raw[region].bytes.clone();
@@ -369,20 +387,124 @@ fn the_small_copy_for_far_away_is_made_from_the_new_picture() {
     assert_eq!(set.raw[region].bytes, was);
 }
 
-#[test]
-fn bumps_kept_as_numbers_are_kept_whole_once_painted() {
+/// A map whose [`WALL`] is bumps kept as numbers, 8 by 8.
+fn numbered() -> TagSet {
     let mut set = base();
     let id = retail(&mut set, WALL, &[(8, 8)]);
     let image = first(&mut set, id);
     image[0x0c..0x0e].copy_from_slice(&17u16.to_le_bytes());
     image[0x0e..0x10].copy_from_slice(&13u16.to_le_bytes());
+    set
+}
+
+/// Which number every pixel of a level of a `P8Bump` image is.
+fn number(level: &assets::bitmap::Level) -> Option<u8> {
+    let first = level.rgba[0];
+    let same = level.rgba.chunks_exact(4).all(|p| p[0] == first);
+    same.then_some(first)
+}
+
+#[test]
+fn bumps_kept_as_numbers_are_kept_whole_with_no_list_of_directions() {
+    let mut set = numbered();
     let leans = [218, 128, 218, 255];
     let p = picture(Some(0), &[("sources/stone.png", &flat(8, 8, leans))]);
-    build(&mut set, &[p], &target(), None).unwrap();
+    let report = build(&mut set, &[p], &target(), None).unwrap();
     let (image, got) = levels(&set, 0);
     assert_eq!(image.format, PixelFormat::Argb8888);
     assert_eq!(image.wire.flags.0 & 4, 0, "it has no list of colours");
     assert!(is_all(&got[0], leans));
+    assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
+    assert!(report.notes[0].contains("kept whole"), "{:?}", report.notes);
+}
+
+#[test]
+fn bumps_are_kept_as_numbers_where_the_list_of_directions_is() {
+    // The nearest of the invented list to each is 20, and 30.
+    let (east, west) = ([210, 128, 210, 255], [46, 128, 210, 255]);
+    with(invented(), || {
+        // At its size and at another.
+        for (w, h) in [(8, 8), (16, 4)] {
+            let mut set = numbered();
+            let p = picture(Some(0), &[("a.png", &flat(w, h, east))]);
+            let report = build(&mut set, &[p], &target(), None).unwrap();
+            assert!(report.notes.is_empty(), "{:?}", report.notes);
+            let (image, got) = levels(&set, 0);
+            assert_eq!(image.format, PixelFormat::P8Bump);
+            assert_eq!(image.wire.flags.0 & 13, 13);
+            assert_eq!(number(&got[0]), Some(20));
+        }
+        // Whole when that is asked for.
+        let mut set = numbered();
+        let whole = Stored::WHOLE.to_toml();
+        let p = picture(
+            Some(0),
+            &[
+                ("a.png", &flat(8, 8, east)),
+                ("a.stored.toml", whole.as_bytes()),
+            ],
+        );
+        let report = build(&mut set, &[p], &target(), None).unwrap();
+        assert!(report.notes.is_empty(), "{:?}", report.notes);
+        let (image, got) = levels(&set, 0);
+        assert_eq!(image.format, PixelFormat::Argb8888);
+        assert!(is_all(&got[0], east));
+        // A picture of the package's own, with a smaller copy that was
+        // painted by hand.
+        let ask = Stored {
+            format: Some(PixelFormat::P8Bump),
+            copies: true,
+        };
+        let mut set = base();
+        let p = picture(
+            None,
+            &[
+                ("a.png", &flat(8, 8, east)),
+                ("a.copy1.png", &flat(4, 4, west)),
+                ("a.stored.toml", ask.to_toml().as_bytes()),
+            ],
+        );
+        build(&mut set, &[p], &target(), None).unwrap();
+        let (image, got) = levels(&set, 0);
+        assert_eq!(image.format, PixelFormat::P8Bump);
+        let numbers = [0, 1, 2].map(|n| number(&got[n]));
+        assert_eq!(numbers, [Some(20), Some(30), Some(20)]);
+    });
+}
+
+#[test]
+fn a_map_built_with_the_list_of_directions_is_another_map() {
+    let grey = flat(8, 8, GREY);
+    let whole = Stored::WHOLE.to_toml();
+    let key = |p: &Loaded| {
+        let base = content_hash::Sha256::of(b"base");
+        crate::cache_key(&base, std::slice::from_ref(p), &target())
+    };
+    let same = |p: Loaded| key(&p) == with(invented(), || key(&p));
+    assert!(!same(picture(Some(0), &[("a.png", &grey)])));
+    let said = [
+        ("a.png", grey.as_slice()),
+        ("a.stored.toml", whole.as_bytes()),
+    ];
+    assert!(!same(picture(None, &said)));
+    // One that is of no bumps is the same with it and without.
+    assert!(same(picture(None, &[("a.png", &grey)])));
+}
+
+#[test]
+fn what_bumps_take_is_known_before_they_are_built() {
+    let bumps = Stored::usual("walls\\brick_bump", [64, 64]);
+    assert_eq!(bumps.format, Some(PixelFormat::P8Bump));
+    assert_eq!(Stored::parse(&bumps.to_toml()).unwrap(), bumps);
+    let one = kept_as([64, 64], bumps, &[], Some(&invented())).unwrap();
+    assert_eq!((one.format, one.copies), (PixelFormat::P8Bump, 6));
+    let four = kept_as([64, 64], bumps, &[], None).unwrap();
+    assert_eq!((four.format, four.copies), (PixelFormat::Argb8888, 6));
+    assert!(one.bytes * 3 < four.bytes, "{one:?} {four:?}");
+    let why = kept_as([60, 64], bumps, &[], Some(&invented())).unwrap_err();
+    assert!(why.contains("the game's list"), "{why}");
+    let uneven = Stored::usual("walls\\brick_bump", [60, 64]);
+    assert_eq!(uneven, Stored::WHOLE);
 }
 
 #[test]
@@ -407,15 +529,15 @@ fn what_a_picture_takes_is_known_before_it_is_built() {
         format: None,
         copies: true,
     };
-    let is = kept_as([8, 8], auto, &GREY.repeat(64)).unwrap();
+    let is = kept_as([8, 8], auto, &GREY.repeat(64), None).unwrap();
     assert_eq!((is.format, is.copies), (PixelFormat::Dxt1, 3));
     let half = [90, 100, 110, 128].repeat(64);
-    let soft = kept_as([8, 8], auto, &half).unwrap();
+    let soft = kept_as([8, 8], auto, &half, None).unwrap();
     assert_eq!(soft.format, PixelFormat::Dxt5);
-    let whole = kept_as([8, 8], Stored::WHOLE, &[]).unwrap();
+    let whole = kept_as([8, 8], Stored::WHOLE, &[], None).unwrap();
     assert_eq!((whole.format, whole.copies), (PixelFormat::Argb8888, 0));
     assert!(whole.bytes >= 8 * 8 * 4);
-    let why = kept_as([6, 8], auto, &GREY.repeat(48)).unwrap_err();
+    let why = kept_as([6, 8], auto, &GREY.repeat(48), None).unwrap_err();
     assert!(why.contains("cannot have smaller copies"), "{why}");
     assert!(Stored::WHOLE.suits([6, 8]).is_ok());
 }

@@ -955,9 +955,10 @@ pages open read-only.
   design, not built.
 - **The canvas's views** (a channel, a mip, the 3 x 3 tiled preview,
   the pixel grid) are in [texture-editor.md](../../apps/studio/texture-editor.md#the-canvas).
-- **Deferred.** Layers, text, packing sprites onto a sheet, a UV
-  editor, the low-detail copy (header `+0x158`), which stays as the
-  source's (and so goes stale when the picture changes), a
+- **The low-detail copy** (header `+0x158`), which the game draws from
+  far away, is made again of the changed picture, in the place the
+  source's has ([low-detail-region.md](../../formats/tags/low-detail-region.md)).
+- **Deferred.** Text, packing sprites onto a sheet, a
   LOD 1 or 2 where the map stored no LOD 0, and the outliner
   listing bitmaps by the selected object's shaders.
 

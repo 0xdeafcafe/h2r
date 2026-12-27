@@ -1000,6 +1000,14 @@ fn the_brush_presses_into_the_bumps_of_a_thing() {
     assert_eq!(app.pixels.tag, Some(format!("bitm:{BUMPS}")));
     assert_eq!(app.picture_material_now().unwrap().on, Some(PaintOn::Bumps));
     assert_eq!((shown(&app, [0, 0]), names(&app).len()), (LEANS, 1), "what its numbers stand for");
+    // The two ways it is kept are looked at beside each other, until it is
+    // put on something again.
+    let both = "pane-picture-layers>###picture-both-on";
+    click(&mut h, &mut app, both);
+    assert!(app.bitmap_preview.both && app.bumps_by_number().is_some_and(|by| by.is_ok()));
+    frames(&mut h, &mut app, 2);
+    click(&mut h, &mut app, both);
+    assert!(!app.bitmap_preview.both);
 
     // The brush covers the four by four of it: level all over.
     let (from, to) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 0.0));

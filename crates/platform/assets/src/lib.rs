@@ -12,6 +12,7 @@
 
 pub mod bitmap;
 pub mod encode;
+pub mod far;
 pub mod loose;
 pub mod png;
 pub mod resource;

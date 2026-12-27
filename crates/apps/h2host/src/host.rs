@@ -310,6 +310,11 @@ fn check_bundle(layout: &Layout) -> Result<Vec<u8>> {
         ),
         _ => {}
     }
+    // The packages' bumps are kept as the game keeps them: a level's id says
+    // how, and the others in a game have to have the same.
+    if let Err(why) = workspace::bumps::lend_from(&xbe) {
+        eprintln!("h2host: packages' bumps are kept whole: {why}");
+    }
     Ok(xbe)
 }
 

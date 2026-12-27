@@ -324,6 +324,50 @@ fn a_non_resident_owner_takes_the_overlay_only() {
     assert_eq!(snapshot(&g), before);
 }
 
+/// A small copy for far away is written in the region the game read when the
+/// map started, before it is drawn and after, when the image's record has
+/// its address and no length; and it is put back.
+#[test]
+fn a_small_copy_for_far_away_is_written_where_the_game_has_it() {
+    const REGION: u32 = 0x0030_0000;
+    const AT: u32 = 0x20;
+    let mut g = level();
+    g.map_zeroed(CONTIGUOUS | REGION, 0x1000, Permissions::RW).unwrap();
+    let file: Vec<u8> = (0x300..0x340).map(byte).collect();
+    g.write_bytes(CONTIGUOUS | REGION, &file, 1).unwrap();
+    g.set_u8(FAR_LOADED, 1).unwrap();
+    g.set_u32(FAR_REGION, REGION).unwrap();
+    g.set_u32(FAR_FILE, 0x300).unwrap();
+    g.set_u32(FAR_FILE + 4, 0x40).unwrap();
+    g.set_u32(IMAGES_AT + 0x60, AT).unwrap();
+    g.set_u32(IMAGES_AT + 0x64, 0x10).unwrap();
+    let fake = files();
+    let (mut ed, pushed) = editor(&fake);
+    let far = |size: u32| json!({"far": {"tag": format!("{BITM:#010x}"), "image": 0, "size": size}});
+    let was = |at: u32| Some(Was::Bytes((0x300 + AT + at..0x302 + AT + at).map(byte).collect()));
+    let held = |g: &Guest, at: u32| read_bytes(g, (CONTIGUOUS | REGION) + AT + at, 2).unwrap();
+
+    let reply = ed.batch_with(&mut g, &[], &write(far(0x10), 0, &[1, 2], was(0)), None).unwrap();
+    assert_eq!((&reply["raw"][0]["resident"], &reply["raw"][0]["refresh"]), (&json!(true), &Value::Null), "{reply}");
+    assert_eq!(held(&g, 0), [1, 2]);
+    assert_eq!(fake.0.lock().unwrap().view(ResourceFile::Local, u64::from(0x300 + AT), 2), [1, 2]);
+    // Drawn once: a texture header.
+    g.set_u32(IMAGES_AT + 0x5c, 0x40001).unwrap();
+    g.set_u32(IMAGES_AT + 0x60, REGION + AT).unwrap();
+    g.set_u32(IMAGES_AT + 0x64, 0).unwrap();
+    ed.batch_with(&mut g, &[], &write(far(0x10), 4, &[3, 4], was(4)), None).unwrap();
+    assert_eq!(held(&g, 4), [3, 4]);
+    assert!(pushed.lock().unwrap().is_empty(), "the host has no copy of it");
+    // Past it, and past the region.
+    assert!(ed.batch_with(&mut g, &[], &write(far(0x10), 0xf, &[0; 2], None), None).is_err());
+    assert!(ed.batch_with(&mut g, &[], &write(far(0x80), 0, &[0], None), None).is_err());
+
+    ed.revert(&mut g, None).unwrap();
+    let old: Vec<u8> = (0x300 + AT..0x302 + AT).map(byte).collect();
+    assert_eq!(held(&g, 0), old);
+    assert!(fake.0.lock().unwrap().overlay.is_empty());
+}
+
 #[test]
 fn writes_outside_the_owners_block_and_unready_readers_are_refused() {
     let mut g = level();

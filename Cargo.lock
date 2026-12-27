@@ -6418,6 +6418,7 @@ dependencies = [
  "settings",
  "timeline",
  "vfs",
+ "workspace",
  "xiso",
 ]
 
@@ -16608,6 +16609,7 @@ dependencies = [
  "vr-grip",
  "vr-tuning",
  "weapon-glyph",
+ "xbe",
 ]
 
 [[package]]

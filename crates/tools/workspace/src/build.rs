@@ -196,6 +196,8 @@ pub struct Report {
     pub tail: Vec<u8>,
     /// What a `level` item changes of the tail.
     pub(crate) laid: Option<crate::map_tail::Laid>,
+    /// What an item was built as in place of what it asks for, and why.
+    pub notes: Vec<String>,
 }
 
 /// An asset a package overrides whole, and its hash as that package leaves
@@ -427,6 +429,12 @@ impl Cx<'_> {
     /// Note an item that did nothing, and why.
     pub fn note_skipped(&mut self, why: String) {
         self.state.report.skipped.push(why);
+    }
+
+    /// Note what an item is built as in place of what it asks for, and why.
+    pub fn note(&mut self, what: String) {
+        let what = format!("{}: {what}", self.package);
+        self.state.report.notes.push(what);
     }
 
     /// The tag's hash as the build first found it, taken now if this is the
@@ -1042,7 +1050,9 @@ fn source_of<'a>(loaded: &'a Loaded, item: &Item) -> Result<&'a [u8], String> {
 /// The key of a build's output: equal keys mean equal bytes. It is over the
 /// base file's hash, the target, the ids of the packages with an item for
 /// it (in order; an id covers the manifest and every source's hash) and the
-/// builders' version, so a package for other maps does not move it.
+/// builders' version, so a package for other maps does not move it. With a
+/// picture among them it is over the game's list of directions too, where
+/// there is one ([`crate::bumps`]).
 pub fn cache_key(base: &Sha256, packages: &[Loaded], target: &Target<'_>) -> Sha256 {
     let ids: Vec<String> = packages
         .iter()
@@ -1055,13 +1065,17 @@ pub fn cache_key(base: &Sha256, packages: &[Loaded], target: &Target<'_>) -> Sha
         })
         .map(|p| p.package.id.to_string())
         .collect();
-    let value = json!({
+    let mut value = json!({
         "builders": BUILDERS_VERSION,
         "base": base.to_string(),
         "map": target.name.to_ascii_lowercase(),
         "scope": target.scope.word(),
         "packages": ids,
     });
+    let items = packages.iter().flat_map(|p| &p.package.manifest.items);
+    if let Some(mark) = crate::bumps::mark(items.filter(|i| target.takes(&i.maps))) {
+        value["bumps"] = json!(mark.to_string());
+    }
     let text = canonicalize(&value).expect("the key holds no floats");
     Sha256::of(text.as_bytes())
 }
