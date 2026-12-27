@@ -1112,32 +1112,43 @@ impl HostObjects {
         native_render::sun_casters::set_world(map_epoch, self.ground.as_ref());
     }
 
-    /// Draws `definition` in the model `build` makes of its geometry in
-    /// place of its default variant's: another variant, or a region left
-    /// off ([`Self::load_to_dress`]). `build` leaves the geometry as it
-    /// found it. Its own tags still say how it is lit and what it casts.
+    /// The model `build` makes of `definition`'s geometry, to draw it in
+    /// ([`Self::wear`]) in place of its default variant's: another variant,
+    /// or a region left off ([`Self::load_to_dress`]). `build` leaves the
+    /// geometry as it found it. Its own tags still say how it is lit and
+    /// what it casts.
     pub fn dress(
         &mut self, definition: TagId,
         build: impl FnOnce(&mut RenderModelGeometry) -> Result<native_render::model_load::DefaultModel, String>,
-    ) -> Result<(), String> {
-        let (mode, rest) = self.rest.get_mut(&definition.0).ok_or("the object did not load")?;
+    ) -> Result<Dress, String> {
+        let (mode, _) = self.rest.get(&definition.0).ok_or("the object did not load")?;
         let geometry = self.geometry.get_mut(mode).ok_or("the geometry of its model was not kept")?;
         let built = build(geometry)?;
-        let casters = &self.casters;
-        self.own.entry(definition.0).or_insert_with(|| (Arc::clone(rest), casters.of_definition(definition.0)));
-        *rest = Arc::new(RestModel::of(geometry, &built));
-        self.casters = Arc::new(self.casters.dressed(definition.0, Arc::new(built.model)));
-        Ok(())
+        Ok(Dress { rest: Arc::new(RestModel::of(geometry, &built)), caster: Some(Arc::new(built.model)) })
     }
 
-    /// Draws `definition` as it was read again ([`Self::dress`]).
+    /// Draws `definition` in `dress`, which was made for it. A host that
+    /// goes from one to another keeps them: this only changes which is on.
+    pub fn wear(&mut self, definition: TagId, dress: &Dress) {
+        let Some((_, rest)) = self.rest.get_mut(&definition.0) else { return };
+        let casters = &self.casters;
+        self.own.entry(definition.0).or_insert_with(|| Dress { rest: Arc::clone(rest), caster: casters.of_definition(definition.0) });
+        *rest = Arc::clone(&dress.rest);
+        self.cast_by(definition, dress.caster.as_ref());
+    }
+
+    /// Draws `definition` as it was read again ([`Self::wear`]).
     pub fn undress(&mut self, definition: TagId) {
-        let Some((own, caster)) = self.own.remove(&definition.0) else { return };
+        let Some(own) = self.own.remove(&definition.0) else { return };
         if let Some((_, rest)) = self.rest.get_mut(&definition.0) {
-            *rest = own;
+            *rest = own.rest;
         }
+        self.cast_by(definition, own.caster.as_ref());
+    }
+
+    fn cast_by(&mut self, definition: TagId, caster: Option<&Arc<native_render::model::Model>>) {
         if let Some(caster) = caster {
-            self.casters = Arc::new(self.casters.dressed(definition.0, caster));
+            self.casters = Arc::new(self.casters.dressed(definition.0, Arc::clone(caster)));
         }
     }
 
@@ -1549,6 +1560,13 @@ pub const OVER: [u8; 4] = [5, 8, 20, 7];
 /// (`render_bridge::native_scene_lists::records::light_class`).
 pub const IMPLEMENTATION: usize = 2;
 
+/// A look made of a definition's geometry ([`HostObjects::dress`]): the
+/// parts it draws, and the model its shadows are cast by.
+pub struct Dress {
+    rest: Arc<RestModel>,
+    caster: Option<Arc<native_render::model::Model>>,
+}
+
 /// Placed objects' definitions loaded by the game's loader for a host
 /// with no game (Studio's Edit view;
 /// docs/engine/native-render/objects/native-objects-host.md): each
@@ -1595,7 +1613,7 @@ pub struct HostObjects {
     geometry: HashMap<TagId, RenderModelGeometry>,
     /// Per definition that is dressed, what it wore as it was read
     /// ([`Self::undress`]).
-    own: HashMap<u32, (Arc<RestModel>, Option<Arc<native_render::model::Model>>)>,
+    own: HashMap<u32, Dress>,
     /// The models the shadows are cast by, as they are dressed.
     casters: Arc<crate::SunModels>,
     /// What of the objects does not draw here, each named.
@@ -1616,7 +1634,7 @@ impl HostObjects {
     }
 
     /// [`Self::load`] that keeps the models' geometry, so that a definition
-    /// can be drawn in another of its looks ([`Self::dress`]). A definition
+    /// can be drawn in another of its looks ([`Self::wear`]). A definition
     /// can also be a model or a render model that no object need have
     /// ([`resolve_shown`], [`load_bare`]).
     #[allow(clippy::too_many_arguments)]
@@ -1927,7 +1945,8 @@ impl HostObjects {
         // workers help with the later ones.
         let mut draws = Vec::new();
         let mut c18 = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], Some([0; 4]), Some(false));
-        for (layer, parts) in [(ONE, &items.first), (OVERLAY, &items.overlay)] {
+        let layers = std::iter::once((ONE, &items.first)).chain(OVER.into_iter().zip(&items.over)).chain([(OVERLAY, &items.overlay)]);
+        for (layer, parts) in layers {
             if !parts.is_empty() {
                 let planned = plan_items(&self.models, &mut scene, layer, parts, inputs, target.clone(), c18)?;
                 c18 = planned.c18;

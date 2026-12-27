@@ -273,6 +273,9 @@ used for longest, which keeps its pipelines. A picture is laid into its own
 texture before another of its size is drawn. A read goes when the last picture of
 it does. A picture of a model and one of an object that has it are two reads.
 
+Pictures of one object in different looks share its read. The last eight looks
+of it are kept, so going from one to another each frame makes none again.
+
 An agent's pictures have a device and a renderer of their own
 (`object_picture::offscreen`), made by the first call, and keep the last four
 reads: a call can come while the window has no frame in hand, and there may

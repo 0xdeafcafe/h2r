@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use game_render::native_objects_glue::SEAMS;
-use game_render::native_objects_glue::host::{FloorTexels, HostObjects, HostPlacement, ShadowGround};
+use game_render::native_objects_glue::host::{Dress, FloorTexels, HostObjects, HostPlacement, ShadowGround};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::{FourCC, Map, TagId};
 use native_render::debug_mode::{self, DebugMode};
@@ -316,6 +316,54 @@ fn wearer<R: std::io::Read + std::io::Seek>(map: &Map<R>, ctx: &Context, tag: Ta
     map.tags().iter().filter(|t| tags::object::is_object_group(t.group)).find(wears).map(|t| t.id)
 }
 
+/// How many looks of one definition are kept. The Model screen's picture,
+/// the Preview pane, the card over a tag and some of the small pictures of
+/// a model's versions can each show another.
+const LOOKS: usize = 8;
+
+/// A look a definition was dressed in.
+struct Dressed<D> {
+    /// None is its own.
+    wears: Option<Worn>,
+    /// Its scene key: what its shadow is kept by.
+    key: u32,
+    /// What it draws; none for its own.
+    dress: Option<D>,
+}
+
+/// The looks one definition was dressed in last, the one it has on last.
+struct Looks<D = Dress>(Vec<Dressed<D>>);
+
+impl<D> Default for Looks<D> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<D> Looks<D> {
+    fn on(&self) -> Option<&Dressed<D>> {
+        self.0.last()
+    }
+
+    /// Puts `wears` on: as it was made when it is kept, else as `make`
+    /// makes it, in the room of the one not worn for longest.
+    fn put_on(&mut self, wears: &Option<Worn>, make: impl FnOnce(&Worn) -> Result<D, String>) -> Result<&Dressed<D>, String> {
+        let one = match self.0.iter().position(|look| look.wears == *wears) {
+            Some(at) => self.0.remove(at),
+            None => {
+                let dress = wears.as_ref().map(make).transpose()?;
+                if self.0.len() == LOOKS {
+                    self.0.remove(0);
+                }
+                let key = OBJECTS | (DRESSED.fetch_add(1, Ordering::Relaxed).wrapping_mul(EACH) & 0xffff);
+                Dressed { wears: wears.clone(), key, dress }
+            }
+        };
+        self.0.push(one);
+        Ok(self.0.last().expect("one was just put in"))
+    }
+}
+
 /// The objects as the game's object stage draws them, the one layer of
 /// their frame.
 pub(super) struct Whole {
@@ -326,8 +374,8 @@ pub(super) struct Whole {
     drawn_as: HashMap<TagId, Result<TagId, String>>,
     /// The box round each definition at rest in its own look.
     bounds: HashMap<TagId, Bounds>,
-    /// What each definition was last dressed in, and the key it has since.
-    worn: HashMap<TagId, (Option<Worn>, u32)>,
+    /// The looks each definition was dressed in last.
+    looks: HashMap<TagId, Looks>,
     defaults: Option<frame_scene::Defaults>,
     device: wgpu::Device,
     /// What the next frame shows.
@@ -358,26 +406,26 @@ impl Whole {
                 // One that is not read yet comes with the next read.
                 None => continue,
             };
-            let next = || OBJECTS | (DRESSED.fetch_add(1, Ordering::Relaxed).wrapping_mul(EACH) & 0xffff);
-            let worn = self.worn.entry(definition).or_insert_with(|| (None, next()));
+            let looks = self.looks.entry(definition).or_default();
             let before = self.stands.iter().filter(|s| s.definition == definition).count() as u32;
-            if worn.0 != one.wears {
+            if looks.on().is_none_or(|on| on.wears != one.wears) {
                 match &one.wears {
                     // One that says no look of its own takes the first's.
                     None if before > 0 => {}
                     Some(_) if before > 0 => return Err("two of one object are in different looks".to_owned()),
-                    None => {
-                        self.objects.undress(definition);
-                        *worn = (None, next());
-                    }
-                    Some(wears) => {
-                        self.objects.dress(definition, |geometry| dressed(geometry, wears))?;
-                        *worn = (one.wears.clone(), next());
+                    wears => {
+                        let objects = &mut self.objects;
+                        let made = looks.put_on(wears, |wears| objects.dress(definition, |geometry| dressed(geometry, wears)))?;
+                        match &made.dress {
+                            Some(dress) => objects.wear(definition, dress),
+                            None => objects.undress(definition),
+                        }
                     }
                 }
             }
+            let key = looks.on().expect("one was just put on").key;
             self.stands.push(HostPlacement {
-                key: worn.1 + before.min(EACH - 1),
+                key: key + before.min(EACH - 1),
                 definition,
                 placement: one.place,
                 light: Some(floor.map_or_else(|| by_its_colours().into(), |floor| self.objects.light_over(definition, floor))),
@@ -530,7 +578,7 @@ fn load(
             objects: read,
             drawn_as,
             bounds,
-            worn: HashMap::new(),
+            looks: HashMap::new(),
             defaults,
             device,
             stands: Vec::new(),
@@ -611,6 +659,50 @@ mod tests {
             assert_eq!((of(big), of(small)), (1, 2));
         }
         assert_eq!(made, 3);
+    }
+
+    /// Pictures of one object in different looks that run at once make each
+    /// look once, and its shadow is kept by the same key. Past the looks
+    /// kept, the one not worn for longest is made again.
+    #[test]
+    fn a_look_is_made_once_while_it_is_shown() {
+        let look = |name: &str| Some(Worn { picks: vec![("hull".to_owned(), Some(name.to_owned()))], far: None });
+        let mut made = Vec::new();
+        let mut looks = Looks::default();
+        let mut wear = |looks: &mut Looks<String>, wears: Option<Worn>| {
+            let on = looks.put_on(&wears, |wears| {
+                let name = wears.picks[0].1.clone().unwrap();
+                made.push(name.clone());
+                Ok(name)
+            });
+            let on = on.unwrap();
+            (on.key, on.dress.clone())
+        };
+        let first = [look("red"), None, look("blue")].map(|wears| wear(&mut looks, wears));
+        assert_eq!(first.each_ref().map(|(_, dress)| dress.as_deref()), [Some("red"), None, Some("blue")]);
+        assert!(first[0].0 != first[1].0 && first[1].0 != first[2].0);
+        for _ in 0..3 {
+            let again = [look("red"), None, look("blue")].map(|wears| wear(&mut looks, wears));
+            assert_eq!(again, first);
+        }
+        for n in 0..LOOKS {
+            wear(&mut looks, look(&format!("look {n}")));
+        }
+        assert_eq!(looks.0.len(), LOOKS);
+        let red = wear(&mut looks, look("red"));
+        assert_ne!(red.0, first[0].0);
+        assert_eq!(made.iter().filter(|name| *name == "red").count(), 2);
+        assert_eq!(made.len(), LOOKS + 3);
+    }
+
+    /// A look that cannot be made leaves the one that is on.
+    #[test]
+    fn a_look_that_is_not_made_is_not_put_on() {
+        let mut looks = Looks::<()>::default();
+        looks.put_on(&None, |_| Ok(())).unwrap();
+        let wears = Some(Worn::default());
+        assert!(looks.put_on(&wears, |_| Err("no such region".to_owned())).is_err());
+        assert!(looks.on().is_some_and(|on| on.wears.is_none()));
     }
 
     /// Pictures of the same objects of the same map share one read while
