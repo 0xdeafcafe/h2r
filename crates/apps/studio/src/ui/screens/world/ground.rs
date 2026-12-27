@@ -495,7 +495,7 @@ impl Hand for Ground {
     }
 
     fn does(&self) -> &'static str {
-        "Raises, digs, smooths and cuts the land"
+        "Shapes the land: hills, cliffs, ramps and water"
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {

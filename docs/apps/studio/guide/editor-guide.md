@@ -11,7 +11,7 @@ change them. How they are written and shown is in
 
 | To | Read |
 |---|---|
-| Make a level | [Level](../../../../crates/apps/studio/assets/guide/level.md) · [Geometry](../../../../crates/apps/studio/assets/guide/geometry.md) · [Building](../../../../crates/apps/studio/assets/guide/building.md) · [Sky, fog and light](../../../../crates/apps/studio/assets/guide/sky.md) |
+| Make a level | [Level](../../../../crates/apps/studio/assets/guide/level.md) · [Geometry](../../../../crates/apps/studio/assets/guide/geometry.md) · [Ground and paint](../../../../crates/apps/studio/assets/guide/ground.md) · [Building](../../../../crates/apps/studio/assets/guide/building.md) · [Sky, fog and light](../../../../crates/apps/studio/assets/guide/sky.md) |
 | Change how a thing looks | [Model](../../../../crates/apps/studio/assets/guide/model.md) · [Rig and animation](../../../../crates/apps/studio/assets/guide/rig.md) · [Material](../../../../crates/apps/studio/assets/guide/material.md) · [Effect](../../../../crates/apps/studio/assets/guide/effect.md) · [Picture](../../../../crates/apps/studio/assets/guide/picture.md) · [HUD and menus](../../../../crates/apps/studio/assets/guide/hud.md) |
 | Change what is heard and told | [Sound](../../../../crates/apps/studio/assets/guide/sound.md) · [Voice and lips](../../../../crates/apps/studio/assets/guide/voice.md) · [Cinematic](../../../../crates/apps/studio/assets/guide/cinematic.md) |
 | Change the rules and the numbers | [Game types](../../../../crates/apps/studio/assets/guide/game-types.md) · [Tags](../../../../crates/apps/studio/assets/guide/tags.md) |

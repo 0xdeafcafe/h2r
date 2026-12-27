@@ -118,6 +118,7 @@ window. Until then its place in the list is grey and says so.
 | **The editors** | | | |
 | Level | Everything in a level | Moving about, picking, adding, layers, Show, checks | [world.md](world.md) |
 | Geometry | Walls and floors | Points, edges and faces; cut, push, join; making it solid; what the game needs | [bsp-editing.md](../bsp-editing.md) |
+| Ground and paint | The land and what grows on it | Shaping, handles, water, weather, the other half, layers, things | [ground.md](../ground.md) |
 | Building | Rooms from pieces | Pieces, sets, doors, light | [building-tool.md](../building-tool.md) |
 | Sky, fog and light | The air over a level | Pieces of a sky, sun and moon, clouds, mist, baking light, Retail and Evolve | [water-and-sky.md](../water-and-sky.md), [lighting-editor.md](../lighting-editor.md) |
 | Model | One thing and its parts | Looks, Damage, Shape, Wrap, Bumps, bringing one in | [model.md](model.md), [wrap.md](wrap.md) |
