@@ -1033,7 +1033,7 @@ impl Studio {
         {
             app.release_world_tool(ui.time());
         }
-        let context = self.key_context(app, ui.frame_count());
+        let mut context = self.key_context(app, ui.frame_count());
         interact::set_context(context);
         // The Edit menu's placement edits read this too
         // (`App::placement_edit_refusal`).
@@ -1069,6 +1069,7 @@ impl Studio {
                 if !(self.over_level && app.front_page() == crate::app::shell::Page::World) {
                     return;
                 }
+                context = Context::Viewport;
             }
         }
         // Edit mode has Cmd+R (loop cut): the console's command form
