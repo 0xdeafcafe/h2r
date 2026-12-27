@@ -35,6 +35,7 @@ use tags::ui::{self as tui, MapSource, Rect, UiTag};
 pub mod backdrop;
 pub use ui_raster::{Canvas, Image, Typeface};
 pub mod level_preview;
+pub mod motion;
 mod retail_edit;
 pub mod retail_sample;
 pub mod scene;
@@ -328,6 +329,26 @@ fn emblem(bg: &Image, fg: &Image, colours: [[u8; 3]; 4]) -> Option<Image> {
         height: bg.height,
         rgba,
     })
+}
+
+/// `r` that many units further on.
+fn moved(r: Rect, [x, y]: [i16; 2]) -> Rect {
+    Rect {
+        top: r.top.saturating_add(y),
+        left: r.left.saturating_add(x),
+        bottom: r.bottom.saturating_add(y),
+        right: r.right.saturating_add(x),
+    }
+}
+
+/// `img` with only so much of it showing.
+fn faded(mut img: Image, alpha: u8) -> Image {
+    if alpha < 255 {
+        for p in img.rgba.chunks_exact_mut(4) {
+            p[3] = (u16::from(p[3]) * u16::from(alpha) / 255) as u8;
+        }
+    }
+    img
 }
 
 /// `img` in colour `tint`: each pixel's colour scaled by it, as the game
@@ -1413,20 +1434,25 @@ impl Disc {
             }
         };
         // The pane's bitmaps the state shows, lowest render depth first.
-        let mut blocks: Vec<(&tui::BitmapBlock, retail_sample::Shown<'_>)> = pane
+        let mut blocks: Vec<(usize, &tui::BitmapBlock, retail_sample::Shown<'_>)> = pane
             .bitmaps
             .iter()
             .enumerate()
             .filter(|(_, b)| on_screen_point(b.top_left))
             .filter_map(|(i, b)| {
                 let tag = b.bitmap.id.and_then(|id| parts.bitmaps.get(&id));
-                Some((b, state.bitmap(&format!("bitmap.{i}"), tag.map(String::as_str))?))
+                Some((i, b, state.bitmap(&format!("bitmap.{i}"), tag.map(String::as_str))?))
             })
             .collect();
-        blocks.sort_by_key(|(b, _)| b.render_depth_bias);
+        blocks.sort_by_key(|(_, b, _)| b.render_depth_bias);
         let mut models: Vec<&scene::ModelPicture> = on.models.iter().collect();
         models.sort_by_key(|m| m.bias);
-        for (b, shown) in blocks {
+        // Where a piece stands: at rest, or at a moment the edits give.
+        let stands = |ids: &[&str]| {
+            let within: Vec<&str> = std::iter::once(motion::WHOLE).chain(ids.iter().copied()).collect();
+            motion::within(&edits.poses, &within)
+        };
+        for (i, b, shown) in blocks {
             scene::ScenePictures::draw_before(&mut c, &mut models, Some(b.render_depth_bias));
             let own = on.level.filter(|_| shown.level == Some(level_preview::OWN));
             let img = match own {
@@ -1440,31 +1466,35 @@ impl Disc {
                 );
             }
             if let Some(img) = img {
-                wide::image(&mut c, &img, i32::from(b.top_left.x), i32::from(b.top_left.y));
+                let (alpha, [x, y]) = stands(&[&format!("bitmap.{i}")]);
+                wide::image(&mut c, &faded(img, alpha), i32::from(b.top_left.x) + i32::from(x), i32::from(b.top_left.y) + i32::from(y));
             }
         }
         scene::ScenePictures::draw_before(&mut c, &mut models, None);
         if screen.flags & tui::Screen::NO_HEADER == 0
             && let Some(h) = lookup("title", header)
         {
+            let (alpha, by) = stands(&["title"]);
             c.text_boxed(
                 &self.fonts,
                 header_font,
                 &h,
-                hl.header,
+                moved(hl.header, by),
                 0,
                 rgb(header_colour),
-                255,
+                alpha,
             );
         }
         if let Some(f) = r.footer.clone().or_else(|| state.footer()) {
-            c.text(
+            let (alpha, by) = stands(&[]);
+            c.text_alpha(
                 &self.fonts,
                 header_font,
                 &f,
-                hl.secondary,
+                moved(hl.secondary, by),
                 1,
                 rgb(header_colour),
+                alpha,
             );
         }
         for (i, b) in pane.buttons.iter().enumerate() {
@@ -1472,6 +1502,7 @@ impl Disc {
             if state.hidden(&id, b.string.0) {
                 continue;
             }
+            let (alpha, by) = stands(&[&id]);
             // The button draw (`0x253ea8`) adds the offset's x to the
             // rect's left and subtracts its y from the rect's top
             // (`0x253fb0`, `subss`): the lobby's (-12, -5) puts the art's
@@ -1479,9 +1510,9 @@ impl Disc {
             if let Some(img) = self.image(b.bitmap, 0) {
                 c.image(
                     &img,
-                    i32::from(b.rect.left) + i32::from(b.bitmap_offset.x),
-                    i32::from(b.rect.top) - i32::from(b.bitmap_offset.y),
-                    255,
+                    i32::from(b.rect.left) + i32::from(b.bitmap_offset.x) + i32::from(by[0]),
+                    i32::from(b.rect.top) - i32::from(b.bitmap_offset.y) + i32::from(by[1]),
+                    alpha,
                 );
             }
             if let Some(t) = lookup(&id, b.string.0) {
@@ -1489,10 +1520,10 @@ impl Disc {
                     &self.fonts,
                     b.font,
                     &t,
-                    b.rect,
+                    moved(b.rect, by),
                     tui::justification(b.flags),
                     rgb(b.text_color),
-                    255,
+                    alpha,
                 );
             }
         }
@@ -1500,7 +1531,8 @@ impl Disc {
         // first list ([`Retail::rows`]), else the sample's, on the list's
         // skin from its anchor, as a screen of ours lays its rows.
         for (i, l) in pane.lists.iter().enumerate() {
-            let Some(v) = self.rows_view(r, edits, &state, i, l)? else { continue };
+            let Some(mut v) = self.rows_view(r, edits, &state, i, l)? else { continue };
+            motion::pose_rows(&mut v, &format!("list.{i}"), &edits.poses);
             paint(
                 &mut c,
                 v.widgets.iter().filter(|w| w.id.starts_with("row.")),
@@ -1513,15 +1545,17 @@ impl Disc {
             if !on_screen_rect(&t.rect) {
                 continue;
             }
-            if let Some(text) = lookup(&format!("text.{i}"), t.string.0).filter(|s| !s.is_empty()) {
+            let id = format!("text.{i}");
+            if let Some(text) = lookup(&id, t.string.0).filter(|s| !s.is_empty()) {
+                let (alpha, by) = stands(&[&id]);
                 c.text_boxed(
                     &self.fonts,
                     t.font,
                     &text,
-                    t.rect,
+                    moved(t.rect, by),
                     tui::justification(t.flags),
                     rgb(t.text_color),
-                    255,
+                    alpha,
                 );
             }
         }
@@ -1540,6 +1574,8 @@ impl Disc {
         } else {
             (named_cells.as_slice(), true)
         };
+        // The cells have no track of their own.
+        let (cell_alpha, cell_by) = stands(&[]);
         for table in &pane.tables {
             let Some(skin) = table.skin.id.and_then(|id| skins.get(&id)) else {
                 continue;
@@ -1548,7 +1584,7 @@ impl Disc {
                 let Some(o) = table.cell_origin(i as i32) else {
                     continue;
                 };
-                let (ox, oy) = (i32::from(o.x), i32::from(o.y));
+                let (ox, oy) = (i32::from(o.x) + i32::from(cell_by[0]), i32::from(o.y) + i32::from(cell_by[1]));
                 let mut bitmaps: Vec<(usize, &tui::BitmapBlock)> =
                     skin.bitmaps.iter().enumerate().collect();
                 bitmaps.sort_by_key(|(_, b)| b.render_depth_bias);
@@ -1569,7 +1605,7 @@ impl Disc {
                             &img,
                             ox + i32::from(b.top_left.x),
                             oy + i32::from(b.top_left.y) + img.height as i32,
-                            255,
+                            cell_alpha,
                         );
                     }
                 }
@@ -1586,7 +1622,7 @@ impl Disc {
                             &img,
                             ox + i32::from(b.rect.left),
                             oy + i32::from(b.rect.top) + h,
-                            255,
+                            cell_alpha,
                         );
                     }
                 }
@@ -1604,7 +1640,7 @@ impl Disc {
                         at,
                         tui::justification(t.flags),
                         rgb(t.text_color),
-                        255,
+                        cell_alpha,
                     );
                 }
             }
@@ -1626,6 +1662,7 @@ impl Disc {
             .or_else(|| hooked.as_ref().map(|h| (h.rows.clone(), 0)))
             .or_else(|| state.rows(i));
         let Some((rows, focus)) = rows else { return Ok(None) };
+        let focus = edits.lit.filter(|(list, _)| *list == i).map_or(focus, |(_, row)| row.min(rows.len().saturating_sub(1)));
         let place = ListPlace::Moved {
             skin: l.skin,
             anchor: [l.anchor.x, l.anchor.y],

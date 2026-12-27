@@ -9,10 +9,11 @@
 
 mod about;
 pub(in crate::ui::screens) mod pictures;
-mod play;
 mod preview;
 mod shelf;
+mod timeline;
 mod tree;
+mod walk;
 mod words;
 
 use super::hud::{self, Hud};
@@ -46,6 +47,7 @@ use hud_edit::Mode;
 const TREE: &str = "screens";
 const PROPERTIES: &str = "properties";
 const STRINGS: &str = "strings";
+const MOVING: &str = "timeline";
 /// The panes of the table of every string.
 #[cfg(feature = "native")]
 const STRING: [&str; 2] = ["string", "unsaved"];
@@ -76,6 +78,7 @@ pub(super) struct Menus {
     shelf: shelf::Shelf,
     about: about::About,
     words: words::Words,
+    moving: timeline::Moving,
     pictures: pictures::Pictures,
     rows: Rows,
     of: Option<Of>,
@@ -225,6 +228,7 @@ impl Menus {
             self.every = every;
             cx.show_pane(STRINGS);
         }
+        self.moving.follow(cx);
         self.hud.follow_level(cx);
         let designs = cx.app.menus_view() == View::Design;
         if self.designs && !designs {
@@ -336,13 +340,21 @@ impl Screen for Menus {
         let tall = preview::draw(cx, front.as_ref());
         ui.set_cursor_screen_pos([x, y + tall]);
         cx.room = [room[0], (room[1] - tall).max(1.0)];
-        if cx.focused && model::free(ui) {
+        let free = cx.focused && model::free(ui);
+        if cx.app.menus.walk.on {
+            walk::presses(cx, free);
+        } else if free {
             preview::keys(ui, cx);
+            timeline::keys(ui, cx, front.as_ref());
         }
         match cx.app.menus_view() {
             View::Flow => self.flow.draw(cx, &mut self.pictures),
             View::Screens => self.shelf.draw(cx, &self.rows, &mut self.pictures),
-            View::Design => self.hud.document(cx),
+            // What moves is a picture: its pieces are where they are at rest.
+            View::Design => match front.filter(|_| cx.app.menus.play.shows) {
+                Some(front) => self.shelf.moment(cx, &front),
+                None => self.hud.document(cx),
+            },
         }
         cx.room = room;
         self.pictures.end(cx);
@@ -356,6 +368,7 @@ impl Screen for Menus {
         } else {
             panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right));
         }
+        panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(STRINGS_H));
         panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
         #[cfg(feature = "native")]
         if self.every {
@@ -371,13 +384,13 @@ impl Screen for Menus {
             Place::Right => Some(PROPERTIES),
             Place::Below => self.designs.then_some("state"),
             Place::Foot if self.designs => Some("checks"),
-            Place::Foot => Some(STRINGS),
+            Place::Foot => Some(MOVING),
         }
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
         match id {
-            TREE | PROPERTIES => None,
+            TREE | PROPERTIES | MOVING => None,
             #[cfg(feature = "native")]
             STRINGS => Some(app.menus_unsaved_words()).filter(|n| *n > 0).map(|n| n.to_string()),
             #[cfg(feature = "native")]
@@ -395,6 +408,10 @@ impl Screen for Menus {
             }
             PROPERTIES => self.properties(cx),
             STRINGS => self.table(cx),
+            MOVING => {
+                let front = self.front(cx);
+                self.moving.draw(cx, front.as_ref());
+            }
             #[cfg(feature = "native")]
             id if STRING.contains(&id) => self.strings.pane(id, cx),
             id => self.hud.pane(id, cx),

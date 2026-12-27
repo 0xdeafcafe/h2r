@@ -18,6 +18,7 @@
 pub mod ours;
 pub mod retail;
 pub mod retail_tag;
+pub mod tracks;
 
 use std::collections::BTreeMap;
 
@@ -25,6 +26,7 @@ use anyhow::{Context as _, Result};
 use crate::app::art_reads::READING;
 use crate::app::screen_kit::ui_kit;
 use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase, Transition};
+use crate::app::screen_kit::ui_kit::preview::motion;
 use crate::app::screen_kit::ui_kit::preview::{self, Canvas, RetailBlocks, RetailEdits, RetailPlaces};
 use crate::app::screen_kit::ui_kit::view::{View, Widget};
 
@@ -87,6 +89,15 @@ pub enum EditAction {
     /// Set which image of its bitmap a retail bitmap block draws
     /// ([`retail_tag`]).
     SetImage { id: String, image: i16 },
+    /// Set a number of a track the pieces of the game's menus move on, in
+    /// the tag that holds it ([`tracks`]). Every piece on it moves so.
+    /// `merge` joins the last step of the same number (a drag).
+    SetTrack {
+        place: motion::Place,
+        part: tracks::Part,
+        to: f32,
+        merge: bool,
+    },
     /// Send the button `id` of our screen `screen` to the screen `to`, in
     /// the screen's own file (`super::super::ui_flow`). Any screen of ours,
     /// not only the one shown.
@@ -157,6 +168,9 @@ pub struct UiEdit {
     /// Each edited retail screen's pane blocks as the map's tag document
     /// has them, by tag ([`retail_tag`]); none while they are the disc's.
     pub(super) blocks: BTreeMap<String, RetailBlocks>,
+    /// The tracks the menus of the open map play, as its tag document has
+    /// them ([`tracks`]); empty while they are the disc's.
+    pub(super) tracks: BTreeMap<motion::Place, tags::ui::Animation>,
     /// What differs from the loaded map in each retail screen, by tag.
     pub(super) changes: BTreeMap<String, retail_tag::Changes>,
     /// Stand-in texts by string ID name: what the picture draws for a
@@ -278,6 +292,7 @@ impl UiEdit {
             blocks: self.blocks.get(tag).cloned(),
             list_rows: self.list_rows.get(tag).copied(),
             texts: self.texts.clone(),
+            ..RetailEdits::default()
         }
     }
 }
@@ -667,6 +682,10 @@ impl App {
                 let line = self.ui_retail_set_image(tag, &id, image)?;
                 self.ui_screens.redraw();
                 Ok(Some(line))
+            }
+            EditAction::SetTrack { place, part, to, merge } => {
+                let tag = retail_tag::retail_only(&pick, "changing how it moves")?;
+                self.ui_set_track(tag, place, part, to, merge).map(Some)
             }
             EditAction::Revert(id) => {
                 // The typed text of what goes back goes with it.

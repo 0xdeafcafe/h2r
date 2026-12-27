@@ -16,14 +16,17 @@ use tags::say::Say;
 use super::frame;
 use super::graph::Address;
 use super::pieces::{Front, Show};
+use super::screen_kit::ui_kit::input::Input;
 use super::shell::{Doc, LinkPage, Page};
 use super::ui_screens::browse;
 use super::{Action, App, Pick};
 
 pub mod huds;
+pub mod moments;
 pub mod places;
 pub mod seen;
 pub mod texts;
+pub mod walk;
 
 /// The three views.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,6 +139,10 @@ pub struct Menus {
     pub strings: Option<bool>,
     /// The words typed last were a string's, so Undo takes theirs first.
     pub words_last: bool,
+    /// The moment of what is picked, and how far on it is.
+    pub play: moments::Playing,
+    /// Going through the menus as a player does.
+    pub walk: walk::Walk,
     /// The words typed or saved over those of the tables.
     pub(super) typed: texts::Kept,
     /// The small pictures of the HUDs.
@@ -159,6 +166,8 @@ impl Default for Menus {
             language: Language::English,
             strings: None,
             words_last: false,
+            play: moments::Playing::default(),
+            walk: walk::Walk::default(),
             typed: texts::Kept::default(),
             huds: huds::Small::default(),
             seen: seen::Kept::default(),
@@ -185,6 +194,12 @@ pub enum MenusAction {
     Design(Front),
     /// Go through these screens, one press after another.
     Walk(Vec<WalkStep>),
+    /// Go through the menus with the pad from the one picked, or stop.
+    Play(bool),
+    /// A press of the pad on the way.
+    Press(Input),
+    /// One of the screens a press may lead to.
+    Take(Front),
     Size(Size),
     /// A window of one's own, this wide at 480 lines.
     Own(u32),
@@ -350,9 +365,13 @@ impl App {
             }
             MenusAction::Design(front) => self.menus_design(&front),
             MenusAction::Walk(steps) => {
-                if let Some(first) = steps.first() {
-                    self.menus_pick(first.screen.clone());
-                }
+                self.menus_walk(steps);
+                self.menus_go(View::Screens)
+            }
+            MenusAction::Play(on) => self.menus_play(on),
+            MenusAction::Press(input) => self.menus_press(input),
+            MenusAction::Take(front) => {
+                self.walk_go(front);
                 Ok(())
             }
             MenusAction::Size(size) => {
@@ -454,13 +473,20 @@ impl App {
             // One that is open gives way to it.
             self.dispatch(Action::UiPick(pick));
         }
+        if self.menus.picked.as_ref() != Some(&front) {
+            self.menus.play.rest();
+        }
         self.menus.picked = Some(front);
         self.menus.picks = self.menus.picks.wrapping_add(1);
     }
 
     /// Another screen is drawn: it is the one picked, whoever picked it.
     pub(crate) fn menus_shown(&mut self) {
-        self.menus.picked = self.ui_screens.pick.as_ref().map(front_for);
+        let front = self.ui_screens.pick.as_ref().map(front_for);
+        if self.menus.picked != front {
+            self.menus.play.rest();
+        }
+        self.menus.picked = front;
         self.menus.picks = self.menus.picks.wrapping_add(1);
     }
 
