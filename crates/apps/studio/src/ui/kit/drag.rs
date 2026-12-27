@@ -144,6 +144,31 @@ pub(crate) fn land_between(ui: &Ui, a: [f32; 2], b: [f32; 2], row: f32, takes: i
     taken().map(|c| (slot, c))
 }
 
+/// A row of parts from `a` to `b`, with a gap at each of `stops` along it: a
+/// line shows at the gap nearest the pointer. The gap it was dropped at.
+pub(crate) fn land_along(ui: &Ui, a: [f32; 2], b: [f32; 2], stops: &[f32], takes: impl FnOnce(&Carried, usize) -> Option<Result<String, String>>) -> Option<(usize, Carried)> {
+    if !carrying() || !ui.is_mouse_hovering_rect(a, b) {
+        return None;
+    }
+    let slot = nearest(ui.io().mouse_pos()[0], stops)?;
+    let answer = LIVE.with(|l| l.borrow().as_ref().and_then(|live| takes(&live.carried, slot)))?;
+    let ok = answer.is_ok();
+    say(answer);
+    if !ok {
+        return None;
+    }
+    fill(&theme::paint(), [stops[slot] - 1.0, a[1]], [stops[slot] + 1.0, b[1]], t::ON_SELECTED);
+    if !ui.is_mouse_released(MouseButton::Left) {
+        return None;
+    }
+    taken().map(|c| (slot, c))
+}
+
+/// Which of `stops` is nearest `x`.
+fn nearest(x: f32, stops: &[f32]) -> Option<usize> {
+    (0..stops.len()).min_by(|&i, &j| (stops[i] - x).abs().total_cmp(&(stops[j] - x).abs()))
+}
+
 /// The gap between rows nearest `y`, of a list of `rows`.
 fn slot(y: f32, row: f32, rows: usize) -> usize {
     ((y / row).round().max(0.0) as usize).min(rows)
@@ -267,6 +292,13 @@ mod tests {
     #[test]
     fn a_drop_lands_between_the_nearest_rows() {
         assert_eq!([0.0, 8.0, 10.0, 27.0, 500.0].map(|y| slot(y, 18.0, 4)), [0, 0, 1, 2, 4]);
+    }
+
+    #[test]
+    fn a_drop_along_a_row_lands_at_the_nearest_gap() {
+        let stops = [0.0, 100.0, 140.0];
+        assert_eq!([-20.0, 49.0, 51.0, 121.0, 900.0].map(|x| nearest(x, &stops)), [Some(0), Some(0), Some(1), Some(2), Some(2)]);
+        assert_eq!(nearest(10.0, &[]), None);
     }
 
     #[test]
