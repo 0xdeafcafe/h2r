@@ -55,6 +55,7 @@ pub(crate) struct Row<'a> {
     words: &'a str,
     icon: Option<Icon>,
     picture: Option<TextureId>,
+    tick: Option<bool>,
     of: &'a str,
     note: &'a str,
     depth: usize,
@@ -84,6 +85,13 @@ impl<'a> Row<'a> {
     /// A small picture of it in the place of its icon, when there is one.
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
         self.picture = picture;
+        self
+    }
+
+    /// A tick before all else: a press anywhere on the row, or Space, is a
+    /// click, which is the caller's to flip it with.
+    pub(crate) fn tick(mut self, on: bool) -> Self {
+        self.tick = Some(on);
         self
     }
 
@@ -188,6 +196,10 @@ impl<'a> Row<'a> {
                 }
             }
             at += size::ARROW;
+        }
+        if let Some(ticked) = self.tick {
+            super::button::tick_face(&dl, [at, mid(y, size::ROW, size::CHECK)], ticked, on.ease(t::DIM, t::TEXT, t::ACCENT));
+            at += size::CHECK + space::ICON;
         }
         if let Some(picture) = self.picture {
             let faint = if self.dim && !lit { 0.4 } else { 1.0 };

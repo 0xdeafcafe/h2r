@@ -966,12 +966,19 @@ fn facts(app: &App, drag: Option<&Drag>) -> Option<(String, String)> {
     Some((pools::words(id), said))
 }
 
+/// The layer a row of the window with a sky of the game's carries: `key` is
+/// the sky's map and the layer's id.
+fn looked_layer<'a>(app: &'a App, key: &str) -> Option<&'a sky_edit::Layer> {
+    let (map, id) = key.split_once(' ')?;
+    app.sky_looked(map)?.as_ref().ok()?.sky.layer(id)
+}
+
 /// What a card carries, as a piece to add.
 pub(super) fn carried(app: &App, of: &str, key: &str) -> Option<New> {
     match of {
         SHELF => app.sky_shelf.pieces.get(key.parse::<usize>().ok()?).map(|p| New::Game(p.entry.cut.clone())),
         OWN => Some(New::Own(key.to_owned())),
-        LOOKED => match &app.sky_looked().0?.as_ref().ok()?.sky.layer(key)?.kind {
+        LOOKED => match &looked_layer(app, key)?.kind {
             Kind::Piece(piece) => match &piece.from {
                 Cut::Game(cut) => Some(New::Game(cut.clone())),
                 Cut::Own { mesh } => Some(New::Own(mesh.clone())),

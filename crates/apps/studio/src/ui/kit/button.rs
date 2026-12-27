@@ -384,6 +384,12 @@ fn box_face(dl: &Paint, a: [f32; 2], mark: Mark, on: bool, changed: bool, edge: 
     }
 }
 
+/// The face of a tick at `a`, for a row that is ticked by a press anywhere on
+/// it.
+pub(super) fn tick_face(dl: &Paint, a: [f32; 2], on: bool, edge: [f32; 4]) {
+    box_face(dl, a, Mark::Tick, on, false, edge);
+}
+
 fn boxed(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<&str>, mark: Mark) -> bool {
     let box_w = if mark == Mark::Switch { 2.0 * size::CHECK } else { size::CHECK };
     let w = (box_w + space::TAB + ui.calc_text_size(tip.name)[0]).ceil();

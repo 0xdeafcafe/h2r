@@ -146,7 +146,7 @@ impl Disc {
         pen.gap(PART);
         let picture = level.shown(cx);
         let tip = Tip::new(&level.title, "Opens the level now").key(Bound::Own("Return"));
-        let shot = Shot { id: "start-first", tip, note: "Can be opened now", picture, icon: Icon::Level, off: None };
+        let shot = Shot { id: "start-first", tip, note: "Can be opened now", picture, icon: Icon::Level, selected: false, off: None };
         if pen.put(ui, |w| shot.show(ui, w.min(super::levels::SHOT))).clicked {
             level.go(cx);
         }

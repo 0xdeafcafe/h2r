@@ -35,6 +35,8 @@ mod profiler;
 mod rig;
 mod shortcuts;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod skybox;
+#[cfg(feature = "native")]
 pub(in crate::ui) mod sound;
 #[cfg(feature = "native")]
 mod start;
@@ -62,6 +64,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
+        Box::new(skybox::Skybox::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
         Box::new(playlists::Playlists::default()),

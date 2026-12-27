@@ -57,7 +57,8 @@ pub(super) struct Left {
     pub find: bool,
     typed: String,
     mark: Mark,
-    focused: bool,
+    /// The frame the colours last had the keyboard in.
+    focused: Option<i32>,
 }
 
 /// The marks of `gradient` at `hour`, from the top down.
@@ -69,12 +70,11 @@ fn marks(gradient: &Gradient, hour: f32) -> Vec<Mark> {
 
 impl Left {
     /// Whether the arrows and Delete are the colours'.
-    pub(super) fn focused(&self) -> bool {
-        self.focused
+    pub(super) fn focused(&self, ui: &Ui) -> bool {
+        self.focused.is_some_and(|frame| ui.frame_count() - frame <= 1)
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: &mut Open) {
-        self.focused = false;
         let Some(sky) = cx.app.level_sky().cloned() else { return made_with(cx, open) };
         let (ui, [w, h]) = (cx.ui, cx.room);
         let [x, y] = ui.cursor_screen_pos();
@@ -156,7 +156,7 @@ impl Left {
         let picked = marks.iter().position(|m| *m == self.mark).unwrap_or(0);
         let hit = Upright { id: "skybox-colours", stops: &stops, colours: &colours, ends: [90.0, 0.0], high: HIGH, picked }.show(ui, w);
         end_at(ui, [x, y + HIGH + 2.0 * space::ICON]);
-        self.focused = hit.focused;
+        self.focused = hit.focused.then(|| ui.frame_count());
         if let Some(n) = hit.picked {
             self.mark = marks[n];
         }

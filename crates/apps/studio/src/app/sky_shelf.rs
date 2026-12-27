@@ -18,6 +18,9 @@ use super::App;
 use super::map_pack::Picture;
 use super::sky_scene::{NO_DISC, Shown, Skies};
 
+/// How many skies stay open at once: the one that is looked at and the last
+/// the pointer went over.
+const OPEN: usize = 4;
 /// A piece's picture, twice as large as its card shows it.
 const TILE: [usize; 2] = [176, 104];
 
@@ -72,13 +75,20 @@ pub struct State {
     pub open: Option<String>,
     shelving: bool,
     looking: Option<String>,
-    looked: Option<Result<Arc<Looked>, String>>,
+    /// The skies that were opened to be looked at, by their map, the last one
+    /// at the end.
+    looked: Vec<(String, Result<Arc<Looked>, String>)>,
 }
 
 impl State {
     /// Whether any of the maps is still to be read.
     pub fn is_reading(&self) -> bool {
         self.shelving && self.read[0] < self.read[1]
+    }
+
+    /// Whether a sky is being opened to be looked at.
+    pub fn is_opening(&self) -> bool {
+        self.looking.is_some()
     }
 
     pub fn piece(&self, cut: &GameCut) -> Option<&Shelved> {
@@ -246,9 +256,7 @@ impl App {
     /// Opens the sky of `map` to look at: [`App::sky_looked`] has it once it
     /// is read.
     pub fn sky_look_into(&mut self, map: &str) -> Result<(), String> {
-        let shelf = &self.sky_shelf;
-        let there = shelf.looked.as_ref().and_then(|l| l.as_ref().ok()).is_some_and(|l| l.map == map);
-        if shelf.looking.as_deref() == Some(map) || shelf.looking.is_none() && there {
+        if self.sky_looked(map).is_some() || self.sky_shelf.looking.as_deref() == Some(map) {
             return Ok(());
         }
         let ask = self.sky_reader()?;
@@ -256,10 +264,15 @@ impl App {
         ask.send(Ask::Look { map: map.to_owned(), path: None }).map_err(|_| "The skies are not read any more. Open the disc again".to_owned())
     }
 
-    /// The sky that was opened last to look at, and the map that is being
-    /// read.
-    pub fn sky_looked(&self) -> (Option<&Result<Arc<Looked>, String>>, Option<&str>) {
-        (self.sky_shelf.looked.as_ref(), self.sky_shelf.looking.as_deref())
+    /// The sky of `map`, opened to be looked at, or why it did not open. `None`
+    /// until it is read.
+    pub fn sky_looked(&self, map: &str) -> Option<&Result<Arc<Looked>, String>> {
+        self.sky_shelf.looked.iter().find(|(of, _)| of == map).map(|(_, looked)| looked)
+    }
+
+    /// Tries the skies that did not open again when they are next asked for.
+    pub fn sky_look_again(&mut self) {
+        self.sky_shelf.looked.retain(|(_, looked)| looked.is_ok());
     }
 
     /// Takes in what the thread has read. Whether anything came.
@@ -286,7 +299,10 @@ impl App {
                     // One that was asked for before another is not wanted.
                     if shelf.looking.as_deref() == Some(&*map) {
                         shelf.looking = None;
-                        shelf.looked = Some(looked.map(|l| Arc::new(*l)));
+                        if shelf.looked.len() >= OPEN {
+                            shelf.looked.remove(0);
+                        }
+                        shelf.looked.push((map, looked.map(|l| Arc::new(*l))));
                     }
                 }
             }

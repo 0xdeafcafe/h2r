@@ -144,8 +144,10 @@ impl Skybox {
             arrange(app, &what);
         }
         let by = NUDGE[usize::from(shift)];
-        // The day's strip has the arrows while it has the ring.
-        if !self.day.focused() {
+        // The day's strip and the colours have the arrows, and what else they
+        // answer to, while they have the keyboard.
+        let (day, colours) = (self.day.focused(ui), self.left.focused(ui));
+        if !day && !colours {
             for (key, by) in [(Key::LeftArrow, [by, 0.0]), (Key::RightArrow, [-by, 0.0]), (Key::UpArrow, [0.0, by]), (Key::DownArrow, [0.0, -by])] {
                 if ui.is_key_pressed(key) && !crate::ui::kit::keys::steering() {
                     let done = app.sky_turn_by(Turns::Picked, by);
@@ -164,11 +166,11 @@ impl Skybox {
         if pressed(ui, Key::Tab) && !crate::ui::kit::keys::steering() {
             picture::other_side(app);
         }
-        if pressed(ui, Key::F) {
+        if pressed(ui, Key::F) && !day {
             let done = app.sky_look_at_picked();
             told(app, done);
         }
-        if pressed(ui, Key::K) && !self.day.focused() {
+        if pressed(ui, Key::K) && !day {
             let done = app.sky_key_here();
             told(app, done);
         }
@@ -178,16 +180,13 @@ impl Skybox {
             }
         }
         for (key, by) in [(Key::Comma, -QUARTER), (Key::Period, QUARTER)] {
-            if ui.is_key_pressed(key) {
+            if ui.is_key_pressed(key) && !day {
                 let to = (app.sky_hour() + by).rem_euclid(24.0);
                 let done = env::set_hour(app, to).map(drop);
                 told(app, done);
             }
         }
-        if pressed(ui, Key::Delete) || pressed(ui, Key::Backspace) {
-            if self.day.focused() {
-                return;
-            }
+        if (pressed(ui, Key::Delete) || pressed(ui, Key::Backspace)) && !day && !colours {
             arrange(app, &Arrange::Remove);
         }
         if pressed(ui, Key::Escape) && !self.library.stop() {
@@ -207,11 +206,11 @@ impl Skybox {
         if ui.io().mouse_wheel() != 0.0 {
             self.picture.wheeled = ui.time();
         }
-        if !down && !ui.is_any_item_active() && ui.time() - self.picture.wheeled > 0.6 {
+        if !down && !ui.is_any_item_active() && !self.day.drags(ui) && ui.time() - self.picture.wheeled > 0.6 {
             cx.app.sky_run_over();
         }
         cx.app.sky_shelf_tick();
-        if cx.app.sky_shelf.is_reading() || cx.app.sky_looked().1.is_some() {
+        if cx.app.sky_shelf.is_reading() || cx.app.sky_shelf.is_opening() {
             crate::perf::keep_drawing("skies of the disc");
         }
         if std::mem::take(&mut cx.app.sky_list.show) {

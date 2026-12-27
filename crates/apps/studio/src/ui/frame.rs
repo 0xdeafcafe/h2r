@@ -467,6 +467,10 @@ impl Studio {
         if page != Page::Cinematics {
             super::screens::cinematic::rest(app, &mut self.viewport.camera);
         }
+        // The Skybox stands in the level to look at its sky the same way.
+        if page != Page::Sky {
+            super::screens::skybox::rest(app, &mut self.viewport.camera);
+        }
         app.frame.dock_seen.clear();
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
         self.page_frame(ui, app, gpu, page, r, actions);
