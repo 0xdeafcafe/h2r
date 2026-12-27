@@ -424,6 +424,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::concepts::ConceptApi));
     // Chosen concept to look (docs/apps/studio/concepts.md, "Flow 3").
     api.register(Box::new(super::look::LookApi));
+    #[cfg(debug_assertions)]
+    api.register(Box::new(super::look_values::LookValues));
     // The Light tool's bake, the paired game's lightmap reload and the
     // map's lightmap recipe (docs/apps/studio/light-lens.md, "Bake").
     api.register(Box::new(super::light_bake::LightBakeApi));
