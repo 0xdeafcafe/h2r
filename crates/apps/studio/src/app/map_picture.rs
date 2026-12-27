@@ -318,7 +318,7 @@ impl CopyRegion {
         Self { x: left, y: top, width, height, stride, rect: [x - f64::from(left), y - f64::from(top), w, h] }
     }
 
-    fn rgba(&self, rows: &[u8]) -> Vec<u8> {
+    fn unpad_rows(&self, rows: &[u8]) -> Vec<u8> {
         rows.chunks_exact(self.stride as usize).flat_map(|row| row[..self.width as usize * 4].iter().copied()).collect()
     }
 }

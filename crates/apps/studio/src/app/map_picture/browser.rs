@@ -101,7 +101,7 @@ impl Copy {
                             .slice(..)
                             .get_mapped_range()
                             .map_err(|e| e.to_string())?;
-                        self.region.rgba(&rows)
+                        self.region.unpad_rows(&rows)
                     };
                     self.buffer.unmap();
                     let (w, h) = (self.region.width as usize, self.region.height as usize);
