@@ -235,6 +235,10 @@ icons! {
         r##"<path fill='#7cc36e' d='M0 14c4 0 5-7 8-7s4 7 8 7z'/><path fill='#d0d0d0' d='M8 0l3 3.500H9V6H7V3.500H5z'/>"##
     Dig "Dig."
         r##"<path fill='#7cc36e' d='M0 7h3c2 0 2 6 5 6s3-6 5-6h3v7H0z'/><path fill='#d0d0d0' d='M8 11L5 7.500h2V3h2v4.500h2z'/>"##
+    Trench "A trench, a pit."
+        r##"<path fill='#7cc36e' d='M0 5h5v7h6V5h5v10H0z'/><path fill='#d0d0d0' d='M8 10L5.500 7H7V1h2v6h1.500z'/>"##
+    Cliff "A cliff."
+        r##"<path fill='#7cc36e' d='M0 4h8l1 10H0z'/><path fill='#8a8a8f' d='M8 4l1.500 3-.7 2 1.700 5H9L8 9z'/><path fill='#7cc36e' d='M9 12h7v3H0v-1z'/><path fill='#d0d0d0' d='M13 1l3 3.500h-2V9h-2V4.500h-2z'/>"##
     Smooth "Smooth."
         r##"<path fill='#7cc36e' d='M0 14V9c5-4 11-4 16 0v5z'/><path fill='#d0d0d0' d='M2 5c4-3 8-3 12 0l-1 1.300C10 4 6 4 3 6.300z'/>"##
     Flatten "Flatten."

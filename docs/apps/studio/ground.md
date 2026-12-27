@@ -428,6 +428,8 @@ The renderer's own process does the same without being told the parts
 | Tool | A press or drag | Held |
 |---|---|---|
 | Raise, Dig | shapes along the drag | Ctrl does the other, Shift smooths |
+| Cut out | a trench along the drag, or a pit where one presses: walls and a level floor, or one as deep under the ground all along | |
+| Cliff | the ground on the left of the drag goes up on a ragged wall and eases back over the soft edge | Ctrl drops it |
 | Smooth, Roughen | evens out, or makes bumpy | Shift smooths |
 | Flatten | brings to the height of the press, or the one in the pane | Shift smooths |
 | Ramp | from its foot to its top | |
@@ -455,7 +457,7 @@ it is still one step of Undo, and Escape puts it back.
 
 | After | Dots go over the level | Arrows go up and down |
 |---|---|---|
-| Raise, Dig | | the height of the stroke |
+| Raise, Dig, Cut out, Cliff | | the height of the stroke |
 | Ramp | its foot, its top | the height of each |
 | Slice | the ends of the line | how far the side moves |
 | Mirror | the ends of the line | |

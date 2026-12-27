@@ -179,6 +179,43 @@ fn the_arrow_draws_the_last_hill_again_and_stays_one_step() {
 }
 
 #[test]
+fn a_trench_has_a_level_floor_and_its_arrow_makes_it_deeper() {
+    let t = Temp::new("terrain-trench");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    let mound = Stroke::new(Brush::Raise { by: 2.0 }, vec![[10.0, 0.0]], 4.0);
+    app.desk_mut().terrain_do("Mound", vec![Op::Stroke(mound)]).unwrap();
+    app.terrain.tool = ShapeTool::CutOut;
+    app.terrain.shape.size = 2.0;
+    drag(&mut app, &[[0.0, 0.0, 1.0], [10.0, 0.0, 3.0]], NONE);
+    assert_eq!((height(&app, [0.0, 0.0]), height(&app, [10.0, 1.0])), (-2.0, -2.0), "3 under where it began");
+    assert_eq!(height(&app, [0.0, 2.5]), 1.0, "past its wall");
+    let (at, by) = app.terrain.hill().unwrap();
+    assert_eq!((at[2], by), (-2.0, -3.0));
+    app.desk_mut().terrain_lift(-2.0);
+    app.desk_mut().terrain_drag([10.0, 0.0, -3.0]);
+    app.desk_mut().terrain_up();
+    assert_eq!((height(&app, [0.0, 0.0]), steps(&app)), (-3.0, vec!["Mound".to_owned(), "Cut out".to_owned()]));
+}
+
+#[test]
+fn a_cliff_is_on_the_left_on_both_halves() {
+    let t = Temp::new("terrain-cliff");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Cliff;
+    (app.terrain.shape.size, app.terrain.ways.ragged) = (8.0, 0.0);
+    app.terrain.ways.halves = Halves::EastWest;
+    // North along x 10: its left is towards the middle.
+    drag(&mut app, &[[10.0, -10.0, 1.0], [10.0, 10.0, 1.0]], NONE);
+    for x in [8.0, -8.0] {
+        assert!(height(&app, [x, 0.0]) > 4.5, "{x}: {}", height(&app, [x, 0.0]));
+    }
+    assert_eq!((height(&app, [12.0, 0.0]), height(&app, [-12.0, 0.0])), (1.0, 1.0));
+    assert_eq!(steps(&app), ["Cliff"]);
+}
+
+#[test]
 fn a_ramp_follows_the_pointer_and_is_laid_when_it_lets_go() {
     let t = Temp::new("terrain-ramp");
     let mut app = on_ground(&t);

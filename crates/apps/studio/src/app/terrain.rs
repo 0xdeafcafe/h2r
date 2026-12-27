@@ -58,6 +58,8 @@ pub enum ShapeTool {
     #[default]
     Raise,
     Dig,
+    CutOut,
+    Cliff,
     Smooth,
     Flatten,
     Ramp,
@@ -71,9 +73,11 @@ pub enum ShapeTool {
 }
 
 impl ShapeTool {
-    pub const ALL: [ShapeTool; 12] = [
+    pub const ALL: [ShapeTool; 14] = [
         ShapeTool::Raise,
         ShapeTool::Dig,
+        ShapeTool::CutOut,
+        ShapeTool::Cliff,
         ShapeTool::Smooth,
         ShapeTool::Flatten,
         ShapeTool::Ramp,
@@ -90,6 +94,8 @@ impl ShapeTool {
         match self {
             ShapeTool::Raise => "raise",
             ShapeTool::Dig => "dig",
+            ShapeTool::CutOut => "cut_out",
+            ShapeTool::Cliff => "cliff",
             ShapeTool::Smooth => "smooth",
             ShapeTool::Flatten => "flatten",
             ShapeTool::Ramp => "ramp",
@@ -111,6 +117,8 @@ impl ShapeTool {
         match self {
             ShapeTool::Raise => "Raise",
             ShapeTool::Dig => "Dig",
+            ShapeTool::CutOut => "Cut out",
+            ShapeTool::Cliff => "Cliff",
             ShapeTool::Smooth => "Smooth",
             ShapeTool::Flatten => "Flatten",
             ShapeTool::Ramp => "Ramp",
@@ -243,7 +251,14 @@ impl Halves {
         }
         let across = |p: &[f32; 2]| self.across(middle, *p);
         match op {
-            Op::Stroke(s) => Some(Op::Stroke(Stroke { path: s.path.iter().map(across).collect(), ..s.clone() })),
+            Op::Stroke(s) => {
+                let mut path: Vec<[f32; 2]> = s.path.iter().map(across).collect();
+                // What a cliff has on its left a mirror has on its right.
+                if matches!(s.brush, Brush::Cliff { .. }) && self != Halves::HalfTurn {
+                    path.reverse();
+                }
+                Some(Op::Stroke(Stroke { path, ..s.clone() }))
+            }
             Op::Ramp(r) => {
                 let to = |p: &[f32; 3]| {
                     let [x, y] = self.across(middle, [p[0], p[1]]);
@@ -283,7 +298,14 @@ pub struct Ways {
     /// The size of Roughen's largest bumps, and sharp crests in their place.
     pub bump: f32,
     pub ridged: bool,
-    /// The wall of Pull up and Slice.
+    /// How deep Cut out goes, and whether its floor is level or as far under
+    /// the ground everywhere.
+    pub depth: f32,
+    pub floor: bool,
+    /// How high a Cliff is, and how far its line wanders.
+    pub cliff: f32,
+    pub ragged: f32,
+    /// The wall of Cut out, Cliff, Pull up and Slice.
     pub wall: f32,
     /// Pull up leaves a level top.
     pub flat: bool,
@@ -318,6 +340,10 @@ impl Default for Ways {
             side: Side::Both,
             bump: 3.0,
             ridged: false,
+            depth: 3.0,
+            floor: true,
+            cliff: 4.0,
+            ragged: 0.5,
             wall: 0.5,
             flat: false,
             shift: 2.0,
@@ -605,10 +631,11 @@ impl TerrainTool {
         }
     }
 
-    /// The top of the last hill and how high its stroke made it, while Raise
-    /// or Dig is in hand and nothing came after it. Its arrow stands there.
+    /// The top of the last hill, trench or cliff and how high its stroke made
+    /// it, while a tool that makes them is in hand and nothing came after it.
+    /// Its arrow stands there.
     pub fn hill(&self) -> Option<(Vec3, f32)> {
-        if self.holding != Holding::Shape || !matches!(self.tool, ShapeTool::Raise | ShapeTool::Dig) {
+        if self.holding != Holding::Shape || !matches!(self.tool, ShapeTool::Raise | ShapeTool::Dig | ShapeTool::CutOut | ShapeTool::Cliff) {
             return None;
         }
         let sheet = self.sheet.as_ref()?;
@@ -618,7 +645,7 @@ impl TerrainTool {
             None if self.busy() => return None,
             None => last_hill(sheet)?,
         };
-        let Brush::Raise { by } = stroke.brush else { return None };
+        let by = rise(&stroke.brush)?;
         let at = *stroke.path.last()?;
         Some(([at[0], at[1], sheet.ground().at_place(at)?.z], by))
     }
@@ -717,6 +744,15 @@ impl TerrainTool {
             Holding::Shape => match (self.tool, held.other) {
                 (ShapeTool::Raise, false) | (ShapeTool::Dig, true) => ("Raise", hill(1.0)),
                 (ShapeTool::Dig, false) | (ShapeTool::Raise, true) => ("Dig", hill(-1.0)),
+                (ShapeTool::CutOut, _) => {
+                    let depth = self.ways.depth;
+                    ("Cut out", if self.ways.floor { Brush::CutOut { depth } } else { Brush::Raise { by: -depth } })
+                }
+                (ShapeTool::Cliff, down) => {
+                    let w = &self.ways;
+                    let by = if down { -w.cliff } else { w.cliff };
+                    ("Cliff", Brush::Cliff { by, wall: w.wall, rough: w.ragged, seed: w.seed, facing: None })
+                }
                 (ShapeTool::Smooth, _) => ("Smooth", Brush::Smooth { amount: b.strength }),
                 (ShapeTool::Flatten, _) => ("Flatten", Brush::Flatten { to: self.ways.level, amount: b.strength, side: self.ways.side }),
                 (ShapeTool::Roughen, _) => {
@@ -728,7 +764,12 @@ impl TerrainTool {
             },
         };
         let mut stroke = Stroke::new(brush, vec![at], b.size);
-        (stroke.soft, stroke.falloff) = (b.soft, self.ways.falloff);
+        (stroke.soft, stroke.falloff) = match (self.holding, self.tool) {
+            // Its soft edge is its wall.
+            (Holding::Shape, ShapeTool::CutOut) => ((self.ways.wall / b.size).min(1.0), Falloff::Linear),
+            (Holding::Shape, ShapeTool::Cliff) => (b.soft, Falloff::Smooth),
+            _ => (b.soft, self.ways.falloff),
+        };
         Some((name, stroke))
     }
 
@@ -865,8 +906,28 @@ const SIGHT: f32 = 2_000.0;
 /// The last step, if it is a hill or a hollow made by one stroke.
 fn last_hill(sheet: &Sheet) -> Option<&Stroke> {
     match sheet.recipe().steps.last()?.ops.first()? {
-        Op::Stroke(s) if matches!(s.brush, Brush::Raise { .. }) && sheet.undo_name().is_some() => Some(s),
+        Op::Stroke(s) if rise(&s.brush).is_some() && sheet.undo_name().is_some() => Some(s),
         _ => None,
+    }
+}
+
+/// How far up a stroke takes the ground, or down below 0, for one that goes
+/// by a height.
+fn rise(brush: &Brush) -> Option<f32> {
+    match brush {
+        Brush::Raise { by } | Brush::Cliff { by, .. } => Some(*by),
+        Brush::CutOut { depth } => Some(-depth),
+        _ => None,
+    }
+}
+
+/// `brush` with another height. A trench goes no higher than the ground.
+fn risen(brush: Brush, to: f32) -> Brush {
+    match brush {
+        Brush::Raise { .. } => Brush::Raise { by: to },
+        Brush::Cliff { wall, rough, seed, facing, .. } => Brush::Cliff { by: to, wall, rough, seed, facing },
+        Brush::CutOut { .. } => Brush::CutOut { depth: (-to).max(0.0) },
+        other => other,
     }
 }
 
@@ -1297,7 +1358,7 @@ impl DeskMut<'_> {
             }
             Gesture::Lift { drag, from, by } => {
                 let to = (*by + at[2] - *from).clamp(-MAX_BY, MAX_BY);
-                let stroke = Stroke { brush: Brush::Raise { by: to }, ..drag.stroke().clone() };
+                let stroke = Stroke { brush: risen(drag.stroke().brush, to), ..drag.stroke().clone() };
                 if let (true, Some(sheet)) = (stroke != *drag.stroke(), g.sheet.as_mut()) {
                     match drag.set(sheet.ground_mut(), stroke) {
                         Ok(change) => g.changed(&change.blocks),
@@ -1365,8 +1426,12 @@ impl DeskMut<'_> {
         let (name, ops, edit) = match gesture {
             Gesture::Stroke { name, drag } => (name, vec![Op::Stroke(drag.stroke().clone())], drag.finish()),
             Gesture::Lift { drag, .. } => {
-                let up = matches!(drag.stroke().brush, Brush::Raise { by } if by >= 0.0);
-                (if up { "Raise" } else { "Dig" }, vec![Op::Stroke(drag.stroke().clone())], drag.finish())
+                let name = match (self.terrain.tool, rise(&drag.stroke().brush)) {
+                    (tool @ (ShapeTool::CutOut | ShapeTool::Cliff), _) => tool.name(),
+                    (_, Some(by)) if by < 0.0 => "Dig",
+                    _ => "Raise",
+                };
+                (name, vec![Op::Stroke(drag.stroke().clone())], drag.finish())
             }
             Gesture::Trial { ops, edit, .. } => (self.terrain.tool.name(), ops, edit),
             Gesture::Lock { on, ops, edit, .. } => (if on { "Lock" } else { "Unlock" }, ops, edit),
@@ -1428,7 +1493,7 @@ impl DeskMut<'_> {
         let clock = self.session.step_clock();
         let Some(sheet) = self.terrain.sheet.as_mut() else { return };
         let Some(stroke) = last_hill(sheet).cloned() else { return };
-        let Brush::Raise { by } = stroke.brush else { return };
+        let Some(by) = rise(&stroke.brush) else { return };
         // What stands on the hill is measured from it as it was, not from the
         // ground without it.
         let was = Stood::on(sheet.ground());
