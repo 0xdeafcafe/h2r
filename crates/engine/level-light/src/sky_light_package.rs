@@ -391,7 +391,8 @@ fn match_start(doc: Option<&EnvDoc>, cycle: MatchClock) -> Start {
             (d.hour.unwrap_or(d.start_hour), d.period_minutes)
         }
         MatchClock::Fallback { start_hour, period_minutes } => {
-            if start.time.is_some() || start.angles.is_some() {
+            // A sky of the level's own whose clock stands is its sun too.
+            if start.time.is_some() || start.angles.is_some() || start.own_light.is_some() {
                 return start;
             }
             (start_hour, period_minutes)
@@ -482,6 +483,9 @@ fn put_start(
         use native_render::sun_live;
         native_render::day_cycle::set_sky_3d(start.sky == sky_light::environment::SkyChoice::Threed);
         native_render::sky_bodies::set_bodies(&start.bodies);
+        // What the level's own sky gives its clouds and mist; a map with
+        // none takes the last one's away.
+        native_render::own_light::set(start.own_light);
         // The map's own adaptive exposure (a doc read from the file is checked).
         let _ = native_render::exposure::set_settings(start.exposure);
         // The saved night's dials over the preset; every other dial is the
@@ -691,7 +695,8 @@ mod tests {
             EnvDoc { hour: Some(7.5), ..doc.clone() },
             EnvDoc { sun: Some([25.0, 30.0]), ..doc.clone() },
             EnvDoc { kind: CycleKind::Cycle, period_minutes: 45.0, ..doc.clone() },
-            EnvDoc { kind: CycleKind::Scripted, ..doc },
+            EnvDoc { kind: CycleKind::Scripted, ..doc.clone() },
+            EnvDoc { own_light: sky_light::own_light::OwnLight::of_values([0.1; 10]), ..doc },
         ] {
             assert_eq!(match_start(Some(&saved), fallback), saved.start());
         }

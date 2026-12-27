@@ -124,6 +124,36 @@ The weather map, a tile of `weather_size` over ten times the shape's, places the
 
 `the_shader_constants_are_the_twins` holds the shader's constants to `light`'s; `a_cloud_takes_the_light_of_the_sky_about_it` holds the local light's mix.
 
+### A sky of the level's own
+
+The renderer's sun is white at the hour a level was made for, which is wrong
+for a level made under a moon. Where a level has a sky document whose clock
+stands still, its clouds and its mist have that sky's light instead.
+
+```text
+ sky document ─► Studio: level_sky::own_light ─┬─► the map's environment file ─► the map load ─┐
+                                               └─► own.* params, while it is being made ───────┤
+                                                                          own_light::now ◄─────┘
+                                                                            │
+                                                  the clouds (on_clouds) ◄──┴──► the mist (Light::noted)
+```
+
+| Number | From the sky document | On the clouds |
+|---|---|---|
+| `lamp`, `through` | the sun or the moon, whichever casts, as the ground gets it; the share the painted clouds let through | `lamp / through` in place of `sun_tint` times `sun_strength`: clouds with depth are not under the painted ones |
+| `above` | the sky's light from above | in place of `ambient`, which is used where there is no sky cube |
+| `below` | the light from below | not used; the mist takes it |
+
+| When | The light |
+|---|---|
+| the level's sky document stands still and lights the level | that sky's (`sky_light::own_light::OwnLight`) |
+| its day runs, or a clock is set (`sun.time`) | the hour's sun or moon, as on any level |
+| the sky is a picture for a level that keeps its own light (`keeps_level`), or there is no sky document | the same |
+| Lighting Retail | none of this |
+
+A mode's supplied day (`MatchClock::Fallback`) leaves such a level's clock
+standing. The layer's own light stays in its tag and is not seen there.
+
 ### The paint grade
 
 No shipped layer grades (`paint` 0, `contrast` 1): a constant tone does not follow the sky or the hour, and at a cloud's opacity it reads as a cream surface. The grade stays for an item that wants it; the shipped tags keep each painted mask's measured tones as the reference a capture is judged against.

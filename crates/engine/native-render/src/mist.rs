@@ -209,7 +209,12 @@ pub struct Light {
 impl Light {
     /// The light of the frame's noted sun or moon through the air and of the
     /// sky at that hour, as the clouds take them; an even sky with none noted.
+    /// Under a sky of the level's own, that sky's.
     pub fn noted() -> Self {
+        if let Some(own) = crate::own_light::now() {
+            let to_light = crate::sun_live::noted_light().map_or([0.0, 0.0, 1.0], |l| l.to_light);
+            return Self { to_light, light: own.lamp, sky: own.above, ground: own.below };
+        }
         let tint = crate::atmosphere::noted_tint();
         Self::of(crate::sun_live::noted_light().as_ref(), tint.as_ref(), crate::sun_live::scale())
     }

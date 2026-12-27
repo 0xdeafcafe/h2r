@@ -7,6 +7,7 @@ mod dials;
 mod pictures;
 
 use dear_imgui_rs::Ui;
+use native_render::own_light;
 use sky_clouds::SkyClouds;
 use timeline::host_clock::Instant;
 
@@ -83,20 +84,21 @@ impl Default for Volume {
 }
 
 /// The sun at `hour`, or now, and the one the layer's colours were picked
-/// under.
+/// under. Now has the light of the level's own sky, where it has one.
 fn daylight(app: &mut App, hour: Option<f32>, layer: &SkyClouds) -> Daylight {
     if let Some(sky) = app.level_sky() {
-        return Daylight { to_sun: sky.day.sun(hour.unwrap_or_else(|| super::hour(app))), authored: sky.day.sun(12.0) };
+        let own = if hour.is_none() { own_light::now() } else { None };
+        return Daylight { to_sun: sky.day.sun(hour.unwrap_or_else(|| super::hour(app))), authored: sky.day.sun(12.0), own };
     }
     let Some((tag, _)) = env::tag_sun(app) else {
         let sun = layer.fallback_sun();
-        return Daylight { to_sun: sun, authored: sun };
+        return Daylight { to_sun: sun, authored: sun, own: None };
     };
     let to_sun = match hour {
         Some(hour) => env::sun_dir(&env::world(app), tag, SunAt::Hour(hour)),
         None => sky_pick::lights(app, Instant::now()).map_or(tag, |lights| lights.sun),
     };
-    Daylight { to_sun, authored: tag }
+    Daylight { to_sun, authored: tag, own: None }
 }
 
 /// Which of [`HOURS`] it is.
@@ -416,6 +418,9 @@ fn notices(cx: &mut Cx<'_, '_>, now: &SkyClouds) -> Result<(), String> {
     };
     if cx.app.pairing.engine.lighting_shown() == Lighting::Retail {
         land::say(ui, Level::Info, "The game draws these with its lighting at Evolve. At Retail the sky is as it was painted");
+    }
+    if own_light::now().is_some() {
+        land::say(ui, Level::Info, "The level's own sky lights these. Its sun or moon goes over Sunlit side, Sunlight and Shade");
     }
     if clouds::hidden(cx.app) {
         land::say(ui, Level::Info, "They are hidden here. The level keeps them");

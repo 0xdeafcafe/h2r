@@ -89,7 +89,8 @@ and the reach, which are the level's. **Clear** sets the cover and the high
 streaks to none and `paint_shape` to 0, and keeps the rest.
 
 **Moonlit** is the one with a light of its own (`Style::light`): a dim orange
-where the others take the level's. The next card pressed puts daylight back
+where the others take the level's. A level with a sky of its own that stands
+still lights any of them by that sky, and this light is not seen there. The next card pressed puts daylight back
 (**Test** `a_style_made_for_a_moon_brings_its_light_and_the_next_puts_day_back`).
 It is one of three made to go together, the
 [moonlit graveyard](design/fog.md#the-moonlit-graveyard).
@@ -132,7 +133,9 @@ rows under it say up to where.
 
 A line over the bands says what keeps a change from being seen: the game's
 lighting at Retail, clouds that are hidden, or numbers a running game holds
-over the tag.
+over the tag. It says too where the level's own sky lights the clouds
+(`own_light::now`): its sun or moon then goes over **Sunlit side**,
+**Sunlight** and **Shade**, in the level and in the pictures of now.
 
 ## In the sky
 

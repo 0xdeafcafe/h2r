@@ -236,9 +236,11 @@ and each can be picked by itself:
 | Clouds | Moonlit | `clouds_style::STYLES`: torn banks lit from behind by that moon |
 | Fog | Graveyard | `sky_edit::fogs`: low green mist the moon shines into, and a brown haze far off |
 
-The clouds do not take the moon's colour from the sky. Evolve lights them as
-by a white sun wherever the level's light stands, so **Moonlit** brings the
-moon's own colour and strength.
+The sky's moon lights the clouds and the mist, whichever clouds are picked
+([clouds.md](../../../engine/native-render/post/clouds.md#a-sky-of-the-levels-own)).
+**Moonlit** also brings a moon's colour and strength of its own, for a level
+that has no sky document. The moon is dim, so most of the mist's green is its
+own glow.
 
 ## Handles in the picture
 

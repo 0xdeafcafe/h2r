@@ -55,7 +55,7 @@ Clouds (`clouds.*`), Fog (`fog.*`, `rays.*`,
 `environment::store` selects the `environment::EnvironmentStore` that saves
 the draft. It writes one JSON file per map,
 `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`:
-`package`, `cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`, `night`, `exposure`). The `clds` tag stores cloud fields separately.
+`package`, `cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`, `night`, `exposure`, and `own_light`, what a sky of the level's own gives its clouds and mist). The `clds` tag stores cloud fields separately.
 
 `package` names the local package the save is for: the edit target, as
 every Studio write takes it (`environment::save_for_target`), and with no

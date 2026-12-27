@@ -100,7 +100,7 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
         "graveyard" => {
             let mist = Lies {
                 sight: 18.0.into(),
-                moves: Moves { glow: 1.0, ..moves(0.45, 12.0, 20.0, 0.25) },
+                moves: Moves { glow: 3.0, ..moves(0.45, 12.0, 20.0, 0.25) },
                 soft: 1.0,
                 ..lies(2.6, [0.095, 0.12, 0.04])
             };
