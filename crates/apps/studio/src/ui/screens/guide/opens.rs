@@ -132,7 +132,7 @@ fn practised(cx: &mut Cx<'_, '_>, pen: &mut Pen, open: &mut bool) {
     pen.y = inner.y + INSET;
 }
 
-/// The browser keeps no packages.
+/// The page has no Practice: what is saved goes in the package of the level.
 #[cfg(not(feature = "native"))]
 fn practised(cx: &mut Cx<'_, '_>, pen: &mut Pen, open: &mut bool) {
     let ui = cx.ui;
@@ -142,7 +142,7 @@ fn practised(cx: &mut Cx<'_, '_>, pen: &mut Pen, open: &mut bool) {
     }
     let mut inner = pen.inside(INSET);
     inner.gap(space::WORD);
-    let said = "Your disc is not changed. *File > Save patched copy* downloads the level with what you did in it, and closing the level lets it go.";
+    let said = "Your disc is not changed. `Ctrl+S` or `Cmd+S` keeps what you did in a package in this browser, and it is there again when the level opens. *File > Save patched copy* downloads the level with it in.";
     inner.put(ui, |w| prose::say(ui, t::LABEL, said, w));
     pen.y = inner.y + INSET;
 }

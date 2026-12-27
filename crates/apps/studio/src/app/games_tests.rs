@@ -385,7 +385,7 @@ fn a_level_has_its_games_name_and_keeps_its_files() {
         all
     };
     let pairs = |all: &[(&str, &str)]| all.iter().map(|(f, t)| ((*f).to_owned(), (*t).to_owned())).collect::<Vec<_>>();
-    assert_eq!(titles(&mut app, &ids[0]), pairs(&[("needle", "Needle"), ("street_sweeper", "Street sweeper")]), "until its file was read");
+    assert_eq!(titles(&mut app, &ids[0]), pairs(&[("needle", "needle"), ("street_sweeper", "street_sweeper")]), "until its file was read");
 
     let named = |name: &str| Seen { name: Some(name.to_owned()), picture: None };
     app.level_seen_for_test(&windows, "needle", named("Uplift"));

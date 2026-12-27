@@ -114,7 +114,7 @@ impl Asides {
         let room = cx.room;
         let mut leave = false;
         bar::pane_tools(ui, room[0], size::TOOL, |end| match end {
-            bar::End::Left => bar::said(ui, &cx.app.session.map_name().map(str::to_owned).unwrap_or_default()),
+            bar::End::Left => bar::said(ui, &cx.app.session.map_name().map(|map| cx.app.name_of_map(map)).unwrap_or_default()),
             bar::End::Right => {
                 let does = "Puts this pane and its marks away. What was set stays";
                 leave = Tool::new("aside-leave", Icon::Close, "Done", does).show(ui);

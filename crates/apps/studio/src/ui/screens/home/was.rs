@@ -73,8 +73,10 @@ fn shown_by(show: usize, kind: Kind) -> bool {
     }
 }
 
-fn found_by(find: &str, item: &Item) -> bool {
-    let words = format!("{} {} {} {}", item.title, item.words(), item.map, item.package).to_lowercase();
+/// Whether `find` is in what the row of `item` says. `level` is what its
+/// level is called; the level's file finds it too.
+fn found_by(find: &str, item: &Item, level: &str) -> bool {
+    let words = format!("{} {} {} {level} {}", item.title, item.words(), item.map, item.package).to_lowercase();
     find.to_lowercase().split_whitespace().all(|w| words.contains(w))
 }
 
@@ -130,7 +132,7 @@ fn about(item: &Item, level: Option<&Level>) -> String {
     match (item.kind, level) {
         (Kind::Level, Some(level)) if !level.title.eq_ignore_ascii_case(&item.title) => out = format!("{}. ", level.title),
         (Kind::Level, _) => {}
-        (Kind::Tag, _) if !item.map.is_empty() => out = format!("{} on {}. ", item.words(), item.map),
+        (Kind::Tag, _) if !item.map.is_empty() => out = format!("{} on {}. ", item.words(), level.map_or(&item.map, |l| &l.title)),
         _ => out = format!("{}. ", item.words()),
     }
     let when = spoken(&opened_on(now(), item.at));
@@ -275,7 +277,8 @@ impl Was {
         }
         self.first = trouble.as_ref().map(|t| t.acts[0].act).or_else(|| lead.as_ref().map(|l| l.acts[0].act));
 
-        let shown: Vec<&Item> = list.iter().filter(|i| Some(i.id()) != over && shown_by(self.show, i.kind) && found_by(&self.find, i)).collect();
+        let finds = |item: &Item| found_by(&self.find, item, &cx.app.name_of_map(&item.map));
+        let shown: Vec<&Item> = list.iter().filter(|i| Some(i.id()) != over && shown_by(self.show, i.kind) && finds(i)).collect();
         if free {
             asked = self.keys(cx.ui, &shown, &mut act).or(asked);
         }
@@ -526,7 +529,8 @@ impl Was {
             return None;
         }
         let more = along(app, plan).len();
-        let open = if more == 0 { format!("{} was open.", plan.title()) } else { format!("{} and {more} more were open.", plan.title()) };
+        let name = held_name(app, plan);
+        let open = if more == 0 { format!("{name} was open.") } else { format!("{name} and {more} more were open.") };
         warn.extend(plan.left_out.iter().map(|part| format!("Not opened: {part}")));
         Some(Trouble {
             icon: How::Warning.icon(),
@@ -559,7 +563,7 @@ impl Was {
             along.push_str(&format!(" and {} more", names.len() - NAMED));
         }
         Lead {
-            title: item.map_or_else(|| plan.title(), |i| i.title.clone()),
+            title: item.map_or_else(|| held_name(app, plan), |i| i.title.clone()),
             about: item.map_or_else(|| format!("{}.", plan.line().replace(" \u{b7} ", ", ")), |i| about(i, level.as_ref())),
             said: item.map(|i| said_of(app, i)).unwrap_or_default(),
             icon: item.map_or(Icon::Level, icon_of),
@@ -580,7 +584,7 @@ impl Was {
         let Some(item) = item else {
             let level = map.as_deref().and_then(|m| read.named(m)).cloned();
             return Lead {
-                title: map.unwrap_or_else(|| "What you have open".to_owned()),
+                title: map.map_or_else(|| "What you have open".to_owned(), |map| app.name_of_map(&map)),
                 item: None,
                 level,
                 icon: Icon::Open,
@@ -631,6 +635,14 @@ fn said_of(app: &mut App, item: &Item) -> Vec<String> {
     app.work_said(item).iter().take(SAID).cloned().collect()
 }
 
+/// What the session held is called: its level by the level's name.
+fn held_name(app: &App, plan: &ContinuePlan) -> String {
+    match (&plan.package, &plan.level) {
+        (None, Some(level)) => app.name_of_map(level),
+        _ => plan.title(),
+    }
+}
+
 /// What the session held had open besides its level or its package.
 fn along(app: &App, plan: &ContinuePlan) -> Vec<String> {
     let title = plan.title();
@@ -652,8 +664,8 @@ fn note(app: &App, item: &Item, read: &Levels, done: &str) -> String {
         Kind::Tag => lines.push(item.key.trim_start_matches("tag:").to_owned()),
         _ => lines.extend(file(app, item, read)),
     }
-    if !item.map.is_empty() && item.kind != Kind::Level {
-        lines.push(format!("On {}", item.map));
+    if !item.map.is_empty() {
+        lines.push(if item.kind == Kind::Level { format!("Map file: {}", item.map) } else { format!("On {}", read.named(&item.map).map_or(&item.map, |l| &l.title)) });
     }
     if !done.is_empty() {
         lines.push(done.to_owned());
@@ -818,7 +830,8 @@ fn start_with(cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, found: &Content
     for (n, level) in first.iter().take(fit).enumerate() {
         let picture = level.shown(cx);
         let id = format!("get-started-recent-{}", level.id);
-        let shot = Shot { id: &id, tip: Tip::new(&level.title, "Opens the level"), note: "", picture, icon: Icon::Level, off: None };
+        let file = format!("Map file: {}", level.open.identity().1);
+        let shot = Shot { id: &id, tip: Tip::new(&level.title, "Opens the level").note(&file), note: "", picture, icon: Icon::Level, off: None };
         let mut at = Pen { x: inner.x + n as f32 * (SHOT + APART), y: inner.y, w: SHOT };
         if at.put(ui, |w| shot.show(ui, w)).clicked {
             open = Some(*level);
@@ -844,9 +857,11 @@ mod tests {
         for kind in [Kind::Level, Kind::Tag, Kind::Package, Kind::GameType, Kind::Hud] {
             assert_eq!((1..4).filter(|n| shown_by(*n, kind)).count(), 1, "{kind:?}");
         }
-        assert!(found_by("BEAVER", &tag) && found_by("beaver", &level), "a tag is found by its level");
-        assert!(found_by("snow beaver", &level) && !found_by("snow", &tag));
-        assert!(found_by("", &tag));
+        let name = "Beaver Creek";
+        assert!(found_by("BEAVER", &tag, name) && found_by("beaver", &level, name), "a tag is found by its level");
+        assert!(found_by("creek", &tag, name) && found_by("beavercreek", &tag, name), "by its name and by its file");
+        assert!(found_by("snow beaver", &level, name) && !found_by("snow", &tag, name));
+        assert!(found_by("", &tag, name));
     }
 
     #[test]

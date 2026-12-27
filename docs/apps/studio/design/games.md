@@ -57,9 +57,18 @@ places are looked in at the start and every 5 seconds.
 
 Both are read from the game's files as they are, so a level has them before it
 is converted (`map_cards::source_levels`, read once for each look at the
-places). A level shows its map file's name only when nothing below names it. Its
-tooltip and the details always say the map file, and the search finds it by
-either.
+places). A level shows its map file's name only when nothing below names it: a
+Halo 2 map as the file is, one of Halo or Halo 3 as words (`dark_forest` is Dark
+forest). Its tooltip and the details always say the map file, and the search
+finds it by either.
+
+A level has this one name everywhere: Games, Open level, the tabs, Home, the
+Library, Play and the World panel all ask `app/level_names.rs`
+(`App::level_name` for a map of a source, `App::name_of_map` for the map the
+editor has open), whether or not its source is open. The names read are kept in
+`<data>/studio/level-names.json`, by source, game and map file, so the next start
+has them before it has read a disc. A source that is not there keeps the names
+it had.
 
 | Levels of | Name | Picture |
 |---|---|---|
@@ -67,7 +76,7 @@ either.
 | Halo 2, downloaded or for Windows | The one in the map itself: `needle` is Uplift, `street_sweeper` is District | The one in the map. One for Windows may have it in `mainmenu.map` or `shared.map` beside it |
 | Halo | The shipped maps' (`imports_titles::known`) | `ui.map`'s |
 | Halo Custom Edition | The shipped maps'. A map somebody made is called what its file is, as it was written | `bitmaps.map`'s, beside `ui.map`, for the shipped maps. A map somebody made has none |
-| Halo 3, on the disc or downloaded | The shipped and the downloaded maps' (`imports_titles::known`) | The disc's, else the official one that comes with ick |
+| Halo 3, on the disc or downloaded | The shipped and the downloaded maps' (`imports_titles::known`), else the one its conversion wrote down (`[info.names]` in the store) | The disc's, else the official one that comes with ick |
 | Campaign Evolved | The mission's, by the number of its container (`imports_titles::evolved_title`): `pakchunk230-windows` is The Silent Cartographer. A mission Halo has not is its number, such as E10 | None |
 
 A level with no picture has the poster of its game.

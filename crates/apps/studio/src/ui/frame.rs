@@ -660,7 +660,8 @@ impl Studio {
                     }
                 };
                 if !tag_form(l) {
-                    let name = frame::display_name(&l.address, here.as_deref());
+                    let level = here.as_deref().map(|map| app.name_of_map(map));
+                    let name = frame::display_name(&l.address, level.as_deref());
                     let room = ui.content_region_avail()[0];
                     let text = controls::fit_text(ui, &name, room);
                     {

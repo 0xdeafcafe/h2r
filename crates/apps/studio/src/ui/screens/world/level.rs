@@ -847,12 +847,8 @@ impl Level {
 
     /// The level itself, and what it has one of.
     fn heads(ui: &Ui, app: &App, did: &mut Vec<Did>) {
-        #[cfg(not(feature = "native"))]
-        let name: Option<String> = None;
-        #[cfg(feature = "native")]
-        let name = app.level_card().map(|c| c.name.clone()).filter(|n| !n.is_empty());
         let map = app.loaded_map().or_else(|| app.session.map_name()).unwrap_or("Level").to_owned();
-        let words = name.unwrap_or_else(|| map.clone());
+        let words = app.name_of_map(&map);
         Row::new("level-root", &words).icon(Icon::Level).note(if words == map { "" } else { &map }).tree(0, None).does("The level that is open").show(ui);
         let sky = app.world_tool() == WorldTool::Sky;
         if Row::new("level-sky", "Sky and air")

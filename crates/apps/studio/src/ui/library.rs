@@ -688,6 +688,8 @@ fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, at: [f32; 2], actions: &mut
     if let Some(_list) = menu::popup(ui, LEVELS) {
         let index = app.index_now();
         let levels: Vec<String> = index.as_ref().map(|ix| ix.maps.keys().cloned().collect()).unwrap_or_default();
+        let mut levels: Vec<(String, String)> = levels.into_iter().map(|map| (app.name_of_map(&map), map)).collect();
+        levels.sort_by_cached_key(|(name, _)| name.to_lowercase());
         by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
     }
     ui.set_cursor_screen_pos([at[0] + size::TOOL, at[1]]);
@@ -847,15 +849,16 @@ fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
     }
 }
 
-/// The levels to list the tags of, found by name.
+/// The levels to list the tags of, each by its name and its map file, found
+/// by either.
 #[cfg(feature = "native")]
-fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[String]) {
+fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[(String, String)]) {
     const WIDTH: f32 = 240.0;
     const ROWS: usize = 14;
     if ui.is_window_appearing() {
         ui.set_keyboard_focus_here();
     }
-    field::search(ui, "tag-levels-find", Tip::new("Find a level", "Words of the level's name"), "Find a level", find, WIDTH);
+    field::search(ui, "tag-levels-find", Tip::new("Find a level", "Words of the level's name, or its map file's"), "Find a level", find, WIDTH);
     for (id, words, does, shared) in [
         ("library-only-in", "No other level has them", "Tags the chosen levels hold and no other does", false),
         ("library-shared-by", "Each of them has them", "Tags every chosen level holds", true),
@@ -865,16 +868,17 @@ fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[String]) 
         }
     }
     menu::rule(ui);
-    let wanted = find.trim().to_ascii_lowercase();
-    let shown: Vec<&String> = levels.iter().filter(|l| l.to_ascii_lowercase().contains(&wanted)).collect();
+    let wanted = find.trim().to_lowercase();
+    let shown: Vec<&(String, String)> = levels.iter().filter(|(name, map)| name.to_lowercase().contains(&wanted) || map.to_lowercase().contains(&wanted)).collect();
     if shown.is_empty() {
         menu::group(ui, if levels.is_empty() { "The levels are not read yet" } else { "No level matches" });
         return;
     }
     scroll(ui, "##tag-levels", [WIDTH, shown.len().min(ROWS) as f32 * size::MENU_ROW], || {
-        for level in shown {
+        for (name, level) in shown {
             let on = home.maps.contains(level);
-            if MenuRow::new(&format!("library-level-{level}"), level).does("Lists the tags this level holds").check(on).show(ui) {
+            let does = format!("Lists the tags this level holds. Map file: {level}");
+            if MenuRow::new(&format!("library-level-{level}"), name).does(&does).check(on).show(ui) {
                 if on {
                     home.maps.retain(|m| m != level);
                 } else {

@@ -251,7 +251,9 @@ fn share(ui: &Ui, id: &str, tip: Tip<'_>, ends: [f32; 2], value: &mut f32) {
 
 /// The open level's name, for a sentence.
 pub(super) fn level(app: &App) -> String {
-    app.session.map_name().map_or_else(|| "This level".to_owned(), spoken)
+    let Some(map) = app.session.map_name() else { return "This level".to_owned() };
+    let name = app.name_of_map(map);
+    if name == map { spoken(map) } else { name }
 }
 
 /// What stands in the pane while the ground cannot be worked on: why it did

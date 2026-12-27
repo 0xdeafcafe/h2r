@@ -133,7 +133,7 @@ impl Studio {
         let playing = app.pairing.input.captured();
         let stated = self.hint.clone();
         let ready = || match app.session.map_name() {
-            Some(map) if playing => format!("Playing {map}. {}", self.played_as(app)),
+            Some(map) if playing => format!("Playing {}. {}", app.name_of_map(map), self.played_as(app)),
             _ if said.hint.is_empty() => "Ready".to_owned(),
             _ => said.hint.clone(),
         };

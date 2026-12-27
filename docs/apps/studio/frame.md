@@ -744,9 +744,10 @@ Halo 2 tab only, no import cards or shared maps, the chosen level marked, and
 
 The sources are the disc folder's (`app::content_sources`, Home's folder),
 named by each game's finder through the registry
-([Level sources](../../dev/multi-game.md#level-sources)); a level's name
-comes from its game's cards once its source is the open one, else it
-shows its file name, and its picture from its game's finder
+([Level sources](../../dev/multi-game.md#level-sources)); a level has the
+name it has everywhere
+([A level's name](design/games.md#a-levels-name-and-picture)) and its
+tooltip says its map file; its picture is from its game's finder
 (`Finder::picture`), else the open source's card, else the kind's glyph. Campaigns sort in play order, the rest by title.
 
 A click on the open level goes back to its scenario; another card opens its
@@ -1038,6 +1039,7 @@ A document tab's right-click menu opens under the tab
 The Window menu has **Close others** and **Reopen closed tab** with the same
 keys.
 
+A level's tab has the level's name, and its tooltip says its map file.
 Several tags open as several tabs. A tag's tab carries its class's icon, and
 its tooltip the scope its bench edits with (`App::tab_scope`) ([tag-editing.md](tag-editing.md#the-tag-sheet)). `shell.tabs`
 answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`

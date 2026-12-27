@@ -86,7 +86,7 @@ fn others(app: &App) -> Vec<Other> {
     let maps = app.halo2_map_entries();
     let maps = maps.iter().filter(|m| level != Some(m.stem)).map(|m| Other {
         id: format!("map-{}", m.stem),
-        words: m.label.to_owned(),
+        words: m.label.to_string(),
         group: m.group,
         on: own == Some(m.stem),
         open: Action::HudOpenMap(m.stem.to_owned()),

@@ -65,7 +65,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
         None => format!("ick reads it where it is, and never changes it. {}.", plural(levels, "level", "levels")),
     };
     let no_level = (!app.session.is_open()).then(|| NO_LEVEL.to_owned());
-    let play = app.loaded_map().map_or_else(|| "Play".to_owned(), |map| format!("Play {map}"));
+    let play = app.loaded_map().map_or_else(|| "Play".to_owned(), |map| format!("Play {}", app.name_of_map(map)));
     let first = [
         First {
             name: "Add your disc",
@@ -159,16 +159,17 @@ pub(super) fn steps(app: &mut App, _pictures: &Pictures) -> ([First; 4], [bool; 
             level: "",
         },
         First {
-            name: "Take your copy",
-            said: "*File > Save patched copy* downloads the level with your changes in it.".to_owned(),
+            name: "Save it",
+            said: "`Ctrl+S` or `Cmd+S` keeps your changes in a package in this browser. *File > Save patched copy* downloads the level with them in it.".to_owned(),
             act: ("To the level".to_owned(), "Goes to the level"),
             off: no_level(),
             icon: Icon::Save,
             level: "",
         },
     ];
-    let changed = app.doc_dirty(Doc::Map);
-    (first, [disc, level, changed, false])
+    let saved = app.opened_package().is_some();
+    let changed = saved || app.doc_dirty(Doc::Map);
+    (first, [disc, level, changed, saved])
 }
 
 #[cfg(not(feature = "native"))]
