@@ -2159,7 +2159,7 @@ mod checks {
     }
 }
 
-mod attach;
+pub(crate) mod attach;
 mod fp_pose;
 mod grip;
 mod hold;

@@ -1,7 +1,7 @@
 //! `rig.*`: a render model's bones, its markers and how much each vertex
 //! follows each bone (docs/tools/anim-edit/animation-documents.md, "The
 //! rig"). Weights are edited on the section in edit mode, one undo step of
-//! the map each, as any mesh edit is; markers are the tag's.
+//! the map each, as any mesh edit is; bones and markers are the tags'.
 
 use geometry_edit::mesh_edit::{Bind, Falloff, VertId, WeightBrush, WeightStroke, WeightsOn};
 use geometry_edit::{Bone, RigEdit, Target, TargetKind};
@@ -11,6 +11,7 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Reply, def, err, open_target, refused, run, summary};
 use crate::App;
 use crate::app::modeling::ModelAction;
+use crate::app::rig::bones::BoneEdit;
 use crate::app::rig::{MarkerEdit, bone_name, nodes};
 use crate::app::{Action, Refused};
 
@@ -20,6 +21,14 @@ pub(super) const READ: MethodDef = def(
     r#"{"tag?":"string (a mode)","target?":"string"}"#,
     r#"{"tag":"string","bones":"[{index,name,parent:integer|null,joint:[x,y,z]}]","markers":"[{name,index,bone,bone_name,at:[x,y,z],turn:[x,y,z,w],scale,region,permutation}]","weights":"{target,vertices,most,rigid:integer|null,bones:[{bone,name,vertices,weight}]}|null"}"#,
     r#"{"tag":"mode:invented\\stickman"}"#,
+);
+
+pub(super) const BONES: MethodDef = def(
+    m::RIG_BONES,
+    "Edit a character's bones, as one undo step: every edit or none. The body, the model, its clips, collision, physics and damage each keep the skeleton, and all are written, with every other model that shares one (models). Each edit has do: add {name, parent, at?, turn?}, last in the list, so no clip or vertex changes; rename {bone, name}; move {bone, at?, turn?}, where it rests, with what is under it and without moving the skin; link {bone, parent}, leaving it where it stands (a clip that turns it turns it from its new parent); follow {section, bone}, for a section with no weights; remove {bone}, the last one this project added and once no clip, marker, part or weight has it. at and turn are from the parent. Refused past 255 bones, for a body with mixes of bones, and where the clips have no bit free for one more (every 32). A list grows past its room only with map growth on",
+    r#"{"tag":"string (a mode, hlmt or object)","edits":"[{do,...}]"}"#,
+    r#"{"tag":"string (the mode)","done":"[string] (what each edit did)","bones":"[{index,name,parent:integer|null,at:[x,y,z],turn:[x,y,z,w],joint:[x,y,z]}]","models":"[string] (the hlmts that change with it)"}"#,
+    r#"{"tag":"mode:invented\\stickman","edits":[{"do":"add","name":"hand","parent":"arm","at":[1,0,0]}]}"#,
 );
 
 pub(super) const BIND: MethodDef = def(
@@ -64,6 +73,7 @@ fn invalid(message: impl Into<String>) -> agent_proto::RpcError {
 pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::RIG_READ => read(app, p),
+        m::RIG_BONES => edit_bones(app, p),
         m::RIG_BIND => {
             let (t, bones) = section(app, p)?;
             let picked: Vec<Value> = match p.get("bones") {
@@ -93,8 +103,9 @@ pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
 }
 
 /// The open model section `target` names, and its model's bones.
-fn section(app: &App, p: &P) -> Result<(Target, Vec<Bone>), agent_proto::RpcError> {
+fn section(app: &mut App, p: &P) -> Result<(Target, Vec<Bone>), agent_proto::RpcError> {
     let t = open_target(app, p)?;
+    app.weights_follow(t.tag);
     let bones = app.modeling.session.skeleton(t).map_err(|e| err(code::REFUSED, e.to_string()))?;
     Ok((t, bones.to_vec()))
 }
@@ -273,6 +284,31 @@ fn read(app: &mut App, p: &P) -> Reply {
         "bones": listed,
         "markers": markers_json(app, tag, &bones)?,
         "weights": weights,
+    }))
+}
+
+fn edit_bones(app: &mut App, p: &P) -> Reply {
+    let given = super::super::tag_fields::resolve(app, p)?;
+    let edits: Vec<BoneEdit> = serde_json::from_value(p.get("edits").cloned().unwrap_or(Value::Null))
+        .map_err(|e| invalid(format!("edits: {e}")))?;
+    let refuse = |e: String| err(code::REFUSED, e);
+    let tag = app.body_named(given).map_err(refuse)?;
+    let done = app.edit_bones(tag, &edits, None).map_err(refuse)?;
+    let rest = app.rest_bones(tag).map_err(refuse)?;
+    let stands = app.model_bones(tag).map_err(refuse)?;
+    let bones: Vec<Value> = rest
+        .iter()
+        .zip(&stands)
+        .enumerate()
+        .map(|(i, (b, s))| {
+            json!({ "index": i, "name": b.name, "parent": s.parent, "at": b.at, "turn": b.turn, "joint": s.joint() })
+        })
+        .collect();
+    Ok(json!({
+        "tag": tag_key(app, tag),
+        "done": done,
+        "bones": bones,
+        "models": app.bone_sharers(tag).map_err(refuse)?,
     }))
 }
 

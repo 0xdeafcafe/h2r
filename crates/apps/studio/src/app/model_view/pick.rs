@@ -29,7 +29,7 @@ pub struct PartShape {
 }
 
 impl PartShape {
-    fn new((region, permutation): Worn, piece: &Piece, posed: &Posed) -> Self {
+    fn new((region, permutation): Worn, piece: &Piece, nodes: &[Matrix]) -> Self {
         let model = &piece.model.model;
         Self {
             region,
@@ -37,7 +37,7 @@ impl PartShape {
             points: model
                 .vertices
                 .iter()
-                .map(|v| model.skin(v, &posed.nodes))
+                .map(|v| model.skin(v, nodes))
                 .collect(),
             faces: model
                 .indices
@@ -125,18 +125,25 @@ impl PartShape {
     }
 }
 
-/// The part nearest the eye under `at` (0..1 from the picture's top left).
+/// The part nearest the eye under `at` (0..1 from the picture's top left),
+/// and how far away it is there.
 pub fn at<'a>(
     shapes: &'a [PartShape],
     camera: &Camera,
     aspect: f32,
     at: [f32; 2],
-) -> Option<&'a PartShape> {
+) -> Option<(&'a PartShape, f32)> {
     shapes
         .iter()
         .filter_map(|s| Some((s, s.depth_at(camera, aspect, at)?)))
         .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(s, _)| s)
+}
+
+/// What `posed` carries as shapes: each by the point it is fitted to in
+/// place of a region.
+pub fn thing_shapes(posed: &Posed) -> Vec<PartShape> {
+    let shape = |t: &super::fitted::Thing| PartShape::new((t.marker.clone(), String::new()), &t.piece, &t.nodes);
+    posed.things.iter().map(shape).collect()
 }
 
 /// Which cells of a grid something covers.
@@ -316,7 +323,7 @@ impl App {
             return Vec::new();
         };
         let shape = |(w, p): (&Worn, Result<Arc<Piece>, String>)| {
-            Some(PartShape::new(w.clone(), &*p.ok()?, posed))
+            Some(PartShape::new(w.clone(), &*p.ok()?, &posed.nodes))
         };
         worn.iter().zip(parts).filter_map(shape).collect()
     }
@@ -332,6 +339,7 @@ impl App {
             sphere: crate::app::anim::sphere_of(Some(bounds)),
             piece,
             nodes,
+            things: Vec::new(),
             bounds,
             markers: Vec::new(),
             entry: None,

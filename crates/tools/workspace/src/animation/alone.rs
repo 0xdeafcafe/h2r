@@ -151,7 +151,7 @@ pub(crate) fn nodes(cx: &Cx<'_>, graph: TagId) -> Result<Vec<anim_edit::Node>, S
     skeleton(&cx.read_block(graph)?, &cx.set.strings)
 }
 
-fn skeleton(graph: &Block, strings: &[Option<String>]) -> Result<Vec<anim_edit::Node>, String> {
+pub(super) fn skeleton(graph: &Block, strings: &[Option<String>]) -> Result<Vec<anim_edit::Node>, String> {
     let nodes = rows(graph, hdr::NODES, NODE_SIZE)?.ok_or("the graph has no skeleton")?;
     (0..nodes.bytes.len())
         .step_by(NODE_SIZE)

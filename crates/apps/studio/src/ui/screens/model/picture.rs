@@ -85,8 +85,18 @@ struct Drawn {
     aspect: f32,
     /// Found when something asks where a part is.
     shapes: Option<Vec<PartShape>>,
-    /// The lines round the parts asked for.
-    lines: BTreeMap<String, Lines>,
+    /// The same of what the look carries, by the point it is fitted to.
+    things: Option<Vec<PartShape>>,
+    /// The lines round what was asked for.
+    lines: BTreeMap<Under, Lines>,
+}
+
+/// Something in the picture the pointer can be on.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Under {
+    Part(String),
+    /// What is fitted to this point.
+    Thing(String),
 }
 
 impl Drawn {
@@ -95,23 +105,33 @@ impl Drawn {
         self.shapes.get_or_insert_with(|| cx.app.model_part_shapes(tag, posed))
     }
 
-    /// The part at `at`, 0 to 1 from the top left.
-    fn part_at(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, at: [f32; 2]) -> Option<String> {
-        let (camera, aspect) = (self.camera, self.aspect);
-        pick::at(self.shapes(cx, tag), &camera, aspect, at).map(|s| s.region.clone())
+    fn things(&mut self) -> &[PartShape] {
+        let posed = &self.posed;
+        self.things.get_or_insert_with(|| pick::thing_shapes(posed))
     }
 
-    /// The lines round `region`.
-    fn round(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, region: &str) -> &Lines {
-        if !self.lines.contains_key(region) {
+    /// What is at `at`, 0 to 1 from the top left.
+    fn at(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, at: [f32; 2]) -> Option<Under> {
+        let (camera, aspect) = (self.camera, self.aspect);
+        let part = pick::at(self.shapes(cx, tag), &camera, aspect, at).map(|(s, far)| (Under::Part(s.region.clone()), far));
+        let thing = pick::at(self.things(), &camera, aspect, at).map(|(s, far)| (Under::Thing(s.region.clone()), far));
+        part.into_iter().chain(thing).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(what, _)| what)
+    }
+
+    /// The lines round `what`: a thing of several pieces has some for each.
+    fn round(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, what: &Under) -> &Lines {
+        if !self.lines.contains_key(what) {
             let (camera, aspect) = (self.camera, self.aspect);
             let across = if aspect >= 1.0 { [CELLS, CELLS / aspect] } else { [CELLS * aspect, CELLS] };
             let cells = across.map(|c| (c as usize).max(8));
-            let shape = self.shapes(cx, tag).iter().find(|s| s.region == region);
-            let lines = shape.map(|s| s.outline(&camera, aspect, cells)).unwrap_or_default();
-            self.lines.insert(region.to_owned(), lines);
+            let (shapes, name) = match what {
+                Under::Part(name) => (self.shapes(cx, tag), name),
+                Under::Thing(point) => (self.things(), point),
+            };
+            let lines = shapes.iter().filter(|s| s.region == *name).flat_map(|s| s.outline(&camera, aspect, cells)).collect();
+            self.lines.insert(what.clone(), lines);
         }
-        &self.lines[region]
+        &self.lines[what]
     }
 }
 
@@ -125,8 +145,8 @@ struct Small {
 pub(super) struct View {
     key: String,
     drawn: Option<Result<Drawn, String>>,
-    /// The part the pointer is over.
-    over: Option<String>,
+    /// What the pointer is over.
+    over: Option<Under>,
     small: BTreeMap<(String, String), Small>,
     /// The model the small pictures are of, and the frame the last was made.
     small_of: Option<TagId>,
@@ -140,8 +160,10 @@ fn texels(ui: &Ui, points: [f32; 2]) -> [u32; 2] {
 
 /// Everything the picture is made of.
 fn made_of(cx: &Cx<'_, '_>, f: &Facts, state: &ViewState, size: [u32; 2]) -> String {
+    let off = |marker: &str| state.show_damage && f.hurt.as_ref().is_some_and(|h| h.broken_off(marker));
+    let carries: Vec<_> = f.look().filter(|_| state.fitted).map(|v| v.objects.iter().filter(|o| !off(&o.marker)).collect()).unwrap_or_default();
     format!(
-        "{:?}|{}|{}|{}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{size:?}",
+        "{:?}|{}|{}|{}|{:?}|{carries:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{size:?}",
         f.tag,
         cx.app.shown_tags().rev(),
         cx.app.model_view_revision(),
@@ -177,10 +199,11 @@ impl View {
         }
     }
 
-    /// Goes to `part`, or to all of it.
-    pub(super) fn frame(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, part: Option<&str>) {
+    /// Goes to `part`, or to what is fitted to `point`, or to all of it.
+    pub(super) fn frame(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, part: Option<&str>, point: Option<&str>) {
         let on = match (&mut self.drawn, part) {
             (Some(Ok(d)), Some(part)) => d.shapes(cx, f.tag).iter().find(|s| s.region == part).and_then(PartShape::bounds),
+            (Some(Ok(d)), None) if point.is_some() => d.things().iter().find(|s| Some(s.region.as_str()) == point).and_then(PartShape::bounds),
             _ => None,
         };
         let orbit = &mut cx.app.model_view.state.orbit;
@@ -206,6 +229,7 @@ impl View {
                 aspect: size[0] as f32 / size[1].max(1) as f32,
                 posed,
                 shapes: None,
+                things: None,
                 lines: BTreeMap::new(),
             }
         }));
@@ -239,15 +263,20 @@ impl View {
         // A turn or a walk through the keys leaves what the pointer is over.
         let mouse = ui.io().mouse_pos();
         let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
-        self.over = (hit.touch.hovered && !hit.touch.held).then(|| drawn.part_at(cx, f.tag, uv)).flatten();
+        self.over = (hit.touch.hovered && !hit.touch.held).then(|| drawn.at(cx, f.tag, uv)).flatten();
         if let Some(at) = hit.at {
-            let part = drawn.part_at(cx, f.tag, at);
-            pressed(cx, f, desk, bench, part);
+            match drawn.at(cx, f.tag, at) {
+                Some(Under::Thing(point)) => desk.pick_point(point),
+                Some(Under::Part(part)) => pressed(cx, f, desk, bench, Some(part)),
+                None => pressed(cx, f, desk, bench, None),
+            }
         }
         if hit.touch.asks_menu(ui) {
             // The menu is about the part it was opened on.
-            if let Some(part) = &self.over {
-                desk.pick(Some(part.clone()));
+            match self.over.clone() {
+                Some(Under::Part(part)) => desk.pick(Some(part)),
+                Some(Under::Thing(point)) => desk.pick_point(point),
+                None => {}
             }
         }
         let asked = parts_menu(cx, f, desk, &hit.touch);
@@ -255,11 +284,12 @@ impl View {
         let over = Over::new(corner, room);
         let state = &cx.app.model_view.state;
         let (bones, points) = (state.bones, state.markers || desk.point.is_some());
-        if let Some(part) = self.over.clone().filter(|p| desk.part.as_ref() != Some(p)) {
-            over.outline(drawn.round(cx, f.tag, &part), true);
+        let picked = desk.part.clone().map(Under::Part).or_else(|| desk.point.clone().map(Under::Thing));
+        if let Some(what) = self.over.clone().filter(|w| picked.as_ref() != Some(w)) {
+            over.outline(drawn.round(cx, f.tag, &what), true);
         }
-        if let Some(part) = desk.part.clone() {
-            over.outline(drawn.round(cx, f.tag, &part), false);
+        if let Some(what) = &picked {
+            over.outline(drawn.round(cx, f.tag, what), false);
         }
         if bones {
             let (camera, aspect) = (&drawn.camera, drawn.aspect);
@@ -280,7 +310,7 @@ impl View {
         }
         // The line at its foot is the picture's own note when it has one.
         if why.is_empty() {
-            if let Some((name, words)) = self.over.as_ref().or(desk.part.as_ref()).and_then(|p| said_of(f, p)) {
+            if let Some((name, words)) = self.over.as_ref().or(picked.as_ref()).and_then(|w| said_of(f, w)) {
                 over.facts(ui, &name, &words);
             }
             let model = &drawn.posed.piece;
@@ -288,7 +318,7 @@ impl View {
         }
         end_at(ui, [corner[0], corner[1] + room[1]]);
         match asked {
-            Some(Asked::Fit) => self.frame(cx, f, desk.part.clone().as_deref()),
+            Some(Asked::Fit) => self.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref()),
             Some(Asked::Hide(part)) => desk.edit(cx.app, f, SetupEdit::Show { region: part, visible: false }),
             Some(Asked::All) => desk.edit(cx.app, f, SetupEdit::Reset),
             None => {}
@@ -365,7 +395,8 @@ fn parts_menu(cx: &mut Cx<'_, '_>, f: &Facts, desk: &Desk, on: &crate::ui::kit::
     let _list = menu::context(ui, "model-picture-menu", on)?;
     let mut asked = None;
     let none = desk.part.is_none().then_some("Pick a part first");
-    if MenuRow::new("model-part-fit", "Fit it").does("Moves the picture until the part fills it").icon(Icon::Fit).key(Bound::Own("F")).off(none).show(ui) {
+    let nothing = none.filter(|_| desk.point.is_none());
+    if MenuRow::new("model-part-fit", "Fit it").does("Moves the picture until the part fills it").icon(Icon::Fit).key(Bound::Own("F")).off(nothing).show(ui) {
         asked = Some(Asked::Fit);
     }
     if MenuRow::new("model-part-hide", "Hide it").does("Leaves the part out of the picture. The look keeps it").key(Bound::Own("H")).off(none).show(ui) {
@@ -432,8 +463,15 @@ fn health(cx: &mut Cx<'_, '_>, f: &Facts, desk: &Desk, drawn: &mut Drawn, over: 
     over.health(cx.ui, &tags);
 }
 
-/// `lf_wheel`, `base  31.3 of 250 health`.
-fn said_of(f: &Facts, part: &str) -> Option<(String, String)> {
+/// `lf_wheel`, `base  31.3 of 250 health`, or `chaingun`, `at turret`.
+fn said_of(f: &Facts, what: &Under) -> Option<(String, String)> {
+    let part = match what {
+        Under::Part(part) => part.as_str(),
+        Under::Thing(point) => {
+            let object = f.look()?.fitted(point)?.object.as_deref()?;
+            return Some((short(object).to_owned(), format!("at {point}")));
+        }
+    };
     let row = f.setup.regions.iter().find(|r| r.name == part)?;
     let mut words = row.picked.clone().unwrap_or_else(|| "left off".to_owned());
     if let Some(plan) = f.plan.as_ref().filter(|p| p.health > 0.0)

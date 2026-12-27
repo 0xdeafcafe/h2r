@@ -239,31 +239,30 @@ fn check_header(
     Ok(())
 }
 
+/// The graph's skeleton, when the source is for it. Bones the graph gained
+/// at its end since the source was saved (`rig.bones`) rest in the clip.
 fn check_skeleton(
     graph: &Block,
     source: &Source,
     strings: &[Option<String>],
-) -> Result<(), String> {
-    let nodes = rows(graph, hdr::NODES, NODE_SIZE)?.ok_or("the graph has no skeleton")?;
-    if nodes.bytes.len() / NODE_SIZE != source.nodes.len() {
+) -> Result<Vec<anim_edit::Node>, String> {
+    let nodes = alone::skeleton(graph, strings)?;
+    if nodes.len() < source.nodes.len() {
         return Err(format!(
             "the graph has {} nodes, the source has {}",
-            nodes.bytes.len() / NODE_SIZE,
+            nodes.len(),
             source.nodes.len()
         ));
     }
-    for (i, want) in source.nodes.iter().enumerate() {
-        let at = i * NODE_SIZE;
-        let name = row_name(nodes, at, strings)?;
-        let parent = half(&nodes.bytes, at + 8) as i16;
-        if name != want.name.as_deref() || parent != want.parent {
+    for (i, (want, is)) in source.nodes.iter().zip(&nodes).enumerate() {
+        if is.name != want.name || is.parent != want.parent {
             return Err(format!(
-                "source node {i} ({:?}, parent {}) does not match the graph ({name:?}, parent {parent})",
-                want.name, want.parent
+                "source node {i} ({:?}, parent {}) does not match the graph ({:?}, parent {}): save the clip again",
+                want.name, want.parent, is.name, is.parent
             ));
         }
     }
-    Ok(())
+    Ok(nodes)
 }
 
 fn resource_is_shared(resources: &Block, at: usize) -> bool {
@@ -441,7 +440,7 @@ fn write(
     cx: &mut Cx<'_>,
     key: &tags::repo::TagKey,
     source: Source,
-    doc: &AnimDoc,
+    mut doc: AnimDoc,
 ) -> Result<(), String> {
     if matches!(
         cx.set.cache_type,
@@ -466,7 +465,8 @@ fn write(
         fixup(&graph, 0),
         fixup(&graph, hdr::INHERITANCE),
     )?;
-    check_skeleton(&graph, &source, &cx.set.strings)?;
+    doc.follow(check_skeleton(&graph, &source, &cx.set.strings)?);
+    let doc = &doc;
 
     let records = rows(&graph, hdr::ANIMATIONS, ANIMATION_SIZE)?;
     let (at, kind, reuse, edited) = match &source.operation {
@@ -514,7 +514,7 @@ fn write(
 pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let (source, doc) = source(job)?;
     let key = Cx::key(JMAD, &source.graph);
-    write(cx, &key, source, &doc).map_err(|why| format!("{key}: {why}").into())
+    write(cx, &key, source, doc).map_err(|why| format!("{key}: {why}").into())
 }
 
 pub(crate) mod alone;

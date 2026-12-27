@@ -2,10 +2,10 @@
 
 Status: Partly built, in the desktop window. A character's bones: posing them,
 changing them and matching another skeleton to them. Drawn with a marine. Pose
-is built but for what [its list](#not-in-pose-yet) names. Bones and Match, and
-the switch between the three, are not built.
-Code: `crates/apps/studio/src/ui/screens/rig/` (`Rig`), `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/pose_hand.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
-Tests: `ui::screens::rig`, `app::pose_hand`, `app::pose`, `crates/apps/studio/src/headless/pose_page.rs`.
+is built but for what [its list](#not-in-pose-yet) names, and Bones is built.
+Match is not.
+Code: `crates/apps/studio/src/ui/screens/rig/` (`Rig`; `bench.rs` for Bones), `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/pose_hand.rs`, `crates/apps/studio/src/app/rig/bones.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
+Tests: `ui::screens::rig`, `app::rig::bones`, `app::pose_hand`, `app::pose`, `crates/apps/studio/src/headless/pose_page.rs`.
 Switch: none.
 
 ```text
@@ -73,8 +73,29 @@ The bones, the views and the way to the **Light and background** pane are in
 ## Bones
 
 Adds, renames, moves and links bones, and sets which a part of the model
-follows. A bone clips use can't be deleted until they let go of it: ick lists
-them.
+follows. He stands at rest, and there are no **Poses**.
+
+| Gesture | Does |
+|---|---|
+| **Add a bone**, A | One more under the picked bone. Its name takes the keys |
+| Drag a ring or an arrow | Where the bone rests. What hangs from it goes with it, his skin stays |
+| **Name**, F2 | Its name in every list that has it |
+| **Hangs from** | Another bone takes it along. It stays where it stands |
+| **Parts that go with it** | A part with no weights goes with this bone in place of its own |
+| **Take it out**, Delete | The last bone added. ick names what still has it: a clip, a marker, a part, the skin |
+| Right click | The same, about the bone under the pointer |
+
+**In these models** lists every model that shares his body or his clips, since
+their bones change with his. The status bar has how many more bones he has room
+for. **Add a bone** says why when there is none. Undo is the map's here, and the
+pose's in **Pose**.
+
+What the game keeps, and where it has no room, is in
+[animation-documents.md](../../../tools/anim-edit/animation-documents.md#bones).
+
+The picture is of the map as it was opened. **Pose** draws him plainly while
+his bones rest elsewhere than there, and a part given to another bone is still
+drawn with the old one.
 
 ## Match
 
@@ -129,4 +150,4 @@ The rest are in [pose-studio.md](../pose-studio.md#controls).
 `pose.preset.save`, `pose.preset.apply`, `pose.preset.delete`, `pose.clips`,
 `pose.clip.apply`, `pose.panel`, `pose.animation.save`,
 `pose.characters`, `pose.camera`, `pose.lights`, `pose.background`,
-`pose.render`, `anim.nodes`, `anim.port`, `anim.retarget`, `anim.import`.
+`pose.render`, `rig.bones`, `anim.nodes`, `anim.port`, `anim.retarget`, `anim.import`.

@@ -102,9 +102,9 @@ impl Tree {
                 desk.edit(cx.app, f, SetupEdit::Reset);
             }
             bar::next(ui);
-            let none = desk.part.is_none().then_some("Pick a part first");
+            let none = (desk.part.is_none() && desk.point.is_none()).then_some("Pick a part first");
             if Tool::new("model-go-to", Icon::Target, "Go to it", "Moves the picture until the part fills it").key(Bound::Own("F")).off(none).show(ui) {
-                view.frame(cx, f, desk.part.clone().as_deref());
+                view.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref());
             }
         });
         search(ui, "model-find", Tip::new("Search this model", "Shows only the parts, points, materials and bones with these words"), "Search this model", &mut self.typed, room[0]);
@@ -146,7 +146,7 @@ impl Tree {
                 desk.pick(Some(r.name.clone()));
             }
             if hit.opened {
-                view.frame(cx, f, Some(&r.name));
+                view.frame(cx, f, Some(&r.name), None);
             }
             if hit.trail {
                 desk.edit(cx.app, f, SetupEdit::Show { region: r.name.clone(), visible: !shown });

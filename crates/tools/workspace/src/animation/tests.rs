@@ -352,3 +352,30 @@ fn invalid_write_targets_are_refused_by_name() {
         "already exists",
     );
 }
+
+#[test]
+fn a_clip_saved_before_the_graph_gained_a_bone_still_builds() {
+    let mut set = fixture(false);
+    let mut hand = Block::zeroed(NODE_SIZE);
+    hand.string_id(0, "hand")
+        .put_u16(4, u16::MAX)
+        .put_u16(6, u16::MAX)
+        .put_u16(8, 0);
+    let (count, nodes) = rows_mut(graph_mut(&mut set), hdr::NODES, NODE_SIZE).unwrap();
+    append(count, nodes, hand);
+    build(&mut set, &[replace(FIRST, 7.0)], &target(), None).unwrap();
+    let (bytes, _) = set.build().unwrap();
+    let (mut map, graph) = read(bytes);
+    assert_eq!(graph.nodes.len(), 2);
+    assert_eq!(final_x(&mut map, &graph, 0), 7.0);
+    let data = raw(&mut map, &graph.resources[graph.animations[0].resource_index as usize]);
+    let clip = graph.clip_from_resource(0, &data).unwrap();
+    assert_eq!(clip.sample_frame(0).unwrap().nodes.len(), 2, "the new bone is in it, at rest");
+
+    // Fewer bones, or one of another name, is another skeleton.
+    let mut renamed = fixture(false);
+    let (_, nodes) = rows_mut(graph_mut(&mut renamed), hdr::NODES, NODE_SIZE).unwrap();
+    nodes.fixups.retain(|f| f.offset != 0);
+    nodes.string_id(0, "elbow");
+    refused(&mut renamed, replace(FIRST, 7.0), "save the clip again");
+}
