@@ -13,10 +13,12 @@ use ::workspace::journal::{self, Change};
 use hostfs as fs;
 
 #[cfg(not(feature = "native"))]
-use super::alone::{Coming, Commits, Shots};
+use super::alone::{Coming, Commits, Maps, Shots};
 #[cfg(feature = "native")]
 use super::commits::Commits;
 use super::kept::{Kept, Listed, Of, Reader, stamp_of};
+#[cfg(feature = "native")]
+use super::maps::Maps;
 #[cfg(feature = "native")]
 use super::pages::Coming;
 use super::points::{Points, SavePoint};
@@ -41,6 +43,10 @@ const DETAILS: usize = 24;
 /// picked.
 const CARDS: usize = 12;
 
+/// What a map is called where packages are named, and its entries: no
+/// package's id has a colon.
+pub(super) const MAP: &str = "map:";
+
 /// Where an entry comes from.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
@@ -52,6 +58,8 @@ pub enum Source {
     Point(u64),
     /// A commit of the repository package `package` is kept in.
     Commit { package: String, id: String },
+    /// What was done to a map, by its number among those (`maps`).
+    Map(u64),
 }
 
 /// What the book was read of.
@@ -85,7 +93,8 @@ pub(super) struct Reading {
     pub points: Points,
     /// The data root the points are of.
     points_of: Option<PathBuf>,
-    /// Counts up as they change.
+    pub maps: Maps,
+    /// Counts up as the points or the maps change.
     points_rev: usize,
     /// The files that were brought in last.
     pub batch: Option<super::act::Batch>,
@@ -115,9 +124,19 @@ impl Reading {
         Some(Source::Changes { package: package.to_owned(), ids: ids.clone() })
     }
 
-    /// Whether entry `key`, of a journal, came after save point `point`.
+    /// The points or the maps are others.
+    pub fn changed(&mut self) {
+        self.points_rev += 1;
+    }
+
+    /// Whether entry `key`, of a journal or a map, came after save point
+    /// `point`.
     fn is_after(&self, key: &str, point: &SavePoint) -> bool {
-        let Some(Source::Changes { package, ids }) = self.source(key) else { return false };
+        let (package, ids) = match self.source(key) {
+            Some(Source::Changes { package, ids }) => (package, ids),
+            Some(Source::Map(n)) => return self.maps.is_after(n, &point.marks),
+            _ => return false,
+        };
         // An id counts up.
         let nth = |id: &String| (id.len(), id.clone());
         match (point.marks.get(&package), ids.last()) {
@@ -138,7 +157,7 @@ impl Reading {
 
 /// Who made a change that is `by` in its journal, and their name where the
 /// journal has one.
-fn who(by: &str) -> (Who, String) {
+pub(super) fn who(by: &str) -> (Who, String) {
     match by {
         journal::OWNER => (Who::You, String::new()),
         "chat" => (Who::Assistant, String::new()),
@@ -312,6 +331,11 @@ impl App {
             self.error(why);
             Points::default()
         });
+        self.past.reading.maps = Maps::read(&root).unwrap_or_else(|why| {
+            self.error(why);
+            Maps::default()
+        });
+        self.past.reading.changed();
         self.past.reading.points_of = Some(root);
         // The journals held are of the other root too.
         self.past.reading.journals.clear();
@@ -388,6 +412,7 @@ impl App {
         let (waits, dropped): (Vec<_>, Vec<_>) = self.past_reviews().into_iter().partition(|(entry, _)| entry.stands == Stands::Waiting);
         others.extend(dropped);
         others.extend(self.past.reading.points.all.iter().map(|p| (point_entry(p), Source::Point(p.id))));
+        others.extend(self.past.reading.maps.entries());
         let now = self.past.now_ms();
         let mut last: Vec<(Entry, Source)> = Vec::new();
         for (edit, label) in unsaved.iter().rev() {
@@ -512,6 +537,7 @@ impl App {
                 Source::Review(id) => self.past_review_detail(*id),
                 Source::Commit { package, id } => self.past_commit_detail(package, id),
                 Source::Point(_) => Detail::default(),
+                Source::Map(n) => self.past_map_detail(*n),
             };
             // The pictures of those looked at before are let go.
             if self.past.details.len() >= DETAILS {
@@ -556,6 +582,7 @@ impl App {
             }
         }
         detail::drop_same(&mut things);
+        things.extend(self.past_maps_since(source, key));
         Detail { things, ..Detail::default() }
     }
 
@@ -603,11 +630,15 @@ impl App {
         Detail { things, ..Detail::default() }
     }
 
-    /// The last change of each package there is, for a save point.
+    /// The last change of each package there is, and of each map, for a save
+    /// point.
     pub(super) fn past_marks(&mut self) -> BTreeMap<String, String> {
         let data = self.data_root();
         let last = |id: &str| last_id(&dir_of(&data, id).ok()??).ok()?;
-        self.past_packages().into_iter().filter_map(|(id, _)| Some((id.clone(), last(&id)?))).collect()
+        let mut marks: BTreeMap<String, String> = self.past_packages().into_iter().filter_map(|(id, _)| Some((id.clone(), last(&id)?))).collect();
+        self.past_points_read();
+        marks.extend(self.past.reading.maps.marks());
+        marks
     }
 
     /// Changes the save points with `edit` and keeps them.
@@ -617,7 +648,7 @@ impl App {
         edit(&mut points);
         points.write(&self.data_root())?;
         self.past.reading.points = points;
-        self.past.reading.points_rev += 1;
+        self.past.reading.changed();
         Ok(())
     }
 }

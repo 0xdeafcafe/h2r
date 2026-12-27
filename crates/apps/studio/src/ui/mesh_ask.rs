@@ -1,8 +1,8 @@
 //! The question a mesh asks before it runs (docs/apps/studio/structure-import.md,
 //! "In the window"): a dropped mesh with a New map package open (New map, or
 //! Replace this map's structure), and File > Replace structure from mesh.
-//! Replace says plainly that the level's edits made in Studio are
-//! overwritten (`structure::overwrite_warning`).
+//! Replace says what goes and that it can come back
+//! (`structure::overwrite_warning`).
 
 use dear_imgui_rs::{Key, Ui};
 

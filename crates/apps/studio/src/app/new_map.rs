@@ -11,6 +11,8 @@ use editor_core::MapSource;
 use starter_map::placed::Placements;
 use starter_map::{Kind, Request, Template};
 
+use super::package_journal::{self, as_by};
+use super::past::MapChange;
 use super::world_tool::WorldTool;
 use super::{Action, App};
 
@@ -59,6 +61,8 @@ pub struct Running {
     pub bake: bool,
     /// It has nothing of a map that had its name.
     anew: bool,
+    /// Who asked for it, as a package's journal has them.
+    by: String,
     /// The name of the map it takes the place of, and the build that asks,
     /// once it is done, whether that may be moved out of the way.
     replaces: Option<(String, mpsc::Receiver<Answer>)>,
@@ -213,6 +217,7 @@ impl App {
             kind,
             started: Instant::now(),
             bake: false,
+            by: package_journal::by(),
             anew: !again,
             replaces: replaces.then_some((name, asks)),
             structures: None,
@@ -322,6 +327,7 @@ impl App {
             kind,
             started: Instant::now(),
             bake: false,
+            by: package_journal::by(),
             anew: false,
             replaces: None,
             structures: None,
@@ -434,6 +440,12 @@ impl App {
         }
     }
 
+    /// Has History know that the map `name` that was there is kept as `id`.
+    fn map_went(&mut self, name: &str, id: u32, structure: bool, by: String) {
+        let title = starter_map::replaced::title(&starter_map::replaced::folder(&self.data_root(), name, id), name);
+        self.past_map_changed(MapChange { map: name.to_owned(), title, gone: Some(id), back: None, structure, by });
+    }
+
     fn finish_new_map(&mut self, result: Result<Written, String>) {
         let Some(r) = self.new_map.take() else {
             return;
@@ -452,8 +464,15 @@ impl App {
                 self.refresh_packages();
                 super::environment::level_docs::read_again(self);
                 if let Some(id) = w.replaced {
-                    self.rest_aside(&w.name, id);
-                    self.info(format!("the {} that was there is kept: File > Bring back the replaced map puts it back", w.name));
+                    as_by(&r.by, || self.rest_aside(&w.name, id));
+                    self.map_went(&w.name, id, false, r.by.clone());
+                    self.info(format!("the {} that was there is kept: Undo it in History, or File > Bring back the replaced map, puts it back", w.name));
+                }
+                if let Some(id) = w.before {
+                    let title = starter_map::replaced::title(&self.data_root(), &w.name);
+                    self.past_before(&format!("Before {title} had a new structure"));
+                    self.map_went(&w.name, id, true, r.by.clone());
+                    self.info(format!("{title} as it was is kept: Undo it in History puts its old structure back"));
                 }
                 if r.anew {
                     self.forget_map(&w.name);
@@ -508,6 +527,7 @@ mod tests {
             kind: Kind::Multiplayer,
             started: Instant::now(),
             bake: false,
+            by: "owner".into(),
             anew: true,
             replaces: Some(("yard".into(), asks)),
             structures: None,

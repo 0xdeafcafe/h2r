@@ -248,6 +248,9 @@ pub struct Written {
     pub scenario: String,
     /// The map it took the place of, by its number ([`crate::replaced`]).
     pub replaced: Option<u32>,
+    /// The level as it was before its structure was replaced, by its number
+    /// ([`crate::replaced`]).
+    pub before: Option<u32>,
     /// Wall time by stage, as [`Report::timings`]; the build's from [`write`].
     pub timings: Vec<Timing>,
 }
@@ -1005,7 +1008,12 @@ fn write_over(built: &Built, data_root: &Path, again: bool) -> Result<Written> {
         content::store::write_atomic(&saved.dir.join(MANIFEST_FILE), m.to_toml().as_bytes())
             .map_err(io)?;
     }
-    let report = serde_json::to_vec_pretty(&built.report)
+    let mut report = serde_json::to_value(&built.report)
+        .map_err(|e| Error::Package(format!("the report: {e}")))?;
+    if again {
+        replaced::still(data_root, &req.name, &mut report);
+    }
+    let report = serde_json::to_vec_pretty(&report)
         .map_err(|e| Error::Package(format!("the report: {e}")))?;
     content::store::write_atomic(&saved.dir.join("report.json"), &report).map_err(io)?;
     if let Some(doc) = &built.structure {
@@ -1042,6 +1050,7 @@ fn write_over(built: &Built, data_root: &Path, again: bool) -> Result<Written> {
         map_id: saved.id.to_string(),
         scenario: built.report.scenario.clone(),
         replaced: None,
+        before: None,
         timings: built.report.timings.clone(),
     })
 }
@@ -1427,6 +1436,7 @@ fn rebuild<D: Disc>(
     if change.go.is_some_and(|go| !go()) {
         return Err(Error::Stopped);
     }
+    let copy = change.mesh.map(|_| replaced::keep_copy(data_root, name, &mut report)).transpose()?;
     let saved = s
         .rewrite_package()
         .map_err(|e| Error::Package(e.to_string()))?;
@@ -1469,6 +1479,9 @@ fn rebuild<D: Disc>(
     let out = serde_json::to_vec_pretty(&report)
         .map_err(|e| Error::Package(format!("the report: {e}")))?;
     content::store::write_atomic(&saved.dir.join("report.json"), &out).map_err(io)?;
+    if copy.is_some() {
+        replaced::trim(data_root, name);
+    }
     Ok(Written {
         name: name.to_owned(),
         kind,
@@ -1476,6 +1489,7 @@ fn rebuild<D: Disc>(
         map_id: saved.id.to_string(),
         scenario: base.scenario.path.clone(),
         replaced: None,
+        before: copy,
         timings,
     })
 }

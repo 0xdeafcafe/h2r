@@ -8,7 +8,7 @@ use ::workspace::journal::back::{Holds, State, unwind, wrote_since};
 use ::workspace::journal::{self, Change, Journal, Note, Row};
 use hostfs as fs;
 
-use super::read::{Source, key, of_the_level};
+use super::read::{MAP, Source, key, of_the_level};
 use super::{Ask, Choice, Clash, Thing, detail, says};
 use crate::App;
 use crate::app::changes_history::{author, ms_of};
@@ -174,6 +174,7 @@ impl App {
             Source::Unsaved(_) => Err("Save it first: the name goes with what is saved".into()),
             Source::Review(_) => Err("Keep it first: the name goes with what is saved".into()),
             Source::Commit { .. } => Err("A commit keeps the words it was made with".into()),
+            Source::Map(n) => self.past_map_rename(n, words),
         }
     }
 
@@ -202,6 +203,7 @@ impl App {
             // What an assistant made clashes with the owner's own.
             Source::Review(_) => return self.past_verdict(key, Verdict::Keep),
             Source::Point(_) | Source::Commit { .. } => return Err("There is nothing of it to undo".into()),
+            Source::Map(n) => return self.past_map_undo(n),
         };
         let chosen: BTreeMap<String, bool> = match self.past.details.get(key) {
             Some(detail) => detail.clashes.iter().map(|c| (c.id.clone(), c.takes_back.unwrap_or(false))).collect(),
@@ -246,6 +248,13 @@ impl App {
         }
         let source = self.past_source(key)?;
         let since = self.past.shown_key(key) != key;
+        if part.id.starts_with(MAP) {
+            // A map goes back whole.
+            return match source {
+                Source::Map(n) if !since => self.past_map_undo(n),
+                _ => self.past_map_back(&source, key, &part),
+            };
+        }
         let changes = match &source {
             _ if since => Some((part.package.clone(), self.past_later(&source, key, &part.package))),
             Source::Changes { package, ids } => Some((package.clone(), ids.clone())),
@@ -316,6 +325,9 @@ impl App {
         let words = self.past_words(key);
         if let Some(thing) = thing {
             let part = self.past_part(key, thing)?;
+            if part.id.starts_with(MAP) {
+                return self.past_map_back(&source, key, &part);
+            }
             if part.package.is_empty() {
                 return Err("There is nothing of it to bring back".into());
             }
@@ -327,7 +339,8 @@ impl App {
             return self.past_take_back(&part.package, &changes, &only, &mut |_, _| true, note);
         }
         self.past_own_point(&format!("Before going back to: {words}"))?;
-        let mut went = Vec::new();
+        // What packages have for a map goes with it, so the maps are first.
+        let mut went = self.past_maps_go(&source, key, None)?;
         for (package, _) in self.past_packages() {
             let later = self.past_later(&source, key, &package);
             if later.is_empty() {
@@ -346,10 +359,23 @@ impl App {
             }
         }
         self.past.page.then = None;
+        self.past.reading.forget();
         if went.is_empty() {
             self.info("Everything is already as it was then");
         } else {
             self.info(format!("Went back, in {}. It is a new entry, so it can be undone", went.join(", ")));
+        }
+        Ok(())
+    }
+
+    /// Makes the map `part` is as it was after entry `key`.
+    fn past_map_back(&mut self, source: &Source, key: &str, part: &Thing) -> Result<(), String> {
+        let went = self.past_maps_go(source, key, Some(part))?;
+        self.past.page.then = None;
+        self.past_follow();
+        match went.first() {
+            Some(title) => self.info(format!("{title} is as it was then. That is a new entry, so it can be undone")),
+            None => self.info("It is as it was already"),
         }
         Ok(())
     }
@@ -617,6 +643,7 @@ impl App {
             Source::Review(id) => return self.past_open_review(id),
             Source::Changes { package, .. } | Source::Commit { package, .. } => package,
             Source::Point(_) => return Err("A save point is of everything".into()),
+            Source::Map(n) => return self.past_map_open(n),
         };
         let at = self.past.page.thing;
         let id = self.past_part(key, at).or_else(|_| self.past_part(key, 0)).ok().map(|t| t.id);

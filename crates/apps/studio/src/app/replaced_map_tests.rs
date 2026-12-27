@@ -127,3 +127,71 @@ fn what_is_not_there_is_not_brought_back() {
     app.open_package_for_test("hill");
     assert_eq!(app.bring_back_off(), Some("The open map took no other's place"));
 }
+
+/// Yard with a new structure, and the one before it kept as a copy of it.
+fn restructured(name: &str) -> (Temp, App) {
+    let (t, app) = yard(name);
+    let data = t.0.join("data");
+    let report = r#"{"kind":"multiplayer","scenario":"levels\\yard\\yard","level":"a"}"#;
+    put(&data, "maps/yard/report.json", report);
+    let before = replaced::folder(&data, "yard", 1);
+    put(&before, "maps/yard/report.json", report);
+    put(&before, "same-level", "");
+    (t, app)
+}
+
+#[test]
+fn a_level_with_its_old_structure_keeps_what_others_have_for_it() {
+    let (t, mut app) = restructured("replaced-structure");
+    let data = t.0.join("data");
+    let others = |data: &Path| {
+        let mut all = files(data);
+        all.retain(|file, _| file.starts_with("studio/") || !file.contains('/'));
+        all
+    };
+    let had = others(&data);
+    assert!(had.keys().any(|file| file.starts_with("studio/map-text")) && had.contains_key("yard.yaml"));
+    app.bring_back_map("yard", None).ok().unwrap();
+    assert!(!data.join("maps/yard/sources/yard/terrain.json").exists(), "the level is the other one");
+    assert_eq!(others(&data), had);
+    assert!(replaced::same_level(&data, "yard", 2));
+}
+
+#[test]
+fn a_new_structure_is_an_entry_that_is_undone_and_done_again() {
+    use crate::app::past::{Ask, Entry, MapChange, Stands};
+    let (t, mut app) = restructured("past-structure");
+    let data = t.0.join("data");
+    let ground = data.join("maps/yard/sources/yard/terrain.json");
+    let entry = |app: &mut App, words: &str| {
+        app.past_follow();
+        let book = app.past.book.clone().unwrap();
+        book.entries().iter().find(|e| e.words == words).map(|e| Entry::clone(e)).unwrap_or_else(|| panic!("no {words} in {:?}", book.entries()))
+    };
+    app.run_past(Ask::Point("As it began".into()));
+    app.past_map_changed(MapChange { map: "yard".into(), title: "Yard".into(), gone: Some(1), back: None, structure: true, by: "owner".into() });
+
+    let new = entry(&mut app, "Yard has a new structure");
+    app.past_detail(&new.key);
+    let detail = app.past.details[&new.key].clone();
+    assert_eq!(detail.things[0].note, "Another structure");
+    assert!(detail.things[0].values.last().unwrap().is.contains("water"), "{detail:?}");
+    app.run_past(Ask::Undo { key: new.key.clone(), thing: None });
+    assert!(!ground.exists());
+    assert_eq!(entry(&mut app, "Yard has a new structure").stands, Stands::Undone);
+    assert_eq!(app.past.page.picked, Some(entry(&mut app, "Undid: Yard has a new structure").key));
+
+    app.wait_loads();
+    app.run_past(Ask::Again(new.key));
+    assert!(ground.exists());
+    assert_eq!(entry(&mut app, "Yard has a new structure").stands, Stands::Kept);
+
+    // A save point has the map as it was too.
+    app.wait_loads();
+    let point = entry(&mut app, "As it began").key;
+    app.run_past(Ask::Look(Some(point.clone())));
+    app.past_detail(&point);
+    assert_eq!(app.past.front().unwrap().1.unwrap().things.len(), 1);
+    app.run_past(Ask::BringBack { key: point, thing: None });
+    assert!(!ground.exists());
+}

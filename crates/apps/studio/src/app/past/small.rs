@@ -45,7 +45,7 @@ impl App {
                 }
             },
             Source::Review(id) => self.past_review_picture(id),
-            Source::Unsaved(_) | Source::Point(_) | Source::Commit { .. } => None,
+            Source::Unsaved(_) | Source::Point(_) | Source::Commit { .. } | Source::Map(_) => None,
         };
         if let Some(art) = art {
             self.past.small.insert(key, small(&art));
