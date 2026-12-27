@@ -36,7 +36,6 @@
 2 ui/frame/sidebar.rs
 17 ui/frame/tag_header.rs
 6 ui/frame/tag_tabs.rs
-9 ui/game_content.rs
 14 ui/game_presets.rs
 35 ui/game_setup.rs
 3 ui/game_view.rs

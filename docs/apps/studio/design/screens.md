@@ -171,7 +171,8 @@ and the file of the same name.
 | Voice | `screens/voice/` |
 | Script | `scripts.rs`, `script_ai.rs` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
-| Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
+| Game content | built: `screens/game_content/` |
+| Game type: the rest | `game_presets.rs`, `game_setup.rs` |
 | Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `font_edit.rs` |
 | Text | `text.rs` |
 | Package | `screens/package/`, `changes_page/*`, `patches.rs`, `history.rs` |

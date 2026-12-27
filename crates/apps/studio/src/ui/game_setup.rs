@@ -1,7 +1,7 @@
 //! Game setup's pages (docs/apps/studio/game-setup.md): the Skulls and
 //! Campaigns tabs on the Engine bench, each a page of its own. What
 //! Firefight and Siege ask of a level is `ui::screens::world::mode`, game
-//! content and the Presets lens are `ui::game_content` and
+//! content and the Presets lens are `ui::screens::game_content` and
 //! `ui::game_presets`. Every control sends an [`Action::GameSetup`]; the
 //! agent API's `skulls.*` and `campaign.*` make the same edits.
 use dear_imgui_rs::Ui;

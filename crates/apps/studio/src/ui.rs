@@ -112,7 +112,6 @@ mod small_picture;
 mod asset_maker;
 mod destination;
 mod game_setup;
-mod game_content;
 mod game_presets;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
@@ -1344,12 +1343,6 @@ impl Studio {
             Doc::Campaigns => game_setup::campaign_inspector(ui, app, gs, actions),
             _ => game_setup::skulls_inspector(ui, app, actions),
         });
-    }
-
-    /// Game content over the whole bench: every game type in one table.
-    fn game_content_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect, actions: &mut Vec<Action>) {
-        frame::pinned(ui.window("Game content###game-content"), r, WindowFlags::empty())
-            .build(|| game_content::page(ui, app, actions));
     }
 
     fn ui_screen_windows(

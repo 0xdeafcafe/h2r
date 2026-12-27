@@ -1127,7 +1127,7 @@ mod tests {
         assert_eq!(app.front_doc(), Some(crate::app::Doc::GameContent));
         let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
         assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
-        assert!(h.scene.windows.iter().any(|w| w.name.ends_with("###game-content")), "the page is not drawn");
+        assert!(h.scene.find("win:screen-game-content").is_ok(), "the page is not drawn");
     }
 
     /// Dedicated editor workspaces use the same three regions.

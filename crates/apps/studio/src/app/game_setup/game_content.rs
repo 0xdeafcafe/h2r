@@ -10,17 +10,19 @@
 //! Films and clips live in Captures and map variants in Forge: they are no
 //! rows here.
 //!
-//! No toolkit here: `ui::game_setup::game_content_page` draws the page and
+//! No toolkit here: `ui::screens::game_content` draws the page and
 //! `game_content.*` (`api::game_setup`) reads and opens the same rows
 //! through [`App::game_content_rows`] and [`App::game_content_open`].
 
 use std::path::PathBuf;
 
 use content::package::Kind as ItemKind;
+use rules::types::Type;
 use serde_json::{Value, json};
 
 use super::MapMode;
 use super::game_type::Lens;
+use super::presets::PresetEdit;
 use crate::app::App;
 use crate::app::rules_edit;
 use crate::play::mode::Mode;
@@ -119,8 +121,11 @@ pub struct Row {
     pub source: String,
     /// Its presets, by name, in the file's order.
     pub presets: Vec<String>,
-    /// What the script says it is (`about "..."`); empty when it says nothing.
+    /// What it is, in a line: the script's own `about "..."`, else what its
+    /// type is ([`says`]). Never empty.
     pub about: String,
+    /// The type it says it is; `None` for a script that names none we know.
+    pub kind: Option<Type>,
     /// Its `on` handlers.
     pub handlers: usize,
     /// Whether it builds.
@@ -167,15 +172,6 @@ impl Row {
         }
     }
 
-    /// The Used by cell: the first entry and how many more, or "—".
-    pub fn used_text(&self) -> String {
-        match self.used_by.as_slice() {
-            [] => "\u{2014}".into(),
-            [one] => one.clone(),
-            [first, rest @ ..] => format!("{first} +{}", rest.len()),
-        }
-    }
-
     pub fn json(&self) -> Value {
         json!({
             "id": self.id,
@@ -184,6 +180,7 @@ impl Row {
             "source": self.source,
             "presets": self.presets,
             "about": self.about,
+            "type": self.kind.map(Type::name),
             "handlers": self.handlers,
             "ok": self.ok,
             "checks": self.checks,
@@ -204,9 +201,35 @@ pub fn mode_row(mode: MapMode) -> String {
         .map_or_else(|| mode.word().to_owned(), |e| e.mode.id())
 }
 
-/// What a file's text gives a row: its presets, its about, its handlers,
-/// whether it builds and why not.
-fn read(src: &str) -> (Vec<String>, String, usize, bool, String) {
+/// What a type is, for one of its scripts that does not say. `name` is the
+/// script's: two of ours are games of their own on Slayer's engine.
+fn says(name: &str, kind: Option<Type>) -> &'static str {
+    match (name, kind) {
+        ("Infection", _) => "Zombies with swords against everyone else. Whoever a zombie kills joins them, until no human is left or the time runs out.",
+        ("Bounce Hunt", _) => "A point for each superbounce, and three for the first one on a spot. Low gravity is an option.",
+        (_, Some(Type::Slayer)) => "A point for each kill. First to the score limit wins, alone or in teams.",
+        (_, Some(Type::Ctf)) => "Take the other team's flag from its base and carry it back to your own.",
+        (_, Some(Type::Assault)) => "Carry the bomb into the other team's base, arm it and guard it until it goes off.",
+        (_, Some(Type::Oddball)) => "Hold the ball: the longer you or your team have it, the higher the score.",
+        (_, Some(Type::Koth)) => "Hold the hill: time counts while nobody else is standing in it.",
+        (_, Some(Type::Juggernaut)) => "One player is the Juggernaut and scores for kills. Kill them and you take their place.",
+        (_, Some(Type::Territories)) => "Teams hold places on the map, and each one they own counts towards the score.",
+        (_, Some(Type::Party)) => "A party game with rules of its own.",
+        (_, Some(Type::Firefight)) => "Fight off waves of enemies together, each harder than the last.",
+        (_, Some(Type::Siege)) => "Attackers take the map's territories, then the defenders' flag stand.",
+        (_, Some(Type::Incursion)) => "An expedition whose next stretch is built as you travel.",
+        (_, None) => "A script that does not say what type of game it is.",
+    }
+}
+
+/// The type a script that does not build says it is.
+fn type_line(src: &str) -> Option<Type> {
+    src.lines().find_map(|l| Type::named(l.trim().strip_prefix("type ")?.split_whitespace().next()?))
+}
+
+/// What a file's text gives a row: its presets, its about, its type, its
+/// handlers, whether it builds and why not.
+fn read(name: &str, src: &str) -> (Vec<String>, String, Option<Type>, usize, bool, String) {
     let c = rules::lang::diagnose(src);
     let presets = c.presets.iter().map(|p| p.name.clone()).collect();
     let handlers = src.lines().filter(|l| l.trim_start().starts_with("on ")).count();
@@ -215,10 +238,10 @@ fn read(src: &str) -> (Vec<String>, String, usize, bool, String) {
         (None, Some(d)) => (false, format!("line {}: {}", d.pos.line, d.message)),
         (None, None) => (false, "Does not build".to_owned()),
     };
-    let about = c.ir.as_ref().map(|ir| ir.header.about.clone()).unwrap_or_default();
-    (presets, about, handlers, ok, checks)
+    let kind = c.ir.as_ref().map(|ir| ir.header.game_type).or_else(|| type_line(src));
+    let about = c.ir.as_ref().map(|ir| ir.header.about.trim().to_owned()).filter(|a| !a.is_empty());
+    (presets, about.unwrap_or_else(|| says(name, kind).to_owned()), kind, handlers, ok, checks)
 }
-
 
 impl App {
     /// The open playlist file's entries as `(where, variant name)`, in the
@@ -265,7 +288,7 @@ impl App {
                 continue;
             }
             let map_mode = MapMode::of(&e.label.to_ascii_lowercase());
-            let (presets, about, handlers, ok, checks) = read(src);
+            let (presets, about, kind, handlers, ok, checks) = read(&e.label, src);
             let origin = if label.ends_with("(example)") { Origin::Example } else { Origin::BuiltIn };
             let mut actions = vec![RowAction::Open, RowAction::Playtest];
             if map_mode.is_some() {
@@ -284,6 +307,7 @@ impl App {
                 used_by: used(&presets),
                 presets,
                 about,
+                kind,
                 handlers,
                 ok,
                 checks,
@@ -313,12 +337,12 @@ impl App {
                 let path = Some(dir.join(source));
                 let file = source.rsplit('/').next().unwrap_or(source);
                 let text = path.as_deref().and_then(|p| std::fs::read_to_string(p).ok());
-                let (presets, about, handlers, ok, checks) = match &text {
-                    Some(text) => read(text),
-                    None => (Vec::new(), String::new(), 0, false, "The source file does not read".to_owned()),
-                };
                 // The name the file declares, else its file's.
                 let title = text.as_deref().and_then(crate::app::rules_edit::declared_name).unwrap_or_else(|| file.strip_suffix(".rules").unwrap_or(file).to_owned());
+                let (presets, about, kind, handlers, ok, checks) = match &text {
+                    Some(text) => read(&title, text),
+                    None => (Vec::new(), "Its file is not where the package says it is.".to_owned(), None, 0, false, "The source file does not read".to_owned()),
+                };
                 let asset = format!("item:{id}:{n}");
                 items.push(Row {
                     id: asset.clone(),
@@ -328,6 +352,7 @@ impl App {
                     used_by: used(&presets),
                     presets,
                     about,
+                    kind,
                     handlers,
                     ok,
                     checks,
@@ -422,6 +447,16 @@ impl App {
         }
     }
 
+    /// Open the row `id` on its Presets lens with `preset` in front. A
+    /// changed script asks first, and then opens on its first preset.
+    pub fn game_content_preset(&mut self, id: &str, preset: &str) -> Result<String, String> {
+        let said = self.game_content_open(id, RowAction::Open, Some(Lens::Presets), false)?;
+        if self.rules.replacing.is_some() {
+            return Ok(said);
+        }
+        self.preset_apply(PresetEdit::Select(preset.to_owned()))
+    }
+
     /// The page as `game_content.list` states it: the rows that match
     /// `query` and `origin`, and the map mode it was opened for.
     pub fn game_content_json(&mut self, query: &str, origin: Option<Origin>) -> Value {
@@ -453,6 +488,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_preset_opens_in_front_on_the_presets_lens() {
+        let mut app = App::new();
+        app.game_content_preset("type:slayer", "Duel").unwrap();
+        assert_eq!(app.game_setup.game_type.lens, Lens::Presets);
+        assert_eq!(app.game_setup.presets.selected.as_deref(), Some("Duel"));
+        assert!(app.game_content_preset("type:slayer", "Not one of them").is_err());
+    }
+
+    #[test]
+    fn a_script_that_does_not_build_still_says_its_type() {
+        let (_, about, kind, _, ok, checks) = read("Mine", "rules \"Mine\" 1\ntype ctf\n\non nothing_like_it {\n");
+        assert!(!ok && checks.starts_with("line "), "{checks}");
+        assert_eq!(kind, Some(Type::Ctf));
+        assert_eq!(about, says("Mine", Some(Type::Ctf)));
+    }
+
     /// Only game types: every row is a `.rules` file that the game type
     /// page opens, Firefight has its map setup, and a built-in names its
     /// presets.
@@ -467,9 +519,12 @@ mod tests {
         assert!(rows.iter().all(|r| r.origin != Origin::Package), "no package is on");
         assert!(rows.iter().any(|r| r.origin == Origin::Example));
         assert!(rows.iter().all(|r| rules_edit::find_starter(&r.game_type).is_some()), "each row is a file");
+        for r in &rows {
+            assert!(r.about.len() > 10 && r.kind.is_some(), "{} says what it is: {:?}", r.title, r.about);
+        }
         assert!(ff.matches("fire"), "{ff:?}");
         assert!(!ff.matches("fire nothing-like-it"));
-        assert_eq!(ff.used_text(), "\u{2014}", "no playlist file is open");
+        assert!(ff.used_by.is_empty(), "no playlist file is open");
         // Duel is one of Slayer's presets, not a file of its own.
         let slayer = rows.iter().find(|r| r.title == "Slayer").expect("Slayer is listed");
         assert!(slayer.presets.iter().any(|p| p == "Duel"), "{slayer:?}");
