@@ -648,6 +648,9 @@ mod tag_search;
 mod tag_head_shots;
 
 #[cfg(all(test, unix))]
+mod hud_screen_shots;
+
+#[cfg(all(test, unix))]
 mod tag_fixes_shots;
 
 #[cfg(all(test, unix))]
@@ -1185,6 +1188,7 @@ mod tests {
 
     #[test]
     fn laptop_world_keeps_its_bar_in_one_row_and_its_right_end_whole() {
+        use crate::script::{Button, Step};
         let Some((_turn, mut h)) = headless_sized([900.0, 740.0]) else { return };
         let source = crate::app::map_cards_tests::Temp::new("laptop-world");
         let path = source.0.join("invented.map");
@@ -1200,13 +1204,22 @@ mod tests {
         for tab in &tabs[1..] {
             assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
         }
-        let row = ["##world-snap", "###world-grid", "###world-view", "###world-show", "##world-light", "###world-lighting"]
+        let row = ["##world-more", "###world-view", "###world-show", "##world-light", "###world-lighting"]
             .map(|id| h.scene.find(&format!("tools-world>{id}")).unwrap().0);
         let bar = h.scene.find("win:tools-world").unwrap().0;
         for pair in row.windows(2) {
             assert!(pair[0][2] <= pair[1][0], "{row:?}");
         }
-        assert!(row[5][2] <= bar[2], "the right end of the bar is whole: {row:?} {bar:?}");
+        assert!(row[4][2] <= bar[2], "the right end of the bar is whole: {row:?} {bar:?}");
+        // What has no room is under the arrow, and works there.
+        assert!(h.scene.find("tools-world>###world-angle").is_err(), "no tool is cut in half");
+        h.step(&mut app, &Step::Click("tools-world>##world-more".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        for id in ["###world-grid", "###world-angle", "###world-axes"] {
+            assert!(h.scene.find(id).is_ok(), "{id} is not under the arrow");
+        }
+        h.step(&mut app, &Step::Click("##world-snap".into(), Button::Left)).unwrap();
+        assert!(h.studio.viewport.snap.grid && h.studio.viewport.snap.angle);
     }
 
     #[test]
@@ -1339,6 +1352,7 @@ mod tests {
             ("theme/", "the tokens"),
             ("ui/kit/tokens.rs", "the kit's tokens"),
             ("app/rig.rs", "a quaternion"),
+            ("ui/screens/rig/bench.rs", "a quaternion"),
             ("viewport.rs", "the viewport overlay"),
             ("app/pose.rs", "a quaternion"),
             ("api/pose/mod.rs", "a quaternion"),
@@ -1507,7 +1521,10 @@ mod tests {
             "##pane-library",
             "##pane-level",
             "##pane-properties",
-            "##pane-tools",
+            "##pane-blockout",
+            "##pane-firefight",
+            "##pane-siege",
+            "##pane-playtest",
             "##pane-sky",
             "##pane-light",
             "##level-rows",
@@ -1518,10 +1535,12 @@ mod tests {
             "##world-properties-volume",
             "##water-pane",
             "##sky-pane",
+            "##light-pane",
             "##old-path",
-            "##old-tools",
+            "##old-playtest",
+            "##blockout-pane",
+            "##mode-pane",
             "##old-environment",
-            "##old-lighting",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",
@@ -2929,6 +2948,43 @@ mod tests {
         assert_ne!(app.blockout.selected.as_deref(), Some("a"), "a click off it drops the pick");
     }
 
+    /// A press on the ground puts a light there and a press on it picks it.
+    #[cfg(unix)]
+    #[test]
+    fn a_press_on_the_ground_is_a_light_and_a_drag_of_it_moves_it() {
+        use scenario_edit::geometry::Tri;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, dir, _world) = over_the_world(&mut h, "world-light-press", None);
+        let map = dir.map("example");
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_spare(*b"ligh")).unwrap();
+        app.dispatch(Action::OpenSource(map));
+        let [a, b, c, d] = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]];
+        let n = [0.0, 0.0, 1.0];
+        app.session.set_world_for_tests(vec![Tri { p: [a, b, c], n }, Tri { p: [a, c, d], n }]);
+        *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0; 3], yaw: 0.0, pitch: 1.5, distance: 20.0, ..*app.session.camera() };
+        app.take_world_tool(crate::app::world_tool::WorldTool::Light).unwrap();
+        app.lighting_tool.next.like = Some(r"ligh:objects\test\kit".into());
+        h.frames(&mut app, 6).unwrap();
+        let r = h.studio.viewport.shown().unwrap();
+        let at = |x: f32, y: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * y));
+        for step in [at(0.3, 0.3), Step::Down, Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.lighting_tool.selected.as_deref(), Some("placed:0"));
+        let was = app.light_picked().unwrap().position.unwrap();
+        // Let go of, so that its arrows are not over its dot.
+        app.light_pick(None);
+        h.frames(&mut app, 2).unwrap();
+        for step in [at(0.3, 0.3), Step::Down, at(0.4, 0.4), at(0.6, 0.6), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.lighting_tool.rows.iter().filter(|r| r.placement.is_some()).count(), 1, "the drag lays no other");
+        let now = app.light_picked().unwrap().position.unwrap();
+        assert!((now[0] - was[0]).hypot(now[1] - was[1]) > 1.0 && now[2] == was[2], "{was:?} {now:?}");
+    }
+
     /// "Put down a flat plane of water" is one drag, and its pane is there.
     #[cfg(unix)]
     #[test]
@@ -3413,11 +3469,11 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
-        // Nothing is open, so Home is in front and the library does not stand
-        // beside it: shown, it lies over the page.
+        // Nothing is open, so the Start Page is in front, and has the library
+        // as a pane once it is asked for.
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:tag-library").unwrap();
+        h.scene.find("win:pane-start-library").unwrap();
         assert_eq!(
             shown(&h),
             [
@@ -3470,13 +3526,16 @@ mod tests {
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
         // A plain click opens the primary editor. Here that editor is the field form.
         assert_eq!(link.lens, "primary");
+        // The tag's screen has the library as a pane; over Games it has the
+        // tool that goes to the open tag.
+        app.open_page("games").unwrap();
+        app.show_library(None);
+        h.frames(&mut app, 4).unwrap();
         h.step(&mut app, &Step::Click("##tag-explorer-reveal".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(!app.frame.tags_home.by_type, "the tree it reveals in is by folder");
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
         assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the tree row is drawn");
-        h.scene.find("win:bench-head").unwrap();
-
     }
 
     /// The Problems panel lists the rows it was given, and a double-click

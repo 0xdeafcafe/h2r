@@ -8,7 +8,7 @@ use super::model::{DefKind, Model, item_pos};
 use super::scan::K;
 use super::{CodeAction, Fix, PrepareRename, Range, TextEdit};
 use crate::caps;
-use crate::ir::Event;
+use crate::ir::{Event, Scope};
 use crate::lang::ast::*;
 use crate::lang::parse::KEYWORDS;
 use crate::lang::sig;
@@ -74,6 +74,7 @@ pub(crate) fn fixes(m: &Model, d: &lang::Diagnostic) -> Vec<Fix> {
         }
         "null.never" => remove_check(m, at, &mut out),
         "tag.group" if msg.contains("Declare the column as weapon") => column_weapon(m, msg, &mut out),
+        "name.unknown" => misspelt(m, msg, d.pos, &mut out),
         "cap.missing" => add_requires(m, msg, &mut out),
         "cap.unused" => remove_requires(m, at, &mut out),
         "setting.unknown" => change_name(m, msg, d.pos, &mut out),
@@ -423,6 +424,36 @@ fn change_name(m: &Model, msg: &str, pos: Pos, out: &mut Vec<Fix>) {
     }
     let (s, e) = m.tok_at(pos);
     out.push(fix(format!("Change to `{near}`"), vec![edit(m, s, e, near)]));
+}
+
+/// `unknown name kill_point`: change it to the nearest name that can stand
+/// there, of the script's own or for a call the language's too.
+fn misspelt(m: &Model, msg: &str, pos: Pos, out: &mut Vec<Fix>) {
+    let Some((what, name)) = msg.strip_prefix("unknown ").and_then(|rest| rest.split_once(' ')) else { return };
+    let (s, e) = m.tok_at(pos);
+    if &m.src[s..e] != name {
+        return;
+    }
+    let stands = |k: DefKind| match what {
+        "name" => matches!(k, DefKind::Option | DefKind::Const | DefKind::Var(Scope::Global)),
+        "variable" => k == DefKind::Var(Scope::Global),
+        _ => k == DefKind::Fn,
+    };
+    let mut names: Vec<&str> = m.defs.iter().filter(|d| stands(d.kind)).map(|d| d.name.as_str()).collect();
+    match what {
+        "name" => names.extend(m.visible_locals(s).into_iter().map(|d| m.defs[d].name.as_str())),
+        "variable" => {}
+        "function" => names.extend(caps::ENTRIES.iter().map(|e| e.name)),
+        _ => return,
+    }
+    let near = names
+        .into_iter()
+        .map(|n| (settings::distance(name, n), n))
+        .filter(|(far, _)| (1..=2).contains(far) && *far < name.len())
+        .min();
+    if let Some((_, near)) = near {
+        out.push(fix(format!("Change to `{near}`"), vec![edit(m, s, e, near)]));
+    }
 }
 
 /// Removes the whole line holding `at`.

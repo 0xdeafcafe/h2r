@@ -219,11 +219,13 @@ short shows its whole name.
 | Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
 | Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |
+| Table with a choice in each row: `row::ChoiceRow` and `Combo::cell`. A row that still asks for its choice is gold | On the choice opens its list, elsewhere selects the row | Into the list picks where it is let go | Return selects, then Tab goes to the choice; Up and Down step it |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Pane tools (`bar::pane_tools`) | One row under a pane's title: what acts on what is picked at the left, what acts on all of it at the right. `bar::said` puts dim words among them | | Tab |
+| Tools of a bar (`bar::tools`) | What does not stand whole in the left end is left out, and an arrow after the rest opens all of it under the bar | | Tab |
 | Inset (`pane::inset`) | The pane's 8 points round words and buttons that are not rows | | |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
 | Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |
@@ -232,6 +234,7 @@ short shows its whole name.
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
 | [Over a picture](#over-a-picture) | | | |
@@ -299,6 +302,24 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
+## A flat picture
+
+`Flat` (`crates/apps/studio/src/ui/kit/flat.rs`) is a picture with parts that
+are taken hold of: a HUD, a menu. The page describes the parts (a box in the
+picture's pixels, a name, why it can't move or be sized), keeps a `View` (the
+zoom, the pan, whether it snaps) and does what each `Hit` asks.
+
+| Hit | From |
+|---|---|
+| `Pick` | A press, Tab, Escape. Again on the same place picks the part beneath |
+| `Put` | A drag of the part or of a grip: whole boxes as it goes, `done` with the last |
+| `Nudge` | An arrow, with Shift by ten; with Option it sizes. `again` while the key is held |
+| `Open`, `Menu` | A double click or Return; a right press |
+
+A drag snaps to the edges and middles of the other parts, of the frames and of
+the picture. The wheel and a pinch zoom, a middle drag or Space pans, F fits
+and 0 shows its own size.
+
 ## The timeline
 
 One part, in Effect, Clip, Lips, Cinematic and Sound. A screen gives it tracks and
@@ -312,7 +333,7 @@ says what may be dropped. It never draws its own.
 
 | Size | Points |
 |---|---|
-| Names | 240, drags 160 to 480 |
+| Names | 240, drags 120 to 480 by their edge, in the ruler or at any track; a double click puts them back |
 | A track, a clip in it | 20, 16 |
 | A curve or a wave opened | 44, drags 20 to 240 |
 | A key | 10, with 20 to hit |

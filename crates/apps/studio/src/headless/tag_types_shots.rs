@@ -159,6 +159,9 @@ fn tag_types_read_one_way_in_both_by_type_lists() {
         let mut app = open_map(&dir);
         app.start_index();
         app.wait_index();
+        // It lies over Games; the World has the library as a pane.
+        h.frames(&mut app, 1).unwrap();
+        app.open_page("games").unwrap();
         app.show_library(Some(LibraryScope::Scenario));
         app.frame.map_tags.arrange = Arrange::Type;
         app.frame.map_tags.text.clear();

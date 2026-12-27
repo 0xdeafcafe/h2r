@@ -3,7 +3,7 @@
 //! focused by the keyboard, off and busy. Selected and changed are the
 //! part's own.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use dear_imgui_rs::{ItemFlags, Key, MouseButton, StyleStackToken, StyleVar, Ui, WindowFlags, sys};
 
@@ -28,10 +28,31 @@ pub(crate) struct Touch {
     pub id: u32,
 }
 
+thread_local! {
+    /// The window whose parts are measured, by where it lies, and where
+    /// each part of it ends so far.
+    static ENDS: RefCell<Option<([f32; 2], Vec<f32>)>> = const { RefCell::new(None) };
+}
+
+/// Where each part `draw` draws in this window ends, left to right, drawn
+/// in full or not.
+pub(super) fn ends_of(ui: &Ui, draw: impl FnOnce()) -> Vec<f32> {
+    let before = ENDS.replace(Some((ui.window_pos(), Vec::new())));
+    draw();
+    ENDS.replace(before).map(|(_, ends)| ends).unwrap_or_default()
+}
+
 /// An item of `size` at the cursor. `label` is its Dear ImGui label:
 /// `word###id`, or `##id` for one with no word. `tip` names it.
 pub(crate) fn touch(ui: &Ui, label: &str, size: [f32; 2], tip: &Tip<'_>) -> Touch {
     let (clicked, hovered, held) = theme::press_box(ui, label, size);
+    ENDS.with_borrow_mut(|e| {
+        if let Some((window, ends)) = e
+            && *window == ui.window_pos()
+        {
+            ends.push(ui.item_rect_max()[0]);
+        }
+    });
     // SAFETY: reads the last item's id on the UI thread's context.
     let id = unsafe { sys::igGetItemID() };
     let on = Touch {
@@ -270,12 +291,17 @@ pub(crate) mod roll {
         ROLL.with(|r| r.borrow_mut().take()).unwrap_or_default()
     }
 
-    /// Part `id` was drawn. One that is off, held in a state or [`aside`]
-    /// is not on Tab's way.
+    /// Part `id` of the kit's page was drawn. One that is off, held in a
+    /// state or [`aside`] is not on Tab's way.
     ///
     /// [`aside`]: super::aside
     pub(in crate::ui::kit) fn call(id: u32, name: &str) {
         if super::ASIDE.get() || crate::theme::posed().is_some() || crate::theme::off_now().is_some() {
+            return;
+        }
+        // The window's own bars are not on the page's way either: Tab goes
+        // round one window and what lies in it.
+        if !crate::probe::current_window().contains("page-body-kit") {
             return;
         }
         ROLL.with(|r| {

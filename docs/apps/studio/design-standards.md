@@ -27,10 +27,9 @@ keeps the space between navigation and the selected item's properties.
 Move occasional actions such as creation and retargeting into a menu
 before shrinking the work surface.
 
-In [Motion](animation-editor.md), the skeleton selects a node, the canvas
-shows the pose, and the inspector changes that node. The timeline stays
-under all three. When only one side column fits, switch it between
-Skeleton and Pose without moving the playhead.
+In [Clip](animation-editor.md), the tree selects a bone, the picture
+shows him, and Properties changes that bone. The timeline stays under all
+three.
 
 ## Shared components
 

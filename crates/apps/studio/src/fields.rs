@@ -53,7 +53,7 @@ pub mod row;
 mod rows;
 pub mod shader;
 mod steer;
-mod string_id;
+pub(crate) mod string_id;
 pub mod table;
 pub mod titles;
 pub mod view_as;
@@ -423,7 +423,7 @@ pub struct PanelState {
     /// Text being typed into data fields, by address.
     text: HashMap<(TagId, u32), String>,
     /// The string ID field being typed in, and its list.
-    typing: crate::ui::kit::string_id::Typing,
+    pub(crate) typing: crate::ui::kit::string_id::Typing,
     /// What each list has picked, searched and scrolled to, by the address
     /// of its `(count, address)`.
     picked: HashMap<(TagId, u32), list::Picked>,

@@ -132,6 +132,42 @@ fn extract_leaves_a_marked_maps_geometry() {
 }
 
 #[test]
+fn geometry_is_the_discs_unless_it_was_made_here() {
+    let t = Temp::new("mark-whose");
+    let item = |kind, name: &str| Item {
+        tag: tag_tests::weap_id(),
+        id: format!("x:{name}"),
+        name: name.into(),
+        group: "x".into(),
+        kind,
+    };
+    let level = item(Kind::Structure, r"levels\test\test");
+    let mut app = open(&t, "beta");
+    assert!(app.is_of_the_disc(&level));
+    assert!(app.is_of_the_disc(&item(Kind::Model, r"objects\test\blaster")));
+    assert!(!app.is_of_the_disc(&item(Kind::Model, r"forge\blockout\box_1")));
+
+    // A map New map made, and one built from a recipe someone shared.
+    app.open_package_for_test("yard");
+    let dir = app.structure_package_dir("yard").unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(app.is_of_the_disc(&level), "a package that edits the disc's map");
+    std::fs::write(dir.join("report.json"), "{}").unwrap();
+    assert!(!app.is_of_the_disc(&level));
+    std::fs::remove_file(dir.join("report.json")).unwrap();
+    let sum = content_hash::Sha256::of(b"yard");
+    let mut m = content::Manifest::retail("yard", sum);
+    (m.base.sha256, m.base.derived) = (None, true);
+    m.patches = vec![content::manifest::Layer { file: "yard.map".into(), sha256: sum }];
+    m.recipe = Some(content::manifest::Layer { file: "yard.h2recipe".into(), sha256: sum });
+    std::fs::write(dir.join(content::manifest::MANIFEST_FILE), m.to_toml()).unwrap();
+    assert!(!app.is_of_the_disc(&level));
+
+    app.dispatch(Action::BrowseTags(Some("alpha".into())));
+    assert!(app.is_of_the_disc(&level), "a map of the disc in front");
+}
+
+#[test]
 fn only_the_players_own_machines_are_their_own() {
     let at = |s: &str| Endpoint::parse(s).unwrap();
     let consoles = ["192.0.2.1".to_owned()];

@@ -420,6 +420,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
     def("import-png", M::File, "Import", i::FOLDER_OPEN, "Import PNG...", "Put a PNG into the selected bitmap layer", R::Window(W::ImportPng)),
     def("export-map", M::File, "Export", i::SAVE, "Export map...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
+    def("share-map", M::File, "Export", i::SEND, "Share map", "Make a copy others build from their own disc", R::Window(W::ShareMap)),
     def("export-hud", M::File, "Export", i::SAVE, "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
     def("export-structure", M::File, "Export", i::SAVE, "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
     def("export-png", M::File, "Export", i::SAVE, "Export PNG...", "Write the selected bitmap layer as a PNG", R::Window(W::ExportPng)),
@@ -466,6 +467,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("cinematics", M::Level, "Level", i::CLAPPERBOARD, "Cinematics", "The open level's shots and timeline, in a tab", R::Page("cinematics")).key(K::Row("cinematics")).when(level_page),
     def("lightmaps", M::Level, "Level", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).key(K::Row("lightmaps")).when(scenario),
     def("forge", M::Level, "Level", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).key(K::Tool("forge")).when(scenario),
+    def("block-out", M::Level, "Level", i::BOXES, "Block-out", "Builds the level's rough shape out of plain brushes", R::Window(W::Blockout)).key(K::Tool("blockout")),
     def("select-tool", M::Level, "Arrange", i::POINTER, "Select", "Picks things in the picture, one or several", R::Tool(WorldTool::Select)).key(K::Take(WorldTool::Select)).when(world_open),
     def("move-gizmo", M::Level, "Arrange", i::MOVE, "Move", "Moves what is selected along an arrow", R::Tool(WorldTool::Move)).key(K::Take(WorldTool::Move)).when(world_open),
     def("rotate-gizmo", M::Level, "Arrange", i::ROTATE, "Rotate", "Turns what is selected round a ring", R::Tool(WorldTool::Rotate)).key(K::Take(WorldTool::Rotate)).when(world_open),
@@ -476,13 +478,13 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("volume-tool", M::Level, "Add", i::BOXES, "Volume", "Draws a box that knows when something is inside it", R::Tool(WorldTool::Volume)).key(K::Take(WorldTool::Volume)),
     def("ground-tool", M::Level, "Land", i::MOUNTAIN, "Ground", "Raises, digs, smooths and cuts the land", R::Tool(WorldTool::Ground)).key(K::Take(WorldTool::Ground)),
     def("paint-tool", M::Level, "Land", i::PALETTE, "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),
-    def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, fills the ground with it, or runs a stream down it", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
+    def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, a filled hollow or a stream", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
     def("sky-tool", M::Level, "Land", i::SPARKLES, "Sky", "Sets the time of day, the sky, the clouds and the air", R::Tool(WorldTool::Sky)).key(K::Take(WorldTool::Sky)),
     def("light-tool", M::Level, "Land", i::SPARKLES, "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
-    def("geometry-tool", M::Level, "Land", i::BOXES, "Geometry", "Changes the level's own surface: its walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
-    def("building-tool", M::Level, "Land", i::BOXES, "Building", "Makes whole buildings, pulls them into shape and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
-    def("squad-tool", M::Level, "Match", i::USERS, "Squad", "Puts characters in the level, and says where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
-    def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when something else does, as when a player enters an area", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
+    def("geometry-tool", M::Level, "Land", i::BOXES, "Geometry", "Changes the level's own walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
+    def("building-tool", M::Level, "Land", i::BOXES, "Building", "Makes whole buildings and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
+    def("squad-tool", M::Level, "Match", i::USERS, "Squad", "Puts characters in the level: where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
+    def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when a player enters an area, say", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
     def("tags", M::Tag, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
     def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library", R::Row(Row::All)),
@@ -517,8 +519,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("game-start-never", M::Game, "Start the game", i::STOP, "Never start the game", "Levels are drawn and edited with no game", R::Window(W::GameNever)),
     def("engine-patches", M::Game, "Engine", i::DIFF, "Pending edits", "The edits the running engine has not taken yet", R::Row(Row::EnginePatches)),
     def("engine-session", M::Game, "Inspect", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
-    def("engine-rendering", M::Game, "Inspect", i::GAUGE, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
+    def("engine-rendering", M::Game, "Inspect", i::LAYERS, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
     def("engine-objects", M::Game, "Inspect", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
+    def("profiler", M::Game, "Inspect", i::GAUGE, "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
     def("engine-vr", M::Game, "Inspect", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Animate: poses, cinematics and films.
     def("pose", M::Animate, "", i::RUN, "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
@@ -782,14 +785,14 @@ mod tests {
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
-        assert_eq!(ids(Menu::Level)[19..], ["building-tool", "squad-tool", "event-tool"]);
+        assert_eq!(ids(Menu::Level)[20..], ["building-tool", "squad-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
-        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-vr"]);
+        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
-        assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "forge"]);
+        assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "forge", "block-out"]);
         // Every tool of the strip that has a key is a row with that key, and
         // every row of the menu has one.
         for tool in WorldTool::ALL.into_iter().filter(|t| t.key().is_some()) {

@@ -124,8 +124,8 @@ fn the_save_receipt_says_where_the_save_applies() {
         // The receipt's lines are text, not items: it names the package as
         // `App::package_name` does (`receipt_lines`' own test).
         assert_eq!(app.package_name("reach-br"), "Reach BR", "{w}: the receipt names the package");
-        let words = h.studio.tags.drawn.chip.clone().expect("the chip").1;
-        assert_eq!(words, "Package: Reach BR · example only", "{w}: the head's chip names the package and reach");
+        let words = label_of(&h, "###bar-writes");
+        assert!(words.starts_with("Reach BR"), "{w}: the toolbar names the package: {words}");
         h.screenshot(&mut app, 4, &shots().join(format!("receipt-{w}.png"))).unwrap();
         click(&mut h, &mut app, "###tag-receipt-reach");
         assert!(h.scene.find("tag-reach-all").is_ok(), "{w}: every map is offered");
@@ -135,9 +135,8 @@ fn the_save_receipt_says_where_the_save_applies() {
 }
 
 #[test]
-fn the_tag_package_chip_keeps_map_scope_when_the_package_is_long() {
+fn a_long_package_name_leaves_the_level_choice_whole() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut labels = Vec::new();
     for size in SIZES {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
             return;
@@ -147,7 +146,7 @@ fn the_tag_package_chip_keeps_map_scope_when_the_package_is_long() {
         let (mut app, ..) = crate::app::tag_tests::app(&dir);
         open_weapon(&mut h, &mut app);
         h.screenshot(&mut app, 4, &shots().join(format!("tag-scope-{w}.png"))).unwrap();
-        let unsorted = h.studio.tags.drawn.chip.as_ref().map(|(_, label)| label.clone());
+        let reach = (h.scene.find("###tag-reach").unwrap().0, label_of(&h, "###tag-reach"));
 
         let data = app.data_root();
         let name = "Balance changes for the example map ".repeat(7).trim_end().to_owned();
@@ -155,17 +154,12 @@ fn the_tag_package_chip_keeps_map_scope_when_the_package_is_long() {
         crate::app::package_doc::edit_target(&data, Some("balance"), false).unwrap();
         app.packages_changed();
         h.screenshot(&mut app, 4, &shots().join(format!("tag-scope-long-package-{w}.png"))).unwrap();
-        let long = h.studio.tags.drawn.chip.as_ref().map(|(_, label)| label.clone());
-        labels.push((w, unsorted, long));
+        assert_eq!((h.scene.find("###tag-reach").unwrap().0, label_of(&h, "###tag-reach")), reach, "{w}: which levels an edit changes");
+        let (chip, _) = h.scene.find("###bar-writes").expect("the package saves go to");
+        assert!(chip[2] <= w, "{w}: the box ends in the window: {chip:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
-    for (w, unsorted, long) in labels {
-        assert_eq!(unsorted.as_deref(), Some("Package: Unsorted · example only"), "{w}");
-        let long = long.expect("the package chip");
-        assert!(long.starts_with("Package: ") && long.contains('…') && long.ends_with(" · example only"), "{w}: {long}");
-    }
 }
-
 
 /// An app over the patch store's invented tree: Unsorted holds two
 /// patches of one tag and an item, `br` (Reach BR) one; Reach BR is the

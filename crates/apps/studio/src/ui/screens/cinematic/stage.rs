@@ -20,7 +20,7 @@ use crate::camera::Controller;
 use crate::theme;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, drag, touch};
 use crate::ui::shell::Cx;
 use crate::viewport::cinematics::framing;
@@ -33,10 +33,6 @@ const SAFE: [f32; 2] = [0.9, 0.8];
 const CORNER: [f32; 2] = [256.0, 144.0];
 /// The least the view moves for the shot's camera to move with it.
 const LEAST: f32 = 1e-4;
-/// The lines of the guides, and of a third.
-const GUIDE: [f32; 4] = [1.0, 1.0, 1.0, 0.28];
-const THIRD: [f32; 4] = [1.0, 1.0, 1.0, 0.14];
-const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 /// The view of the level from before the picture looked through the shot,
 /// and the map it is of.
@@ -325,7 +321,7 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
     let centred = |words: &str, foot: f32| {
         let wide = ui.calc_text_size(words)[0].min(w);
         let left = x + ((w - wide) * 0.5).round();
-        touch::fill(&dl, [left - space::ICON, foot - size::ROW], [left + wide + space::ICON, foot], [0.0, 0.0, 0.0, 0.5]);
+        touch::fill(&dl, [left - space::ICON, foot - size::ROW], [left + wide + space::ICON, foot], t::LABEL_SHADE);
         touch::text(ui, &dl, left, foot - size::ROW, size::ROW, w, [1.0; 4], words);
     };
     ui.with_clip_rect(a, b, true, || {
@@ -337,8 +333,8 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
             }
         }
         if bars(app) {
-            touch::fill(&dl, a, [b[0], y + bar_h], BLACK);
-            touch::fill(&dl, [x, b[1] - bar_h], b, BLACK);
+            touch::fill(&dl, a, [b[0], y + bar_h], t::BLACK);
+            touch::fill(&dl, [x, b[1] - bar_h], b, t::BLACK);
         }
         // Words stand between the bars, the lines under the titles.
         let mut foot = b[1] - bar_h - space::WORD;
@@ -355,11 +351,11 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
         if app.cinematics.view.guides {
             for k in [1.0, 2.0] {
                 let (gx, gy) = ((x + w * k / 3.0).round(), (y + h * k / 3.0).round());
-                touch::fill(&dl, [gx, y], [gx + 1.0, b[1]], THIRD);
-                touch::fill(&dl, [x, gy], [b[0], gy + 1.0], THIRD);
+                touch::fill(&dl, [gx, y], [gx + 1.0, b[1]], t::GLASS_EDGE);
+                touch::fill(&dl, [x, gy], [b[0], gy + 1.0], t::GLASS_EDGE);
             }
             for [a, b] in guides([x, y, w, h]) {
-                touch::line(&dl, a, b, GUIDE);
+                touch::line(&dl, a, b, t::OVER_ANY);
             }
         }
     });

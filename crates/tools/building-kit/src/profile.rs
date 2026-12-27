@@ -1,4 +1,4 @@
-//! A fragment's rim as open edges (docs/apps/studio/building-tool.md,
+//! A fragment's rim as open edges (docs/tools/building-kit/building-pieces.md,
 //! "Measuring edges").
 //!
 //! The rim is every edge with one of the fragment's faces on it, walked

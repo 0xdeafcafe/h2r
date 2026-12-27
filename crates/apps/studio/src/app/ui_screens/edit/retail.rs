@@ -52,7 +52,7 @@ fn rect_of(field: &RetailField, v: &serde_json::Value, base: [i16; 4]) -> Option
 impl App {
     /// Screen tag `tag` in the map's tag document, or why it can't be
     /// edited there.
-    pub(super) fn ui_retail_tag(&mut self, tag: &str) -> Result<TagId, String> {
+    pub(crate) fn ui_retail_tag(&mut self, tag: &str) -> Result<TagId, String> {
         self.sync_tags();
         self.sync_ui_level();
         let map = self.ui_screens.map_of(tag);

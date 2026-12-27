@@ -1,7 +1,7 @@
 # Block-out and sketch to terrain: a new map in an afternoon
 
 Status: Slice 6, first cut (the plan document and the generator, `plan_gen`; `plan.get`, `.set`, `.check`, `.generate`, `.result`, `.accept`, `.discard`; Accept as one undo step of the block-out with a source-revision check; the Plan layer in block-out mode) is built and its unit tests pass (`plan-gen`, `api::tests::plan_tests`, `app::blockout_plan`); not yet tried on a running game. The Plan tool and the Plan bench, `plan:<map>` (`app::plan_marks`, `plan.place`), are written and not yet compiled or run. Slice 4 (the live path: a brush edited in Studio is a live instance in the paired game, `app::blockout_live`; the structure's collision is committed again for brushes the edit leaves behind; the fallback is a Problems row; Play here is a button of the brush's bench) is built and its unit tests pass (studio, agent, game-render, native-render); not yet proven on a paired game, and the game draws and collides with instances (`world.instance.*` keeps them; the bodies' stage draws them and the whole collision query consults their planes, so it answers `drawn: true` and `collides: true`; a face draws its material's base map, lit by the level's sun and ambient, with a depth offset over coplanar structure, culled per part). Slices 1 to 3 (the gauges, the document and its build, and the tools: block-out mode, every brush tool, face and gauge snaps, groups, face handles, `blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`, the Draft preview, and the textured, Quick-lit World with the material picker) are written and not yet compiled or run; slices 4 to 8 are design. What the page stands on is built and is named with **Code**: the block-out pieces, the fresh structure build, File > New scenario, the collision compiler, the static checks.
-Code: `crates/tools/blockout-build` (document, solids and cuts, build, gauges), `crates/tools/content-kit/src/stage/brushed.rs` (the brushed structure the stage installs), `crates/tools/starter-map` (`structure`), `crates/apps/studio/src/api/blockout_doc.rs` (`blockout.gauges`, `blockout.measure`, `blockout.get`, `blockout.build`), `crates/apps/studio/src/api/blockout_edit.rs` (`blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`), `crates/apps/studio/src/app/blockout.rs` (the mode's state, undo, the edits and the face handles' geometry), `crates/apps/studio/src/app/blockout_tools.rs` (the brush tools' gestures, the gauge and face snaps, groups), `crates/apps/studio/src/viewport/blockout.rs` (grid, gauges, handles, the pointer, and the built structure's edges over the game's picture), `crates/apps/studio/src/viewport/blockout_textured.rs` (the lights the build and the look flow use, the disc maps a pick's shader is read from), `crates/tools/scenario-core/src/scene.rs` (`shader_looks`), `crates/apps/studio/src/app/blockout_bench.rs` (the `brush:` node: its settings and edits, `play_here_off`), `crates/apps/studio/src/app/blockout_live.rs` (the live edit: `plan`, `run`, `run_bake`, the fallback's Problems row), `crates/apps/studio/src/play/blockout_live.rs` (the socket it goes over, once a frame), `crates/tools/blockout-build/src/build.rs` (`instance`), `crates/extensions/agent/src/hot/instances.rs` (`world.instance.*`) and `edit.collision.pairs` (`crates/extensions/agent/src/hot/collision.rs`), `crates/apps/studio/src/ui/blockout.rs` (the Block-out group in Find placements), `crates/apps/studio/src/ui/frame/brush_lens.rs` (the brush's bench), `content/blockout/materials.yaml`, `crates/tools/plan-gen` (the plan, `generate`, the receipt, the Boarding Lock fixtures), `crates/apps/studio/src/api/plan.rs` (`plan.*`), `crates/apps/studio/src/app/blockout_plan.rs` (proposals, Accept, the marks the Plan layer draws), `crates/apps/studio/src/viewport/blockout.rs` (`paint_plan`, `plan_input`), `crates/apps/studio/src/app/plan_marks.rs` (the Plan tool's operations and bench), `crates/apps/studio/src/ui/frame/plan_lens.rs` (the Plan bench). Planned: `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
+Code: `crates/tools/blockout-build` (document, solids and cuts, build, gauges), `crates/tools/content-kit/src/stage/brushed.rs` (the brushed structure the stage installs), `crates/tools/starter-map` (`structure`), `crates/apps/studio/src/api/blockout_doc.rs` (`blockout.gauges`, `blockout.measure`, `blockout.get`, `blockout.build`), `crates/apps/studio/src/api/blockout_edit.rs` (`blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`), `crates/apps/studio/src/app/blockout.rs` (the mode's state, undo, the edits and the face handles' geometry), `crates/apps/studio/src/app/blockout_tools.rs` (the brush tools' gestures, the gauge and face snaps, groups), `crates/apps/studio/src/viewport/blockout.rs` (grid, gauges, handles, the pointer, and the built structure's edges over the game's picture), `crates/apps/studio/src/viewport/blockout_textured.rs` (the lights the build and the look flow use, the disc maps a pick's shader is read from), `crates/tools/scenario-core/src/scene.rs` (`shader_looks`), `crates/apps/studio/src/app/blockout_bench.rs` (the `brush:` node: its settings and edits, `play_here_off`), `crates/apps/studio/src/app/blockout_live.rs` (the live edit: `plan`, `run`, `run_bake`, the fallback's Problems row), `crates/apps/studio/src/play/blockout_live.rs` (the socket it goes over, once a frame), `crates/tools/blockout-build/src/build.rs` (`instance`), `crates/extensions/agent/src/hot/instances.rs` (`world.instance.*`) and `edit.collision.pairs` (`crates/extensions/agent/src/hot/collision.rs`), `crates/apps/studio/src/ui/blockout.rs` (the Block-out group in Find placements), `crates/apps/studio/src/ui/screens/world/blockout.rs` (the Block-out pane), `content/blockout/materials.yaml`, `crates/tools/plan-gen` (the plan, `generate`, the receipt, the Boarding Lock fixtures), `crates/apps/studio/src/api/plan.rs` (`plan.*`), `crates/apps/studio/src/app/blockout_plan.rs` (proposals, Accept, the marks the Plan layer draws), `crates/apps/studio/src/viewport/blockout.rs` (`paint_plan`, `plan_input`), `crates/apps/studio/src/app/plan_marks.rs` (the Plan tool's operations and bench), `crates/apps/studio/src/ui/screens/world/blockout/plan.rs` (the pane's Plan). Planned: `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
 Switch: none.
 
 Two ways to get a level off the ground. **Block-out** is a mode of the
@@ -49,8 +49,8 @@ and has no part in this.
 
 ## The block-out tools
 
-Turn on **Block-out** under **More** in the World's **More tools** pane. Select a brush in the
-viewport to have its settings in that pane. The [Level pane](frame.md#the-level-pane)
+**Level > Block-out** (⇧B) turns it on, and its pane comes at the right of the
+World. Select a brush in the viewport to have its settings in that pane. The [Level pane](frame.md#the-level-pane)
 lists brushes under **Block-out**, with a search that matches their names.
 See [One World](frame.md#one-world) for the viewport controls.
 
@@ -58,24 +58,20 @@ The construction grid is drawn on the floor plane and hidden by geometry
 in front of it. Its marked axes stay at the origin. As you zoom out, the
 grid shows fewer subdivisions.
 
-Use **View → Construction grid** to
-hide it. The grid size still sets the snap spacing for brushes.
-**Blockout edges** marks visible creases and open borders. Coplanar face
+**Show > Building grid** over the picture hides it. The grid size still sets
+the snap spacing for brushes. **Block-out edges** marks visible creases and open borders. Coplanar face
 splits stay quiet while you judge the silhouette.
 
-**View → Scale guides** shows the player and vehicle size guides.
-The brush inspector keeps Material, Dimensions, and Placement in aligned
-rows. Open **Face overrides** or **Checks** for per-face edits or measurements.
+**Size guides** shows a player and a vehicle beside the brushes.
 
-```text
-┌ Viewport ───────────────────────────┬ Brush ──────────────────┐
-│ Walk here    Find placements  More ▾│ Ramp                    │
-│ Blockout   Brush · Box ▾   Cut brush│ Form        Solid       │
-│                                     │ Size        512 × 256   │
-│     Grid          Ramp and handles │ Material    Floor       │
-│                                     │ Group       Red base    │
-└─────────────────────────────────────┴─────────────────────────┘
-```
+| Band of the pane | Holds |
+|---|---|
+| The next brush | its shape, whether it cuts, the two snaps, the grid; **Play here** and **Leave block-out** |
+| The picked brush | solid or a cut, its material, its size in steps of the grid, its group |
+| Each kind of face | a material for the floor, the walls, the ceiling or the trim alone |
+| How it measures up | what the gauges say of it |
+| Reference | the visual bible's cards for it |
+| Plan | [the Plan tool](#the-first-cut)'s marks, sketch and proposal |
 
 | Tool | Gesture | Makes | Starts at |
 |---|---|---|---|
@@ -105,8 +101,7 @@ rows. Open **Face overrides** or **Checks** for per-face edits or measurements.
 | Duplicate, array, mirror | Cmd+D; Alt-drag repeats along the drag; Mirror copies a group across the plan's symmetry line |
 | Play here (F6) | the player stands at the editor camera in the one game (`mirror.player`); F6 again returns the camera |
 
-The tool is picked from the list on the toolbar's brush button (a tool of
-the strip, `ui/toolbar.rs`); the gesture is read by `viewport/blockout.rs`
+The tool is the pane's **Shape**; the gesture is read by `viewport/blockout.rs`
 and made by `blockout_tools::tool_specs`, the same function
 `blockout.place` calls, so a drag and a socket call are one edit and one
 undo step. A drag that starts on the picked brush moves it, and its group,
@@ -121,8 +116,8 @@ instead of drawing.
 A tool with gauges read takes what it needs from them: a ramp is as wide
 as the widest vehicle, stairs take their riser from the step gauge and
 their count from the rise, a low cover is crouch height, an arch is wide
-enough for a vehicle. The snaps are switched in the brush's bench (**SNAP**,
-`Face snap`, `Gauge snap`; on by default) and by `blockout.mode {snap}`.
+enough for a vehicle. The snaps are switched in the pane (**Stops at
+faces**, **And where things fit**; on by default) and by `blockout.mode {snap}`.
 
 | Snap | Maths (`blockout_tools`) |
 |---|---|
@@ -131,13 +126,12 @@ enough for a vehicle. The snaps are switched in the brush's bench (**SNAP**,
 
 A brush is a node, `brush:<map>/<id>`, with the mark `D` and the World
 as its destination; `terrain:<map>` and `plan:<map>` are the other two.
-Its bench has Brush, Tag data and Changes tabs. Undo is the window's one
-history.
+Undo is the window's one history.
 
 **Groups.** Brushes that share a `group` are one object to the tools: a
 click on any picks them all (the rest are outlined), a drag of the picked
 brush moves them as one edit, and Find placements lists a group as a node of
-its own, whose header picks it. The bench's **GROUP** menu puts the
+its own, whose header picks it. The pane's **Group** puts the
 brush in a group, starts a new one or leaves it; `blockout.group` does
 the same for several brushes at once. A Bridge is made as one group.
 Grouping, moving and removing a group are one undo step each.
@@ -168,7 +162,7 @@ figure of the game is in the repository.
 
 The World draws them three ways: figures standing at the cursor (a
 Chief, a crouched Chief, each picked vehicle's box), rings on the ground
-for jump reach, and the THIS BRUSH rows of the bench, which read each
+for jump reach, and **How it measures up** in the pane, which reads each
 dimension as a verdict ("wide 96 u: Chief yes, Ghost no"). The same
 verdicts are the gauge findings of `blockout.check`.
 
@@ -364,7 +358,7 @@ map needs workspace::build and map.reload"), and stays until an edit goes
 live again. Studio does not build or reload for the user: the game is not
 always its own.
 
-The bench says what is live: "2 brushes live as instances; reload to bake",
+The pane says what is live: "2 brushes live as instances; reload to bake",
 with "(1 built shape is still drawn as it was)" while a built brush's old
 faces stand. The bake is a reload that binds (`play/edits.rs`,
 `Blockout::baked`): the document is then the structure's, the instances
@@ -373,7 +367,7 @@ map), and the line goes. A bake of Studio's own accord when it has been
 idle for a few seconds is not built: it would build and reload a game
 without being asked.
 
-**Play here** is a button of the brush's bench (`PLAY`, `controls::action_off`):
+**Play here** is a button of the pane (`blockout_bench::play_here_off`):
 the player stands at the World camera's ground point in the paired game
 (`Request::PlayHere`, `Play::teleport_to_camera`, the move `mirror.player`
 makes). With no game paired it is greyed with the reason in its tooltip.
@@ -518,13 +512,12 @@ the receipt can share one undo step.
 **The Plan layer.** In block-out mode the World draws each mark of the
 plan on the ground, labelled with its id and tip, and with `unsupported`,
 `unread` or `conflict` in place when the latest ready proposal makes
-nothing of it; that proposal's changed brushes are wire. The View menu
-has a **Plan** toggle once a plan or a draft is there. The Plan bench's
-draft draws its sketch under the marks with a scale bar.
+nothing of it; that proposal's changed brushes are wire. **Show** has a
+**Plan** row under **Drawing** once a plan or a draft is there. The draft draws its sketch under the marks with a scale bar.
 
-**The Plan tool.** **Plan** on the block-out strip turns the World's camera
-straight down and brings the Plan bench, `plan:<map>`, forward. It draws
-on the draft (`app::plan_marks`, the bench `ui/frame/plan_lens.rs`):
+**The Plan tool.** **Draw** in the pane's **Plan** turns the World's camera
+straight down and brings the plan, `plan:<map>`, forward. It draws
+on the draft (`app::plan_marks`, the band `ui/screens/world/blockout/plan.rs`):
 
 | Kind | Gesture | Op (`plan.place`) |
 |---|---|---|
@@ -541,11 +534,11 @@ frame grows to hold every mark (the first mark's frame is the sketch's, or
 the mark's bounds and 8 units); a new cover, high-ground or footpath mark
 takes the study's sizes (0.9 high, 1.25 high, 2 wide rising 1.25), which a
 drawing does not give. Undo and Redo step the draft's marks while the tool
-is on or the bench is in front.
+is on or the plan is in front.
 
-The bench lists each mark as `makes`,
+The band lists each mark as `makes`,
 `unsupported` or `unread`, sets the tip of new marks and of the picked mark
-from a picker dialog, imports the sketch (at 0.05 units a pixel, centred on
+from a list, imports the sketch (at 0.05 units a pixel, centred on
 the origin) and sets its scale from two clicked points and the length
 between them, and has Generate, Accept and Discard for the draft's
 proposal. A draft drawn only by hand needs no read approval; any edit takes
@@ -572,7 +565,7 @@ the stage's measured grid in builds and a neutral surface in Studio.
 
 Terrain takes these by rule when its slice lands: cliffs the set's rock, ground its
 `ground`, water the base's by key. One material a triangle, hard edges;
-team trims take the team's colour. A slot is rebound in the level's bench
+team trims take the team's colour. A slot is rebound
 to any shader of the base by key, or to a bitmap ([pixels.md](pixels.md)).
 
 **How the World draws them.** The game draws each brush's faces as a
@@ -589,10 +582,10 @@ pick its own, 2.56 to 8 (`Starter::repeat`). The Forerunner plate spans
 plates, not a fine grid. Build and live instance take the same repeat
 (`instance_models::build_with`).
 
-**Picking a material.** The brush's bench has a Material menu (the grid and
-the three sets by name, a tooltip for each role) sets every face role; a
-menu a role (Floor, Wall, Ceiling, Trim) sets that role alone, in the brush's
-`faces`. Each is one undo step.
+**Picking a material.** **Made of** in the pane (the grid and the three sets by
+name, a tooltip for each role) sets every face role; **Each kind of face** has
+a list a role (Floor, Wall, Ceiling, Trim) that sets that role alone, in the
+brush's `faces`. Each is one undo step.
 
 ### The check pass
 

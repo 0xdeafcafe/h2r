@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use tags::anim_keys::Kind;
 
-use crate::AnimDoc;
+use crate::{AnimDoc, Node};
 use crate::clip::{Body, ease_over};
 use crate::ik::{self, Limb, add, len, scale, sub};
 use crate::rig::Joints;
@@ -27,20 +27,24 @@ const SLOW: f32 = 0.02;
 /// Shorter than this is a foot passing through.
 const FRAMES: usize = 3;
 
-
-fn legs(doc: &AnimDoc) -> Vec<Limb> {
-    let foot = |l: &Limb| {
-        doc.nodes()[l.end]
-            .name
-            .as_deref()
-            .is_some_and(|n| n.to_ascii_lowercase().contains("foot"))
-    };
-    ik::limbs(doc.nodes()).into_iter().filter(foot).collect()
+/// Whether `limb` is a leg.
+pub(crate) fn is_foot(nodes: &[Node], limb: &Limb) -> bool {
+    nodes[limb.end].name.as_deref().is_some_and(|n| n.to_ascii_lowercase().contains("foot"))
 }
 
-/// When each foot is on the ground: near its lowest and hardly moving,
-/// while the game moves the model `travel` a frame.
-pub fn contacts(doc: &AnimDoc, body: &Body, travel: [f32; 3]) -> Result<Vec<Contact>, String> {
+fn legs(doc: &AnimDoc) -> Vec<Limb> {
+    ik::limbs(doc.nodes()).into_iter().filter(|l| is_foot(doc.nodes(), l)).collect()
+}
+
+/// A leg, how long it is, and where its foot is over the ground at each
+/// frame.
+struct Walked {
+    foot: usize,
+    length: f32,
+    ground: Vec<[f32; 3]>,
+}
+
+fn walked(doc: &AnimDoc, body: &Body, travel: [f32; 3]) -> Result<Vec<Walked>, String> {
     let legs = legs(doc);
     if legs.is_empty() {
         return Err("the skeleton has no foot under a calf and a thigh".into());
@@ -49,36 +53,84 @@ pub fn contacts(doc: &AnimDoc, body: &Body, travel: [f32; 3]) -> Result<Vec<Cont
         .iter()
         .map(|local| ik::world(doc.nodes(), local))
         .collect();
-    let mut out = Vec::new();
-    for leg in legs {
+    let one = |leg: Limb| {
         let long = |w: &[([f32; 4], [f32; 3])]| {
             len(sub(w[leg.upper].1, w[leg.lower].1)) + len(sub(w[leg.lower].1, w[leg.end].1))
         };
-        let length = places.first().map_or(0.0, |w| long(w));
-        let ground: Vec<[f32; 3]> = places
-            .iter()
-            .enumerate()
-            .map(|(f, w)| add(w[leg.end].1, scale(travel, f as f32)))
-            .collect();
-        let lowest = ground.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
-        let low = |f: usize| ground[f][2] - lowest <= LOW * length;
-        let still = |f: usize| len(sub(ground[f], ground[f - 1])) <= SLOW * length;
-        let mut from = None;
-        for f in 0..=ground.len() {
-            let on = f < ground.len() && low(f);
-            if let Some(start) = from.filter(|_| !on || !still(f)) {
-                if f - start >= FRAMES {
-                    out.push(Contact {
-                        foot: leg.end,
-                        from: start,
-                        to: f - 1,
-                    });
-                }
-                from = None;
+        Walked {
+            foot: leg.end,
+            length: places.first().map_or(0.0, |w| long(w)),
+            ground: places
+                .iter()
+                .enumerate()
+                .map(|(f, w)| add(w[leg.end].1, scale(travel, f as f32)))
+                .collect(),
+        }
+    };
+    Ok(legs.into_iter().map(one).collect())
+}
+
+/// When one foot is down.
+fn down(leg: &Walked) -> Vec<Contact> {
+    let (length, ground) = (leg.length, &leg.ground);
+    let lowest = ground.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
+    let low = |f: usize| ground[f][2] - lowest <= LOW * length;
+    let still = |f: usize| len(sub(ground[f], ground[f - 1])) <= SLOW * length;
+    let mut out = Vec::new();
+    let mut from = None;
+    for f in 0..=ground.len() {
+        let on = f < ground.len() && low(f);
+        if let Some(start) = from.filter(|_| !on || !still(f)) {
+            if f - start >= FRAMES {
+                out.push(Contact {
+                    foot: leg.foot,
+                    from: start,
+                    to: f - 1,
+                });
             }
-            if on && from.is_none() {
-                from = Some(f);
-            }
+            from = None;
+        }
+        if on && from.is_none() {
+            from = Some(f);
+        }
+    }
+    out
+}
+
+/// When each foot is on the ground: near its lowest and hardly moving,
+/// while the game moves the model `travel` a frame.
+pub fn contacts(doc: &AnimDoc, body: &Body, travel: [f32; 3]) -> Result<Vec<Contact>, String> {
+    Ok(walked(doc, body, travel)?.iter().flat_map(down).collect())
+}
+
+/// A foot that is on the ground and yet moves over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slide {
+    pub foot: usize,
+    /// Where it is furthest from where it came down, and how far.
+    pub frame: usize,
+    pub by: f32,
+}
+
+/// A foot down may move this much of the leg's length before it shows.
+const SLIDES: f32 = 0.06;
+
+/// The feet that slide while they are on the ground: one for each time a
+/// foot is down, at its furthest.
+pub fn slides(doc: &AnimDoc, body: &Body, travel: [f32; 3]) -> Result<Vec<Slide>, String> {
+    let mut out = Vec::new();
+    for leg in walked(doc, body, travel)? {
+        for c in down(&leg) {
+            let far = |f: usize| len(sub(leg.ground[f], leg.ground[c.from]));
+            let worst = (c.from..=c.to).max_by(|a, b| far(*a).total_cmp(&far(*b)));
+            let Some(frame) = worst.filter(|f| far(*f) > SLIDES * leg.length) else {
+                continue;
+            };
+            out.push(Slide {
+                foot: c.foot,
+                frame,
+                by: far(frame),
+            });
         }
     }
     Ok(out)
@@ -96,7 +148,11 @@ pub(crate) fn lock(
 ) -> Result<(), String> {
     let nodes = doc.nodes().to_vec();
     let limits = doc.limits().clone();
-    let joints = Joints { nodes: &nodes, rest: body.rest, limits: &limits };
+    let joints = Joints {
+        nodes: &nodes,
+        rest: body.rest,
+        limits: &limits,
+    };
     let frames = doc.frames();
     let mut local = worn(doc, body)?;
     let mut feet: BTreeMap<usize, Vec<Contact>> = BTreeMap::new();
@@ -148,7 +204,12 @@ pub(crate) fn lock(
             let target = add(world[foot].1, *by);
             let pole = ik::default_pole(&world, leg);
             joints
-                .reach(&mut local[f], &[leg.upper, leg.lower, foot], target, Some(pole))
+                .reach(
+                    &mut local[f],
+                    &[leg.upper, leg.lower, foot],
+                    target,
+                    Some(pole),
+                )
                 .map_err(|_| format!("the leg of bone {foot} has no length"))?;
         }
         let moved = |f: usize| by.get(f).is_some_and(|b| b.0 != 0.0);

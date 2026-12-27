@@ -29,7 +29,7 @@ undo steps.
 | Read a graph, every codec, pose and compose | `tags::anim`, `tags::anim_sample` ([animation.md](../../formats/tags/animation.md)) | the game's own data, decoded |
 | A clip as sparse keys, with undo | `anim_edit::AnimDoc` | one key per bone, channel and frame, stepped, linear or smooth |
 | Retarget and glTF import | `anim_edit::retarget`, `gltf_clips` | a clip onto another skeleton |
-| The Animation window and `anim.*` | [animation-editor.md](../../apps/studio/animation-editor.md) | timeline, curves, gizmo, checks, Save to a package |
+| The Clip screen, `clip.*` and `anim.*` | [animation-editor.md](../../apps/studio/animation-editor.md) | timeline, curves, gizmo, checks, Save to a package |
 | Arms and legs that reach a point, a held hand, look, mirror | `anim_edit::ik`, `anim_edit::mirror` ([pose-studio.md](../../apps/studio/pose-studio.md)) | one pose; a clip uses them frame by frame |
 | A mouth curve from audio | `sound_edit::lipsync` | how far the jaw is open at each tick |
 | A mesh's own weights through a cut, a copy or a new level of detail | `mesh_edit`, `geometry-edit/src/grow.rs` ([modeling.md](../mesh-edit/modeling.md)) | interpolated, and the strongest kept where a vertex has room for fewer |
@@ -101,7 +101,7 @@ of the tag's bytes and the old one is left, so nothing else moves.
 
 In Studio a list grows only with map growth on. The refusal says so.
 
-`anim.list`, `anim.read`, `anim.pose`, the Animation window and the Model
+`anim.list`, `anim.read`, `anim.pose`, the Clip screen and the Model
 tab's player read the draft (`TagDoc::draft_space`), and read it again
 when an edit changes the graph (`TagDoc::draft_mark`). An unsaved edit
 plays there, and an undo takes it back.
@@ -122,6 +122,12 @@ degrees, or 0.0002 units, of what it should be.
 | `loop` | the last frames blend round to the first pose, with the root's travel kept or not |
 | `mirror` | each bone takes its opposite's keys, by the names `pose.mirror` pairs. Exact, key for key |
 | `foot_lock` | a foot stays where it is put, by the leg's two-bone solve, and is brought there and away over a few frames |
+
+Two reads find what an edit puts right: `slides` (a foot that moves while
+it is on the ground, at the frame it is furthest) and `past_limits` (a joint
+turned further than it may). The Clip screen's Check and `anim.check` say
+them in words. `AnimDoc::rename` changes a new clip's name, with no step of
+Undo.
 
 A list of edits is one undo step, all or none (`AnimDoc::edit`). Mirror and
 foot lock need the model's rest, so a model that uses the graph.
@@ -156,7 +162,7 @@ the keys.
 - A loop and a foot lock work on the document's own keys, so its layers
   are flattened first. Time edits and mirror take the layers along.
 - A document's stored key is a whole frame with one slope for both its
-  sides, which is what the Animation window edits and a package holds.
+  sides, which is what the Clip screen edits and a package holds.
   `key-curves` does the work, and its bends that need more are written as
   straight lines.
 - An event cannot be moved past the number of frames the graph gives a
@@ -206,6 +212,42 @@ A limit is in degrees from the model's rest. `cone` is `swing`, how far the
 bone leans any way, and `twist`, two angles about its own length. `hinge` is
 an `axis`, given as the bone rests, and two angles. A build plays the keys
 as they are and knows no limits.
+
+### A clip from another skeleton
+
+`match_bones` says which bone is which, and why. It goes down this list, and a
+bone found on the way tells of the next.
+
+| Step | Finds | Reason |
+|---|---|---|
+| Chosen | what somebody said, a bone left out too | `choice` |
+| Name | `LeftForeArm`, `mixamorig:LeftForeArm` and `l_forearm` are one: the side, then the words | `name` |
+| Trunk | the bone all the known ones hang from: `Hips` and `pelvis` | `place` |
+| Between | a run between two known bones, in order and by how far along each stands. How the arms are held at rest does not matter | `place` |
+| Beside | a bone that hangs from a known one, by where it stands from it | `place` |
+
+A left bone is never matched to a right one, and no bone of ours is given
+twice. With under three known by name, place alone is asked first.
+`neighbour` is what a bone that was not found might follow instead.
+
+`carry` makes the clip:
+
+```text
+  theirs at a frame ─► how far each bone has turned from rest, in the model
+                              │  turned to face as he does
+                              ▼
+  ours at rest ─► arms and legs brought to how theirs are held ─► turned as far
+                              │
+                hips: their way, by how much longer our legs are
+                              ▼
+                keys ([`fit`]) ─► feet held where they stand (`foot::lock`)
+```
+
+`Fit` has the size, whether feet stand still, whether hands go where theirs
+went (`ik::solve`, from the hips) and whether he walks or stays on the spot.
+Other bones keep their lengths, so a bone that slides in their clip does not
+in his. `retarget` is for two skeletons made alike: it carries a turn in the
+bone's own axes, and what slides, slides.
 
 ### Bones
 

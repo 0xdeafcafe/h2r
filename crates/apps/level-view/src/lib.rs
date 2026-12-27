@@ -18,6 +18,7 @@ pub mod fog;
 pub mod ground;
 pub mod level;
 pub mod picture;
+pub mod plants;
 pub mod read;
 pub mod scene;
 pub mod server;

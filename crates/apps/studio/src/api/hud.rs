@@ -74,9 +74,30 @@ const METHODS: &[MethodDef] = &[
         r#"{"widget":"bitmap:0","x":12,"y":-40}"#,
     ),
     def(
+        m::HUD_SELECT,
+        "Pick a widget on the HUD and menu screen, or nothing without `widget`",
+        r#"{"hud?":"string","widget?":"string"}"#,
+        r#"{"widget":"string|null"}"#,
+        r#"{"widget":"bitmap:0"}"#,
+    ),
+    def(
+        m::HUD_ANCHOR,
+        "Hold a widget to another corner of the screen and leave it where it is: its anchor and its offset in every shape of the screen, as one undo step. 0 is the top right corner, 1 the top left, 2 the bottom left, 3 the bottom right, 4 the middle",
+        r#"{"hud?":"string","widget":"string","anchor":"integer 0..4"}"#,
+        r#"{"widget":"string","anchor":"integer","offsets":"{full:[x,y],half:[x,y],quarter:[x,y]}"}"#,
+        r#"{"widget":"bitmap:0","anchor":4}"#,
+    ),
+    def(
+        m::HUD_REVERT,
+        "Put a widget back as its map has it, as one undo step",
+        r#"{"hud?":"string","widget":"string"}"#,
+        r#"{"widget":"string","offset":"[x,y]"}"#,
+        r#"{"widget":"bitmap:0"}"#,
+    ),
+    def(
         m::HUD_RENDER,
-        "Draw the HUD at a state (mode, shield, body, grenade, frags, plasmas, rounds_loaded, magazine, rounds_reserve, heat, battery, zoomed, gate, words, inputs) to a PNG (default: the cache directory's studio/hud/; never into a Git checkout)",
-        r#"{"hud?":"string","state?":"object","out?":"string"}"#,
+        "Draw the HUD at a state (mode, shield, body, grenade, frags, plasmas, rounds_loaded, magazine, rounds_reserve, heat, battery, zoomed, gate, words, inputs) to a PNG (default: the cache directory's studio/hud/; never into a Git checkout). `before` draws it without the edits",
+        r#"{"hud?":"string","state?":"object","out?":"string","before?":"boolean"}"#,
         r#"{"path":"string","width":"integer","height":"integer","findings":"integer","fonts_found":"boolean"}"#,
         r#"{"out":"$OUT/hud.png","state":{"mode":"half"}}"#,
     ),
@@ -121,6 +142,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         state(app, p)?;
         return Ok(json!({ "state": state_json(&app.hud.state) }));
     }
+    app.hud_follow();
     need_open(app)?;
     pick(app, p)?;
     state(app, p)?;
@@ -170,6 +192,28 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let (x, y) = app.hud.offset(key).unwrap_or(to);
             Ok(json!({ "widget": widget_name(key), "mode": mode_name(mode), "offset": [x, y] }))
         }
+        m::HUD_SELECT => {
+            let key = p.opt_str("widget")?.map(|name| widget(app, name)).transpose()?;
+            run(app, Action::HudSelect(key), false)?;
+            Ok(json!({ "widget": key.map(widget_name) }))
+        }
+        m::HUD_ANCHOR => {
+            let key = widget(app, p.str("widget")?)?;
+            let w = current_widget(app, key)?;
+            let to = u16::try_from(p.i64("anchor")?).ok();
+            let fields = to.and_then(|to| crate::app::hud_doc::held_to(&w, to)).ok_or_else(|| {
+                err(code::INVALID_PARAMS, "anchor: 0 to 4, on a widget the game places by one of them")
+            })?;
+            run(app, Action::HudPut(key, fields, "anchor".into(), None), false)?;
+            let w = current_widget(app, key)?;
+            let offsets: serde_json::Map<String, Value> = Mode::ALL.into_iter().map(|m| (mode_name(m).to_owned(), json!(w.offset(m)))).collect();
+            Ok(json!({ "widget": widget_name(key), "anchor": w.anchor(), "offsets": offsets }))
+        }
+        m::HUD_REVERT => {
+            let key = widget(app, p.str("widget")?)?;
+            run(app, Action::HudPutBack(key), false)?;
+            Ok(json!({ "widget": widget_name(key), "offset": app.hud.offset(key) }))
+        }
         m::HUD_RENDER => {
             let out = match p.opt_str("out")? {
                 Some(o) => PathBuf::from(o),
@@ -187,7 +231,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 std::fs::create_dir_all(dir)
                     .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
             }
-            let Some(shot) = app.hud.shot() else {
+            let shot = if p.bool("before")? { app.hud.before() } else { app.hud.shot() };
+            let Some(shot) = shot else {
                 return Err(err(code::FAILED, "the HUD could not be drawn"));
             };
             shot.picture

@@ -426,8 +426,11 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], menu: Opt
     let mut at = x;
     let mut hit = None;
     let note = menu.map(|does| format!("Right click, the menu key or Shift+F10: {does}")).unwrap_or_default();
-    let widths: Vec<f32> = words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * space::ICON).ceil()).collect();
+    let mut widths: Vec<f32> = words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * space::ICON).ceil()).collect();
     let gone = left_out(&widths, width);
+    if let Some(first) = first_width(&widths, &gone, width) {
+        widths[0] = first;
+    }
     for (n, (word, ink)) in words.iter().enumerate() {
         let w = widths[n];
         if gone.contains(&n) {
@@ -489,6 +492,23 @@ fn left_out(widths: &[f32], room: f32) -> std::ops::Range<usize> {
         to += 1;
     }
     1..to
+}
+
+/// The least the first crumb is cut to.
+const LEAST_W: f32 = 28.0;
+
+/// How wide the first crumb is where the rest of them, with `gone` left
+/// out, do not fit `room` beside it: it gives way to the last one, which
+/// says where this is. `None` when it stays as it is.
+fn first_width(widths: &[f32], gone: &std::ops::Range<usize>, room: f32) -> Option<f32> {
+    let standing = widths.len() - gone.len();
+    if standing < 2 {
+        return None;
+    }
+    let words: f32 = widths.iter().enumerate().filter(|(n, _)| !gone.contains(n)).map(|(_, w)| w).sum();
+    let between = NEXT_W * (standing - 1) as f32 + if gone.is_empty() { 0.0 } else { MORE_W };
+    let over = words + between - room;
+    (over > 0.0 && widths[0] > LEAST_W).then(|| (widths[0] - over).max(LEAST_W))
 }
 
 /// A section of a form: its header folds it, Left and Right too, and
@@ -619,5 +639,16 @@ mod tests {
         assert_eq!(left_out(&widths, 250.0), 1..2);
         assert_eq!(left_out(&widths, 10.0), 1..3, "where it is stays");
         assert!(left_out(&widths[..2], 10.0).is_empty());
+    }
+
+    #[test]
+    fn the_first_crumb_gives_way_to_the_last() {
+        let widths = [90.0, 60.0, 60.0];
+        assert_eq!(first_width(&widths, &(0..0), 234.0), None, "all of it fits");
+        let gone = left_out(&widths, 180.0);
+        assert_eq!(gone, 1..2);
+        assert_eq!(first_width(&widths, &gone, 180.0), Some(76.0));
+        assert_eq!(first_width(&widths, &gone, 40.0), Some(LEAST_W));
+        assert_eq!(first_width(&[90.0], &(0..0), 40.0), None, "alone, it is where this is");
     }
 }

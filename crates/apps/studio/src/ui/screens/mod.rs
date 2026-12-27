@@ -7,7 +7,12 @@ mod browser_world;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod cinematic;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod clip;
+#[cfg(feature = "native")]
 mod effect;
+/// The HUD tool and the screens of ours are not in the browser's build.
+#[cfg(feature = "native")]
+mod hud;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
 #[cfg(feature = "native")]
@@ -21,6 +26,8 @@ mod parts;
 #[cfg(feature = "native")]
 mod pick;
 #[cfg(feature = "native")]
+mod profiler;
+#[cfg(feature = "native")]
 mod rig;
 mod shortcuts;
 #[cfg(feature = "native")]
@@ -29,6 +36,8 @@ pub(in crate::ui) mod sound;
 mod start;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod tag;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod voice;
 /// Not the browser's yet: it draws `browser_world` until this names nothing
 /// the browser lacks.
 #[cfg(feature = "native")]
@@ -46,8 +55,12 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
         Box::new(rig::Rig::default()),
+        Box::new(profiler::Profiler::default()),
         Box::new(effect::EffectScreen::default()),
+        Box::new(hud::Hud::default()),
         Box::new(sound::Sound::default()),
+        Box::new(voice::Voice::default()),
+        Box::new(clip::Clip::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
     ]

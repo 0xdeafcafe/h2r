@@ -15,11 +15,9 @@ use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
 use crate::viewport::Gpu;
 
-pub(crate) mod brush_lens;
 pub(crate) mod docking;
 mod sidebar;
 mod level_panel;
-pub(crate) mod plan_lens;
 pub(crate) mod rect;
 pub(crate) mod stage_lens;
 mod tag_actions;
@@ -620,21 +618,6 @@ impl Studio {
             });
             return;
         }
-        if let Bench::Link(link) = &bench
-            && let Address::Other { kind, rest } = &link.address
-            && kind == "brush" && link.lens == "primary"
-        {
-            brush_lens::window(ui, app, r, rest, &self.fonts);
-            return;
-        }
-        if let Bench::Link(link) = &bench
-            && let Address::Other { kind, rest } = &link.address
-            && kind == crate::app::plan_marks::KIND
-            && link.lens == "primary"
-        {
-            plan_lens::window(ui, app, r, rest, &self.fonts, self.dialogs);
-            return;
-        }
         let head_lines = match &bench {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
@@ -1004,18 +987,8 @@ impl Studio {
                 let window = pinned(ui.window("Pixels###bench-pixels"), r, WindowFlags::empty());
                 window.build(|| super::pixels::draw(ui, app, gpu, &mut self.pixels, &tag));
             }
-            (Address::Tag { .. }, "primary") if t == NodeType::ANIMATION => {
-                next(r);
-                super::anim::window(ui, app, gpu, &mut self.anim);
-            }
-            // The HUD and the Screen benches: the stage with Draft, Game and
-            // Diff, and the parts of what is open.
-            (Address::Tag { .. }, "primary") if t == NodeType::HUD || t == NodeType::SCREEN => {
-                self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
-            }
-            (Address::Other { kind, .. }, "primary") if kind == "hud" || kind == "screen" => {
-                self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
-            }
+            // A HUD of a package. The game's and the menus are `ui::screens::hud`'s.
+            (Address::Other { kind, .. }, "primary") if kind == "hud" => self.stage_lens(ui, app, gpu, &l.address, r),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>
@@ -1146,10 +1119,6 @@ impl Studio {
         let (centre, side) = rest.split_x(rest.size[0] - (rest.size[0] * 0.32).clamp(220.0, 360.0));
         let three = [list, centre, side];
         match (app.visible_doc(), app.surface()) {
-            (Some(Doc::Voice), _) => {
-                next(r);
-                super::voices::window(ui, app, &mut self.voices, self.dialogs);
-            }
             (Some(Doc::Forge), _) => {
                 next(r);
                 super::forge_variant::window(
@@ -1333,7 +1302,7 @@ mod page_tests {
 
         // The Engine pages, Devices and Imports draw their own page, whatever the
         // dock shows or hides, and with no game paired say so.
-        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose, LinkPage::Extract] {
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose, LinkPage::Extract] {
             app.dispatch(Action::OpenPage(link.key().into()));
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(link));

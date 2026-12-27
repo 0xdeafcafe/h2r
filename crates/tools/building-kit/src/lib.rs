@@ -1,4 +1,5 @@
-//! The core of Studio's building tool (docs/apps/studio/building-tool.md):
+//! The core of Studio's building tool
+//! (docs/tools/building-kit/building-pieces.md):
 //! a level's own geometry as pieces and modules, and the plan a person draws.
 //! `building-chunks` makes the buildings.
 //!
@@ -23,6 +24,11 @@
 //! The same input gives the same output on every machine, the browser
 //! included: nothing that decides uses trigonometry, a hash map's order or a
 //! clock.
+//!
+//! A shared map holds recipes and no geometry, and whoever receives it builds
+//! it again. So any commit here that makes the same recipe cut or fit
+//! differently also raises `starter_map::VERSION`
+//! (docs/apps/studio/building-tool.md, "Shared maps").
 #![forbid(unsafe_code)]
 
 mod cut;

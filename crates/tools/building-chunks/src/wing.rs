@@ -129,6 +129,11 @@ impl Plots {
         Plots { low, size, tops }
     }
 
+    /// How high it reaches over a place, 0 beside it.
+    pub fn top(&self, p: Vec2) -> f32 {
+        self.index(p).map_or(0.0, |i| self.tops[i].max(0.0))
+    }
+
     fn index(&self, p: Vec2) -> Option<usize> {
         let [x, y] = [0, 1].map(|k| square(p[k]) - self.low[k]);
         let [wide, deep] = self.size.map(|n| n as i32);

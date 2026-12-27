@@ -1,11 +1,12 @@
 # Studio frame timing (`studio.perf`)
 
 Status: Built.
-Code: `crates/apps/studio/src/perf.rs` (`Recorder`, `span`, `Redraw`), `crates/apps/studio/src/api/perf.rs`, `crates/apps/studio/src/ui/perf_overlay.rs`. Tests: `crates/apps/studio/src/perf.rs`, `crates/apps/studio/src/api/tests/perf_tests.rs`.
+Code: `crates/apps/studio/src/perf.rs` (`Recorder`, `span`, `Redraw`), `crates/apps/studio/src/api/perf.rs`. Tests: `crates/apps/studio/src/perf.rs`, `crates/apps/studio/src/api/tests/perf_tests.rs`.
 Switch: `H2_STUDIO_REDRAW` (unset: on demand), listed in [switches.md](../../../runtime/switches.md).
 
 The window times every frame and the named stages inside it, keeps the
-last 240, and sums them for `studio.perf` and View > Performance. It also
+last 240, and sums them for `studio.perf`. The game's own frames are the
+[Profiler](../design/profiler.md)'s. It also
 decides when the window draws at all: at full rate while the user works or
 something moves, otherwise ten frames a second. A window whose surface gives
 no frame because it is covered, minimized or on another Space tries one

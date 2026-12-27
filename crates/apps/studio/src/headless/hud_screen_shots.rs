@@ -1,0 +1,89 @@
+//! The HUD and menu screen (docs/apps/studio/design/hud-ui.md) as pictures:
+//! a HUD of the invented map with a piece picked and moved, the drawing
+//! without the edits, the split screen's shape, and a screen of ours. One
+//! PNG each in `<temp>/studio-frame-shots/` (`hud-screen-*.png`).
+use super::*;
+use crate::app::frame::{Link, Scope};
+use crate::app::graph::Address;
+use crate::app::pieces::Show;
+use crate::app::{Action, App};
+use crate::script::{Button, Step};
+use dear_imgui_rs::Key;
+use hud_edit::{WidgetKey, WidgetKind};
+
+const PANEL: WidgetKey = WidgetKey { kind: WidgetKind::Bitmap, index: 0 };
+
+fn shot(h: &mut Headless, app: &mut App, name: &str) {
+    let dir = super::frame_shots::out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    h.screenshot(app, 4, &dir.join(format!("hud-screen-{name}.png"))).unwrap();
+}
+
+fn hop(h: &mut Headless, app: &mut App, address: Address) {
+    app.frame.world_beside = Some(false);
+    app.frame.chain.restore(None);
+    app.frame.chain.hop(Link { address, lens: "primary".into(), selection: None, scope: Scope::Everywhere });
+    h.frames(app, 6).unwrap();
+}
+
+#[test]
+fn a_hud_opens_on_its_picture_and_a_piece_is_picked_and_nudged() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("h2studio-hud-screen-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let map = dir.join("hudtest.map");
+    std::fs::write(&map, hud_edit::fixture::build().0).unwrap();
+    let mut app = App::new();
+    app.set_data_root(dir.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    app.inline(|app| app.dispatch(Action::BrowseTags(Some("hudtest".into()))));
+    h.frames(&mut app, 2).unwrap();
+    let id = crate::app::tag_api::find_tag(app.shown_tags(), r"nhdt:invented\hud\player").expect("the map has it");
+    let address = app.tag_address(id).unwrap();
+    hop(&mut h, &mut app, address);
+    assert!(h.scene.find("win:###screen-hud").is_ok(), "a HUD opens on its screen");
+    assert_eq!(app.hud.why, None);
+    shot(&mut h, &mut app, "open");
+
+    h.step(&mut app, &Step::Click("hud-piece-bitmap:0".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.hud.selected, Some(PANEL), "a press in the list picks it");
+    let (x, y) = app.hud.offset(PANEL).unwrap();
+    let front = app.flat_front().expect("the HUD is in front");
+    let pieces = app.pieces(&front).expect("it is drawn");
+    let piece = pieces.iter().find(|p| p.id == "bitmap:0").unwrap();
+    let [left, top, right, bottom] = piece.at;
+    let put = app.piece_put(&front, piece, [left + 2.0, top, right + 2.0, bottom], None, false);
+    app.dispatch(put.expect("it moves"));
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.hud.offset(PANEL), Some((x + 2, y)));
+    shot(&mut h, &mut app, "picked");
+
+    app.board.show = Show::Before;
+    shot(&mut h, &mut app, "before");
+    app.board.show = Show::Now;
+    h.step(&mut app, &Step::Key(Key::Key2, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, "half");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_screen_of_ours_opens_on_its_picture() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let mut app = App::new();
+    app.ui_screens.edit.ours.set_checkout(None);
+    h.frames(&mut app, 2).unwrap();
+    hop(&mut h, &mut app, Address::Other { kind: "screen".into(), rest: "ui/kit.example".into() });
+    assert!(h.scene.find("win:###screen-hud").is_ok(), "a screen of ours opens on it too");
+    app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::Select(Some("title".into()))));
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, "ours");
+}

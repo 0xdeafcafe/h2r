@@ -12,9 +12,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use building_chunks::card::Card;
-use building_chunks::{Check, Fit, Form, Frame, Handle, Held, Made, Pulls, Step, Wish, footing, outline};
+use building_chunks::{Check, Fit, Form, Frame, Handle, Held, Kind, Made, Part, Pulls, Puts, Shape, Step, Wish, footing, outline};
 use building_kit::Style;
-use content_hash::Sha256;
 use level_read::chunks::Ready;
 use level_read::side_by_side;
 use scenario_edit::geometry::Vec3;
@@ -69,6 +68,9 @@ pub(crate) enum Like {
     Card(u32),
     /// The one in hand, as it is now.
     Hand,
+    /// Of any style, in the shape of the one in hand. A card of these takes
+    /// its place, under its name and where it stands.
+    Shape,
 }
 
 /// One building offered.
@@ -79,6 +81,8 @@ pub(crate) struct Offered {
     /// The structure it began as.
     pub base: String,
     pub picture: Option<Arc<Picture>>,
+    /// How far it turns, in degrees, to lie as the one whose shape it has.
+    turn: f32,
 }
 
 /// The buildings offered last.
@@ -90,6 +94,10 @@ pub(crate) struct Offer {
     pub tried: usize,
     pub cards: Vec<Offered>,
     ready: Option<Arc<Ready>>,
+    /// The buildings a card takes the place of, each with how far it was
+    /// turned already: the one whose shape was asked for, and the cards taken
+    /// for it since.
+    shape: Vec<(Arc<InHand>, f32)>,
 }
 
 /// A building in hand, with all that is shown of it. It never changes: a step
@@ -97,6 +105,8 @@ pub(crate) struct Offer {
 pub(crate) struct InHand {
     pub held: Held,
     pub handles: Vec<Handle>,
+    /// Its storeys, roof, openings and stairs.
+    pub parts: Vec<Part>,
     pub checks: Vec<Check>,
     pub frame: Frame,
     /// Its lines, and the ways round it that meet the ground, as it stands:
@@ -109,8 +119,9 @@ pub(crate) struct InHand {
     pub ready: Arc<Ready>,
 }
 
-/// What else fits at one handle.
+/// What else fits at one handle, for one part, or in a wall.
 pub(crate) struct Fitting {
+    /// The id of the handle or part, or what [`added`] says.
     pub handle: String,
     pub list: Vec<(Fit, Option<Arc<Picture>>)>,
     of: Arc<InHand>,
@@ -151,11 +162,24 @@ enum Of {
     Ready(Arc<Ready>),
 }
 
-/// What [`App::building_step`] does at a handle.
+/// What goes into a wall, as a person and the socket name it.
+pub(crate) fn added(puts: Puts) -> &'static str {
+    match puts {
+        Puts::Opening => "opening",
+        Puts::Stairs => "stairs",
+        Puts::Wall => "wall",
+    }
+}
+
+/// What [`App::building_step`] does at a handle or to a part.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Move {
     /// Pull it out by so many notches, or in below 0.
     Pull(i32),
+    /// Make a storey this high, in units.
+    Height(f32),
+    /// Take an opening or stairs away: the wall beside it goes on there.
+    Close,
     /// Take what fits there by its place in the last [`Fitting`].
     Swap(usize),
 }
@@ -175,6 +199,8 @@ pub(crate) struct BuildingTool {
     cards: u32,
     hand: Option<Arc<InHand>>,
     fitting: Option<Fitting>,
+    /// What the next press on the building puts in its wall there.
+    adding: Option<Puts>,
     past: Vec<Past>,
     undone: Vec<Past>,
     names: Names,
@@ -184,6 +210,9 @@ pub(crate) struct BuildingTool {
     carried: bool,
     /// What the level has of the one in hand, and where.
     stood: Option<(Arc<InHand>, Stand)>,
+    /// The number of the one in hand in the map, and where the map's list had
+    /// it when last looked at.
+    seen: Option<(u32, Stand)>,
     /// The map it was stood in last.
     map: Option<String>,
     placing: Option<stand::Placing>,
@@ -205,13 +234,14 @@ impl InHand {
         let styled = &ready.styled;
         let frame = styled.frame(&held);
         let card = Card { mass: &held.mass, front: frame.front, colours: &ready.colours };
-        let seams: Vec<_> = held.seams.iter().map(|s| (s.axis, s.at)).collect();
+        let seams: Vec<_> = held.seams.iter().filter(|s| s.block.is_none()).map(|s| (s.axis, s.at)).collect();
         let rings = |list: Vec<Vec<Vec3>>| -> Vec<Vec<Vec3>> {
             list.into_iter().map(|ring| ring.into_iter().map(|p| frame.point(p)).collect()).collect()
         };
         let foot = footing(&held.mass);
         InHand {
             handles: styled.handles(&held),
+            parts: styled.parts(&held),
             checks: styled.checks(&held),
             frame,
             lines: outline(&held.mass, LINES).into_iter().map(|ends| ends.map(|p| frame.point(p))).collect(),
@@ -242,10 +272,16 @@ impl InHand {
     /// building.
     pub(crate) fn called(&self, handle: &Handle) -> String {
         if let Some((kind, n)) = handle.id.split_once('-').filter(|(kind, _)| matches!(*kind, "wing" | "joint")) {
-            return format!("{} {n}", if kind == "wing" { "Wing" } else { "Opening" });
+            return format!("{} {n}", if kind == "wing" { "Wing" } else { "Open side" });
         }
-        let [x, y, z] = self.frame.vector(handle.out);
-        let side = if z.abs() > x.abs().max(y.abs()) {
+        self.side(handle.out).into()
+    }
+
+    /// The side of the building that faces `out`, its own direction, as one
+    /// faces the building.
+    fn side(&self, out: Vec3) -> &'static str {
+        let [x, y, z] = self.frame.vector(out);
+        if z.abs() > x.abs().max(y.abs()) {
             if z > 0.0 { "Top" } else { "Foot" }
         } else if x.abs() >= y.abs() {
             if x > 0.0 { "Front" } else { "Back" }
@@ -253,8 +289,44 @@ impl InHand {
             "Right"
         } else {
             "Left"
-        };
-        side.into()
+        }
+    }
+
+    /// What a person calls a part.
+    pub(crate) fn called_part(&self, part: &Part) -> String {
+        let n = part.id.rsplit('-').next().unwrap_or_default();
+        match (part.kind, &part.wall) {
+            (Kind::Storey, _) => format!("Storey {n}"),
+            (Kind::Roof, _) => "Roof".into(),
+            (Kind::Stairs, _) => format!("Stairs {n}"),
+            (Kind::Opening, Some(wall)) => format!("Opening {n}, {}", self.side(wall.out()).to_lowercase()),
+            (Kind::Opening, None) => format!("Opening {n}"),
+        }
+    }
+
+    /// What a person calls the handle or part `id`, or what goes in a wall.
+    pub(crate) fn called_by(&self, id: &str) -> String {
+        let handle = self.handles.iter().find(|h| h.id == id).map(|h| self.called(h));
+        let part = || self.parts.iter().find(|p| p.id == id).map(|p| self.called_part(p));
+        handle.or_else(part).unwrap_or_else(|| format!("New {id}"))
+    }
+
+    /// The edges of the box round a part, as the building stands.
+    pub(crate) fn edges_of(&self, part: &Part) -> [[Vec3; 2]; 12] {
+        let (low, high) = (part.block.low, part.block.high);
+        let corner = |n: usize| self.frame.point(std::array::from_fn(|k| if n >> k & 1 == 0 { low[k] } else { high[k] }));
+        std::array::from_fn(|i| {
+            // Along `k`, from each of the four corners at its low end.
+            let (k, n) = (i / 4, i % 4);
+            let from = [(n & 1) << 1 | (n & 2) << 1, n & 1 | (n & 2) << 1, n][k];
+            [corner(from), corner(from | 1 << k)]
+        })
+    }
+
+    /// Every id a step can name.
+    fn ids(&self) -> String {
+        let handles = self.handles.iter().map(|h| h.id.as_str());
+        handles.chain(self.parts.iter().map(|p| p.id.as_str())).collect::<Vec<_>>().join(", ")
     }
 
     /// Where a handle is and which way it is pulled, as the building stands.
@@ -290,6 +362,17 @@ fn kept_still(at: Stand, from: &Frame, to: &Frame) -> Stand {
     let (a, b) = (from.point([0.0; 3]), to.point([0.0; 3]));
     let by = at.vector([a[0] - b[0], a[1] - b[1], 0.0]);
     Stand { at: [at.at[0] + by[0], at.at[1] + by[1], at.at[2]], ..at }
+}
+
+/// The way `[cos, sin]` points, in degrees.
+fn degrees([c, s]: [f32; 2]) -> f32 {
+    s.atan2(c).to_degrees()
+}
+
+/// Asks for one as large as `held`, with as many ways in.
+fn as_large(held: &Held) -> Wish {
+    let [x, y, z] = held.judged.size;
+    Wish { long: Some(x.max(y)), wide: Some(x.min(y)), high: Some(z), openings: Some(held.judged.doors) }
 }
 
 /// Whether a file can be called `name`: `sources/<map>/<name>.building.yaml`.
@@ -338,6 +421,15 @@ impl BuildingTool {
 
     pub(crate) fn ghost(&self) -> Option<Stand> {
         self.ghost
+    }
+
+    /// What the next press on the building puts in its wall there.
+    pub(crate) fn adding(&self) -> Option<Puts> {
+        self.adding.filter(|_| !self.is_busy() && !self.is_carried())
+    }
+
+    pub(crate) fn add_next(&mut self, puts: Option<Puts>) {
+        self.adding = puts;
     }
 
     /// Where the pointer has the ghost, or turned another way.
@@ -405,7 +497,7 @@ impl BuildingTool {
         {
             self.ghost = Some(kept_still(at, &from.frame, &to.frame));
         }
-        self.fitting = None;
+        (self.fitting, self.adding) = (None, None);
         self.hand = hand;
     }
 
@@ -445,15 +537,15 @@ impl BuildingTool {
         };
         match done {
             Done::Stopped => {}
-            Done::Offer { ready, seed, tried, cards } => {
-                let cards = cards.into_iter().map(|(made, picture)| {
+            Done::Offer { ready, seed, tried, cards, shape } => {
+                let cards = cards.into_iter().map(|(made, picture, turn)| {
                     self.cards += 1;
                     let base = ready.styled.sources[made.base].key.clone();
-                    Offered { id: self.cards, made, base, picture }
+                    Offered { id: self.cards, made, base, picture, turn }
                 });
                 let cards = cards.collect();
                 let style = ready.style.key.clone();
-                self.offer = Offer { style, seed, tried, cards, ready: Some(ready) };
+                self.offer = Offer { style, seed, tried, cards, ready: Some(ready), shape: shape.map(|of| (of, 0.0)).into_iter().collect() };
                 if self.offer.cards.is_empty() {
                     self.problem = Some(format!("none of the {tried} tried is worth showing: ask for another size, or another seed"));
                 }
@@ -464,6 +556,13 @@ impl BuildingTool {
                 self.stood = standing.filter(|s| s.as_is).and_then(|s| Some((self.hand.clone()?, s.at)));
             }
             Done::Changed(hand) => self.take(*hand, None),
+            Done::Swapped { hand, by, turn } => {
+                let at = self.ghost.map(|g| Stand { turn: (g.turn + by).rem_euclid(360.0), ..g });
+                let (names, carried) = (Names { at, ..self.names.clone() }, self.carried);
+                self.take(*hand, Some(names));
+                self.carried |= carried;
+                self.offer.shape.extend(self.hand.clone().map(|hand| (hand, turn)));
+            }
             Done::Fits { of, handle, list } => {
                 // Only while the same building is in hand.
                 if self.hand.as_ref().is_some_and(|h| Arc::ptr_eq(h, &of)) {
@@ -569,7 +668,11 @@ impl App {
                 let hand = self.building.in_hand()?;
                 Some((hand.held.base, hand.held.steps.clone(), hand.ready.clone()))
             }
-            None => None,
+            Some(Like::Shape) | None => None,
+        };
+        let shape = match ask.like {
+            Some(Like::Shape) => Some(self.building.in_hand()?.clone()),
+            _ => None,
         };
         let of = match &like {
             Some((.., ready)) => Of::Ready(ready.clone()),
@@ -579,6 +682,7 @@ impl App {
             // The window and the game go on meanwhile.
             let at_once = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).max(1);
             let first = ask.seed.wrapping_mul(TRIES as u64).wrapping_add(1);
+            let wish = shape.as_ref().map_or(ask.wish, |hand| as_large(&hand.held));
             let (mut good, mut tried) = (Vec::new(), 0);
             while tried < TRIES {
                 if say.stopped() {
@@ -588,15 +692,25 @@ impl App {
                 let (from, count) = (first.wrapping_add(tried as u64), BATCH.min(TRIES - tried));
                 let made = match &like {
                     Some((base, steps, _)) => ready.alike(from, count, (*base, &steps[..]), at_once),
-                    None => ready.attempts(from, count, &ask.wish, at_once),
+                    None => ready.attempts(from, count, &wish, at_once),
                 };
                 good.extend(made.into_iter().filter_map(Result::ok));
                 tried += count;
             }
-            let best = ready.styled.best(good, ask.count);
-            let pictures = side_by_side(at_once, best.len(), |i| portrait(ready, &best[i].mass, best[i].base));
-            let cards = best.into_iter().zip(pictures).collect();
-            Ok(Done::Offer { ready: ready.clone(), seed: ask.seed, tried, cards })
+            let best: Vec<(Made, f32)> = match &shape {
+                None => ready.styled.best(good, ask.count).into_iter().map(|m| (m, 0.0)).collect(),
+                Some(hand) => {
+                    let near = ready.styled.nearest(good, &Shape::new(&hand.held.mass), ask.count).into_iter();
+                    near.map(|(m, by)| {
+                        let front = ready.styled.sources[m.base].front;
+                        (m, degrees(front) - degrees(hand.frame.front) - degrees(by))
+                    })
+                    .collect()
+                }
+            };
+            let pictures = side_by_side(at_once, best.len(), |i| portrait(ready, &best[i].0.mass, best[i].0.base));
+            let cards = best.into_iter().zip(pictures).map(|((made, turn), picture)| (made, picture, turn)).collect();
+            Ok(Done::Offer { ready: ready.clone(), seed: ask.seed, tried, cards, shape })
         })
     }
 
@@ -608,10 +722,19 @@ impl App {
         true
     }
 
-    /// Puts a card in hand.
+    /// Puts a card in hand. One in the shape of the building in hand takes
+    /// its place.
     pub(crate) fn building_open_card(&mut self, id: u32) -> Result<(), StructureError> {
         let (card, ready) = self.building.card(id)?;
-        let (base, steps, ready) = (card.made.base, card.made.steps.clone(), ready.clone());
+        let (base, steps, turn, ready) = (card.made.base, card.made.steps.clone(), card.turn, ready.clone());
+        let is_in_hand = |(of, _): &&(Arc<InHand>, f32)| self.building.hand.as_ref().is_some_and(|now| Arc::ptr_eq(now, of));
+        if let Some((_, had)) = self.building.offer.shape.iter().find(is_in_hand) {
+            let by = turn - had;
+            return self.building_work(Of::Ready(ready), "Changing the building", move |ready, _| {
+                let held = ready.styled.hold(base, &steps).map_err(|e| e.to_string())?;
+                Ok(Done::Swapped { hand: Box::new(InHand::new(ready, held)), by, turn })
+            });
+        }
         let name = self.building_free_name(&ready.style.key);
         self.building_work(Of::Ready(ready), "Opening the building", move |ready, _| {
             let held = ready.styled.hold(base, &steps).map_err(|e| e.to_string())?;
@@ -631,45 +754,94 @@ impl App {
         })
     }
 
-    /// Pulls a handle of the building in hand, or takes what fits there.
-    pub(crate) fn building_step(&mut self, handle: &str, does: Move) -> Result<(), StructureError> {
+    /// Changes the building in hand at a handle or a part of it, or takes
+    /// what fits there.
+    pub(crate) fn building_step(&mut self, id: &str, does: Move) -> Result<(), StructureError> {
         self.building.free()?;
         let hand = self.building.in_hand()?.clone();
-        let handle = hand.handles.iter().find(|h| h.id == handle).cloned().ok_or_else(|| {
-            let all: Vec<&str> = hand.handles.iter().map(|h| h.id.as_str()).collect();
-            Invalid(format!("handle: the building has no {handle}, only {}", all.join(", ")))
-        })?;
+        let handle = hand.handles.iter().find(|h| h.id == id).cloned();
+        let part = hand.parts.iter().find(|p| p.id == id).cloned();
+        let fitting = self.building.fitting.as_ref().filter(|f| f.handle == id && Arc::ptr_eq(&f.of, &hand));
+        if handle.is_none() && part.is_none() && fitting.is_none() {
+            return Err(Invalid(format!("handle: the building has no {id}, only {}", hand.ids())));
+        }
         let of = Of::Ready(hand.ready.clone());
+        let doing = "Changing the building";
         match does {
             Move::Pull(0) => Err(Invalid("times: 1 or more adds, -1 or less takes away".into())),
-            Move::Pull(times) => self.building_work(of, "Changing the building", move |ready, _| {
-                let held = ready.styled.pull(&hand.held, &handle, times).map_err(|e| e.to_string())?;
-                Ok(Done::Changed(Box::new(InHand::new(ready, held))))
-            }),
+            Move::Pull(times) => {
+                let handle = handle.ok_or_else(|| Invalid(format!("times: {id} is not pulled")))?;
+                self.building_work(of, doing, move |ready, _| {
+                    let held = ready.styled.pull(&hand.held, &handle, times).map_err(|e| e.to_string())?;
+                    Ok(Done::Changed(Box::new(InHand::new(ready, held))))
+                })
+            }
+            Move::Height(high) => {
+                let part = part.filter(|p| p.kind == Kind::Storey);
+                let part = part.ok_or_else(|| Invalid(format!("height: {id} is not a storey")))?;
+                self.building_work(of, doing, move |ready, _| {
+                    let held = ready.styled.raise(&hand.held, &part, high).map_err(|e| e.to_string())?;
+                    Ok(Done::Changed(Box::new(InHand::new(ready, held))))
+                })
+            }
+            Move::Close => {
+                let part = part.filter(|p| matches!(p.kind, Kind::Opening | Kind::Stairs));
+                let part = part.ok_or_else(|| Invalid(format!("close: {id} is not an opening or stairs")))?;
+                self.building_work(of, doing, move |ready, _| {
+                    let held = ready.styled.close(&hand.held, &part).map_err(|e| e.to_string())?;
+                    Ok(Done::Changed(Box::new(InHand::new(ready, held))))
+                })
+            }
             Move::Swap(n) => {
-                let fitting = self.building.fitting.as_ref().filter(|f| f.handle == handle.id && Arc::ptr_eq(&f.of, &hand));
-                let fitting = fitting.ok_or_else(|| Refused(format!("ask what fits at {} first: building.fits", handle.id)))?;
+                let fitting = fitting.ok_or_else(|| Refused(format!("ask what fits at {id} first: building.fits")))?;
                 let (fit, _) = fitting.list.get(n).ok_or_else(|| Invalid(format!("with: {} things fit there", fitting.list.len())))?;
                 let held = fit.held.clone();
-                self.building_work(of, "Changing the building", move |ready, _| Ok(Done::Changed(Box::new(InHand::new(ready, held)))))
+                self.building_work(of, doing, move |ready, _| Ok(Done::Changed(Box::new(InHand::new(ready, held)))))
             }
         }
     }
 
-    /// Looks for what else fits at a handle.
-    pub(crate) fn building_fits(&mut self, handle: &str) -> Result<(), StructureError> {
+    /// Looks for what else fits at a handle or for a part.
+    pub(crate) fn building_fits(&mut self, id: &str) -> Result<(), StructureError> {
         self.building.free()?;
         let hand = self.building.in_hand()?.clone();
-        let handle = hand.handles.iter().find(|h| h.id == handle).cloned();
-        let handle = handle.ok_or_else(|| Invalid("handle: the building has no such handle".into()))?;
+        let handle = hand.handles.iter().find(|h| h.id == id).cloned();
+        let part = hand.parts.iter().find(|p| p.id == id).cloned();
+        match (handle, part) {
+            (Some(handle), _) => self.look_for(id, hand, move |ready, held| ready.styled.fits(held, &handle, 1, FITS)),
+            (None, Some(part)) if part.kind == Kind::Storey => {
+                Err(Invalid(format!("handle: {id} is made higher or lower with building.step, and nothing else fits there")))
+            }
+            (None, Some(part)) => self.look_for(id, hand, move |ready, held| ready.styled.fits_for(held, &part, 1, FITS)),
+            (None, None) => Err(Invalid(format!("handle: the building has no {id}, only {}", hand.ids()))),
+        }
+    }
+
+    /// Looks for the openings or stairs that go in the wall of the building
+    /// in hand at `at`, with its middle over 0,0 and its front to +x.
+    pub(crate) fn building_adds(&mut self, at: Vec3, puts: Puts) -> Result<(), StructureError> {
+        self.building.free()?;
+        let hand = self.building.in_hand()?.clone();
+        let wall = hand.ready.styled.wall_at(&hand.held, hand.frame.own(at));
+        let wall = wall.ok_or_else(|| Invalid("at: the building has no straight wall there".into()))?;
+        self.look_for(added(puts), hand, move |ready, held| ready.styled.fits_on(held, &wall, puts, FITS))
+    }
+
+    /// Runs `find` on `hand`, and draws what it gives.
+    fn look_for(
+        &mut self,
+        id: &str,
+        hand: Arc<InHand>,
+        find: impl FnOnce(&Ready, &Held) -> Vec<Fit> + Send + 'static,
+    ) -> Result<(), StructureError> {
+        let handle = id.to_owned();
         self.building_work(Of::Ready(hand.ready.clone()), "Looking for what fits", move |ready, _| {
-            let fits = ready.styled.fits(&hand.held, &handle, 1, FITS);
-            let list = fits.into_iter().map(|fit| {
+            let list = find(ready, &hand.held).into_iter().map(|fit| {
                 let picture = portrait(ready, &fit.held.mass, fit.held.base);
                 (fit, picture)
             });
             let list = list.collect();
-            Ok(Done::Fits { of: hand.clone(), handle: handle.id, list })
+            Ok(Done::Fits { of: hand.clone(), handle, list })
         })
     }
 
@@ -696,8 +868,38 @@ impl App {
 
     /// Takes a finished job in, each frame.
     pub(super) fn poll_building(&mut self) {
+        self.follow_standing();
         let ended = self.building.work.as_mut().and_then(Work::ended);
         self.building_ended(ended);
+    }
+
+    /// The building in hand was moved or taken away as a structure is, with
+    /// the arrow tools or `structure.place`: the ghost goes with it, and one
+    /// that is gone is no longer the map's.
+    fn follow_standing(&mut self) {
+        if self.building.is_busy() {
+            return;
+        }
+        let Some(id) = self.building.names.stands else {
+            self.building.seen = None;
+            return;
+        };
+        let now = self.standing.get(id).map(|p| p.stand());
+        let was = self.building.seen.filter(|(of, _)| *of == id).map(|(_, at)| at);
+        self.building.seen = now.map(|at| (id, at));
+        let (Some(was), true) = (was, was != now) else { return };
+        let tool = &mut self.building;
+        match now {
+            Some(at) => {
+                if tool.ghost == Some(was) {
+                    tool.ghost = Some(at);
+                }
+                if let Some((_, stood)) = &mut tool.stood {
+                    *stood = at;
+                }
+            }
+            None => (tool.names.stands, tool.stood) = (None, None),
+        }
     }
 
     /// Waits up to `long` for the job that runs. False while it still does.
@@ -800,7 +1002,5 @@ impl App {
 /// What the geometry of a building is kept under: its name, and what its file
 /// says.
 fn key_of(name: &str, form: &Form) -> Result<String, StructureError> {
-    let text = form.to_yaml().map_err(|e| Failed(e.to_string()))?;
-    let sum = Sha256::of(text.as_bytes()).to_string();
-    Ok(format!("{name}-{}", &sum[..12]))
+    level_read::cutter::building_key(name, form).map_err(|e| Failed(e.to_string()))
 }

@@ -1,8 +1,8 @@
 //! New lines as the agent API ([`super::Provider`], registered in
 //! [`super::seams`]): `voice.newline.voices`, `.setup`, `.cancel`, `.start`, `.write`,
-//! `.offer`, `.pick`, `.generate`, `.status`, `.play`, `.keep`, `.batch`
-//! and `.discard`, over `app::new_line`, so the sound editor's **New
-//! line** and the Chat run one path. docs/apps/studio/agent-api/agent-api-media.md,
+//! `.offer`, `.pick`, `.set`, `.generate`, `.say_all`, `.status`, `.play`,
+//! `.keep`, `.batch` and `.discard`, over `app::new_line`, so the Voice
+//! screen and the Chat run one path. docs/apps/studio/agent-api/agent-api-media.md,
 //! "New lines"; docs/apps/studio/voice-cloning.md.
 
 use std::time::Duration;
@@ -15,6 +15,7 @@ use super::voice::{flag, voice_error};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::new_line::{self, TAKES};
+use crate::app::voice_takes::{Lips, MAX_TAKES};
 use crate::voice::sidecar::Backend;
 
 /// The provider.
@@ -24,11 +25,11 @@ pub struct VoiceNewLine;
 /// The longest a `wait` blocks the call.
 const WAIT: Duration = Duration::from_secs(600);
 
-const DRAFT: &str = r#"{"draft":"integer","tag":"string|null","character":"string|null","voice":"{id,name,state,detail,minutes,tuned,dataset}|null","context":"string","text":"string","variants":"[string]","ask":"{state:sending|sent|failed,why?}|null","takes":"[{take,text,state:queued|running|done|failed,why?,reference,speed,file?,cached?,duration_ms?,levels?,verdict?,waveform?}]","busy":"boolean","kept":"[{take,tag,package,file,subtitle}]"}"#;
+const DRAFT: &str = r#"{"draft":"integer","tag":"string|null","character":"string|null","voice":"{id,name,state,detail,minutes,tuned,dataset}|null","context":"string","text":"string","variants":"[string]","ask":"{state:sending|sent|failed,why?}|null","how":"{like,speed,takes}","becomes":"{tag,name,replaces,class,words,subtitle,lips:sound|shut}","picked":"integer|null","takes":"[{take,text,state:queued|running|done|failed,why?,reference,speed,seed,file?,cached?,duration_ms?,levels?,verdict?,waveform?}]","busy":"boolean","kept":"[{take,tag,package,file,subtitle}]"}"#;
 
 const VOICES: MethodDef = def(
     m::VOICE_NEWLINE_VOICES,
-    "The characters that can say a new line, each with its state: `not trained` (no dataset, or a dataset with no fine-tune yet), `training` (its one-time setup runs: `detail` is the progress line, `Step 3 of 4: ...`) or `ready`; its minutes of speech and whether it is fine-tuned. With `tag` (a game sound), `suggested` is the voice that sound's path maps to. Reads the data root only",
+    "The voices that can say a new line, each with its state: `not trained` (no dataset, or a dataset with no fine-tune yet), `training` (its one-time setup runs: `detail` is the progress line, `Step 3 of 4: ...`), `not ready` (whoever makes its takes cannot: `detail` says why) or `ready`; its minutes of speech and whether it is fine-tuned. With `tag` (a game sound), `suggested` is the voice that sound's path maps to. Reads the data root only",
     r#"{"tag?":"string (a snd! path)"}"#,
     r#"{"voices":"[{id,name,state,detail,minutes,tuned,dataset,setup?:{step,number,of,line,why?}}]","suggested":"string|null","backend":"string","model":"installed|missing"}"#,
     "{}",
@@ -77,10 +78,24 @@ const PICK: MethodDef = def(
 );
 const GENERATE: MethodDef = def(
     m::VOICE_NEWLINE_GENERATE,
-    "Make takes of the draft's text with the character's clone (3 by default, each from another reference line of the dataset at its own pace; cached like voice.clone.say, brought to the character's loudness, never played). They are said one per frame; with `wait` the call returns when all are done. The character needs its dataset (voice.newline.setup); the model installs on first use. A take that fails (the model out of memory, say) fails alone with why. `retake` asks one take again, not from the cache",
-    r#"{"draft":"integer","text?":"string","takes?":"integer (1 to 3, default 3)","retake?":"integer (a take to ask again)","backend?":"string (f5-mlx or qwen3-tts)","wait?":"boolean (default false)"}"#,
+    "Make takes of the draft's text in its voice (as many as the draft asks for, 3 at first; each from another real line of the voice at its own pace, or all like the one line the draft names; cached like voice.clone.say, brought to the voice's loudness, never played). They are said one at a time on a thread of their own; with `wait` the call returns when all are done, and voice.stop ends them. Asked again over takes that were said, they are new ones. Every take that is made goes on the voice's list (voice.lines), kept or not. The voice needs its lines (voice.read), the announcer a Fish Audio key; REFUSED says what is missing, and no other voice stands in. A take that fails (the model out of memory, say) fails alone with why. `retake` says one take again, another way",
+    r#"{"draft":"integer","text?":"string","takes?":"integer (1 to 6)","retake?":"integer (a take to say again)","backend?":"string (f5-mlx or qwen3-tts)","wait?":"boolean (default false)"}"#,
     DRAFT,
     r#"{"draft":1,"takes":1,"wait":true}"#,
+);
+const SET: MethodDef = def(
+    m::VOICE_NEWLINE_SET,
+    "Change a draft: the words, whose line it is, what is happening, how it is said (`like`: a real line whose way of saying it is copied, by tag or clip id; `speed`; `takes`) and what the kept take becomes (`name`: the sound's name, or its whole tag path when it has a `\\`; `replaces`: the game sound it is heard instead of; `class`: its sound class; `words`: its words are kept as a subtitle; `subtitle`: when that is not what is said; `lips`: its lip movement, heard from the `sound` or `shut`). `picked` is the take voice.newline.keep and Return take. What is left out stays; an empty string is the draft's own again. Another voice drops the takes",
+    r#"{"draft":"integer","character?":"string","context?":"string","text?":"string","like?":"string","speed?":"number (0.5 to 2)","takes?":"integer (1 to 6)","picked?":"integer","name?":"string","replaces?":"string (a snd! path)","class?":"string","words?":"boolean","subtitle?":"string","lips?":"sound|shut"}"#,
+    DRAFT,
+    r#"{"draft":1,"speed":1.1,"takes":2,"name":"l_gate_010_cor","lips":"shut"}"#,
+);
+const SAY_ALL: MethodDef = def(
+    m::VOICE_NEWLINE_SAY_ALL,
+    "Make takes of every line of a voice that waits to be said: each draft of it with words and no take. They are said one after another; with `wait` the call returns when all are done",
+    r#"{"character":"string","wait?":"boolean (default false)"}"#,
+    r#"{"character":"string","lines":"integer (how many lines were asked for)"}"#,
+    r#"{"character":"cortana","wait":true}"#,
 );
 const STATUS: MethodDef = def(
     m::VOICE_NEWLINE_STATUS,
@@ -92,21 +107,21 @@ const STATUS: MethodDef = def(
 const PLAY: MethodDef = def(
     m::VOICE_NEWLINE_PLAY,
     "Play a done take through the Sound tool's output (the audition)",
-    r#"{"draft":"integer","take":"integer (1 to 3)"}"#,
+    r#"{"draft":"integer","take":"integer (1 to 6)"}"#,
     r#"{"draft":"integer","take":"integer","playing":"boolean"}"#,
     r#"{"draft":1,"take":1}"#,
 );
 const KEEP: MethodDef = def(
     m::VOICE_NEWLINE_KEEP,
-    "Keep a take: its WAV becomes a `sound` item of `package` (default the edit target; with none, Unsorted (`scratch`)) under a new tag beside the sound the draft started from (or sound\\dialog\\<character>), and the line's subtitle is written to the package's data item dialogue/new-lines.json (tag, character, text, subtitle). `tag` and `subtitle` override the defaults (the subtitle defaults to the text said). Keeping again with the same tag updates it. The package's build encodes the WAV as import.sound does",
-    r#"{"draft":"integer","take":"integer (1 to 3)","subtitle?":"string","tag?":"string (a snd! path)","package?":"string"}"#,
-    r#"{"draft":"integer","take":"integer","tag":"string","package":"string","file":"string","subtitle":"string"}"#,
+    "Keep a take: its WAV becomes a `sound` item of `package` (default the edit target; with none, Unsorted (`scratch`)) under a new tag beside the sound the draft started from (or sound\\dialog\\<character>), or in place of the game sound the draft names; its class and lip movement are the `.sound.yaml` beside the WAV (as sound.edit's); and the line is written to the package's data item dialogue/new-lines.json (tag, character, text, subtitle, and `made`, who made it: a made line is marked as made). `tag` and `subtitle` override the draft's own (the subtitle defaults to the text said, and is null when the draft shows no words). Keeping again with the same tag updates it. The package's build encodes the WAV as import.sound does",
+    r#"{"draft":"integer","take?":"integer (1 to 6; default the picked one)","subtitle?":"string","tag?":"string (a snd! path)","package?":"string"}"#,
+    r#"{"draft":"integer","take":"integer","tag":"string","package":"string","file":"string","subtitle":"string|null"}"#,
     r#"{"draft":1,"take":1}"#,
 );
 const BATCH: MethodDef = def(
     m::VOICE_NEWLINE_BATCH,
-    "Many new lines at once: a draft with takes for each line. Lines come from `lines` (one per line of the text), `csv` (text, `text,tag` or `character,text[,tag]`; a header row and quoted fields allowed) or `file` (a CSV or text file of at most 1 MB). `character` is the voice of rows that name none. Everything is read before a draft is made. Takes are said one per frame; with `wait` the call returns when every take is done. Keep each with voice.newline.keep",
-    r#"{"character?":"string","lines?":"string","csv?":"string","file?":"string","tag?":"string (beside this sound, for every row without its own)","context?":"string","takes?":"integer (1 to 3, default 3)","backend?":"string","wait?":"boolean (default false)"}"#,
+    "Many new lines at once: a draft with takes for each line. Lines come from `lines` (one per line of the text), `csv` (text, `text,tag` or `character,text[,tag]`; a header row and quoted fields allowed) or `file` (a CSV or text file of at most 1 MB). `character` is the voice of rows that name none. Everything is read before a draft is made. Takes are said one after another; with `wait` the call returns when every take is done. Keep each with voice.newline.keep",
+    r#"{"character?":"string","lines?":"string","csv?":"string","file?":"string","tag?":"string (beside this sound, for every row without its own)","context?":"string","takes?":"integer (1 to 6, default 3)","backend?":"string","wait?":"boolean (default false)"}"#,
     r#"{"drafts":"[draft]","failed":"[{line,why}]"}"#,
     r#"{"character":"cortana","lines":"Hold on, Chief.","takes":1,"wait":true}"#,
 );
@@ -156,7 +171,7 @@ fn voices(app: &mut App, p: &P) -> Reply {
         .and_then(crate::app::links::voice_of)
         .map(str::to_owned);
     Ok(json!({
-        "voices": app.new_line_voices().iter().map(|v| voice_json(app, v.id)).collect::<Vec<_>>(),
+        "voices": app.new_line_voices().iter().map(|v| voice_json(app, &v.id)).collect::<Vec<_>>(),
         "suggested": suggested,
         "backend": b.id(),
         "model": if app.voices.launcher_installed() { "installed" } else { "missing" },
@@ -257,16 +272,90 @@ fn generate(app: &mut App, p: &P) -> Reply {
     if let Some(n) = p.opt_usize("retake")? {
         app.new_line_retake(id, n).map_err(voice_error)?;
     } else {
-        let takes = p.opt_usize("takes")?.unwrap_or(TAKES);
-        if !(1..=TAKES).contains(&takes) {
-            return Err(err(code::INVALID_PARAMS, "takes: 1 to 3"));
-        }
-        app.new_line_generate(id, p.opt_str("text")?, takes).map_err(voice_error)?;
+        app.new_line_generate(id, p.opt_str("text")?, takes_of(p)?).map_err(voice_error)?;
     }
     if flag(p, "wait", false)? {
         app.new_line_run(WAIT);
     }
     draft(app, id, 0)
+}
+
+fn takes_of(p: &P) -> Result<Option<usize>, RpcError> {
+    let n = p.opt_usize("takes")?;
+    if n.is_some_and(|n| !(1..=MAX_TAKES).contains(&n)) {
+        return Err(err(code::INVALID_PARAMS, format!("takes: 1 to {MAX_TAKES}")));
+    }
+    Ok(n)
+}
+
+fn set(app: &mut App, p: &P) -> Reply {
+    let id = draft_id(p)?;
+    let text = |k: &str| Ok::<_, RpcError>(p.opt_str(k)?.map(|s| s.trim().to_owned()));
+    // Everything is read before the draft is changed.
+    let (words, context, like) = (text("text")?, text("context")?, text("like")?);
+    let (name, replaces, class, subtitle) = (text("name")?, text("replaces")?, text("class")?, text("subtitle")?);
+    let shown = p.has("words").then(|| flag(p, "words", true)).transpose()?;
+    let takes = takes_of(p)?;
+    let speed = p.opt_f32("speed")?;
+    let (slow, fast) = crate::voice::SPEED_RANGE;
+    if speed.is_some_and(|s| !(slow..=fast).contains(&s)) {
+        return Err(err(code::INVALID_PARAMS, format!("speed: {slow} to {fast}")));
+    }
+    let lips = p
+        .opt_str("lips")?
+        .map(|l| Lips::parse(l).ok_or_else(|| err(code::INVALID_PARAMS, format!("lips: sound or shut, not {l:?}"))))
+        .transpose()?;
+    if let Some(c) = class.as_deref().filter(|c| !c.is_empty()) {
+        ::workspace::import::class_of(c).map_err(|e| err(code::INVALID_PARAMS, format!("class: {e}")))?;
+    }
+    if words.as_ref().is_some_and(|t| t.chars().count() > new_line::MAX_TEXT) {
+        return Err(err(code::INVALID_PARAMS, format!("text: over {} characters", new_line::MAX_TEXT)));
+    }
+    let picked = p.opt_usize("picked")?;
+    draft(app, id, 0)?;
+    if let Some(c) = p.opt_str("character")? {
+        app.new_line_set_character(id, c).map_err(voice_error)?;
+    }
+    let d = app
+        .voices
+        .new_lines
+        .draft_mut(id)
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("no new line {id}")))?;
+    if let Some(n) = picked {
+        if d.take(n).is_none() {
+            return Err(err(code::INVALID_PARAMS, format!("picked: there is no take {n}")));
+        }
+        d.picked = Some(n);
+    }
+    d.text = words.unwrap_or_else(|| std::mem::take(&mut d.text));
+    d.context = context.unwrap_or_else(|| std::mem::take(&mut d.context));
+    d.how.speed = speed.unwrap_or(d.how.speed);
+    d.how.takes = takes.unwrap_or(d.how.takes);
+    let put = |to: &mut Option<String>, new: Option<String>| {
+        if let Some(new) = new {
+            *to = Some(new).filter(|s| !s.is_empty());
+        }
+    };
+    put(&mut d.how.like, like);
+    put(&mut d.becomes.name, name);
+    put(&mut d.becomes.replaces, replaces.map(|t| t.replace('/', "\\")));
+    put(&mut d.becomes.class, class);
+    put(&mut d.becomes.subtitle, subtitle);
+    d.becomes.words = shown.unwrap_or(d.becomes.words);
+    d.becomes.lips = lips.unwrap_or(d.becomes.lips);
+    draft(app, id, 0)
+}
+
+fn say_all(app: &mut App, p: &P) -> Reply {
+    let c = p.str("character")?.to_owned();
+    if app.voice_name(&c).is_none() {
+        return Err(err(code::INVALID_PARAMS, format!("character {c:?}: voice.newline.voices lists the voices")));
+    }
+    let lines = app.new_line_say_all(&c).map_err(voice_error)?;
+    if flag(p, "wait", false)? {
+        app.new_line_run(WAIT);
+    }
+    Ok(json!({"character": c, "lines": lines}))
 }
 
 fn status(app: &mut App, p: &P) -> Reply {
@@ -287,7 +376,7 @@ fn status(app: &mut App, p: &P) -> Reply {
 
 fn take_of(p: &P) -> Result<usize, RpcError> {
     p.opt_usize("take")?
-        .ok_or_else(|| err(code::INVALID_PARAMS, "take: 1 to 3"))
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("take: 1 to {MAX_TAKES}")))
 }
 
 fn play(app: &mut App, p: &P) -> Reply {
@@ -297,7 +386,12 @@ fn play(app: &mut App, p: &P) -> Reply {
 }
 
 fn keep(app: &mut App, p: &P) -> Reply {
-    let (id, n) = (draft_id(p)?, take_of(p)?);
+    let id = draft_id(p)?;
+    let front = app.voices.new_lines.draft(id).and_then(|d| d.front()).map(|t| t.n);
+    let n = match (p.opt_usize("take")?, front) {
+        (Some(n), _) | (None, Some(n)) => n,
+        (None, None) => take_of(p)?,
+    };
     // With no package, Unsorted (`scratch`), as the batch save goes.
     let package = super::packages::save_target(app, p.opt_str("package")?)?;
     let k = app
@@ -314,10 +408,7 @@ fn batch(app: &mut App, p: &P) -> Reply {
     let default = p.opt_str("character")?.map(str::to_owned);
     let tag = p.opt_str("tag")?.map(str::to_owned);
     let context = p.opt_str("context")?.unwrap_or("").to_owned();
-    let takes = p.opt_usize("takes")?.unwrap_or(TAKES);
-    if !(1..=TAKES).contains(&takes) {
-        return Err(err(code::INVALID_PARAMS, "takes: 1 to 3"));
-    }
+    let takes = takes_of(p)?.unwrap_or(TAKES);
     let mut rows: Vec<(Option<String>, String, Option<String>)> = Vec::new();
     if let Some(t) = p.opt_str("lines")? {
         rows.extend(
@@ -364,7 +455,7 @@ fn batch(app: &mut App, p: &P) -> Reply {
                 t,
             )
             .map_err(voice_error)?;
-        match app.new_line_generate(id, None, takes) {
+        match app.new_line_generate(id, None, Some(takes)) {
             Ok(_) => ids.push(id),
             Err(e) => {
                 app.new_line_remove(id);
@@ -389,7 +480,7 @@ fn discard(app: &mut App, p: &P) -> Reply {
 impl Provider for VoiceNewLine {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
-            VOICES, SETUP, CANCEL, START, WRITE, OFFER, PICK, GENERATE, STATUS, PLAY, KEEP, BATCH, DISCARD,
+            VOICES, SETUP, CANCEL, START, WRITE, OFFER, PICK, SET, GENERATE, SAY_ALL, STATUS, PLAY, KEEP, BATCH, DISCARD,
         ]
     }
 
@@ -403,7 +494,9 @@ impl Provider for VoiceNewLine {
             m::VOICE_NEWLINE_WRITE => write(app, &p),
             m::VOICE_NEWLINE_OFFER => offer(app, &p),
             m::VOICE_NEWLINE_PICK => pick(app, &p),
+            m::VOICE_NEWLINE_SET => set(app, &p),
             m::VOICE_NEWLINE_GENERATE => generate(app, &p),
+            m::VOICE_NEWLINE_SAY_ALL => say_all(app, &p),
             m::VOICE_NEWLINE_STATUS => status(app, &p),
             m::VOICE_NEWLINE_PLAY => play(app, &p),
             m::VOICE_NEWLINE_KEEP => keep(app, &p),
@@ -433,7 +526,7 @@ pub(crate) fn test_draft(app: &mut App, takes: bool) {
         .expect("a draft");
     assert_eq!(id, 1);
     if takes {
-        app.new_line_generate(id, None, 1).expect("takes");
+        app.new_line_generate(id, None, Some(1)).expect("takes");
         app.new_line_run(Duration::from_secs(10));
         app.dispatch(crate::app::Action::ChooseEditTarget(crate::app::EditChoice::New(
             "Example".into(),

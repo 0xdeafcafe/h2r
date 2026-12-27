@@ -1,7 +1,7 @@
 # Studio's flow: one way from any asset to its editors and to what it touches
 
-Status: Partly built. Voices are documents (slices FL0 and FL5, built): the command pane lists every character and the announcer, a voice opens as a document with a Setup and a Lines pane, and a sound's document has a Lines pane. The link table and `asset.links` (slice FL1) are built. The document header (slice FL2) is built: the trail across documents, the origin, Links and Open with, and an asset identity for scripts, variants, playlists and package HUDs. The command pane searches the same rows the Browser lists (slice FL3): every tag of the tree, the set's packages and their items, with no map open. Package items (FL4) open the editors of what they build. The Browser lists **Game types** and **Playlists**, and scripts and variants opened from items have `item:` tab ids. One check (slice FL6) is built: the header's **Check** counts the document's findings in Problems, `check.run {asset}` and `problems.list {asset}` answer one asset's rows, the open script's diagnostics are Problems rows that open their line, and the HUD and screen editors draw their findings with Problems' line function. One undo (slice FL8) is built: every editor's Undo and Redo buttons run `Action::UndoDoc` on their document, and the mouth curve, Modeling, Textures and Animation steps are steps of their tab. One save (FL7) uses the edit target for variants, scripts, playlists, animation clips and spoken lines. One preview (slice FL9) is built: the header and Preview menu share the target switch and **In game**, which runs `game.preview {doc?}` and brings the Game panel forward. A variant boots the own game with the open record, and a script reloads into the own game, starting it if needed. The package document (FL10) opens from the Browser or the command pane and runs package commands. New from this (FL11) creates and opens a package source tab from the Browser or the header. The Browser also imports WAV sounds and adds YAML models with their atlases, and takes a WAV, a PNG or a model YAML dropped on the window. Its **Where used** and **Show edits** views (FL13) list the link table's rows, **Open as Tag data** (FL15) shows a tag in the field panel, and bitmap rows draw thumbnails (FL16). Forge map variants are documents and the Forge palette is a Browser kind (FL14); a variant saves as a `map-variant` item of the edit target (FL18). Forge mode edits the open scenario as a variant (FL19). The remaining slices describe the design.
-Code: `crates/apps/studio/src/app/links.rs` (`links`, `role_of`), `api/assets.rs` (`links`), `app/commands.rs` (`palette`, `palette_assets`), `app/voices.rs` (`open_voice`, `voice_status`, `voice_asset_list`, `sound_new_line`, `sound_lines`), `app/voice_batch.rs` (`axis_columns`), `app/assets.rs` (`AssetId::Voice`, `AssetId::Forge`), `app/assets/{browse,forge,thumbs,drop}.rs`, `app/forge_variants.rs`, `ui/forge_variant.rs`, `ui/browser.rs`, `api/forge_variants.rs`, `ui/palette.rs`, `ui/sound.rs` (the **Lines** pane), `ui/voices.rs`, `ui/voices/{setup,lines}.rs`, `api/shell.rs` (`shell.open {asset}`), `api/ui_screens.rs` (`ui.palette`); `app/shell.rs` (`Stack`, `undo_redo_doc`, `doc_can`), `app/tag_doc.rs` (`next_step`), `app/sound_mouth.rs`, `app/textures.rs`, `app/anim/document.rs`, `ui/modeling.rs`, `ui/textures.rs`, `ui/anim/edit.rs`, `ui/inspector.rs`, `ui/scripts.rs`, `crates/tools/anim-edit/src/lib.rs` (`AnimDoc::share_steps`). Tests: `api/tests/links_tests.rs`, `app/tests.rs` (`go_to_anything_finds_every_voice_and_every_editor`, `go_to_anything_finds_a_tag_a_package_an_item_and_a_command_with_no_map_open`, `go_to_anything_opens_a_tree_tag_by_opening_its_map_first`, `a_sound_starts_one_line_row_that_targets_it`); `api/voice_clone/tests.rs` (`the_voices_kind_lists_every_character_with_its_dataset_state`, `a_voice_with_no_dataset_opens_on_setup_and_a_built_one_on_lines`, `a_line_said_from_a_sounds_pane_is_a_row_whose_target_is_that_sound`), `ui/sound.rs` (`a_voice_in_front_leaves_the_sound_editor_undrawn`), `api/tests/links_tests.rs` (`a_voice_lists_the_dialogue_sounds_its_rules_pick`); `app/shell_tests.rs` (`a_mouth_redraw_and_a_field_edit_undo_in_the_order_made`, `a_sound_and_the_map_keep_two_stacks`, `every_undo_button_runs_undo_doc`), `api/tests/bitmaps_tests.rs` (`a_bitmaps_tab_undoes_its_own_steps_and_the_map_keeps_its_own`), `api/anim/read_tests.rs` (`a_graphs_tab_undoes_its_documents_steps_in_the_order_made`), `app/script_edit_tests.rs` (`the_tools_compile_action_reports_in_the_tab_and_undoes`); `api/tests/forge_tests.rs`, `api/tests/import_tests.rs` (`a_dropped_source_file_becomes_the_item_of_its_kind`), `app/assets/thumbs.rs`, `app/assets/drop.rs`.
+Status: Partly built. Voices are documents (slices FL0 and FL5, built): the command pane lists every character and the announcer, a voice opens as a document, the [Voice screen](design/voice.md), and a sound that is speech starts a new line there. The link table and `asset.links` (slice FL1) are built. The document header (slice FL2) is built: the trail across documents, the origin, Links and Open with, and an asset identity for scripts, variants, playlists and package HUDs. The command pane searches the same rows the Browser lists (slice FL3): every tag of the tree, the set's packages and their items, with no map open. Package items (FL4) open the editors of what they build. The Browser lists **Game types** and **Playlists**, and scripts and variants opened from items have `item:` tab ids. One check (slice FL6) is built: the header's **Check** counts the document's findings in Problems, `check.run {asset}` and `problems.list {asset}` answer one asset's rows, the open script's diagnostics are Problems rows that open their line, and the HUD and screen editors draw their findings with Problems' line function. One undo (slice FL8) is built: every editor's Undo and Redo buttons run `Action::UndoDoc` on their document, and the mouth curve, Modeling, Textures and Animation steps are steps of their tab. One save (FL7) uses the edit target for variants, scripts, playlists, animation clips and spoken lines. One preview (slice FL9) is built: the header and Preview menu share the target switch and **In game**, which runs `game.preview {doc?}` and brings the Game panel forward. A variant boots the own game with the open record, and a script reloads into the own game, starting it if needed. The package document (FL10) opens from the Browser or the command pane and runs package commands. New from this (FL11) creates and opens a package source tab from the Browser or the header. The Browser also imports WAV sounds and adds YAML models with their atlases, and takes a WAV, a PNG or a model YAML dropped on the window. Its **Where used** and **Show edits** views (FL13) list the link table's rows, **Open as Tag data** (FL15) shows a tag in the field panel, and bitmap rows draw thumbnails (FL16). Forge map variants are documents and the Forge palette is a Browser kind (FL14); a variant saves as a `map-variant` item of the edit target (FL18). Forge mode edits the open scenario as a variant (FL19). The remaining slices describe the design.
+Code: `crates/apps/studio/src/app/links.rs` (`links`, `role_of`), `api/assets.rs` (`links`), `app/commands.rs` (`palette`, `palette_assets`), `app/voices.rs` (`open_voice`, `voice_status`, `voice_asset_list`, `sound_new_line`, `sound_lines`), `app/voice_batch.rs` (`axis_columns`), `app/assets.rs` (`AssetId::Voice`, `AssetId::Forge`), `app/assets/{browse,forge,thumbs,drop}.rs`, `app/forge_variants.rs`, `ui/forge_variant.rs`, `ui/browser.rs`, `api/forge_variants.rs`, `ui/palette.rs`, `ui/sound.rs` (**Make a new line**), `ui/screens/voice/`, `api/shell.rs` (`shell.open {asset}`), `api/ui_screens.rs` (`ui.palette`); `app/shell.rs` (`Stack`, `undo_redo_doc`, `doc_can`), `app/tag_doc.rs` (`next_step`), `app/sound_mouth.rs`, `app/textures.rs`, `app/anim/document.rs`, `ui/modeling.rs`, `ui/textures.rs`, `ui/anim/edit.rs`, `ui/inspector.rs`, `ui/scripts.rs`, `crates/tools/anim-edit/src/lib.rs` (`AnimDoc::share_steps`). Tests: `api/tests/links_tests.rs`, `app/tests.rs` (`go_to_anything_finds_every_voice_and_every_editor`, `go_to_anything_finds_a_tag_a_package_an_item_and_a_command_with_no_map_open`, `go_to_anything_opens_a_tree_tag_by_opening_its_map_first`, `a_sound_starts_one_line_row_that_targets_it`); `api/voice_clone/tests.rs` (`the_voices_kind_lists_every_character_with_its_dataset_state`, `a_voice_with_no_dataset_opens_on_setup_and_a_built_one_on_lines`, `a_line_said_from_a_sounds_pane_is_a_row_whose_target_is_that_sound`), `ui/sound.rs` (`a_voice_in_front_leaves_the_sound_editor_undrawn`), `api/tests/links_tests.rs` (`a_voice_lists_the_dialogue_sounds_its_rules_pick`); `app/shell_tests.rs` (`a_mouth_redraw_and_a_field_edit_undo_in_the_order_made`, `a_sound_and_the_map_keep_two_stacks`, `every_undo_button_runs_undo_doc`), `api/tests/bitmaps_tests.rs` (`a_bitmaps_tab_undoes_its_own_steps_and_the_map_keeps_its_own`), `api/anim/read_tests.rs` (`a_graphs_tab_undoes_its_documents_steps_in_the_order_made`), `app/script_edit_tests.rs` (`the_tools_compile_action_reports_in_the_tab_and_undoes`); `api/tests/forge_tests.rs`, `api/tests/import_tests.rs` (`a_dropped_source_file_becomes_the_item_of_its_kind`), `app/assets/thumbs.rs`, `app/assets/drop.rs`.
 Switch: none.
 
 Studio's editors were built one at a time, and each brought its own way
@@ -280,48 +280,34 @@ for every kind that has one.
 
 A kind with no picture of its own says so in the centre and offers **In
 game**. A control that cannot run is drawn disabled with its reason on
-hover, as `ui/voices.rs`'s `action` does.
+hover.
 
 ### Voices and the announcer
 
-Voices are assets, and making a line is part of editing a sound.
+Voices are assets, and a new line starts from a voice or from a sound.
 
 - **A voice is a document.** The command pane lists each
   character of `voice::dataset::CHARACTERS` and the announcer's Fish
   Audio voice (`App::voice_asset_list`, `voice:<id>` rows), each with its
   minutes of speech and whether it is fine-tuned
   (`app::voices::VoiceStatus`). Opening one (`App::open_voice`) gives the
-  voice document, `Doc::Voice` (`ui/voices.rs`): **Setup** (model,
-  dataset, fine-tune, the jobs' progress: `ui/voices/setup.rs`; under
-  them the read-only Inventory, `ui/voices/inventory.rs`) and
-  **Lines** (the batch of `app/voice_batch.rs`, the rows this voice says:
-  `ui/voices/lines.rs`). A voice with no dataset opens on Setup, one that
-  can say lines on Lines, and the voice becomes the batch's default. The
+  [Voice screen](design/voice.md), `Doc::Voice`: its **Lines**, with a new
+  one over them, and its **Set up**. A voice with no dataset opens on Set up,
+  one that has one on Lines, and the voice becomes the batch's default. The
   document is one tab: opening another voice shows it there. Its
   **Links** list the dialogue sounds its rules pick and the sounds its
   lines replace (`App::asset_links`).
-- **A dialogue sound has a Lines pane.** The sound document is the
-  waveform and the mouth curve with a **Lines** pane under the face
-  preview (`ui/voices/lines.rs` `sound_pane`). The pane is the batch's
-  rows whose target is this sound (`App::sound_lines`) and, above them, the
-  **New line** draft (`ui/voices/new_line.rs`, [voice-cloning.md](voice-cloning.md),
-  "New lines"): voice picker with states, the training view of a setup, the scene, **Write
-  with Chat**, **Generate** (three takes), **Play**, **Keep**. A row with the
-  sound as its target (`App::sound_new_line`, one row per sound) **Say**s; the
-  said line draws its waveform under the original's on the same axis
-  (`app::voice_batch::axis_columns`: the original fills the pane, a longer
-  line is cut where the axis ends) with its levels in words. A voice that
-  is not set up says so on the row, and **Open its Setup** opens the voice
-  document on Setup. **Save** makes the row a `sound` item of the edit
-  target.
+- **A dialogue sound starts a line.** Under the waveform and the mouth,
+  **Make a new line** (`App::new_line_beside`) starts a draft beside the sound,
+  in the voice that says it, and shows it on the Voice screen; a draft that was
+  started there and not kept is shown again. **Keep** makes the take a `sound`
+  item of the edit target. A batch row whose target is the sound
+  (`App::sound_new_line`, `voice.say_batch`'s `tag`) is saved with it.
 - **The announcer's own clips** (`content/announcer/`, the medal lines) are
   `sound` items of the package that ships them, so they are rows under
-  Sounds and open in the same document with the same Lines pane. A line
-  with a clip id and no game sound saves as a new item of the edit
-  target.
-- **The announcer's voice** (`voice:announcer`) opens the same document:
-  its Setup says where the Fish Audio key lives, and its Lines pane says
-  one line at a time.
+  Sounds and open in the same document.
+- **The announcer's voice** (`voice:announcer`) opens the same screen:
+  its Set up says whether the Fish Audio key is there.
 
 ### Forge variants and items
 
@@ -528,10 +514,9 @@ changed document to the target. The package document builds and
 publishes it.
 
 **An announcer line in a cloned voice.** Browser > Sounds > the line.
-**New line** in its Lines pane; pick the voice (set it up once); type the
-text or **Write with Chat**; **Generate**; **Play** the takes; **Keep** one;
-**In game**. A voice that is not set up says so in
-the row, and its link opens the voice document's Setup.
+**Make a new line**; type the text or **Write me some**; **Say it**; play the
+takes; **Keep** one; **In game**. A voice that cannot speak says why under the
+line, and **Set up** beside it shows what it needs.
 
 **A game type.** Browser > Game types > **New script...** opens the
 script editor as a document of the edit target. **Open with > Variant**
@@ -582,8 +567,7 @@ contains the built tags.
 - `game.preview {doc?}` (built) runs **In game** on the front or named tab. The paired kinds use the same plan as the explicit `game.preview {what, ...}` form.
 - `ui.palette` lists every asset `asset.list` does, and every command.
 - `App::open_voice` (`Action::OpenAsset` on `voice:<id>`), `App::sound_new_line`
-  and `App::sound_lines` (built) are the voice document's and the sound
-  document's ways in; there is no Voices window action.
+  and `App::sound_lines` (built) are the ways in; there is no Voices window action.
 
 The window has no action the API lacks; each slice's test drives it
 through the method.
@@ -600,10 +584,10 @@ headless. S denotes under 800 lines including tests and M under 2,500.
 | FL2 (built) | **The document header**: the strip on every surface, with the trail, the origin, the edit target, **Links** and **Open with** drawn from FL1 | M | FL1 | `ui/doc_header.rs` (new), `ui.rs`, `ui/tags.rs`, `ui/playlists.rs`, `ui/ui_screens.rs`, `ui/hud.rs`, `ui/textures.rs`, `headless.rs` | each kind's document draws the header at 1000 by 420 with no stray child window; the header's text for an invented weapon names its package and its roles; following a link and going Back returns the first tab with its selection |
 | FL3 (built) | **Command pane search**: the rows of `asset.list` for every root, packages and items, and every menu command | S | nothing | `app/commands.rs`, `ui/palette.rs`, `api/ui_screens.rs`, `app/tests.rs` | with no map open, a query finds a tag of an invented tree, a package, an item and a command, each under its kind; running each opens its document |
 | FL4 (built) | **Items open**: item rows open the editor of what they build; the **Game types** and **Playlists** kinds; script and variant tabs with `item:` ids | M | FL2 | `app/assets.rs`, `ui/browser.rs`, `app/shell.rs`, `app/rules_edit.rs`, `ui.rs`, `api/shell.rs` | a double-click on an invented package's `rules`, `variant`, `sound` and `edits` items opens the script editor, the variant's settings, the sound editor and the edited tag; `shell.open {asset: "item:..."}` leaves the same tabs |
-| FL5 (built) | **Voices as documents**: `Doc::Voice`, the **Voices** kind, the voice document (Setup, Lines), the sound document's Lines pane with the two waveforms; the floating window and **View > Voices** removed | M | FL2, FL4 | `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (voice editor panes), `ui/sound.rs`, `app/shell.rs`, `app/assets.rs`, `app/voice_batch.rs`, `api/voice_clone.rs` | with the fake sidecar: the Voices kind lists every character with its dataset state; a line said from an invented sound's Lines pane is a row whose target is that sound and whose levels draw under the original's; a voice with no dataset opens on Setup |
+| FL5 (built) | **Voices as documents**: `Doc::Voice`, the **Voices** kind, the [Voice screen](design/voice.md) (Lines, Set up), a new line from a sound | M | FL2, FL4 | `ui/screens/voice/`, `ui/sound.rs`, `app/shell.rs`, `app/assets.rs`, `app/voice_batch.rs`, `api/voice_clone.rs` | with the fake sidecar: the Voices kind lists every character with its dataset state; a line said for an invented sound is a row whose target is that sound; a voice with no dataset opens on Set up |
 | FL6 (built) | **One check**: `check.run {asset}`, **Check** in the header with the count, the editors' lists drawn from Problems | M | FL2 | `app/problems.rs`, `ui/problems.rs`, `api/checks.rs`, `ui/hud.rs`, `ui/ui_screens.rs`, `ui/screens/game_type/problems.rs` | a finding on an invented HUD shows once, in Problems and in the HUD document, with the same text; the header's count for an asset equals `problems.list` filtered to it; a script error is a Problems row that opens its line |
-| FL7 (built) | **One save**: variants, scripts, playlists, animation clips and spoken lines save as items of the edit target through the header and Cmd/Ctrl+S | M | FL4 | `app/doc_save.rs`, `app/edit_target.rs`, `app/package_doc.rs`, `app/voice_batch.rs`, `ui/doc_header.rs`, `ui/anim.rs` | with a target set, saving an invented variant, script, playlist, animation and voice line each adds or updates one item of the target and writes nothing outside `<data>/packages/`; with none, each goes to Unsorted (`scratch`) and nothing asks |
-| FL8 (built) | **One undo**: the editors' own Undo buttons run `Action::UndoDoc` on the front document; the mouth curve, Modeling, Textures and Animation steps are steps of their tab | S | nothing | `app/shell.rs` (`Stack`, `undo_redo_doc`, `doc_can`), `app/tag_doc.rs` (`next_step`), `app/sound_mouth.rs`, `app/textures.rs`, `app/anim/document.rs`, `ui/sound.rs`, `ui/modeling.rs`, `ui/textures.rs`, `ui/anim/edit.rs`, `ui/inspector.rs`, `ui/scripts.rs`, `crates/tools/anim-edit` (`AnimDoc::share_steps`) | a mouth redraw and a field edit on one invented sound undo in the order made with Cmd+Z; two documents keep two stacks; no `ui/` module holds an undo button that is not `UndoDoc` |
+| FL7 (built) | **One save**: variants, scripts, playlists, animation clips and spoken lines save as items of the edit target through the header and Cmd/Ctrl+S | M | FL4 | `app/doc_save.rs`, `app/edit_target.rs`, `app/package_doc.rs`, `app/voice_batch.rs`, `ui/doc_header.rs`, `ui/screens/clip/` | with a target set, saving an invented variant, script, playlist, animation and voice line each adds or updates one item of the target and writes nothing outside `<data>/packages/`; with none, each goes to Unsorted (`scratch`) and nothing asks |
+| FL8 (built) | **One undo**: the editors' own Undo buttons run `Action::UndoDoc` on the front document; the mouth curve, Modeling, Textures and Animation steps are steps of their tab | S | nothing | `app/shell.rs` (`Stack`, `undo_redo_doc`, `doc_can`), `app/tag_doc.rs` (`next_step`), `app/sound_mouth.rs`, `app/textures.rs`, `app/anim/document.rs`, `ui/sound.rs`, `ui/modeling.rs`, `ui/textures.rs`, `ui/screens/clip/`, `ui/inspector.rs`, `ui/scripts.rs`, `crates/tools/anim-edit` (`AnimDoc::share_steps`) | a mouth redraw and a field edit on one invented sound undo in the order made with Cmd+Z; two documents keep two stacks; no `ui/` module holds an undo button that is not `UndoDoc` |
 | FL9 (built) | **One preview**: **In game** in the header and menu, sent to the one session, with the Game panel showing the result | M | FL2 | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs`, `play.rs`, `ui/screens/game_type/game.rs` | the button and API queue the same unsaved variant record, and the launch uses it; the fake own game receives `rules.reload` for the open script; session kinds use the plans from `game.preview {doc}` |
 | FL10 (built) | **The package document**: the manifest, the items, **Check**, **Build**, **Play**, **Publish...**, **Export...**, **Set as edit target**, **New package...**, and **Add to package** from any header | M | FL4 (built) | `ui/package.rs` (new), `app/package_doc.rs`, `ui/browser.rs`, `ui.rs` | local actions show their `package.*` replies; a new package made in the window is the edit target and is listed by `package.list`; Live publishing depends on PK14 |
 | FL11 (built) | **New from this**: **New from this...** on a Browser row and in the header (the window form of `asset.copy`), **Import sound...** (`import.sound`) and **Add model...** (`import.model`), each opening the new document | M | FL10 | `ui/browser.rs`, `ui/doc_header.rs`, `app/assets.rs`, `api/import.rs` | a weapon copied from an invented one opens as a tab marked **new in** the target and holds no bytes of its source; an imported WAV opens in the sound editor |
@@ -664,12 +648,12 @@ headless. S denotes under 800 lines including tests and M under 2,500.
   `shell_open_of_an_item_leaves_the_windows_tabs`.
 - A tag of the tree opens by opening the map that holds it first:
   **Test** `go_to_anything_opens_a_tree_tag_by_opening_its_map_first`.
-- A sound's **New line** makes one row per sound, targeting it: **Test**
+- `App::sound_new_line` makes one row per sound, targeting it: **Test**
   `a_sound_starts_one_line_row_that_targets_it`.
 - With the fake sidecar the Voices kind lists every character with its
-  dataset state, a voice with no dataset opens on Setup and a built one
+  dataset state, a voice with no dataset opens on Set up and a built one
   on Lines, and a line said for an invented sound is a row whose target
-  is that sound, with the levels that draw under the original's: **Test**
+  is that sound: **Test**
   `the_voices_kind_lists_every_character_with_its_dataset_state`,
   `a_voice_with_no_dataset_opens_on_setup_and_a_built_one_on_lines`,
   `a_line_said_from_a_sounds_pane_is_a_row_whose_target_is_that_sound`.
@@ -709,9 +693,6 @@ headless. S denotes under 800 lines including tests and M under 2,500.
   that share a descriptor: the last drawing wins for both, and the undo
   gives back the one it replaced only where it was drawn.
 
-- That the voice document, drawn like the sound editor as a window over
-  the Tags surface while its tab is in front, sits right in a docked
-  layout: it becomes the centre of its tab with the header (FL2).
 - Whether a role per reference is right from the target's kind alone: a
   weapon's first-person and third-person models are both Model.
 - How long `asset.links`' reverse scan of manifests takes on the full

@@ -329,9 +329,14 @@ impl HudSession {
         Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
     }
 
-    /// Draws the current HUD as the map has it, with no edit.
+    /// The current HUD as the map has it, with no edit.
+    pub fn before(&mut self) -> Option<Hud> {
+        model::read(&mut self.map, self.current?).ok()
+    }
+
+    /// Draws [`HudSession::before`].
     pub fn draw_before(&mut self, st: &HudState) -> Option<Picture> {
-        let before = model::read(&mut self.map, self.current?).ok()?;
+        let before = self.before()?;
         let mut huds = vec![&before];
         huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
         Some(render::draw(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st))

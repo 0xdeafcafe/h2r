@@ -54,6 +54,7 @@ impl App {
             Doc::Tag(id) => {
                 if let Some((tag, doc, placement)) = &self.anim.save_selection
                     && *tag == id
+                    && self.clip_in_front()
                     && self.anim_doc_tag(*doc).ok() == Some(id)
                 {
                     return Some(Action::SaveAnimation {
@@ -76,9 +77,12 @@ impl App {
             }
             Doc::Voice => {
                 let voice = self.voices.doc.as_deref()?;
-                if voice == super::voices::ANNOUNCER {
-                    let (file, clip) = self.voices.announcer_save.clone()?;
-                    return Some(Action::SaveVoiceClip { file, clip });
+                // The take in front of the line that is open, when it was said.
+                let open = self.voices.new_lines.open.and_then(|id| self.voices.new_lines.draft(id));
+                if let Some(d) = open.filter(|d| d.character.as_deref() == Some(voice))
+                    && let Some(t) = d.front().filter(|t| t.said.is_some())
+                {
+                    return Some(Action::KeepNewLine { draft: d.id, take: t.n });
                 }
                 let batch = &self.voices.batch;
                 let ids = ready_line_ids(batch.rows.iter().filter(|r| {
@@ -209,7 +213,6 @@ impl App {
                 }
                 return;
             }
-            Action::SaveVoiceClip { file, clip } => self.save_voice_item(&target, &file, &clip, None),
             Action::KeepNewLine { draft, take } => {
                 match self.new_line_keep(draft, take, None, None, Some(&target)) {
                     Ok(kept) => self.info(format!("kept {} in {target}", kept.tag)),

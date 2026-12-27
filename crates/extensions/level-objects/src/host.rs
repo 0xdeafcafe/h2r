@@ -696,6 +696,9 @@ pub fn lighting_record(
         record.words[0x74 / 4] = colours.len() as u32;
     }
     record.functions = functions;
+    // Body `+0x2b0` of what carries it: how far a unit is camouflaged. One
+    // that stands in the level is not. A windscreen's glass reads it.
+    record.root = Some(0f32.to_bits());
     Some(record)
 }
 

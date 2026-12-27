@@ -580,67 +580,45 @@ the map like any other edit. What to know:
 
 ### Announcer lines
 
-Open the **command pane** (Cmd/Ctrl+K), search for a character or
-`announcer` and open the voice document. It has two panes, **Setup** and
-**Lines**. The announcer's **Lines** pane makes announcer lines from text.
-Type the line, give a clip id (such as `superbounce`) if it is for one,
-and press **Say it**. The voice says it, Studio trims the silence, brings
-it to the loudness of the retail announcer lines of the open map and plays
-it. The window shows the level it reached, how far it is from the retail
-lines, and where the file is. The same text and voice give the earlier
-file back from the cache without asking the service again.
+Find **Multiplayer announcer** among the Library's **Voices**, or in the
+**command pane** (Cmd/Ctrl+K), and open it. Type the line and press
+**Say it** (Cmd+Return). The voice says it a few ways, one take a tile;
+Studio trims the silence and brings each to the loudness of the game's own
+announcer. **Space** plays the take in front, and **Keep** makes it a sound of
+the edit target. The takes you do not keep stay in the list below.
 
-The voice is Fish Audio's, and its key is in your Keychain. The first
-time, the window shows the command to add it:
+The voice is Fish Audio's, and its key is in your Keychain. **Set up** says
+when it is missing. This adds it:
 
 ```
 security add-generic-password -s fish-audio -a "$USER" -w '<your-fish-audio-key>'
 ```
 
-Studio caches spoken lines under `<data>/announcer/`. Give the line a
-clip id and use the document header's **Save** to make it a sound item of
-the edit target. [announcer.md](../announcer.md) describes the API export
-for bundled art.
+Studio keeps the takes under `<data>/announcer/`.
+[announcer.md](../announcer.md) describes the API export for bundled art.
 
 ### Lines in a game character's voice
 
-Find the character in the **command pane** and open the voice. A voice with no dataset opens
-on **Setup**, one that can say lines on **Lines**. **Lines** goes top to
-bottom: **Lines** (type or paste many lines, one per line, or import a
-text file; each row has an output name and the game sound it replaces),
-**Say** (**Say all** says every row of this voice in turn; each row shows
-queued, running, done or why it failed, plays, and re-runs on its own),
-and **Save** in the header writes the voice's done lines to the edit
-target. Buttons that are off say why.
+Open the character among the Library's **Voices**, or press
+**Make a new line** under one of their sounds, which starts the line beside
+that one. A voice whose lines were not read yet opens on **Set up**, any other
+on **Lines**.
 
-A line for one sound is also made from the sound itself. A dialogue
-sound's editor ends with a **Lines** pane: **New line** starts a line this
-character never said. Pick the voice (each is listed as not trained,
-training or ready; a voice that is not set up has a one-time **Train <name>'s voice**
-that runs on this Mac: its four steps, live progress and **Cancel**, ending
-on **Voice ready** with a first line to play), type the line or press
-**Write with Chat** with a scene and pick one of the Chat's variants, then
-**Generate**: three takes, each with its waveform, to **Play**. **Keep**
-makes the take a `sound` item of the edit target, with its subtitle.
+**Set up** has four steps. **Read every level** finds the character's lines on
+your disc and cuts them into clean clips, each with its subtitle.
+**Write them down** listens to those with none, on your Mac.
+**Teach it** needs about ten minutes of their speech with words, and says how
+many there are. The last says whether the voice can speak, and why when it
+cannot: no voice that runs on your Mac can say new lines yet, so for now only
+the announcer does.
 
-The first time, open the voice's **Setup**: the model picker, then **Build dataset** reads that
-character's lines from your disc, cuts them into clean clips and pairs each
-with its subtitle; the lines with no subtitle are transcribed on your Mac.
-Studio also installs the voice model (a few GB, once); the window shows the
-progress. A line is said in the character's voice, copying the delivery of
-one of their own lines (name one under **Reference line**, or leave it to
-Studio), and brought to the loudness of their lines on the disc.
-**Fine-tune** trains the clone on the whole dataset for a closer voice; it
-needs about ten minutes of their speech and takes a while.
-
-**Inventory**, under Setup, shows what your disc and your imported Halo 1
-and Halo 3 levels hold for voices before you build anything: per game, the
-minutes of usable speech, how many lines have a subtitle, a transcript or
-are still waiting, and the share of speech with a subtitle. **Read
-sources** reads every map once (it changes no file); hover a game for its
-matches and the lines it could not pair.
+On **Lines**, type what they say, or say what is happening and press
+**Write me some** for the Chat to write a few. **Sounds like** copies the way
+one of their real lines is said. **Say it** makes the takes. Play them, hear one
+beside a real line with **C**, and **Keep** the best. At the right are the
+sound's name, a sound of the game to play it in place of, its kind, its
+subtitle and its lips. [The Voice screen](../design/voice.md) has the rest.
 
 Everything stays on your Mac: the clips, the transcripts, the model and
 the lines are under `<data>/voices/` and Studio's caches, and nothing is
-uploaded. A line with a clip id can be copied into a checkout like an
-announcer line. [voice-cloning.md](../voice-cloning.md) has the details.
+uploaded. [voice-cloning.md](../voice-cloning.md) has the details.

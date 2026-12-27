@@ -1,188 +1,196 @@
-# The Animation window: rig and pose authoring
+# The Clip screen: posing and keying a clip
 
-Status: Built. The model drawn is the preview renderer's (`app::anim::texture`), not the game's; events and root movement are counted, not edited.
-Code: `crates/apps/studio/src/ui/anim.rs` (`draw_graph`, `rig`), `ui/anim/{skeleton,pose,checks,edit}.rs`, `app/anim/rig.rs`, `api/anim/rig.rs`. Tests: in-source (`app/anim/rig.rs`, `ui/anim/{skeleton,pose,checks}.rs`), `api/anim/rig_tests.rs`, `api/tests/anim_save_tests.rs`.
+Status: Built. What it draws and does not do is in [Limits](#limits). The drawing it follows is [design/animation.md](design/animation.md#clip).
+Code: `crates/apps/studio/src/ui/screens/clip/` (the screen), `crates/apps/studio/src/app/anim/{bench,sheet,find,grab,rig,document}.rs` (what it shows and does), `crates/apps/studio/src/api/anim/view.rs` (`clip.view`, `clip.do`), `crates/tools/anim-edit` (the document). Tests: `ui/screens/clip/tests.rs`, `app/anim/{bench,sheet}_tests.rs`, `app/anim/{find,grab,rig}.rs`, `api/anim/rig_tests.rs`, `api/tests/anim_save_tests.rs`.
 Switch: none.
 
-Selecting a `jmad` in the Tags tool opens the Animation window: a clip of
-the graph posed on the model that uses it, its keys on a timeline, and the
-tools to pose and key it. The window and `anim.*` share one set of session
-documents (`app::anim`), so an agent and the window make the same keys,
-and every edit is a step of the graph's tab (Cmd+Z, `doc.undo`).
-
-## Layout
+A `jmad` opens on the Clip screen: one clip of the graph on a body that
+wears it, over its keys. The screen, `clip.*` and `anim.*` share one set of
+session documents (`app::anim`), so an agent and a person make the same
+keys, and every edit is a step of the graph's Undo.
 
 ```text
- Clip [suspension:left:back] Create   Source clip   Preview   Undo Redo  Move Rotate Scale
- Play  Step  Loop  1x  ────────────●───────────────────────────────────────  frame 8 of 29
- ┌──────────────────┬───────────────────────────────────────────┬─────────────────────────┐
- │ Find a node      │                                           │ hull            3 keys │
- │ All Keyed Moving │                                           │ Frame 8 · root         │
- │ ▾ hull           │              Posed model                  │ Rotation          Key  │
- │   bumper         │           and transform gizmo             │  [yaw] [pitch] [roll]  │
- │   ▾ suspension   │                                           │ Translation       Key  │
- │      left        │                                           │  [ x ] [ y ] [ z ]    │
- │      right       │                                           │ Scale            [ s ] │
- │ 15 nodes         │                                           │ Key node  Branch  More │
- └──────────────────┴───────────────────────────────────────────┴─────────────────────────┘
- Timeline   Curves   Checks        Source   Keys
-   hull              ◆───────────────│──────────◆
-   suspension            ◆───────────│───────────────────◆
+ key  [x] Key as I go | both hold snap | On [marine]  Holding      Show | light | more
++-------------+--------------------------------------------------+--------------------+
+| Clips Bones | Q |                                              | Properties         |
+| search      | E |            him, his bones, the rings         |  At frame 28       |
+| v pelvis 12 | W |                                              |  The clip          |
+|   v spine 9 | R |  frame 28  0.93 s  r_upperarm                |  Used for          |
+|     arm  14 |---+----------------------------------------------|  Size on the disc  |
+|             | Timeline  Check 1                                |  Check             |
+|             |  Moments      |left foot      |right foot        |                    |
+|             |  Sounds           ####                           |                    |
+|             |  Moves him    1.1 units on                       |                    |
+|             |  v arm        o------o---------o                 |                    |
+|             |     Turn      curves for X, Y and Z              |                    |
++-------------+--------------------------------------------------+--------------------+
 ```
 
-**Clip** searches the graph and open drafts. The clip and the Animations
-table's element follow each other: picking a source clip makes the
-navigation name `animations[n]` (`NavAction::Go`), and an element the
-navigation names there picks its clip (`ui/anim.rs` `clip_of_path`). **Create** holds Name,
-Length, New animation, Duplicate and Retarget. **Preview** chooses a model
-or an overlay base when available. Drafts have a **Placement** menu.
+```mermaid
+flowchart LR
+  P[a press, a drag, a key] --> B["app::anim::bench<br/>clip_act, clip_put"]
+  A["clip.do"] --> B
+  V["clip.view"] --> B
+  B --> D["anim_edit::AnimDoc<br/>the keys"]
+  B --> G["anim_edit::graph<br/>moments, sounds, goes round"]
+  D --> S["sheet::rows<br/>the tracks"]
+  G --> S
+```
 
-The animation dock reserves space for tracks before sizing the preview.
-The model fits the canvas using its projected bounds. Below 914 points
-**Skeleton** and **Pose** share one column. Below 560 they open as popovers.
+## What is picked
 
-**Source** gives reduction tolerances and import notes. **Keys** holds
-copy, paste, delete, time scaling and interpolation. The timeline rows
-scroll independently of the pose.
-
-## Preview or saved
-
-Nothing the window does writes a file until **Save** (Cmd+S, or
-`anim.save`) puts the document into the edit target package. The status beside the picker gives the state.
-Hover for the package and save details (`DocStatus`, `app/anim/rig.rs`):
-
-| State | Line | Meaning |
+| Picked | By | Then |
 |---|---|---|
-| `source` | Source clip | the graph's own clip, unedited |
-| `edited` | Unsaved changes | a source clip with session edits |
-| `new` | New · unsaved | made by New, Duplicate, Retarget or Import |
-| `saved` | Saved | the package item holds these keys |
-| `edited_since_save` | Unsaved changes | the package holds older keys |
+| A bone | the tree, the picture, its track | the rings are on it, the numbers at the right are its own. Shift or Command picks another as well |
+| Keys | the timeline | Copy, Delete, a drag and **Between keys** are about them |
+| Nothing | Escape, a click beside him | K keys the whole body, M swaps the sides of the whole clip |
 
-A save is recorded with the document's revision; any later edit, undo
-included, makes it `edited_since_save`. The game takes the saved clip
-when the package builds and the map loads. `anim.read {doc}` answers the
-same `status`.
+Something done with no key picked is done to the picked bones' keys at the
+playhead.
 
-## Skeleton
+## Turning and keying
 
-`skeleton_rows` (`app/anim/rig.rs`) orders the nodes depth first,
-children in index order. A node whose parent link is out of range is a
-root. Nodes on a parent cycle follow as roots.
+| Tool | Key | A drag |
+|---|---|---|
+| Pick | Q | turns the picture |
+| Turn | E | a ring turns the bone |
+| Move | W | an arrow moves it. With **Hold** on (G), a hand or a foot goes to the pointer and its limb follows |
+| Size | R | the cube makes it bigger or smaller |
 
-The search matches every
-word in the name (any case) or `#index`; **Keyed** and **Moving** keep
-nodes with a key, or with a channel of two keys or more. A match lists
-its ancestors dimmed, and a search ignores folding so a match always
-shows.
+- **Key as I go** (A) puts a key at the playhead. Off, the whole track
+  changes by as much (`grab::shifted`), and a track with no key gets one at
+  the start.
+- **Both sides** does the same on the other side. Option turns it round
+  while it is down, and Command does that for **Snap** (5 degrees).
+- A drag is one step of Undo, however long it is (`Bench::drag`).
+- A number typed at the right is a drag of the ring that ends at once.
 
-The filters carry counts when space permits. **Show all** clears the
-filters. Deep indentation stops before it crowds the label. Compact rows
-show the total with channel counts on hover.
-
-Each row counts its keys (`R2 T1`). The timeline draws the same
-rows, so a search narrows the timeline too. Picking a node in the
-viewport unfolds its ancestors and scrolls its row into view.
-
-## Pose inspector
-
-The selected node heads the column with its key count. Select a channel
-name to target its track and gizmo. **Key node** keys the selection.
-**More** holds Copy pose, Paste pose and Clear node.
-
-The selected node's channels at the head, in the document's own
-coordinates (an overlay's are deltas). `channel_value` gives each and
-says where it comes from:
+A bone with no key shows where it stands from (`channel_value`):
 
 | From | When |
 |---|---|
-| keys | the channel has keys (interpolated between them) |
-| adds nothing | an overlay channel without keys (identity) |
-| model rest | a base channel without keys, the selected model's node default |
-| no model | a base channel without keys and no model using the graph (identity) |
+| keys | the channel has keys, interpolated between them |
+| nothing added | an overlay's channel without keys |
+| the model's rest | a whole body clip's channel without keys |
 
-Typing or dragging a field keys the channel at the head; a drag is one
-step. **Key** pins a channel at the value it shows; **Remove** deletes
-the key at the head. **Key node**, **Key branch** (the node and every
-node below) and **Key pose** (every node) key all three channels with
-the values shown, one step each (`pose_values`, `key_values`). **Copy
-pose** holds the keyed channels at the head; **Paste pose** keys them at
-the head. **Clear node** deletes every key of the node.
+## The timeline
 
-## Curves
+It is the kit's ([component-kit.md](component-kit.md#the-timeline)).
 
-In **Curves**, choose a node, channel and axis. Click a key to select it
-or click empty space to scrub. Double-click empty space to insert a key
-at the nearest frame. An occupied frame selects its key and keeps its
-value.
+| Track | Holds | Changes |
+|---|---|---|
+| Moments | what the game does at a frame: a foot down, key moments | ⇧K, or the menu. A drag moves one |
+| Sounds, effects | what starts with the clip | drop one on it from the Library |
+| Moves him | how far the clip takes him | read only |
+| A bone | a key wherever one of its channels has one | a drag moves all of them |
+| Turn, Move, Size | the channel's numbers as curves, in degrees or model units | a drag moves a key or raises one number of it |
 
-Only the chosen axis takes the pointer value. The others come
-from the animation at that frame, or from the pose inspector's unkeyed
-values on an empty track. Rotations follow the plotted angle across
-the 180° boundary. A new key inherits the preceding interpolation.
+A key that is dragged over another leaves it alone until it is let go on it
+(`sheet::Held`): the whole drag is made from the keys as they were. **Only
+what is picked** lists the picked bones, keyed or not.
 
-Drag a key vertically to change its value, or drag a smooth tangent to
-change its slope. In **Timeline**, drag keys horizontally to change their
-timing. Each drag is one undo step.
+A menu on a bone has **Key it here**, **Mirror it**, copy and paste, paste to
+the other side, **Only every other key** and **Clear**.
 
-Escape restores the original keys during a drag. Undo or an external
-edit clears stale selections and drags. See `crates/apps/studio/src/ui/anim/edit.rs`.
+## The clips
 
-## Shortcuts
+**Clips** has the new ones, then the graph's own under who plays them. A
+press shows one. The graph's clip and the element the navigation names
+follow each other: a press names `animations[n]` (`NavAction::Go`), and an
+element named elsewhere shows its clip (`grab::clip_of_path`).
 
-Pose and stepping shortcuts require document focus. Track shortcuts
-ignore repeats and yield to text entry, popups, active controls and
-game input.
+An overlay is seen over another clip of the graph. The plus at the right of
+a clip in the list puts it under.
+
+A new clip with no key has four cards over him: pose him, start from
+another clip, bring in a GLB or glTF, and act it out. A file dropped on the
+window does what the third does.
+
+## Preview or saved
+
+Nothing here writes a file until **Save** (Cmd+S, or `anim.save`) puts the
+document into the package edits are saved to. The status bar says when a
+clip is not saved. `anim.read {doc}` answers the state (`DocStatus`):
+
+| State | Meaning |
+|---|---|
+| `source` | the graph's own clip, unedited |
+| `edited` | a clip of the graph with session edits |
+| `new` | a new, copied, retargeted or imported clip |
+| `saved` | the package item holds these keys |
+| `edited_since_save` | the package holds older keys |
+
+A save is recorded with the document's revision; any later edit, undo
+included, makes it `edited_since_save`. The game takes the saved clip when
+the package builds and the map loads.
+
+Keys are the clip's document and moments are the graph's, so a clip with
+both changed is saved twice: Save takes the keys, and with none changed the
+graph (`App::clip_hold`).
+
+## Check
+
+`app::anim::find` looks each time an edit ends. A press goes to the frame
+and the bone, and a link puts it right.
+
+| Found | Put right by |
+|---|---|
+| A foot slides while it is on the ground | holding it (`ClipEdit::FootLock`) |
+| A foot goes into the ground | |
+| A joint bends past its limit | bringing it back (`ClipEdit::KeepLimits`) |
+| A bone jumps where the clip goes round | bringing its end round (`ClipEdit::Loop`) |
+| A moment is outside the clip | moving it to the last frame |
+| It is too big to save | keeping fewer keys |
+
+## Keyboard
+
+The Shortcuts page and the cheat sheet have them all, under Clip
+(`app/shortcuts.rs`). Those of the timeline work in the picture too.
 
 | Key | Does |
 |---|---|
-| K | key the selected channel at the head |
-| Shift+K | key the selected node |
-| Cmd/Ctrl+K | open command search without keying the pose |
-| [ and ] | the track's previous and next key |
-| Delete, Backspace | delete selected keys with the pointer over the timeline or curve plot |
-
-## Checks
-
-**Run checks** runs `anim.check` on the document: per node codec
-quantisation, the loop seam (first against last frame) and named feet
-under the ground. Errors under 0.1° and 0.001 do not list. The seam is a
-warning while Loop is on and a note otherwise.
-
-Each row selects its node
-(and scrubs to the foot's frame). A result is marked stale once the keys
-change.
+| K, ⇧K | a key here, a moment here |
+| J, L | the frame with a key before, after |
+| ⌘C, ⌘V, ⇧⌘V, ⌘D | copy keys, put them here, on the other side, once more here |
+| 1 to 4, 0, F | from the front, the side, between, the back; as at first; fit |
+| Arrows, in the picture | walk the bones |
+| ⌘↓, ⌘↑ | his bones, his clips |
 
 ## Agent API
 
-| Method | Window |
+| Method | Is |
 |---|---|
-| `anim.nodes {doc, query?, filter?}` | the skeleton's rows |
-| `anim.key_pose {doc, frame, nodes?, channels?, model?}` | Key node / branch / pose, K |
-| `anim.keys {doc, op, from, to?, by?, at?, nodes?, channels?}` | timeline delete, move, copy and paste over many tracks |
-| `anim.read {doc}` `status` | the saved-state line |
+| `clip.view` | what is shown and picked, and the tracks. Its parameters change that |
+| `clip.do` | anything a press does, by its name (`bench::Act`) |
+| `anim.nodes {doc, query?, filter?}` | the rows of the tree |
+| `anim.key_pose`, `anim.keys` | many keys at once, without what is picked |
+| `anim.check` | what Check says, as `found`, and the measures under it |
 
 Shapes are in [agent-api-models.md](agent-api/agent-api-models.md#model-poses).
 
-## Rules and limits
+## Limits
 
-- Every multi-track edit is checked before its first write: a key that
-  would leave the clip, an unknown node or a zero rotation refuses the
-  whole edit and the document is unchanged.
-- A shifted or copied key replaces one already on its frame.
-- Rotations show as yaw, pitch and roll for editing only; keys store
-  quaternions, and an unedited value round-trips.
-- Event keys and root movement are not edited here (studio-redesign.md,
-  "The animation editor").
+| Drawn or asked for | What there is |
+|---|---|
+| **Holding** | off: a weapon is not drawn in his hand |
+| **Act it out** | off: the game does not record a character's bones |
+| **Plays**, **Moves him** | said and not changed |
+| Ends in | not there: nothing in the graph says it |
+| **Look at**, a ruler over him | not there |
+| JMA for a body | not read. GLB and glTF are |
+| A new clip's moments, sounds and **Goes round to** | once it is saved and built into the graph |
+| The start cards' **Start from another clip** | makes a copy, and leaves the empty clip in the list |
+| A clip's name | not a step of Undo |
+| A longer or shorter clip of the graph | its moments move as a second step of Undo |
+| Playing it in the game | `game.preview` |
 
-## Not verified
-
-- The look of the posed model against the game's own renderer: the
-  window's picture is the preview renderer's.
+- Every edit of many tracks is checked before its first write: a key that
+  would leave the clip, an unknown bone or a zero rotation refuses all of it.
+- Turns show as degrees about X, Y and Z. Keys store quaternions, and a
+  turn that is not changed is stored as it was.
 
 ## Related
 
-- [studio-redesign.md](studio-redesign.md#the-animation-editor): the
-  editor's design and slices AN1 to AN4.
+- [design/animation.md](design/animation.md): the drawing, and what plays when.
 - [model-tab.md](model-tab.md): playing and porting a model's clips.
-- [agent-api-models.md](agent-api/agent-api-models.md#model-poses).
+- [animation-documents.md](../../tools/anim-edit/animation-documents.md): the document and its edits.

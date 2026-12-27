@@ -620,19 +620,25 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = crate::app::tag_tests::app(&dir);
         let weap = crate::app::tag_tests::weap_id();
-        let set = tag_api::set_field(app.shown_tags(), weap, "parts[1].value", &json!(12)).unwrap();
-        app.dispatch(Action::Tag(set));
-        let records = app.tag_records(Some(weap), true);
-        let made = lines(&mut app, &records, Some(weap));
-        let [line] = &made[..] else { panic!("one change: {made:?}") };
-        assert!(line.values.ends_with("\u{2192} 12") && line.unsaved, "{line:?}");
-        assert_eq!((line.change, line.back), (Change::Everywhere, Some(Back::Saved)));
-        let mut actions = Vec::new();
-        put_back(&mut app, line, &mut actions);
-        for action in actions {
-            app.dispatch(action);
+        // One for every level goes back to what is saved, one for this level
+        // alone to what every other level has.
+        for (reach, change, back) in [(Reach::Everywhere, Change::Everywhere, Back::Saved), (Reach::Level, Change::Level, Back::Everywhere)] {
+            app.set_reach(reach).unwrap();
+            let set = tag_api::set_field(app.shown_tags(), weap, "parts[1].value", &json!(12)).unwrap();
+            app.dispatch(Action::Tag(set));
+            app.dispatch(Action::Tag(TagAction::Seal));
+            let records = app.tag_records(Some(weap), true);
+            let made = lines(&mut app, &records, Some(weap));
+            let [line] = &made[..] else { panic!("one change: {made:?}") };
+            assert!(line.values.ends_with("\u{2192} 12") && line.unsaved, "{line:?}");
+            assert_eq!((line.change, line.back), (change, Some(back)));
+            let mut actions = Vec::new();
+            put_back(&mut app, line, &mut actions);
+            for action in actions {
+                app.dispatch(action);
+            }
+            assert!(app.tag_records(Some(weap), true).is_empty(), "{reach:?}");
         }
-        assert!(app.tag_records(Some(weap), true).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

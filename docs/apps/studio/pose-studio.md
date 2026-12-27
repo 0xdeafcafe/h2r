@@ -26,7 +26,7 @@ object whose model names an animation graph, turn its bones, open its mouth
 by hand or by a sound's lip-sync curve, and see it drawn. **Animate > Pose**
 opens it as a document (`page:pose`). The pose is a
 one-frame animation document on the graph's skeleton (`App::anim_new_pose`),
-so every edit is one undo step of it and the Animation window's code poses,
+so every edit is one undo step of it and the Clip screen's code poses,
 samples and composes it; the page forks none of it. Its steps are the
 graph's document's: Edit > Undo and Redo, Cmd+Z with the page in front
 and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
@@ -59,7 +59,7 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
 | Unkeyed bones are the model's rest; the mouth's overlay goes over the pose; worlds compose parent first | `Loaded::pose`, `App::anim_doc_pose_mouth` |
 | The stage draws the posed model through the game's renderer, else a resident preview renderer, the chip at the picture's top left saying which; the picture is cached on (document, revision, mouth weight, view, size, background, light, renderer) | `pose_stage::GameStage`, `PoseUi::shot`, `scenario_edit::native_view::preview::Portrait` |
 
-Pose documents stay out of the Animation window's drafts and unsaved list
+Pose documents stay out of the Clip screen's new clips and unsaved list
 (`Anim::posing`).
 
 ## Layout
@@ -74,6 +74,9 @@ The screen's parts, their sizes and what is not built are in
 | **Properties** | right | the bone picked: **Place** and, for an arm or a leg, **Hold**; the [face](#face); the character; **As a clip** ([below](#save-as-animation)) |
 | **Light and background** | right | a **Background** card ([Background](#background)) and a **Lighting** card ([Lighting](#lighting)) |
 | **Poses** | below | the poses kept and the clips' first frames ([Presets](#presets)) |
+
+The bench **Match** has a table beside the picture for a clip of another
+skeleton's, matched to him ([rig.md](design/rig.md#match)).
 
 What an edit did, or why it was refused, is at the left of the status bar.
 `App::pose.asked` (`pose::RigPane`) brings a pane in front, as `pose.panel`
@@ -166,12 +169,12 @@ own rest.
 
 ```text
  pose document ── AnimDoc::hold(frame 0, N frames) ─► a draft of the graph ── App::anim_save ─► package
-   (its undo untouched)                                (the Animation window opens it)        animations/<name>-<id>.anim.yaml
+   (its undo untouched)                                (the Clip screen opens it)             animations/<name>-<id>.anim.yaml
 ```
 
 - The same name again writes the pose into the same draft and the same
   package item. Once the draft is edited anywhere else that is refused, so
-  the page never writes over keys made in the Animation window.
+  the page never writes over keys made on the Clip screen.
 - A name another draft or one of the graph's own animations has is
   refused.
 - The mouth is not in the clip, as it is an overlay the game plays with
@@ -544,7 +547,7 @@ from it ([Background](#background)).
 `pose.open`, `pose.characters`, `pose.thumbnail`, `pose.get`, `pose.set`, `pose.ik`,
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
-`pose.preset.delete`, `pose.clips`, `pose.clip.apply`, `pose.animation.save`,
+`pose.preset.delete`, `pose.clips`, `pose.clip.apply`, `pose.animation.save`, `pose.match`,
 `pose.mouth`, `pose.brow`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
 `pose.background`, `pose.skies`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They
@@ -575,7 +578,7 @@ call the functions the screen's controls call and share its state.
 
 ## Related
 
-- [animation-editor.md](animation-editor.md): the skeleton panel and pose
-  code the screen reuses.
+- [animation-editor.md](animation-editor.md): the Clip screen, which opens
+  a pose saved as a clip.
 - [model-tab.md](model-tab.md): the Model tab's picture of the same models.
 - [frame.md](frame.md): pages, the strip and the menus.

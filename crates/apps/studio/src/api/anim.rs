@@ -1,5 +1,5 @@
-//! Model poses and animation documents in the agent API. The Animation
-//! window and these methods share the Tags tool's animation state
+//! Model poses and animation documents in the agent API. The Clip
+//! screen and these methods share the Tags tool's animation state
 //! (`app::anim`). See docs/apps/studio/agent-api/agent-api.md ("Model poses") and
 //! docs/apps/studio/studio-redesign.md ("The animation editor").
 
@@ -29,6 +29,8 @@ mod rig;
 mod graph;
 #[path = "anim/clip.rs"]
 mod clip;
+#[path = "anim/view.rs"]
+mod view;
 #[path = "anim/mouth.rs"]
 mod mouth;
 
@@ -349,6 +351,8 @@ impl Provider for Anim {
             graph::EDIT,
             clip::EDIT,
             clip::LAYERS,
+            view::VIEW,
+            view::DO,
             mouth::SHAPES,
             mouth::AUTO,
             mouth::KEYS,
@@ -384,6 +388,8 @@ impl Provider for Anim {
             m::ANIM_GRAPH_EDIT => graph::edit(app, &p),
             m::ANIM_CLIP_EDIT => clip::edit(app, &p),
             m::ANIM_CLIP_LAYERS => clip::layers(app, &p),
+            m::CLIP_VIEW => view::view(app, &p),
+            m::CLIP_DO => view::act(app, &p),
             m::ANIM_MOUTH_SHAPES => mouth::shapes(app, &p),
             m::ANIM_MOUTH_AUTO => mouth::auto(app, &p),
             m::ANIM_MOUTH_KEYS => mouth::keys(app, &p),
@@ -620,7 +626,7 @@ mod clip_tests;
 pub(super) mod mouth_tests;
 #[cfg(test)]
 #[path = "anim/transfer_tests.rs"]
-pub(super) mod transfer_tests;
+pub(crate) mod transfer_tests;
 #[cfg(test)]
 #[path = "anim/face_tests.rs"]
 mod face_tests;

@@ -12,10 +12,6 @@
 8 fields/view_as_ui.rs
 8 ui.rs
 7 ui/about.rs
-13 ui/anim.rs
-1 ui/anim/checks.rs
-18 ui/anim/edit.rs
-4 ui/anim/pose.rs
 1 ui/asset_maker.rs
 22 ui/camera_track.rs
 1 ui/campaign_evolved_scan.rs
@@ -35,15 +31,13 @@
 2 ui/forge_palette.rs
 1 ui/forge_variant.rs
 5 ui/frame.rs
-2 ui/frame/brush_lens.rs
 2 ui/frame/docking.rs
-1 ui/frame/plan_lens.rs
 2 ui/frame/sidebar.rs
 17 ui/frame/tag_header.rs
 6 ui/frame/tag_tabs.rs
 9 ui/game_content.rs
 14 ui/game_presets.rs
-50 ui/game_setup.rs
+35 ui/game_setup.rs
 3 ui/game_view.rs
 9 ui/games_page.rs
 3 ui/history.rs
@@ -58,7 +52,6 @@
 1 ui/light_env.rs
 1 ui/light_env/clusters.rs
 1 ui/light_inspect.rs
-1 ui/lighting.rs
 6 ui/lipsync.rs
 3 ui/lipsync_face.rs
 2 ui/mesh_ask.rs
@@ -110,11 +103,6 @@
 6 ui/ui_screens/gallery.rs
 2 ui/ui_screens/transport.rs
 5 ui/uv.rs
-2 ui/voices.rs
-9 ui/voices/lines.rs
-4 ui/voices/new_line.rs
-2 ui/voices/setup.rs
-39 ui/voices/training.rs
 1 ui/vr_grip.rs
 3 ui/workspace/devices.rs
 4 ui/workspace/devices/art.rs

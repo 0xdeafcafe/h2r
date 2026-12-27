@@ -850,13 +850,12 @@ The reply contains `saved`, `failed` and each row's result.
 
 ### New lines
 
-`voice.newline.*` (`api/voice_newline.rs`, over `app/new_line.rs`) is the
-sound editor's **New line** as calls, so the Chat can do the whole flow
+`voice.newline.*` (`api/voice_newline.rs`, over `app/new_line.rs`) is a new
+line of the [Voice screen](../design/voice.md) as calls, so the Chat can do the whole flow
 (for example, "give Johnson a new line when the player enters zone X"): pick
 the voice, set it up once, write the line, make takes, audition, keep. It
-is one path with the pane ([voice-cloning.md](../voice-cloning.md), "New
-lines"); a draft started by a call shows in the sound's pane and the other
-way round.
+is one path with the screen ([voice-cloning.md](../voice-cloning.md), "New
+lines"); a draft started by a call shows there and the other way round.
 
 | Method | Step |
 |---|---|
@@ -867,16 +866,40 @@ way round.
 | `voice.newline.write {draft, context?, count?}` | Asks the Chat (Studio's Rush session) for variants of the scene `context`. REFUSED without a Chat session. The Chat is sent the character's name, the scene and the tag's path: never a dataset line or audio |
 | `voice.newline.offer {draft, lines}` | The variants (the Chat's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
 | `voice.newline.pick {draft, variant? \| text?}` | The variant (1 based) or text to say |
-| `voice.newline.generate {draft, text?, takes?, retake?, backend?, wait?}` | Three takes, each from another dataset reference at its own pace, said one per frame (`wait` runs them). REFUSED when the voice has no dataset; a take that fails fails alone with `why` |
+| `voice.newline.set {draft, character?, context?, text?, like?, speed?, takes?, picked?, name?, replaces?, class?, words?, subtitle?, lips?}` | Changes a draft. How it is said: `like`, a real line whose way of saying it is copied; `speed`, 0.5 to 2; `takes`, 1 to 6. What the kept take becomes: `name`, or `replaces`, the game sound it is heard in place of; `class`; whether its `words` are a subtitle, and `subtitle` when that is not what is said; `lips`, from the `sound` or `shut`. What is left out stays, and an empty string is the draft's own again. Everything is read before anything is changed |
+| `voice.newline.generate {draft, text?, takes?, retake?, backend?, wait?}` | As many takes as the draft asks for, three at first, said one after another away from the window (`wait` runs them, `voice.stop` ends them). With no `like`, each is from another dataset reference at its own pace. The same words again are new takes. REFUSED when the voice has no dataset or nothing here can speak for it; a take that fails fails alone with `why` |
+| `voice.newline.say_all {character, wait?}` | Takes for every draft of the voice that has words and no take |
 | `voice.newline.status {draft?, waveform?}` | Drafts, takes (`state`, `file`, `levels`, `verdict`, and with `waveform` n the peak envelope as n `[low, high]` pairs) and the setup chains. Read-only |
 | `voice.newline.play {draft, take}` | Plays a done take (the audition) |
-| `voice.newline.keep {draft, take, subtitle?, tag?, package?}` | The take's WAV becomes a `sound` item with a new tag beside the draft's sound (or `sound\dialog\<character>`), and the subtitle goes to the package's `dialogue/new-lines.json`. With no package, Unsorted (`scratch`). The owner's Accept is not involved |
+| `voice.newline.keep {draft, take, subtitle?, tag?, package?}` | The take's WAV becomes a `sound` item with a new tag beside the draft's sound (or `sound\dialog\<character>`), or in place of the one it `replaces`, with its class and lip movement; its subtitle and `made` (`{by, voice}`: who made it) go to the package's `dialogue/new-lines.json`. With no package, Unsorted (`scratch`). The owner's Accept is not involved |
 | `voice.newline.batch {lines? \| csv? \| file?, character?, tag?, context?, takes?, wait?}` | One draft with takes for each row. CSV rows are `text`, `text,tag` or `character,text[,tag]`, with an optional header and quoted fields. Rows are read before anything is made; a row the voice cannot say is in `failed` |
 | `voice.newline.discard {draft}` | Drops a draft |
 
 ```text
-voices -> setup (once; cancel stops it) -> start -> write -> offer -> pick -> generate -> status {waveform} -> play -> keep
+voices -> setup (once; cancel stops it) -> start -> write -> offer -> pick -> set -> generate -> status {waveform} -> play -> keep
 ```
+
+### The Voice screen
+
+The rest of the [Voice screen](../design/voice.md) (`api/voice_screen.rs`).
+`voice` is an id of `voice.state`; where it may be left out it is the one the
+window shows.
+
+| Method | Does |
+|---|---|
+| `voice.state {voice?}` | With no `voice`, each one: `name`, `lines` on the level that is open, `made`, `own`. With one, its steps (`find`, `listen`, `teach`, `say`), each with its `state` (`done`, `running`, `waiting`, `warning`), its words, how far it is, and its `actions` with the `call` that does each and `off`, why it is refused; what is set about it (`cast`), what this Mac keeps of it (`kept`), `made_by`, `ready` and `why`. Read-only |
+| `voice.read {voice, levels?}` | Finds its lines on the `open` level or on `all`, as a job |
+| `voice.listen {voice}` | Writes down what it says in the lines with no words, as a job |
+| `voice.stop {what?, draft?}` | Stops the `takes`, the `job`, the `sound`, or `all` |
+| `voice.lines {voice?, shown?, find?, limit?, measure?}` | What waits to be said, what it made (`from` says that it was made, and which package has it) and its real lines. `shown` is `all`, `real`, `made`, `to say` or `no words`. `measure` reads that many real lines for their length. Read-only |
+| `voice.line.play {voice?, kind, id}` | Plays a row of that list |
+| `voice.compare {draft, take, line?}` | Plays a real line and then the take |
+| `voice.made.open {voice, id}` | Puts a made line back as a draft with its take |
+| `voice.made.remove {voice, id}` | Deletes a made line from this Mac. The copy in a package stays |
+| `voice.cast.set {voice, name?, ends?, folders?, language?}` | What is set about a voice: how the names of its lines end, folders besides, the language it is listened to in. An empty one is the game's own again |
+| `voice.cast.add {name, ends?, folders?, language?}` | A voice of the user's own |
+| `voice.cast.remove {voice}` | Takes it off the list. Its files stay in `dir` |
+| `voice.view {voice?, pane?, shown?, find?, all?, kind?, id?, draft?}` | What the window shows, changed first by what is given |
 
 ## Look
 

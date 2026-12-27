@@ -1,7 +1,7 @@
 # Game setup in Studio: skulls, campaigns, game types and presets, Firefight and Siege
 
 Status: Built, tests only for what the game does with a saved skull set and campaign. Studio edits and saves all four; the game plays a package's skull set ([skulls.md](../../extensions/game/skulls.md#skull-sets)) and lists and plays its campaign ([game-campaigns.md](game-campaigns.md#what-a-missions-settings-do)). "Not verified" lists what only a run shows.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/game_content.rs` (Game content), `ui/game_presets.rs` (the Presets lens), `ui/game_setup.rs` (Skulls, Campaigns, the Map setup lens and the map editors), `ui/screens/game_type/` (the game type screen), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/game_content.rs` (Game content), `ui/game_presets.rs` (the Presets lens), `ui/game_setup.rs` (Skulls, Campaigns), `ui/screens/world/mode/` (what Firefight and Siege ask of a level), `ui/screens/game_type/` (the game type screen; `map.rs` is its Map setup), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
 A game type is one `.rules` file: its rules and its presets, `preset`
@@ -68,15 +68,16 @@ Game type page: Slayer, Presets lens
 |                       │ Lives per round      [0]    Unlimited                  |
 +-------------------------------------------------------------------------------+
 
-Firefight editor (Map home)          Siege editor (Map home)
+Firefight (a pane of the World)      Siege (a pane of the World)
 +--------------------------------+   +--------------------------------+
-| Save  Playtest  Overlay        |   | Save  Playtest  Overlay        |
-| saved path / Unsaved changes   |   | Plan from map                  |
-| readiness list, problems       |   | readiness list                 |
-| [Map | Waves | Rules]          |   | [P1][P2][Final][+ Phase] strip |
-|  marks table, crates           |   |  sites, attack, defend, gates: |
-|  round, gaps, squad rows       |   |  select / phase / take out     |
-|  team, lives, sets, Holdout    |   |                                |
+| [Save]       [Test my waves]   |   | [Save]       [Walk phases]     |
+| where it is saved              |   | where it is saved              |
+| Show  [x] Marks in the picture |   | Show  [x] Marks in the picture |
+| v What it needs       4 of 5   |   | v What it needs       5 of 6   |
+| v Places                       |   | v Phases                       |
+| v Crates                       |   | v Phase 1: sites, starts, gates|
+| v Waves: a round, its squads   |   | v The last walk                |
+| v The whole set: lives, skulls |   |                                |
 +--------------------------------+   +--------------------------------+
 ```
 
@@ -246,11 +247,11 @@ A row opens one game type (`App::game_type_open`) in the rules editor's
 document (`Doc::Rules`), seen through its lenses. The page shows all
 three on every view, so the switch never moves (`LENSES` in `ui/screens/game_type/mod.rs`);
 only Firefight and Siege have a map setup (`game_type.status`'s
-`map_mode`), and any other game type's **Map setup** says it has none,
-with **Open Forge**, where the map's own spawns are set, or **Open
-Scenarios…** while no map is open. A map setup
-with no multiplayer map open says what to open, with **Open
-Scenarios…** (`ui::game_setup::map_setup_lens`):
+`map_mode`), and any other game type's **Map setup** says it needs nothing,
+with **Open Forge**, where the map's own spawns are set, or **Open a level**
+while none is open. A map setup with no multiplayer map open says what to
+open, with **Open a level**. With one open, **Show on the map** goes to the
+World with the same pane beside the picture (`ui/screens/game_type/map.rs`):
 
 | Lens | Shows | Save writes |
 |---|---|---|
@@ -390,9 +391,9 @@ Their Game content rows have **Map setup**, where you can edit and test
 placements on an open multiplayer map. **Open multiplayer map** opens the
 scenario picker. You can edit the script with no map open.
 
-Each editor's head has **Save**, its test (**Test my waves** or **Walk
-phases**) and **Overlay**, then where the variant is saved or "Unsaved
-changes". The test runs the editor's setup as it is now, unsaved edits
+Each pane's head has **Save**, its test (**Test my waves** or **Walk
+phases**), where the variant is saved, or that it changed since, and
+**Marks in the picture**. The test runs the editor's setup as it is now, unsaved edits
 included, and is refused for the reason Save is
 (`SetupAction::Playtest`, `App::playtest_map_mode`):
 
@@ -403,7 +404,7 @@ included, and is refused for the reason Save is
 
 Neither test plays a built-in wave set or layout in place of the author's.
 
-Under the head, a readiness list (`app::game_setup::Check`) marks each
+Under the head, **What it needs** (`app::game_setup::Check`) marks each
 part done, missing (Save waits on it) or worth a look.
 
 ### Firefight
@@ -416,28 +417,27 @@ part done, missing (Save waits on it) or worth a look.
 | The waves' problems against the map | no |
 | Saved and up to date | no |
 
-Each problem below the list is a row: a click shows its round on the
-Waves page. The editor has three pages:
+A problem of a round's waves is said under **Waves**, at the round it is
+of. The pane has four bands:
 
-- **Map** puts a wave drop (`ff_drop`), a defend point (`ff_base`, for
+- **Places** puts a wave drop (`ff_drop`), a defend point (`ff_base`, for
   the team that has fewer) or cover (`ff_cover`) at the camera's focus. It
   uses `Action::PlaceLabelAt`, as the AI ground's place tools do, so a
   mark is a labelled netgame flag that the gizmo moves and undo takes
-  back. The marks table lists drops in zone order
+  back. The list has the drops in zone order
   (`forge_doc::waves::zone_order`) with the arrivals their squads ask
   for, defend points with their team, and cover; a row selects the flag.
-  **Crates** adds a weapon or ammo crate. A crate is a spawner of one of
+- **Crates** adds a weapon or ammo crate. A crate is a spawner of one of
   the map's item collections, labelled `ff_weapon` or `ff_ammo`.
-- **Waves** is the wave table: the round, its skulls, then its five
-  waves, each with the gap before it in seconds and its squads. A squad
-  is two rows: class, arrival and drop, then the count per player, the
-  most and the weapon tier. A squad with a problem has its number in
-  amber. A round has five waves, the fifth the boss (the format's rule),
+- **Waves** is a round at a time: its skulls, then its five waves, each
+  with the wait before it in seconds and its squads. The picked squad has
+  its class, arrival and drop, the count per player, the most and the
+  weapon tier under it. A round has five waves, the fifth the boss (the format's rule),
   so waves are not added or removed. `forge_doc::waves::check` checks
   every edit. A refused edit changes nothing.
-- **Rules** sets the home team, the lives, endless play, how much each
+- **The whole set** sets the home team, the lives, endless play, how much each
   set grows (endless only), the skulls that arrive in sets 2 to 4, and
-  **Back to Holdout**. Turning endless off drops the growth and the set's
+  **Start over**, which goes back to Holdout. Turning endless off drops the growth and the set's
   skulls, which need it.
 
 A squad's arrival is one of:
@@ -472,19 +472,18 @@ map opens.
 | Gates | no, optional |
 | Saved and up to date | no |
 
-**Plan from map** replaces the layout with what the layout recipe of
-`siege.layout` lays out over the open map. The phase strip shows a column
-per phase, the final stand last, each with its sites (or goal), attack and
-defend spawns and gates, a missing part in amber. A click on a column
-edits that phase. A last **+ Phase** column, while there are fewer than
-`siege::MAX_PHASES`, starts a phase: take a flag as its site and the final
-stand moves after it.
+**Lay it out** replaces the layout with what the layout recipe of
+`siege.layout` lays out over the open map. **Phases** has a row per phase, the
+final stand last, each with what it holds and what it lacks. A click on a
+row edits that phase in the band under it. A last row, while there are
+fewer than `siege::MAX_PHASES`, starts a phase: take a flag as its site and
+the final stand moves after it.
 
 A phase lists its sites, attack spawns, defend spawns and gates, a row
 each. A row selects the entry in the World, moves it to another phase or
-takes it out. Free flags are chips that make a site; **Add a start...**
-gives a side another starting location. The final stand picks the goal.
-**Selection as a gate** adds the selected crate, machine, scenery or
+takes it out. **Add a site** lists the free flags, and a list for each side
+gives it another starting location. The final stand picks the goal.
+**Make it a gate** adds the selected crate, machine, scenery or
 vehicle, from phase 2 on.
 
 **Save** writes `map-variants/<map>/siege.h2mapvariant`. It holds labels
@@ -495,7 +494,8 @@ the count of site phases, which marks a one-phase layout as phased
 
 ### In the World
 
-While the Firefight or Siege tool is open and its Overlay is on,
+While the Firefight or Siege pane is in front and **Marks in the picture**
+is on,
 `viewport/game_setup.rs` draws the following:
 
 - Firefight: drops as numbered rings, each with the arrivals its squads
@@ -503,7 +503,7 @@ While the Firefight or Siege tool is open and its Overlay is on,
   square, and crates as boxes.
 - Siege: sites as rings with their phase, and the goal as a double ring.
   Spawns as red or blue dots, and gates as bars with the phase they open
-  in. The phase the strip shows is drawn at full strength and the others
+  in. The picked phase is drawn at full strength and the others
   faint.
 
 ## Interfaces

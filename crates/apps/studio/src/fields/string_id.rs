@@ -16,7 +16,7 @@ use crate::ui::kit::string_id::{Found, Known, StringField, StringHit};
 const NAME_MIN: f32 = 200.0;
 
 /// The names of `doc` that fit `text`, with how many places use each.
-fn find(doc: &TagDoc, uses: &Kept, text: &str) -> Found {
+pub(crate) fn find(doc: &TagDoc, uses: &Kept, text: &str) -> Found {
     let found = doc.string_matches(text, strings::SHOWN);
     let known = |m: strings::Match| Known { used: uses.used(m.value), name: m.text, yours: m.added, near: m.close };
     let refused = (found.exact.is_none() && !text.is_empty()).then(|| doc.check_new_string(text).err()).flatten();
