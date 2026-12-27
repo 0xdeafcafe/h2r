@@ -8,6 +8,8 @@ use agent_proto_vr::{VrStageMs, VrStreamStatus};
 use dear_imgui_rs::Ui;
 
 use super::{Num, Request, buttons, fact, ms, note, part, why_not};
+use crate::app::device_hub::told;
+use crate::devices::Kind;
 use crate::play::vr::{Pose, VrOp};
 use crate::play::vr_bench::{BenchOp, SourceMode};
 use crate::play::vr_editor::{EditorOp, RecordOp, plain_words};
@@ -17,14 +19,18 @@ use crate::ui::chain_row::{self, LevelPicker};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool, toggle};
 use crate::ui::kit::chart::{Bar, Chart, Rule};
+use crate::ui::kit::device::Model;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{ink, size, space};
+use crate::ui::kit::tokens::{self as t, ink, size, space};
 use crate::ui::kit::{bar, live, row, touch};
+use crate::ui::screens::devices;
 use crate::ui::shell::Cx;
 
 const LINK_H: f32 = 48.0;
+/// The side of the headset's picture.
+const PICTURE: f32 = 56.0;
 const NO_TEST: &str = "Start a VR test first";
 const UNSAID: &str = "not reported";
 /// Recordings there is room for.
@@ -178,8 +184,40 @@ impl Headset {
     }
 }
 
+/// The headset itself: its picture, its name and what it is, and the way to
+/// its page. It is as tall with none, so one that comes moves nothing.
+fn head(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let device = cx.app.devices.headset();
+    let (code, here) = device.map_or(("", false), |d| (d.code.as_str(), d.reach.here()));
+    let at = [x + space::EDGE, y + space::ICON];
+    Model::new(Kind::Quest, code).plate(ui, &cx.studio.fonts, at, [PICTURE; 2], if here { 1.0 } else { 0.6 });
+    let (name, what) = match device {
+        Some(d) => (d.name.clone(), format!("{}. {}", told::model(d), told::reach(d.reach))),
+        None => ("No headset found".to_owned(), "Look on USB, or see how one is set up".to_owned()),
+    };
+    let id = device.map(|d| d.id.clone());
+    let left = at[0] + PICTURE + space::EDGE;
+    let tool = x + w - space::EDGE - size::TOOL;
+    let (dl, room) = (crate::theme::paint(), (tool - space::ICON - left).max(1.0));
+    touch::text(ui, &dl, left, at[1], size::ROW, room, t::TEXT, &name);
+    touch::text(ui, &dl, left, at[1] + size::ROW, size::ROW, room, t::DIM, &what);
+    ui.set_cursor_screen_pos([tool, at[1]]);
+    if Tool::new("vr-its-page", Icon::Device, "On the Devices page", "Opens it there: what is on it, and how one is set up").show(ui) {
+        cx.app.devices.adds |= id.is_none();
+        if id.is_some() {
+            cx.app.devices.picked = id;
+        }
+        devices::open(cx.app);
+    }
+    touch::end_at(ui, [x, at[1] + PICTURE + space::ICON]);
+}
+
 /// Found, streamed to, paired: each with how it stands.
 fn steps(cx: &mut Cx<'_, '_>, status: Option<&VrStreamStatus>) {
+    head(cx);
     let ui = cx.ui;
     let play = &cx.studio.play.play;
     let mark = |on: bool| if on { Icon::Done } else { Icon::Clock };

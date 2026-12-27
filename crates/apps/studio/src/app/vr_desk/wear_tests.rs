@@ -65,22 +65,16 @@ fn sitting_lowers_the_eyes_until_the_view_is_centred_and_no_lower_than_a_crouch(
 }
 
 #[test]
-fn the_stick_turns_smoothly_or_once_a_push() {
+fn the_stick_turns_for_as_long_as_it_is_held() {
     let (t, mut w) = (Tuning::default(), stood());
     let right = Sticks { turn: 1.0, ..Sticks::default() };
     for _ in 0..60 {
         w.step(&t, right, DT, flat);
     }
     assert!((w.heading + t.hand_aim.turn_rate).abs() < 1e-3, "a second to the right: {}", w.heading);
-
-    let (t, mut w) = (dial("turn").unwrap().put(&t, 1.0).unwrap(), stood());
-    for _ in 0..60 {
-        w.step(&t, right, DT, flat);
-    }
-    assert!((w.heading.to_degrees() + 30.0).abs() < 1e-3, "held over it steps once");
+    let there = w.heading;
     w.step(&t, Sticks::default(), DT, flat);
-    w.step(&t, right, DT, flat);
-    assert!((w.heading.to_degrees() + 60.0).abs() < 1e-3);
+    assert_eq!(w.heading, there, "and stops with it");
 }
 
 #[test]

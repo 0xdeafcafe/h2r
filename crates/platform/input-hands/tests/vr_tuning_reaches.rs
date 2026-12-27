@@ -47,27 +47,6 @@ fn a_changed_tag_value_reaches_each_reader() {
     assert_eq!(zoom_gain(1.5), 0.25);
     assert!(pull(7.0f32.to_radians()) > 0.0, "inside the new 8 degree cone");
 
-    // By steps: one for a push, however long it is held, and one more after
-    // the stick has come back.
-    let mut t = VrTuning::default();
-    t.hand_aim.turn_step_deg = 30.0;
-    vr_tuning::set(t);
-    let mut aim = HandAim::new();
-    // The game takes each yaw that is written.
-    let first = aim.step(&frame(0.0), |_, _| None);
-    let (mut last, mut yaw) = (first.rig, first.yaw);
-    let turned: Vec<f32> = [1.0, 1.0, 0.4, 1.0, 0.0, 1.0, -1.0, 0.1, -0.6]
-        .map(|rx| {
-            let out = aim.step(&Frame { game_yaw: yaw, ..frame(rx) }, |_, _| None);
-            let rig = out.rig;
-            yaw = out.yaw;
-            let by = (rig - std::mem::replace(&mut last, rig)).to_degrees();
-            (by + 180.0).rem_euclid(360.0) - 180.0
-        })
-        .into();
-    let want = [-30.0, 0.0, 0.0, 0.0, 0.0, -30.0, 0.0, 0.0, 30.0];
-    assert!(turned.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-2), "{turned:?}");
-
     // Walking by the hand leaves the stick as the hand's yaw has it.
     let looks_left = Frame { head_q: [0.0, 0.5f32.sin(), 0.0, 0.5f32.cos()], ..frame(0.0) };
     let walks = |by| {

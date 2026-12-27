@@ -210,7 +210,7 @@ impl Controls {
             });
             part(ui, "vr-fixed", "Always the same", "", fixed, || {
                 fact(ui, "walk", "Left stick", "walk", "Which way forward is, is under Comfort");
-                fact(ui, "turn", "Right stick", "turn", "Smoothly or in steps, under Comfort. The head turns the view too");
+                fact(ui, "turn", "Right stick", "turn", "For as long as it is held. Its speed is under Comfort. The head turns the view too");
                 fact(ui, "menu", "Menu", "menu", "Tap for the menu, hold to centre the view");
             });
             note(ui, "The buttons are the player's, not one weapon's or one vehicle's: the game has a set on foot, one for every vehicle and one for two weapons.");

@@ -194,9 +194,6 @@ impl VrTuning {
         if !(0.0..1.0).contains(&a.turn_dead) {
             return Err(format!("hand_aim.turn_dead must be in 0..1, not {}", a.turn_dead));
         }
-        if !(0.0..=180.0).contains(&a.turn_step_deg) {
-            return Err(format!("hand_aim.turn_step_deg must be in 0..180, not {}", a.turn_step_deg));
-        }
         if !(-1.0..=1.0).contains(&self.eye_height.lift_m) {
             return Err(format!("eye_height.lift_m must be in -1..1, not {}", self.eye_height.lift_m));
         }
@@ -964,9 +961,6 @@ pub struct HandAim {
     pub turn_dead: f32,
     /// Turn rate at full deflection, radians a second.
     pub turn_rate: f32,
-    /// Turns by this many degrees for each push of the stick, all at once,
-    /// in place of `turn_rate`. 0 turns smoothly.
-    pub turn_step_deg: f32,
     /// Seconds a push the other way turns nothing after a deflection ends.
     pub turn_grace: f32,
     /// A fall of less than this between two ticks is steady.
@@ -1009,7 +1003,6 @@ impl Default for HandAim {
             absorb_eps: 0.35,
             turn_dead: 0.15,
             turn_rate: 2.1,
-            turn_step_deg: 0.0,
             turn_grace: 0.125,
             turn_eps: 1e-3,
             min_cutoff: 2.0,
@@ -1402,7 +1395,7 @@ mod tests {
         assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.2, 0.08, 0.35));
         assert_eq!((a.jump_ratio, a.jump_tau), (2.0, 0.03));
         assert_eq!((a.turn_dead, a.turn_rate, a.turn_grace, a.turn_eps), (0.15, 2.1, 0.125, 1e-3));
-        assert_eq!((a.turn_step_deg, a.walk_by, t.eye_height.lift_m), (0.0, WalkBy::Head, 0.0));
+        assert_eq!((a.walk_by, t.eye_height.lift_m), (WalkBy::Head, 0.0));
         assert_eq!(t.controls, Controls::default());
         assert_eq!((a.min_cutoff, a.beta, a.d_cutoff), (2.0, 3.0, 1.0));
         assert_eq!((a.zoom_gain_max, a.zoom_gain_min, a.zoom_cutoff_scale, a.zoom_release_tau), (0.5, 1.0 / 6.0, 0.4, 0.4));

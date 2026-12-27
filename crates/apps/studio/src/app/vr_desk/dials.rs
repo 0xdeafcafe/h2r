@@ -6,9 +6,6 @@
 
 use workspace::vr_tuning::{Tuning as VrTuning, WalkBy};
 
-/// How far a step turns when stepping is chosen and no angle is set.
-const STEP_DEG: f32 = 30.0;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Turning,
@@ -81,31 +78,7 @@ const fn number(unit: &'static str, lo: f32, hi: f32, decimals: usize) -> Kind {
 const DEG: &str = "\u{b0}";
 
 /// In the page's order.
-pub const DIALS: [Dial; 24] = [
-    Dial {
-        id: "turn",
-        group: Group::Turning,
-        name: "Right stick turns",
-        does: "Smoothly while it is held, or by one step a push",
-        kind: Kind::Choice(&["Smoothly", "In steps"]),
-        read: |t| f32::from(t.hand_aim.turn_step_deg > 0.0),
-        write: |t, v| {
-            t.hand_aim.turn_step_deg = match v >= 0.5 {
-                true if t.hand_aim.turn_step_deg > 0.0 => t.hand_aim.turn_step_deg,
-                true => STEP_DEG,
-                false => 0.0,
-            }
-        },
-    },
-    Dial {
-        id: "turn_step_deg",
-        group: Group::Turning,
-        name: "A step",
-        does: "How far one push of the stick turns, at once",
-        kind: number(DEG, 5.0, 90.0, 0),
-        read: |t| t.hand_aim.turn_step_deg,
-        write: |t, v| t.hand_aim.turn_step_deg = v,
-    },
+pub const DIALS: [Dial; 22] = [
     Dial {
         id: "turn_rate_deg",
         group: Group::Turning,
@@ -353,12 +326,7 @@ impl Dial {
 
     /// Why setting it does nothing now.
     pub fn off(&self, t: &VrTuning) -> Option<&'static str> {
-        let steps = t.hand_aim.turn_step_deg > 0.0;
-        match self.id {
-            "turn_step_deg" if !steps => Some("The stick turns smoothly"),
-            "turn_rate_deg" if steps => Some("The stick turns in steps"),
-            _ => None,
-        }
+        (self.id == "walk_deadband_deg" && t.hand_aim.walk_by == WalkBy::Hand).then_some("The hand is followed exactly")
     }
 }
 
@@ -377,20 +345,20 @@ pub const STARTS: [Start; 4] = [
     Start {
         id: "gentle",
         name: "Gentle",
-        does: "Turns in steps of 30 degrees and walks where the head looks",
-        sets: &[("turn", 1.0), ("turn_step_deg", 30.0), ("walk_by", 0.0), ("walk_deadband_deg", 10.0)],
+        does: "Turns at half the speed, and walks where the head looks",
+        sets: &[("turn_rate_deg", 60.0), ("walk_by", 0.0), ("walk_deadband_deg", 10.0)],
     },
     Start {
         id: "seated",
         name: "Seated",
-        does: "Turns in wide steps, with the menu nearer and lower",
-        sets: &[("turn", 1.0), ("turn_step_deg", 45.0), ("above_cm", 30.0), ("menu_distance_m", 1.5), ("menu_width_m", 1.3), ("menu_drop_cm", 15.0)],
+        does: "Turns a little slower, with the menu nearer and lower",
+        sets: &[("turn_rate_deg", 90.0), ("above_cm", 30.0), ("menu_distance_m", 1.5), ("menu_width_m", 1.3), ("menu_drop_cm", 15.0)],
     },
     Start {
         id: "quick",
         name: "Quick",
-        does: "Turns smoothly and faster, and walks where the hand points",
-        sets: &[("turn", 0.0), ("turn_rate_deg", 200.0), ("walk_by", 1.0), ("walk_deadband_deg", 0.0)],
+        does: "Turns faster, and walks where the hand points",
+        sets: &[("turn_rate_deg", 200.0), ("walk_by", 1.0), ("walk_deadband_deg", 0.0)],
     },
 ];
 
@@ -411,8 +379,6 @@ impl Start {
             for d in DIALS.iter().filter(|d| !matches!(d.group, Group::Lens | Group::Edges)) {
                 (d.write)(&mut to, d.of(&ships));
             }
-            // A dial that shares a number with another leaves it to the last.
-            to.hand_aim.turn_step_deg = ships.hand_aim.turn_step_deg;
             to.hud = vr_hud(ships, to.hud.aim_stub);
             to.check()?;
             return Ok(to);
@@ -442,8 +408,7 @@ mod tests {
             let to = match d.kind {
                 Kind::Number { ends: [lo, hi], .. } => {
                     let now = d.of(&ships);
-                    // A step of nothing is what "smoothly" is.
-                    assert!(d.id == "turn_step_deg" || (lo..=hi).contains(&now), "{} ships at {now}", d.id);
+                    assert!((lo..=hi).contains(&now), "{} ships at {now}", d.id);
                     (lo + hi) * 0.5
                 }
                 Kind::Choice(words) => words.len() as f32 - 1.0,
@@ -456,14 +421,10 @@ mod tests {
     }
 
     #[test]
-    fn stepping_has_an_angle_and_smooth_turning_none() {
-        let turn = dial("turn").unwrap();
-        let steps = turn.put(&VrTuning::default(), 1.0).unwrap();
-        assert_eq!(steps.hand_aim.turn_step_deg, STEP_DEG);
-        assert!(dial("turn_rate_deg").unwrap().off(&steps).is_some());
-        let wide = dial("turn_step_deg").unwrap().put(&steps, 45.0).unwrap();
-        assert_eq!(turn.put(&wide, 1.0).unwrap(), wide, "choosing it again keeps the angle");
-        assert_eq!(turn.put(&wide, 0.0).unwrap().hand_aim.turn_step_deg, 0.0);
+    fn a_walk_by_the_hand_has_no_angle_to_keep_straight_in() {
+        let by = |v| dial("walk_by").unwrap().put(&VrTuning::default(), v).unwrap();
+        let straight = dial("walk_deadband_deg").unwrap();
+        assert!(straight.off(&by(0.0)).is_none() && straight.off(&by(1.0)).is_some());
     }
 
     #[test]

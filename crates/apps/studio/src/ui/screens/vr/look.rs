@@ -166,11 +166,7 @@ fn facts(desk: &VrDesk) -> (String, String) {
     let how = if wear.head_m < -0.2 { "Seated" } else { "Standing" };
     let mut words = vec![format!("eyes {:.2} m up", wear.eyes_m(tuning))];
     words.extend(wear.held_at(tuning).map(|why| why.to_lowercase()));
-    let turns = &tuning.hand_aim;
-    words.push(match turns.turn_step_deg {
-        step if step > 0.0 => format!("turns by {step:.0}\u{b0}"),
-        _ => format!("turns {:.0}\u{b0} a second", turns.turn_rate.to_degrees()),
-    });
+    words.push(format!("turns {:.0}\u{b0} a second", tuning.hand_aim.turn_rate.to_degrees()));
     let on = desk.hold.docs().and_then(|d| wear.gun(tuning, &d.grip).left);
     words.extend(on.map(|on| format!("left hand {:.0}% on the gun", on * 100.0)));
     (how.to_owned(), words.join(", "))

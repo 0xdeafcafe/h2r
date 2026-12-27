@@ -221,13 +221,13 @@ fn a_setting_changed_in_the_headset_is_a_step_and_one_asked_for_here_is_one() {
     let (_t, mut app) = desk("vr-settings");
     let d = &mut app.vr_desk;
     let mut rows = d.settings.clone();
-    d.edit_setting("Snap turn", "vr.snap", json!(false), json!(true));
+    d.edit_setting("Aim assist", "vr.snap", json!(false), json!(true));
     rows[0].value = json!(true);
     d.settings_are(&rows);
-    assert_eq!(d.steps(true).collect::<Vec<_>>(), ["Set Snap turn"], "what comes back is no second step");
+    assert_eq!(d.steps(true).collect::<Vec<_>>(), ["Set Aim assist"], "what comes back is no second step");
     rows[0].value = json!(false);
     d.settings_are(&rows);
-    assert_eq!(d.step_name(true), Some("Set Snap turn in the headset"));
+    assert_eq!(d.step_name(true), Some("Set Aim assist in the headset"));
     d.take_asks();
     d.step(true);
     assert_eq!(d.take_asks(), [Ask::Setting { key: "vr.snap".into(), value: json!(true) }]);

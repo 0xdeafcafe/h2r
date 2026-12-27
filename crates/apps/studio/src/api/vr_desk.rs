@@ -31,7 +31,7 @@ const FRAMES: usize = 200;
 const METHODS: [MethodDef; 17] = [
     def(
         m::VR_STATUS,
-        "What the VR page shows (docs/apps/studio/design/vr.md): the view, the weapon and point in hand, the frames shown in a few numbers and why there are none (`trouble`), whether they are smooth and, if not, `whose` fault it is and what to `change`, what is unsaved, and the next steps of Undo and Redo. `headset` is game.vr's status when a window publishes it, else null. Times are of the frames shown: `photon_ms` is null unless the client reports its panel, and with `stand_in` true everything past the encoder is pretended",
+        "What the VR page shows (docs/apps/studio/design/vr.md): the view, the weapon and point in hand, the frames shown in a few numbers and why there are none (`trouble`), whether they are smooth (1 late refresh in 100 or fewer, which is ick's own line and not a measured or a maker's one) and, if not, `whose` fault it is and what to `change`, what is unsaved, and the next steps of Undo and Redo. `headset` is game.vr's status when a window publishes it, else null. Times are of the frames shown: `photon_ms` is null unless the client reports its panel, and with `stand_in` true everything past the encoder is pretended",
         "{}",
         r#"{"view":"string","see":"string","weapon":"string|null","point":"string","model":"none|reading|ready|failed","model_why":"string|null","from":"string","moves":"string","place":"string","fitting":"{on,moving,trouble}","frames":"{shown,against,held,reading,active,stand_in,verdict:{smooth,whose,line,change},refresh_hz,refresh_said,fps,pictures,missed,late,judged_at,photon_ms,lanes_ms,frame,measuring_s,trial,trouble}","unsaved":"[string]","undo":"string|null","redo":"string|null","trouble":"string|null","headset":"object|null"}"#,
         "{}",
@@ -638,7 +638,7 @@ pub(crate) fn test_setup(app: &mut App, dir: &std::path::Path) {
     assert!(desk.frames.take(live, None, Instant::now()).is_none());
     desk.settings = vec![Row {
         key: "vr.snap".into(),
-        label: "Snap turn".into(),
+        label: "Aim assist".into(),
         help: String::new(),
         kind: RowKind::Bool,
         value: json!(false),

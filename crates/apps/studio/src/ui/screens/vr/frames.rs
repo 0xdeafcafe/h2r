@@ -14,7 +14,7 @@ use crate::app::App;
 use crate::app::films::date_line;
 use crate::app::vr_desk::View;
 use crate::app::vr_desk::dials::Group;
-use crate::app::vr_desk::frames::{Beside, Entry, Head, Run, Shown, Told, beside};
+use crate::app::vr_desk::frames::{Beside, Entry, Head, Run, SMOOTH_SAYS, Shown, Told, beside};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::chart::{self, Bar, Chart, Rule};
 use crate::ui::kit::feedback::Level;
@@ -208,6 +208,8 @@ impl Frames {
         let was = cx.app.vr_desk.frames.was();
         self.make(cx.app, &run, &told);
         let verdict = told.verdict();
+        let on = touch::aside(ui, || touch::touch(ui, "##vr-smooth", [w, size::BAND], &Tip::new("Is it smooth", SMOOTH_SAYS)));
+        ui.set_cursor_screen_pos(on.min);
         words_row(ui, &verdict.line, t::TEXT, w);
         if !verdict.change.is_empty() {
             words_row(ui, &verdict.change, t::TEXT, w);

@@ -155,6 +155,23 @@ Studio says them beside the layer (`skybox::game::not_done`,
 | A sky for each part of a level that has several | One document, for the first | `crates/apps/studio/src/app/environment/level_docs.rs:410` | A document for each sky tag |
 | A dark gradient with no bands | A compressed picture of 2,048 by 1,024 | `crates/tools/skybox/src/build.rs:531` | A look at one in a game, and an uncompressed picture if it bands |
 
+#### The VR page: what the renderer and the game do not give yet
+
+The [VR page](apps/studio/design/vr.md) has no row for any of these, and lists
+each there. The functions each one needs are in
+[What the engine must give](apps/studio/design/vr.md#what-the-engine-must-give).
+
+| Wanted | In a game today | Where | It needs |
+|---|---|---|---|
+| Edges that darken while the player moves, against sickness | Nothing darkens them | `native_render::immersive` | A pass over both eyes, with how dark and from what angle out |
+| A weapon's whole hold changed while the game runs | Only where the right hand touches the gun. The left hand, the stock, the muzzle, the turn and the settling come with the next level | `native_render::hand_pose::set_grip` | The call to take the whole hold and not one point |
+| A scope changed while the game runs, and a first scope for a weapon that has none | The scopes the game was built with | `native_render::sight::spec_for` | A scope that can be set and put back |
+| Parts of the HUD that follow the head slowly | All of it goes with the head | the renderer's HUD draw | Which parts go with the head and which come after it |
+| A gun held by a left-handed player | The left hand has the pointer in a menu and nothing more | the game's hands, `crates/platform/input-hands` | The two hands changed over, for the gun, the sticks and the buttons |
+| Buttons of their own for one vehicle or one weapon | One set each for on foot, in a vehicle and with two weapons | `controls` of `content/vr/tuning.vr.yaml` | The game saying which vehicle and which weapon it is |
+| Why a picture was late, when the renderer left it out | How many were left out, not which or why | `native_render::eye_flight::take_skipped` | Each one left out, with when and why |
+| Which of the renderer's passes made a picture late | One time for all of the GPU's work | the renderer's eye frame | A time for each pass, and the number of the game's frame it was drawn in |
+
 ### Platforms
 
 | Platform | Works | Missing | Size | Needs |
@@ -239,7 +256,7 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first, and that a package made on the Changes page is there after a reload, with a picture picked on its own page, a tag saved into it for one level alone, a level's geometry, and what was placed on it | M | browser |
 | [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
 | [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
-| [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane | S | game, hardware |
+| [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane; what it waits on is in [the table above](#the-vr-page-what-the-renderer-and-the-game-do-not-give-yet) | S | game, hardware |
 | [VR Grunt carry](extensions/game/vr-grunt-carry.md) | check the carry and its writes in a live game | M | game, hardware |
 | [Player appearance](extensions/game/player-appearance.md) | change a living player in a run | S | game |
 | [Generated nav for Forge](tools/forge-nav/forge-nav.md) | check a retail map in a running match | S | game |

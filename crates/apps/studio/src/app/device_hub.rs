@@ -88,6 +88,15 @@ impl Hub {
         self.board.device(self.goes().device.as_deref()?)
     }
 
+    /// The headset a VR test would go to: the one Play goes to or the one
+    /// picked, else one that is here, else one that was.
+    pub(crate) fn headset(&self) -> Option<&Device> {
+        let quest = |d: &&Device| d.kind == Kind::Quest;
+        let picked = self.picked.as_deref().and_then(|id| self.board.device(id));
+        let all = || self.board.devices.iter().filter(quest);
+        self.target().filter(quest).or(picked.filter(quest)).or_else(|| all().find(|d| d.reach.here())).or_else(|| all().next())
+    }
+
     /// What is called where Play goes, or nothing for this computer.
     pub(crate) fn target_name(&self) -> Option<&str> {
         let goes = self.goes();
