@@ -9,7 +9,7 @@ use ::tags::PixelFormat;
 
 use super::*;
 use crate::app::texture_editor::{RECENT, image_bytes};
-use crate::app::textures::BitmapAction;
+use crate::app::textures::{BitmapAction, Textures};
 
 const FLOOR: &str = "c83c14ff";
 const RED: &str = "ff0000ff";

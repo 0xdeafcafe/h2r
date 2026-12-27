@@ -16,6 +16,7 @@
 use ::workspace::patches::{self, Patch, RawOp};
 use ::workspace::pixels::{self as px, Brush, Doc, Tool};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use bitmap_edit::{Applied, Canvas, Document, LayerId, Paint, Rect, encode_png, resample};
 use content::package::Maps;
@@ -428,9 +429,6 @@ impl App {
         px.live = live;
         px.looked = None;
         px.run = None;
-        px.shown = None;
-        px.mip = 0;
-        px.drag.clear();
         px.status.clear();
         self.pixels_follow();
         Ok(())

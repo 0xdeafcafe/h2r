@@ -609,7 +609,7 @@ fn an_edit_preserves_pixels_outside_its_mask_after_fit() {
     let mut spec = spec("replace a single pixel", 0, None);
     spec.size = Some((4, 4));
     spec.edit = Some(edit::prepare(&t.0, &input, edit::EditMask::Rects(vec![[1, 1, 1, 1]])).unwrap());
-    let outcome = run(&FakeSource::new(), &spec, &t.0).unwrap();
+    let outcome = run(&FakeSource::new(), &spec, &t.0, &Stop::default()).unwrap();
     assert_eq!(outcome.raw_size, (64, 64));
     let (_, _, pixels) = bitmap_edit::decode_png(&std::fs::read(outcome.fitted).unwrap()).unwrap();
     for (index, (original, result)) in base.chunks_exact(4).zip(pixels.chunks_exact(4)).enumerate() {
