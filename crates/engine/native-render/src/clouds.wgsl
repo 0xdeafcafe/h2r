@@ -132,7 +132,7 @@ struct PaintStats {
 // light at the face and not half a step in.
 const COARSE: f32 = 3.0;
 const MAX_STEPS: i32 = 128;
-const DT_GROWTH: f32 = 0.045;
+const DT_GROWTH: f32 = 0.048;
 // The same in a layer of banks with sky between them, whose thin wisps a
 // longer step pits.
 const BANK_GROWTH: f32 = 0.035;
@@ -173,6 +173,9 @@ const MS_ECC: f32 = 0.5;
 // 1 / (1 + DEEP_LOSS d), not e^-d, from DEEP_SHARE at the lit face.
 const DEEP_SHARE: f32 = 2.6;
 const DEEP_LOSS: f32 = 0.16;
+// The same in a layer of towers (`towering`): a heap of cumulus is white
+// through and through by day, its base a soft mid grey.
+const TOWER_LOSS: f32 = 0.09;
 // The phase's two Henyey-Greenstein lobes: a narrow forward one (the
 // silver lining and the glow round the sun) of eccentricity G_FORWARD, of
 // the item's `silver` weight (`cp.light2.w`), and a broad back one of
@@ -247,11 +250,21 @@ const AMBIENT_PROBE: f32 = 0.4;
 const SKY_ATTEN: f32 = 0.22;
 const SKY_FLOOR: f32 = 0.18;
 const OWN_BASE: f32 = 0.6;
+// The three in a layer of towers, which have open sky beside them.
+const TOWER_ATTEN: f32 = 0.12;
+const TOWER_FLOOR: f32 = 0.35;
+const TOWER_BASE: f32 = 0.75;
 // The painted sky as light is bluer than daylight on a cloud: the share of
 // its hue kept where it is cold and where it glows warm, and of its light.
 const SKY_HUE_COLD: f32 = 0.5;
 const SKY_HUE_WARM: f32 = 0.85;
 const SKY_SHARE: f32 = 0.75;
+// At sunset (`sunset`) more of the hue is kept, and the sky's light is up by
+// SUNSET_SKY and the light from below by SUNSET_GROUND: a low sun lights a
+// cloud so little that the glowing sky all round it is most of what it shows.
+const SUNSET_HUE: f32 = 0.9;
+const SUNSET_SKY: f32 = 4.2;
+const SUNSET_GROUND: f32 = 1.7;
 // The sky's light on a cloud is LOCAL_SKY of the sky cube's own light
 // about the cloud (the cube at LOCAL_LEVEL, 2 texels a face, along the ray
 // lifted LOCAL_UP towards the zenith) and the rest the upper hemisphere's
@@ -358,14 +371,16 @@ fn phase_k(c: f32, k: f32, forward: f32) -> f32 {
 // `multi` is each octave's contribution over the last's, `forward` the
 // forward lobe's weight; `single` scales the first octave alone (the
 // powder: only the light scattered once is missing at a thin edge, the
-// multiply scattered light lights the edge through).
-fn sun_scatter(d: f32, cos_sun: f32, multi: f32, forward: f32, single: f32) -> f32 {
+// multiply scattered light lights the edge through); `tower` is how much of
+// a tower the layer is (`towering`).
+fn sun_scatter(d: f32, cos_sun: f32, multi: f32, forward: f32, single: f32, tower: f32) -> f32 {
     var sum = 0.0;
     var a = 1.0;
     var b = 1.0;
     var k = 1.0;
+    let loss = mix(DEEP_LOSS, TOWER_LOSS, tower);
     for (var i = 0; i < MS_OCTAVES; i++) {
-        let through = select(beer(a * d), DEEP_SHARE / (1.0 + DEEP_LOSS * d), i == MS_OCTAVES - 1);
+        let through = select(beer(a * d), DEEP_SHARE / (1.0 + loss * d), i == MS_OCTAVES - 1);
         sum += b * through * phase_k(cos_sun, k, forward) * select(1.0, single, i == 0);
         a *= MS_ATTEN;
         b *= multi;
@@ -389,13 +404,13 @@ fn powder_dim(c: f32, d: f32, cos_sun: f32, amount: f32) -> f32 {
 // the layer's base rising to all of it at the top (`hl`, the height in the
 // layer), and a cloud's own lower parts shaded by the cloud above them
 // (`hn`, the height in its own cloud: OWN_BASE at its base).
-fn ambient_share(hl: f32, hn: f32, bottom: f32) -> f32 {
-    return mix(bottom, 1.0, clamp(hl, 0.0, 1.0)) * mix(OWN_BASE, 1.0, clamp(hn, 0.0, 1.0));
+fn ambient_share(hl: f32, hn: f32, bottom: f32, tower: f32) -> f32 {
+    return mix(bottom, 1.0, clamp(hl, 0.0, 1.0)) * mix(mix(OWN_BASE, TOWER_BASE, tower), 1.0, clamp(hn, 0.0, 1.0));
 }
 
 // The share of the sky's light left under optical depth `d` of cloud.
-fn sky_occlusion(d: f32) -> f32 {
-    return mix(SKY_FLOOR, 1.0, exp(-SKY_ATTEN * d));
+fn sky_occlusion(d: f32, tower: f32) -> f32 {
+    return mix(mix(SKY_FLOOR, TOWER_FLOOR, tower), 1.0, exp(-mix(SKY_ATTEN, TOWER_ATTEN, tower) * d));
 }
 
 // The light bounced up from the ground, the lake and the lower sky at
@@ -500,10 +515,21 @@ fn hour_at(dir: vec3f) -> vec3f {
     return mix(low, cp.now_up.rgb, up);
 }
 
-// The hue the hour gives the sky's light along `dir`, at luma 1. How much
-// light it leaves is in the item's strength already (`lit_clouds`).
+// How much of a sunset the hour is, 0 to 1: how far it warms the low sky
+// towards the sun (`light::sunset`). 0 by day, by night and where nothing
+// moves the sun.
+fn sunset() -> f32 {
+    let c = cp.now_toward.rgb;
+    return smoothstep(0.15, 0.5, (c.r - c.b) / max(c.r, 1e-4));
+}
+
+// The hue the hour gives the sky's light along `dir`, at luma 1: at sunset
+// the square of what it makes of the painted sky, as light is of a display
+// value. How much light it leaves is in the item's strength already
+// (`lit_clouds`).
 fn hour_hue(dir: vec3f) -> vec3f {
-    return hue_of(hour_at(dir));
+    let h = hour_at(dir);
+    return hue_of(mix(h, h * h, sunset()));
 }
 
 // The painted sky along world direction `dir` (a display value) at this
@@ -537,7 +563,7 @@ fn local_light(mean: vec3f, near_sky: vec3f, share: f32) -> vec3f {
 fn whitened(c: vec3f) -> vec3f {
     let l = luma_of(c);
     let warm = smoothstep(0.0, 0.4, (c.r - c.b) / max(l, 1e-4));
-    return mix(vec3f(l), c, mix(SKY_HUE_COLD, SKY_HUE_WARM, warm));
+    return mix(vec3f(l), c, mix(mix(SKY_HUE_COLD, SKY_HUE_WARM, warm), SUNSET_HUE, sunset()));
 }
 
 // The sky's light from above on a cloud seen along `dir`: LOCAL_SKY of it
@@ -552,7 +578,8 @@ fn sky_light_at(dir: vec3f) -> vec3f {
     }
     let at = normalize(vec3f(dir.xy, max(dir.z, 0.0) + LOCAL_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), LOCAL_LEVEL).rgb;
-    return whitened(local_light(sky.ambient.rgb, near_sky, LOCAL_SKY) * hour_hue(at)) * cp.light3.x * SKY_SHARE;
+    let light = whitened(local_light(sky.ambient.rgb, near_sky, LOCAL_SKY) * hour_hue(at));
+    return light * cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_SKY, sunset());
 }
 
 // The light from below on a cloud seen along `dir` (the bounce's): the sky
@@ -568,7 +595,8 @@ fn ground_light_at(dir: vec3f) -> vec3f {
     let low = length(dir.xy);
     let at = normalize(vec3f(dir.xy / max(low, 1e-3), GROUND_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), GROUND_LEVEL).rgb;
-    return whitened(local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low) * hour_hue(at)) * cp.light3.x * SKY_SHARE;
+    let light = whitened(local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low) * hour_hue(at));
+    return light * cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_GROUND, sunset());
 }
 
 // The haze's colour along `dir` (a display value): the painted sky there,
@@ -982,6 +1010,9 @@ const BASES: f32 = 0.22;
 // The light left at a point the detail has cut down to, well inside the
 // uncut lump: a crevice.
 const CREVICE: f32 = 0.62;
+// The same in a layer of towers, and HOLLOW's.
+const TOWER_CREVICE: f32 = 0.8;
+const TOWER_HOLLOW: f32 = 0.72;
 // Below BASE_SHARE of its own height a tower is about its slice there drawn
 // straight down, so the base cuts it wide and not to a point.
 const BASE_SHARE: f32 = 0.14;
@@ -996,7 +1027,7 @@ const HOLLOW: f32 = 0.5;
 // below than the hollows beside it, in the sun's hue: the ground it sees all
 // round is lit by the sun. So an underside is no flat grey. A layer of banks
 // has none (`towering`): its form is the shade under it.
-const HUNG_LIGHT: f32 = 1.8;
+const HUNG_LIGHT: f32 = 1.2;
 // The same under a roll or a patch with sky beside it, whose base is flat:
 // its relief is the light's alone, the more the thicker it is (SHEET_THICK of
 // the optical depth over the point). A thin sheet has none.
@@ -1330,14 +1361,15 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     // through no depth, the whole sky from above. A step's light over it
     // (plus the step's own bounce) is how lit the step is, which picks
     // its place on the painted ramp.
-    let open_sun = luma_of(sun_light) * sun_scatter(0.0, cos_sun, cp.light2.y, cp.light2.w, 1.0);
+    let tower = towering();
+    let open_sun = luma_of(sun_light) * sun_scatter(0.0, cos_sun, cp.light2.y, cp.light2.w, 1.0, tower);
     let open_sky = luma_of(sky_lit);
     let ground_luma = luma_of(ground);
     let overcast = closed();
     let sun_hue = sqrt(hue_of(sun_light));
     let detail_reach = DETAIL_REACH * reach;
     let widest = (r.y - r.x) / ACROSS;
-    let growth = mix(BANK_GROWTH, DT_GROWTH, max(towering(), overcast));
+    let growth = mix(BANK_GROWTH, DT_GROWTH, max(tower, overcast));
     var t = r.x + max(dt0, min(r.x * growth, widest)) * COARSE * dither(dir);
     var coarse = true;
     var empty = 0;
@@ -1402,7 +1434,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             part = min(part * FACE_GROWTH, 1.0);
             let sigma = c.x * cp.layer.w;
             let od = light_depth(w, sun_dir, wc, large, foot, near);
-            let sun = sun_scatter(od, cos_sun, cp.light2.y, cp.light2.w, powder_dim(c.x, od, cos_sun, cp.light2.x));
+            let sun = sun_scatter(od, cos_sun, cp.light2.y, cp.light2.w, powder_dim(c.x, od, cos_sun, cp.light2.x), tower);
             // The sky's light, darker low in the layer, in a cloud's base
             // and under the cloud above; and the ground's bounce from below.
             let hl = height_of(w.z);
@@ -1411,13 +1443,13 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             let above = cloud_in(w + vec3f(0.0, 0.0, AMBIENT_PROBE * rise), wc, large, SHADE, max(foot, 0.25 * rise), 0.0).x;
             let roof = 0.5 * (c.x + above) * rise * cp.layer.w;
             let lift = bounce(hl, cp.light2.z);
-            let hung = towering() * HUNG_LIGHT * (1.0 - smoothstep(0.05, 0.7, c.w)) * (1.0 - wc.c.z);
-            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * sky_occlusion(roof) + (ground + ground_luma * sun_hue * hung) * lift;
+            let hung = tower * HUNG_LIGHT * (1.0 - smoothstep(0.05, 0.7, c.w)) * (1.0 - wc.c.z);
+            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w, tower) * sky_occlusion(roof, tower) + (ground + ground_luma * sun_hue * hung) * lift;
             // Towers and thick rolls are darker in the hollows of their
             // base, a closed deck under its rolls.
             let even = wc.c.z * mix(1.0, overcast, 1.0 - exp(-SHEET_THICK * roof));
-            let uneven = mix(1.0, mix(HOLLOW, SHEET_HOLLOW, wc.c.z), smoothstep(0.1, 0.9, c.w) * (1.0 - even)) * mix(1.0, mix(ROLL_DARK, ROLL_LIGHT, c.w), overcast * wc.c.z);
-            let open = mix(1.0, CREVICE, smoothstep(0.15, 0.75, c.z) * (1.0 - wc.c.z));
+            let uneven = mix(1.0, mix(mix(HOLLOW, TOWER_HOLLOW, tower), SHEET_HOLLOW, wc.c.z), smoothstep(0.1, 0.9, c.w) * (1.0 - even)) * mix(1.0, mix(ROLL_DARK, ROLL_LIGHT, c.w), overcast * wc.c.z);
+            let open = mix(1.0, mix(CREVICE, TOWER_CREVICE, tower), smoothstep(0.15, 0.75, c.z) * (1.0 - wc.c.z));
             let s = (SUNLIT * sun_light * sun + ambient) * open * uneven;
             // What comes through an overcast is the sun's, spread out.
             let shown = mix(s, luma_of(s) * sun_hue, DECK_WHITE * overcast * wc.c.z);
