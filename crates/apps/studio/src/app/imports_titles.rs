@@ -132,6 +132,11 @@ fn find(table: &Table, stem: &str) -> Option<&'static str> {
     table.iter().find(|(s, _)| *s == stem).map(|(_, t)| *t)
 }
 
+/// Whether the map file `stem` is no level, but a menu or shared resources.
+pub fn no_level(stem: &str) -> bool {
+    find(OTHER, &stem.to_ascii_lowercase()).is_some()
+}
+
 fn tables(game: Game) -> (&'static Table, &'static Table) {
     match game {
         Game::Halo3 => (H3_CAMPAIGN, H3_MULTIPLAYER),
@@ -267,5 +272,6 @@ mod tests {
         assert_eq!(group_of(Game::Halo1, "my_map", Some("multiplayer")), Group::Multiplayer);
         assert_eq!(group_of(Game::Halo1, "a99", None), Group::Campaign);
         assert_eq!(group_of(Game::Halo1, "my_map", None), Group::Other);
+        assert!(no_level("UI") && no_level("shared") && !no_level("my_map"), "Other holds levels too");
     }
 }
