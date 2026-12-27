@@ -68,6 +68,8 @@ One compute invocation (`cs_sky_stats`, its CPU twin `light::sky_stats`) reads 5
 | `sun` | the brightest lobe: the luma-weighted mean direction of the directions within 0.9 of the peak, at least 0.02 high | reported only (`render.clouds`'s `sky.cube.lobe`), to aim a tag's `sun_azimuth_deg` by |
 | `sun_hue` | the lobe's light at luma 1; the mean luma | reported only |
 
+The cube holds the sky as painted, whatever the hour. A frame whose sun moved draws that sky times `atmosphere::SkyTint`, so the clouds take the same change (`Now`, `Clouds::under`, in `clouds/now.rs`; `hour_at`): overhead, low towards the sun and low away from it, on the haze's colour, on the cap's `behind` and `peak`, and its hue on the sky's light. With no moved sun it is 1. `a_low_sun_dims_the_far_side_and_the_cap` holds it.
+
 A cube not drawn yet, or drawn black (a sky whose model is not loaded), holds no sky: the clouds take the tag's `ambient` and no cap (`sky_valid`). `the_sky_cubes_sun_is_its_glow_and_its_light_the_domes` holds the twin on a dusk sky; `the_sky_cubes_numbers_are_the_cpus` holds the GPU's numbers to it on the preview's painted sky (the sun's azimuth, so the faces' directions and the z turn agree, the peak and the light).
 
 ### The noise

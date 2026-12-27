@@ -86,6 +86,7 @@ pub const FINE_STEPS_ACROSS: f32 = 28.0;
 pub const STEP_OD: f32 = 0.5;
 
 /// The shadow on the level.
+pub mod now;
 pub mod shade;
 
 /// Passes a frame records: the shadow's two ([`shade::LABELS`]), march,
@@ -459,6 +460,9 @@ pub mod light {
     /// The sky cube's level the haze, the cap and the numbers read
     /// (`SKY_LEVEL`, in `clouds.wgsl` and `clouds_sky.wgsl`).
     pub const SKY_LEVEL: f32 = 2.0;
+    /// The square root of the sine of the low sky's top (`HOUR_LOW`, in
+    /// `clouds.wgsl`): `atmosphere::TINT_ELEVATIONS`' last.
+    pub const HOUR_LOW: f32 = 0.5250118;
     /// How far in the detail can cut at the item's `detail` 1
     /// (`DETAIL_GAIN`); the eroded cloud at which the density is full is
     /// the item's `softness`.
@@ -1494,8 +1498,7 @@ pub fn rays(camera: &RenderCamera) -> [[f32; 3]; 3] {
     [r0, std::array::from_fn(|i| rx[i] - r0[i]), std::array::from_fn(|i| ry[i] - r0[i])]
 }
 
-/// The block the shader reads (`clouds.wgsl`, `Params`): 26 vectors and a
-/// matrix.
+/// The block the shader reads (`clouds.wgsl`, `Params`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Params {
@@ -1527,6 +1530,7 @@ pub struct Params {
     pub paint_look: [f32; 4],
     pub prev: [[f32; 4]; 4],
     pub shade: shade::Shade,
+    pub now: now::Now,
 }
 
 fn v4(v: [f32; 3], w: f32) -> [f32; 4] {
@@ -1540,7 +1544,7 @@ impl Params {
     /// item's); `history` is this eye's last world-to-clip when its history
     /// holds; `crossfade`: the cover fades in over the item's blend band, as
     /// the sky's painted cloud layers fade out (`sky_clouds::fading`). It has
-    /// no shadow: [`Clouds::apply`] puts that in.
+    /// no shadow and the sky as painted: [`Clouds::apply`] puts the frame's in.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         look: &SkyClouds,
@@ -1602,6 +1606,7 @@ impl Params {
             paint_look: [look.paint_clear_share, look.paint_opaque_share, look.paint_grain, 0.0],
             prev: history.unwrap_or(IDENTITY),
             shade: shade::Shade::default(),
+            now: now::Now::default(),
         }
     }
 }
@@ -2120,6 +2125,8 @@ pub struct Clouds {
     casting: fn() -> bool,
     /// Drawn the cheaper way ([`Self::fast`]).
     fast: bool,
+    /// The painted sky at this hour ([`Self::under`]).
+    now: now::Now,
     /// The inputs groups made, by the depth texture and sky cube view
     /// they bind with the depth view made for them; the last few kept.
     inputs_groups: Vec<((wgpu::Texture, wgpu::TextureView, wgpu::TextureView), (wgpu::TextureView, wgpu::BindGroup))>,
@@ -2455,6 +2462,7 @@ impl Clouds {
             cast,
             casting: || false,
             fast: false,
+            now: now::Now::default(),
             watched: [RENDER_FILE, MAKE_FILE].map(crate::native_reload::Watched::new),
             inputs,
             pair,
@@ -2563,6 +2571,13 @@ impl Clouds {
     /// and not a half.
     pub fn fast(&mut self, on: bool) -> &mut Self {
         self.fast = on;
+        self
+    }
+
+    /// Draws the clouds under the painted sky as `tint` leaves it, from the
+    /// next draw; as painted with none.
+    pub fn under(&mut self, tint: Option<&crate::atmosphere::SkyTint>) -> &mut Self {
+        self.now = now::Now::of(tint);
         self
     }
 
@@ -2704,6 +2719,7 @@ impl Clouds {
         if (self.casting)() {
             params.shade = shade::Shade::of(look, camera.position, sun);
         }
+        params.now = self.now;
         uploads.write(&self.params, 0, bytemuck::bytes_of(&params));
         let queue = uploads.queue;
         let encoder = &mut *uploads.encoder;
@@ -2980,6 +2996,7 @@ mod tests {
             ("COVER_FADE_START", COVER_FADE_START),
             ("COVER_FADE_END", COVER_FADE_END),
             ("SKY_LEVEL", SKY_LEVEL),
+            ("HOUR_LOW", HOUR_LOW),
             ("RAMP_LOW", RAMP_LOW),
             ("LIGHT_GROWTH", LIGHT_GROWTH),
             ("LIGHT_LOW", LIGHT_LOW),
@@ -3050,7 +3067,7 @@ mod tests {
 
     #[test]
     fn the_block_is_the_shaders_vectors() {
-        assert_eq!(std::mem::size_of::<Params>(), 32 * 16);
+        assert_eq!(std::mem::size_of::<Params>(), 35 * 16);
     }
 
     /// A fine step through a full cloud takes at most `STEP_OD` of optical
@@ -3240,6 +3257,8 @@ mod tests {
         assert!(tone(0.25) < 0.35, "a shadowed base: {}", tone(0.25));
         assert!(tone(50.0) <= 1.0 && tone(-1.0) == 0.0);
         assert_eq!(haze(0.0, 9000.0), 0.0);
+        let top = crate::atmosphere::TINT_ELEVATIONS[2].to_radians().sin().sqrt();
+        assert!((HOUR_LOW - top).abs() < 1e-6, "the low sky ends where the tint's does: {top}");
         assert!(haze(1000.0, 9000.0) < haze(5000.0, 9000.0) && haze(1e9, 9000.0) <= HAZE);
         assert!(haze(2500.0, 40_000.0) < 0.05, "a cloud overhead stays white: {}", haze(2500.0, 40_000.0));
     }

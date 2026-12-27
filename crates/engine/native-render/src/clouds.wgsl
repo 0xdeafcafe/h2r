@@ -74,6 +74,9 @@ struct Params {
     prev: mat4x4f,    // last frame's world-to-clip for this eye
     shade: vec4f,     // the shadow map (`clouds_over.wgsl`): its middle x, y on the base, its side, the share that falls
     shade_way: vec4f, // the way to the sun x, y for each unit up; the base, the top
+    now_up: vec4f,    // what the hour makes of the painted sky (`Now`): overhead; the true sun's way across the ground, x
+    now_toward: vec4f, // low towards the sun; the same way, y
+    now_away: vec4f,  // low away from it; its brightest place's luma, at most 1
 };
 
 // The sky cube's numbers (`clouds_sky.wgsl`, `clouds::light::sky_stats`):
@@ -197,6 +200,10 @@ const COVER_FADE_END: f32 = 0.8;
 // The sky cube's level the haze and the cap read (8 texels a face of 32:
 // the painted sky blurred over about 11 degrees).
 const SKY_LEVEL: f32 = 2.0;
+// The hour's light is its low sky's up to HOUR_LOW, the square root of the
+// sine of 16 degrees (`atmosphere::TINT_ELEVATIONS`), and goes to the
+// zenith's from there.
+const HOUR_LOW: f32 = 0.5250118;
 // The lit share (a point's light over the light it would get with no cloud
 // round it) at which the painted ramp starts up from its shadow tone; a
 // share of 1 is the lit tone.
@@ -415,9 +422,10 @@ fn luma_of(c: vec3f) -> f32 {
 }
 
 // The cap on a cloud's luma seen along `dir`: TONE_CAP times the painted
-// sky's luma behind it, at least TONE_FLOOR times the cube's peak luma.
+// sky's luma behind it, at least TONE_FLOOR times the cube's peak luma,
+// both as the hour leaves them.
 fn tone_cap(dir: vec3f) -> f32 {
-    return max(TONE_CAP * luma_of(sky_at(dir)), TONE_FLOOR * sky.ambient.w);
+    return max(TONE_CAP * luma_of(sky_at(dir)), TONE_FLOOR * sky.ambient.w * cp.now_away.w);
 }
 
 // The stored luma of a cloud in the open: the sun's light `sun` (luma)
@@ -471,11 +479,29 @@ fn sky_valid() -> bool {
     return sky.bounce.w > 0.5;
 }
 
-// The painted sky along world direction `dir` (a display value), blurred
-// over SKY_LEVEL. The cube's faces are drawn with world z turned
-// (`frame_graph::probe::face_camera`).
+// What the hour makes of the painted sky along `dir`: the frame draws it
+// times this (`atmosphere::SkyTint`, here at three places of it), and the
+// cube holds it as painted. 1 where nothing moves the sun.
+fn hour_at(dir: vec3f) -> vec3f {
+    let to_sun = vec2f(cp.now_up.w, cp.now_toward.w);
+    let side = 0.5 + 0.5 * dot(dir.xy, to_sun) / max(length(dir.xy), 1e-4);
+    let low = mix(cp.now_away.rgb, cp.now_toward.rgb, side);
+    let up = clamp((sqrt(max(dir.z, 0.0)) - HOUR_LOW) / (1.0 - HOUR_LOW), 0.0, 1.0);
+    return mix(low, cp.now_up.rgb, up);
+}
+
+// The hue the hour gives the sky's light along `dir`, at luma 1. How much
+// light it leaves is in the item's strength already (`lit_clouds`).
+fn hour_hue(dir: vec3f) -> vec3f {
+    return hue_of(hour_at(dir));
+}
+
+// The painted sky along world direction `dir` (a display value) at this
+// hour, blurred over SKY_LEVEL. The cube's faces are drawn with world z
+// turned (`frame_graph::probe::face_camera`).
 fn sky_at(dir: vec3f) -> vec3f {
-    return textureSampleLevel(sky_cube, edge_smp, vec3f(dir.xy, -dir.z), SKY_LEVEL).rgb;
+    let painted = textureSampleLevel(sky_cube, edge_smp, vec3f(dir.xy, -dir.z), SKY_LEVEL).rgb;
+    return min(painted * hour_at(dir), vec3f(1.0));
 }
 
 // Towards the sun: the block's, the Dynamic lighting's when it runs, else
@@ -497,11 +523,6 @@ fn local_light(mean: vec3f, near_sky: vec3f, share: f32) -> vec3f {
     return mix(mean, near_sky * near_sky, clamp(share, 0.0, 1.0));
 }
 
-// The sky's light from above on a cloud seen along `dir`: LOCAL_SKY of it
-// the sky cube's about the cloud (the ray lifted LOCAL_UP towards the
-// zenith, blurred to LOCAL_LEVEL), the rest the upper hemisphere's mean,
-// so a cloud by the painted glow is lit by the glow and one across the
-// sky by the sky there; the item's `ambient` with no cube.
 // Light `c` with part of its hue gone, its luma kept.
 fn whitened(c: vec3f) -> vec3f {
     let l = luma_of(c);
@@ -509,13 +530,19 @@ fn whitened(c: vec3f) -> vec3f {
     return mix(vec3f(l), c, mix(SKY_HUE_COLD, SKY_HUE_WARM, warm));
 }
 
+// The sky's light from above on a cloud seen along `dir`: LOCAL_SKY of it
+// the sky cube's about the cloud (the ray lifted LOCAL_UP towards the
+// zenith, blurred to LOCAL_LEVEL), the rest the upper hemisphere's mean,
+// so a cloud by the painted glow is lit by the glow and one across the
+// sky by the sky there, in the hour's hue; the item's `ambient` with no
+// cube.
 fn sky_light_at(dir: vec3f) -> vec3f {
     if !sky_valid() {
         return cp.ambient.rgb;
     }
     let at = normalize(vec3f(dir.xy, max(dir.z, 0.0) + LOCAL_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), LOCAL_LEVEL).rgb;
-    return whitened(local_light(sky.ambient.rgb, near_sky, LOCAL_SKY)) * cp.light3.x * SKY_SHARE;
+    return whitened(local_light(sky.ambient.rgb, near_sky, LOCAL_SKY) * hour_hue(at)) * cp.light3.x * SKY_SHARE;
 }
 
 // The light from below on a cloud seen along `dir` (the bounce's): the sky
@@ -531,7 +558,7 @@ fn ground_light_at(dir: vec3f) -> vec3f {
     let low = length(dir.xy);
     let at = normalize(vec3f(dir.xy / max(low, 1e-3), GROUND_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), GROUND_LEVEL).rgb;
-    return whitened(local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low)) * cp.light3.x * SKY_SHARE;
+    return whitened(local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low) * hour_hue(at)) * cp.light3.x * SKY_SHARE;
 }
 
 // The haze's colour along `dir` (a display value): the painted sky there,
