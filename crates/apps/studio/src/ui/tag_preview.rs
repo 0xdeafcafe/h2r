@@ -3,9 +3,10 @@
 //! (docs/apps/studio/frame.md, "Tag hover card").
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{Key, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
+use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use tags::localization::StringId;
 use tags::object::Context;
@@ -13,6 +14,7 @@ use tags::repo::TagKey;
 
 use crate::App;
 use crate::app::map_pack::Picture;
+use crate::app::object_picture::{ObjectPicture, Shot, Stood};
 use crate::app::{tag_api, tag_browse};
 use crate::theme;
 use crate::viewport::Gpu;
@@ -64,6 +66,15 @@ pub(in crate::ui) struct Visual {
     resize: Option<([u32; 2], f32)>,
     /// The pixel size of the well being drawn.
     wanted: Option<[u32; 2]>,
+    /// The model by the game's renderer, and its picture when it has one:
+    /// shown in place of the plain one that was read.
+    whole: ObjectPicture,
+    lit: Option<TextureId>,
+}
+
+/// Where a model is seen from, all of it in a picture of `size`.
+fn seen(bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
+    preview::framing_fill(bounds, 0.8, 0.45, size, 0.7)
 }
 
 /// The picture's size outside a well (the library hover).
@@ -197,6 +208,19 @@ impl Visual {
         }
     }
 
+    /// The model of `key` as the game draws it, in the light picked, at the
+    /// size of the plain one.
+    fn light(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>) {
+        self.lit = None;
+        let Some((_, Ok(Media::Model { size, .. }))) = self.current else { return };
+        // The renderer reads the shown map alone.
+        let Some(id) = tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) else { return };
+        self.whole.follow(app, &[id], gpu.ctx);
+        let Some(bounds) = self.whole.bounds() else { return };
+        let shot = Shot { camera: seen(bounds, size), size, seconds: 0.0, flat: !app.lit(), background: preview::WELL_BACKGROUND, foot: None };
+        self.lit = self.whole.draw(app, gpu, shot, &[Stood::alone(id)]);
+    }
+
     /// The held picture fitted and centred in `a`..`b` at `alpha` (a
     /// [`theme::preview_slot`]'s fill); a failed one says why there.
     fn paint_into(&self, ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, a: [f32; 2], b: [f32; 2], alpha: f32) {
@@ -217,7 +241,7 @@ impl Visual {
             }
             Some(Ok(Media::Model { id, size, .. })) => {
                 let (p0, p1) = fitted(size[0] as f32, size[1] as f32);
-                dl.add_image_rounded(id.texture_id(), p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
+                dl.add_image_rounded(self.lit.unwrap_or(id.texture_id()), p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
             }
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
@@ -274,6 +298,7 @@ impl Visual {
                 }
             }
         }
+        self.light(app, key, gpu);
         // What the picture draws and what it does not, under it in a well.
         let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::CONTAINER_R));
         let covers = coverage(key.group, pixel_doc(app, key).is_some());
@@ -292,13 +317,14 @@ impl Visual {
                 }
             }
             Some(Ok(Media::Model { id, size: picture, .. })) => {
+                let id = self.lit.unwrap_or(id.texture_id());
                 if let Some(height) = self.well {
-                    Self::well_frame(ui, height, [picture[0] as f32, picture[1] as f32], |size| ui.image(id.texture_id(), size));
+                    Self::well_frame(ui, height, [picture[0] as f32, picture[1] as f32], |size| ui.image(id, size));
                     crate::ui::controls::note(ui, covers, None);
                     return;
                 }
                 let width = edge.min(ui.content_region_avail()[0]);
-                ui.image(id.texture_id(), [width, width * 0.75]);
+                ui.image(id, [width, width * 0.75]);
             }
             // A preview that failed says why where the picture goes, never
             // an empty box; the inspection under it stays.
@@ -361,7 +387,7 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32
     }
     let piece = piece_of(&mut map, &mut files, key.group, id)?;
     let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
-    let camera = preview::framing_fill(bounds, 0.8, 0.45, size, 0.7);
+    let camera = seen(bounds, size);
     let texture = preview::render(
         gpu.device,
         gpu.queue,
@@ -822,6 +848,9 @@ impl Card {
             }
         }
         let shown = !self.visual.is_cold(app, &picture);
+        if shown {
+            self.visual.light(app, &picture, gpu);
+        }
         let visual = &self.visual;
         theme::preview_slot(ui, "##peek-picture", CARD_SLOT, theme::type_glyph::tag(picture.group), shown, |a, b, alpha| {
             visual.paint_into(ui, gpu, pictures, "tag-peek-card", a, b, alpha);

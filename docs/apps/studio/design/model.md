@@ -8,7 +8,7 @@ Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim:
 Switch: none.
 
 ```text
- [Looks|Damage|Shape|Bumps] | Look [patrol] [+ New from this] | Turret [None]   Show | light [Retail]
+ [Looks|Damage|Shape|Bumps] | Look [patrol] [+ New from this] | Turret [None]   Show | light [Start 1]
 +--------------------------------------------------------------+  +----------------+
 | the thing itself, the picked part outlined                   |  | the part       |
 | lf_wheel  base  31.3 of 250 health                           |  |  its versions, |
@@ -53,6 +53,7 @@ wear, or none, and what to fit.
 |---|---|
 | Click a heading | The picture wears that look |
 | Hover a version | The picture tries it on, and goes back when the pointer leaves |
+| **Lit from** | The light it stands in: a spot of the level, or Daylight ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)) |
 | Click a part in the picture | Picks its row. What is fitted is picked the same way |
 | Right click a cell | Copy, paste, same in every look, only this version |
 | Drag a version onto the picture | Puts it on |
@@ -169,6 +170,8 @@ the bone it follows. **Make from the shape** builds the skin.
 | ⌘D | New look from this |
 | `[` and `]` | The look before and after |
 | H, ⌥H | Hides the part, shows them all |
+| Z | Its light, or its plain colours |
+| L, ⇧L | The next light, the one before. Not in Shape |
 | F | Fits the part |
 
 In Shape:
@@ -201,7 +204,7 @@ In Shape:
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
 `model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.attachments`, `model.colors`, `model.check`,
-`model.render`, `model.physics.shapes`, `model.physics.set`,
+`model.render`, `view.object_light`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,
 `tag.block.add`.

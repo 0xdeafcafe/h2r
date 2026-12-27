@@ -77,6 +77,8 @@ pub(crate) struct ObjectLights {
     picked: Option<String>,
     /// The level read, by [`scenario_edit::Session::world_rev`].
     level: Option<(u64, Loading<Vec<Light>>)>,
+    /// Where the World view looked, in which level, and the light there.
+    world: Option<(u64, Spot, Option<Light>)>,
 }
 
 impl ObjectLights {
@@ -96,10 +98,11 @@ impl App {
     /// it each time it is asked for.
     pub(crate) fn follow_object_lights(&mut self) {
         if !self.session.is_open() {
-            self.object_lights.level = None;
+            (self.object_lights.level, self.object_lights.world) = (None, None);
             return;
         }
         let now = self.session.world_rev();
+        self.follow_world_light(now);
         if self.object_lights.level.as_ref().is_none_or(|(of, _)| *of != now) {
             let read = match self.read_object_lights() {
                 Ok(read) if self.aside() => Loading::start(read),
@@ -142,18 +145,25 @@ impl App {
 
     /// The light of where the World view looks, once the World has drawn the
     /// level.
-    fn world_light(&self) -> Option<Light> {
-        if !self.session.native_loaded() {
-            return None;
+    fn follow_world_light(&mut self, level: u64) {
+        let looks = || {
+            let loads = self.session.native_loaded().then(|| self.session.native_world())??;
+            Some((self.pose_world_spot(super::disc::open_map_name(self)?).ok()?, loads))
+        };
+        let Some((spot, loads)) = looks() else {
+            self.object_lights.world = None;
+            return;
+        };
+        if !matches!(&self.object_lights.world, Some((of, at, _)) if *of == level && *at == spot) {
+            let light = Light::of(&spot, loads);
+            self.object_lights.world = Some((level, spot, light));
         }
-        let spot = self.pose_world_spot(super::disc::open_map_name(self)?).ok()?;
-        Light::of(&spot, self.session.native_world()?)
     }
 
     /// Every light an object can stand in, [`DAYLIGHT`] first.
     pub(crate) fn object_light_choices(&self) -> Vec<Light> {
         let mut lights = vec![Light::daylight()];
-        lights.extend(self.world_light());
+        lights.extend(self.object_lights.world.as_ref().and_then(|(.., light)| light.clone()));
         lights.extend(self.object_lights.level().unwrap_or_default());
         lights
     }
@@ -191,6 +201,15 @@ impl App {
             }
         };
         Ok(())
+    }
+
+    /// Puts the pictures in the next light of the list, or the one before.
+    pub(crate) fn step_object_light(&mut self, back: bool) {
+        let all = self.object_light_choices();
+        let now = self.object_light().name;
+        let on = all.iter().position(|l| l.name == now).unwrap_or(0);
+        let to = (on + if back { all.len() - 1 } else { 1 }) % all.len();
+        self.object_lights.picked = Some(all[to].name.clone());
     }
 
     /// Why the level gives no light yet, for a tip.
@@ -232,5 +251,22 @@ mod tests {
         assert_eq!(app.object_lights.picked.as_deref(), Some(DAYLIGHT));
         app.pick_object_light(None).unwrap();
         assert_eq!(app.object_lights.picked, None);
+    }
+
+    /// The key goes round the list both ways, from the light the pictures
+    /// are in whether or not it was picked.
+    #[test]
+    fn the_key_goes_round_the_lights() {
+        let mut app = App::new();
+        let world = Light { name: "From the World view".to_owned(), kind: Some(SpotKind::World), floor: MORNING };
+        let spot = Spot { name: world.name.clone(), kind: SpotKind::World, position: [0.0; 3], facing: 0.0 };
+        app.object_lights.world = Some((0, spot, Some(world)));
+        assert_eq!(app.object_light().name, DAYLIGHT);
+        for want in ["From the World view", DAYLIGHT] {
+            app.step_object_light(false);
+            assert_eq!(app.object_light().name, want);
+        }
+        app.step_object_light(true);
+        assert_eq!(app.object_light().name, "From the World view");
     }
 }

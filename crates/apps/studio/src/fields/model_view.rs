@@ -3,19 +3,22 @@
 //! gives `hlmt`, `mode`, `bipd`, `vehi` and `weap` tags their Model tab.
 //! The Model screen (`ui::screens::model`) draws the tab. What is shown is
 //! the app's (`app::model_view`), shared with `model.setup.*`, `anim.play`
-//! and `anim.port`; this keeps only the uploaded picture.
+//! and `anim.port`; this keeps only the pictures of it: the game's own
+//! ([`ObjectPicture`]), and a plain one where that has none.
 
 use std::sync::Arc;
 
 use dear_imgui_rs::{TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
+use scenario_edit::geometry::Camera;
 
 use super::rich::ViewCx;
 use crate::App;
 use crate::app::Action;
 use crate::app::map_pack::Picture;
-use crate::app::model_view::{self, Posed, Shading};
+use crate::app::model_view::{self, Posed, Setup, Shading, ViewState};
+use crate::app::object_picture::ObjectPicture;
 use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
 
@@ -31,22 +34,27 @@ enum Texture {
     Cpu(Arc<Picture>),
 }
 
-/// One drawn picture.
+/// The model as it is posed, and where it is seen from.
 struct Drawn {
-    texture: Texture,
-    triangles: usize,
+    posed: Posed,
+    camera: Camera,
+    size: [u32; 2],
+    /// The plain picture, once it is asked for.
+    texture: Option<Texture>,
 }
 
 /// The picture last drawn, and what it was drawn of.
 #[derive(Default)]
 pub struct ModelUi {
     shown: Option<(String, Result<Drawn, String>)>,
+    /// The same by the game's renderer.
+    whole: ObjectPicture,
 }
 
 impl ModelUi {
     fn forget(&mut self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
-        if let Some((_, Ok(drawn))) = self.shown.take() {
-            match drawn.texture {
+        if let Some((_, Ok(Drawn { texture: Some(texture), .. }))) = self.shown.take() {
+            match texture {
                 Texture::Gpu { id, .. } => {
                     let _ = gpu.renderer.unregister_external_texture(id);
                 }
@@ -79,14 +87,18 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut 
     );
     if st.shown.as_ref().map(|(k, _)| k) != Some(&key) {
         st.forget(gpu, pictures);
-        let drawn = app.model_view_pose(tag).map(|posed| render(gpu, &posed, &state, size, lit));
+        let drawn = app.model_view_pose(tag).map(|posed| {
+            let camera = model_view::camera_for(&posed, &state.orbit, size);
+            Drawn { posed, camera, size, texture: None }
+        });
         st.shown = Some((key, drawn));
     }
 }
 
-/// The picture of `drawn`, uploaded.
-fn uploaded(drawn: &Drawn, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<TextureId> {
-    match &drawn.texture {
+/// The plain picture of `drawn`, uploaded.
+fn plain(drawn: &mut Drawn, state: &ViewState, lit: bool, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<TextureId> {
+    let Drawn { posed, camera, size, texture } = drawn;
+    match texture.get_or_insert_with(|| render(gpu, posed, state, camera, *size, lit)) {
         Texture::Gpu { id, .. } => Some(id.texture_id()),
         Texture::Cpu(pic) => pictures.picture(gpu, "model-view", pic),
     }
@@ -96,18 +108,24 @@ fn uploaded(drawn: &Drawn, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Optio
 pub(crate) struct Look {
     pub(crate) picture: TextureId,
     pub(crate) triangles: usize,
+    /// Why it is not as in the game, or what of it is not.
+    pub(crate) said: Option<String>,
 }
 
-/// The picture of `tag`'s model in the pose and the variant picked for it,
-/// `view` points wide and high, or why there is none.
+/// The picture of `tag`'s model in the pose picked for it and as `setup`
+/// has it, `view` points wide and high, or why there is none.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn look(
-    ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi, view: [f32; 2],
+    ui: &Ui, app: &mut App, (tag, setup): (TagId, &Setup), gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi, view: [f32; 2],
 ) -> Result<Look, String> {
     redraw(ui, app, tag, gpu, pictures, st, view);
-    match &st.shown {
+    match &mut st.shown {
         Some((_, Ok(drawn))) => {
-            let picture = uploaded(drawn, gpu, pictures).ok_or("The picture did not upload")?;
-            Ok(Look { picture, triangles: drawn.triangles })
+            let whole = st.whole.model(app, gpu, (tag, setup.picks()), &drawn.posed, drawn.camera, drawn.size);
+            let said = st.whole.said(whole.is_some());
+            let picture = whole.or_else(|| plain(drawn, &app.model_view.state, app.lit(), gpu, pictures));
+            let picture = picture.ok_or("The picture did not upload")?;
+            Ok(Look { picture, triangles: drawn.posed.piece.triangles(), said })
         }
         Some((_, Err(why))) => Err(why.clone()),
         None => Err("There is no picture of it".to_owned()),
@@ -124,22 +142,20 @@ pub(crate) fn turn(app: &mut App, by: [f32; 2], nearer: f32) {
 
 /// The posed model drawn for the well: Textured on the GPU, Shaded and
 /// Wireframe on the CPU (`model_view::raster`).
-fn render(gpu: &mut Gpu<'_>, posed: &Posed, state: &model_view::ViewState, size: [u32; 2], lit: bool) -> Drawn {
-    let camera = model_view::camera_for(posed, &state.orbit, size);
-    let texture = match state.shading {
+fn render(gpu: &mut Gpu<'_>, posed: &Posed, state: &ViewState, camera: &Camera, size: [u32; 2], lit: bool) -> Texture {
+    match state.shading {
         Shading::Textured => {
-            let texture = model_view::textured(gpu.device, gpu.queue, posed, &camera, size, lit);
+            let texture = model_view::textured(gpu.device, gpu.queue, posed, camera, size, lit);
             let view = texture.create_view(&Default::default());
             match gpu.renderer.register_external_texture(&view) {
                 Ok(id) => Texture::Gpu { id, _texture: texture },
                 // One that does not upload is drawn shaded.
-                Err(_) => cpu(model_view::shaded(posed, &camera, size, false)),
+                Err(_) => cpu(model_view::shaded(posed, camera, size, false)),
             }
         }
-        Shading::Shaded => cpu(model_view::shaded(posed, &camera, size, false)),
-        Shading::Wireframe => cpu(model_view::shaded(posed, &camera, size, true)),
-    };
-    Drawn { texture, triangles: posed.piece.triangles() }
+        Shading::Shaded => cpu(model_view::shaded(posed, camera, size, false)),
+        Shading::Wireframe => cpu(model_view::shaded(posed, camera, size, true)),
+    }
 }
 
 fn cpu(canvas: model_view::raster::Canvas) -> Texture {

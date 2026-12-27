@@ -20,6 +20,7 @@ use super::params::vec3;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::app::object_lights::Light as ObjectLight;
 use crate::viewport::StageAction;
 
 /// A wgpu device for offscreen renders, made on the first.
@@ -644,6 +645,22 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
         "mode": app.lighting.id(),
         "modes": Lighting::ALL.map(Lighting::id),
         "debug_modes": Lighting::ALL.into_iter().filter(|l| l.is_debug()).map(Lighting::id).collect::<Vec<_>>(),
+    }))
+}
+
+/// `view.object_light`: the light the pictures of an object are in
+/// (`app::object_lights`), and every one they can be in. `name` picks one;
+/// null is the level's own first.
+pub fn object_light(app: &mut App, p: &P) -> Reply {
+    let _ = m::VIEW_OBJECT_LIGHT;
+    app.follow_object_lights();
+    if p.0.get("name").is_some() {
+        app.pick_object_light(p.opt_str("name")?).map_err(|why| err(code::INVALID_PARAMS, why))?;
+    }
+    Ok(json!({
+        "light": app.object_light().name,
+        "lights": app.object_light_choices().iter().map(ObjectLight::json).collect::<Vec<_>>(),
+        "waiting": app.object_lights_wait(),
     }))
 }
 

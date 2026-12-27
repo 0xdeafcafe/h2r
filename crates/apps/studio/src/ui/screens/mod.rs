@@ -17,6 +17,10 @@ mod hud;
 mod game_content;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
+/// It is for the pictures the game's renderer draws, which the browser's
+/// build has none of.
+#[cfg(feature = "native")]
+mod lit_by;
 mod library;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod lips;

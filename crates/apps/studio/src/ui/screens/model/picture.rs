@@ -1,7 +1,9 @@
 //! The model itself, over the whole of the document: turned, brought
-//! nearer, and pressed on. It is drawn again only when something it shows
-//! is not what it was. [`View::version`] is one version of a part by
-//! itself, for its card.
+//! nearer, and pressed on. The game's renderer draws it
+//! ([`ObjectPicture`]); a shape that is worked on, unsaved geometry, a far
+//! copy and what that renderer refuses are drawn plainly. It is drawn again
+//! only when something it shows is not what it was. [`View::version`] is
+//! one version of a part by itself, for its card.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -18,6 +20,7 @@ use crate::app::map_pack::Picture;
 use crate::app::model_damage::hit::Blow;
 use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::{self, Garment, Orbit, Posed, SetupEdit, Shading, ViewState};
+use crate::app::object_picture::ObjectPicture;
 use crate::ui::kit::card::SMALL_PICTURE;
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::feedback;
@@ -80,7 +83,8 @@ type Lines = Vec<Vec<[f32; 2]>>;
 
 /// The picture as it was last drawn, with where everything in it is.
 struct Drawn {
-    texture: Texture,
+    /// The plain picture, once it is asked for.
+    texture: Option<Texture>,
     posed: Posed,
     camera: Camera,
     aspect: f32,
@@ -146,6 +150,8 @@ struct Small {
 pub(super) struct View {
     key: String,
     drawn: Option<Result<Drawn, String>>,
+    /// The same by the game's renderer.
+    whole: ObjectPicture,
     /// What the pointer is over.
     over: Option<Under>,
     small: BTreeMap<(String, String), Small>,
@@ -219,14 +225,13 @@ impl View {
             return;
         }
         self.key = key;
-        if let Some(Ok(was)) = self.drawn.take() {
-            was.texture.free(cx.gpu, &mut cx.studio.map_list, KEPT);
+        if let Some(Ok(Drawn { texture: Some(was), .. })) = self.drawn.take() {
+            was.free(cx.gpu, &mut cx.studio.map_list, KEPT);
         }
-        let lit = cx.app.lit();
         self.drawn = Some(cx.app.model_view_pose(f.tag).map(|posed| {
             let camera = model_view::camera_for(&posed, &state.orbit, size);
             Drawn {
-                texture: Texture::new(cx.gpu, &posed, state.shading, &camera, size, lit),
+                texture: None,
                 camera,
                 aspect: size[0] as f32 / size[1].max(1) as f32,
                 posed,
@@ -242,13 +247,24 @@ impl View {
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
         let shaping = bench == Bench::Shape;
-        self.redraw(cx, f, texels(ui, room), shaping && shape.holds());
-        let Some(drawn) = &self.drawn else { return };
+        let size = texels(ui, room);
+        self.redraw(cx, f, size, shaping && shape.holds());
+        let facts = self.over.is_some() || desk.part.is_some() || desk.point.is_some();
+        let Some(drawn) = &mut self.drawn else { return };
         let (picture, why) = match drawn {
             Ok(d) => {
+                let whole = self.whole.model(cx.app, cx.gpu, (f.tag, f.setup.picks()), &d.posed, d.camera, size);
+                // The words of a part take the place of what the picture lacks.
+                let said = self.whole.said(whole.is_some()).filter(|_| !facts);
                 // While its shape is changed that goes without saying.
-                let notes: Vec<&str> = d.posed.notes.iter().map(String::as_str).filter(|n| !shaping || *n != model_view::UNSAVED).collect();
-                (d.texture.id(cx.gpu, &mut cx.studio.map_list, KEPT), notes.join(". "))
+                let notes = d.posed.notes.iter().filter(|n| !shaping || *n != model_view::UNSAVED);
+                let notes: Vec<&str> = notes.chain(&said).map(String::as_str).collect();
+                let picture = whole.or_else(|| {
+                    let (shading, lit) = (cx.app.model_view.state.shading, cx.app.lit());
+                    let texture = d.texture.get_or_insert_with(|| Texture::new(cx.gpu, &d.posed, shading, &d.camera, size, lit));
+                    texture.id(cx.gpu, &mut cx.studio.map_list, KEPT)
+                });
+                (picture, notes.join(". "))
             }
             Err(why) => (None, why.clone()),
         };
@@ -412,6 +428,7 @@ impl View {
         }
     }
 }
+
 
 /// How much there is of it, at the foot of the picture.
 fn count(ui: &Ui, over: &Over, posed: &Posed) {

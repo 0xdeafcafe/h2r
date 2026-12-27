@@ -36,7 +36,9 @@ use scenario_edit::render::lock;
 use tags::object::Context;
 
 use super::App;
+use super::anim::BACKGROUND;
 use super::art_reads::MapKey;
+use super::model_view::{Posed, Shading, UNSAVED};
 use super::pose_backdrop_gpu::{self as backdrop, Scene};
 use super::pose_background::{Background, Kind, Sweep};
 use super::pose_stage::stage_view;
@@ -343,12 +345,15 @@ pub(crate) struct ObjectPicture {
     id: Option<ExternalTextureId>,
     /// What the picture shows; none before the object's first.
     shows: Option<Shows>,
+    /// It was asked for the last time a screen drew.
+    asked: bool,
 }
 
 impl ObjectPicture {
     /// The objects to draw are `objects` of the shown map as it is now, the
     /// first the one the picture is of.
     pub(crate) fn follow(&mut self, app: &mut App, objects: &[TagId], ctx: Option<&gfx::GfxContext>) -> Stands<'_> {
+        self.asked = true;
         app.follow_object_lights();
         let Some(&first) = objects.first() else { return Stands::Refused("there is nothing to draw") };
         let of = (app.art_map(), first);
@@ -398,6 +403,52 @@ impl ObjectPicture {
     /// What the last frame left out, each named.
     pub(crate) fn left_out(&self) -> Vec<String> {
         self.whole.as_ref().map(|(_, w)| lock(w).left_out.clone()).unwrap_or_default()
+    }
+
+    /// The model of `tag` in the look `picks` as `posed` has it, with what
+    /// it carries. None too for what the map does not hold (a shape that is
+    /// worked on, geometry not saved yet, a far copy in place of the near)
+    /// and for a shading that is not the game's.
+    pub(crate) fn model(
+        &mut self,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        (tag, picks): (TagId, Picks),
+        posed: &Posed,
+        camera: Camera,
+        size: [u32; 2],
+    ) -> Option<TextureId> {
+        let state = &app.model_view.state;
+        self.asked = state.shading == Shading::Textured && !state.shape && state.far.is_none() && !posed.notes.iter().any(|n| n == UNSAVED);
+        if !self.asked {
+            return None;
+        }
+        let model = Stood { picks: Some(picks), nodes: Some(posed.nodes.clone()), ..Stood::alone(tag) };
+        let things = posed.things.iter().map(|t| Stood { place: t.place, ..Stood::alone(t.piece.model.object) });
+        let stood: Vec<Stood> = std::iter::once(model).chain(things).collect();
+        let objects: Vec<TagId> = stood.iter().map(|s| s.object).collect();
+        self.follow(app, &objects, gpu.ctx);
+        let foot = Some(posed.bounds.0[2]);
+        let shot = Shot { camera, size, seconds: 0.0, flat: !app.lit(), background: BACKGROUND, foot };
+        self.draw(app, gpu, shot, &stood)
+    }
+
+    /// What a screen says under its picture: why it shows a plainer one in
+    /// place of this, which [`Self::draw`] has not `drawn`, or what the
+    /// picture leaves out.
+    pub(crate) fn said(&self, drawn: bool) -> Option<String> {
+        if !self.asked {
+            return None;
+        }
+        let left = self.left_out();
+        match (&self.refused, drawn) {
+            (Some((_, why)), _) => Some(format!("Shown plainly: {why}")),
+            (None, true) => (!left.is_empty()).then(|| format!("Not as in the game: {}", left.join(", "))),
+            (None, false) => Some(left.first().map_or_else(
+                || "Shown plainly while the game's picture is made".to_owned(),
+                |why| format!("Shown plainly: {why}"),
+            )),
+        }
     }
 
     /// The size of the picture as it is.
@@ -557,11 +608,14 @@ mod tests {
     fn an_object_with_no_map_is_refused_and_says_why() {
         let mut app = App::new();
         let mut picture = ObjectPicture::default();
+        assert_eq!(picture.said(false), None, "nobody asked for it");
         let asked = [TagId(0xe000_0001)];
         // The answer is there the next time it is asked.
         assert_eq!(picture.follow(&mut app, &asked, None), Stands::Reading);
+        assert_eq!(picture.said(false).as_deref(), Some("Shown plainly while the game's picture is made"));
         assert_eq!(picture.follow(&mut app, &asked, None), Stands::Refused("there is no renderer"));
         assert!(picture.bounds().is_none() && picture.left_out().is_empty());
+        assert_eq!(picture.said(false).as_deref(), Some("Shown plainly: there is no renderer"));
         assert_eq!(picture.follow(&mut app, &[], None), Stands::Refused("there is nothing to draw"));
     }
 }

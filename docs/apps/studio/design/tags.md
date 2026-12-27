@@ -72,7 +72,10 @@ alone, and the grey words after the field say what it is everywhere else.
 | Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |
 
-**Turret** and the like stand over the preview when the model takes parts.
+**Turret** and the like stand over the preview when the model takes parts, and
+**Lit from** under them: the spot of the open level the model is lit from
+([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). The card
+over a tag shows its model in the same light.
 
 **Levels it is for** gives a saved change to the open level, every level with
 the tag, the multiplayer or campaign ones, or those ticked in a list with a

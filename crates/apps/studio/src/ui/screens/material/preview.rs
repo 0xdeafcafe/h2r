@@ -423,7 +423,8 @@ impl Preview {
             self.seconds += ui.io().delta_time();
         }
         let gap = space::ICON;
-        let light = if ours { LIGHT_W + gap } else { 0.0 };
+        // The page has no renderer to light a material of the disc with.
+        let light = if ours || cfg!(feature = "native") { LIGHT_W + gap } else { 0.0 };
         let on_w = (w - 2.0 * gap - size::TOOL - gap - light).max(60.0);
         ui.set_cursor_screen_pos([x + gap, y + gap]);
         let shown = if ours || self.chosen { on_words(cx.app, self.on) } else { "Finding what has it\u{2026}".to_owned() };
@@ -439,8 +440,12 @@ impl Preview {
         if Tool::new("material-play", play.1, play.0, "Runs what moves in the material").switch(self.playing).show(ui) {
             self.playing = !self.playing;
         }
+        ui.set_cursor_screen_pos([x + w - gap - LIGHT_W, y + gap]);
+        #[cfg(feature = "native")]
+        if !ours {
+            super::super::lit_by::lit_from(cx, "material-lit-from", LIGHT_W, crate::ui::kit::tips::Bound::None, false);
+        }
         if ours {
-            ui.set_cursor_screen_pos([x + w - gap - LIGHT_W, y + gap]);
             let on = Light::ALL.iter().position(|l| *l == self.light).unwrap_or(0);
             let tip = Tip::new("Light", "What lights the preview. A level has its own");
             if let Some(n) = Combo::new("material-light", tip, Light::WORDS[on], LIGHT_W).icon(Icon::Light).choose(ui, &Light::WORDS, on) {

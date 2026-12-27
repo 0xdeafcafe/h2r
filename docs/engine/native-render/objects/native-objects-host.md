@@ -112,6 +112,12 @@ Then each name the definition's shaders read (`shader_function_names`)
 that `bab40` answers at the base level's emblem callout (`bc970`) takes
 the value a new profile's emblem gives, and name 0 takes 0.
 
+`HostObjects::load_to_dress` keeps each definition's render geometry after
+the load, and `HostObjects::dress` makes its parts again from it with the
+permutations the caller picks (Studio's Model screen, a look at a time). A
+host caches a definition's shadow by its placement's key, so what is dressed
+takes a new key.
+
 A name the definition exports itself (`obje +0x64`) has its value at rest
 where that is known, with an emblem or without one (`exports_at_rest`):
 
@@ -282,7 +288,10 @@ through their own programs (`LitObjects::set_sun_live`).
 In the other lightings the frame graph draws the game's object shadows onto
 the ground the map offers (`sun_casters::set_world`). A host with a level
 gives its BSPs with `HostObjects::stand_on` (`ShadowGround`), and
-`offer_casters` offers them beside the models.
+`offer_casters` offers them beside the models. A picture of one object gives
+`ShadowGround::flat`, a square at its foot. The offer is the process's one slot,
+so `offer_casters` sets the ground of its own frame each time, and takes away
+the last one's when it has none.
 
 | Input | Game | Host |
 |---|---|---|

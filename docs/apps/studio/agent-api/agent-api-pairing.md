@@ -924,6 +924,14 @@ One game session per Studio instance, launched or connected locally or through a
   `view` param, or another mode, is `INVALID_PARAMS`. To check a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
+- **An object's light.** `view.object_light {}` returns `{light, lights,
+  waiting}`: the light the Model, Material, Clip and Preview panes and the card
+  over a tag draw an object in, and every one they can: Daylight, the level's
+  starts, camera points and saved spots, each with its floor's `page`, `base`
+  and `way`. `{"name": "Start 2"}` picks one for all of them, `{"name": null}`
+  goes back to the level's first start. The first ask reads the level on a
+  worker: ask again while `waiting` is a reason
+  ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)).
 
 ## Previewing in the session
 

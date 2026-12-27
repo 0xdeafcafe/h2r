@@ -25,6 +25,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
+use super::lit_by::{LIGHT_TOOLS_W, light_tools};
 use super::tag;
 use crate::app::frame;
 use crate::app::model_damage::edit::Edit;
@@ -364,6 +365,9 @@ impl Model {
         if ui.is_key_pressed(Key::Z) {
             cx.actions.push(cx.app.other_light());
         }
+        if !shaping && ui.is_key_pressed(Key::L) {
+            cx.app.step_object_light(io.key_shift());
+        }
         if ui.is_key_pressed(Key::F) {
             let (part, point) = (self.desk.part.clone(), self.desk.point.clone());
             self.view.frame(cx, f, part.as_deref(), point.as_deref());
@@ -472,9 +476,9 @@ impl Model {
         let tip = Tip::new("Show", "What stands over the model, how it is drawn and where it is seen from");
         Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx, f));
         bar::gap(ui);
-        if Tool::new("model-light", Icon::Light, "Light", "The game's light, or its plain colours").switch(cx.app.lit()).key(Bound::Own("Z")).show(ui) {
-            cx.actions.push(cx.app.other_light());
-        }
+        // A shape that is worked on has the key for what hangs together.
+        let next = if self.bench(cx.app) == Bench::Shape { Bound::None } else { Bound::Own("L") };
+        light_tools(cx, ["model-light", "model-lit-from"], [Bound::Own("Z"), next]);
         bar::next(ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
             tag::bar::whole(cx, &link, Some(f.tag));
@@ -609,7 +613,7 @@ impl Screen for Model {
         let Ok(f) = facts.as_ref() else { return };
         let ui = cx.ui;
         let room = cx.room[0];
-        let right = SHOW_W + bar::GAP + size::TOOL + bar::NEXT + size::TOOL;
+        let right = SHOW_W + bar::GAP + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
         bar::ends(ui, room, right, |end| match end {
             bar::End::Left => {
                 let bench = self.bench(cx.app);

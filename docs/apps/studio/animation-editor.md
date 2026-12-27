@@ -153,6 +153,7 @@ The Shortcuts page and the cheat sheet have them all, under Clip
 | J, L | the frame with a key before, after |
 | ⌘C, ⌘V, ⇧⌘V, ⌘D | copy keys, put them here, on the other side, once more here |
 | 1 to 4, 0, F | from the front, the side, between, the back; as at first; fit |
+| Z, ⇧Z | his light on or off, the next light ([level-lights.md](level-lights.md#the-light-of-an-objects-picture)) |
 | Arrows, in the picture | walk the bones |
 | ⌘↓, ⌘↑ | his bones, his clips |
 

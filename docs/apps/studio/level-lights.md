@@ -1,7 +1,7 @@
 # Lights: what reaches a spot, new lights, lit views and partial bakes
 
-Status: Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`), partial bakes. Partial bakes are not yet run on a real level.
-Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`), `crates/apps/cmd-live/src/lighting/pages.rs` (the pages a light falls on), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (an edited light's bake). Tests: beside each.
+Status: Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`), the light of an object's picture (`view.object_light`), partial bakes. Partial bakes are not yet run on a real level.
+Code: `crates/apps/studio/src/app/object_lights.rs` and `crates/apps/studio/src/app/object_picture.rs` (an object's picture), `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`), `crates/apps/cmd-live/src/lighting/pages.rs` (the pages a light falls on), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (an edited light's bake). Tests: beside each.
 Switch: none.
 
 The core under the [Light tool](lighting-editor.md): it says which lights
@@ -150,7 +150,7 @@ lit.
 | World, in and out of Play, `view.snapshot` | the renderer's `flat`: base colours, no lightmap, no sun |
 | Pose stage, `pose.render` | the Flat rig; the level's light under the spot is left off |
 | Animation stage, `anim.pose`, the face | base colours alone |
-| Model tab, Textured | base colours alone |
+| An object's picture (below) | base colours alone, with no shadow and no floor |
 | Shader tab, a tag's model preview | base colours alone |
 
 These stay as they are:
@@ -166,6 +166,54 @@ These stay as they are:
 It is the World's look underneath: not lit is Flat. Lightmap only, Texel
 density and Collision are debug looks of the World, and every other view stays
 lit under them.
+
+### The light of an object's picture
+
+The Model screen, a disc material's preview, the Clip screen, a tag's Preview
+pane and the card over a tag show an object by the game's own renderer, in the
+light the game gives it over a floor:
+
+```text
+ a spot of the open level ─> the floor under it: lightmap, base map, way ─┐
+ Daylight, no level ──────────────────────────────────────────────────────┴─> the map's gldf rules
+                                                                                  │
+ the object, in its look and its pose ────────────────────────────────────────────┴─> the picture
+```
+
+| Part | As |
+|---|---|
+| Light | `HostObjects::light_over`: the lights and the shadow's strength of the map's `gldf`, for the object's kind ([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md#the-light-over-a-floor)) |
+| Shadow | The game's object shadow, on a flat floor at the object's foot |
+| Pictures | The mips the material asks for, 16 times anisotropic |
+| Edges | Smoothed (`AntiAliasing::Edge`) |
+| Behind it | The pane's colour, and a paler floor that fades into it |
+
+**Lit from**, beside the light button, lists the spots. All these pictures are
+in the one picked.
+
+| Spot | Is |
+|---|---|
+| Daylight | A sandy floor in the open on a clear late morning. The numbers are Studio's own, chosen by eye |
+| Start 1, Start 2 | Where players start. The level's first is the light until one is picked |
+| A camera's name | The level's cutscene points |
+| One that was saved | The Rig screen's saved spots |
+| From the World view | What the World view looks at, once it has drawn the level |
+
+A spot with no floor under it is left out. An object faces the way the spot
+does. The level is read on a worker the first time a picture asks; the
+pictures are in Daylight until it is in, and the list's tip says why.
+
+The plain picture (base maps, one light from the eye, no shadow) stands in
+while the object is read and its pipelines compile, and says so at its foot.
+It stays for what the open map does not hold: a shape that is worked on,
+geometry not saved yet, a far copy in place of the near one, and a model no
+object of the map has. `model.render`, `anim.sample`, `anim.pose` and the
+small pictures of a part's versions are always plain.
+
+`view.object_light {}` lists the lights with their floors, `{"name": "Start
+2"}` picks one and `{"name": null}` goes back to the level's own.
+
+### Retail and Evolve
 
 The lighting itself is **Retail** or **Evolve**, in Studio and in the game's
 Graphics page. Nothing else is offered. Evolve is stored as `dynamic`
@@ -204,6 +252,9 @@ gains little.
   so the time it takes is not measured. The bake still reads the BSP and its
   caches first; with no cache written it bakes the BSP whole and says so.
 - A light in more than one BSP bakes them whole.
+- An object's picture has the change colours of the object's own look, not of
+  another that is shown. Two of one object in a picture wear one look.
+- A spot is lit as its floor is: a start in the shade gives a dark picture.
 
 ## Related
 
