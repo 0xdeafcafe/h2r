@@ -48,6 +48,8 @@ pub(crate) struct Inputs {
     pub sun_scale: f32,
     pub tag_sun: Option<[f32; 3]>,
     pub clouds: Option<sky_clouds::SkyClouds>,
+    /// What a sky of the level's own gives its clouds and its mist.
+    pub own_light: Option<native_render::own_light::OwnLight>,
     pub lighting: native_render::Lighting,
     /// The Lighting look: the game's picture or one of its renderer's
     /// debug views ([`WorldLook::debug_mode`]).
@@ -62,7 +64,7 @@ pub(crate) struct Inputs {
 
 impl Default for Inputs {
     fn default() -> Self {
-        Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game, dressing: Worn::default(), air: Haze::default() }
+        Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, own_light: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game, dressing: Worn::default(), air: Haze::default() }
     }
 }
 
@@ -75,6 +77,7 @@ impl Inputs {
             sun_scale: self.sun_scale,
             tag_sun: self.tag_sun,
             clouds: self.clouds,
+            own_light: self.own_light,
             dynamic: self.lighting == native_render::Lighting::Dynamic,
             view: self.look,
             world: layers.visible(LayerId::Structure),

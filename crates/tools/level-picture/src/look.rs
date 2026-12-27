@@ -2,6 +2,7 @@
 //! by. Its JSON is `level.look`'s params (docs/apps/studio/level-view.md).
 
 use level_frame::Sun;
+use native_render::own_light::OwnLight;
 use scenario_edit::native_view::Lighting as View;
 use serde::{Deserialize, Serialize};
 use sky_clouds::SkyClouds;
@@ -19,6 +20,10 @@ pub struct LevelLook {
     pub tag_sun: Option<[f32; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clouds: Option<SkyClouds>,
+    /// What a sky of the level's own gives its clouds and its mist, in place
+    /// of the light the layer was made for.
+    #[serde(with = "own_light", skip_serializing_if = "Option::is_none")]
+    pub own_light: Option<OwnLight>,
     /// The Lighting row: Dynamic, or Retail.
     pub dynamic: bool,
     /// The Lighting look, by its id.
@@ -42,6 +47,7 @@ impl Default for LevelLook {
             sun_scale: 1.0,
             tag_sun: None,
             clouds: None,
+            own_light: None,
             dynamic: true,
             view: View::Game,
             world: true,
@@ -69,6 +75,9 @@ impl LevelLook {
         if !finite {
             return Err("the sun is not finite".into());
         }
+        if let Some(light) = &self.own_light {
+            light.check()?;
+        }
         match &self.clouds {
             Some(clouds) => clouds.check().map_err(|e| format!("clouds: {e}")),
             None => Ok(()),
@@ -94,6 +103,24 @@ enum SunJson {
     Angles([f32; 2]),
 }
 
+/// [`OwnLight`] as its ten numbers in a list, in the order of
+/// [`OwnLight::values`].
+mod own_light {
+    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer, de::Error as _};
+
+    use super::OwnLight;
+
+    pub fn serialize<S: Serializer>(light: &Option<OwnLight>, s: S) -> Result<S::Ok, S::Error> {
+        light.map(|l| l.values()).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<OwnLight>, D::Error> {
+        let Some(values) = Option::<[f32; 10]>::deserialize(d)? else { return Ok(None) };
+        let light = OwnLight::of_values(values);
+        light.map(Some).ok_or_else(|| D::Error::custom("own_light: its numbers are no light"))
+    }
+}
+
 mod view_id {
     use serde::{Deserialize as _, Deserializer, Serializer, de::Error as _};
 
@@ -114,6 +141,9 @@ mod view_id {
 mod tests {
     use super::*;
 
+    const DUSK: OwnLight =
+        OwnLight { lamp: [0.5, 0.25, 0.1], above: [0.1, 0.1, 0.2], below: [0.05; 3], through: 0.8 };
+
     #[test]
     fn a_look_left_out_is_the_games_picture_with_every_layer() {
         let look: LevelLook = serde_json::from_str("{}").unwrap();
@@ -128,6 +158,7 @@ mod tests {
             let look = LevelLook {
                 sun,
                 tag_sun: Some([0.0, 0.0, 1.0]),
+                own_light: Some(DUSK),
                 view: View::Flat,
                 objects: false,
                 sky: false,
@@ -143,7 +174,8 @@ mod tests {
 
     #[test]
     fn a_look_no_renderer_has_is_refused() {
-        for bad in [r#"{"view":"sepia"}"#, r#"{"suns":1}"#] {
+        let dark = r#"{"own_light":[1,1,1,1,1,1,1,1,1,-1]}"#;
+        for bad in [r#"{"view":"sepia"}"#, r#"{"suns":1}"#, r#"{"own_light":[1,1]}"#, dark] {
             assert!(serde_json::from_str::<LevelLook>(bad).is_err(), "{bad}");
         }
         assert!(LevelLook::default().check().is_ok());
@@ -151,6 +183,10 @@ mod tests {
             LevelLook { sun_scale: f32::NAN, ..Default::default() },
             LevelLook { sun: Sun::Hour(f32::INFINITY), ..Default::default() },
             LevelLook { tag_sun: Some([f32::NAN; 3]), ..Default::default() },
+            LevelLook {
+                own_light: Some(OwnLight { through: 2.0, ..DUSK }),
+                ..Default::default()
+            },
         ] {
             assert!(bad.check().is_err(), "{bad:?}");
         }

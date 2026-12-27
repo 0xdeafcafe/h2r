@@ -595,13 +595,14 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
     };
     // A look that is pointed at has a light of its own, and the lighting that
     // giving it to the level chooses.
-    let looked = app.pairing.environment.own.look().map(|look| look.light);
-    let (sun, sun_scale, lighting) = looked.map_or((sun, sun_scale, lighting), |(at, strength)| {
+    let looked = app.pairing.environment.own.look().map(|look| (look.light, look.own_light));
+    let own_light = looked.map_or(app.pairing.environment.draft.own_light, |(_, own)| own);
+    let (sun, sun_scale, lighting) = looked.map_or((sun, sun_scale, lighting), |((at, strength), _)| {
         (sun_of(at), strength, native_render::Lighting::Dynamic)
     });
     let dressing = app.pairing.environment.own.dressing();
     let air = app.level_haze();
-    Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing, air }
+    Inputs { sun, sun_scale, tag_sun, clouds, own_light, lighting, look: app.lighting, dressing, air }
 }
 
 /// The sun's direction for `at` on `world` with the tag's sun `tag`.

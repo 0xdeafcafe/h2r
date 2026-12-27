@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use sky_edit::Sky;
 use sky_edit::looks::{LOOKS, Look};
+use sky_light::own_light::OwnLight;
 
 use super::SunAt;
 use super::level_docs::{Bake, Of, Own};
@@ -20,6 +21,8 @@ pub(in crate::app) struct Worn {
     pub sky: Arc<Sky>,
     /// Where its light stands, and how strong it is.
     pub light: (SunAt, f32),
+    /// What it gives the clouds and the mist.
+    pub own_light: Option<OwnLight>,
 }
 
 /// The look that is pointed at, and the one whose sky is drawn.
@@ -59,7 +62,8 @@ pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>) -> bool {
     if app.pairing.environment.own.tried.as_ref().is_none_or(|t| t.want.look != look) {
         let sky = look.sky(clouds::of_look(app, look.clouds).is_some());
         let own = &mut app.pairing.environment.own;
-        let want = Worn { look, light: level_sky::light_under(own, &sky), sky: Arc::new(sky) };
+        let (light, own_light) = level_sky::light_under(own, &sky);
+        let want = Worn { look, light, own_light, sky: Arc::new(sky) };
         match &mut own.tried {
             Some(tried) => tried.want = want,
             None => own.tried = Some(Tried { want, making: None, on: None, drawn: Bake::default() }),

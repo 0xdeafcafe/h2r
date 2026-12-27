@@ -457,7 +457,7 @@ The browser's picture follows the snapshot's path, kept between frames:
 |---|---|---|
 | the level's stages (built) | `level_picture::layers`, from `viewport/level.rs`, `app/pose_level.rs` and the process | `crates/tools/level-picture`: no socket and no process, and wasm32 builds it |
 | one frame of a level (built) | `level_picture::LevelPicture::draw`, from `viewport::level::LevelView::draw` and the process | worlds, objects, collision, look and camera in, a `HostedFrame` out. The sky model and the lit objects are `Level::scene` layers the caller adds, since they are `level-objects`' and a tool crate may not depend on an extension; `level-view` and the page add the same ones (`level_view::scene`) |
-| how it looks (built) | `level_picture::LevelLook`, ten values, which are also `level.look`'s params | `viewport::level::Inputs::with_layers` makes it from the `Inputs` and the `Desk`'s layers |
+| how it looks (built) | `level_picture::LevelLook`, whose fields are also `level.look`'s params | `viewport::level::Inputs::with_layers` makes it from the `Inputs` and the `Desk`'s layers |
 | the placements | `Session::markers` at a `placement_rev`; `level.place` sends the whole list | nothing on `Stage`: both read the `Desk`'s `Session` |
 | what the picture lacks | `level_picture::GAPS`, `viewport::level::Drawn::gaps` | the crate's list, shown in the page as in Studio |
 | who draws the marks and the gizmo | `World::marks_by_game` and `World::gizmo_by_game` (built): the `Bridge`'s answer over the game's picture, false over the process's | the same two fields, false over the page's |

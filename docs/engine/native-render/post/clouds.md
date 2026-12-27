@@ -135,7 +135,8 @@ stands still, its clouds and its mist have that sky's light instead.
 
 ```text
  sky document ─► Studio: level_sky::own_light ─┬─► the map's environment file ─► the map load ─┐
-                                               └─► own.* params, while it is being made ───────┤
+                                               ├─► own.* params, while it is being made ───────┤
+                                               └─► LevelLook::own_light, each World picture ───┤
                                                                           own_light::now ◄─────┘
                                                                             │
                                                   the clouds (on_clouds) ◄──┴──► the mist (Light::noted)
