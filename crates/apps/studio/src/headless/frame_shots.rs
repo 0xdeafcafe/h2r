@@ -250,9 +250,9 @@ fn the_frame_screens_render_with_one_shape() {
         }
         let click = |target: &str| Step::Click(target.into(), Button::Left);
         assert!(app.layers.blockout_edges && !app.blockout.show_gauges);
-        for (row, edges, guides) in [("###show-edges", false, false), ("###show-guides", false, true), ("###show-edges", true, true), ("###show-guides", true, false)] {
+        for (row, edges, guides) in [("###menu-show-edges", false, false), ("###menu-show-guides", false, true), ("###menu-show-edges", true, true), ("###menu-show-guides", true, false)] {
             h.step(&mut app, &click("tools-world>###world-show")).unwrap();
-            h.step(&mut app, &click("###show-drawing")).unwrap();
+            h.step(&mut app, &click("###menu-show-drawing")).unwrap();
             h.step(&mut app, &click(row)).unwrap();
             // A tick leaves the list open.
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();

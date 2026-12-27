@@ -711,6 +711,12 @@ impl ContentSummary {
         }
     }
 
+    /// The disc folder was looked at and there is no level to open. There
+    /// may be games in it that have to be brought in first.
+    pub fn nothing_opens(&self) -> bool {
+        self.scanned && self.installing.is_none() && self.levels == 0 && !self.source_open
+    }
+
     pub fn json(&self) -> Value {
         json!({
             "state": self.state().key(),
