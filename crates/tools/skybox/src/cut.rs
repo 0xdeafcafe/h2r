@@ -112,8 +112,8 @@ impl Cutter {
         }
         let model = self.model(sources, &cut.map, &cut.model)?;
         let part = model.parts.iter().find(|p| (p.section, p.part) == (cut.section, cut.part));
-        let part = part
-            .ok_or_else(|| bad(format!("{} has no part {} in section {}", cut.model, cut.part, cut.section)))?;
+        let part =
+            part.ok_or_else(|| bad(format!("{} has no part {} in section {}", cut.model, cut.part, cut.section)))?;
         if part.shader.path != cut.shader {
             return Err(bad(format!(
                 "part {} of section {} of {} is {}, not {}: this disc's sky is another",
@@ -127,7 +127,12 @@ impl Cutter {
             Some(bit) => {
                 let mut bits = part.shape.bits();
                 if usize::from(bit) >= bits.len() {
-                    return Err(bad(format!("{} falls into {} bits, and bit {} is asked for", cut.shader, bits.len(), bit + 1)));
+                    return Err(bad(format!(
+                        "{} falls into {} bits, and bit {} is asked for",
+                        cut.shader,
+                        bits.len(),
+                        bit + 1
+                    )));
                 }
                 bits.swap_remove(usize::from(bit))
             }

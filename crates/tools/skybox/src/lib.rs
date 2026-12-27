@@ -13,6 +13,7 @@
 //!   and which of them a way hits.
 //! - [`build`](mod@build): [`Prepared`], a scene ready to go into a map, and
 //!   what puts it there.
+//! - [`draw`]: [`Camera`] and [`Canvas`], a sky drawn with no window.
 //!
 //! The game draws only the parts of a sky model that are transparent and
 //! whose shader has a pass of the sky's layer, in the model's order and with
@@ -23,6 +24,7 @@
 pub mod build;
 pub mod carried;
 pub mod cut;
+pub mod draw;
 pub mod library;
 pub mod look;
 pub mod model;
@@ -34,6 +36,7 @@ pub mod shape;
 
 pub use build::{Installed, Prepared};
 pub use cut::{Cutout, Cutter, Mesh};
+pub use draw::{Camera, Canvas};
 pub use library::{Entry, Sort};
 pub use look::Look;
 pub use model::Model;

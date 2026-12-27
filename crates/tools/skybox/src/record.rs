@@ -23,7 +23,9 @@ pub(crate) fn whole(src: &mut dyn TagSource, key: &TagKey) -> Result<LooseTag> {
         match &tag.body {
             Body::Tree(_) => return Ok(tag),
             Body::Alias { owner, offset: 0 } if owner.group == key.group => at = owner.clone(),
-            Body::Alias { owner, .. } => return Err(bad(format!("{key} is inside {owner} and is not read from there"))),
+            Body::Alias { owner, .. } => {
+                return Err(bad(format!("{key} is inside {owner} and is not read from there")));
+            }
         }
     }
     Err(bad(format!("{key} is shared in a circle")))

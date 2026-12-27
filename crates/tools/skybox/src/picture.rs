@@ -36,7 +36,11 @@ impl Picture {
 
     /// One colour all over.
     pub fn plain(rgba: [u8; 4]) -> Picture {
-        Picture { width: SMALLEST_SIDE, height: SMALLEST_SIDE, rgba: rgba.repeat((SMALLEST_SIDE * SMALLEST_SIDE) as usize) }
+        Picture {
+            width: SMALLEST_SIDE,
+            height: SMALLEST_SIDE,
+            rgba: rgba.repeat((SMALLEST_SIDE * SMALLEST_SIDE) as usize),
+        }
     }
 
     fn texel(&self, x: i64, y: i64) -> [u8; 4] {

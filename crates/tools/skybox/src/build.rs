@@ -15,8 +15,8 @@ use h1_assets::bitmaps::picture::dxt5;
 use h1_assets::models::h1::{Geometry, Model, Node, Part, Permutation, Region, ShaderRef, Vertex, triangles_strip};
 use h1_assets::models::mode::{ModelOptions, convert_model};
 use h1_convert::shad::{Bound, Fixed, Library, ONE_ALPHA_ENV, Role, lod_offset};
-use map::build::{TagPayload, TagSet};
 use map::TagId;
+use map::build::{TagPayload, TagSet};
 use sky_edit::Sky;
 use tag_repo_build::build::add_closure;
 use tags::repo::TagKey;
@@ -46,7 +46,7 @@ pub const PAST_ANY_LEVEL: f32 = 4_000.0;
 
 /// The shader a part is drawn with.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum Shader {
+pub(crate) enum Shader {
     /// One that goes along.
     Taken(TagKey),
     /// One made on the map's own template over the bitmap at this place.
@@ -54,9 +54,9 @@ enum Shader {
 }
 
 #[derive(Clone, Debug)]
-struct Drawn {
-    shape: Shape,
-    shader: Shader,
+pub(crate) struct Drawn {
+    pub shape: Shape,
+    pub shader: Shader,
 }
 
 /// A bitmap to be made.
@@ -148,7 +148,13 @@ pub fn prepare(
     Ok(Prepared { parts, bitmaps, carried, folder, nearest, follows: sky.follows, clear, notes, key })
 }
 
-fn fingerprint(parts: &[Drawn], bitmaps: &[Bitmap], carried: &Carried, follows: f32, clear: Option<[f32; 3]>) -> String {
+fn fingerprint(
+    parts: &[Drawn],
+    bitmaps: &[Bitmap],
+    carried: &Carried,
+    follows: f32,
+    clear: Option<[f32; 3]>,
+) -> String {
     let mut bytes = Vec::new();
     let floats = |bytes: &mut Vec<u8>, v: &[f32]| v.iter().for_each(|v| bytes.extend(v.to_le_bytes()));
     for part in parts {
@@ -224,7 +230,8 @@ impl Making {
                         None => ("white".to_owned(), Picture::plain([255; 4])),
                     },
                 };
-                let bitmap = self.once(id, format!("{from} covers {}", dye(piece.dye)), || picture.dyed(piece.dye, false, 1));
+                let bitmap =
+                    self.once(id, format!("{from} covers {}", dye(piece.dye)), || picture.dyed(piece.dye, false, 1));
                 return Ok(Some(Shader::Made { called: id.clone(), bitmap }));
             }
             What::Game { map, cutout } => (map, cutout),
@@ -307,7 +314,7 @@ pub fn dome(radius: f32) -> Shape {
 }
 
 /// Which ways a point's picture runs, square to its normal.
-fn runs(shape: &Shape) -> Vec<[[f32; 3]; 2]> {
+pub(crate) fn runs(shape: &Shape) -> Vec<[[f32; 3]; 2]> {
     let mut along = vec![[0.0f32; 3]; shape.points.len()];
     for &t in &shape.triangles {
         let [a, b, c] = shape.corners(t);
@@ -346,13 +353,13 @@ fn runs(shape: &Shape) -> Vec<[[f32; 3]; 2]> {
 }
 
 /// One draw of the model: a shader and no more triangles than fit.
-struct Chunk {
-    shader: usize,
-    shape: Shape,
+pub(crate) struct Chunk {
+    pub shader: usize,
+    pub shape: Shape,
 }
 
 /// The parts, cut so that each fits a section, and which section each is in.
-fn sections(parts: &[Drawn], shaders: &[Shader]) -> Result<Vec<Vec<Chunk>>> {
+pub(crate) fn sections(parts: &[Drawn], shaders: &[Shader]) -> Result<Vec<Vec<Chunk>>> {
     let mut out: Vec<Vec<Chunk>> = Vec::new();
     let (mut indices, mut points) = (MOST_INDICES, MOST_POINTS);
     for part in parts {
@@ -425,7 +432,7 @@ fn section(chunks: &[Chunk]) -> Result<Geometry> {
 }
 
 /// The model, its materials in the order of `shaders`.
-fn model(parts: &[Drawn], shaders: &[Shader]) -> Result<Model> {
+pub(crate) fn model(parts: &[Drawn], shaders: &[Shader]) -> Result<Model> {
     let geometries = sections(parts, shaders)?.iter().map(|s| section(s)).collect::<Result<Vec<_>>>()?;
     let regions = (0..geometries.len())
         .map(|i| Region {
@@ -522,7 +529,8 @@ impl Prepared {
                     let lod_offset = lod_offset(picture.width as u16, picture.height as u16);
                     let base = Bound { id: bitmaps[*bitmap], scale: [1.0, 1.0], lod_offset };
                     let what = key(b"shad", &format!("{}\\shaders\\{called}", self.folder));
-                    let tree = library.build(&ONE_ALPHA_ENV, &HashMap::from([(Role::Base, base)])).map_err(of(&what))?;
+                    let tree =
+                        library.build(&ONE_ALPHA_ENV, &HashMap::from([(Role::Base, base)])).map_err(of(&what))?;
                     set.add_group(what.group, None, None);
                     set.add_tag(what.group, &what.path, TagPayload::Built(tree)).map_err(of(&what))?
                 }
@@ -550,4 +558,3 @@ fn templates(set: &TagSet) -> Result<Library> {
     }
     Ok(Library::new(&[(ONE_ALPHA_ENV.stem, stem)], &fixed))
 }
-

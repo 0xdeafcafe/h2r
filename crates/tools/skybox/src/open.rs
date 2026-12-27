@@ -46,7 +46,8 @@ pub fn open(cutter: &mut Cutter, sources: &mut dyn Sources, map: &str, path: &st
     let mut notes = Vec::new();
     let plain = if int(&rec, "flags") & CLEARS != 0 { linear(floats(&rec, "clear_color")) } else { [0.0; 3] };
     let round = float(&rec, "rotation").to_degrees();
-    let (mut sun, mut day) = (Sun { size: 0.0.into(), glow: 0.0.into(), redden: 0.0.into(), ..Sun::default() }, Day::default());
+    let (mut sun, mut day) =
+        (Sun { size: 0.0.into(), glow: 0.0.into(), redden: 0.0.into(), ..Sun::default() }, Day::default());
     day.clock = Clock::Still { hour: 12.0 };
     match block(&rec, "lights").first() {
         Some(light) => {

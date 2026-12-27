@@ -155,9 +155,7 @@ impl Scene {
                 continue;
             }
             let what = match &piece.from {
-                Cut::Game(cut) => {
-                    cutter.cut(sources, cut).map(|cutout| What::Game { map: cut.map.clone(), cutout })
-                }
+                Cut::Game(cut) => cutter.cut(sources, cut).map(|cutout| What::Game { map: cut.map.clone(), cutout }),
                 Cut::Own { mesh } => cutter.mesh(sources, mesh).map(|mesh| What::Own { mesh }),
             };
             let what = match what {
@@ -203,10 +201,10 @@ impl Scene {
                 .triangles
                 .iter()
                 .filter_map(|&t| {
-                    let corners = piece.shape.corners(t).map(|p| crate::Point {
-                        at: std::array::from_fn(|k| p.at[k] - from[k]),
-                        ..*p
-                    });
+                    let corners = piece
+                        .shape
+                        .corners(t)
+                        .map(|p| crate::Point { at: std::array::from_fn(|k| p.at[k] - from[k]), ..*p });
                     let (far, uv) = hit([&corners[0], &corners[1], &corners[2]], way)?;
                     paint.shows(uv).then_some(far)
                 })

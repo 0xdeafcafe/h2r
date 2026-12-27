@@ -10706,6 +10706,7 @@ dependencies = [
  "map",
  "serde",
  "sky-edit",
+ "tag-defs-data",
  "tag-repo-build",
  "tag-writers",
  "tags",

@@ -29,5 +29,9 @@ tag-writers.workspace = true
 tags.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+# The definitions the tests read and write tags by.
+tag-defs-data.workspace = true
+
 [lints]
 workspace = true

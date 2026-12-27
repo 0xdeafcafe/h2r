@@ -11,8 +11,8 @@
 use tags::defs::{Record, Val};
 use tags::repo::{TagKey, TagSource};
 
-use crate::record::{block, int, names, read};
 use crate::Result;
+use crate::record::{block, int, names, read};
 
 /// The layer the game's sky is drawn in.
 const LAYER: usize = 15;
