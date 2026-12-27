@@ -41,13 +41,11 @@ use super::kit::tokens::size;
 use super::kit::tokens::{self as t, space};
 use super::kit::drag::{self, Cargo, Carried};
 use super::kit::touch::{Touch, scroll};
-#[cfg(feature = "native")]
-use super::kit::touch::{end_at, mid};
 #[cfg(not(feature = "native"))]
 use super::kit::feedback::{self, Level};
 use super::kit::keys;
 #[cfg(feature = "native")]
-use super::kit::{field, words::paragraph};
+use super::kit::{bar, field, words::paragraph};
 use super::tag_explorer;
 use super::tag_tree::{self, Node, Tag, Tree};
 use super::tags::{class, preview};
@@ -664,60 +662,55 @@ fn copy_path(address: &str) -> Option<Action> {
     Some(Action::Clipboard(ClipAction::Copy(Source::Tag(Address::tag(&key).to_string()))))
 }
 
-/// The Library pane's tags (`ui::screens::library`): the search with its
-/// tools, and the list under them.
+/// The Library pane's tools, search and tag list.
 pub(in crate::ui) fn pane(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>) {
     st.read_marks(app, ui.is_mouse_down(MouseButton::Left));
     let focus = std::mem::take(&mut app.frame.library.focus);
     #[cfg(feature = "native")]
-    let at = {
-        let [x, y] = ui.cursor_screen_pos();
-        [x + ui.content_region_avail()[0] - space::ICON - TOOLS, mid(y, size::SEARCH, size::TOOL)]
-    };
-    tag_explorer::search(ui, "library-text-here", &mut st.text, focus, TOOLS);
-    #[cfg(feature = "native")]
-    tools(ui, app, st, at, actions);
+    tools(ui, app, st, actions);
+    tag_explorer::search(ui, &mut st.text, focus);
     let scope = app.library_scope();
     list(ui, app, st, scope, actions);
 }
 
-/// The room the tools beside the search take. The browser has none: it
-/// makes no tags.
-const TOOLS: f32 = if cfg!(feature = "native") { 2.0 * size::TOOL } else { 0.0 };
-
-/// What the list shows, and a new tag with every other kind there is to
-/// make behind it, at `at`.
+/// New tags at the left, and the choice of what the list shows at the right.
 #[cfg(feature = "native")]
-fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, at: [f32; 2], actions: &mut Vec<Action>) {
-    let [x, y] = ui.cursor_screen_pos();
-    let tk = tokens(&st.text);
-    let narrowed = st.ty > 0 || st.origin > 0 || !app.frame.tags_home.maps.is_empty();
-    ui.set_cursor_screen_pos(at);
-    let filter = Tool::new("library-filter", Icon::Filter, "What the list shows", "Classes, and how the tags are arranged").on(narrowed);
-    if filter.more().show(ui) {
-        menu::open_below(ui, FILTERS, false);
-    }
-    if let Some(_list) = menu::popup(ui, FILTERS) {
-        filters(ui, app, st, !tk.text.is_empty());
-    }
-    if std::mem::take(&mut st.levels_ask) {
-        menu::open_below(ui, LEVELS, false);
-    }
-    if let Some(_list) = menu::popup(ui, LEVELS) {
-        let index = app.index_now();
-        let levels: Vec<String> = index.as_ref().map(|ix| ix.maps.keys().cloned().collect()).unwrap_or_default();
-        let mut levels: Vec<(String, String)> = levels.into_iter().map(|map| (app.name_of_map(&map), map)).collect();
-        levels.sort_by_cached_key(|(name, _)| name.to_lowercase());
-        by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
-    }
-    ui.set_cursor_screen_pos([at[0] + size::TOOL, at[1]]);
-    let hit = Tool::new("library-new", Icon::New, "New tag", "Makes a tag, beside the one picked. Hold it, or press Down, for everything else there is to make").more().answer(ui);
-    if hit == Some(ToolHit::Run) {
-        let context = new_tag_context(st.selected.as_deref(), tk.group.as_deref());
-        super::new_tag::open_with(app, crate::app::assets::NewTagScope::Repository, context);
-    }
-    button::fly_out(ui, "library-new-kinds", hit == Some(ToolHit::More), || new_rows(ui, app, actions));
-    end_at(ui, [x, y]);
+fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>) {
+    bar::pane_tools(ui, ui.content_region_avail()[0], size::TOOL, |end| match end {
+        bar::End::Left => {
+            let hit = Tool::new("library-new", Icon::New, "New tag", "Makes a tag, beside the one picked. Hold it, or press Down, for everything else there is to make")
+                .more()
+                .answer(ui);
+            if hit == Some(ToolHit::Run) {
+                let tk = tokens(&st.text);
+                let context = new_tag_context(st.selected.as_deref(), tk.group.as_deref());
+                super::new_tag::open_with(app, crate::app::assets::NewTagScope::Repository, context);
+            }
+            button::fly_out(ui, "library-new-kinds", hit == Some(ToolHit::More), || new_rows(ui, app, actions));
+        }
+        bar::End::Right => {
+            let searching = !tokens(&st.text).text.is_empty();
+            let narrowed = st.ty > 0 || st.origin > 0 || !app.frame.tags_home.maps.is_empty();
+            let filter = Tool::new("library-filter", Icon::Filter, "What the list shows", "Classes, and how the tags are arranged").switch(narrowed).more();
+            if let Some(hit) = filter.answer(ui) {
+                let held = hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left);
+                menu::open_below(ui, FILTERS, held);
+            }
+            if std::mem::take(&mut st.levels_ask) {
+                menu::open_below(ui, LEVELS, false);
+            }
+            if let Some(_list) = menu::popup(ui, FILTERS) {
+                filters(ui, app, st, searching);
+            }
+            if let Some(_list) = menu::popup(ui, LEVELS) {
+                let index = app.index_now();
+                let levels: Vec<String> = index.as_ref().map(|ix| ix.maps.keys().cloned().collect()).unwrap_or_default();
+                let mut levels: Vec<(String, String)> = levels.into_iter().map(|map| (app.name_of_map(&map), map)).collect();
+                levels.sort_by_cached_key(|(name, _)| name.to_lowercase());
+                by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
+            }
+        }
+    });
 }
 
 /// Every kind there is to make: the rows of File > New.

@@ -187,10 +187,21 @@ light the game gives it over a floor:
 | Part | As |
 |---|---|
 | Light | `HostObjects::light_over`: the lights and the shadow's strength of the map's `gldf`, for the object's kind ([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md#the-light-over-a-floor)) |
-| Shadow | The game's object shadow, on a flat floor at the object's foot |
+| Shadow | Grid draws a soft contact shadow at the lowest visible point of the skinned mesh |
 | Pictures | The mips the material asks for, 16 times anisotropic |
 | Edges | Smoothed (`AntiAliasing::Edge`) |
-| Behind it | The pane's colour, and a paler floor that fades into it |
+| Behind it | The remembered **Backdrop** choice: Grid, Plain or Level |
+
+Grid uses the depth composite in `app::pose_backdrop_gpu`. Each pixel casts
+a camera ray onto the model's floor. The shader measures the footprint of
+the ray intersection with screen derivatives and fades each line family out
+as its spacing becomes too fine to resolve. The floor fades into a dark blue
+horizon. The renderer's object pixels keep the material and light of the
+game, with the current Retail or Evolve mode.
+
+The desktop draws the Level backdrop from the open level's BSP and sky,
+from a camera placed at its first floor spot. The browser draws the open
+BSP. Neither requires a running game or changes the active World camera.
 
 **Lit from**, beside the light button, lists the spots. All these pictures are
 in the one picked.

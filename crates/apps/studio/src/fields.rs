@@ -46,6 +46,7 @@ pub mod fx;
 mod level;
 mod marks;
 pub mod model_view;
+pub(crate) mod preview_effect;
 mod paste;
 pub mod picker;
 pub mod reference;

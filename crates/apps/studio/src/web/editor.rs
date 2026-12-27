@@ -54,6 +54,15 @@ impl Editor {
         self.app.notices.front(front);
     }
 
+    pub(crate) fn backdrop(&self) -> crate::app::pose_background::Backdrop {
+        self.app.model_view.backdrop
+    }
+
+    pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
+        self.app.model_view.backdrop = backdrop;
+        self.app.pose.background = backdrop.background();
+    }
+
     /// Tells the visitor what there is to tell of the long jobs.
     pub fn tell(&mut self, reach: &mut crate::app::notices::Reach) -> crate::app::notices::Back {
         reach.turn(&mut self.app)

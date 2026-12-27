@@ -11,7 +11,9 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::{Kind, record};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, Face, Paint, Press, ValueBar};
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound, Tip};
+use crate::ui::kit::tokens::{self as t, space};
+use crate::ui::kit::touch::{cut_to, fill, label, touch};
 
 /// The one way forward in an empty preview. Keep the command's usual ID
 /// and refusal so keyboard navigation and the UI probe see the same action.
@@ -210,7 +212,14 @@ pub(crate) fn paint_mark(ui: &Ui, dl: &Paint, mark: Mark, centre: [f32; 2], colo
             let [w, h] = ui.calc_text_size(glyph);
             dl.add_text([(centre[0] - w * 0.5).round(), (centre[1] - h * 0.5).round()], colour, glyph);
         }
-        Mark::Drawn(glyph) => theme::tool_glyph::paint(dl, glyph, centre, colour),
+        Mark::Drawn(glyph) => {
+            use crate::ui::kit::icon;
+            if let Some(icon) = icon::tool(glyph) {
+                icon::draw_tool(ui, dl, icon, centre.map(|v| v - 8.0), theme::off_now().is_some());
+            } else {
+                theme::tool_glyph::paint(dl, glyph, centre, colour);
+            }
+        }
     }
 }
 
@@ -776,45 +785,41 @@ pub(crate) fn thumbnail_grid(
     size: [f32; 2],
     mut picture: impl FnMut(&Paint, usize, [f32; 2], [f32; 2]),
 ) -> Option<usize> {
-    let caption_h = theme::CAPTION_SIZE + 4.0;
+    const TITLE_LINE: f32 = 16.0;
+    const TITLE_PAD: f32 = 2.0;
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([space::EDGE; 2]));
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let mut picked = None;
     for (i, tile) in tiles.iter().enumerate() {
-        if i > 0 && ui.item_rect_max()[0] + 6.0 + size[0] <= right {
-            ui.same_line_with_spacing(0.0, 6.0);
+        if i > 0 && ui.item_rect_max()[0] + space::EDGE + size[0] <= right {
+            ui.same_line();
         }
-        let label = format!("{}###{}", tile.label, tile.id);
-        let (clicked, hovered, held) = theme::press_box(ui, &label, [size[0], size[1] + caption_h]);
-        let [x, y] = ui.item_rect_min();
-        let on = selected == Some(i);
-        let (a, b) = ([x, y], [x + size[0], y + size[1]]);
+        let label = label(&tile.label, &tile.id);
+        let tip = Tip::new(&tile.label, &tile.tip).key(Bound::Focused("Return"));
+        let on = touch(ui, &label, [size[0], size[1] + TITLE_PAD + TITLE_LINE], &tip);
         let dl = theme::paint();
+        let selected = selected == Some(i);
+        if selected {
+            fill(&dl, on.min, on.max, t::SELECTED_CARD);
+        }
+        let [x, y] = on.min;
+        let end = [on.max[0], y + size[1]];
+        fill(&dl, on.min, end, t::WELL);
         {
-            let _clip = dl.clip(a, b);
-            picture(&dl, i, a, b);
+            let _clip = dl.clip(on.min, end);
+            picture(&dl, i, on.min, end);
         }
-        if held {
-            dl.add_rect(a, b, ink(ui, theme::SCRIM)).rounding(theme::CONTAINER_R).filled(true).build();
+        if on.held {
+            fill(&dl, on.min, end, theme::SCRIM);
         }
-        let (border, thick) = match (on, hovered) {
-            (true, _) => (theme::ACCENT, 2.0),
-            (_, true) => (theme::BOX_HOVER, 1.0),
-            _ => (theme::CONTROL_BORDER, 1.0),
-        };
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(ui, border))
-            .rounding(theme::CONTAINER_R)
-            .thickness(thick)
-            .build();
-        let text = theme::fit(ui, &tile.label, size[0]);
-        let tw = theme::caption_width(ui, &text);
-        let colour = if on || hovered { theme::TEXT } else { theme::DIM };
-        theme::caption_text(ui, &dl, [(x + (size[0] - tw) * 0.5).round(), y + size[1] + 2.0], ink(ui, colour), &text);
-        theme::card_nav_ring(ui);
+        super::list::thumbnail_frame(&dl, on.min, end, selected, on.hovered);
+        let shown = theme::fit(ui, &tile.label, (size[0] - 2.0 * TITLE_PAD).max(0.0));
+        let top = theme::text_top(ui, end[1] + TITLE_PAD, TITLE_LINE);
+        dl.add_text([x + TITLE_PAD, top], theme::ink(t::TEXT), &shown);
+        cut_to(&tile.label, &shown);
+        on.ring(ui, &dl, false);
         record(Kind::Tool, &label);
-        if !tile.tip.is_empty() {
-            tips::says(ui, &tile.tip);
-        }
-        if clicked {
+        if on.clicked {
             picked = Some(i);
         }
     }

@@ -1,6 +1,5 @@
-//! The icons' drawings: solid shapes in a 16 point square, light grey with
-//! one accent. [`super::icon`] rasterises them into the atlas. A new icon is
-//! a row here, in the same style: filled shapes, no thin outlines.
+//! The kit's 16 pt SVG drawings, including the paths from Art.pm and Art2.pm.
+//! The atlas rasterises these bodies at the size each control uses.
 
 macro_rules! icons {
     ($($name:ident $says:literal $art:literal)*) => {
@@ -12,6 +11,14 @@ macro_rules! icons {
 
         impl Icon {
             pub(crate) const ALL: &'static [Icon] = &[$(Icon::$name,)*];
+
+            /// Look up an art key from the design, independent of the icon font.
+            pub(super) fn named(name: &str) -> Option<Self> {
+                match name {
+                    $(stringify!($name) => Some(Icon::$name),)*
+                    _ => None,
+                }
+            }
 
             /// Its shapes, as the body of an SVG.
             pub(super) const fn art(self) -> &'static str {

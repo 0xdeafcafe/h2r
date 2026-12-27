@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::{MouseButton, TextureId, Ui};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::geometry::{Camera, Ortho};
@@ -20,6 +20,8 @@ use super::disc::{self, Disc};
 use super::sheet::Sheet;
 use super::words;
 use crate::app::App;
+use crate::app::model_view::{Orbit, framing};
+use crate::app::pose_background::Backdrop;
 use crate::app::art_reads::{Got, MapKey};
 use crate::app::graph_picture::{BACKGROUND, Mesh, Painter, Shape, Shown, Target};
 use crate::ui::kit::button::Tool;
@@ -37,8 +39,6 @@ use crate::viewport::Gpu;
 const USERS: usize = 12;
 /// How much of the picture what is on it fills.
 pub(super) const FILL: f32 = 0.86;
-/// How near and how far it is looked at from.
-const NEAR: [f32; 2] = [0.2, 20.0];
 /// The least height of the picture.
 const LEAST: f32 = 80.0;
 /// A small picture's texels: a node's well, and a card's.
@@ -105,8 +105,8 @@ struct Look {
     program: Option<Arc<Program>>,
     values: Vec<[f32; 4]>,
     part: Option<u16>,
-    turn: [f32; 2],
-    near: f32,
+    camera: Camera,
+    grid: bool,
     light: Light,
     seconds: f32,
     hurt: [f32; 2],
@@ -127,8 +127,7 @@ pub(super) struct Preview {
     /// The one material of the object a graph goes on; every one without.
     part: Option<u16>,
     stand: Option<(OnShape, Got<(Shape, Mesh)>)>,
-    turn: Option<[f32; 2]>,
-    near: f32,
+    orbit: Orbit,
     light: Light,
     pub playing: bool,
     seconds: f32,
@@ -156,8 +155,7 @@ impl Preview {
             by_itself: false,
             part: None,
             stand: None,
-            turn: None,
-            near: 1.0,
+            orbit: Orbit::default(),
             light: Light::Room,
             playing: false,
             seconds: 0.0,
@@ -193,7 +191,7 @@ impl Preview {
 
     fn stand_on(&mut self, on: OnShape) {
         if self.on != on {
-            (self.on, self.part, self.stand, self.turn, self.near) = (on, None, None, None, 1.0);
+            (self.on, self.part, self.stand, self.orbit) = (on, None, None, Orbit::default());
         }
     }
 
@@ -350,7 +348,7 @@ impl Preview {
         };
         if ready {
             self.said = false;
-            self.paint(cx.gpu, &built.program, &built.values, size);
+            self.paint(cx.gpu, &built.program, &built.values, size, cx.app.model_view.backdrop);
         }
         let seen = matches!(&self.stand, Some((on, Ok(_))) if *on == self.on) && built.program.is_some() && self.drawn.is_some();
         if seen {
@@ -364,13 +362,18 @@ impl Preview {
         } else if busy {
             words = "Reading it\u{2026}".to_owned();
         }
-        let tip = Tip::new("Preview", "Drag to turn it, wheel to go nearer, click a part to put the material there alone");
+        if cx.app.model_view.backdrop == Backdrop::Level && seen {
+            words.push_str(" · Level backdrop requires a disc object");
+        }
+        let tip = Tip::new("Preview", "Drag to orbit, scroll towards the pointer, or press F to frame. Click a part to put the material there alone");
         let picture = self.face.texture().filter(|_| seen);
         let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: words.trim_end(), busy }.show(ui, room);
         if let Some(at) = hit.at {
             self.pick_part(at, size);
         }
-        self.look(&hit);
+        let bounds = self.stand.as_ref().and_then(|(_, s)| s.as_ref().ok()).map(|(shape, _)| shape.bounds);
+        let seen = self.drawn.as_ref().and_then(|look| bounds.map(|b| (look.camera, b)));
+        self.look(ui, &hit, room, seen);
         if self.playing {
             crate::perf::keep_drawing("material plays");
         }
@@ -385,10 +388,9 @@ impl Preview {
         let swing = disc.swing();
         let room = self.head(cx, &users, false, false, swing);
         let size = texels(ui, room);
-        let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
         let moving = ui.is_mouse_down(MouseButton::Left);
         // Until it is known what it is on, a ball would only flash by.
-        let look = disc::Look { on: self.on, size, moving, turn, near: self.near, seconds: cx.app.object_clock.now() };
+        let look = disc::Look { on: self.on, size, moving, held: self.orbit.held, seconds: cx.app.object_clock.now() };
         let mut picture = if self.chosen { disc.paint(cx.app, cx.gpu, &look) } else { None };
         let mut words = if self.chosen { disc.said() } else { "Finding what has it\u{2026}".to_owned() };
         let busy = !self.chosen || disc.busy();
@@ -398,9 +400,12 @@ impl Preview {
                 "A first look. The game's own is on its way".clone_into(&mut words);
             }
         }
-        let tip = Tip::new("Preview", "Drawn by the game's own passes. Drag to turn it, wheel to go nearer");
+        if cx.app.model_view.backdrop == Backdrop::Level && !matches!(self.on, OnShape::Object(_)) {
+            words = "Level backdrop requires a disc object".to_owned();
+        }
+        let tip = Tip::new("Preview", "Drag to orbit, scroll towards the pointer, or press F to frame");
         let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: &words, busy }.show(ui, room);
-        self.look(&hit);
+        self.look(ui, &hit, room, disc.camera);
         if swing.is_some() && cx.app.object_clock.runs() {
             crate::perf::keep_drawing("material plays");
         }
@@ -417,19 +422,16 @@ impl Preview {
         if !matches!(&self.stand, Some((on, Ok(_))) if *on == self.on) {
             return None;
         }
-        self.paint(gpu, &None, &[], size);
+        self.paint(gpu, &None, &[], size, app.model_view.backdrop);
         self.drawn.as_ref().and_then(|_| self.face.texture())
     }
 
     /// What is asked of the stage.
-    fn look(&mut self, hit: &StageHit) {
-        if hit.moved() {
-            let [yaw, pitch] = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
-            self.turn = Some([yaw - hit.turn[0], (pitch + hit.turn[1]).clamp(-1.5, 1.5)]);
-            self.near = (self.near * hit.nearer).clamp(NEAR[0], NEAR[1]);
-        }
-        if hit.picked {
-            (self.turn, self.near) = (None, 1.0);
+    fn look(&mut self, ui: &Ui, hit: &StageHit, room: [f32; 2], seen: Option<(Camera, framing::Bounds)>) {
+        if hit.picked || hit.touch.key(ui, Key::F) {
+            self.orbit = Orbit::default();
+        } else if let Some((camera, bounds)) = seen {
+            crate::fields::model_view::turn(&mut self.orbit, camera, bounds, room, hit, hit.turn, ui);
         }
     }
 
@@ -481,6 +483,10 @@ impl Preview {
             }
         }
         let mut top = y + size::PANE_TOOLS;
+        ui.set_cursor_screen_pos([x + gap, top]);
+        crate::ui::kit::bar::word(ui, "Backdrop");
+        let _ = super::super::lit_by::backdrop(cx, "material-backdrop", super::super::lit_by::BACKDROP_W.min((w - 84.0).max(size::TOOL)));
+        top += size::PANE_TOOLS;
         if ours && self.parts(ui, [x + gap, top], w - 2.0 * gap) {
             top += size::PROPERTY;
         }
@@ -548,14 +554,15 @@ impl Preview {
     }
 
     /// Draws it with `program` on it, or without one as it is.
-    fn paint(&mut self, gpu: &mut Gpu<'_>, program: &Option<Arc<Program>>, values: &[[f32; 4]], size: [u32; 2]) {
-        let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
+    fn paint(&mut self, gpu: &mut Gpu<'_>, program: &Option<Arc<Program>>, values: &[[f32; 4]], size: [u32; 2], backdrop: Backdrop) {
+        let (Some(painter), Some((_, Ok((shape, _))))) = (&mut self.painter, &self.stand) else { return };
+        let camera = disc::camera(self.on, shape.bounds, self.orbit.held, size);
         let look = Look {
             program: program.clone(),
             values: values.to_vec(),
             part: self.part,
-            turn,
-            near: self.near,
+            camera,
+            grid: backdrop == Backdrop::Grid,
             light: self.light,
             seconds: self.seconds,
             hurt: self.hurt,
@@ -565,20 +572,18 @@ impl Preview {
         if self.drawn.as_ref() == Some(&look) {
             return;
         }
-        let (Some(painter), Some((_, Ok((shape, _))))) = (&mut self.painter, &self.stand) else { return };
         let Some(target) = self.face.fit(gpu, size) else { return };
-        let camera = disc::seen(self.on, shape.bounds, turn, self.near, size);
         let block = ObjectBlock { seconds: self.seconds, health: self.hurt[0], shield: self.hurt[1], ..self.light.block() };
         let shown = program.as_ref().map(|program| Shown { program, values, on: self.part });
-        painter.draw(target, shape, shown, &camera, &block, BACKGROUND);
+        painter.draw_on(target, shape, shown, &camera, &block, BACKGROUND, look.grid);
         self.drawn = Some(look);
     }
 
     /// Puts the material on the part at `at`, or on every part again.
     fn pick_part(&mut self, at: [f32; 2], size: [u32; 2]) {
         let Some((_, Ok((shape, mesh)))) = &self.stand else { return };
-        let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
-        let hit = part_at(mesh, &disc::seen(self.on, shape.bounds, turn, self.near, size), at, size);
+        let camera = disc::camera(self.on, shape.bounds, self.orbit.held, size);
+        let hit = part_at(mesh, &camera, at, size);
         self.part = hit.filter(|m| self.part != Some(*m) && mesh.parts.iter().any(|p| p.material != *m));
     }
 }

@@ -28,7 +28,7 @@ const STEP: f32 = 1.12;
 const AHEAD: f32 = 1.5;
 const SLIDE: f32 = 0.8;
 /// The strip a build under way sweeps along the foot.
-const WORK_H: f32 = 3.0;
+const WORK_H: f32 = feedback::PROGRESS_HEIGHT;
 
 /// Something drawn over the picture. Places are 0 to 1 from the top left.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -143,10 +143,10 @@ impl Stage<'_> {
             None => self.nothing(ui, &on),
         }
         paint_over(ui, &on, over);
-        if self.picture.is_some() && !self.words.is_empty() {
-            let a = [on.min[0], on.max[1] - size::ROW];
-            fill(&dl, a, on.max, t::GLASS);
-            text(ui, &dl, a[0] + space::EDGE, a[1], size::ROW, size[0] - 2.0 * space::EDGE, t::LABEL, self.words);
+        if self.picture.is_some() && !self.words.is_empty() && size[1] >= size::CHIP {
+            let a = [on.min[0], on.max[1] - size::CHIP];
+            super::touch::glass(&dl, a, on.max);
+            text(ui, &dl, a[0] + space::EDGE, a[1], size::CHIP, size[0] - 2.0 * space::EDGE, t::TEXT, self.words);
         }
         if self.busy {
             ui.set_cursor_screen_pos([on.min[0], on.max[1] - WORK_H]);
@@ -208,4 +208,3 @@ impl Stage<'_> {
         hit
     }
 }
-

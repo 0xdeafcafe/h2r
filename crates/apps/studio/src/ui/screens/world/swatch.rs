@@ -1,5 +1,5 @@
 //! What the panes of Water and Sky share: pictures made on the spot, colours
-//! in linear light, and cards three across.
+//! in linear light, and rows of cards.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,7 +32,8 @@ pub(in crate::ui::screens) fn colour_in(ui: &Ui, id: &str, tip: Tip<'_>, value: 
     ColourField::new(id, tip, width, Kept::Light).strong(most).off(off).show(ui, value).changed
 }
 
-/// `cards` in rows of three. The one that was pressed.
+/// `cards` in rows of up to three, leaving room for their names. The one
+/// that was pressed.
 pub(in crate::ui::screens) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize> {
     cards_over(ui, cards)[0]
 }
@@ -41,10 +42,13 @@ pub(in crate::ui::screens) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize
 pub(super) fn cards_over(ui: &Ui, cards: &[Card<'_>]) -> [Option<usize>; 2] {
     let [x, y] = ui.cursor_screen_pos();
     let gap = space::ICON;
-    let w = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - (ACROSS - 1) as f32 * gap) / ACROSS as f32).floor().max(1.0);
+    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+    let widest = cards.iter().map(|card| ui.calc_text_size(card.tip.name)[0].ceil()).fold(1.0, f32::max);
+    let across = (((room + gap) / (widest + 3.0 * gap)).floor() as usize).clamp(1, ACROSS);
+    let w = ((room - (across - 1) as f32 * gap) / across as f32).floor().max(1.0);
     let [mut hit, mut over] = [None; 2];
     for (n, card) in cards.iter().enumerate() {
-        ui.set_cursor_screen_pos([x + space::EDGE + (n % ACROSS) as f32 * (w + gap), y + gap + (n / ACROSS) as f32 * (SMALL[1] + gap)]);
+        ui.set_cursor_screen_pos([x + space::EDGE + (n % across) as f32 * (w + gap), y + gap + (n / across) as f32 * (SMALL[1] + gap)]);
         let on = card.small(ui, w, "");
         if on.clicked {
             hit = Some(n);
@@ -53,7 +57,7 @@ pub(super) fn cards_over(ui: &Ui, cards: &[Card<'_>]) -> [Option<usize>; 2] {
             over = Some(n);
         }
     }
-    end_at(ui, [x, y + 2.0 * gap + cards.len().div_ceil(ACROSS) as f32 * (SMALL[1] + gap)]);
+    end_at(ui, [x, y + 2.0 * gap + cards.len().div_ceil(across) as f32 * (SMALL[1] + gap)]);
     [hit, over]
 }
 

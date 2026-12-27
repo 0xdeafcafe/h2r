@@ -161,22 +161,23 @@ impl App {
     /// back, as a new change (`Reverted "…"`) that names it. Refused, with
     /// why, when a later change wrote a place it wrote.
     pub fn change_revert(&mut self, pkg: &str, id: &str) -> Result<Change, String> {
-        self.change_revert_as(pkg, id, None)
+        self.change_revert_as(pkg, id, None, false)
     }
 
     /// Reverts changes `ids` of package `pkg`, the last of them first, each
     /// as a change called `name`. `ids` are then those, so that this again is
     /// redo. One that is refused leaves the package as it was, and `ids` the
     /// changes that made it so. A later change that was reverted since is in
-    /// no one's way ([`journal::standing`]).
+    /// no one's way ([`journal::standing`]). The mix that owns these changes
+    /// restores its audition takes once the package is back.
     pub(super) fn changes_revert(&mut self, pkg: &str, ids: &mut Vec<String>, name: &str) -> Result<(), String> {
         let mut made = Vec::new();
         for (at, id) in ids.iter().enumerate().rev() {
-            match self.change_revert_as(pkg, id, Some(name)) {
+            match self.change_revert_as(pkg, id, Some(name), true) {
                 Ok(change) => made.push((at, change.id)),
                 Err(why) => {
                     for (at, id) in made.into_iter().rev() {
-                        let again = self.change_revert_as(pkg, &id, None);
+                        let again = self.change_revert_as(pkg, &id, None, true);
                         ids[at] = again.map_err(|e| format!("{why}. Could not put {pkg} back as it was: {e}"))?.id;
                     }
                     return Err(why);
@@ -189,7 +190,7 @@ impl App {
 
     /// [`Self::change_revert`], or as a step of Undo called `name`
     /// ([`Self::changes_revert`]).
-    fn change_revert_as(&mut self, pkg: &str, id: &str, name: Option<&str>) -> Result<Change, String> {
+    fn change_revert_as(&mut self, pkg: &str, id: &str, name: Option<&str>, keep_audition: bool) -> Result<Change, String> {
         let data = self.data_root();
         let dir = dir_of(&data, pkg)?.ok_or_else(|| format!("{pkg} has no change {id:?}"))?;
         let mut j = journal::read(&dir)?;
@@ -229,7 +230,11 @@ impl App {
                 self.packages_changed();
             }
         }
-        self.sound_files_back(pkg, &names)?;
+        if keep_audition {
+            self.note_sound_files_back(pkg, &names)?;
+        } else {
+            self.sound_files_back(pkg, &names)?;
+        }
         let after = journal::read(&dir)?;
         after
             .changes

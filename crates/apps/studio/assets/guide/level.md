@@ -31,7 +31,7 @@ next: geometry = change walls and floors; sky = the time of day and the air; pla
 ## What Cmd+S keeps
 Your changes, in your package.
 
-- *A map file*: *File > Export > Export map...*
+- *A map file*: *File > Export > Export map for this game...*
 - *A level others can build*: *File > Export > Share map*. It holds none of the game, so they need their own disc.
 
 ## What the game can't do

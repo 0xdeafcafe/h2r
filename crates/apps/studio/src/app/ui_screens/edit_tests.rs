@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use super::ours::{self, slots};
 use super::*;
+use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::{Action, ToolKind};
 
 const SCREEN: &str = "kit.example";
@@ -305,9 +306,14 @@ fn an_action_of_a_floating_menu_is_typed_over() {
     let mut app = app_on(&t, "layout.floating");
     let set = |app: &mut App, text: &str| edit(app, EditAction::SetText { id: "row.1.label".into(), text: text.into() });
     assert_eq!(widget(&mut app, "row.1.label").text(), Some("Action 2"));
+    app.ui_screens.press(Input::Down).unwrap();
+    assert_eq!(app.ui_screens.spec().unwrap().focus, 1);
     assert!(set(&mut app, "").is_err(), "an action has a label");
     set(&mut app, "Turn round").unwrap();
     assert_eq!(widget(&mut app, "row.1.label").text(), Some("Turn round"));
+    assert_eq!(app.ui_screens.spec().unwrap().focus, 1, "the preview keeps its focus");
+    let before = app.ui_screens.before().unwrap().view.as_ref().unwrap();
+    assert_eq!(before.widget("row.1.label").and_then(Widget::text), Some("Action 2"));
     edit(&mut app, EditAction::Save).unwrap();
     assert!(std::fs::read_to_string(&file).unwrap().contains("text: \"Turn round\""));
     set(&mut app, "Another").unwrap();

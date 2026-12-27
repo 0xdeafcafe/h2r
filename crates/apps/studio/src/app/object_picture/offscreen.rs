@@ -2,7 +2,10 @@
 //! on a device of its own, and read back. The call waits for what a screen
 //! waits frames for: the level's light, the objects and their pipelines.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use crate::app::pose_background::Backdrop;
+use crate::app::pose_level::preview_level;
 use std::time::Duration;
 
 use scenario_edit::MapSource;
@@ -129,9 +132,13 @@ impl App {
         if shown {
             self.paint_objects(&whole, &ctx.queue, true);
         }
+        let level = if shot.backdrop == Some(Backdrop::Level) {
+            Some(Arc::new(Mutex::new(preview_level(self, &ctx)?()?)))
+        } else { None };
+        let lighting = self.preview_lighting();
         let offscreen = &mut self.object_pictures.offscreen;
         let _step = doing("making the object's pipelines and its picture");
-        let mut take = || offscreen.shared.take(&ctx, &whole, stood, shot, &light.floor).map_err(Missed::why);
+        let mut take = || offscreen.shared.take(&ctx, &whole, stood, shot, &light.floor, level.as_ref(), lighting).map_err(Missed::why);
         let mut taken = take()?;
         let mut frames = 1;
         while taken.warming {

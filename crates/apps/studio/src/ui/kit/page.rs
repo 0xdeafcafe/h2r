@@ -46,6 +46,15 @@ mod speech;
 mod start;
 mod steer;
 
+#[cfg(test)]
+pub(crate) mod sheet;
+#[cfg(test)]
+mod sheet_boards;
+#[cfg(test)]
+mod sheet_panes;
+#[cfg(test)]
+mod sheet_states;
+
 /// The page's parts, in the order of its tabs.
 pub(crate) const PARTS: [&str; 14] = [
     "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",

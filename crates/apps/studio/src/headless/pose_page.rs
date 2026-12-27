@@ -698,10 +698,20 @@ fn disc_pose_stage_by_the_game_renderer() {
 /// density, on a sidebar. `card-states.png` in the shots folder.
 #[test]
 fn card_states_shot() {
+    card_states_at(1.0, "");
+}
+
+#[test]
+fn studio_list_states_2x() {
+    card_states_at(2.0, "-2x");
+    thumb_row_states_at(2.0, "-2x");
+}
+
+fn card_states_at(scale: f32, suffix: &str) {
     use crate::theme::{self, ButtonKind, Density};
     use crate::ui::controls::{self, CardHead, drawer::Act};
     let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(mut h) = super::gate::renderer([760.0, 520.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([760.0, 520.0], scale) else {
         return;
     };
     let dir = super::frame_shots::out_dir();
@@ -747,7 +757,7 @@ fn card_states_shot() {
         .unwrap();
     }
     let [w, hh] = Headless::pixels(h.size, h.scale);
-    write_png(&dir.join("card-states.png"), &h.read(&h.target).unwrap(), w, hh).unwrap();
+    write_png(&dir.join(format!("card-states{suffix}.png")), &h.read(&h.target).unwrap(), w, hh).unwrap();
     assert!(!folded, "nothing clicked the fold open");
     assert_eq!(pressed, None);
     drop(turn_lock);
@@ -755,9 +765,9 @@ fn card_states_shot() {
 
 /// Draw `body` in a sidebar window `size` for four frames and write it to
 /// `name` in the shots folder.
-fn kit_shot(name: &str, size: [f32; 2], body: impl Fn(&dear_imgui_rs::Ui)) {
+fn kit_shot(name: &str, size: [f32; 2], scale: f32, body: impl Fn(&dear_imgui_rs::Ui)) {
     let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(mut h) = super::gate::renderer(size, 1.0) else {
+    let Some(mut h) = super::gate::renderer(size, scale) else {
         return;
     };
     let dir = super::frame_shots::out_dir();
@@ -786,7 +796,7 @@ fn kit_shot(name: &str, size: [f32; 2], body: impl Fn(&dear_imgui_rs::Ui)) {
 fn scrub_bar_states_shot() {
     use crate::ui::controls::{self, Scrub, Transport};
     let wave: Vec<f32> = (0..240).map(|i| ((i as f32 * 0.21).sin() * (i as f32 * 0.037).cos()).abs() * 0.9 + 0.05).collect();
-    kit_shot("scrub-bar-states", [640.0, 300.0], |ui| {
+    kit_shot("scrub-bar-states", [640.0, 300.0], 1.0, |ui| {
         controls::note(ui, "Frames: a tick a frame, every fifth taller", None);
         controls::scrub_bar(ui, "frames", Scrub { length: 30.0, position: 12.0, ticks: Some(1.0), ..Default::default() }, 600.0);
         controls::note(ui, "A line's waveform, the played part brighter", None);
@@ -804,9 +814,13 @@ fn scrub_bar_states_shot() {
 /// in the shots folder.
 #[test]
 fn thumb_row_states_shot() {
+    thumb_row_states_at(1.0, "");
+}
+
+fn thumb_row_states_at(scale: f32, suffix: &str) {
     use crate::theme::{self, icon};
     use crate::ui::controls::{self, RowThumb, ThumbRow};
-    kit_shot("thumb-row-states", [420.0, 300.0], |ui| {
+    kit_shot(&format!("thumb-row-states{suffix}"), [420.0, 300.0], scale, |ui| {
         let rows = [
             ThumbRow { thumb: Some(RowThumb::Glyph(icon::RUN, theme::ACCENT)), title: "Master Chief", meta: "biped \u{b7} lockout", chips: &["51 bones"], trailing: Some((icon::PLAY, "Play")), selected: false },
             ThumbRow { thumb: Some(RowThumb::Glyph(icon::SOUND, theme::DIM)), title: "\"I need a weapon.\"", meta: "see_foe \u{b7} 0:03.4", chips: &["lip sync"], trailing: Some((icon::PLAY, "Play")), selected: true },

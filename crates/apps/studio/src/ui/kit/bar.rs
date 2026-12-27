@@ -1,7 +1,7 @@
 //! Bars: a toolbar and its groups, the strip of tools beside the picture,
 //! the status bar, and the glass panels that float over the 3D view.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use dear_imgui_rs::{StyleVar, Ui};
@@ -10,8 +10,16 @@ use super::button::{Tool, fly_out};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{Room, Touch, end_at, fill, follows, label, line, mid, parts, text, tight, touch, wash, within};
+use super::touch::{Room, Touch, end_at, fill, follows, glass as glass_fill, label, line, mid, parts, text, tight, touch, within};
 use crate::theme;
+
+const RULE: [f32; 4] = t::TOOL_LINE;
+const RULE_LENGTH: f32 = 16.0;
+const RULE_MARGIN: f32 = 4.0;
+const GRIP_INK: [f32; 4] = theme::rgb(95, 95, 100);
+const GRIP_WIDTH: f32 = 5.0;
+const GRIP_MARGIN: f32 = 2.0;
+const PANE_INSET: f32 = 2.0;
 
 /// The ground of a bar `width` wide and `height` tall, with a line under
 /// it. The cursor goes to where its first tool sits.
@@ -77,9 +85,9 @@ pub(crate) fn strip(ui: &Ui, height: f32, mut tools: impl FnMut()) {
     });
     let out = drawn.ends.iter().map(|at| *at > end + 0.5).collect();
     ENDED.with_borrow_mut(|all| all.insert(key, drawn.ends.into_iter().map(|at| at - top).collect()));
-    if cut.is_some() {
+    if cut.is_some() && room >= size::TOOL {
         ui.set_cursor_screen_pos([left, end]);
-        let open = Tool::new(id, Icon::More, "The other tools", "Shows what has no room in this strip").on(drawn.lit).show(ui);
+        let open = Tool::new(id, Icon::Down, "The other tools", "Shows what has no room in this strip").on(drawn.lit).show(ui);
         fly_out(ui, id, open, || {
             if parts(ui, 1, Room::Rest(out), &mut tools).hit {
                 ui.close_current_popup();
@@ -94,30 +102,54 @@ pub(crate) fn strip_gap(ui: &Ui) {
         return;
     }
     let [x, y] = ui.cursor_screen_pos();
-    fill(&theme::paint(), [x + 4.0, y + 4.0], [x + size::TOOL - 4.0, y + 5.0], t::TOOL_LINE);
-    ui.dummy([size::TOOL, 9.0]);
+    let left = mid(x, size::TOOL, RULE_LENGTH);
+    let top = y + RULE_MARGIN;
+    fill(&theme::paint(), [left, top], [left + RULE_LENGTH, top + 1.0], RULE);
+    ui.dummy([size::TOOL, 2.0 * RULE_MARGIN + 1.0]);
 }
 
 /// The dots a group of tools begins with. The next tool goes beside it.
 pub(crate) fn grip(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
-    super::pane::grip(&theme::paint(), [x + 2.0, y + 4.0], [x + 6.0, y + size::TOOL - 4.0], t::GRIP);
-    ui.dummy([8.0, size::TOOL]);
-    ui.same_line_with_spacing(0.0, 0.0);
+    let dl = theme::paint();
+    let top = mid(y, size::TOOL, RULE_LENGTH);
+    for row in 0..4 {
+        dl.add_circle([x + GRIP_MARGIN + 2.0, top + 2.0 + row as f32 * 4.0], 1.4, theme::ink(GRIP_INK)).build();
+    }
+    ui.dummy([GRIP_WIDTH + 2.0 * GRIP_MARGIN, size::TOOL]);
+    next(ui);
+}
+
+thread_local! {
+    // The main toolbar has a flex gap. Pane tools sit flush.
+    static TOOL_GAP: Cell<f32> = const { Cell::new(NEXT) };
+}
+
+fn pane_spacing(draw: impl FnOnce()) {
+    struct Restore(f32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TOOL_GAP.set(self.0);
+        }
+    }
+    let _restore = Restore(TOOL_GAP.replace(0.0));
+    draw();
 }
 
 /// Beside the last tool.
 pub(crate) fn next(ui: &Ui) {
-    ui.same_line_with_spacing(0.0, 2.0);
+    ui.same_line_with_spacing(0.0, TOOL_GAP.get());
 }
 
 /// A line between two groups of a bar, beside the last tool.
 pub(crate) fn gap(ui: &Ui) {
-    ui.same_line_with_spacing(0.0, space::ICON);
+    let margin = TOOL_GAP.get() + RULE_MARGIN;
+    ui.same_line_with_spacing(0.0, margin);
     let [x, y] = ui.cursor_screen_pos();
-    fill(&theme::paint(), [x, y + 4.0], [x + 1.0, y + size::TOOL - 4.0], t::TOOL_LINE);
+    let top = mid(y, size::TOOL, RULE_LENGTH);
+    fill(&theme::paint(), [x, top], [x + 1.0, top + RULE_LENGTH], RULE);
     ui.dummy([1.0, size::TOOL]);
-    ui.same_line_with_spacing(0.0, space::ICON);
+    ui.same_line_with_spacing(0.0, margin);
 }
 
 /// One part of the status bar.
@@ -150,11 +182,11 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn colour(self) -> [f32; 4] {
+    fn gradient(self) -> [[f32; 4]; 2] {
         match self {
-            Mode::Ready => t::ACCENT,
-            Mode::Playing => t::PLAYING,
-            Mode::Nothing => t::NOTHING_OPEN,
+            Mode::Ready => t::STATUS_READY,
+            Mode::Playing => t::STATUS_PLAY,
+            Mode::Nothing => t::STATUS_NONE,
         }
     }
 }
@@ -167,7 +199,8 @@ const CELL: f32 = 12.0;
 pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Status<'_>]) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    wash(&dl, [x, y], [x + width, y + size::STATUS], mode.colour());
+    let [top, bottom] = mode.gradient();
+    dl.add_rect_down([x, y], [x + width, y + size::STATUS], theme::ink(top), theme::ink(bottom));
     // The last words end where a pane's would, and its cell with the window.
     let mut end = x + width;
     let mut hit = None;
@@ -220,36 +253,84 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
 /// It is a button: the typing happens in the pane, and it is lit while that
 /// is `open`.
 pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, open: bool) -> Touch {
-    let on = touch(ui, &label(hint, id), [width, size::SEARCH], tip);
+    const HEIGHT: f32 = 22.0;
+    const GLASS: f32 = 14.0;
+    const CAP_H: f32 = 16.0;
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x, mid(y, size::SEARCH, HEIGHT)]);
+    let on = touch(ui, &label(hint, id), [width, HEIGHT], tip);
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, if open { t::FIELD_HOVER } else { on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD_HOVER) });
-    line(&dl, on.min, on.max, if open { t::ACCENT } else { on.ease(t::FIELD_LINE, t::ACCENT, t::ACCENT) });
-    let glass = mid(on.max[0] - size::SEARCH, size::SEARCH, 14.0);
-    icon::draw_at(ui, Icon::Search, [glass, mid(on.min[1], size::SEARCH, 14.0)], 14.0, 1.0);
+    let focused = open || on.focused;
+    fill(&dl, on.min, on.max, if on.hovered || on.held { t::FIELD_HOVER } else { t::FIELD });
+    line(&dl, on.min, on.max, if focused { t::LINK } else { t::LINE });
+    let glass = on.max[0] - 1.0 - space::ICON - GLASS;
+    icon::draw_on(ui, &dl, Icon::Search, [glass, mid(on.min[1], HEIGHT, GLASS)], GLASS, 1.0);
     let chord = tip.key.chord();
-    let cap = ui.calc_text_size(&chord)[0] + 2.0 * space::ICON;
     let mut end = glass - space::ICON;
     if !chord.is_empty() && width > 140.0 {
-        let a = [end - cap, on.min[1] + 3.0];
-        let b = [end, on.max[1] - 3.0];
-        fill(&dl, a, b, t::BUTTON);
-        text(ui, &dl, a[0] + space::ICON, a[1], b[1] - a[1], cap, t::LABEL, &chord);
+        let _small = theme::push_caption(ui);
+        let inset = 1.0 + space::ICON;
+        let w = (ui.calc_text_size(&chord)[0] + 2.0 * inset).ceil();
+        let top = mid(on.min[1], HEIGHT, CAP_H);
+        let a = [end - w, top];
+        let b = [end, top + CAP_H];
+        fill(&dl, a, b, t::POPUP);
+        line(&dl, a, b, t::BUTTON_LINE);
+        text(ui, &dl, a[0] + inset, top, CAP_H, w - 2.0 * inset, t::LABEL, &chord);
         end = a[0] - space::ICON;
     }
-    text(ui, &dl, on.min[0] + space::EDGE, on.min[1], size::SEARCH, end - on.min[0] - space::EDGE, t::DIM, hint);
-    on.ring(ui, &dl, false);
+    let left = on.min[0] + 1.0 + space::EDGE;
+    text(ui, &dl, left, on.min[1], HEIGHT, end - left, if focused { t::TEXT } else { t::DIM }, hint);
+    super::touch::finish(ui, &dl, on.min, on.max, false, false);
     on
 }
 
 /// A panel that floats over the 3D view, `size` big at the cursor: seen
 /// through, with light along its top edge. The cursor stays.
 pub(crate) fn glass(ui: &Ui, size: [f32; 2]) {
+    let a = ui.cursor_screen_pos();
+    glass_face(&theme::paint(), a, [a[0] + size[0], a[1] + size[1]]);
+}
+
+/// The kit's glass surface, including the edge, inset light and exterior shadow.
+pub(super) fn glass_face(dl: &theme::Paint, a: [f32; 2], b: [f32; 2]) {
+    let (a, b) = (a.map(f32::round), b.map(f32::round));
+    drop_shadow(a, b, 2.0, 8.0, 0.4, |a, b, ink| fill(dl, a, b, ink));
+    glass_fill(dl, a, b);
+}
+
+/// Paint a specimen's face behind its contents, sized to the group it wraps.
+pub(super) fn surface_sample(ui: &Ui, inset: f32, body: impl FnOnce(), face: impl FnOnce([f32; 2], [f32; 2])) {
     let [x, y] = ui.cursor_screen_pos();
-    let b = [x + size[0], y + size[1]];
-    let dl = theme::paint();
-    fill(&dl, [x, y], b, t::GLASS);
-    line(&dl, [x, y], b, t::GLASS_EDGE);
-    fill(&dl, [x + 1.0, y + 1.0], [b[0] - 1.0, y + 2.0], t::GLASS_EDGE);
+    let layers = theme::Layers::split();
+    ui.set_cursor_screen_pos([x + inset, y + inset]);
+    ui.group(body);
+    let [r, b] = ui.item_rect_max();
+    layers.fills();
+    face([x, y], [r + inset, b + inset]);
+    drop(layers);
+    ui.set_cursor_screen_pos([x, y]);
+    ui.dummy([r - x + inset, b - y + inset]);
+}
+
+/// Approximate a blurred box shadow with layers outside the face.
+/// The cut-out keeps the shadow from darkening translucent faces.
+pub(super) fn drop_shadow(
+    [x, y]: [f32; 2], [r, b]: [f32; 2], offset: f32, blur: f32, opacity: f32,
+    mut fill: impl FnMut([f32; 2], [f32; 2], [f32; 4]),
+) {
+    for (reach, shade) in [(1.0, 0.06), (0.72, 0.12), (0.48, 0.21), (0.24, 0.36)] {
+        let spread = (blur * reach).round();
+        let top = y + offset - spread;
+        let bottom = b + offset + spread;
+        let ink = [0.0, 0.0, 0.0, opacity * shade];
+        fill([x - spread, top], [x, bottom], ink);
+        fill([r, top], [r + spread, bottom], ink);
+        if top < y {
+            fill([x, top], [r, y], ink);
+        }
+        fill([x, b.max(top)], [r, bottom], ink);
+    }
 }
 
 /// A word on a bar, before the combo it names. What comes next goes beside
@@ -257,7 +338,7 @@ pub(crate) fn glass(ui: &Ui, size: [f32; 2]) {
 pub(crate) fn word(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.calc_text_size(words)[0].ceil();
-    text(ui, &theme::paint(), x + space::ICON, y, size::TOOL, w, t::LABEL, words);
+    text(ui, &theme::paint(), x + space::ICON, y, size::TOOL, w, t::DIM, words);
     ui.dummy([w + 2.0 * space::ICON, size::TOOL]);
     ui.same_line_with_spacing(0.0, 0.0);
 }
@@ -284,11 +365,15 @@ pub(crate) enum End {
 /// the left one from its start, then the right one, `right_w` wide, against
 /// its end. The right one is always whole; the left one is cut off where it
 /// would run under it.
-pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, mut draw: impl FnMut(End)) {
+pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End)) {
+    ends_at(ui, width, right_w, space::ICON, space::WORD, draw);
+}
+
+fn ends_at(ui: &Ui, width: f32, right_w: f32, inset: f32, between: f32, mut draw: impl FnMut(End)) {
     let [x, y] = ui.cursor_screen_pos();
-    let end = x + width - 2.0 * space::ICON;
+    let end = x + width - 2.0 * inset;
     let from = (end - right_w).max(x);
-    ui.with_clip_rect([x, y - space::ICON], [(from - space::WORD).max(x), y + size::TOOL + space::ICON], true, || draw(End::Left));
+    ui.with_clip_rect([x, y - space::ICON], [(from - between).max(x), y + size::TOOL + space::ICON], true, || draw(End::Left));
     ui.set_cursor_screen_pos([from, y]);
     draw(End::Right);
 }
@@ -314,21 +399,26 @@ fn whole(ends: &[f32], room: f32, more: f32) -> Option<f32> {
 /// arrow after the rest, `id`, opens all of it under the bar. `draw` is
 /// told the room its end has, and draws the left one a second time while
 /// that is open.
-pub(crate) fn tools(ui: &Ui, id: &str, width: f32, right_w: f32, mut draw: impl FnMut(End, f32)) {
+pub(crate) fn tools(ui: &Ui, id: &str, width: f32, right_w: f32, draw: impl FnMut(End, f32)) {
+    tools_at(ui, id, width, right_w, [space::ICON, space::WORD], draw);
+}
+
+fn tools_at(ui: &Ui, id: &str, width: f32, right_w: f32, [inset, between]: [f32; 2], mut draw: impl FnMut(End, f32)) {
     let [x, y] = ui.cursor_screen_pos();
-    let from = (x + width - 2.0 * space::ICON - right_w).max(x);
-    let room = (from - space::WORD - x).max(0.0);
+    let from = (x + width - 2.0 * inset - right_w).max(x);
+    let room = (from - between - x).max(0.0);
+    let gap = TOOL_GAP.get();
     let key = ui.get_id(id).raw();
-    let cut = ENDED.with_borrow(|all| all.get(&key).and_then(|ends| whole(ends, room, NEXT + size::TOOL)));
+    let cut = ENDED.with_borrow(|all| all.get(&key).and_then(|ends| whole(ends, room, gap + size::TOOL)));
     let end = x + cut.unwrap_or(room);
     let clip = [end, y + size::TOOL + space::ICON];
     let drawn = within([x + room, f32::MAX], || {
         parts(ui, 0, Room::To(end), || ui.with_clip_rect([x, y - space::ICON], clip, true, || draw(End::Left, room)))
     });
     ENDED.with_borrow_mut(|all| all.insert(key, drawn.ends.into_iter().map(|at| at - x).collect()));
-    if let Some(cut) = cut {
-        ui.set_cursor_screen_pos([if cut > 0.0 { x + cut + NEXT } else { x }, y]);
-        let open = Tool::new(id, Icon::More, "The other tools", "Shows what has no room in this bar").show(ui);
+    if let Some(cut) = cut.filter(|_| room >= size::TOOL) {
+        ui.set_cursor_screen_pos([if cut > 0.0 { x + cut + gap } else { x }, y]);
+        let open = Tool::new(id, Icon::Down, "The other tools", "Shows what has no room in this bar").on(drawn.lit).show(ui);
         fly_out(ui, id, open, || draw(End::Left, ui.io().display_size()[0]));
     }
     ui.set_cursor_screen_pos([from, y]);
@@ -340,8 +430,8 @@ pub(crate) fn tools(ui: &Ui, id: &str, width: f32, right_w: f32, mut draw: impl 
 /// ground. What follows starts under them.
 pub(crate) fn pane_tools(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End)) {
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    ends(ui, width, right_w, draw);
+    ui.set_cursor_screen_pos([x + PANE_INSET, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    pane_spacing(|| ends_at(ui, width, right_w, PANE_INSET, 0.0, draw));
     end_at(ui, [x, y + size::PANE_TOOLS]);
 }
 
@@ -349,8 +439,8 @@ pub(crate) fn pane_tools(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End
 /// left is behind an arrow.
 pub(crate) fn pane_bar(ui: &Ui, id: &str, width: f32, right_w: f32, draw: impl FnMut(End, f32)) {
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    tools(ui, id, width, right_w, draw);
+    ui.set_cursor_screen_pos([x + PANE_INSET, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    pane_spacing(|| tools_at(ui, id, width, right_w, [PANE_INSET, 0.0], draw));
     end_at(ui, [x, y + size::PANE_TOOLS]);
 }
 
@@ -363,7 +453,7 @@ pub(crate) fn said(ui: &Ui, words: &str) {
 }
 
 /// The room a gap between two groups of a bar takes ([`gap`]).
-pub(crate) const GAP: f32 = 2.0 * space::ICON + 1.0;
+pub(crate) const GAP: f32 = 2.0 * (NEXT + RULE_MARGIN) + 1.0;
 /// The room between two parts of a group ([`next`]).
 pub(crate) const NEXT: f32 = 2.0;
 
@@ -386,6 +476,20 @@ pub(crate) fn facts(ui: &Ui, at: [f32; 2], room: f32, name: &str, facts: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pane_tools_fit_flush_between_the_two_point_insets() {
+        assert_eq!(PANE_INSET, 2.0);
+        assert_eq!(GRIP_WIDTH + 2.0 * GRIP_MARGIN, 9.0);
+        assert_eq!(GAP, 13.0);
+        let ends = [24.0, 48.0, 72.0];
+        let room = 52.0 - 2.0 * PANE_INSET;
+        pane_spacing(|| {
+            assert_eq!(TOOL_GAP.get(), 0.0);
+            assert_eq!(whole(&ends, room, TOOL_GAP.get() + size::TOOL), Some(24.0));
+        });
+        assert_eq!(TOOL_GAP.get(), 2.0);
+    }
 
     #[test]
     fn a_bar_keeps_the_tools_that_stand_whole_and_leaves_room_for_its_arrow() {

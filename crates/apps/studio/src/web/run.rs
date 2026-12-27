@@ -98,7 +98,11 @@ impl Win {
         let mut renderer = WgpuRenderer::new(WgpuInitInfo::new(gpu.device.clone(), gpu.queue.clone(), format), &mut ctx)
             .map_err(|e| err("renderer", e))?;
         renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
-        let studio = WebStudio::new();
+        let mut studio = WebStudio::new();
+        if let Some(backdrop) = page::stored_backdrop()
+        {
+            studio.set_backdrop(backdrop);
+        }
         let title = studio.title();
         Ok(Self { window, surface, config, gpu, platform, renderer, studio, reach: Default::default(), title, ctx })
     }
@@ -117,7 +121,11 @@ impl Win {
             events::give_field_ownership(ui, key);
         }
         let mut gpu = Gpu { device: &self.gpu.device, queue: &self.gpu.queue, renderer: &mut self.renderer, ctx: Some(&self.gpu) };
+        let backdrop = self.studio.backdrop();
         self.studio.frame(ui, &mut gpu);
+        if self.studio.backdrop() != backdrop {
+            page::store_backdrop(self.studio.backdrop());
+        }
         self.platform.prepare_render(ui, &self.window).map_err(|e| err("prepare render", e))
     }
 

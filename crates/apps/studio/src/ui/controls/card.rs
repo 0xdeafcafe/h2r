@@ -1,16 +1,19 @@
 //! The card (docs/apps/studio/design-standards.md, "Cards") groups
-//! controls under a title, optional fold, count and commands. A single
-//! rule separates the head from its body on the pane's own face.
+//! controls under a section band with a title, optional fold, count and
+//! commands. The body sits on the pane's own face.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use dear_imgui_rs::{ChildFlags, StyleColor, StyleVar, Ui};
+use dear_imgui_rs::{ChildFlags, Key, StyleColor, StyleVar, Ui};
 
 use super::drawer::Act;
 use super::{Kind, record};
 use crate::theme;
-use crate::ui::kit::tips;
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{fill, mid, text, touch, wash};
 
 /// A card's head: its title, and what else the band holds.
 pub struct CardHead<'a> {
@@ -26,7 +29,12 @@ pub struct CardHead<'a> {
 
 impl<'a> CardHead<'a> {
     pub fn new(title: &'a str) -> Self {
-        CardHead { title, count: None, fold: None, acts: &[] }
+        CardHead {
+            title,
+            count: None,
+            fold: None,
+            acts: &[],
+        }
     }
 
     pub fn count(mut self, n: usize) -> Self {
@@ -73,124 +81,161 @@ pub fn card_filling(ui: &Ui, id: &str, head: CardHead<'_>, body: impl FnOnce()) 
 
 /// A [`card_filling`] that leaves `below` points of the pane under it, for
 /// the cards drawn after it (their heights and the gaps above them).
-pub fn card_filling_above(ui: &Ui, id: &str, head: CardHead<'_>, below: f32, body: impl FnOnce()) -> Option<usize> {
+pub fn card_filling_above(
+    ui: &Ui,
+    id: &str,
+    head: CardHead<'_>,
+    below: f32,
+    body: impl FnOnce(),
+) -> Option<usize> {
     draw(ui, id, head, Some(below.max(0.0)), body)
 }
 
 /// `fill`: the card takes the pane's height left but this much under it;
 /// `None` sizes it to its body.
-fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnOnce()) -> Option<usize> {
+fn draw(
+    ui: &Ui,
+    id: &str,
+    head: CardHead<'_>,
+    fill: Option<f32>,
+    body: impl FnOnce(),
+) -> Option<usize> {
     theme::section_gap(ui);
     let (band, pad) = card_metrics();
     let [x, y] = ui.cursor_screen_pos();
     let [w, room] = ui.content_region_avail();
     let open = head.fold.as_deref().is_none_or(|o| *o);
-    let mut pressed = None;
-    let mut toggled = false;
     let _id = ui.push_id(id);
     // A body sized to what it holds is measured on its first frame (Dear
     // ImGui shows it from the second): on that frame the card draws no
     // band and no frame, so it is never an empty box. The body itself is
     // drawn as always, so it is measured.
     let unmeasured = fill.is_none() && open && first_frame(ui);
-    theme::beneath(
-        ui,
-        || {
-            if unmeasured {
-                clip_out([x, y]);
-            }
-            pressed = band_parts(ui, &head, [x, y], w, band, pad, open, &mut toggled);
-            if unmeasured {
-                // SAFETY: pops the clip `clip_out` pushed, on the UI thread.
-                unsafe { dear_imgui_rs::sys::igPopClipRect() };
-            }
-            ui.set_cursor_screen_pos([x, y + band]);
-            if !open {
-                ui.dummy([w, 0.0]);
-                return;
-            }
-            let _pad = ui.push_style_var(StyleVar::WindowPadding(pad));
-            let _bg = ui.push_style_color(StyleColor::ChildBg, [0.0; 4]);
-            let mut flags = ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-            if fill.is_none() {
-                flags |= ChildFlags::AUTO_RESIZE_Y;
-            }
-            let h = fill.map_or(0.0, |below| (room - band - below).floor().max(band));
-            let window = dear_imgui_rs::WindowFlags::empty();
-            crate::theme::scroll_region(ui, "##card-body", [w, h], window, flags, "the card's body", body);
-        },
-        |_, _| {
-            if !unmeasured {
-                theme::paint().add_line([x, y + band - 0.5], [x + w, y + band - 0.5], theme::RULE).build();
-            }
-        },
-    );
-    if toggled && let Some(o) = head.fold {
-        *o = !*o;
+    let (pressed, next_open) = ui.group(|| {
+        if unmeasured {
+            clip_out([x, y]);
+        }
+        let result = band_parts(ui, &head, [x, y], w, band, open);
+        if unmeasured {
+            // SAFETY: pops the clip `clip_out` pushed, on the UI thread.
+            unsafe { dear_imgui_rs::sys::igPopClipRect() };
+        }
+        ui.set_cursor_screen_pos([x, y + band]);
+        if !open {
+            ui.dummy([w, 0.0]);
+            return result;
+        }
+        let _pad = ui.push_style_var(StyleVar::WindowPadding(pad));
+        let _bg = ui.push_style_color(StyleColor::ChildBg, [0.0; 4]);
+        let mut flags = ChildFlags::ALWAYS_USE_WINDOW_PADDING;
+        if fill.is_none() {
+            flags |= ChildFlags::AUTO_RESIZE_Y;
+        }
+        let h = fill.map_or(0.0, |below| (room - band - below).floor().max(1.0));
+        let window = dear_imgui_rs::WindowFlags::empty();
+        theme::scroll_region(
+            ui,
+            "##card-body",
+            [w, h],
+            window,
+            flags,
+            "the card's body",
+            body,
+        );
+        result
+    });
+    if let Some(o) = head.fold {
+        *o = next_open;
     }
     pressed
 }
 
-/// The band's chevron, title, count and commands; the command pressed.
-#[allow(clippy::too_many_arguments)]
+/// The section band, its next fold state and the command pressed.
 fn band_parts(
     ui: &Ui,
     head: &CardHead<'_>,
     [x, y]: [f32; 2],
     w: f32,
     band: f32,
-    pad: [f32; 2],
     open: bool,
-    toggled: &mut bool,
-) -> Option<usize> {
-    const GAP: f32 = theme::GAP;
-    const CHEVRON: f32 = 16.0;
+) -> (Option<usize>, bool) {
+    let dl = theme::paint();
+    let right = x + w;
+    let bottom = y + band;
+    wash(&dl, [x, y], [right, bottom], t::BAND);
     let acts_w = super::page_head::acts_width(ui, head.acts);
-    let acts_x = x + w - pad[0] - acts_w;
-    let mut left = x + pad[0];
-    if head.fold.is_some() {
-        // The band left of the commands is the fold's one hit area.
-        ui.set_cursor_screen_pos([x, y]);
-        let hit_w = (acts_x - GAP - x).max(1.0);
-        *toggled = ui.invisible_button("##card-fold", [hit_w, band]);
+    let acts_x = (right - space::ICON - acts_w).max(x);
+    let mut left = x + space::ICON;
+    let mut next_open = open;
+    let on = head.fold.is_some().then(|| {
+        let tip = Tip::new(head.title, "Folds and opens the section").key(Bound::Focused("Space"));
+        let hit_end = if head.acts.is_empty() { right } else { acts_x };
+        let on = touch(ui, "##card-fold", [(hit_end - x).max(1.0), band], &tip);
         record(Kind::Toggle, head.title);
-        tips::called(head.title);
-        tips::says(ui, if open { "Folds this away" } else { "Opens this" });
-        if ui.is_item_hovered() {
-            theme::paint()
-                .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover()).rounding(theme::ROW_R)
-                .filled(true)
-                .build();
+        fill(
+            &dl,
+            on.min,
+            on.max,
+            on.ease(
+                theme::FLAT_BUTTON,
+                theme::faded(t::BUTTON_HOVER, 0.5),
+                t::BUTTON_PRESS,
+            ),
+        );
+        let arrow = if open { Icon::Opened } else { Icon::Closed };
+        icon::draw(ui, arrow, [left, mid(y, band, size::ICON)]);
+        left += size::ICON + space::ICON;
+        if on.clicked {
+            next_open = !open;
+        } else if on.key(ui, Key::LeftArrow) {
+            next_open = false;
+        } else if on.key(ui, Key::RightArrow) {
+            next_open = true;
         }
-        let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
-        theme::chevron_on(&theme::paint(), [left + CHEVRON * 0.5 - 2.0, y + band * 0.5], dir, 8.0, theme::DIM);
-        left += CHEVRON;
-    }
+        on
+    });
+    fill(&dl, [x, y], [right, y + 1.0], t::BAND_EDGE);
     let count = head.count.map(|n| n.to_string());
-    let count_w = count.as_deref().map_or(0.0, |c| ui.calc_text_size(c)[0] + theme::TIGHT);
-    let room = (acts_x - GAP - left - count_w).max(1.0);
-    let line = ui.text_line_height();
-    let top = y + ((band - line) * 0.5).round();
-    let title_end = {
+    let count_w = count
+        .as_deref()
+        .map_or(0.0, |c| ui.calc_text_size(c)[0] + space::ICON);
+    let text_end = acts_x
+        - if head.acts.is_empty() {
+            0.0
+        } else {
+            space::ICON
+        };
+    let title_w = {
         let _bold = theme::push_bold(ui);
-        let text = super::fit_text(ui, head.title, room);
-        theme::paint().add_text([left, top], theme::TEXT, &text);
-        left + ui.calc_text_size(&text)[0]
+        text(
+            ui,
+            &dl,
+            left,
+            y,
+            band,
+            text_end - left - count_w,
+            t::TEXT,
+            head.title,
+        )
     };
     if let Some(c) = &count {
-        theme::paint().add_text([title_end + theme::TIGHT, top], theme::FAINT, c);
+        let at = left + title_w + space::ICON;
+        text(ui, &dl, at, y, band, text_end - at, t::DIM, c);
+    }
+    if let Some(on) = on {
+        on.ring(ui, &dl, false);
     }
     let mut pressed = None;
     let mut at = acts_x.round();
-    let control_y = y + ((band - theme::control_h()) * 0.5).round();
+    let control_y = mid(y, band, theme::control_h());
     for (i, act) in head.acts.iter().enumerate() {
         ui.set_cursor_screen_pos([at, control_y]);
         if act.draw(ui) {
             pressed = Some(i);
         }
-        at += act.width(ui) + GAP;
+        at += act.width(ui) + theme::GAP;
     }
-    pressed
+    (pressed, next_open)
 }
 
 thread_local! {

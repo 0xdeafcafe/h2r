@@ -106,7 +106,8 @@ work in the picture.
 | `X` `Y` `Z` | with one of those in hand, begin it along that axis of the bone or, with **Turn about** on **The scene**, of the scene |
 | `V` | Look at |
 | `H` | hide or show the bones |
-| `.` or `F` | frame the bone picked, or the character |
+| `F` | frame the character |
+| `.` or `Shift+F` | frame the bone picked |
 | `1` `2` `3` `4`, `0` | front, side, three-quarter, back; reset the camera |
 | Up Down Left Right | the parent, the first child, the previous and the next sibling |
 | Esc | let go of the bone |
@@ -305,14 +306,15 @@ its settings while another is shown.
 
 | Kind | The stage | `pose.render` |
 |---|---|---|
-| **Studio** (default) | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
+| **Grid** (default) | blue world-unit lines and the character's contact shadow | the same, opaque |
+| **Studio** | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
 | **Colour** | one colour: a swatch and five chips (Stage dark, Mid grey, White, Chroma green, Chroma blue) | the same, opaque |
 | **Sky** | a map's own sky: the model of the first sky its scenario names, drawn around the character by the game's sky stage | the same, opaque |
 | **Transparent** | a checker | alpha 0 where nothing of the character is; a translucent part (the visor) keeps its share |
 
 | Control | Does |
 |---|---|
-| Kind switch | Studio, Colour, Sky, Level, Transparent (a menu when the column is too narrow for the tabs) |
+| Kind switch | Grid, Studio, Colour, Sky, Level, Transparent (a menu when the column is too narrow for the tabs) |
 | **Floor** | the floor's swatch and the **Show floor** switch: off, the backdrop's colour alone, no floor and no shadow; the swatch and **Shadow** stay, dimmed, so the rows hold their place |
 | **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
@@ -324,7 +326,7 @@ its settings while another is shown.
 | **Facing** (Level) | the way the character faces, -180 to 180 degrees, the camera turning with the character; **Spot's** gives it back to the spot |
 | **Light** (Level) | **Lit by the level**: on, the character takes the light of the level's floor under the spot; off, the Lighting card's rig |
 | **Save** (Level) | a name and **Save this spot**: the spot and facing kept for the map in `<data root>/studio/pose-spots.json` |
-| **Reset** (the head) | back to the studio sweep as it comes, the character's own sky and level, and the level's first spot |
+| **Reset** (the head) | back to the shared preview backdrop, the character's own sky and level, and the level's first spot |
 
 The game's frame clears to the kind's colour (`Background::clear`: the
 Colour's colour, the sweep's backdrop, the Stage chip under a sky, a level and the checker).

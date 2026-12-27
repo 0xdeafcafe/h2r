@@ -21,7 +21,7 @@ use crate::ui::shell::Cx;
 
 const ADD_SKILL: &str = "Add a skill###settings-add-skill";
 const ADD_SERVER: &str = "Add a server of tools###settings-add-server";
-const DIALOG: [[f32; 2]; 2] = [[440.0, 0.0], [600.0, 620.0]];
+const DIALOG: [f32; 2] = [440.0, 620.0];
 const NO_DIALOGS: &str = "File pickers open in the window only";
 /// The most of a list that is written out.
 const NAMED: usize = 12;
@@ -252,7 +252,7 @@ impl Assistant {
             return;
         }
         let mut want = true;
-        controls::dialog(ui, ADD_SKILL, &mut want, DIALOG[0], DIALOG[1], || {
+        controls::fitted_dialog(ui, ADD_SKILL, &mut want, DIALOG[0], DIALOG[1], || {
             let w = ui.content_region_avail()[0];
             if cx.app.assistant.extras.offer.is_none() {
                 return self.ask_link(cx, w);
@@ -381,7 +381,7 @@ impl Assistant {
         let Some(draft) = &mut self.server else { return };
         let wrong = &mut self.wrong;
         let mut want = true;
-        controls::dialog(ui, ADD_SERVER, &mut want, DIALOG[0], DIALOG[1], || {
+        controls::fitted_dialog(ui, ADD_SERVER, &mut want, DIALOG[0], DIALOG[1], || {
             let w = ui.content_region_avail()[0];
             if ui.is_window_appearing() {
                 ui.set_keyboard_focus_here();

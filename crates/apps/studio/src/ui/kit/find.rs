@@ -8,10 +8,11 @@ use std::ops::Range;
 
 use dear_imgui_rs::{Key, MouseButton, Ui, WindowFlags, WindowHoveredFlags, sys};
 
+use super::field::Search;
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, past_tab, scroll, text, tight, touch};
+use super::touch::{end_at, fill, label, line, mid, past_tab, scroll, text, tight, touch};
 use super::words;
 use crate::theme::{self, Paint};
 
@@ -324,7 +325,7 @@ const PICTURE_H: f32 = 190.0;
 const HEAD_H: f32 = 36.0;
 const TABS_H: f32 = 24.0;
 const FOOT_H: f32 = 26.0;
-const RESULT_H: f32 = 24.0;
+const RESULT_H: f32 = size::ROW;
 /// The results of one kind while every kind shows.
 const FEW: usize = 3;
 /// The rows Page Up and Page Down move in a list of one group.
@@ -578,23 +579,20 @@ impl CommandPane {
         let [x, y] = ui.cursor_screen_pos();
         let dl = theme::paint();
         fill(&dl, [x, y], [x + wide, y + HEAD_H], t::WINDOW);
-        icon::draw(ui, Icon::Search, [x + 10.0, y + 10.0]);
         let words = match found.iter().filter(|f| f.kind != Kind::Agent).count() {
             0 if self.none.is_some() => String::new(),
             n if self.cut => format!("The best {}", theme::thousands(n)),
             1 => "1 match".to_owned(),
             n => format!("{} matches", theme::thousands(n)),
         };
-        let w = ui.calc_text_size(&words)[0];
-        text(ui, &dl, x + wide - w - 10.0, y, HEAD_H, w + 1.0, t::DIM, &words);
-        let mut left = x + 30.0;
+        let mut left = x + space::EDGE;
         let mut hint = "Search everything, or ask the agent".to_owned();
         if !self.within.is_empty() {
             let name = if self.users { format!("Uses {} \u{203a}", self.within) } else { format!("{} \u{203a}", self.within) };
-            left += text(ui, &dl, left + 4.0, y, HEAD_H, wide * 0.4, t::LINK, &name) + 10.0;
+            left += text(ui, &dl, left, y, HEAD_H, wide * 0.4, t::LINK, &name) + space::EDGE;
             hint = if self.users { "Search the tags that use it" } else { "Search its fields" }.to_owned();
         }
-        ui.set_cursor_screen_pos([left, y]);
+        ui.set_cursor_screen_pos([left, mid(y, HEAD_H, size::SEARCH)]);
         let tip = Tip::new("Search everything", "Finds anything with a name and goes there or runs it").key(Bound::Own("Cmd+K"));
         let live = theme::posed().is_none() && !self.shown_only;
         if live && ui.is_window_appearing() {
@@ -603,11 +601,11 @@ impl CommandPane {
         if live && self.wants {
             ui.set_keyboard_focus_here();
         }
-        let room = [x + wide - w - 20.0 - left, HEAD_H];
+        let search = Search { id: "command-pane-search", tip, hint: &hint, width: x + wide - space::EDGE - left, count: &words };
         // Inside a tag it is another box: one that is being typed in keeps
         // its own words, and would put the last ones back over these.
         let inside = (!self.within.is_empty()).then(|| ui.push_id("inside"));
-        let (typed, typing) = super::field::line_edit(ui, "command-pane-search", tip, &hint, &mut self.typed, &mut self.caret, room);
+        let (typed, typing) = search.show(ui, &mut self.typed, &mut self.caret);
         drop(inside);
         // A window still finding its size drops the request: it is asked
         // for until the search has the keyboard.
@@ -723,8 +721,8 @@ impl CommandPane {
         on.clicked
     }
 
-    /// A result: a press picks it, and a press on the picked one, or
-    /// Return, goes to it. One that is off can be picked, and says why.
+    /// A result: a click picks it, and a double click or Return goes to
+    /// it. One that is off can be picked, and says why.
     fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32) -> bool {
         let keys = theme::key_glyphs(&f.keys);
         let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or(&f.note)).note(&keys);
@@ -738,7 +736,7 @@ impl CommandPane {
             _ => (t::TEXT, t::DIM),
         };
         let y = on.min[1];
-        icon::draw_at(ui, f.icon, [on.min[0] + space::WORD, y + 4.0], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
+        icon::draw_at(ui, f.icon, [on.min[0] + space::WORD, mid(y, RESULT_H, size::ICON)], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
         let keys = if lit && keys.is_empty() { Bound::Own("Return").chord() } else { keys };
         let kw = ui.calc_text_size(&keys)[0];
         let right = on.max[0] - kw - space::WORD;
@@ -750,14 +748,11 @@ impl CommandPane {
         x += marked(ui, &dl, [x, y], room, ink, &f.words, &matched(&f.words, typed)) + space::WORD;
         text(ui, &dl, x, y, RESULT_H, right - x - space::WORD, dim, &f.note);
         on.ring(ui, &dl, lit);
-        if on.focused {
+        let double = theme::posed().is_none() && lit && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+        if on.focused || on.clicked {
             self.on = On::Result(n);
         }
-        if on.clicked {
-            self.on = On::Result(n);
-            return lit && f.off.is_none();
-        }
-        false
+        (double || on.key(ui, Key::Enter) || on.key(ui, Key::KeypadEnter)) && f.off.is_none()
     }
 
     /// The picked result's picture, name, facts and what can be done.

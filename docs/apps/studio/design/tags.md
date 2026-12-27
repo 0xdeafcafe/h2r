@@ -121,6 +121,17 @@ game on this machine is being played. In the [browser](../../studio-web/web-edit
 | Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field. **Outline in the level** in Used by frames each placement the tag is in ([world.md](world.md#where-a-tag-is-used)) |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |
 
+The **Backdrop** choice is shared by the offline asset previews. **Grid** is
+the default, with blue lines every world unit, stronger lines every ten
+units and a soft shadow at the model's foot. **Plain** uses an even dark
+background. **Level** draws the open level behind the object. **Lit from**
+sets the light independently. Studio remembers the choice between sessions.
+
+The preview fits the visible model to the area left by the bars and labels.
+Drag to orbit around the model and scroll towards the pointer. Resizing the
+pane or changing a variant refits the view until you move the camera. Press
+**F** or **See it whole** to frame the model again.
+
 **Turret** and the like stand over the preview when the model takes parts, and
 **Lit from** under them: the spot of the open level the model is lit from
 ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). A model
@@ -151,6 +162,13 @@ the mouse and the controller; Escape gives them back.
 
 With no game running, a try starts one at rest and begins as soon as the
 level is there: `Starting the game to drive this`, with **Cancel**.
+
+The live test uses the paired game's level. It lays temporary collision
+instances for the floor, ramp, slope and deck above the level where there
+is room. The offline backdrop choice applies to the picture before the
+live test. A separate range needs a temporary game session with the edited
+tag and its dependencies remapped into the new map, and a grid material
+the game's world renderer can draw.
 
 **Start over** makes a new one at the start. **Stop** puts everything back.
 

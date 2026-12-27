@@ -388,6 +388,18 @@ impl Default for WebStudio {
     }
 }
 
+// The host tests use no_editor, which has no preview or backdrop.
+#[cfg(not(any(feature = "native", test)))]
+impl WebStudio {
+    pub(crate) fn backdrop(&self) -> crate::app::pose_background::Backdrop {
+        self.editor.backdrop()
+    }
+
+    pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
+        self.editor.set_backdrop(backdrop);
+    }
+}
+
 impl WebStudio {
     pub fn new() -> Self {
         let files = Files::new();

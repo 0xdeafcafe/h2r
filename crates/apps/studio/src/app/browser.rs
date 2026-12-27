@@ -838,6 +838,7 @@ pub struct App {
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
     pub(crate) model_view: model_view::ModelView,
+    pub(crate) preview_level: object_picture::PreviewLevel,
     /// The game's own tables, of the open disc.
     tables: tables::Tables,
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
@@ -983,7 +984,7 @@ impl App {
             pixels: Default::default(),
             picture_material: Default::default(),
             anim: Default::default(),
-            pose: Default::default(),
+            pose: pose::PoseStudio::for_previews(),
             textures: Default::default(),
             bitmap_preview: Default::default(),
             source_assets: Vec::new(),
@@ -992,6 +993,7 @@ impl App {
             object_clock: Default::default(),
             disc_waits: Default::default(),
             model_view: Default::default(),
+            preview_level: Default::default(),
             tables: Default::default(),
             #[cfg(feature = "web-screens")]
             ui_screens: Default::default(),

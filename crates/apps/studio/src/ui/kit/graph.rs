@@ -10,11 +10,12 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::{FocusedFlags, Key, MouseButton, MouseCursor, TextureId, Ui, sys};
 use shader_edit::canvas::{self, Rect};
 
+use super::card::THUMB;
 use super::field::TextField;
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens as t;
-use super::touch::{Touch, aside, fill, label, line, still, text, tight, touch, wash};
+use super::touch::{Touch, aside, fill, label, line, still, text, tight, touch};
 use crate::theme::{self, Paint, motion};
 
 /// Between two dots of the sheet, and what a node's place snaps to.
@@ -23,6 +24,11 @@ const SNAP: f32 = 8.0;
 /// A dot, half across, and the square that takes its press.
 const DOT: f32 = 5.0;
 const DOT_HIT: f32 = 20.0;
+const NODE_EDGE: [f32; 4] = [70.0 / 255.0, 70.0 / 255.0, 76.0 / 255.0, 1.0];
+const TITLE_TOP: [f32; 4] = [58.0 / 255.0, 58.0 / 255.0, 63.0 / 255.0, 1.0];
+const PORT_INSET: f32 = 1.0 + t::space::EDGE;
+const VALUE_GAP: f32 = 2.0 * t::space::FIELD;
+const PREVIEW_INSET: f32 = 1.0 + canvas::PICTURE_EDGE;
 /// How near a wire the pointer is on it, on the screen.
 const NEAR: f32 = 6.0;
 /// How far a press goes before it is a drag, on the screen.
@@ -37,7 +43,7 @@ const WORDS: f32 = 0.4;
 const EDGE: f32 = 32.0;
 const FRAME: f32 = 12.0;
 /// How high a node's picture of a whole screen is, which is 4:3.
-const SCREEN: f32 = (canvas::WIDTH - 2.0 * canvas::PICTURE_EDGE) * 0.75;
+const SCREEN: f32 = (canvas::WIDTH - 2.0 * PREVIEW_INSET) * 0.75;
 /// A broken line: so much of it drawn, and so much left out, on the screen.
 const DASH: [f32; 2] = [7.0, 5.0];
 
@@ -546,10 +552,16 @@ impl Canvas<'_> {
                     if !matches!(dot.now, Now::Number { .. } | Now::Colour(_)) || dot.joined || z < WORDS {
                         continue;
                     }
-                    let x = c[0] + (DOT + 8.0) * z + ui.calc_text_size(dot.name)[0];
+                    let (left, right, _) = row_text(ui, n, end.row, a[0], b[0], z);
+                    let name = theme::fit(ui, dot.name, right - left);
+                    let x = left + ui.calc_text_size(&name)[0] + VALUE_GAP * z;
+                    let width = (right - x).min(44.0 * z);
+                    if width <= 0.0 {
+                        continue;
+                    }
                     ui.set_cursor_screen_pos([x, c[1] - canvas::ROW * z * 0.5]);
                     let does = if matches!(dot.now, Now::Colour(_)) { "Click to change it" } else { "Drag to change it, click to type it" };
-                    let on = touch(ui, &format!("##{}-value-{}-{}", self.id, n.id, end.row), [44.0 * z, canvas::ROW * z], &Tip::new(dot.name, does));
+                    let on = touch(ui, &format!("##{}-value-{}-{}", self.id, n.id, end.row), [width, canvas::ROW * z], &Tip::new(dot.name, does));
                     if on.hovered && matches!(dot.now, Now::Number { .. }) {
                         ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
                     }
@@ -1006,7 +1018,7 @@ impl Canvas<'_> {
             let dim = matches!(view.hand, Hand::Join { .. });
             let colour = self.dot(w.from).map_or(t::LINE, |d| d.colour);
             let ink = if picked { t::LINK } else { theme::faded(colour, if dim { 0.3 } else { 1.0 }) };
-            let wide = if picked || under == Some(known) || near_node { 3.0 } else { 2.0 };
+            let wide = if picked || under == Some(known) || near_node { 2.5 } else { 1.5 };
             self.paint_line(dl, place, &curves, ink, wide, w.broken);
             if picked || under == Some(known) {
                 for b in w.bends {
@@ -1043,20 +1055,34 @@ impl Canvas<'_> {
         let (a, b, z) = (on.body.min, on.body.max, place.zoom);
         let faint = if n.off { 0.45 } else { 1.0 };
         let ink = |c: [f32; 4]| theme::faded(c, faint);
-        let title = [b[0], a[1] + canvas::TITLE * z];
-        fill(dl, [a[0] + 2.0, a[1] + 2.0], [b[0] + 2.0, b[1] + 2.0], t::SHADE);
-        fill(dl, a, b, t::PANE);
-        wash(dl, a, title, eased(ui, &on.body, t::BAND, t::BUTTON_HOVER));
-        fill(dl, [a[0], title[1] - 1.0], title, t::LINE);
+        let head = [a[0] + z, a[1] + z];
+        let title = [b[0] - z, head[1] + canvas::TITLE * z];
+        if ui.is_rect_visible_min_max(a.map(|p| p - 6.0), b.map(|p| p + 8.0)) {
+            super::bar::drop_shadow(a, b, 2.0, 6.0, 119.0 / 255.0, |a, b, ink| fill(dl, a, b, ink));
+        }
+        fill(dl, a, b, ink(t::WINDOW));
+        dl.add_rect_down(head, title, theme::ink(ink(TITLE_TOP)), theme::ink(ink(t::FIELD)));
+        fill(dl, [head[0], title[1] - z], title, ink(NODE_EDGE));
+
+        let picked = view.picked.contains(&n.id);
+        let edge = if n.wrong.is_some() { t::ERROR } else if picked { t::LINK } else { NODE_EDGE };
+        line(dl, a, b, ink(edge));
+        if picked {
+            line(dl, a.map(|p| p - 1.0), b.map(|p| p + 1.0), ink(t::LINK));
+        }
         let words = z >= WORDS;
         if words && named != Some(Naming::Node(n.id)) {
-            let side = 16.0 * z;
-            icon::draw_at(ui, n.icon, [a[0] + 5.0 * z, a[1] + (canvas::TITLE * z - side) * 0.5], side, faint);
-            text(ui, dl, a[0] + 25.0 * z, a[1], canvas::TITLE * z, b[0] - a[0] - 30.0 * z, ink(t::TEXT), n.name);
+            let side = t::size::ICON * z;
+            let x = head[0] + t::space::ICON * z;
+            let y = head[1] + (canvas::TITLE * z - side) * 0.5;
+            icon::draw_at(ui, n.icon, [x, y], side, faint);
+            let name = x + side + t::space::ICON * z;
+            let _title = theme::push_title_at(ui, theme::FONT_SIZE * z);
+            text(ui, dl, name, head[1], canvas::TITLE * z, title[0] - name - t::space::ICON * z, ink(t::TEXT), n.name);
         }
         if let Some(picture) = n.picture {
             let (p, q) = picture_at(n, a, z);
-            fill(dl, p, q, t::WELL);
+            fill(dl, p, q, ink(THUMB));
             match picture {
                 Some(tex) => ui.get_window_draw_list().add_image(tex, p, q, [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, faint])),
                 None => {
@@ -1064,9 +1090,8 @@ impl Canvas<'_> {
                     icon::draw_at(ui, Icon::Picture, [(p[0] + q[0] - side) * 0.5, (p[1] + q[1] - side) * 0.5], side, 0.5);
                 }
             }
-            if on.picture.is_some_and(|p| p.hovered) {
-                line(dl, p, q, t::LINK);
-            }
+            let edge = if on.picture.is_some_and(|p| p.hovered) { t::LINK } else { t::LINE };
+            line(dl, p, q, ink(edge));
         }
         for end in ends(n) {
             let Some(dot) = self.dot(end) else { continue };
@@ -1082,25 +1107,28 @@ impl Canvas<'_> {
             if dot.joined {
                 dl.add_circle(c, r, colour).build();
             } else {
-                dl.add_circle(c, r, theme::ink(t::DOCUMENT)).build();
-                dl.add_circle(c, r - 1.0, colour).filled(false).thickness((2.0 * z).max(1.0)).build();
+                dl.add_circle(c, r, colour).build();
+                dl.add_circle(c, r - 2.0 * z, theme::ink(t::DOCUMENT)).build();
             }
             if !words {
                 continue;
             }
             let (row, top) = (canvas::ROW * z, c[1] - canvas::ROW * z * 0.5);
             let name = theme::faded(t::LABEL, shade);
+            let (left, right, output) = row_text(ui, n, end.row, a[0], b[0], z);
             if end.gives {
-                let w = ui.calc_text_size(dot.name)[0];
-                text(ui, dl, c[0] - (DOT + 5.0) * z - w, top, row, w + 1.0, name, dot.name);
+                let edge = b[0] - PORT_INSET * z;
+                let mark = theme::fit(ui, dot.name, output);
+                let wide = ui.calc_text_size(&mark)[0];
+                text(ui, dl, edge - wide, top, row, wide + 1.0, name, &mark);
                 continue;
             }
-            let x = c[0] + (DOT + 5.0) * z;
-            let w = text(ui, dl, x, top, row, b[0] - x - 6.0 * z, name, dot.name);
+            let w = text(ui, dl, left, top, row, right - left, name, dot.name);
             if dot.joined {
                 continue;
             }
-            let (x, room) = (x + w + 8.0 * z, b[0] - x - w - 14.0 * z);
+            let x = left + w + VALUE_GAP * z;
+            let room = right - x;
             let value = on.values.iter().find(|(e, _)| *e == end).map(|(_, v)| *v).unwrap_or_default();
             let shown = eased(ui, &value, t::DIM, t::LINK);
             match dot.now {
@@ -1112,21 +1140,13 @@ impl Canvas<'_> {
                     text(ui, dl, x, top, row, room, ink(t::DIM), words);
                 }
                 Now::Colour([r, g, blue]) => {
-                    let (p, q) = ([x, c[1] - 4.0 * z], [x + 20.0 * z, c[1] + 4.0 * z]);
+                    let (p, q) = ([x, c[1] - 4.0 * z], [x + (20.0 * z).min(room), c[1] + 4.0 * z]);
                     fill(dl, p, q, [r, g, blue, faint]);
-                    line(dl, p, q, if value.hovered { t::LINK } else { t::FIELD_LINE });
+                    if room > 2.0 && value.hovered {
+                        line(dl, p, q, t::LINK);
+                    }
                 }
             }
-        }
-        let edge = match (n.wrong.is_some(), view.picked.contains(&n.id)) {
-            (true, _) => t::ERROR,
-            (_, true) => t::LINK,
-            _ => t::BUTTON_LINE,
-        };
-        if n.wrong.is_some() || view.picked.contains(&n.id) {
-            dl.add_rect(a, b, theme::ink(edge)).thickness(2.0).build();
-        } else {
-            line(dl, a, b, edge);
         }
         if on.body.focused {
             let out = [[a[0] - 3.0, a[1] - 3.0], [b[0] + 3.0, b[1] + 3.0]];
@@ -1173,28 +1193,45 @@ fn ends(n: &Node<'_>) -> impl Iterator<Item = End> {
     side(n.takes.len(), false).chain(side(n.gives.len(), true))
 }
 
-/// How much taller a node is than one with a usual picture.
-fn taller(n: &Node<'_>) -> f32 {
-    if n.screen && n.picture.is_some() { SCREEN - canvas::PICTURE } else { 0.0 }
+/// Where the input text starts and ends, and the space for the output name.
+fn row_text(ui: &Ui, n: &Node<'_>, row: usize, left: f32, right: f32, zoom: f32) -> (f32, f32, f32) {
+    let a = left + PORT_INSET * zoom;
+    let b = right - PORT_INSET * zoom;
+    let output = n.gives.get(row).map_or(0.0, |dot| ui.calc_text_size(dot.name)[0]);
+    let room = if row < n.takes.len() { (b - a) * 0.5 } else { b - a };
+    let output = output.min(room);
+    let gap = if output > 0.0 { t::space::FIELD * zoom } else { 0.0 };
+    (a, b - output - gap, output)
+}
+
+/// A usual preview or the 4:3 view of a whole screen.
+fn picture_height(n: &Node<'_>) -> f32 {
+    if n.screen { SCREEN } else { canvas::PICTURE }
+}
+
+/// The CSS preview has a top inset and its rows start immediately below it.
+fn picture_delta(n: &Node<'_>) -> f32 {
+    n.picture.map_or(0.0, |_| picture_height(n) - canvas::PICTURE - canvas::PICTURE_EDGE)
 }
 
 fn dot_at(n: &Node<'_>, end: End) -> [f32; 2] {
     let place = if end.gives { canvas::output } else { canvas::input };
     let [x, y] = place(n.at, end.row, n.picture.is_some());
-    [x, y + taller(n)]
+    let edge = if end.gives { -1.0 } else { 1.0 };
+    [x + edge, y + 1.0 + picture_delta(n)]
 }
 
 /// The room a node takes on the sheet.
 pub(crate) fn rect(n: &Node<'_>) -> Rect {
     let mut r = canvas::node(n.at, n.takes.len().max(n.gives.len()), n.picture.is_some());
-    r.size[1] += taller(n);
+    r.size[1] += picture_delta(n);
     r
 }
 
 /// The corners of the picture of `n`, whose corner is `a`, on the screen.
 fn picture_at(n: &Node<'_>, a: [f32; 2], zoom: f32) -> ([f32; 2], [f32; 2]) {
-    let p = [a[0] + canvas::PICTURE_EDGE * zoom, a[1] + (canvas::TITLE + canvas::PICTURE_EDGE) * zoom];
-    (p, [p[0] + (canvas::WIDTH - 2.0 * canvas::PICTURE_EDGE) * zoom, p[1] + (canvas::PICTURE + taller(n)) * zoom])
+    let p = [a[0] + PREVIEW_INSET * zoom, a[1] + (canvas::TITLE + PREVIEW_INSET) * zoom];
+    (p, [p[0] + (canvas::WIDTH - 2.0 * PREVIEW_INSET) * zoom, p[1] + picture_height(n) * zoom])
 }
 
 /// The drawn pieces of a broken line through `points`.

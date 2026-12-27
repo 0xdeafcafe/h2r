@@ -5,45 +5,41 @@
 use dear_imgui_rs::Ui;
 
 use super::kit::button::{Button, Tone};
-use super::kit::field;
+use super::kit::{bar, field};
 use super::kit::tips::{Bound, Tip};
-use super::kit::tokens::{self as t, size, space};
-use super::kit::touch::{end_at, text};
+use super::kit::tokens::{size, space};
+use super::kit::touch::tight;
 use crate::theme;
 
-/// The room at each side of what is not a row.
-const SIDE: f32 = space::ICON;
-
-/// The search `id`, across the pane but for `right` at its end. `focus`
-/// gives it the keyboard.
-pub(super) fn search(ui: &Ui, id: &str, words: &mut String, focus: bool, right: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0] - 2.0 * SIDE - right;
-    ui.set_cursor_screen_pos([x + SIDE, y]);
-    if focus {
-        ui.set_keyboard_focus_here();
-    }
+/// The full-width Library search. `focus` gives it the keyboard.
+pub(super) fn search(ui: &Ui, words: &mut String, focus: bool) {
     let does = if cfg!(feature = "native") {
         "Words of the name, the path or the class. map:name keeps one level's tags, h1 and h3 the converted ones"
     } else {
         "Words of the name, the path or the class. bipd: keeps one class, and in All levels map:name keeps one level's tags"
     };
     let tip = Tip::new("Search the tags", does).key(Bound::Own("Cmd+F"));
-    field::search(ui, id, tip, "Search the Library", words, width.max(size::SEARCH));
-    end_at(ui, [x, y + size::SEARCH + space::ICON]);
+    tight(ui, || {
+        if focus {
+            ui.set_keyboard_focus_here();
+        }
+        let width = ui.content_region_avail()[0].max(size::SEARCH);
+        field::search(ui, "library-text-here", tip, "Search tags", words, width);
+    });
 }
 
 /// A line over the list that says what it is narrowed to, and the link
 /// that shows every tag again. Whether it was pressed.
 pub(super) fn narrowed(ui: &Ui, words: &str) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
     let width = ui.content_region_avail()[0];
     let all = Button::new("library-every", "Show all", "Clears the search and the filters").tone(Tone::Link).beside_field();
     let link = all.natural(ui);
-    text(ui, &theme::paint(), x + space::EDGE, y, size::FORM_ROW, (width - link - 2.0 * space::EDGE).max(0.0), t::DIM, words);
-    ui.set_cursor_screen_pos([x + width - link - SIDE, y + 1.0]);
-    let hit = all.show(ui);
-    end_at(ui, [x, y + size::FORM_ROW]);
+    let room = (width - link - 2.0 * space::ICON - space::WORD).max(0.0);
+    let mut hit = false;
+    bar::pane_tools(ui, width, link, |end| match end {
+        bar::End::Left => bar::said(ui, &theme::fit(ui, words, room)),
+        bar::End::Right => hit = bar::centred(ui, size::FIELD, || all.show(ui)),
+    });
     hit
 }
 

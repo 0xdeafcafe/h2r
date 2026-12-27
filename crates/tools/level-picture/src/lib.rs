@@ -110,6 +110,8 @@ pub struct LevelPicture {
     dress: Option<Arc<Mutex<DressStage>>>,
     /// The dressing whose sky the clouds are lit by.
     lit_by: Option<Arc<Dressing>>,
+    /// The clouds of the last picture that had some.
+    clouds: Option<sky_clouds::SkyClouds>,
     air: Option<Arc<Mutex<AirLayer>>>,
 }
 
@@ -227,6 +229,10 @@ impl LevelPicture {
 
         if look.clouds.is_some() {
             self.light_clouds(ctx, (width, height), dressing.as_ref().filter(|d| d.sky.is_some()));
+            if self.clouds != look.clouds {
+                self.clouds = look.clouds;
+                self.renderer(ctx, (width, height)).clouds_start_over();
+            }
         }
         let frame = LevelFrame {
             camera,

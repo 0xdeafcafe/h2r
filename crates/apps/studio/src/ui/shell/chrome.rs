@@ -25,8 +25,8 @@ const LIGHTS: f32 = 80.0;
 const MARK: f32 = 20.0;
 /// The rows and the open documents' tabs together: what floats over the
 /// page starts this far down.
-pub(in crate::ui) const HEIGHT: f32 = size::TITLE + size::MENU_BAR + size::TOOLBAR + super::doc_tabs::HEIGHT;
-const FIND: f32 = 292.0;
+pub(in crate::ui) const HEIGHT: f32 = size::TITLE + size::MENU_BAR + size::TOOLBAR + size::PANE_GAP + super::doc_tabs::HEIGHT;
+const FIND: f32 = 300.0;
 
 /// What the rows keep between frames.
 #[derive(Default)]
@@ -92,7 +92,7 @@ impl Studio {
             }
             let find = FIND.min((w * 0.4).floor());
             let at = x + w - find - space::ICON;
-            touch::text(ui, &theme::paint(), left, y, h, at - left - space::WORD, t::LABEL, &title(app.front_tab_name().as_deref()));
+            touch::text(ui, &theme::paint(), left, y, h, at - left - space::WORD, t::DIM, &title(app.front_tab_name().as_deref()));
             ui.set_cursor_screen_pos([at, touch::mid(y, h, size::SEARCH)]);
             let tip = Tip::new("Search or run anything", "Goes to a tag, a level or a setting, and runs any command").key(Bound::Shell(K::CommandBar));
             let on = bar::find(ui, "bar-studio", "Search or run anything", &tip, find, self.palette.is_open(ui));

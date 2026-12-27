@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
@@ -25,7 +25,7 @@ use crate::app::world_tool::{self, WorldTool};
 use crate::app::{Action, App, EncounterAction, tag_api};
 use crate::theme;
 use crate::ui::interact;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Tool, ToolHit};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -823,8 +823,10 @@ impl Level {
             self.short = !self.short;
         }
         bar::gap(ui);
-        if Tool::new("level-add", Icon::Add, "Add", "Puts something new in the level").show(ui) {
-            menu::open_below(ui, "##level-add-list", false);
+        let add = Tool::new("level-add", Icon::Add, "Add", "Puts something new in the level").more();
+        if let Some(hit) = add.answer(ui) {
+            let held = hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left);
+            menu::open_below(ui, "##level-add-list", held);
         }
         if let Some(_list) = menu::popup(ui, "##level-add-list") {
             menu::group(ui, "Place in the picture");
@@ -1078,14 +1080,16 @@ impl SharedPane for Level {
         interact::panel(ui, interact::Panel::Outliner);
         let mut did = Vec::new();
         let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
-        bar::ground(ui, w, size::PANE_TOOLS);
-        self.tools(cx, &mut did);
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        interact::find_here(ui, interact::Panel::Outliner);
+        bar::pane_bar(ui, "level-more", w, 0.0, |end, _| {
+            if end == bar::End::Left {
+                self.tools(cx, &mut did);
+            }
+        });
         let tip = Tip::new("Search", "Finds things by their name, their tag or their number").key(Bound::Shell(Command::Find));
-        field::search(ui, "find-in-level", tip, "Search this level", &mut cx.app.filter, w);
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + size::SEARCH]);
+        touch::tight(ui, || {
+            interact::find_here(ui, interact::Panel::Outliner);
+            field::search(ui, "find-in-level", tip, "Search this level", &mut cx.app.filter, w);
+        });
         // What stands in the way of a tree: a level being read, one that
         // could not be.
         #[cfg(feature = "native")]

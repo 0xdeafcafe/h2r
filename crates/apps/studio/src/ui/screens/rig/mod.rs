@@ -305,8 +305,10 @@ impl Rig {
         if ui.is_key_pressed(Key::L) {
             app.pose.light.step(shift);
         }
-        if ui.is_key_pressed(Key::Period) || ui.is_key_pressed(Key::F) {
+        if ui.is_key_pressed(Key::Period) || (shift && ui.is_key_pressed(Key::F)) {
             self.view.fit(app);
+        } else if ui.is_key_pressed(Key::F) {
+            self.view.whole(app);
         }
         for (key, angle) in [Key::Key1, Key::Key2, Key::Key3, Key::Key4].into_iter().zip(Angle::ALL) {
             if ui.is_key_pressed(key) {
@@ -410,6 +412,10 @@ impl Rig {
         let ui = cx.ui;
         let tip = Tip::new("Show", "What stands over him, where he is seen from, and what he stands against");
         Combo::new("rig-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx));
+        bar::gap(ui);
+        if let Some(backdrop) = super::lit_by::backdrop(cx, "rig-backdrop", super::lit_by::BACKDROP_W) {
+            cx.app.pose.background = backdrop.background();
+        }
         bar::gap(ui);
         light_tools(cx);
     }
@@ -541,7 +547,7 @@ impl Screen for Rig {
         if !matches!(self.ready(cx).as_ref(), Who::Here(_)) {
             return;
         }
-        let right = SHOW_W + bar::GAP + size::TOOL + bar::NEXT + LIGHT_W;
+        let right = SHOW_W + super::lit_by::BACKDROP_W + 2.0 * bar::GAP + size::TOOL + bar::NEXT + LIGHT_W;
         bar::ends(cx.ui, cx.room[0], right, |end| match end {
             bar::End::Left => self.hand_tools(cx),
             bar::End::Right => self.view_tools(cx),

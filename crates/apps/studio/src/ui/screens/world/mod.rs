@@ -564,7 +564,11 @@ impl Screen for World {
         let n = self.at(cx.app.world_tool());
         let _rests = theme::off(ui, playing(cx.app));
         #[cfg(feature = "native")]
-        let right = view::WIDTH + colours::width(ui, cx.app);
+        let colours = colours::width(ui, cx.app);
+        #[cfg(feature = "native")]
+        let separate_preview = w >= view::WIDTH + view::PREVIEW_W + colours + size::TOOL + space::WORD + 2.0 * space::ICON;
+        #[cfg(feature = "native")]
+        let right = view::WIDTH + colours + if separate_preview { view::PREVIEW_W } else { 0.0 };
         #[cfg(not(feature = "native"))]
         let right = view::WIDTH;
         bar::tools(ui, "world-more", w, right, |end, room| match end {
@@ -576,6 +580,9 @@ impl Screen for World {
             bar::End::Right => {
                 #[cfg(feature = "native")]
                 colours::tools(ui, cx.app);
+                #[cfg(feature = "native")]
+                view::draw(cx, separate_preview);
+                #[cfg(not(feature = "native"))]
                 view::draw(cx);
             }
         });

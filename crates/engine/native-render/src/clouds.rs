@@ -2592,6 +2592,15 @@ impl Clouds {
         (now, self.cast.view())
     }
 
+    /// The next picture has nothing of the ones before it, for a host that gives
+    /// another sky or another layer between two of them: blended in, the last
+    /// one would show for a second and more.
+    pub fn start_over(&mut self) {
+        if let Some(sized) = &mut self.sized {
+            sized.prev = None;
+        }
+    }
+
     /// The map's painted sky ([`SkyCube`]), made at its first use.
     pub fn sky_cube(&mut self, device: &wgpu::Device) -> &mut SkyCube {
         self.sky.get_or_insert_with(|| SkyCube::new(device))

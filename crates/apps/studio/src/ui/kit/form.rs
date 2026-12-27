@@ -5,14 +5,14 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::drag::{self, Cargo, Carried};
 use super::field::{self, Change};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, RAILS, size, space};
-use super::touch::{Touch, cut_to, end_at, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
+use super::touch::{Touch, cut_to, end_at, fill, finish, label, line, mid, scroll, text, tight, touch};
 use crate::theme::{self, Paint};
 use crate::ui::controls::popup_anchor::Rect;
 
@@ -21,7 +21,7 @@ use crate::ui::controls::popup_anchor::Rect;
 pub(crate) struct RowHit {
     /// Its name was pressed.
     pub selected: bool,
-    /// Return on its name: edit it.
+    /// Return or double click on its name: edit it.
     pub edit: bool,
     /// Its mark, or what it was, was pressed: put it back.
     pub reset: bool,
@@ -53,9 +53,12 @@ pub(crate) struct Property<'a> {
 impl Property<'_> {
     /// The mark of a changed value: a bar at the row's far left, `h` tall.
     fn bar(&self, x: f32, y: f32, h: f32) {
-        if let Some(ink) = self.change.colour() {
-            fill(&theme::paint(), [x, y + 2.0], [x + BAR_W, y + h - 2.0], ink);
-        }
+        let ink = match self.change {
+            Change::None => return,
+            Change::Everywhere => t::INFO,
+            Change::Level => t::GOLD,
+        };
+        fill(&theme::paint(), [x, y + 2.0], [x + BAR_W, y + h - 2.0], ink);
     }
 
     /// The start of a form's row, for a page that lays its rows out itself:
@@ -107,13 +110,15 @@ impl Property<'_> {
         if self.selected {
             fill(&dl, on.min, on.max, t::SELECTED_IDLE);
         }
-        let shown = theme::fit(ui, self.tip.name, w - space::TAB);
-        let at = if right { x + w - space::TAB - ui.calc_text_size(&shown)[0] } else { x };
+        let room = if right { (w - space::TAB).max(0.0) } else { w };
+        let shown = theme::fit(ui, self.tip.name, room);
+        let at = if right { x + room - ui.calc_text_size(&shown)[0] } else { x };
         let ink = if self.off.is_some() { t::DISABLED } else { t::LABEL };
-        text(ui, &dl, at.round(), on.min[1], h, w, ink, &shown);
+        text(ui, &dl, at.round(), on.min[1], h, room, ink, &shown);
         on.ring(ui, &dl, false);
         hit.selected = on.clicked;
-        hit.edit = on.key(ui, Key::Enter);
+        let double = theme::posed().is_none() && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+        hit.edit = self.off.is_none() && (on.key(ui, Key::Enter) || on.key(ui, Key::KeypadEnter) || double);
         on
     }
 
@@ -153,7 +158,7 @@ impl Property<'_> {
         // The name's part has the space before the field in it.
         let label_w = size::LABEL_W + space::TAB;
         let name = self.name(ui, x, label_w, size::PROPERTY, true, &mut hit);
-        let trail = size::MARKER + 2.0 * space::FIELD;
+        let trail = PROPERTY_TRAIL;
         let top = mid(y, size::PROPERTY, size::FIELD);
         ui.set_cursor_screen_pos([x + label_w, top]);
         field::plain();
@@ -171,8 +176,9 @@ impl Property<'_> {
     /// The square that says it was changed, its right at `right`: pressed it
     /// puts the value back, dragged it carries it.
     fn mark(&self, ui: &Ui, right: f32, y: f32, hit: &mut RowHit) {
-        let side = size::MARKER + 6.0;
-        ui.set_cursor_screen_pos([right - side, mid(y, size::PROPERTY, side)]);
+        let side = size::MARKER + 2.0 * MARK_HIT_PAD;
+        let x = right - space::FIELD - size::MARKER - MARK_HIT_PAD;
+        ui.set_cursor_screen_pos([x, mid(y, size::PROPERTY, side)]);
         let changed = self.change != Change::None;
         let as_was = format!("It was {}", self.was);
         let tip = match self.change {
@@ -183,12 +189,12 @@ impl Property<'_> {
         let off = theme::off(ui, self.off);
         let on = touch(ui, &format!("##{}-mark", self.id), [side, side], &tip);
         let dl = theme::paint();
-        let (a, b) = ([on.min[0] + 3.0, on.min[1] + 3.0], [on.max[0] - 3.0, on.max[1] - 3.0]);
+        let (a, b) = (on.min.map(|v| v + MARK_HIT_PAD), on.max.map(|v| v - MARK_HIT_PAD));
         let ink = if self.change == Change::Level { t::GOLD } else { t::TEXT };
         if changed {
             fill(&dl, a, b, ink);
         }
-        line(&dl, a, b, if changed { ink } else { on.ease(t::DISABLED, t::TEXT, t::ACCENT) });
+        line(&dl, a, b, if changed { ink } else { on.ease(theme::CONTROL_BORDER_HOVER, t::LINK, t::ACCENT) });
         on.ring(ui, &dl, false);
         drop(off);
         hit.reset = on.clicked && changed;
@@ -203,22 +209,41 @@ impl Property<'_> {
     pub(crate) fn form(&self, ui: &Ui, field: impl FnOnce(f32, &Touch)) -> RowHit {
         let [x, y] = ui.cursor_screen_pos();
         let mut hit = RowHit::default();
-        let label_w = size::FORM_LABEL_W - depth() as f32 * RAIL;
+        let avail = ui.content_region_avail()[0];
+        let (label_w, w) = form_columns(avail, depth());
         let name = self.lead(ui, label_w - space::ICON, &mut hit);
         ui.set_cursor_screen_pos([x + label_w, y + size::FORM_FIELD]);
-        // Narrower than the column's usual width, a field takes what there
-        // is and the words after it go.
-        let room = ui.content_region_avail()[0] - label_w;
-        let w = size::FORM_W.min(room).max(80.0);
+        let room = avail - label_w;
         ui.group(|| field(w, &name));
         let foot = (ui.item_rect_max()[1] + size::FORM_FIELD).max(y + size::FORM_ROW);
-        let after = x + label_w + w + 8.0;
-        ui.set_cursor_screen_pos([after, y + size::FORM_FIELD]);
-        self.trail(ui, room - w - 8.0, &mut hit);
+        let note_room = room - w - space::WORD;
+        if note_room > 0.0 {
+            ui.set_cursor_screen_pos([x + label_w + w + space::WORD, y + size::FORM_FIELD]);
+            self.trail(ui, note_room, &mut hit);
+        }
         self.take_value(ui, [x, y], [x + label_w + w, foot], &mut hit);
         end_at(ui, [x, foot]);
         hit
     }
+}
+
+const PROPERTY_TRAIL: f32 = size::MARKER + 2.0 * space::FIELD;
+const MARK_HIT_PAD: f32 = 2.0;
+
+fn form_columns(avail: f32, depth: usize) -> (f32, f32) {
+    let label = (size::FORM_LABEL_W - depth as f32 * RAIL).max(LEAD + space::ICON);
+    let value = (avail - label).clamp(1.0, size::FORM_W);
+    (label, value)
+}
+
+const SECTION_HOVER: [f32; 4] = [71.0 / 255.0, 71.0 / 255.0, 77.0 / 255.0, 1.0];
+
+fn section_face(dl: &Paint, a: [f32; 2], b: [f32; 2], on: &Touch) {
+    let (top, bottom) = t::wash(t::BAND);
+    let top = on.ease(top, SECTION_HOVER, SECTION_HOVER);
+    let bottom = on.ease(bottom, SECTION_HOVER, SECTION_HOVER);
+    dl.add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
+    fill(dl, a, [b[0], a[1] + 1.0], t::BAND_EDGE);
 }
 
 /// A category of an inspector: a band that folds what is under it.
@@ -228,8 +253,7 @@ pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) 
     let tip = Tip::new(words, "Folds and opens the category").key(Bound::Focused("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [w, size::BAND], &tip));
     let dl = theme::paint();
-    wash(&dl, on.min, on.max, on.ease(t::BAND, t::BUTTON_HOVER, t::BUTTON_PRESS));
-    fill(&dl, on.min, [on.max[0], on.min[1] + 1.0], t::BAND_EDGE);
+    section_face(&dl, on.min, on.max, &on);
     fold_head(ui, &dl, on.min, on.max[0], size::BAND, words, *open);
     let nw = ui.calc_text_size(note)[0];
     text(ui, &dl, on.max[0] - nw - space::EDGE, on.min[1], size::BAND, nw + 1.0, t::DIM, note);
@@ -243,11 +267,9 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
     let dl = theme::paint();
-    wash(&dl, [x, y], [x + w, y + size::BAND], t::BAND);
     let tip = Tip::new(words, "Folds and opens the category").key(Bound::Focused("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BAND], &tip));
-    fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, theme::faded(t::BUTTON_HOVER, 0.5), t::BUTTON_PRESS));
-    fill(&dl, [x, y], [x + w, y + 1.0], t::BAND_EDGE);
+    section_face(&dl, [x, y], [x + w, y + size::BAND], &on);
     let after = fold_head(ui, &dl, on.min, on.max[0], size::BAND, words, *open) + space::ICON;
     text(ui, &dl, after, y, size::BAND, (on.max[0] - after).max(0.0), t::DIM, note);
     on.ring(ui, &dl, false);
@@ -262,6 +284,7 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
 /// the name ends.
 fn fold_head(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], right: f32, h: f32, words: &str, open: bool) -> f32 {
     let at = x + size::ICON + 2.0 * space::ICON;
+    let _font = theme::push_bold(ui);
     // Its whole name is in its tip.
     cut_to(words, &theme::fit(ui, words, right - at));
     let arrow = if open { Icon::Opened } else { Icon::Closed };
@@ -285,7 +308,7 @@ pub(crate) const RAIL: f32 = 8.0;
 const RAIL_W: f32 = 3.0;
 /// The room before a row's name, and the bar in it that marks a change.
 pub(crate) const LEAD: f32 = 8.0;
-const BAR_W: f32 = 3.0;
+const BAR_W: f32 = 2.0;
 
 /// The colour of the `n`th of a form's outermost sections, where it has
 /// several side by side: Object, then Unit, then Vehicle.
@@ -380,7 +403,7 @@ pub(crate) fn framed(ui: &Ui, id: &str, body: impl FnOnce()) {
             let tip = Tip::new(&last.words, "Goes back up to where the section begins");
             let on = tight(ui, || touch(ui, &label(&words, &format!("{id}-sticky")), [w, size::BLOCK], &tip));
             let dl = theme::paint();
-            wash(&dl, on.min, on.max, on.ease(t::BAND, t::BUTTON_HOVER, t::BUTTON_PRESS));
+            section_face(&dl, on.min, on.max, &on);
             fill(&dl, [on.min[0], on.max[1] - 1.0], on.max, t::LINE);
             fill(&dl, on.min, [on.min[0] + RAIL_W + 1.0, on.max[1]], ink);
             text(ui, &dl, on.min[0] + 12.0, on.min[1], size::BLOCK, w - 24.0, t::TEXT, &words);
@@ -573,11 +596,9 @@ fn section_with(
     let outer = || FORMS.with(|f| f.borrow().sections.iter().rev().find(|s| s.depth < deep).map(|s| s.ink));
     let ink = head.ink.unwrap_or_else(|| rail_in(outer()));
     let dl = theme::paint();
-    wash(&dl, [x, y], [x + w, y + size::BLOCK], t::BAND);
     let tip = Tip::new(words, "Folds and opens the section").key(Bound::Focused("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BLOCK], &tip));
-    fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, theme::faded(t::BUTTON_HOVER, 0.5), t::BUTTON_PRESS));
-    line(&dl, [x, y], [x + w, y + size::BLOCK], t::BAND_EDGE);
+    section_face(&dl, [x, y], [x + w, y + size::BLOCK], &on);
     fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], ink);
     let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::EDGE;
     text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
@@ -614,6 +635,20 @@ fn section_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn form_columns_keep_the_same_value_edge_at_each_depth() {
+        assert_eq!(size::LABEL_W + space::TAB, 108.0);
+        assert_eq!(PROPERTY_TRAIL, 16.0);
+        assert_eq!((size::FORM_ROW, size::FORM_FIELD, BAR_W), (22.0, 1.0, 2.0));
+        for n in 0..4 {
+            let inset = n as f32 * RAIL;
+            let (label, value) = form_columns(648.0 - inset, n);
+            assert_eq!(label + inset, 208.0);
+            assert_eq!(value, 440.0);
+        }
+        assert_eq!(form_columns(500.0, 0), (208.0, 292.0));
+    }
 
     #[test]
     fn a_line_is_inside_each_section_around_it() {

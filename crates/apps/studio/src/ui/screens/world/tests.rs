@@ -582,6 +582,17 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
     use crate::app::level_fog::FogView;
     use crate::app::mist_places::{Brush, Way, tests::pit};
     world_of([1440.0, 2600.0], "world-mist", |h, app| {
+        // The World's bar fits whole controls and opens the others under its arrow.
+        let with_tool = |h: &mut Headless, app: &mut App, id: &str, check: fn(&mut Headless, &mut App, &str)| {
+            let on_bar = format!("tools-world>{id}");
+            if h.scene.find(&on_bar).is_ok() {
+                check(h, app, &on_bar);
+            } else {
+                press(h, app, "tools-world>##world-more");
+                check(h, app, id);
+                press(h, app, "win:tools-world@1,1");
+            }
+        };
         app.edits_to_target();
         app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
         app.take_world_tool(WorldTool::Fog).unwrap();
@@ -593,11 +604,13 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
         assert_eq!(app.fog.placing.way, Way::Box);
         press(h, app, "tools-world>##fog-thicken");
         assert_eq!(app.fog.placing.brush, Some(Brush::Thicken));
-        assert!(h.scene.find("tools-world>##fog-size").is_ok(), "the brush's size");
+        with_tool(h, app, "##fog-size", |h, _, part| {
+            assert!(h.scene.find(part).is_ok(), "the brush's size");
+        });
         press(h, app, "tools-world>##fog-air-way");
         assert_eq!((app.fog.placing.way, app.fog.placing.brush), (Way::Air, None));
         for on in [FogView::Off, FogView::All] {
-            press(h, app, "tools-world>##fog-off");
+            with_tool(h, app, "##fog-off", press);
             assert_eq!(app.fog_view(), on);
         }
 

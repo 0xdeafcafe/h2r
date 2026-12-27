@@ -610,7 +610,7 @@ fn stands(cx: &mut Cx<'_, '_>, shown: Option<(TextureId, [u32; 2])>) {
     for (n, (words, under)) in faces.into_iter().enumerate() {
         let at = [x + space::EDGE + n as f32 * (wide + space::ICON), y + space::ICON];
         let end = [at[0] + wide, at[1] + STAND];
-        fill(&theme::paint(), at, end, [0.0, 0.0, 0.0, 1.0]);
+        fill(&theme::paint(), at, end, t::BLACK);
         if let Some(under) = under {
             mark::part(ui, under, at, end, [0.0; 2], [1.0; 2]);
         }

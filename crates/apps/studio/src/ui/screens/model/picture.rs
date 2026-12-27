@@ -36,6 +36,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pad::Does;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::end_at;
 use crate::ui::map_list::MapListUi;
 use crate::ui::screens::parts::left_out;
@@ -64,18 +65,29 @@ enum Texture {
 }
 
 impl Texture {
-    fn new(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool, lies: Option<&Shown>) -> Self {
+    fn new(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool, lies: Option<&Shown>, backdrop: crate::app::pose_background::Backdrop) -> Self {
         if let Some(lies) = lies {
-            return Self::of(lies.draw(posed, camera, size));
+            return Self::on_stage(gpu, lies.draw(posed, camera, size), posed, camera, backdrop);
         }
         if shading == Shading::Textured {
-            let texture = model_view::textured(gpu.device, gpu.queue, posed, camera, size, lit);
+            let texture = model_view::textured_on(gpu.device, gpu.queue, posed, camera, size, lit, backdrop);
             let view = texture.create_view(&Default::default());
             if let Ok(id) = gpu.renderer.register_external_texture(&view) {
                 return Self::Gpu { id, _texture: texture };
             }
         }
-        Self::of(model_view::shaded(posed, camera, size, shading == Shading::Wireframe))
+        Self::on_stage(gpu, model_view::shaded(posed, camera, size, shading == Shading::Wireframe), posed, camera, backdrop)
+    }
+
+    fn on_stage(gpu: &mut Gpu<'_>, canvas: Canvas, posed: &Posed, camera: &Camera, backdrop: crate::app::pose_background::Backdrop) -> Self {
+        if backdrop == crate::app::pose_background::Backdrop::Grid {
+            let bounds = posed.visible_bounds();
+            let texture = crate::app::pose_backdrop_gpu::over_canvas(gpu.device, gpu.queue, &canvas, camera, bounds);
+            if let Ok(id) = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())) {
+                return Self::Gpu { id, _texture: texture };
+            }
+        }
+        Self::of(canvas)
     }
 
     fn of(canvas: Canvas) -> Self {
@@ -110,6 +122,7 @@ struct Drawn {
     lies: Option<Shown>,
     posed: Posed,
     orbit: Orbit,
+    bounds: model_view::framing::Bounds,
     camera: Camera,
     aspect: f32,
     /// Found when something asks where a part is.
@@ -273,7 +286,7 @@ fn made_of(cx: &Cx<'_, '_>, f: &Facts, state: &ViewState, size: [u32; 2]) -> Str
         state.shading,
         state.orbit,
         state.root_motion,
-    ) + &format!("|{}|{}|{:?}", state.shape, state.bumps, state.far)
+    ) + &format!("|{}|{}|{:?}|{:?}", state.shape, state.bumps, state.far, cx.app.model_view.backdrop)
 }
 
 impl View {
@@ -319,7 +332,7 @@ impl View {
     }
 
     /// With `waits` what is drawn stays: it is about to change again.
-    fn redraw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, size: [u32; 2], waits: bool, lay: &Lay) {
+    fn redraw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, size: [u32; 2], room: [f32; 2], waits: bool, lay: &Lay) {
         let state = cx.app.model_view.state.clone();
         let (lies_as, lies) = lay.shown(cx).unzip();
         let key = made_of(cx, f, &state, size) + lies_as.as_deref().unwrap_or_default();
@@ -336,12 +349,14 @@ impl View {
             was.free(cx.gpu, &mut cx.studio.map_list, KEPT);
         }
         self.drawn = Some(posed.map(|posed| {
-            let camera = model_view::camera_for(&posed, &state.orbit, size);
+            let bottom = size::ROW * 1.5 / room[1].max(1.0);
+            let (camera, bounds) = model_view::stage_camera(&posed, &state.orbit, f.setup.target.group.0, size, bottom);
             Drawn {
                 tag: f.tag,
                 texture: None,
                 lies,
                 orbit: state.orbit,
+                bounds,
                 camera,
                 aspect: size[0] as f32 / size[1].max(1) as f32,
                 posed,
@@ -360,7 +375,7 @@ impl View {
         let shaping = bench == Bench::Shape;
         let faces = bench == Bench::Wrap;
         let size = texels(ui, room);
-        self.redraw(cx, f, size, shaping && shape.holds(), lay);
+        self.redraw(cx, f, size, room, shaping && shape.holds(), lay);
         // The Wrap bench says what is picked at the top.
         let facts = !faces && (self.over.is_some() || desk.part.is_some() || desk.point.is_some());
         let mut lacks = Vec::new();
@@ -387,7 +402,7 @@ impl View {
                 let notes: Vec<&str> = notes.chain(&said).map(String::as_str).collect();
                 let picture = whole.or_else(|| {
                     let (shading, lit) = (cx.app.model_view.state.shading, cx.app.lit());
-                    let texture = d.texture.get_or_insert_with(|| Texture::new(cx.gpu, &d.posed, shading, &d.camera, size, lit, d.lies.as_ref()));
+                    let texture = d.texture.get_or_insert_with(|| Texture::new(cx.gpu, &d.posed, shading, &d.camera, size, lit, d.lies.as_ref(), cx.app.model_view.backdrop));
                     texture.id(cx.gpu, &mut cx.studio.map_list, KEPT)
                 });
                 (picture, notes.join(". "))
@@ -411,8 +426,7 @@ impl View {
             let turns = if shaping { shape.turns() } else { !bumps.holds() };
             let turn = if turns { hit.turn } else { hit.flown };
             let orbit = &mut cx.app.model_view.state.orbit;
-            orbit.slide(&drawn.camera, room, hit.slid);
-            orbit.turn(turn, hit.nearer);
+            crate::fields::model_view::turn(orbit, drawn.camera, drawn.bounds, room, &hit, turn, ui);
         }
         self.dropped(cx, f, desk, corner);
         if hit.picked {
@@ -557,7 +571,8 @@ impl View {
                     was.texture.free(cx.gpu, &mut cx.studio.map_list, BENEATH);
                 }
                 let camera = model_view::camera_for(&drawn.posed, &drawn.orbit, size);
-                let texture = Texture::of(shown.split(&drawn.posed, &camera, size, self.split.at));
+                let canvas = shown.split(&drawn.posed, &camera, size, self.split.at);
+                let texture = Texture::on_stage(cx.gpu, canvas, &drawn.posed, &camera, cx.app.model_view.backdrop);
                 self.beneath = Some(Beneath { key, texture, camera, aspect: size[0] as f32 / size[1].max(1) as f32, faces: drawn.faces().again() });
             }
         }
@@ -576,8 +591,7 @@ impl View {
             self.split.at = over.along(mouse).clamp(LINE_ENDS[0], LINE_ENDS[1]);
         } else if hit.moved() && !was_held {
             let orbit = &mut cx.app.model_view.state.orbit;
-            orbit.slide(&beneath.camera, room, hit.slid);
-            orbit.turn(hit.turn, hit.nearer);
+            crate::fields::model_view::turn(orbit, beneath.camera, drawn.bounds, room, &hit, hit.turn, ui);
         }
         let (camera, aspect) = (beneath.camera, beneath.aspect);
         if hit.touch.hovered && !hit.touch.held && !on_line {
@@ -664,7 +678,7 @@ impl View {
                     // The last picture stays until there is another.
                     small.lit = drawn || small.lit && !refused;
                     if !small.lit && small.texture.is_none() {
-                        small.texture = Some(Texture::new(cx.gpu, posed, Shading::Textured, camera, size, lit, None));
+                        small.texture = Some(Texture::new(cx.gpu, posed, Shading::Textured, camera, size, lit, None, cx.app.model_view.backdrop));
                     }
                     if drawn || refused {
                         small.to_draw = None;

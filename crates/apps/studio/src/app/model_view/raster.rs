@@ -48,6 +48,18 @@ impl Canvas {
         }
     }
 
+    /// The drawn surface and lines, with the original clear pixels masked.
+    pub(crate) fn cutout(&self, background: [f64; 3]) -> Vec<u8> {
+        let clear = background.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let mut pixels = self.rgba.clone();
+        for (pixel, depth) in pixels.chunks_exact_mut(4).zip(&self.depth) {
+            if !depth.is_finite() && pixel[..3] == clear {
+                pixel[3] = 0;
+            }
+        }
+        pixels
+    }
+
     /// Triangles go in the columns `from` up to `to` alone, from here on.
     pub fn only(&mut self, from: u32, to: u32) {
         self.across = [from, to.min(self.width)];

@@ -15,7 +15,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::card::Shot;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{TextField, returned};
+use crate::ui::kit::field::{Combo, TextField, returned};
 use crate::ui::kit::icon::{self as icons, Icon};
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -87,7 +87,7 @@ struct Verb {
 }
 
 impl Verb {
-    fn button(&self) -> Button<'_> {
+    fn control(&self) -> Button<'_> {
         Button::new(self.id, self.words, self.does).icon(self.icon).tone(self.tone).key(self.key)
     }
 }
@@ -220,12 +220,12 @@ impl History {
         // While the past is looked at the banner has what can be done.
         let verbs = if looking || cx.app.past.page.choosing { Vec::new() } else { verbs(entry) };
         let [_, tall] = size::DIALOG_BUTTON;
-        let widths: Vec<f32> = verbs.iter().map(|v| v.button().dialog(ui).natural(ui).max(size::DIALOG_BUTTON[0])).collect();
+        let widths: Vec<f32> = verbs.iter().map(|v| v.control().dialog(ui).natural(ui).max(size::DIALOG_BUTTON[0])).collect();
         let all: f32 = widths.iter().sum::<f32>() + space::WORD * widths.len().saturating_sub(1) as f32;
         let mut at = x + wide - all;
         for (verb, w) in verbs.iter().zip(&widths) {
             ui.set_cursor_screen_pos([at, y]);
-            if verb.button().dialog(ui).show(ui) {
+            if verb.control().dialog(ui).show(ui) {
                 self.asks.push(verb.ask.clone());
             }
             at += w + space::WORD;
@@ -336,11 +336,20 @@ impl History {
         let ui = cx.ui;
         let [x, mut y] = ui.cursor_screen_pos();
         let foot = y + room[1];
-        // Where there is little room the cards go before the picture does.
-        if detail.things.len() > 1 && room[1] > PICTURE + Shot::pick_height(CARD) + 80.0 {
-            y += self.things(cx, entry, detail, on, room[0]) + space::EDGE;
-        }
         let Some(thing) = detail.things.get(on) else { return };
+        if detail.things.len() > 1 {
+            let tall = if room[1] > PICTURE + Shot::pick_height(CARD) + 80.0 {
+                self.things(cx, entry, detail, on, room[0])
+            } else {
+                let names: Vec<_> = detail.things.iter().map(|thing| thing.name.as_str()).collect();
+                let tip = Tip::new("What changed", "Pick a thing to see it before and after");
+                if let Some(picked) = Combo::new("history-thing", tip, &thing.name, room[0].min(280.0)).choose(ui, &names, on) {
+                    cx.app.past.page.thing = picked;
+                }
+                size::FIELD
+            };
+            y += tall + space::EDGE;
+        }
         let values = self.front.seen.values_height(thing, room[0], foot - y);
         ui.set_cursor_screen_pos([x, y]);
         self.ways(cx, entry, thing, on, room[0]);

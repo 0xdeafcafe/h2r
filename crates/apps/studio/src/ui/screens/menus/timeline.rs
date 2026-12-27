@@ -112,7 +112,7 @@ impl Moving {
         let ui = cx.ui;
         let off = motion.and_then(|m| m.still.as_deref());
         let length = motion.map_or(1.0, |m| m.length);
-        let right = size::TOOL + bar::NEXT + SPEED_W;
+        let right = size::TOOL + SPEED_W;
         let play = &mut cx.app.menus.play;
         bar::pane_tools(ui, cx.room[0], right, |end| match end {
             bar::End::Left => {

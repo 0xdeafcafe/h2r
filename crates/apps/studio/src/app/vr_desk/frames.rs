@@ -109,7 +109,7 @@ impl Told {
         };
         let whose = match lane {
             VrLane::Game => "the game was behind",
-            VrLane::Encoder => "the Mac's encoder was behind",
+            VrLane::Encoder => "the encoder was behind",
             VrLane::Network => "the way to the headset was behind",
             VrLane::Headset => "the headset was behind",
         };
