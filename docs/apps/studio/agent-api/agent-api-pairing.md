@@ -928,8 +928,10 @@ One game session per Studio instance, launched or connected locally or through a
   waiting}`: the light the Model, Material, Clip and Preview panes and the card
   over a tag draw an object in, and every one they can: Daylight, the level's
   starts, camera points and saved spots, each with its floor's `page`, `base`
-  and `way`. `{"name": "Start 2"}` picks one for all of them, `{"name": null}`
-  goes back to the level's first start. The first ask reads the level on a
+  and `way`, and how `bright` an object is there (null for Daylight and the
+  World view's). `{"name": "Start 2"}` picks one for all of them, `{"name":
+  null}` goes back to the level's own: its first start, or its best-lit spot
+  when that start is in the shade. The first ask reads the level on a
   worker: ask again while `waiting` is a reason
   ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)).
 

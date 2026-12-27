@@ -30,7 +30,7 @@ use super::{App, shader_users, tag_api};
 /// A shape is lit as an object of this kind is (`obje +0`): one that only
 /// stands there.
 #[cfg(feature = "native")]
-const SCENERY: u8 = 6;
+pub(super) const SCENERY: u8 = 6;
 
 /// Reads in flight at once: a material names eight pictures.
 const AT_ONCE: usize = 4;

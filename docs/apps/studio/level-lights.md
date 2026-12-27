@@ -194,10 +194,15 @@ in the one picked.
 | Spot | Is |
 |---|---|
 | Daylight | A sandy floor in the open on a clear late morning. The numbers are Studio's own, chosen by eye |
-| Start 1, Start 2 | Where players start. The level's first is the light until one is picked |
+| Start 1, Start 2 | Where players start |
 | A camera's name | The level's cutscene points |
 | One that was saved | The Rig screen's saved spots |
 | From the World view | What the World view looks at, once it has drawn the level |
+
+Until one is picked the light is the level's own: its first start. When that
+start gives an object less than half the light the level's best spot does, the
+best-lit start or camera point is it. How bright a spot is comes from the
+level's `gldf` rules over its floor, with no list by hand (`object_lights::own`).
 
 A spot with no floor under it is left out. An object faces the way the spot
 does. The level is read on a worker the first time a picture asks; the
