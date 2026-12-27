@@ -86,6 +86,10 @@ impl App {
         Err(NOTHING.into())
     }
 
+    pub(super) fn past_review_again(&mut self, _: u64) -> Result<(), String> {
+        Err(NOTHING.into())
+    }
+
     pub(super) fn past_review_leave_out(&mut self, _: u64, _: usize, _: bool) -> Result<(), String> {
         Err(NOTHING.into())
     }
