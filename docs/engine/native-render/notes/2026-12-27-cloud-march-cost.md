@@ -40,6 +40,18 @@ more broken cloud for a ray to cross; `DT_GROWTH` went from 0.035 to 0.045 to
 pay for it. Still, the pictures with both step lengths look alike; at a turn of a
 quarter of a degree a frame the longer one has a little more grain.
 
+A layer of banks keeps the shape it had and steps that grow by 3.5%
+(`towering`, `BANK_GROWTH`); a closed deck has the longer ones. Its extra is the
+dither of the steps that start at the layer's base. Least, three runs in turn:
+
+| View | `973afa0c72` | with the changes |
+|---|---|---|
+| Coagulation, yaw 185, pitch 20, noon | 2.03 to 2.05 | 2.04 to 2.05 |
+| Delta Halo | 1.52 to 1.54 | 1.66 to 1.67 |
+| Burial Mounds | 1.61 to 1.64 | 1.73 |
+| Containment | 1.49 to 1.50 | 1.52 to 1.54 |
+| closed deck, noon | 1.75 to 1.77 | 1.67 to 1.70 |
+
 ## The Fast setting
 
 On top of `0960a48524`, the same bench: a history of a third of the picture

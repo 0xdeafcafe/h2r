@@ -538,8 +538,10 @@ pub mod light {
     /// lift it and the detail eats of it (`HANG`, `RAG`, `FRAY`); how far
     /// the shape leans a tower's thin rim (`LEAN`) and pushes the place the
     /// weather is looked up at, in its tiles, read at so much of its scale
-    /// (`CELL_PUSH`, `CELL_FINE`); how much faster a tower's shape goes by
-    /// upwards than across (`UPRIGHT`); a closed deck's body
+    /// (`CELL_PUSH`, `CELL_FINE` in a layer of towers, `BANK_PUSH`,
+    /// `BANK_FINE` in one of banks: [`towering`]); how much faster a layer
+    /// of towers' shape goes by upwards than across (`UPRIGHT`); a closed
+    /// deck's body
     /// under its noise (`DECK_BODY`).
     pub const BASES: f32 = 0.22;
     pub const BASE_SHARE: f32 = 0.14;
@@ -547,6 +549,8 @@ pub mod light {
     pub const RAG: f32 = 0.05;
     pub const FRAY: f32 = 0.55;
     pub const LEAN: f32 = 0.5;
+    pub const BANK_PUSH: f32 = 0.18;
+    pub const BANK_FINE: f32 = 1.1;
     pub const CELL_PUSH: f32 = 0.28;
     pub const CELL_FINE: f32 = 2.0;
     pub const UPRIGHT: f32 = 2.4;
@@ -1246,6 +1250,22 @@ pub mod light {
         BASES * smoothstep(0.35, 0.65, kind) * (1.0 - flat)
     }
 
+    /// How much the layer is one of towers, 0 to 1 (`towering`): deep for
+    /// its shape's size, of a heaped type and not drawn out along the wind.
+    /// Such a cloud is less than one lump of the shape high, and its lumps
+    /// are upright columns unless the shape goes by faster upwards
+    /// ([`upright`]). 0 is a layer of low, long or flat banks, broad and soft.
+    pub fn towering(look: &SkyClouds) -> f32 {
+        let deep = smoothstep(0.35, 0.45, look.thickness / look.shape_size);
+        let heaped = smoothstep(0.5, 0.55, look.cloud_type);
+        deep * heaped * (1.0 - smoothstep(1.25, 1.75, look.stretch))
+    }
+
+    /// How much faster the layer's shape goes by upwards than across.
+    pub fn upright(look: &SkyClouds) -> f32 {
+        mix(1.0, UPRIGHT, towering(look))
+    }
+
     /// The height in its own cloud a tower's shape is read at (`footed`):
     /// about [`BASE_SHARE`] below it, so the base is cut wide.
     pub fn footed(hn: f32) -> f32 {
@@ -1275,10 +1295,11 @@ pub mod light {
     }
 
     impl Point {
-        /// The layer height the shape is read at: past the layer's own top in
-        /// a tall tower, since the shape tiles.
-        pub fn read_at(&self) -> f32 {
-            self.top * mix(footed(self.hn) * UPRIGHT, self.hn, self.flat)
+        /// The layer height the shape is read at, its towers' shape going by
+        /// `upright` times as fast ([`upright`]): past the layer's own top in
+        /// a tall one, since the shape tiles.
+        pub fn read_at(&self, upright: f32) -> f32 {
+            self.top * mix(footed(self.hn) * upright, self.hn, self.flat)
         }
     }
 
@@ -1349,6 +1370,8 @@ pub mod light {
         let (along, fine) = (along_wind(xy, a, look.stretch), along_wind(xy, a, look.streak));
         let tile = |v: f32, size: f32| (v / size).rem_euclid(1.0);
         let layer = layer_of(look);
+        let towers = towering(look);
+        let (aside_by, aside_fine) = (mix(BANK_PUSH, CELL_PUSH, towers), mix(BANK_FINE, CELL_FINE, towers));
         let (mut peak, mut depth) = (0.0f32, 0.0f32);
         let density = density_of(look);
         for i in 0..heights {
@@ -1356,15 +1379,15 @@ pub mod light {
             let tiled = |h: f32| [along[0], along[1], look.altitude + h * look.thickness].map(|v| v / look.shape_size);
             let p = tiled(h);
             // The shader reads the shape a level down here.
-            let push = if look.deck < 1.0 { shape(p.map(|v| (v * CELL_FINE).rem_euclid(1.0))) } else { [0.5; 4] };
-            let aside = |k: usize| tile(along[k] + (push[k + 1] - 0.5) * CELL_PUSH * look.shape_size, look.weather_size);
+            let push = if look.deck < 1.0 { shape(p.map(|v| (v * aside_fine).rem_euclid(1.0))) } else { [0.5; 4] };
+            let aside = |k: usize| tile(along[k] + (push[k + 1] - 0.5) * aside_by * look.shape_size, look.weather_size);
             let w = weather([aside(0), aside(1)]);
             if weather_cloud(look.coverage, look.deck, look.cloud_type, w)[0] <= 0.0 {
                 continue;
             }
             let big = shape(std::array::from_fn(|k| (p[k] * LARGE + LARGE_OFFSET[k]).rem_euclid(1.0)));
             let Some(point) = point_of(w, big, layer, h) else { continue };
-            let p = tiled(point.read_at());
+            let p = tiled(point.read_at(upright(look)));
             let warp = [(big[1] - 0.5) * look.curl * SHAPE_CURL, (big[2] - 0.5) * look.curl * SHAPE_CURL, 0.0];
             let s = shape(std::array::from_fn(|k| (p[k] + warp[k]).rem_euclid(1.0)));
             if cloud(w, s, big, None, layer, h).0 > 0.0 {
@@ -2973,6 +2996,8 @@ mod tests {
             ("RAG", RAG),
             ("FRAY", FRAY),
             ("LEAN", LEAN),
+            ("BANK_PUSH", BANK_PUSH),
+            ("BANK_FINE", BANK_FINE),
             ("CELL_PUSH", CELL_PUSH),
             ("CELL_FINE", CELL_FINE),
             ("UPRIGHT", UPRIGHT),
@@ -3620,6 +3645,46 @@ mod tests {
         for (name, look) in masked() {
             assert!(!look.keep_painted || look.blend_high_deg <= 12.0, "{name}: low in the sky");
             assert!(luma3(look.shadow_tone) < luma3(look.mid_tone) && luma3(look.mid_tone) < luma3(look.lit_tone), "{name}");
+        }
+    }
+
+    /// A towering layer has the whole upward factor and a low, long or flat
+    /// one none, and the shader works it out alike. Coagulation's layer
+    /// (`multiplayer`) is the one shipped layer of towers; the rest, and a
+    /// torn bank under a moon, are read as they lie.
+    #[test]
+    fn towers_go_by_faster_upwards_and_banks_do_not() {
+        for (name, look) in sheets() {
+            let want = if name == "multiplayer" { UPRIGHT } else { 1.0 };
+            assert_eq!(upright(&look), want, "{name}");
+        }
+        let tower = SkyClouds { thickness: 1400.0, shape_size: 3000.0, cloud_type: 0.55, stretch: 1.2, ..Default::default() };
+        assert_eq!((towering(&tower), upright(&tower)), (1.0, UPRIGHT));
+        let moonlit = SkyClouds { thickness: 700.0, shape_size: 2000.0, cloud_type: 0.35, stretch: 2.2, ..Default::default() };
+        for bank in [
+            moonlit,
+            SkyClouds { thickness: 1000.0, ..tower },
+            SkyClouds { cloud_type: 0.5, ..tower },
+            SkyClouds { stretch: 1.8, ..tower },
+        ] {
+            assert_eq!((towering(&bank), upright(&bank)), (0.0, 1.0), "{bank:?}");
+        }
+        let between = towering(&SkyClouds { stretch: 1.5, ..tower });
+        assert!(between > 0.4 && between < 0.6, "{between}");
+        let point = Point { cover: 1.0, flat: 0.0, top: 0.5, h: 0.4, hn: 0.8, hangs: 1.0, closed: 0.0 };
+        assert!((point.read_at(UPRIGHT) - UPRIGHT * point.read_at(1.0)).abs() < 1e-6);
+        assert!((Point { flat: 1.0, ..point }.read_at(UPRIGHT) - 0.4).abs() < 1e-6, "a deck is read as it lies");
+        // The shader's are the same steps of the block's same numbers.
+        let source = render_source();
+        for line in [
+            "let deep = smoothstep(0.35, 0.45, (cp.layer.y - cp.layer.x) * cp.scale.x);",
+            "let heaped = smoothstep(0.5, 0.55, cp.sun_light.w);",
+            "return deep * heaped * (1.0 - smoothstep(1.25, 1.75, cp.ray0.w));",
+            "mix(footed(hn) * mix(1.0, UPRIGHT, towering()), hn, wc.z)",
+            "mix(BANK_FINE, CELL_FINE, towering())",
+            "mix(BANK_PUSH, CELL_PUSH, towering())",
+        ] {
+            assert!(source.contains(line), "clouds.wgsl lacks `{line}`");
         }
     }
 

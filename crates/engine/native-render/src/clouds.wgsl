@@ -133,6 +133,9 @@ struct PaintStats {
 const COARSE: f32 = 3.0;
 const MAX_STEPS: i32 = 128;
 const DT_GROWTH: f32 = 0.045;
+// The same in a layer of banks with sky between them, whose thin wisps a
+// longer step pits.
+const BANK_GROWTH: f32 = 0.035;
 // The growth stops where the ray would cross the whole layer in fewer steps
 // than ACROSS: a thin sheet high up is a volume and not one sample of it.
 const ACROSS: f32 = 14.0;
@@ -991,7 +994,8 @@ const FRAY: f32 = 0.55;
 const HOLLOW: f32 = 0.5;
 // What a lump that hangs out of a tower's base has more of the light from
 // below than the hollows beside it, in the sun's hue: the ground it sees all
-// round is lit by the sun. So an underside is no flat grey.
+// round is lit by the sun. So an underside is no flat grey. A layer of banks
+// has none (`towering`): its form is the shade under it.
 const HUNG_LIGHT: f32 = 1.8;
 // The same under a roll or a patch with sky beside it, whose base is flat:
 // its relief is the light's alone, the more the thicker it is (SHEET_THICK of
@@ -1000,13 +1004,17 @@ const SHEET_HOLLOW: f32 = 0.35;
 const SHEET_THICK: f32 = 0.3;
 // How far the shape leans a tower's thin rim, so it is no upright wall.
 const LEAN: f32 = 0.5;
-// How much faster a tower's shape goes by upwards than across. A tower is less
-// than one lump of the shape high, so without it a lump goes through it from
-// the base to the top as an upright column.
+// How much faster the shape goes by upwards than across in a layer of towers
+// (`towering`). Such a cloud is less than one lump of the shape high, so
+// without it a lump goes through it from the base to the top as an upright
+// column. A low, long or flat bank is broad and soft: its shape goes by alike.
 const UPRIGHT: f32 = 2.4;
 // The weather is looked up so far aside (shape tiles), one way and the other,
 // as the shape at CELL_FINE of its scale and level CELL_MIP says, so that no
-// cell of it has a straight side.
+// cell of it has a straight side: BANK_ in a layer of banks, CELL_ in one of
+// towers.
+const BANK_PUSH: f32 = 0.18;
+const BANK_FINE: f32 = 1.1;
 const CELL_PUSH: f32 = 0.28;
 const CELL_FINE: f32 = 2.0;
 const CELL_MIP: f32 = 1.0;
@@ -1018,6 +1026,15 @@ const DECK_BODY: f32 = 0.65;
 const ROLL_DARK: f32 = 0.62;
 const ROLL_LIGHT: f32 = 1.3;
 const DECK_WHITE: f32 = 0.85;
+
+// How much the layer is one of towers, 0 to 1: deep for its shape's size, of a
+// heaped type and not drawn out along the wind (`light::towering`). 0 is a
+// layer of low, long or flat banks.
+fn towering() -> f32 {
+    let deep = smoothstep(0.35, 0.45, (cp.layer.y - cp.layer.x) * cp.scale.x);
+    let heaped = smoothstep(0.5, 0.55, cp.sun_light.w);
+    return deep * heaped * (1.0 - smoothstep(1.25, 1.75, cp.ray0.w));
+}
 
 fn footed(hn: f32) -> f32 {
     let d = hn - BASE_SHARE;
@@ -1080,9 +1097,9 @@ fn weather_at(w: vec3f, foot: f32) -> Weather {
     var push = vec2f(0.0);
     // Sheets and whole masks have no upright sides to break.
     if cp.march.w < 1.0 && k < 1.0 {
-        push = textureSampleLevel(shape_tex, tile_smp, vec3f(place, w.z) * cp.scale.x * CELL_FINE, CELL_MIP).gb - 0.5;
+        push = textureSampleLevel(shape_tex, tile_smp, vec3f(place, w.z) * cp.scale.x * mix(BANK_FINE, CELL_FINE, towering()), CELL_MIP).gb - 0.5;
     }
-    let weather = textureSampleLevel(weather_tex, tile_smp, place * cp.scale.z + push * CELL_PUSH * cp.scale.z / cp.scale.x, 0.0);
+    let weather = textureSampleLevel(weather_tex, tile_smp, place * cp.scale.z + push * mix(BANK_PUSH, CELL_PUSH, towering()) * cp.scale.z / cp.scale.x, 0.0);
     let c = masked_weather(cp.layer.z, cp.march.w, cp.sun_light.w, weather, vec2f(p.x, k));
     let base = base_of(weather.g, c.z);
     let top = min(c.y * rim_top(c.x, c.z), 1.0 - base) * mix(1.0, paint_top(p.y, cp.paint_map.w), k);
@@ -1133,7 +1150,7 @@ fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f
         return vec4f(0.0);
     }
     let hn = h / top;
-    let own = mix(footed(hn) * UPRIGHT, hn, wc.z);
+    let own = mix(footed(hn) * mix(1.0, UPRIGHT, towering()), hn, wc.z);
     let p = shape_pos(vec3f(w.xy, cp.layer.x + (cp.layer.y - cp.layer.x) * top * own));
     let curl = vec3f(big.g - 0.5, big.b - 0.5, 0.0) * cp.eye.w * SHAPE_CURL;
     let shape_lod = lod_of(foot, cp.scale.x, f32(textureDimensions(shape_tex).x));
@@ -1296,7 +1313,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     // Fine steps where there is cloud, COARSE times longer in clear sky:
     // a coarse step that lands in cloud backs up one and goes on fine, and
     // EMPTY_RUN fine steps without cloud go back to coarse. A step is the
-    // item's shortest or DT_GROWTH of the distance, whichever is longer, and
+    // item's shortest or `growth` of the distance, whichever is longer, and
     // the growth stops at an ACROSS'th of the ray's way through the layer.
     // Nothing goes back over ground searched already (`done`).
     let dt0 = cp.march.z / len;
@@ -1320,7 +1337,8 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     let sun_hue = sqrt(hue_of(sun_light));
     let detail_reach = DETAIL_REACH * reach;
     let widest = (r.y - r.x) / ACROSS;
-    var t = r.x + max(dt0, min(r.x * DT_GROWTH, widest)) * COARSE * dither(dir);
+    let growth = mix(BANK_GROWTH, DT_GROWTH, max(towering(), overcast));
+    var t = r.x + max(dt0, min(r.x * growth, widest)) * COARSE * dither(dir);
     var coarse = true;
     var empty = 0;
     var trans = 1.0;
@@ -1338,7 +1356,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
         if trans <= cp.march.y * 1.001 || t >= r.y {
             break;
         }
-        let dt = max(dt0, min(t * DT_GROWTH, widest));
+        let dt = max(dt0, min(t * growth, widest));
         let w = cp.eye.xyz + d * t;
         let dist = t * len;
         let foot = max(dist * spread, FOOT_STEP * dt * len);
@@ -1393,7 +1411,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             let above = cloud_in(w + vec3f(0.0, 0.0, AMBIENT_PROBE * rise), wc, large, SHADE, max(foot, 0.25 * rise), 0.0).x;
             let roof = 0.5 * (c.x + above) * rise * cp.layer.w;
             let lift = bounce(hl, cp.light2.z);
-            let hung = HUNG_LIGHT * (1.0 - smoothstep(0.05, 0.7, c.w)) * (1.0 - wc.c.z);
+            let hung = towering() * HUNG_LIGHT * (1.0 - smoothstep(0.05, 0.7, c.w)) * (1.0 - wc.c.z);
             let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * sky_occlusion(roof) + (ground + ground_luma * sun_hue * hung) * lift;
             // Towers and thick rolls are darker in the hollows of their
             // base, a closed deck under its rolls.
@@ -1606,15 +1624,17 @@ const HELD: f32 = 0.6;
 // Where the cloud stands still on the screen the history gathers many
 // marches: it may stand STILL_ROOM further out of the texels about it (a thin
 // rim one march meets and the next misses keeps its mean, and what came out
-// from behind a tower does not), each march counts for STILL_SHARE of its
-// weight, and the tent is STILL_TENT narrow, so the picture is as sharp as the
-// history. All of it goes as the cloud moves from STILL to MOVING scene pixels
-// a frame.
+// from behind a tower does not), and each march counts for STILL_SHARE of its
+// weight. All of it goes as the cloud moves from STILL to MOVING scene pixels a
+// frame, and where the ray comes to the layer STILL_NEAR to STILL_FAR of the
+// reach away: a march seldom meets the small cloud there, and one that does
+// would stay as a speck.
 const STILL: f32 = 0.5;
 const MOVING: f32 = 2.0;
 const STILL_ROOM: f32 = 0.35;
 const STILL_SHARE: f32 = 0.45;
-const STILL_TENT: f32 = 2.5;
+const STILL_NEAR: f32 = 0.2;
+const STILL_FAR: f32 = 0.35;
 
 @fragment
 fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
@@ -1635,8 +1655,8 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let px = vec2f(cp.rect.x + (ndc.x * 0.5 + 0.5) * cp.rect.z, cp.rect.y + (0.5 - ndc.y * 0.5) * cp.rect.w);
     let uv = px / (cp.march.x * cp.sizes.xy);
     let old = cp.wind.w >= 0.5 && clip.w > 1e-4 && all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
-    let still = select(0.0, 1.0 - smoothstep(STILL, MOVING, length(px - mine)), old);
-    let tent = mix(TENT, STILL_TENT, still);
+    let away = slab(cp.eye.z, d.z, cp.layer.x, cp.layer.y).x * length(d) / cp.depth.z;
+    let still = select(0.0, (1.0 - smoothstep(STILL, MOVING, length(px - mine))) * (1.0 - smoothstep(STILL_NEAR, STILL_FAR, away)), old);
     // The march about this texel under a tent: its texels start their steps
     // evenly apart (`dither`), so their mean is a march of finer steps.
     var sum = vec4f(0.0);
@@ -1650,7 +1670,7 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             lo = min(lo, y);
             hi = max(hi, y);
             let off = vec2f(m + vec2i(i, j)) - s;
-            let k = exp(-tent * dot(off, off));
+            let k = exp(-TENT * dot(off, off));
             sum += n * k;
             weight += k;
         }
@@ -1661,13 +1681,18 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     }
     let here = vec4f(ycocg(current.rgb), current.a);
     let h = textureSampleLevel(tex_b, edge_smp, uv, 0.0);
-    let held = clamp(vec4f(ycocg(h.rgb), h.a), mix(here, lo, HELD) - STILL_ROOM * still, mix(here, hi, HELD) + STILL_ROOM * still);
+    let was = vec4f(ycocg(h.rgb), h.a);
+    let low = mix(here, lo, HELD);
+    let high = mix(here, hi, HELD);
+    // The two holds are mixed and not their boxes: a box between them would
+    // hold a wisp's light and its cover apart, as a pale outline.
+    let held = mix(clamp(was, low, high), clamp(was, low - STILL_ROOM, high + STILL_ROOM), still);
     let previous = vec4f(max(rgb_of(held.xyz), vec3f(0.0)), held.w);
     // A texel marched this frame takes the march at the history weight
     // (`cp.wind.z`); the rest at a quarter of it, so the history follows the
-    // cloud between a texel's marches. Under a still cloud only its own count.
+    // cloud between a texel's marches.
     let share = cp.wind.z * mix(1.0, STILL_SHARE, still);
-    return mix(previous, current, select(0.25 * share * (1.0 - still), share, fresh));
+    return mix(previous, current, select(0.25 * share, share, fresh));
 }
 
 // ---------------------------------------------------------------- shafts
