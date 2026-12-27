@@ -67,8 +67,13 @@ with the object cache under the runner's temp directory.
 
 ## 0xidise runtime
 
-Manual dispatch fetches the converter and its LFS models from main,
-builds the converter before h2, then runs
+Manual dispatch fetches the converter and its LFS models at the commit
+pinned in `.github/workflows/xbe.yml`. Update the pin only after a
+whole-image export succeeds with `scripts/port-plan/max-budget.toml`.
+Use the full SHA from the converter checkout log. Commit timestamps
+alone cannot identify the revision a runner fetched.
+
+The job builds the converter before h2, then runs
 [port-plan](../apps/cli/graph.md) against the same image as discovery.
 The generated Rust workspace and its boot registrations exist only in
 the runner checkout. The job builds the game with those registrations

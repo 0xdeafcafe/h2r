@@ -99,7 +99,8 @@ jobs:
           # The bundled networks (models/*.bin) are LFS objects; without them
           # the converter does not compile.
           lfs: true
-          ref: main
+          # Advance only after a whole-image export with scripts/port-plan/max-budget.toml.
+          ref: db2bc0c3a482da066b1f6915f0c3227785e10261
           path: .converter
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
