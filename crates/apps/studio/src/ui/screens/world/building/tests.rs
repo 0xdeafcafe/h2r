@@ -2,7 +2,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::app::building::tests::{with_halls, with_one};
+use crate::app::building::tests::{front, with_doors, with_halls, with_one};
 use crate::app::shell_tests::{Temp, level_app};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
@@ -60,6 +60,35 @@ fn a_handle_is_pulled_from_its_row_and_undo_takes_it_back() {
     click(&mut h, &mut app, "pane-world-building>###building-x-high-fits");
     done(&mut h, &mut app);
     assert!(h.scene.find("pane-world-building>###building-fit-0").is_ok());
+}
+
+#[test]
+fn an_opening_is_added_with_a_press_and_taken_away_from_its_row() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("building-hand-opening");
+    let mut app = level_app(&t.0);
+    with_doors(&mut app);
+    app.building.set_ghost(Some(structure_pack::Stand { at: [0.0; 3], turn: 0.0 }));
+    app.building.carry(false);
+    let mut h = window(&mut app, WorldTool::Building);
+    // Folded, the rows under them are in view.
+    click(&mut h, &mut app, "pane-world-building>###building-parts");
+    click(&mut h, &mut app, "pane-world-building>###building-add-opening");
+    assert_eq!(app.building.adding(), Some(Puts::Opening));
+    assert!(hint(&app).starts_with("Press on the wall where the opening goes"));
+    // Pressed again it is not.
+    click(&mut h, &mut app, "pane-world-building>###building-add-opening");
+    assert_eq!(app.building.adding(), None);
+
+    h.studio.viewport.tools.building.asked = Some(Asked::Adds(Puts::Opening, front(&app)));
+    h.step(&mut app, &Step::Wait(2)).unwrap();
+    done(&mut h, &mut app);
+    click(&mut h, &mut app, "pane-world-building>###building-fit-0");
+    done(&mut h, &mut app);
+    assert_eq!(app.building.hand().unwrap().held.judged.openings, 1);
+    click(&mut h, &mut app, "pane-world-building>##building-opening-1-close");
+    done(&mut h, &mut app);
+    assert_eq!(app.building.hand().unwrap().held.judged.openings, 0);
 }
 
 #[test]

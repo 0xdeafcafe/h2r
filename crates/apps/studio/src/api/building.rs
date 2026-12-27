@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use agent_proto::RpcError;
-use building_chunks::Wish;
+use building_chunks::{Kind, Puts, Wish};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -26,7 +26,7 @@ const GLANCE: Duration = Duration::from_millis(250);
 /// How long a picture's file is kept.
 const PICTURE_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
 
-const STATE: &str = r#"{"style":"string|null","working":"{doing,done,of}|null","problem":"string|null","offer":"{style,seed,tried,cards:[{id,from,size,triangles,doors,windows,did:[string],picture}]}","hand":"{name,style,from,size,triangles,doors,windows,did:[string],handles:[{id,pulls,at,out,notch,adds,drops}],checks:[{name,ok,says}],stands:number|null,pictures:[string]}|null","fits":"{handle,list:[{with,does,size,triangles,picture}]}|null","files":"[string]","can_undo":"boolean","can_redo":"boolean"}"#;
+const STATE: &str = r#"{"style":"string|null","working":"{doing,done,of}|null","problem":"string|null","offer":"{style,seed,tried,cards:[{id,from,size,triangles,doors,windows,did:[string],picture}]}","hand":"{name,style,from,size,triangles,doors,windows,did:[string],handles:[{id,pulls,at,out,notch,adds,drops}],parts:[{id,kind,at,out,size,height,heights}],checks:[{name,ok,says}],stands:number|null,pictures:[string]}|null","fits":"{handle,list:[{with,does,size,triangles,picture}]}|null","files":"[string]","can_undo":"boolean","can_redo":"boolean"}"#;
 
 const GOT: &str = r#"{"style":"string|null","working":"{doing,done,of}|null","problem":"string|null","offer":"as building.offer","hand":"as building.offer","fits":"as building.offer","files":"[string]","can_undo":"boolean","can_redo":"boolean","file?":"{name,path,document}"}"#;
 
@@ -45,8 +45,8 @@ impl Provider for Building {
             ),
             def(
                 m::BUILDING_OFFER,
-                "Makes many buildings of `style` (default the one chosen last) from its whole structures and keeps the `count` best, each unlike the others, as cards. It runs in the background and answers at once: `building.get` tells how far it is, then has the cards. A style's structures are read off the disc the first time, about two minutes for a large one, and kept. The same `seed` gives the same buildings. `wish` holds sizes in world units and the least ways in. `like` is a card's id, or `hand` for the building in hand: others that go on from it. `stop` ends the work under way instead. INVALID_PARAMS for a style the disc lacks or a card that is gone; REFUSED while other work runs",
-                r#"{"style?":"string (a key of building.styles)","seed?":"number (default 0)","count?":"number (1 to 48, default 12)","wish?":"{long?,wide?,high?,openings?}","like?":"number (a card's id) or hand","stop?":"boolean"}"#,
+                "Makes many buildings of `style` (default the one chosen last) from its whole structures and keeps the `count` best, each unlike the others, as cards. It runs in the background and answers at once: `building.get` tells how far it is, then has the cards. A style's structures are read off the disc the first time, about two minutes for a large one, and kept. The same `seed` gives the same buildings. `wish` holds sizes in world units and the least ways in. `like` is a card's id, or `hand` for the building in hand: others that go on from it; or `shape`: buildings of `style` as near as can be in shape to the one in hand, whatever style that is of. A card of those takes its place when it is opened, under its name and where it stands, turned to lie as it does. `stop` ends the work under way instead. INVALID_PARAMS for a style the disc lacks or a card that is gone; REFUSED while other work runs",
+                r#"{"style?":"string (a key of building.styles)","seed?":"number (default 0)","count?":"number (1 to 48, default 12)","wish?":"{long?,wide?,high?,openings?}","like?":"number (a card's id), hand or shape","stop?":"boolean"}"#,
                 STATE,
                 r#"{"stop":true}"#,
             ),
@@ -65,16 +65,23 @@ impl Provider for Building {
                 "{}",
             ),
             def(
+                m::BUILDING_PARTS,
+                "What of the building in hand can be changed by itself: its storeys (`storey-1` from the ground up), its `roof`, its openings and its stairs. `at` is the middle of its foot, with the building's middle over 0,0 and its front to +x, `out` the way the wall it is in faces, and `size` its box along the building's own axes, in world units. A storey has its `height` and, in `heights`, the least and the most `building.step {handle, height}` can make it: both the same where nothing of it repeats on the way up. REFUSED with no building in hand",
+                "{}",
+                r#"{"parts":"[{id,kind,at,out,size,height,heights}]"}"#,
+                "{}",
+            ),
+            def(
                 m::BUILDING_STEP,
-                "Changes the building in hand at `handle`: `times` pulls it out by that many bays, storeys or stretches, or in when it is below 0; `with` takes the thing of that number in the last `building.fits`: another structure's end, top or wing, this one's own end mirrored, or what closes a joint. Or `undo` or `redo` takes the last step or placing back, or does it again. One undo step. Nothing changes when it cannot be done, and the answer says why: REFUSED",
-                r#"{"handle?":"string","times?":"number (not 0)","with?":"number","undo?":"boolean","redo?":"boolean"}"#,
+                "Changes the building in hand at `handle`, a handle of `building.handles` or a part of `building.parts`: `times` pulls it out by that many bays, storeys or stretches, or in when it is below 0; `with` takes the thing of that number in the last `building.fits`: another structure's end, top or wing, this one's own end mirrored, what closes a joint, another roof, opening or stairs; `height` makes a storey that high, in world units; `close` takes an opening or stairs away, and the wall beside it goes on there. Or `undo` or `redo` takes the last step or placing back, or does it again. One undo step. Nothing changes when it cannot be done, and the answer says why: REFUSED",
+                r#"{"handle?":"string","times?":"number (not 0)","with?":"number","height?":"number","close?":"boolean","undo?":"boolean","redo?":"boolean"}"#,
                 STATE,
                 r#"{"handle":"x-high","times":1}"#,
             ),
             def(
                 m::BUILDING_FITS,
-                "What else fits at `handle` of the building in hand, nearest the game's own buildings first, each with a picture of the whole building with it. `building.step {handle, with}` takes one",
-                r#"{"handle":"string"}"#,
+                "What else fits at `handle` of the building in hand (a handle, or a part that is no storey), nearest the game's own buildings first, each with a picture of the whole building with it. With `at` and `adds` instead: the openings or stairs of the style's structures that go in the wall there, on the storey `at` is on; `at` is a place on the wall with the building's middle over 0,0 and its front to +x. The answer's `fits.handle` is then `opening` or `stairs`. `building.step {handle, with}` takes one. What does not meet the wall all the way round is not among them, so the list may be empty",
+                r#"{"handle?":"string","at?":"[x,y,z]","adds?":"opening or stairs"}"#,
                 STATE,
                 r#"{"handle":"x-high"}"#,
             ),
@@ -116,6 +123,7 @@ impl Provider for Building {
             m::BUILDING_OFFER => Some(offer(app, &p)),
             m::BUILDING_OPEN => Some(open(app, &p)),
             m::BUILDING_HANDLES => Some(in_hand(app).map(|hand| json!({"handles": handles(hand)}))),
+            m::BUILDING_PARTS => Some(in_hand(app).map(|hand| json!({"parts": parts(hand)}))),
             m::BUILDING_STEP => Some(step(app, &p)),
             m::BUILDING_FITS => Some(fits(app, &p)),
             m::BUILDING_CHECKS => {
@@ -167,12 +175,13 @@ fn number(p: &P, k: &str) -> Result<Option<u32>, RpcError> {
     p.opt_u64(k)?.map(|n| u32::try_from(n).map_err(|_| invalid(format!("{k}: {n} is too large")))).transpose()
 }
 
-/// The building others should be like: a card's number, or `hand`.
+/// The building others should be like: a card's number, `hand` or `shape`.
 fn like(p: &P) -> Result<Option<Like>, RpcError> {
-    if p.get("like").and_then(Value::as_str) == Some("hand") {
-        return Ok(Some(Like::Hand));
+    match p.get("like").and_then(Value::as_str) {
+        Some("hand") => Ok(Some(Like::Hand)),
+        Some("shape") => Ok(Some(Like::Shape)),
+        _ => Ok(number(p, "like")?.map(Like::Card)),
     }
-    Ok(number(p, "like")?.map(Like::Card))
 }
 
 fn offer(app: &mut App, p: &P) -> Reply {
@@ -215,17 +224,30 @@ fn step(app: &mut App, p: &P) -> Reply {
         }
         return state(app);
     }
-    let does = match (p.get("times"), p.opt_usize("with")?) {
-        (Some(_), None) => Move::Pull(i32::try_from(p.i64("times")?).map_err(|_| invalid("times: too large"))?),
-        (None, Some(n)) => Move::Swap(n),
-        _ => return Err(invalid("give times or with")),
+    let does = match (p.get("times"), p.opt_usize("with")?, p.opt_f32("height")?, p.bool("close")?) {
+        (Some(_), None, None, false) => Move::Pull(i32::try_from(p.i64("times")?).map_err(|_| invalid("times: too large"))?),
+        (None, Some(n), None, false) => Move::Swap(n),
+        (None, None, Some(high), false) if high > 0.0 => Move::Height(high),
+        (None, None, None, true) => Move::Close,
+        _ => return Err(invalid("give one of times, with, height above 0 or close")),
     };
     app.building_step(p.str("handle")?, does).map_err(rpc)?;
     settled(app, WAIT)
 }
 
 fn fits(app: &mut App, p: &P) -> Reply {
-    app.building_fits(p.str("handle")?).map_err(rpc)?;
+    match (p.opt_str("handle")?, p.opt_vec3("at")?) {
+        (Some(id), None) => app.building_fits(id).map_err(rpc)?,
+        (None, Some(at)) => {
+            let puts = match p.str("adds")? {
+                "opening" => Puts::Opening,
+                "stairs" => Puts::Stairs,
+                other => return Err(invalid(format!("adds: opening or stairs, not {other}"))),
+            };
+            app.building_adds(at, puts).map_err(rpc)?;
+        }
+        _ => return Err(invalid("give handle, or at and adds")),
+    }
     settled(app, WAIT)
 }
 
@@ -283,6 +305,25 @@ fn handles(hand: &InHand) -> Vec<Value> {
     hand.handles.iter().map(one).collect()
 }
 
+fn parts(hand: &InHand) -> Vec<Value> {
+    let one = |p: &building_chunks::Part| {
+        let (low, high) = (p.block.low, p.block.high);
+        let foot = [0.5 * (low[0] + high[0]), 0.5 * (low[1] + high[1]), low[2]];
+        let size: [f32; 3] = std::array::from_fn(|k| high[k] - low[k]);
+        let is_storey = p.kind == Kind::Storey;
+        json!({
+            "id": p.id,
+            "kind": p.kind,
+            "at": hand.frame.point(foot),
+            "out": p.wall.map(|w| hand.frame.vector(w.out())),
+            "size": size,
+            "height": is_storey.then_some(size[2]),
+            "heights": is_storey.then_some(p.ends),
+        })
+    };
+    hand.parts.iter().map(one).collect()
+}
+
 /// A building's numbers.
 fn told(j: &building_chunks::Judged) -> Value {
     json!({"size": j.size, "triangles": j.faces, "doors": j.doors, "windows": j.openings.saturating_sub(j.doors)})
@@ -316,6 +357,7 @@ fn state(app: &App) -> Reply {
                     "from": hand.ready.styled.sources[hand.held.base].key,
                     "did": hand.says(),
                     "handles": handles(hand),
+                    "parts": parts(hand),
                     "checks": hand.checks,
                     "stands": tool.stands(),
                     "pictures": pictures,

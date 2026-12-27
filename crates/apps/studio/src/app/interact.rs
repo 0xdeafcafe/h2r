@@ -1999,9 +1999,14 @@ impl App {
         if std::mem::take(&mut self.world.structure) {
             return;
         }
-        // Building: the work that runs first.
-        if self.world_tool() == WorldTool::Building && self.building_stop() {
-            return;
+        // Building: an opening being added first, then the work that runs.
+        if self.world_tool() == WorldTool::Building {
+            if self.building.adding().is_some() {
+                return self.building.add_next(None);
+            }
+            if self.building_stop() {
+                return;
+            }
         }
         // Nothing picked and nothing open: the tool itself goes.
         let _ = self.take_world_tool(WorldTool::Select);

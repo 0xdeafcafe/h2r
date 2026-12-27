@@ -10,7 +10,7 @@ mod offer;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use building_chunks::Judged;
+use building_chunks::{Judged, Puts};
 use building_kit::Style;
 use dear_imgui_rs::TextureId;
 
@@ -68,11 +68,14 @@ fn told<T>(app: &mut App, done: Result<T, StructureError>) -> Option<T> {
     done.map_err(|why| app.info(why.to_string())).ok()
 }
 
-/// Does what a handle was asked for, in the pane or on the picture.
+/// Does what a handle or a part was asked for, in the pane or on the picture.
 fn run(app: &mut App, asked: &Asked) {
     let done = match asked {
         Asked::Pull(handle, times) => app.building_step(handle, Move::Pull(*times)),
         Asked::Fits(handle) => app.building_fits(handle),
+        Asked::Height(part, high) => app.building_step(part, Move::Height(*high)),
+        Asked::Close(part) => app.building_step(part, Move::Close),
+        Asked::Adds(puts, at) => app.building_adds(*at, *puts),
     };
     told(app, done);
 }
@@ -98,6 +101,11 @@ fn hint(app: &App) -> &'static str {
     }
     if tool.progress().is_none() && tool.is_busy() {
         "The level is being built with the building in it."
+    } else if let Some(puts) = tool.adding() {
+        match puts {
+            Puts::Stairs => "Press on the wall the stairs lead up to, over its foot. Escape leaves it.",
+            _ => "Press on the wall where the opening goes. Escape leaves it.",
+        }
     } else if tool.is_carried() {
         "Press on the ground to put it down."
     } else if tool.is_as_it_stands() {
