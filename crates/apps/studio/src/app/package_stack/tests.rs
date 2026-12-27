@@ -281,10 +281,10 @@ fn a_package_that_an_archive_replaced_comes_back_from_the_history() {
 
     app.past_follow();
     let book = app.past.book.clone().unwrap();
-    let words: Vec<&str> = book.entries.iter().map(|e| e.words.as_str()).collect();
+    let words: Vec<&str> = book.entries().iter().map(|e| e.words.as_str()).collect();
     assert_eq!(words[..2], ["BR was replaced by the one from a file", "Before BR was replaced"]);
-    assert_eq!(book.entries[1].stands, Stands::Point { by_itself: true });
-    app.run_past(Ask::Undo { key: book.entries[0].key.clone(), thing: None });
+    assert_eq!(book.entries()[1].stands, Stands::Point { by_itself: true });
+    app.run_past(Ask::Undo { key: book.entries()[0].key.clone(), thing: None });
     assert_eq!(maps(&app), mine);
     assert_eq!(std::fs::read_to_string(dir.join("notes.txt")).unwrap(), "mine");
 }

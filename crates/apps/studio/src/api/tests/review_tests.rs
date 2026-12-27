@@ -713,5 +713,5 @@ fn what_was_discarded_waits_again_from_the_history() {
     assert_eq!(stands(&mut app), Some(Stands::Waiting));
     let list = call(&mut api, &mut app, m::REVIEW_LIST, json!({}));
     assert_eq!((&list["items"][0]["state"], &list["items"][0]["comment"]), (&json!("pending"), &Value::Null));
-    assert!(app.review_again(id).is_err(), "it waits already");
+    assert!(app.review_undiscard(id).is_err(), "it waits already");
 }

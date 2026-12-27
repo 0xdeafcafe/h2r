@@ -228,7 +228,7 @@ impl App {
 
     /// What was discarded as review `id` waits for a verdict again.
     pub(super) fn past_review_again(&mut self, id: u64) -> Result<(), String> {
-        self.review_again(id)?;
+        self.review_undiscard(id)?;
         self.past.reading.forget();
         self.past_follow();
         Ok(())

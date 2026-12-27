@@ -167,7 +167,8 @@ fn a_bend_and_a_shaking_hand_still_close() {
             [24.0 + t * 0.9 + 0.2 * (k % 3) as f32, 22.0 + (t * 1.5).min(26.0) + 0.15 * (k % 2) as f32]
         })
         .collect();
-    checked(&mut g, &Op::Cave(planned(&g, PLAN, &shaken)));
+    let dig = Op::Cave(planned(&g, PLAN, &shaken));
+    checked(&mut g, &dig);
     assert_closed(&g);
     assert_faces_in(&g);
 }
@@ -195,7 +196,8 @@ fn digging_again_moves_it_and_filling_in_gives_the_ground_back() {
 #[test]
 fn a_stretch_taken_out_of_the_middle_leaves_two_caves() {
     let mut g = ridge();
-    checked(&mut g, &Op::Cave(planned(&g, PLAN, &[[48.0, 20.0], [48.0, 80.0]])));
+    let dig = Op::Cave(planned(&g, PLAN, &[[48.0, 20.0], [48.0, 80.0]]));
+    checked(&mut g, &dig);
     assert!(g.cave_without("den", &[[10.0, 10.0]], 2.0).is_none());
     let ops = g.cave_without("den", &[[49.0, 47.0], [48.0, 49.0]], 2.0).expect("it meets it");
     let names: Vec<&str> = ops.iter().map(|op| if let Op::Cave(c) = op { c.id.as_str() } else { "" }).collect();
@@ -241,7 +243,8 @@ fn a_cave_says_what_it_cannot_be() {
 #[test]
 fn who_fits_goes_by_width_height_and_slope() {
     let mut g = level(3);
-    checked(&mut g, &Op::Cave(planned(&g, PLAN, &[[48.0, 30.0], [48.0, 64.0]])));
+    let dig = Op::Cave(planned(&g, PLAN, &[[48.0, 30.0], [48.0, 64.0]]));
+    checked(&mut g, &dig);
     let dug = &g.caves()[0];
     let who = |width, tall, slope| Climber { name: "car".into(), width, tall, slope, step: None };
     assert_eq!(dug.lets(&who(1.8, Some(1.2), Some(35.0))).ok, Some(true));
@@ -255,7 +258,8 @@ fn who_fits_goes_by_width_height_and_slope() {
 #[test]
 fn digging_down_to_a_roof_is_told_and_new_ground_leaves_it_alone() {
     let mut g = ridge();
-    checked(&mut g, &Op::Cave(planned(&g, PLAN, &[[48.0, 20.0], [48.0, 46.0]])));
+    let dig = Op::Cave(planned(&g, PLAN, &[[48.0, 20.0], [48.0, 46.0]]));
+    checked(&mut g, &dig);
     assert!(g.thin_roofs().is_empty());
     let fresh = crate::Regenerate::new(crate::Area::All, crate::Style::Hills, 5);
     checked(&mut g, &Op::Regenerate(fresh));
@@ -290,7 +294,8 @@ fn a_game_without_the_rock_has_the_ground_closed_over_it() {
 /// from north to south through the middle that keeps the west.
 fn half_dug() -> (Ground, Mirror) {
     let mut g = ridge();
-    checked(&mut g, &Op::Cave(planned(&g, PLAN, &[[20.0, 20.0], [20.0, 46.0]])));
+    let dig = Op::Cave(planned(&g, PLAN, &[[20.0, 20.0], [20.0, 46.0]]));
+    checked(&mut g, &dig);
     (g, Mirror { line: [[48.0, 0.0], [48.0, 96.0]], symmetry: Symmetry::Mirror, seam: 0.0 })
 }
 

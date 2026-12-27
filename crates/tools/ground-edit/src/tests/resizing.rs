@@ -54,7 +54,7 @@ fn a_larger_sheet_keeps_the_ground_there_is_to_the_bit() {
     painted(&mut g, &["grass", "sand"], vec![]);
     let [x, y] = middle(&g);
     for op in [
-        Op::Fill(Fill { area: Area::Circle { at: [x, y], radius: 6.0 }, soft: 0.0, material: Some(1) }),
+        Op::Fill(Fill { area: Area::Circle { at: [x, y], radius: 6.0 }, soft: 0.0, material: Some(1), strength: 1.0 }),
         Op::Lock { area: Area::Circle { at: [x + 8.0, y], radius: 4.0 }, on: true },
         Op::Stroke(Stroke::new(Brush::Hole { fill: false }, vec![[x - 9.0, y]], 2.0)),
         Op::Water { level: Some(-3.0) },
@@ -169,7 +169,7 @@ fn paint_by_hand_fades_out_unless_the_whole_edge_has_it() {
     let paint = |area| {
         let mut g = level(1);
         painted(&mut g, &["grass", "sand"], vec![]);
-        g.apply(&Op::Fill(Fill { area, soft: 0.0, material: Some(1) })).expect("a fill");
+        g.apply(&Op::Fill(Fill { area, soft: 0.0, material: Some(1), strength: 1.0 })).expect("a fill");
         resized(&mut g, [0, 0], [2, 1]);
         g
     };

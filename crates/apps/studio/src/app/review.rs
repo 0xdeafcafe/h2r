@@ -1133,7 +1133,7 @@ impl App {
     /// Has item `id`, which was discarded, wait for the owner's verdict
     /// again. A discard only takes out what was made, which is all still
     /// here: a set is a file, a picture goes into its slot with the verdict.
-    pub(crate) fn review_again(&mut self, id: u64) -> Result<(), String> {
+    pub(crate) fn review_undiscard(&mut self, id: u64) -> Result<(), String> {
         self.sync_reviews();
         let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
         if item.state != State::Discarded {

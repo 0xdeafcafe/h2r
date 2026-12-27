@@ -349,7 +349,7 @@ fn files_that_are_brought_in_have_one_save_point_and_go_back_from_the_history() 
     let points = |app: &mut App| -> Vec<(String, String)> {
         app.past_follow();
         let book = app.past.book.clone().unwrap();
-        book.entries.iter().filter(|e| matches!(e.stands, Stands::Point { .. })).map(|e| (e.words.clone(), e.key.clone())).collect()
+        book.entries().iter().filter(|e| matches!(e.stands, Stands::Point { .. })).map(|e| (e.words.clone(), e.key.clone())).collect()
     };
     bring(&mut app, "one.png");
     assert_eq!(app.change_list("mine").unwrap().len(), 1, "it is a change of the package");

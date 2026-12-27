@@ -1711,6 +1711,8 @@ impl DeskMut<'_> {
         let apart = |a: [f32; 2]| (a[0] - place[0]).hypot(a[1] - place[1]);
         let mut refused = None;
         match &mut gesture {
+            // It went to its own above.
+            Gesture::Edge { .. } => {}
             Gesture::Stroke { drag, .. } => {
                 let still = drag.stroke().path.last().is_some_and(|&p| apart(p) < gap);
                 if let (false, Some(sheet)) = (still, g.sheet.as_mut()) {
