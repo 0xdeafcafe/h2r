@@ -11,7 +11,7 @@ use super::art_reads::{Got, MapKey, is_reading};
 use super::bitmap_preview::{Subject, User};
 use super::model_view::laid::{Tile, named_sheets};
 use super::pixels::tag_text;
-use super::{App, tag_api};
+use super::{App, Doc, tag_api};
 
 /// Which of a material's pictures the brush paints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,7 +285,11 @@ impl App {
         let users = self.bitmap_users(&was)?;
         let subject = self.bitmap_preview_subject(&users);
         // The page goes along when it has the picture in front.
-        let shown = self.front_tag_doc().and_then(|id| self.shown_tags().tag(id)).is_some_and(|t| tag_text(&t.name) == was);
+        let front = match self.front_doc() {
+            Some(Doc::Tag(id)) => self.shown_tags().tag(id),
+            _ => None,
+        };
+        let shown = front.is_some_and(|t| t.group.0 == *b"bitm" && tag_text(&t.name) == was);
         self.bitmap_preview.stay(&name, subject);
         if shown {
             self.turn_tag(to)?;
