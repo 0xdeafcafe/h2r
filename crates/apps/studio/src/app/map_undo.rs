@@ -1,8 +1,9 @@
 //! The map's one undo timeline (docs/apps/studio/click-to-edit.md, "Undo,
 //! save and live apply"): the placement edits of
 //! [`scenario_edit::Session`], the tag edits of the open map's
-//! [`super::TagDoc`] and the edits of the level's events
-//! ([`super::events`]), newest first wherever each was made. All number
+//! [`super::TagDoc`], the edits of the level's events
+//! ([`super::events`]) and the moves of its ready-made structures
+//! ([`super::standing`]), newest first wherever each was made. All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
 //! and no stack knows of another.
@@ -21,6 +22,8 @@ enum Stack {
     Tags,
     /// The level's events, in the open script.
     Events,
+    /// Where the ready-made structures stand ([`super::standing`]).
+    Structures,
 }
 
 impl App {
@@ -30,6 +33,7 @@ impl App {
             (Stack::Placements, self.session.step_serial()),
             (Stack::Tags, self.tags.newest_step()),
             (Stack::Events, self.events_newest()),
+            (Stack::Structures, self.structures_newest()),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -44,6 +48,7 @@ impl App {
             (Stack::Placements, placements),
             (Stack::Tags, self.tags.oldest_undone(floor)),
             (Stack::Events, self.events_undone(floor)),
+            (Stack::Structures, self.structures_undone(floor)),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -79,6 +84,13 @@ impl App {
             Stack::Events => {
                 let label = self.events_step(undo);
                 if let Some(label) = label {
+                    self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
+                }
+                label.is_some()
+            }
+            Stack::Structures => {
+                let label = self.structures_step(undo);
+                if let Some(label) = &label {
                     self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
                 }
                 label.is_some()

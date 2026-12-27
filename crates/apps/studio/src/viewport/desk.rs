@@ -18,7 +18,7 @@ use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
     building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
     lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, tag_doc::TagDoc, terrain::TerrainTool, textures::Textures, water::Water,
+    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, terrain::TerrainTool, textures::Textures, water::Water,
 };
 use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
@@ -99,6 +99,9 @@ pub(crate) struct Desk<'a> {
     pub(crate) physics_lab: &'a PhysicsLab,
     #[cfg(feature = "native")]
     pub(crate) path_tool: &'a PathTool,
+    /// Where the ready-made structures stand.
+    #[cfg(feature = "native")]
+    pub(crate) standing: &'a Standing,
 }
 
 impl<'a> Desk<'a> {
@@ -259,6 +262,8 @@ pub(crate) struct DeskMut<'a> {
     #[cfg(feature = "native")]
     pub(crate) path_tool: &'a mut PathTool,
     #[cfg(feature = "native")]
+    pub(crate) standing: &'a Standing,
+    #[cfg(feature = "native")]
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
 }
@@ -322,6 +327,8 @@ impl DeskMut<'_> {
             physics_lab: self.physics_lab,
             #[cfg(feature = "native")]
             path_tool: self.path_tool,
+            #[cfg(feature = "native")]
+            standing: self.standing,
         }
     }
 

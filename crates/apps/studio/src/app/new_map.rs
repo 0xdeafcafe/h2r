@@ -8,6 +8,8 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use editor_core::MapSource;
+use starter_map::build::SHARED;
+use starter_map::placed::Placements;
 use starter_map::{Kind, Request, Template};
 
 use super::world_tool::WorldTool;
@@ -54,7 +56,25 @@ pub struct Running {
     /// It takes the place of whatever map had its name: nothing of that is
     /// kept.
     anew: bool,
+    /// It builds these structures into the map.
+    pub(super) structures: Option<Stands>,
     rx: mpsc::Receiver<Result<Written, String>>,
+}
+
+/// The structures a map is being built with.
+pub(super) struct Stands {
+    pub placed: Placements,
+    /// The map was open when the build started.
+    open: bool,
+    /// The build is done and asks whether to write it.
+    asks: mpsc::Receiver<mpsc::Sender<bool>>,
+    asked: Option<mpsc::Sender<bool>>,
+}
+
+/// Turns the window's loop, which may be idle, once a thread is done.
+pub(super) fn wake() {
+    #[cfg(any(unix, windows))]
+    crate::api::server::wake();
 }
 
 impl App {
@@ -163,6 +183,7 @@ impl App {
             started: Instant::now(),
             bake: false,
             anew: !again,
+            structures: None,
             rx,
         });
         Ok(())
@@ -186,16 +207,44 @@ impl App {
 
     /// Start building package `name`, a map made by New map, with exactly the
     /// structures of `placed` standing in it (`structure.place`,
-    /// `starter_map::place_structures`).
+    /// `app::standing`). It asks before it writes
+    /// ([`App::structures_wanted`]): the map may have changed meanwhile.
     pub(crate) fn start_place_structures(
         &mut self,
         name: &str,
         kind: Kind,
-        placed: starter_map::placed::Placements,
+        placed: Placements,
     ) -> Result<(), String> {
+        let (ask, asks) = mpsc::channel();
+        let own = placed.clone();
         self.start_map_work(name, kind, format!("standing structures in {name}..."), move |data, name, disc| {
-            starter_map::place_structures(data, name, &placed, disc)
-        })
+            let go = || {
+                let (yes, answer) = mpsc::channel();
+                let asked = ask.send(yes).is_ok();
+                wake();
+                asked && answer.recv().unwrap_or(false)
+            };
+            starter_map::place_structures_if(data, name, &own, disc, &go)
+        })?;
+        let open = self.opened_package() == Some(name);
+        if let Some(r) = self.new_map.as_mut() {
+            r.structures = Some(Stands { placed, open, asks, asked: None });
+        }
+        Ok(())
+    }
+
+    /// Answers the build that asks whether to write its map. None while that
+    /// cannot be said.
+    fn answer_structures(&mut self, waits: bool) -> Option<bool> {
+        let r = self.new_map.as_ref()?;
+        let yes = self.structures_wanted(&r.title, &r.structures.as_ref()?.placed, waits)?;
+        let asked = self.new_map.as_mut()?.structures.as_mut()?.asked.take()?;
+        let _ = asked.send(yes);
+        if !yes {
+            // The next build has what changed.
+            self.new_map = None;
+        }
+        Some(yes)
     }
 
     /// Start building package `name`, a map made by New map, again from what
@@ -231,6 +280,7 @@ impl App {
         std::thread::spawn(move || {
             let r = work(&data, &package, &*disc).map_err(|e| e.to_string());
             let _ = tx.send(r);
+            wake();
         });
         self.new_map_error = None;
         self.info(doing);
@@ -240,6 +290,7 @@ impl App {
             started: Instant::now(),
             bake: false,
             anew: false,
+            structures: None,
             rx,
         });
         Ok(())
@@ -266,19 +317,47 @@ impl App {
         if let Err(why) = self.poll_rocks() {
             self.error(why);
         }
+        let mut writes = false;
+        if let Some(s) = self.new_map.as_mut().and_then(|r| r.structures.as_mut()) {
+            if s.asked.is_none() {
+                s.asked = s.asks.try_recv().ok();
+            }
+            if s.asked.is_some() {
+                match self.answer_structures(false) {
+                    Some(true) => writes = true,
+                    Some(false) | None => return,
+                }
+            }
+        }
         let Some(r) = self.new_map.as_ref() else {
             return;
         };
-        let result = match r.rx.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => Err("the new map's build stopped".into()),
+        let stopped = || Err("the new map's build stopped".into());
+        // It writes now, which is soon done, and no edit may come between.
+        let result = if writes {
+            r.rx.recv().unwrap_or_else(|_| stopped())
+        } else {
+            match r.rx.try_recv() {
+                Ok(result) => result,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => stopped(),
+            }
         };
         self.finish_new_map(result);
     }
 
     /// Wait for the new map building (`map.new`, tests).
     pub fn wait_new_map(&mut self) {
+        if let Some(s) = self.new_map.as_mut().and_then(|r| r.structures.as_mut()) {
+            // One that fails ends without asking.
+            if s.asked.is_none() {
+                s.asked = s.asks.recv().ok();
+            }
+            if s.asked.is_some() && self.answer_structures(true) != Some(true) {
+                self.new_map_error = Some("the map changed while it was being built".into());
+                return;
+            }
+        }
         if let Some(r) = self.new_map.as_ref() {
             let result = r
                 .rx
@@ -330,9 +409,13 @@ impl App {
                     .file_name()
                     .map(|d| d.to_string_lossy().into_owned())
                     .unwrap_or_else(|| w.name.clone());
-                self.dispatch(Action::OpenPackageEntry(key));
-                self.desk_mut().terrain_see_built();
-                self.terrain.builds += 1;
+                // One that was left since stays closed.
+                let opens = r.structures.as_ref().is_none_or(|s| self.structures_built(&key, &s.placed, secs) || !s.open);
+                if opens {
+                    self.dispatch(Action::OpenPackageEntry(key));
+                    self.desk_mut().terrain_see_built();
+                    self.terrain.builds += 1;
+                }
                 if std::mem::take(&mut self.dialogs.land) {
                     self.land_new_map(&w.name);
                 }
@@ -347,7 +430,10 @@ impl App {
             }
             Err(msg) => {
                 self.dialogs.land = false;
-                self.error(format!("{}: {msg}", r.title));
+                match &r.structures {
+                    Some(s) if s.open => self.structures_failed(&r.title, msg.clone()),
+                    _ => self.error(format!("{}: {msg}", r.title)),
+                }
                 self.new_map_error = Some(msg);
             }
         }

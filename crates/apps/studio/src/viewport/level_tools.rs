@@ -17,9 +17,8 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track,
-    cinematics, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
-    picture_marks, place_tools, pool_tool, readiness, sculpt, spots_overlay, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
+    camera_track, cinematics, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
+    picture_marks, place_tools, pool_tool, readiness, sculpt, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::bsp_edit::BspAction;
@@ -106,6 +105,7 @@ impl ToolView {
         blockout::world(desk, marks);
         bsp_area::world(desk, frame, marks);
         mesh_tool::world(desk, &self.mesh, marks);
+        structures::world(desk, marks);
         physics_trail(desk.physics_lab, desk.session.map_name(), frame, marks);
     }
 }

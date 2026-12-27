@@ -1322,15 +1322,10 @@ impl Timeline<'_> {
                 x += 1.0;
             }
         }
-<<<<<<< HEAD
         if c.to > c.from {
             let left = a[0].max(ui.window_pos()[0]);
-            text(ui, dl, left + space::ICON, a[1], b[1] - a[1], b[0] - left - 2.0 * space::ICON, theme::faded(t::ON_SELECTED, faint), c.name);
+            text(ui, dl, left + space::ICON, a[1], sweep::strip(c, b[1] - a[1]), b[0] - left - 2.0 * space::ICON, theme::faded(t::ON_SELECTED, faint), c.name);
         }
-=======
-        let left = a[0].max(ui.window_pos()[0]);
-        text(ui, dl, left + space::ICON, a[1], sweep::strip(c, b[1] - a[1]), b[0] - left - 2.0 * space::ICON, theme::faded(t::ON_SELECTED, faint), c.name);
->>>>>>> worktree-agent-abfa53829a84a1f79
         if picked {
             dl.add_rect(a, b, theme::ink(t::ON_SELECTED)).thickness(1.5).build();
         }

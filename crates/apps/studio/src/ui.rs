@@ -579,6 +579,7 @@ impl Studio {
     pub fn service_hidden(&mut self, app: &mut App) {
         app.poll_loads();
         app.poll_new_map();
+        app.poll_structures();
         app.poll_cards();
         app.poll_live();
         app.poll_voice_batch();
@@ -630,6 +631,7 @@ impl Studio {
         // A level read on its worker, made the open level once it is in.
         app.poll_loads();
         app.poll_new_map();
+        app.poll_structures();
         app.poll_cards();
         app.poll_live();
         app.poll_voice_batch();
@@ -980,7 +982,7 @@ impl Studio {
                         system: interact::system_text(ui),
                     }),
                     C::Duplicate => Some(Action::Duplicate),
-                    C::Delete if app.session.selected().is_some() => Some(Action::Delete),
+                    C::Delete if app.session.selected().is_some() || app.session.selected_stood().is_some() => Some(Action::Delete),
                     _ => None,
                 }
             }
@@ -1279,7 +1281,7 @@ impl Studio {
                 // step) and grabbed; a cancel takes them away.
                 C::DuplicateGrab => {
                     if map && app.session.is_open() {
-                        if app.session.selection().is_empty() {
+                        if app.session.selection().is_empty() && app.session.selected_stood().is_none() {
                             app.info("select a placement to duplicate");
                         } else {
                             app.dispatch(Action::Duplicate);
@@ -2409,6 +2411,7 @@ pub(crate) fn dispatch_actions<A: Into<Action>>(app: &mut App, actions: Vec<A>) 
                     | Action::SelectVolume(_)
                     | Action::SelectSurface(_)
                     | Action::SelectNav(_)
+                    | Action::SelectStructure(_)
             )
         {
             if let Err(e) = app.go(Dest::Tool(Surface::Scene.tool())) {

@@ -228,8 +228,9 @@ impl World {
                     Some(why) => Err(why.to_owned()),
                     None => Ok("Puts a copy here".to_owned()),
                 },
-                Load::Structure(_) => match app.replace_structure_off() {
+                Load::Structure(_) => match app.structures_off() {
                     Some(why) => Err(why.to_owned()),
+                    None if app.structures_unsaved() => Ok("Stands it here. The map is built with it once it is saved".to_owned()),
                     None => Ok("Stands it here and builds the map again".to_owned()),
                 },
             })
@@ -312,7 +313,11 @@ impl Screen for World {
         if let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
             bar::facts(ui, [x + space::WORD, y + h - space::WORD], w - 2.0 * space::WORD, &name, &facts);
         }
-        self.bake_ask(cx, [x + space::WORD, y + space::WORD]);
+        let corner = [x + space::WORD, y + space::WORD];
+        if !structures::ask(cx, corner) {
+            self.bake_ask(cx, corner);
+        }
+        structures::settle(cx);
         theme::settle_cursor(ui);
     }
 

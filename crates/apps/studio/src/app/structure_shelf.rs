@@ -1,13 +1,13 @@
 //! The player's pack of structures as the Library lists it
 //! (docs/apps/studio/structure-pack.md, "In Studio's Library"): its list and
-//! its pictures, kept until `h2 structures pack` writes it again, and
-//! standing one in the open map by hand.
+//! its pictures, kept until `h2 structures pack` writes it again. Standing
+//! one in the open map is `app::standing`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use starter_map::placed::{Add, Change, Pack};
+use starter_map::placed::Pack;
 
 use super::App;
 use super::map_cards;
@@ -61,22 +61,10 @@ impl App {
         });
         self.structure_shelf.pictures.insert(key.to_owned(), small);
     }
-
-    /// Stands structure `key` in the open map with its middle at `at`, its
-    /// front to the camera. The map is built again with it and opens anew.
-    pub(crate) fn stand_structure(&mut self, key: &str, at: [f32; 3]) -> Result<(), String> {
-        if let Some(why) = self.replace_structure_off() {
-            return Err(why.to_owned());
-        }
-        let name = self.structure_package().ok_or("Open a map made by New map first")?;
-        let turn = facing(at, self.session.camera().eye());
-        let change = Change { add: vec![Add { key: key.to_owned(), at, turn }], ..Change::default() };
-        self.place_structures(&name, &change).map(drop).map_err(|e| e.to_string())
-    }
 }
 
 /// The way from `at` to `eye`, in degrees from +x towards +y.
-fn facing(at: [f32; 3], eye: [f32; 3]) -> f32 {
+pub(super) fn facing(at: [f32; 3], eye: [f32; 3]) -> f32 {
     let turn = (eye[1] - at[1]).atan2(eye[0] - at[0]).to_degrees();
     // Adding nothing turns -0 to 0.
     ((turn / STEP).round() * STEP).rem_euclid(360.0) + 0.0

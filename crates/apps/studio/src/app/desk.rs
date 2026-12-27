@@ -158,6 +158,7 @@ impl App {
             tool_options: &self.tool_options,
             physics_lab: &self.physics_lab,
             path_tool: &self.path_tool,
+            standing: &self.standing,
         }
     }
 
@@ -200,6 +201,7 @@ impl App {
             tool_options: &mut self.tool_options,
             physics_lab: &self.physics_lab,
             path_tool: &mut self.path_tool,
+            standing: &self.standing,
             store: Box::new(store),
             log: &mut self.log,
         }

@@ -39,15 +39,12 @@ pub(super) struct Boards {
     size_was: Option<f32>,
     size_open: bool,
     bare: Span,
-<<<<<<< HEAD
     /// The bar picked in the strip.
     bar: Option<u64>,
-=======
     /// A sound: its waveform's columns, where its bar starts, and its look.
     wave: Vec<[f32; 2]>,
     sound_at: f32,
     sound: Span,
->>>>>>> worktree-agent-abfa53829a84a1f79
 }
 
 const fn end(node: u32, row: usize, gives: bool) -> End {
@@ -76,13 +73,10 @@ impl Default for Boards {
             size_was: None,
             size_open: false,
             bare: Span::bare(),
-<<<<<<< HEAD
             bar: Some(70),
-=======
             wave: (0..400).map(|n| n as f32 / 400.0).map(|t| (1.0 - t) * (0.4 + 0.5 * (t * 40.0).sin().abs())).map(|v| [-v, v]).collect(),
             sound_at: 0.0,
             sound: Span::sweeping(),
->>>>>>> worktree-agent-abfa53829a84a1f79
         }
     }
 }
@@ -189,7 +183,6 @@ impl Boards {
         }
     }
 
-<<<<<<< HEAD
     /// Ninety values: one marked, one past the top, and some missing.
     fn strip(&mut self, ui: &Ui, size: [f32; 2]) {
         let value = |id: u64| match id {
@@ -202,7 +195,8 @@ impl Boards {
         let does = "One bar a frame. Press one to pick it";
         let chart = Chart { id: "kit-chart", name: "Frames", does, bars: &bars, rules: &rules, top: 25.0, colour: ink::PICTURE, picks: true };
         self.bar = chart.show(ui, size, self.bar).picked.or(self.bar);
-=======
+    }
+
     /// Two tracks of sound: a drag across them picks a stretch.
     fn sound(&mut self, ui: &Ui, size: [f32; 2]) {
         let bar = |id, from: f32| {
@@ -219,7 +213,6 @@ impl Boards {
                 self.sound_at = clips.first().map_or(self.sound_at, |c| c.1);
             }
         }
->>>>>>> worktree-agent-abfa53829a84a1f79
     }
 
     fn time(&mut self, ui: &Ui, size: [f32; 2]) {
@@ -275,14 +268,10 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
     ui.text_colored(t::LABEL, "Timeline: drag a bar, its ends or its corners, drag keys, Shift on the ruler sets what repeats");
     b.time(ui, [900.0, 200.0]);
     ui.dummy([1.0, t::space::EDGE]);
-<<<<<<< HEAD
-    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip: press a bar, or Left and Right");
-=======
     ui.text_colored(t::LABEL, "Sound: drag over a waveform to pick a stretch, drag a name to move a bar");
     b.sound(ui, [900.0, 156.0]);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it");
->>>>>>> worktree-agent-abfa53829a84a1f79
+    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip: press a bar, or Left and Right");
     b.stage(ui, [316.0, 180.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
     ui.group(|| b.curve(ui, [200.0, 90.0]));
