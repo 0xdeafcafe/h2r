@@ -5,6 +5,9 @@ sheet, recoloured together and kept as that level's own copies.
 Code: `crates/tools/bitmap-edit`, `crates/apps/studio/src/ui/screens/world/`.
 Switch: none.
 
+How a gradient, the ready-made sets and the copies behave is in
+[colour.md](colour.md); this page is how the sheet looks.
+
 ```text
 +-- Level ----+-- before ------|------ now ------------+-- Recolour 20 --+
 | Textures 24 |          the level, split              | Ready-made      |
