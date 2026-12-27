@@ -18,6 +18,7 @@ Switch: none.
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
 | [Captures](captures.md) | The films, screenshots and clips that were made, a film on its timeline |
 | [Changes](changes.md) | What each package changes, its history and the levels it reaches |
+| [Profiler](profiler.md), [VR](vr.md) | How long the running game's frames take, and what a headset gets of them |
 | [Package](package.md) | What is in a package, its words, and sharing it |
 | [Playlists](playlists.md) | What Xbox Live's playlists play, how many play them, and serving them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
@@ -77,7 +78,8 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Package | A package | Contents; Changes, History, Levels | Package, Changes, History, Patches |
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
-| Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing, VR workspace |
+| VR | The headset and the weapons in it | Picture, Hold, Frames | VR workspace, VR bench |
+| Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing |
 | Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
 | Games and imports | A disc folder | Games, Imports, Take out | Games, Imports, Extract, Campaign Evolved scan |

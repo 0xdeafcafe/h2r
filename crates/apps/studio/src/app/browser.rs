@@ -117,7 +117,6 @@ pub mod package_doc {
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
 pub(crate) mod object_light;
-pub(crate) mod object_picture;
 pub mod package_journal;
 pub mod panes;
 pub mod path_tool;
@@ -192,6 +191,8 @@ mod geometry_page;
 pub mod links;
 #[path = "browser/materials.rs"]
 mod materials;
+#[path = "browser/object_picture.rs"]
+pub(crate) mod object_picture;
 #[path = "browser/pages.rs"]
 mod pages;
 #[path = "browser/game_type.rs"]

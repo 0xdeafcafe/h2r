@@ -354,8 +354,7 @@ impl LevelLights {
 
     /// The highest floor under `p`, as the game samples it for an object.
     pub fn sample(&self, p: [f32; 3]) -> Option<FloorSample> {
-        let floors = self.0.iter().filter_map(|load| load.floor_sample(p));
-        floors.max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, floor)| floor)
+        NativeLoad::level_floor(&self.0, p)
     }
 }
 
@@ -789,6 +788,13 @@ impl NativeLoad {
             ..World::default()
         };
         floors
+    }
+
+    /// The highest floor under `p` across `loads`, as the game samples it
+    /// for an object.
+    pub fn level_floor(loads: &[Self], p: [f32; 3]) -> Option<FloorSample> {
+        let floors = loads.iter().filter_map(|load| load.floor_sample(p));
+        floors.max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, floor)| floor)
     }
 
     /// The light on the highest floor across adjoining or overlapping BSPs.

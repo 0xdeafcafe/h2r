@@ -547,9 +547,6 @@ impl Studio {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
             Bench::Empty | Bench::Level => 0.0,
-            // The VR workspace has its own scene and test toolbar.
-            Bench::Link(l) if l.lens == "primary"
-                && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
             // Strings and Fonts own their one title (`controls::page_header`).
             Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
@@ -903,10 +900,7 @@ impl Studio {
                 let window = pinned(ui.window(&self.keys.render_passes), r, WindowFlags::empty());
                 window.build(|| super::render_passes::draw(ui, app, &mut self.play.play));
             }
-            (Address::Other { kind, rest }, "primary") if kind == "game" && rest == "vr" => {
-                let window = pinned(ui.window("VR###engine-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts, &mut self.map_list));
-            }
+
             (Address::Other { kind, .. }, "primary") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
                 window.build(|| super::bench::draw(ui, app));
@@ -1137,7 +1131,7 @@ mod page_tests {
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
         assert!(h.scene.find("##document-tabs>###page-vr").is_ok());
-        agrees(&app, "bench");
+        agrees(&app, crate::app::shell::Body::Page(LinkPage::Vr).id());
         h.step(&mut app, &Step::Click("##document-tabs>###document-Map".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.front_page(), Page::World);

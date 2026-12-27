@@ -184,7 +184,7 @@ impl SceneLayer for CharacterLayer {
             key: CHARACTER,
             definition: self.definition,
             placement: frame_scene::NodeMatrix::IDENTITY,
-            light: Some(self.light),
+            light: Some(self.light.into()),
             nodes: (!self.at_rest).then(|| self.nodes.clone()),
             colours: self.objects.change_colours(self.definition),
         };
@@ -1009,7 +1009,7 @@ pub(crate) fn sky_view(view: frame_types::RenderCamera, reach: Option<f32>, turn
 /// `light`: the frame's view, the posed bounds and the key's way.
 pub(crate) fn backdrop_scene(camera: &Camera, size: [u32; 2], model: &PoseModel, light: &Rig) -> Scene {
     let nodes: Vec<[f32; 3]> = model.nodes.iter().map(|n| n.position).collect();
-    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera), soles: backdrop::soles(&nodes, model.bounds) }
+    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera), soles: backdrop::soles(&nodes, model.bounds), floor: None }
 }
 
 /// What the character's load reads of `app`, taken on the UI thread (the

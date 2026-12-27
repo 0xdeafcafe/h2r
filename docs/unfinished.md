@@ -177,6 +177,8 @@ tables; this page does not copy them.
 | Wide geometry | store, loader, renderer, twin writer | [wide-geometry.md](engine/wide-geometry.md) |
 | Fast start | opt-in, without direct calls or native floating point | [cranelift-tier.md](recompiler/clif/cranelift-tier.md) |
 | WebAssembly | passes fixtures, no run of the retail image | [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) |
+| Clearing some of the colour channels (`native_render::masked_clear`) | wrong on software Vulkan (Mesa's, on the build machines): `a_clear_of_some_colour_channels_writes_only_those` in `crates/engine/native-render/tests/world_layers_gpu/frame_graph.rs` fails there at "red and green". The ocean's alpha clear (`0x0003c515`) is drawn by it. The cause is not known | [native-renderer.md](engine/native-render/native-renderer.md) |
+| A hosted frame's options (`level_frame::LevelFrame::draw`) | takes them from its `Look` alone, which can ask for neither smoothed edges nor another texture filter, and every hosted frame has epoch 1. Studio's object pictures go round it (`drawn` in `crates/apps/studio/src/app/object_picture/shared.rs`: `Look::put_in_force`, `debug_mode`, `Renderer::draw_hosted`). Wanted: `RenderOptions` and an epoch as arguments of `LevelFrame::draw` | [level-lights.md](apps/studio/level-lights.md#the-light-of-an-objects-picture) |
 
 #### Engine refactor: what is ready and waits on `crates/apps/boot`
 
@@ -219,6 +221,7 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser | M | browser |
 | [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
 | [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
+| [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane | S | game, hardware |
 | [VR Grunt carry](extensions/game/vr-grunt-carry.md) | check the carry and its writes in a live game | M | game, hardware |
 | [Player appearance](extensions/game/player-appearance.md) | change a living player in a run | S | game |
 | [Generated nav for Forge](tools/forge-nav/forge-nav.md) | check a retail map in a running match | S | game |

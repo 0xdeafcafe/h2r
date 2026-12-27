@@ -23,6 +23,7 @@ mod hud;
 mod game_content;
 pub(in crate::ui) mod game_type;
 mod colour;
+mod lit_by;
 mod library;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod lips;
@@ -55,6 +56,8 @@ mod training;
 mod ui_screens;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
+#[cfg(feature = "native")]
+mod vr;
 pub(super) mod world;
 
 use super::shell::{Screen, SharedPane};
@@ -70,6 +73,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(model::Model::default()),
         Box::new(rig::Rig::default()),
         Box::new(profiler::Profiler::default()),
+        Box::new(vr::Vr::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),

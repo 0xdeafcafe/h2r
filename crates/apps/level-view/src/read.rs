@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::ScopedJoinHandle;
 use std::time::{Instant, SystemTime};
 
+use level_objects::ShadowGround;
 use scenario_edit::MapSource;
 use scenario_edit::collision_view::{LevelCollision, render_triangles};
 use scenario_edit::geometry::{self, Camera, Marker, RawFiles};
@@ -387,9 +388,12 @@ impl Job {
                 threads.spawn(move || {
                     let load = || {
                         let lights = LevelLights::of(&floors);
+                        let ground = ShadowGround::of(floors.iter().map(NativeLoad::world));
                         drop(floors);
                         let (placed, sun) = (&facts.objects, facts.sunlight);
-                        Lit::load(&self.ctx, source, &tables, placed, lights, sun)
+                        let mut lit = Lit::load(&self.ctx, source, &tables, placed, lights, sun)?;
+                        lit.stand_on(ground);
+                        Ok(lit)
                     };
                     self.part("the lit objects", load, Step::Lit)
                 })

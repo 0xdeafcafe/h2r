@@ -29,9 +29,10 @@ use crate::ui::kit::pad::Does;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, mid, scroll};
+use crate::ui::screens::lit_by;
 use crate::ui::shell::Cx;
 use crate::ui::tags::{class, go_to_tag, preview as peek};
 
@@ -203,6 +204,7 @@ fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows, end: [f32; 2]) -> f32 {
             cx.actions.push(App::light_action(!lit));
         }
         ui.same_line_with_spacing(0.0, 0.0);
+
         if Tool::new("tag-preview-fit", Icon::Fit, "See it whole", "Looks at the model from where it started").show(ui) {
             cx.app.model_view.state_for(id).orbit = Default::default();
         }
@@ -229,6 +231,22 @@ fn variant_name(setup: &Setup, n: usize) -> String {
         Some(v) => v.name.clone(),
         None => "none".to_owned(),
     }
+}
+
+/// Where the light of the picture is from, while it is lit. How tall the
+/// row is.
+fn light_row(cx: &mut Cx<'_, '_>, w: f32) -> f32 {
+    if !cx.app.lit() {
+        return 0.0;
+    }
+    let ui = cx.ui;
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    bar::word(ui, "Lit from");
+    let width = (w - (ui.cursor_screen_pos()[0] - x) - space::ICON).max(size::TOOL);
+    lit_by::lit_from(cx, "tag-preview-lit-from", width, Bound::None, true);
+    end_at(ui, [x, y + size::PANE_TOOLS]);
+    size::PANE_TOOLS
 }
 
 /// The variant shown and the parts picked over it. How tall the row is.
@@ -298,11 +316,11 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
             return;
         }
     };
-    let row = setup_row(ui, cx.app, id, &setup, w);
+    let row = setup_row(ui, cx.app, id, &setup, w) + light_row(cx, w);
     let [x, y] = ui.cursor_screen_pos();
     let room = [w, (h - row).max(1.0)];
     let studio = &mut *cx.studio;
-    let look = model_view::look(ui, cx.app, id, cx.gpu, &mut studio.map_list, &mut studio.tags.model, room);
+    let look = model_view::look(ui, cx.app, (id, &setup), cx.gpu, &mut studio.map_list, &mut studio.tags.model, room);
     let (picture, words) = match &look {
         Ok(look) => (Some(look.picture), String::new()),
         Err(why) => (None, why.clone()),
@@ -320,7 +338,7 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
     }
     if let Ok(look) = &look {
         let name = setup.variant.filter(|_| !setup.variants.is_empty()).map_or_else(|| "The model".to_owned(), |n| variant_name(&setup, n));
-        let facts = format!("{} triangles", theme::thousands(look.triangles));
+        let facts = look.said.clone().unwrap_or_else(|| format!("{} triangles", theme::thousands(look.triangles)));
         bar::facts(ui, [x + space::WORD, y + room[1] - space::WORD], w - 2.0 * space::WORD, &name, &facts);
     }
     end_at(ui, [x, y + room[1]]);

@@ -477,6 +477,21 @@ Left, Right, Home and End go along it.
 
 A plot has one scale. Two measures are two plots, or a switch over one.
 
+## The controllers
+
+Both controllers of a headset, with what each button does beside it. Code:
+`crates/apps/studio/src/ui/kit/pads.rs`. A press on a button or on its words
+answers by its place in the list the page gave, and the page keeps what is
+picked.
+
+| Button | Means |
+|---|---|
+| Filled, blue | Picked |
+| Filled, gold | It waits for a press on the controller |
+| A white edge on its words | It was changed |
+
+Where both do not fit side by side, the right one stands under the left.
+
 ## Tag forms
 
 - One value column. Every field starts and ends at the same place, 440 wide:

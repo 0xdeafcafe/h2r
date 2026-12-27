@@ -139,6 +139,7 @@ pub mod light_probe;
 pub mod new_light;
 pub mod physics_lab;
 pub mod profiler;
+pub mod vr_desk;
 pub mod light_sets;
 pub mod clouds;
 pub mod clouds_render;
@@ -211,6 +212,7 @@ pub mod graph_picture;
 pub(crate) mod flat_picture;
 pub(crate) mod object_light;
 pub(crate) mod object_picture;
+pub(crate) mod object_lights;
 pub(crate) mod art_reads;
 pub mod material;
 pub mod mixes;
@@ -744,6 +746,8 @@ pub enum Action {
     /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
+    /// The VR page's Save: the holds, scopes, pacing and buttons changed.
+    SaveVr,
     /// Level > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
@@ -1291,6 +1295,10 @@ pub struct App {
     pub(crate) lips: lips::Bench,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
+    /// What the objects in the editors' pictures are lit by.
+    pub(crate) object_lights: object_lights::ObjectLights,
+    /// What every object picture shares (`app::object_picture`).
+    pub(crate) object_pictures: object_picture::Pictures,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1307,6 +1315,7 @@ pub struct App {
     pub physics_lab: physics_lab::PhysicsLab,
     /// The Profiler: the game's frames, and the recordings kept of them.
     pub profiler: profiler::Profiler,
+    pub vr_desk: vr_desk::VrDesk,
     /// Where the Game panel's picture shows: docked or in its own window
     /// (`game_window`, docs/apps/studio/game-view.md, "Pop out").
     pub game_window: game_window::GameWindow,
@@ -1667,6 +1676,8 @@ impl App {
             mixes: mixes::Mixes::default(),
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
+            object_lights: object_lights::ObjectLights::default(),
+            object_pictures: object_picture::Pictures::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             creatures: CreaturesTool::default(),
@@ -1678,6 +1689,7 @@ impl App {
             pairing: crate::play::pair::Bridge::default(),
             physics_lab: Default::default(),
             profiler: Default::default(),
+            vr_desk: Default::default(),
             game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),
@@ -2501,6 +2513,11 @@ impl App {
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SaveVr => {
+                if let Err(why) = self.save_vr() {
+                    self.error(format!("VR did not save: {why}"));
+                }
+            }
             Action::OpenForge => self.open_forge(),
             Action::LeaveForge => {
                 if let Err(e) = self.forge_mode_set(false) {

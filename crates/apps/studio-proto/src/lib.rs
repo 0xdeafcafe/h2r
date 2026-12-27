@@ -900,6 +900,24 @@ pub mod method {
     pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
     pub const VR_EDITOR_PAUSE_MENU: &str = "vr.editor.pause_menu";
     pub const VR_EDITOR_PERF: &str = "vr.editor.perf";
+    // The VR page (docs/apps/studio/design/vr.md; api/vr_desk.rs).
+    pub const VR_STATUS: &str = "vr.status";
+    pub const VR_SHOW: &str = "vr.show";
+    pub const VR_WATCH: &str = "vr.watch";
+    pub const VR_FRAMES: &str = "vr.frames";
+    pub const VR_FRAME: &str = "vr.frame";
+    pub const VR_MEASURE: &str = "vr.measure";
+    pub const VR_KEEP: &str = "vr.keep";
+    pub const VR_RUNS: &str = "vr.runs";
+    pub const VR_RENAME: &str = "vr.rename";
+    pub const VR_DELETE: &str = "vr.delete";
+    pub const VR_COMPARE: &str = "vr.compare";
+    pub const VR_PACING: &str = "vr.pacing";
+    pub const VR_HOLD: &str = "vr.hold";
+    pub const VR_SETTING: &str = "vr.setting";
+    pub const VR_UNDO: &str = "vr.undo";
+    pub const VR_SAVE: &str = "vr.save";
+    pub const VR_DISCARD: &str = "vr.discard";
     pub const GAME_SETTINGS: &str = "game.settings";
     pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
@@ -960,6 +978,7 @@ pub mod method {
     pub const VIEW_CAMERA: &str = "view.camera";
     pub const VIEW_LAYERS: &str = "view.layers";
     pub const VIEW_LIGHTING: &str = "view.lighting";
+    pub const VIEW_OBJECT_LIGHT: &str = "view.object_light";
     pub const VIEW_PICK: &str = "view.pick";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     // The renderer alone against the game (docs/apps/studio/level-view.md).

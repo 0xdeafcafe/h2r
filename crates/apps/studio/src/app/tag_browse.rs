@@ -35,6 +35,7 @@ use editor_core::MapSource;
 use editor_core::tag_bundle;
 use game_render::native_objects_glue::host::{MapReader, NativeMap};
 use map::{Map, ResourceFile, TagId};
+use scenario_edit::GeometryChanges;
 use serde_json::{Value, json};
 
 use super::flat_picture::bitmap_picture;
@@ -121,9 +122,22 @@ pub(crate) struct ShownMap {
     patches: Vec<(u32, Vec<u8>)>,
     /// The models brought in, built into it.
     models: Option<Arc<BroughtMap>>,
+    /// The unsaved shapes, written into it.
+    shapes: Option<Arc<GeometryChanges>>,
 }
 
 impl ShownMap {
+    /// The map of `source`, as it is there.
+    pub(crate) fn of(source: scenario_edit::MapSource) -> Self {
+        Self { at: At::Open(source), patches: Vec::new(), models: None, shapes: None }
+    }
+
+    /// The same with the geometry `shapes` writes in it, which only the open
+    /// level has.
+    pub(crate) fn with_shapes(self, shapes: Option<Arc<GeometryChanges>>) -> Self {
+        Self { shapes, ..self }
+    }
+
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
         let ((r, region, name), files) = self.reader()?;
@@ -149,6 +163,17 @@ impl ShownMap {
                 (edited_reader(reader, self.patches)?, files)
             }
             At::Open(source) => {
+                let source = match &self.shapes {
+                    None => source,
+                    // Both would lie after the map's own data.
+                    Some(shapes) if models.is_some() && !(shapes.raw_appends.is_empty() && shapes.grown.is_empty()) => {
+                        return Err("a model was brought in and a shape has grown: save one of them to see both".to_owned());
+                    }
+                    Some(shapes) => {
+                        let bytes = super::bsp_edit::geometry_map(&source, shapes)?;
+                        scenario_edit::MapSource { bytes: Some(bytes.into()), ..source }
+                    }
+                };
                 let reader = edited_reader(|| with_models(session_reader(&source)?, models), self.patches)?;
                 let mut files = assets::ResourceFiles::new();
                 scenario_edit::scene::set_resource_files(&mut files, &source).map_err(|e| e.to_string())?;
@@ -481,9 +506,18 @@ impl App {
                 let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
                 At::File { path, region, files: source_raw_files(src, &b.map) }
             }
-            None => At::Open(self.session.source().ok_or("no scenario is open")?.clone()),
+            None => {
+                let doc = self.shown_tags();
+                return Ok(ShownMap { patches: doc.patches(), models: doc.brought().cloned(), ..self.level_map()? });
+            }
         };
-        Ok(ShownMap { at, patches: self.shown_tags().patches(), models: self.shown_tags().brought().cloned() })
+        Ok(ShownMap { at, patches: self.shown_tags().patches(), models: self.shown_tags().brought().cloned(), shapes: None })
+    }
+
+    /// The map of the open level for a worker, as it is on the disc.
+    pub(crate) fn level_map(&self) -> Result<ShownMap, String> {
+        let source = self.session.source().ok_or("no scenario is open")?.clone();
+        Ok(ShownMap::of(source))
     }
 
     /// The shown map's reader, its region in that reader (none for the

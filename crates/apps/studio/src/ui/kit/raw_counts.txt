@@ -54,10 +54,6 @@
 1 ui/play/loading.rs
 4 ui/play/recovery.rs
 3 ui/play/toasts.rs
-1 ui/play/vr_bench.rs
-10 ui/play/vr_editor.rs
-5 ui/play/vr_inspector.rs
-9 ui/play/vr_perf.rs
 1 ui/play_setup.rs
 1 ui/playlist_table.rs
 1 ui/pose/background.rs

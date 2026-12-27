@@ -76,8 +76,7 @@ mod bring;
 mod pending_edits;
 mod play;
 mod play_setup;
-#[cfg(test)]
-pub(crate) use play::vr_shots;
+
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;

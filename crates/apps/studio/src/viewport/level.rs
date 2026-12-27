@@ -174,7 +174,7 @@ impl ObjectsLayer {
                     key: i as u32 + 1,
                     definition,
                     placement: scenario_edit::native_view::placement_matrix(m),
-                    light: placement_light(loads, m.position, sun),
+                    light: placement_light(loads, m.position, sun).map(Into::into),
                     nodes: None,
                     colours: self.objects.change_colours(definition),
                 })

@@ -1455,6 +1455,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             }
         }
         n if n.starts_with("profiler.") => super::profiler::test_setup(app, &t.0, n),
+        n if super::vr_desk::reads(n) => super::vr_desk::test_setup(app, &t.0),
         n if n.starts_with("hud.") => {
             // The HUD fixture's map as the source (it has no scenario).
             let map = t.path("hudtest.map");
@@ -3446,6 +3447,28 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
                 && objects["errors"].is_array()),
         "{objects}"
     );
+}
+
+/// The pictures of an object are in a light by its name, and in the level's
+/// own with none.
+#[test]
+fn view_object_light_lists_the_lights_and_picks_one() {
+    let t = Temp::new("view-object-light");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let read = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, Value::Null);
+    let first = &read["lights"][0];
+    assert_eq!((&first["name"], &first["kind"]), (&json!("Daylight"), &json!("daylight")));
+    assert_eq!(first["way"].as_array().map(Vec::len), Some(3));
+    let set = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": "daylight"}));
+    assert_eq!(set["light"], "Daylight");
+    for invalid in [json!({"name": "The moon"}), json!({"name": 3})] {
+        let reply = api.call(&mut app, m::VIEW_OBJECT_LIGHT, invalid);
+        assert_eq!(code_of(reply), code::INVALID_PARAMS);
+    }
+    assert_eq!(app.object_light().name, "Daylight");
+    let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null}));
+    assert_eq!(back["light"], read["light"]);
 }
 
 #[test]

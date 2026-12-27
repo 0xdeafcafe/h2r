@@ -22,7 +22,7 @@
 
 use agent_proto::{RpcError, code};
 use agent_proto_render::{HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply};
-use agent_proto_vr::{VrHand, VrCaptureParams, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigParams, VrScaleReply, VrScaleSetParams, VrStreamMetricsParams, VrStreamStartParams, VrStreamStatus, VR_STREAM_PORT, method};
+use agent_proto_vr::{VrHand, VrCaptureParams, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigParams, VrScaleReply, VrScaleSetParams, VrStreamFramesParams, VrStreamMeasureParams, VrStreamMetricsParams, VrStreamStartParams, VrStreamStatus, VR_STREAM_PORT, method};
 use hooks::{Builder, Feature, Manifest, Registry};
 
 /// The feature's name (`H2_FEATURES=head-look=off` draws the game's own
@@ -475,7 +475,7 @@ fn vr_scale(set: Option<f32>) -> Result<VrScaleReply, String> {
 }
 
 /// The headset service as `vr.stream.status` reports it.
-fn vr_stream_status() -> VrStreamStatus {
+pub(crate) fn vr_stream_status() -> VrStreamStatus {
     let service = crate::head_pose_server::service();
     let (stream, timing) = (crate::head_eyes::sizes(), crate::head_eyes::timing());
     let perf = crate::stream_perf::current(&timing, &stream);
@@ -504,7 +504,7 @@ fn vr_stream_start(params: VrStreamStartParams) -> Result<VrStreamStatus, String
 }
 
 /// [`vr_stream_start`] for `by`, the name `vr.stream.status` reports.
-fn vr_stream_open(params: VrStreamStartParams, by: &'static str) -> Result<VrStreamStatus, String> {
+pub(crate) fn vr_stream_open(params: VrStreamStartParams, by: &'static str) -> Result<VrStreamStatus, String> {
     let port = params.port.unwrap_or(VR_STREAM_PORT);
     if port == 0 {
         return Err("`port` is 0".into());
@@ -671,6 +671,25 @@ fn install_methods(agent: &agent::Agent) {
         };
         serde_json::to_value(crate::head_eyes::metrics(params.limit))
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
+    agent.add_game_method(method::VR_STREAM_FRAMES, agent::Access::Read, |params, _| {
+        let params = if params.is_null() {
+            VrStreamFramesParams::default()
+        } else {
+            serde_json::from_value::<VrStreamFramesParams>(params).map_err(|err| invalid(err.to_string()))?
+        };
+        serde_json::to_value(crate::stream_frames::read(params.since, params.limit))
+            .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
+    agent.add_game_method(method::VR_STREAM_MEASURE, agent::Access::Act, |params, _| {
+        let params = if params.is_null() {
+            VrStreamMeasureParams::default()
+        } else {
+            serde_json::from_value::<VrStreamMeasureParams>(params).map_err(|err| invalid(err.to_string()))?
+        };
+        params.check().map_err(invalid)?;
+        let reply = crate::stand_in::measure(params).map_err(|why| RpcError::new(code::UNAVAILABLE, why))?;
+        serde_json::to_value(reply).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
     agent.add_game_method(method::VR_STREAM_STOP, agent::Access::Act, move |_, _| encode(vr_stream_stop()));
     agent.add_game_method(method::VR_SCALE, agent::Access::Read, |_, _| {

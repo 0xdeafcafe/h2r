@@ -161,6 +161,7 @@ mod siege;
 mod nav_mesh;
 pub(crate) mod game_link;
 mod vr_bench;
+pub(crate) mod vr_desk;
 mod vr_editor;
 mod params;
 mod perf;
@@ -1379,6 +1380,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"lit":false}"#,
     ),
     def(
+        m::VIEW_OBJECT_LIGHT,
+        "What the pictures of an object are lit by (the Model, Material, Clip and Preview panes, and the card over a tag): the floor of a spot on the open level, by the map's own light rules, or Daylight. With no name it reads; a name of lights picks one, null goes back to the level's first start (Daylight with no level). The level is read on the first ask: waiting says so, and lights has Daylight alone until it is in. page, base and way are the lightmap and base map of the floor and where its light is from",
+        r#"{"name?":"string (of lights, any case)|null"}"#,
+        r#"{"light":"string (the one they are in)","lights":"[{name, kind: daylight|start|camera|world|saved, page, base, way}]","waiting":"string|null (why the level gives none)"}"#,
+        r#"{"name":"Daylight"}"#,
+    ),
+    def(
         m::VIEW_SNAPSHOT,
         "The World's picture as a PNG (default: the cache directory's studio/view/; never into a Git checkout): with no camera of its own and the game's picture on show, the game's frame the pane shows, at the game's size (`source: game`); with a `camera`, an ortho `projection`, or no game picture, the open map drawn offscreen (`source: studio`)",
         r#"{"out?":"string","size?":"[w,h] (default [960,540])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]"},"projection?":"perspective|ortho (ortho: a measuring picture of the level alone, no labels or players)","axis?":"+x|-x|+y|-y|top (ortho: the direction the camera looks along, default top; top has image up toward +y)","span?":"number (ortho, required: world units across the picture's width)","clip?":{"near?":"number (ortho: world units kept in front of the target plane, default the span)","far?":"number (behind it, default the span)"},"scale_bar?":"boolean|number (ortho: draw a bar bottom left, true for a round length under a quarter of the span, or its length in world units)"}"#,
@@ -1585,6 +1593,7 @@ impl Api {
         seams::register(&mut api);
         api.register(Box::new(physics_lab::PhysicsLabApi));
         api.register(Box::new(profiler::ProfilerApi));
+        api.register(Box::new(vr_desk::VrApi));
         api.builtin_count = api.providers.len();
         api
     }
@@ -1704,6 +1713,7 @@ impl Api {
             | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS)
             && !method.starts_with("session.")
             && !profiler::reads(method)
+            && !vr_desk::reads(method)
         {
             app.packages_changed();
         }
@@ -1868,6 +1878,7 @@ impl Api {
             m::VIEW_LAYERS => view::layers(app, p),
             m::VIEW_STATS => view::stats(app, p),
             m::VIEW_LIGHTING => view::lighting(app, p),
+            m::VIEW_OBJECT_LIGHT => view::object_light(app, p),
             m::VIEW_PICK => view::pick(app, p),
             m::VIEW_SNAPSHOT => {
                 let gpu = self

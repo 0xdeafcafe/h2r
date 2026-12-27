@@ -11,6 +11,7 @@ use crate::ui::kit::easel::{self, Easel, Mark};
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::{Arms, Health, Joint, Mesh, Over};
+use crate::ui::kit::pads::{self, Pad};
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
@@ -48,6 +49,8 @@ pub(super) struct Boards {
     pixel: Option<[f32; 2]>,
     /// The bar picked in the strip.
     bar: Option<u64>,
+    /// The button picked on the controllers.
+    pad: Option<usize>,
     point: Option<usize>,
     /// A sound: its waveform's columns, where its bar starts, and its look.
     wave: Vec<[f32; 2]>,
@@ -85,6 +88,7 @@ impl Default for Boards {
             flat: easel::View::default(),
             pixel: None,
             bar: Some(70),
+            pad: Some(5),
             point: Some(4),
             wave: (0..400).map(|n| n as f32 / 400.0).map(|t| (1.0 - t) * (0.4 + 0.5 * (t * 40.0).sin().abs())).map(|v| [-v, v]).collect(),
             sound_at: 0.0,
@@ -226,6 +230,30 @@ impl Boards {
         self.bar = chart.show(ui, size, self.bar).picked.or(self.bar);
     }
 
+    /// Both controllers: a button that was moved, one that waits for a
+    /// press, and one with nothing on it.
+    fn pads(&mut self, ui: &Ui, w: f32) {
+        let pads: Vec<Pad<'_>> = [
+            ("left_trigger", "Left trigger", "Grenade"),
+            ("y", "Y", "Switch weapon"),
+            ("left_stick", "Left stick", "Crouch"),
+            ("x", "X", "Reload"),
+            ("left_grip", "Left grip", "Hold the gun"),
+            ("right_trigger", "Right trigger", "Fire"),
+            ("b", "B", "Melee"),
+            ("right_stick", "Right stick", "Zoom"),
+            ("a", "A", "Jump"),
+            ("right_grip", "Right grip", "Nothing"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(n, (input, name, words))| Pad { input, name, words, does: "Press it to pick it", picked: self.pad == Some(n), waits: n == 1, changed: n == 8 })
+        .collect();
+        if let Some(n) = pads::show(ui, "kit-pads", &pads, w) {
+            self.pad = (self.pad != Some(n)).then_some(n);
+        }
+    }
+
     /// A line on its way up, how far off each point may be, and what else
     /// was measured beside it.
     fn plot(&mut self, ui: &Ui, size: [f32; 2]) {
@@ -344,6 +372,9 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
         ui.dummy([1.0, t::space::EDGE]);
         b.flat(ui, [368.0, 90.0]);
     });
+    ui.dummy([1.0, t::space::EDGE]);
+    ui.text_colored(t::LABEL, "Controllers: press a button on the picture or its words. Gold waits for a press, a bar at the side was changed");
+    b.pads(ui, 460.0);
 }
 
 #[cfg(test)]

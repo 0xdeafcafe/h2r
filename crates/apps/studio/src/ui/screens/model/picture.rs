@@ -1,7 +1,9 @@
 //! The model itself, over the whole of the document: turned, brought
-//! nearer, and pressed on. It is drawn again only when something it shows
-//! is not what it was. [`View::version`] is one version of a part by
-//! itself, for its card.
+//! nearer, and pressed on. The game's renderer draws it
+//! ([`ObjectPicture`]), its unsaved shape with it; until that is read, and
+//! where that renderer refuses it, it is drawn plainly. It is drawn again
+//! only when something it shows is not what it was. [`View::version`] is
+//! one version of a part by itself, for its card.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,6 +29,7 @@ use crate::app::model_view::laid::{Shown, Skinned};
 use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::raster::Canvas;
 use crate::app::model_view::{self, Garment, Orbit, Posed, SetupEdit, Shading, ViewState};
+use crate::app::object_picture::ObjectPicture;
 use crate::ui::kit::card::SMALL_PICTURE;
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::feedback;
@@ -97,7 +100,10 @@ type Lines = Vec<Vec<[f32; 2]>>;
 /// The picture as it was last drawn, with where everything in it is.
 struct Drawn {
     tag: TagId,
-    texture: Texture,
+    /// The plain picture, once it is asked for.
+    texture: Option<Texture>,
+    /// How its pictures lie, drawn in place of the model's own look.
+    lies: Option<Shown>,
     posed: Posed,
     camera: Camera,
     aspect: f32,
@@ -176,15 +182,28 @@ impl Drawn {
 }
 
 /// What a card's picture is of, and what it was drawn from.
+#[derive(Default)]
 struct Small {
+    of: Option<u64>,
+    /// The part, until its picture is whole.
+    to_draw: Option<(Posed, Camera)>,
+    whole: ObjectPicture,
+    /// The game's renderer drew it.
+    lit: bool,
+    /// The plain picture.
     texture: Option<Texture>,
-    of: u64,
+    /// The frames it was last asked for and last worked on in.
+    asked: usize,
+    tried: usize,
 }
 
 #[derive(Default)]
 pub(super) struct View {
     key: String,
     drawn: Option<Result<Drawn, String>>,
+    /// The same by the game's renderer, and whether that is what shows.
+    whole: ObjectPicture,
+    lit: bool,
     /// What the pointer is over.
     over: Option<Under>,
     small: BTreeMap<(String, String), Small>,
@@ -269,15 +288,15 @@ impl View {
             return;
         }
         self.key = if reading { String::new() } else { key };
-        if let Some(Ok(was)) = self.drawn.take() {
-            was.texture.free(cx.gpu, &mut cx.studio.map_list, KEPT);
+        if let Some(Ok(Drawn { texture: Some(was), .. })) = self.drawn.take() {
+            was.free(cx.gpu, &mut cx.studio.map_list, KEPT);
         }
-        let lit = cx.app.lit();
         self.drawn = Some(posed.map(|posed| {
             let camera = model_view::camera_for(&posed, &state.orbit, size);
             Drawn {
                 tag: f.tag,
-                texture: Texture::new(cx.gpu, &posed, state.shading, &camera, size, lit, lies.as_ref()),
+                texture: None,
+                lies,
                 camera,
                 aspect: size[0] as f32 / size[1].max(1) as f32,
                 posed,
@@ -295,13 +314,33 @@ impl View {
         let corner = ui.cursor_screen_pos();
         let shaping = bench == Bench::Shape;
         let faces = lay.picks(ui, bench);
-        self.redraw(cx, f, texels(ui, room), shaping && shape.holds(), lay);
-        let Some(drawn) = &self.drawn else { return };
+        let size = texels(ui, room);
+        self.redraw(cx, f, size, shaping && shape.holds(), lay);
+        let facts = self.over.is_some() || desk.part.is_some() || desk.point.is_some();
+        let Some(drawn) = &mut self.drawn else { return };
         let (picture, why) = match drawn {
             Ok(d) => {
+                // What shows stays while the shape changes in every frame.
+                let whole = if d.lies.is_some() {
+                    None
+                } else if shaping && shape.holds() {
+                    self.whole.last().filter(|_| self.lit)
+                } else {
+                    self.whole.model(cx.app, cx.gpu, (f.tag, f.setup.picks()), &d.posed, d.camera, size)
+                };
+                self.lit = whole.is_some();
+                // The words of a part take the place of what the picture lacks,
+                // and an edit of the shape is plain until it is read.
+                let said = self.whole.said(self.lit).filter(|_| d.lies.is_none() && !facts && (!shaping || self.lit || self.whole.is_refused()));
                 // While its shape is changed that goes without saying.
-                let notes: Vec<&str> = d.posed.notes.iter().map(String::as_str).filter(|n| !shaping || *n != model_view::UNSAVED).collect();
-                (d.texture.id(cx.gpu, &mut cx.studio.map_list, KEPT), notes.join(". "))
+                let notes = d.posed.notes.iter().filter(|n| !shaping || *n != model_view::UNSAVED);
+                let notes: Vec<&str> = notes.chain(&said).map(String::as_str).collect();
+                let picture = whole.or_else(|| {
+                    let (shading, lit) = (cx.app.model_view.state.shading, cx.app.lit());
+                    let texture = d.texture.get_or_insert_with(|| Texture::new(cx.gpu, &d.posed, shading, &d.camera, size, lit, d.lies.as_ref()));
+                    texture.id(cx.gpu, &mut cx.studio.map_list, KEPT)
+                });
+                (picture, notes.join(". "))
             }
             Err(why) => (None, why.clone()),
         };
@@ -470,44 +509,78 @@ impl View {
             self.forget_small(cx);
         }
         let lit = cx.app.lit();
-        let of = cx.app.shown_tags().rev().wrapping_mul(31) ^ cx.app.model_view_revision().rotate_left(7) ^ u64::from(lit);
+        let of = {
+            use std::hash::{Hash, Hasher};
+            let mut of = std::hash::DefaultHasher::new();
+            (cx.app.shown_tags().rev(), cx.app.model_view_revision(), lit, cx.app.light_key()).hash(&mut of);
+            of.finish()
+        };
         let key = (region.to_owned(), name.to_owned());
         let kept = format!("model-version:{region}:{name}");
         let frame = cx.ui.frame_count();
-        if self.small.get(&key).is_none_or(|s| s.of != of) {
-            if self.made == frame {
-                crate::perf::keep_drawing("the versions of a part");
-            } else {
+        let size = texels(cx.ui, SMALL_PICTURE.map(|v| v * 1.25));
+        if let Some(small) = self.small.get_mut(&key) {
+            small.asked = frame;
+        }
+        let mine = self.small.get(&key).map_or(Some(0), |s| (s.of != Some(of) || s.to_draw.is_some()).then_some(s.tried));
+        if let Some(mine) = mine {
+            crate::perf::keep_drawing("the versions of a part");
+            // The one that has waited longest of those that show.
+            let waits = |s: &Small| s.to_draw.is_some() && s.asked + 1 >= frame && s.tried < mine;
+            if self.made != frame && !self.small.values().any(waits) {
                 self.made = frame;
-                let first = f.setup.versions(region).first().map(|v| cx.app.model_part_pose(f.tag, region, v));
-                let posed = cx.app.model_part_pose(f.tag, region, name);
-                let reading = |p: &Result<Posed, String>| p.as_ref().is_err_and(|why| is_reading(why));
-                if !reading(&posed) && !first.as_ref().is_some_and(reading) {
-                    if let Some(was) = self.small.remove(&key).and_then(|s| s.texture) {
-                        was.free(cx.gpu, &mut cx.studio.map_list, &kept);
-                    }
-                    let first = first.and_then(Result::ok).map(|p| p.bounds);
-                    let size = texels(cx.ui, SMALL_PICTURE.map(|v| v * 1.25));
-                    let texture = posed.ok().map(|posed| {
+                let small = self.small.entry(key.clone()).or_default();
+                (small.asked, small.tried) = (frame, frame);
+                if small.of != Some(of) {
+                    let first = f.setup.versions(region).first().map(|v| cx.app.model_part_pose(f.tag, region, v));
+                    let posed = cx.app.model_part_pose(f.tag, region, name);
+                    let reading = |p: &Result<Posed, String>| p.as_ref().is_err_and(|why| is_reading(why));
+                    // One that is not in yet is asked for again.
+                    if !reading(&posed) && !first.as_ref().is_some_and(reading) {
+                        small.of = Some(of);
+                        let first = first.and_then(Result::ok).map(|p| p.bounds);
                         let orbit = Orbit { on: first, ..Orbit::default() };
-                        let camera = model_view::camera_for(&posed, &orbit, size);
-                        Texture::new(cx.gpu, &posed, Shading::Textured, &camera, size, lit, None)
-                    });
-                    self.small.insert(key.clone(), Small { texture, of });
+                        small.to_draw = posed.ok().map(|posed| {
+                            let camera = model_view::camera_for(&posed, &orbit, size);
+                            (posed, camera)
+                        });
+                        small.lit &= small.to_draw.is_some();
+                        if let Some(texture) = small.texture.take() {
+                            texture.free(cx.gpu, &mut cx.studio.map_list, &kept);
+                        }
+                    }
+                }
+                if let Some((posed, camera)) = &small.to_draw {
+                    let drawn = small.whole.part(cx.app, cx.gpu, posed, *camera, size).is_some();
+                    let refused = small.whole.is_refused();
+                    // The last picture stays until there is another.
+                    small.lit = drawn || small.lit && !refused;
+                    if !small.lit && small.texture.is_none() {
+                        small.texture = Some(Texture::new(cx.gpu, posed, Shading::Textured, camera, size, lit, None));
+                    }
+                    if drawn || refused {
+                        small.to_draw = None;
+                    }
                 }
             }
         }
-        self.small.get(&key)?.texture.as_ref()?.id(cx.gpu, &mut cx.studio.map_list, &kept)
+        let small = self.small.get(&key)?;
+        if small.lit {
+            return small.whole.last();
+        }
+        small.texture.as_ref()?.id(cx.gpu, &mut cx.studio.map_list, &kept)
     }
 
     fn forget_small(&mut self, cx: &mut Cx<'_, '_>) {
         for ((region, name), small) in std::mem::take(&mut self.small) {
+            small.whole.free(cx.gpu);
             if let Some(texture) = small.texture {
                 texture.free(cx.gpu, &mut cx.studio.map_list, &format!("model-version:{region}:{name}"));
             }
         }
     }
 }
+
 
 /// How much there is of it, at the foot of the picture.
 fn count(ui: &Ui, over: &Over, posed: &Posed) {

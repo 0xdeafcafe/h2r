@@ -1,17 +1,23 @@
-//! The light one object stands in when it is drawn alone: the open level's
-//! sun and sky, or a bright morning.
+//! The light one object stands in when it is drawn alone in the browser: the
+//! open level's sun and sky, or a bright morning. h2studio takes it from a
+//! floor of the level (`app::object_lights`). [`shape_light`] is both's.
 
-use level_objects::host::{self, ObjectLight};
+#[cfg(any(test, not(feature = "native")))]
+use level_objects::host;
+use level_objects::host::ObjectLight;
 use scenario_edit::native_view::preview::{Lamp, ShapeLight};
 
+#[cfg(any(test, not(feature = "native")))]
 use super::App;
 
 /// The sun of a map with none, or of one that is only browsed: a bright
 /// late morning.
+#[cfg(any(test, not(feature = "native")))]
 const SUN: ([f32; 3], [f32; 3]) = ([1.0, 0.95, 0.87], [0.45, -0.45, 0.77]);
 
 /// The light of the open level's sun and sky on an object in the open, as
 /// the World lights one with no floor under it.
+#[cfg(any(test, not(feature = "native")))]
 pub(crate) fn level_light(app: &App) -> ObjectLight {
     let open = app.browsing().is_none();
     let sun = app

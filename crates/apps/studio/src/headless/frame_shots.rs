@@ -1154,7 +1154,7 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
     drop(turn);
 }
 
-// ---- The VR workspace (game-view.md, "Enable VR") ----
+// ---- The VR page (docs/apps/studio/design/vr.md) ----
 
 /// A colour of the invented scene at a ray: the sky, a sandy ground in two
 /// metre tiles fading into haze, and a few pillars.
@@ -1361,18 +1361,19 @@ fn vr_status(i: usize) -> agent_proto_vr::VrStreamStatus {
     s
 }
 
-/// The VR workspace at 1600x1000: no game, then a paired game with the
-/// headset on USB, one shot per view and per inspector tab, the test pose
-/// open, and the status pill's and Rec's lists. The eyes come through the
-/// real `vr.capture` path; the body and wide pictures are invented frames.
+/// The VR page at 1600x1000: no game, then a paired game with the headset
+/// on USB, one shot for each view and for the panes beside it. The eyes come
+/// through the real `vr.capture` path and the frames through
+/// `vr.stream.frames`; the body and wide pictures are invented.
 #[test]
-fn the_vr_workspace_shots() {
+fn the_vr_page_shots() {
     use std::sync::{Arc, Mutex};
 
+    use crate::app::vr_desk::{See, View};
     use crate::play::vr_bench::{Class, Hold, Pair, Slot, Weapon};
-    use crate::ui::vr_shots::{Tab, View, open_test_pose, show};
     use agent::Access;
     use agent_proto_vr::method;
+    use dear_imgui_rs::Key;
     use serde_json::json;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -1388,19 +1389,9 @@ fn the_vr_workspace_shots() {
     app.start_index();
     app.wait_index();
     h.frames(&mut app, 4).unwrap();
-    // Game → VR's bench, opened as the Engine shot opens its own.
-    let open_vr = |app: &mut App| {
-        app.frame.drawer = None;
-        app.frame.chain.restore(None);
-        hop(app, Address::Other { kind: "game".into(), rest: "vr".into() }, "primary", Scope::Everywhere);
-    };
-    open_vr(&mut app);
-
-    show(View::Headset, Tab::Performance);
+    app.dispatch(Action::OpenEngineVr);
     shot(&mut h, &mut app, &dir, "vr-0-no-game");
-    let on_vr = |h: &Headless| h.scene.find("###vr-status").is_ok() && h.scene.find("###vr-test-scene").is_ok();
-    assert!(h.scene.find("###start-vr-test").is_ok(), "the idle canvas offers a VR test");
-    assert!(on_vr(&h), "the VR workspace is the bench: {:?}", h.scene.windows.iter().map(|w| &w.name).collect::<Vec<_>>());
+    assert!(h.scene.find("win:screen-vr").is_ok(), "the VR page is drawn");
 
     // A game with VR on and a headset on USB.
     let (eye_w, eye_h) = (640u32, 672u32);
@@ -1421,6 +1412,11 @@ fn the_vr_workspace_shots() {
             Ok(json!({"path": out, "size": [eye_w * 2, eye_h], "view": "eyes", "present": 1, "epoch": 1, "pose_id": 1}))
         });
     }
+    game.agent.add_method(method::VR_STREAM_FRAMES, Access::Read, |_| {
+        let frames = crate::app::vr_desk::runs::sample_rows(300);
+        let said = agent_proto_vr::VrStreamFramesReply { active: true, refresh_hz: Some(72.0), clock_rtt_ms: Some(0.6), frames, next: 300, ..Default::default() };
+        Ok(serde_json::to_value(said).unwrap())
+    });
     game.agent.add_method(method::VR_HANDS, Access::Read, |_| Ok(json!({"live": true})));
     game.agent.add_method("settings.list", Access::Read, |_| {
         Ok(json!({"settings": [
@@ -1440,7 +1436,7 @@ fn the_vr_workspace_shots() {
     }
     fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
     // Pairing may move the frame to the game's level: come back to VR.
-    open_vr(&mut app);
+    app.dispatch(Action::OpenEngineVr);
     {
         let play = &mut h.studio.play.play;
         let history: Vec<_> = (0..121).map(vr_status).collect();
@@ -1474,35 +1470,36 @@ fn the_vr_workspace_shots() {
         })
     };
 
-    // Headset: the workspace turns the eye stream on; the left eye at the
-    // lens's centre, with Performance.
+    // The page turns the eye stream on, and shows the left eye beside the
+    // controllers.
     h.frames(&mut app, 4).unwrap();
     fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
-    shot(&mut h, &mut app, &dir, "vr-1-headset-performance");
-    assert!(on_vr(&h), "still on the VR workspace after pairing");
-    assert!(h.scene.find("###start-vr-test").is_err(), "a paired game keeps its own scene");
-    show(View::LeftEye, Tab::Hold);
-    shot(&mut h, &mut app, &dir, "vr-2-left-eye-hold");
+    app.vr_desk.view = View::Picture;
+    app.vr_desk.see = See::Eye;
+    shot(&mut h, &mut app, &dir, "vr-1-eye-and-controls");
     app.pairing.picture = Some(still(&body));
-    show(View::Body, Tab::Body);
-    shot(&mut h, &mut app, &dir, "vr-3-body-body");
+    app.vr_desk.see = See::Body;
+    shot(&mut h, &mut app, &dir, "vr-2-body");
     app.pairing.picture = Some(still(&wide));
+    app.vr_desk.see = See::Wide;
     h.studio.play.play.editor.keys.listening = Some(crate::play::vr_keys::SLOTS[1].id.to_owned());
-    show(View::Wide, Tab::Controls);
-    shot(&mut h, &mut app, &dir, "vr-4-wide-controls");
+    shot(&mut h, &mut app, &dir, "vr-3-wide-and-a-button-waited-for");
     h.studio.play.play.editor.keys.listening = None;
-    show(View::Headset, Tab::Settings);
-    shot(&mut h, &mut app, &dir, "vr-5-headset-settings");
-    open_test_pose(true);
-    show(View::Headset, Tab::Performance);
-    shot(&mut h, &mut app, &dir, "vr-6-test-pose");
-    open_test_pose(false);
-    h.step(&mut app, &Step::Click("###vr-status".into(), Button::Left)).unwrap();
-    shot(&mut h, &mut app, &dir, "vr-7-connection");
-    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-    h.step(&mut app, &Step::Click("###vr-rec".into(), Button::Left)).unwrap();
-    shot(&mut h, &mut app, &dir, "vr-8-rec");
-    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+
+    // The keyboard in the document, then its views by their keys.
+    h.step(&mut app, &Step::Click("win:screen-vr@300,300".into(), Button::Left)).unwrap();
+    let press = |h: &mut Headless, app: &mut App, key: Key| {
+        h.step(app, &Step::Key(key, 1)).unwrap();
+        h.frames(app, 3).unwrap();
+    };
+    press(&mut h, &mut app, Key::Key2);
+    assert_eq!(app.vr_desk.view, View::Hold);
+    shot(&mut h, &mut app, &dir, "vr-4-hold");
+    press(&mut h, &mut app, Key::Key3);
+    fake::until(&mut h.studio.play.play, &mut app, "the eye frames", |_, app| !app.vr_desk.frames.live().rows.is_empty());
+    press(&mut h, &mut app, Key::Period);
+    assert_eq!(app.vr_desk.frames.picked, Some(10));
+    shot(&mut h, &mut app, &dir, "vr-5-frames-and-a-late-one");
 
     drop(game);
     drop(turn);

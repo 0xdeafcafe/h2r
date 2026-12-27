@@ -125,11 +125,21 @@ impl Stage<'_> {
     /// has nothing to do with. A screen that says it slides answers
     /// [`StageHit::slid`], and each answers [`StageHit::picked`].
     pub(crate) fn show_as(&self, ui: &Ui, size: [f32; 2], over: &[Over], does: Option<Does>) -> StageHit {
+        self.paint(ui, size, over, [[0.0; 2], [1.0; 2]], does)
+    }
+
+    /// One part of the picture, by its corners: one eye of two that stand
+    /// side by side. A controller has nothing to do with it.
+    pub(crate) fn show_part(&self, ui: &Ui, size: [f32; 2], over: &[Over], part: [[f32; 2]; 2]) -> StageHit {
+        self.paint(ui, size, over, part, None)
+    }
+
+    fn paint(&self, ui: &Ui, size: [f32; 2], over: &[Over], [from, to]: [[f32; 2]; 2], does: Option<Does>) -> StageHit {
         let on = touch(ui, &label("", self.id), size, &self.tip);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, t::WELL);
         match self.picture {
-            Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, [0.0; 2], [1.0; 2], theme::ink([1.0; 4])),
+            Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, from, to, theme::ink([1.0; 4])),
             None => self.nothing(ui, &on),
         }
         paint_over(ui, &on, over);

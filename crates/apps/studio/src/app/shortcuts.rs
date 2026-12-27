@@ -736,6 +736,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("R"), X::Clip, "Size the bone picked"),
     panel(key("G"), X::Clip, "Move a hand or a foot with its limb, or alone"),
     panel(key("H"), X::Clip, "Show his bones, or not"),
+    panel(key("Z"), X::Clip, "The light on, or his plain colours"),
+    panel(shift("Z"), X::Clip, "The next light"),
     panel(key("M"), X::Clip, "Mirror what is picked, or the whole clip"),
     panel(cmd("C"), X::Clip, "Copy the keys picked, or those here"),
     panel(cmd("V"), X::Clip, "Put the copied keys here"),
