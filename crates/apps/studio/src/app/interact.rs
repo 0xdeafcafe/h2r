@@ -719,6 +719,9 @@ pub fn doc_drop_check(doc: &TagDoc, payload: &Payload, target: &Target) -> Resul
                     tags::defs::fourcc_text(t.group)
                 ));
             }
+            if let Some(why) = doc.naming_refusal(*tag, t.id) {
+                return Err(why);
+            }
             Ok(format!("set {} to {}", f.name, tag_tree::leaf(&t.name)))
         }
         (Payload::Tag(asset), Target::List { tag, path }) => {
@@ -735,6 +738,9 @@ pub fn doc_drop_check(doc: &TagDoc, payload: &Payload, target: &Target) -> Resul
             }
             if let Some(why) = doc.block_refusal(*tag, pair, &child, &BlockOp::Add) {
                 return Err(why.to_owned());
+            }
+            if let Some(why) = doc.naming_refusal(*tag, t.id) {
+                return Err(why);
             }
             Ok(format!("add {} to {path}", tag_tree::leaf(&t.name)))
         }

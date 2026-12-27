@@ -258,6 +258,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::level_values::LevelValues));
     // model.damage.read: what damage does to a model (app/model_damage.rs).
     api.register(Box::new(super::model_damage::ModelDamage));
+    // model.look.*: a look with its own health (app/model_view/own_health.rs).
+    api.register(Box::new(super::model_looks::ModelLooks));
     // preview.try: a tag tried in the game (play/try_it.rs).
     api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.

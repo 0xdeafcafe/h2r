@@ -285,7 +285,7 @@ fn is_edit(method: &str) -> bool {
 fn is_document_edit(method: &str) -> bool {
     matches!(
         method,
-        m::ANIM_GRAPH_EDIT | m::RIG_BONES | m::RIG_MARKERS | m::MODEL_DAMAGE_SET | m::EFFECT_EDIT | m::EFFECT_PASTE | m::EFFECT_START
+        m::ANIM_GRAPH_EDIT | m::RIG_BONES | m::RIG_MARKERS | m::MODEL_DAMAGE_SET | m::MODEL_LOOK_OWN_HEALTH | m::EFFECT_EDIT | m::EFFECT_PASTE | m::EFFECT_START
             | m::SHADER_EDIT
     )
 }

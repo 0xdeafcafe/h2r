@@ -4,10 +4,10 @@ Status: Partly built, in the desktop window. One thing's parts, its looks, what
 damage does to it, its shape and what it bumps into. Looks, Damage, the clips
 and bringing clips are built. Shape has the mesh tools of
 [the modelling panel](../../../tools/mesh-edit/modeling.md) for a model of the
-open level. Bumps, a look's own health, the list of what uses a look before it
-is deleted and the empty states are not built.
-Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_damage.rs`, `crates/apps/studio/src/ui/modeling.rs`.
-Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`.
+open level. Bumps, the list of what uses a look before it is deleted and the
+empty states are not built.
+Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_damage.rs`, `crates/apps/studio/src/ui/modeling.rs`.
+Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`.
 Switch: none.
 
 ```text
@@ -90,8 +90,21 @@ the part is down to so much.
 Gold cells are the steps each part is on now. The first row is the whole:
 what happens when it has none left.
 
+### A look with its own health
+
 Health belongs to the model, so every look has the same. **Give this look its
-own health**, in the look's menu, copies the model for it.
+own health**, in the look's menu and under Health in the right pane, copies the
+thing and its model for it, named after the look. It opens on Damage.
+
+| To | Do |
+|---|---|
+| Go back to it | **Open the one with its own health**, in the same places |
+| Have the level use it | **Give it to the 3 on the level**, in the look's menu, or place it like anything else |
+| Take it back | Undo. Once saved, take it out in Changes |
+
+The copy starts with every edit the model has. What is changed in one after
+that is not changed in the other. The package makes it, for the open level. A
+tag of the level can't name it.
 
 | It warns when | It offers |
 |---|---|
@@ -150,7 +163,7 @@ the bone it follows. **Make from the shape** builds the skin.
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,

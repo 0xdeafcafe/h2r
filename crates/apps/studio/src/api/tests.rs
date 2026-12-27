@@ -1293,9 +1293,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
         m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::MODEL_DAMAGE_SET | m::MODEL_DAMAGE_HIT
-        | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        | m::MODEL_LOOK_OWN_HEALTH | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
             std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
+            if name == m::MODEL_LOOK_OWN_HEALTH {
+                app.edits_to_target();
+            }
             app.dispatch(Action::OpenSource(map));
             // The fixture's model has no damage: its first list grows.
             if name == m::MODEL_DAMAGE_SET {

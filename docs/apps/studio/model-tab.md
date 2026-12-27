@@ -167,6 +167,31 @@ The tag does not change.
   whole back what its hits took.
 - `model.setup.set {keep}` keeps what the picture shows as a look.
 
+### A look with its own health
+
+The health and the damage are in the `hlmt` alone, so its looks share them.
+`App::own_health` (`app/model_view/own_health.rs`, `model.look.own_health`)
+makes a look a thing of its own, in one step of Undo:
+
+| Copy | Of | Then |
+|---|---|---|
+| `hlmt` `<path>_<look>` | the model | |
+| the object `<path>_<look>` | the object in front | `model` names the copied `hlmt`, `default_variant` the look |
+
+- A copy is in the tag document (`TagDoc::copy_tag`,
+  `app/tag_doc/copies.rs`), its lists and data laid past the metadata, so
+  every read and edit works on it as on a tag of the map. It has the edits of
+  the tag it is of, saved or not.
+- A save writes a `new` patch for each, first in the package's list, then the
+  copy's own lines. Opening the map makes the copies again
+  (`edit_target::open_copy`).
+- A play copy gets each whole, as lines over an empty tag
+  (`edit_lines::whole`), when the level places one.
+- The map file never holds a copy, so a tag of the map can't name one
+  (`TagDoc::naming_refusal`): the level places it, or another copy names it.
+- `App::wear_own_health` gives the level's placements in the look the copy's
+  palette entry. It is a step of the level's Undo.
+
 ### Playing
 
 `player::Chain::read` walks the graph's `parent` and `inheritance`

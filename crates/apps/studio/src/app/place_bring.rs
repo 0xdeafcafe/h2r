@@ -23,6 +23,7 @@ use scenario_edit::BlockKind;
 use scenario_edit::geometry::Vec3;
 
 use super::App;
+use super::edit_lines;
 use super::interact::asset_tag;
 use super::patch_store::bring::Preview;
 use super::place_tools::Item;
@@ -114,7 +115,17 @@ impl App {
     /// What the palettes call tag `id` of the level, when it is to come from
     /// another map.
     pub(crate) fn brought_piece(&self, id: TagId) -> Option<String> {
-        self.place_bring.coming.get(&id).map(|c| format!("tag:{}", key_text(&c.key)))
+        let coming = self.place_bring.coming.get(&id).map(|c| format!("tag:{}", key_text(&c.key)));
+        // A copy looks as what it is a copy of, which the disc has.
+        coming.or_else(|| {
+            self.tags.copied(id)?;
+            edit_lines::tag_ref(&self.tags, self.tags.root_like(id)).map(|like| format!("tag:{like}"))
+        })
+    }
+
+    /// Whether the level may place a tag the open map does not hold.
+    pub(crate) fn places_brought(&self) -> bool {
+        !self.place_bring.coming.is_empty() || !self.tags.copies().is_empty()
     }
 
     /// The tags the level has from other maps.

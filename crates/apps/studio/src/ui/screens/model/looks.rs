@@ -24,6 +24,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
+use crate::App;
 
 pub(super) const PART_W: f32 = 136.0;
 pub(super) const HEALTH_W: f32 = 88.0;
@@ -61,6 +62,8 @@ enum Ask {
     Usual(usize),
     Name(usize),
     Copied(usize),
+    OwnHealth(usize),
+    Wear(usize),
     Delete(usize),
 }
 
@@ -180,7 +183,8 @@ impl Table {
         let from_menu = Slot::new(None);
         let cell = |s: Spot| cell(f, &lines, compare, s);
         let choices = |s: Spot| choices(f, &lines, &things, s);
-        let menu = |place: Place| rows(ui, f, &lines, place, &from_menu);
+        let app = &*cx.app;
+        let menu = |place: Place| rows(ui, app, f, &lines, place, &from_menu);
         let grid = Grid {
             id: "model-looks",
             rows: lines.len(),
@@ -401,6 +405,8 @@ impl Table {
                     desk.fresh = Some(name);
                 }
             }
+            Ask::OwnHealth(index) => desk.own_health(cx.app, f, index, cx.actions),
+            Ask::Wear(index) => desk.wear_own_health(cx.app, f, index),
             Ask::Delete(index) => desk.edit(cx.app, f, SetupEdit::Delete { index }),
         }
     }
@@ -554,8 +560,18 @@ fn damage(cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, edits: &[Edit], why: 
     }
 }
 
+/// What the row that gives look `n` a health of its own says, and what it
+/// does.
+pub(super) fn own_health_words(app: &App, f: &Facts, n: usize) -> (&'static str, &'static str) {
+    if app.own_health_of(&f.setup, n).is_some() {
+        ("Open the one with its own health", "The copy whose health and damage are this look's alone")
+    } else {
+        ("Give this look its own health", "Copies the thing and its model for it, so its health and damage can differ from the other looks'")
+    }
+}
+
 /// The right-click menu of a cell or of a look's heading.
-fn rows(ui: &Ui, f: &Facts, lines: &[Line], place: Place, asked: &Slot<Option<Ask>>) {
+fn rows(ui: &Ui, app: &App, f: &Facts, lines: &[Line], place: Place, asked: &Slot<Option<Ask>>) {
     let off = f.off();
     let ask = |a: Ask| asked.set(Some(a));
     let col = match place {
@@ -602,6 +618,21 @@ fn rows(ui: &Ui, f: &Facts, lines: &[Line], place: Place, asked: &Slot<Option<As
     if MenuRow::new("look-duplicate", "Duplicate").does("A copy of the look, with every chance it has").icon(Icon::Duplicate).off(off).show(ui) {
         ask(Ask::Copied(n));
     }
+    menu::rule(ui);
+    let (words, does) = own_health_words(app, f, n);
+    let refusal = app.own_health_refusal(&f.setup, n);
+    if MenuRow::new("look-own-health", words).does(does).icon(Icon::Split).off(refusal.as_deref()).show(ui) {
+        ask(Ask::OwnHealth(n));
+    }
+    if app.own_health_of(&f.setup, n).is_some() {
+        let on = app.placed_in_look(&f.setup, n).len();
+        let words = format!("Give it to {} on the level", if on == 1 { "the one".to_owned() } else { format!("the {on}") });
+        let none = (on == 0).then_some("Nothing on the level wears the look");
+        if MenuRow::new("look-wear", &words).does("What the level has in this look takes the health of its own").icon(Icon::Level).off(none).show(ui) {
+            ask(Ask::Wear(n));
+        }
+    }
+    menu::rule(ui);
     if MenuRow::new("look-delete", "Delete the look").does("Takes it out of the model").icon(Icon::Delete).danger().off(off).show(ui) {
         ask(Ask::Delete(n));
     }

@@ -3,7 +3,8 @@
 //! written without those placements: a map cannot name a tag it lacks. A
 //! build over it then lays the tags in from the tag tree, as the package's
 //! own build does, and puts the placements back where they were
-//! (`Scenario::left_out_doc`).
+//! (`Scenario::left_out_doc`). The document's own copies of the map's tags
+//! (`TagDoc::copy_tag`) come the same way, each whole as it stands.
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
@@ -13,13 +14,27 @@ use ::content::package::{Header, Item, Kind, Lock, Manifest, Maps, PACKAGE_FORMA
 use ::content::store::write_atomic;
 use ::tags::defs::fourcc_text;
 use ::workspace::assets::Takes;
-use ::workspace::{Loaded, Report, Target};
+use ::workspace::{Loaded, Report, TagEdit, Target, edits_text};
 use content_hash::Sha256;
 use map::{Map, TagId};
 use scenario_edit::Scenario;
 use scenario_edit::marker_view::game_markers::record::tail_len;
 
-use super::super::App;
+use super::super::{App, edit_lines};
+
+/// A tag the build over a play copy adds.
+struct Add {
+    group: String,
+    path: String,
+    what: What,
+}
+
+enum What {
+    /// As this map has it.
+    Taken(String),
+    /// All of it, in lines.
+    Whole(TagEdit),
+}
 
 /// The package the build over the copy is of. It is written nowhere.
 const PACKAGE: &str = "brought";
@@ -49,9 +64,8 @@ pub(in crate::app) fn build_over(
     Ok(built.report)
 }
 
-/// The package that adds `takes`, each a tag's group, its path and the map
-/// it is taken from, and has the level `doc`.
-fn package(map: &str, takes: &[(String, String, String)], doc: String) -> Result<Loaded, String> {
+/// The package that adds `adds` and has the level `doc`.
+fn package(map: &str, adds: &[Add], doc: String) -> Result<Loaded, String> {
     let maps = || Maps::Names(vec![map.to_owned()]);
     let item = |kind: Kind, source: &str, tag: Option<String>| Item {
         kind,
@@ -66,10 +80,20 @@ fn package(map: &str, takes: &[(String, String, String)], doc: String) -> Result
     };
     let mut files = BTreeMap::new();
     let mut items = Vec::new();
-    for (n, (group, path, from)) in takes.iter().enumerate() {
-        let source = format!("{n}/taken.{group}.yaml");
-        items.push(item(Kind::Tag, &source, Some(path.clone())));
-        files.insert(source, format!("take: '{from}'\n").into_bytes());
+    for (n, add) in adds.iter().enumerate() {
+        let source = format!("{n}/added.{}.yaml", add.group);
+        items.push(item(Kind::Tag, &source, Some(add.path.clone())));
+        match &add.what {
+            What::Taken(from) => {
+                files.insert(source, format!("take: '{from}'\n").into_bytes());
+            }
+            What::Whole(edit) => {
+                files.insert(source, b"fields: {}\n".to_vec());
+                let lines = format!("{n}/lines.yaml");
+                items.push(item(Kind::Edits, &lines, Some(edit.tag.clone())));
+                files.insert(lines, edits_text(std::slice::from_ref(edit))?.into_bytes());
+            }
+        }
     }
     let source = level_doc::file(map);
     items.push(item(Kind::Level, &source, None));
@@ -97,7 +121,7 @@ impl App {
         let Some(s) = self.session.scenario() else { return BTreeSet::new() };
         let rows = s.left_out_of_play();
         let tags = rows.into_iter().filter_map(|(kind, i)| s.object_tag(kind, i)).map(|t| t.id);
-        tags.filter(|id| self.place_bring.coming.contains_key(id)).collect()
+        tags.filter(|id| self.place_bring.coming.contains_key(id) || self.tags.copied(*id).is_some()).collect()
     }
 
     /// [`Self::brought_into`], said: a copy that could not have them plays
@@ -124,15 +148,28 @@ impl App {
         let mut copy = Scenario::read(&mut copy).map_err(|e| what(e.to_string()))?;
         let doc = scenario.left_out_doc(&mut copy, map, &|id| placed.contains(&id)).map_err(|e| what(e.to_string()))?;
         let Some(doc) = doc else { return Ok(None) };
-        let takes: Vec<(String, String, String)> = self
+        let mut adds: Vec<Add> = self
             .place_bring
             .coming
             .iter()
             .filter(|(id, _)| placed.contains(id))
-            .map(|(_, c)| (fourcc_text(c.key.group), c.key.path.clone(), c.from.clone()))
+            .map(|(_, c)| Add { group: fourcc_text(c.key.group), path: c.key.path.clone(), what: What::Taken(c.from.clone()) })
             .collect();
-        let package = package(map, &takes, doc.to_toml()?)?;
+        // A copy may name the ones made before it, so all of them go in.
+        let copies = if placed.iter().any(|id| self.tags.copied(*id).is_some()) { self.tags.copies() } else { Vec::new() };
+        let mut left = Vec::new();
+        for (id, _) in copies {
+            let Some(tag) = self.tags.tag(id) else { continue };
+            let (edit, skipped) = edit_lines::whole(&self.tags, id).ok_or_else(|| what(format!("{} does not read", tag.name)))?;
+            left.extend(skipped);
+            adds.push(Add { group: fourcc_text(tag.group), path: tag.name.clone(), what: What::Whole(edit) });
+        }
+        let package = package(map, &adds, doc.to_toml()?)?;
         let report = build_over(file, map, &[package], &BTreeSet::from([PACKAGE.to_owned()]), &self.tags_root()).map_err(what)?;
-        Ok(Some(format!("{} tags of other maps are in the play copy", report.added.len())))
+        let mut said = format!("{} tags the map does not hold are in the play copy", report.added.len());
+        if let Some(first) = left.first() {
+            said.push_str(&format!(", {} of their fields are not ({first})", left.len()));
+        }
+        Ok(Some(said))
     }
 }

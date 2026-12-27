@@ -31,7 +31,7 @@ use crate::app::model_damage::plan::{Plan, State};
 use crate::app::model_damage::damage_of;
 use crate::app::model_view::{Preset, Setup, SetupEdit, Shading};
 use crate::app::shell::Page;
-use crate::app::App;
+use crate::app::{Action, App, NavAction};
 use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool};
@@ -133,6 +133,8 @@ struct Desk {
     fresh: Option<String>,
     /// Why the last edit was not done, until another is.
     refused: Option<String>,
+    /// The thing that opens next, on its damage.
+    hurt_next: Option<TagId>,
     draft: Draft,
     picking: Picking,
 }
@@ -170,6 +172,34 @@ impl Desk {
     fn damage(&mut self, app: &mut App, f: &Facts, new: bool, edits: &[Edit]) {
         match app.model_damage_edit(f.tag, None, new, edits) {
             Ok(_) => self.refused = None,
+            Err(why) => self.said(app, &why),
+        }
+    }
+
+    /// Goes to the thing that has look `index` with a health of its own,
+    /// which it makes the first time.
+    fn own_health(&mut self, app: &mut App, f: &Facts, index: usize, actions: &mut Vec<Action>) {
+        match app.own_health(f.tag, index) {
+            Ok(own) => {
+                self.refused = None;
+                if own.made {
+                    let named = app.tags.tag(own.tag).map(|t| short(&t.name).to_owned()).unwrap_or_default();
+                    app.info(format!("{named} has a health of its own: place it like any other"));
+                }
+                self.hurt_next = Some(own.tag);
+                actions.push(Action::Navigate(NavAction::Go { tag: own.tag, path: None, element: None }));
+            }
+            Err(why) => self.said(app, &why),
+        }
+    }
+
+    /// The level's ones in look `index` take the health of its own.
+    fn wear_own_health(&mut self, app: &mut App, f: &Facts, index: usize) {
+        match app.wear_own_health(&f.setup, index) {
+            Ok(n) => {
+                self.refused = None;
+                app.info(format!("{} on the level {} a health of its own", frame::plural(n, "thing", "things"), if n == 1 { "has" } else { "have" }));
+            }
             Err(why) => self.said(app, &why),
         }
     }
@@ -262,6 +292,7 @@ impl Model {
         if self.tag != Some(entry.id) {
             self.tag = Some(entry.id);
             self.shape = false;
+            state.show_damage |= self.desk.hurt_next == Some(entry.id);
             self.desk = Desk { tags: true, with: self.desk.with.take(), ..Desk::default() };
         }
         // What was under the pointer in the last frame is on it in this one.

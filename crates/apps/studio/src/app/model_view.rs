@@ -53,8 +53,10 @@ use super::{App, tag_api};
 
 pub mod fitted;
 pub mod looks;
+pub mod own_health;
 pub mod pick;
 pub mod raster;
+pub mod users;
 
 /// The groups the Model tab is a view of.
 pub const GROUPS: [FourCC; 5] = [
@@ -626,6 +628,21 @@ pub(crate) fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
     }
 }
 
+/// [`resolve`] for a tag of `doc`: a copy a package adds, which the map does
+/// not hold, has the shape and the animations of the model it names.
+pub(crate) fn resolve_in(doc: &TagDoc, ctx: &Context, tag: TagId) -> Result<Target, String> {
+    if doc.copied(tag).is_none() {
+        return resolve(ctx, tag);
+    }
+    let group = doc.tag(tag).ok_or("no such tag")?.group;
+    let hlmt = match &group.0 {
+        b"hlmt" => tag,
+        _ => own_health::named(doc, tag, "model").ok_or("the object names no model (obje.model is null)")?,
+    };
+    let of = resolve(ctx, doc.root_like(hlmt))?;
+    Ok(Target { tag, group, hlmt: Some(hlmt), ..of })
+}
+
 fn defaults(piece: &Piece) -> Vec<NodeDefault> {
     piece
         .skeleton
@@ -651,7 +668,7 @@ impl App {
         let mut map = self.open_shown_map()?;
         let mut files = self.shown_raw_files()?;
         let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        let target = resolve(&ctx, tag)?;
+        let target = resolve_in(self.shown_tags(), &ctx, tag)?;
         let pickable = Pickable::read(&mut map, &mut files, target.mode)?;
         let markers = preview::markers(&ctx, target.mode).unwrap_or_default();
         self.model_view.source = Some(Source {
@@ -699,7 +716,7 @@ impl App {
         }
         let mut map = self.open_shown_map()?;
         let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        resolve(&ctx, tag)?
+        resolve_in(self.shown_tags(), &ctx, tag)?
             .graph
             .ok_or_else(|| "the model names no animation graph".to_owned())
     }
