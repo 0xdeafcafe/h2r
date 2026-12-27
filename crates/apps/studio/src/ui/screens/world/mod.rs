@@ -276,7 +276,8 @@ impl World {
     }
 
     /// The panel's tab says a tool of the old panel is in front, or the
-    /// Sky's, the Light's or the Squad's: bring the pane that has it.
+    /// Sky's, the Light's or the Squad's: bring the pane that has it. The
+    /// Outliner's puts those tools away, so what is picked has the pane.
     #[cfg(feature = "native")]
     fn follow_tab(&mut self, cx: &mut Cx<'_, '_>) {
         Studio::world_lens(cx.app);
@@ -285,6 +286,11 @@ impl World {
             Some(LevelTab::Lighting) => Some(WorldTool::Light),
             Some(LevelTab::Encounters) => Some(WorldTool::Squad),
             Some(LevelTab::Geometry) => Some(WorldTool::Geometry),
+            // It has no tool of its own, and none of another tab's.
+            Some(LevelTab::Outliner) => {
+                let others = |tool| LevelTab::of_tool(tool) != LevelTab::Outliner;
+                (others(self.held) && others(cx.app.world_tool())).then_some(WorldTool::Select)
+            }
             _ => None,
         };
         if let Some(tool) = tool.filter(|tool| *tool != self.held)

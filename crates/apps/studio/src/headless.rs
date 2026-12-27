@@ -1349,6 +1349,7 @@ mod tests {
             ("theme/", "the tokens"),
             ("ui/kit/tokens.rs", "the kit's tokens"),
             ("app/rig.rs", "a quaternion"),
+            ("app/training/watch.rs", "how fast a round is watched"),
             ("ui/screens/rig/bench.rs", "a quaternion"),
             ("viewport.rs", "the viewport overlay"),
             ("app/pose.rs", "a quaternion"),
@@ -3470,11 +3471,11 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
-        // Nothing is open, so Home is in front and the library does not stand
-        // beside it: shown, it lies over the page.
+        // Nothing is open, so the Start Page is in front and has no library
+        // until it is asked for: shown, it is a pane beside it.
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:tag-library").unwrap();
+        h.scene.find("win:pane-start-library").unwrap();
         assert_eq!(
             shown(&h),
             [
@@ -3527,9 +3528,9 @@ mod tests {
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
         // A plain click opens the primary editor. Here that editor is the field form.
         assert_eq!(link.lens, "primary");
-        // The tag's screen has the library as a pane; over Home it has the
-        // tool that goes to the open tag.
-        app.dispatch(Action::ShowHome);
+        // The tag's screen and the Start Page have the library as a pane;
+        // over Games it has the tool that goes to the open tag.
+        app.open_page("games").unwrap();
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
         h.step(&mut app, &Step::Click("##tag-explorer-reveal".into(), Button::Left)).unwrap();

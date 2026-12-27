@@ -310,6 +310,13 @@ impl Studio {
         self.play.level_game_visible()
     }
 
+    /// Whether the page in front is a screen, drawn from the kit
+    /// (`ui::screens`), and not an old page of `ui::controls`.
+    #[cfg(test)]
+    pub(crate) fn has_screen(&self, app: &App) -> bool {
+        self.shell.has(app, app.front_page())
+    }
+
     /// The Pose stage's last picture by the game's renderer, read back.
     #[cfg(test)]
     pub(crate) fn pose_game_picture(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {

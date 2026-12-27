@@ -154,7 +154,7 @@ Properties (`world/properties.rs`) is about what is selected:
 - A pane's content scrolls by itself when it is taller than the pane. One with
   a fixed head draws its own `touch::scroll` under it, `cx.room` less the head
   (`touch::still` for a sheet that pans in its own way).
-- A document narrower than 320 points or lower than 160 is never made: the
+- A document narrower than 352 points or lower than 160 is never made: the
   panes give way first.
 - Tests find a screen's parts by window: `screen-<id>` is the document,
   `pane-<id>-<pane>` a pane, `tools-<id>` and `strip-<id>` its bars and `##status-row` the

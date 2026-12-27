@@ -134,22 +134,27 @@ fn mark() -> &'static Arc<Picture> {
 
 /// Upload the photo and the mark when a widget drew one last frame
 /// (`Studio::frame`, which has the GPU). The pictures cache keeps the
-/// textures.
+/// textures, and what is drawn is always what it holds: a texture's number
+/// means nothing to another renderer than the one that gave it.
 pub(super) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     const SIDE: u32 = 60;
     static PICTURE: OnceLock<Arc<Picture>> = OnceLock::new();
     let small = PICTURE.get_or_init(|| Arc::new(Picture { width: SIDE, height: SIDE, rgba: app_icon::ick::icon(SIDE) }));
     TITLE_MARK.with(|t| t.set(pictures.picture(gpu, "title:ick", small)));
     if DRAWER_WANTED.with(|w| w.replace(false)) {
-        let id = photo().and_then(|p| pictures.picture(gpu, "about:ass", p));
-        TEXTURE.with(|t| t.set(id));
+        if let Some(p) = photo() {
+            pictures.picture(gpu, "about:ass", p);
+        }
     }
     if ABOUT_WANTED.with(|w| w.replace(false)) {
-        let id = about_photo().and_then(|p| pictures.picture(gpu, "about:photo", p));
-        ABOUT_TEXTURE.with(|t| t.set(id));
-        let id = pictures.picture(gpu, "about:ick", mark());
-        MARK.with(|t| t.set(id));
+        if let Some(p) = about_photo() {
+            pictures.picture(gpu, "about:photo", p);
+        }
+        pictures.picture(gpu, "about:ick", mark());
     }
+    TEXTURE.with(|t| t.set(pictures.held("about:ass")));
+    ABOUT_TEXTURE.with(|t| t.set(pictures.held("about:photo")));
+    MARK.with(|t| t.set(pictures.held("about:ick")));
 }
 
 /// The part of a `w` x `h` picture that covers a 1:2 frame, centred:
