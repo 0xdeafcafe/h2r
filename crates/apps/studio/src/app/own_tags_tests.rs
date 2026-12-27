@@ -17,7 +17,7 @@ const WALL: &str = r"shaders\test\wall";
 const FLOOR: &str = r"shaders\test\floor";
 const WEAPONS: BlockKind = BlockKind::Weapons;
 /// `weap`'s model.
-const MODEL: &str = "item.object.model";
+const MODEL: &str = "item.obje.model";
 
 fn cc(group: &[u8; 4]) -> FourCC {
     FourCC(*group)
