@@ -1200,7 +1200,7 @@ fn tool_button(
     active: bool,
     opens: bool,
 ) -> bool {
-    let clicked = controls::tool(ui, glyph, id, active, opens);
+    let clicked = controls::tool(ui, glyph, id, active, opens); // tip: describe gives it
     describe(ui, hint, tip);
     clicked
 }
@@ -1214,7 +1214,7 @@ fn step(
     value: &mut f32,
     steps: &[f32],
 ) -> bool {
-    let combo = theme::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), 72.0);
+    let combo = theme::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), 72.0); // tip: describe gives it
     let mut changed = false;
     if let Some(_combo) = combo {
         for &s in steps {

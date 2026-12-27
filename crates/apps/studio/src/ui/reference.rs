@@ -545,7 +545,7 @@ fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Pict
             }
         }
         used += w;
-        if controls::action_off(ui, label, id, off) {
+        if controls::action_off(ui, label, id, off) { // tip: given below, where it is not off
             hit = Some(verb);
         }
         if off.is_none() {

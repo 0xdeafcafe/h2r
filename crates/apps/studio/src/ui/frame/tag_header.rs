@@ -383,7 +383,7 @@ impl Chip<'_> {
     /// cut in the middle to fit. Whether it was clicked.
     fn draw(&self, ui: &Ui, id: &str, at: [f32; 2], w: f32) -> bool {
         ui.set_cursor_screen_pos(at);
-        let clicked = ui.invisible_button(id, [w.max(1.0), CHIP_H]);
+        let clicked = ui.invisible_button(id, [w.max(1.0), CHIP_H]); // tip: the caller's
         let hot = ui.is_item_hovered();
         let dl = theme::paint();
         let [x, y] = at;
@@ -753,7 +753,7 @@ pub(super) fn select_lens(app: &mut App, lens: &str) {
 /// The 18-point ghost Copy button at screen `at`. Whether it was clicked.
 fn copy_button(ui: &Ui, id: &str, at: [f32; 2]) -> bool {
     ui.set_cursor_screen_pos(at);
-    let clicked = ui.invisible_button(id, [COPY, COPY]);
+    let clicked = ui.invisible_button(id, [COPY, COPY]); // tip: the caller's
     let hot = ui.is_item_hovered();
     let dl = theme::paint();
     if hot {

@@ -118,7 +118,9 @@ context's error callback keeps each with the window ImGui was in.
 | The browser build | ImGui's debug log (its ImGui has no callback to set) |
 
 The walk below also fails when a part of the kit it draws has no name for its
-tooltip.
+tooltip, or a control of the old panels has no tooltip. It names every such
+control at its end, each with the first page that drew it. The pages in `UNTOLD`
+are left out of the second check.
 
 The fix for the cursor error is an item after the last cursor move
 (`theme::settle_cursor`, a `dummy`), or content sized to what it holds.

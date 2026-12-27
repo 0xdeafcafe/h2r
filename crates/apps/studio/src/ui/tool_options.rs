@@ -36,7 +36,7 @@ pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> boo
 }
 
 fn step_combo(ui: &Ui, id: &str, suffix: &str, value: &mut f32, steps: &[f32]) {
-    if let Some(_combo) = theme::combo(ui, &format!("##{id}"), &format!("{value}{suffix}"), 80.0) {
+    if let Some(_combo) = theme::combo(ui, &format!("##{id}"), &format!("{value}{suffix}"), 80.0) { // tip: the caller's
         for &s in steps {
             if crate::ui::controls::option_row(ui, format!("{s}{suffix}"), s == *value) {
                 *value = s;

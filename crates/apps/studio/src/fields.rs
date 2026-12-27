@@ -1139,7 +1139,7 @@ impl Cx<'_, '_> {
             }
             Kind::Word => {
                 let mut v = le(&b, 0, 4);
-                if self.boxed(r, None, width, None, |w| theme::number_hex(ui, "##v", &mut v, w, 4)) {
+                if self.boxed(r, None, width, None, |w| theme::number_hex(ui, "##v", &mut v, w, 4)) { // tip: the box round it has it
                     self.write(a, (v as u32).to_le_bytes().to_vec(), &f.name);
                 }
                 self.after();
@@ -1362,7 +1362,7 @@ impl Cx<'_, '_> {
                 let was = shown;
                 let along = over.map(|(lo, hi, _)| theme::bar_fraction(shown, lo as f32, hi as f32));
                 let changed = self.boxed(r, row::axis(f, i), each, along, |w| {
-                    theme::number_f32(ui, &format!("##v-{i}"), &mut shown, w, speed, precision)
+                    theme::number_f32(ui, &format!("##v-{i}"), &mut shown, w, speed, precision) // tip: the box round it has it
                 })
                     // Degrees typed back as the box shows them are the radians
                     // stored, not their two places.
@@ -1420,20 +1420,20 @@ impl Cx<'_, '_> {
         self.boxed(r, None, w, None, |w| match view {
             View::Float => {
                 let mut x = f32::from_bits(v);
-                if theme::number_f32(ui, "##v", &mut x, w, 0.01, 4) {
+                if theme::number_f32(ui, "##v", &mut x, w, 0.01, 4) { // tip: the box round it has it
                     out = Some(x.to_le_bytes().to_vec());
                 }
             }
             View::Hex => {
                 let mut x = u64::from(v);
-                if theme::number_hex(ui, "##v", &mut x, w, n) {
+                if theme::number_hex(ui, "##v", &mut x, w, n) { // tip: the box round it has it
                     out = Some(x.to_le_bytes()[..n].to_vec());
                 }
             }
             View::Int => {
                 let mut x = sign(u64::from(v), n);
                 let lim = 1i64 << (8 * n - 1);
-                if theme::number_i64(ui, "##v", &mut x, w, 0.2, -lim, lim - 1) {
+                if theme::number_i64(ui, "##v", &mut x, w, 0.2, -lim, lim - 1) { // tip: the box round it has it
                     out = Some(x.to_le_bytes()[..n].to_vec());
                 }
             }

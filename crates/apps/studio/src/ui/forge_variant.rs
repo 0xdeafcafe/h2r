@@ -164,7 +164,7 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
 fn picker(row: &mut controls::ActionGroup, text: &str, id: &str) -> bool {
     let label = format!("{text}{}", controls::ELLIPSIS);
     let width = controls::action_width(row.ui(), &label, theme::ButtonKind::Ghost);
-    row.item(width, |ui| controls::picker(ui, text, id))
+    row.item(width, |ui| controls::picker(ui, text, id)) // tip: the caller's
 }
 
 /// The Open variant dialog: a searchable list of the variants of every

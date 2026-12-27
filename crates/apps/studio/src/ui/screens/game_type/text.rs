@@ -193,7 +193,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
         };
         let [x, y] = ui.cursor_pos();
         ui.set_cursor_pos([x + gutter, y]);
-        ui.input_text_multiline("##rules-text", &mut r.text, [width, height])
+        ui.input_text_multiline("##rules-text", &mut r.text, [width, height]) // tip: the word under the pointer has its own
             .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
             .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
             .build();

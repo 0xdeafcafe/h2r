@@ -89,7 +89,8 @@ narrows it, a tool, a status line and its tests.
    ([viewport-desk.md](../studio-web/viewport-desk.md#the-shell)).
 3. Delete the old panel: its file, its field on `Studio`, its arm in
    `ui/frame.rs` or `ui/tool_pages.rs`, and its line in
-   `ui/kit/raw_counts.txt`. Move its tests to the screen.
+   `ui/kit/raw_counts.txt` and `ui/kit/untold_counts.txt`. Move its tests to
+   the screen.
 4. Correct the docs that describe the page.
 
 ## The World's tools

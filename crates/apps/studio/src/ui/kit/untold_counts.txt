@@ -1,0 +1,6 @@
+# Controls of the old panels that give no tooltip, by file (told.rs). Lines may
+# only fall.
+14 ui/camera_track.rs
+7 ui/games_page.rs
+4 ui/imports_page.rs
+24 ui/text.rs

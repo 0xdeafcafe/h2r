@@ -40,6 +40,8 @@ pub(crate) mod plot;
 pub(crate) mod portrait;
 #[cfg(test)]
 mod raw;
+#[cfg(test)]
+mod told;
 pub(crate) mod row;
 pub(crate) mod splash;
 pub(crate) mod split;
