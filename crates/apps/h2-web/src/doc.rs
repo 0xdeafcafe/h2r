@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, Write};
 use std::sync::Arc;
 use tags::registry::{Layout, Registry};
+use tags::repo::TagFormat;
 
 /// Why the scenario tag is shown and not written.
 pub const SCENARIO_OWNED: &str =
@@ -106,7 +107,7 @@ impl WebDoc {
                 Some(l) if Some(l.space) != space => (l.address, l.size, Access::None(BSP_REGION)),
                 Some(l) if t.group.0 == *b"scnr" => (l.address, l.size, Access::Read(SCENARIO_OWNED)),
                 Some(l) => {
-                    let access = match registry.group(t.group) {
+                    let access = match registry.root(t.group, TagFormat::Halo2) {
                         None => Access::Read(NO_LAYOUT),
                         Some(r) if l.size < r.size => Access::Read(TOO_SHORT),
                         _ => Access::Edit,
@@ -168,7 +169,7 @@ impl WebDoc {
         if matches!(t.access, Access::None(_)) {
             return None;
         }
-        self.registry.group(t.group).filter(|l| l.size <= t.size)
+        self.registry.root(t.group, TagFormat::Halo2).filter(|l| l.size <= t.size)
     }
 
     /// A tag by `0x<datum>`, `group:name`, or a name alone when one tag has it.
