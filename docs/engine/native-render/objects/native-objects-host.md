@@ -154,7 +154,7 @@ and asked for nothing (`AtRest::value`, `host/at_rest.rs`).
 
 | The name | Its value |
 |---|---|
-| 0 | 0: it is the range input of a property that has none |
+| 0, the range input of a property that has none | 1: `bab40` takes it to `0x000bac8e`, which gives the 1.0 at `[0x0045dbc0]`, and the draw asks for it (`0x0001b272`). A ranged curve with no range input is at its far end. An object given no light, no colours and no other value has no record, so it does not get this |
 | one a level of the object's type answers (`Stands::import`) | what that level's handler computes over a new body: a vehicle's speeds and its seats are 0, a unit's `body_vitality` is 1 when its model gives it health, a weapon's counter shows its full magazine, `compass` is 0.5 |
 | `variant` | the place of the model's default variant among its variants, the last at 1 (`variant_value`) |
 | one the definition exports (`obje +0x64`) | its curve over its input, scaled and gated by the names it says, as `ba8c0` works it out. A periodic one runs by the material clock |

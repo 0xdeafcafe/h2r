@@ -669,13 +669,13 @@ pub struct HostPlacement {
 /// each channel times 255 to a byte, `0x00RRGGBB`), and the function values
 /// its shaders' animated properties read (`Lighting::functions`,
 /// [`HostObjects::functions_of`]). `None` with none of them: the inputs'
-/// defaults, which a record with no light would put out. Name 0's 0 alone is
-/// none.
+/// defaults, which a record with no light would put out. What no name gives
+/// ([`at_rest::NO_NAME`]) is none by itself.
 pub fn lighting_record(
     light: Option<&HostLight>, colours: Option<&[[f32; 3]; 4]>, functions: frame_scene::FunctionValues,
 ) -> Option<frame_scene::Lighting> {
     let mut unnamed = frame_scene::FunctionValues::default();
-    unnamed.insert(0, 0.0);
+    unnamed.insert(0, at_rest::NO_NAME);
     if light.is_none() && colours.is_none() && (functions.is_empty() || functions == unnamed) {
         return None;
     }
@@ -1612,7 +1612,7 @@ impl HostObjects {
     }
 
     /// The function values a placement of `definition` draws with: of the
-    /// names its shaders read, name 0's 0, what each gives while the object
+    /// names its shaders read, what each gives while the object
     /// stands with the material clock at `time` ([`AtRest::value`]), and with
     /// an emblem ([`Self::set_emblem`]) what that answers. A name only a
     /// running game has a value for is left out, and its draw is refused by
@@ -1621,14 +1621,8 @@ impl HostObjects {
         let mut values = frame_scene::FunctionValues::default();
         let Some(at_rest) = self.at_rest.get(&definition) else { return values };
         for &name in at_rest.names() {
-            let answer = if name == 0 {
-                // It is the range input of a property that has none.
-                Some(0.0)
-            } else {
-                let emblem = || self.emblem.and_then(|emblem| emblem.answer(name, BodyEmblem::default(), self.multiplayer));
-                at_rest.value(name, time).or_else(emblem)
-            };
-            if let Some(value) = answer {
+            let emblem = || self.emblem.and_then(|emblem| emblem.answer(name, BodyEmblem::default(), self.multiplayer));
+            if let Some(value) = at_rest.value(name, time).or_else(emblem) {
                 values.insert(name, value);
             }
         }
@@ -1827,9 +1821,9 @@ mod tests {
     #[test]
     fn a_range_input_with_no_name_makes_no_lighting() {
         let mut functions = frame_scene::FunctionValues::default();
-        functions.insert(0, 0.0);
+        functions.insert(0, at_rest::NO_NAME);
         assert!(lighting_record(None, None, functions).is_none());
-        assert_eq!(lighting_record(None, Some(&[[1.0; 3]; 4]), functions).unwrap().functions.get(0), Some(0.0));
+        assert_eq!(lighting_record(None, Some(&[[1.0; 3]; 4]), functions).unwrap().functions.get(0), Some(1.0));
         functions.insert(0x0400_0a12, 0.5);
         assert!(lighting_record(None, None, functions).is_some());
     }

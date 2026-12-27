@@ -28,6 +28,10 @@ use super::*;
 /// The game's hash of the handle 0 (`bce1e`): what `random_constant` gives
 /// one object, the same one each time.
 const RANDOM: f32 = 0x3c6e as f32 / 65535.0;
+/// What a material gets for no name, the range input of a property that has
+/// none: `bab40` takes it to `bac8e`, which gives the 1.0 at `[45dbc0]`, as it
+/// does for `one`. The draw asks for it like any other (`1b272`).
+pub(super) const NO_NAME: f32 = 1.0;
 /// How deep one function may scale by another (`evaluator::MAX_DEPTH`).
 const DEPTH: u32 = 16;
 
@@ -231,6 +235,9 @@ impl AtRest {
     /// What `name` gives with the clock at `seconds`. None when only a
     /// running game has it.
     pub fn value(&self, name: u32, seconds: Option<f64>) -> Option<f32> {
+        if name == 0 {
+            return Some(NO_NAME);
+        }
         self.ask(name, seconds, 0).map(|(value, on)| if on { value } else { 0.0 })
     }
 
@@ -402,6 +409,17 @@ mod tests {
         };
         assert!(near(value("primary_ammunition_tens"), 0.3) && near(value("primary_ammunition_ones"), 0.6));
         assert_eq!(["primary_ammunition", "secondary_ammunition", "heat", "turned_on"].map(value), [1.0, 0.0, 0.0, 1.0]);
+    }
+
+    /// A property with no range input blends by 1, whatever the object is: the
+    /// far end of a ranged curve. A function of the object's own that runs
+    /// over no name asks the levels alone, which have none (`108d90`).
+    #[test]
+    fn no_name_is_one_to_a_material_and_nothing_to_a_function() {
+        for nobody in [AtRest::default(), at_rest(vec![export(7, Import::Missing)], &[(0, Import::Missing)])] {
+            assert_eq!([None, Some(3.0)].map(|clock| nobody.value(0, clock)), [Some(1.0); 2]);
+        }
+        assert_eq!(at_rest(vec![export(7, Import::Missing)], &[]).value(7, None), Some(0.0));
     }
 
     /// What only a running game has is not made up.
