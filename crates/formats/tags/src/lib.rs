@@ -54,6 +54,8 @@ pub mod wire;
 pub mod collision;
 /// A level's plants: the decorator cache of a structure BSP.
 pub mod decorators;
+/// A level's decals, in its scenario and in its structures.
+pub mod decal_rows;
 /// Sound tags (`snd!`, `ugh!`); self-contained, see `docs/formats/tags/sound.md`.
 pub mod sound;
 /// User-interface tags (`wgit`, `wgtz`, `wigl`, `skin`); self-contained, see `docs/formats/tags/ui.md`.

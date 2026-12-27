@@ -1425,6 +1425,63 @@ pub fn fixture_with_textured_bsp_retail() -> (Vec<u8>, TagId) {
     (set.build().unwrap().0, bsp)
 }
 
+/// A level of one structure, two clusters parted at `x = 0`, with one
+/// decal on the floor of the first at `x = -4`: laid out as retail maps
+/// are (`map::build::TagSet`), so its structure is in a region of its own.
+/// Returns the map and the structure's tag.
+pub fn fixture_with_decals() -> (Vec<u8>, TagId) {
+    use map::build::{Block, BspField, FixupKind, TagPayload, TagSet};
+    use tags::collision::Bsp;
+    use tags::decal_rows;
+    let mut set = TagSet::new(map::CacheType::Multiplayer, "fixture", r"levels\test\marked");
+    for g in [b"scnr", b"sbsp", b"deca"] {
+        set.add_group(FourCC(*g), None, None);
+    }
+    let scenario = set
+        .add_tag(FourCC(*b"scnr"), r"levels\test\marked", TagPayload::Empty)
+        .unwrap();
+    set.scenario = scenario;
+    let decal = set
+        .add_tag(FourCC(*b"deca"), r"invented\mark", TagPayload::Built(Block::zeroed(0xac)))
+        .unwrap();
+    let mut nodes = Block::zeroed(8);
+    // The plane, then the leaf behind it and the one before it.
+    nodes.bytes.copy_from_slice(&[0, 0, 0, 0, 0x80, 1, 0, 0x80]);
+    let mut planes = Block::zeroed(16);
+    planes.put_f32(0, 1.0);
+    let mut collision = Block::zeroed(Bsp::STRUCTURE_SIZE);
+    collision.block(0, 1, nodes).block(8, 1, planes).block(16, 2, Block::zeroed(8));
+    let mut leaves = Block::zeroed(16);
+    leaves.put_u16(8, 1);
+    let mark = decal_rows::row(0, decal_rows::turn_onto([0.0, 0.0, 1.0]), [-4.0, 1.0, 0.0]);
+    let mut clusters = Block::zeroed(2 * tags::structure::Cluster::SIZE);
+    clusters
+        .put_u16(decal_rows::RUN + 2, 1)
+        .put_u16(tags::structure::Cluster::SIZE + decal_rows::RUN, 0xffff);
+    let mut root = Block::zeroed(0x23c);
+    root.block(tags::pathfinding::SBSP_COLLISION_FIELD as u32, 1, collision)
+        .block(0x2c, 2, leaves)
+        .block(decal_rows::CLUSTERS_FIELD as u32, 2, clusters)
+        .block(decal_rows::FIELD as u32, 1, Block::new(decal_rows::built(&mark).unwrap().to_vec()));
+    let bsp = set
+        .add_tag(FourCC(*b"sbsp"), r"levels\test\marked_bsp", TagPayload::Built(root))
+        .unwrap();
+    let region = set.add_bsp(bsp, None);
+    let mut entry = Block::zeroed(0x44);
+    for (offset, field) in [(0, BspField::FileOffset), (4, BspField::Size), (8, BspField::Address)] {
+        entry.fixup(offset, FixupKind::Bsp { section: region, field });
+    }
+    entry.tag_ref(0x10, bsp).tag_ref(0x18, TagId::NULL);
+    let mut palette = Block::zeroed(8);
+    palette.tag_ref(0, decal);
+    let mut scnr = Block::zeroed(0x3e0);
+    scnr.block(decal_rows::SCENARIO_FIELD as u32, 1, Block::new(mark.to_vec()))
+        .block(0x140, 1, palette)
+        .block(0x210, 1, entry);
+    set.tag_mut(scenario).unwrap().payload = TagPayload::Built(scnr);
+    (set.build().unwrap().0, bsp)
+}
+
 /// Where [`fixture_with_screen`]'s screen tag (`id(4)`, a `wgit`) is in
 /// the metadata, and its name.
 pub const SCREEN_AT: usize = 0x1400;

@@ -120,11 +120,21 @@ target point `+0x4c`, width `+0x58`, height scale `+0x5c`, field of view
 -1 on every retail light (V) and read only.
 
 **Decals** (`0x10`): palette index `+0x0`, yaw `+0x2` and pitch `+0x3`,
-position `+0x4` (V, C). Yaw and pitch are signed bytes, 127 for half a
-turn (C). The Properties panel shows and edits them in degrees
-(`app::props::half_turn_degrees`), in the byte's steps of about 1.4. The
-level document, the package and `scenario.get` and `scenario.set` have the
-byte. The editor does not work them out from the surface.
+position `+0x4` (V, C). Yaw and pitch are signed bytes and say the way
+into the surface: 127 is half a turn of yaw and a quarter turn of pitch
+(V, [the note](../../formats/tags/notes/2026-12-27-decal-rows.md)). The
+Properties panel shows and edits them in degrees
+(`app::props::byte_degrees`), in the byte's steps of about 1.4 and 0.7.
+The level document, the package and `scenario.get` and `scenario.set` have
+the byte. A decal placed at the pointer, dropped or brushed takes both from
+the surface it lands on (`Session::lay_on_surface`,
+`tags::decal_rows::turn_onto`); one that is moved keeps the turn it has.
+
+The game makes its decals from the structure's own rows and reads none of
+the scenario's (V: a structure has a row for each scenario decal in it). A
+save gives the structures the rows the scenario gained and takes those it
+lost (`scenario-core`'s `save::decal_writes`,
+[structure-bsp.md](../../formats/tags/structure-bsp.md#decals)).
 
 **Player starting locations** (`0x34`): position `+0x00` (E `0x0023cec7`),
 facing `+0x0c` f32 (E `0x0023cee1`), team `+0x10` i16 (V, C), player type

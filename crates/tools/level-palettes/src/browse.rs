@@ -148,13 +148,10 @@ impl Entry {
     /// How it gets into the open level. `holds` answers whether that level
     /// has a tag.
     pub fn route(&self, holds: impl Fn(&str, &str) -> bool) -> Route<'_> {
-        match (&self.source, self.kind) {
-            (_, Kind::Decal) => {
-                Route::No("a decal lies on a surface and faces out of it: the brush cannot turn it")
-            }
-            (Source::Tag { group, path }, _) if holds(group, path) => Route::Here { group, path },
-            (Source::Tag { group, path }, _) => Route::Bring { group, path },
-            (Source::Level(_), _) => self.recipe.as_ref().map_or(
+        match &self.source {
+            Source::Tag { group, path } if holds(group, path) => Route::Here { group, path },
+            Source::Tag { group, path } => Route::Bring { group, path },
+            Source::Level(_) => self.recipe.as_ref().map_or(
                 Route::No("it is a piece of its level's ground, not a loose thing"),
                 Route::Structure,
             ),
@@ -397,6 +394,7 @@ mod tests {
         assert_eq!(grass.entries[0].route(|_, _| true).key(), "here");
         assert_eq!(grass.entries[0].route(|_, _| false).key(), "bring");
         let scorch = build(vec![tag(Kind::Decal, "deca", "a\\scorch", "one", "x")]);
-        assert_eq!(scorch.entries[0].route(|_, _| true).key(), "no");
+        assert_eq!(scorch.entries[0].route(|_, _| true).key(), "here");
+        assert_eq!(scorch.entries[0].route(|_, _| false).key(), "bring");
     }
 }

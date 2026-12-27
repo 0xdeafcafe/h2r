@@ -1024,6 +1024,24 @@ pub fn surface(tris: &[Tri], ray: &Ray) -> Option<Vec3> {
         .map(|t| add(ray.origin, scale(ray.dir, t)))
 }
 
+/// How far off a surface a point may be and still lie on it.
+pub const ON_SURFACE: f32 = 0.05;
+
+/// The way the surface `at` lies on faces: towards `eye`, where the one who
+/// points at it looks from. Up where there is none.
+pub fn facing(tris: &[Tri], at: Vec3, eye: Option<Vec3>) -> Vec3 {
+    let off = |t: &Tri| {
+        let n = normalize(t.n);
+        let ray = Ray { origin: add(at, scale(n, 2.0 * ON_SURFACE)), dir: scale(n, -1.0) };
+        let off = (ray.triangle(&t.p)? - 2.0 * ON_SURFACE).abs();
+        (off <= ON_SURFACE).then_some((off, n))
+    };
+    let nearest = tris.iter().filter_map(off).min_by(|a, b| a.0.total_cmp(&b.0));
+    let normal = nearest.map_or([0.0, 0.0, 1.0], |(_, n)| n);
+    let away = eye.is_some_and(|eye| dot(sub(eye, at), normal) < 0.0);
+    if away { scale(normal, -1.0) } else { normal }
+}
+
 /// The nearest BSP surface the ray hits and the way it faces (toward the
 /// ray's origin).
 pub fn surface_with_normal(tris: &[Tri], ray: &Ray) -> Option<(Vec3, Vec3)> {
