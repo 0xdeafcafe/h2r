@@ -131,7 +131,10 @@ fn a_new_picture_is_compressed_with_its_smaller_copies() {
         image.wire.flags.0, 0x203,
         "as the game's compressed textures say"
     );
-    assert_eq!(got.len(), 6);
+    // The game counts copies down to one texel and keeps those down to one
+    // block of 4 by 4: 32 by 16, 16 by 8, 8 by 4 and 4 by 2.
+    let sizes: Vec<_> = got.iter().map(|l| (l.width, l.height)).collect();
+    assert_eq!(sizes, [(32, 16), (16, 8), (8, 4), (4, 2)]);
     assert!(got.iter().all(|l| is_all(l, GREY)));
     assert_eq!(
         bytes_of(&image).unwrap(),
