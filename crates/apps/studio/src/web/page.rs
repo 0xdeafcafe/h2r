@@ -18,7 +18,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlElement;
 
-use super::shell::{DiscMap, Incoming, Request, level_too_big, memory, too_big};
+use super::shell::{DiscMap, Incoming, Request, file_too_big, level_too_big, memory, too_big};
 
 /// The page's status line over the canvas (`web/halo2/editor/index.html`).
 const STATUS_ID: &str = "studio-status";
@@ -92,7 +92,16 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             Incoming::Bytes { id: field(e, "id").as_f64().unwrap_or(0.0) as u32, got }
         }
         "saved" => Incoming::Saved { name: string(e, "name"), bytes: field(e, "bytes").as_f64().unwrap_or(0.0) as u64 },
-        "file" => Incoming::File { name: string(e, "name"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
+        kind @ ("file" | "dropped") => {
+            let name = string(e, "name");
+            let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
+            // Refused before it is copied into the shared memory.
+            if let Some(why) = file_too_big(&name, u64::from(bytes.length()), memory()) {
+                return Some(Incoming::Failed(why));
+            }
+            let bytes = bytes.to_vec();
+            if kind == "file" { Incoming::File { name, bytes } } else { Incoming::Dropped { name, bytes } }
+        }
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
         "failed" => Incoming::Failed(string(e, "why")),
         _ => return None,
@@ -120,6 +129,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
         Request::PickMaterial => host_request("pickMaterial", "", None),
+        Request::PickSound => host_request("pickSound", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Navigate(href) => {
             navigate(&href);

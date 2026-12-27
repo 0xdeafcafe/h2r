@@ -165,6 +165,15 @@ fn to_row(cx: &mut Cx<'_, '_>, id: u64, rows: i64) {
 }
 
 /// Ask for a sound's file and put it on the picked track, at the playhead.
+/// The page's picker hands it over some frames later.
+#[cfg(not(feature = "native"))]
+fn import(cx: &mut Cx<'_, '_>, id: u64) {
+    let (track, at) = cx.app.mixes.get(id).map_or((None, 0), |m| (m.lane, m.head));
+    cx.app.pick_sound(Some((id, track, at)));
+}
+
+/// Ask for a sound's file and put it on the picked track, at the playhead.
+#[cfg(feature = "native")]
 fn import(cx: &mut Cx<'_, '_>, id: u64) {
     if !cx.studio.dialogs {
         cx.app.info("There is no file dialog here: mix.source takes the path");

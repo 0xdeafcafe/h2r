@@ -27,17 +27,9 @@ pub(crate) use super::peek::{PeekKind, offer, offer_keyboard, peek_kind};
 #[cfg(test)]
 use super::peek::place_line;
 
-#[cfg(feature = "native")]
 #[path = "tag_preview/sound.rs"]
 mod sound;
-#[cfg(not(feature = "native"))]
-#[path = "tag_preview/no_sound.rs"]
-mod sound;
-#[cfg(feature = "native")]
-pub(crate) use sound::Heard;
-#[cfg(not(feature = "native"))]
-pub(crate) use sound::NO_SOUND;
-pub(crate) use sound::Sound;
+pub(crate) use sound::{Heard, Sound};
 
 /// Which files a preview is read from: the disc, a folder or a map.
 #[cfg(feature = "native")]

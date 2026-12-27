@@ -630,7 +630,7 @@ impl App {
     /// How long the first permutation of `snd!` `path` is, and its wave.
     /// Decodes it: ask once and keep the answer.
     pub fn cinematic_heard(&mut self, path: &str) -> Option<Heard> {
-        let id = crate::app::music::sound_named(self.shown_tags(), path)?;
+        let id = crate::app::audition::sound_named(self.shown_tags(), path)?;
         match self.sound_clip(id, 0, 0) {
             Ok(clip) => {
                 let ms = clip.duration_ms();

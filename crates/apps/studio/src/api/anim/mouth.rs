@@ -17,8 +17,8 @@ use super::{MethodDef, P, Reply, anim_tag, def, err, failed};
 use crate::App;
 use crate::app::anim::{ShapeFrom, shape_action};
 use crate::app::assets::CopyRefusal;
-use crate::app::audition::SoundError;
-use crate::app::lipsync::{TOLERANCE, read_wave, wave_of};
+use crate::app::audition::{SoundError, wave_of};
+use crate::app::lipsync::{TOLERANCE, read_wave};
 use crate::app::sound_edit::{self as files, Opened};
 
 pub(super) const SHAPES: MethodDef = def(

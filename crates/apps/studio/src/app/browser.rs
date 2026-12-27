@@ -37,6 +37,7 @@ pub mod anim {
 }
 pub(crate) mod art_reads;
 pub(crate) mod attach;
+pub mod audition;
 pub mod byte_map;
 pub mod byte_place;
 pub mod crumbs;
@@ -66,6 +67,7 @@ pub mod map_tags;
 mod map_undo;
 pub mod material;
 pub mod mesh_tool;
+pub mod mixes;
 pub mod model_damage;
 pub mod model_view;
 /// A page opens no model's shape to edit.
@@ -206,6 +208,7 @@ pub enum Action {
     Structure(tag_structure::Command),
     Disc(disc::DiscAction),
     Material(material::MaterialAction),
+    Mix(mixes::MixAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
@@ -279,6 +282,10 @@ pub struct App {
     pub(crate) tag_run: Option<tag_record::Run>,
     /// The materials of our own that are open.
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    /// The sounds that are open on the Sound screen.
+    pub mixes: mixes::Mixes,
+    /// The sound read last, and what plays.
+    pub audition: audition::Audition,
     pub(crate) art_reads: art_reads::ArtReads,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
@@ -321,6 +328,8 @@ impl App {
             interact: Default::default(),
             tag_run: None,
             shader_graphs: Default::default(),
+            mixes: Default::default(),
+            audition: Default::default(),
             art_reads: Default::default(),
             disc_waits: Default::default(),
             model_view: Default::default(),
@@ -364,6 +373,9 @@ impl App {
     pub(crate) fn can_step(&self) -> (bool, bool) {
         if let Some(id) = self.front_material() {
             return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
+        }
+        if let Some(id) = self.front_sound() {
+            return self.mixes.get(id).map_or((false, false), |m| m.can());
         }
         self.map_can()
     }
@@ -446,6 +458,11 @@ impl App {
             Action::Undo | Action::Redo if self.front_material().is_some() => {
                 if let Some(id) = self.front_material() {
                     self.step_material(id, action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.front_sound().is_some() => {
+                if let Some(id) = self.front_sound() {
+                    self.step_sound(id, action == Action::Undo);
                 }
             }
             Action::Undo => {
@@ -532,6 +549,7 @@ impl App {
                 }
             }
             Action::Material(action) => self.run_material(action),
+            Action::Mix(action) => self.run_mix(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
                     self.error(why);
@@ -557,6 +575,9 @@ impl App {
     fn step_doc(&mut self, doc: Doc, undo: bool) {
         if let Doc::Material(id) = doc {
             return self.step_material(id, undo);
+        }
+        if let Doc::Sound(id) = doc {
+            return self.step_sound(id, undo);
         }
         let Doc::Tag(id) = doc else {
             return self.dispatch(if undo { Action::Undo } else { Action::Redo });

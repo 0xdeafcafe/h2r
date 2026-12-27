@@ -25,7 +25,6 @@ mod profiler;
 #[cfg(feature = "native")]
 mod rig;
 mod shortcuts;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod sound;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
@@ -63,6 +62,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
+        Box::new(sound::Sound::default()),
         Box::new(tag::Tag::default()),
     ]
 }

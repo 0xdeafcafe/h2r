@@ -89,7 +89,7 @@ sequenceDiagram
     H->>H: download <map>.edited.map
 ```
 
-- **The disc.** File > Open disc image (Ctrl or Cmd O) and Open game folder (Ctrl or Cmd Shift O) are the site's pickers (`remember.ts`, `pickIso` and `pickFolder`: `showOpenFilePicker` and `showDirectoryPicker` where the browser has them, which keep the handle in the site's IndexedDB). The entry is the one the home screen keeps, so a disc opened in Studio is the one the game continues with, and the other way round: File > Continue with *name*, and Home's first command, reopen it (`reopen`, which asks the browser for permission again on that click). Elsewhere they are plain file inputs (`.iso`/`.xiso`, `webkitdirectory`) and nothing is remembered. File > Open map files takes loose `.map` files. A disc image or `.map` files dropped on the canvas open the same way (`model.ts`, `routeDrop`); a folder goes through the folder picker. A picker opens on the frame after the menu item or key, inside the browser's user-activation window.
+- **The disc.** File > Open disc image (Ctrl or Cmd O) and Open game folder (Ctrl or Cmd Shift O) are the site's pickers (`remember.ts`, `pickIso` and `pickFolder`: `showOpenFilePicker` and `showDirectoryPicker` where the browser has them, which keep the handle in the site's IndexedDB). The entry is the one the home screen keeps, so a disc opened in Studio is the one the game continues with, and the other way round: File > Continue with *name*, and Home's first command, reopen it (`reopen`, which asks the browser for permission again on that click). Elsewhere they are plain file inputs (`.iso`/`.xiso`, `webkitdirectory`) and nothing is remembered. File > Open map files takes loose `.map` files. A disc image or `.map` files dropped on the canvas open the same way (`model.ts`, `routeDrop`), and WAV and FLAC files open as sounds (`droppedSounds`); a folder goes through the folder picker. A picker opens on the frame after the menu item or key, inside the browser's user-activation window.
 - **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home. A disc with one map opens it at once.
 - **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which `TagDoc::load` opens by its path; a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
 - **A level.** Studio asks the worker for the map's scenario document as soon as its tags are open (`h2w_scenario_open`), and File > Open the level asks again when it could not be read. The worker opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)). It comes to the front unless another page was opened meanwhile.
@@ -99,8 +99,8 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 
 | Direction | Form | Kinds |
 |---|---|---|
-| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `file {name, bytes: Uint8Array}`, `remembered {name \| null}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `pickMaterial`, `download` (the file name, its bytes) |
+| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `failed {why}` |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `pickMaterial`, `pickSound`, `download` (the file name, its bytes) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -134,9 +134,16 @@ sequenceDiagram
 - The game's own tables, which its materials and objects are drawn with, are read once from `default.xbe` (`app/browser/tables.rs`). A folder without one draws materials without them, the Log says so, and an object is drawn by Studio alone.
 - The first run goes on past the zeroes, so it finds nearly all its bytes at once. A reader whose second place is written at its first asks twice.
 - Outside `DiscBytes::read` such a read is an error that names the offset.
+- A command that needs a take of a sound waits for it (`Mixes::waiting`), and is run again each frame until the take is in.
 - Bytes come in parts of 64 KiB and are kept up to `max_kept_bytes` (32 MiB in the 512 MiB module). The ones used longest ago go first. A read that needs more than that says so.
 - Two reads run in a frame at most, so a list of thumbnails fills in while the page answers.
 - A read that nobody asks for during 30 frames gives its bytes up, and asks for them again when somebody does.
+
+## How a sound plays
+
+One `AudioContext`, opened by the first play, since a browser starts none before a click or a key (`app/browser/audition_output.rs`). `Editor::frame` tops it up once a frame (`App::feed_sound`): what plays is written to it as blocks of samples that follow each other, 200 ms ahead (`Playback::TARGET_MS`), through the native window's own `Playback` and `Streaming`. A page in the background draws no frames, so its sound stops there and goes on when it is back.
+
+A sound's header, its take and the codec's tables are read on demand like a picture (`app/browser/audition_read.rs`, `App::ensure_sound`). A take in Xbox ADPCM needs no `default.xbe`; one in WMA does, and says so without it.
 
 ## Saving
 
@@ -153,22 +160,25 @@ File > Save patched copy (Ctrl or Cmd S) sends the changes to the disc worker, w
 
 A material of the visitor's own is a file, not a part of the map. File > New material and Open material (`.h2shader`) put one in a tab, Ctrl or Cmd S with it in front downloads it under its own name (`App::save_material` in `crates/apps/studio/src/app/browser/materials.rs`), and it stays open while maps come and go. Closing one with unsaved changes warns; closing it again drops them.
 
+A sound is the same. File > New sound, Open a sound (WAV or FLAC) and a drop on the window make one, and Import and a drop with one in front put a file on its tracks. Ctrl or Cmd S downloads the finished sound as a WAV (`App::mix_save` in `crates/apps/studio/src/app/browser/mix_files.rs`). Its tracks are not in it: they last as long as its tab, and closing one that was changed warns first, saved or not. A file of more than a sixteenth of the module's memory (32 MiB of 512 MiB) is refused (`file_too_big`).
+
 ## The window
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, Continue with *name*, Open or Show the level, Save the material, Save patched copy, Close map, Open package or project (gated), Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (each gated tool, with why), Help (Keyboard shortcuts, What is not in the browser) |
-| Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag and each material of your own, with the native tabs' menu |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save patched copy, Close map, Open package or project (gated), Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (each gated tool, with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage and Clips. A model opens on it; a vehicle, a weapon and a character have it beside their form |
+| A sound | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own |
 | The level | the native World screen: picking, Move, Rotate, Size, Place and Volume, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
 
-Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; a material of your own in front has a timeline of its own. The panes start in the same places every visit.
+Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; a material of your own or a sound in front has a timeline of its own. The panes start in the same places every visit.
 
 ## One command set
 
@@ -194,10 +204,10 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
 | Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Water, sky, ground, paint, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place and Volume |
-| A sound, a picture and an animation on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag, with a picture in its Preview pane |
+| A picture and an animation on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag, with a picture in its Preview pane |
 | A model's Shape and Bring clips | what they make is kept in a package | the Model page's Looks, Damage and Clips |
 | HUD editor | its panel is native; `hud-edit` itself builds for wasm32 | the HUD's tags |
-| Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and some keep their work in files | their tags |
+| Scripts, Variants, Playlists, UI Screens, Textures, Modeling and Animation tools | their panels are native, and some keep their work in files | their tags |
 | Game types | the script editor reads and watches files ([game-types.md](../studio/design/game-types.md)) | `h2 rules`, the VS Code extension |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
 | Packages and projects | the page has no way to put a package folder in its files | the disc's maps |
@@ -206,7 +216,8 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
 | Console | `portable-pty` | none |
-| Sound audition | `cpal` | none |
+| Every take of a sound, its levels and its lip movements | their page is native (`ui::sound`) | the Preview pane plays the first take, and **Edit on tracks** opens it |
+| A sound put into the game | it is kept in a package | File > Save the sound downloads the finished WAV |
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |
 | Windows outside the main window | no multi-viewport on one canvas | panes dock inside the page |

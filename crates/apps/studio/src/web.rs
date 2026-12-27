@@ -50,7 +50,7 @@ pub use shell::{DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio};
 mod tests {
     use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
     use super::shell::{
-        DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio, edited_name, level_too_big, max_level_bytes, too_big,
+        DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio, edited_name, file_too_big, level_too_big, max_level_bytes, too_big,
     };
     use map::build::{Block, TagPayload, TagSet};
     use map::{CacheType, FourCC};
@@ -237,6 +237,13 @@ mod tests {
         assert_eq!(disc_map("/maps/zanzibar.map").file(), "zanzibar.map");
         assert_eq!(disc_map("halo2\\maps\\lockout.map").file(), "lockout.map");
         assert_eq!(disc_map("ascension.map").file(), "ascension.map");
+    }
+
+    #[test]
+    fn a_file_that_does_not_fit_beside_the_map_is_refused() {
+        assert_eq!(file_too_big("a.wav", 16 << 20, 256 << 20), None);
+        let why = file_too_big("a.wav", (16 << 20) + 1, 256 << 20).unwrap();
+        assert!(why.contains("17 MiB") && why.contains("16 MiB"), "{why}");
     }
 
     #[test]

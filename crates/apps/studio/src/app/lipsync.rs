@@ -23,7 +23,7 @@ use sound_edit::Wave;
 use sound_edit::lipsync::{self, Auto, AutoOptions, Key, Shape};
 
 use super::App;
-use super::audition::{Clip, SoundError};
+use super::audition::{SoundError, wave_of};
 use super::sound_mouth::MouthWrite;
 
 /// The keys a curve reads as by default: within 2% of full scale.
@@ -49,15 +49,6 @@ pub enum AutoSource {
     File(PathBuf),
     /// A row of the Voices batch, said.
     Line(u64),
-}
-
-/// The decoded clip as a wave.
-pub fn wave_of(clip: &Clip) -> Wave {
-    Wave {
-        channels: clip.channels,
-        rate: clip.rate,
-        pcm: clip.pcm.to_vec(),
-    }
 }
 
 /// Each tick's shape.

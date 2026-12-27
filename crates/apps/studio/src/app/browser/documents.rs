@@ -87,6 +87,8 @@ impl App {
         self.tag_views = Default::default();
         self.tag_run = None;
         self.disc_waits = Default::default();
+        self.audition.close_map();
+        self.mixes.wait_for_none();
         self.model_view = Default::default();
         self.close_tabs();
     }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { askedFiles, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
+import { askedFiles, droppedSounds, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
@@ -58,6 +58,15 @@ describe("askedFiles", () => {
   test("a file the disc has not is named", () => {
     const ask = { id: 7, files: [{ name: "mainmenu.map", runs: [] }] };
     expect(() => askedFiles(disc, ask)).toThrow("mainmenu.map is not on the open disc");
+  });
+});
+
+describe("droppedSounds", () => {
+  test("sounds are handed to Studio when nothing else was dropped", () => {
+    const sounds = [{ name: "a.wav" }, { name: "B.FLAC" }];
+    expect(droppedSounds(sounds)).toEqual(sounds);
+    expect(droppedSounds([...sounds, { name: "a.map" }])).toEqual([]);
+    expect(droppedSounds([])).toEqual([]);
   });
 });
 

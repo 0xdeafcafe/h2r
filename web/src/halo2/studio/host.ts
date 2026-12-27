@@ -16,7 +16,7 @@ import { ask, open, type Opened } from "../disc";
 import type { DocOpened, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
-import { askedFiles, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent } from "./model";
+import { askedFiles, droppedSounds, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -155,6 +155,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "pickMaterial":
       for (const file of await input(".h2shader", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
+    case "pickSound":
+      for (const file of await input(".wav,.flac", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
     case "download":
       download(new Blob([(bytes ?? new Uint8Array()).slice()]), text);
       break;
@@ -166,7 +169,12 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
   }
 }
 
-/** Drops on the window: a disc image or .map files. */
+/** Hand Studio the sounds that were dropped. */
+async function dropSounds(files: File[]) {
+  for (const file of files) push({ kind: "dropped", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+}
+
+/** Drops on the window: a disc image, .map files or sounds. */
 function listenForDrops(target: EventTarget) {
   target.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -175,6 +183,11 @@ function listenForDrops(target: EventTarget) {
   target.addEventListener("drop", (e) => {
     e.preventDefault();
     const files = [...((e as DragEvent).dataTransfer?.files ?? [])];
+    const sounds = droppedSounds(files);
+    if (sounds.length > 0) {
+      dropSounds(sounds).catch(fail);
+      return;
+    }
     const r = routeDrop(files);
     if ("why" in r) push({ kind: "failed", why: r.why });
     else openFiles(r.files, nameOf(r.files)).catch(fail);

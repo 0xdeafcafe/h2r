@@ -5,13 +5,26 @@ use map::TagId;
 
 use super::WAVE_H;
 use crate::App;
+use crate::app::art_reads::is_reading;
+use crate::app::audition::SoundRead;
 use crate::app::tag_api;
 use crate::theme;
 
-type SoundKey = (Option<std::path::PathBuf>, Option<String>, TagId, u64);
+/// What the maps are read from: a path natively, and in the browser how many
+/// discs were opened before it.
+#[cfg(feature = "native")]
+type Source = Option<std::path::PathBuf>;
+#[cfg(not(feature = "native"))]
+type Source = u32;
+
+type SoundKey = (Source, Option<String>, TagId, u64);
 
 fn sound_key(app: &App, id: TagId) -> SoundKey {
-    (app.source().map(|source| source.path().to_path_buf()), app.shown_map_name().map(str::to_owned), id, app.shown_tags().rev())
+    #[cfg(feature = "native")]
+    let source = app.source().map(|source| source.path().to_path_buf());
+    #[cfg(not(feature = "native"))]
+    let source = app.start.discs;
+    (source, app.shown_map_name().map(str::to_owned), id, app.shown_tags().rev())
 }
 
 struct Audio {
@@ -59,28 +72,43 @@ impl Sound {
         if app.audition.state().playing {
             app.sound_stop();
         } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
-            app.error(error.to_string());
+            let why = error.to_string();
+            if is_reading(&why) {
+                // Another sound took its place: it is read again.
+                self.current = None;
+            } else {
+                app.error(why);
+            }
         }
     }
 
-    /// Read the sound `id` if it is not the one held.
+    /// The sound held and the pitch range of it that plays.
+    pub(crate) fn held(&self) -> Option<(TagId, usize)> {
+        self.current.as_ref().and_then(|(_, got)| got.as_ref().ok()).map(|audio| (audio.id, audio.range))
+    }
+
+    /// Read the sound `id` if it is not the one held. In the browser its
+    /// bytes may still be on their way: it is asked again then.
     pub(in crate::ui) fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
         if self.is_cold(app, id) {
             let key = sound_key(app, id);
-            self.current = Some((key, audio(app, id, looping)));
+            self.current = match audio(app, id, looping) {
+                Err(why) if is_reading(&why) => None,
+                got => Some((key, got)),
+            };
         }
     }
 
     /// The sound `id`, read as soon as it can be: what the Tag screen's
     /// Preview pane says of it.
     pub(crate) fn heard(&mut self, app: &mut App, id: TagId, looping: bool) -> Heard {
-        // The read runs on a worker (`App::sound_read`), shared with the
-        // Wave tab.
+        // The window does not wait for the read (`App::sound_read`), which
+        // the Wave tab shares.
         if !looping && self.is_cold(app, id) {
             match app.sound_read(id) {
-                crate::app::audition::SoundRead::Reading { .. } => return Heard::Reading,
-                crate::app::audition::SoundRead::Failed(e) => return Heard::Failed(e.to_string()),
-                crate::app::audition::SoundRead::Ready { .. } => {}
+                SoundRead::Reading { .. } => return Heard::Reading,
+                SoundRead::Failed(e) => return Heard::Failed(e.to_string()),
+                SoundRead::Ready { .. } => {}
             }
         }
         self.load(app, id, looping);
@@ -99,20 +127,21 @@ impl Sound {
     }
 
     /// The player with its waveform (the command pane's preview).
+    #[cfg(feature = "native")]
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
         // The read runs on a worker (`App::sound_read`), shared with the
         // Wave tab: while it runs this says so rather than wait on it.
         if !looping && self.is_cold(app, id) {
             match app.sound_read(id) {
-                crate::app::audition::SoundRead::Reading { .. } => {
+                SoundRead::Reading { .. } => {
                     crate::ui::states::loading_step(ui, "Reading the sound");
                     return;
                 }
-                crate::app::audition::SoundRead::Failed(e) => {
+                SoundRead::Failed(e) => {
                     ui.text_wrapped(e.to_string());
                     return;
                 }
-                crate::app::audition::SoundRead::Ready { .. } => {}
+                SoundRead::Ready { .. } => {}
             }
         }
         self.load(app, id, looping);

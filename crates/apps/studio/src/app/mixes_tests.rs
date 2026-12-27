@@ -265,7 +265,7 @@ fn a_sound_is_as_loud_at_a_distance_as_the_game_has_it() {
 fn a_sound_of_the_level_is_saved_over_and_opens_again_on_its_tracks() {
     let t = Temp::new("save");
     let mut app = app_on(&t, sound_map());
-    let tag = crate::app::music::sound_named(app.shown_tags(), SND).unwrap();
+    let tag = crate::app::audition::sound_named(app.shown_tags(), SND).unwrap();
     let id = app.mix_open_sound(tag, 0, 0).unwrap();
     app.mix_finish(id).unwrap();
     assert_eq!((mix(&app, id).title().as_str(), mix(&app, id).rate(), mix(&app, id).end()), ("blaster", 22_050, 38_400));
@@ -300,7 +300,7 @@ fn a_sound_of_the_level_is_saved_over_and_opens_again_on_its_tracks() {
 fn saving_one_take_keeps_what_another_was_saved_as() {
     let t = Temp::new("takes");
     let mut app = app_on(&t, mouth_map());
-    let tag = crate::app::music::sound_named(app.shown_tags(), SND).unwrap();
+    let tag = crate::app::audition::sound_named(app.shown_tags(), SND).unwrap();
     let save = |app: &mut App, take: usize, frames: u64| {
         let id = app.mix_open_sound(tag, 0, take).unwrap();
         app.mix_finish(id).unwrap();

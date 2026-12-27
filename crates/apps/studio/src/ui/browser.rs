@@ -8,7 +8,7 @@ use dear_imgui_rs::{PopupQueryFlags, Ui};
 
 use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
-use crate::app::shell::{CloseBatch, LinkPage, Page};
+use crate::app::shell::{CloseBatch, Doc, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, NavAction};
@@ -153,6 +153,8 @@ impl Studio {
         let world = app.front_page() == Page::World;
         let context = match app.front_page() {
             Page::World => Context::Viewport,
+            // The Sound screen answers its own keys.
+            Page::Doc(Doc::Sound(_)) => Context::Sound,
             Page::Doc(_) => Context::TagData,
             _ => Context::Global,
         };
@@ -198,7 +200,7 @@ impl Studio {
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && context != Context::Sound => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

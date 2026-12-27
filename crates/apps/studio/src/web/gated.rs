@@ -15,10 +15,10 @@ pub struct Gated {
 }
 
 /// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 7] = ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation", "Sound"];
+pub const TOOLS: [&str; 6] = ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation"];
 
 /// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools";
+pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling and Animation tools";
 
 /// The level's art, the HUD editor and every other part the web build
 /// leaves out. The order is the pane's.
@@ -29,7 +29,7 @@ pub const GATED: &[Gated] = &[
         instead: "the level's shape in grey, with its placements, volumes and gizmo",
     },
     Gated {
-        name: "A sound, a picture and an animation on their own pages",
+        name: "A picture and an animation on their own pages",
         why: "their editors are not built for the page yet",
         instead: "the tag's form, its bytes and what uses it, with a picture in its Preview pane",
     },
@@ -99,9 +99,14 @@ pub const GATED: &[Gated] = &[
         instead: "the Log pane shows what was said and done",
     },
     Gated {
-        name: "Sound audition",
-        why: "the page has no way to play one yet",
-        instead: "none",
+        name: "Every take of a sound, its levels and its lip movements",
+        why: "their page is not built for the browser yet",
+        instead: "a sound's Preview pane plays its first take, and Edit on tracks opens it",
+    },
+    Gated {
+        name: "A sound put into the game",
+        why: "it is kept in a package",
+        instead: "File > Save the sound downloads the finished WAV",
     },
     Gated {
         name: "Announcer voice and image generation",

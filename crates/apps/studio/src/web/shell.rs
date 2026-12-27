@@ -107,8 +107,10 @@ pub enum Incoming {
     Bytes { id: u32, got: Result<Vec<u8>, String> },
     /// The disc worker wrote the patched map and the browser downloads it.
     Saved { name: String, bytes: u64 },
-    /// A file of the visitor's own that was picked: a material.
+    /// A file of the visitor's own that was picked: a material or a sound.
     File { name: String, bytes: Vec<u8> },
+    /// A sound of the visitor's own that was dropped on the window.
+    Dropped { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
     Remembered(Option<String>),
@@ -140,6 +142,8 @@ pub enum Request {
     Save { name: String, patches: Vec<u8> },
     /// Show the picker for a material saved before (`.h2shader`).
     PickMaterial,
+    /// Show the picker for a sound (`.wav`, `.flac`).
+    PickSound,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Go to another page of the site.
@@ -170,11 +174,32 @@ pub fn level_too_big(file: &str, held: u64, memory: u64) -> Option<String> {
     })
 }
 
+/// Why a file of the visitor's own is not opened in a module of `memory`
+/// bytes. A sound is held as it came and as it is worked on, at three times
+/// its size and more: 256 MiB takes one of 16 MiB, a minute and a half of
+/// stereo.
+pub fn file_too_big(name: &str, held: u64, memory: u64) -> Option<String> {
+    let most = memory / 16;
+    (held > most).then(|| {
+        format!(
+            "{name} is too big to open in the browser: it is {} MiB, and the most is {} MiB. h2studio opens it.",
+            held.div_ceil(1 << 20),
+            most >> 20
+        )
+    })
+}
+
 /// The download name for an edited copy of `file`: `zanzibar.map` gives
 /// `zanzibar.edited.map`, so it never replaces the source by name alone.
 pub fn edited_name(file: &str) -> String {
     let stem = file.strip_suffix(".map").unwrap_or(file);
     format!("{stem}.edited.map")
+}
+
+/// Whether the file `name` is a sound's.
+fn is_sound(name: &str) -> bool {
+    let end = name.rsplit_once('.').map_or("", |(_, end)| end);
+    ["wav", "flac"].iter().any(|s| end.eq_ignore_ascii_case(s))
 }
 
 /// How a log line reads.
@@ -229,7 +254,9 @@ impl WebStudio {
                 self.editor.saved(bytes);
                 self.say(Tone::Info, format!("Saved {name}: {bytes} bytes. Your browser downloads it"));
             }
+            Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } => self.editor.open_material(&name, &bytes),
+            Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::Failed(why) => {
                 self.read();
@@ -472,6 +499,7 @@ impl WebStudio {
                 Ask::Files => self.requests.push(Request::PickMap),
                 Ask::Last => self.requests.push(Request::ContinueLast),
                 Ask::Map(path) => self.ask_map(&path),
+                Ask::Sound => self.requests.push(Request::PickSound),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
@@ -495,7 +523,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_sound() {
             self.save();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -531,6 +559,12 @@ impl WebStudio {
             if theme::MenuEntry::new("Open material...").show(ui) {
                 self.requests.push(Request::PickMaterial);
             }
+            if theme::MenuEntry::new("New sound").icon(icon::SOUND).show(ui) {
+                self.editor.new_sound();
+            }
+            if theme::MenuEntry::new("Open a sound...").show(ui) {
+                self.editor.pick_sound();
+            }
             if let Some(name) = self.editor.start().remembered.clone()
                 && theme::MenuEntry::new(&format!("Continue with {name}")).show(ui)
             {
@@ -550,7 +584,13 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the material", material.then_some("Ctrl+S"), false, no_material) {
                 self.editor.save_material();
             }
-            if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), (!material).then_some("Ctrl+S"), false, no_map) {
+            let sound = self.editor.sound_in_front();
+            let no_sound = (!sound).then_some("Open a sound first");
+            if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
+                self.editor.save_sound();
+            }
+            let map_key = (!material && !sound).then_some("Ctrl+S");
+            if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), map_key, false, no_map) {
                 self.save();
             }
             if theme::menu_item(ui, "Close map", None, false, no_map) {

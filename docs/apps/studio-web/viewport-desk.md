@@ -107,9 +107,10 @@ A screen builds in the browser when it names only what these two files have. The
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `browser_start` |
-| Tag | the native one: the form, Bytes, Changes, History and Links, with its Preview pane and the hover card over a disc's pictures and models (`ui::tags::preview`, `app::model_view`). A part that needs a sound, an effect, the running game or a package says "Not in the browser" where it would show |
+| Tag | the native one: the form, Bytes, Changes, History and Links, with its Preview pane and the hover card over a disc's pictures, models and sounds (`ui::tags::preview`, `app::model_view`, `app::audition`). A part that needs an effect, the running game or a package says "Not in the browser" where it would show |
 | Material | the native one: a material of the disc as its form, its nodes, its curves and its code, and one of our own (`app::shader_edit`) as nodes or a form, with its problems. The page's own device draws its preview, its pictures and the object it stands on (`app::graph_picture`, `app::object_picture`). Code has no Override |
 | Model | the native one: the picture with its parts picked in it, Looks, Damage, and the clips it plays, all from the disc's own files (`app::model_view`). Shape and Bring clips say "Not in the browser" (`ui/screens/model/browser.rs`) |
+| Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
 | the Library pane | the native one, over the open map's tags and the changed ones |
 
 What each waits for:
@@ -125,7 +126,9 @@ What each waits for:
 | World: Light, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
 | the squads tool | `App::frame_selection` (`app/editing.rs`) frames the squad in hand in the native build alone: `encounter_in_hand` and `run_encounter` are the native `App`'s. They edit the scenario, which the browser has, so they belong in both |
-| a tag's sound and an effect's picture | the audio output, and the game's particle draw |
+| an effect's picture | the game's particle draw |
+| Sound: its tracks saved, and a sound put into the game | a package to keep them in |
+| a sound's takes, levels and lip movements | the native **Wave** tab (`ui::sound`) |
 | Model: Shape and Bring clips | a package to keep what they make in |
 | Preview: Drive, Fire and Damage | the running game |
 

@@ -13,8 +13,9 @@ use ::tags::repo::TagKey;
 use crate::app::model_view::{Setup, SetupEdit};
 use crate::app::tag_doc::TagEntry;
 #[cfg(feature = "native")]
-use crate::app::{Action, Doc};
-use crate::app::{App, tag_tree};
+use crate::app::Doc;
+use crate::app::mixes::MixAction;
+use crate::app::{Action, App, tag_tree};
 use crate::fields::model_view;
 use crate::play::try_it::Kind;
 use crate::theme;
@@ -368,13 +369,6 @@ fn picture(cx: &mut Cx<'_, '_>, key: &TagKey, [_, h]: [f32; 2]) {
     studio.tags.visual.draw_in_well(cx.ui, cx.app, key, cx.gpu, &mut studio.map_list, "tag-form", tall);
 }
 
-#[cfg(not(feature = "native"))]
-fn sound(cx: &mut Cx<'_, '_>, _: TagId, _: bool, room: [f32; 2]) {
-    let why = "A sound plays in h2studio. Its fields are here";
-    feedback::empty(cx.ui, "tag-preview-none", Icon::Sound, "Not in the browser", why, None, room);
-}
-
-#[cfg(feature = "native")]
 fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
     let ui = cx.ui;
     let [x, y] = ui.cursor_screen_pos();
@@ -401,6 +395,13 @@ fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
             };
             if Tool::new("tag-preview-play", icon, name, does).show(ui) {
                 player.toggle(cx.app);
+            }
+            ui.same_line_with_spacing(0.0, 0.0);
+            let tracks = Tool::new("tag-preview-tracks", Icon::Wave, "Edit on tracks", "Opens the sound on the Sound screen, to cut and mix");
+            if tracks.show(ui)
+                && let Some((tag, range)) = player.held()
+            {
+                cx.actions.push(Action::Mix(MixAction::Sound { tag, range, permutation: 0 }));
             }
             ui.same_line_with_spacing(0.0, 0.0);
             bar::word(ui, &length);
