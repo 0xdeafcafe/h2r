@@ -213,6 +213,23 @@ fn rust_owned_widgets_are_refused_with_their_owner() {
     assert!(!app.tool_dirty(ToolKind::UiScreens));
 }
 
+/// What a list says while it loads is drawn as its first row, and typing over
+/// it changes that text and not a row's.
+#[test]
+fn what_stands_in_for_the_rows_is_typed_over() {
+    let t = Temp::new("blank");
+    let file = shipped(&t, "layout.list.states");
+    let mut app = app_on(&t, "layout.list.states");
+    assert_eq!(widget(&mut app, "row.0.label").text(), Some("Loading"));
+    let set = |app: &mut App, text: &str| edit(app, EditAction::SetText { id: "row.0.label".into(), text: text.into() });
+    assert!(set(&mut app, " ").is_err(), "it says something");
+    set(&mut app, "Looking").unwrap();
+    assert_eq!(widget(&mut app, "row.0.label").text(), Some("Looking"));
+    edit(&mut app, EditAction::Save).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("Looking\"") && text.contains("No games") && !text.contains("\"Loading\""), "{text}");
+}
+
 /// A settings dialog's header lines edit its `settings:` block (the
 /// about line the caller's help when the dialog takes it from there), its
 /// help block edits the shown row's help, and none of them moves: the

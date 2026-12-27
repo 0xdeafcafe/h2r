@@ -266,6 +266,16 @@ fn label_row(id: &str) -> Option<&str> {
     n.parse::<usize>().ok().map(|_| row)
 }
 
+/// Which of the doc's `blank` texts `w` shows: what a list says in place of
+/// its rows (loading, empty, failed) is drawn as its first row and is none.
+fn stand_in(doc: &ScreenDoc, w: &Widget) -> Option<String> {
+    let Kind::Text { text: shown, .. } = &w.kind else { return None };
+    if label_row(&w.id) != Some("row.0") || doc.rows.get("row.0").is_some_and(|r| r.text == *shown) {
+        return None;
+    }
+    doc.blank.iter().find(|(_, b)| b.text == *shown).map(|(which, _)| which.clone())
+}
+
 /// The widgets of a settings dialog the `settings` component places
 /// (docs/extensions/game/ui-builder.md "The settings dialog"): the header's icon
 /// and lines and the help block. Their words are the doc's; their places
@@ -354,9 +364,14 @@ pub fn apply(screen: &str, doc: &mut ScreenDoc, w: &Widget, change: &Change) -> 
             if !matches!(w.kind, Kind::Text { .. }) {
                 return Err(format!("refused: {id} is art, not a text"));
             }
-            let slot = match label_row(id) {
-                Some(row) => doc.rows.get_mut(row).map(|r| Slot::Row(&mut r.text)),
-                None => match doc.widgets.get_mut(id) {
+            let stands_in = stand_in(doc, w);
+            if stands_in.is_some() && text.trim().is_empty() {
+                return Err(format!("refused: {id} says something in place of the rows"));
+            }
+            let slot = match (label_row(id), &stands_in) {
+                (_, Some(which)) => doc.blank.get_mut(which).map(|b| Slot::Row(&mut b.text)),
+                (Some(row), None) => doc.rows.get_mut(row).map(|r| Slot::Row(&mut r.text)),
+                (None, None) => match doc.widgets.get_mut(id) {
                     Some(entry) if entry.prompts.is_some() => {
                         return Err(format!(
                             "refused: {id} is made from its prompts (`prompts:` in {SCREENS_DIR}/{screen}.yaml); \
@@ -455,6 +470,8 @@ fn revert_widget(doc: &mut ScreenDoc, base: &ScreenDoc, id: &str) -> Result<(), 
     if let Some(row) = label_row(id) {
         match (doc.rows.get_mut(row), base.rows.get(row)) {
             (Some(d), Some(b)) => *d = b.clone(),
+            // What stands in for the rows, on a list with none of its own.
+            (None, None) if row == "row.0" && !base.blank.is_empty() => doc.blank = base.blank.clone(),
             _ => return Err(format!("{id} has no row entry to revert")),
         }
         return Ok(());

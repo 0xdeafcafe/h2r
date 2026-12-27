@@ -335,7 +335,7 @@ file, at Quit and as the UI screens tab closes: a row's Save writes that
 file alone, Save all writes each and keeps any that fail, and Discard
 drops the screens listed ("Discard changes to 2 screens"). The tab's
 title names the edited screens other than the one shown
-(`account / focus-0 · campaign-home changed`), and the outliner marks
+(`kit.choices / focus-0 · campaign-home changed`), and the outliner marks
 each edited screen.
 
 **Shipping a retail edit.** A retail edit saved with the map is the
