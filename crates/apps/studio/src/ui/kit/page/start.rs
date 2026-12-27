@@ -28,7 +28,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, tab: &mut usize) {
             Link::new("guide", Icon::Help, Tip::new("Make a level", "Opens the guide")).line("Ground, buildings, light").off(state.off()).show(ui, 140.0);
         });
         row("Level", &mut |state| {
-            Shot { id: "shot", tip: Tip::new("Ascension", "Opens the level"), note: "Yesterday", picture: Art::Ring.picture(), icon: Icon::Level, selected: false, off: state.off() }.show(ui, 140.0);
+            Shot { id: "shot", tip: Tip::new("Ascension", "Opens the level"), note: "Yesterday", picture: Art::Ring.picture(), icon: Icon::Level, selected: state.on(), off: state.off() }.show(ui, 140.0);
         });
         row("No picture", &mut |state| {
             let on = state != State::Selected;
