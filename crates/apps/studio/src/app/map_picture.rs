@@ -431,7 +431,7 @@ impl App {
             match &now.picture {
                 Some(png) => {
                     let file = (format!("sources/level-pictures/{}.png", slot.stem), png.to_vec());
-                    self.put_picture(Some(into), &bitmap, 0, Some(menu()), &[file], Files::default())?;
+                    self.put_picture(into, &bitmap, 0, &menu(), &[file], Files::default())?;
                 }
                 None => {
                     self.patches_edit(into, |list| {
