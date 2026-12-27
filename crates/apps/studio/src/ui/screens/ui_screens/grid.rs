@@ -138,7 +138,7 @@ impl Grid {
         if let Some(_menu) = menu::context(ui, &id, &hit) {
             go |= MenuRow::new("ui-screen-open", "Open").icon(Icon::Open).does("Shows its pieces, to move and change them").show(ui);
             if MenuRow::new("ui-screen-copy", "Copy its name").icon(Icon::Duplicate).does("Puts it on the clipboard").show(ui) {
-                crate::ui::console::copy_text(ui, &tile.name);
+                crate::ui::interact::set_system_text(ui, &tile.name);
             }
         }
         if go {
