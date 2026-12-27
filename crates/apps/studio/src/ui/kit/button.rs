@@ -9,7 +9,12 @@ use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, finish, in_hand, label, line, mid, text, tight, touch};
-use crate::theme::{self, Paint};
+use crate::theme::{self, Paint, illustration_ink as rgb};
+
+const BORDER: f32 = 1.0;
+const BUTTON_ICON: f32 = 14.0;
+const LARGE_PAD: f32 = 12.0;
+const TOOL_OFF_ALPHA: f32 = 0.35;
 
 /// What a [`Button`] is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -64,15 +69,14 @@ impl<'a> Button<'a> {
 
     /// The one thing a page is there to do: taller, and its words strong.
     pub(crate) fn big(mut self) -> Self {
-        (self.big, self.height) = (true, Some(size::BIG_BUTTON));
+        (self.big, self.height) = (true, Some(size::DIALOG_BUTTON[1]));
         self
     }
 
     /// A dialog's, at least as wide as they all are.
     pub(crate) fn dialog(mut self, ui: &Ui) -> Self {
-        let [least, height] = size::DIALOG_BUTTON;
-        self.width = Some(self.natural(ui).max(least));
-        self.height = Some(height);
+        self = self.big();
+        self.width = Some(self.natural(ui).max(size::DIALOG_BUTTON[0]));
         self
     }
 
@@ -92,60 +96,95 @@ impl<'a> Button<'a> {
         self
     }
 
-    fn content(&self, ui: &Ui) -> f32 {
-        let _strong = self.big.then(|| theme::push_bold(ui));
-        ui.calc_text_size(self.words)[0] + self.icon.map_or(0.0, |_| size::ICON + space::ICON)
+    fn inset(&self) -> f32 {
+        match self.tone {
+            Tone::Link => 0.0,
+            _ if self.big => BORDER + LARGE_PAD,
+            _ => BORDER + space::WORD,
+        }
+    }
+
+    fn content(&self, words: f32) -> f32 {
+        words + self.icon.map_or(0.0, |_| BUTTON_ICON + space::ICON)
+    }
+
+    fn width_for(&self, content: f32) -> f32 {
+        let min = if self.big && self.tone != Tone::Link { size::DIALOG_BUTTON[0] } else { 0.0 };
+        (content + 2.0 * self.inset()).ceil().max(min)
     }
 
     pub(crate) fn natural(&self, ui: &Ui) -> f32 {
-        let pad = match self.tone {
-            Tone::Link => 0.0,
-            _ if self.big => 4.0 * space::WORD,
-            _ => 2.0 * space::WORD,
-        };
-        (self.content(ui) + pad).ceil()
+        let _strong = self.big.then(|| theme::push_title(ui)).flatten();
+        self.width_for(self.content(ui.calc_text_size(self.words)[0]))
     }
 
     /// Draw it at the cursor. Whether it was pressed.
     pub(crate) fn show(&self, ui: &Ui) -> bool {
-        let w = self.width.unwrap_or_else(|| self.natural(ui));
+        let _strong = self.big.then(|| theme::push_title(ui)).flatten();
+        let words = ui.calc_text_size(self.words)[0];
+        let content = self.content(words);
+        let w = self.width.unwrap_or_else(|| self.width_for(content));
         let h = self.height.unwrap_or(size::BUTTON);
-        let _off = theme::off(ui, self.off);
-        let on = touch(ui, &label(self.words, self.id), [w, h], &Tip::new(self.words, self.does).key(self.key));
-        let dl = theme::paint();
-        let face = |rest, hover, held| super::touch::wash(&dl, on.min, on.max, on.ease(rest, hover, held));
-        let ink = match self.tone {
-            Tone::Plain => {
-                face(t::BUTTON, t::BUTTON_HOVER, t::BUTTON_PRESS);
-                line(&dl, on.min, on.max, t::BUTTON_LINE);
-                t::TEXT
-            }
-            Tone::Primary => {
-                face(t::ACCENT, t::ACCENT_HOVER, t::ACCENT_PRESS);
-                line(&dl, on.min, on.max, t::LINK);
-                t::ON_SELECTED
-            }
-            Tone::Danger => {
-                face(theme::DANGER_FILL, theme::DANGER_FILL_HOVER, theme::DANGER_FILL_PRESS);
-                t::ON_SELECTED
-            }
-            Tone::Link => on.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS),
+        let on = {
+            let _off = theme::off(ui, self.off);
+            touch(ui, &label(self.words, self.id), [w, h], &Tip::new(self.words, self.does).key(self.key))
         };
-        let mut x = on.min[0] + ((w - self.content(ui)) * 0.5).max(0.0).round();
+        if on.id == 0 {
+            return false;
+        }
+        let dl = theme::paint();
+        let off = self.off.is_some();
+        let (top, bottom, edge, ink) = button_colours(self.tone, &on, off);
+        if self.tone != Tone::Link {
+            dl.add_rect_down(on.min, on.max, theme::ink(top), theme::ink(bottom));
+            line(&dl, on.min, on.max, edge);
+        }
+        let pad = self.inset();
+        let mut x = on.min[0] + ((w - content) * 0.5).round().max(pad);
         if let Some(icon) = self.icon {
-            icon::draw(ui, icon, [x, mid(on.min[1], h, size::ICON)]);
-            x += size::ICON + space::ICON;
+            icon::draw_at(ui, icon, [x, mid(on.min[1], h, BUTTON_ICON)], BUTTON_ICON, if off { TOOL_OFF_ALPHA } else { 1.0 });
+            x += BUTTON_ICON + space::ICON;
         }
-        {
-            let _strong = self.big.then(|| theme::push_bold(ui));
-            text(ui, &dl, x, on.min[1], h, on.max[0] - x, ink, self.words);
+        let room = on.max[0] - x - pad;
+        text(ui, &dl, x, on.min[1], h, room, ink, self.words);
+        if self.tone == Tone::Link && on.hovered && !on.held && !off {
+            let foot = theme::text_top(ui, on.min[1], h) + ui.text_line_height();
+            fill(&dl, [x, foot], [x + words.min(room), foot + 1.0], ink);
         }
-        if self.tone == Tone::Link && on.hovered {
-            fill(&dl, [x, on.max[1] - 4.0], [on.max[0], on.max[1] - 3.0], ink);
-        }
-        on.ring(ui, &dl, matches!(self.tone, Tone::Primary | Tone::Danger));
+        finish_button(ui, &dl, &on, off, matches!(self.tone, Tone::Primary | Tone::Danger));
         on.clicked
     }
+}
+
+fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
+    let flat = |face, edge, ink| (face, face, edge, ink);
+    if off {
+        return flat(t::WINDOW, t::LINE, t::DISABLED);
+    }
+    match (tone, on.held, on.hovered) {
+        (Tone::Plain, true, _) => flat(t::ACCENT, t::ACCENT, t::TEXT),
+        (Tone::Plain, _, true) => flat(t::BUTTON_HOVER, rgb(0x6a6a70), t::TEXT),
+        (Tone::Plain, _, _) => (rgb(0x46464d), rgb(0x3d3d44), t::BUTTON_LINE, t::TEXT),
+        (Tone::Primary, true, _) => flat(t::ACCENT_PRESS, t::ACCENT_PRESS, t::ON_SELECTED),
+        (Tone::Primary, _, true) => flat(t::ACCENT_HOVER, rgb(0x2a95e0), t::ON_SELECTED),
+        (Tone::Primary, _, _) => (rgb(0x1a8ad8), rgb(0x0074c4), rgb(0x2a95e0), t::ON_SELECTED),
+        (Tone::Danger, _, _) => flat(rgb(0xa5382e), rgb(0xc9584c), t::ON_SELECTED),
+        (Tone::Link, true, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::ON_SELECTED),
+        (Tone::Link, _, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::LINK),
+    }
+}
+
+/// A point on either side of the control's edge, as in the state sheet.
+fn focus_outline(dl: &Paint, on: &Touch) {
+    line(dl, on.min, on.max, t::LINK);
+    line(dl, on.min.map(|v| v - BORDER), on.max.map(|v| v + BORDER), t::LINK);
+}
+
+fn finish_button(ui: &Ui, dl: &Paint, on: &Touch, off: bool, on_accent: bool) {
+    if on.focused && !off {
+        focus_outline(dl, on);
+    }
+    finish(ui, dl, on.min, on.max, false, on_accent);
 }
 
 /// A link that opens a page of the web, in the browser the window's
@@ -251,9 +290,11 @@ impl<'a> Tool<'a> {
     }
 
     pub(crate) fn answer(&self, ui: &Ui) -> Option<ToolHit> {
-        let _off = theme::off(ui, self.off);
         let tip = Tip::new(self.name, self.does).key(self.key);
-        let on = touch(ui, &format!("##{}", self.id), [self.side, self.side], &tip);
+        let on = {
+            let _off = theme::off(ui, self.off);
+            touch(ui, &format!("##{}", self.id), [self.side; 2], &tip)
+        };
         if on.id == 0 {
             // Its bar has no room for it.
             if self.on {
@@ -262,26 +303,21 @@ impl<'a> Tool<'a> {
             return None;
         }
         let dl = theme::paint();
-        let face = if self.on {
-            on.ease(t::ACCENT, t::ACCENT_HOVER, t::ACCENT_PRESS)
-        } else if self.lit {
-            on.ease(t::PANE, t::BUTTON, t::ACCENT)
-        } else {
-            let hot = if self.accent { t::ON_ACCENT_HOVER } else { theme::Surface::Chrome.hover() };
-            on.ease(theme::FLAT_BUTTON, hot, if self.accent { t::ACCENT_PRESS } else { t::ACCENT })
-        };
+        let off = self.off.is_some();
+        let face = tool_face(&on, self.on, self.lit, self.accent, off);
         fill(&dl, on.min, on.max, face);
-        if self.lit {
+        if self.lit && !off {
             line(&dl, on.min, on.max, t::LINK);
         }
-        let side = size::ICON.min(self.side - 2.0);
-        let inset = ((self.side - side) * 0.5).round();
-        icon::draw_at(ui, self.icon, [on.min[0] + inset, on.min[1] + inset], side, 1.0);
+        let icon = if self.side < size::TOOL { BUTTON_ICON } else { size::ICON };
+        let side = icon.min((self.side - 2.0 * BORDER).max(0.0));
+        let at = on.min.map(|v| mid(v, self.side, side));
+        icon::draw_at(ui, self.icon, at, side, if off { TOOL_OFF_ALPHA } else { 1.0 });
         if self.more {
-            corner(&dl, on.max, if self.on { t::ON_SELECTED } else { t::DIM });
+            corner(&dl, on.max);
         }
-        on.ring(ui, &dl, self.on || self.accent);
-        if self.more && self.opens(ui, &on) {
+        finish_button(ui, &dl, &on, off, self.on || self.accent);
+        if self.more && !off && self.opens(ui, &on) {
             return Some(ToolHit::More);
         }
         on.clicked.then_some(ToolHit::Run)
@@ -308,9 +344,26 @@ impl<'a> Tool<'a> {
     }
 }
 
-/// The mark of a tool with others behind it.
-fn corner(dl: &Paint, b: [f32; 2], ink: [f32; 4]) {
-    dl.add_poly(&[[b[0] - 6.0, b[1] - 1.0], [b[0] - 1.0, b[1] - 1.0], [b[0] - 1.0, b[1] - 6.0]], ink);
+fn tool_face(on: &Touch, selected: bool, switched: bool, over_accent: bool, off: bool) -> [f32; 4] {
+    if off {
+        theme::FLAT_BUTTON
+    } else if on.held {
+        t::ACCENT_PRESS
+    } else if selected {
+        t::ACCENT
+    } else if on.hovered {
+        if over_accent { t::ON_ACCENT_HOVER } else { t::FIELD_HOVER }
+    } else if switched {
+        t::PANE
+    } else {
+        theme::FLAT_BUTTON
+    }
+}
+
+/// The five point triangle, a point inside the tool's transparent border.
+fn corner(dl: &Paint, b: [f32; 2]) {
+    let [x, y] = b.map(|v| v - 2.0);
+    dl.add_poly(&[[x - 5.0, y], [x, y], [x, y - 5.0]], theme::ink(t::DIM));
 }
 
 /// The others of a tool, under it, from the frame `open` is true:
@@ -337,23 +390,40 @@ pub(crate) enum Split {
 /// what it starts is running.
 pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off: Option<&str>) -> Option<Split> {
     let words = tip.name;
-    let w = size::ICON + space::ICON + ui.calc_text_size(words)[0] + 2.0 * space::FIELD;
-    let _off = theme::off(ui, off);
-    let main = touch(ui, &label(words, id), [w.ceil(), size::TOOL], tip);
+    let h = size::TOOL;
+    let pad = space::FIELD;
+    let w = size::ICON + space::ICON + ui.calc_text_size(words)[0] + pad + space::ICON;
+    let (main, more) = {
+        let _off = theme::off(ui, off);
+        let main = touch(ui, &label(words, id), [w.ceil(), h], tip);
+        ui.same_line_with_spacing(0.0, 0.0);
+        let more = touch(ui, &format!("##{id}-more"), [BUTTON_ICON + pad, h], &Tip::new("More", "Shows the other ways to do it"));
+        (main, more)
+    };
     let dl = theme::paint();
-    let hot = theme::Surface::Chrome.hover();
-    let rest = if lit { t::PLAY_ON } else { theme::FLAT_BUTTON };
-    fill(&dl, main.min, main.max, main.ease(rest, hot, t::ACCENT));
-    icon::draw(ui, icon, [main.min[0] + space::FIELD, mid(main.min[1], size::TOOL, size::ICON)]);
-    let x = main.min[0] + space::FIELD + size::ICON + space::ICON;
-    text(ui, &dl, x, main.min[1], size::TOOL, main.max[0] - x, t::TEXT, words);
-    main.ring(ui, &dl, false);
-    ui.same_line_with_spacing(0.0, 0.0);
-    let more = touch(ui, &format!("##{id}-more"), [14.0, size::TOOL], &Tip::new("More", "Shows the other ways to do it"));
-    fill(&dl, more.min, more.max, more.ease(rest, hot, t::ACCENT));
-    icon::draw_at(ui, Icon::Down, [more.min[0], mid(more.min[1], size::TOOL, 14.0)], 14.0, 1.0);
-    more.ring(ui, &dl, false);
-    if more.pressed || more.clicked && more.focused || main.key(ui, Key::DownArrow) {
+    let disabled = off.is_some();
+    let opacity = if disabled { TOOL_OFF_ALPHA } else { 1.0 };
+    let face = |on: &Touch| {
+        let hot = tool_face(on, false, false, false, disabled);
+        if lit && hot == theme::FLAT_BUTTON { t::PLAY_ON } else { hot }
+    };
+    if main.id != 0 {
+        fill(&dl, main.min, main.max, face(&main));
+        icon::draw_at(ui, icon, [main.min[0] + pad, mid(main.min[1], h, size::ICON)], size::ICON, opacity);
+        let x = main.min[0] + pad + size::ICON + space::ICON;
+        text(ui, &dl, x, main.min[1], h, main.max[0] - x, if disabled { t::DISABLED } else { t::TEXT }, words);
+    }
+    if more.id != 0 {
+        fill(&dl, more.min, more.max, face(&more));
+        icon::draw_at(ui, Icon::Down, [more.min[0], mid(more.min[1], h, BUTTON_ICON)], BUTTON_ICON, opacity);
+    }
+    if main.id != 0 {
+        finish_button(ui, &dl, &main, disabled, false);
+    }
+    if more.id != 0 {
+        finish_button(ui, &dl, &more, disabled, false);
+    }
+    if !disabled && (more.pressed || more.clicked && more.focused || main.key(ui, Key::DownArrow)) {
         Some(Split::Menu)
     } else {
         main.clicked.then_some(Split::Main)
@@ -582,4 +652,46 @@ fn painted(ui: &Ui, id: &str, at: &Touch, on: bool, off: bool) -> bool {
     }
     let to = PAINT.with(|p| p.borrow().as_ref().filter(|(l, _)| l == id).map(|(_, to)| *to));
     to.is_some_and(|to| to != on && ui.is_mouse_hovering_rect(at.min, at.max))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn button_width_includes_its_border_padding_and_icon_gap() {
+        let button = Button::default();
+        assert_eq!(size::BUTTON, 20.0);
+        assert_eq!(button.width_for(button.content(40.0)), 58.0);
+        let icon = button.icon(Icon::Open);
+        assert_eq!(icon.width_for(icon.content(40.0)), 76.0);
+        let big = icon.big();
+        assert_eq!(big.height, Some(24.0));
+        assert_eq!(big.width_for(big.content(20.0)), 80.0);
+        assert_eq!(big.width_for(big.content(60.0)), 104.0);
+    }
+
+    #[test]
+    fn button_gradients_end_when_held_or_disabled() {
+        let hover = Touch { hovered: true, ..Touch::default() };
+        let held = Touch { hovered: true, held: true, ..Touch::default() };
+        let (top, bottom, edge, _) = button_colours(Tone::Plain, &Touch::default(), false);
+        assert_eq!((top, bottom, edge), (rgb(0x46464d), rgb(0x3d3d44), rgb(0x555558)));
+        assert_eq!(button_colours(Tone::Plain, &hover, false).2, rgb(0x6a6a70));
+        assert_eq!(button_colours(Tone::Plain, &held, false).2, rgb(0x007acc));
+        assert_eq!(button_colours(Tone::Primary, &held, false).0, rgb(0x0061a3));
+        assert_eq!(button_colours(Tone::Primary, &held, true), (t::WINDOW, t::WINDOW, t::LINE, t::DISABLED));
+    }
+
+    #[test]
+    fn a_tool_in_hand_and_a_switch_have_distinct_faces() {
+        let rest = Touch::default();
+        let held = Touch { hovered: true, held: true, ..Touch::default() };
+        assert_eq!(size::TOOL, 24.0);
+        assert_eq!(size::ICON, 16.0);
+        assert_eq!(tool_face(&rest, true, false, false, false), rgb(0x007acc));
+        assert_eq!(tool_face(&rest, false, true, false, false), rgb(0x252526));
+        assert_eq!(tool_face(&held, false, true, false, false), rgb(0x0061a3));
+        assert_eq!(tool_face(&held, true, false, false, true), theme::FLAT_BUTTON);
+    }
 }
