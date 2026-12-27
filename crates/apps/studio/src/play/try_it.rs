@@ -2,10 +2,9 @@
 //! "Trying it in the game"): a vehicle is driven, a weapon fired, a thing
 //! with health shot at, from the tag page's Preview pane or `preview.try`.
 //!
-//! It happens in the open level, on a stage of live instances in clear air
-//! ([`stage`]). The level already holds the tag, and what is typed in it goes
-//! to the game as it is typed ([`super::tag_sync`]); a field read only when
-//! an object is made has the thing made again under you.
+//! The range is a private map made over a snapshot of the edited tags.
+//! The open level instead gets a temporary stage of live instances in
+//! clear air ([`stage`]). Both use the same player, input and object calls.
 //!
 //! ```text
 //!  start  mark the player, lay the stage, walk there, make it, get in, take the keys
@@ -38,10 +37,14 @@ use crate::app::live::Change;
 use crate::app::tag_doc::TagDoc;
 use crate::app::{tag_api, world::Source};
 
+mod course;
 mod kind;
+mod place;
+mod range;
 pub mod stage;
 
 pub use kind::Kind;
+pub use place::Place;
 use stage::{Pose, Spot};
 
 /// The player's saved place, kept in the game while a tag is tried.
@@ -93,6 +96,12 @@ pub enum Op {
 /// What the pane and `preview.state` read.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
+    pub place: Place,
+    /// The player has the subject and the pane can show its first frame.
+    pub live: bool,
+    pub restart: Option<String>,
+    /// Fractions from the live object, independent of the still model's hits.
+    pub vitality: Option<[f32; 2]>,
     /// What is tried, from the press of Try it until all is put away.
     pub on: Option<(Kind, TagId)>,
     /// What it waits for.
@@ -117,6 +126,18 @@ pub struct View {
 }
 
 impl View {
+    fn phase(&self, waiting: bool) -> &'static str {
+        if self.leaving {
+            "stopping"
+        } else if self.live {
+            "running"
+        } else if self.on.is_some() || waiting {
+            "starting"
+        } else {
+            "still"
+        }
+    }
+
     /// The pane shows it this frame.
     pub fn seen(&mut self) {
         self.unseen = 0;
@@ -137,12 +158,18 @@ impl View {
 /// The state as `preview.state` answers it.
 pub fn wire(app: &App) -> Value {
     let v = &app.pairing.trying;
+    let waiting = queued(app).is_some();
     let name = |id: TagId| crate::app::edit_lines::tag_ref(&app.tags, id);
     json!({
+        "phase": v.phase(waiting),
+        "place": if v.on.is_some() { v.place } else { app.pairing.try_place }.id(),
+        "restart": v.restart,
+        "body": v.vitality.map(|v| v[0]),
+        "shield": v.vitality.map(|v| v[1]),
         "on": v.on.is_some(),
         "as": v.on.map(|(kind, _)| kind.id()),
         "tag": v.on.map(|(_, tag)| name(tag)),
-        "ready": v.on.is_some() && v.busy.is_none(),
+        "ready": v.live && !v.leaving && v.busy.is_none(),
         "busy": v.busy,
         "stage": v.stage,
         "thing": v.thing,
@@ -151,7 +178,9 @@ pub fn wire(app: &App) -> Value {
         "holds": v.holds.map(name),
         "keys": app.pairing.input.captured(),
         "why": v.why,
-        "starting": super::need::waiting(app).map(Need::reason),
+        "starting": if v.phase(waiting) == "starting" {
+            v.busy.or_else(|| queued(app).map(|(k, _)| need_of(k).reason()))
+        } else { None },
     })
 }
 
@@ -163,6 +192,15 @@ pub fn off(app: &App, kind: Kind, tag: TagId) -> Option<String> {
     let Some(t) = app.tags.tag(tag) else { return Some("The open level does not have it".into()) };
     if !Kind::of(t.group).contains(&kind) {
         return Some(format!("There is nothing to {} here", if kind == Kind::Damage { "break" } else { kind.id() }));
+    }
+    if app.cinematics.possessed.is_some() || app.cinematics.take.is_some() {
+        return Some("Release the actor in Cinematics first".into());
+    }
+    if app.pairing.try_place == Place::Range {
+        if app.pairing.game_start() == super::pair::GameStart::Never {
+            return Some(super::pair::GAME_NEVER.into());
+        }
+        return (!app.session.is_open()).then(|| "Open a level to supply the range's tags".into());
     }
     let published = app.pairing.published.as_ref();
     let ready = match published.and_then(|p| p["stance"].as_str()) {
@@ -179,7 +217,7 @@ pub fn off(app: &App, kind: Kind, tag: TagId) -> Option<String> {
     {
         return Some(why);
     }
-    (app.cinematics.possessed.is_some() || app.cinematics.take.is_some()).then(|| "Release the actor in Cinematics first".to_owned())
+    None
 }
 
 fn need_of(kind: Kind) -> Need {
@@ -192,15 +230,31 @@ fn need_of(kind: Kind) -> Need {
 
 /// `tag` is tried as `kind` as soon as the game that starts for it is ready.
 pub fn waits(app: &App, kind: Kind, tag: TagId) -> bool {
-    matches!(&app.pairing.play_due, Some((_, Request::Try(Op::Try { kind: k, tag: t, .. }))) if (*k, *t) == (kind, tag))
+    queued(app) == Some((kind, tag))
+}
+
+fn queued(app: &App) -> Option<(Kind, TagId)> {
+    app.pairing.requests.iter().chain(app.pairing.play_due.iter().map(|(_, r)| r)).find_map(|r| match r {
+        Request::Try(Op::Try { kind, tag, .. }) => Some((*kind, *tag)),
+        _ => None,
+    })
 }
 
 /// Leaves `op` for the next frame, or says why not.
 pub fn request(app: &mut App, op: Op) -> Result<(), String> {
+    if op == Op::Stop && queued(app).is_some() {
+        app.pairing.requests.retain(|r| !matches!(r, Request::Try(Op::Try { .. })));
+        if matches!(app.pairing.play_due, Some((_, Request::Try(_)))) {
+            app.pairing.play_due = None;
+        }
+        if app.pairing.trying.on.is_none() {
+            return Ok(());
+        }
+    }
     let v = &app.pairing.trying;
     match &op {
         Op::Try { kind, tag, seat } => {
-            if v.is(*kind, *tag) || waits(app, *kind, *tag) {
+            if v.on.is_some() || queued(app).is_some() {
                 return Err("It is being tried already".into());
             }
             if let Some(why) = off(app, *kind, *tag) {
@@ -217,7 +271,7 @@ pub fn request(app: &mut App, op: Op) -> Result<(), String> {
         _ if v.on.is_none() => return Err("Nothing is being tried".into()),
         Op::Stop => {}
         _ if v.leaving => return Err("It is being put away".into()),
-        _ if v.busy.is_some() => return Err("Wait until it is ready".into()),
+        _ if !v.live || v.busy.is_some() => return Err("Wait until it is ready".into()),
         Op::Again => {}
         Op::Hold(_) if v.on.is_some_and(|(kind, _)| kind == Kind::Drive) => return Err("Your hands are on the wheel".into()),
         Op::Hold(tag) if app.tags.tag(*tag).is_some_and(|t| &t.group.0 == b"weap") => {}
@@ -301,6 +355,7 @@ fn family(doc: &TagDoc, tag: TagId) -> BTreeSet<TagId> {
 /// One thing to do, in order.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
+    Build,
     Mark,
     Lay,
     Walk,
@@ -326,6 +381,7 @@ impl Step {
     /// What the pane says while it is done.
     fn words(&self) -> &'static str {
         match self {
+            Self::Build => "Building the range",
             Self::Mark | Self::Lay => "Laying the stage",
             Self::Walk | Self::Arrive | Self::Stand => "Going there",
             Self::Make(_) => "Making it",
@@ -358,6 +414,12 @@ struct Before {
 }
 
 struct On {
+    world: u64,
+    building: Option<range::Building>,
+    range: Option<range::Running>,
+    frame: Option<u64>,
+    live: bool,
+    restart: Option<String>,
     kind: Kind,
     tag: TagId,
     /// What is made for it: the vehicle, or the object of a model.
@@ -395,6 +457,10 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn in_range(&self) -> bool {
+        self.on.as_ref().is_some_and(|on| on.range.is_some())
+    }
+
     /// Whether a tag is being tried: the subject does not stand meanwhile.
     pub(super) fn is_on(&self) -> bool {
         self.on.is_some()
@@ -453,15 +519,23 @@ impl Play {
         weapon: Option<TagId>,
         seat: Option<String>,
     ) -> Result<(), String> {
+        let range = app.pairing.try_place == Place::Range;
         let needs: &[&str] = match kind {
             Kind::Drive => &[sim::STATE_SET, sim::SPAWN, sim::OBJECT_DELETE, sim::UNIT_ENTER],
             Kind::Fire => &[sim::STATE_SET, sim::GIVE],
             Kind::Damage => &[sim::STATE_SET, sim::SPAWN, sim::OBJECT_DELETE],
         };
-        for method in needs {
-            self.require_method(method)?;
-        }
+        let building = if range {
+            let subject = make.map(|(id, _)| id).or(weapon).ok_or("Nothing to put on the range")?;
+            Some(range::start(app, subject)?)
+        } else {
+            for method in needs {
+                self.require_method(method)?;
+            }
+            None
+        };
         let was = match self.stance(app) {
+            _ if range => Was::Resting,
             super::mode_switch::Stance::Playing => Was::Playing,
             super::mode_switch::Stance::Edit if self.sim_paused() => Was::Frozen,
             super::mode_switch::Stance::Edit => Was::Resting,
@@ -480,11 +554,21 @@ impl Play {
         };
         let of = make.map_or_else(|| BTreeSet::from([tag]), |(id, _)| family(&app.tags, id));
         let seats = if kind == Kind::Drive { seats(&app.tags, tag) } else { Vec::new() };
-        let spot = spot_for(app, self.has_method(hot::WORLD_INSTANCE_SET));
-        let mut queue = VecDeque::from([Step::Mark, Step::Lay, Step::Walk, Step::Arrive, Step::Stand]);
+        let (spot, mut queue) = if range {
+            (course::SPOT, VecDeque::from([Step::Build, Step::Arrive, Step::Stand]))
+        } else {
+            (spot_for(app, self.has_method(hot::WORLD_INSTANCE_SET)),
+                VecDeque::from([Step::Mark, Step::Lay, Step::Walk, Step::Arrive, Step::Stand]))
+        };
         queue.extend(fresh(kind, &spot, weapon));
         queue.push_back(Step::Keys);
         self.trying.on = Some(Box::new(On {
+            world: app.session.world_rev(),
+            building,
+            range: None,
+            frame: None,
+            live: false,
+            restart: None,
             kind,
             tag,
             make,
@@ -567,6 +651,10 @@ impl Play {
         }
         on.queue.clear();
         on.since = None;
+        if on.building.is_some() || on.range.is_some() {
+            self.try_done(app);
+            return;
+        }
         on.queue.extend([Step::Recall]);
         if on.armed
             && let Some(weapon) = on.before.weapon
@@ -579,9 +667,12 @@ impl Play {
     /// The game it was in is gone, and what was made with it.
     fn try_gone(&mut self, app: &mut App) {
         let Some(on) = self.trying.on.take() else { return };
+        self.close_range(app, &on);
         app.pairing.input.request_release();
-        *app.session.camera_mut() = on.before.camera;
-        app.frame.world.asked = on.before.asked;
+        if app.session.world_rev() == on.world {
+            *app.session.camera_mut() = on.before.camera;
+            app.frame.world.asked = on.before.asked;
+        }
         self.subject_again();
         self.try_publish(app);
         app.pairing.trying.why = on.why.or_else(|| Some("The level was loaded again, which ended it".into()));
@@ -591,6 +682,9 @@ impl Play {
     /// is read only when it is made has it made again, once the typing rests.
     pub(super) fn try_follow(&mut self, app: &App, written: &[Change], now: Instant) {
         let Some(on) = self.trying.on.as_mut().filter(|on| !on.leaving) else { return };
+        if on.range.is_some() || on.building.is_some() {
+            return;
+        }
         let ours = |c: &&Change| c.tag.is_some_and(|t| t == on.tag || on.of.contains(&t));
         let again = written.iter().filter(ours).any(|c| change_effects(&app.tags, c).iter().any(|(e, _)| *e == Effect::NextSpawn));
         if again {
@@ -610,6 +704,19 @@ impl Play {
             return;
         };
         crate::perf::keep_drawing("a tag tried in the game");
+        if on.world != app.session.world_rev() {
+            self.try_gone(app);
+            return;
+        }
+        if on.building.is_some() || (on.range.is_some() && on.epoch.is_none()) {
+            if left {
+                self.try_leave(app, None);
+            } else {
+                self.try_steps(app, now);
+                self.try_publish(app);
+            }
+            return;
+        }
         let epoch = self.edits.epoch;
         if on.pairing != self.pairing_id || !self.is_paired() || !self.own_game() || on.epoch.is_some_and(|e| e != epoch) {
             self.try_gone(app);
@@ -617,7 +724,7 @@ impl Play {
         }
         // Edit pressed, or the page left: the level is wanted back.
         let stopped = on.epoch.is_some() && on.queue.is_empty() && on.flight.is_none() && self.rest(app) == super::mode_switch::Rest::Unmounted;
-        if left || stopped {
+        if (left || stopped) && !on.leaving {
             self.try_leave(app, None);
         }
         let here = self.try_thing_at(app);
@@ -643,8 +750,9 @@ impl Play {
             let Some(step) = on.queue.front().cloned() else { return };
             let since = *on.since.get_or_insert(now);
             match self.try_step(app, &step, now) {
-                Ok(Went::Waits) if now.saturating_duration_since(since) < ARRIVE => return,
+                Ok(Went::Waits) if step == Step::Build || now.saturating_duration_since(since) < ARRIVE => return,
                 Ok(Went::Waits) if step == Step::Settle => self.try_done(app),
+                Ok(Went::Waits) if step == Step::Keys => self.try_leave(app, Some("The game did not send a picture".into())),
                 Ok(Went::Waits) => self.try_leave(app, Some("The player did not get there: try it again".into())),
                 Ok(Went::Done) => self.try_pop(),
                 Ok(Went::Sent) => {
@@ -681,6 +789,7 @@ impl Play {
         let Some(on) = self.trying.on.as_ref() else { return Ok(Went::Waits) };
         let player = format!("player.{}", app.pairing.player().map_or(0, |(p, _)| p.index));
         match step {
+            Step::Build => self.try_launch_range(app),
             Step::Mark if app.pairing.player().is_none() => Ok(Went::Done),
             Step::Mark => self.try_send(step, sim::PLAYER_MARK, json!({"slot": SLOT, "player": player})),
             Step::Lay if !on.spot.built => Ok(Went::Done),
@@ -695,6 +804,21 @@ impl Play {
                 Ok(Went::Done)
             }
             Step::Arrive => {
+                if let Some(range) = &on.range {
+                    if self.package_preview.as_ref() != Some(&range.built.package) || self.pairing_id != on.pairing {
+                        return Err(app.pairing.exited.as_ref().map(|e| e.why.clone())
+                            .unwrap_or_else(|| "The range closed before the player arrived".into()));
+                    }
+                    if let Some(why) = &app.pairing.start_failure {
+                        return Err(why.clone());
+                    }
+                    if !self.own_reached || !self.is_paired() || self.edits.epoch.is_none() {
+                        return Ok(Went::Waits);
+                    }
+                    if self.edits.checksum != Some(range.built.checksum) {
+                        return Err("The game loaded a different map from the range".into());
+                    }
+                }
                 if let Some(why) = self.refused_move_at(now) {
                     return Err(why.to_owned());
                 }
@@ -719,6 +843,7 @@ impl Play {
             }
             Step::Make(pose) => {
                 let Some((tag, _)) = on.make else { return Ok(Went::Done) };
+                let tag = on.in_game(&app.tags, tag)?;
                 let yaw = pose.forward[1].atan2(pose.forward[0]).to_degrees();
                 self.try_send(step, sim::SPAWN, subject::spawn_params(format!("{:#010x}", tag.0), pose.pos, Some(yaw)))
             }
@@ -731,6 +856,7 @@ impl Play {
                 self.try_send(step, sim::UNIT_ENTER, params)
             }
             Step::Give(tag) => {
+                let tag = on.in_game(&app.tags, *tag)?;
                 let params = json!({"player": player, "weapon": format!("{:#010x}", tag.0)});
                 self.try_send(step, sim::GIVE, params)
             }
@@ -740,10 +866,26 @@ impl Play {
                 self.try_send(step, sim::OBJECT_SET, params)
             }
             Step::Keys => {
-                // Nobody holds the keys with no pane on the screen.
                 if app.pairing.trying.pane {
+                    let frame = app.pairing.picture.as_ref().and_then(|p| p.frame()).map(|f| f.present);
+                    if let Some(picture) = &app.pairing.picture
+                        && let super::picture::State::Failed(why) = picture.stats(now).state
+                    {
+                        return Err(why);
+                    }
+                    // A frame of the right level can still predate the
+                    // player's move, the seat or the change of weapon.
+                    if on.frame.is_none() {
+                        let last = frame.unwrap_or_default().max(self.status.as_ref().map_or(0, |s| s.at.present));
+                        self.trying.on.as_mut().unwrap().frame = Some(last);
+                        return Ok(Went::Waits);
+                    }
+                    if frame <= on.frame || !self.picture_shown(app) {
+                        return Ok(Went::Waits);
+                    }
                     app.pairing.input.request_capture();
                 }
+                self.trying.on.as_mut().unwrap().live = true;
                 Ok(Went::Done)
             }
             Step::Delete => {
@@ -781,6 +923,7 @@ impl Play {
     /// All is put away: the World is looked at from where it was.
     fn try_done(&mut self, app: &mut App) {
         let Some(on) = self.trying.on.take() else { return };
+        self.close_range(app, &on);
         if !self.is_playing(app) {
             // The camera does not fly out of the player's head: it never
             // left.
@@ -809,7 +952,7 @@ impl Play {
                 }
             }
             Step::Delete => on.thing = None,
-            Step::Sit => on.why = Some(format!("You could not get in: {why}")),
+            Step::Sit => self.try_leave(app, Some(format!("You could not get in: {why}"))),
             Step::Put(_) => on.why = Some(why),
             _ => self.try_leave(app, Some(why)),
         }
@@ -863,10 +1006,17 @@ impl Play {
         app.pairing.trying = match &self.trying.on {
             None => View { why: was.why, of: was.of, ..View::default() },
             Some(on) => View {
+                place: if on.range.is_some() || on.building.is_some() { Place::Range } else { Place::Level },
+                live: on.live && !on.leaving,
+                restart: on.restart.clone(),
+                vitality: on.thing.filter(|_| on.kind == Kind::Damage).and_then(|thing| {
+                    let object = app.pairing.shown.as_ref()?.objects.iter().find(|o| o.id == thing.key)?;
+                    Some([object.body, object.shield])
+                }),
                 on: Some((on.kind, on.tag)),
                 busy: on.flight.as_ref().map(|(_, step)| step).or(on.queue.front()).map(Step::words),
                 leaving: on.leaving,
-                stage: on.laid && on.spot.built,
+                stage: on.range.is_some() || (on.laid && on.spot.built),
                 seats: on.seats.clone(),
                 seat: on.seat.clone(),
                 holds: on.weapon,

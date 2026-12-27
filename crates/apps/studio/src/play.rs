@@ -2330,7 +2330,7 @@ impl Play {
         self.drive_package(app);
         self.poll_vr_scene(app);
         // The original's file is played as it was written.
-        let ours = self.original.is_none();
+        let ours = self.original.is_none() && !self.trying.in_range();
         if ours {
             self.send_rules_reload(app);
         }
@@ -2378,7 +2378,9 @@ impl Play {
         self.bench_tick(app, now);
         self.editor_tick(app, now);
         self.vr_desk_pump(app, now);
-        self.remember_place(app);
+        if !self.trying.in_range() {
+            self.remember_place(app);
+        }
         self.maybe_spawn(app);
         self.continue_playtest(app);
         if self.waiting == Waiting::Idle && std::mem::take(&mut self.pause_on_return) {
@@ -2450,6 +2452,14 @@ impl Play {
         // A stop asked for beside the start it calls off is taken in either order.
         let start_due = reqs.contains(&Request::StartAtRest);
         for r in reqs {
+            // The range starts a private package, including when there is
+            // no game. Never warm up the document for this request.
+            if let Request::Try(op) = &r
+                && (self.trying.in_range() || app.pairing.try_place == try_it::Place::Range)
+            {
+                self.try_request(app, op.clone());
+                continue;
+            }
             let mut link = self.link_view(app);
             link.start_due |= start_due;
             let Some(r) = self.play_as_xbox(app, r, &link) else { continue };

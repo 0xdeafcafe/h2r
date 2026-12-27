@@ -47,6 +47,7 @@ fn playing(name: &str, holds: bool) -> (Temp, Game, App, Play, Calls) {
     play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
     play.live_edits = true;
     app.pairing.play_state = PlayState::Playing;
+    app.pairing.try_place = Place::Level;
     (t, game, app, play, log)
 }
 
