@@ -612,7 +612,7 @@ impl World {
         let dug = std::mem::take(&mut cx.app.terrain.undrawn);
         let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
         let land = Land {
-            art: cx.app.read_level_art(),
+            art: cx.app.read_level_art(cx.gpu.ctx),
             objects: cx.app.read_level_objects(cx.gpu.ctx),
             lit: cx.app.lit(),
             dug: &dug,

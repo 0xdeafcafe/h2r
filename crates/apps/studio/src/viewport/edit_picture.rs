@@ -60,9 +60,12 @@ struct Shown {
 pub(crate) type Surface = Vec<((TagId, Owner), Vec<Tri>)>;
 
 /// The level's art, to be drawn in place of what there was of it.
-pub(crate) struct Art {
-    pub(crate) loads: Vec<NativeLoad>,
-    pub(crate) surface: Arc<Surface>,
+pub(crate) enum Art {
+    /// All of it, by its base maps.
+    Level { loads: Vec<NativeLoad>, surface: Arc<Surface> },
+    /// What of one structure is still by its base maps, and more of it by its
+    /// materials.
+    Dressed(Box<[NativeLoad; 2]>),
 }
 
 /// What of the level's own documents lies over it, and how it is shown.
@@ -230,14 +233,22 @@ impl Open {
     /// Draws `art` in place of the level's grey triangles, or of the art there
     /// was.
     fn take_art(&mut self, gpu: &Gpu<'_>, art: &Art) {
-        // What was there goes first: two do not fit beside each other.
-        self.vp.set_native(gpu.device, gpu.queue, &[]);
-        self.vp.set_native(gpu.device, gpu.queue, &art.loads);
-        self.vp.set_world(gpu.device, &[]);
-        self.surface = Some(Arc::clone(&art.surface));
+        match art {
+            Art::Level { loads, surface } => {
+                // What was there goes first: two do not fit beside each other.
+                self.vp.set_native(gpu.device, gpu.queue, &[]);
+                self.vp.set_native(gpu.device, gpu.queue, loads);
+                self.vp.set_world(gpu.device, &[]);
+                self.surface = Some(Arc::clone(surface));
+                self.lit_surface = false;
+            }
+            Art::Dressed(loads) => {
+                let [rest, dressed] = &**loads;
+                self.vp.dress_native(gpu.device, gpu.queue, rest, dressed);
+            }
+        }
         // A new world draws all of itself.
         self.gone.clear();
-        self.lit_surface = false;
     }
 
     /// Uploads what the light of the hour falls on, once.

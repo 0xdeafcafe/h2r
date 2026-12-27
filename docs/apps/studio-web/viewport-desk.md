@@ -320,7 +320,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 
 | Part | Drawn |
 |---|---|
-| the level's surfaces | yes, by their base maps and their lightmap ([below](#the-levels-art)); the level's shape in grey until they are read |
+| the level's surfaces | yes, by their materials ([below](#the-levels-materials)), and by their base maps and their lightmap where those are not read or do not fit; the level's shape in grey until then |
 | an area Geometry has edited | yes, in grey, in place of the art or the shape it was (`viewport/edited_surface.rs`) |
 | collision, navigation, volumes | yes, by `scenario_edit::render::Viewport` |
 | the light of the hour | yes, on the level and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
@@ -342,7 +342,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
                                           └─> as large as fit ─> 3  the last
 ```
 
-Each is a sketch, as the [first pictures](../studio/level-view.md) of the renderer's process are (`native_view::sketch`, `Shape::plain_sketch`): base map times lightmap by the renderer's fixed pass, which needs none of the game's material programs.
+Then the [materials](#the-levels-materials) take its place, some at a time. Each of the three is a sketch, as the [first pictures](../studio/level-view.md) of the renderer's process are (`native_view::sketch`, `Shape::plain_sketch`): base map times lightmap by the renderer's fixed pass, which needs none of the game's material programs.
 
 | What | Most | Past it |
 |---|---|---|
@@ -356,13 +356,32 @@ The module's memory does not grow, hence the limits. The decoded copies go once 
 - **Edits.** An area with edits is left out of the art (`Viewport::leave_native_sections`) and drawn in grey as it is. Edits of tags made after the art was read do not show in it.
 - **The light button**, and Z with nothing to keep to an axis: the light, or the plain colours (`LevelLook::view`, Game or Flat).
 
+### The level's materials
+
+After the third picture the page draws the level by its materials' own passes: bump and detail maps, glow, reflections from a cube, the holes in fences and leaves, glass and water. They are the renderer's process's layers (`scenario_edit::native_view::NativeLayers`), with their own layer 3 in their baked light, which Studio's shader preview draws by too. `native_view::materials` cuts a structure up by material, and `level_art.rs` reads some of them at a time:
+
+```text
+ Shape::whole ─> needs ─> decode ─> Shape::dressed ─> Viewport::dress_native
+                 see-through first    ^── the next ──┘  the rest stays a sketch
+```
+
+| What | Most | Past it |
+|---|---|---|
+| the level's structures | 32 MiB | the level stays a sketch, and the log says so |
+| bitmaps decoded at once | 32 MiB, 24 materials | the next ones wait |
+| the materials' images on the device | 128 MiB | the rest stays a sketch, and the log says so |
+
+- **A pass that does not draw.** A part whose layer 3 is refused stays a sketch, without its other layers, so there is no hole. The log counts the refused passes and names one.
+- **Not the game's world.** The process draws layer 3 by `native_render::level_world::GameWorld`, which also has the live light. `GameWorld::read` compiles every material and traces the light volume in one call, more than one frame and one page's memory take. For the page it needs to take some materials at a time and to leave the volume out.
+- **See-through surfaces** are drawn back to front within the materials read together. They are read first, so that they are nearly always together.
+
 Missing beside the level as the game draws it:
 
 | Missing | Because |
 |---|---|
-| bump, detail and glowing layers, reflections, moving textures | they are the materials' programs |
-| the holes in fences and leaves | the alpha test is a program's too: such a face is solid |
-| glass, water and other see-through surfaces | drawn after the level by its later layers |
+| holes, in plain colours and at another hour of the day | those are the fixed pass's, and `native_render::gpu::GpuWorld::new` takes no alpha tests |
+| moving textures | the layers are planned at one moment (`plan_without_game`), in the process too |
+| water and floors that mirror the level | the mirror is the frame graph's |
 | the level's own sky and fog, decals, decorators | their layers are `level-view`'s ([below](#the-levels-objects)), and the page does not load them |
 | the shadows of objects | the page does not hold the ground they fall on (`Lit::stand_on`) |
 
