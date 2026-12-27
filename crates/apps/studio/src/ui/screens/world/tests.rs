@@ -599,6 +599,36 @@ fn along_a_path_takes_the_path_tool_with_the_piece_and_one_comes_back() {
 }
 
 #[test]
+fn a_path_is_placed_changed_and_taken_out_from_its_pane() {
+    const PATH: &str = "pane-world-path";
+    world("world-path-pane", |h, app| {
+        with_a_weapon(h, app);
+        press(h, app, "tools-world>##place-along");
+        let weapons = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+        let before = weapons(app);
+        assert!(h.scene.find(&format!("{PATH}>###path-point-split")).is_err(), "no point is picked");
+        press(h, app, &format!("{PATH}>###path-place"));
+        assert!(app.path_tool.placed().is_empty(), "there is nothing to place yet");
+        app.path_tool.push_point([0.0, 0.0, 0.0]);
+        app.path_tool.push_point([6.0, 0.0, 0.0]);
+        app.path_tool.point = Some(0);
+        frames(h, app, 3);
+        assert!(h.scene.find(&format!("{PATH}>###path-point-split")).is_ok());
+        press(h, app, &format!("{PATH}>###path-place"));
+        assert_eq!(app.path_tool.placed().len(), 1);
+        let placed = weapons(app);
+        assert!(placed > before);
+        // Upright is one step of Undo, and is written at once.
+        press(h, app, &format!("{PATH}>###path-align"));
+        press(h, app, "###path-align-1");
+        assert_eq!(app.path_tool.doc.recipe.align, path_array::Align::Upright);
+        assert!(!app.path_tool.dirty, "it is written");
+        press(h, app, &format!("{PATH}>###path-remove"));
+        assert_eq!((app.path_tool.placed().len(), weapons(app)), (0, before));
+    });
+}
+
+#[test]
 fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
     use level_palettes::{Catalogue, Evidence, Kind};
     world("world-pieces-cards", |h, app| {

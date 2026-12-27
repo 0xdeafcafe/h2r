@@ -19,6 +19,7 @@ mod materials;
 pub(super) mod mode;
 mod paint;
 pub(super) mod parts;
+mod path;
 pub(in crate::ui) mod pieces;
 mod place;
 mod properties;

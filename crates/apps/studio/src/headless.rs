@@ -1525,7 +1525,7 @@ mod tests {
             "##water-pane",
             "##sky-pane",
             "##light-pane",
-            "##old-path",
+            "##path-pane",
             "##old-playtest",
             "##blockout-pane",
             "##mode-pane",
