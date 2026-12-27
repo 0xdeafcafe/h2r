@@ -1330,6 +1330,30 @@ Input goes to a launched game only, and only while the panel holds it.
   While released nothing is sent. Capture is refused, with a message in
   the status line, when the session is not a launched game (or it does not offer
   `input.pad`).
+- **Who has the controller.** The game's own process reads the controllers of
+  this machine, so it has them while it is played, but for the Free cam in
+  Studio's window: there a controller flies the camera
+  ([component kit](component-kit.md#a-controller)) until it is handed over
+  (`pads::Hands`).
+
+  | Camera | Controller |
+  |---|---|
+  | Spartan, captured or not; following a player | the game's |
+  | Free cam, Studio in front | the camera's, or the game's once handed over |
+  | Free cam, another window in front, or no picture of Studio's to fly | the game's |
+
+  Start (Menu, Options) hands it over and takes it back: the one button an
+  editor-mode game never gets, where Back shows the scores. So do **Controller
+  flies the camera** and **Controller plays the game** in the View list over
+  the picture, and **Hand over the controller** in the command pane. The choice
+  is forgotten when the camera changes. The card at the picture's bottom right
+  says who has it, and `game.status` reports it as `controller`.
+
+  Studio tells the game with `editor.controller`
+  ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md#editor-a-paired-editor)),
+  once a second while the camera has it (`Play::drive_hands`). Whoever it goes
+  to starts with all of it let go (`input::LetGo`): a stick held at the
+  hand-over stays held in neither. A game that refuses keeps it.
 - Escape is Studio's: it releases and never reaches the game's pad, where
   it would be Start.
 - A connected game takes no input from Studio. A user who wants to

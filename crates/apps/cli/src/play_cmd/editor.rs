@@ -10,7 +10,7 @@
 
 use anyhow::{Context, Result, bail};
 use input::host::HostButton;
-use input::{GatedPad, PadGate};
+use input::{GatedPad, HostPadId, LetGo, PadGate};
 
 /// What a run started with `--editor` is told.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -322,6 +322,28 @@ pub fn watch_parent(parent: Parent) {
     }
 }
 
+/// Editor mode's gate for the controller the editor flies with
+/// (`editor.controller`, `agent_proto::editor::controller`): while it has it
+/// every pad is at rest for the game. Given back, a pad counts once all of
+/// it was let go: neither what was held nor the button that gave it back
+/// goes on in the game. It runs before [`NoStart`], which hides a button.
+#[derive(Default)]
+pub struct EditorFlies(Vec<((usize, HostPadId), LetGo)>);
+
+impl PadGate for EditorFlies {
+    fn filter(&mut self, pads: &mut [GatedPad]) {
+        let game = !agent_proto::editor::controller::taken();
+        self.0.retain(|(key, _)| pads.iter().any(|p| p.key == *key));
+        for p in pads {
+            let at = self.0.iter().position(|(key, _)| *key == p.key).unwrap_or_else(|| {
+                self.0.push((p.key, LetGo::default()));
+                self.0.len() - 1
+            });
+            p.pad.state = self.0[at].1.pass(game, p.pad.state);
+        }
+    }
+}
+
 /// Editor mode's pad gate: Start never reaches the game, so the in-game
 /// pause menu cannot open. Start goes to the tool that holds the game
 /// (Studio pauses it). Every pad passes through it, the window's keyboard
@@ -565,6 +587,28 @@ mod tests {
         // Filtering again, with nothing held, changes nothing.
         NoStart.filter(&mut pads);
         assert!(pads[0].pad.state.buttons.contains(HostButton::South));
+    }
+
+    #[test]
+    fn a_pad_the_editor_flies_with_is_at_rest_for_the_game_and_counts_again_once_let_go() {
+        use agent_proto::editor::controller;
+        let mut gate = EditorFlies::default();
+        // Two pads: the first holds A and its stick over, the second nothing.
+        let mut read = |held: bool| {
+            let mut pads = [pad(1, if held { &[HostButton::South] } else { &[] }), pad(2, &[])];
+            pads[0].pad.state.left_stick = if held { (0.0, 1.0) } else { (0.0, 0.1) };
+            gate.filter(&mut pads);
+            pads[0].pad.state
+        };
+        assert_eq!(read(true).left_stick, (0.0, 1.0), "the game has it");
+        controller::take(true);
+        assert_eq!(read(true), Default::default(), "a stick that was held is let go");
+        assert_eq!(read(false), Default::default());
+        assert_eq!(read(true), Default::default());
+        controller::take(false);
+        assert_eq!(read(true), Default::default(), "what was held for the editor is not held in the game");
+        assert_eq!(read(false).left_stick, (0.0, 0.1), "let go: the game has it, a worn stick and all");
+        assert!(read(true).buttons.contains(HostButton::South));
     }
 
     #[test]

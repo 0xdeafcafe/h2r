@@ -89,7 +89,7 @@ Moving around the viewport:
 | Cmd/Ctrl + left-click | Add it to the selection, or take it out |
 | Drag the gizmo | Move, rotate or scale the selection |
 
-With a controller plugged in, and no game being played on it:
+With a controller plugged in:
 
 | Controller | Action |
 |---|---|
@@ -98,6 +98,9 @@ With a controller plugged in, and no game being played on it:
 | Left and right trigger | Fly down, up |
 | Left and right bumper | Fly slower, faster |
 | A, or Cross | Frame the selection |
+| Menu, or Options | While you play with the Free cam: hand the controller to the game, or take it back |
+
+While you play as the Spartan the controller is the game's.
 
 To fly a thing instead of the camera, select it and press **Steer in 3D** in
 Properties. The same sticks move and turn it, or W, A, S, D, Q, E and the

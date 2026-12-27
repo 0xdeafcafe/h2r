@@ -742,6 +742,46 @@ fn at_rest_with_views(tag: &str) -> (super::testing::Temp, Game, App, Play, View
     (t, game, app, play, views)
 }
 
+/// Over the Free cam the controller is Studio's until it is handed over, and
+/// the game is told each time who has it.
+#[test]
+fn the_game_is_told_who_has_the_controller() {
+    use crate::ui::kit::pad::{self, Has};
+    let told: Views = Default::default();
+    let record = told.clone();
+    let (_t, game, mut app, mut play) = super::tests::paired_with("controller-hands", "example", SessionKind::Local, move |g| {
+        g.agent.add_method("render.view", agent::Access::Act, |_| Ok(json!({})));
+        g.agent.add_method("editor.controller", agent::Access::Act, move |p| {
+            record.lock().unwrap().push(p.clone());
+            Ok(p)
+        });
+    });
+    let last = || told.lock().unwrap().last().cloned();
+    play.update(&mut app);
+    assert_eq!(app.pairing.hands.whose(), None, "a game someone else started");
+    play.child_endpoint = Some(Endpoint::Unix(game.path.clone()));
+    play.own_game = Some(("example".into(), true));
+    app.pairing.held = true;
+    app.pairing.live_world = true;
+    until(&mut play, &mut app, "the Free cam over the game", |_, a| a.pairing.hands.whose() == Some(false));
+    assert_eq!(last(), None, "nothing flies with it yet");
+
+    pad::give(Has::Studio);
+    app.pairing.hands.fed(false);
+    until(&mut play, &mut app, "the game told to let go", |_, _| last() == Some(json!({"editor": true})));
+    app.dispatch(crate::app::Action::HandOverController);
+    pad::give(Has::Game);
+    app.pairing.hands.fed(false);
+    until(&mut play, &mut app, "the game told it has it", |_, _| last() == Some(json!({"editor": false})));
+    assert_eq!(app.pairing.hands.whose(), Some(true));
+
+    // Following a player there is nothing to fly: it is the game's.
+    app.pairing.camera.mode = crate::camera::CameraMode::Follow;
+    play.update(&mut app);
+    assert_eq!(app.pairing.hands.whose(), None);
+    pad::give(Has::Nobody);
+}
+
 #[test]
 fn world_camera_navigation_sends_before_the_next_update() {
     let (_t, _game, mut app, mut play, views) = at_rest_with_views("camera-submit");

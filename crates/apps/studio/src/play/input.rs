@@ -25,19 +25,21 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::time::{Duration, Instant};
 
+use agent_proto::editor::method::CONTROLLER;
 use agent_proto::{PadParams, PadStep, method};
 use input::HostBackend;
 use input::HostPadId;
 use input::backend::keyboard::KeyboardMouse;
 use input::bindings::{Bindings, MouseButton};
 use input::host::{HostButton, HostPadState};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Play;
 use super::camera::{self, Mode};
 use super::link::Purpose;
 use super::stage::Link;
 use crate::App;
+use crate::camera::CameraMode;
 
 /// How often a changed pad is sent at most: one game tick (30 Hz).
 pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / 30);
@@ -370,13 +372,38 @@ impl Link for Queued<'_> {
 }
 
 impl Play {
+    /// The game this Studio started is the one it is linked to, and offers
+    /// `method`.
+    fn own_offers(&self, method: &str) -> bool {
+        self.is_paired()
+            && self.child_endpoint.is_some()
+            && self.endpoint() == self.child_endpoint.as_ref()
+            && self.has_method(method)
+    }
+
+    /// Once a frame: whether the controller goes to and fro between the Free
+    /// cam and the game under it, and the game told who has it
+    /// (`crate::pads::Hands`).
+    pub(super) fn drive_hands(&mut self, app: &mut App, now: Instant) {
+        let bridge = &mut app.pairing;
+        if !self.own_offers(CONTROLLER) {
+            bridge.hands.gone();
+            return;
+        }
+        let free = bridge.view.mode() == Mode::Editor
+            && bridge.view.drawn().is_some()
+            && bridge.camera.mode == CameraMode::Free
+            && !bridge.input.captured();
+        bridge.hands.set_free(free);
+        if let (Some(studio), Some(link)) = (bridge.hands.tell(now), &self.link) {
+            link.call_latest(CONTROLLER, json!({"editor": studio}), Purpose::Control("controller"));
+        }
+    }
+
     /// Once a frame: the panel's capture, over the own game's link. With no
     /// own game paired that offers `input.pad` there is nothing to send to.
     pub(super) fn drive_input(&mut self, app: &mut App) {
-        let up = self.is_paired()
-            && self.child_endpoint.is_some()
-            && self.endpoint() == self.child_endpoint.as_ref()
-            && self.has_method(method::INPUT_PAD);
+        let up = self.own_offers(method::INPUT_PAD);
         let now = Instant::now();
         let bridge = &mut app.pairing;
         let result = if up {

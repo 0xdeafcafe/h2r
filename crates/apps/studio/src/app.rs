@@ -487,6 +487,9 @@ pub enum Action {
     /// Builds the game from its source and carries on where it was
     /// (`app::rebuild`), or stops the build under way.
     RebuildGame,
+    /// Hand the controller to the game that is played under the Free cam, or
+    /// back to the camera (`crate::pads::Hands`).
+    HandOverController,
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -2258,6 +2261,7 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::HandOverController => self.pairing.hands.hand_over(),
             Action::RebuildGame => {
                 let done = if self.rebuild.busy() { self.rebuild.cancel() } else { self.start_rebuild(rebuild::Part::Game, None, false, true) };
                 if let Err(why) = done {
