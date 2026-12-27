@@ -32,6 +32,7 @@ use content_hash::Sha256;
 use map::build::{Block, TagPayload, TagSet};
 use map::{FourCC, TagId};
 use serde_json::json;
+use tag_writers::sounds::gestalt::{DEFAULT_NAME, SoundGestalt, UGH};
 use tags::repo::TagKey;
 
 use crate::assets::Assets;
