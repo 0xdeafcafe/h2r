@@ -345,7 +345,7 @@ fn menu_rows(ui: &Ui, p: &Problem, i: usize, actions: &mut Vec<Action>) {
         if MenuRow::new("problem-path", "Copy path").does("Copies the path of its file").show(ui) {
             interact::set_system_text(ui, path);
         }
-        if MenuRow::new("problem-reveal", "Reveal in Finder").does("Shows its file in the Finder").show(ui) {
+        if MenuRow::new("problem-reveal", host_shell::words::show_in_manager()).does("Shows its file in the Finder").show(ui) {
             actions.push(Action::RevealPath(path.clone()));
         }
     }

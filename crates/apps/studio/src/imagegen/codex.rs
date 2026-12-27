@@ -63,7 +63,7 @@ pub struct CodexCli {
 /// `codex` by its bare name, which the system finds on the `PATH`; on
 /// Windows npm installs a `codex.cmd`, which it finds only by its path.
 pub fn installed() -> PathBuf {
-    cfg!(windows).then(|| crate::os::on_path("codex")).flatten().unwrap_or_else(|| PathBuf::from("codex"))
+    cfg!(windows).then(|| host_shell::program::on_path("codex")).flatten().unwrap_or_else(|| PathBuf::from("codex"))
 }
 
 impl Default for CodexCli {

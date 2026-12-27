@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 
 use dear_imgui_rs::{ItemHoveredFlags, MouseButton, TextureId, Ui, sys};
+use host_shell::words::say;
 
 use super::tokens as t;
 use crate::app::shortcuts::{self, Command};
@@ -235,7 +236,7 @@ pub(crate) fn says_key(ui: &Ui, does: impl AsRef<str>, key: Bound) {
     let does = does.as_ref();
     if TIPS.with(|s| s.borrow().home) != here() {
         // The Game window has no kit frame of its own.
-        let keys = key.chord();
+        let (keys, does) = (key.chord(), say(does));
         ui.set_item_tooltip(if keys.is_empty() { does.to_owned() } else { format!("{does} ({keys})") });
         return;
     }
@@ -294,7 +295,8 @@ pub(crate) fn off(ui: &Ui, why: &str) -> bool {
         old.why = why.to_owned();
         old.name.clone()
     });
-    let (name, foot) = if name.is_empty() { (why.to_owned(), String::new()) } else { (name, why.to_owned()) };
+    let why = say(why).into_owned();
+    let (name, foot) = if name.is_empty() { (why, String::new()) } else { (name, why) };
     let asked = Asked { id, name, does: String::new(), foot, picture: None, beside: None };
     if !ui.is_mouse_down(MouseButton::Left) {
         TIPS.with(|s| s.borrow_mut().asked = Some(asked));
@@ -339,7 +341,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     }
     let ended = || TIPS.with(|s| Some(s.borrow().old.why.clone()).filter(|_| s.borrow().old.id == id));
     let why = theme::off_now().or_else(ended).unwrap_or_default();
-    let foot = [tip.note, &tip.key.chord(), &why].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
+    let foot = [&*say(tip.note), &tip.key.chord(), &*say(&why)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
     let beside = tip.beside.then(|| {
         // SAFETY: reads the window being drawn on the UI thread's context.
         let (x, w) = unsafe {
@@ -349,7 +351,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         };
         ([x, x + w], min[1])
     });
-    let asked = Asked { id, name: tip.name.into(), does: tip.does.into(), foot, picture: tip.picture, beside };
+    let asked = Asked { id, name: say(tip.name).into_owned(), does: say(tip.does).into_owned(), foot, picture: tip.picture, beside };
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
 }
 

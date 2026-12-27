@@ -6792,6 +6792,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "host-shell"
+version = "0.1.0"
+dependencies = [
+ "block2 0.6.2",
+ "js-sys",
+ "libc",
+ "mem-watch",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "rfd",
+ "timeline",
+ "wasm-bindgen",
+ "web-sys",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "hostfault"
 version = "0.1.0"
 dependencies = [
@@ -13346,6 +13364,7 @@ dependencies = [
  "h3-tags",
  "hopper-edit",
  "host-dirs",
+ "host-shell",
  "hostfs",
  "hot-render",
  "hs",
@@ -13385,7 +13404,6 @@ dependencies = [
  "portable-pty",
  "reference-kit",
  "resvg",
- "rfd",
  "rules",
  "scenario-edit",
  "serde",
@@ -13426,7 +13444,6 @@ dependencies = [
  "water-edit",
  "web-sys",
  "wgpu 30.0.2",
- "windows-sys 0.61.2",
  "winit",
  "wma",
  "workspace",

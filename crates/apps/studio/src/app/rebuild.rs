@@ -389,7 +389,7 @@ impl Plan {
         let mut cmd = match builder {
             Some(program) => Command::new(program),
             // A shell script, which Windows does not run.
-            None if cfg!(unix) && admit.is_file() => {
+            None if host_shell::host() != host_shell::Host::Windows && admit.is_file() => {
                 let mut cmd = Command::new(admit);
                 cmd.arg("cargo");
                 cmd

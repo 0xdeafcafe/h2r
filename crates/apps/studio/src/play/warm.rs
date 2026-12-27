@@ -114,7 +114,7 @@ pub fn memory_pressure() -> bool {
     }
     #[cfg(windows)]
     {
-        crate::os::memory_is_short()
+        host_shell::machine().short_of_memory()
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {

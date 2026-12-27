@@ -76,7 +76,7 @@ pub fn system_runner() -> Runner {
 pub fn find_rush() -> Result<PathBuf, String> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let dirs = rush_bin::search_dirs(&path, std::env::home_dir().as_deref());
-    crate::os::find_program("rush", &dirs, Path::is_file).ok_or_else(|| {
+    host_shell::program::find("rush", &dirs, Path::is_file).ok_or_else(|| {
         "no rush in /opt/homebrew/bin, ~/.local/bin, PATH, /usr/local/bin or ~/.cargo/bin".to_owned()
     })
 }

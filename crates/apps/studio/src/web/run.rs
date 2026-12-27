@@ -37,6 +37,8 @@ struct Win {
     platform: WinitPlatform,
     renderer: WgpuRenderer,
     studio: WebStudio,
+    /// The visitor's notifications and the tab's title.
+    reach: crate::app::notices::Reach,
     title: String,
     // Declared last: dropped after the platform and renderer.
     ctx: Context,
@@ -95,7 +97,7 @@ impl Win {
         renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
         let studio = WebStudio::new();
         let title = studio.title();
-        Ok(Self { window, surface, config, gpu, platform, renderer, studio, title, ctx })
+        Ok(Self { window, surface, config, gpu, platform, renderer, studio, reach: Default::default(), title, ctx })
     }
 
     fn resize(&mut self, w: u32, h: u32) {
@@ -178,7 +180,14 @@ impl Win {
                 self.studio.incoming(failed);
             }
         }
-        let title = self.studio.title();
+        let back = self.studio.tell(&mut self.reach);
+        if back.forward {
+            self.window.focus_window();
+        }
+        if let Some(note) = back.note {
+            crate::ui::toast::stay(note);
+        }
+        let title = host_shell::progress::titled(&self.studio.title()).into_owned();
         if title != self.title {
             if let Some(d) = web_sys::window().and_then(|w| w.document()) {
                 d.set_title(&title);
@@ -266,6 +275,7 @@ impl ApplicationHandler for Runner {
                 win.resize(size.width, size.height);
                 win.window.request_redraw();
             }
+            WindowEvent::Focused(focused) => win.studio.front(focused),
             WindowEvent::RedrawRequested => {
                 if let Err(e) = win.draw() {
                     web_sys::console::error_1(&format!("{}: {e}", crate::brand::PRODUCT).into());

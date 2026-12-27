@@ -1769,39 +1769,10 @@ pub fn menu_item(ui: &Ui, label: impl AsRef<str>, shortcut: Option<&str>, select
     MenuEntry::new(label.as_ref()).key(shortcut.unwrap_or("")).checked(selected).why(why).show(ui)
 }
 
-/// A chord as the menus draw it: the Mac's key glyphs (`⌃⌥⇧⌘`, `⌫`, `⎋`,
-/// `⏎`) for `Cmd+Shift+Z` and the like on macOS, the words elsewhere,
-/// where Ctrl does what the Mac's Cmd does.
+/// A chord as this keyboard has it (`host_shell::words::keys`): the Mac's
+/// glyphs, or words with Ctrl for Cmd.
 pub fn key_glyphs(chord: &str) -> String {
-    if !cfg!(target_os = "macos") {
-        return key_words(chord);
-    }
-    if chord.is_empty() {
-        return String::new();
-    }
-    // `Chord::label` writes the modifiers Ctrl, Alt, Shift, Cmd: the
-    // Mac's glyph order, ⌃⌥⇧⌘.
-    let (mut keys, mut key) = (String::new(), chord);
-    for (word, glyph) in [("Ctrl+", "\u{2303}"), ("Alt+", "\u{2325}"), ("Shift+", "\u{21e7}"), ("Cmd+", "\u{2318}")] {
-        if let Some(rest) = key.strip_prefix(word) {
-            key = rest;
-            keys.push_str(glyph);
-        }
-    }
-    keys.push_str(match key {
-        "Del" | "Delete" | "Backspace" => "\u{232b}",
-        "Esc" | "Escape" => "\u{238b}",
-        "Enter" | "Return" => "\u{23ce}",
-        "Tab" => "\u{21e5}",
-        k => k,
-    });
-    keys
-}
-
-/// A chord in words, for a keyboard that is not a Mac's.
-fn key_words(chord: &str) -> String {
-    let words = [("Cmd+", "Ctrl+"), ("\u{2318}", "Ctrl+"), ("\u{2303}", "Ctrl+"), ("\u{21e7}", "Shift+"), ("\u{2325}", "Alt+")];
-    words.iter().fold(chord.to_owned(), |text, (mac, word)| text.replace(mac, word))
+    host_shell::words::keys(chord)
 }
 
 /// The reason of the innermost open [`off`] scope, if any.
@@ -6716,23 +6687,6 @@ mod off_tests {
         assert!(raw.is_empty(), "menus draw the shared row:\n{}", raw.join("\n"));
     }
 
-    /// The menus write a chord in the Mac's glyphs, modifiers in its order.
-    #[test]
-    fn chords_read_as_words_off_the_mac() {
-        assert_eq!(super::key_words("Cmd+Return"), "Ctrl+Return");
-        assert_eq!(super::key_words("\u{21e7}\u{2318}T"), "Shift+Ctrl+T");
-        assert_eq!(super::key_words("Space"), "Space");
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn chords_read_as_the_macs_glyphs() {
-        assert_eq!(super::key_glyphs("Cmd+W"), "\u{2318}W");
-        assert_eq!(super::key_glyphs("Alt+Cmd+W"), "\u{2325}\u{2318}W");
-        assert_eq!(super::key_glyphs("Shift+Cmd+T"), "\u{21e7}\u{2318}T");
-        assert_eq!(super::key_glyphs("Del"), "\u{232b}");
-        assert_eq!(super::key_glyphs(""), "");
-    }
 
     #[test]
     fn the_scan_reads_a_calls_last_argument() {

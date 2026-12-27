@@ -62,6 +62,7 @@ pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
+pub mod notices;
 pub(crate) mod share_map;
 pub mod structure;
 pub mod history;
@@ -1299,6 +1300,9 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    /// What the person is told of a long job while they look at something
+    /// else.
+    pub notices: notices::Notices,
     /// The models of the pieces Place shows in the level.
     pub(crate) piece_models: piece_models::PieceModels,
     /// What Halo 1 and Halo 3 have to place.
@@ -1741,6 +1745,7 @@ impl App {
             fog: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            notices: Default::default(),
             piece_models: Default::default(),
             other_games: Default::default(),
             building: Default::default(),

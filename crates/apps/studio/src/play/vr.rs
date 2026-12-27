@@ -241,7 +241,7 @@ pub fn pose_params(p: Pose) -> VrPoseSetParams {
 
 /// `adb` on the PATH, or why not.
 pub fn find_adb() -> Result<PathBuf, String> {
-    crate::os::on_path("adb").ok_or_else(|| {
+    host_shell::program::on_path("adb").ok_or_else(|| {
         "adb is not on the PATH: install Android platform-tools to pair a headset over USB (or enable with the LAN route)".into()
     })
 }

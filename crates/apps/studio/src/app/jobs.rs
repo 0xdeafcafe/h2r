@@ -141,6 +141,21 @@ impl Jobs {
             .ok_or_else(|| "cannot find the h2 executable".into())
     }
 
+    /// What job `id` is, as the catalogue calls it.
+    pub(super) fn key_of(&self, id: u64) -> Option<&'static str> {
+        self.entries.iter().find(|e| e.id == id).map(|e| e.spec.key)
+    }
+
+    /// Whether job `id` ended well. None while it runs, and when it was
+    /// stopped.
+    pub(super) fn went(&self, id: u64) -> Option<bool> {
+        match self.entries.iter().find(|e| e.id == id)?.state {
+            "success" => Some(true),
+            "failed" => Some(false),
+            _ => None,
+        }
+    }
+
     /// The path of job `id`'s log file.
     pub fn log_path(&self, id: u64) -> Option<&Path> {
         self.entries.iter().find(|e| e.id == id).map(|e| e.path.as_path())
@@ -384,11 +399,10 @@ impl App {
         self.jobs = jobs;
     }
 
-    /// Show `path` in the Finder or Explorer; a failure is the editor's
-    /// error line.
+    /// Show `path` in the file manager; a failure is the editor's error line.
     pub(crate) fn reveal_path(&mut self, path: &str) {
-        if let Err(e) = crate::os::reveal(Path::new(path)) {
-            self.error(format!("Could not show {path}: {e}"));
+        if let Err(why) = host_shell::files::reveal(Path::new(path)) {
+            self.error(format!("{}: {why}", host_shell::words::show_in_manager()));
         }
     }
 

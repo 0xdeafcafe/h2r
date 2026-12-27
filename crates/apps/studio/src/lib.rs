@@ -105,9 +105,6 @@ pub mod codex_link;
 pub mod imagegen;
 pub mod imgui_errors;
 #[cfg(feature = "native")]
-pub mod os;
-pub mod programs;
-#[cfg(feature = "native")]
 pub mod pads;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
@@ -124,6 +121,8 @@ pub mod probe;
 pub mod script;
 #[cfg(feature = "native")]
 pub mod sim_spike;
+#[cfg(all(test, feature = "native"))]
+mod platform_tests;
 #[cfg(all(test, feature = "native"))]
 pub(crate) mod source_scan;
 #[cfg(feature = "native")]

@@ -54,6 +54,7 @@ impl LinkPage {
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
+            | LinkPage::Settings
             | LinkPage::Kit => Body::Page(self),
             LinkPage::Strings | LinkPage::Fonts => Body::Page(self),
         }
@@ -97,6 +98,7 @@ impl Body {
             Body::Page(LinkPage::History) => "page:history",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
             Body::Page(LinkPage::Training) => "page:training",
+            Body::Page(LinkPage::Settings) => "page:settings",
             Body::Page(LinkPage::Kit) => "page:kit",
             Body::Page(LinkPage::Strings) => "page:strings",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",

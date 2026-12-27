@@ -70,6 +70,8 @@ pub(crate) struct Palettes {
     reading: Option<Reading>,
     /// Why the last read of the disc came to nothing, until it is told.
     failed: Option<String>,
+    /// It came to nothing, told or not.
+    lost: bool,
     shelf: Kept<Shelf>,
 }
 
@@ -123,7 +125,12 @@ impl Palettes {
     }
 
     fn of(file: Option<PathBuf>, shelf: Kept<Shelf>) -> Self {
-        Self { file, sources: Vec::new(), read: None, reading: None, failed: None, shelf }
+        Self { file, sources: Vec::new(), read: None, reading: None, failed: None, lost: false, shelf }
+    }
+
+    /// Whether the last read of the disc came to something.
+    pub(super) fn read_well(&self) -> bool {
+        !self.lost
     }
 
     /// The disc the catalogue is of, for what else is kept by disc.
@@ -189,7 +196,7 @@ impl Palettes {
             .name("palettes".into())
             .spawn(move || keep(&file, again, || read(&step)))
             .map_err(|e| format!("the disc cannot be read in the background: {e}"))?;
-        self.failed = None;
+        (self.failed, self.lost) = (None, false);
         self.reading = Some(Reading { at, thread });
         Ok(())
     }
@@ -310,7 +317,7 @@ impl App {
             Err(why) => {
                 let why = format!("the disc was not read for the palettes: {why}");
                 self.error(why.clone());
-                self.palettes.failed = Some(why);
+                (self.palettes.failed, self.palettes.lost) = (Some(why), true);
             }
         }
     }

@@ -3,18 +3,13 @@
 //! it stops every game it started.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
+
+use host_shell::process::{self, Tree};
 
 use super::{Batch, Rounds};
 use crate::App;
-use crate::os::Tree;
 
-/// Everything else on the machine goes before a round.
-const NICE_BIN: &str = "/usr/bin/nice";
-const NICE: &str = "19";
-/// `IDLE_PRIORITY_CLASS`, which what the child starts has too.
-#[cfg(windows)]
-const IDLE_PRIORITY: u32 = 0x40;
 /// What the batch prints, in the try's folder.
 const LOG: &str = "rounds.log";
 
@@ -39,17 +34,11 @@ impl Rounds for SimRounds {
         let log = dir.join(LOG);
         let out = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
         let err = out.try_clone().map_err(|e| e.to_string())?;
-        let mut cmd = if Path::new(NICE_BIN).is_file() {
-            let mut nice = Command::new(NICE_BIN);
-            nice.args(["-n", NICE]).arg(&self.h2);
-            nice
-        } else {
-            Command::new(&self.h2)
-        };
+        // Everything else on the machine goes before a round.
+        let mut cmd = process::idle(&self.h2);
         cmd.args(["sim", "batch"]).arg(dir.join("batch.json"));
         cmd.arg("--disc").arg(&self.disc).arg("--data").arg(&self.data).arg("--parallel").arg(parallel.to_string());
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut cmd, IDLE_PRIORITY);
+
         cmd.stdin(Stdio::null()).stdout(out).stderr(err);
         let (child, tree) = Tree::spawn(&mut cmd).map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
         self.child = Some((child, tree, log));

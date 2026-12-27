@@ -45,6 +45,10 @@ impl Editor {
         Self { app: App::new(), studio: Studio::new(), saving: None, came_back: false, first: None }
     }
 
+    pub fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
+
     /// What there is to open, which Home shows.
     pub fn start(&self) -> &Start {
         &self.app.start
@@ -248,6 +252,7 @@ impl Editor {
         self.app.package_files_changed();
         self.app.cinematics_came();
         self.app.screens_came();
+        self.app.notices_came_back();
         self.came_back = true;
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
@@ -523,6 +528,11 @@ impl Editor {
 
     pub fn show_home(&mut self) {
         self.app.open_tool_page(LinkPage::Home);
+    }
+
+    /// Bring the settings to the front.
+    pub fn show_settings(&mut self) {
+        self.app.open_tool_page(LinkPage::Settings);
     }
 
     /// Bring the list of keys to the front.

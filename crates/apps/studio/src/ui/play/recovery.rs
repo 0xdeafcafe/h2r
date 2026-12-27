@@ -677,7 +677,7 @@ fn copy_path(ui: &Ui, path: &Path) {
 /// Open `path`; a failure is kept to show beside the actions, a success
 /// drops the last one.
 fn open_noting(path: &Path) {
-    let failed = crate::os::open(path).err().map(|why| OpenFailed { path: path.to_path_buf(), why });
+    let failed = host_shell::files::open(path).err().map(|why| OpenFailed { path: path.to_path_buf(), why });
     OPEN_FAILED.with(|f| *f.borrow_mut() = failed);
 }
 
@@ -809,7 +809,7 @@ pub(super) fn log_text(c: &Crashed) -> String {
 }
 
 fn open_off(path: &Path) -> Option<&'static str> {
-    (!path.exists()).then_some("The file is gone")
+    host_shell::can(host_shell::Offer::OpenFile).err().or_else(|| (!path.exists()).then_some("The file is gone"))
 }
 
 #[cfg(test)]
@@ -1082,11 +1082,9 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_open_names_the_file_and_says_why() {
-        // A file gone since the menu drew is refused before the opener runs.
+    fn a_file_gone_since_the_menu_drew_is_not_opened_and_says_so() {
         let gone = Path::new("/nonexistent/h2-recovery/play-9.log");
-        assert_eq!(open_off(gone), Some("The file is gone"));
-        assert!(crate::os::open(gone).is_err());
+        assert!(open_off(gone).is_some() && host_shell::files::open(gone).is_err());
         assert_eq!(
             open_failed_line(gone, "The file is gone"),
             "Could not open /nonexistent/h2-recovery/play-9.log: The file is gone"

@@ -83,7 +83,7 @@ impl Probe {
 /// Full Xcode, not only the command line tools: what `xcode-select -p`
 /// points at.
 fn xcode() -> Prereq {
-    if !cfg!(target_os = "macos") {
+    if host_shell::host() != host_shell::Host::Mac {
         return Prereq::Unknown;
     }
     let out = std::process::Command::new("xcode-select").arg("-p").output();
@@ -106,13 +106,13 @@ fn android() -> Prereq {
         .filter_map(std::env::var_os)
         .map(|d| PathBuf::from(d).join("platform-tools"))
         .collect();
-    if cfg!(windows) {
+    if host_shell::host() == host_shell::Host::Windows {
         dirs.extend(std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Android").join("Sdk").join("platform-tools")));
     } else if let Some(home) = std::env::home_dir() {
         dirs.push(home.join("Library/Android/sdk/platform-tools"));
     }
     dirs.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths));
-    if crate::os::find_program("adb", &dirs, Path::is_file).is_some() {
+    if host_shell::program::find("adb", &dirs, Path::is_file).is_some() {
         Prereq::Found("Android SDK found".into())
     } else {
         Prereq::Missing("Android SDK (adb) not found".into())

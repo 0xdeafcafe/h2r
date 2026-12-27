@@ -11,24 +11,35 @@ use crate::theme;
 
 /// How long a notice stays up.
 const LIFE: Duration = Duration::from_millis(1600);
+/// How long one stays up for somebody who was not looking.
+const STAYS: Duration = Duration::from_secs(8);
 
 thread_local! {
-    static NOTICE: RefCell<Option<(String, Instant)>> = const { RefCell::new(None) };
+    static NOTICE: RefCell<Option<(String, Instant, Duration)>> = const { RefCell::new(None) };
 }
 
 /// Show `text` for a moment; a newer one replaces it.
 pub fn push(text: impl Into<String>) {
-    NOTICE.with(|n| *n.borrow_mut() = Some((text.into(), Instant::now())));
+    put(text.into(), LIFE);
+}
+
+/// Show `text` long enough for somebody who comes back to the window.
+pub fn stay(text: impl Into<String>) {
+    put(text.into(), STAYS);
+}
+
+fn put(text: String, life: Duration) {
+    NOTICE.with(|n| *n.borrow_mut() = Some((text, Instant::now(), life)));
 }
 
 /// The notice on show, once a frame.
 pub fn draw(ui: &Ui) {
     let Some(text) = NOTICE.with(|n| {
         let mut n = n.borrow_mut();
-        if n.as_ref().is_some_and(|(_, at)| at.elapsed() > LIFE) {
+        if n.as_ref().is_some_and(|(_, at, life)| at.elapsed() > *life) {
             *n = None;
         }
-        n.as_ref().map(|(t, _)| t.clone())
+        n.as_ref().map(|(t, ..)| t.clone())
     }) else {
         return;
     };

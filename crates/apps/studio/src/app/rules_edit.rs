@@ -1451,11 +1451,8 @@ pub fn is_terminal_editor(program: &str) -> bool {
 /// `/usr/local/bin`, which an app started from the Finder has no `PATH`
 /// entry for.
 pub fn program_dirs(path_var: Option<&str>) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = path_var
-        .unwrap_or("")
-        .split(if cfg!(windows) { ';' } else { ':' })
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(path_var.unwrap_or(""))
+        .filter(|d| !d.as_os_str().is_empty())
         .collect();
     for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
         let extra = PathBuf::from(extra);
@@ -1466,7 +1463,7 @@ pub fn program_dirs(path_var: Option<&str>) -> Vec<PathBuf> {
     dirs
 }
 
-pub use crate::programs::find_program;
+pub use host_shell::program::find as find_program;
 
 /// The rules extension's id in VS Code (`publisher.name` of
 /// `crates/tools/rules-editors/vscode/package.json`) and in Zed (`crates/tools/rules-editors/zed/extension.toml`).
@@ -1635,7 +1632,7 @@ pub fn editor_launches_at(
 pub fn editor_launches_here_at(file: &Path, at: Option<At>, only: Option<&str>) -> Vec<Launch> {
     let dirs = program_dirs(std::env::var("PATH").ok().as_deref());
     let home = std::env::home_dir();
-    let macos = cfg!(target_os = "macos");
+    let macos = host_shell::host() == host_shell::Host::Mac;
     editor_launches_at(
         file,
         at,
@@ -1686,7 +1683,7 @@ pub fn extension_installed_here(editor: &str) -> bool {
             })
             .unwrap_or_default()
     };
-    extension_installed(editor, &home, cfg!(target_os = "macos"), |p| p.exists(), list_dir)
+    extension_installed(editor, &home, host_shell::host() == host_shell::Host::Mac, |p| p.exists(), list_dir)
 }
 
 /// What to do with a started editor.

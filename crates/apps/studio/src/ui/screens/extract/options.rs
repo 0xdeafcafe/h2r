@@ -93,7 +93,7 @@ impl Options {
                 if button(ui, choose) {
                     asked = Some(Does::Choose);
                 }
-                let show = Button::new("extract-show-folder", "Show in Finder", REVEAL).icon(Icon::FolderOpen);
+                let show = Button::new("extract-show-folder", host_shell::words::show_in_manager(), REVEAL).icon(Icon::FolderOpen);
                 if button(ui, show.key(Bound::Own("R"))) {
                     asked = Some(Does::Reveal);
                 }

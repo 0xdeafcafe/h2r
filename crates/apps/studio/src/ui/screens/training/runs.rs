@@ -92,7 +92,7 @@ impl Runs {
             seat_rows(ui, cx.app, &m.id, cx.actions);
         });
         menu::rule(ui);
-        if MenuRow::new("model-folder", "Reveal in Finder").does("Shows its folder: its numbers, and what it is").icon(Icon::FolderOpen).show(ui) {
+        if MenuRow::new("model-folder", host_shell::words::show_in_manager()).does("Shows its folder: its numbers, and what it is").icon(Icon::FolderOpen).show(ui) {
             let folder = cx.app.training.dirs().models.join(&m.id);
             cx.actions.push(Action::RevealPath(folder.display().to_string()));
         }
@@ -115,7 +115,7 @@ fn run(ui: &Ui, cx: &mut Cx<'_, '_>, r: &Kept) {
         cx.actions.push(act(TrainingAction::Open(r.id.clone())));
     }
     if let Some(_menu) = menu::context(ui, &id, &hit.at)
-        && MenuRow::new("run-folder", "Reveal in Finder").does("Shows its folder: every step, and the rounds kept").icon(Icon::FolderOpen).show(ui)
+        && MenuRow::new("run-folder", host_shell::words::show_in_manager()).does("Shows its folder: every step, and the rounds kept").icon(Icon::FolderOpen).show(ui)
     {
         let folder = training.dirs().runs.join(&r.id);
         cx.actions.push(Action::RevealPath(folder.display().to_string()));

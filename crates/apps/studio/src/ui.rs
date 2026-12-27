@@ -85,6 +85,11 @@ pub mod bench;
 
 pub(crate) mod message;
 pub(crate) mod toast;
+
+/// Shows `note` to somebody who is back at the window (`app::notices`).
+pub fn tell_back(note: &str) {
+    toast::stay(note);
+}
 pub mod engine;
 pub mod problems;
 pub mod review;
@@ -575,7 +580,7 @@ impl Studio {
         self.log_imgui_errors(app);
         states::begin(self.fonts);
         // The system's Reduce Motion snaps every transition (theme::motion).
-        theme::motion::set_reduced(theme::motion::system_reduced());
+        theme::motion::set_reduced(host_shell::look().reduced_motion);
         app.tool_options.shown = None;
         app.pixels.begin_frame();
         // What the frame before held back behind its notice.

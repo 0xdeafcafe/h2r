@@ -1,6 +1,6 @@
 //! Dates, times and sizes as the window says them, on this machine's clock.
 
-/// Bytes as the Finder says them: `38.7 MB`.
+/// Bytes as a file manager says them: `38.7 MB`.
 pub fn size_line(bytes: u64) -> String {
     let b = bytes as f64;
     match bytes {
@@ -32,39 +32,13 @@ pub fn ago(now: u64, at: u64) -> String {
 /// The local calendar day and time of Unix milliseconds:
 /// `(year, month 1-12, day, hour, minute)`.
 pub fn local_time(ms: u64) -> (i64, u32, u32, u32, u32) {
-    #[cfg(not(all(feature = "web", target_arch = "wasm32")))]
-    let secs = (ms / 1000) as i64;
-    #[cfg(any(unix, windows))]
-    {
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        let t: libc::time_t = secs as libc::time_t;
-        // SAFETY: both write the whole tm they are given.
-        #[cfg(unix)]
-        let read = !unsafe { libc::localtime_r(&t, &mut tm) }.is_null();
-        #[cfg(windows)]
-        let read = unsafe { libc::localtime_s(&mut tm, &t) } == 0;
-        if read {
-            return (
-                i64::from(tm.tm_year) + 1900,
-                (tm.tm_mon + 1) as u32,
-                tm.tm_mday as u32,
-                tm.tm_hour as u32,
-                tm.tm_min as u32,
-            );
-        }
-    }
-    #[cfg(all(feature = "web", target_arch = "wasm32"))]
-    {
-        let at = js_sys::Date::new(&(ms as f64).into());
-        (i64::from(at.get_full_year()), at.get_month() + 1, at.get_date(), at.get_hours(), at.get_minutes())
-    }
-    #[cfg(not(all(feature = "web", target_arch = "wasm32")))]
-    {
-        let days = secs.div_euclid(86_400);
+    host_shell::clock::local(ms).unwrap_or_else(|| {
+        // No time zone to ask for: the day and time at Greenwich.
+        let secs = (ms / 1000) as i64;
         let rest = secs.rem_euclid(86_400);
-        let (y, m, d) = civil(days);
+        let (y, m, d) = civil(secs.div_euclid(86_400));
         (y, m, d, (rest / 3600) as u32, ((rest / 60) % 60) as u32)
-    }
+    })
 }
 
 /// The civil date of days since 1970-01-01 (Howard Hinnant's algorithm).

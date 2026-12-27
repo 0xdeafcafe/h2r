@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use dear_imgui_rs::Ui;
+use host_shell::words::say;
 
 use super::{fact, prop, said};
 use crate::device_build::android_key::{self, Refusal};
@@ -208,7 +209,7 @@ impl Signing {
         }
         let busy = self.android.worker.is_some();
         let (key, trouble) = self.android_words();
-        fact(ui, "device-key", "Debug key", "The start of the SHA-256 of the key this Mac signs Quest apps with", &key);
+        fact(ui, "device-key", "Debug key", "The start of the SHA-256 of the key this Mac signs Quest apps with", &say(&key));
         if let Some((words, level)) = trouble {
             said(ui, level, &words);
         }

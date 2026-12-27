@@ -168,8 +168,7 @@ impl App {
             let r = job.write().map_err(|e| e.to_string());
             let _ = tx.send((job, r));
             // The window takes it on its next turn.
-            #[cfg(any(unix, windows))]
-            crate::api::server::wake();
+            super::new_map::wake();
         });
         if let Err(e) = spawned {
             return self.error(format!("the save did not start: {e}"));

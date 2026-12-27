@@ -25,7 +25,7 @@ const FIND: &str = "Search games and levels";
 const FIND_W: f32 = 200.0;
 const ADD: (&str, &str) = ("Add a game\u{2026}", "Picks a disc image, or one of the .map files of a folder. Dropping it on the window does the same");
 const LOOK: (&str, &str) = ("Look in a folder\u{2026}", "Picks a folder. What is in it is listed, and it is looked in again each time");
-pub(super) const REVEAL: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in its folder" };
+pub(super) use host_shell::words::show_in_manager;
 
 /// The name of a group of rows, and what is true of all of them.
 fn group(game: Option<Game>) -> (&'static str, &'static str) {
@@ -192,7 +192,7 @@ impl Games {
             ask = Some(Ask::Show(super::LOG));
         }
         let nowhere = (row.path.as_os_str().is_empty() || row.state == State::Gone).then_some("It is not there");
-        if MenuRow::new("games-reveal", REVEAL).icon(Icon::FolderOpen).does("Shows it outside ick").off(nowhere).show(ui) {
+        if MenuRow::new("games-reveal", show_in_manager()).icon(Icon::FolderOpen).does("Shows it outside ick").off(nowhere).show(ui) {
             ask = Some(Ask::Reveal(row.path.clone()));
         }
         menu::rule(ui);

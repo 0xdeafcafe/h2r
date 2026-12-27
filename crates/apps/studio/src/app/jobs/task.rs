@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::log::Log;
 use crate::App;
-use crate::os::Tree;
+use host_shell::process::Tree;
 
 pub(super) trait Job: Send {
     /// None while the job is running. On completion all output is in the log.

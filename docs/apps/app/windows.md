@@ -69,7 +69,8 @@ controller input, WASAPI playback and Studio's window need a Windows PC.
 ## Studio
 
 Studio is one program on every system. What it asks of the system is in
-`crates/apps/studio/src/os.rs` and `crates/extensions/agent-proto/src/process.rs`:
+`crates/platform/host-shell` ([host-shell.md](../../platform/host-shell/host-shell.md))
+and `crates/extensions/agent-proto/src/process.rs`:
 
 | Part | On a Mac | On Windows |
 | --- | --- | --- |

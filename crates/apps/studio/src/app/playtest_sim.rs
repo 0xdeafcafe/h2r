@@ -25,7 +25,7 @@ use sim_bench::spatial::{self, Trace};
 
 use super::playtest::{Batch, Built, Died, Finished, JobId, SUPERBOUNCE, Source, Versions};
 use crate::App;
-use crate::os::Tree;
+use host_shell::process::Tree;
 
 /// Most matches at once however many cores there are: each is a whole
 /// game.
@@ -93,6 +93,7 @@ impl Drop for SimSource {
         self.stop();
     }
 }
+
 
 /// The directory a sim run is written to: `<map>[-<game type>]-s<seed>`,
 /// with `-swapped` on a second leg (`sim_bench::config`, "Run").

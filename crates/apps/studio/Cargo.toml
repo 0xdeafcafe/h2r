@@ -32,7 +32,7 @@ default = ["native", "decline"]
 native = [
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",
-    "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
+    "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "host-shell/dialogs", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
     "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio", "audio/device", "audio/snapshot", "audio/zstd",
@@ -130,7 +130,6 @@ anyhow.workspace = true
 app = { path = "../app", default-features = false, optional = true }
 # The Dock icon for the unbundled editor (content/app-icon).
 app-icon = { path = "../app-icon", optional = true }
-rfd = { version = "0.18", optional = true }
 content-hash = { workspace = true, optional = true }
 content = { workspace = true, optional = true }
 # The Light lens's lightmap recipe and the live bounce beside a bundle
@@ -364,6 +363,9 @@ incursion-live = { path = "../incursion-live", optional = true }
 h2-web = { path = "../h2-web", default-features = false, features = ["scenario"] }
 # The open map as a file its documents open (src/web/files.rs).
 hostfs.workspace = true
+# What the desktop or the browser offers: notifications, progress, dialogs,
+# its words. No screen has a platform cfg of its own (src/platform_tests.rs).
+host-shell = { path = "../../platform/host-shell" }
 
 # The web build's browser glue (src/web/page.rs, src/web/run.rs).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -406,14 +408,10 @@ term-keys = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
 
-[target.'cfg(any(unix, windows))'.dependencies]
-# The local time (src/app/dates.rs); on Unix also a child's process group
-# (src/os.rs) and whether a process is alive (src/app/restore.rs).
+[target.'cfg(unix)'.dependencies]
+# Signals (src/stop.rs), the terminal's two ends and a watched game's
+# priority.
 libc = { workspace = true }
-
-[target.'cfg(windows)'.dependencies]
-# What stands in for the Mac's Keychain and system settings (src/os.rs).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # The UI screens' tests read the checkout's `ui` package docs

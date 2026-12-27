@@ -21,7 +21,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::start::{self, Answer, INSET, Running, RunningHit, Want};
 use crate::ui::kit::tokens::space;
 use crate::ui::screens::games;
-use crate::ui::shell::{Cx, show_work};
+use crate::ui::shell::Cx;
 use crate::update::Restart;
 
 /// How many findings are listed on their own, and how many rows before the
@@ -193,7 +193,7 @@ impl Waits {
                 let id = if stops.is_some() { "home-opening".to_owned() } else { format!("home-task-{}", task.key) };
                 let part = Running { id: &id, words: &task.name, step: &task.step, amount: &task.amount.text(), done: task.amount.share(), stops };
                 match pen.put(ui, |w| part.show(ui, w)) {
-                    Some(RunningHit::Show) => show_work(cx.app, task),
+                    Some(RunningHit::Show) => cx.app.show_work(task),
                     Some(RunningHit::Stop) => cx.app.cancel_load(),
                     None => {}
                 }

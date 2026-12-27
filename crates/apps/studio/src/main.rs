@@ -652,6 +652,8 @@ fn main() -> Result<()> {
     studio::api::server::set_waker(move || {
         let _ = proxy.send_event(());
     });
+    // So does a press on a notice of a job that ended.
+    host_shell::notice::on_press(studio::api::server::wake);
     let redraw = studio::perf::Redraw::from_env();
     studio::perf::with(|r| r.mode = redraw.mode());
     // The window reads levels on a worker and stays live while they load
@@ -671,6 +673,7 @@ fn main() -> Result<()> {
         redraw,
         redraw_covered_at: std::time::Instant::now(),
         save_session: normal_session,
+        reach: Default::default(),
         keys: Default::default(),
         buttons: Default::default(),
     };
@@ -786,6 +789,8 @@ struct Runner {
     /// The next frame tried while the window is covered ([`Win::covered`]).
     redraw_covered_at: std::time::Instant,
     save_session: bool,
+    /// The system's notifications, and the Dock icon or the taskbar.
+    reach: studio::app::notices::Reach,
     /// Keys and mouse buttons held: the viewport's fly keys and drags
     /// draw at full rate until released.
     keys: std::collections::HashSet<winit::keyboard::PhysicalKey>,
@@ -1404,6 +1409,7 @@ impl Runner {
                     self.buttons.clear();
                 }
                 self.app.game_window.focus(*focused);
+                self.app.notices.front(*focused);
             }
             _ => {}
         }
@@ -1562,6 +1568,7 @@ impl ApplicationHandler for Runner {
             }
             WindowEvent::Focused(focused) if id == win.window.id() => {
                 win.studio.play.play.window_focus(&self.app, focused);
+                self.app.notices.front(focused);
             }
             WindowEvent::CloseRequested => self.app.dispatch(Action::Quit),
             // Files from the Finder over the window: it is outlined, with
@@ -1644,6 +1651,19 @@ impl ApplicationHandler for Runner {
                 .info("ick update ready. Restart from the bar to use it.");
             self.redraw
                 .wake(std::time::Instant::now(), "release update");
+        }
+        if let Some(win) = &self.win {
+            let back = self.reach.turn(&mut self.app);
+            if back.forward {
+                win.window.set_minimized(false);
+                win.window.focus_window();
+            }
+            if let Some(note) = &back.note {
+                studio::ui::tell_back(note);
+            }
+            if back.forward || back.note.is_some() {
+                self.redraw.wake(std::time::Instant::now(), "notice");
+            }
         }
         if self.win.as_ref().is_some_and(|w| w.studio.native_menu_picked()) {
             self.redraw.wake(std::time::Instant::now(), "menu");

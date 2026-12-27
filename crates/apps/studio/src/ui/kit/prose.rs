@@ -42,6 +42,7 @@ struct Piece {
 
 /// The words of `said`, each in its face.
 fn pieces(said: &str) -> Vec<Piece> {
+    let said = &*host_shell::words::say(said);
     let mut out: Vec<Piece> = Vec::new();
     let (mut face, mut words, mut apart) = (Face::Plain, String::new(), false);
     let mut take = |face: Face, words: &mut String, apart: &mut bool| {

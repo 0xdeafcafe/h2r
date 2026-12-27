@@ -284,6 +284,7 @@ pub mod hud;
 pub mod hud_doc;
 #[cfg(feature = "web-screens")]
 pub mod hud_kit;
+pub mod notices;
 #[cfg(feature = "web-screens")]
 pub mod package_hud;
 #[cfg(feature = "web-screens")]
@@ -739,6 +740,9 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The tags of every map of the disc.
     pub(crate) every_map: every_map::EveryMap,
+    /// What the visitor is told of a long job while they look at something
+    /// else.
+    pub notices: notices::Notices,
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
     /// The packages of the page's files, read when they change.
@@ -812,6 +816,7 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             every_map: Default::default(),
+            notices: Default::default(),
             unkept: None,
             package_sets: Default::default(),
             edit_target_seen: Default::default(),

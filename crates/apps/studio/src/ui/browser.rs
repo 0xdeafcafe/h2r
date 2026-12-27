@@ -122,6 +122,8 @@ impl Studio {
     /// One frame of the page in front, over `r`. The commands it asked for
     /// run after it.
     pub(crate) fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: frame::Rect) {
+        // The system's Reduce Motion snaps every transition.
+        crate::theme::motion::set_reduced(host_shell::look().reduced_motion);
         kit::icon::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
         app.pixels.begin_frame();
@@ -268,6 +270,7 @@ impl Studio {
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
                 Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
+                Command::Row("settings") => app.open_tool_page(LinkPage::Settings),
                 Command::Row(page @ ("scripts" | "cinematics")) => {
                     if let Err(why) = app.open_page(page) {
                         app.error(why);

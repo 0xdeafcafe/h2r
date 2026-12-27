@@ -24,7 +24,7 @@ next: playing = try it on this Mac first; packages = what goes with it; wrong = 
 Nothing here is saved with `Cmd+S`. The app you build stays in its own folder.
 
 ## What the game can't do
-- *Quest viewer* only shows what this Mac draws, so the Mac must stay on.
+- *Quest viewer* only shows what this Mac draws, so this Mac must stay on.
 - Sending a disc to a Quest takes several gigabytes. Keep the headset awake until the first picture.
 
 ## What ick can't do yet

@@ -5,15 +5,10 @@
 //! never logged, never put in an error message and never written to disk.
 
 use std::fmt;
-#[cfg(not(windows))]
-use std::process::{Command, Stdio};
 
 /// The Keychain item's service name.
 pub const SERVICE: &str = "fish-audio";
 
-/// `security`'s exit status for "the item could not be found".
-#[cfg(not(windows))]
-const NOT_FOUND: i32 = 44;
 
 /// The one-time setup: the command to run in a terminal, with a
 /// placeholder where the key goes.
@@ -89,68 +84,20 @@ pub trait KeySource {
     fn present(&self) -> Result<bool, KeyError>;
 }
 
-/// The macOS Keychain, through `security`; on Windows the Credential Manager.
+/// The system's store of secrets (`host_shell::vault`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Keychain;
 
-#[cfg(windows)]
-impl Keychain {
-    fn find(_secret: bool) -> Result<Vec<u8>, KeyError> {
-        match crate::os::Secrets::get(SERVICE) {
-            Ok(Some(key)) => Ok(key.into_bytes()),
-            Ok(None) => Err(KeyError::Missing),
-            Err(e) => Err(KeyError::Unreadable(format!("Windows Credential Manager: {e}"))),
-        }
-    }
-}
-
-#[cfg(not(windows))]
-impl Keychain {
-    fn find(secret: bool) -> Result<Vec<u8>, KeyError> {
-        let mut c = Command::new("security");
-        c.args(["find-generic-password", "-s", SERVICE]);
-        if secret {
-            c.arg("-w");
-        }
-        c.stdin(Stdio::null()).stderr(Stdio::null());
-        c.stdout(if secret {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
-        match c.output() {
-            Ok(o) if o.status.success() => Ok(o.stdout),
-            Ok(o) if o.status.code() == Some(NOT_FOUND) => Err(KeyError::Missing),
-            Ok(o) => Err(KeyError::Unreadable(format!(
-                "`security find-generic-password -s {SERVICE}` exited with {}",
-                o.status
-                    .code()
-                    .map_or_else(|| "a signal".to_owned(), |c| c.to_string())
-            ))),
-            Err(e) => Err(KeyError::Unreadable(format!(
-                "could not run `security` ({:?}): the key is read from the macOS Keychain",
-                e.kind()
-            ))),
-        }
-    }
-}
-
 impl KeySource for Keychain {
     fn key(&self) -> Result<Secret, KeyError> {
-        let out = Self::find(true)?;
-        let text = String::from_utf8_lossy(&out);
-        let key = text.trim();
-        if key.is_empty() {
-            return Err(KeyError::Missing);
+        match host_shell::vault::find(SERVICE) {
+            Ok(Some(key)) => Ok(Secret::new(key)),
+            Ok(None) => Err(KeyError::Missing),
+            Err(why) => Err(KeyError::Unreadable(why)),
         }
-        Ok(Secret::new(key))
     }
 
     fn present(&self) -> Result<bool, KeyError> {
-        match Self::find(false) {
-            Ok(_) => Ok(true),
-            Err(KeyError::Missing) => Ok(false),
-            Err(e) => Err(e),
-        }
+        host_shell::vault::has(SERVICE).map_err(KeyError::Unreadable)
     }
 }

@@ -253,7 +253,7 @@ impl About {
 fn marks(ui: &Ui, read: &Value) {
     let mut said: Vec<(Level, String)> = Vec::new();
     if read["from_disc"] == true {
-        let here = if cfg!(feature = "native") { "on this Mac" } else { "in this browser" };
+        let here = if host_shell::host() == host_shell::Host::Browser { "in this browser" } else { "on this Mac" };
         said.push((Level::Info, format!("Built from your disc. It stays {here}")));
     }
     if read["editable"] != true {

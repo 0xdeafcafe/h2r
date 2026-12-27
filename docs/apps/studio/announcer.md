@@ -59,7 +59,7 @@ out of the shell history. A Keychain that cannot be read (access denied, no
 `security` on the host) is `REFUSED` with the reason.
 
 On Windows the key is a generic credential of that name in Credential
-Manager, read by `os::Secrets`; the command shown is
+Manager, read by `host_shell::vault`; the command shown is
 `cmdkey /generic:fish-audio /user:me /pass:<your-fish-audio-key>`, and
 `/pass` alone asks for it.
 

@@ -181,7 +181,7 @@ Windows path:
 | The Terminal's `h2` completion | the shell opens without it | `crates/apps/studio/src/ui/console/completion.rs` | a PowerShell script |
 | The wider picture around the World's pane | the picture is the pane's size, so a fast turn shows an edge | `crates/apps/studio/src/play/pane_size.rs` | a try on a PC |
 | `h2 update` | it does not find the home folder's build cache, and cannot write over the `h2.exe` that runs it | `crates/apps/cli/src/update_cmd.rs` | the running file moved aside first |
-| Words | many say "this Mac", "Finder" and "Keychain" on every system | `crates/apps/studio/src/ui` | one place for the system's words |
+| Words | the agent API's descriptions say "this Mac" and "Keychain" on every system; the window asks `host_shell::words` | `crates/apps/studio/src/api` | the same words asked for there |
 | A console window | one opens beside Studio's own, as `h2studio.exe` is a command too | `crates/apps/studio/src/main.rs` | a second program without one |
 
 ### Engine, renderer and recompiler

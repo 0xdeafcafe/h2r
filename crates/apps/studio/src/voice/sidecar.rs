@@ -163,7 +163,7 @@ fn which(name: &str) -> Option<PathBuf> {
         .unwrap_or_default();
     dirs.push(PathBuf::from("/opt/homebrew/bin"));
     dirs.push(PathBuf::from("/usr/local/bin"));
-    crate::os::find_program(name, &dirs, Path::is_file)
+    host_shell::program::find(name, &dirs, Path::is_file)
 }
 
 /// Studio's launcher: whisper.cpp and its model under `<caches>/voice-clone`.
