@@ -43,6 +43,22 @@ fn temp(name: &str) -> std::path::PathBuf {
     dir
 }
 
+/// The same invented weapon at the drawing's width and at the narrow limit.
+#[test]
+fn studio_tag_page_2x() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    for size in [[1440.0, 900.0], [900.0, 640.0]] {
+        let Some(mut h) = super::gate::renderer(size, 2.0) else { return };
+        let dir = temp(&format!("{}-2x", size[0]));
+        let (mut app, ..) = crate::app::tag_tests::app(&dir);
+        h.frames(&mut app, 4).unwrap();
+        open_weapon(&mut h, &mut app);
+        let path = super::frame_shots::out_dir().join(format!("tag-page-{}x{}-2x.png", size[0], size[1]));
+        h.screenshot(&mut app, 4, &path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn the_tag_page_lays_out_at_each_reference_window() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());

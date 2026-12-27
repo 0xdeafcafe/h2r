@@ -194,7 +194,8 @@ impl Headless {
     ) -> Result<Vec<crate::ui::states::Shown>> {
         let fonts = self.studio.fonts();
         let mut shown = Vec::new();
-        self.build(|ui, _, _, _| {
+        self.build(|ui, studio, _, gpu| {
+            crate::ui::kit::icon::upload(gpu, &mut studio.map_list);
             crate::ui::states::begin(fonts);
             widgets(ui);
             shown = crate::ui::states::end().0;
