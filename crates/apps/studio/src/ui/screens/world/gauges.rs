@@ -80,8 +80,9 @@ fn colour(cx: &mut Cx<'_, '_>, parts: [&Dial; 3]) -> bool {
     let does = sentence(&parts[0].about);
     let tip = Tip::new(name, &does);
     let was = parts.iter().any(|d| d.set).then_some(WAS);
+    let most = parts.iter().fold(1.0, |most: f32, d| if let Control::Slider { max, .. } = d.control { most.max(max as f32) } else { most });
     let mut moved = false;
-    let back = land::property(ui, &id, tip, was, |w| moved = swatch::colour_in(ui, &id, tip, &mut value, w, None));
+    let back = land::property(ui, &id, tip, was, |w| moved = swatch::colour_in(ui, &id, tip, &mut value, w, most, None));
     if back || moved {
         for (d, v) in parts.iter().zip(value) {
             set_dial(cx.app, &d.name, (!back).then_some(f64::from(v)));

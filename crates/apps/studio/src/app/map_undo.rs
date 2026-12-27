@@ -29,6 +29,7 @@ enum Stack {
     Structures,
     /// Many colours of the level's sky, water and lights, in the
     /// Environment tool's history ([`super::environment_undo`]).
+    #[cfg(feature = "native")]
     Colours,
 }
 
@@ -42,6 +43,7 @@ impl App {
             (Stack::Events, self.events_newest()),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
+            #[cfg(feature = "native")]
             (Stack::Colours, self.level_colours_next(true)),
         ]
         .into_iter()
@@ -60,6 +62,7 @@ impl App {
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
+            #[cfg(feature = "native")]
             (Stack::Colours, self.level_colours_next(false).filter(|serial| *serial > floor)),
         ]
         .into_iter()
@@ -109,6 +112,7 @@ impl App {
                 }
                 label.is_some()
             }
+            #[cfg(feature = "native")]
             Stack::Colours => self.environment_undo_redo(undo),
             Stack::Tags => {
                 let step = if undo { self.tags.undo_step(serial) } else { self.tags.redo_step(serial) };
