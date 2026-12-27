@@ -76,7 +76,7 @@ h2studio --disc disc/halo2.iso --pick ascension --select netgameequipment:0 \
 
 *The command opens the View menu, hovers an item and crops to the menu.*
 
-`scripts/editor-screenshots.sh` renders the user guide's pictures this way into
-`docs/images/editor/` (editor-guide.md §12). The
+`scripts/editor-screenshots.sh` renders the pictures of Studio in these docs this
+way into `docs/images/editor/`. The
 `headless::tests::renders_the_studio_offscreen` test does the same over an
 invented scenario and skips when the machine has no wgpu adapter.

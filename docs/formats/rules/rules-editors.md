@@ -26,7 +26,7 @@ Live's `POST /v1/game-types/ide` use. Each extension also highlights on its own,
 so a file reads well before the server starts. Studio's **Open in VS
 Code** and **Open in Zed** open the script there, each save comes back
 into Studio and the paired game, and Studio's edits go to the file
-([editor-guide.md, "Scripts in VS Code and Zed"](../../apps/studio/guide/editor-guide.md#scripts-in-vs-code-and-zed)).
+([external-editors.md, "Game type scripts"](../../apps/studio/external-editors.md#game-type-scripts)).
 
 ## Install
 
@@ -152,7 +152,7 @@ and the Zed queries.
 Studio's **Open in VS Code** and **Open in Zed** on the Scripts tab write
 the open map's globals and scripts to `<data>/scripts/<map>/<map>.hsc`,
 with a context file, `h2hs.json`, beside it
-([editor-guide.md, "Scripts in VS Code and Zed"](../../apps/studio/guide/editor-guide.md#scripts-in-vs-code-and-zed)).
+([external-editors.md, "Level scripts"](../../apps/studio/external-editors.md#level-scripts)).
 Both extensions start `h2 hs lsp` for `*.hsc` files. It answers from
 `hs::ide`, which checks a file against the `h2hs.json` in its folder
 (`hs::ide::Context`):
@@ -280,9 +280,9 @@ with the workspace, in `ci.yml`.
   Monaco in Studio over `h2 rules lsp`.
 - [rules-language-types.md, "Diagnostics and the editor"](rules-language-types.md#diagnostics-and-the-editor):
   the diagnostic codes and their fixes.
-- [editor-guide.md, "Game type scripts"](../../apps/studio/guide/editor-guide.md#game-type-scripts):
+- [game-types.md](../../apps/studio/design/game-types.md):
   Studio's script window.
-- [editor-guide.md, "Scripts in VS Code and Zed"](../../apps/studio/guide/editor-guide.md#scripts-in-vs-code-and-zed):
+- [external-editors.md](../../apps/studio/external-editors.md):
   **Open in VS Code**, the working copy and the sync both ways.
 - [haloscript.md](../hs/haloscript.md): the script tables the
   working copy is decompiled from.

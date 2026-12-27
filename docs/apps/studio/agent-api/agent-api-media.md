@@ -11,8 +11,8 @@ Image generation, reviews, content checks, the announcer and voice methods. The 
 and reference pictures, and the `image.*` calls after it put the
 picture into the image through the Textures tool's own edits
 (`crates/apps/studio/src/api/image_gen.rs`, `src/app/image_gen.rs`,
-`src/imagegen.rs`). The window's Generate button does the same
-([editor-guide.md](../guide/editor-guide.md#generating-an-image)). A generation
+`src/imagegen.rs`). **Make** on the Picture screen does the same
+([picture.md](../design/picture.md)). A generation
 takes a minute or more, so it runs as a job: `image.generate` answers at
 once with `{id, state: "running", generator, slot}` (`slot` is
 `{bitmap, image}` or null) and `image.result {id?}`
@@ -282,8 +282,9 @@ stateDiagram-v2
 `review.*` is the Review panel's list: work an agent leaves for the
 owner's verdict (`crates/apps/studio/src/api/review.rs`,
 `src/app/review.rs`, `src/ui/review.rs`). The panel's buttons and
-`review.resolve` run the same command (`App::review_resolve`). The
-owner's side is [Reviewing agent work](../guide/editor-guide-content.md#reviewing-agent-work).
+`review.resolve` run the same command (`App::review_resolve`). What
+the owner does is on the guide's page
+[Chat and review](../../../../crates/apps/studio/assets/guide/chat.md).
 
 | Method | Params | Answers |
 |---|---|---|

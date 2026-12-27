@@ -35,7 +35,7 @@ Rebuild the game ─> cargo build ─┬─ errors ──> Error List           
    line and its JSON messages (`Output`).
 4. **Errors** are rows of the Error List with their file and line. Opening
    one opens the file there, in the editor a script opens in
-   ([editor-guide.md](guide/editor-guide.md)). The next build clears them.
+   ([external-editors.md](external-editors.md)). The next build clears them.
 5. **The restart** (`Play::begin_restart`). The World's picture and the
    game's state are saved, the old game ends, the new one starts the way
    the old one ran and loads that state.

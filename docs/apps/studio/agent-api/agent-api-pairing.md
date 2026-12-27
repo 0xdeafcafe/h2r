@@ -11,7 +11,7 @@ One game session per Studio instance, launched or connected locally or through a
   to `position`, else the camera focus, in one undo step.
 - **Session.** Studio holds one game session. It is obtained by launching
   (`game.start`, F5) or connecting through the game link menu, the VR
-  headset list or `game.connect`. [Editor guide](../guide/editor-guide.md#play-from-the-editor)
+  headset list or `game.connect`. [Play and pair](../editor-play.md#play-and-pair)
   `game.list` looks at the games now: the sockets in the agents directory
   where `h2 play` listens by default (`agent_proto::discover`), plus the
   default and `$H2_AGENT` sockets and Play's own, and never a batch

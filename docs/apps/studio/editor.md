@@ -7,8 +7,8 @@ Switch: none.
 ick (the binary is `h2studio`, launched with `h2 studio`) is the native Rust editor for maps, tags, voices, scripts,
 playlists, screens and HUDs. Dear ImGui supplies the docked
 windows. The front document determines which editor the window draws.
-Follow the [editor guide](guide/editor-guide.md) for the weapon, voice and
-game type walkthroughs.
+How to use it is in its own [guide](guide/editor-guide.md), which **F1** opens in
+the window.
 
 The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`
 is the window title (`<front tab> — ick · <commit>`, the front tab named as the
@@ -93,7 +93,25 @@ layout restores the default). The file's `[Studio][Tags]` section, after
 Dear ImGui's own, keeps the field panel's **Show unnamed fields** and
 **Show as** choices (`fields::Settings`, written on quit by `main.rs`).
 
-Restart Studio from the bar when its [update item](guide/editor-guide.md#studio-release-updates) appears.
+Restart Studio from the bar when its [update item](update.md#the-bar) appears.
+
+### Where files go
+
+`<data>` is the data folder: `--data`, or `h2 play`'s own,
+`~/Library/Application Support/h2recomp/data`.
+
+| What | Where | How the game finds it |
+|---|---|---|
+| Map packages (yours, and converted levels) | `<data>/maps/<directory>/` | The installer gives each package a free slot at boot. [Map selection](../../extensions/game/map-select.md) |
+| Exported `.map` files | Where you save them, never inside the game's installed content | `H2_MAP_DIR=<that folder> h2 play`. The file must have the disc's map name |
+| The Map Pack (read only) | `<data>/disk/Partition1/TDATA/4D530064/$c/<offer ID>/` | `h2 play` or `h2 import-mappack` installs it |
+| Saved game variants | `<data>/disk/Partition1/UDATA/4D530064/`, the game's saved data | Listed in the game with its own |
+| Exported variants | Where you save the `.h2variant` | It doesn't: make it a preset of its game type with `h2 variants port`, or put it in a playlist |
+| Scripts opened in another editor | `<data>/scripts/` | It doesn't. [Scripts in VS Code and Zed](external-editors.md) |
+| Exported tags | Where you save the `.h2tag`, never in a Git checkout; `<data>/tag-bundles/` when an agent gives no path | It doesn't: import it and save the level |
+| Playlists | Where you save the `.dat` | Through your Live server (`h2 live hopper import`) |
+| Announcer lines | `<data>/announcer/` (`cache/`, `lines/`, `clips/`) | It doesn't: copy one into `content/announcer/` of a checkout from **Lines** or with `voice.commit`, then build |
+| Character voices | `<data>/voices/<character>/`; the model's install in Studio's caches (`voice-clone/`) | It doesn't. A line with a clip id is copied into a checkout like an announcer line |
 
 ## The window
 

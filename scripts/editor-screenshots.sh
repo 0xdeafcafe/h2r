@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Renders the editor guide's screenshots (docs/apps/studio/guide/editor-guide.md) with
+# Renders the pictures of Studio in the docs (docs/apps/studio/editor.md,
+# docs/apps/studio/editor/headless-screenshots.md and the crate README) with
 # h2studio's headless --screenshot mode against your own disc image, and
 # writes them to docs/images/editor/. No window opens and the game does not
 # run.
@@ -16,7 +17,6 @@
 # (--crop) and numbered callouts (--callout) are h2studio's own flags;
 # crates/apps/studio/src/script.rs describes the targets. Run a shot by hand
 # with H2_EDITOR_PROBE=1 to list the windows and widgets it can aim at.
-# Variants and packages are saved under a scratch data root, never your own.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,8 +27,8 @@ usage() {
 Usage: scripts/editor-screenshots.sh [--disc <iso>] [--only <name>] [--out <dir>]
 
   --disc <iso>    the disc image (default: $H2_DISC, else disc/halo2.iso)
-  --only <name>   render only this shot (e.g. scenario-weapon); several,
-                  comma-separated, share one scratch data root
+  --only <name>   render only this shot (e.g. window), or several,
+                  comma-separated
   --out <dir>     where to write (default: docs/images/editor)
   -h, --help      show this help
 EOF
@@ -127,91 +127,9 @@ asc=(--pick ascension --select netgameequipment:0 --focus --camera 40,35,25)
 # A menu and its title.
 menu() { echo "--crop" "$1" "--crop" "win:##Menu"; }
 
-# A package of Ascension in the scratch data root, for the shots that list
-# or open packages.
-render "$scratch/setup.png" --pick ascension --dialog package --do "click Save package"
-
-## Starting and the layout
-
-# A disc open: its maps listed, none picked yet.
-detail maps-list --crop 'win:###maps'
 # The window: a multiplayer map framed, nothing selected.
 shot window --pick ascension
 # The window's regions, numbered.
 shot layout-regions "${asc[@]}" "${regions[@]}"
-# Dragging the inspector's tab onto the outliner: the docking targets.
-shot layout-drag "${asc[@]}" \
-  --do 'move win:###inspector@60,10; down; move win:###outliner; wait 8'
-# Dropped there, it is a tab beside the outliner.
-shot layout-docked "${asc[@]}" \
-  --do 'move win:###inspector@60,10; down; move win:###outliner; wait 8; up'
-# View > Reset layout puts it back.
-shot layout-reset "${asc[@]}" \
-  --do 'move win:###inspector@60,10; down; move win:###outliner; wait 8; up; click View; hover Reset layout'
-# The menus.
-detail menu-file "${asc[@]}" --do 'click File; hover Export map' $(menu File)
-detail menu-edit "${asc[@]}" --nudge 0,0,0.5 --do 'click Edit; hover Allow growing full blocks' \
-  $(menu Edit) --crop 'win:##Tooltip'
+# A menu, cropped to it.
 detail menu-view "${asc[@]}" --do 'click View; hover Rotate gizmo' $(menu View)
-
-## Scenario
-
-# The outliner: a category open, the filter, the context menu.
-detail outliner-open --pick ascension --do 'click Netgame equipment' --crop 'win:###outliner'
-detail outliner-filter --pick ascension \
-  --do 'click Netgame equipment; click ##outliner-filter; type sniper' --crop 'win:###outliner'
-detail outliner-menu --pick ascension \
-  --do 'click Netgame equipment; rclick Netgame equipment@90,32' \
-  --crop 'win:###outliner' --crop 'win:##Popup' --crop-height 420
-detail outliner-add --pick ascension --do 'rclick Netgame equipment' \
-  --crop 'win:###outliner' --crop 'win:##Popup' --crop-height 330
-# Delete with nothing selected.
-detail delete-refused --pick ascension --do 'hover Delete' \
-  --crop 'win:###outliner' --crop 'win:##Tooltip' --crop-height 150
-# The inspector for each kind of placement.
-detail inspector-equipment "${asc[@]}" --crop 'win:###inspector' --crop-height 360
-detail inspector-spawn --pick ascension --select startinglocations:0 --crop 'win:###inspector' --crop-height 330
-detail inspector-flag --pick ascension --select netgameflags:0 --crop 'win:###inspector' --crop-height 300
-detail inspector-vehicle --pick 03a_oldmombasa --select vehicles:0 --crop 'win:###inspector' --crop-height 330
-detail inspector-scenery --pick ascension --select scenery:0 --crop 'win:###inspector' --crop-height 330
-# A field's offset and evidence on hover.
-detail inspector-field-help "${asc[@]}" --do 'hover ##NetgameEquipment-respawn time@-90,12' \
-  --crop 'win:###inspector' --crop 'win:##Tooltip' --crop-height 300
-# The gizmo, moving and rotating.
-near=(--pick ascension --select netgameequipment:0 --focus --camera 40,30,10)
-shot gizmo-move "${near[@]}" --crop 'win:###viewport'
-shot gizmo-rotate "${near[@]}" --do 'click Rotate (E)' --crop 'win:###viewport'
-# The same weapon spawn after a move of two units (gizmo-move is before).
-shot move-after "${near[@]}" --nudge 2,0,0 --crop 'win:###viewport'
-# Undo in the Edit menu, then the log after it.
-detail undo-menu "${asc[@]}" --nudge 2,0,0 --do 'click Edit; hover Undo' $(menu Edit)
-detail undo-log "${asc[@]}" --nudge 2,0,0 --do 'click Edit; click Undo' \
-  --crop 'win:###pane-window-console' --crop-height 100
-# Unsaved changes, asked on quit.
-shot unsaved-prompt "${asc[@]}" --dialog unsaved
-# A weapon spawn selected, with the move gizmo.
-shot scenario-weapon --pick coagulation --select netgameequipment:3 --focus --camera 40,30,22
-# More maps.
-shot scenario-lockout --pick lockout --select netgameequipment:0 --focus --camera 40,35,25
-shot scenario-zanzibar --pick zanzibar --select vehicles:0 --focus --camera 220,25,30
-shot scenario-midship --pick midship --select netgameflags:0 --focus --camera 30,30,30
-shot scenario-headlong --pick headlong --select vehicles:0 --focus --camera 140,30,30
-shot scenario-beavercreek --pick beavercreek --select netgameequipment:0 --focus --camera 60,35,28
-
-## Packages and Halo 1
-
-h1="${H1_ISO:-$(dirname "$disc")/halo1.iso}"
-if [[ -f "$h1" ]]; then
-  ln -s "$(cd "$(dirname "$h1")" && pwd)/$(basename "$h1")" "$scratch/disc/halo1.iso"
-  h1=disc/halo1.iso
-  # The Maps list's Packages and Halo 1 groups.
-  detail maps-groups --halo1 "$h1" --size 1600x2400 --do 'move win:###maps; wheel -8' --crop 'win:###maps'
-  # A Halo 1 map, read-only.
-  shot halo1-map --halo1 "$h1" --halo1-map bloodgulch --select startinglocations:0 --focus --camera 40,35,40
-  detail halo1-banner --halo1 "$h1" --halo1-map bloodgulch --crop 'win:###outliner' --crop-height 260
-fi
-
-## HUD
-
-# Lockout's Master Chief HUD with the shield meter selected.
-shot hud-masterchief --hud-map lockout --hud masterchief

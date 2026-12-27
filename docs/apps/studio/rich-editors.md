@@ -448,7 +448,7 @@ the definitions, nodes used, slots reused and added, new string bytes and
 free nodes left.
 
 **The working copy** (`app/external.rs`;
-[editor-guide.md, "Scripts in VS Code and Zed"](guide/editor-guide.md#scripts-in-vs-code-and-zed)).
+[external-editors.md, "Level scripts"](external-editors.md#level-scripts)).
 **Open in** writes every global and script to `scripts/<map>/<map>.hsc`
 under the data root, with the `h2hs.json` context `h2 hs lsp` checks it
 against. Each save comes back as the definitions that differ from the

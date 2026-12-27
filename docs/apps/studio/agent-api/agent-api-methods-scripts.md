@@ -75,8 +75,8 @@ size. Halo 2 has no voting: it draws an entry at random by weight, so
   against the context (`line`, `col` from 1, `severity`, `message`,
   `code`), and `stale` when the map's scripts changed while it held
   edits; `{open: false}` when none is open. It needs no map. It writes
-  nothing into the map ([editor-guide.md, "Scripts in VS Code and
-  Zed"](../guide/editor-guide.md#scripts-in-vs-code-and-zed)).
+  nothing into the map ([external-editors.md, "Level
+  scripts"](../external-editors.md#level-scripts)).
   `script.compile {source?, working?, name?, apply?}` compiles source into
   the map's script tables (`hs::compile`): a definition named as one the
   map has replaces it, any other is added, and only those definitions'

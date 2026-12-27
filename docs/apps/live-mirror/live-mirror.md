@@ -483,7 +483,7 @@ this console does not host (`agent_glue::live_edit_refusal`).
 `live.subscribe` refuses on every Live session in a game. Continuous writes require Edit. A confirmed F5 in View
 authorizes that playtest and leaves later edits in Pending. For a changed
 map in a networked game, every machine loads the same saved map
-([editor-guide.md](../studio/guide/editor-guide.md)).
+([editor-play.md](../studio/editor-play.md)).
 
 ## The editor's UI
 

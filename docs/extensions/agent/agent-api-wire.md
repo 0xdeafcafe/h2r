@@ -86,7 +86,7 @@ answers on, left by a game that was killed, is removed. `h2 agent games`
 prints each game's socket, pid, map and phase, and `h2 agent <call>` with
 no socket named, no `$H2_AGENT` and nothing at the default socket uses
 the one game in the directory. The editor pairs with these games
-([editor-guide.md](../../apps/studio/guide/editor-guide.md), "Play from the editor").
+([editor-play.md, "Play and pair"](../../apps/studio/editor-play.md#play-and-pair)).
 
 ### The browser game
 
