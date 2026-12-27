@@ -539,6 +539,11 @@ bytes hold the address, followed by the port and signed length. Inferred
 view fields starting beyond the address record are discarded. Explicit
 out-of-bounds fields still stop generation.
 
+The asynchronous work queue packs a slot and generation into the task ID
+at byte 4 of each 64-byte entry. The active lightmap stores a group count
+at byte 128 and its group pointer at byte 132. Only the pointer names a
+pointee in the ownership tables.
+
 An indexed pointer can point to a single element. The contact point and
 path link each occupy 48 bytes per element. A full contact manifold keeps
 four points and uses a separate temporary for the next candidate. In

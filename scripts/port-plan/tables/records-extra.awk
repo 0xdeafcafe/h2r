@@ -64,6 +64,8 @@ function gameRoots(    src,t,i,labels,types,offsets){
     root("TEAM_RELATIONS","TeamRelations")
 }
 function layouts(){
+    asyncSrc="001209c0 work_list_add, 64-byte slot at 004e0368, generation shifted by 8, 00120a30 clears id"
+    assignLayout("AsyncQueueElement",64,"xapi","platform",asyncSrc)
     equipmentSrc="crates/engine/engine/src/game_shared/netgame.rs:4-12,49-57, 0015acf4 capacity and 0015c150 receiver"
     assignLayout("CandyMonitorManager",800,"sim-game","simulation",equipmentSrc)
     assignLayout("StaticFlags255","","sim-havok","simulation","001d6630 c_static_flags<255> argument 11")
@@ -104,6 +106,8 @@ function documentedRoot(addr,t,slot,src){
     root(slot,t,slot)
 }
 function platformRecords(    t,s){
+    if("AsyncQueueElement" in known)
+        field("AsyncQueueElement","task_id",4,"u32","",asyncSrc)
     t="D3dCDevice";s=deviceDoc
     owner("D3dPushWord","",4,"d3d","platform","embedded",s)
     field("D3dPushWord","word",0,"u32","",s)
@@ -412,6 +416,7 @@ function stateRecords(    s,t){
     s="crates/engine/scene-extract/src/layout/structure_lit.rs:12-19,39-54,121"
     stateRoot("0x004e0344","ActiveLightmap","","native-render","renderer",s)
     owner("LightmapGroup","", "","native-render","renderer","heap",s)
+    field("ActiveLightmap","group_count",128,"i32","","crates/formats/tag-defs-data/defs/ltmp.txt:22")
     field("ActiveLightmap","group",132,"u32","LightmapGroup",s)
     owner("LightmapPlacement","",12,"native-render","renderer","embedded",s)
     owner("LightmapBlock","",56,"native-render","renderer","embedded",s)

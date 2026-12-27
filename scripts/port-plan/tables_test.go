@@ -444,6 +444,7 @@ func TestPointerBindings(t *testing.T) {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	owners += "CandyMonitorManager\tc_candy_monitor_manager\t\t\t\tfixture\t\t\n"
+	owners += "AsyncQueueElement\ts_async_queue_element\t\t\t\tfixture\t\t\n"
 	write("owners", owners)
 	fields := "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nKpcr\tprcb\t32\t4\tu32\t\tfixture\t\t\n"
 	fields += "TransportAddress\tlimit\t29786\t2\tu16\t\tview_fields.tsv:42\t\t\n"
@@ -513,6 +514,8 @@ func TestPointerBindings(t *testing.T) {
 		"SimulationEntityDatabase\tentities\t20\t32768\t[SimulationEntity; 1024]",
 		"NetworkObserverChannel\taddress\t92\t20\tTransportAddress\t\t",
 		"NetworkChannel\taddress\t112\t20\tTransportAddress\t\t",
+		"AsyncQueueElement\ttask_id\t4\t4\tu32\t\t",
+		"ActiveLightmap\tgroup_count\t128\t4\ti32\t\t",
 		"GameEngineGlobals\tcandy_monitor\t2012\t800\tCandyMonitorManager\t\t",
 		"CandyMonitorManager\tequipment\t0\t800\t[NetgameEquipmentState; 100]\t\t",
 		"NetgameEquipmentState\tcountdown\t4\t2\ti16\t\t",
