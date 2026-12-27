@@ -178,8 +178,8 @@ fn played(
             let sounds = lines
                 .iter()
                 .filter(|(name, _)| name.eq_ignore_ascii_case(word))
-                .flat_map(|(_, sounds)| sounds);
-            let (this, other): (Vec<_>, Vec<_>) = sounds.partition(|s| **s == sound);
+                .flat_map(|(_, sounds)| sounds.iter().copied());
+            let (this, other): (Vec<TagId>, Vec<TagId>) = sounds.partition(|s| *s == sound);
             if this.is_empty() {
                 continue;
             }
