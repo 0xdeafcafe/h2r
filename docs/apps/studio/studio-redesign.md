@@ -1258,6 +1258,7 @@ the author's key (the `MapPublished` flow of `live_proto::maps`).
 - **Routes** ([live-api.md](../../live/live-server/api/live-api.md), "Packages"):
   `PUT /v1/packages` takes the signed document, `GET /v1/packages`
   lists, `GET /v1/packages/{id}` gives the signed manifest and lock,
+  `PUT /v1/packages/{id}/words` changes the name, description and picture,
   blobs come from `/v1/content/{hash}`. A mod pack is a package whose
   items are `map-patch`; the mod pack routes go once `h2 live mods
   import` writes packages (PK14). Both homes run the same routes, and the

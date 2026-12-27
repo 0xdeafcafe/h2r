@@ -11,10 +11,13 @@ use live_hle::account_setup::{self, LocalEntry};
 use live_proto::hopper::map_variants::{EntryVariant, Table, VariantsDoc};
 use live_proto::hopper::{FULL_HOPPER_QUERY, HALO_2_HOPPER_FILE};
 use live_proto::packages::{
-    self, PACKAGE_PUBLISHED, PackageAnswer, PackageDocument, PackageId, PackageList, PackageSummary,
+    self, PACKAGE_PUBLISHED, PACKAGE_WORDS_SET, PackageAnswer, PackageDocument, PackageId, PackageList,
+    PackageSummary, Words,
 };
 use live_proto::{HALO_2_TITLE_ID, lxm};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+use crate::app::package_share::Part;
 
 /// How long to wait when Live says to slow down. It takes a burst of 20
 /// uploads, then one every two seconds.
@@ -40,6 +43,8 @@ pub struct Published {
     pub name: String,
     /// Whether this share published it (else the same package was there).
     pub created: bool,
+    /// The parts of what it says of itself that went, when only those did.
+    pub words: Vec<Part>,
 }
 
 /// The playlists as Live serves them.
@@ -141,25 +146,48 @@ fn read<T: for<'de> Deserialize<'de>>(reply: ureq::Response) -> Result<T, String
 pub(super) fn publish(entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
     let live = Caller::of(entry)?;
     for (name, bytes) in &p.files {
-        let hash = content_hash::Sha256::of(bytes);
-        live.put(&format!("content/{hash}"), lxm::CONTENT_WRITE, "application/octet-stream", bytes)
-            .map_err(|e| format!("{name}: {e}"))?;
+        store(&live, bytes).map_err(|e| format!("{name}: {e}"))?;
         sent.fetch_add(1, Ordering::Relaxed);
     }
     let id = p.document.id().map_err(|e| e.to_string())?;
-    let body = serde_json::to_value(&p.document).map_err(|e| e.to_string())?;
-    let jws = live_proto::sign::EventBody::at_unix(
-        &entry.key,
-        &entry.id,
-        &packages::stream(&id),
-        PACKAGE_PUBLISHED,
-        body,
-        super::now_s(),
-    )
-    .sign(&entry.key);
+    let jws = signed(entry, &id, PACKAGE_PUBLISHED, &p.document)?;
     let reply = live.put("packages", lxm::CONTENT_WRITE, "application/jose", jws.as_bytes())?;
     let created = reply.status() == 201;
-    Ok(Published { package_id: id.to_string(), name: p.document.manifest.package.name.clone(), created })
+    let name = p.document.manifest.package.name.clone();
+    Ok(Published { package_id: id.to_string(), name, created, words: Vec::new() })
+}
+
+/// Puts `bytes` in Live's store.
+fn store(live: &Caller, bytes: &[u8]) -> Result<(), String> {
+    let hash = content_hash::Sha256::of(bytes);
+    live.put(&format!("content/{hash}"), lxm::CONTENT_WRITE, "application/octet-stream", bytes).map(|_| ())
+}
+
+/// The `kind` event on package `id` that holds `data`, signed by `entry`.
+fn signed(entry: &LocalEntry, id: &PackageId, kind: &str, data: &impl Serialize) -> Result<String, String> {
+    let data = serde_json::to_value(data).map_err(|e| e.to_string())?;
+    let stream = packages::stream(id);
+    let event = live_proto::sign::EventBody::at_unix(&entry.key, &entry.id, &stream, kind, data, super::now_s());
+    Ok(event.sign(&entry.key))
+}
+
+/// Puts the `picture` in Live's store when it is a new one, then has
+/// package `id` say `words` of itself.
+pub(super) fn reword(
+    entry: &LocalEntry,
+    id: &PackageId,
+    words: &Words,
+    picture: Option<&[u8]>,
+    sent: &AtomicUsize,
+) -> Result<(), String> {
+    let live = Caller::of(entry)?;
+    if let Some(bytes) = picture {
+        store(&live, bytes).map_err(|e| format!("The picture: {e}"))?;
+        sent.fetch_add(1, Ordering::Relaxed);
+    }
+    let jws = signed(entry, id, PACKAGE_WORDS_SET, words)?;
+    live.put(&format!("packages/{id}/words"), lxm::CONTENT_WRITE, "application/jose", jws.as_bytes())?;
+    Ok(())
 }
 
 /// Every package on Live.

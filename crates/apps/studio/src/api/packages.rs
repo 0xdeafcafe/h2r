@@ -375,6 +375,12 @@ fn handle(app: &mut App, method: &str, p: &P) -> Reply {
             let done = app.share_now(id).map_err(|why| err(code::REFUSED, why))?;
             Ok(json!({"id": id, "package_id": done.package_id, "name": done.name, "created": done.created}))
         }
+        m::PACKAGE_SHARE_WORDS => {
+            let id = p.str("id")?;
+            let done = app.share_words_now(id).map_err(|why| err(code::REFUSED, why))?;
+            let sent: Vec<_> = done.words.iter().map(|part| part.word()).collect();
+            Ok(json!({"id": id, "package_id": done.package_id, "name": done.name, "sent": sent}))
+        }
         m::PACKAGE_SHARED => app.shared(p.str("id")?).map_err(|why| err(code::REFUSED, why)),
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
