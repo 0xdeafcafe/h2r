@@ -67,8 +67,9 @@ pub(crate) enum StringHit {
 pub(crate) struct Typing {
     /// Which field, by its item.
     of: Option<u32>,
-    /// The field whose arrow was pressed: it is typed in next frame.
-    wanted: Option<u32>,
+    /// The frames left to send the keyboard to the field: its arrow was
+    /// pressed, which lists the strings at once.
+    waits: u8,
     text: String,
     /// What the list was found for.
     asked: Option<(String, u64)>,
@@ -97,6 +98,9 @@ enum Commit {
     Ask,
     Keep,
 }
+
+/// How long a field takes to have the keyboard once it is sent there.
+const WAITS: u8 = 4;
 
 impl Typing {
     fn begin(&mut self, of: u32) {
@@ -215,8 +219,7 @@ impl StringField<'_> {
         let me = item(&input);
         let mine = typing.of == Some(me);
         let mut words = if mine { std::mem::take(&mut typing.text) } else { self.value.to_owned() };
-        if typing.wanted == Some(me) {
-            typing.wanted = None;
+        if mine && typing.waits == WAITS {
             ui.set_keyboard_focus_here();
         }
 
@@ -234,7 +237,7 @@ impl StringField<'_> {
         if let Some(used) = &used {
             text(ui, &theme::paint(), tools - trail, y, size::FIELD, trail, t::DIM, used);
         }
-        let mut hit = None;
+        let (mut hit, mut picks) = (None, false);
         controls::popup_anchor::keep_last_item(|| {
             let does = match self.used {
                 Some(1) => "Shows the string and the one place that uses it".to_owned(),
@@ -248,19 +251,24 @@ impl StringField<'_> {
             }
             ui.set_cursor_screen_pos([tools + size::FIELD, y]);
             let pick = Tool::new(&format!("{}-pick", self.id), Icon::Down, "Pick", "Lists the level's strings").key(Bound::Own("Return"));
-            if pick.side(size::FIELD).off(self.off).show(ui) && !mine {
-                typing.wanted = Some(me);
-                crate::perf::keep_drawing("string list");
-            }
+            picks = pick.side(size::FIELD).off(self.off).show(ui) && !mine;
             end_at(ui, [x, max[1]]);
         });
-        if active && !mine {
+        if (active || picks) && !mine {
             typing.begin(me);
         }
         if typing.of != Some(me) {
             return hit;
         }
         typing.text = words;
+        typing.waits = match typing.waits {
+            _ if picks => WAITS,
+            _ if active => 0,
+            left => left.saturating_sub(1),
+        };
+        if typing.waits > 0 {
+            crate::perf::keep_drawing("string list");
+        }
         typing.refresh(self.stamp, find);
 
         // Text with no string says so before it is taken.
@@ -296,16 +304,16 @@ impl StringField<'_> {
                 }
                 Some(StringHit::Set(name)) => done = Some(Commit::Set(name)),
                 _ => {
-                    let away = clicked && !over && !on_list && !active;
+                    let away = clicked && !over && !on_list && !active && !picks;
                     let escape = ui.is_key_pressed(Key::Escape);
-                    done = dismiss(&typing.text, self.value, &typing.found, typing.owed, escape, away, !active && !on_list);
+                    let idle = !active && !on_list && typing.waits == 0;
+                    done = dismiss(&typing.text, self.value, &typing.found, typing.owed, escape, away, idle);
                 }
             }
         }
         let Some(done) = done else { return hit };
         // The field shows the value again, which the page sets next frame.
-        let wanted = typing.wanted;
-        *typing = Typing { wanted, ..Typing::default() };
+        *typing = Typing::default();
         match done {
             Commit::Set(name) if name != self.value => Some(StringHit::Set(name)),
             _ => hit,
