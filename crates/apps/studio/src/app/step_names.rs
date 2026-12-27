@@ -188,9 +188,9 @@ impl App {
             },
             Doc::Material(id) => {
                 let graph = self.shader_graphs.get(id);
-                graph.map_or_else(Vec::new, |g| differ(g.doc.changes(undo), most, graph_change))
+                graph.map_or_else(|_| Vec::new(), |g| differ(g.doc.changes(undo), most, graph_change))
             }
-            Doc::Sound(id) => self.mixes.get(id).map_or_else(Vec::new, |mix| own(mix.step_names(undo), most)),
+            Doc::Sound(id) => self.mixes.get(id).map_or_else(|_| Vec::new(), |mix| own(mix.step_names(undo), most)),
             Doc::Skulls => {
                 let skulls = &self.game_setup.skulls;
                 differ(skulls.steps.changes(&skulls.set, undo), most, skulls_change)
@@ -209,7 +209,7 @@ impl App {
 
     /// The steps of the picture in front that has layers of its own.
     fn picture_doc_steps(&self, undo: bool, most: usize) -> Vec<String> {
-        let steps = self.pixels.doc.iter().flat_map(|d| d.steps(undo));
+        let steps = self.pixels.doc.iter().flat_map(|d| d.picture().steps(undo));
         own(
             steps.map(|kind| match kind {
                 StepKind::Pixels => "paint",

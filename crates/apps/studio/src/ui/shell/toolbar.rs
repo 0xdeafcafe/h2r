@@ -475,7 +475,8 @@ fn recent_rows(ui: &Ui, app: &mut App) -> Option<OpenWith> {
     for level in levels.iter().take(RECENT) {
         let tip = level.entry.tooltip();
         let does = if level.entry.current { "This level is open" } else { tip.as_deref().unwrap_or("Opens this level") };
-        let row = MenuRow::new(&level.entry.id, &shown(&level.entry.title)).does(does).radio(level.entry.current);
+        let title = shown(&level.entry.title);
+        let row = MenuRow::new(&level.entry.id, &title).does(does).radio(level.entry.current);
         if row.show(ui) && !level.entry.current {
             open = Some(level.with.clone());
         }
