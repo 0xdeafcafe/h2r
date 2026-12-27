@@ -124,7 +124,7 @@ fn numbers(cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, was: &Look) {
         land::number(ui, id, Tip::new(name, does).note(&all_of_it), usual, value, |n| n.ends(ends).step(step, decimals).unit(unit))
     };
     let tip = Tip::new("Colour", "The colour of water too deep to see through").note(&all_of_it);
-    changed |= swatch::colour(ui, "water-colour", tip, &mut look.colour);
+    changed |= swatch::colour(ui, "water-colour", tip, &mut look.colour, 1.0);
     let units = "units";
     changed |= number("water-clear", "Clear to", "How far down one sees into it", usual.clarity, &mut look.clarity, [0.05, 60.0], 0.02, units);
     changed |=
