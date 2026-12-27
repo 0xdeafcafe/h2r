@@ -2,7 +2,7 @@ use super::frames::{Beside, KEPT, Shown, beside};
 use super::hold::{Amount, Moves, Point, Way, held_with};
 use super::runs::{Head, Run, Runs, sample_rows};
 use super::*;
-use agent_proto_vr::{VrHop, VrLane, VrStreamFramesReply, VrStreamMeasureReply};
+use agent_proto_vr::{VrFitDid, VrFitEdit, VrHop, VrLane, VrStreamFramesReply, VrStreamMeasureReply};
 use serde_json::json;
 
 use crate::app::App;
@@ -143,12 +143,23 @@ fn a_hold_is_copied_to_other_weapons_as_one_step() {
 fn a_hold_moved_in_the_headset_is_a_step_and_is_not_sent_back() {
     let (_t, mut app) = desk("vr-worn");
     let d = &mut app.vr_desk;
-    d.held_in_headset(r"objects\weapons\rifle\smg\smg", [0.01, 0.0, 0.0]).unwrap();
+    let did = |did, weapon: &str, at| VrFitEdit { n: 1, did, weapon: weapon.into(), at };
+    d.fitted(&did(VrFitDid::Right, r"objects\weapons\rifle\smg\smg", [0.01, 0.0, 0.0])).unwrap();
     assert_eq!((d.hold.weapon.as_deref(), Point::Hand.at(d.hold.docs().unwrap())), (Some("smg"), Some([0.01, 0.0, 0.0])));
     assert!(d.take_asks().is_empty(), "the game is where it was moved");
     assert_eq!(d.step(true).as_deref(), Some("Move right hand in the headset"));
     assert!(matches!(d.take_asks().as_slice(), [Ask::Grip(_)]) && !d.dirty());
-    assert!(d.held_in_headset(r"objects\weapons\nothing", [0.0; 3]).is_err());
+    assert!(d.fitted(&did(VrFitDid::Right, r"objects\weapons\nothing", [0.0; 3])).is_err());
+
+    // The left hand's place, and a step back without taking the headset off.
+    let rifle = r"objects\weapons\rifle\battle_rifle\battle_rifle";
+    d.fitted(&did(VrFitDid::Left, rifle, [0.1, -0.02, 0.01])).unwrap();
+    let left = Point::Support.at(d.hold.docs().unwrap()).unwrap();
+    assert!((0..3).all(|i| (left[i] - [0.1, -0.02, 0.01][i]).abs() < 1e-6), "{left:?}");
+    assert_eq!((d.hold.point, d.step_name(true)), (Point::Support, Some("Move left hand in the headset")));
+    d.fitted(&did(VrFitDid::Undo, "", [0.0; 3])).unwrap();
+    assert!(!d.dirty());
+    assert!(d.fitted(&did(VrFitDid::Undo, "", [0.0; 3])).is_err(), "there is no more");
 }
 
 #[test]

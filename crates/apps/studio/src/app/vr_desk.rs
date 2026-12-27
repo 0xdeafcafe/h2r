@@ -17,7 +17,7 @@ pub mod wear;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use agent_proto_vr::VrStreamMeasureParams;
+use agent_proto_vr::{VrFitDid, VrFitEdit, VrStreamMeasureParams};
 use serde_json::Value;
 use vr_grip::VrGripDoc;
 use workspace::vr_tuning::{self, Act, Controls, Input, Pacing, Place, Tuning};
@@ -26,7 +26,7 @@ use crate::play::vr_bench::{Class, Hold as Reach, Slot};
 use crate::play::vr_editor::Row;
 
 use frames::Frames;
-use hold::{Docs, Hold};
+use hold::{Docs, Hold, Point};
 
 /// The page is gone when it has not drawn for this long.
 const HIDDEN_AFTER: Duration = Duration::from_millis(1500);
@@ -218,12 +218,23 @@ impl TuningDesk {
     }
 }
 
+/// The hold is moved by the player's own hands, with the headset on.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fitting {
+    pub on: bool,
+    /// The left hand has the gun at this moment.
+    pub moving: bool,
+    /// Why the last move was not taken.
+    pub trouble: Option<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct VrDesk {
     pub view: View,
     pub see: See,
     pub frames: Frames,
     pub hold: Hold,
+    pub fitting: Fitting,
     pub pacing: PacingDesk,
     pub tuning: TuningDesk,
     /// Why the game does not take the pacing or the tuning, in its words.
@@ -587,17 +598,25 @@ impl VrDesk {
         self.ask(Ask::Setting { key: key.to_owned(), value });
     }
 
-    /// The right hand's hold of `weapon` was moved in the headset.
-    pub fn held_in_headset(&mut self, tag: &str, contact: [f32; 3]) -> Result<(), String> {
-        self.choose_tag(tag)?;
+    /// What the player did to a hold in the headset, as a step here.
+    pub fn fitted(&mut self, edit: &VrFitEdit) -> Result<(), String> {
+        let point = match edit.did {
+            VrFitDid::Right => Point::Hand,
+            VrFitDid::Left => Point::Support,
+            VrFitDid::Undo => return self.step(true).map(|_| ()).ok_or_else(|| "nothing to take back".into()),
+        };
+        self.choose_tag(&edit.weapon)?;
+        self.hold.point = point;
         let (weapon, open) = self.hold.front().ok_or("no weapon is open")?;
         let (weapon, was) = (weapon.to_owned(), open.docs.clone());
         let mut docs = was.clone();
-        docs.grip.grip.p = contact;
+        if !point.put(&mut docs, edit.at) {
+            return Err(format!("{} is held in one hand. Hold it in two first", words(&weapon)));
+        }
         docs.check()?;
         self.settle();
         let step = |docs| Edit::Docs(vec![(weapon.clone(), docs)]);
-        self.record("Move right hand in the headset".into(), step(was), step(docs.clone()), false);
+        self.record(format!("Move {} in the headset", point.name().to_lowercase()), step(was), step(docs.clone()), false);
         // The game has it: it is where the change was made.
         if let Some(open) = self.hold.open.get_mut(&weapon) {
             open.docs = docs;

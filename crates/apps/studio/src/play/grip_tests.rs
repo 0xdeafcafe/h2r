@@ -313,3 +313,50 @@ fn the_api_drags_in_centimetres_and_refuses_what_is_not_a_contact() {
     assert_eq!(status["open"], true);
     assert_eq!(status["weapon"], r"objects\weapons\rifle\shotgun\shotgun");
 }
+
+/// What the player's hands do in the headset comes back as steps here, once
+/// each; one taken back goes to the game, and the end is told to it.
+#[test]
+fn a_hold_fitted_in_the_headset_is_a_step_and_an_undo_there_puts_the_gun_back() {
+    let fake = Shared::default();
+    let asked: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let (t, _game, mut app, mut play) = paired_with("grip-fit", "example", SessionKind::Local, |game| {
+        install(game, &fake);
+        let asked = Arc::clone(&asked);
+        game.agent.add_method(agent_proto_vr::method::VR_FIT, Access::Act, move |params| {
+            let mut asked = asked.lock().unwrap();
+            asked.push(params.clone());
+            let done = [
+                json!({"n": 1, "did": "right", "weapon": "objects\\weapons\\rifle\\smg\\smg", "at": [0.02, 0.0, 0.0]}),
+                json!({"n": 2, "did": "undo", "weapon": "", "at": [0.0, 0.0, 0.0]}),
+            ];
+            // One more at each question after the first.
+            let at = (asked.len() as u64 - 1).min(2);
+            let since = params["since"].as_u64().unwrap_or(at);
+            let edits: Vec<&Value> = done.iter().filter(|e| (since + 1..=at).contains(&e["n"].as_u64().unwrap())).collect();
+            Ok(json!({"on": params["on"], "moving": false, "at": at, "edits": edits, "trouble": null}))
+        });
+    });
+    crate::api::vr_desk::test_setup(&mut app, &t.0);
+    app.vr_desk.discard();
+
+    app.vr_desk.fitting.on = true;
+    play.update(&mut app);
+    assert!(!app.vr_desk.fitting.on && app.vr_desk.fitting.trouble.is_some(), "it needs the edit lease");
+    assert!(asked.lock().unwrap().is_empty());
+
+    play.apply_edits(&mut app, Apply::Send).unwrap();
+    until(&mut play, &mut app, "the edit lease", |p, a| p.vr_fit_blocked(a).is_none());
+    app.vr_desk.fitting.on = true;
+    until(&mut play, &mut app, "the move", |_, a| a.vr_desk.step_name(true) == Some("Move right hand in the headset"));
+    assert_eq!(app.vr_desk.hold.weapon.as_deref(), Some("smg"));
+    assert!(calls(&fake).is_empty(), "the game has it already");
+    until(&mut play, &mut app, "the step back", |_, a| a.vr_desk.step_name(false).is_some());
+    assert!(!app.vr_desk.dirty());
+    until(&mut play, &mut app, "the gun put back", |_, _| !calls(&fake).is_empty());
+
+    app.vr_desk.fitting.on = false;
+    until(&mut play, &mut app, "the end", |_, _| asked.lock().unwrap().last().unwrap()["on"] == false);
+    let said = asked.lock().unwrap().clone();
+    assert_eq!((&said[0]["since"], &said[1]["since"], &said[2]["since"]), (&Value::Null, &json!(0), &json!(1)));
+}

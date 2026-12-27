@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use agent_proto::RpcError;
-use agent_proto_vr::{VrReplayParams, VrStreamFramesParams, VrStreamFramesReply, VrStreamMeasureParams, VrStreamMeasureReply, method};
+use agent_proto_vr::{VrFitParams, VrFitReply, VrReplayParams, VrStreamFramesParams, VrStreamFramesReply, VrStreamMeasureParams, VrStreamMeasureReply, method};
 use serde_json::{Value, json};
 use workspace::vr_tuning::{Pacing, Tuning};
 
@@ -15,12 +15,14 @@ use super::link::Purpose;
 use super::vr_bench::{BenchOp, HoldPatch};
 use super::vr_editor::{EditorOp, plain_words};
 use crate::app::App;
-use crate::app::vr_desk::{Ask, See, View};
+use crate::app::vr_desk::{Ask, Fitting, See, View};
 
 /// How often the frames are read. The game keeps some seconds of them.
 const FRAMES_EVERY: Duration = Duration::from_millis(250);
 /// How often the game's settings are read again while the page shows.
 const SETTINGS_EVERY: Duration = Duration::from_secs(2);
+/// How often the game is asked what the hands did to a hold.
+const FIT_EVERY: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
 pub(super) struct State {
@@ -44,6 +46,18 @@ pub(super) struct State {
     eyes: bool,
     /// A recorded motion plays for the stand-in.
     motion: bool,
+    fit: Fit,
+}
+
+/// The hands that fit a hold in the headset, as the game was asked for them.
+#[derive(Default)]
+struct Fit {
+    /// The game was told they do.
+    told: bool,
+    asked_at: Option<Instant>,
+    reading: bool,
+    /// The last edit read.
+    since: Option<u64>,
 }
 
 impl Play {
@@ -55,6 +69,7 @@ impl Play {
             self.vr_desk = State { session, ..State::default() };
             app.vr_desk.pacing.in_force = None;
             app.vr_desk.live_trouble = None;
+            app.vr_desk.fitting = Fitting::default();
             app.vr_desk.stop_trial();
         }
         let looked_at = app.vr_desk.looked_at(now);
@@ -69,6 +84,7 @@ impl Play {
         self.vr_desk_asks(app);
         self.vr_desk_mirror(app);
         self.vr_desk_view(app, looked_at);
+        self.vr_desk_fit(app, now);
         if session.is_none() {
             return;
         }
@@ -89,6 +105,32 @@ impl Play {
             let params = VrStreamFramesParams { since: app.vr_desk.frames.since(), limit: None };
             self.call(method::VR_STREAM_FRAMES, json!(params), Purpose::VrDesk("frames"));
         }
+    }
+
+    /// Why the hands cannot fit a hold in the headset, if they cannot.
+    pub fn vr_fit_blocked(&self, app: &App) -> Option<String> {
+        self.grip_preview_blocked(app).or_else(|| self.require_method(method::VR_FIT).err()).map(|why| plain_words(&why))
+    }
+
+    /// Have the player's left hand fit the hold while the page has it on. It
+    /// goes on with the page hidden: whoever wears the headset sees neither.
+    fn vr_desk_fit(&mut self, app: &mut App, now: Instant) {
+        if app.vr_desk.fitting.on
+            && let Some(why) = self.vr_fit_blocked(app)
+        {
+            app.info(why.clone());
+            app.vr_desk.fitting = Fitting { trouble: Some(why), ..Fitting::default() };
+        }
+        let (on, fit) = (app.vr_desk.fitting.on, &mut self.vr_desk.fit);
+        let due = fit.asked_at.is_none_or(|t| now >= t + FIT_EVERY);
+        // Turned off, it is told so once, and says what was done last.
+        if fit.reading || !due || !(on || fit.told) || !self.is_paired() {
+            return;
+        }
+        let fit = &mut self.vr_desk.fit;
+        (fit.told, fit.reading, fit.asked_at) = (on, true, Some(now));
+        let params = VrFitParams { on, since: fit.since };
+        self.call(method::VR_FIT, json!(params), Purpose::VrDesk("fit"));
     }
 
     /// Do what the page asked for.
@@ -265,6 +307,26 @@ impl Play {
                     app.error(why);
                 }
             },
+            "fit" => {
+                self.vr_desk.fit.reading = false;
+                match said.and_then(|v| serde_json::from_value::<VrFitReply>(v).map_err(|e| e.to_string())) {
+                    Ok(reply) => {
+                        self.vr_desk.fit.since = Some(reply.at);
+                        let fitting = &mut app.vr_desk.fitting;
+                        (fitting.moving, fitting.trouble) = (reply.moving, reply.trouble.map(|t| plain_words(&t)));
+                        for edit in &reply.edits {
+                            if let Err(why) = app.vr_desk.fitted(edit) {
+                                app.info(why);
+                            }
+                        }
+                    }
+                    Err(why) => {
+                        self.vr_desk.fit.told = false;
+                        app.vr_desk.fitting = Fitting { trouble: Some(why.clone()), ..Fitting::default() };
+                        app.error(why);
+                    }
+                }
+            }
             "motion" => {
                 if let Err(why) = said {
                     self.vr_desk.motion = false;

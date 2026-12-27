@@ -235,6 +235,10 @@ pub const WIRE: &[Wire] = &[
     Wire { touch: "Left grip then Menu", xr_bind: "BIND(g_btn_menu, \"/user/hand/left/input/menu/click\")", xr_read: "in.menu = bool_of(g_btn_menu,", pose_set: "b |= PAD_BACK;", pad_name: "PAD_BACK", bit: bit::BACK },
 ];
 
+/// What the left hand fits a hold with: the trigger moves the gun, X puts the
+/// left hand's place, Y takes a step back (`game_vr::vr_fit`).
+pub const FITTING: u16 = bit::LEFT_TRIGGER | bit::X | bit::Y;
+
 /// The `pad` object: button bits, the presses since the last sample sent,
 /// both sticks (+y up), both triggers and both grips as 0 to 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -293,6 +297,9 @@ struct Inner {
     /// Before which tick fire (the right grip) reads released
     /// ([`Headset::hold_fire_off`]).
     fire_off_until: u64,
+    /// Before which tick the buttons of a fitting left hand
+    /// ([`FITTING`]) do nothing else ([`Headset::hold_fitting`]).
+    fitting_until: u64,
     /// A short pulse on the right controller: the level (the motor, 0 to
     /// 65535) and when it ends ([`Headset::pulse_right`]).
     pulse_right: Option<(u16, Instant)>,
@@ -394,6 +401,16 @@ impl Headset {
         s.fire_off_until = if off { tick + 2 } else { 0 };
     }
 
+    /// Keeps the buttons the left hand moves the gun with ([`FITTING`]) from
+    /// the game through the pad reads after game tick `tick` when `on`
+    /// (docs/extensions/game/vr-head-look.md, "Editing the grip live"). A
+    /// menu still reads them.
+    pub fn hold_fitting(&self, tick: u64, on: bool) {
+        let mut s = self.inner();
+        s.tick = tick;
+        s.fitting_until = if on { tick + 2 } else { 0 };
+    }
+
     /// A haptic pulse on the right controller for `ticks` game ticks at
     /// `level` (0 to 1), merged into [`Headset::rumble`] by the louder of it
     /// and the game's motor. The hand's own feedback (a grab, a release),
@@ -486,6 +503,8 @@ impl Headset {
         if menu {
             return menu_state(&sample, edge);
         }
+        let kept = if s.tick < s.fitting_until { FITTING } else { 0 };
+        let (sample, edge) = (PadSample { b: sample.b & !kept, ..sample }, edge & !kept);
         let pulses = Pulses {
             left_off: !s.squeeze[0].acts() || s.blocked & bit::LEFT_GRIP != 0,
             right_off: !s.squeeze[1].acts() || s.blocked & bit::RIGHT_GRIP != 0,
@@ -513,6 +532,7 @@ impl Headset {
         s.gesture_counts = [0; 2];
         s.pickup_until = 0;
         s.fire_off_until = 0;
+        s.fitting_until = 0;
         s.pulse_right = None;
         s.place = Place::Foot;
     }
@@ -1160,6 +1180,22 @@ mod tests {
         assert_eq!(read(&mut h).0, 0, "still gated");
         shared.hold_fire_off(12, false);
         assert_eq!(read(&mut h).0, 255, "let through at once");
+    }
+
+    /// A left hand that fits a hold presses nothing else in the game, and
+    /// the right hand's buttons stay as they are.
+    #[test]
+    fn a_fitting_left_hand_presses_nothing_but_in_a_menu() {
+        let shared = Headset::new();
+        let t = Instant::now();
+        shared.push(PadSample { b: FITTING | bit::B, edge: bit::X, ..PadSample::default() }, t, true);
+        let on = shared.state_for(t, false);
+        shared.hold_fitting(10, true);
+        let fitting = shared.state_for(t, false);
+        assert_ne!(on, fitting);
+        assert_eq!(fitting, state_of(&PadSample { b: bit::B, ..PadSample::default() }, 0));
+        shared.hold_fitting(11, false);
+        assert_eq!(shared.state_for(t, false), on, "let through at once");
     }
 
     #[test]

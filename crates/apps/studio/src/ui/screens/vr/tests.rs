@@ -205,6 +205,16 @@ fn frames_are_kept_and_held_against() {
 }
 
 #[test]
+fn the_hands_fit_a_hold_only_with_a_game_and_say_what_they_do() {
+    page("vr-worn-key", |h, app| {
+        key(h, app, Key::Key2);
+        key(h, app, Key::H);
+        assert!(!app.vr_desk.fitting.on, "there is no game to do it in");
+        assert!(h.scene.find(&format!("{TOOLS}##vr-worn")).is_ok());
+    });
+}
+
+#[test]
 fn no_two_keys_of_a_view_do_two_things() {
     for (n, (key, only, _)) in KEYS.iter().enumerate() {
         for (other, o, _) in &KEYS[n + 1..] {

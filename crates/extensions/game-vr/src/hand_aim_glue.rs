@@ -572,11 +572,14 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
             &crate::hand_interact::Frame { tick, control: pc, view, on_foot: gates.on_foot, cinematic: gates.cinematic },
         );
     }
+    // A left hand that fits the hold moves the gun, and is neither its
+    // support nor a gesture.
+    let fitting = crate::vr_fit::on(now);
     // The left hand's middle finger: the detector reads the controller as
     // it arrived, and a solo campaign's Covenant react at the next tick.
     crate::middle_finger::drive(
         &*m,
-        &crate::middle_finger::Frame { head, left: left_hand_usable(adm.hands).is_some(), rig, camera },
+        &crate::middle_finger::Frame { head, left: !fitting && left_hand_usable(adm.hands).is_some(), rig, camera },
     );
     let ticks = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
     let shut = |live: bool| Last {
@@ -647,7 +650,16 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     let left_free = offhand_weapon(&*m, pc).is_none();
     st.gun = held_gun(&*m, pc, &mut st.names, left_free);
     st.support = left_hand_usable(adm.hands).map(|h| h.grip.p)
-        .filter(|_| left_free && !crate::hand_authority::owned()[0]);
+        .filter(|_| left_free && !fitting && !crate::hand_authority::owned()[0]);
+    let fit = rig.zip(left_hand_usable(adm.hands)).filter(|_| left_free).map(|(rig, left)| {
+        let unheld = input_hands::gun_aim::HeldAim { gun: st.gun, orientation: None };
+        crate::vr_fit::Hands {
+            right: right_frame(unheld, rig, Some(head), hand),
+            left: input_hands::hand_aim::to_world(rig, left.grip.p).map(|v| v / frame_types::world_scale::unit_m()),
+        }
+    });
+    let refused = || crate::vr_grip::lease(crate::agent_glue::session_view(&*m), crate::agent_glue::live_edit_refusal(&*m)).err().map(|e| e.message);
+    crate::vr_fit::drive(tick, fit, refused, now);
     let reach = m.f32(crate::aim_hit::RAY_SCALE).ok().filter(|r| r.is_finite() && *r > 0.0).unwrap_or(50.0);
     let yaw = read_yaw(&*m, pc);
     let inputs = Inputs {

@@ -32,7 +32,7 @@ use crate::app::vr_desk::dials::Group;
 use crate::app::vr_desk::frames::Shown;
 use crate::app::vr_desk::hold::{LookFrom, Moves, Point, Way, held_with};
 use crate::app::vr_desk::wear::Shows;
-use crate::app::vr_desk::{Ask, See, View, words};
+use crate::app::vr_desk::{Ask, Fitting, See, View, words};
 use crate::play::pair::Request;
 use crate::play::vr::VrOp;
 use crate::play::vr_bench::{Ab, BenchOp};
@@ -109,6 +109,7 @@ const KEYS: [(Key, Option<View>, Does); 34] = [
     (Key::R, Some(View::Weapons), Does::Moves),
     (Key::G, Some(View::Weapons), Does::Give),
     (Key::B, Some(View::Weapons), Does::Set),
+    (Key::H, Some(View::Weapons), Does::Worn),
     (Key::F, Some(View::Weapons), Does::Fit),
     (Key::X, Some(View::Controls), Does::Place),
     (Key::H, Some(View::Speed), Does::Still),
@@ -159,6 +160,8 @@ enum Does {
     Place,
     /// Put the weapon in the player's hands.
     Give,
+    /// The player's own hands move the hold, in the headset.
+    Worn,
     /// The other of the two sets of the reach.
     Set,
     Fit,
@@ -295,6 +298,16 @@ fn run(cx: &mut Cx<'_, '_>, does: Does) {
                 ask(cx, Request::VrEditor(EditorOp::Weapon(name)));
             }
             Ok(())
+        }
+        Does::Worn => {
+            let on = !cx.app.vr_desk.fitting.on;
+            match cx.studio.play.play.vr_fit_blocked(cx.app).filter(|_| on) {
+                Some(why) => Err(why),
+                None => {
+                    cx.app.vr_desk.fitting = Fitting { on, ..Fitting::default() };
+                    Ok(())
+                }
+            }
         }
         Does::Set => {
             if cx.studio.play.play.bench.current().is_some() {
@@ -503,7 +516,7 @@ fn trouble(cx: &Cx<'_, '_>) -> Option<String> {
     let play = &cx.studio.play.play;
     let said = [(&play.editor.line, play.editor.error), (&play.vr.line, play.vr.error), (&play.bench.line, play.bench.error)];
     let game = said.into_iter().find(|(line, error)| *error && !line.is_empty()).map(|(line, _)| plain_words(line));
-    game.or_else(|| cx.app.vr_desk.trouble.clone())
+    game.or_else(|| cx.app.vr_desk.fitting.trouble.clone()).or_else(|| cx.app.vr_desk.trouble.clone())
 }
 
 #[derive(Default)]
@@ -652,6 +665,13 @@ fn hold_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     let off = give.as_ref().and_then(|r| why_not(cx, r));
     if Tool::new("vr-give", Icon::Weapon, "Give it to the player", "Puts it in the player's hands in the running game").key(Bound::Own("G")).off(off.as_deref().or(none)).show(ui) {
         asked = Some(Does::Give);
+    }
+    bar::next(ui);
+    let on = cx.app.vr_desk.fitting.on;
+    let off = cx.studio.play.play.vr_fit_blocked(cx.app).filter(|_| !on);
+    let does = "The left hand moves the gun in the headset: trigger to take it, X for its place, Y to undo";
+    if Tool::new("vr-worn", Icon::Hand, "Fit in the headset", does).key(Bound::Own("H")).switch(on).off(off.as_deref()).show(ui) {
+        asked = Some(Does::Worn);
     }
     bar::next(ui);
     if Tool::new("vr-fit", Icon::Fit, "Fit", "Looks at the whole gun from its left side").key(Bound::Own("F")).off(none).show(ui) {
@@ -832,6 +852,10 @@ impl Screen for Vr {
                 cells.push(Cell { id: "live", words: e.head.name.clone(), does: "A kept measurement is shown. Press to go back to the live frames", acts: true });
             }
         }
+        if desk.fitting.on {
+            let words = if desk.fitting.moving { "The left hand has the gun" } else { "Fitted in the headset" };
+            cells.push(Cell { id: "worn", words: words.into(), does: "The player's hands move the hold. Press to end it", acts: true });
+        }
         let unsaved = desk.unsaved();
         if !unsaved.is_empty() {
             cells.push(Cell { id: "unsaved", words: format!("Not saved: {}", unsaved.join(", ")), does: "Changed since content/vr was saved. Save writes it", acts: false });
@@ -840,6 +864,7 @@ impl Screen for Vr {
             (View::Look, _) if desk.see == See::Here => "Drag to look. Up and Down walk, Left and Right turn, with Shift they step aside. Drag a hand, with Shift to turn it, scroll to reach out.",
             (View::Look, _) if desk.see == See::Body => "Drag to walk round the player, scroll to come closer.",
             (View::Look, _) => "Scroll to look closer. E goes to the next picture.",
+            (View::Weapons, _) if desk.fitting.on => "In the headset: hold the left trigger and move the gun, X puts the left hand where it is, Y takes a step back.",
             (View::Weapons, _) if desk.hold.moves != Moves::Rest => "It plays over and over. Esc brings the points back.",
             (View::Weapons, _) => "Drag a point, with Shift along the barrel, or the ring to turn it. P picks the next, and the arrows, Page Up and Page Down move it.",
             (View::Controls, _) => "Drag an action onto a button. With Option it stays beside what is there. X goes from foot to vehicle to two weapons.",
@@ -851,6 +876,7 @@ impl Screen for Vr {
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
+            "worn" => cx.app.vr_desk.fitting = Fitting::default(),
             "held" => cx.app.vr_desk.frames.hold(false),
             "live" => cx.app.vr_desk.frames.show(Shown::Live),
             _ => {}

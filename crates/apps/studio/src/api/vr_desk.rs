@@ -19,7 +19,7 @@ use super::{MethodDef, P, Provider, Reply, def, err, vr_look};
 use crate::App;
 use crate::app::vr_desk::frames::{Head, Shown, Told, beside};
 use crate::app::vr_desk::hold::{Amount, CM_PER_UNIT, Docs, LookFrom, Model, Moves, Point, Way, held_with};
-use crate::app::vr_desk::{Ask, See, View};
+use crate::app::vr_desk::{Ask, Fitting, See, View};
 use crate::play::vr_editor::Row;
 
 const LIVE: &str = "live";
@@ -33,7 +33,7 @@ const METHODS: [MethodDef; 17] = [
         m::VR_STATUS,
         "What the VR page shows (docs/apps/studio/design/vr.md): the view, the weapon and point in hand, the frames shown in a few numbers and why there are none (`trouble`), whether they are smooth and, if not, `whose` fault it is and what to `change`, what is unsaved, and the next steps of Undo and Redo. `headset` is game.vr's status when a window publishes it, else null. Times are of the frames shown: `photon_ms` is null unless the client reports its panel, and with `stand_in` true everything past the encoder is pretended",
         "{}",
-        r#"{"view":"string","see":"string","weapon":"string|null","point":"string","model":"none|reading|ready|failed","model_why":"string|null","from":"string","moves":"string","place":"string","frames":"{shown,against,held,reading,active,stand_in,verdict:{smooth,whose,line,change},refresh_hz,refresh_said,fps,pictures,missed,late,judged_at,photon_ms,lanes_ms,frame,measuring_s,trial,trouble}","unsaved":"[string]","undo":"string|null","redo":"string|null","trouble":"string|null","headset":"object|null"}"#,
+        r#"{"view":"string","see":"string","weapon":"string|null","point":"string","model":"none|reading|ready|failed","model_why":"string|null","from":"string","moves":"string","place":"string","fitting":"{on,moving,trouble}","frames":"{shown,against,held,reading,active,stand_in,verdict:{smooth,whose,line,change},refresh_hz,refresh_said,fps,pictures,missed,late,judged_at,photon_ms,lanes_ms,frame,measuring_s,trial,trouble}","unsaved":"[string]","undo":"string|null","redo":"string|null","trouble":"string|null","headset":"object|null"}"#,
         "{}",
     ),
     def(
@@ -97,9 +97,9 @@ const METHODS: [MethodDef; 17] = [
     ),
     def(
         m::VR_HOLD,
-        "How a weapon is held: its points in centimetres from the gun's root (forward, left, up) and its other numbers; null for what it has none of. `weapon` brings another in front. `points` moves points, `amounts` sets numbers and `way` holds it in one_hand, two_hands or against the shoulder, all as one step of Undo. `copy_to` holds other weapons like it: their names, or `alike` for every one held the same way. `new` gives the weapon of a tag path (one of `without`: those of the open level with no hold, null until they are read) a hold of its own. The game shows the right hand's point at once; the rest is in at the next level load, and the scope at the next build",
-        r#"{"weapon?":"string","points?":"{point:[number,3]}","amounts?":"{amount:number}","way?":"string","copy_to?":"[string]|alike","new?":"string"}"#,
-        r#"{"weapon":"string","weapons":"[string]","tag":"string","way":"string","changed":"boolean","points":"object","amounts":"object","without":"[string]|null"}"#,
+        "How a weapon is held: its points in centimetres from the gun's root (forward, left, up) and its other numbers; null for what it has none of. `weapon` brings another in front. `points` moves points, `amounts` sets numbers and `way` holds it in one_hand, two_hands or against the shoulder, all as one step of Undo. `copy_to` holds other weapons like it: their names, or `alike` for every one held the same way. `new` gives the weapon of a tag path (one of `without`: those of the open level with no hold, null until they are read) a hold of its own. `headset` true has the player's left hand move the weapon that is held in the running game until it is false: trigger to take the gun, X to put the left hand's place, Y to take a step back, each a step here. A game that cannot turns it off and says why in vr.status's `fitting`. The game shows the right hand's point at once; the rest is in at the next level load, and the scope at the next build",
+        r#"{"weapon?":"string","points?":"{point:[number,3]}","amounts?":"{amount:number}","way?":"string","copy_to?":"[string]|alike","new?":"string","headset?":"boolean"}"#,
+        r#"{"weapon":"string","weapons":"[string]","tag":"string","way":"string","changed":"boolean","points":"object","amounts":"object","without":"[string]|null","headset":"boolean"}"#,
         r#"{"weapon":"battle_rifle","points":{"hand":[1,-4,2]},"amounts":{"zoom":2.5}}"#,
     ),
     def(
@@ -246,6 +246,7 @@ fn status(app: &mut App) -> Value {
         "from": desk.hold.from.id(),
         "moves": desk.hold.moves.id(),
         "place": desk.place.id(),
+        "fitting": {"on": desk.fitting.on, "moving": desk.fitting.moving, "trouble": desk.fitting.trouble},
         "frames": frames,
         "unsaved": desk.unsaved(),
         "undo": desk.step_name(true),
@@ -491,6 +492,7 @@ fn hold(app: &mut App, p: &P) -> Reply {
         Some(v) => Some(Some(serde_json::from_value::<Vec<String>>(v.clone()).map_err(|_| invalid("copy_to is a list of weapons, or alike"))?)),
     };
     let edits = !points.is_empty() || !amounts.is_empty() || way.is_some();
+    let headset = flag(p, "headset")?;
     if let Some(name) = p.opt_str("weapon")? {
         app.vr_desk.choose_weapon(name).map_err(invalid)?;
     }
@@ -523,10 +525,14 @@ fn hold(app: &mut App, p: &P) -> Reply {
         let desk = &mut app.vr_desk;
         to.map_or_else(|| desk.copy_to_alike(), |names| desk.copy_hold(&names)).map_err(refused)?;
     }
+    if let Some(on) = headset.filter(|on| *on != app.vr_desk.fitting.on) {
+        app.vr_desk.fitting = Fitting { on, ..Fitting::default() };
+    }
     app.vr_lacking();
     let hold = &app.vr_desk.hold;
     let (name, open) = hold.front().ok_or_else(|| refused("no weapon is open"))?;
     let mut said = held(name, open.dirty(), &open.docs, &hold.names);
+    said["headset"] = json!(app.vr_desk.fitting.on);
     said["without"] = json!(hold.lacking.tags.as_ref().and_then(|t| t.as_ref().ok()));
     Ok(said)
 }
@@ -729,6 +735,9 @@ pub(super) mod tests {
         assert_eq!(api.call(&mut app, m::VR_UNDO, json!({})).unwrap()["step"], "Copy the hold");
         assert_eq!(api.call(&mut app, m::VR_HOLD, json!({"weapon": "smg"})).unwrap()["changed"], false);
         assert_eq!(api.call(&mut app, m::VR_HOLD, json!({"way": "three_hands"})).unwrap_err().code, code::INVALID_PARAMS);
+        assert_eq!(api.call(&mut app, m::VR_HOLD, json!({"headset": true})).unwrap()["headset"], true);
+        assert_eq!(api.call(&mut app, m::VR_STATUS, json!({})).unwrap()["fitting"], json!({"on": true, "moving": false, "trouble": null}));
+        assert_eq!(api.call(&mut app, m::VR_HOLD, json!({"headset": false})).unwrap()["headset"], false);
 
         assert_eq!(api.call(&mut app, m::VR_MEASURE, json!({"motion": "walk"})).unwrap_err().code, code::REFUSED);
         app.pairing.published = Some(json!({"vr": {"recordings": [{"name": "walk", "path": "", "bytes": 1, "samples": 9, "span_s": 4.0}]}}));
