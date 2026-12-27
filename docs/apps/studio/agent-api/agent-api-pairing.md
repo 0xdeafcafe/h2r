@@ -678,7 +678,7 @@ One game session per Studio instance, launched or connected locally or through a
   includes `map`, `source`, `stale`, `counts`, `skipped`, `selected` and
   `findings` with severity, kind, message and an optional world position
   `at`. Use `go` with a zero-based finding index to frame its location.
-  Set `show` to display or hide the report in Playtest.
+  Set `show` to open or fold the report in the World's Playtest pane.
   Run `refresh: true` separately after edits. A stale report cannot move
   the camera. No game, bake or simulation starts.
 - **Playtest's static checks.** (`studio::app::playtest_static`;
@@ -706,7 +706,7 @@ One game session per Studio instance, launched or connected locally or through a
   starting location each team can use (its own or one with no team).
   Without a map it is `NO_DOCUMENT`.
 - **Live Superbounce.** `playtest.simulation` drives the same trials as
-  [the panel](../playtest.md#the-superbounce-simulation) in a window or
+  [the Superbounce view](../playtest.md#the-superbounce-simulation) in a window or
   with `--serve`. For example, use
   `{"action":"run","kind":"chains","scope":"all","seats":8,"chain":3,"speed":4}`.
   The default run tests drops on unproven spots at 1x with up to 15 seats.
@@ -777,7 +777,7 @@ One game session per Studio instance, launched or connected locally or through a
   names a run by its id (`r1`), or the newest. Each of `run`, `status`,
   `result` and `cancel` publishes the newest run's result (for the
   `game_type` of a `result` call, else the one already shown, else the
-  first played) to the viewport's playtest layers and the Playtest panel
+  first played) to the viewport's playtest layers and the Playtest view
   (`app::playtest_shown`); `view.layers` counts them and `view.snapshot`
   draws them.
 - **Renders.** `ui.render` draws on the CPU (no GPU needed). `view.snapshot`

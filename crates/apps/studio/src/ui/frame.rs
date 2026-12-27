@@ -19,7 +19,6 @@ pub(crate) mod docking;
 mod sidebar;
 mod level_panel;
 pub(crate) mod rect;
-pub(crate) mod stage_lens;
 mod tag_actions;
 pub(in crate::ui) use tag_actions::{ask_export, ask_keep};
 mod tag_header;
@@ -284,16 +283,13 @@ fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usiz
 }
 
 fn bench_of(app: &App) -> Bench {
-    if app.textures_in_front() {
-        return Bench::Tool;
-    }
     if let Some(l) = app.frame.chain.current() {
         return Bench::Link(l.clone());
     }
     let tool = app.front_doc().is_some_and(frame::sync::off_chain)
         || matches!(
             app.surface(),
-            Surface::Textures | Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
+            Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
         ) && app.front_doc() != Some(Doc::Map);
     if tool {
         Bench::Tool
@@ -500,7 +496,6 @@ impl Studio {
             self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
         }
         match shown {
-            Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, body, actions),
             Body::Scripts => {
                 self.sidebar_tags.release(app);
                 if app.pairing.input.captured() && !app.game_window.popped() {
@@ -537,48 +532,6 @@ impl Studio {
     /// a screen has panes of its own there.
     fn library_beside(&self, app: &App) -> bool {
         app.library_beside() && !self.shell.has(app, app.front_page())
-    }
-
-    /// Home, the page the window opens on and falls back to
-    /// (docs/apps/studio/home.md): a link page of the strip whose body is
-    /// `first_start`. What it opens leaves it in the strip behind the page
-    /// that came.
-    fn get_started(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
-        let _t = crate::perf::span("ui.first_start");
-        let can_resume = app.front_doc().is_some() || app.loaded_map().is_some();
-        let window = pinned(ui.window("##first-start"), r, WindowFlags::empty());
-        let exit = window.build(|| {
-            super::workspace::first_start(
-                ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
-                &mut self.map_list, gpu,
-            )
-        }).flatten();
-        use super::workspace::HomeExit;
-        match exit {
-            Some(HomeExit::NewScenario) => {
-                use crate::app::commands::menu_bar::WindowItem;
-                self.run_window_item(WindowItem::NewMap, app, actions);
-            }
-            Some(HomeExit::Repository) => {
-                self.workspace.home();
-                show_repository(app);
-            }
-            Some(HomeExit::Packages) => {
-                self.workspace.home();
-                let name = app.write_target_name();
-                app.frame.chain.restore(None);
-                hop(app, Address::Other { kind: "pkg".into(), rest: name });
-            }
-            Some(HomeExit::GameTypes) => {
-                self.workspace.home();
-                actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
-            }
-            Some(HomeExit::Editor) => {
-                app.leave_home();
-                self.workspace.home();
-            }
-            None => {}
-        }
     }
 
     /// A link page that draws its own page over the whole width, whatever
@@ -935,7 +888,7 @@ impl Studio {
                         self.run_window_item(WindowItem::CommandBar, app, actions);
                     }
                     Some(EmptyBench::SetUpTags) => {
-                        self.workspace.set_up_tags();
+                        app.frame.home_extract = true;
                         actions.push(Action::ShowHome);
                     }
                     Some(EmptyBench::BrowseLevel) => {
@@ -983,18 +936,6 @@ impl Studio {
                     self.play.waiting(ui, app, r.size, ui.is_window_focused());
                 });
             }
-            // A volume, a surface or a nav pick has no chain link: the
-            // level's inspector shows it over the scenario's lens.
-            (Address::Tag { key, .. }, "primary")
-                if key.group.0 == *b"scnr"
-                    && !repository(app)
-                    && (app.session.selected_volume().is_some()
-                        || app.session.selected_surface().is_some()
-                        || app.session.selected_nav().is_some()
-                        || app.session.selected_stood().is_some()) =>
-            {
-                self.place_window(ui, app, gpu, r, actions)
-            }
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"scnr" && !repository(app) => {
                 self.scenario_window(ui, app, gpu, r, actions)
             }
@@ -1013,7 +954,7 @@ impl Studio {
             (Address::Tag { key, .. }, "primary") if t == NodeType::SOUND => {
                 next(r);
                 match &key.group.0 {
-                    b"snd!" => super::sound::window(ui, app, gpu, &mut self.sound, key),
+                    b"snd!" => super::sound::window(ui, app, &mut self.sound, key),
                     b"lsnd" => super::music::window(ui, app, &mut self.music, key),
                     // A dialogue tag is a list of its lines' sounds.
                     _ => {
@@ -1023,14 +964,7 @@ impl Studio {
                     }
                 }
             }
-            (Address::Tag { key, .. }, "primary") if t == NodeType::BITMAP => {
-                let tag = ::workspace::edits::key_text(key);
-                let window = pinned(ui.window("Pixels###bench-pixels"), r, WindowFlags::empty());
-                window.build(|| super::pixels::draw(ui, app, gpu, &mut self.pixels, &tag));
-            }
-            // A HUD of a package. The game's and the menus are `ui::screens::hud`'s.
-            (Address::Other { kind, .. }, "primary") if kind == "hud" => self.stage_lens(ui, app, gpu, &l.address, r),
-            (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
+            (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, r),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>
             {
@@ -1104,11 +1038,11 @@ impl Studio {
         side_panel(ui, window, || self.scenario_panel(ui, app, gpu, actions));
     }
 
-    /// The Place lens: the selected placement's position, rotation,
-    /// variant and the rest, as the level's inspector drew them.
-    fn place_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+    /// The Place lens of a level that is only shown: what a placement of
+    /// Halo 1 or Campaign Evolved is. A Halo 2 level's is Properties, on the
+    /// World (`ui::screens::world`).
+    fn place_window(&mut self, ui: &Ui, app: &mut App, r: Rect) {
         let key = self.keys.panels(self.scope).inspector.clone();
-        let mut state = std::mem::take(&mut self.inspector);
         let _dense = theme::density(ui, theme::Density::Compact);
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         side_panel(ui, window, || {
@@ -1119,15 +1053,8 @@ impl Studio {
             }
             if let Some(view) = app.halo1_view() {
                 self.halo1_inspector(ui, app, view);
-                return;
             }
-            if let Some(c) = app.compare() {
-                super::compare_banner(ui, c);
-            }
-            super::inspector::draw(ui, &self.fonts, app, &mut state);
-            super::modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
         });
-        self.inspector = state;
     }
 
     /// The Live lens: `bench.live`'s rows.
@@ -1173,22 +1100,11 @@ impl Studio {
                 let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());
                 window.build(|| super::source_view::draw(ui, app, doc, actions, &mut self.play.play, &self.grip_view));
             }
-            (Some(Doc::Package), _) | (_, Surface::Package) => {
-                next(r);
-                let key = self.keys.package.clone();
-                super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
-            }
-            (Some(Doc::GameContent), _) => self.game_content_window(ui, app, r, actions),
             (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
                 self.game_setup_windows(ui, app, doc, three, actions);
             }
-            (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
-            (_, Surface::Textures) => {
-                app.sync_textures();
-                self.textures_windows(ui, app, gpu, three, actions);
-            }
             _ => {}
         }
     }

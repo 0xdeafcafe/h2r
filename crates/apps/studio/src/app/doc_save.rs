@@ -34,6 +34,7 @@ impl App {
                 super::game_setup::game_type::Lens::Rules => Action::SaveRules,
                 lens => Action::GameSetup(super::game_setup::SetupAction::SaveLens(lens)),
             },
+            Doc::SourceAsset(_) if self.own_picture(doc).is_some() => Action::SavePicture(doc),
             Doc::SourceAsset(_) if self.vr_grip(doc)?.dirty() => Action::SaveVrGrip(doc),
             Doc::Material(id) => Action::Material(super::material::MaterialAction::Save(id)),
             Doc::Sound(id) => Action::Mix(super::mixes::MixAction::Save(id)),

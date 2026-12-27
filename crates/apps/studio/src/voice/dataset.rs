@@ -140,6 +140,11 @@ pub fn character(id: &str) -> Option<&'static Character> {
     CHARACTERS.iter().find(|c| c.id == id)
 }
 
+/// Who says the dialogue sound `tag`, when its path tells.
+pub fn character_of(tag: &str) -> Option<&'static Character> {
+    CHARACTERS.iter().find(|c| Rules::of(c).matches(tag))
+}
+
 /// A character id: lowercase letters, digits, `-` and `_`.
 pub fn check_id(id: &str) -> Result<&str, VoiceError> {
     let ok = !id.is_empty()

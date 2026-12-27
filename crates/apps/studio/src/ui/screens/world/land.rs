@@ -4,6 +4,9 @@
 
 use dear_imgui_rs::Ui;
 
+#[cfg(feature = "native")]
+use crate::app::terrain::coat::material_words as spoken;
+#[cfg(feature = "native")]
 use crate::app::terrain::{Bristles, LEAST, a_climber, no_sheet};
 use crate::app::world_tool::WorldTool;
 use crate::app::App;
@@ -98,6 +101,27 @@ pub(super) fn one_of(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize)
     picked.filter(|n| *n != on)
 }
 
+/// A whole number. The other one it was set to.
+pub(super) fn whole(ui: &Ui, id: &str, tip: Tip<'_>, now: u32, ends: [u32; 2], unit: &str) -> Option<u32> {
+    let mut value = now as f32;
+    let mut changed = false;
+    property(ui, id, tip, None, |w| {
+        changed = Number::new(id, tip, w).ends(ends.map(|e| e as f32)).step(0.1, 0).unit(unit).show(ui, &mut value);
+    });
+    let to = (value.round().max(0.0) as u32).clamp(ends[0], ends[1]);
+    (changed && to != now).then_some(to)
+}
+
+/// A list to add one of: `words` on the field, and what was picked.
+pub(super) fn add(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, of: &[String], none: &str) -> Option<usize> {
+    let names: Vec<&str> = of.iter().map(String::as_str).collect();
+    let mut picked = None;
+    property(ui, id, tip, None, |w| {
+        picked = Combo::new(id, tip, words, w).off(of.is_empty().then_some(none)).choose(ui, &names, names.len());
+    });
+    picked
+}
+
 /// Buttons under the fields, in their column. `draw` has the column's width.
 pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();
@@ -187,6 +211,7 @@ impl<T: Clone + PartialEq> Draft<T> {
 
 /// The brush's three numbers in the bar over the picture. `strength` is what
 /// the second is called, and `usual` what the tool starts with.
+#[cfg(feature = "native")]
 pub(super) fn bristles(cx: &mut Cx<'_, '_>, strength: Option<&str>, soft: bool) {
     let ui = cx.ui;
     let brush: &mut Bristles = cx.app.terrain.bristles_mut();
@@ -216,14 +241,20 @@ fn share(ui: &Ui, id: &str, tip: Tip<'_>, ends: [f32; 2], value: &mut f32) {
     }
 }
 
+#[cfg(not(feature = "native"))]
+fn spoken(name: &str) -> String {
+    name.replace('_', " ")
+}
+
 /// The open level's name, for a sentence.
 pub(super) fn level(app: &App) -> String {
-    app.session.map_name().map_or_else(|| "This level".to_owned(), crate::app::terrain::coat::material_words)
+    app.session.map_name().map_or_else(|| "This level".to_owned(), spoken)
 }
 
 /// What stands in the pane while the ground cannot be worked on: why it did
 /// not read, how far it has opened, or that there is none, with what can be
 /// done. Whether there is a ground to work on.
+#[cfg(feature = "native")]
 pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
     let ui = cx.ui;
     if let Some(why) = cx.app.terrain.problem() {
@@ -270,6 +301,7 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
 }
 
 /// What the status bar says while the ground cannot be worked on.
+#[cfg(feature = "native")]
 pub(super) fn not_ready(app: &App) -> Option<String> {
     let tool = &app.terrain;
     if tool.problem().is_some() {
@@ -294,6 +326,7 @@ pub(super) fn percent(part: f32) -> String {
 }
 
 /// What one climber cannot pass of the ground, and how bad that is.
+#[cfg(feature = "native")]
 pub(super) fn climbs(name: &str, part: Option<f32>) -> (Level, String) {
     let who = a_climber(name);
     match part {

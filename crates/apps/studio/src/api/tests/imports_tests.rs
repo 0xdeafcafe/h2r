@@ -200,7 +200,7 @@ fn lighting_lightmaps_reads_the_disk_and_the_shadings() {
     assert_eq!(r["view"]["shading"], "lightmap_density");
 }
 
-/// `lighting.view` shows the World's Environment tool on its Bake section
+/// `lighting.view` shows the World's Light tool on its baked light
 /// (the lightmaps' home, with no window of their own), sets the shading,
 /// and says what the game was told (nothing with no game). The Bake
 /// confirm is lighting.bake's.
@@ -221,7 +221,7 @@ fn lighting_view_shows_the_bake_section_in_the_world() {
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true, "shading": "lightmap"}));
     assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(true), json!("lightmap")));
     assert_eq!(app.lighting.id(), "lightmap");
-    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Lighting));
     assert_eq!(app.env_tab.now, app.lightmaps_section());
     assert!(app.frame.dock.side_open());
     // Level > Lightmaps is the same, and brings the World forward.

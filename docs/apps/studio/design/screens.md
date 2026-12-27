@@ -17,6 +17,8 @@ Switch: none.
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
 | [Profiler](profiler.md), [VR](vr.md) | How long the running game's frames take, and what a headset gets of them |
+| [Package](package.md) | What is in a package, its words, and sharing it |
+| [Playlists](playlists.md) | What Xbox Live's playlists play, how many play them, and serving them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -54,13 +56,13 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 
 | Document | Opens for | Views | Takes in |
 |---|---|---|---|
-| Start | Every launch, ⌘1 | | Home, first-run set-up, recent levels, what needs you |
+| Start | Every launch, ⌘1 | | The last level, the levels before it, what needs you, the disc on a first run |
 | Level | A level, a map variant, a sketch | | World, Block-out, Plan, Path, Geometry, Environment, Lighting, Clouds, Encounters, Events, Forge |
 | Tag | Any tag with no editor of its own | Form, Bytes | Tag page, Bytes lens, source item |
-| Model | `hlmt`, `mode`, `coll`, `phmo` | Look, Damage, Mesh, UV, Physics | Model tab, model editor, Modeling, UV, physics shapes |
+| Model | `hlmt`, `mode`, `coll`, `phmo` | Look, Damage, Mesh, UV, Physics | Model tab, Modeling, UV, physics shapes |
 | Material | `shad` and our own shaders | Graph, Form | Shader editor, material look |
 | Effect | `effe`, `PRTM`, `cont`, `deca`, `lens` | Timeline, Form | Effect editor |
-| Picture | `bitm`, a new picture | Paint, Wrap, Make | Bitmaps, Pixels, New picture, image editor |
+| Picture | `bitm`, a new picture, a package's own | Paint, Wrap, Make, Form | Bitmaps, Pixels, New picture, image editor |
 | Rig | A character's or a weapon's bones | Bones, Weights, Pose, Grip | Pose, skeleton, VR grip |
 | Animation graph | `jmad` | Graph, List | Animation's graph |
 | Clip | One animation | Timeline, Check | camera track |
@@ -72,11 +74,11 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
 | Text | Strings and names the game matches by | Strings, Names | Strings, map notes, string IDs |
 | Package | A package | Contents, Changes, Against disc, History | Package, Changes, History, Patches |
-| Playlists | The playlist file | | Playlists |
-| Bots and training | A run, a playtest | Runs, Playtests, Director | Playtest, Simulations, Director, Incursion |
+| Playlists | The playlists, Live's or a file's | | Playlists |
+| [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
 | VR | The headset and the weapons in it | Picture, Hold, Frames | VR workspace, VR bench |
 | Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing |
-| Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance, physics lab |
+| Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
 | Games and imports | A disc folder | Games, Imports, Take out | Games, Imports, Extract, Campaign Evolved scan |
 | Settings | ⌘, | | Shortcuts, accounts, Codex, updates, write rules |
@@ -151,37 +153,38 @@ and the file of the same name.
 |---|---|
 | Shell | `frame.rs`, `frame/docking.rs`, `frame/footer.rs`, `bar.rs`, `layout.rs`, `interact.rs`, `document_tabs/*`, `chain_row.rs`, `native_menu/*`, `menu_commands.rs`, `content_rows.rs`, `toast.rs`, `message.rs`, `states.rs`, `package_bar.rs`, `preview_switch.rs`, `rebuild.rs`, `update` rows of `workspace.rs` |
 | Kit | `kit/*`, `controls/*`, `text` styles in `theme.rs` |
-| Start | `workspace.rs`, `workspace/get_started.rs`, `map_list.rs` |
+| Start | built: `screens/start/*` |
 | Command pane | `palette.rs`, `palette/*` |
-| Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `world_pick.rs`, `inspect.rs`, `props.rs`, `inspector/*`, `place_tools.rs`, `path_tool.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
+| Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `inspect.rs`, `place_tools.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
 | Level: ground, block-out, plan | built: `screens/world/blockout/*`; `blockout.rs` |
-| Level: sky, light | `sky.rs`, `light.rs`, `lighting.rs`, `light_ab.rs`, `light_bake.rs`, `light_dialog.rs`, `light_env/*`, `light_inspect.rs`, `light_sky.rs`, `light_sky3d.rs`, `clouds_editor.rs` |
+| Level: sky, light | built: `screens/world/sky/*`, `screens/world/light/*`; `sky.rs`, `light_dialog.rs`, `clouds_editor.rs` |
 | Level: geometry, buildings | built: `screens/world/geometry/*`; `areas.rs`, `bsp_summary.rs` |
-| Level: squads, events | built: `screens/world/squads/*`, `screens/world/events/*` |
+| Level: squads, events, creatures | built: `screens/world/squads/*`, `screens/world/events/*`, `screens/world/creatures/*` |
 | Level: playing | `game_view/*`, `game_window.rs`, `play.rs`, `play/level.rs`, `play/loading.rs`, `play/possession.rs`, `play/recovery.rs`, `play/toasts.rs` |
 | Play set-up, Pair | `play_setup.rs`, `play/launch_options.rs`, `play/lab.rs` |
 | Tag | `tags/*`, `frame/tag_header.rs`, `frame/tag_tabs.rs`, `frame/tag_actions.rs`, `source_view.rs`, `bring.rs`, `disc.rs` |
 | Library | `library/*`, `sidebar_tags/*`, `tag_explorer.rs`, `tag_tree.rs`, `frame/sidebar.rs`, `tag_preview.rs` |
-| Model | `model_edit.rs`, `level_assets.rs`, `modeling/*`, `uv.rs` |
+| Model | `level_assets.rs`, `modeling/*`, `uv.rs` |
 | Picture | `textures.rs`, `pixels.rs`, `image_gen/*`, `new_asset/*`, `asset_maker.rs` |
 | Rig | `pose/*`, `vr_grip.rs` |
 | Animation graph, Clip | `screens/clip/`, `camera_track.rs` |
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
-| Sound | `screens/sound/`, `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
+| Sound | `screens/sound/`, `screens/lips/`, `sound.rs`, `music.rs`, `dialog_sync.rs` |
 | Voice | `screens/voice/` |
 | Script | `scripts.rs`, `script_ai.rs` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
-| Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
-| Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
+| Game content | built: `screens/game_content/` |
+| Game type: the rest | `game_presets.rs`, `game_setup.rs` |
+| Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `font_edit.rs` |
 | Text | `text.rs` |
-| Package | `package.rs`, `changes_page/*`, `patches.rs`, `history.rs` |
-| Playlists | `playlists.rs`, `playlist_table.rs` |
-| Bots and training | `playtest/*`, `simulation.rs`, `console/director.rs` |
+| Package | `screens/package/`, `changes_page/*`, `patches.rs`, `history.rs` |
+| Playlists | `screens/playlists/`, `playlist_table.rs` |
+| Bots and training | `training/`; the Director is still `console/director.rs` |
 | Devices | `workspace/devices/*`, `workspace/devices.rs`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
-| Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `physics_lab.rs`, `bench.rs` |
+| Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `bench.rs` |
 | Pictures | `films.rs` |
 | Games and imports | `games_page.rs`, `imports_page.rs`, `extract_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
-| Settings | `codex_menu.rs`, `tool_pages.rs` |
+| Settings | `tool_pages.rs` |
 | Reading, Art bible | `reference/*` |
 | Problems, Output, Review, Console, Chat | `problems.rs`, `console/*`, `review.rs`, `concepts.rs`, `look.rs` |
 | Dialogs | `new_map_dialog.rs`, `new_tag.rs`, `pending_edits.rs`, `mesh_ask.rs`, `file_dialog.rs`, `about.rs` |

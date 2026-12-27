@@ -18,7 +18,7 @@ behind it at low priority and is needed for Play. The rule that must hold:
  Studio ──┤                                                           │
    │      └─> level-view   native-render + level-frame                │  no simulation
    │            level.open, level.look, level.place, level.image,     │  no guest, no game crate
-   │            level.dress, level.ground, level.plants               │
+   │            level.dress, level.ground, level.plants, level.life   │
    │                                                                  │
    └────────> h2           lifted game + native-render  <─────────────┘  needed for Play
 ```
@@ -187,6 +187,8 @@ objects.
   drew them with no program still compiling. Studio marks the plants of any
   other set with dots.
 - A set the open level does not have is among the gaps.
+- A map built with the open package has its plants of its own as well. They are
+  drawn once ([plants-document.md](../../tools/scenario-edit/plants-document.md#a-built-map-in-studio)).
 
 ### The ground
 
@@ -463,8 +465,9 @@ and answers one JSON-RPC line per request.
 | `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, `fog`, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |
-| `level.plants` | plants laid on the level that its structures do not have, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`) and `held` for the stroke in hand. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid |
+| `level.plants` | plants laid on the level, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`), `held` for the stroke in hand and `built` for those the level may have been built with, which it does not draw of its own. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid, without the `built` |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
+| `level.life` | the creatures of the flocks as they are at this moment, all of them, drawn beside the placements, for the open its `serial` names ([creatures.md](creatures.md)) |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
 | `host.window.resize` | the picture's size in pixels |
 | `render.picture.open`, `.close` | the picture, on a surface or a ring. A frame's `tick` is the `serial` of the open it shows |

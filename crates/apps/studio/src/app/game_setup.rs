@@ -212,6 +212,8 @@ pub enum SetupAction {
     ContentRefresh,
     /// Run a row's action ([`App::game_content_open`]).
     ContentOpen { id: String, act: game_content::RowAction },
+    /// Open a row on one of its presets ([`App::game_content_preset`]).
+    ContentPreset { id: String, preset: String },
     /// Show a lens of the game type page.
     Lens(game_type::Lens),
     /// Save one lens of the game type page, and nothing else.
@@ -316,6 +318,7 @@ impl super::App {
                 Ok(())
             }
             SetupAction::ContentOpen { id, act } => self.game_content_open(&id, act, None, false).map(|said| self.info(said)),
+            SetupAction::ContentPreset { id, preset } => self.game_content_preset(&id, &preset).map(|said| self.info(said)),
             SetupAction::Lens(lens) => {
                 self.game_type_lens(lens);
                 Ok(())

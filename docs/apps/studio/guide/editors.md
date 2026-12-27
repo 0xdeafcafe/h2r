@@ -13,7 +13,7 @@ a result. Two tags can have the same short name.
 |---|---|---|
 | Time a cutscene | **Cinematics** on the workspace strip | Pick a scene, select a camera shot and scrub the ruler. Compare the shot with the dialogue and script tracks. [Cinematics](../cinematics.md#the-screen) |
 | Pose a model | **Tags → Animation graphs** (`jmad`) → **Motion** | Pick a clip and a bone. Drag a ring to turn it: it keys as you go. **K** keys what is picked, or the whole body. [Animation](../animation-editor.md) |
-| Match a mouth to a line | Open a dialogue sound (`snd!`) → **Wave** and pick a take with mouth data | Find the mouth track under the waveform. Choose an actor for a face preview, then adjust a key at a syllable. [Lip sync](../rich-editors.md#lipsync) |
+| Match a mouth to a line | Open a dialogue sound (`snd!`) → **Lips** (2) | Read the words in **The words**, press **From the words**, then drag a word to where it is said. [Lips](../lips.md) |
 | Hear a sound change | **Tags → Sounds** (`snd!`) → **Wave** | Select a take, drag across the waveform and loop the region. Use **Play draft** in a package source to hear edits. [Sound](../rich-editors.md#sounds-and-facial-animation) |
 | Reshape a level | **World → Geometry → BSP areas** | Expand the structure that contains the area. Select a face in the World and check the collision setting before moving it. [BSP editing](../bsp-editing.md) |
 | Inspect a contact | **Playtest → Physics → Simulation** on the open level | Follow a body in the paired game. In Edit, step one tick and inspect its velocity and contacts. Use **Shapes** to change its physics model. [Physics](../physics-lab.md) |
@@ -29,13 +29,13 @@ Keep Simulation open to retain the sample history.
    look for `c03_intro_scene_01`. Select a shot in the left outline. The
    centre stage shows the paired game and the inspector describes the selection.
 2. To inspect an example dialogue take from this map, search for
-   `c03_1030_jon` in the command pane. Open the sound and line up the waveform,
-   mouth curve and keys. Only takes with mouth ticks show the actor and face.
-   Choose the speaker by name or path in **Actor**. Drag to orbit, scroll
-   to zoom and double-click the portrait to return to the front.
-3. Click a mouth key to select it, double-click empty space to add one,
-   or drag a key and release to apply the move. Escape cancels a drag.
-   For a schematic jaw preview, open `jackal\dth_mjr` and choose **jackal** as the actor.
+   `c03_1030_jon` in the command pane. Open the sound and press **2** for its
+   **Lips**: the speaker's face, the words and the curve of the mouth. Only a
+   take with a mouth has them. Choose the face in **Speaker**. Drag to orbit,
+   scroll to zoom and double-click the face to return to the front.
+3. Click a key on **Mouth open** to select it, double-click the curve to add
+   one, or drag it. **Undo** takes a drag back in one step. For a face whose jaw
+   alone moves, open `jackal\dth_mjr` and choose **jackal** as the speaker.
 4. For a rig on the same map, search for `pelican` and choose the
    **animation graph**. Open its 120-frame clip in **Motion** and look at
    the timeline keys. The model tag opens a different editor.
@@ -48,8 +48,8 @@ Keep Simulation open to retain the sample history.
 | Place objects or change starts | **World → Outliner**. Select a placement in the tree or the picture. [Scenario](../editor-scenario.md) |
 | Edit a mesh or its UVs | Expand **Modeling** in the Outliner inspector for a model section or level cluster. Use **Geometry** for a whole structure. [Modeling](../../../tools/mesh-edit/modeling.md) |
 | Arrange squads and starting locations | The **Squad** tool in the World. [Squads](../encounters.md) |
-| Adjust sunlight, sky, night or exposure | **World → Environment**. Compare Retail and Evolve in the game. See [time of day](../time-of-day.md), [local lighting](../cluster-light.md) and [clouds](../clouds-editor.md). |
-| Edit the sky or a water surface | The level's **Environment** tool: its **Sky** section, or **Place water** in its **World** section. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
+| Adjust sunlight, sky, night or exposure | The World's **Sky** tool. Compare Retail and Evolve in the game. See [time of day](../time-of-day.md), [local lighting](../cluster-light.md) and [clouds](../clouds-editor.md). |
+| Edit the sky or a water surface | The World's **Sky** tool, or its **Water** tool. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
 | Inspect or bake lighting | **Level → Lightmaps**. Offline baking is for custom maps. Shipped levels use their original lightmaps. [Baking](../light-bake-background.md) |
 | Check the map before a long test | **Playtest → Map Review** on the open level. Inspect reported starts, geometry, navigation and dark areas. Check what the scan skipped. [Map Review](../playtest.md#map-review) |
 
@@ -64,7 +64,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 |---|---|
 | Change values or copy a group of fields | [Tag data](../editor-tags.md). Select rows, copy, then review the changes on a tag of the same type. Use the block toolbar to insert or move list items. |
 | Find an ID or edit displayed text | Use [String ID suggestions](../string-ids.md) in a field. Use **Tag → Strings** for player-facing text and **Tag → Fonts** for [glyphs](../fonts.md). |
-| Inspect a model or change its mesh | Open a model or render model. Use the [Model tab](../model-tab.md) for a preview and the [mesh editor](../model-editor.md) for geometry. |
+| Inspect a model or change its mesh | Open a model or render model. Its [Shape bench](../design/model.md#shape) changes the mesh. |
 | Paint a texture or check a material | Open a bitmap (`bitm`) for [Pixels](../pixels.md), or a shader (`shad`) to see its [material on a model](../rich-editors.md#shaders). |
 | Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Play it, drag its bars, and press a curve to open it. [Effect](../design/effect.md) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
@@ -82,7 +82,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Place objects in a map variant | **Level → Forge**. Check the active variant before saving or playing. [Forge](../studio-flow.md) |
 | Organise games | **Game → Game types → Skulls** or **Campaigns** for modifiers or mission order; a Live admin has **Game → Game types → Playlists** for rotations. [Variants and playlists](editor-guide-variants.md) |
 | Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. The level's **Playtest** tab offers [readiness and runs](../playtest.md). |
-| Investigate a live problem | Under **Game → Inspect**, use **Session** for the game link, **Objects** for live entities and **Rendering** for passes; **Game → Pending edits** lists edits awaiting the game. [Real-time edits](../realtime-edits.md) |
+| Investigate a live problem | Under **Game → Inspect**, use **Session** for the game link, **Objects** for live entities, **Physics** for what moves and what it touches, and **Rendering** for passes; **Game → Pending edits** lists edits awaiting the game. [Real-time edits](../realtime-edits.md) |
 | Inspect a headset or a recording | **Game → Inspect → VR** for [the headset, holds, buttons and late frames](../design/vr.md). **Animate → Captures** for [recorded games](../films.md). |
 | Branch, stage or commit project files | In a tag inspector, expand **History → Open project history**. Save the drafts you want included before staging. [Project history](../project-history.md) |
 

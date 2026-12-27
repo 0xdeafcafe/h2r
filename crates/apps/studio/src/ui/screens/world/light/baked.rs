@@ -61,6 +61,10 @@ impl Baked {
         if asked(cx) {
             return;
         }
+        // The bake that goes on by itself as the level is worked on.
+        if let Some(words) = cx.app.light_bake_words(crate::app::light_bake_auto::now_ms()) {
+            land::say(ui, Level::Info, &words);
+        }
         if let Some(why) = cx.app.lightmaps_stale() {
             land::say(ui, Level::Warning, why);
         }
@@ -149,6 +153,17 @@ impl Baked {
             let plan = Plan { maps: vec![map.to_owned()], bsps, tier: TIERS[tier].into(), memory: DEFAULT_MEMORY.into(), skip_up_to_date: false };
             cx.app.light_bake.note = cx.app.light_queue_start(plan).err();
         }
+    }
+}
+
+/// The page that bakes more levels than this one, which any level leads to.
+pub(super) fn several(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let does = "Opens the page that bakes one level after another, and shows how far they are";
+    let mut open = false;
+    land::acts(ui, |w| open = Button::new("light-bake-several", "Bake several levels", does).width(w).show(ui));
+    if open {
+        cx.app.light_bake.dialog.open = true;
     }
 }
 

@@ -82,7 +82,7 @@ fn body(ui: &Ui, app: &mut App, dialogs: bool) {
     if let Some(source) = cell.source {
         controls::note(ui, &format!("Generates with {source}. Words and measured traits only: no retail picture is sent."), None);
     }
-    let like = app.maker.ui.like.clone();
+    let like = app.maker_like();
     // Every route ends in a control that does its work here, or opens the
     // place that does; the methods behind it are technical help.
     match (kind, route) {
@@ -251,12 +251,12 @@ fn codex_state(ui: &Ui, app: &mut App) -> &'static str {
     off
 }
 
-/// "Make one like this" for the image the Image editor has open: the
+/// "Make one like this" for the picture that was last worked on: the
 /// explicit ask that starts the candidates. `off`: why it cannot run (an
 /// unmet prerequisite).
 fn like_this(ui: &Ui, app: &mut App, like: Option<&(String, usize)>, off: Option<&str>) {
     match like {
-        None => ui.text_disabled("Open an image in the Image editor, then Make one like this. New picture makes one from words alone."),
+        None => ui.text_disabled("Open a picture of the level, then Make one like it. New picture makes one from words alone."),
         Some((bitmap, image)) => {
             controls::readout(ui, &format!("Like {bitmap} image {image}"), None);
             text(ui, "##make-notes", "what it shows (optional)", &mut app.maker.ui.notes);
@@ -322,7 +322,7 @@ fn keep_off(ui: &Ui, app: &mut App, made: Made, recipe: bool) -> Option<String> 
 /// The candidates made like the image the window is on: never another
 /// image's set. Keep waits for the comparison sheet.
 fn like_set(ui: &Ui, app: &mut App) {
-    let Some((bitmap, image)) = app.maker.ui.like.clone() else {
+    let Some((bitmap, image)) = app.maker_like() else {
         return;
     };
     let Some(id) = app.make_like_latest(&bitmap, image) else {

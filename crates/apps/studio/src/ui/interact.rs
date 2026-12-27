@@ -9,6 +9,7 @@
 //! is dragged is kept here as a [`Payload`], the same value `drop.check`
 //! takes, so a row checks a drop with `App::drop_check` and the window
 //! and the agent API refuse for the same reason.
+mod clip;
 mod keys;
 
 use std::cell::RefCell;
@@ -23,6 +24,7 @@ use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::Context;
 use crate::theme;
 
+pub(crate) use clip::tag_clip;
 pub(crate) use keys::{key_of, pressed};
 
 /// The Dear ImGui payload type of every Studio drag.
@@ -632,8 +634,19 @@ pub(crate) fn system_text(ui: &Ui) -> Option<String> {
 }
 
 /// Put `text` on the system clipboard.
+#[cfg(feature = "native")]
 pub(crate) fn set_system_text(ui: &Ui, text: &str) {
     crate::ui::console::copy_text(ui, text);
+}
+
+/// Put `text` on the clipboard: Dear ImGui's own, which other pages
+/// cannot read (`web::gated`, "Clipboard").
+#[cfg(not(feature = "native"))]
+pub(crate) fn set_system_text(ui: &Ui, text: &str) {
+    if let Ok(text) = std::ffi::CString::new(text.replace('\0', " ")) {
+        // SAFETY: the owned C string outlives the synchronous clipboard call.
+        ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
+    }
 }
 
 // --- The Cmd+/ sheet ---

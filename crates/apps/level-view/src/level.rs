@@ -323,7 +323,7 @@ impl Loaded {
         let camera = self.camera(wanted, size)?;
         self.place(wanted.placements.as_ref());
         if let Some(Ok(plants)) = &self.plants {
-            lock(plants).lay(&wanted.plants);
+            lock(plants).lay(&wanted.plants, &wanted.built);
         }
         self.own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
         // A map built with a ground of its own is drawn without it while

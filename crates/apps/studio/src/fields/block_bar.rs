@@ -15,7 +15,9 @@ use super::{Cx, Element, Place, Row, form, row, table, titles};
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
 use crate::app::shell::Dest;
 use crate::app::tag_structure::{self as structure, Op};
-use crate::app::{Action, BlockOp, NavAction, TagAction, ToolKind};
+#[cfg(feature = "native")]
+use crate::app::ToolKind;
+use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::ui::interact as pick;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::field::{Change, TextField};
@@ -539,7 +541,10 @@ impl Cx<'_, '_> {
                 })
             })
         };
+        #[cfg(feature = "native")]
         self.actions.push(Action::Go(Dest::Tool(ToolKind::Scenario)));
+        #[cfg(not(feature = "native"))]
+        self.actions.push(Action::Go(Dest::Level));
         self.actions.push(Action::Select(index.map(|index| (def.kind, index))));
     }
 

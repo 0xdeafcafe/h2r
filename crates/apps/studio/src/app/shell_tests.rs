@@ -1072,7 +1072,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Link(crate::app::shell::LinkPage::Home)), Body::Page(crate::app::shell::LinkPage::Home));
     let view = app.frame_view();
     assert_eq!(view["front"], "home");
-    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": true}));
+    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Start", "pinned": true, "front": true}));
     assert_eq!(view["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
 }
 
@@ -1404,6 +1404,36 @@ fn routes_that_edit_the_level_bring_world_forward() {
     assert!(bare.frame.library.showing());
 }
 
+/// The window is named after the tab in front, whatever page it is and
+/// whatever document was in front before it.
+#[test]
+fn the_window_title_names_the_tab_in_front() {
+    let t = Temp::new("title-pages");
+    let mut app = level_app(&t.0);
+    app.open_page("game-content").unwrap();
+    let titled = |app: &App, name: &str| assert_eq!(app.title(), crate::brand::title(Some(name)));
+    titled(&app, "Game content");
+    for link in LinkPage::ALL {
+        app.open_page(link.key()).unwrap();
+        assert_eq!(app.front_page(), Page::Link(link));
+        titled(&app, link.title());
+    }
+    for (page, name) in [(Page::Scripts, "Scripts"), (Page::Cinematics, "Cinematics")] {
+        let key = app.page_key(page);
+        app.open_page(&key).unwrap();
+        titled(&app, name);
+    }
+    for key in ["playlists", "skulls", "campaigns", "ui"] {
+        app.open_page(key).unwrap();
+        let Page::Doc(doc) = app.front_page() else { panic!("{key} is a document") };
+        titled(&app, &app.doc_title(doc));
+    }
+    app.open_page("world").unwrap();
+    titled(&app, &app.doc_title(Doc::Map));
+    app.open_page("home").unwrap();
+    titled(&app, "Start");
+}
+
 /// The level's Scripts and Cinematics are keyed by the level: the open
 /// one's keys open them, another level's are refused.
 #[test]
@@ -1623,7 +1653,7 @@ fn an_open_brings_the_bench_to_the_tag_in_front() {
 }
 
 /// The side panel's Inspector beside the World edits a placement's tag in
-/// place (docs/apps/studio/editor-tags.md, "The side inspector"): the write
+/// place (docs/apps/studio/editor-tags.md, "Beside the World"): the write
 /// is the tag's change in the one document, the World stays in front with
 /// the placement selected, the paired game is sent it, and the tag's own
 /// Undo takes it back. A refusal is kept for the Inspector to say, with
