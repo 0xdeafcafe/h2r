@@ -166,6 +166,7 @@ pub mod new_light;
 /// the tag store, is h2studio's.
 pub mod package_doc {
     pub(crate) mod archive;
+    mod closure;
     mod document;
     mod files;
     mod load_set;
@@ -174,6 +175,7 @@ pub mod package_doc {
     pub mod method;
     mod patches_file;
     mod read;
+    pub(super) use closure::build_folders;
     pub(crate) use document::Document;
     pub(super) use files::{Moved, keep_item, relock, sound_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
@@ -326,6 +328,8 @@ mod documents;
 pub(crate) mod every_map;
 #[path = "browser/made_maps.rs"]
 pub(crate) mod made_maps;
+#[path = "browser/package_levels.rs"]
+pub(crate) mod package_levels;
 /// The form of a new map's dialog.
 pub(crate) mod new_map {
     mod form;
@@ -753,6 +757,8 @@ pub struct App {
     /// The maps the visitor built, and the one that is being built.
     pub(crate) made_maps: made_maps::MadeMaps,
     pub dialogs: made_maps::Dialogs,
+    /// The levels a package was built on, and the build that runs.
+    pub(crate) package_levels: package_levels::PackageLevels,
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
     /// The packages of the page's files, read when they change.
@@ -827,6 +833,7 @@ impl App {
             pictures: Default::default(),
             every_map: Default::default(),
             made_maps: Default::default(),
+            package_levels: Default::default(),
             dialogs: Default::default(),
             unkept: None,
             package_sets: Default::default(),

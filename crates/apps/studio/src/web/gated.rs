@@ -88,9 +88,9 @@ pub const GATED: &[Gated] = &[
         instead: "All levels in the Library lists every level's tags and opens a level that has the one you want, and the search looks through the open level's values",
     },
     Gated {
-        name: "A package built, shared or played, and projects",
-        why: "a build reads the whole disc, Live is reached from h2studio, and a project is a folder on the computer",
-        instead: "the package's page and Tools > Changes make it and export it, and h2studio opens the file",
+        name: "A package shared or played, and projects",
+        why: "Live is reached from h2studio, a page cannot start the game, and a project is a folder on the computer",
+        instead: "the package's page builds its levels for you to download, and exports it as a file h2studio opens",
     },
     Gated {
         name: "Saving over the source",

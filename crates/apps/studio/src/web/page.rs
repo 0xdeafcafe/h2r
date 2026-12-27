@@ -72,15 +72,19 @@ fn built(e: &JsValue) -> Result<Built, String> {
     Ok(Built { name: string(e, "name"), notes: words("notes"), files, gone: words("gone"), unkept: field(e, "unkept").as_string() })
 }
 
-/// The package `own` as the host takes it (`MadeAsk`), its files' bytes put
-/// after what `bytes` has.
-fn package(own: &Own, bytes: &mut Vec<u8>) -> serde_json::Value {
-    let files = own.files.iter().map(|(path, file)| {
+/// `files` as the host takes them (`OwnFile`), their bytes put after what
+/// `bytes` has.
+fn named(files: &[(String, Vec<u8>)], bytes: &mut Vec<u8>) -> Vec<serde_json::Value> {
+    let files = files.iter().map(|(path, file)| {
         bytes.extend_from_slice(file);
         serde_json::json!({ "path": path, "len": file.len() })
     });
-    let files: Vec<_> = files.collect();
-    serde_json::json!({ "name": own.name, "layer": own.layer, "files": files })
+    files.collect()
+}
+
+/// The package `own` as the host takes it (`MadeAsk`).
+fn package(own: &Own, bytes: &mut Vec<u8>) -> serde_json::Value {
+    serde_json::json!({ "name": own.name, "layer": own.layer, "files": named(&own.files, bytes) })
 }
 
 /// One event from the host as the shell takes it.
@@ -181,6 +185,11 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
         }
         "building" => Incoming::Building { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
         "built" => Incoming::Built(built(e)),
+        "packing" => Incoming::Packing { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
+        "packed" => Incoming::Packed(match field(e, "rows").as_string() {
+            Some(rows) => serde_json::from_str(&rows).map_err(|e| e.to_string()),
+            None => Err(string(e, "why")),
+        }),
         kind @ ("file" | "dropped") => {
             let name = string(e, "name");
             let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
@@ -229,6 +238,13 @@ pub fn ask(request: Request) -> Option<Incoming> {
             host_request("build", &text, Some(Uint8Array::from(&bytes[..])))
         }
         Request::StopBuild => host_request("stopBuild", "", None),
+        Request::Pack { ask, files } => {
+            let mut bytes = Vec::new();
+            let files = serde_json::json!(named(&files, &mut bytes));
+            host_request("pack", &format!(r#"{{"ask":{ask},"files":{files}}}"#), Some(Uint8Array::from(&bytes[..])))
+        }
+        Request::StopPack => host_request("stopPack", "", None),
+        Request::PackedLevel(map) => host_request("packedLevel", &map, None),
         Request::ForgetMade(name) => host_request("forgetMade", &name, None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),

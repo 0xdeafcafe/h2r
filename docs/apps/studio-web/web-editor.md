@@ -360,7 +360,29 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 - A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
 - **Not saved yet** on the Changes page lists the open map's changed tags as one row and what is placed on it as another. Both save into the package saves go to.
 - What a change reaches is counted over the open level and the levels it names: [All levels](#every-maps-tags-at-once) is not asked.
-- A package turned on is one that `h2studio` builds. The page builds only [a map made here](#a-map-made-here).
+- A package turned on is laid over a level as it opens. **Build every level**, in its **More** menu and its Sharing pane, makes the levels the game plays with it ([A package built](#a-package-built)).
+
+## A package built
+
+```text
+ the package page ─> pack {ask, files} ─> worker of its own ─> workspace::one_level, a level at a time
+                                                                │ reads the disc where it lies
+ Sharing: a row a level, Download <── packed {rows} <── runs of the disc's file + the build's own bytes
+```
+
+| Step | Code |
+|---|---|
+| Ask | `App::build_package` (`crates/apps/studio/src/app/browser/package_levels.rs`): the package and those it requires, as they are saved, and the game's list of bump directions |
+| Drive | `buildPackage` (`web/src/halo2/studio/packageLevels.ts`): each map of the disc in turn. A worker that built a level is ended and a fresh one started, since its memory never shrinks |
+| Build | `package_build::level` (`crates/apps/h2-web/src/package_build.rs`), over `workspace::one_level`, the code of `package.build` |
+| Other maps of the disc | `workspace::disc_assets::OfDisc`: a sky made of pieces of other levels, a tag of another level and shared pictures |
+| Give out | a `Blob` of slices of the disc's file and the build's own bytes, put together as **Download** is pressed |
+
+- The build streams: the level stays on the disc and only what changes of it is held. An item that cannot be built so has the level read whole into the worker's memory, as in `h2studio`.
+- **Stop** ends it, and the levels before it go with it.
+- Built levels are not stored. They go with the tab, with another disc and with the next build, and are made of the visitor's own game, so nothing sends them anywhere.
+- A level's file lacks what the game reads out of the package itself (`workspace::changes_map`): geometry, water and light. Its row names them.
+- A build has what is saved. The pane says so when edits are not saved, and when the package has changed since.
 
 ## The window
 
@@ -419,7 +441,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Playlists and Modeling tools | their panels are native, and some keep their work in files | their tags |
 | A campaign's missions started, and levels of Halo and Halo 3 in it | a page cannot start the game, and `h2studio` converts the levels of the other games | [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
 | The values of every level's tags searched, and a tag of another level brought in | the search reads all of every map, and a tag is brought in as `h2studio` builds the level | [All levels](#every-maps-tags-at-once) opens a level that has the tag, and the search looks through the open level's values |
-| A package built, shared or played, and projects | a build reads the whole disc, Live is reached from `h2studio`, and a project is a folder | the package's page and Tools > Changes, whose Export `h2studio` opens ([Packages](#packages)) |
+| A package shared or played, and projects | Live is reached from `h2studio`, a page cannot start the game, and a project is a folder | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |

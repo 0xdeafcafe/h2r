@@ -11,6 +11,8 @@ use h2_web::scenario::Session;
 use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
+use ::workspace::one_level::LevelRow;
+
 use super::files::Files;
 use super::made::Built;
 use super::shell::{Cut, Tone, Unsaved};
@@ -246,6 +248,16 @@ impl Editor {
     /// The map that was built, or why there is none.
     pub fn map_built(&mut self, got: Result<Built, String>) {
         self.app.map_built(got);
+    }
+
+    /// The level the build of a package is at.
+    pub fn package_building(&mut self, doing: String, done: usize, of: usize) {
+        self.app.package_building(doing, done, of);
+    }
+
+    /// The levels a package was built on, or why there are none.
+    pub fn package_built(&mut self, got: Result<Vec<LevelRow>, String>) {
+        self.app.package_built(got);
     }
 
     /// Whether a save may write a level's geometry.
@@ -570,6 +582,7 @@ impl Editor {
         self.app.poll_building();
         self.app.poll_every_map();
         self.app.poll_new_map();
+        self.app.poll_package_build();
         self.app.keep_screens();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.

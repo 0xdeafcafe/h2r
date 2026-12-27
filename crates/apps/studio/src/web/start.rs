@@ -73,6 +73,13 @@ pub enum Ask {
     Build { ask: String, own: Option<Own> },
     /// End that build.
     StopBuild,
+    /// Build a package on levels of the disc (`h2_web::package_build::Ask`, as
+    /// JSON), with the `files` of what the build applies.
+    Pack { ask: String, files: Vec<(String, Vec<u8>)> },
+    /// End that build.
+    StopPack,
+    /// Give the visitor this level as that build made it.
+    PackedLevel(String),
     /// Let go of the map the browser keeps for the package of this name,
     /// which is gone.
     ForgetMade(String),

@@ -13,14 +13,15 @@
 // and comes out as a download.
 
 import { ask, open, type Opened, type Where } from "../disc";
-import type { DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
+import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
 import { build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
+import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { stopLists, tagLists } from "./tagLists";
-import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk } from "./model";
+import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -59,6 +60,7 @@ async function openFiles(files: File[], name: string) {
   stopCut();
   stopLists();
   stopBuild();
+  forgetLevels();
   opened = await open(files, (p) => {
     if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
   });
@@ -208,18 +210,37 @@ async function cut(level: string) {
   }
 }
 
+/** Every map of the open disc by its file name in small letters, for a worker
+ * of its own. */
+function everyMap(disc: Opened): DiscFile[] {
+  return maps.map((map) => {
+    const { handle, inside } = disc.where(map);
+    const file = disc.file(handle);
+    if (!file) throw new Error("The disc is not open any more.");
+    return { name: fileName(map.path).toLowerCase(), file, inside };
+  });
+}
+
+/** Build a package on the levels of the open disc, and hand Studio a row for
+ * each it changes. What stops the build asks for nothing more. */
+async function pack({ ask: what, files }: PackAsk, bytes = new Uint8Array()) {
+  try {
+    if (!opened) throw new Error("Open your Halo 2 disc first: a package is built on its levels.");
+    const rows = await buildPackage(what, everyMap(opened), parted(files, bytes), (at) => push({ kind: "packing", ...at }));
+    push({ kind: "packed", rows: JSON.stringify(rows) });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") return;
+    push({ kind: "packed", why: (e as Error).message ?? String(e) });
+  }
+}
+
 /** Build a map of the visitor's own out of the open disc, and hand Studio what
  * changed of its files. What stops the build asks for nothing more. */
 async function buildMap({ ask: what, own }: BuildAsk, bytes = new Uint8Array()) {
   try {
     const disc = opened;
     if (!disc) throw new Error("Open your Halo 2 disc first: a map is built out of it.");
-    const files = maps.map((map) => {
-      const { handle, inside } = disc.where(map);
-      const file = disc.file(handle);
-      if (!file) throw new Error("The disc is not open any more.");
-      return { name: fileName(map.path).toLowerCase(), file, inside };
-    });
+    const files = everyMap(disc);
     const got = await build(what, files, own ? packageOf(own, bytes) : null, (at) => push({ kind: "building", ...at }));
     const all = joined(got.files);
     push({ kind: "built", name: got.name, notes: got.notes, files: all.named, bytes: all.bytes, gone: got.gone, unkept: got.unkept });
@@ -337,6 +358,15 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "stopBuild":
       stopBuild();
+      break;
+    case "pack":
+      await pack(JSON.parse(text) as PackAsk, bytes);
+      break;
+    case "stopPack":
+      stopPackage();
+      break;
+    case "packedLevel":
+      download(builtLevel(text), `${text}.map`);
       break;
     case "forgetMade":
       await forget(text);

@@ -34,8 +34,9 @@ scenario = ["dep:scenario-edit"]
 # (src/buildings.rs, docs/apps/studio-web/web-editor.md, "Buildings").
 buildings = ["scenario", "dep:level-read", "dep:editor-core"]
 # A map of the visitor's own, built over their disc for Studio
-# (src/made_maps.rs, docs/apps/studio-web/web-editor.md, "A map made here").
-maps = ["buildings", "dep:starter-map"]
+# (src/made_maps.rs, docs/apps/studio-web/web-editor.md, "A map made here"),
+# and a package built on a level (src/package_build.rs, "A package built").
+maps = ["buildings", "dep:starter-map", "dep:content", "dep:workspace"]
 
 [dependencies]
 xiso = { path = "../../formats/xiso" }
@@ -67,6 +68,9 @@ level-read = { path = "../../tools/level-read", optional = true }
 editor-core = { path = "../../tools/editor-core", optional = true }
 # File > New map's build.
 starter-map = { path = "../../tools/starter-map", optional = true }
+# A package's build, and what it changes of a level's file.
+workspace = { path = "../../tools/workspace", optional = true }
+content = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The web editor's method names are Studio's: a test checks them against

@@ -12,23 +12,24 @@
 //! The built-in packages (`boot::packages::baked`) are read and listed; they
 //! are never written.
 
-use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use ::workspace::{Loaded, Target, build_map, changes_map, scope_of};
+use ::workspace::one_level::{self, LevelRow};
+use ::workspace::{Loaded, Target, build_map, scope_of};
 use content::package::{Item, Kind, LOCK_FILE, MANIFEST_FILE, MapScope, Maps};
 use serde_json::{Value, json};
 
-use super::assets::read_set;
-
+mod closure;
+pub(super) use closure::build_packages;
+use closure::closure;
 mod files;
 pub(super) use files::{Moved, move_files, relock};
 pub(super) use files::{keep_item, sound_sources, tag_sources};
 pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
 use files::Refusal::{Failed, Params, Refused};
-use files::{Known, Res, Wrote, changed, commit, journal_file, known, new_with_item, ordered, root, safe_path, set_file};
+use files::{Res, Wrote, changed, commit, journal_file, known, new_with_item, ordered, root, safe_path, set_file};
 
 mod load_set;
 pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
@@ -506,49 +507,10 @@ pub fn in_order(data: &Path) -> Res<Vec<Loaded>> {
         .collect())
 }
 
-pub(super) fn build_packages(data: &Path, id: &str) -> Res<Vec<Loaded>> {
-    closure(data, &known(data), id)
-}
-
-/// The packages a build of `id` applies, in load order: `id` and what it
-/// `requires`, transitively. A package that is off is refused with why.
-fn closure(data: &Path, k: &Known, id: &str) -> Res<Vec<Loaded>> {
-    k.need(id)?;
-    let file = set_file(data)?;
-    let set = ordered(k, &file)?;
-    if !set.loaded.iter().any(|p| p.name() == id) {
-        let why = read_set(data)
-            .listed
-            .into_iter()
-            .find(|l| l.id == id)
-            .and_then(|l| l.why)
-            .unwrap_or_else(|| "it is not in the set".into());
-        return Err(Refused(format!(
-            "package {id:?} is off ({why}): package.enable turns it on"
-        )));
-    }
-    let mut want = BTreeSet::new();
-    let mut todo = vec![id.to_owned()];
-    while let Some(n) = todo.pop() {
-        if want.insert(n.clone())
-            && let Some((l, _)) = k.get(&n)
-        {
-            todo.extend(l.package.manifest.package.requires.iter().cloned());
-        }
-    }
-    Ok(set
-        .loaded
-        .iter()
-        .filter(|p| want.contains(p.name()))
-        .filter_map(|p| k.get(p.name()).map(|(l, _)| l.clone()))
-        .collect())
-}
-
 /// `package.build`: what the package (and what it requires) gives each of
 /// `bases`. With `only_touched`, a map the package has no item for is left
 /// out; otherwise it is answered with `touched: false` and not built. Each
-/// row is `{map, scope, touched, took_ms, tags, added, changed, overrides,
-/// bytes, problems}`; a build that fails has `problems`. With `out`, each
+/// row is a [`LevelRow`]; a build that fails has `problems`. With `out`, each
 /// built map is written to `<out>/<map>.map`.
 pub fn build(
     data: &Path,
@@ -558,45 +520,28 @@ pub fn build(
     out: Option<&Path>,
 ) -> Res<Vec<Value>> {
     let k = known(data);
-    let packages = closure(data, &k, id)?;
+    let packages: Vec<Loaded> = closure(data, &k, id)?.into_iter().map(|(l, _)| l).collect();
     let me = k.need(id)?.0.package.manifest.clone();
     let mut rows = Vec::new();
     for base in bases {
-        let row = |touched: bool, problems: Vec<String>| {
-            json!({
-                "map": base.name,
-                "touched": touched,
-                "took_ms": 0,
-                "tags": 0,
-                "added": 0,
-                "changed": 0,
-                "overrides": [],
-                "bytes": 0,
-                "problems": problems,
-            })
-        };
         let scope = match scope_at(base) {
             Ok(s) => s,
             Err(e) => {
                 if !only_touched {
-                    rows.push(row(false, vec![e]));
+                    let row = LevelRow { problems: vec![e], ..LevelRow::new(&base.name, None) };
+                    rows.push(json!(row));
                 }
                 continue;
             }
         };
+        let row = LevelRow::new(&base.name, Some(scope));
         let target = Target {
             name: &base.name,
             scope,
         };
-        let touched = me
-            .items
-            .iter()
-            .any(|i| changes_map(i) && target.takes(&i.maps));
-        if !touched {
+        if !one_level::touches(&me, &target) {
             if !only_touched {
-                let mut r = row(false, Vec::new());
-                r["scope"] = json!(scope.word());
-                rows.push(r);
+                rows.push(json!(row));
             }
             continue;
         }
@@ -605,41 +550,27 @@ pub fn build(
             .read_base()
             .map_err(|e| format!("{}: {e}", base.path.display()))
             .and_then(|bytes| build_map(&bytes, &packages, &target));
-        let mut r = match built {
-            Ok((_, report)) if !report.packages.iter().any(|(p, count)| p == id && *count > 0) => {
+        let mut row = match built {
+            Ok((_, report)) if !one_level::ran(&report, id) => {
                 if only_touched { continue; }
-                row(false, Vec::new())
+                row
             }
             Ok((bytes, report)) => {
-                let mut problems = Vec::new();
+                let mut row = row.built(&report, bytes.len() as u64);
                 if let Some(dir) = out {
                     let file = dir.join(format!("{}.map", base.name));
                     if let Err(e) =
                         std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&file, &bytes))
                     {
-                        problems.push(format!("{}: {e}", file.display()));
+                        row.problems.push(format!("{}: {e}", file.display()));
                     }
                 }
-                let mut r = row(true, problems);
-                r["tags"] = json!(report.added.len() + report.changed.len());
-                r["added"] = json!(report.added.len());
-                r["changed"] = json!(report.changed.len());
-                r["overrides"] = json!(
-                    report
-                        .overrides
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                );
-                r["bytes"] = json!(bytes.len());
-                r["notes"] = json!(report.notes);
-                r
+                row
             }
-            Err(e) => row(true, vec![e]),
+            Err(e) => row.broken(e),
         };
-        r["scope"] = json!(scope.word());
-        r["took_ms"] = json!(began.elapsed().as_millis() as u64);
-        rows.push(r);
+        row.took_ms = began.elapsed().as_millis() as u64;
+        rows.push(json!(row));
     }
     Ok(rows)
 }

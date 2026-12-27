@@ -14,6 +14,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use h2_web::on_demand::{self, DiscBytes};
 use h2_web::ranges::{Ranges, SentMap};
 use h2_web::scenario::{self, Session};
+use ::workspace::one_level::LevelRow;
 
 use super::editor::{Editor, Gpu};
 use super::files::Files;
@@ -149,6 +150,11 @@ pub enum Incoming {
     /// The map asked for by [`Request::Build`], or why there is none. A build
     /// that was stopped sends nothing.
     Built(Result<Built, String>),
+    /// The level the build of a package is at: `done` of `of` are behind it.
+    Packing { doing: String, done: usize, of: usize },
+    /// What a [`Request::Pack`] made of each level the package changes, or why
+    /// it made none. A build that was stopped sends nothing.
+    Packed(Result<Vec<LevelRow>, String>),
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -226,6 +232,14 @@ pub enum Request {
     Build { ask: String, own: Option<Own> },
     /// End the build that runs, which then sends nothing.
     StopBuild,
+    /// Build a package on levels of the open disc
+    /// (docs/apps/studio-web/web-editor.md, "A package built"), with the
+    /// `files` of what the build applies.
+    Pack { ask: String, files: Vec<(String, Vec<u8>)> },
+    /// End the build that runs, which then sends nothing.
+    StopPack,
+    /// Download this level as that build made it.
+    PackedLevel(String),
     /// Let go of the maps built for the package of this name.
     ForgetMade(String),
     /// Download `bytes` as the file `name`.
@@ -394,6 +408,8 @@ impl WebStudio {
             Incoming::Lists { missing, of, failed, unkept } => self.editor.maps_listed(missing, of, failed, unkept),
             Incoming::Building { doing, done, of } => self.editor.map_building(doing, done, of),
             Incoming::Built(got) => self.editor.map_built(got),
+            Incoming::Packing { doing, done, of } => self.editor.package_building(doing, done, of),
+            Incoming::Packed(got) => self.editor.package_built(got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
@@ -745,6 +761,9 @@ impl WebStudio {
                 Ask::StopLists => self.requests.push(Request::StopLists),
                 Ask::Build { ask, own } => self.requests.push(Request::Build { ask, own }),
                 Ask::StopBuild => self.requests.push(Request::StopBuild),
+                Ask::Pack { ask, files } => self.requests.push(Request::Pack { ask, files }),
+                Ask::StopPack => self.requests.push(Request::StopPack),
+                Ask::PackedLevel(map) => self.requests.push(Request::PackedLevel(map)),
                 Ask::ForgetMade(name) => self.requests.push(Request::ForgetMade(name)),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }

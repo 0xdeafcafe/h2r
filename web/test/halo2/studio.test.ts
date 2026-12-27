@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { Batch } from "../../src/halo2/studio/kept";
+import { pieces } from "../../src/halo2/pieces";
 import { joined, layerPath, parted } from "../../src/halo2/studio/madeMaps";
+import { builtLevel } from "../../src/halo2/studio/packageLevels";
 import { tagLists } from "../../src/halo2/studio/tagLists";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { HostEvent } from "../../src/halo2/studio/model";
@@ -47,6 +49,19 @@ describe("a map made here", () => {
 
   test("its map is in its package's folder, as h2studio has it", () => {
     expect(layerPath("hill")).toBe("/data/maps/hill/hill.map");
+  });
+});
+
+describe("a package built", () => {
+  test("a built level is the disc's file with the build's bytes between", async () => {
+    const disc = new Blob([new Uint8Array([9, 9, 1, 2, 3, 4])]);
+    const runs = [{ len: 2 }, { at: 3, len: 2 }, { len: 1 }];
+    const level = new Blob(pieces(runs, disc, new Uint8Array([7, 8, 5])));
+    expect([...new Uint8Array(await level.arrayBuffer())]).toEqual([7, 8, 2, 3, 5]);
+  });
+
+  test("a level that is not built is not handed out", () => {
+    expect(() => builtLevel("lockout")).toThrow("build the package again");
   });
 });
 

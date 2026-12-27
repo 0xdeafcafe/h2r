@@ -12,6 +12,8 @@ use h2_web::scenario::{self, Session};
 use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
+use ::workspace::one_level::LevelRow;
+
 use super::files::Files;
 use super::made::Built;
 use super::shell::{Cut, Tone, Unsaved};
@@ -164,6 +166,17 @@ impl Editor {
             Ok(built) => self.start.ask(super::start::Ask::Map(super::made::path_of(&built.name))),
             Err(why) => self.said.push((Tone::Bad, why)),
         }
+    }
+
+    pub fn package_building(&mut self, doing: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{doing}, {done} of {of}")));
+    }
+
+    pub fn package_built(&mut self, got: Result<Vec<LevelRow>, String>) {
+        self.said.push(match got {
+            Ok(rows) => (Tone::Info, format!("{} levels built", rows.len())),
+            Err(why) => (Tone::Bad, why),
+        });
     }
 
     pub fn map_listing(&mut self, file: &str, done: usize, of: usize) {

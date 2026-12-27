@@ -1,5 +1,5 @@
 //! What the page calls to build a map of the visitor's own
-//! ([`crate::made_maps`]).
+//! ([`crate::made_maps`]), and a package on a level ([`crate::package_build`]).
 
 use std::io;
 use std::path::Path;
@@ -12,6 +12,7 @@ use super::answer;
 use super::buildings::{Blocks, MAPS, says};
 use super::editor::{LevelFile, page_region, path_arg, save};
 use super::made_maps::{self, Ask, Made};
+use super::package_build::{self, Part as Run};
 
 /// Studio's files, by the same path as in Studio.
 const DATA: &str = "/data";
@@ -33,6 +34,12 @@ struct Answer {
     /// The SHA-256 of the map itself, the first layer of its package, when it
     /// is among the files.
     layer: Option<String>,
+}
+
+#[derive(Serialize)]
+struct BuiltLevel {
+    row: workspace::one_level::LevelRow,
+    parts: Vec<Run>,
 }
 
 fn whole(file: &impl ReadOnly) -> io::Result<Vec<u8>> {
@@ -113,5 +120,33 @@ pub unsafe extern "C" fn h2w_map_whole(files_ptr: *const u8, files_len: u32, nam
         let len = bytes.len();
         save(bytes);
         Ok(len)
+    }))
+}
+
+/// Builds the package of `ask` (JSON, [`package_build::Ask`]) on the first map
+/// of `files`, which has the disc's others and the packages' files too, as
+/// [`h2w_map_build`] takes them.
+/// The build's own bytes go in the binary result; answers `{row, parts}`, or
+/// null when the package has nothing for the map. The parts are the built map:
+/// runs of the page's file, and of those bytes ([`package_build::Part`]).
+///
+/// # Safety
+/// Each pointer and length is from `h2w_alloc`, or the length is 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2w_package_level(files_ptr: *const u8, files_len: u32, ask_ptr: *const u8, ask_len: u32) -> u32 {
+    // SAFETY: the caller's contract.
+    let (files, ask) = unsafe { (path_arg(files_ptr, files_len), path_arg(ask_ptr, ask_len)) };
+    let _ = super::registry();
+    answer(over(&files, || {
+        let ask: package_build::Ask = serde_json::from_str(&ask).map_err(|e| e.to_string())?;
+        let all: Vec<LevelFile> = serde_json::from_str(&files).map_err(|e| e.to_string())?;
+        let map = all.iter().find(|f| !f.name.starts_with(DATA)).ok_or("there is no map to build it on")?;
+        let begins = page_region(map)?.begins();
+        let level = package_build::level(&ask, &Path::new(MAPS).join(&map.name))?;
+        Ok(level.map(|package_build::Level { row, built }| {
+            let (parts, own) = built.map(|built| package_build::parts(&built, begins)).unwrap_or_default();
+            save(own);
+            BuiltLevel { row, parts }
+        }))
     }))
 }

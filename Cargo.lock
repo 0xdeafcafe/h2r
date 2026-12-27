@@ -6381,6 +6381,7 @@ name = "h2-web"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "content",
  "editor-core",
  "font",
  "hostfs",
@@ -6396,6 +6397,7 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "tempfile",
+ "workspace",
  "xbe",
  "xiso",
 ]

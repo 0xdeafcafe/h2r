@@ -4,6 +4,7 @@
 
 import { pick } from "../files";
 import type { DiscReport } from "../report";
+import type { PackageAsk } from "./packageLevels";
 
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
 export type HostEvent =
@@ -28,6 +29,9 @@ export type HostEvent =
   | { kind: "building"; doing: string; done: number; of: number }
   | { kind: "built"; name: string; notes: string[]; files: OwnFile[]; bytes: Uint8Array; gone: string[]; unkept?: string }
   | { kind: "built"; why: string }
+  | { kind: "packing"; doing: string; done: number; of: number }
+  | { kind: "packed"; rows: string }
+  | { kind: "packed"; why: string }
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
@@ -72,6 +76,10 @@ export interface MapAsk { path: string; sha256?: string; patch: number; made?: M
 /** What Studio asks to build: `ask` for the worker
  * (crates/apps/h2-web/src/made_maps.rs), and the package it changes. */
 export interface BuildAsk { ask: unknown; own?: MadeAsk }
+
+/** What Studio asks to build of a package: `ask` for packageLevels.ts, and the
+ * packages' files, in the buffer beside it. */
+export interface PackAsk { ask: PackageAsk; files: OwnFile[] }
 
 /** The last part of a map's path: a disc lists `/maps/zanzibar.map`. */
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
