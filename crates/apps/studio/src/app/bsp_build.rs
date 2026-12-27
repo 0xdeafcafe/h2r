@@ -315,7 +315,7 @@ fn reshapes(op: &MeshOp) -> bool {
     changes_surface(op)
         && !matches!(
             op,
-            MeshOp::Transform { .. } | MeshOp::MoveVerts { .. } | MeshOp::SetMaterial { .. } | MeshOp::Flip | MeshOp::RecalcNormals
+            MeshOp::Transform { .. } | MeshOp::MoveVerts { .. } | MeshOp::SetMaterial { .. } | MeshOp::Flip | MeshOp::RecalcNormals | MeshOp::SmoothNormals { .. }
         )
 }
 
