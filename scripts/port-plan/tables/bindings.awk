@@ -81,6 +81,10 @@ FILENAME==ARGV[1]{
             if($7!="" && $7!="embedded")fail("dashlight storage conflict")
             $7="embedded"
         }
+        if($1=="CandyMonitorManager"){
+            if($7!="" && $7!="embedded")fail("equipment state storage conflict")
+            $7="embedded"
+        }
         if($1=="NetworkConnection"){
             if($7!="" && $7!="heap")fail("connection storage conflict")
             $7="heap"

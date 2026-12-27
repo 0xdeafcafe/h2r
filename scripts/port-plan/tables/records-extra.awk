@@ -16,6 +16,16 @@ function elements(t,n,pos,child,count,src,    stride,ty){
     field(t,n,pos,ty,"",src)
 }
 function gameRoots(    src,t,i,labels,types,offsets){
+    if("CandyMonitorManager" in known){
+        owner("NetgameEquipmentState","",8,"sim-game","simulation","embedded",equipmentSrc)
+        field("NetgameEquipmentState","object_handle",0,"u32","",equipmentSrc)
+        field("NetgameEquipmentState","countdown",4,"i16","",equipmentSrc)
+        field("NetgameEquipmentState","abandon_count",6,"i16","",equipmentSrc)
+        # Scenario count controls iteration. Other globals follow these slots.
+        elements("CandyMonitorManager","equipment",0,"NetgameEquipmentState",100,equipmentSrc)
+        width["CandyMonitorManager"]=size["CandyMonitorManager"]
+        field("GameEngineGlobals","candy_monitor",2012,"CandyMonitorManager","",equipmentSrc)
+    }
     if("ScriptGlobals" in known)root("SCRIPT_GLOBALS","ScriptGlobals")
     if("HudUser" in known){
         # The pointer covers all four seats and the fade state after them.
@@ -54,6 +64,8 @@ function gameRoots(    src,t,i,labels,types,offsets){
     root("TEAM_RELATIONS","TeamRelations")
 }
 function layouts(){
+    equipmentSrc="crates/engine/engine/src/game_shared/netgame.rs:4-12,49-57, 0015acf4 capacity and 0015c150 receiver"
+    assignLayout("CandyMonitorManager",800,"sim-game","simulation",equipmentSrc)
     assignLayout("StaticFlags255","","sim-havok","simulation","001d6630 c_static_flags<255> argument 11")
     assignLayout("StaticFlags4096","","sim-havok","simulation","001d6630 c_static_flags<4096> argument 3")
     assignLayout("ClusterWorkingPortals","","native-render","renderer","001730a0 tests membership before loading the portal chain")

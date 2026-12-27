@@ -1,8 +1,14 @@
 #!/bin/bash
-# Usage: generate.sh EXPORT RAW_SIGNATURES [OUTPUT [KNOWLEDGE ANNOTATIONS]]. No game build required.
+# Usage: generate.sh [--counted] EXPORT RAW_SIGNATURES [OUTPUT [KNOWLEDGE ANNOTATIONS]].
 set -euo pipefail
 umask 077
 export LC_ALL=C
+counted=0
+if [[ ${1:-} == --counted ]]; then
+    counted=1
+    shift
+    [[ -n ${3:-} ]] || { echo '--counted requires a separate output directory' >&2; exit 1; }
+fi
 dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../../.." && pwd)
 export_dir=${1:?export directory}
@@ -75,6 +81,11 @@ if [[ -s $stage/knowledge.tsv ]]; then
 fi
 awk -f "$dir/field-names.awk" "$stage/fields.tsv" > "$stage/normalized"
 mv "$stage/normalized" "$stage/fields.tsv"
+if ((counted)); then
+    awk -F '\t' 'NF!=9 {exit 1} {print $0 "\t" (NR==1 ? "count" : "")}' \
+        "$stage/fields.tsv" > "$stage/counted"
+    mv "$stage/counted" "$stage/fields.tsv"
+fi
 cat "$stage/summary"
 mv "$stage/summary" "$stage/summary.tsv"
 mv "$stage"/*.tsv "$stage/export.cksum" "$out/"

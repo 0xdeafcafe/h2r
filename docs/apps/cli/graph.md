@@ -382,6 +382,17 @@ file. The export supplies its own signature decisions and source index.
 Output stays private under `~/Library/Caches/h2recomp/rewrite-pairs/tables/`.
 The optional third argument selects another private directory.
 
+For converters supporting counted arrays, use
+`generate.sh --counted EXPORT RAW_SIGNATURES OUTPUT` with a separate
+output directory. This appends the `count` column to `fields.tsv`. The
+default nine-column format remains compatible with the CI converter.
+A variable loop bound alone does not establish a trailing array. The
+scenario count controls visits to the 100 equipment slots embedded at
+byte 2012 in the retail game engine globals. Each slot contains an object
+handle and two signed counters. The
+[extended equipment allocation](../../engine/engine/netgame-equipment.md)
+uses a separate location.
+
 The final field naming pass reserves `read_` and `set_` for converter
 accessors. Decorator groups and decals use `decorator_set_index`. Other
 fields with a reserved prefix gain `field_`. A name collision within an

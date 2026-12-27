@@ -48,6 +48,27 @@ func TestOwnerTablePopulations(t *testing.T) {
 		"ViewB\t0x28\tfield_28\tu32\t\tread_only\t00000002\t\tgroup\t\t9\t0\n")
 	out := filepath.Join(dir, "tables")
 	run("generate.sh", dir, filepath.Join(dir, "symbols.tsv"), out)
+	legacy := read("fields")
+	counted := filepath.Join(dir, "counted")
+	run("generate.sh", "--counted", dir, filepath.Join(dir, "symbols.tsv"), counted)
+	got, err := os.ReadFile(filepath.Join(counted, "fields.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want strings.Builder
+	for i, line := range strings.Split(strings.TrimSuffix(legacy, "\n"), "\n") {
+		if len(strings.Split(line, "\t")) != 9 {
+			t.Fatalf("unexpected legacy field %q", line)
+		}
+		want.WriteString(line + "\t")
+		if i == 0 {
+			want.WriteString("count")
+		}
+		want.WriteByte('\n')
+	}
+	if string(got) != want.String() || read("fields") != legacy {
+		t.Fatal("counted schema must preserve the separate legacy export")
+	}
 	if owners := read("owners"); !strings.Contains(owners, "Kpcr\tViewA\t") || strings.Contains(owners, "ViewB") {
 		t.Fatal(owners)
 	}
@@ -422,6 +443,7 @@ func TestPointerBindings(t *testing.T) {
 	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location NewHudPersistentDashlightState NewHudTemporaryUserState CollisionFeatureList ReplicationEntityManagerView StaticArrayAimAssistTarget64 HkClosestPointManifoldHkAgentContactPoint ReplicationEntityManager PlatformSoundMixbins HkTypedBroadPhaseHandlePair SpawnInfluencerProxyCollection SimulationEntityDatabase SimulationEntity TransportAddress PathLink StaticFlags32 XonlineUser WorkingPortalStack D3dvertexattributeformat GameStatborg StaticFlags255 StaticFlags4096 ClusterWorkingPortals SoundCacheDebugger") {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
+	owners += "CandyMonitorManager\tc_candy_monitor_manager\t\t\t\tfixture\t\t\n"
 	write("owners", owners)
 	fields := "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nKpcr\tprcb\t32\t4\tu32\t\tfixture\t\t\n"
 	fields += "TransportAddress\tlimit\t29786\t2\tu16\t\tview_fields.tsv:42\t\t\n"
@@ -491,6 +513,10 @@ func TestPointerBindings(t *testing.T) {
 		"SimulationEntityDatabase\tentities\t20\t32768\t[SimulationEntity; 1024]",
 		"NetworkObserverChannel\taddress\t92\t20\tTransportAddress\t\t",
 		"NetworkChannel\taddress\t112\t20\tTransportAddress\t\t",
+		"GameEngineGlobals\tcandy_monitor\t2012\t800\tCandyMonitorManager\t\t",
+		"CandyMonitorManager\tequipment\t0\t800\t[NetgameEquipmentState; 100]\t\t",
+		"NetgameEquipmentState\tcountdown\t4\t2\ti16\t\t",
+		"NetgameEquipmentState\tabandon_count\t6\t2\ti16\t\t",
 		"TransportAddress\tport\t16\t2\tu16",
 		"TransportAddress\tlength\t18\t2\ti16",
 		"PathLink\tedge_flags\t44\t3\t[u8; 3]",
