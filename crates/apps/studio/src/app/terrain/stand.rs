@@ -175,7 +175,7 @@ mod tests {
     const FLOOR: &str = "
 grid: 16
 brushes:
-  - { id: floor, kind: floor, shape: floor_plate, size: [4096, 4096, 16], at: [-20.48, -20.48, -0.16] }
+  - { id: floor, kind: floor, shape: floor_plate, size: [2048, 2048, 16], at: [-10.24, -10.24, -0.16] }
   - { id: step, kind: floor, shape: floor_plate, size: [512, 512, 16], at: [4, 4, 1] }
   - { id: roof, kind: floor, shape: floor_plate, size: [2048, 2048, 16], at: [-10, -10, 6] }
 ";
@@ -194,7 +194,10 @@ brushes:
     #[test]
     fn a_plate_holds_things_up_inside_its_edges_only() {
         let stood = Stood::Plates(vec![[[-1.0, 1.0], [-2.0, 2.0], [-0.16, 0.0]], [[0.0, 1.0], [0.0, 1.0], [0.0, 3.0]]]);
-        assert_eq!((stood.height([-0.5, 1.5]), stood.height([0.5, 0.5]), stood.height([2.0, 0.0])), (Some(0.0), Some(3.0), None));
+        assert_eq!(
+            (stood.height([-0.5, 1.5]), stood.height([0.5, 0.5]), stood.height([2.0, 0.0])),
+            (Some(0.0), Some(3.0), None)
+        );
     }
 
     /// The invented map as a map made here, with a weapon on its plate at the
@@ -219,7 +222,10 @@ brushes:
     fn a_ground_takes_the_plates_place_and_what_stood_there_follows_it() {
         let t = Temp::new("terrain-plate");
         let mut app = yard(&t);
-        assert!(app.terrain_take_plates().unwrap_err().contains("no ground sheet"), "it would leave nothing to stand on");
+        assert!(
+            app.terrain_take_plates().unwrap_err().contains("no ground sheet"),
+            "it would leave nothing to stand on"
+        );
         let first = app.terrain_first_sheet(true);
         assert!((first.z - OVER).abs() < 1e-5, "{}", first.z);
         app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], ..first }).unwrap();

@@ -118,7 +118,11 @@ impl Lift {
 pub(super) fn hidden(listed: &Value) -> Vec<String> {
     let off = |t: &&Value| t["on"] == Value::Bool(false);
     let toggles = listed["toggles"].as_array().into_iter().flatten().filter(off);
-    toggles.filter_map(|t| t["name"].as_str()).filter(|n| n.starts_with("structure.cluster")).map(str::to_owned).collect()
+    toggles
+        .filter_map(|t| t["name"].as_str())
+        .filter(|n| n.starts_with("structure.cluster"))
+        .map(str::to_owned)
+        .collect()
 }
 
 #[cfg(test)]

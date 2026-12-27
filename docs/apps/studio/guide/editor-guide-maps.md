@@ -503,21 +503,22 @@ one tab at a time: Tool, Adjust, Image, Sequences, File.
 
 ### Start a new map
 
-**File > New scenario…** makes a map you can play straight away: a small
-lit courtyard with walls, a ramp and cover.
+**File > New scenario…** makes a map you can play straight away: grass and
+hills under a clear sky, ready to shape.
 
 1. Open your Halo 2 disc. The new map takes its tags from it.
-2. Choose **File > New scenario…**, type a name, pick **Multiplayer** or **Campaign**, and pick a starter tile (**Courtyard**, **Empty** or **Weapon range**).
-3. Click **Build map**. The map opens when it is built, in block-out with the Plan tool on, and it is listed
-   under **Packages**.
+2. Choose **File > New scenario…**, type a name, pick **Multiplayer** or **Campaign**, and pick a starter tile: **Ground**, **Empty** (a floor plate), **Courtyard** or **Weapon range**.
+3. Click **Build map**. The map opens when it is built, with the Ground tool in hand, or on a map without
+   ground in block-out with the Plan tool on. It is listed under **Packages**.
 
 | Kind | You get |
 |---|---|
 | Multiplayer | 16 spawns over two teams, points for every game type, a battle rifle and a Warthog |
 | Campaign | the player start and a squad of two Elites |
 
-The walls, ramp and cover are block-out pieces. Move them, delete them
-or add more, as on any map. **File > Save** updates the package.
+Raise, dig and paint the ground, and what stands on it goes with it. A
+courtyard's walls, ramp and cover are block-out pieces: move them, delete
+them or add more. **File > Save** updates the package.
 
 ### Your packages in the Maps list
 
