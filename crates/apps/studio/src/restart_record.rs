@@ -28,7 +28,9 @@ pub fn open(value: Value) -> Result<Value, String> {
     if value["version"].as_u64() != Some(1) {
         return Err("unknown session version".into());
     }
-    let payload = value["payload"].as_str().ok_or("the session payload is missing")?;
+    let payload = value["payload"]
+        .as_str()
+        .ok_or("the session payload is missing")?;
     if value["checksum"].as_u64() != Some(fingerprint(payload.as_bytes())) {
         return Err("the session checksum did not match".into());
     }
@@ -68,7 +70,11 @@ impl CameraRecord {
             distance: camera.distance,
             fov_y: camera.fov_y,
             exact: camera.exact.map(|p| ExactRecord {
-                eye: p.eye, forward: p.forward, up: p.up, near: p.near, far: p.far,
+                eye: p.eye,
+                forward: p.forward,
+                up: p.up,
+                near: p.near,
+                far: p.far,
             }),
             ortho: camera.ortho.map(|p| [p.span, p.near, p.far]),
         }
@@ -76,19 +82,30 @@ impl CameraRecord {
 
     pub fn camera(&self) -> Option<Camera> {
         let finite = |v: &[f32]| v.iter().all(|n| n.is_finite());
-        if !finite(&self.target) || !finite(&[self.yaw, self.pitch, self.distance, self.fov_y])
-            || self.distance < 0.0 || !(0.0..std::f32::consts::PI).contains(&self.fov_y)
+        if !finite(&self.target)
+            || !finite(&[self.yaw, self.pitch, self.distance, self.fov_y])
+            || self.distance < 0.0
+            || self.fov_y <= 0.0
+            || self.fov_y >= std::f32::consts::PI
         {
             return None;
         }
         let exact = if let Some(p) = &self.exact {
-            if !finite(&p.eye) || !finite(&p.forward) || !finite(&p.up)
+            if !finite(&p.eye)
+                || !finite(&p.forward)
+                || !finite(&p.up)
                 || !valid_planes(p.near, p.far)
                 || basis_is_flat(p.forward, p.up)
             {
                 return None;
             }
-            Some(Exact { eye: p.eye, forward: p.forward, up: p.up, near: p.near, far: p.far })
+            Some(Exact {
+                eye: p.eye,
+                forward: p.forward,
+                up: p.up,
+                near: p.near,
+                far: p.far,
+            })
         } else {
             None
         };
@@ -101,8 +118,13 @@ impl CameraRecord {
             None
         };
         Some(Camera {
-            target: self.target, yaw: self.yaw, pitch: self.pitch, distance: self.distance,
-            fov_y: self.fov_y, exact, ortho,
+            target: self.target,
+            yaw: self.yaw,
+            pitch: self.pitch,
+            distance: self.distance,
+            fov_y: self.fov_y,
+            exact,
+            ortho,
         })
     }
 }

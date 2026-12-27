@@ -124,7 +124,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, make: bool
     }
     foot.gap(space::WORD);
     let mut shown = !cx.app.frame.start_hidden;
-    let tip = Tip::new("Show Home when ick opens", "Off, ick opens on the last level with its tabs. After a run that did not end Home shows all the same");
+    let tip = Tip::new("Show Home when ick opens", "Choose Home on an ordinary start. A restart returns to the workspace.");
     if foot.put(ui, |_| button::check(ui, "start-shown", &tip, &mut shown, false, None)) {
         cx.app.frame.start_hidden = !shown;
     }

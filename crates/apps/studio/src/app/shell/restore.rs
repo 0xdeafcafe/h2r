@@ -1206,6 +1206,7 @@ impl App {
                     if chain
                         .current()
                         .is_some_and(|l| LinkPage::of(&l.address) == Some(page))
+                        || self.front_page() == Page::Link(page)
                     {
                         self.frame.chain = chain;
                     } else {

@@ -508,15 +508,25 @@ fn program_path() -> io::Result<PathBuf> {
 /// the operating system has opened it.
 pub struct LaunchImage {
     program: PathBuf,
+    verified: Identity,
     _lock: Option<File>,
 }
 
 impl LaunchImage {
     fn prepare(program: &Path, expect: &Identity) -> io::Result<Self> {
         let lock = publication::check(program, expect, false)?;
-        let program = crate::play::running_copy::of(program)?;
+        let launch = crate::play::running_copy::of(program)?;
+        let verified = if launch == program {
+            expect.clone()
+        } else {
+            // Validate the Windows running copy as well as Cargo's output.
+            let mut file = File::open(&launch)?;
+            executable::check(&mut file)?;
+            Identity::of(&file.metadata()?).ok_or(io::ErrorKind::InvalidData)?
+        };
         Ok(Self {
-            program,
+            program: launch,
+            verified,
             _lock: lock,
         })
     }
@@ -527,6 +537,11 @@ impl LaunchImage {
     }
 
     fn start(self, args: impl IntoIterator<Item = OsString>) -> io::Result<()> {
+        if Identity::read(&self.program).as_ref() != Some(&self.verified) {
+            return Err(io::Error::other(
+                "the verified Studio executable changed before launch",
+            ));
+        }
         std::process::Command::new(&self.program)
             .args(args)
             .spawn()

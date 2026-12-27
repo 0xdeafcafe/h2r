@@ -71,6 +71,7 @@ pub mod xbox;
 pub mod structure;
 pub mod history;
 pub(crate) mod restore;
+pub use restore::RestartWriter;
 pub mod hud;
 pub mod hud_doc;
 pub mod hud_kit;
@@ -2106,6 +2107,12 @@ impl App {
         }
         let fov = self.camera_fov;
         crate::camera::apply_lens(self.session.camera_mut(), fov);
+    }
+
+    /// A failed checkpoint or executable preflight leaves the window open.
+    pub fn cancel_window_exit(&mut self) {
+        self.quit = false;
+        self.update.cancel_relaunch();
     }
 
     pub fn should_quit(&self) -> bool {
