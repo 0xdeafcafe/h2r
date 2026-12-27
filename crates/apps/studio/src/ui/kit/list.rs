@@ -561,13 +561,15 @@ impl<'a> BlockList<'a> {
         let tip = Tip::new("Go to a number", "Picks the entry with this number and shows it").key(Bound::Focused("Return"));
         TextField::new(&format!("{}-number", self.id), tip, "Go to #", NUMBER).show(ui, &mut picked.number);
         let mut hit = None;
-        if ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter) {
-            if let Ok(n) = picked.number.trim().parse::<usize>() {
+        if super::field::returned(ui) {
+            if let Some(n) = picked.number.trim().parse::<usize>().ok().filter(|n| *n < self.count) {
                 picked.find.clear();
-                picked.go_to(n.min(self.count - 1));
+                picked.go_to(n);
                 hit = Some(ListHit::Picked);
+                picked.number.clear();
+            } else {
+                crate::ui::toast::stay(format!("Enter an entry number from 0 to {}", self.count.saturating_sub(1)));
             }
-            picked.number.clear();
         }
         end_at(ui, [x, y + size::FORM_ROW]);
         hit
