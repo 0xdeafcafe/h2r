@@ -47,7 +47,7 @@ voice-muted:
 | `tint` | `white` takes any colour, `one` is a single pale colour, `colour` is never tinted |
 | `where` | the maps that hold it: `anywhere`, `menu` (the main menu only), `match` |
 | `instead` | the icon to take, where this one is a near copy |
-| `unsure` | what it shows is a guess |
+| `unsure` | what it shows is a guess: [the list](ui-icons-unsure.md) |
 
 A UI bitmap has no sequences: its images are a flat list, and `image` is the
 index in it.
