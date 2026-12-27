@@ -63,7 +63,7 @@ impl PoseUi {
         &mut self, app: &mut App, gpu: &mut Gpu<'_>, c: &pose::Character, model: &crate::app::anim::PoseModel, pose: u64, view: View, size: [u32; 2],
     ) -> Result<(TextureId, Camera), [String; 2]> {
         // No document has this number.
-        let key = PictureKey { doc: u64::MAX, object: c.object, revision: pose, weight: 0 };
+        let key = PictureKey { doc: u64::MAX, object: c.object, revision: pose, bones: app.bones_mark(c.graph), bench: pose::RigBench::Pose, clip: (0, 0), weight: 0 };
         self.drawn_as(app, gpu, c, model, key, view, size)
     }
 
