@@ -958,6 +958,8 @@ the level is not opened again: it names the tag as one to come
   open map. World shows it with [the ghost](#the-ghost).
 - A map saved as a file of its own takes nothing in, and says so.
 - A thing brings its sounds with it ([tag-workspace.md](../../tools/workspace/tag-workspace.md#sounds-of-a-take)).
+- Halo 1's and Halo 3's things come the same way, their disc converted first
+  when it must be ([other-games.md](other-games.md)).
 - A thing of another map takes the room the palettes' catalogue says it is
   wide, or its `radius` when given. With no catalogue
   ([level-palettes.md](level-palettes.md)) it takes none.

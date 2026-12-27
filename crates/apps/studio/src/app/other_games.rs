@@ -1,5 +1,5 @@
 //! What Halo 1 and Halo 3 have to place, for the Library's game switch and
-//! `games.*` (docs/apps/studio/other-games.md).
+//! `other_games.*` (docs/apps/studio/other-games.md).
 //!
 //! A [`Shelf`] is one game's things: those its store holds converted
 //! ([`super::cross_game::Converted`]) and, for the levels the store does not

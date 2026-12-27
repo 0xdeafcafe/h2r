@@ -345,6 +345,35 @@ package's own level lays its taken tags with the rest of its stack and gives
 their sounds rows after (`take::settle_sounds`). The report lists the
 gestalt as changed.
 
+#### Physics of a taken vehicle
+
+A converted vehicle runs its own game's update on a Halo 2 map
+([physics.md](../../games/h1/physics.md#which-objects)). Its take can name
+a Halo 2 vehicle whose drive it runs in place of that:
+
+```yaml
+take: 'halo1_bloodgulch'
+drive: 'vehi:objects\vehicles\warthog\warthog'
+```
+
+The build puts the refit of `vehicle.drive`
+([cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)) between
+the donor layer and the map, for that vehicle and its two models
+(`sandbox_source::refit::Refit`). The donor is read from the tag tree and is
+not added.
+
+| Refused, named | Why |
+|---|---|
+| a take from a Halo 2 map | its vehicles run Halo 2's physics already |
+| a Halo 3 vehicle | so does it |
+| a turret, or a vehicle with no movement record | there is no drive to change |
+| a donor of another type | a wheeled vehicle takes no hover drive |
+| two packages that take one vehicle on different physics | a map holds one of it |
+
+`take::halo2_physics` answers the donor a mixed level would use: the Halo 2
+vehicle of the same role when it is of the same type, else the `donors` row
+for the type.
+
 #### Taking from a converted level
 
 A converted Halo 1 or Halo 3 level is a donor too, named by its map name
@@ -374,6 +403,11 @@ The patch is labelled with its level (`from Halo 3 guardian (disc,
 converter 61)`). Studio's count keeps the game's store revision
 (`<tags>/<game>/revision`), and a write after the store moved is refused
 (count again).
+
+A map something of a converted level went into holds the mark of what is
+built from the player's disc
+([structure-pack.md](../../apps/studio/structure-pack.md#built-from-your-disc)).
+The package only names it, and does not.
 
 The build's `taken` layer is named with the revision (`… from
 halo3_guardian@<revision>`), so converting the store again moves the build
