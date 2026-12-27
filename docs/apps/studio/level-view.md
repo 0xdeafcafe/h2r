@@ -406,7 +406,9 @@ comparisons' are kept. It is refused while the game plays, draws from its
 player's view or is on another level: `game.pause` or stopping Play holds
 the game's picture still. A game that has just come up is waited for until
 it draws from the editor's camera. Both draw the Lighting row Studio shows, but not
-on one clock, so water and moving clouds differ. To see what a change alone
+on one clock, so water and moving clouds differ. The renderer has each object
+where the scenario puts it. Once the game has run, a vehicle can be somewhere
+else in its picture (`result.game.tick` past 0). To see what a change alone
 does, compare before and after it: the gaps are the same in both.
 
 ### Rebuilding the renderer
