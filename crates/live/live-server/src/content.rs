@@ -37,6 +37,9 @@
 //! - **Moderation**: admins hide, delete and block blobs and packages,
 //!   switch an account's uploads off, and read reports. Hidden, deleted or
 //!   blocked content answers 410, and sessions on it are refused.
+//! - **Recipes**: a map built from its maker's own disc is published by the
+//!   recipe others build it from (docs/apps/studio/shared-recipes.md). The
+//!   built map is never stored or asked for (`Manifest::travels`).
 //!
 //! The metadata is the log's: server-signed `ContentStored`,
 //! `ContentModerated`, `ContentReported`, `ContentUploadsSet` and
@@ -57,6 +60,8 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use content::Manifest;
+use content::map_recipe::MapRecipe;
 use futures_util::StreamExt;
 use live_proto::disc_mark::{self, Way};
 use live_proto::maps::{
@@ -391,11 +396,7 @@ impl CatalogState {
 
         let map_refs = self.maps.iter().filter_map(|(id, p)| {
             let m = &p.doc.manifest;
-            let uses = m
-                .patches
-                .iter()
-                .chain(&m.packs)
-                .any(|layer| layer.sha256 == *h)
+            let uses = m.travels().iter().any(|layer| layer.sha256 == *h)
                 || p.doc.image == Some(*h)
                 || self.details_of(id).is_some_and(|d| {
                     d.images.iter().any(|i| i.sha256 == *h)
@@ -440,8 +441,7 @@ impl CatalogState {
     }
 
     fn uses_withheld_content(&self, doc: &MapDocument) -> bool {
-        doc.manifest.patches.iter().chain(&doc.manifest.packs)
-            .any(|layer| self.withheld_by_pack(&layer.sha256))
+        doc.manifest.travels().iter().any(|layer| self.withheld_by_pack(&layer.sha256))
             || doc.image.is_some_and(|hash| self.withheld_by_pack(&hash))
     }
 
@@ -529,10 +529,8 @@ impl CatalogState {
             Standing::Blocked => return Some(format!("map {id} is blocked by an admin")),
         }
         let p = self.maps.get(id)?;
-        let m = &p.doc.manifest;
-        m.patches
-            .iter()
-            .chain(&m.packs)
+        let sent = p.doc.manifest.travels();
+        sent.iter()
             .find(|l| {
                 matches!(
                     self.blob_standing(&l.sha256),
@@ -1075,14 +1073,12 @@ impl Live {
     fn map_summary(&self, s: &CatalogState, id: &MapId, p: &Package) -> MapSummary {
         let m = &p.doc.manifest;
         let layers: Vec<LayerInfo> = m
-            .patches
+            .travels()
             .iter()
-            .map(|l| (l, "patch"))
-            .chain(m.packs.iter().map(|l| (l, "pack")))
-            .map(|(l, kind)| LayerInfo {
+            .map(|l| LayerInfo {
                 sha256: l.sha256,
                 size: s.blobs.get(&l.sha256).map_or(0, |b| b.size),
-                kind: kind.into(),
+                kind: l.kind.into(),
             })
             .collect();
         let credit = s.credit_of(id, p);
@@ -1187,6 +1183,7 @@ impl Live {
             .patches
             .iter()
             .chain(&m.packs)
+            .chain(&m.recipe)
             .find(|l| retail.hashes.contains(&l.sha256))
         {
             return Err(forbidden(format!(
@@ -1224,7 +1221,9 @@ impl Live {
                 // A retry normally reads its original publication. If
                 // the owner abandoned an unpublished import, a newly
                 // signed manifest can instead stage the member elsewhere.
-                if !s.staged(&id) || p.doc.staged_for == doc.staged_for {
+                // The author can list a map that was unlisted.
+                let lists = p.doc.unlisted && !doc.unlisted;
+                if !lists && (!s.staged(&id) || p.doc.staged_for == doc.staged_for) {
                     return Ok((StatusCode::OK, self.answer(&s, &id, p)));
                 }
                 if p.doc.staged_for.as_ref().is_some_and(|old|
@@ -1237,9 +1236,8 @@ impl Live {
                 return Err(gone("an admin took down the pack containing this content"));
             }
             let missing: Vec<String> = m
-                .patches
+                .travels()
                 .iter()
-                .chain(&m.packs)
                 .filter(|l| !s.servable(&l.sha256))
                 .map(|l| format!("{} ({})", l.file, l.sha256))
                 .collect();
@@ -1273,6 +1271,9 @@ impl Live {
                 return Err(invalid("the image is not a PNG or JPEG"));
             }
         }
+        if let Some(recipe) = &m.recipe {
+            self.check_recipe(m, &recipe.sha256).await?;
+        }
         if !self.model.nonces.insert_new(
             nonce_key(&body.author, &body.nonce),
             at + MAX_EVENT_SKEW_S,
@@ -1292,6 +1293,25 @@ impl Live {
         Ok((StatusCode::CREATED, self.answer(&s, &id, p)))
     }
 
+    /// Whether the stored recipe is one, and is of the map the manifest
+    /// names (docs/apps/studio/shared-recipes.md). The map itself is not
+    /// stored: whoever builds it compares its hash.
+    async fn check_recipe(&self, m: &Manifest, sha256: &Sha256) -> ApiResult<()> {
+        let file = self.content_store()?.get(&blob_key(sha256)).await;
+        let file = file
+            .ok()
+            .flatten()
+            .ok_or_else(|| unavailable("the content store cannot read"))?;
+        let recipe = MapRecipe::decode(&file).map_err(|e| invalid(format!("recipe: {e}")))?;
+        if !recipe.name.eq_ignore_ascii_case(&m.base.map) {
+            return Err(invalid(format!(
+                "recipe: it is of the map {}, and the manifest is of {}",
+                recipe.name, m.base.map
+            )));
+        }
+        Ok(())
+    }
+
     fn answer(&self, s: &CatalogState, id: &MapId, p: &Package) -> MapAnswer {
         let m = &p.doc.manifest;
         MapAnswer {
@@ -1302,9 +1322,8 @@ impl Live {
                 pack_info: s.pack_of(id),
             },
             missing: m
-                .patches
+                .travels()
                 .iter()
-                .chain(&m.packs)
                 .map(|l| l.sha256)
                 .filter(|h| !s.servable(h))
                 .collect(),
@@ -1398,6 +1417,7 @@ impl Live {
             .filter(|(id, p)| {
                 let m = &p.doc.manifest;
                 s.refusal(id).is_none()
+                    && !p.doc.unlisted
                     && query
                         .base
                         .as_deref()

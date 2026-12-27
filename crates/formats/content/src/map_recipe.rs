@@ -24,8 +24,8 @@ use crate::{canonicalize, disc_mark};
 pub const FORMAT: u32 = 1;
 /// What a recipe's file name ends in.
 pub const EXTENSION: &str = "h2recipe";
-/// The most a recipe is, parts and all.
-pub const MAX_BYTES: usize = 64 << 20;
+/// The most a recipe is, parts and all: the service reads one whole to check it.
+pub const MAX_BYTES: usize = 32 << 20;
 /// The most characters of a title.
 const MAX_TITLE: usize = 64;
 /// The most maps of the disc a build reads.

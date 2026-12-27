@@ -58,7 +58,7 @@ pub(crate) static INDEX: Index = Index {
                 ("playspace MAP...", "play-space histograms of maps' collision"),
                 ("building report|make", "cut levels into building pieces; fill a plan"),
                 ("structures find|show", "whole structures in levels, with picture sheets"),
-                ("recipe share MAP", "share a map you made as what others build it from"),
+                ("recipe share MAP", "share a map you made; others build it"),
                 ("palettes list", "everything the maps place, sorted into palettes"),
                 ("sandbox explain", "the role ladder's facet fills for a sandbox or mix"),
                 ("games list|explain", "the games this build hosts and their capability answers"),

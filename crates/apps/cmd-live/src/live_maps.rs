@@ -61,6 +61,7 @@ pub(crate) static HELP: Help = Help {
         ("PUBLISH OPTIONS", &[
             ("--category <C>", "gameplay, weapons, vehicles, visuals, maps or other"),
             ("--source-url <URL>", "where the package came from; mod.toml gives it too"),
+            ("--unlisted", "keep it out of the lists: found by its map id, as a lobby on it gives"),
         ]),
         ("IMPORT OPTIONS", &[
             ("--base <MAP>", "the disc map the mod is built on"),
@@ -129,18 +130,21 @@ pub fn run(mut args: Args) -> Result<()> {
             let as_tag = args.take("--as")?;
             let category = args.take("--category")?;
             let source_url = args.take("--source-url")?;
+            let unlisted = args.flag("--unlisted");
             let [dir] = args
                 .positional_for(&HELP)?
                 .try_into()
                 .map_err(|_| HELP.error("publish takes one package directory"))?;
             let client = Client::connect(server)?;
-            let answer = publish(
+            let me = pick_account(&client, &accounts_path()?, as_tag.as_deref())?;
+            let answer = publish_member(
                 &client,
-                &accounts_path()?,
-                as_tag.as_deref(),
+                &me,
                 Path::new(&dir),
                 category,
                 source_url,
+                None,
+                unlisted,
             )?;
             print_published(&answer);
             Ok(())
@@ -720,9 +724,12 @@ pub fn publish(
     source_url: Option<String>,
 ) -> Result<MapAnswer> {
     let me = pick_account(client, accounts, as_tag)?;
-    publish_member(client, &me, dir, category, source_url, None)
+    publish_member(client, &me, dir, category, source_url, None, false)
 }
 
+/// [`publish`] as `me`: for `pack`, or `unlisted`. A map shared as its
+/// recipe sends that and not the map
+/// (docs/apps/studio/shared-recipes.md).
 pub fn publish_member(
     client: &Client,
     me: &live_accounts::LocalAccount,
@@ -730,6 +737,7 @@ pub fn publish_member(
     category: Option<String>,
     source_url: Option<String>,
     pack: Option<&str>,
+    unlisted: bool,
 ) -> Result<MapAnswer> {
     let path = dir.join(MANIFEST_FILE);
     let text =
@@ -741,6 +749,7 @@ pub fn publish_member(
     let extras = extras_in(dir)?;
     let mut doc = MapDocument::new(manifest.clone(), None);
     doc.staged_for = pack.map(str::to_owned);
+    doc.unlisted = unlisted;
     doc.category = category.or(extras.category);
     doc.source_url = source_url.or(extras.source_url);
     doc.credit = extras.credit;
@@ -756,10 +765,9 @@ pub fn publish_member(
     let token = |method: &str| issue_token(&key, &author, &client.discovery.id, method, now());
 
     let mut files: Vec<(&str, Option<Sha256>)> = manifest
-        .patches
+        .travels()
         .iter()
-        .chain(&manifest.packs)
-        .map(|l| (l.file.as_str(), Some(l.sha256)))
+        .map(|l| (l.file, Some(l.sha256)))
         .collect();
     if let Some(image) = &manifest.package.image {
         files.push((image, None));
@@ -933,6 +941,40 @@ mod tests {
         let first = Sha256::of(b"PATCH changed");
         let url = client.url(&format!("/content/{first}"));
         assert!(client.agent.get(&url).call().is_err(), "nothing was sent");
+
+        // A map shared as its recipe sends that, and the map stays here.
+        let pkg = dir.join("field");
+        std::fs::create_dir_all(&pkg).unwrap();
+        let built = [&b"daeh"[..], &disc_mark::seal(b"walls")].concat();
+        let recipe = content::map_recipe::MapRecipe {
+            build: content::map_recipe::Builders { starter: 1, stage: 1 },
+            name: "field".into(),
+            title: "Field".into(),
+            kind: "multiplayer".into(),
+            template: "ground".into(),
+            discs: [("example".to_owned(), Sha256([1; 32]))].into(),
+            texts: Default::default(),
+            parts: Default::default(),
+            level: None,
+        };
+        let recipe = recipe.encode().unwrap();
+        std::fs::write(pkg.join("field.map"), &built).unwrap();
+        std::fs::write(pkg.join("field.h2recipe"), &recipe).unwrap();
+        let mut m = Manifest::retail("field", Sha256::of(&built));
+        (m.base.sha256, m.base.derived) = (None, true);
+        m.package.name = "Field".into();
+        let layer = |file: &str, bytes: &[u8]| Layer { file: file.into(), sha256: Sha256::of(bytes) };
+        m.patches = vec![layer("field.map", &built)];
+        m.recipe = Some(layer("field.h2recipe", &recipe));
+        std::fs::write(pkg.join(MANIFEST_FILE), m.to_toml()).unwrap();
+        let me = pick_account(&client, &accounts, None).unwrap();
+        let answer = publish_member(&client, &me, &pkg, None, None, None, true).unwrap();
+        assert_eq!(answer.map.summary.map_id, MapId::of(&m));
+        assert_eq!(answer.map.summary.size, recipe.len() as u64);
+        assert!(answer.missing.is_empty());
+        let url = client.url(&format!("/content/{}", Sha256::of(&built)));
+        assert!(client.agent.get(&url).call().is_err(), "the map was sent");
+        assert_eq!(list(&client, None, None).unwrap().len(), 1, "it is unlisted");
         drop(server);
         let _ = std::fs::remove_dir_all(&dir);
     }
