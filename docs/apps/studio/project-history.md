@@ -82,7 +82,7 @@ in Git. What was done, whoever did it and with no Git at all, is on
 | Part | Shows | Controls |
 |---|---|---|
 | With nothing open | where to keep a project | the folder's path, **Choose...**, **Start here**, **Open it** |
-| The files | those in the next commit, and those not; one changed again after it was put in is in both. Edits ick has not saved are named over them | a press shows what changed; the mark at a row's end puts it in or takes it out; its menu also has **The file's commits** and **Put it back...** |
+| The files | changed files in two groups, in the next commit and in the working copy. A file edited after staging can appear in both. Edits ick has yet to save appear above them | click a row to see its diff. Drag a box to pick several changes, with Shift to add and Cmd/Ctrl to toggle. Stage or unstage a group of picks on the same side. The row menu opens **The file's commits** or **Put it back...** for that file |
 | Branches and commits | local branches (the folder's says `here`), the last 30 commits | a press picks where **New branch...** starts; **Switch to it**, or a double press, goes to the branch picked, off with the reason when unsafe |
 | Next commit | the folder, the branch, the commit it comes after, how many files | the message and **Commit** |
 | What changed | additions green, removals red, hunks in the accent; lines pick and copy | none |
@@ -91,7 +91,7 @@ in Git. What was done, whoever did it and with no Git at all, is on
 | Key | Does |
 |---|---|
 | Up, Down | the file above, below (a branch or commit, with the keyboard at the left) |
-| S | puts the file in the next commit, or takes it out |
+| S | puts the picked files in the next commit, or takes them out |
 | A | puts every file in |
 | C | writes the message |
 | Cmd+Enter | commits |

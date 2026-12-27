@@ -123,6 +123,66 @@ impl<T> Drag<T> {
     }
 }
 
+/// A selection box in a scroll view. The picks stay in preview until release.
+pub(crate) struct Marquee<T> {
+    pub rect: Bounds,
+    pub done: bool,
+    mode: Mode,
+    before: BTreeSet<T>,
+}
+
+impl<T: Clone + Ord> Marquee<T> {
+    pub(crate) fn holds(&self, item: &T, hit: bool) -> bool {
+        match self.mode {
+            Mode::Replace => hit,
+            Mode::Add => self.before.contains(item) || hit,
+            Mode::Toggle => self.before.contains(item) ^ hit,
+        }
+    }
+
+    pub(crate) fn picks(&self, hits: impl IntoIterator<Item = T>) -> BTreeSet<T> {
+        self.mode.apply(&self.before, hits)
+    }
+}
+
+/// A drag consumes the row's click while it draws a box or is being cancelled.
+pub(crate) enum Sweep<T> {
+    Box(Marquee<T>),
+    Cancelled,
+}
+
+pub(crate) fn sweep<T: Clone>(
+    ui: &Ui,
+    drag: &mut Option<Drag<BTreeSet<T>>>,
+    origin: Point,
+    view: Bounds,
+) -> Option<Sweep<T>> {
+    let active = drag.as_mut()?;
+    match active.follow(ui) {
+        Follow::Waiting => None,
+        Follow::Click => {
+            *drag = None;
+            None
+        }
+        Follow::Cancelled => {
+            *drag = None;
+            Some(Sweep::Cancelled)
+        }
+        Follow::Box { point, done } => {
+            if !done {
+                scroll(ui, point, view);
+            }
+            let start = [origin[0] + active.from[0], origin[1] + active.from[1]];
+            let rect = bounds(start, clamp(point, view));
+            let box_ = Marquee { rect, done, mode: active.mode, before: active.before.clone() };
+            if done {
+                *drag = None;
+            }
+            Some(Sweep::Box(box_))
+        }
+    }
+}
+
 /// Start on space belonging to this view, including the space between items.
 pub(crate) fn pressed(ui: &Ui, [a, b]: Bounds) -> bool {
     ui.is_mouse_clicked(MouseButton::Left)

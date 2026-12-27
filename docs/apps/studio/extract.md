@@ -46,7 +46,9 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
 
 1. **Pick.** The left pane lists every tag of the map that Extract writes,
    by kind, with how many of each are picked. A press toggles a tag, and
-   Shift picks all from the last one pressed. **Pick what is shown** takes
+   Shift picks all from the last one pressed. Drag a box over the listed
+   tags to pick them. Shift adds to the picks and Cmd/Ctrl toggles them.
+   **Pick what is shown** takes
    everything the search and the kind leave, and a tag's menu everything of
    its kind. The search takes words of the path, so a folder is its words
    (`weapons rifle`). The picks are of one map: another in front starts with

@@ -429,6 +429,12 @@ impl Grid {
         let x = CARD_GAP + (n % across) as f32 * (self.width + CARD_GAP);
         ([x, CARD_GAP + (n / across) as f32 * (self.tall() + CARD_GAP)], self.tall())
     }
+
+    /// Bounds of card `n` relative to the grid's top left.
+    pub(crate) fn bounds(&self, n: usize) -> [[f32; 2]; 2] {
+        let ([x, y], h) = self.place(n);
+        [[x, y], [x + self.width, y + h]]
+    }
 }
 
 impl Level<'_> {

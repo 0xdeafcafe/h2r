@@ -245,6 +245,7 @@ impl Games {
         if self.picked().map(|r| &r.id) != before.as_ref() {
             self.go = true;
             self.in_levels = false;
+            self.levels.clear();
         }
     }
 
@@ -295,11 +296,19 @@ impl Games {
             if hit.is_some() {
                 return hit;
             }
-            if pressed(ui, K::Escape) || pressed(ui, K::LeftArrow) {
+            if interact::edit_escape(ui) || pressed(ui, K::LeftArrow) {
                 self.in_levels = false;
+                self.levels.clear();
                 return Some(Ask::Level(None));
             }
         } else if part == DETAILS {
+            if interact::edit_escape(ui) && self.levels.has_conversion_picks() {
+                self.levels.clear();
+                return Some(Ask::Level(None));
+            }
+            if pressed(ui, K::U) && self.levels.has_conversion_picks() {
+                return self.levels.picked_conversion(&row, &cx.app.imports.query);
+            }
             let level = cx.app.imports.picked.as_deref().and_then(|p| row.level(p));
             if let Some(hit) = level.and_then(|level| levels::act(cx, &row, level)) {
                 return Some(hit);

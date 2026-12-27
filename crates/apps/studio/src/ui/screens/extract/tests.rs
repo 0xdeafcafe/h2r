@@ -112,6 +112,31 @@ fn the_keys_pick_show_one_kind_and_find() {
     });
 }
 
+#[test]
+fn a_box_picks_an_extract_tag_and_escape_leaves_the_original_picks() {
+    page("extract-box", |h, app, sound, _| {
+        key(h, app, Key::K);
+        let (rect, _) = h.scene.find(&format!("{TAGS_AT}###extract-tag-{:x}", sound.0)).unwrap();
+        let first = [rect[0] + 8.0, rect[1] + 4.0];
+        let last = [rect[0] + 20.0, rect[3] - 4.0];
+        let sweep = |h: &mut Headless, app: &mut App| {
+            for (at, down) in [(first, false), (first, true), (last, true)] {
+                h.mouse(at, down);
+                frames(h, app, 2);
+            }
+        };
+        sweep(h, app);
+        key(h, app, Key::Escape);
+        h.mouse(last, false);
+        frames(h, app, 2);
+        assert!(app.extract.picked.is_empty());
+        sweep(h, app);
+        h.mouse(last, false);
+        frames(h, app, 2);
+        assert_eq!(app.extract.picked, [sound]);
+    });
+}
+
 /// A pick is of one map: its number is another tag in the next.
 #[test]
 fn another_map_starts_with_nothing_picked() {

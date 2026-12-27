@@ -104,6 +104,27 @@ fn a_file_goes_in_the_next_commit_with_the_keys_and_is_committed() {
 }
 
 #[test]
+fn a_box_puts_the_two_files_in_the_next_commit_and_takes_them_out() {
+    page("versions-box", true, |h, app, _| {
+        let box_files = |h: &mut Headless, app: &mut App, side: &str| {
+            let first = h.scene.find(&format!("###versions-{side}-new.yaml")).unwrap().1;
+            let last = h.scene.find(&format!("###versions-{side}-notes.yaml")).unwrap().1;
+            for (at, down) in [(first, false), (first, true), (last, true), (last, false)] {
+                h.mouse(at, down);
+                frames(h, app, 2);
+            }
+        };
+        box_files(h, app, "working");
+        assert_eq!(sides(app), (0, 2), "picking files leaves the index alone");
+        key(h, app, Key::S);
+        assert_eq!(sides(app), (2, 0));
+        box_files(h, app, "staged");
+        key(h, app, Key::S);
+        assert_eq!(sides(app), (0, 2));
+    });
+}
+
+#[test]
 fn a_file_is_put_back_only_after_the_question() {
     page("versions-back", true, |h, app, root| {
         let text = || std::fs::read_to_string(root.join("notes.yaml")).unwrap();
