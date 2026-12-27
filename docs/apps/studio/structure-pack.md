@@ -530,6 +530,14 @@ the pack itself is. A map built with a structure in it holds the mark too, and
 so does one built with ground: its pictures are made from the levels' own
 ([ground.md](ground.md#in-the-built-map)).
 
+A `.glb` that Studio writes of a level or a model of the disc
+(`structure.export`, Extract) has the mark in a chunk of its own at the end,
+which other programs skip (`disc_mark::seal_glb`). It is written as ever, and
+read back as any mesh is. A map whose structure is imported from it holds the
+mark (`starter_map::Mesh::of_the_disc`), and so does the copy of the mesh in
+the map's package. A map New map made exports its own structure without one,
+as do the pieces of a block-out.
+
 | Way out | A marked file or map | Code |
 |---|---|---|
 | Live: publish a package or a map | Refused by the client before anything is sent, and by the server | `live_proto::packages`, `cmd-live/src/live_maps.rs` |
@@ -560,6 +568,9 @@ own disc ([shared-recipes.md](shared-recipes.md)).
 **What the mark does not stop.** It stops accidents and normal use. It does
 not stop someone who edits the bytes on purpose, packs a file into a zip first
 or sends one by a program of their own. A `git push` is not looked at.
+Another program that opens a marked `.glb` and writes it again leaves the
+chunk out, Blender among them, and Extract's `.obj` has no place for one. A
+mesh with no mark is taken as the player's own: that it is, is their word.
 
 ## Rules and limits
 
