@@ -142,10 +142,20 @@ func entryInvocation(r []string, pop uint64) (string, error) {
 	if len(returns) > 1 {
 		lhs = "(" + lhs + ")"
 	}
-	if r[6] != "" {
+	if r[6] != "" || r[1] == "bridged" {
 		call = "let input = *h.cpu; let " + lhs + " = " + call + ";"
 	} else {
 		call = "let " + lhs + " = " + call + ";"
+	}
+	if r[1] == "bridged" {
+		// Nested host calls share h.cpu. Only publish the outer result tuple
+		// on success, never the last nested call's scratch lanes or GPRs.
+		call += " h.cpu.xmm = input.xmm; "
+		for _, reg := range []string{"ecx", "edx", "ebx", "esi", "edi", "ebp"} {
+			if !seen[reg] {
+				call += "h.cpu." + reg + " = input." + reg + "; "
+			}
+		}
 	}
 	return call + strings.Join(stores, " "), nil
 }

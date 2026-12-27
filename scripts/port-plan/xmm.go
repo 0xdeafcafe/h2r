@@ -37,6 +37,8 @@ func laneWrites(export string) (map[string]uint32, error) {
 type xmmProof struct {
 	unchanged bool
 	unproven  bool
+	// Every lane is either explicit in the tuple or proved untouched.
+	cpuComplete bool
 }
 
 // WordHost carries only integer results. An absent ledger cannot certify an
@@ -69,7 +71,7 @@ func readXMMResults(export string, entries map[string][]string) (map[string]xmmP
 			continue
 		}
 		extra := strings.Split(entry[7], ",")
-		proof := xmmProof{unchanged: true}
+		proof := xmmProof{unchanged: true, cpuComplete: true}
 		for bit, lane := range lanes {
 			line++
 			row, rest, found := strings.Cut(body, "\n")
@@ -91,10 +93,14 @@ func readXMMResults(export string, entries map[string][]string) (map[string]xmmP
 					return nil, fmt.Errorf("results-xmm.tsv:%d: %s %s unchanged but lane-access.tsv reports a possible write", line, at, lane)
 				}
 				continue
-			case "returned", "restored":
+			case "returned":
+			case "restored":
+				proof.cpuComplete = false
 			case "unproven":
+				proof.cpuComplete = false
 				proof.unproven = true
 			case "dropped_all_callers_known":
+				proof.cpuComplete = false
 				if _, err := strconv.ParseUint(count, 10, 64); err != nil {
 					return nil, fmt.Errorf("results-xmm.tsv:%d: invalid caller count", line)
 				}

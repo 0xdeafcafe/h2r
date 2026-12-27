@@ -161,8 +161,10 @@ func screenInstall(discovery, export, tree, out string, subset bool) error {
 			retained[va] = "unproven XMM result"
 			continue
 		}
-		callbackSafe = callbackSafe && lanes[va].unchanged
-		if indirect && !lanes[va].unchanged {
+		// A stored callback gets the whole CpuAbi. A generated host target
+		// can also be called with just seven words and no incoming lanes.
+		callbackSafe = callbackSafe && lanes[va].unchanged && (abi == nil || abi[va][9] == "00000000")
+		if indirect && !lanes[va].unchanged && !(abi != nil && lanes[va].cpuComplete) {
 			retained[va] = "incomplete callback XMM results"
 			continue
 		}

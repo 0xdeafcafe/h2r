@@ -41,3 +41,33 @@ func TestEntryABIMustMatchExport(t *testing.T) {
 		}
 	}
 }
+
+func TestStructuredCallbackReturnsExplicitLane(t *testing.T) {
+	c := coverageFixture()
+	c.discovery["edges.tsv"] += "00400000\tstored\t00001000\t00001000\n"
+	c.export["results.tsv"] = resultsHeader + "\n" + registerProofRows("00001000", "8") + registerProofRows("00003000", "4")
+	c.export["results-xmm.tsv"] = strings.Replace(unchangedXMM(), "xmm0_0\tunchanged", "xmm0_0\treturned", 1)
+	c.replace(t, c.export, "entries.tsv", oxRow(oxEntriesHeader, map[int]string{0: "00001000", 1: "bridged", 2: "game::lookup"}), oxRow(oxEntriesHeader, map[int]string{0: "00001000", 1: "bridged", 2: "game::lookup", 7: "xmm0_0"}))
+	c.export["abi.tsv"] = entryABIHeader + "\n" +
+		oxRow(entryABIHeader, map[int]string{0: "00001000", 1: "bridged", 3: "game::lookup", 4: "word_host", 5: "stdcall", 6: "lane:xmm7_3:u32", 8: "eax:u32,xmm0_0:u32", 9: "80000000", 10: "00000001", 11: "0", 12: "0", 13: "4", 15: "yes", 16: "yes", 18: "1"}) + "\n" +
+		oxRow(entryABIHeader, map[int]string{0: "00003000", 1: "emitted", 3: "plain", 4: "none", 5: "cdecl", 8: "eax:u32", 9: "00000000", 10: "00000000", 11: "0", 12: "0", 13: "0", 15: "no", 16: "no"}) + "\n"
+	c.export["abi-calls.tsv"] = abiCallsHeader + "\n00001000\t00001002\t00004000\tcall\t10\t7\tplain\t8\t\t\t\t\t1\n"
+	c.export["game.rs"] = "pub fn lookup<E>(lane:u32, host:&mut impl WordHost<Error=E>)->Result<(u32,u32),E> {\npub fn plain()->u32 {"
+	discovery, export, tree, out := c.write(t)
+	if err := generate(discovery, export, tree, out); err != nil {
+		t.Fatal(err)
+	}
+	code := coverageRead(t, filepath.Join(tree, "crates/apps/boot/src/oxidised_boundary.rs"))
+	if !strings.Contains(code, "game::lookup(input_lane(&input,31),&mut *h)?; h.cpu.xmm = input.xmm;") || !strings.Contains(code, "output_lane(h.cpu,0,xmm0_0);") {
+		t.Fatal("missing callback lane transfer")
+	}
+	for _, status := range []string{"restored\t", "dropped_all_callers_known\t1"} {
+		changed := *c
+		changed.export = map[string]string{}
+		for k, v := range c.export {
+			changed.export[k] = v
+		}
+		changed.replace(t, changed.export, "results-xmm.tsv", "xmm0_1\tunchanged\t", "xmm0_1\t"+status)
+		changed.retained(t, "incomplete callback XMM results")
+	}
+}

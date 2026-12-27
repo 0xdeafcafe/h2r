@@ -350,10 +350,13 @@ must match the return word plus the discovered cleanup. A returned ESP
 uses the explicit post-return value instead. An `unproven` ESP keeps the
 body lifted and cannot appear as a returned register.
 
-Structured direct entries transfer XMM words as little-endian bits.
-The integer host interface cannot deliver XMM results. A callback or
-generated host target therefore needs `results-xmm.tsv` to prove all 32
-lanes unchanged. The installer checks one row per lane in register order
+Structured entries transfer XMM words as little-endian bits. A full
+CPU callback can return lanes when every lane is returned or unchanged.
+After a successful nested call the wrapper restores the entry state
+before publishing its result tuple. A generated host target can receive
+only seven words, so it must need no XMM inputs and leave all 32 lanes
+unchanged. Legacy callbacks also require all lanes unchanged.
+The installer checks one row per lane in register order
 against the extra results in `entries.tsv`. Missing proof keeps indirect
 targets lifted. An explicit `unproven` lane keeps even a direct entry
 lifted. Conditional restoration and caller-specific drops are valid only
