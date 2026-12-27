@@ -14,6 +14,7 @@
 use std::path::Path;
 
 use frame_types::RenderCamera;
+use native_render::atmosphere;
 use native_render::clouds::{Clock, Clouds, Sun};
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 use sky_clouds::SkyClouds;
@@ -51,6 +52,50 @@ pub fn dir_of(sun: Sun) -> [f32; 3] {
 /// the fallback the game uses where no sun is known.
 pub fn sun_for(lights_sun: Option<[f32; 3]>, layer: &SkyClouds) -> Sun {
     lights_sun.map_or_else(|| Sun::Fallback(layer.fallback_sun()), Sun::Fixed)
+}
+
+/// Where the sun is for a small picture, and where it was when the layer's
+/// colours were picked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Daylight {
+    pub to_sun: [f32; 3],
+    pub authored: [f32; 3],
+}
+
+/// A moon's light in a small picture: brighter than the game's, which the eye
+/// gets used to.
+const MOONLIGHT: [f32; 3] = [0.17, 0.2, 0.28];
+/// So little of the sun is left at the layer that the moon lights it.
+const SUNSET: f32 = 0.02;
+/// An authored sun this low gives no light to go by.
+const AUTHORED_UP: f32 = 0.05;
+/// The light of a night sky on the clouds, over the day's.
+const NIGHT_SKY: f32 = 0.12;
+
+/// `layer` as the day lights it, near enough for a small picture: the sun's
+/// colour through the air to the layer's height, red as it goes down, and the
+/// moon after it. The game does it with the sky's own colours too
+/// (`native_render::frame_graph`, `lit_clouds`).
+pub fn by_day(layer: &SkyClouds, light: Daylight) -> (SkyClouds, Sun) {
+    let Daylight { to_sun, authored } = light;
+    let authored = if authored[2] < AUTHORED_UP { [0.6, 0.0, 0.8] } else { authored };
+    let (_, tables) = atmosphere::tables();
+    let height = atmosphere::cloud_height_km(layer.altitude, 0.0);
+    let sun = atmosphere::cloud_light(&tables.air, to_sun, authored, height).map(|c| c.clamp(0.0, 2.0));
+    let (colour, to_light) = if sun[0] > SUNSET {
+        (sun, to_sun)
+    } else {
+        // Across the sky from the sun, as a full moon is.
+        (MOONLIGHT, to_sun.map(|c| -c))
+    };
+    let up = ((to_sun[2] + 0.12) / 0.42).clamp(0.0, 1.0);
+    let sky = NIGHT_SKY + (1.0 - NIGHT_SKY) * up * up * (3.0 - 2.0 * up);
+    let lit = SkyClouds {
+        sun_tint: std::array::from_fn(|c| layer.sun_tint[c] * colour[c]),
+        ambient: layer.ambient.map(|c| c * sky),
+        ..*layer
+    };
+    (lit, Sun::Fixed(to_light))
 }
 
 /// The march drawn over a scene's colour and depth, kept between frames
@@ -182,13 +227,37 @@ impl CloudPreview {
         seconds: f32,
         frames: u32,
     ) -> &wgpu::Texture {
+        self.draw_over(device, queue, layer, sun, camera, size, seconds, frames, sky_colour(dir_of(sun)[2]))
+    }
+
+    /// A still picture of `layer` as `light` has it, with nothing left of the
+    /// one drawn before.
+    pub fn still(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layer: &SkyClouds, light: Daylight, camera: &RenderCamera, size: [u32; 2]) -> &wgpu::Texture {
+        self.overlay.clouds.forget();
+        let (lit, sun) = by_day(layer, light);
+        self.draw_over(device, queue, &lit, sun, camera, size, 0.0, SETTLE, sky_colour(light.to_sun[2]))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_over(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layer: &SkyClouds,
+        sun: Sun,
+        camera: &RenderCamera,
+        size: [u32; 2],
+        seconds: f32,
+        frames: u32,
+        sky: [f64; 4],
+    ) -> &wgpu::Texture {
         let size = [size[0].clamp(8, 4096), size[1].clamp(8, 4096)];
         if self.targets.as_ref().is_none_or(|t| t.size != size) {
             self.targets = Some(Targets::new(device, size));
             self.generation += 1;
         }
         let t = self.targets.as_ref().expect("made above");
-        let [r, g, b, a] = sky_colour(dir_of(sun)[2]);
+        let [r, g, b, a] = sky;
         for _ in 0..frames.max(1) {
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("clouds editor") });
             enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -257,5 +326,21 @@ mod tests {
         assert!(lum(sky_colour(-0.5)) < lum(sky_colour(0.02)));
         assert!(lum(sky_colour(0.02)) < lum(sky_colour(0.6)));
         assert!(sky_colour(0.6)[2] > sky_colour(0.6)[0], "a day sky is blue");
+    }
+
+    /// The sun is red as it goes down, and the moon is across the sky from it.
+    #[test]
+    fn a_small_picture_is_lit_by_the_hour() {
+        let layer = SkyClouds::default();
+        let up = |deg: f32| [deg.to_radians().cos(), 0.0, deg.to_radians().sin()];
+        let at = |deg: f32| by_day(&layer, Daylight { to_sun: up(deg), authored: up(45.0) });
+        let red = |tint: [f32; 3]| tint[0] / tint[2].max(1e-6);
+        let ((noon, _), (dusk, sun), (night, moon)) = (at(45.0), at(3.0), at(-40.0));
+        assert!(red(dusk.sun_tint) > 1.5 * red(noon.sun_tint), "{:?} {:?}", dusk.sun_tint, noon.sun_tint);
+        assert_eq!(dir_of(sun), up(3.0));
+        assert!(dir_of(moon)[2] > 0.6 && night.ambient[0] < 0.2 * noon.ambient[0]);
+        // A level whose own sun is under the horizon has its day all the same.
+        let (day, _) = by_day(&layer, Daylight { to_sun: up(45.0), authored: up(-10.0) });
+        assert!(day.sun_tint[0] > 0.5 * layer.sun_tint[0]);
     }
 }

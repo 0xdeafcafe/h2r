@@ -52,7 +52,7 @@ mod properties;
 #[cfg(feature = "native")]
 mod round;
 #[cfg(feature = "native")]
-mod sky;
+pub(super) mod sky;
 #[cfg(feature = "native")]
 mod squads;
 #[cfg(feature = "native")]

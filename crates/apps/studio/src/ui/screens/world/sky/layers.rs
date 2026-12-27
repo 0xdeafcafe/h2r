@@ -7,6 +7,7 @@ use dear_imgui_rs::Ui;
 use sky_edit::{Clip, Clouds, Far, Kind, Layer, Op, Orb, Place, Ring, Sky, Stars};
 
 use super::dials::Dials;
+use super::volume::Volume;
 use super::{art, number};
 use crate::app::shortcuts::Command;
 use crate::app::sky_list::{self, Arrange, Item, Picked, Press, SkyAction};
@@ -86,7 +87,7 @@ pub(super) struct List {
 impl List {
     /// The changes that were asked for, and what became of those that are done
     /// already.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>, own: &mut super::own::Own) -> (Vec<Op>, Result<(), String>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>, volume: &mut Volume) -> (Vec<Op>, Result<(), String>) {
         let ui = cx.ui;
         let sky = dials.sky;
         let mut asked = Vec::new();
@@ -98,7 +99,7 @@ impl List {
         let picked = cx.app.sky_picked().clone();
         let id = match picked.lead() {
             None => return (asked, done),
-            Some(Item::Volume) => return (asked, done.and(own.clouds(cx))),
+            Some(Item::Volume) => return (asked, done.and(volume.draw(cx))),
             Some(Item::Layer(id)) => id,
         };
         let Some(layer) = sky.layer(id) else { return (asked, done) };

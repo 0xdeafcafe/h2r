@@ -95,6 +95,23 @@ pub fn camera(layer: &SkyClouds, orbit: &Orbit, size: [u32; 2]) -> RenderCamera 
     }
 }
 
+/// How far over the horizon [`look_up`] looks, in degrees: the horizon is at
+/// the picture's foot.
+const LOOK_UP: f32 = 24.0;
+
+/// A picture from the ground in the middle of the level, towards `azimuth`
+/// (degrees, 0 is +x): up at the clouds, or down at those under it.
+pub fn look_up(layer: &SkyClouds, azimuth: f32, size: [u32; 2]) -> RenderCamera {
+    let under = layer.altitude + layer.thickness <= 0.0;
+    let (up, round) = ((if under { -LOOK_UP } else { LOOK_UP }).to_radians(), azimuth.to_radians());
+    RenderCamera {
+        position: [0.0; 3],
+        forward: [up.cos() * round.cos(), up.cos() * round.sin(), up.sin()],
+        far: layer.max_distance * 2.0,
+        ..camera(layer, &Orbit::default(), size)
+    }
+}
+
 /// Where world point `p` falls on the picture, 0..1 (x right, y down);
 /// `None` behind the camera.
 pub fn project(cam: &RenderCamera, p: [f32; 3]) -> Option<[f32; 2]> {
@@ -510,6 +527,19 @@ mod tests {
 
     /// The camera looks at the slab's middle, and a ray through a point's
     /// projection passes through the point.
+    #[test]
+    fn a_picture_from_the_ground_looks_at_the_clouds_and_keeps_the_horizon() {
+        let over = SkyClouds { altitude: 1_500.0, thickness: 500.0, ..SkyClouds::default() };
+        let under = SkyClouds { altitude: -1_500.0, ..over };
+        for (layer, up) in [(over, 1.0), (under, -1.0)] {
+            let c = look_up(&layer, 90.0, SIZE);
+            assert_eq!(c.position, [0.0; 3]);
+            assert!(c.forward[2] * up > 0.0 && c.forward[1] > 0.8, "{:?}", c.forward);
+            let horizon = project(&c, [0.0, 10_000.0, 0.0]).unwrap();
+            assert!((0.0..=1.0).contains(&horizon[1]), "{horizon:?}");
+        }
+    }
+
     #[test]
     fn the_camera_frames_the_slab_and_rays_invert_the_projection() {
         let layer = SkyClouds::default();

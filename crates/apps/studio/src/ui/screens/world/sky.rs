@@ -9,6 +9,7 @@ mod game;
 mod layers;
 mod own;
 mod skies;
+pub(in crate::ui::screens) mod volume;
 
 use dear_imgui_rs::Ui;
 use sky_edit::{Backdrop, Day, Gradient, Op, Path, Picture, Sky as Doc};
@@ -110,6 +111,7 @@ pub(super) struct Sky {
     /// Something of the window was held down in the last frame.
     held: bool,
     own: own::Own,
+    volume: volume::Volume,
     air: game::Air,
 }
 
@@ -119,7 +121,7 @@ impl Default for Sky {
         for part in [Part::Sun, Part::Behind, Part::Weather, Part::Wind, Part::Light, Part::Bodies, Part::Clouds, Part::World, Part::Air, Part::Night, Part::Eye] {
             open[part as usize] = false;
         }
-        Self { open, skies: Default::default(), list: Default::default(), on_sun: false, refused: None, want: None, held: false, own: Default::default(), air: Default::default() }
+        Self { open, skies: Default::default(), list: Default::default(), on_sun: false, refused: None, want: None, held: false, own: Default::default(), volume: Default::default(), air: Default::default() }
     }
 }
 
@@ -238,7 +240,7 @@ impl Sky {
             self.heard(done);
         }
         if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
-            let done = self.own.clouds(cx);
+            let done = self.volume.draw(cx);
             self.heard(done);
         }
         self.fog(cx, None);
@@ -415,7 +417,7 @@ impl Sky {
         }
         let count = cx.app.sky_items().len().to_string();
         if self.band(ui, Part::Layers, "sky-layers", "In the sky", &count) {
-            let (asked, done) = self.list.draw(cx, dials, &mut self.own);
+            let (asked, done) = self.list.draw(cx, dials, &mut self.volume);
             self.edit(cx, &asked);
             self.heard(done);
         }

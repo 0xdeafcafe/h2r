@@ -152,6 +152,26 @@ pub fn goes(wind: Vec2) -> (Vec2, f32) {
     if speed > 0.0 { ([-wind[0] / speed, -wind[1] / speed], speed) } else { ([-1.0, 0.0], 0.0) }
 }
 
+/// The fields that make the clouds as large as `size`, with all the parts of
+/// them as much larger.
+pub fn sized(layer: &SkyClouds, size: f32) -> Vec<(&'static str, f32)> {
+    let times = size / layer.shape_size.max(1e-3);
+    SIZES.iter().filter_map(|(field, [lo, hi])| Some((*field, (layer.field(field)? * times).clamp(*lo, *hi)))).collect()
+}
+
+/// The way the clouds go in degrees (0 is +x, 90 is +y), and how fast.
+pub fn blows(layer: &SkyClouds) -> (f32, f32) {
+    let ([x, y], speed) = goes(layer.wind);
+    (y.atan2(x).to_degrees().rem_euclid(360.0), if speed <= CALM * 1.01 { 0.0 } else { speed })
+}
+
+/// The wind of [`blows`]. With no speed it keeps its way, as the clouds are
+/// drawn out along it.
+pub fn blown(azimuth: f32, speed: f32) -> [(&'static str, f32); 2] {
+    let ((sin, cos), speed) = (azimuth.to_radians().sin_cos(), speed.max(CALM));
+    [("wind.x", -cos * speed), ("wind.y", -sin * speed)]
+}
+
 fn between([lo, hi]: [f32; 2], share: f32) -> f32 {
     lo + (hi - lo) * share.clamp(0.0, 1.0)
 }
@@ -400,6 +420,26 @@ mod tests {
 
     fn same(a: Vec2, b: Vec2) -> bool {
         length(off(a, b)) < 1e-4
+    }
+
+    #[test]
+    fn a_wind_is_the_way_they_go_and_how_fast() {
+        for (azimuth, speed) in [(0.0, 4.0), (90.0, 12.0), (250.0, 0.5), (130.0, 0.0)] {
+            let mut layer = layer();
+            for (field, v) in blown(azimuth, speed) {
+                assert!(layer.set_field(field, v));
+            }
+            let (a, s) = blows(&layer);
+            assert!((a - azimuth).abs() < 0.01 && (s - speed).abs() < 0.001, "{azimuth} {speed}: {a} {s}");
+        }
+    }
+
+    #[test]
+    fn a_size_is_that_of_all_their_parts() {
+        let start = layer();
+        let twice = sized(&start, start.shape_size * 2.0);
+        assert_eq!(twice.len(), SIZES.len());
+        assert!(twice.iter().all(|(f, v)| near(*v, start.field(f).unwrap() * 2.0)));
     }
 
     #[test]
