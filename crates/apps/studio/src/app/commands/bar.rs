@@ -275,7 +275,7 @@ fn add_help(all: bool, add: &mut impl FnMut(BarEntry, i32)) {
             continue;
         }
         let page = BarTarget::Action(Action::OpenPage("shortcuts".into()));
-        let mut entry = BarEntry::new(id, "help", row.label, row.context.title(), page);
+        let mut entry = BarEntry::new(id, "help", host_shell::words::say(&row.label), row.context.title(), page);
         entry.shortcut = chord;
         add(entry, 0);
     }

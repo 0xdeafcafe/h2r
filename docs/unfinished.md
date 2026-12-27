@@ -176,7 +176,6 @@ Windows path:
 | Devices | the recipe does not start. Apple's need Xcode. Quest's and Xbox's go through `just` to shell scripts (`scripts/device.sh`, `ship/platform/quest`, `ship/platform/xbox`) | `recipe`, `crates/apps/studio/src/device_build.rs` | the recipes in `xtask`. Xbox first: `xbox.yml` builds its program on Windows, and packing, signing and sending it are what is left |
 | Rebuilding while a game from a terminal runs | the build fails: it runs the build's own file | `crates/apps/studio/src/play/running_copy.rs` | the terminal's game closed |
 | The Android debug key's check | it says its tool is not there: `/usr/bin/openssl` reads the key | `crates/apps/studio/src/device_build/android_key.rs` | the key read in Rust |
-| Words | the agent API's descriptions say "this Mac" and "Keychain" on every system; the window asks `host_shell::words` | `crates/apps/studio/src/api` | the same words asked for there |
 | A console window | a double click shows one for a moment, until Studio has started again without it | `crates/apps/studio/src/console_window.rs` | a second program that is no console program |
 
 ### Engine, renderer and recompiler

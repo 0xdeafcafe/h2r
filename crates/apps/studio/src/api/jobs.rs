@@ -1,5 +1,6 @@
 //! Console jobs, shared with the window (docs/apps/studio/studio-console.md).
 
+use host_shell::words;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -28,7 +29,7 @@ impl Provider for JobApi {
             ),
             def(
                 m::DEVICE_SIGNING,
-                "The Android debug key this Mac signs Quest APKs with, `~/.android/debug.keystore`. A headset keeps an app's data only for updates signed with the key that installed it, so a Mac that updates an app another Mac installed needs that Mac's key first. `status` says whether the key is a usable debug key and gives the SHA-256 of its certificate, the digest `apksigner verify --print-certs` prints for an APK. `export` (copy this Mac's key to a file outside Git) and `import` (make a keystore file this Mac's key) are checked and put to the owner as a `device_key` review item: nothing moves until the owner accepts it in the Review panel, `review.wait {id}` reads the verdict, and no key material is ever returned",
+                "The Android debug key this Mac signs Quest APKs with, `~/.android/debug.keystore`. A headset keeps an app's data only for updates signed with the key that installed it, so a machine that updates an app another machine installed needs that machine's key first. `status` says whether the key is a usable debug key and gives the SHA-256 of its certificate, the digest `apksigner verify --print-certs` prints for an APK. `export` (copy this Mac's key to a file outside Git) and `import` (make a keystore file this Mac's key) are checked and put to the owner as a `device_key` review item: nothing moves until the owner accepts it in the Review panel, `review.wait {id}` reads the verdict, and no key material is ever returned",
                 r#"{"op":"status|export|import","path?":"for export or import: the keystore file's absolute path"}"#,
                 r#"{"op":"status|export|import","path":"the keystore file's path","state?":"for status: missing|present|unusable; for export or import: pending","fingerprint":"lowercase hex SHA-256 of the certificate|null","from":"YYYY-MM-DD|null","until":"YYYY-MM-DD|null","why?":"for status: what is wrong with an unusable file|null","review?":"for export or import: the review item's id","item?":"for export or import: the review item","next?":"for export or import: what to tell the owner","done?":"true when an import finds the file is this Mac's key already"}"#,
                 r#"{"op":"status"}"#,
@@ -184,31 +185,35 @@ fn android_signing(app: &mut App, p: &P<'_>) -> Reply {
                 "done": true,
                 "path": path,
                 "fingerprint": certificate.fingerprint,
-                "message": "That is already this Mac's debug key.",
+                "message": words::fixed("That is already this Mac's debug key."),
             }));
         }
         Ask::Export(certificate) | Ask::Import(certificate) => certificate,
     };
     let note = match op {
         KeyOp::Export => format!(
-            "Accept copies this Mac's Android debug key ({}) to {}. Move that file to the \
-             other Mac and import it there.",
+            "Accept copies {}'s Android debug key ({}) to {}. Move that file to the other \
+             machine and import it there.",
+            words::this_computer(),
             certificate.groups(),
             path
         ),
         KeyOp::Import => {
             let here = match android_key::key().state {
-                State::Missing => "This Mac has no debug key yet.",
+                State::Missing => words::fixed("This Mac has no debug key yet."),
                 State::Unusable(_) => "The file that is there now is kept beside it as a backup.",
                 State::Present(_) => {
-                    "The key this Mac has is kept beside it as a backup; other Android debug \
-                     apps it signed need installing again."
+                    words::fixed(
+                        "The key this Mac has is kept beside it as a backup; other Android debug \
+                         apps it signed need installing again.",
+                    )
                 }
             };
             format!(
-                "Accept makes the keystore at {} this Mac's Android debug key ({}), so Quest \
+                "Accept makes the keystore at {} {}'s Android debug key ({}), so Quest \
                  APKs built here update an app it installed. {here}",
                 path,
+                words::this_computer(),
                 certificate.groups()
             )
         }

@@ -33,7 +33,7 @@ counts from 0, and each call is one undo step an edit. The page is
 | `playlist.live.open` | `{}` | opens what Live serves; `REFUSED` over unsaved playlists |
 | `playlist.live.changes` | `{}` | reads what Live serves and says what the open ones would change, a sentence each; `seen` names what was read. It sends nothing |
 | `playlist.live.publish` | `{seen}` | serves the open ones. `REFUSED` when `seen` is not what `changes` answered last, when Live has others by now, and for every entry of `errors` |
-| `playlist.live.restore` | `{}` | serves the ones the last publish from this Mac replaced |
+| `playlist.live.restore` | `{}` | serves the ones the last publish from this computer replaced |
 
 `playlist.set` and `playlist.entry` are refused whole: when one part would
 not take, nothing changes. A change of `players` carries the start waits

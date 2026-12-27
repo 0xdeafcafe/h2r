@@ -10,6 +10,11 @@ through JSON methods on a local socket. The style is the game's agent API
 object per line, short forms on the command line, scripts on stdin, and a
 `session.methods` call that lists every method with its params and result. It narrows: `prefix` (`shell.`), `match` (words of the name or summary, any case: `new map`) and `brief` (one line of help a method, to scan the list in a screenful).
 
+The descriptions and the answers of every method are in the system's own words: "this Mac",
+"the Keychain" and `Cmd+S` on a Mac are "this PC", "Windows Credential
+Manager" and `Ctrl+S` on Windows
+([host-shell.md](../../../platform/host-shell/host-shell.md#words-wordsrs)).
+
 Status: first slice built (`crates/apps/studio/src/api`, `crates/apps/studio-proto`).
 The Tags tool (`tag.*`), the HUD tool (`hud.*`) and the models provider
 (`model.*`) answer through providers. `model.colors`, `model.emblem` and
@@ -693,7 +698,7 @@ Edit the open scenario as a map variant with `forge.mode`; turning it off brings
 Studio signs in to the h2 Live service with a gamertag and its sign-in code,
 the dashboard's flow ([accounts.md](../../../live/web/xdash/accounts.md),
 "Sign in with a code"), and uploads the open Forge map variant to the
-account's list. The code makes this Mac a device of the account: its key is
+account's list. The code makes this computer a device of the account: its key is
 kept in the macOS Keychain or Windows Credential Manager (`h2-studio-live`) and is in no file, log,
 error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
 `ui/shell/account.rs` (Tools > Live account), `ui/forge_variant.rs`. Live's routes are
@@ -703,7 +708,7 @@ error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
 |---|---|---|
 | `live.status` | none | `{signed_in, gamertag?, xuid?, server?, admin, busy}`; `admin` is whether Live counts the account one of its admins |
 | `live.sign_in` | `{gamertag, code, server?}` | the status; REFUSED with Live's reason (a wrong code, no such gamertag, Live unreachable) |
-| `live.sign_out` | none | `{signed_in: false, busy}`; `admin` goes false; removes the key from the Keychain, and is no error when signed out |
+| `live.sign_out` | none | `{signed_in: false, busy}`; `admin` goes false; removes the key, and is no error when signed out |
 | `forge.upload` | `{preview?}`: a PNG path, at most 512 KB | `{id, name, created, gamertag, document_url}` |
 
 `forge.upload` sends the open variant in its play form (without the
@@ -725,7 +730,7 @@ session's kit) and the picture.
 - Whether the account is one of Live's admins is Live's `admin` on its
   account read (`GET /v1/accounts/{gamertag}`,
   [live-admin.md](../../../live/live-server/admin/live-admin.md#1-the-admin-role)),
-  asked at sign-in and once a run for a sign-in kept in the Keychain
+  asked at sign-in and once a run for a sign-in the system keeps
   (`LiveAccount::is_admin`, `LiveAccount::admin_now`). A read Live cannot
   answer counts as not an admin.
 - Playlists are a Live admin's tool. For an admin the Live menu holds

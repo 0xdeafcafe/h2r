@@ -81,7 +81,7 @@ fn a_package_built_from_the_disc_stays_here() {
     let (c, ready) = look(&t, true);
     assert!(ready.is_none());
     assert!(stops(&c)[0].starts_with("Mine is built from your own disc, so it can't be published"), "{:?}", c.said);
-    assert!(says(&c, "stays on this Mac"));
+    assert!(says(&c, &format!("stays on {}", host_shell::words::this_computer())));
 
     // The package does not say so, but a file in it does.
     let t = Temp::new("share-disc-file");

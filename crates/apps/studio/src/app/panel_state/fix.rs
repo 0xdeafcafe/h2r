@@ -1,6 +1,8 @@
 //! The one command a state of `app::panel_state` offers, and what its
 //! button does.
 
+use host_shell::words;
+
 use crate::app::shortcuts::Command;
 
 /// The one command a state offers: what fills an empty panel, or what
@@ -68,8 +70,8 @@ impl Fix {
     /// What the button does, its tooltip.
     pub fn does(self) -> &'static str {
         match self {
-            Fix::OpenSource => "Picks a disc image or a map file on this Mac and opens it",
-            Fix::OpenFolder => "Picks a folder on this Mac and lists the maps in it",
+            Fix::OpenSource => words::fixed("Picks a disc image or a map file on this Mac and opens it"),
+            Fix::OpenFolder => words::fixed("Picks a folder on this Mac and lists the maps in it"),
             Fix::ShowLevels => "Goes to the list of levels, to open one",
             Fix::CheckProblems => "Looks through what is open for things the game would trip over",
             Fix::NewPlaylist => "Starts an empty playlist, to save where you choose",

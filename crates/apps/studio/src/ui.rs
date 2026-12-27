@@ -1399,7 +1399,7 @@ impl Studio {
             theme::group_header(ui, "Find placements");
         }
         if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && map_is_visible(app) {
-            self.hint = Some("Click to select · Cmd/Ctrl toggles · Shift selects a range · arrows move".into());
+            self.hint = Some("Click to select · Cmd toggles · Shift selects a range · arrows move".into());
         }
         let slot = usize::from(hierarchy);
         if let Some(view) = app.halo1_view() {

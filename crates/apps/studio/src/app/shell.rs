@@ -1695,7 +1695,7 @@ impl App {
                 return;
             }
             if !self.rules.form_step(undo) {
-                self.info("What you typed is undone in the text: click in it and press Cmd+Z");
+                self.info(host_shell::words::fixed("What you typed is undone in the text: click in it and press Cmd+Z"));
             }
             return;
         }

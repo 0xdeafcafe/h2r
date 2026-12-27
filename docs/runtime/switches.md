@@ -464,7 +464,11 @@ Read only by ignored tests, examples and benches. Most need the disc (`H2_DISC`)
 | `H2_UPDATE_GOLDEN` | `1` rewrites the committed golden files of the Live protocol tests. |
 | `H2_S3_TEST_ENDPOINT`, `H2_S3_TEST_ACCESS_KEY`, `H2_S3_TEST_SECRET_KEY`, `H2_S3_TEST_BUCKET`, `H2_S3_TEST_REGION` | An S3-compatible bucket for `crates/live/live-server/tests/s3_server.rs`; the test skips without the first four. Region defaults to `auto`. |
 | `H2_LEAK`, `H2_TEST_FLAT_FAULT_CHILD` | Sentinels that the lab and flat-RAM tests set to check that the environment does or does not reach a child. |
+| `H2_TEST_CRASH_DIR` | Set by the crash report test (Windows) for the child process that crashes: the folder its report goes in (`crates/extensions/agent-proto/src/crash.rs`). |
+| `H2_TEST_RUNNING_COPY` | Set by the test of Studio's running copy (Windows) for the child process that stays while its program is replaced (`crates/apps/studio/src/play/running_copy.rs`). |
 | `H2_TEST_SHARED_SURFACE` | Set by the shared surface test for the child process that opens its texture (`crates/platform/gfx/src/surface_tests.rs`). |
+| `H2_TEST_UPDATE_CHILD` | Set by the test of `h2 update` (Windows) for the child process that runs while its program is replaced (`crates/apps/cli/src/update_cmd.rs`). |
+| `H2_TEST_WINDOWLESS_CHILD` | Set by the console test (Windows) for the child process that looks for a console window of its own (`crates/apps/studio/src/console_window.rs`). |
 | `CAMPAIGN_EVOLVED_PAKS`, `CAMPAIGN_EVOLVED_DEFINITIONS` | Campaign Evolved install's `Meteorite/Content/Paks` directory and the external `haloce_evolved` JSON directory. The typed E10 tag test runs when both are set. [Campaign Evolved tags](../games/campaign-evolved/tags.md) |
 | `H2_CAMPAIGN_EVOLVED_DEFS` | Studio's default directory of external Campaign Evolved tag definition JSON for single-container and folder scans and imports; the API's `definitions` parameter overrides it. [Studio agent API](../apps/studio/agent-api/campaign-evolved.md) |
 

@@ -1006,17 +1006,16 @@ impl App {
         let file = Path::new(path);
         let changed =
             || format!("{path} changed since it was put to review: ask again with device.signing");
+        let here = host_shell::words::this_computer();
         match op {
             KeyOp::Export => {
                 let certificate = android_key::check_export(&key, file).map_err(words)?;
                 if certificate.fingerprint != fingerprint {
-                    return Err(format!(
-                        "this Mac's debug key changed since it was put to review: ask again"
-                    ));
+                    return Err(format!("{here}'s debug key changed since it was put to review: ask again"));
                 }
                 android_key::export(&key, file).map_err(words)?;
                 Ok(format!(
-                    "this Mac's debug key {} is copied to {}",
+                    "{here}'s debug key {} is copied to {}",
                     certificate.groups(),
                     file.display()
                 ))
@@ -1038,7 +1037,7 @@ impl App {
                     None => String::new(),
                 };
                 Ok(format!(
-                    "the debug key {} is this Mac's{kept}",
+                    "the debug key {} is {here}'s{kept}",
                     imported.certificate.groups()
                 ))
             }
