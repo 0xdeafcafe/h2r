@@ -15,7 +15,7 @@ export function demoDisc(): Opened {
       source: "iso",
       partition_offset: 0,
       files: maps.length + 1,
-      xbe: { path: "default.xbe", title_id: HALO2_TITLE_ID, title_name: "Halo 2", version: 1, kind: "retail", base: 0, entry: 0, size_of_image: 0, sections: [], libraries: [] },
+      xbe: { path: "default.xbe", bytes: 0, title_id: HALO2_TITLE_ID, title_name: "Halo 2", version: 1, kind: "retail", base: 0, entry: 0, size_of_image: 0, sections: [], libraries: [] },
       maps,
       problems: [],
     },
@@ -24,6 +24,7 @@ export function demoDisc(): Opened {
     menuAudioSource: async () => new Blob(),
     file: () => undefined,
     intro: null,
+    executable: null,
   };
 }
 

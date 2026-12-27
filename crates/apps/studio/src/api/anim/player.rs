@@ -15,7 +15,8 @@ use studio_proto::{code, method as m};
 use super::{Anim, MethodDef, P, Reply, def, err, failed};
 use crate::App;
 use crate::app::anim::Transport;
-use crate::app::anim::player::{Entry, PortRequest};
+use crate::app::anim::player::Entry;
+use crate::app::anim::port::PortRequest;
 use crate::app::model_view::{self, Garment, Preset, SetupEdit, Shading, ViewState};
 
 const SETUP_RESULT: &str = r#"{"tag":"string","hlmt":"string|null","mode":"string","graph":"string|null","variant":"integer|null (shown)","default_variant":"integer|null","variants":"[{index,name,regions:[{region,permutations:[{name,probability,hidden}]}],objects:[{marker,object}]}]","regions":"[{name,permutations:[string],picked:string|null,visible,variant:string|null,overridden}]","nodes":"integer"}"#;

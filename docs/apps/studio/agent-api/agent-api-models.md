@@ -54,7 +54,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   `first_person` entries with their `model` and `animations` and paths.
 - `model.attachments {tag, variant?}`: the object's parts that come and
   go, as `groups` of `{name, kind, options, current, parts}`, worked out
-  from the `hlmt` alone (`api/models/attach.rs`):
+  from the `hlmt` alone (`app/attach.rs`):
 
   | `kind` | Is | From |
   |---|---|---|
@@ -706,7 +706,7 @@ animation that is not there, a negative or unknown tolerance).
 keys within tolerance at every frame on a noisy clip, a flipped
 quaternion sign, undriven channels, one frame, none. The timeline's
 transport (scrub, play, step, loop, speed) is `app::anim::Transport`,
-tested in `app/anim.rs`. The same invented graph tests animation
+tested in `app/anim/transport.rs`. The same invented graph tests animation
 documents, including gizmo/RPC equivalence and single-step drag undo.
 `crates/tools/anim-edit/src/tests.rs` covers interpolation, history,
 diagnostics and angle display. `app/anim/grab.rs` tests that plotting

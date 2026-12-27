@@ -846,10 +846,12 @@ fn run(
         // A level places the tags its package adds, wherever they are in the
         // manifest: it runs after them, and its plants and its creatures
         // after it. A level's pictures are recoloured as the package leaves
-        // them.
+        // them. A cinematic is last: it copies sounds, takes poses from
+        // animations and adds to the level's scripts, as the rest left them.
         let order = |(_, item): &(usize, &Item)| match item.kind {
             Kind::Level => 1,
             Kind::Plants | Kind::Creatures | Kind::Colours => 2,
+            Kind::Cinematic => 3,
             _ => 0,
         };
         let mut items: Vec<_> = manifest.items.iter().enumerate().collect();

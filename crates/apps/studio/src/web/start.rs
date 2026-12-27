@@ -3,6 +3,8 @@
 //! page was asked to open. The shell fills it from the page's host and
 //! turns what was asked into requests; Home draws it.
 
+use h2_web::on_demand::DiscBytes;
+
 use super::shell::DiscMap;
 
 /// The open disc image or game folder.
@@ -10,6 +12,8 @@ use super::shell::DiscMap;
 pub struct Disc {
     pub name: String,
     pub maps: Vec<DiscMap>,
+    /// The size of its `default.xbe`, 0 with none.
+    pub executable: u64,
 }
 
 /// What a page asked for, Home's the most of them.
@@ -25,6 +29,8 @@ pub enum Ask {
     Last,
     /// The map at this [`DiscMap::path`].
     Map(String),
+    /// The picker for a WAV or a FLAC.
+    Sound,
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }
@@ -32,12 +38,16 @@ pub enum Ask {
 #[derive(Debug, Default)]
 pub struct Start {
     pub disc: Option<Disc>,
+    /// How many were opened, so what is kept of one is not another's.
+    pub discs: u32,
     /// The disc or folder the site remembers.
     pub remembered: Option<String>,
     /// What is being read or written: its name.
     pub reading: Option<String>,
     /// The open map's file name.
     pub file: Option<String>,
+    /// Its files, for what is read of them when a screen needs it.
+    pub bytes: Option<DiscBytes>,
     asks: Vec<Ask>,
 }
 

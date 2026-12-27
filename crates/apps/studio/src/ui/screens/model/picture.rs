@@ -12,13 +12,17 @@ use map::TagId;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::Piece;
 
-use super::parts::{short, thousands, tidy};
+#[cfg(not(feature = "native"))]
+use super::browser::laid::{Shown, Skinned};
 use super::bumps;
 use super::lay::Lay;
+use super::parts::{short, thousands, tidy};
 use super::shape::{Eye, Shape};
 use super::{Bench, Desk, Facts};
+use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::model_damage::hit::Blow;
+#[cfg(feature = "native")]
 use crate::app::model_view::laid::{Shown, Skinned};
 use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::raster::Canvas;
@@ -92,6 +96,7 @@ type Lines = Vec<Vec<[f32; 2]>>;
 
 /// The picture as it was last drawn, with where everything in it is.
 struct Drawn {
+    tag: TagId,
     texture: Texture,
     posed: Posed,
     camera: Camera,
@@ -116,8 +121,10 @@ enum Under {
 
 impl Drawn {
     fn shapes(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) -> &[PartShape] {
-        let posed = &self.posed;
-        self.shapes.get_or_insert_with(|| cx.app.model_part_shapes(tag, posed))
+        if self.shapes.is_none() {
+            self.shapes = cx.app.model_part_shapes(tag, &self.posed);
+        }
+        self.shapes.as_deref().unwrap_or_default()
     }
 
     fn things(&mut self) -> &[PartShape] {
@@ -148,7 +155,11 @@ impl Drawn {
     }
 
     /// The lines round `what`: a thing of several pieces has some for each.
-    fn round(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, what: &Under) -> &Lines {
+    fn round(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, what: &Under) -> &[Vec<[f32; 2]>] {
+        // None is kept of parts that are not in yet.
+        if matches!(what, Under::Part(_)) && self.shapes(cx, tag).is_empty() {
+            return &[];
+        }
         if !self.lines.contains_key(what) {
             let (camera, aspect) = (self.camera, self.aspect);
             let across = if aspect >= 1.0 { [CELLS, CELLS / aspect] } else { [CELLS * aspect, CELLS] };
@@ -252,14 +263,20 @@ impl View {
         if (self.key == key || waits) && self.drawn.is_some() {
             return;
         }
-        self.key = key;
+        let posed = cx.app.model_view_pose(f.tag);
+        let reading = posed.as_ref().is_err_and(|why| is_reading(why));
+        if reading && matches!(&self.drawn, Some(Ok(was)) if was.tag == f.tag) {
+            return;
+        }
+        self.key = if reading { String::new() } else { key };
         if let Some(Ok(was)) = self.drawn.take() {
             was.texture.free(cx.gpu, &mut cx.studio.map_list, KEPT);
         }
         let lit = cx.app.lit();
-        self.drawn = Some(cx.app.model_view_pose(f.tag).map(|posed| {
+        self.drawn = Some(posed.map(|posed| {
             let camera = model_view::camera_for(&posed, &state.orbit, size);
             Drawn {
+                tag: f.tag,
                 texture: Texture::new(cx.gpu, &posed, state.shading, &camera, size, lit, lies.as_ref()),
                 camera,
                 aspect: size[0] as f32 / size[1].max(1) as f32,
@@ -462,17 +479,22 @@ impl View {
                 crate::perf::keep_drawing("the versions of a part");
             } else {
                 self.made = frame;
-                if let Some(was) = self.small.remove(&key).and_then(|s| s.texture) {
-                    was.free(cx.gpu, &mut cx.studio.map_list, &kept);
+                let first = f.setup.versions(region).first().map(|v| cx.app.model_part_pose(f.tag, region, v));
+                let posed = cx.app.model_part_pose(f.tag, region, name);
+                let reading = |p: &Result<Posed, String>| p.as_ref().is_err_and(|why| is_reading(why));
+                if !reading(&posed) && !first.as_ref().is_some_and(reading) {
+                    if let Some(was) = self.small.remove(&key).and_then(|s| s.texture) {
+                        was.free(cx.gpu, &mut cx.studio.map_list, &kept);
+                    }
+                    let first = first.and_then(Result::ok).map(|p| p.bounds);
+                    let size = texels(cx.ui, SMALL_PICTURE.map(|v| v * 1.25));
+                    let texture = posed.ok().map(|posed| {
+                        let orbit = Orbit { on: first, ..Orbit::default() };
+                        let camera = model_view::camera_for(&posed, &orbit, size);
+                        Texture::new(cx.gpu, &posed, Shading::Textured, &camera, size, lit, None)
+                    });
+                    self.small.insert(key.clone(), Small { texture, of });
                 }
-                let first = f.setup.versions(region).first().and_then(|v| cx.app.model_part_pose(f.tag, region, v).ok()).map(|p| p.bounds);
-                let size = texels(cx.ui, SMALL_PICTURE.map(|v| v * 1.25));
-                let texture = cx.app.model_part_pose(f.tag, region, name).ok().map(|posed| {
-                    let orbit = Orbit { on: first, ..Orbit::default() };
-                    let camera = model_view::camera_for(&posed, &orbit, size);
-                    Texture::new(cx.gpu, &posed, Shading::Textured, &camera, size, lit, None)
-                });
-                self.small.insert(key.clone(), Small { texture, of });
             }
         }
         self.small.get(&key)?.texture.as_ref()?.id(cx.gpu, &mut cx.studio.map_list, &kept)
@@ -598,6 +620,10 @@ fn said_of(f: &Facts, what: &Under) -> Option<(String, String)> {
 
 /// What is said where there is no model to draw.
 pub(super) fn unread(cx: &mut Cx<'_, '_>, why: &str) {
+    if is_reading(why) {
+        feedback::empty(cx.ui, "model-reading", Icon::Volume, "Reading the model", "It comes off your disc", None, cx.room);
+        return;
+    }
     let act = Some(("Open its fields", "Shows every field of the tag by its name"));
     if feedback::empty(cx.ui, "model-unread", Icon::Warning, "The model could not be read", why, act, cx.room) {
         super::super::tag::show(cx.app, "data");

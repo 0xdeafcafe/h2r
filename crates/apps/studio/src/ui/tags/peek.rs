@@ -1,8 +1,7 @@
 //! The tag hover card's place and words (docs/apps/studio/frame.md, "Tag
 //! hover card"): what a row of a list or a reference offers, where the card
 //! stands beside it and what it says of the tag. The picture or the sound
-//! under the words is `h2studio`'s (`ui::tags::preview`); the browser's card
-//! ([`Card`]) says that it has none.
+//! under the words is `ui::tags::preview`'s.
 use std::cell::RefCell;
 
 use dear_imgui_rs::{ItemHoveredFlags, Key, MouseButton, Ui};
@@ -93,7 +92,7 @@ pub(super) fn words(ui: &Ui, app: &App, offer: &Offer) {
     }
 }
 
-fn key_text(key: &TagKey) -> String {
+pub(super) fn key_text(key: &TagKey) -> String {
     format!("{}:{}", tags::defs::fourcc_text(key.group), key.path)
 }
 
@@ -128,38 +127,6 @@ pub(crate) fn place_line(shown: Option<&str>, here: bool, maps: usize) -> String
         (Some(map), None) => format!("Not in {map}"),
         (None, Some(count)) => count,
         (None, None) => "In no map read yet".to_owned(),
-    }
-}
-
-/// The browser's card: the words, and why there is no picture.
-#[cfg(not(feature = "native"))]
-#[derive(Default)]
-pub(crate) struct Card {
-    /// The card's height last frame, to keep it on screen.
-    height: f32,
-}
-
-#[cfg(not(feature = "native"))]
-impl Card {
-    /// Draw the card for what was offered, after every window has had its
-    /// chance to [`offer`].
-    pub(crate) fn draw(&mut self, ui: &Ui, app: &App) {
-        let Some(offer) = offered(ui) else { return };
-        let viewport = ui.main_viewport();
-        let pos = card_pos(offer.min, offer.max, [CARD_W + 16.0, self.height], viewport.work_pos(), viewport.work_size());
-        // SAFETY: a plain next-window request on the UI thread, read by the
-        // tooltip begun next (condition 1 is Always).
-        unsafe {
-            use dear_imgui_rs::sys;
-            sys::igSetNextWindowPos(sys::ImVec2 { x: pos[0], y: pos[1] }, 1, sys::ImVec2 { x: 0.0, y: 0.0 });
-        }
-        let Some(_tip) = ui.begin_tooltip() else { return };
-        ui.dummy([CARD_W, 0.0]);
-        words(ui, app, &offer);
-        if peek_kind(offer.key.group) != PeekKind::Info {
-            ui.text_disabled("Its picture or sound is not in the browser");
-        }
-        self.height = ui.window_size()[1];
     }
 }
 

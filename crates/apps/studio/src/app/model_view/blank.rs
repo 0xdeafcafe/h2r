@@ -4,8 +4,8 @@
 use map::{FourCC, TagId};
 use serde_json::json;
 
-use super::own_health::named;
-use super::{Setup, set};
+use super::{Setup, named, set};
+#[cfg(feature = "native")]
 use crate::app::forge_mode::HIDDEN;
 use crate::app::tag_doc::{BlockOp, TagDoc};
 use crate::app::tag_structure::Op;
@@ -136,6 +136,7 @@ impl App {
     /// Why nothing of a model can be changed: it is not the open level's, or
     /// Forge mode is on (`app::forge_mode`).
     pub(crate) fn model_locked(&self) -> Option<String> {
+        #[cfg(feature = "native")]
         if self.forge_mode.on {
             return Some(format!("Forge mode: {}", HIDDEN[2].1));
         }
@@ -162,6 +163,11 @@ impl App {
         if doc.tag(tag).is_none_or(|t| matches!(&t.group.0, b"hlmt" | b"mode")) {
             return Some("Open the vehicle, weapon or character that wears it, and start that from one".into());
         }
+        // The thing of a package takes a copy, which a page has nowhere to keep.
+        #[cfg(not(feature = "native"))]
+        if doc.copied(tag).is_some() {
+            return Some("The copy it takes is kept in a package, and the page has none".into());
+        }
         tag_api::resolve(doc, tag, "model").is_err().then(|| "It takes no model".into())
     }
 
@@ -184,8 +190,10 @@ impl App {
         let look = tag_api::read_tag(doc, from).ok().and_then(|t| t["fields"]["default_variant"].as_str().map(str::to_owned)).unwrap_or_default();
         let copies = doc.copied(tag).is_some();
         let starts = tag_api::resolve(doc, tag, "default_variant").is_ok();
+        #[cfg_attr(not(feature = "native"), allow(unused_mut))]
         let mut has = model;
         self.tag_step(format!("{mine} starts from {theirs}"), |app| {
+            #[cfg(feature = "native")]
             if copies {
                 has = app.copy_as_it_stands(model, &super::own_health::end_of(&mine))?;
             }

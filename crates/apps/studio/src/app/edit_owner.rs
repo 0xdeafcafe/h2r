@@ -235,21 +235,6 @@ impl App {
         }
     }
 
-    /// Whether `page` shows the tag in front as a model: its own tab, or an
-    /// object's Model lens.
-    pub fn shows_model(&self, page: super::shell::Page) -> bool {
-        use super::frame::kind_tab;
-        use super::graph::Address;
-        use super::shell::Page;
-        if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
-            return false;
-        }
-        let Some(link) = self.frame.chain.current() else { return false };
-        let Address::Tag { key, .. } = &link.address else { return false };
-        let model = crate::fields::model_view::ID;
-        kind_tab(key.group).is_some_and(|k| k.rich == Some(model) && (link.lens == k.lens || link.lens == model))
-    }
-
     /// A model of the open map is in front, with its tag's tab: a browsed
     /// map's steps are its own draft's.
     fn model_in_front(&self) -> bool {

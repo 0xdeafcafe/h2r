@@ -11,14 +11,20 @@
 //! with no model yet has the ways to start one there ([`blank`]).
 
 mod blank;
+#[cfg(not(feature = "native"))]
+mod browser;
+#[cfg(feature = "native")]
 mod bumps;
 mod clips;
 mod damage;
+#[cfg(feature = "native")]
 mod lay;
 mod looks;
 pub(super) mod parts;
 mod picture;
+#[cfg(feature = "native")]
 mod port;
+#[cfg(feature = "native")]
 mod shape;
 mod side;
 mod tree;
@@ -29,6 +35,8 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
+#[cfg(not(feature = "native"))]
+use self::browser::{bumps, lay, port, shape};
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
 use super::tag;
 use crate::app::frame;

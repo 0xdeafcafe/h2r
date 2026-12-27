@@ -13305,6 +13305,7 @@ dependencies = [
  "key-curves",
  "level-frame",
  "level-light",
+ "level-objects",
  "level-packs",
  "level-palettes",
  "level-picture",

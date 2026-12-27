@@ -3,7 +3,7 @@
 Status: Built. The tag document: a form with one value column, its search, its
 bytes, the panes beside it, and its **Drive**, **Fire** and **Damage** in the
 running game.
-Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
+Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/tag_preview.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
 Switch: none.
 
 ```text
@@ -113,7 +113,7 @@ game on this machine is being played.
 
 | Pane | Holds |
 |---|---|
-| Preview | A model turned by a drag or a [controller](../component-kit.md#a-controller), a sound, a picture, an effect. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
+| Preview | A model turned by a drag or a [controller](../component-kit.md#a-controller), a sound, a picture, an effect. **Edit on tracks** opens a sound on the Sound screen. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
 | Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. **Put in** the package saves this tag's changes and no other's (`App::put_in_package`). Right click: the same, **On in** the package that holds it, and **Levels it is for** |
 | Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |

@@ -22,7 +22,7 @@
 //! |---|---|---|
 //! | `set` | an `edits` item of one entry, `maps` the maps that apply; a line may also be raw bytes at an offset (`+0x14`) or a data payload (`#data`, [`crate::edit`]) | each line's `from`, read from the variant the map holds (hex bytes, or the payload's SHA-256) |
 //! | `block` | an `edits` item of one entry: `add`, `remove` and `move` lines | none |
-//! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group, `replaces` = `was` | the builder's own `replaces` check |
+//! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group, `replaces` = `was` (a `.mouth.yaml` source gives a sound mouths and leaves its audio) | the builder's own `replaces` check |
 //! | `new` | a `tag` item; with `like`, the item's file is derived (`like: <tag>`), so the copy is a new tag over the tag it copies | none |
 //! | `take` | a `tag` item whose file is `take: <map>` (derived): the project build adds the tag and what it reaches that the map lacks | a Halo 2 donor map holds the tag as main content, a converted donor level ([`World::donors`]) holds it cleanly; a map that holds it is skipped |
 //!

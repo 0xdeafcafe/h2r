@@ -7,8 +7,11 @@
 
 use std::collections::BTreeSet;
 
-use ::workspace::cinematic::timeline::{Actor, Body, Camera, Clip, Colour, Effect, Event, Face, Fade, Kind, Light, Line, Look, Prop, Sound, SoundSource, Spot, Stand, Timeline, TitleCard, Weapon, What};
-use ::workspace::cinematic::{Change, Cinematic as Document, Ease, Keyed, Ripple, Start, Watcher, Watching};
+use ::workspace::cinematic::key_curves::mouth::Shape;
+use ::workspace::cinematic::timeline::{
+    Actor, Body, Camera, Clip, Colour, Effect, Event, Face, Fade, Kind, Light, Line, Look, Prop, Sound, SoundSource, Spot, Stand, Timeline, TitleCard, Weapon, What, mouth_prop,
+};
+use ::workspace::cinematic::{Change, Cinematic as Document, Ease, Keyed, Player, Ripple, Start, Watcher, Watching};
 use dear_imgui_rs::Ui;
 
 use super::menus::{EASES, STYLES};
@@ -16,6 +19,7 @@ use super::{act, change, drag, drops, menus, own, secs, stage, ticks, tools};
 use crate::app::cinematics::acts::{self, Come, Hand, Moves};
 use crate::app::cinematics::authored::{Edit, Pick};
 use crate::app::cinematics::line;
+use crate::app::cinematics::mouth;
 use crate::app::cinematics::set_piece::edit::CutStyle;
 use crate::app::cinematics::sheet::{PROPS, clip_name, leaf, seconds};
 use crate::app::cinematics::timeline::Target;
@@ -26,7 +30,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{self, Change as Mark, Combo, Number, Shown, TagField, TagHit, TextField, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::world::land::{self, Draft};
@@ -145,11 +149,54 @@ fn inside(clip: &Clip, head: u32) -> u32 {
     if clip.at <= head && head < clip.end() { head } else { clip.at + clip.fade_in.ticks.min(clip.len.saturating_sub(1)) }
 }
 
+/// `face` with as much of `shape` as `value` says, where nothing says how
+/// much there is yet.
+fn shaped(face: &Face, shape: Shape, value: f64) -> Option<Face> {
+    let mut mouth = face.mouth.clone().unwrap_or_default();
+    mouth.set(shape, Keyed::Fixed(value)).ok()?;
+    Some(Face { mouth: Some(mouth), ..face.clone() })
+}
+
+/// Why nobody's mouth can be shaped by what is said in `clip`, a line, or
+/// under it, a face.
+fn mute(line: &Timeline, clip: &Clip) -> Option<&'static str> {
+    match &clip.what {
+        What::Dialogue(_) => mouth::speaker(line, clip).is_none().then_some("Pick who says it first"),
+        _ => {
+            let track = line.main.track_of(clip.id).ok()?;
+            let actor = line.main.actor_of(track.id)?;
+            mouth::says(line, actor, clip.at, clip.end()).is_empty().then_some("They say nothing while its bar lasts. Put a line of theirs under it")
+        }
+    }
+}
+
+/// Which of two mouths has the say, for a line with a Face clip over it and
+/// for the Face clip. None where there is only the one.
+fn who_says(doc: &Document, line: &Timeline, clip: &Clip) -> Option<String> {
+    let says = Player::new(doc).ok()?.says();
+    let mine: Vec<_> = says.iter().filter(|s| s.line == clip.id || s.faces.contains(&clip.id)).collect();
+    let first = mine.first()?;
+    let Some(by_face) = mine.iter().find(|s| s.face()) else {
+        return Some("The sound's own mouth has the say: the Face clip moves nothing, as the Body track has no animation under it".into());
+    };
+    if first.line != clip.id {
+        return Some("This has the say over the lines under it: the mouth their sound has is left out".into());
+    }
+    let face = by_face.faces.first().and_then(|id| line.main.clip(*id).ok()).map(clip_name);
+    let name = face.map_or(String::new(), |n| format!(" {n:?}"));
+    let rest = match by_face.shut {
+        0 => String::new(),
+        shut => format!(". It leaves the mouth shut for {} of the line", seconds(shut)),
+    };
+    Some(format!("The Face clip{name} has the say: the mouth the sound has is left out{rest}"))
+}
+
 /// A value of the document in the unit its field has, and back.
 fn unit(prop: &str) -> (f64, &'static str, f32, usize) {
     match prop {
         "roll" | "yaw" | "turn" | "shake_turn" => (180.0 / std::f64::consts::PI, "\u{b0}", 0.5, 1),
-        "along" | "focus_blur" | "mouth" | "amount" => (100.0, "%", 0.5, 0),
+        "along" | "focus_blur" | "amount" => (100.0, "%", 0.5, 0),
+        shape if shape.starts_with("mouth_") => (100.0, "%", 0.5, 0),
         "volume_db" => (1.0, "dB", 0.1, 1),
         "fov" => (1.0, "\u{b0}", 0.25, 0),
         "hour" => (1.0, "h", 0.02, 1),
@@ -161,7 +208,8 @@ fn unit(prop: &str) -> (f64, &'static str, f32, usize) {
 /// The least and the most a field of `prop` takes, in its own unit.
 fn ends(prop: &str) -> Option<[f32; 2]> {
     Some(match prop {
-        "along" | "focus_blur" | "mouth" | "amount" => [0.0, 100.0],
+        "along" | "focus_blur" | "amount" => [0.0, 100.0],
+        shape if shape.starts_with("mouth_") => [0.0, 100.0],
         "volume_db" => [-60.0, 12.0],
         "fov" => tools::LENS,
         "hour" => [0.0, 24.0],
@@ -180,7 +228,11 @@ fn about(prop: &str) -> &'static str {
         "focus_distance" => "How far off things are sharp",
         "focus_blur" => "How soft everything else is",
         "yaw" => "Which way they are turned",
-        "mouth" => "How open the mouth is",
+        "mouth_open" => "The jaw all the way down, as in \"car\"",
+        "mouth_wide" => "The corners out, as in \"see\"",
+        "mouth_round" => "The lips forward, as in \"you\"",
+        "mouth_teeth" => "The lower lip under the teeth, as in \"five\"",
+        "mouth_closed" => "The lips pressed together, as in \"map\"",
         "fov" => "How wide the camera sees",
         "shake_shift" => "How far the camera is thrown about",
         "shake_turn" => "How far the camera is turned about",
@@ -576,7 +628,9 @@ impl Side {
         if self.band(ui, "cine-clip", head) {
             self.text(ui, "cine-clip-name", Tip::new("Name", "What its bar is called"), &clip_name(clip), of.doc, Words::Clip(clip.id), &clip.name);
             self.what(cx, of, clip);
-            props(cx, clip, tick, &[]);
+            // The face has a row for each shape, made or not.
+            let shapes = Shape::ALL.map(mouth_prop);
+            props(cx, clip, tick, if kind == Kind::Face { &shapes } else { &[] });
         }
         if !self.band(ui, "cine-when", "When") {
             return;
@@ -645,6 +699,7 @@ impl Side {
             What::Face(f) => {
                 let now = f.expression.as_deref().unwrap_or_default();
                 self.text(ui, "cine-expression", Tip::new("Look", "The name of an expression their model has"), "None", of.doc, Words::Expression(id), now);
+                mouths(cx, of, clip, f);
             }
             What::Weapon(w) => {
                 let path = w.weapon.as_deref().map_or("", |p| p.strip_prefix("weap:").unwrap_or(p)).to_owned();
@@ -664,6 +719,7 @@ impl Side {
                     cx.actions.push(to(What::Dialogue(Line { speaker: (n > 0).then(|| names[n].to_owned()), ..l.clone() })));
                 }
                 self.text(ui, "cine-line-words", Tip::new("Subtitle", "The words under the picture"), "What they say", of.doc, Words::Subtitle(id), &l.subtitle);
+                speaks(cx, of, clip, "Shape their mouth");
             }
             What::Sound(s) => match &s.source {
                 SoundSource::Mix { mix } => said(ui, "cine-mix", Tip::new("Mix", "Made in the sound editor. The build makes a sound of it"), leaf(mix), None),
@@ -976,6 +1032,60 @@ fn eases(cx: &mut Cx<'_, '_>, id: &str, clip: &Clip, now: Option<Ease>) {
     if let Some(n) = pick(cx.ui, id, Tip::new("Eases", "How it sets off and arrives"), &words, on, other, off) {
         cx.actions.extend(acts::set_ease(clip, EASES[n].0).map(|c| change(vec![c])));
     }
+}
+
+/// The button that shapes a mouth by what is said.
+fn speaks(cx: &mut Cx<'_, '_>, of: &Of<'_>, clip: &Clip, words: &str) {
+    let ui = cx.ui;
+    let does = "Gives their face the shapes of the words where they are said, to change by hand. Without words, it follows the sound";
+    let w = ui.content_region_avail()[0];
+    let key = Bound::Panel("Shape the mouth of the picked line or face");
+    if Button::new("cine-mouth", words, does).icon(Icon::Mouth).key(key).width(w).off(mute(of.line, clip)).show(ui) {
+        cx.actions.push(act(CinematicAction::Mouth(clip.id)));
+    }
+    if let Some(who) = who_says(of.doc, of.line, clip) {
+        land::say(ui, Level::Info, &who);
+    }
+    let whose = match &clip.what {
+        What::Dialogue(_) => mouth::speaker(of.line, clip),
+        _ => of.line.main.track_of(clip.id).ok().and_then(|t| of.line.main.actor_of(t.id)),
+    };
+    for why in whose.map_or(&[][..], |who| cx.app.cinematics.troupe.notes(who)) {
+        land::say(ui, Level::Warning, why);
+    }
+}
+
+/// The mouth of a face: the line's own, or how much of each shape there is
+/// at the playhead.
+fn mouths(cx: &mut Cx<'_, '_>, of: &Of<'_>, clip: &Clip, face: &Face) {
+    let ui = cx.ui;
+    let to = |face: Face| vec![acts::with(clip.id, What::Face(face))];
+    let mut here = face.mouth.is_some();
+    let tip = Tip::new("Mouth", "Off, it does what the sound of the line has for it. On, it makes the shapes set here. The build lays them over the animation their body plays");
+    if check(ui, "cine-mouth-here", tip, "Shaped here", &mut here, None) {
+        cx.actions.push(change(to(Face { mouth: here.then(Default::default), ..face.clone() })));
+    }
+    if let Some(mouth) = &face.mouth {
+        let tick = inside(clip, cx.app.cinematics.shown_tick());
+        for shape in Shape::ALL {
+            let prop = mouth_prop(shape);
+            let weight = mouth.get(shape);
+            let name = PROPS.iter().find(|(p, _)| *p == prop).map_or(prop, |(_, words)| *words);
+            let keyed = if weight.is_some_and(|w| w.is_keyed()) { "It has keys: a change here is one at the playhead" } else { "" };
+            let now = weight.map_or(0.0, |w| w.at(clip.content(f64::from(tick))));
+            let (by, unit, speed, decimals) = unit(prop);
+            let tip = Tip::new(name, about(prop)).note(keyed);
+            let made = number(ui, &format!("cine-prop-{prop}"), tip, (now * by) as f32, |n| n.step(speed, decimals).unit(unit).ends([0.0, 100.0]));
+            let Some(value) = made.map(|v| (f64::from(v) / by).clamp(0.0, 1.0)) else { continue };
+            let changes = if weight.is_some() {
+                Some(vec![Change::SetProp { clip: clip.id, prop: prop.into(), at: tick, value: vec![value], key: false, ease: None }])
+            } else {
+                shaped(face, shape, value).map(to)
+            };
+            cx.actions.extend(changes.map(drag));
+        }
+    }
+    speaks(cx, of, clip, "From the lines");
 }
 
 /// The values of a clip that take keys, as they are at `tick`, but for

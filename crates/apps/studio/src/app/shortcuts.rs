@@ -573,6 +573,7 @@ pub const TABLE: &[Shortcut] = &[
     over(panel(cmd("B"), X::Cinematic, "Split what is picked here")),
     panel(key("M"), X::Cinematic, "Turn the picked track off or on"),
     panel(shift("M"), X::Cinematic, "A mark here"),
+    panel(shift("L"), X::Cinematic, "Shape the mouth of the picked line or face"),
     panel(key("I"), X::Cinematic, "The part that repeats starts here"),
     panel(key("O"), X::Cinematic, "The part that repeats ends here"),
     panel(key("F"), X::Cinematic, "Show what is picked, or all of it"),

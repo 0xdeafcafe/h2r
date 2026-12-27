@@ -1,11 +1,13 @@
 # Model
 
-Status: Partly built, in the desktop window. One thing's parts, its looks, what
-damage does to it, its shape and what it bumps into. Looks, Damage, Shape,
-Bumps, the clips, bringing clips and starting from a thing of the game are
-built. Bringing in a model and building one from a box are not: their cards
-rest and say so. Nothing here makes a model from words, since no generator
-Studio can ask makes one.
+Status: Partly built, in the desktop window and in the browser. One thing's
+parts, its looks, what damage does to it, its shape and what it bumps into.
+Looks, Damage, Shape, Bumps, the clips, bringing clips and starting from a
+thing of the game are built. Bringing in a model and building one from a box
+are not: their cards rest and say so. Nothing here makes a model from words,
+since no generator Studio can ask makes one. The browser's build has no Shape,
+no Bumps, no Wrap, no health for one look and no bringing of clips, and a
+thing of a package can't start from another there: each says so where it would be.
 Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
 Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`.
 Switch: none.

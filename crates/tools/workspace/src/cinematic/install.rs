@@ -11,7 +11,7 @@ use map::{FourCC, TagId};
 use tags::object::{OBJECT_TYPES, ObjectType};
 use tags::repo::TagKey;
 
-use super::{Cinematic, Compiled, Files, Held, NAME_MAX, Start, Title, mixes, walks};
+use super::{Cinematic, Compiled, Files, Held, NAME_MAX, Quiet, Start, Title, mixes, walks};
 use crate::animation::alone;
 use crate::build::Cx;
 use crate::strings::extend_list;
@@ -19,6 +19,12 @@ use crate::strings::extend_list;
 const SCNR: FourCC = FourCC(*b"scnr");
 const SND: FourCC = FourCC(*b"snd!");
 const JMAD: FourCC = FourCC(*b"jmad");
+
+/// `snd!`: which extra info has the sound's mouth, and none, as in every
+/// sound without one (docs/formats/tags/sound.md, "Extra infos and mouth
+/// curves").
+const EXTRA_INFO: usize = 0xe;
+const NO_EXTRA_INFO: u16 = u16::MAX;
 
 /// A block or data reference of the scenario: its place in the root, and
 /// how long an element is.
@@ -860,7 +866,9 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
         }
     }
 
-    let sounds = compiled.sounds.iter().map(|s| Cx::key(SND, &s.tag));
+    let mixed = compiled.sounds.iter().map(|s| &s.tag);
+    let sounds = mixed.chain(compiled.quiet.iter().map(|q| &q.tag));
+    let sounds = sounds.map(|tag| Cx::key(SND, tag));
     let graphs = compiled.walks.iter().map(|w| Cx::key(JMAD, &w.graph));
     let coming: BTreeSet<TagKey> = sounds.chain(graphs).collect();
     for key in &coming {
@@ -868,7 +876,14 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
             level.problems.push(format!("it has a {key} already"));
         }
     }
-    let walked = walks::made(cx, &compiled.walks).unwrap_or_else(|why| {
+    // The script names the copy, so nothing else would miss the sound.
+    for q in &compiled.quiet {
+        if cx.find(&Cx::key(SND, &q.of)).is_none() {
+            level.problems.push(format!("no sound {:?}", q.of));
+        }
+    }
+    let unit = |object: &str| level.unit(object);
+    let walked = walks::made(cx, &compiled.walks, unit).unwrap_or_else(|why| {
         level.problems.extend(why);
         Vec::new()
     });
@@ -931,6 +946,9 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     for sound in &made {
         crate::import::install(cx, &sound.tag, &sound.clip, sound.class, Vec::new(), Default::default())?;
     }
+    for q in &compiled.quiet {
+        quieted(cx, q)?;
+    }
     walks::install(cx, &walked)?;
     let names = level.names(cx.set);
     let mut notes = missing_animations(cx, &after, scripts.all.scripts().len(), &names);
@@ -973,10 +991,25 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     Ok(())
 }
 
+/// Adds the copy of a sound that moves no mouth: the same audio, without the
+/// extra info.
+fn quieted(cx: &mut Cx<'_>, quiet: &Quiet) -> Result<(), String> {
+    let of = Cx::key(SND, &quiet.of);
+    let id = cx.find(&of).ok_or_else(|| format!("no sound {:?}", quiet.of))?;
+    let mut copy = cx.read_owned_block(id).map_err(|why| format!("{of}: {why}"))?;
+    if copy.bytes.len() < tags::sound::SoundHeader::SIZE {
+        return Err(format!("{of}: it is too short for a sound"));
+    }
+    copy.put_u16(EXTRA_INFO, NO_EXTRA_INFO);
+    copy.share = None;
+    cx.add_tag(&Cx::key(SND, &quiet.tag), copy)?;
+    Ok(())
+}
+
 fn in_the_way(problems: &[String]) -> String {
     let mut why = format!("the map can't take the cinematic: {}", problems.join("; "));
     if problems.iter().any(|p| p.starts_with("no ")) {
-        why += " (an item that adds one of these goes before the cinematic in the package)";
+        why += " (an item that adds one of these goes in the same package, or in one before it)";
     }
     why
 }

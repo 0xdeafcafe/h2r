@@ -342,6 +342,8 @@ fn a_kept_line_has_its_kind_its_lips_its_subtitle_and_the_mark_of_who_made_it() 
     let r = call(&mut api, &mut app, m::VOICE_NEWLINE_KEEP, json!({"draft": 1, "take": 1}));
     let plain = settings(&app, "example", r["file"].as_str().unwrap());
     assert_eq!(plain.class.as_deref(), Some("mission_dialog"));
+    let shut = |doc: &sound_edit::SoundDoc| doc.mouth == sound_edit::Mouth::Keys(Default::default());
+    assert!(!plain.mouth.is_none() && !shut(&plain), "its words shape its mouth: {:?}", plain.mouth);
 
     let set = json!({"draft": 1, "name": "l01_0070_cor", "class": "cinematic_dialog", "subtitle": "Hold it.", "lips": "shut"});
     let d = call(&mut api, &mut app, m::VOICE_NEWLINE_SET, set);

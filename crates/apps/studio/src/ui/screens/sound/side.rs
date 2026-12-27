@@ -15,6 +15,7 @@ use sound_edit::{Project, Target};
 use super::{Held, ask, chain, edit, says_db, tracks};
 use crate::app::Action;
 use crate::app::mixes::{ClipSet, Edit, TrackSet, Whose, heard_at};
+#[cfg(feature = "native")]
 use crate::app::shell::Doc;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::feedback::Level;
@@ -25,6 +26,13 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::touch::scroll;
 use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
+
+/// Where a sound with no sound of the game goes when it is saved: with a
+/// path of its own, and without one.
+#[cfg(feature = "native")]
+const SAVED: [&str; 2] = ["Saved as a new sound of the package", "Save makes a new sound of it, called what its tab is"];
+#[cfg(not(feature = "native"))]
+const SAVED: [&str; 2] = ["Save downloads it as a WAV. h2studio puts it in the game"; 2];
 
 /// Metres in a world unit.
 const METRES: f64 = 3.048;
@@ -373,8 +381,7 @@ impl Side {
         }
         let Some(own) = own else {
             self.text(ui, "sound-into-path", Tip::new("New sound", "The path of a sound that is not in this level: folders, then its name"), "sounds\\my_sound", id, Words::Path, path);
-            let words = if now.is_some() { "Saved as a new sound of the package" } else { "Save makes a new sound of it, called what its tab is" };
-            land::say(ui, Level::Info, words);
+            land::say(ui, Level::Info, SAVED[usize::from(now.is_none())]);
             if let Some(now) = &now {
                 self.kind(cx, id, now, None, held);
             }
@@ -384,6 +391,10 @@ impl Side {
         let ranges = own.info.ranges.len();
         if ranges > 1 {
             said(ui, "sound-into-range", Tip::new("Pitch range", "Some sounds have other takes for other pitches"), &format!("{} of {ranges}", now.range + 1));
+        }
+        if cfg!(not(feature = "native")) {
+            land::say(ui, Level::Info, SAVED[0]);
+        } else if ranges > 1 {
             land::say(ui, Level::Warning, "A sound with more than one pitch range is not saved over");
         }
         let takes: Vec<String> = own
@@ -487,23 +498,11 @@ impl Side {
             mix.away = away.map(f64::from);
             cx.app.mix_follow(id);
         }
-        let mix = cx.app.mixes.get(id);
-        let stale = mix.is_ok_and(|m| m.is_changed());
         if let Some(away) = away {
             let words = reach.map_or_else(|| "Open a level to know".to_owned(), |reach| chain::says_heard(heard_at(reach, f64::from(away))));
             said(ui, "sound-away-level", Tip::new("There it is", "How loud the game plays it at that distance"), &words);
         }
-        let doc = Doc::Sound(id);
-        let off = cx.app.in_game_off(doc);
-        land::acts(ui, |w| {
-            let does = "Plays it in the running game, that far in front of the player";
-            if Button::new("sound-in-game", "Hear it in the game", does).icon(Icon::Headset).width(w).off(off.as_deref()).show(ui) {
-                cx.actions.push(Action::PreviewInGame(Some(doc)));
-            }
-        });
-        if stale {
-            land::say(ui, Level::Info, "The game has it as it was when Play last started. Save it, then press Play");
-        }
+        try_it(cx, id);
     }
 
     /// The finished sound: what every track goes through.
@@ -529,6 +528,34 @@ impl Side {
         });
         chain::draw(cx, id, Whose::Mix, &project.effects, Err("Pick a clip for this one: it learns the noise from a part of its file"), held);
     }
+}
+
+/// Hear it in the running game.
+#[cfg(feature = "native")]
+fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
+    let ui = cx.ui;
+    let doc = Doc::Sound(id);
+    let off = cx.app.in_game_off(doc);
+    land::acts(ui, |w| {
+        if game(w).off(off.as_deref()).show(ui) {
+            cx.actions.push(Action::PreviewInGame(Some(doc)));
+        }
+    });
+    if cx.app.mixes.get(id).is_ok_and(|m| m.is_changed()) {
+        land::say(ui, Level::Info, "The game has it as it was when Play last started. Save it, then press Play");
+    }
+}
+
+#[cfg(not(feature = "native"))]
+fn try_it(cx: &mut Cx<'_, '_>, _: u64) {
+    land::acts(cx.ui, |w| {
+        game(w).off(Some("Not in the browser: no game runs beside the page")).show(cx.ui);
+    });
+}
+
+fn game(w: f32) -> Button<'static> {
+    let does = "Plays it in the running game, that far in front of the player";
+    Button::new("sound-in-game", "Hear it in the game", does).icon(Icon::Headset).width(w)
 }
 
 #[cfg(test)]

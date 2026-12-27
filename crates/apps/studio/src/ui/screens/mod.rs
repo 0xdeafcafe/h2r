@@ -21,7 +21,6 @@ mod library;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod lips;
 mod material;
-#[cfg(feature = "native")]
 mod model;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod package;
@@ -38,7 +37,6 @@ mod rig;
 #[cfg(feature = "native")]
 mod script;
 mod shortcuts;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod sound;
 #[cfg(feature = "native")]
 mod start;
@@ -93,6 +91,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(browser_start::BrowserStart::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
+        Box::new(model::Model::default()),
+        Box::new(sound::Sound::default()),
         Box::new(tag::Tag::default()),
     ]
 }

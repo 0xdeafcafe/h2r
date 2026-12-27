@@ -5,6 +5,7 @@
 use agent_proto_render::{CLUSTER_MAX_BOUNCE_SCALE, CLUSTER_MAX_LIGHTS, RenderCluster, RenderClusterLightWhy};
 
 use crate::app::environment::clusters::{self, Clusters, Stands, Target};
+use crate::fields::colour::STRONGEST;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
@@ -107,7 +108,7 @@ fn one(cx: &mut Cx<'_, '_>, room: &RenderCluster) -> Result<(), String> {
     let rows = [("light-room-above", "From above", "The light the room gets from over it"), ("light-room-below", "From below", "The light its floor gives back")];
     for ((id, name, does), side) in rows.into_iter().zip(&mut sides) {
         let tip = Tip::new(name, does).note(stands);
-        back |= land::property(ui, id, tip, was, |w| moved |= swatch::colour_in(ui, id, tip, side, w, off));
+        back |= land::property(ui, id, tip, was, |w| moved |= swatch::colour_in(ui, id, tip, side, w, STRONGEST, off));
     }
     if back || moved {
         c.edit(i, |e| e.hemi = (!back).then_some(sides))?;

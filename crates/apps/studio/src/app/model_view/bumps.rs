@@ -22,7 +22,7 @@ use tags::StringId;
 use tags::collision::shape_edit::{ShapeEdit, used_by_mopp};
 use tags::collision::{Bsp, Collision, PhysicsModel, ShapeHeader, ShapeType};
 
-use super::own_health::named;
+use super::named;
 use super::{Setup, set};
 use crate::app::{App, tag_api};
 

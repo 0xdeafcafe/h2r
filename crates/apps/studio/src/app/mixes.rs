@@ -5,26 +5,37 @@
 //!
 //! Times are whole frames at the document's own rate.
 mod edit;
+#[cfg(feature = "native")]
+mod files;
+#[cfg(not(feature = "native"))]
+#[path = "browser/mix_files.rs"]
+mod files;
 mod open;
 mod play;
+#[cfg(feature = "native")]
 mod save;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use map::TagId;
 use sound_edit::mixdown::GAME_RATES;
 use sound_edit::project::{Clipboard, On, Selection};
 use sound_edit::{Audio, History, Loading, Mixer, Pool, Project, Wave};
+use timeline::host_clock::Instant;
 
 use super::shell::Doc;
 use super::App;
 
-pub(super) use open::is_made;
+#[cfg(feature = "native")]
+pub(super) use files::is_made;
+#[cfg(not(feature = "native"))]
+pub use files::Saved;
 pub use edit::{ClipSet, Edit, EffectOp, TrackSet, Whose};
 pub use play::{Own, heard_at};
+#[cfg(feature = "native")]
 pub use save::Saved;
 
 /// The rate of a sound that begins empty.
@@ -71,6 +82,13 @@ pub struct Mixes {
     last: u64,
     copied: Option<Copied>,
     playing: Option<play::Playing>,
+    /// What waits for a take to come from the disc, which only the browser
+    /// waits for ([`super::art_reads::READING`]).
+    waiting: Vec<MixAction>,
+    /// Where the file goes that the page's picker was asked for: a sound, its
+    /// track and the time. A sound of its own with none.
+    #[cfg(not(feature = "native"))]
+    into: Option<(u64, Option<u64>, u64)>,
 }
 
 /// Where a file that is being read goes.
@@ -454,12 +472,19 @@ impl Mixes {
     pub fn close(&mut self, id: u64) {
         self.open.retain(|m| m.id != id);
     }
+
+    /// The map a take was asked of is closed.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn wait_for_none(&mut self) {
+        self.waiting.clear();
+    }
 }
 
 impl App {
     /// Runs one of the Sound screen's commands. A refusal is an error in the
     /// log, in a sentence.
     pub(super) fn run_mix(&mut self, action: MixAction) {
+        let again = matches!(action, MixAction::Sound { .. } | MixAction::Take { .. }).then(|| action.clone());
         let done = match action {
             MixAction::New => {
                 let id = self.mix_new();
@@ -481,8 +506,10 @@ impl App {
             }
             MixAction::Seek { mix, at, heard } => self.mix_seek(mix, at, heard),
         };
-        if let Err(why) = done {
-            self.error(why);
+        match (done, again) {
+            (Ok(()), _) => {}
+            (Err(why), Some(again)) if super::art_reads::is_reading(&why) => self.mixes.waiting.push(again),
+            (Err(why), _) => self.error(why),
         }
     }
 
@@ -516,6 +543,9 @@ impl App {
     /// milliseconds: each frame of the window, and each poll without one.
     pub fn poll_mixes(&mut self) {
         self.mix_follow_head();
+        for action in std::mem::take(&mut self.mixes.waiting) {
+            self.run_mix(action);
+        }
         let began = Instant::now();
         let mut more = || began.elapsed() < BUDGET;
         let mut wrong = Vec::new();

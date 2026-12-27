@@ -708,8 +708,9 @@ exists.
 
 | Edit | How | Refused when |
 |---|---|---|
-| Redraw a curve at its length | the bytes, in place in the map's raw data, through `MapEditor::patch_raw` (modeling.md slice 3) | the sound's data is in a shared cache; the permutation is a split chain (no retail example of its segment timing) |
-| Give a curve to a permutation that has none, or change its length | not written | always, until raw data can be appended (`MapEditor::append_raw`, modeling.md slice 7) and the descriptor list grown; named |
+| Redraw a curve at its length | the bytes, in place in the map's raw data, through `MapEditor::patch_raw` (modeling.md slice 3) | never by itself: a curve in a shared cache is redrawn as the next row says |
+| Give a curve to a permutation that has none, or redraw one in a shared cache | a `.mouth.yaml` and a `raw` patch in the package that is saved to, on Save; the level's build writes it ([sound.md](../../formats/tags/sound.md#giving-a-sound-a-mouth)) | the game would not play it, or the build could not write it: [lips.md](lips.md#a-line-without-a-mouth) lists them |
+| Change a curve's length | not written | always: it is as long as its sound |
 | The audio itself | a package patch the build writes over the sound in place ("Replace a permutation", below) | the sound has more than one pitch range; another permutation does not decode here |
 
 A curve's length follows the sound's length, so a redraw never needs
@@ -788,8 +789,10 @@ package
   executable.
 - Another sound of the same leaf name in the package gets the folder
   `<leaf>-2`, so neither writes over the other.
-- A voiced permutation keeps its mouth curve. A replaced voiced one gets
-  a new curve at its new length from `sound_edit::lipsync::auto`.
+- A voiced permutation keeps its mouth curve. A replaced one of a class that
+  speaks gets a new curve at its new length from `sound_edit::lipsync::auto`,
+  whether it had one or not. A mouth the package gave the sound before is
+  taken out, since the replacement brings its own (`App::mouths_leave`).
 - The `sound` builder (`workspace::sound`, `replace: true`) writes every
   permutation over the map's `snd!` in place (`workspace::import::replace`).
   It encodes them as Xbox ADPCM at one rate and channel count (the rate
@@ -814,7 +817,8 @@ within 2% of full scale (`sound_edit::lipsync::keys_from_curve`). The Lips
 screen works on them with the line's words ([lips.md](lips.md));
 `lipsync.read` and `lipsync.set` work on them alone (`App::lipsync_set`).
 Each changed curve is one undo step at its stored length, saved with the
-map (`App::sound_mouth_write`).
+map, or with the package for a sound that came without one
+(`App::sound_mouth_write`).
 
 **From the sound** and `lipsync.auto` (`App::lipsync_auto`) draw the curve
 from the permutation's audio, from a file, or from a line the Voices batch
@@ -1244,7 +1248,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 | `sound.read` | `{tag, range?, permutation?, bins?}` | the header, every pitch range's permutations `{encoded_bytes, chunks}`, for one permutation `{channels, rate, frames, duration_ms, peaks}` or its `refusal`, its `mouth` `{ticks, curve}` either way, and `playback` |
 | `sound.play` | `{tag, range?, permutation?, from_ms?}` | `{playing, frames, rate, channels, duration_ms, from_ms, output}`; `output` is `headless` when `Audition::headless` is set (tests, the API's own examples), which plays to nothing in real time |
 | `sound.stop` | `{}` | `{stopped}` |
-| `sound.mouth` | `{tag, range?, permutation?}`; `curve?`, `from_sound?: {gain, smoothing}`, `revert?` or `undo?` to write (A4) | `{ticks, curve, edited}` (0 to 1 per tick; `curve` null when unvoiced), `written` after a write |
+| `sound.mouth` | `{tag, range?, permutation?}`; `curve?`, `from_sound?: {gain, smoothing}`, `revert?` or `undo?` to write (A4) | `{ticks, curve, edited}` (0 to 1 per tick; `curve` null when unvoiced), `written` after a write. A write gives an unvoiced permutation a mouth |
 | `sound.face` | `{tag?, range?, permutation?, at_ms?}` or `{weight?}`, with `on?` (the object), `overlay?` (in place of `talk`), `size?`, `out?` | `{weight, at_ms, tick, ticks, byte, voiced}`; with `on`, `talk`, `base` and `anim.pose`'s answer and PNG |
 | `anim.list`, `anim.pose` | `{tag}`; `{tag, animation, frame?, overlay?: {animation, weight}, model?, size?, out?}` | the animations with types, frame counts and codecs, and the models that use the graph; the posed node transforms (local and world, which channels the animation supplied), and the posed model drawn to a PNG |
 | `recording.list` | none | `{recordings: [{name, ticks, version, control_version, stream_bytes, events, problem?, played_by}], note?}` |
@@ -1337,7 +1341,7 @@ the first one whose needs are met.
 | C3 (read built; strips wait on a `view=` word) | **Colour functions**: the read of which colours a function blends (**E**), gradient strips | M | F1, C1 | an invented colour property draws its strip; the note records the reader |
 | H2 (built) | **Script compiler**: `hs::compile` (parser, names, types and casts, literals, allocator), messages with positions | L | H1 | `compile(decompile(s))` equals the nodes for every construct of the synthetic fixtures; each error class has a test; the `#[ignore]`d disc run reports the share of scripts that round-trip |
 | H3 (built) | **Scripts, write**: Edit and Compile in the tool, the session ops, free-slot reuse, growth, strings, the three validations, `script.compile` | M | H2, X2 | one changed script changes only its nodes and new strings in the saved map; a compile past the node limit is refused with both counts; undo restores the table |
-| A4 (built) | **Mouth curves, write**: drawing, **From the sound**, the in-place raw write | M | A2; modeling 3 | a redrawn invented curve changes only its bytes and the checksum; a shared-cache sound and a split chain are refused |
+| A4 (built) | **Mouth curves, write**: drawing, **From the sound**, the in-place raw write | M | A2; modeling 3 | a redrawn invented curve changes only its bytes and the checksum; a shared-cache sound is redrawn in the package's copy |
 | K1 (built) | **Recordings, read**: the stream crate, typed events, the tool and timeline, `recording.list`, `recording.read` | M | H1 | every Halo 2 event type decodes from an invented stream; a bad type or length is an error with its offset |
 | K2 (built) | **Recordings, play**: the game's `recording.play`, the path in Scene | M | K1; live-mirror | on the fake game, **Play on unit...** sends the call and the streamed positions draw a path |
 | H4 (built) | **`hs.eval`** in the game, and an expression box in the Scripts tool | M | H1 | the agent crate's test evaluates an invented expression through the evaluator; a parse error returns the compiler's text with its place |

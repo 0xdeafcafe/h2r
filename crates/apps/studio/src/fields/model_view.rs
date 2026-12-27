@@ -13,9 +13,8 @@ use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::geometry::Camera;
 
-use super::rich::ViewCx;
 use crate::App;
-use crate::app::Action;
+use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::{self, Posed, Shading};
 use crate::ui::kit::stage::StageHit;
@@ -26,7 +25,8 @@ use crate::viewport::Gpu;
 pub const ID: &str = "model";
 
 /// The tab's row in the views table: the Model screen draws it.
-pub fn placeholder(_: &Ui, _: &App, _: TagId, _: &mut ViewCx<'_, '_>, _: &mut Vec<Action>) {}
+#[cfg(feature = "native")]
+pub fn placeholder(_: &Ui, _: &App, _: TagId, _: &mut super::rich::ViewCx<'_, '_>, _: &mut Vec<crate::app::Action>) {}
 
 /// The picture uploaded, and what it was drawn from.
 enum Texture {
@@ -46,6 +46,7 @@ struct Drawn {
 #[derive(Default)]
 pub struct ModelUi {
     shown: Option<(String, Result<Drawn, String>)>,
+    of: Option<TagId>,
 }
 
 impl ModelUi {
@@ -147,8 +148,16 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut 
     let lit = app.lit();
     let key = format!("{}|{lit}|{:?}|{:?}|{size:?}", pose_key(app, tag), state.shading, state.orbit);
     if st.shown.as_ref().map(|(k, _)| k) != Some(&key) {
+        let posed = app.model_view_pose(tag);
+        let reading = posed.as_ref().is_err_and(|why| is_reading(why));
+        // The one before stays until its bytes are here.
+        if reading && st.of == Some(tag) && matches!(st.shown, Some((_, Ok(_)))) {
+            return;
+        }
         st.forget(gpu, pictures);
-        let drawn = app.model_view_pose(tag).map(|posed| {
+        st.of = Some(tag);
+        let key = if reading { String::new() } else { key };
+        let drawn = posed.map(|posed| {
             let camera = model_view::camera_for(&posed, &state.orbit, size);
             render(gpu, &posed, state.shading, &camera, size, lit)
         });

@@ -111,6 +111,22 @@ impl Editor {
         false
     }
 
+    pub fn sound_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn new_sound(&mut self) {}
+
+    pub fn pick_sound(&mut self) {}
+
+    pub fn sound_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn sound_dropped(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn save_sound(&mut self) -> bool {
+        false
+    }
+
     pub fn can_undo(&self) -> bool {
         self.level.as_ref().is_some_and(Session::can_undo)
     }
