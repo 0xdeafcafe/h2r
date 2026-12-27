@@ -15,6 +15,7 @@ mod effect;
 mod hud;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
+mod colour;
 mod library;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod lips;
@@ -95,5 +96,5 @@ pub(crate) fn world_tools() -> Vec<crate::app::world_tool::WorldTool> {
 
 /// The panes several screens have, in the order of their tabs.
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    vec![Box::new(world::Level::default()), Box::new(library::Library::default())]
+    vec![Box::new(world::Level::default()), Box::new(library::Library::default()), Box::new(colour::Colour)]
 }

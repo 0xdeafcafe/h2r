@@ -17,7 +17,7 @@ use crate::app::shortcuts::Command as K;
 use crate::theme;
 use crate::ui::frame::{self, pinned};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::pane::{self, PaneHit, Side, Splitter, Title};
+use crate::ui::kit::pane::{self, PaneHit, Pin, Side, Splitter, Title};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, drag, keys, tabs, touch};
@@ -90,6 +90,8 @@ enum Ask {
     Fill(usize),
     PutAway(Place),
     Pin(usize),
+    /// Its pin lifts it off the page.
+    Float(usize),
     Move(usize, Place),
     Close(usize),
 }
@@ -282,7 +284,12 @@ impl Shell {
         if let (Some(cell), Some(n)) = (cx.studio.chrome.pressed.take(), n) {
             self.screens[n].pressed(cell, cx);
         }
+        let comes: Vec<&str> = self.shared.iter_mut().filter(|_| n.is_some()).filter_map(|p| p.follow(ui).then(|| p.pane().id)).collect();
         let items = self.items(n, cx.app, cx.page);
+        for item in items.iter().filter(|i| comes.contains(&i.pane.id)) {
+            self.show(cx, id, item);
+            self.filled = None;
+        }
         // A pane picked in the Window menu: closed when it shows, else shown.
         if let Some(item) = self.picked.take().and_then(|id| items.iter().position(|i| i.pane.id == id)) {
             if cx.app.frame.panes.rect(items[item].pane.id).is_some() {
@@ -493,11 +500,12 @@ impl Shell {
             }
         };
         let (screens, shared) = (&mut self.screens, &mut self.shared);
+        let said = if let Kind::Shared(i) = item.kind { shared[i].title() } else { None };
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
             let [w, h] = cx.room;
             pane::ground(ui, [w, h], false);
-            title(cx, item, i, g.place, me, look, asks);
+            title(cx, item, said.as_deref().unwrap_or(p.words), i, g.place, me, look, asks);
             cx.room = [w, (h - size::PANE_TITLE - foot).max(1.0)];
             touch::scroll(ui, &format!("##pane-{}", p.id), cx.room, || match (item.kind, n) {
                 (Kind::Window(p), _) => window_panes::draw_window_pane(cx, p),
@@ -528,6 +536,7 @@ impl Shell {
                     cx.studio.show_window_pane(cx.app, next);
                 }
             }
+            Kind::Shared(n) if self.shared[n].leaves(true) => {}
             // Beside a page that has it only when it is asked for, it goes.
             _ if pane == LIBRARY && cx.app.frame.library.overlay => cx.app.frame.library.fold(),
             _ => {
@@ -550,6 +559,13 @@ impl Shell {
             Ask::Front(i) | Ask::Pin(i) => {
                 self.show(cx, id, &items[i]);
                 self.want = Some((Part::Pane(place(cx, i)), TRIES));
+            }
+            Ask::Float(i) => {
+                if let Kind::Shared(n) = items[i].kind {
+                    self.shared[n].leaves(false);
+                }
+                self.filled = None;
+                self.want = Some((Part::Document, TRIES));
             }
             Ask::Fill(i) => {
                 let pane = items[i].pane.id;
@@ -694,7 +710,8 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Rec
 }
 
 /// A pane's title and its menu.
-fn title(cx: &mut Cx<'_, '_>, item: &Item, i: usize, place: Place, me: Part, look: Look, asks: &mut Vec<Ask>) {
+#[allow(clippy::too_many_arguments)]
+fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, me: Part, look: Look, asks: &mut Vec<Ask>) {
     let ui = cx.ui;
     let p = &item.pane;
     let list = format!("##pane-menu-{}", p.id);
@@ -702,15 +719,24 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, i: usize, place: Place, me: Part, loo
     let locked = cx.app.frame.panel.locked;
     let title = Title {
         id: p.id,
-        words: p.words,
+        words,
         focused: cx.focused,
-        pinned: !out,
+        pin: match (p.floats, out) {
+            (true, _) => Pin::Float,
+            (_, true) => Pin::Keep,
+            _ => Pin::Hide,
+        },
+        menu: true,
         closes: true,
         moves: !(item.fixed() || locked || out),
         fills: !out,
         key: if let Look::Docked(n) = look { Bound::Shell(K::Pane(n)) } else { p.key },
     };
-    let pin = if out { Ask::Pin(i) } else { Ask::PutAway(place) };
+    let pin = match (p.floats, out) {
+        (true, _) => Ask::Float(i),
+        (_, true) => Ask::Pin(i),
+        _ => Ask::PutAway(place),
+    };
     match title.show(ui, cx.room[0]) {
         Some(PaneHit::Focus) => asks.push(Ask::Keys(me)),
         Some(PaneHit::Fill) => asks.push(Ask::Fill(i)),
@@ -735,6 +761,9 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, i: usize, place: Place, me: Part, loo
     let (fill, does) = if filled { ("Back to its place", "Shows the rest of the page again") } else { ("Fill the window", "Shows this pane alone. The title's double click does too") };
     if MenuRow::new("pane-fill", fill).does(does).show(ui) {
         asks.push(Ask::Fill(i));
+    }
+    if p.floats && MenuRow::new("pane-float", "Unpin").does("Lifts it off the side, to stand beside its field").show(ui) {
+        asks.push(Ask::Float(i));
     }
     if out {
         if MenuRow::new("pane-pin", "Keep open").does("Docks the pane where it was").show(ui) {

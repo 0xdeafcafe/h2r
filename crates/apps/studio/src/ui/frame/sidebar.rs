@@ -35,7 +35,7 @@ use dear_imgui_rs::{MouseButton, StyleColor};
 
 use super::*;
 use super::super::kit::menu::{self, MenuRow};
-use super::super::kit::pane::{PaneHit, Splitter, Title};
+use super::super::kit::pane::{PaneHit, Pin, Splitter, Title};
 use super::super::kit::tabs;
 use super::super::kit::tips::Bound;
 use super::super::kit::tokens::{size, space};
@@ -90,7 +90,8 @@ fn pane_title(ui: &Ui, app: &mut App, width: f32) {
         id: "tag-library",
         words: "Tag Explorer",
         focused: app.frame.library.inside,
-        pinned: true,
+        pin: Pin::Hide,
+        menu: true,
         closes: false,
         moves: false,
         fills: false,

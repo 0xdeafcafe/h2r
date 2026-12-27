@@ -247,16 +247,16 @@ impl Open {
         self.menu(ui, n, &item, now, &[&on, &to]);
     }
 
-    /// The picker on this one colour, under its chip.
+    /// The picker on this one colour, beside the sheet.
     fn alone(&mut self, ui: &Ui, n: usize, item: &Item, chip: &Touch, now: Colour, open: bool) {
         let of = Of { id: chip.id, name: &item.name, kept: Kept::Screen, most: item.most, sheer: false, off: None };
         let list = format!("##colour-many-picker-{n}");
         let mut c = now;
         let mut changed = picker::follow(ui, &of, &mut c);
-        if open && picker::open(&of, now) {
-            menu::open_below(ui, &list, false);
+        if open | picker::passes(ui, chip.id) {
+            picker::open(ui, &list, &of, chip, now);
         }
-        changed |= picker::popup(ui, &list, &of, &mut c);
+        changed |= picker::popup(ui, &list, &of, chip, &mut c);
         if changed && c != now {
             self.own[n] = Own::Colour(c);
         }

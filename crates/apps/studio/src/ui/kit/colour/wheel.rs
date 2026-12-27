@@ -16,6 +16,14 @@ pub(super) fn of([x, y]: [f32; 2], r: f32, was: f32) -> [f32; 2] {
     [((-y).atan2(x) / std::f32::consts::TAU).rem_euclid(1.0), (out / r).min(1.0)]
 }
 
+/// [`of`] a wheel 1 big, which a step of the arrows can cross the middle of.
+pub(super) fn of_unit(at: [f32; 2], was: f32) -> [f32; 2] {
+    if at[0].hypot(at[1]) < 1e-3 {
+        return [was, 0.0];
+    }
+    of(at.map(|v| v * 1000.0), 1000.0, was)
+}
+
 /// Where a hue and a saturation are on it.
 pub(super) fn place(centre: [f32; 2], r: f32, [hue, out]: [f32; 2]) -> [f32; 2] {
     let (s, c) = (hue * std::f32::consts::TAU).sin_cos();
@@ -44,9 +52,22 @@ pub(super) fn spot(dl: &Paint, at: [f32; 2], c: [f32; 3]) {
     dl.add_circle(at, 3.5, [r, g, b, 1.0]).build();
 }
 
+/// Where the colour was: a mark with nothing in it.
+pub(super) fn ring(dl: &Paint, at: [f32; 2]) {
+    dl.add_circle(at, 6.0, theme::HANDLE_SHADOW).filled(false).thickness(1.0).build();
+    dl.add_circle(at, 5.0, [1.0; 4]).filled(false).thickness(1.5).build();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_step_goes_through_the_middle() {
+        assert_eq!(of_unit([0.0, 0.0], 0.3), [0.3, 0.0]);
+        let [h, s] = of_unit([-0.01, 0.0], 0.0);
+        assert!((h - 0.5).abs() < 1e-5 && (s - 0.01).abs() < 1e-5);
+    }
 
     #[test]
     fn a_wheel_is_red_at_its_right_and_goes_round() {
