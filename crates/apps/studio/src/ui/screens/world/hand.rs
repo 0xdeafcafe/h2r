@@ -115,5 +115,6 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
         all.push(Box::new(super::marks::Marks::sound()));
         all.push(Box::new(super::marks::Marks::decal()));
     }
+    all.push(Box::new(super::measure::Measure::default()));
     all
 }

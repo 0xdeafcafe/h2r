@@ -214,7 +214,7 @@ impl Studio {
     /// page's (`web/shell.rs`), which has the tags' too.
     fn keys(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         // A tool's key held for long only lent the tool.
-        if let Some(key) = app.world_tool_pressed().and_then(WorldTool::key).and_then(interact::key_of)
+        if let Some(key) = app.world_tool_pressed().and_then(WorldTool::chord).and_then(|c| interact::key_of(c.key))
             && !ui.is_key_down(key)
         {
             app.release_world_tool(ui.time());
@@ -352,8 +352,9 @@ impl Studio {
                     }
                 }
                 Command::StepOut => {
-                    // The picture puts back what is being dragged.
-                    if self.viewport.tools.under_way() {
+                    // The picture puts back what is being dragged, or clears
+                    // what is measured.
+                    if self.viewport.tools.takes_escape() {
                         continue;
                     }
                     if app.path_tool.on {

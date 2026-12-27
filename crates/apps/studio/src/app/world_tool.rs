@@ -125,9 +125,14 @@ impl WorldTool {
         self.group() == 0
     }
 
-    /// The key that takes it, as the table names it.
-    pub fn key(self) -> Option<&'static str> {
-        shortcuts::TABLE.iter().find(|s| s.run == Run::Shell(Command::Take(self))).map(|s| s.chord.key)
+    /// The keys that take it, as the table has them.
+    pub fn chord(self) -> Option<shortcuts::Chord> {
+        shortcuts::TABLE.iter().find(|s| s.run == Run::Shell(Command::Take(self))).map(|s| s.chord)
+    }
+
+    /// The same as the menus write them: `G`, `Shift+R`.
+    pub fn key(self) -> Option<String> {
+        self.chord().map(|c| c.label())
     }
 }
 

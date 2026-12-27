@@ -32,6 +32,7 @@ mod level_picture;
 #[cfg(feature = "native")]
 mod marks;
 mod materials;
+mod measure;
 mod metres;
 pub(super) mod mode;
 mod paint;
@@ -270,6 +271,7 @@ impl World {
         place::coming(cx, self.carried.take());
         let now = self.at(tool);
         self.hands[now].frame(cx);
+        cx.studio.viewport.tools.measure.show();
     }
 
     /// What the picture was armed with by whoever took this tool, which the

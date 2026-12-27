@@ -67,6 +67,7 @@ mod decals;
 pub(crate) mod encounters;
 pub(crate) mod event_tool;
 pub(crate) mod fog_tool;
+pub(crate) mod measure_tool;
 mod mist_tool;
 #[cfg(feature = "native")]
 pub(crate) mod framing;

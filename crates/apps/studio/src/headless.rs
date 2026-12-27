@@ -3176,6 +3176,47 @@ mod tests {
         assert_eq!(back, Some(was), "the whole drag is one step of Undo");
     }
 
+    /// Two presses on the ground are a line, which stays with another tool in
+    /// hand. Escape clears it before it does anything else.
+    #[cfg(unix)]
+    #[test]
+    fn two_presses_on_the_ground_are_measured_until_escape() {
+        use crate::app::world_tool::WorldTool;
+        use dear_imgui_rs::Key;
+        use scenario_edit::geometry::Tri;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-measure", None);
+        let [a, b, c, d] = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]];
+        let n = [0.0, 0.0, 1.0];
+        app.session.set_world_for_tests(vec![Tri { p: [a, b, c], n }, Tri { p: [a, c, d], n }]);
+        *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0; 3], yaw: 0.0, pitch: 1.5, distance: 20.0, ..*app.session.camera() };
+        app.take_world_tool(WorldTool::Measure).unwrap();
+        h.frames(&mut app, 6).unwrap();
+        assert!(h.scene.find("tools-world>##measure-clear").is_ok(), "its bar");
+        let r = h.studio.viewport.shown().unwrap();
+        let at = |x: f32, y: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * y));
+        for step in [at(0.3, 0.3), Step::Down, Step::Up, Step::Wait(30), at(0.6, 0.6), Step::Down, Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        h.frames(&mut app, 2).unwrap();
+        let lines = h.studio.viewport.tools.measure.lines().to_vec();
+        let [[from, to]] = lines[..] else { panic!("{lines:?}") };
+        assert!((from[0] - to[0]).hypot(from[1] - to[1]) > 1.0 && from[2].abs() < 1e-3 && to[2].abs() < 1e-3, "{lines:?}");
+        assert!(app.session.selection().is_empty(), "a press with it selects nothing");
+        app.take_world_tool(WorldTool::Light).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(h.studio.viewport.tools.measure.lines().len(), 1, "it stays with another tool");
+        app.take_world_tool(WorldTool::Measure).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.studio.viewport.tools.measure.is_empty());
+        assert_eq!(app.world_tool(), WorldTool::Measure, "the lines first, then the tool");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.world_tool(), WorldTool::Select);
+    }
+
     /// With the Sky tool in hand a drag over the open sky turns what its bar
     /// says, and Escape puts a drag back.
     #[cfg(unix)]

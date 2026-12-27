@@ -2,8 +2,8 @@
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
 Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light, Building, Geometry,
-Squad, Event, Creature, Sound and Decal are in. Camera and Measure are not
-written: they are names in `WorldTool` with no button. Sound and Decal are not
+Squad, Event, Creature, Sound, Decal and Measure are in. Camera is not
+written: it is a name in `WorldTool` with no button. Sound and Decal are not
 in the browser. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
@@ -46,6 +46,7 @@ click does. Everything else stays put. The frame round it is
 | E | Creature | Flock | Picks a flock or a place of one, or puts a small one | Draws where a new flock stays. On a place, moves it |
 | U | Sound | Sounds | Puts one, once it is picked at the right | |
 | D | Decal | Decals | Puts one on the wall or the ground, once it is picked at the right | |
+| ⇧R | Measure | Properties | Sets where to measure from, then where to | |
 
 - G, R and S move, turn and size what is selected at once, with the pointer
   over the picture and no button held. X, Y or Z keeps it to a line and a
@@ -173,6 +174,27 @@ With nothing selected the pane is about the level
 The pane lists the level's own with a search, then those of other levels. One
 is taken in hand by a press, and each press in the picture puts one down until
 Escape. **Rest on the ground** and the snap are in the options bar.
+
+### Measure
+
+Two presses are a line. It stays on the picture, with two plates beside it:
+
+| Plate | Is |
+|---|---|
+| `5.04 units, 0.62 up` | Its length in world units, and how much higher the second place is than the first |
+| `a jump reaches it, 0.6 of a doorway high` | The height beside a player's jump and a doorway. Over a jump it says how many: `3.2 jumps`. A level line is so many doorways wide |
+
+The facts line has the same of the newest one in full, with metres. A jump is
+the player's own from the disc (`Gauges::jump_velocity`) under the game's
+gravity; when it can't be read the status bar says so and the plate leaves it
+out. A doorway is 1 unit wide and high, as the
+[smallest in the game's levels](../../studio-director/notes/2026-12-20-retail-interiors.md)
+are. The places are where the surface is, off the grid.
+
+Lines stay with any other tool in hand, until **Clear** in the options bar,
+until Escape with Measure in hand, or until another level opens. Escape drops
+one that is half done first. They are not saved.
+Code: `crates/apps/studio/src/viewport/measure_tool.rs`.
 
 ### Place
 

@@ -17,7 +17,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoSurface, Gpu, Over, StageAction, ViewportView, apart_marks, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool,
+    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool,
     picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, water_tool, world_pick,
 };
 use crate::app::environment::SkyPick;
@@ -46,6 +46,8 @@ pub(crate) struct ToolView {
     pub(crate) no_daylight: bool,
     /// The Event tool's press ([`event_tool`]).
     pub(crate) event: event_tool::EventInput,
+    /// What is measured ([`measure_tool`]).
+    pub(crate) measure: measure_tool::MeasureInput,
     /// The Building tool's press ([`building_tool`]).
     pub(crate) building: building_tool::BuildingInput,
     /// The Squad tool's press ([`encounters`]).
@@ -72,6 +74,12 @@ impl ToolView {
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
         self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way()
+    }
+
+    /// Escape is a tool's on the picture: it puts back what is dragged, or
+    /// clears what is measured.
+    pub(crate) fn takes_escape(&self) -> bool {
+        self.under_way() || self.measure.holds()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -265,6 +273,8 @@ impl ViewportView {
         self.tools.building.overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The Path tool's curves and points.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
+        // What is measured, with any tool in hand.
+        self.measured(ui, &*stage, over);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
@@ -375,6 +385,10 @@ impl ViewportView {
         }
         // (viewport/event_tool.rs)
         if self.event_input(stage, pointer, Press { double, ..press }, free, size) {
+            return true;
+        }
+        // (viewport/measure_tool.rs)
+        if self.measure_input(stage, pointer, press, free) {
             return true;
         }
         // The Squad tool (viewport/encounters.rs).
