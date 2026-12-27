@@ -1,0 +1,96 @@
+//! The screen over Slayer as it is built in (no game data).
+
+use super::*;
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button as Mouse, Step};
+
+fn opened(starter: &str) -> App {
+    let mut app = App::new();
+    app.rules.open_starter(starter).unwrap();
+    app.dispatch(Action::OpenDoc(Doc::Rules));
+    app
+}
+
+fn frames(h: &mut Headless, app: &mut App, n: usize) {
+    for _ in 0..n {
+        h.frame(app, 1.0 / 60.0).unwrap();
+    }
+}
+
+fn click(h: &mut Headless, app: &mut App, on: &str) {
+    h.step(app, &Step::Click(on.into(), Mouse::Left)).unwrap_or_else(|e| panic!("{on}: {e}"));
+    frames(h, app, 3);
+}
+
+/// A script with a call of nothing in it.
+const WRONG: &str = "rules \"T\" 1\ntype slayer\n\non kill(victim, killer) {\n    nothing_like_it(victim)\n}\n";
+
+#[test]
+fn a_script_opens_with_its_options_and_its_problems_beside_it() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Slayer");
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    assert!(app.rules.drawn.is_some(), "the text is drawn");
+    for part in ["tools-game-type>##rules-new", "tools-game-type>##rules-reload", "tools-game-type>###game-type-lens-1"] {
+        assert!(h.scene.find(part).is_ok(), "{part}");
+    }
+    assert!(h.scene.items.iter().any(|i| i.label.contains("rules-option-kill_points")), "Slayer declares it");
+}
+
+#[test]
+fn the_lenses_change_what_is_in_front_and_take_the_scripts_panes_away() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Slayer");
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    click(&mut h, &mut app, "tools-game-type>###game-type-lens-1");
+    assert_eq!(lens(&app), Lens::Presets);
+    assert!(GameType::default().panes(&app).is_empty());
+    assert!(h.scene.find("tools-game-type>##rules-new").is_err());
+    click(&mut h, &mut app, "tools-game-type>###game-type-lens-0");
+    assert_eq!(lens(&app), Lens::Rules);
+    assert!(h.scene.find("tools-game-type>##rules-new").is_ok());
+}
+
+#[test]
+fn the_scenarios_run_from_the_bar_and_their_tab_says_how_many_failed() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Slayer");
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    click(&mut h, &mut app, "tools-game-type>##rules-scenarios");
+    assert!(app.rules.cases.ran() > 0);
+    assert!(h.scene.find("pane-game-type-scenarios>##rules-cases-run").is_ok(), "the pane comes to the front");
+    assert_eq!(GameType::default().note(&app, "scenarios"), None, "they pass");
+
+    let text = app.rules.text.replace("score(killer, kill_points)", "score(killer, 0)");
+    app.rules.set_text(text);
+    click(&mut h, &mut app, "pane-game-type-scenarios>##rules-cases-run");
+    assert!(GameType::default().note(&app, "scenarios").is_some_and(|n| n.ends_with("failed")));
+}
+
+#[test]
+fn what_is_wrong_is_counted_and_a_press_goes_to_it() {
+    let mut app = opened("Slayer");
+    app.rules.refresh();
+    let screen = GameType::default();
+    let cell = |app: &App, id: &str| screen.status(app).cells.into_iter().find(|c| c.id == id);
+    assert_eq!(cell(&app, "problems").map(|c| (c.words, c.acts)), Some(("No problems".to_owned(), false)));
+    assert!(cell(&app, "game").is_none(), "nothing was reloaded");
+
+    app.rules.set_text(WRONG.to_owned());
+    app.rules.refresh();
+    let (errors, others) = wrong(&app.rules);
+    assert!(errors > 0);
+    assert_eq!(cell(&app, "problems").map(|c| c.words), Some(count(errors, "error")));
+    assert_eq!(screen.note(&app, "problems"), Some((errors + others).to_string()));
+    assert_eq!(screen.note(&app, "check"), Some("does not ship".to_owned()));
+}
+
+#[test]
+fn where_save_writes_is_said() {
+    let mut app = opened("Slayer");
+    let said = saves(&mut app);
+    assert!(said.starts_with("Saves to") && said.contains("rules/slayer.rules"), "{said}");
+}

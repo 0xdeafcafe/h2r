@@ -1,7 +1,7 @@
 # Rich editors: shaders, colours, curves, effects, scripts, sounds and recordings
 
 Status: Design, except the seam (X1), the sound editor's fields, loop and replace, lipsync keys, the lipsync face and the Music window, "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms and gradient controls (C2, C3), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
-Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/app/fx.rs`, `crates/apps/studio/src/app/fx/preview.rs`, `crates/apps/studio/src/fields/fx.rs`, `crates/apps/studio/src/fields/fx/look.rs`, `crates/apps/studio/src/viewport/decals.rs` and `crates/apps/studio/src/api/fx.rs` (E1), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-core/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/scripts.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/games/h1-campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `app/fx/tests.rs`, `api/fx/tests.rs` and `fields::rich::tests` (E1), `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/anim.rs` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
+Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/app/fx.rs`, `crates/apps/studio/src/app/fx/preview.rs`, `crates/apps/studio/src/fields/fx.rs`, `crates/apps/studio/src/fields/fx/sky.rs`, `crates/apps/studio/src/viewport/decals.rs` and `crates/apps/studio/src/api/fx.rs` (E1), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-core/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/scripts.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/games/h1-campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `app/fx/tests.rs`, `api/fx/tests.rs` and `fields::rich::tests` (E1), `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/anim.rs` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
 Switch: none.
 
 A rich editor shows a tag, or part of one, as the thing it is: a material
@@ -319,8 +319,9 @@ the accumulation target. Layer 3 and the later layers draw the visible material.
 **In use.** The form lists the objects of the shown map whose model draws the
 shader (`app::shader_users`: the render models with a material that is the
 shader, then the objects that draw them, the open scenario's first), and the
-preview starts on the first. On an object the
-preview draws only the triangles of the render model's materials whose
+preview starts on the first, drawn whole by the game's renderer
+([design/material.md](design/material.md), "Preview"). `shader.preview` on an
+object draws only the triangles of the render model's materials whose
 shader reference is the shader, from the default variant's opaque and
 transparent draws (`native_view::preview::object_section`); the rest of
 the model is not drawn, and the camera frames the kept surfaces.
@@ -329,11 +330,11 @@ Only the vertices those triangles name are kept, so a surface of a model
 past 65,536 vertices still draws. An object with no such material is a
 test shape that the shader covers whole. `shader.preview` answers the
 `coverage` (`native_view::preview::Coverage`, the materials and the
-triangles painted of the total). The surface is lit as
-the sphere is, not by the scenario's lighting.
+triangles painted of the total). `shader.preview`
+draws every shape unlit, so its pictures compare from level to level.
 
-A particle's shader is its `prt3`: the Particle tab's **In use** draws it
-in the effects that emit it ("Effects, particles, decals and sky").
+A particle's shader is its `prt3`: **Seen in** on the
+[Effect screen](design/effect.md) plays it in an effect that emits it.
 
 The list in the preview's bar offers a ball, a flat sheet, or an object tag's
 model in its rest pose. An edit re-plans the material
@@ -815,6 +816,10 @@ until **Stop** (`App::sound_play_region`; `sound.play` with `loop`).
 
 #### Replace a permutation
 
+**Edit on tracks** opens the permutation on the
+[Sound screen](design/sound.md), which cuts and mixes it and saves it back in
+its place.
+
 **Replace…** (`App::sound_replace`, `app/sound_replace.rs`;
 `sound.replace`) puts a WAV or FLAC file in a permutation's place. The
 open map is not written: the change is a package patch, and the package
@@ -1197,27 +1202,28 @@ list and a detail on the data-view kit: **Content** > **Text**
 
 ### Effects, particles, decals and sky
 
-Six tag views, one per group, each a tab beside **Tag data**
-(`fields::fx`, `fields::fx::look`). The model is `app::fx`: each group
-read from the document by offset with its edits (a flattened property
-struct repeats its leaf names, so the readers go by the definitions'
-offsets, `defs/effe.txt`, `prt3.txt`, `deca.txt`, `sky_.txt`, `lens.txt`,
-`ligh.txt`), every value with the `+0x` path `tag.set` takes. Writes are
-the panel's own: a number is `tag_api::set_field` at that path, a curve
-opens the panel's curve dialog on the property's function field, a
-colour the panel's colour dialog. Undo, save, packages and the paired
-game's live refresh follow from that.
+An effect (`effe`), a particle (`prt3`), a decal (`deca`), a flare (`lens`)
+and a light (`ligh`) open in the [Effect screen](design/effect.md). A sky
+(`sky `) has a view of its own beside its fields (`fields::fx::sky`). A
+card's picture of one of these is `FxUi::hover` (`fields::fx`).
 
-| Tab | Group | Picture | Real or schematic | Rows |
-|---|---|---|---|---|
-| **Effect** | `effe` | a stage that plays the effect from its first visible burst, orbit and zoom; **Rendered** (the default) or **Schematic** (dots for particles, each emitter's shape drawn); a clock with play, restart, loop and speed; **Go to first burst** while nothing shows | Rendered: the game's particle draw, its particles placed by Studio's emitter model (below); Schematic: labelled so on the stage | the events as tracks: a bar per event (its delay faint), a row per part (its type and tag; a click opens the tag), a row per particle system (a click shows its emitters); the selected event's delay, duration, skip and each part's velocity; each emitter's shape, movement, offset and nine properties as curves |
-| **Particle** | `prt3` | **In use**: the map's effects that emit it, one picked to play it there, or **Alone**: eight particles side on from birth to death; **Rendered** or **Schematic** (twelve dots from birth to death in their colour, alpha and size, or the picked effect's dots) | Rendered: the game's particle draw (alone, a life of 1 s); Schematic: from the tag's curves | the sprite parameters with bitmap thumbnails (real, decoded from the map), the shader template, the five curves over a life (colour, alpha, size, rotation, frame), the collision and death effects, the particle's own systems |
-| **Decal** | `deca` | the bitmap on grey tiles, fitted to the view or at **True scale** (64 points a world unit), tinted between its two colours, faded by the clock over its lifetime and decay, with the tile size and scale read out; no bitmap, or one not decoded, is said instead of drawn | the bitmap is real, on a test surface without projection, blending or game light; the fade's straight ramp is **S** | radius, lifetime, decay, both colours, type, layer, next decal; where the open level places it (`scnr` `decals`) with **Show** |
-| **Sky** | `sky ` | the dome model drawn by the model preview renderer over the clear colour; a sun chart from above (each light at its yaw and pitch, in its colour, sized by power); a fog strip over distance | dome real; chart and strip schematic | the clear, fallback and indoor colours, each fog's colour, density, start and opaque distance, each light's yaw and pitch in degrees, colour, power and flare |
-| **Flare** | `lens` | the flare's bitmap at a light, its reflections along the line through the middle at their position, radius and tint | schematic (positions read as 0 at the light, 1 at its mirror: **S**) | angles in degrees, occlusion radius, fades, each reflection's position, radius, brightness and tint |
-| **Light** | `ligh` | a sphere as rings fading from its upper diffuse colour, or a cone of its field of view out to its cutoff | schematic | the four colours, brightness, radius or the cone's numbers, duration, gel bitmap, flare |
+The model of all six is `app::fx`: each group read from the document by
+offset with its edits (a flattened property struct repeats its leaf names, so
+the readers go by the definitions' offsets, `defs/effe.txt`, `prt3.txt`,
+`deca.txt`, `sky_.txt`, `lens.txt`, `ligh.txt`), every value with the `+0x`
+path `tag.set` takes. Undo, save, packages and the paired game's live
+refresh follow from that.
 
-**Rendered** is the game's GPU particle draw, offscreen with no level
+The sky's view:
+
+| Part | Shows |
+|---|---|
+| Dome | the dome model drawn by the model preview renderer over the clear colour |
+| Sun chart, a schematic | from above, each light at its yaw and pitch, in its colour, sized by its power |
+| Fog strip, a schematic | the fog over distance |
+| Rows | the clear, fallback and indoor colours, each fog's colour, density, start and opaque distance, each light's yaw and pitch in degrees, colour, power and flare |
+
+The picture is the game's GPU particle draw, offscreen with no level
 (`app::fx::render`). Each `prt3` is built as the frame graph's particle
 stage builds a system (`game_render::native_particle_systems::admit`),
 from the shown map with the document's edits:
@@ -1231,23 +1237,20 @@ from the shown map with the document's edits:
 | the bitmap decoded | `native_world_glue::decode_image` |
 | the particles evaluated, laid out and blended | `ParticleCompute` (the mirror kernel), `ParticleDraw` with the template's pass |
 
-A system the game would not draw is not drawn, and the tab names it with
+A system the game would not draw is not drawn, and the screen names it with
 the game's refusal in words (`render::refusal`: a template that is not a
 particle template, animated shader constants, an undecodable bitmap).
-Each drawn system lists its template.
 
 The particles are Studio's, not the game's: the emitter model below
 places each one and it becomes a mirror birth at its own age and lifespan
 (`render::birth`, the shape of `particle_mirror::spawn`), so the GPU
 evaluates every curve, picks the sprite and blends it as the game does,
-but where it is comes from the schematic's model. Under the picture the
-tab says what that leaves out: no movement tag, Studio's random draws,
-emitter tint and size 1, every location at the origin, unlit (no sun or
-smoke shadow), an empty stage on a dark or **Light stage** background.
-The orbit camera is the schematic's (`render::orbit_camera`), so both
-views frame the same place.
+but where it is comes from that model. It leaves out the movement tag, the
+game's random draws, an emitter's tint and size (1 here) and all light (no
+sun or smoke shadow). A location is at the origin unless the effect is
+**Fired from** an object that has its marker.
 
-**Schematic** is the diagnostic view, `app::fx::preview`, not the game's
+The emitter model is `app::fx::preview`, not the game's
 particle code. It reads the records as the engine does (docs/formats/tags/effects.md,
 "Emitter"): the spawn rate is particles per tick, the lifespan
 `max(value, 0.01)` seconds, the speed scales the shape's unit direction,
@@ -1256,8 +1259,7 @@ the shape radius and angle feed the ten shapes of
 input 0 as its age (`sim_effects::particle::inputs`); every property is
 the engine's evaluator, ported (`Property::evaluate`). It leaves out
 movement (`pmov`), the game's random stream and unit-vector table (a hash
-stands in), shapes 6 and 7's basis, event skips and locations (every part
-at the origin). The game's own picture of an effect waits on the game's
+stands in), shapes 6 and 7's basis and event skips. The game's own picture of an effect waits on the game's
 `effect.play` ([benches.md](benches.md), "Effect", F2); until then a
 paired game shows an edit at the effect's next fire, as any Field write.
 
@@ -1267,9 +1269,9 @@ facing (`viewport/decals.rs`). The scenario's bytes are the Scenario
 tool's (`TagDoc`'s `SCENARIO_OWNED`), so the places are read, not
 written, until the Scenario session has a decals block kind.
 
-`fx.read {tag}` answers what each tab shows, and for a scenario its
+`fx.read {tag}` answers what each tag holds, and for a scenario its
 placed decals. `fx.render {tag, map?, effect?, time?}` writes the
-**Rendered** stage as a PNG through the same build and draw
+picture as a PNG through the same build and draw
 (`app/fx/render_picture.rs`), on the shown map with its edits or another
 map of the source, with the systems drawn, the refused and what the
 picture leaves out ([agent-api-methods.md](agent-api/agent-api-methods.md)).
@@ -1281,7 +1283,7 @@ picture leaves out ([agent-api-methods.md](agent-api/agent-api-methods.md)).
 | **Model poses and animations**: pick an animation, scrub it on the model | high: it is the preview every character, weapon and vehicle edit wants, and the face preview needs it | `tags::anim::AnimationGraph`, `anim_sample` (every retail codec), the native view | the poses are built (slice M1); editing animation data is the animation editor of [studio-redesign.md](studio-redesign.md) |
 | **Sound audition**: play any sound, loop or dialogue line | high for little work | as "Sounds" | nothing; slice A1 |
 | **Strings**: every `unic` string by name and language, searched | medium: the first thing a map author changes | `tags::localization` | nothing: slice N1 is the read, `strings.list`, and the write, `strings.set` and `strings.reset` over a `strings` item ([below](#strings)) |
-| **Effects in the game's picture** | high | the effect tabs ([above](#effects-particles-decals-and-sky)) | the game's `effect.play` ([benches.md](benches.md), "Effect") |
+| **Effects in the game's picture** | high | the [Effect screen](design/effect.md) | the game's `effect.play` ([benches.md](benches.md), "Effect") |
 | **Damage, ballistics, weapon tuning** | medium | definitions only | these are number sheets: tag-editing's units and names serve them better than a custom view |
 | **AI squads, zones and orders** | high | nothing | the engine's AI readers are not disassembled ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6) |
 | **Camera tracks and cinematics** | medium | `defs/trak.txt`; the camera track editor and World handles; the Cinematics panel | their own pages: [camera-tracks.md](camera-tracks.md), [cinematics.md](cinematics.md) |
@@ -1359,9 +1361,8 @@ uses the built `render.dump`, `render.reload` and `render.overrides`.
 - Fields stay true. Any tag a rich view shows can be opened as Tag data,
   and `tag.data` never differs from what a view wrote.
 - A preview is the game's picture or nothing. Shader previews draw only
-  through `native_render`, and an effect's or particle's **Rendered**
-  stage through its particle draw, with what Studio supplies named under
-  it; a **Schematic** is labelled as one; curves plot `Function::evaluate`; the face
+  through `native_render`, and an effect's or particle's
+  picture through its particle draw; a schematic is labelled as one; curves plot `Function::evaluate`; the face
   uses the sampled overlay. A part that cannot be drawn exactly is left
   out and named in the view's header.
 - No quiet fallbacks. An unknown function type, an unnamed builtin, an

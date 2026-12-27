@@ -1,7 +1,7 @@
 # Native decals
 
 Status: Built. All seven guest decal modes and the host's additive mode are admitted through `d3d::DrawAdmission`; pixel parity with D3D is not verified.
-Code: `crates/engine/render-bridge/src/decal_pool.rs` and `crates/engine/sim-bridge/src/sim_decal_build/` (creation), `crates/engine/render-bridge/src/native_decals.rs` (the draw, and the store source it installs), `crates/extensions/game-render/src/native_decals_glue.rs`, `crates/engine/native-render/src/decal.rs`, `decal_gpu.rs`. Tests: `crates/engine/render-bridge/tests/native_defaults.rs` (switch), `crates/engine/native-render/tests/decals_gpu.rs`.
+Code: `crates/engine/render-bridge/src/decal_pool.rs` and `crates/engine/sim-bridge/src/sim_decal_build/` (creation), `crates/engine/render-bridge/src/native_decals.rs` (the draw, and the store source it installs), `crates/extensions/game-render/src/native_decals_glue.rs` (the running map and its data), `crates/extensions/level-objects/src/decals.rs` (a draw and its stage) and `decals/placed.rs` (a level's own, with no game), `crates/engine/native-render/src/decal.rs`, `decal_gpu.rs`. Tests: `crates/engine/render-bridge/tests/native_defaults.rs` (switch), `crates/engine/native-render/tests/decals_gpu.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 The guest keeps the decal array and the wrapper's state. Where the guest callback runs, it keeps the per-record texture binds and duplicate markers and the stage replaces only the resolved `D3DDevice_DrawVertices` packet of each record; where the callback is cut, Rust walks it, writes its markers and draws each record from its mode's template ([retire-d3d-decals.md](../../../graphics/retire-d3d-decals.md)). Addresses and offsets below are research points from the guest code (**Code**, `h2 disasm`), not game data. Part of [native-renderer.md](../native-renderer.md).
@@ -10,7 +10,7 @@ The guest keeps the decal array and the wrapper's state. Where the guest callbac
 |---|---|
 | decal array (the Rust store's saved form), wrapper state, final solid-offset reset | guest |
 | texture binds, duplicate markers | none: the callback returns without its body ([retire-d3d-decals.md](../../../graphics/retire-d3d-decals.md)) |
-| the draw of each record | native stage from the scene's `DecalItem`s (`game-render/src/native_decals_glue.rs`) |
+| the draw of each record | native stage from the scene's `DecalItem`s (`game-render/src/native_decals_glue.rs`, `level-objects/src/decals.rs`) |
 | modes 0 to 7 | one admission each (7 is the host's [additive mode](#additive-mode)); depth, bias and blend per [Effective render state](#effective-render-state) |
 
 ```mermaid
@@ -141,7 +141,7 @@ if a decal wrote its offset depth, the next decal over the same ground
 against an equal depth and fight it pixel by pixel. The native material
 sets both states (`decal_material::material`; tests
 `decals_test_the_depth_with_the_retail_offset_and_do_not_write_it` in
-`native_decals_glue.rs`, `a_decal_does_not_hide_the_next_one_on_the_same_ground`
+`level-objects/src/decals.rs`, `a_decal_does_not_hide_the_next_one_on_the_same_ground`
 in `native-render/tests/decals_gpu.rs`).
 
 The scene draw takes counter-clockwise
@@ -212,6 +212,28 @@ The handoff supplies the resident stage views directly, with no custom bitmap de
 The callback issues one array draw after duplicate marking and bitmap and default-register setup. The ordered admission resolves that draw once. If the native packet cannot be recorded on every participating copy, the backend uses the resolved D3D packet. The callback continues at the ordinary draw return `0x00044195` and clears its admission scope at `0x000441aa`.
 
 The Rust store owns decal creation, the vertices' writes and retirement over the guest's blocks; the lifted allocator owns the pool's units ([Creation](#creation)). The log reports draws between completed presents with live decal pool occupancy and separately labelled process totals.
+
+### A level's own, with no game
+
+A process with no game draws the decals a level's structures place
+(`level_objects::decals::HostDecals`, [level-view.md](../../../apps/studio/level-view.md#the-decals)).
+
+```text
+ sbsp +0xf4 placements, scnr +0x140 palette ─> where, which way, which deca
+ sbsp and instanced geometry collision ──────> the surface it meets
+        └─> sim_effects::decal_build ─> decal store ─> scene_extract::decals ─> DecalPass
+```
+
+| | In the game | Here |
+|---|---|---|
+| When | a cluster comes into play | once, every cluster of every structure |
+| Room | the retail pool, which lets old decals go | as much as the level needs, 16 MB of vertices a structure at most |
+| Clusters a decal reaches into | linked in each | drawn from its own cluster, as every cluster is drawn |
+| The overlap rule | in the order the clusters come into play | in the clusters' own order, so another of two overlapping decals may be the one left out |
+
+The surface is found by a walk over the collision's surfaces, not by the
+engine's ray (`Solid::hit`): the first that faces the decal, or has two sides,
+within a unit of its position.
 
 ## Not verified
 

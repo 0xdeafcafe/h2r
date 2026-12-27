@@ -2,17 +2,24 @@
 //! state the socket's threads and the draw loop share. A newer value takes
 //! the place of an older one that was not drawn yet.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 use agent_proto::{RpcError, code};
 use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
+use level_objects::ground::Sheet;
+use level_objects::plants::Given;
 use level_picture::dress::{Dome, Dressing};
 use scenario_edit::geometry::Marker;
 use scenario_edit::native_view::sketch::View;
+use tags::decorators::Plant;
 
-use crate::wire::{DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, State, Status};
+use crate::wire::{
+    DressParams, GROUND_AT_ONCE, GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES,
+    Pixels, PlaceParams, PlantsParams, State, Status,
+};
 
 /// The picture's size before a client gives one.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 720);
@@ -76,6 +83,46 @@ impl Image {
     }
 }
 
+/// The most plants of one set in a call: over what a level's cells hold.
+const MOST_PLANTS: u64 = 1 << 20;
+
+/// The plants in `file`.
+fn plants(file: &Path) -> Result<Vec<Plant>, String> {
+    let said = |e: std::io::Error| format!("reading {}: {e}", file.display());
+    let size = std::fs::metadata(file).map_err(said)?.len();
+    if size % PLANT_BYTES as u64 != 0 || size / PLANT_BYTES as u64 > MOST_PLANTS {
+        return Err(format!(
+            "{} has {size} bytes, and a plant is {PLANT_BYTES}",
+            file.display()
+        ));
+    }
+    let bytes = std::fs::read(file).map_err(said)?;
+    bytes
+        .chunks_exact(PLANT_BYTES)
+        .enumerate()
+        .map(|(i, b)| {
+            let v: [f32; PLANT_BYTES / 4] = std::array::from_fn(|k| {
+                f32::from_le_bytes([b[k * 4], b[k * 4 + 1], b[k * 4 + 2], b[k * 4 + 3]])
+            });
+            if !v.iter().all(|v| v.is_finite()) {
+                return Err(format!("plant {i} of {} is not finite", file.display()));
+            }
+            let [x, y, z, up_x, up_y, up_z, turn, size, tint] = v;
+            Ok(Plant {
+                position: [x, y, z],
+                up: [up_x, up_y, up_z],
+                turn,
+                size,
+                tint,
+                class: None,
+                variant: None,
+                // Only a build puts a plant in a cluster.
+                cluster: 0,
+            })
+        })
+        .collect()
+}
+
 fn dressing(params: &DressParams) -> Result<Dressing, String> {
     let water = match &params.water {
         Some(file) => {
@@ -109,6 +156,10 @@ pub struct Wanted {
     pub images: Arc<BTreeMap<u32, Arc<Image>>>,
     /// What the map wears over its own picture.
     pub dressing: Option<Arc<Dressing>>,
+    /// The height sheet under the level, for a level that has one.
+    pub ground: Option<Arc<Sheet>>,
+    /// The plants laid on the level.
+    pub plants: Arc<Given>,
     /// None draws from the level's opening camera.
     pub pose: Option<Pose>,
     pub size: (u32, u32),
@@ -148,6 +199,8 @@ impl Default for Shared {
                     placements: None,
                     images: Arc::default(),
                     dressing: None,
+                    ground: None,
+                    plants: Arc::default(),
                     pose: None,
                     size: DEFAULT_SIZE,
                     rev: 0,
@@ -221,6 +274,8 @@ impl Shared {
             w.placements = None;
             w.images = Arc::default();
             w.dressing = None;
+            w.ground = None;
+            w.plants = Arc::default();
             w.pose = None;
             *status = Status {
                 serial: w.serial,
@@ -287,6 +342,71 @@ impl Shared {
         drop(inner);
         self.changed.notify_all();
         Ok(())
+    }
+
+    /// `level.ground`: refused, as the placements are, for another open.
+    /// Returns how many blocks the ground has here.
+    pub fn ground(&self, params: &GroundParams) -> Result<usize, RpcError> {
+        if params.blocks.len() > GROUND_AT_ONCE {
+            return Err(invalid(format!(
+                "{} blocks in one call: {GROUND_AT_ONCE} at most",
+                params.blocks.len()
+            )));
+        }
+        let blocks = params
+            .blocks
+            .iter()
+            .map(|one| crate::ground::block(&params.materials, one))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(invalid)?;
+        let mut inner = self.lock();
+        if params.serial != inner.wanted.serial {
+            return Err(invalid(format!(
+                "the ground is of open {}, and open {} is the level",
+                params.serial, inner.wanted.serial
+            )));
+        }
+        let mut sheet = Sheet::clone(&inner.wanted.ground.take().unwrap_or_default());
+        sheet.extend(blocks.into_iter().map(|b| (b.grid.at, Arc::new(b))));
+        let has: BTreeSet<[i32; 2]> = params.cells.iter().copied().collect();
+        sheet.retain(|at, _| has.contains(at));
+        let count = sheet.len();
+        inner.wanted.ground = (count > 0).then(|| Arc::new(sheet));
+        inner.wanted.rev += 1;
+        drop(inner);
+        self.changed.notify_all();
+        Ok(count)
+    }
+
+    /// `level.plants`: refused, as the placements are, for another open.
+    /// Returns how many plants are laid here.
+    pub fn plants(&self, params: &PlantsParams) -> Result<usize, RpcError> {
+        let sets = params
+            .sets
+            .iter()
+            .map(|set| Ok((set, set.file.as_deref().map(plants).transpose()?)))
+            .collect::<Result<Vec<_>, String>>()
+            .map_err(invalid)?;
+        let mut inner = self.lock();
+        if params.serial != inner.wanted.serial {
+            return Err(invalid(format!(
+                "the plants are of open {}, and open {} is the level",
+                params.serial, inner.wanted.serial
+            )));
+        }
+        let laid = Arc::make_mut(&mut inner.wanted.plants);
+        for (set, plants) in sets {
+            let key = (set.tag.clone(), set.held);
+            match plants.filter(|p| !p.is_empty()) {
+                Some(plants) => laid.insert(key, Arc::new(plants)),
+                None => laid.remove(&key),
+            };
+        }
+        let count = laid.values().map(|p| p.len()).sum();
+        inner.wanted.rev += 1;
+        drop(inner);
+        self.changed.notify_all();
+        Ok(count)
     }
 
     /// `level.place`: refused for a level that is not the open one, whose
@@ -525,6 +645,62 @@ mod tests {
         assert_eq!((w.base, w.pose, w.placements.is_none()), (3, None, true));
     }
 
+    /// A stroke in hand is beside what is laid, and both stay with the
+    /// level until another opens.
+    #[test]
+    fn a_levels_plants_come_a_set_at_a_time() {
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let file =
+            std::env::temp_dir().join(format!("level-view-plants-{}.f32", std::process::id()));
+        let row = |x: f32| [x, 2.0, 3.0, 0.0, 0.0, 1.0, 0.5, 0.25, 0.75];
+        let write = |rows: &[[f32; 9]]| {
+            let bytes: Vec<u8> = rows.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+            std::fs::write(&file, bytes).unwrap();
+        };
+        let set = |serial, tag: &str, held, there: bool| PlantsParams {
+            serial,
+            sets: vec![crate::wire::PlantSet {
+                tag: tag.into(),
+                held,
+                file: there.then(|| file.clone()),
+            }],
+        };
+        write(&[row(1.0), row(4.0)]);
+        assert_eq!(s.plants(&set(1, "reeds", false, true)), Ok(2));
+        write(&[row(9.0)]);
+        assert_eq!(s.plants(&set(1, "reeds", true, true)), Ok(3));
+        let laid = s.wait(0, None).wanted.plants;
+        let first = laid[&("reeds".to_owned(), false)][0];
+        assert_eq!((first.position, first.up), ([1.0, 2.0, 3.0], [0.0, 0.0, 1.0]));
+        assert_eq!((first.turn, first.size, first.tint), (0.5, 0.25, 0.75));
+        assert_eq!(laid[&("reeds".to_owned(), true)][0].position[0], 9.0);
+
+        // The stroke ends; the other lists are the ones they were.
+        assert_eq!(s.plants(&set(1, "reeds", true, false)), Ok(2));
+        let after = s.wait(0, None).wanted.plants;
+        let key = ("reeds".to_owned(), false);
+        assert!(after.len() == 1 && Arc::ptr_eq(&laid[&key], &after[&key]));
+
+        write(&[row(f32::NAN)]);
+        assert!(s.plants(&set(1, "reeds", false, true)).is_err());
+        std::fs::write(&file, [0; 35]).unwrap();
+        assert!(s.plants(&set(1, "reeds", false, true)).is_err());
+        assert!(s.plants(&set(7, "reeds", false, false)).is_err());
+        std::fs::remove_file(&file).unwrap();
+        assert!(s.plants(&set(1, "reeds", false, true)).is_err(), "no file");
+        assert_eq!(s.wait(0, None).wanted.plants, after, "refused, nothing changes");
+
+        s.open(OpenParams {
+            keep: true,
+            ..open("first")
+        })
+        .unwrap();
+        assert_eq!(s.wait(0, None).wanted.plants.len(), 1);
+        s.open(open("second")).unwrap();
+        assert!(s.wait(0, None).wanted.plants.is_empty());
+    }
+
     /// The sky's picture and the water come as files, whole or not at all.
     #[test]
     fn a_level_wears_what_it_is_given_until_another_opens() {
@@ -558,6 +734,51 @@ mod tests {
         assert!(s.wait(0, None).wanted.dressing.is_some(), "its edited copy wears it too");
         s.dress(&DressParams { serial: 2, ..Default::default() }).unwrap();
         assert!(s.wait(0, None).wanted.dressing.is_none());
+    }
+
+    /// A stroke sends the blocks it changed, and a block that is gone goes by
+    /// not being named.
+    #[test]
+    fn a_ground_grows_by_the_blocks_it_is_sent_and_ends_with_its_level() {
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let block = |x: i32, z0| GroundBlock {
+            at: [x, 0],
+            z0,
+            heights: agent_proto::hot::encode_base64(&[0; 65 * 65 * 2]),
+            holes: None,
+            weights: None,
+        };
+        let params = |serial, blocks: &[GroundBlock], cells: &[i32]| GroundParams {
+            serial,
+            materials: vec!["dev".into()],
+            blocks: blocks.to_vec(),
+            cells: cells.iter().map(|x| [*x, 0]).collect(),
+        };
+        assert!(s.ground(&params(2, &[], &[])).is_err(), "another open");
+        let many: Vec<_> = (0..17).map(|x| block(x, 0)).collect();
+        assert!(s.ground(&params(1, &many, &[0])).is_err(), "too many");
+        let two = [block(0, 0), block(1, 0)];
+        assert_eq!(s.ground(&params(1, &two, &[0, 1, 2])), Ok(2));
+        let first = s.wait(0, None).wanted.ground.unwrap();
+        assert_eq!(s.ground(&params(1, &[block(1, 512)], &[0, 1, 2])), Ok(2));
+        let next = s.wait(0, None).wanted.ground.unwrap();
+        assert!(Arc::ptr_eq(&first[&[0, 0]], &next[&[0, 0]]));
+        assert_eq!(next[&[1, 0]].grid.z(0, 0), 1.0);
+        assert_eq!(s.ground(&params(1, &[], &[1])), Ok(1));
+
+        s.open(OpenParams {
+            keep: true,
+            ..open("first")
+        })
+        .unwrap();
+        let ground = || s.wait(0, None).wanted.ground;
+        assert!(ground().is_some(), "its edited copy lies on it too");
+        assert_eq!(s.ground(&params(2, &[], &[])), Ok(0));
+        assert!(ground().is_none());
+        s.ground(&params(2, &two, &[0, 1])).unwrap();
+        s.open(open("second")).unwrap();
+        assert!(ground().is_none());
     }
 
     #[test]

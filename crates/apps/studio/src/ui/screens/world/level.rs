@@ -8,13 +8,16 @@ use dear_imgui_rs::Ui;
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
-use scenario_edit::{BlockKind, LabelKind, Scenario};
+use scenario_edit::{BlockKind, LabelKind, Scenario, Stood};
+use water_edit::LEVEL;
 
 use super::{parts, water};
 use crate::app::ground::GroundState;
 use crate::app::interact::{Payload, Target};
+use crate::app::pools;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command;
+use crate::app::standing::{Stage, StandAction};
 use crate::app::world_tool::{self, WorldTool};
 use crate::app::{Action, App, EncounterAction, tag_api};
 use crate::theme;
@@ -92,6 +95,9 @@ enum Did {
     Kind(BlockKind, bool),
     /// Work on the structure, or stop.
     Structure(bool),
+    /// Water of the level's own, by its id.
+    Pool(String),
+    /// Water `water.add` placed.
     Water(String),
     BuiltIn(String),
     Take(WorldTool),
@@ -109,6 +115,7 @@ pub(in crate::ui) struct Level {
     /// The selection the tree last brought into view.
     seen: Option<Entry>,
     seen_volume: Option<usize>,
+    seen_structure: Option<u32>,
     /// The row to bring into view this frame.
     to: Option<String>,
     /// Leave out the kinds with nothing in them.
@@ -120,7 +127,7 @@ pub(in crate::ui) struct Level {
 impl Default for Level {
     fn default() -> Self {
         let open = [KINDS[0].0, KINDS[2].0, KINDS[3].0].map(|k| k.name().to_owned()).into();
-        Self { open, whole: BTreeSet::new(), seen: None, seen_volume: None, to: None, short: false, folds: true }
+        Self { open, whole: BTreeSet::new(), seen: None, seen_volume: None, seen_structure: None, to: None, short: false, folds: true }
     }
 }
 
@@ -368,6 +375,36 @@ impl Tree<'_> {
         }
     }
 
+    /// The ready-made structures, under the row of the level's own.
+    fn structures(&mut self, app: &App, actions: &mut Vec<Action>) {
+        let ui = self.ui;
+        let picked = app.session.selected_stood().map(|s| s.id);
+        let fits = |s: &&Stood| !self.finding() || outliner::matches(self.find, "Structure", &s.name, s.id as usize);
+        let found: Vec<&Stood> = app.session.stood().iter().filter(fits).collect();
+        for s in found {
+            self.any = true;
+            let id = format!("structure-{}", s.id);
+            let built = app.standing.is_built(s);
+            let does = if built { "A ready-made structure" } else { "A ready-made structure. The map is not built with it where it stands now" };
+            let row = Row::new(&id, &s.name).icon(Icon::Building).note(if built { "" } else { "not built" });
+            let hit = row.tree(2, None).selected(picked == Some(s.id), self.focused).does(does).show(ui);
+            self.land(&id);
+            if hit.opened {
+                actions.push(Action::FocusSelected);
+            } else if hit.clicked {
+                self.level.seen_structure = Some(s.id);
+                actions.push(Action::SelectStructure(Some(s.id)));
+            }
+            if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                structure_rows(ui, actions, s.id);
+            }
+        }
+        let stage = app.stage();
+        if stage != Stage::Built && !self.finding() {
+            Row::new("structures-stage", &stage.words()).icon(Icon::Info).tree(2, None).dim(true).does("The structures and the map").show(ui);
+        }
+    }
+
     fn volumes(&mut self, app: &App, actions: &mut Vec<Action>) {
         let ui = self.ui;
         let Some(volumes) = app.session.volumes() else { return };
@@ -415,10 +452,14 @@ impl Tree<'_> {
         let fits = |words: &str, look: &str| !self.finding() || outliner::matches(self.find, "Water", &format!("{words} {look}"), 0);
         let placed: Vec<_> = sheets.iter().map(|s| (water::sheet_words(&s.id), s)).filter(|(words, s)| fits(words, &s.look)).collect();
         let own: Vec<_> = app.water.built_in.iter().enumerate().map(|(n, s)| (water::own_words(n), s)).filter(|(words, s)| fits(words, &s.look)).collect();
+        let everywhere = water::everywhere(app).map(|z| (LEVEL.to_owned(), "All low ground".to_owned(), format!("{z:.2} high"), "All ground lower than this is under water".to_owned()));
+        let bodies = app.level_water().map_or(&[][..], |w| &w.bodies);
+        let pools = bodies.iter().map(|b| (b.id.clone(), pools::words(&b.id), water::note(b), format!("{}: {}", pools::kind(&b.shape), b.look)));
+        let pools: Vec<_> = everywhere.into_iter().chain(pools).filter(|(_, words, _, does)| fits(words, does)).collect();
         let (count, short) = water::count(app);
         let does = match short {
-            None => "The level's own water, and what the Water tool drew".to_owned(),
-            Some(why) => format!("What the Water tool drew. {why}"),
+            None => "The level's own water, and what the Water tool made".to_owned(),
+            Some(why) => format!("What the Water tool made. {why}"),
         };
         let group = Group {
             key: "water",
@@ -426,11 +467,18 @@ impl Tree<'_> {
             words: "Water",
             does: &does,
             count,
-            found: placed.len() + own.len(),
+            found: pools.len() + placed.len() + own.len(),
             none: if short.is_some() { "not read yet" } else { "none" },
             shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
+        for (id, words, note, does) in pools {
+            let on = app.water.pools.picked.as_ref() == Some(&id);
+            let row = format!("pool-{id}");
+            if Row::new(&row, &words).icon(Icon::Water).note(&note).tree(2, None).selected(on, self.focused).does(&does).show(ui).clicked {
+                self.did.push(Did::Pool(id));
+            }
+        }
         for (words, sheet) in placed {
             let on = app.water.selected.as_deref() == Some(sheet.id.as_str());
             let note = format!("{:.2} high", sheet.height);
@@ -600,6 +648,20 @@ impl Tree<'_> {
     }
 }
 
+/// The right-click menu of a ready-made structure.
+fn structure_rows(ui: &Ui, actions: &mut Vec<Action>, id: u32) {
+    if MenuRow::new("structure-go", "Go to it").icon(Icon::Target).does("Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).show(ui) {
+        actions.extend([Action::SelectStructure(Some(id)), Action::FocusSelected]);
+    }
+    if MenuRow::new("structure-copy", "Duplicate").icon(Icon::Duplicate).does("Stands another one beside it").key(Bound::Shell(Command::Duplicate)).show(ui) {
+        actions.push(Action::Stand(StandAction::Duplicate(id)));
+    }
+    menu::rule(ui);
+    if MenuRow::new("structure-remove", "Delete").icon(Icon::Delete).does("Takes it out of the level").key(Bound::Shell(Command::Delete)).danger().show(ui) {
+        actions.push(Action::Stand(StandAction::Remove(id)));
+    }
+}
+
 /// The ways to a new volume.
 fn volume_rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, did: &mut Vec<Did>) {
     let trigger = app.session.volume_add_refusal(VolumeKind::Trigger);
@@ -644,6 +706,11 @@ impl Level {
                 }
                 self.to = Some(address((kind, i)));
             }
+        }
+        let structure = app.session.selected_stood().map(|s| s.id);
+        if structure != self.seen_structure {
+            self.seen_structure = structure;
+            self.to = structure.map(|id| format!("structure-{id}")).or(self.to.take());
         }
         let volume = app.session.selected_volume();
         if volume != self.seen_volume {
@@ -738,6 +805,7 @@ impl Level {
         }
         let app = &*cx.app;
         let mut tree = Tree { ui, level: &mut *self, find: &find, focused: cx.focused, any: false, did: Vec::new() };
+        tree.structures(app, cx.actions);
         tree.waters(app);
         for kind in KINDS {
             tree.placements(app, cx.actions, kind);
@@ -782,6 +850,11 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         Did::Structure(on) => {
             if let Err(why) = app.work_on_structure(on) {
                 app.info(why);
+            }
+        }
+        Did::Pool(id) => {
+            if take(app, WorldTool::Water) {
+                app.pool_pick(Some(id));
             }
         }
         Did::Water(id) => {

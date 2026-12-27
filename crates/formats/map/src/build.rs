@@ -470,6 +470,9 @@ pub struct TagSet {
     pub bsps: Vec<BspSection>,
     /// Arrays of a pinned map's BSPs written anew ([`BspArray`]).
     pub bsp_arrays: Vec<BspArray>,
+    /// Bytes written over ones of a pinned map's BSPs where they are, each
+    /// with its file offset.
+    pub bsp_patches: Vec<(u32, Vec<u8>)>,
     /// Base for new datum salts: slot `n` gets salt `salt_base + n`.
     pub salt_base: u16,
     /// Verbatim parts of a decomposed map, if any.
@@ -616,6 +619,7 @@ impl TagSet {
             raw: Vec::new(),
             bsps: Vec::new(),
             bsp_arrays: Vec::new(),
+            bsp_patches: Vec::new(),
             salt_base: NEW_SALT,
             pinned: None,
             header_template: None,
@@ -1035,6 +1039,7 @@ impl TagSet {
             raw: Vec::new(),
             bsps: Vec::new(),
             bsp_arrays: Vec::new(),
+            bsp_patches: Vec::new(),
             salt_base: NEW_SALT,
             reuse_free_space: true,
             reverse_built: false,
@@ -1590,10 +1595,15 @@ impl<'a> Builder<'a> {
         for r in &set.raw {
             check_align(r.align.max(4))?;
         }
+        let end = set.pinned.as_ref().map_or(0, |p| {
+            HEADER as u64 + p.file_in_source.max(p.file.len() as u64)
+        });
+        for (at, bytes) in &set.bsp_patches {
+            if *at < HEADER as u32 || u64::from(*at) + bytes.len() as u64 > end {
+                return Err(Error::Invalid("a BSP patch outside the pinned map's BSPs"));
+            }
+        }
         for (i, a) in set.bsp_arrays.iter().enumerate() {
-            let end = set.pinned.as_ref().map_or(0, |p| {
-                HEADER as u64 + p.file_in_source.max(p.file.len() as u64)
-            });
             if a.pair < HEADER as u32 || u64::from(a.pair) + 8 > end {
                 return Err(Error::Invalid("a BSP array outside the pinned map's BSPs"));
             }
@@ -1880,6 +1890,9 @@ impl<'a> Builder<'a> {
                 }
                 tag_layout[i] = (addr, size as u32);
             }
+        }
+        for (at, bytes) in &set.bsp_patches {
+            file.write_at(*at as usize, bytes.len(), bytes);
         }
         // Arrays of pinned BSPs, after every tag: their pairs, in the file
         // prefix, point here.

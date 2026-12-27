@@ -870,7 +870,7 @@ pub(super) fn install_with_surfaces(
                     made
                 }
             };
-            maps.insert(role, Bound { id, scale: [times as f32; 2], lod_offset });
+            maps.insert(role, Bound { id, scale: times.map(|t| t as f32), lod_offset });
         }
         let tree = library.build(&TEX_BUMP_DETAIL_BLEND_DETAIL, &maps).map_err(|e| fail(&b.name, e))?;
         let [_, key] = Brushed::blend_keys(b, keys);

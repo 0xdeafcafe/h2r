@@ -190,7 +190,7 @@ Under every other lighting the baked share is the whole shadow.
 
 An object over built ground is lit from the same rays at its own point, not from the lightmap below (`built_light::BuiltGround`, the level-light seam, [native-objects-programs.md](../native-render/objects/native-objects-programs.md), "Object lighting"): when the nearest ground within 2 wu under its sphere is a patch or an instance, its ambient is the sky it sees, its primary the sun where nothing stands between. Any other object keeps the level's lightmap sample.
 
-A shader on a `detail_blend` template draws its first detail map times twice its base map's mean colour; any other draws its base map (`instance_draw::picture_index`, `read_picture`, `tinted`).
+A shader on a `detail_blend` template draws its first detail map times twice its base map's mean colour; any other draws its base map (`level_objects::ground::picture`: `picture_index`, `tinted`).
 
 `world.patches` reports each patch's light and `world.instances` each instance's ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md), "Live terrain patches").
 

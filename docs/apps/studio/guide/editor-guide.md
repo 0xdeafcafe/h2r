@@ -137,16 +137,17 @@ full resolution so their text reads. Section 13 says how they are made.
 
 ## A game type
 
-1. Open **Game types > Rules script** from the global bar. In its
-   **Game type script** panel, choose **New…**, then **Blank script** or a starter. To work from an
+1. Open **Game types > Rules script** from the global bar. On its
+   [screen](../design/game-types.md), press **New** and pick **Blank script** or a starter. To work from an
    existing packaged script, open its item from **Game types** in the
-   Browser. [Code](../../../../crates/apps/studio/src/ui/game_script.rs)
-2. Edit the script and use **Check** and **Issues** to find errors;
-   **Symbols** goes to a name it declares.
-   Click the script header's **Save** to add or update the `rules` item
+   Browser. [Code](../../../../crates/apps/studio/src/ui/screens/game_type/mod.rs)
+2. Edit the script, or its values in **Options**. **Problems** and
+   **Check** say what is wrong, and **Scenarios** (**F9**) tries it on the
+   fake game.
+   Press **Save** to add or update the `rules` item
    in the edit target.
    [Code](../../../../crates/apps/studio/src/app/doc_save.rs)
-3. With a multiplayer map open, click **Reload in game** on the script
+3. With a multiplayer map open, press **Reload into the game** on the script
    to compile and reload the open buffer. **Reload on save** requests
    a reload after a successful script save. Watch the **Game** panel
    for the result, then use [`package.check`](../agent-api/agent-api.md#packages)

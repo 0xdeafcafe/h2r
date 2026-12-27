@@ -923,6 +923,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "surface-materials",
  "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
@@ -4020,7 +4021,6 @@ dependencies = [
  "assets",
  "background",
  "bink-hle",
- "blockout-build",
  "bots",
  "content",
  "content-hash",
@@ -4064,6 +4064,7 @@ dependencies = [
  "sim-state",
  "sky-clouds",
  "sky-light",
+ "surface-materials",
  "tag-defs-data",
  "tags",
  "tags-material",
@@ -4545,6 +4546,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sim-collision",
+ "surface-materials",
  "thiserror 2.0.21",
 ]
 
@@ -4924,6 +4926,7 @@ dependencies = [
  "agent-proto",
  "anyhow",
  "asf",
+ "assets",
  "audio",
  "blockout-build",
  "building-chunks",
@@ -6328,6 +6331,7 @@ dependencies = [
 name = "level-objects"
 version = "0.1.0"
 dependencies = [
+ "agent-proto",
  "assets",
  "background",
  "engine",
@@ -6343,8 +6347,11 @@ dependencies = [
  "native-render",
  "scene-extract",
  "shaders",
+ "sim-collision",
+ "sim-effects",
  "sky-clouds",
  "sky-light",
+ "surface-materials",
  "tags",
  "tags-material",
  "timeline",
@@ -8379,6 +8386,14 @@ dependencies = [
  "perf",
  "serde_json",
  "timeline",
+]
+
+[[package]]
+name = "perf-recording"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -11050,6 +11065,7 @@ dependencies = [
 name = "starter-map"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "blockout-build",
  "building-kit",
  "collision-build",
@@ -11058,6 +11074,7 @@ dependencies = [
  "forge-build",
  "forge-doc",
  "forge-shapes",
+ "ground-edit",
  "h1-convert",
  "hostfs",
  "map",
@@ -11370,6 +11387,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "path-array",
  "pathfind",
+ "perf-recording",
  "plan-gen",
  "png 0.18.1",
  "pollster",
@@ -11476,6 +11494,17 @@ version = "0.1.0"
 dependencies = [
  "map",
  "tags",
+]
+
+[[package]]
+name = "surface-materials"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "serde",
+ "serde_yaml_ng",
+ "tags",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

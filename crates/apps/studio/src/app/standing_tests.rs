@@ -1,0 +1,461 @@
+//! Structures moved by hand, over the invented level and a tower no disc has.
+use scenario_edit::{BlockKind, Command, Value};
+use starter_map::placed::load_waiting;
+
+use super::super::Action;
+use super::super::shell_tests::{Temp, level_app};
+use super::*;
+
+const PLACED: &str = "format = 1\n\n[[placed]]\nid = 1\nkey = \"tower\"\nat = [10.0, 2.0, 0.5]\nturn = 90.0\n\n\
+    [[structure]]\nkey = \"tower\"\nname = \"Tower\"\nlevel = \"invented\"\nstyle = \"human\"\nkind = \"tower\"\n\
+    ground = 0.0\ncut = [{ rooms = [3] }]\n";
+
+fn tower() -> Shape {
+    let [a, b, c, d] = [[1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [1.0, 1.0, 3.0], [1.0, -1.0, 3.0]];
+    let faces = vec![[a, b, c], [a, c, d]];
+    let bounds = Bounds { min: [-1.0, -1.0, 0.0], max: [1.0, 1.0, 3.0] };
+    Shape { bounds, faces: Arc::new(faces.clone()), large: faces, edges: vec![[a, b]] }
+}
+
+/// What a frame does but the build, which comes by the clock.
+fn look(app: &mut App) {
+    app.follow_structures();
+    app.read_shapes();
+    app.show_structures();
+}
+
+/// The map `yard`, which New map made, open with a tower in it.
+fn yard(name: &str) -> (Temp, App) {
+    let t = Temp::new(name);
+    let mut app = level_app(&t.0);
+    app.set_data_root(t.0.join("data"));
+    let dir = app.structure_package_dir("yard").unwrap();
+    let sources = dir.join("sources/yard");
+    std::fs::create_dir_all(&sources).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"kind":"multiplayer"}"#).unwrap();
+    std::fs::write(sources.join("placed.toml"), PLACED).unwrap();
+    app.open_package_for_test("yard");
+    app.standing.shapes.insert("tower".into(), Reading::There(Some(Arc::new(tower()))));
+    look(&mut app);
+    (t, app)
+}
+
+fn at(app: &App, id: u32) -> Option<Vec3> {
+    app.session.stood().iter().find(|s| s.id == id).map(|s| s.position)
+}
+
+fn waiting(app: &App) -> Option<Placements> {
+    load_waiting(&app.structure_package_dir("yard").unwrap(), "yard").unwrap()
+}
+
+/// Drags the selected one with the gizmo, in two steps.
+fn drag(app: &mut App, to: Vec3, yaw: f32) {
+    app.session.gesture_set([1.0, 1.0, 1.0], [yaw, 0.0, 0.0]).unwrap();
+    app.session.gesture_set(to, [yaw, 0.0, 0.0]).unwrap();
+    app.dispatch(Action::EndGesture);
+}
+
+fn flag(x: f32) -> Command {
+    Command::set(BlockKind::NetgameFlags, 0, "position", Value::Vec3([x, 3.0, 3.0]))
+}
+
+fn flag_x(app: &App) -> f32 {
+    let scenario = app.session.scenario().unwrap();
+    scenario.get(BlockKind::NetgameFlags, 0, "position").unwrap().as_vec3().unwrap()[0]
+}
+
+#[test]
+fn a_map_opens_with_its_structures_where_it_was_built_with_them() {
+    let (_t, mut app) = yard("standing-open");
+    let s = app.session.stood()[0].clone();
+    assert_eq!((s.id, s.name.as_str(), s.position), (1, "Tower", [10.0, 2.0, 0.5]));
+    assert!((s.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+    assert!(app.standing.is_built(&s) && app.standing.left(app.session.stood()).is_empty());
+    assert_eq!(app.stage(), Stage::Built);
+    assert!(!app.structures_ask() && waiting(&app).is_none());
+
+    app.open_package_for_test("someone-elses");
+    look(&mut app);
+    assert!(app.session.stood().is_empty(), "New map did not make that one");
+    assert_eq!(app.stage(), Stage::Built);
+    app.run_stand(StandAction::Remove(1));
+    assert!(waiting(&app).is_none(), "nor is anything written");
+}
+
+#[test]
+fn a_drag_of_the_gizmo_is_one_step_and_waits_in_the_maps_own_folder() {
+    let (_t, mut app) = yard("standing-drag");
+    app.dispatch(Action::SelectStructure(Some(1)));
+    assert_eq!(app.session.selected_stood().map(|s| s.id), Some(1));
+    let yaw = app.session.stood()[0].yaw;
+    app.dispatch(Action::EndGesture);
+    assert_eq!(app.structures_newest(), None, "a press that moves nothing is no step");
+
+    drag(&mut app, [4.0, 5.0, 0.5], yaw);
+    assert_eq!(at(&app, 1), Some([4.0, 5.0, 0.5]));
+    assert_eq!(app.standing.steps.len(), 1);
+    assert!(app.standing.steps[0].label.starts_with("move Tower"));
+    assert_eq!(waiting(&app).unwrap().placed[0].at, [4.0, 5.0, 0.5]);
+    assert_ne!(app.stage(), Stage::Built);
+    assert!(!app.standing.is_built(&app.session.stood()[0]));
+    let left = app.standing.left(app.session.stood());
+    assert_eq!(left.iter().map(|s| s.position).collect::<Vec<_>>(), [[10.0, 2.0, 0.5]], "the map still has it there");
+
+    app.dispatch(Action::Undo);
+    assert_eq!(at(&app, 1), Some([10.0, 2.0, 0.5]));
+    assert_eq!(app.stage(), Stage::Built, "back where it was built, there is nothing to do");
+    assert!(waiting(&app).is_none(), "nor to keep");
+    app.dispatch(Action::Redo);
+    assert_eq!(at(&app, 1), Some([4.0, 5.0, 0.5]));
+    assert_eq!(app.session.selected_stood().map(|s| s.id), Some(1), "it stays selected");
+}
+
+#[test]
+fn a_turn_is_kept_in_degrees_once_round() {
+    let (_t, mut app) = yard("standing-turn");
+    app.dispatch(Action::SelectStructure(Some(1)));
+    drag(&mut app, [10.0, 2.0, 0.5], -std::f32::consts::FRAC_PI_2);
+    assert_eq!(app.standing.now.placed[0].turn, 270.0);
+    assert!(app.standing.steps[0].label.starts_with("turn"));
+    assert_eq!([whole_turn(360.0), whole_turn(-0.0001), whole_turn(450.0)], [0.0, 0.0, 90.0]);
+}
+
+#[test]
+fn a_number_held_in_the_pane_is_one_step_until_it_is_let_go() {
+    let (_t, mut app) = yard("standing-pane");
+    for x in [11.0, 12.0, 13.0] {
+        app.dispatch(Action::Stand(StandAction::Drag { id: 1, at: [x, 2.0, 0.5], turn: 90.0 }));
+        assert_eq!(at(&app, 1), Some([x, 2.0, 0.5]), "the picture follows");
+    }
+    assert!(app.structure_dragged() && app.standing.steps.len() == 1);
+    app.dispatch(Action::Stand(StandAction::Release));
+    assert!(!app.structure_dragged());
+    assert_eq!(waiting(&app).unwrap().placed[0].at[0], 13.0);
+    app.dispatch(Action::Stand(StandAction::Drag { id: 1, at: [14.0, 2.0, 0.5], turn: 90.0 }));
+    app.dispatch(Action::Stand(StandAction::Release));
+    app.dispatch(Action::Undo);
+    assert_eq!(at(&app, 1), Some([13.0, 2.0, 0.5]));
+    app.dispatch(Action::Undo);
+    assert_eq!(at(&app, 1), Some([10.0, 2.0, 0.5]));
+    app.dispatch(Action::Stand(StandAction::Drag { id: 1, at: [f32::NAN, 0.0, 0.0], turn: 0.0 }));
+    assert_eq!(at(&app, 1), Some([10.0, 2.0, 0.5]), "no place at all");
+}
+
+#[test]
+fn it_is_undone_in_the_order_the_map_was_changed_in() {
+    let (_t, mut app) = yard("standing-order");
+    let was = flag_x(&app);
+    app.session.apply(flag(10.0)).unwrap();
+    app.run_stand(StandAction::Remove(1));
+    app.session.apply(flag(20.0)).unwrap();
+    let now = |app: &App| (flag_x(app), app.session.stood().len());
+    assert_eq!(now(&app), (20.0, 0));
+    for want in [(10.0, 0), (10.0, 1), (was, 1)] {
+        app.dispatch(Action::Undo);
+        assert_eq!(now(&app), want);
+    }
+    for want in [(10.0, 1), (10.0, 0), (20.0, 0)] {
+        app.dispatch(Action::Redo);
+        assert_eq!(now(&app), want);
+    }
+}
+
+#[test]
+fn delete_and_duplicate_are_the_keys_of_every_other_thing() {
+    let (_t, mut app) = yard("standing-keys");
+    app.dispatch(Action::SelectStructure(Some(1)));
+    app.dispatch(Action::Duplicate);
+    assert_eq!(app.session.selected_stood().map(|s| s.id), Some(2), "the other one is selected");
+    let [x, y, z] = at(&app, 2).unwrap();
+    // Its width to the side of its front, which faces +y.
+    assert!((x - 8.0).abs() < 1e-3 && (y - 2.0).abs() < 1e-3 && z == 0.5, "{:?}", [x, y, z]);
+    app.dispatch(Action::Delete);
+    assert_eq!(app.session.stood().iter().map(|s| s.id).collect::<Vec<_>>(), [1]);
+    assert!(app.session.selected_stood().is_none());
+    assert_eq!(app.standing.steps.len(), 2);
+    app.dispatch(Action::SelectStructure(Some(1)));
+    app.dispatch(Action::Delete);
+    assert!(waiting(&app).unwrap().placed.is_empty(), "a map can wait for none");
+}
+
+#[test]
+fn a_map_with_edits_asks_to_be_saved_and_is_built_no_sooner() {
+    let (_t, mut app) = yard("standing-ask");
+    app.session.apply(flag(10.0)).unwrap();
+    assert!(!app.structures_ask(), "no structure waits");
+    app.run_stand(StandAction::Drag { id: 1, at: [0.0; 3], turn: 0.0 });
+    assert!(!app.structures_ask(), "not while it is dragged");
+    app.run_stand(StandAction::Release);
+    assert_eq!(app.stage(), Stage::Unsaved);
+    assert!(app.structures_ask());
+    app.standing.changed = None;
+    app.build_structures();
+    assert!(app.new_map_running().is_none() && app.standing.failed.is_none());
+    app.structures_put_away();
+    assert!(!app.structures_ask() && app.stage() == Stage::Unsaved);
+    app.run_stand(StandAction::Duplicate(1));
+    assert!(app.structures_ask(), "it asks again for the next one");
+}
+
+#[test]
+fn a_build_is_written_only_while_the_map_is_as_it_was_asked_for() {
+    let (_t, mut app) = yard("standing-wanted");
+    app.run_stand(StandAction::Remove(1));
+    let asked = app.standing.now.clone();
+    assert_eq!(app.structures_wanted("yard", &asked, true), Some(true));
+    assert_eq!(app.structures_wanted("elsewhere", &asked, true), Some(true), "a map that is not open loses nothing");
+    app.session.apply(flag(10.0)).unwrap();
+    assert_eq!(app.structures_wanted("yard", &asked, true), Some(false), "opening it would lose the edit");
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!(app.structures_wanted("yard", &asked, true), Some(false), "it stands there again");
+    app.run_stand(StandAction::Drag { id: 1, at: [0.0; 3], turn: 0.0 });
+    assert_eq!(app.structures_wanted("yard", &asked, false), None, "that is known once it is let go");
+}
+
+#[test]
+fn what_is_built_waits_no_longer_and_the_map_is_seen_from_where_it_was() {
+    let (_t, mut app) = yard("standing-built");
+    app.dispatch(Action::SelectStructure(Some(1)));
+    let yaw = app.session.stood()[0].yaw;
+    drag(&mut app, [4.0, 5.0, 0.5], yaw);
+    let asked = app.standing.now.clone();
+    let mut camera = *app.session.camera();
+    camera.target = [3.0, 4.0, 5.0];
+    *app.session.camera_mut() = camera;
+    assert!(app.structures_built("yard", &asked, 21.0));
+    assert_eq!(app.structures_took(), Some(21.0));
+    assert!(waiting(&app).is_none());
+    // The map opens anew.
+    let dir = app.structure_package_dir("yard").unwrap();
+    std::fs::write(dir.join("sources/yard/placed.toml"), asked.to_toml()).unwrap();
+    app.dispatch(Action::Select(None));
+    *app.session.camera_mut() = Camera { target: [0.0; 3], ..camera };
+    app.standing.seen = None;
+    look(&mut app);
+    assert_eq!(app.stage(), Stage::Built);
+    assert_eq!(app.session.camera().target, [3.0, 4.0, 5.0]);
+    assert_eq!(app.session.selected_stood().map(|s| s.id), Some(1));
+    app.dispatch(Action::Undo);
+    assert_eq!(at(&app, 1), Some([10.0, 2.0, 0.5]), "the step before it can still be undone");
+}
+
+#[test]
+fn what_waits_is_there_when_the_map_is_opened_again() {
+    let (_t, mut app) = yard("standing-again");
+    app.run_stand(StandAction::Drag { id: 1, at: [1.0, 2.0, 3.0], turn: 15.0 });
+    app.run_stand(StandAction::Release);
+    app.open_package_for_test("someone-elses");
+    look(&mut app);
+    app.open_package_for_test("yard");
+    look(&mut app);
+    assert_eq!(at(&app, 1), Some([1.0, 2.0, 3.0]));
+    assert_ne!(app.stage(), Stage::Built);
+    assert_eq!(app.structures_newest(), None, "the steps were of the map that was closed");
+}
+
+#[test]
+fn what_another_tool_built_in_stays_in_every_step() {
+    let (_t, mut app) = yard("standing-rocks");
+    app.run_stand(StandAction::Drag { id: 1, at: [1.0, 2.0, 3.0], turn: 15.0 });
+    app.run_stand(StandAction::Release);
+    let mut built = app.standing.built.clone();
+    let rock = built.add_as(&built.clone(), 1, Stand { at: [30.0, 0.0, 0.0], turn: 0.0 }).unwrap();
+    app.standing.take_in(&built);
+    assert_eq!(app.standing.now.placed.len(), 2);
+    app.standing.built = built;
+    app.dispatch(Action::Undo);
+    assert_eq!(app.standing.get(1).unwrap().at, [10.0, 2.0, 0.5]);
+    assert_eq!(app.standing.get(rock).unwrap().at, [30.0, 0.0, 0.0]);
+    assert_eq!(app.stage(), Stage::Built);
+}
+
+#[test]
+fn a_building_of_the_players_own_stands_beside_the_packs() {
+    let (_t, mut app) = yard("standing-building");
+    let temple = Building { key: "temple-1".into(), name: "Temple".into(), file: "temple.building.yaml".into() };
+    let mut with = app.standing.now.clone();
+    let id = with.add_building(&temple, Stand { at: [0.0; 3], turn: 0.0 }, None).unwrap();
+    app.set_structures(with.clone()).unwrap();
+    let s = app.session.stood().iter().find(|s| s.id == id).unwrap();
+    assert_eq!((s.name.as_str(), s.bounds.is_empty()), ("Temple", true), "its shape is not on this machine");
+    assert_eq!(app.standing.building(id).map(|b| b.file.as_str()), Some("temple.building.yaml"));
+    app.run_stand(StandAction::Duplicate(id));
+    assert_eq!(app.standing.now.placed.len(), 3);
+    app.dispatch(Action::Undo);
+    app.standing.built = with;
+    app.structures_changed();
+    assert_eq!(app.stage(), Stage::Built, "a map built with it is not built for it again");
+}
+
+/// The ground under a map of the player's own building, which has a floor of
+/// its own four units square.
+fn on_ground(app: &mut App) -> (Placements, u32) {
+    use structure_pack::{Packed, pack};
+    let recipe = serde_json::json!({
+        "key": "temple-1", "name": "Temple", "level": "invented", "style": "human", "kind": "tower",
+        "ground": 0.0, "cut": [{"rooms": [3]}],
+    });
+    let summary = pack::Summary {
+        recipe: serde_json::from_value(recipe).unwrap(),
+        from: "Invented".into(),
+        size: [4.0, 4.0, 3.0],
+        triangles: 0,
+        objects: 0,
+        holes_closed: 0,
+        holes_left: 0,
+        joints: 0,
+        rims: 1,
+        solid_faces: 0,
+        ladders: 0,
+        open: 0.0,
+        open_objects: 0,
+        things: Vec::new(),
+        parted: 0,
+        missing: Vec::new(),
+    };
+    let temple = Packed {
+        summary,
+        materials: Vec::new(),
+        faces: Vec::new(),
+        openings: Vec::new(),
+        collision: Default::default(),
+        things: Vec::new(),
+        rims: vec![vec![[-2.0, -2.0, 0.0], [2.0, -2.0, 0.0], [2.0, 2.0, 0.0], [-2.0, 2.0, 0.0]]],
+        joints: Vec::new(),
+    };
+    starter_map::placed::keep_building(&app.data_root(), &temple).unwrap();
+    let ground = ground_edit::Recipe { at: [-1, -1], blocks: [2, 2], z: 0.0, steps: Vec::new() };
+    app.desk_mut().terrain_lay(ground).unwrap();
+    while app.terrain.opening().is_some() {
+        app.desk_mut().terrain_tick();
+    }
+    let was = app.standing.now.clone();
+    let mut with = was.clone();
+    let building = Building { key: "temple-1".into(), name: "Temple".into(), file: "temple.building.yaml".into() };
+    let id = with.add_building(&building, Stand { at: [-10.0, -10.0, 0.0], turn: 0.0 }, None).unwrap();
+    assert!(app.buildings_moved(&was, &with), "it is met where it is put back");
+    app.standing.built = with.clone();
+    app.set_structures(with.clone()).unwrap();
+    (with, id)
+}
+
+/// Where the middle of each join of the ground is.
+fn joins(app: &App) -> Vec<[f32; 2]> {
+    let middle = |j: &ground_edit::Join| [0, 1].map(|k| (j.outline.iter().map(|p| p[k]).sum::<f32>() / j.outline.len() as f32).round());
+    app.terrain.sheet().unwrap().ground().joins().iter().map(middle).collect()
+}
+
+#[test]
+fn the_ground_goes_with_a_building_and_comes_back_when_the_build_does_not_start() {
+    let (_t, mut app) = yard("standing-ground");
+    let (with, id) = on_ground(&mut app);
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+    app.run_stand(StandAction::Drag { id, at: [12.0, 8.0, 0.0], turn: 0.0 });
+    app.run_stand(StandAction::Release);
+    assert_eq!(joins(&app), [[-10.0, -10.0]], "not before the build");
+
+    app.source = None;
+    let to = app.standing.now.clone();
+    assert!(app.build_standing("yard", Kind::Multiplayer, to.clone()).is_err());
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+    assert!(app.standing.ground.is_none());
+
+    // A build that ran and was not written.
+    assert!(app.buildings_moved(&with, &to));
+    assert_eq!(joins(&app), [[12.0, 8.0]]);
+    let rev = app.terrain.sheet().map(|s| s.rev());
+    app.standing.ground = Some(Ground { from: with.clone(), to: to.clone(), rev });
+    app.ground_back();
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+    // And one during which the ground was worked on as well.
+    assert!(app.buildings_moved(&with, &to));
+    app.standing.ground = Some(Ground { from: with, to, rev });
+    app.ground_back();
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+}
+
+#[test]
+fn the_ground_lets_go_of_a_building_that_is_deleted_and_meets_it_again() {
+    let (_t, mut app) = yard("standing-ground-undo");
+    let (with, id) = on_ground(&mut app);
+    app.run_stand(StandAction::Remove(id));
+    let without = app.standing.now.clone();
+    assert!(app.buildings_moved(&with, &without));
+    assert!(joins(&app).is_empty());
+    app.dispatch(Action::Undo);
+    let again = app.standing.now.clone();
+    assert!(app.buildings_moved(&without, &again));
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+    assert!(!app.buildings_moved(&again, &again));
+}
+
+#[test]
+fn a_build_waits_while_the_ground_opens() {
+    let (_t, mut app) = yard("standing-ground-opens");
+    let (_, id) = on_ground(&mut app);
+    app.terrain = Default::default();
+    app.run_stand(StandAction::Drag { id, at: [12.0, 8.0, 0.0], turn: 0.0 });
+    app.run_stand(StandAction::Release);
+    let (from, to) = (app.standing.built.clone(), app.standing.now.clone());
+    assert!(app.buildings_wait(&from, &to).is_some());
+    assert!(app.buildings_wait(&from, &from).is_none(), "only for a building that moves");
+    app.open_ground_for(&to);
+    assert!(app.buildings_wait(&from, &to).is_none());
+    assert_eq!(joins(&app), [[-10.0, -10.0]]);
+}
+
+#[test]
+fn what_the_building_tool_changed_is_not_brought_back() {
+    let (_t, mut app) = yard("standing-tool");
+    let temple = |key: &str| Building { key: key.into(), name: "Temple".into(), file: "temple.building.yaml".into() };
+    let at = |x: f32| Stand { at: [x, 0.0, 0.0], turn: 0.0 };
+    // A copy that is not built yet has the number the tool gives its own.
+    app.run_stand(StandAction::Duplicate(1));
+    let mut built = app.standing.built.clone();
+    let id = built.add_building(&temple("temple-1"), at(30.0), None).unwrap();
+    assert_eq!(id, 2);
+    assert!(app.standing.take_in(&built));
+    assert_eq!(app.standing.now.placed.len(), 3);
+    assert_eq!(app.standing.get(2).unwrap().key, "temple-1");
+    assert_eq!(app.standing.get(3).unwrap().key, "tower");
+    app.standing.built = built.clone();
+
+    // Another takes its place, then Undo in the tool takes it away.
+    let before = built.clone();
+    built.add_building(&temple("temple-2"), at(40.0), Some(id)).unwrap();
+    assert!(app.standing.take_in(&built));
+    app.standing.built = built;
+    assert_eq!((app.standing.get(2).unwrap().key.as_str(), app.standing.now.placed.len()), ("temple-2", 3));
+    let mut none = before;
+    none.remove(id).unwrap();
+    assert!(app.standing.take_in(&none));
+    app.standing.built = none.clone();
+    assert!(app.standing.get(2).is_none() && app.standing.get(3).is_some());
+    app.dispatch(Action::Undo);
+    assert!(app.standing.now.stands_as(&none), "nor does Undo of the copy bring it back");
+    assert!(!app.standing.take_in(&none));
+}
+
+#[test]
+fn a_build_that_failed_says_why_and_waits_for_a_change_or_the_button() {
+    let (_t, mut app) = yard("standing-failed");
+    app.run_stand(StandAction::Remove(1));
+    app.structures_failed("yard", "the disc is gone".into());
+    assert_eq!(app.stage().words(), "The map was not built: the disc is gone");
+    app.standing.changed = None;
+    app.build_structures();
+    assert!(app.new_map_running().is_none());
+    app.run_stand(StandAction::Retry);
+    assert!(!matches!(app.stage(), Stage::Failed(_)));
+    app.structures_failed("yard", "the disc is gone".into());
+    app.dispatch(Action::Undo);
+    assert_eq!(app.stage(), Stage::Built);
+}
+
+#[test]
+fn the_words_of_a_build_say_how_long_it_has_run() {
+    let once = Stage::Building { secs: 12.4, again: false };
+    assert_eq!(once.words(), "Building the map again, 12 s");
+    assert!(Stage::Building { secs: 1.0, again: true }.words().contains("once more"));
+}

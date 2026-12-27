@@ -239,3 +239,26 @@ fn pixels_save_keeps_history_and_tracks_the_saved_branch() {
     imported.mark_saved();
     assert!(!imported.is_edited());
 }
+
+#[test]
+fn a_layers_settings_and_its_mask_come_back_from_the_files() {
+    let mut d = doc();
+    let plain: std::collections::BTreeMap<String, Vec<u8>> = d.files("sign").unwrap().into_iter().collect();
+    let side = String::from_utf8(plain["sources/sign.pixels.json"].clone()).unwrap();
+    assert!(!side.contains("opacity") && !side.contains("mask"), "what is as it starts is not written: {side}");
+    let layer = d.add_layer("dirt");
+    let id = d.layers()[layer].id;
+    let p = d.picture_mut();
+    for change in [Change::Opacity(0.5), Change::Blend(BlendMode::Multiply), Change::LockAlpha(true)] {
+        p.set(id, change).unwrap();
+    }
+    p.add_mask(id, bitmap_edit::MaskStart::HideAll).unwrap();
+    p.enable_mask(id, false).unwrap();
+    let files: std::collections::BTreeMap<String, Vec<u8>> = d.files("sign").unwrap().into_iter().collect();
+    let back = Doc::load("sign", &|p: &str| files.get(p).cloned()).unwrap().unwrap();
+    let l = &back.layers()[layer];
+    assert_eq!((l.opacity, l.blend, l.lock_alpha), (0.5, BlendMode::Multiply, true));
+    let mask = l.mask.as_ref().unwrap();
+    assert!(!mask.enabled && mask.cover.is_empty());
+    assert!(!back.is_edited());
+}

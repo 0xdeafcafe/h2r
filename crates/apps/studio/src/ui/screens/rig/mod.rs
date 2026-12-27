@@ -1,11 +1,13 @@
 //! A character's bones, posed (docs/apps/studio/design/rig.md): the picture
 //! with his skeleton over it ([`picture`]), the skeleton as a tree at its
 //! left ([`bones`]), what is picked at its right ([`side`]) and the poses to
-//! put him in ([`poses`]).
+//! put him in ([`poses`]). Its other half changes the bones themselves
+//! ([`bench`]).
 //!
 //! What it shows is the app's (`app::pose`), which `pose.*` works on too.
 //! Every edit is one step of Undo, a drag of any length too.
 
+mod bench;
 mod bones;
 mod picture;
 mod poses;
@@ -19,7 +21,7 @@ use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
 use tags::anim_keys::Kind;
 
 use super::model::free;
-use crate::app::pose::{Angle, Character, RigPane, Space, Step, Tool as Does};
+use crate::app::pose::{Angle, Character, RigBench, RigPane, Space, Step, Tool as Does};
 use crate::app::pose_stage::Quality;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, frame, pose_ik, stage_light};
@@ -31,7 +33,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::pose::{self, Who, short_name};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -40,6 +42,10 @@ const POSES_H: f32 = 216.0;
 const ABOUT_W: f32 = 96.0;
 const SHOW_W: f32 = 72.0;
 const LIGHT_W: f32 = 112.0;
+
+/// The halves of the screen, as [`RigBench::ALL`] has them.
+const BENCHES: [(&str, &str); 2] =
+    [("Pose", "Puts him in a pose, to keep or to save as a clip"), ("Bones", "Adds bones, and changes where they rest and what they hang from")];
 /// How much of the room a bone that is gone to has round it, in model units.
 const NEAR: f32 = 0.12;
 
@@ -236,6 +242,9 @@ pub(in crate::ui) struct Rig {
     who: Option<(usize, Rc<Who>)>,
     /// What was picked, and the tool, in the last frame.
     was: Picked,
+    /// The half it was on in the last frame.
+    bench: RigBench,
+    making: bench::Making,
     view: picture::View,
     bones: bones::Bones,
     side: side::Side,
@@ -257,6 +266,15 @@ impl Rig {
         self.who = Some((frame, who.clone()));
         if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() {
             self.hand.drag = None;
+            self.making.settle();
+        }
+        if self.bench != cx.app.pose.bench {
+            self.bench = cx.app.pose.bench;
+            self.hand.turning = None;
+            cx.app.pose.said = None;
+            if self.bench == RigBench::Bones && cx.app.pose.tool == Does::Look {
+                cx.app.pose.tool = Does::Move;
+            }
         }
         let now = (cx.app.pose.selected, cx.app.pose.tool);
         if self.was != now {
@@ -273,7 +291,7 @@ impl Rig {
 
     /// The keys of its own, in the part that has the keyboard. The ones that
     /// walk the bones and type a turn are the picture's.
-    fn keys(&mut self, cx: &mut Cx<'_, '_>, picture: bool) {
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, c: &Character, picture: bool) {
         let ui = cx.ui;
         if !cx.focused || !free(ui) {
             return;
@@ -283,28 +301,32 @@ impl Rig {
             return;
         }
         let (shift, alt) = (io.key_shift(), io.key_alt());
+        let making = cx.app.pose.bench == RigBench::Bones;
+        if making && !alt {
+            self.making_keys(cx, c);
+        }
         let app = &mut *cx.app;
         if alt {
-            if ui.is_key_pressed(Key::R) {
+            if !making && ui.is_key_pressed(Key::R) {
                 rest(app, shift);
             }
             return;
         }
-        if picture && self.hand.typed(ui, app) {
+        if picture && !making && self.hand.typed(ui, app) {
             return;
         }
         for (key, tool) in [(Key::E, Does::Rotate), (Key::W, Does::Move), (Key::Q, Does::Look)] {
-            if ui.is_key_pressed(key) {
+            if ui.is_key_pressed(key) && !(making && tool == Does::Look) {
                 app.pose.tool = tool;
             }
         }
         if ui.is_key_pressed(Key::H) {
             app.pose.bones_hidden = !app.pose.bones_hidden;
         }
-        if ui.is_key_pressed(Key::P) {
+        if !making && ui.is_key_pressed(Key::P) {
             stay(app);
         }
-        if ui.is_key_pressed(Key::M) {
+        if !making && ui.is_key_pressed(Key::M) {
             mirror(app, shift);
         }
         if ui.is_key_pressed(Key::L) {
@@ -334,6 +356,25 @@ impl Rig {
         }
     }
 
+    /// The keys that change the bones he has.
+    fn making_keys(&mut self, cx: &mut Cx<'_, '_>, c: &Character) {
+        let ui = cx.ui;
+        let named = if ui.is_key_pressed(Key::A) {
+            self.making.add(cx.app, c)
+        } else if ui.is_key_pressed(Key::F2) && cx.app.pose.selected.is_some() {
+            self.making.ask();
+            true
+        } else {
+            false
+        };
+        if named {
+            cx.show_pane(RigPane::Properties.id());
+        }
+        if ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace) {
+            self.making.remove(cx.app, c);
+        }
+    }
+
     fn show_rows(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let app = &mut *cx.app;
@@ -358,6 +399,10 @@ impl Rig {
     fn hand_tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let pose = &mut cx.app.pose;
+        if let Some(n) = tabs::switch(ui, "rig-bench", &BENCHES, pose.bench as usize) {
+            pose.bench = RigBench::ALL[n];
+        }
+        bar::gap(ui);
         bar::word(ui, "Turn about");
         let names = ["The bone", "The scene"];
         let on = usize::from(pose.space == Space::World);
@@ -369,6 +414,9 @@ impl Rig {
         let snap = Tool::new("rig-snap", Icon::Snap, "Snap", "Turns by 5 degrees at a time. Command does the other while it is down");
         if snap.switch(self.hand.snap).show(ui) {
             self.hand.snap = !self.hand.snap;
+        }
+        if pose.bench == RigBench::Bones {
+            return;
         }
         bar::next(ui);
         let both = Tool::new("rig-both", Icon::Mirror, "Both sides", "The other side does the same. Option does the other while it is down");
@@ -400,6 +448,30 @@ impl Rig {
         }
     }
 
+    /// The tools at the picture's left while his bones are changed.
+    fn making_strip(&mut self, cx: &mut Cx<'_, '_>, c: &Character) {
+        let ui = cx.ui;
+        for (tool, id, icon, name, does, key) in [
+            (Does::Rotate, "rig-turn", Icon::Rotate, "Turn", "Rings round the bone turn it at rest", "E"),
+            (Does::Move, "rig-move", Icon::Move, "Move", "Arrows move where the bone rests", "W"),
+        ] {
+            if Tool::new(id, icon, name, does).key(Bound::Own(key)).on(cx.app.pose.tool == tool).show(ui) {
+                cx.app.pose.tool = tool;
+            }
+        }
+        bar::strip_gap(ui);
+        self.making.add_tool(cx, c, "rig-bone-add");
+        self.making.remove_tool(cx, c, "rig-bone-remove");
+        bar::strip_gap(ui);
+        let pose = &mut cx.app.pose;
+        if Tool::new("rig-bones", Icon::Bone, "Bones", "Shows his bones over him").key(Bound::Own("H")).switch(!pose.bones_hidden).show(ui) {
+            pose.bones_hidden = !pose.bones_hidden;
+        }
+        if Tool::new("rig-fit", Icon::Fit, "Fit it", "Moves until the bone picked, or all of him, fills the picture").key(Bound::Own(".")).show(ui) {
+            self.view.fit(cx.app);
+        }
+    }
+
     /// The light and the background, in the cards they have.
     fn setting(&mut self, cx: &mut Cx<'_, '_>) {
         let _dense = theme::density(cx.ui, theme::Density::Compact);
@@ -409,6 +481,13 @@ impl Rig {
 
     /// What a drag does with the tool in hand.
     fn hint(&self, app: &App) -> &'static str {
+        if app.pose.bench == RigBench::Bones {
+            return match (app.pose.selected, app.pose.tool) {
+                (None, _) => "Click a bone to change it. He stands at rest while his bones are changed.",
+                (Some(_), Does::Rotate) => "Drag a ring to turn the bone at rest. What hangs from it goes with it, and his skin stays.",
+                (Some(_), _) => "Drag an arrow to move where the bone rests. What hangs from it goes with it, and his skin stays.",
+            };
+        }
         match (app.pose.tool, app.pose.selected) {
             (Does::Look, _) => "Drag the point, and the head and neck turn to it.",
             (_, None) => "Click a bone to pick it. Drag to turn him, scroll to go nearer.",
@@ -428,13 +507,17 @@ impl Screen for Rig {
         matches!(page, Page::Link(LinkPage::Pose))
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let mut panes = vec![
             Pane::new(RigPane::Bones.id(), "Bones", Icon::Bone, Place::Left),
             Pane::new(RigPane::Properties.id(), "Properties", Icon::Settings, Place::Right),
             Pane::new(RigPane::Setting.id(), "Light and background", Icon::Sun, Place::Right),
-            Pane::new(RigPane::Poses.id(), "Poses", Icon::Players, Place::Below).size(POSES_H),
-        ]
+        ];
+        // At rest he takes no pose.
+        if app.pose.bench == RigBench::Pose {
+            panes.push(Pane::new(RigPane::Poses.id(), "Poses", Icon::Players, Place::Below).size(POSES_H));
+        }
+        panes
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
@@ -449,14 +532,16 @@ impl Screen for Rig {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let who = self.ready(cx);
         let Who::Here(c) = who.as_ref() else { return };
-        self.keys(cx, false);
+        self.keys(cx, c, false);
+        let making = cx.app.pose.bench == RigBench::Bones;
         if id == RigPane::Setting.id() {
             return self.setting(cx);
         }
         let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         match id {
-            id if id == RigPane::Bones.id() => self.bones.draw(cx, c, &mut self.hand, &self.view),
+            id if id == RigPane::Bones.id() => self.bones.draw(cx, c, &mut self.hand, &self.view, &mut self.making),
             id if id == RigPane::Poses.id() => self.poses.draw(cx),
+            _ if making => self.making.side(cx, c),
             _ => self.side.draw(cx, c, &mut self.hand, &self.view),
         }
     }
@@ -477,8 +562,10 @@ impl Screen for Rig {
     }
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
-        if !matches!(self.ready(cx).as_ref(), Who::Here(_)) {
-            return;
+        let who = self.ready(cx);
+        let Who::Here(c) = who.as_ref() else { return };
+        if cx.app.pose.bench == RigBench::Bones {
+            return self.making_strip(cx, c);
         }
         let ui = cx.ui;
         let app = &mut *cx.app;
@@ -536,8 +623,8 @@ impl Screen for Rig {
                 }
             }
             Who::Here(c) => {
-                self.keys(cx, true);
-                self.view.draw(cx, c, &mut self.hand);
+                self.keys(cx, c, true);
+                self.view.draw(cx, c, &mut self.hand, &mut self.making);
             }
         }
     }
@@ -549,7 +636,12 @@ impl Screen for Rig {
         let count = frame::plural(bones, "bone", "bones");
         let words = if app.pose.selected.is_some() { format!("1 of {count}") } else { count };
         cells.push(Cell { id: "bones", words, does: "How many bones he has, and how many are picked", acts: false });
-        if !posed(app, c).is_empty() {
+        let making = app.pose.bench == RigBench::Bones;
+        if let Some(f) = self.making.last().filter(|_| making) {
+            let does = "How many bones can be added to him: his clips count them, in words of 32";
+            cells.push(Cell { id: "room", words: bench::room(f), does, acts: false });
+        }
+        if !making && !posed(app, c).is_empty() {
             let does = "A pose is only here and in your list of poses. Press to save it as a clip";
             cells.push(Cell { id: "unsaved", words: "Not in the game until you save it as a clip".to_owned(), does, acts: true });
         }
@@ -585,6 +677,14 @@ mod tests {
         let hand = Hand::default();
         assert!(hand.hold && !hand.mirror && !hand.snap);
         assert!(!hand.goes_on("turn"));
+    }
+
+    #[test]
+    fn each_half_has_its_words() {
+        for (n, bench) in RigBench::ALL.into_iter().enumerate() {
+            assert_eq!(BENCHES[n].0.to_lowercase(), bench.id());
+            assert_eq!(bench as usize, n);
+        }
     }
 
     #[test]

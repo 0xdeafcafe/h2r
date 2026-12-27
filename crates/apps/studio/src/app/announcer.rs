@@ -43,9 +43,8 @@ use serde_json::{Value, json};
 use super::App;
 use super::audition::{Clip, SoundError};
 use crate::api::sound_measure::{self, meter};
-use crate::voice::{
-    self, Cache, DEFAULT_VOICE, Engine, Request, VoiceError, VoiceSource, audio, dataset,
-};
+use crate::voice::maker::{Maker, Service};
+use crate::voice::{self, Cache, DEFAULT_VOICE, Engine, Pcm, Request, VoiceError, VoiceSource, audio, dataset};
 
 /// What the retail announcer's median loudness was measured at, when no
 /// map is open to measure it from (`content/announcer/README.md`, LUFS).
@@ -59,7 +58,7 @@ const MIN_RETAIL: usize = 3;
 
 /// The Announcer's state: where lines come from, and the last one made.
 pub struct Announcer {
-    pub source: Box<dyn VoiceSource>,
+    pub source: Service,
     /// The last line saved, for `voice.commit`.
     pub last: Option<PathBuf>,
 }
@@ -75,14 +74,14 @@ impl Default for Announcer {
 
 /// Fish Audio, with its key from the Keychain.
 #[cfg(not(test))]
-fn default_source() -> Box<dyn VoiceSource> {
-    Box::new(voice::fish::Fish::new(Box::new(voice::key::Keychain)))
+fn default_source() -> Service {
+    Service::new(Box::new(voice::fish::Fish::new(Box::new(voice::key::Keychain))))
 }
 
 /// In a test, never the service: the fake voice.
 #[cfg(test)]
-fn default_source() -> Box<dyn VoiceSource> {
-    Box::new(voice::fake::Fake::default())
+fn default_source() -> Service {
+    Service::new(Box::new(voice::fake::Fake::default()))
 }
 
 /// What `voice.say` is asked for.
@@ -108,6 +107,23 @@ pub struct SayParams {
     pub engine: Engine,
     /// The clone's reference line (a dataset clip id or source tag).
     pub reference: Option<String>,
+    /// Which of the ways to say it ([`Request::seed`]).
+    pub seed: u64,
+}
+
+/// A line that is to be said: what is asked and where it goes, all of it
+/// checked ([`App::voice_ask`]). Between this and [`App::voice_said`] is the
+/// one step that takes time, and it needs nothing of the [`App`].
+pub(crate) struct Ask {
+    pub req: Request,
+    pub maker: Arc<dyn Maker>,
+    /// What the voice said to this before.
+    pub kept: Option<Pcm>,
+    p: SayParams,
+    cache: Cache,
+    key: String,
+    raw: PathBuf,
+    file: PathBuf,
 }
 
 /// The loudness a line is brought to, and where it came from.
@@ -323,6 +339,29 @@ impl App {
 
     /// Makes a line, in the steps of this module's header.
     pub fn voice_say(&mut self, p: SayParams) -> Result<Said, VoiceError> {
+        let mut ask = self.voice_ask(p)?;
+        let (raw, cached) = match ask.kept.take() {
+            Some(pcm) => (pcm, true),
+            None => (ask.maker.take(&ask.req, &|_| {})?, false),
+        };
+        self.voice_said(ask, raw, cached)
+    }
+
+    /// Who says the lines of `engine`.
+    pub fn voice_maker(&self, engine: Engine) -> Arc<dyn Maker> {
+        match engine {
+            Engine::Fish => Arc::new(self.announcer.source.clone()),
+            Engine::Clone => {
+                let mut clone = self.voices.clone.clone();
+                clone.voices_dir = self.voices_dir();
+                Arc::new(clone)
+            }
+        }
+    }
+
+    /// Checks a line, and reads what the voice said to it before. A line it
+    /// has not said is refused here when it cannot be said at all.
+    pub(crate) fn voice_ask(&mut self, p: SayParams) -> Result<Ask, VoiceError> {
         let clone = p.engine == Engine::Clone;
         let voice = if clone {
             let c = p.voice.as_deref().ok_or_else(|| {
@@ -342,6 +381,7 @@ impl App {
             voice,
             speed: p.speed.unwrap_or(1.0),
             reference: if clone { p.reference.clone() } else { None },
+            seed: p.seed,
         }
         .checked()?;
         let clip_id = p.clip.as_deref().map(check_clip_id).transpose()?;
@@ -374,18 +414,19 @@ impl App {
         };
         // 1. Ask, unless the voice has said it already.
         let kept = if p.fresh { None } else { cache.get(&key) };
-        let (raw, cached) = match kept {
-            Some(pcm) => (pcm, true),
-            None => {
-                let pcm = if clone {
-                    self.voice_clone_ready()?;
-                    self.voices.clone.say(&req)?
-                } else {
-                    self.announcer.source.say(&req)?
-                };
-                (pcm, false)
-            }
-        };
+        if kept.is_none() && clone {
+            self.voice_clone_ready()?;
+        }
+        let maker = self.voice_maker(p.engine);
+        Ok(Ask { req, maker, kept, p, cache, key, raw: raw_file, file })
+    }
+
+    /// Takes what a voice said to `ask`: trims it, brings it to the
+    /// loudness, saves it and plays it if that was asked.
+    pub(crate) fn voice_said(&mut self, ask: Ask, raw: Pcm, cached: bool) -> Result<Said, VoiceError> {
+        let Ask { req, p, cache, key, raw: raw_file, file, .. } = ask;
+        let clone = p.engine == Engine::Clone;
+        let clip_id = p.clip.as_deref();
         if raw.rate != audio::RATE {
             return Err(VoiceError::Audio(format!(
                 "the voice said it at {} Hz, not {}",
@@ -485,7 +526,8 @@ impl App {
     pub fn voice_list(&mut self) -> Value {
         let cache = Cache::new(&self.announcer_dir());
         let lines = cache.lines();
-        let key = match self.announcer.source.ready() {
+        let mut source = self.announcer.source.clone();
+        let key = match VoiceSource::ready(&mut source) {
             Ok(()) => json!({"state": "present"}),
             Err(VoiceError::NoKey) => json!({
                 "state": "missing",
@@ -502,7 +544,7 @@ impl App {
             }
         }
         json!({
-            "source": self.announcer.source.name(),
+            "source": VoiceSource::name(&source),
             "default": DEFAULT_VOICE,
             "voices": voices.iter().map(|(id, n)| json!({
                 "id": id,

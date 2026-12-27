@@ -317,6 +317,7 @@ impl App {
                 None => "source:closed".to_owned(),
             },
             Doc::Material(id) => format!("material:{id}"),
+            Doc::Sound(id) => format!("mix:{id}"),
             // The game type page is one tab, keyed by the game type it is on.
             Doc::Rules => match self.game_type_key() {
                 Some(key) => format!("{}:{key}", crate::app::game_setup::game_type::KIND),

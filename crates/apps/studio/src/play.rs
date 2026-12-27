@@ -2205,6 +2205,7 @@ impl Play {
         self.poll_rest_copy(app);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
+        self.ask_rules_state(app, now);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
         self.send_water(app);
@@ -2971,6 +2972,9 @@ impl Play {
             (Purpose::Figure(serial), result) => self.figure_answer(app, serial, result),
             (Purpose::Moment(launch), result) => self.moment_answer(app, launch, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
+            (Purpose::RulesState, result) => app.rules.said.heard(result.map_err(|e| e.message).and_then(|v| {
+                serde_json::from_value(v).map_err(|e| format!("the game's answer did not read: {e}"))
+            })),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::Handover, result) => self.handover_answer(result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
@@ -3110,8 +3114,6 @@ impl Play {
         }
     }
 
-    /// Sends the script editor's queued reload (`app.rules.outbox`) as
-    /// `rules.reload`, or says why it can't go.
     /// Studio wrote a map package: the paired game reads `<data>/maps`
     /// again (`maps.rescan`), so the map is in its Custom Maps at once
     /// (docs/extensions/game/map-select.md, "Custom Maps"). Without a
@@ -3128,6 +3130,18 @@ impl Play {
         }
     }
 
+    /// Asks the paired game what it says of its script, while the game type
+    /// screen reads it (`app.rules.said`).
+    fn ask_rules_state(&mut self, app: &mut App, now: Instant) {
+        if !self.is_paired() {
+            app.rules.said.gone();
+        } else if self.has_method(agent_proto::rules::method::STATE) && app.rules.said.take_due(now) {
+            self.call(agent_proto::rules::method::STATE, Value::Null, Purpose::RulesState);
+        }
+    }
+
+    /// Sends the script editor's queued reload (`app.rules.outbox`) as
+    /// `rules.reload`, or says why it can't go.
     fn send_rules_reload(&mut self, app: &mut App) {
         let Some(params) = app.rules.outbox.take() else {
             return;
@@ -3204,6 +3218,7 @@ impl Play {
             }
         }
         app.rules.reload = state;
+        app.rules.said.stale();
     }
 
     /// Why edits aren't being sent to the game now, if they aren't.

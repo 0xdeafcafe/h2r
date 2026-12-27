@@ -541,6 +541,14 @@ pub(super) fn put_grip(
     put_source(data, id, Kind::VrGrip, path.as_deref(), suggested, None, bytes)
 }
 
+/// The tag the `sound` item of `package` with source `source` writes.
+pub(super) fn item_tag(data: &Path, package: &str, source: &str) -> Option<String> {
+    let known = known(data);
+    let (loaded, _) = known.get(package)?;
+    let mut items = loaded.package.manifest.items.iter();
+    items.find(|i| i.kind == Kind::Sound && i.source.as_deref() == Some(source))?.tag.clone()
+}
+
 /// Sounds have an identity even across sessions: their target tag or clip id.
 pub(super) fn put_sound(
     data: &Path,

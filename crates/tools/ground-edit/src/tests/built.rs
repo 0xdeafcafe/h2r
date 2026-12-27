@@ -59,7 +59,9 @@ fn triangles_are_small_where_three_materials_meet() {
     g.apply(&fill([16.0, 16.0], 8.0, 1)).unwrap();
     g.apply(&fill([24.0, 16.0], 5.0, 2)).unwrap();
     let meetings = g.meetings();
-    assert!(!meetings.is_empty() && meetings.len() < 40, "{}", meetings.len());
+    // Hard paint meets at one sample each, wherever that is among the cells.
+    let at: Vec<[usize; 2]> = meetings.iter().map(|m| [m % g.columns(), m / g.columns()]).collect();
+    assert_eq!(at, [[45, 22], [45, 42]]);
     let built = g.triangles_keeping(&Budget::default(), &meetings).unwrap();
     let corners: std::collections::HashSet<usize> =
         built.blocks[0].samples.iter().map(|[c, r]| r * g.columns() + c).collect();

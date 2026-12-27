@@ -1009,7 +1009,8 @@ impl Studio {
                     && !repository(app)
                     && (app.session.selected_volume().is_some()
                         || app.session.selected_surface().is_some()
-                        || app.session.selected_nav().is_some()) =>
+                        || app.session.selected_nav().is_some()
+                        || app.session.selected_stood().is_some()) =>
             {
                 self.place_window(ui, app, gpu, r, actions)
             }
@@ -1207,7 +1208,6 @@ impl Studio {
                 let key = self.keys.package.clone();
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
-            (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
             (Some(Doc::GameContent), _) => self.game_content_window(ui, app, r, actions),
             (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
                 self.game_setup_windows(ui, app, doc, three, actions);

@@ -335,7 +335,8 @@ impl PaletteUi {
                 let name = self.found[n].words.clone();
                 let typed = std::mem::take(&mut self.pane.typed);
                 self.within = Some(Within { key: ::workspace::edits::key_text(&key), typed });
-                self.pane = CommandPane { within: name, ..CommandPane::with(String::new()) };
+                self.pane = CommandPane::with(String::new());
+                self.pane.within = name;
                 crate::perf::keep_drawing("command pane");
             }
             (Go::Copy, tag) => {
@@ -417,7 +418,8 @@ mod tests {
     #[test]
     fn stepping_out_of_a_tag_puts_back_what_was_typed() {
         let mut p = PaletteUi { within: Some(Within { key: "weap:a\\b".into(), typed: "#rifle".into() }), ..PaletteUi::default() };
-        p.pane = CommandPane { within: "b.weapon".into(), ..CommandPane::with("speed".into()) };
+        p.pane = CommandPane::with("speed".into());
+        p.pane.within = "b.weapon".into();
         p.form = Some(Form::new(0, 1));
         p.back();
         assert!(p.form.is_none() && p.within.is_some(), "the form first");

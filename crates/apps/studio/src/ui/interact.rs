@@ -38,6 +38,8 @@ pub(crate) enum Panel {
     Outliner,
     TagData,
     Scripts,
+    /// The game type script's text.
+    GameType,
     /// The search box of the page in front (Game content's search, UI
     /// Screens' filter): it takes Cmd+F when no focused panel has a search
     /// of its own.

@@ -117,9 +117,18 @@ impl GeometrySession {
         let opened = self.find(t).ok_or_else(|| Error::NotOpen(t.id()))?;
         let refused = |reason: String| Error::Refused { target: t.id(), reason };
         match &opened.source {
-            Source::Model { model, .. } => model.skeleton.as_deref().map_err(|e| refused(e.clone())),
+            Source::Model { model, .. } => match self.drafted.get(&t.tag) {
+                Some(bones) => Ok(bones),
+                None => model.skeleton.as_deref().map_err(|e| refused(e.clone())),
+            },
             _ => Err(refused("only a model's section has bones".into())),
         }
+    }
+
+    /// The bones of the render model `tag` with their unsaved edits, which
+    /// its sections' weights may name.
+    pub fn set_bones(&mut self, tag: TagId, bones: Vec<Bone>) {
+        self.drafted.insert(tag, bones);
     }
 
     /// The model bones a section's weights name, by its own numbers.

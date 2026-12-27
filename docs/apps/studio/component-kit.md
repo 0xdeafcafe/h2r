@@ -230,8 +230,10 @@ short shows its whole name.
 | Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
+| [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
+| A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
@@ -326,6 +328,7 @@ says what may be dropped. It never draws its own.
 | A curve or a wave opened | 44, drags 20 to 240 |
 | A key | 10, with 20 to hit |
 | Ruler | Lines 8 and 4 high, names at least 40 apart |
+| The name's strip of a clip with a waveform | 14, over the waveform |
 | Fade and trim ends | 6 wide inside the clip |
 
 | Colour | Track |
@@ -341,6 +344,8 @@ says what may be dropped. It never draws its own.
 | `66508c` | The face |
 | `4d5f87` | A part of a model |
 
+A clip with no length is a moment, and its name is beside it. A track's
+curves have one colour, or one each: X, Y and Z of a turn or a place.
 Keys are gold diamonds, a picked one white. The playhead is one white line
 through every track. Picked clips have a white edge.
 
@@ -359,6 +364,18 @@ through every track. Picked clips have a white edge.
 | Hover a name | Mute, only this, lock |
 | Wheel, ⌘ wheel, middle drag | Up and down, zooms on the pointer, pans |
 | Right click | Split, trim to here, copy, paste, delete, close the gap |
+
+A `Span::sweeping` timeline is for sound. A clip there has its waveform
+(`Clip::wave`) under a strip with its name.
+
+| On sound | Does |
+|---|---|
+| Drag over a waveform or an empty lane | Picks a stretch of time (`Span::stretch`) on every track it passes |
+| Click there | Puts the playhead there and picks the clip |
+| Drag an end of the stretch, ⇧ click | Takes that end, or the nearer one |
+| Drag the strip | Moves the clip, and up or down to another track (`Span::rows`) |
+| Left, Right | The playhead or the picked clips by 0.01 s. With ⇧, the end of the stretch |
+| Escape | Puts back what is in hand |
 
 | Key | Does |
 |---|---|
@@ -379,7 +396,24 @@ Drag a point; its handles show when it is picked. Smooth, straight, held and
 eased are in the right click menu.
 
 Time shows as the screen's own: seconds for Effect, Sound and Cinematic, frames for a
-Clip. The game runs 30 a second and everything lands on one of them.
+Clip, milliseconds for one frame in the Profiler. The game runs 30 a second and
+everything lands on one of them but there.
+
+## The strip of bars
+
+One value a frame, the newest at the right, with named lines across. Code:
+`crates/apps/studio/src/ui/kit/chart.rs`. The page keeps which bar is picked.
+
+| Bar | Means |
+|---|---|
+| Its own colour | Under the first line |
+| Gold | Past the first line |
+| Red | The page marked it: a hitch |
+| A red cap | It goes past the top |
+| A shade behind it | Some before it are missing |
+
+With more values than there is room for, a bar is the longest of those it stands for,
+and its tooltip says of how many.
 
 ## Tag forms
 

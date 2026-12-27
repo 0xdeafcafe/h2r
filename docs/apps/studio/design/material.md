@@ -3,8 +3,8 @@
 Status: Built, in the desktop window. One material as a graph of nodes or as a
 form, on the real model beside it. The game draws no graph of ours, so the
 preview is Studio's own.
-Code: `crates/apps/studio/src/ui/screens/material/` (`Material`), `crates/apps/studio/src/ui/kit/graph.rs` (`Canvas`), `crates/tools/shader-edit/src/graph.rs` (`Graph`), `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`).
-Tests: `ui::screens::material`, `ui::kit::graph`, `crates/tools/shader-edit/tests/`.
+Code: `crates/apps/studio/src/ui/screens/material/` (`Material`), `crates/apps/studio/src/ui/kit/graph.rs` (`Canvas`), `crates/tools/shader-edit/src/graph.rs` (`Graph`), `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`), `crates/apps/studio/src/app/object_picture.rs` (`ObjectPicture`).
+Tests: `ui::screens::material`, `ui::kit::graph`, `app::object_picture`, `crates/tools/shader-edit/tests/`.
 Switch: none.
 
 ```text
@@ -84,15 +84,24 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 
 | Preview | Does |
 |---|---|
-| On | The model, a ball, a flat sheet, or the thing that is picked in the World |
+| On | A disc material starts on the first object that has it, one of this level if there is one, and stays on it for the next material it also has. One that is on no object, and a graph of ours, starts on a ball. Or a flat sheet, or any object of the level |
+| Fit | All of it is in the pane at any width, and keeps its size as it turns |
+| Light, a disc material | This level's sun and sky (`object_picture::level_light`). With no sun: a bright morning |
+| Light, a graph | **Room**, **Sun** or **Night** |
 | Drag, wheel | Turns, zooms |
 | Click a part | A graph goes on that part alone; again, on all of it |
 | Play | Runs the things that move. Off to start, on when a moving node is picked |
 
+| A disc material on | Drawn by |
+|---|---|
+| An object | The game's own renderer, the whole object at rest (`app::object_picture`). An edit reads it again, and the last picture stays until the new one is complete |
+| An object that renderer refuses | Its parts that have the material, alone. **Not known** in the form says why |
+| A ball or a sheet | The material's pass for a level's lit surface, over a lightmap made of the same light (`native_view::preview::ShapeLight`). One with no such pass is drawn unlit |
+
 ## Code
 
-A disc material has a **Code** pane, a tab behind the Preview: each pass's vertex and pixel programs as the
-renderer is given them. **Override** opens a pass's linked WGSL to edit. It is
+A disc material has a **Code** pane, a tab behind the Preview: each pass's
+vertex and pixel programs as the renderer is given them. **Override** opens a pass's linked WGSL to edit. It is
 checked, pushed to the paired game (`shader.push`) and taken away again
 (`shader.revert`).
 

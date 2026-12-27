@@ -23,12 +23,12 @@ const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The client: the service behind [`VoiceSource`].
 pub struct Fish {
-    keys: Box<dyn KeySource>,
+    keys: Box<dyn KeySource + Send>,
     endpoint: String,
 }
 
 impl Fish {
-    pub fn new(keys: Box<dyn KeySource>) -> Fish {
+    pub fn new(keys: Box<dyn KeySource + Send>) -> Fish {
         Fish {
             keys,
             endpoint: ENDPOINT.to_owned(),

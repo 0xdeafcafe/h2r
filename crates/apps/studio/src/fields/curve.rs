@@ -357,27 +357,6 @@ pub fn well_words(f: &Function) -> String {
     }
 }
 
-/// The small plot of `f` as the Shader tab's animation rows draw it (the
-/// row's size, the curve over the input's `[0, 1]`), with a marker at
-/// input `marker` (the preview clock's place in the cycle) when given.
-pub(super) fn animation_plot(ui: &Ui, f: &Function, marker: Option<f32>) {
-    let origin = ui.cursor_screen_pos();
-    ui.dummy(ROW_PLOT);
-    plot(ui, origin, ROW_PLOT, f, 0.0, ROW_COLUMNS, true);
-    if let Some(x) = marker.filter(|x| x.is_finite()) {
-        let at = Plot {
-            origin,
-            size: ROW_PLOT,
-            x: [0.0, 1.0],
-            y: [0.0, 1.0],
-        };
-        ui.get_window_draw_list()
-            .add_line(at.point(x, 0.0), at.point(x, 1.0), theme::WARN)
-            .thickness(1.0)
-            .build();
-    }
-}
-
 /// Whether a curve editor is open in the panel `st`.
 pub fn is_open(st: &PanelState) -> bool {
     st.curve.is_some()

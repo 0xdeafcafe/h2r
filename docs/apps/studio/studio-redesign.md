@@ -550,7 +550,7 @@ them and go when another document is in front; nothing else moves.
 ```
 
 **Scripts.** A `.rules` file opens in the built script editor
-(`app/rules_edit.rs`, `ui/game_script.rs`: completion, rename, the
+(`app/rules_edit.rs`, `ui/screens/game_type/`: completion, rename, the
 formatter, problems), with its options as a form, its check and
 simulation reports (`rules::workbench`) and the header's **In game**
 (`rules.reload` on Studio's own game). The same file is edited in VS Code or Zed through the
@@ -1484,7 +1484,7 @@ checked on a running game.
 | `anim.key {doc, node, channel, frame, value?, interp?, remove?}` | set or remove a key |
 | `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides, feet or joints, and the clips laid over it |
 | `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys`, `anim.mouth.clip` | a character's mouth shapes, a line's keys by shape, from its audio or by hand, and the clip they make |
-| `rig.read`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` | a render model's bones and markers, and how much of a section follows each bone |
+| `rig.read`, `rig.bones`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` | a render model's bones and markers, and how much of a section follows each bone |
 | `anim.new {tag, name, frames}`, `anim.duplicate {tag, animation, name}` or `anim.duplicate {doc, name}` | create a new animation document |
 | `anim.save {doc, package?, mode?, class?, weapon_type?, action?}` | save a map-scoped `.anim.yaml` item in the edit target or a specified local package |
 | `anim.check {doc, model?}` | per-node codec quantisation and loop seam, and feet under the model-space ground plane |

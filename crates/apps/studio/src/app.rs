@@ -23,6 +23,7 @@ pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
 pub mod pose_stage;
+pub(crate) mod piece_models;
 pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
@@ -50,6 +51,7 @@ mod favourites;
 mod kept;
 pub(crate) mod building;
 pub(crate) mod palettes;
+pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
@@ -140,6 +142,8 @@ pub mod sky_library;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
+pub(crate) mod place_piece;
+pub mod pools;
 pub mod place_tools;
 pub mod plants;
 pub mod rocks;
@@ -181,8 +185,10 @@ pub mod films;
 pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
+pub(crate) mod object_picture;
 pub(crate) mod art_reads;
 pub mod material;
+pub mod mixes;
 pub mod shader_edit;
 pub(crate) mod shader_users;
 pub mod shader_override;
@@ -546,6 +552,10 @@ pub enum Action {
     /// Select a level collision surface by index (clearing the placements
     /// and the volume), or none. Read only.
     SelectSurface(Option<usize>),
+    /// Select a ready-made structure that stands in the map, by its number.
+    SelectStructure(Option<u32>),
+    /// Move, copy or take away one of them.
+    Stand(standing::StandAction),
     /// Select a pathfinding sector, bot polygon, bot link or spot
     /// (clearing the placements, the volume and the surface), or none.
     /// Read only.
@@ -887,6 +897,8 @@ pub enum Action {
     GameSetup(game_setup::SetupAction),
     /// A command of the Material screen (`app::material`).
     Material(material::MaterialAction),
+    /// A command of the Sound screen (`app::mixes`).
+    Mix(mixes::MixAction),
     /// A command of the Effect screen (`app::effect_edit`).
     Effect(effect_edit::EffectAction),
 
@@ -967,7 +979,7 @@ impl Action {
             // A variant with unsaved edits refuses to close (`App::close_doc`).
             Action::CloseDoc(
                 Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_)
-                | Doc::Material(_),
+                | Doc::Material(_) | Doc::Sound(_),
             ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
@@ -1140,8 +1152,12 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    /// The models of the pieces Place shows in the level.
+    pub(crate) piece_models: piece_models::PieceModels,
     pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
+    /// The ready-made structures of the open map, moved by hand.
+    pub(crate) standing: standing::Standing,
     pub(crate) thing_pictures: thing_pictures::ThingPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
@@ -1200,6 +1216,8 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    /// The sounds open on the Sound screen.
+    pub(crate) mixes: mixes::Mixes,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
     pub cinematics: CinematicsTool,
@@ -1504,8 +1522,10 @@ impl App {
             place_tools: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            piece_models: Default::default(),
             building: Default::default(),
             structure_shelf: Default::default(),
+            standing: Default::default(),
             thing_pictures: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
@@ -1533,6 +1553,7 @@ impl App {
             effect_clip: None,
             effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
+            mixes: mixes::Mixes::default(),
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
@@ -2155,12 +2176,8 @@ impl App {
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
                 self.dialogs.land = true;
-                let built = if template == "courtyard" {
-                    self.start_new_map(&title, kind, false)
-                } else {
-                    starter_map::Template::named(template).map_err(|why| why.to_string())
-                        .and_then(|selected| self.start_new_map_with(&title, kind, false, selected))
-                };
+                let built = starter_map::Template::named(template).map_err(|why| why.to_string())
+                    .and_then(|selected| self.start_new_map_with(&title, kind, false, selected));
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
@@ -2234,7 +2251,10 @@ impl App {
                 self.gesture(|s| s.slide_selection(&ray, grab, &offsets, opts));
             }
             Action::GestureScale(scale) => self.gesture(|s| s.gesture_scale(scale)),
-            Action::EndGesture => self.session.end_gesture(),
+            Action::EndGesture => {
+                self.session.end_gesture();
+                self.take_moved_structure();
+            }
             Action::MovePlacement {
                 block,
                 index,
@@ -2246,6 +2266,8 @@ impl App {
             Action::SelectVolume(index) => self.pick_volume(index),
             Action::SelectSurface(index) => self.pick_surface(index),
             Action::SelectNav(pick) => self.pick_nav(pick),
+            Action::SelectStructure(id) => self.pick_structure(id),
+            Action::Stand(action) => self.run_stand(action),
             Action::SelectLive { object, tag } => crate::play::select::select_live(self, object, tag),
             Action::VolumeGesture(frame) => self.gesture(|s| s.volume_gesture(&frame)),
             Action::SetVolumeFrame {
@@ -2493,6 +2515,7 @@ impl App {
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
+            Action::Mix(a) => self.run_mix(a),
             Action::Effect(a) => self.run_effect(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
@@ -3139,6 +3162,9 @@ impl App {
     }
 
     fn save_map(&mut self) {
+        if let Err(why) = self.settle_pieces() {
+            return self.error(why);
+        }
         match self.save_target() {
             SaveTarget::File(path) => {
                 if let Some(why) = Self::map_output_refusal(&path) {
@@ -3207,6 +3233,15 @@ impl App {
                 Err(e) => missed.push(format!("the level geometry ({e})")),
             }
             self.push_geometry_changes();
+        }
+        if self.edits.uses_target() {
+            let (kept, not) = self.save_pictures(id);
+            match kept.as_slice() {
+                [] => {}
+                [one] => held.push(format!("the picture {one}")),
+                many => held.push(format!("{} pictures", many.len())),
+            }
+            missed.extend(not);
         }
         // What the level places of other maps goes in before the level,
         // which names it.

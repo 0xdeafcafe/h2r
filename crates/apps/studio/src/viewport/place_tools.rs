@@ -206,6 +206,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
     // Scatter: paint, or drag a box or a circle on the level.
     if desk.place_tools.scatter.brushing() {
         let at = hit();
+        desk.place_tools.scatter.brush.eye = Some(pointer.ray.origin);
         let erase = desk.place_tools.scatter.brush.erase;
         return if erase { rub_input(desk, at, press, inside, down) } else { brush_input(desk, at, press, inside, down) };
     }
@@ -260,8 +261,8 @@ pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
         if let Some(region) = rubbing(brush) {
             marks.polyline(&region.outline(), true, BLOCKED, 2.0);
         } else if let Some(painting) = brush.shown() {
-            marks.polyline(&painting.region().outline(), true, ACCENT, 2.0);
-            points_world(&painting.laid().points, marks);
+            marks.polyline(&painting.outline(), true, ACCENT, 2.0);
+            points_world(&desk.points_marked(), marks);
         }
         for (at, goes) in desk.plants_marked() {
             marks.dot(at, 0.04, if goes { BLOCKED } else { ARC });
@@ -317,8 +318,8 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
     let mut chips: Vec<String> = Vec::new();
-    let outlined = |region: &Region| {
-        let outline: Vec<[f32; 2]> = region.outline().into_iter().filter_map(|p| s.at(p)).collect();
+    let outlined = |outline: Vec<Vec3>| {
+        let outline: Vec<[f32; 2]> = outline.into_iter().filter_map(|p| s.at(p)).collect();
         for w in 0..outline.len() {
             let (a, b) = (outline[w], outline[(w + 1) % outline.len()]);
             list.add_line(a, b, ACCENT).thickness(2.0).build();
@@ -357,14 +358,14 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         let brush = &desk.place_tools.scatter.brush;
         if let Some(region) = rubbing(brush) {
             if !by_game {
-                outlined(&region);
+                outlined(region.outline());
             }
             let goes = desk.read().plants_marked().iter().filter(|(_, goes)| *goes).count();
             chips.push(format!("Eraser: {goes} plants (Esc leaves them)"));
         } else if let Some(painting) = brush.shown() {
             if !by_game {
-                outlined(&painting.region());
-                dotted(&painting.laid().points);
+                outlined(painting.outline());
+                dotted(&desk.read().points_marked());
             }
             chips.push(brush_tool::said(painting, brush.painting()));
         } else if let Some(why) = brush.problem() {
@@ -376,7 +377,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         && let Some(region) = desk.place_tools.scatter.region.clone()
     {
         if !by_game {
-            outlined(&region);
+            outlined(region.outline());
         }
         let (count, short) = match desk.scatter_preview() {
             Some(points) => {

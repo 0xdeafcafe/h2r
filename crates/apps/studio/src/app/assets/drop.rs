@@ -62,6 +62,16 @@ fn why(e: CopyRefusal) -> String {
 }
 
 impl App {
+    /// The sound in front, when `file` is one that goes into it.
+    pub(crate) fn drops_into(&self, file: &Path) -> Option<u64> {
+        let ext = file.extension()?.to_str()?;
+        let sound = ["wav", "flac"].iter().any(|e| ext.eq_ignore_ascii_case(e));
+        match self.front_doc() {
+            Some(Doc::Sound(mix)) if sound => Some(mix),
+            _ => None,
+        }
+    }
+
     /// [`super::super::Action::DropFile`]: a source file into `package`
     /// (with none, the edit target, else Unsorted, as **Import sound...**
     /// goes), any other file as a source. A sound and a model open their

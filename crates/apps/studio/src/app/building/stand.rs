@@ -124,6 +124,9 @@ impl App {
         if let Some(why) = hand.wrong() {
             return Some(why);
         }
+        if self.building.is_carried() {
+            return Some("Press on the ground to put it down first".into());
+        }
         self.replace_structure_off().map(str::to_owned)
     }
 
@@ -192,8 +195,22 @@ impl App {
         self.building.map = Some(map);
         self.building.names.stands = Some(id);
         self.building.ghost = Some(stand);
+        self.building.carried = false;
+        self.building.stood = self.building.hand.clone().map(|hand| (hand, stand));
         self.building.placing = Some(Placing::First);
         Ok(Placed { id, file, apart })
+    }
+
+    /// Stands the building in hand where its ghost was put down, in the place
+    /// of the one it is in the level already. The map's light is baked after.
+    pub(crate) fn building_stand(&mut self) -> Result<Placed, StructureError> {
+        let tool = &self.building;
+        let at = tool.ghost.filter(|_| !tool.is_carried());
+        let at = at.ok_or_else(|| Refused("press on the ground to put the building down first".into()))?;
+        let over = tool.stands();
+        let placed = self.building_place([at.at[0], at.at[1]], Some(at.at[2]), at.turn, over)?;
+        self.bake_when_built();
+        Ok(placed)
     }
 
     /// The level takes no edit until it opens again, seen as it is now.
@@ -250,26 +267,54 @@ impl App {
         }
     }
 
-    /// `structure.place` moved buildings or took them away: the ground lets
-    /// go of them, and meets those that moved. Whether it did anything.
+    /// Why the ground cannot follow the buildings from where they stand in
+    /// `from` to where they do in `to` yet: it opens, or is being changed.
+    pub(in crate::app) fn buildings_wait(&mut self, from: &Placements, to: &Placements) -> Option<String> {
+        let stand = |all: &Placements| -> Vec<(u32, Stand)> {
+            all.placed.iter().filter(|p| all.building(&p.key).is_some()).map(|p| (p.id, p.stand())).collect()
+        };
+        if stand(from) == stand(to) {
+            return None;
+        }
+        let why = self.ground_there().err()?;
+        self.terrain.busy().then(|| why.to_string())
+    }
+
+    /// Buildings were moved, taken away or put back by hand or by
+    /// `structure.place`: the ground lets go of them, and meets those that
+    /// stand elsewhere now. Whether it did anything.
     pub(in crate::app) fn buildings_moved(&mut self, from: &Placements, to: &Placements) -> bool {
         if !matches!(self.ground_there(), Ok(true)) {
             return false;
         }
         let mut ops = Vec::new();
+        let is_new = |p: &&structure_pack::Placed| to.building(&p.key).is_some() && from.get(p.id).is_none();
+        let new: Vec<_> = to.placed.iter().filter(is_new).collect();
         for p in from.placed.iter().filter(|p| from.building(&p.key).is_some()) {
             let now = to.placed.iter().find(|n| n.id == p.id);
             if now.is_some_and(|n| n.stand() == p.stand()) {
                 continue;
             }
             ops.extend(self.let_go(p.id));
-            let Some(now) = now else { continue };
-            match placed::building(&self.data_root(), &now.key) {
-                Ok(packed) => ops.extend(meet(now.id, &now.stand(), &packed.rims, &[])),
-                Err(why) => self.error(why.to_string()),
+            if let Some(now) = now {
+                ops.extend(self.meets_again(now));
             }
         }
+        for p in new {
+            ops.extend(self.meets_again(p));
+        }
         self.ground_does("Move a building", ops)
+    }
+
+    /// The ground made to meet the kept building `p` where it stands.
+    fn meets_again(&mut self, p: &structure_pack::Placed) -> Vec<Op> {
+        match placed::building(&self.data_root(), &p.key) {
+            Ok(packed) => meet(p.id, &p.stand(), &packed.rims, &[]),
+            Err(why) => {
+                self.error(why.to_string());
+                Vec::new()
+            }
+        }
     }
 
     /// Undo or Redo of a placing: the map is built again without it, or with
@@ -279,6 +324,7 @@ impl App {
         let is_done = done.is_ok();
         if is_done {
             self.building.names.stands = if undo { stood.stood } else { Some(stood.id) };
+            self.building.stood = None;
             self.building.placing = Some(if undo { Placing::Undo } else { Placing::Redo });
         }
         // One that could not start stays the next to take.
@@ -306,7 +352,11 @@ impl App {
         }
         self.ground_there()?;
         self.ground_step(stood, undo);
-        if let Err(why) = self.start_place_structures(map, kind, to) {
+        // The level is held until it opens again, so nothing changes that the
+        // build would have to ask about.
+        let doing = format!("standing structures in {map}...");
+        let started = self.start_map_work(map, kind, doing, move |data, map, shared| starter_map::place_structures(data, map, &to, shared));
+        if let Err(why) = started {
             self.ground_step(stood, !undo);
             return Err(Refused(why));
         }
@@ -337,6 +387,7 @@ impl App {
         let Some(Past::Stood(stood)) = list.pop() else { return };
         self.ground_step(&stood, way != Placing::Undo);
         self.building.names.stands = if way == Placing::Undo { Some(stood.id) } else { stood.stood };
+        self.building.stood = None;
         match way {
             // It never stood.
             Placing::First => {}
@@ -353,6 +404,7 @@ impl App {
             return;
         }
         (tool.map, tool.ghost) = (package.map(str::to_owned), None);
+        (tool.stood, tool.carried) = (None, true);
         tool.names = Names { name: std::mem::take(&mut tool.names.name), ..Names::default() };
         for list in [&mut tool.past, &mut tool.undone] {
             list.retain(|p| matches!(p, Past::Hand { .. }));
@@ -360,7 +412,7 @@ impl App {
                 if let Past::Hand { names: Some(names), .. } = past {
                     // The files and the numbers are the other map's.
                     for n in names.iter_mut() {
-                        (n.file, n.stands) = (None, None);
+                        (n.file, n.stands, n.at) = (None, None, None);
                     }
                 }
             }

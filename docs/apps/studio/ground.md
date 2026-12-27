@@ -1,7 +1,7 @@
 # The ground tool: one height sheet, shaped and sent live
 
-Status: Partly built. The core, the editor's Ground and Paint, their calls and the sending to a running game are written; a level is not built from a sheet.
-Code: `crates/tools/ground-edit/src/lib.rs` (`Ground`, `Op`); in Studio, `app/terrain.rs`. Tests: `crates/tools/ground-edit/src/tests/`, `app/terrain/tests.rs`, `api/tests/terrain_tests.rs`.
+Status: Partly built. The core, the editor's Ground and Paint, their calls, the sending to a running game and the build into a map made by New map are written. What has not been seen on screen or in a game is under [Not verified](#not-verified).
+Code: `crates/tools/ground-edit/src/lib.rs` (`Ground`, `Op`); in Studio, `app/terrain.rs`; in a build, `crates/tools/starter-map/src/ground.rs`. Tests: `crates/tools/ground-edit/src/tests/`, `app/terrain/tests.rs`, `api/tests/terrain_tests.rs`, `crates/tools/starter-map/src/ground_tests.rs`.
 Switch: none.
 
 A level's ground is one sheet of heights over the whole map. The crate
@@ -193,7 +193,7 @@ be two or three materials:
 ```
 
 The first picture belongs to where it lies on that one level, so it cannot be
-laid on other ground as it is. `blockout_build::ground` makes a square of
+laid on other ground as it is. `surface_materials::ground` makes a square of
 ground from it, 16 units across, that repeats:
 
 | Step | How |
@@ -203,10 +203,12 @@ ground from it, 16 units across, that repeats:
 | Others in the blend | kept, at three tenths of the square at most |
 | Edges | one end of the stretch runs into the other, and the small pictures repeat a whole number of times, so there is no seam |
 
-The running game does this for a live patch, reading the level the material is
-from and not the one that is running (`game-render` `ground_tile`). As soon as
-one of a set's materials is a level's ground the whole set repeats every 16
-units, and any other material is repeated to fill that (`terrain_draw`).
+The running game does this for a live patch, and the renderer's own process
+for the sheet ([level-view.md](level-view.md#the-ground)), reading the level
+the material is from and not the one that is open
+(`level_objects::ground::picture`). As soon as one of a set's materials is a
+level's ground the whole set repeats every 16 units, and any other material is
+repeated to fill that.
 
 ```sh
 h2 playspace grounds                        # the size of each picture on its own level
@@ -331,11 +333,72 @@ sheet, one for each level.
 
 | Part | How it is |
 |---|---|
-| No sheet | A level from the disc has none: its ground is structure, and the pane says so. New ground there lays a level sheet under all of the level, at its lowest place. The structure stays, so the sheet lies with it |
-| The file | `sources/<map>/terrain.json` in the package edits go to: where the sheet is, and the steps that made it, not the heights. The same steps give the same ground on every machine. It opens a few milliseconds a frame |
+| No sheet | A level from the disc has none: its ground is structure, and the pane says so. New ground there lays a level sheet under all of the level, at its lowest place. The structure stays, so the sheet lies with it. A map with a floor plate can give that up for it ([below](#what-stands-on-it)) |
+| The file | `sources/<map>/terrain.json`: where the sheet is, and the steps that made it, not the heights. A map made by New map has it in its own package, where a build reads it (**Test** `a_map_made_here_keeps_its_ground_where_a_build_reads_it`); any other level has it in the package edits go to. The same steps give the same ground on every machine. It opens a few milliseconds a frame |
 | A step | One drag, press or setting is one step of Undo. It counts once it is written: one that cannot be written is taken back |
 | The game | Each block is one live patch. The changed ones go up to 16 in a call, one call at a time. Every 2 seconds the game's patches are listed, and what a map load dropped is sent again |
 | No game | The picture shows the sheet's lines round the pointer, not its materials |
+
+### What stands on it
+
+Starts, flags, items, vehicles and scenery that stand on the ground go up and
+down with it (`app/terrain/stand.rs`, `scenario_edit::Session::carry`). One
+stands on it when it is from 0.25 units under to 1 unit over it, with no floor
+between; it keeps that distance. They move when a step is laid, undone or done
+again, not while it is drawn. It is an edit of the level, in the level's own
+Undo, and lasts when the level is saved. AI squads' firing positions stay.
+
+New map's **Empty** starts on a floor plate. A ground can take its place:
+
+| Call | Does |
+|---|---|
+| `terrain.new {take_plate: true}` | lays the sheet where the plate's top is, takes the plate from the block-out, and stands what was on it on the ground |
+| `terrain.take_plate` | the same for a ground that is there already, hills and all |
+| `terrain.state` | `plate` names it: the lowest level floors at least 16 units a side |
+
+A running game draws the plate until the map is built, so the sheet lies 0.02
+units over it (**Test** `a_ground_takes_the_plates_place_and_what_stood_there_follows_it`).
+
+### In the built map
+
+New map's **Ground** has a sheet from the start
+([editor-scenario.md](editor-scenario.md#new-maps)). `terrain.build` builds the
+ground there is into the map, with the scenario as saved.
+`blockout.build` builds it too, and starts the scenario again from the
+template.
+
+```
+ terrain.json ──► triangles within the budget ──► structure BSP: drawn, solid
+ materials    ──► squares from their levels   ──► pictures and shaders of the map
+                  (blockout_build::ground)        blended by a third picture
+ sky.json     ──► sun and sky each place sees ──► its lightmap, with the brushes'
+```
+
+| Part | How it is |
+|---|---|
+| Two materials a face | the game's ground shader shows two pictures, blended by the alpha of a third that lies once over the map (`content_kit` `Material::Blend`). Faces go by the two that cover them most |
+| Light | the whole sheet is one chart, lit with what stands on it, so hills and buildings throw shadows on it (**Test** `open_ground_is_lit_as_one_with_what_stands_on_it`) |
+| It stays here | the pictures are the disc's, so the map holds the mark and cannot be published, exported or sent to another machine ([structure-pack.md](structure-pack.md#built-from-your-disc)). The ground's own file has only the player's work in it |
+| What was built | `sources/<map>/terrain-built.json` beside the ground. When the two are the same the game that runs the map needs no patches |
+
+The built ground and the live one are never both there for long. In a game
+that runs the map (`play/terrain.rs`, `play/terrain/lift.rs`):
+
+```
+ ground as built ──► nothing is sent
+      │ it changes
+      ▼
+ every block goes as a patch ──► the game lists them all
+      ▼
+ collision again without the ground (edit.collision.commit)
+ its parts are not drawn (render.toggle structure.cluster<C>.part<P>)
+      ▼
+ only what changes is sent, until the game loads a map
+```
+
+The parts are drawn again when the game loads another map. When a step fails
+the built ground stays, and `built_stays` and the pane say why. A map built
+again after the game loaded it is such a case: load it again.
 
 ### Ground's tools
 
@@ -379,6 +442,9 @@ The calls are `terrain.*`
 - How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.
-- No stroke has gone to a running game, and no level has been built from a sheet.
+- How New map's Ground looks: its hills are from numbers, and no one has stood in it. What a player who climbs them finds at the sheet's edge is open air.
+- A built ground in a game: its blend, its light and how it meets the live patches (`crates/tools/starter-map/tests/disc.rs` `a_new_map_is_ground_under_a_sky` builds one from the disc without a game).
+- The built ground taken out of a running game. The calls are tested against an invented one (**Test** `the_ground_of_the_built_map_is_taken_out_of_the_game_solid_and_drawn`).
+- An ick that starts beside a game running an older build of the map cannot tell, and hides parts by the newer one.
 - How many surfaces the collision compiler splits on real ground, so how much of the 32,767 the default budget should leave.
 - Whether a Warthog's and a Scorpion's engines carry them as far as their grip does, and what a Ghost climbs (**S**: drive each up ramps in a game).

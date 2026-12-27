@@ -24,9 +24,9 @@ use structure_pack::{Field, Index, Packed, Thing, ThingKind};
 
 use crate::{Error, Result};
 
-pub use structure_pack::{Placed, Sketch, Stand};
-pub use structure_pack::pack::Row;
+pub use structure_pack::pack::{Row, Summary};
 pub use structure_pack::placed::{Add, Building, Change, Move, Placements};
+pub use structure_pack::{Placed, Sketch, Stand};
 
 /// The file beside [`FILE`] with what is not built yet.
 const WAITING: &str = "placing.toml";
@@ -233,7 +233,7 @@ pub(crate) fn read_all(data_root: &Path, placed: &Placements) -> Result<Vec<Pack
                     b.name, b.file, p.id
                 )));
             }
-            read.insert(&p.key, buildings(data_root).file(&b.key)?);
+            read.insert(&p.key, building(data_root, &b.key)?);
             continue;
         }
         let pack = match &mut pack {

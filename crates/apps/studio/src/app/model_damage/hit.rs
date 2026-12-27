@@ -54,6 +54,9 @@ pub struct Hurt {
     pub destroyed: bool,
     sections: Vec<Wear>,
     states: BTreeMap<String, State>,
+    /// The points whose things came off, by the section and the step that
+    /// knocked them off.
+    off: BTreeMap<(usize, usize), String>,
     /// What the last blow brought, in order.
     pub came: Vec<Came>,
     seed: u32,
@@ -67,6 +70,7 @@ impl Hurt {
             destroyed: false,
             sections: vec![Wear::default(); plan.sections.len()],
             states: BTreeMap::new(),
+            off: BTreeMap::new(),
             came: Vec::new(),
             seed: 0x004e_7408,
         }
@@ -89,6 +93,11 @@ impl Hurt {
     /// How hurt `part` is.
     pub fn state(&self, part: &str) -> State {
         self.states.get(part).copied().unwrap_or_default()
+    }
+
+    /// Whether what is fitted to the point `marker` has come off.
+    pub fn broken_off(&self, marker: &str) -> bool {
+        self.off.values().any(|m| m == marker)
     }
 
     /// Nothing shows and nothing is gone.
@@ -191,6 +200,9 @@ impl Hurt {
             section: t.section,
             step: t.index,
         });
+        if let Some(marker) = &t.breaks_off {
+            self.off.insert((t.section, t.index), marker.clone());
+        }
         if let Some(part) = &t.part {
             let now = self.states.entry(part.clone()).or_default();
             *now = (*now).max(t.state);
@@ -240,6 +252,7 @@ impl Hurt {
         for s in &plan.sections {
             let own = plan.part(part).and_then(|p| p.section) == Some(s.index);
             if own {
+                self.off.retain(|(section, _), _| *section != s.index);
                 let gave = std::mem::take(&mut self.sections[s.index]).gave;
                 self.whole = (self.whole + gave).min(1.0);
             } else {
@@ -251,6 +264,7 @@ impl Hurt {
                     .filter(|(_, t)| t.part.as_deref() == Some(part))
                 {
                     self.sections[s.index].taken &= !bit(k);
+                    self.off.remove(&(s.index, k));
                 }
             }
         }

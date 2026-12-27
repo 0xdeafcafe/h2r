@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{ItemFlags, TableColumnFlags, TableColumnWidth, TableFlags, TableOptions, TableSizingPolicy, Ui};
+use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, TableOptions, TableSizingPolicy, Ui};
 
 use super::bar::{self, Status};
 use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
@@ -25,7 +25,7 @@ use super::tabs::{self, DocTab};
 use super::tile::{Layer, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{busy, end_at, fill, line, scroll, text};
+use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
 use super::words::{Words, paragraph};
 use crate::app::shortcuts::Command;
 use crate::theme::{self, Fonts, Pose};
@@ -228,7 +228,7 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
             let _id = ui.push_id(&format!("{name}-{n}"));
             // Only the first can be tried: the rest are not on Tab's way.
             let held = state != State::Live;
-            let _still = held.then(|| (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true)));
+            let _still = held.then(|| passed_by(ui));
             let _pose = theme::pose(state.pose());
             let _busy = busy(ui, (state == State::Busy).then_some("Reading the tag"));
             draw(state);
@@ -874,7 +874,7 @@ fn floats(ui: &Ui) {
     bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0, false);
     ui.dummy([1.0, space::EDGE]);
     {
-        let _still = (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true));
+        let _still = passed_by(ui);
         menu::popup_face(ui, || {
             let row = |pose, row: MenuRow<'_>| {
                 let _pose = theme::pose(Some(pose));

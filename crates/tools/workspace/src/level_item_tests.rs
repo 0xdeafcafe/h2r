@@ -314,3 +314,115 @@ fn a_light_tag_is_built_with_its_flicker() {
     let data = rec.at("brightness_animation[0].function");
     assert!(matches!(data, Some(Val::Data(b)) if b == &[0x0b, 0x0c, 0x0d]), "{data:?}");
 }
+
+const FLOOR: [f32; 3] = [0.0, 0.0, 1.0];
+
+fn mark(normal: [f32; 3], at: [f32; 3]) -> Row {
+    decal_rows::row(0, decal_rows::turn_onto(normal), at)
+}
+
+/// A level of one structure parted at `x = 0`, outside it below and in its
+/// one cluster above, with a decal on the floor.
+fn marked() -> (TagSet, TagId) {
+    use crate::structures::{DESCRIPTOR, DESCRIPTORS, STRUCTURE};
+    use map::build::BspField;
+    use tags::collision::Bsp;
+    let mut set = base();
+    for g in [b"scnr", b"sbsp", b"deca"] {
+        set.add_group(cc(g), None, None);
+    }
+    let mut add = |group, name, payload| set.add_tag(cc(group), name, payload).unwrap();
+    let scenario = add(b"scnr", SCENARIO, TagPayload::Empty);
+    let decal = add(b"deca", "invented\\mark", TagPayload::Built(Block::zeroed(0xac)));
+    let mut planes = Block::zeroed(16);
+    planes.put_f32(0, 1.0);
+    let mut collision = Block::zeroed(Bsp::STRUCTURE_SIZE);
+    collision
+        .block(0, 1, Block::new(vec![0, 0, 0, 0, 0x80, 1, 0, 0x80]))
+        .block(8, 1, planes)
+        .block(16, 2, Block::zeroed(8));
+    let mut leaves = Block::zeroed(16);
+    leaves.put_u16(0, 0xffff);
+    let mut cluster = Block::zeroed(0xb0);
+    cluster.put_u16(decal_rows::RUN + 2, 1);
+    let own = decal_rows::built(&mark(FLOOR, [4.0, 0.0, 0.0])).unwrap();
+    let mut root = Block::zeroed(0x23c);
+    root.block(tags::pathfinding::SBSP_COLLISION_FIELD as u32, 1, collision)
+        .block(0x2c, 2, leaves)
+        .block(decal_rows::CLUSTERS_FIELD as u32, 1, cluster)
+        .block(decal_rows::FIELD as u32, 1, Block::new(own.to_vec()));
+    let bsp = add(b"sbsp", SCENARIO, TagPayload::Built(root));
+    let section = set.add_bsp(bsp, None);
+    let mut descriptor = Block::zeroed(DESCRIPTOR);
+    for (at, field) in [
+        (0, BspField::FileOffset),
+        (4, BspField::Size),
+        (8, BspField::Address),
+    ] {
+        descriptor.fixup(at, FixupKind::Bsp { section, field });
+    }
+    descriptor
+        .tag_ref(STRUCTURE as u32, bsp)
+        .tag_ref(0x18, TagId::NULL);
+    let mut palette = Block::zeroed(8);
+    palette.tag_ref(0, decal);
+    let mut root = Block::zeroed(0x3e0);
+    root.block(
+        decal_rows::SCENARIO_FIELD as u32,
+        1,
+        Block::new(mark(FLOOR, [4.0, 0.0, 0.0]).to_vec()),
+    )
+    .block(0x140, 1, palette)
+    .block(DESCRIPTORS, 1, descriptor);
+    set.tag_mut(scenario).unwrap().payload = TagPayload::Built(root);
+    set.scenario = scenario;
+    set.globals = set.find(cc(b"matg"), "globals\\globals").unwrap();
+    (set, bsp)
+}
+
+/// The decals a built map's structure lists, and its cluster's run.
+fn listed(file: &[u8], bsp: TagId) -> (Vec<Row>, Vec<[u8; 4]>) {
+    let mut map = map::Map::from_reader(std::io::Cursor::new(file)).unwrap();
+    let at = map.tag(bsp).unwrap().location.unwrap().address;
+    let bytes = decal_rows::read_structure(&mut map, bsp).unwrap();
+    let decals = StructureDecals::read(&tags::geometry::TagView::new(&bytes, at)).unwrap();
+    (decals.rows(), decals.runs().unwrap())
+}
+
+#[test]
+fn a_levels_decals_are_in_its_structure_too() {
+    let (mut on, bsp) = marked();
+    let original = on.build().unwrap().0;
+    let (decals, _) = shape("decals");
+    let mut now = level(&on);
+    // One on a wall, and one where the level is not.
+    let wall = mark([-1.0, 0.0, 0.0], [6.0, 0.0, 2.0]);
+    for (id, row) in [(1, wall), (2, mark(FLOOR, [-6.0, 0.0, 0.0]))] {
+        now.blocks[decals].ids.push(RowId::Added(id));
+        now.blocks[decals].elements.push(Element {
+            bytes: row.to_vec(),
+            ..Element::default()
+        });
+    }
+    let package = saved("mine", &on, &now);
+    let expected = (
+        [mark(FLOOR, [4.0, 0.0, 0.0]), wall].map(|r| decal_rows::built(&r).unwrap()).to_vec(),
+        vec![[0, 0, 2, 0]],
+    );
+    // Over the map's file, then in a structure the build lays out itself.
+    let (over, _) = crate::build_map(&original, std::slice::from_ref(&package), &target()).unwrap();
+    assert_eq!(listed(&over, bsp), expected);
+    let mut bare = level(&on);
+    bare.blocks[decals].ids.clear();
+    bare.blocks[decals].elements.clear();
+    let bare = saved("mine", &on, &bare);
+    let report = build(&mut on, &[package], &target(), None).unwrap();
+    let [skipped] = report.skipped.as_slice() else {
+        panic!("{:?}", report.skipped)
+    };
+    assert!(skipped.contains("1 of the new decals lie in no part"), "{skipped}");
+    assert_eq!(listed(&on.build().unwrap().0, bsp), expected);
+
+    let (none, _) = crate::build_map(&original, &[bare], &target()).unwrap();
+    assert_eq!(listed(&none, bsp), (vec![], vec![[255, 255, 0, 0]]));
+}

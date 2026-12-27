@@ -484,3 +484,68 @@ fn a_resize_takes_every_layer_and_undoes_whole() {
     assert_eq!((d.width(), d.height()), (4, 4));
     assert!(d.resize(0, 4).is_err());
 }
+
+#[test]
+fn what_another_tool_wrote_is_taken_in_and_is_no_step() {
+    let mut d = Document::open("image", Canvas::new(8, 8, BLACK).unwrap());
+    let r = Rect::new(2, 2, 1, 1);
+    d.take_in("From elsewhere", r, &RED).unwrap();
+    assert_eq!(
+        (d.nodes().len(), d.undo_len(), d.pick(2, 2)),
+        (1, 0, Some(RED))
+    );
+    assert!(d.is_edited());
+    let top = d.add_layer("Paint", Place::Top).unwrap();
+    d.write_pixels(top, r, &[0, 255, 0, 255]).unwrap();
+    d.undo();
+    let blue = [0, 0, 255, 255];
+    d.take_in("From elsewhere", r, &blue).unwrap();
+    assert_eq!((d.nodes().len(), d.pick(2, 2)), (3, Some(blue)));
+    // The steps before and after it are as they were.
+    assert_eq!((d.undo_len(), d.redo_len()), (1, 1));
+    d.redo();
+    assert_eq!(d.pick(2, 2), Some([0, 255, 0, 255]));
+}
+
+#[test]
+fn an_alpha_of_its_own_stays_under_paint_and_has_layers_of_its_own() {
+    let mut d = Document::open(
+        "image",
+        Canvas::from_rgba(4, 4, &solid(4, 4, [10, 20, 30, 0])).unwrap(),
+    );
+    d.open_apart(true);
+    assert_eq!((at(&d, 0, 0), d.undo_len()), ([10, 20, 30, 0], 0));
+    let paint = over(&mut d, RED, Place::Top);
+    assert_eq!(
+        at(&d, 1, 1),
+        [255, 0, 0, 0],
+        "the paint is whole and the alpha as it was"
+    );
+    d.set(paint, Change::Opacity(0.5)).unwrap();
+    assert_eq!(at(&d, 1, 1), [133, 10, 15, 0]);
+    let shine = over(&mut d, WHITE, Place::Top);
+    d.set(shine, Change::Fourth(true)).unwrap();
+    assert_eq!(at(&d, 1, 1), [133, 10, 15, 255]);
+    assert!(
+        d.merge_down(shine).is_err(),
+        "the layer under it paints colour"
+    );
+    // Into the lowest layer it is as it was seen.
+    d.merge_down(paint).unwrap();
+    assert_eq!(at(&d, 1, 1), [133, 10, 15, 255]);
+    d.merge_down(shine).unwrap();
+    assert_eq!((at(&d, 1, 1), d.nodes().len()), ([133, 10, 15, 255], 1));
+    d.set_apart(false);
+    assert_eq!(d.nodes().len(), 1);
+    assert!(!d.is_apart());
+}
+
+#[test]
+fn a_rectangle_keeps_the_colour_under_what_is_clear() {
+    let (mut d, id) = doc([9, 8, 7, 0]);
+    let r = Rect::new(1, 1, 2, 2);
+    assert_eq!(d.composite_rect(r).1, solid(2, 2, [0; 4]));
+    assert_eq!(d.kept_rect(r).1, solid(2, 2, [9, 8, 7, 0]));
+    d.set(id, Change::Visible(false)).unwrap();
+    assert_eq!(d.kept_rect(r).1, solid(2, 2, [0; 4]));
+}

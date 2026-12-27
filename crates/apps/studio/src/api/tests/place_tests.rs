@@ -507,6 +507,33 @@ fn a_drag_paints_a_stroke_as_one_undo_step() {
 }
 
 #[test]
+fn a_stroke_of_decals_goes_up_a_wall_and_faces_into_it() {
+    let t = Temp::new("place-brush-decals");
+    let (mut api, mut app) = level(&t, [flat(0.0), wall(5.0, 30.0)].concat());
+    app.session.add_entry(BlockKind::Decals, None).unwrap();
+    let decals = |app: &App| app.session.scenario().unwrap().block(BlockKind::Decals).len();
+    let item = json!({"block": "decals", "like": decals(&app) - 1});
+    let r = call(&mut api, &mut app, m::PLACE_BRUSH, json!({"item": item, "radius": 2, "density": 60}));
+    assert_eq!(r["problem"], Value::Null, "{r}");
+    let before = decals(&app);
+    app.place_tools.scatter.brush.eye = Some([0.0, 0.0, 6.0]);
+    assert!(point(&mut app, Some([5.0, 0.0, 4.0]), PRESSED, true));
+    assert!(point(&mut app, Some([5.0, 0.0, 9.0]), HELD, true));
+    assert!(point(&mut app, Some([5.0, 0.0, 9.0]), LET_GO, false));
+    assert!(decals(&app) > before + 4, "{}", decals(&app));
+    let s = app.session.scenario().unwrap();
+    let mut highest = 0.0f32;
+    for i in before..decals(&app) {
+        let get = |field| s.get(BlockKind::Decals, i, field).unwrap();
+        let at = get("position").as_vec3().unwrap();
+        assert!((at[0] - 5.0).abs() < 1e-3, "{at:?}");
+        assert_eq!((get("yaw").as_int(), get("pitch").as_int()), (Some(0), Some(0)), "along +x, into the wall");
+        highest = highest.max(at[2]);
+    }
+    assert!(highest > 6.0, "{highest}");
+}
+
+#[test]
 fn escape_drops_a_stroke_and_a_wall_stops_one() {
     let t = Temp::new("place-brush-escape");
     let (mut api, mut app) = level(&t, [flat(0.0), wall(5.0, 3.0)].concat());
@@ -593,8 +620,14 @@ fn a_drag_paints_plants_and_the_eraser_takes_them_off() {
         point(&mut app, Some(*at), HELD, true);
     }
     let shown = app.place_tools.scatter.brush.shown().unwrap().laid().points.len();
+    let hand = app.desk().plants_in_hand();
+    let (set, rows) = hand.first_key_value().unwrap();
+    assert_eq!((hand.len(), rows.len(), app.desk().points_marked().len()), (1, shown, shown));
+    app.place_tools.plants_drawn.insert(set.clone());
+    assert!(app.desk().points_marked().is_empty(), "the picture draws them");
     assert_eq!(count(&app), 0);
     point(&mut app, LINE.last().copied(), LET_GO, false);
+    assert!(app.desk().plants_in_hand().is_empty());
     assert_eq!(count(&app), shown);
 
     let rub = |app: &mut App, at, press, down| place_tools::rub_input(&mut app.desk_mut(), at, press, true, down);
@@ -605,7 +638,8 @@ fn a_drag_paints_plants_and_the_eraser_takes_them_off() {
     assert!(rub(&mut app, Some(LINE[0]), Press { cancel: true, ..HELD }, true));
     assert_eq!(count(&app), shown);
     assert!(rub(&mut app, Some(LINE[0]), PRESSED, true));
-    assert!(app.desk().plants_marked().iter().any(|(_, goes)| *goes));
+    let marked = app.desk().plants_marked();
+    assert!(!marked.is_empty() && marked.iter().all(|(_, goes)| *goes), "of what is drawn, only what goes");
     assert_eq!(count(&app), shown, "nothing goes until the button is up");
     assert!(rub(&mut app, Some(LINE[4]), LET_GO, false));
     assert_eq!(count(&app), 0);
