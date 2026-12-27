@@ -2,13 +2,13 @@
 //! the toolbar (`toolbar`). The page under them is `docks`, and the foot of
 //! the window `foot`.
 
-use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
-use super::{FLAGS, Status, toolbar};
+use super::{Status, row, toolbar};
 use crate::app::shortcuts::Command as K;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::frame::{Rect, pinned};
+use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Top};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -38,17 +38,6 @@ pub(crate) struct Chrome {
     /// The status line of the screen in front, and the cell of it pressed.
     pub(super) said: Status,
     pub(super) pressed: Option<&'static str>,
-}
-
-/// A row of the frame, `r` big, `body` drawn from its top left.
-pub(super) fn row(ui: &Ui, name: &str, r: Rect, body: impl FnOnce()) {
-    let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-    let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-    pinned(ui.window(name), r, FLAGS | WindowFlags::NO_FOCUS_ON_APPEARING).build(|| {
-        // What opens from the row has its own inset.
-        let _popups = theme::popup_padding(ui);
-        body();
-    });
 }
 
 /// `names`' front tab as the title says it, its star after it.

@@ -286,7 +286,7 @@ row's tooltip says which layer, pass, stage, combiner constant or vertex
 constant reads the slot (`app::shader`).
 
 The screen and the API read the shown map with the document's edits laid
-over it (`App::open_shown_map_edited`, `tag_browse::Patched`), so an edit
+over it (`App::open_shown_map_edited`, `edited_map::Patched`), so an edit
 shows in the read and the preview at once. The read runs on a worker
 (`app::art_reads`).
 

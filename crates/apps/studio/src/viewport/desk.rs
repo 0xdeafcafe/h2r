@@ -32,7 +32,6 @@ pub(crate) struct Desk<'a> {
     pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
     /// The outliner's filter.
-    #[cfg(feature = "native")]
     pub(crate) filter: &'a str,
     /// The playtest result on show.
     #[cfg(feature = "native")]
@@ -114,10 +113,7 @@ impl<'a> Desk<'a> {
 
     /// What the outliner finds rows by; empty finds none.
     pub(crate) fn filter(&self) -> &'a str {
-        #[cfg(feature = "native")]
-        return self.filter;
-        #[cfg(not(feature = "native"))]
-        ""
+        self.filter
     }
 
     /// Rises when the open map's tags change.
@@ -197,7 +193,6 @@ pub(crate) struct DeskMut<'a> {
     /// The placements a tag's uses name, squared on the ground.
     pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
-    #[cfg(feature = "native")]
     pub(crate) filter: &'a str,
     #[cfg(feature = "native")]
     pub(crate) playtest: &'a Shown,
@@ -274,7 +269,6 @@ impl DeskMut<'_> {
             session: self.session,
             highlighted: self.highlighted,
             layers: self.layers,
-            #[cfg(feature = "native")]
             filter: self.filter,
             #[cfg(feature = "native")]
             playtest: self.playtest,

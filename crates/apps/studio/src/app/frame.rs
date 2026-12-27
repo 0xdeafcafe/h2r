@@ -716,6 +716,7 @@ pub enum LibraryMode {
 #[derive(Default)]
 pub struct Frame {
     /// Last evaluated gameplay overlay, shared by the Level view and snapshots.
+    #[cfg(feature = "native")]
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The tag library sidebar (`ui/frame.rs`, `sidebar`): fixed at the
     /// window's left edge, beside the document's pages and the tag tools.
@@ -739,6 +740,7 @@ pub struct Frame {
     /// it (`peek_corner`).
     pub peek_at: Option<[f32; 2]>,
     /// What the World is asked to draw (`app::world`).
+    #[cfg(feature = "native")]
     pub world: super::world::World,
     /// The panel layout: whether it is locked.
     pub panel: PanelLayout,
@@ -800,8 +802,10 @@ pub struct Frame {
     pub side: super::tags_side::TagsSide,
     /// The layout of the fixed regions (the side panel's edge, whether it
     /// shows, its width), kept by the session (`app::dock`).
+    #[cfg(feature = "native")]
     pub dock: super::dock::Dock,
     /// The rectangles of the panels the last frame drew, for `layout.get`.
+    #[cfg(feature = "native")]
     pub dock_seen: Vec<(super::dock::Panel, super::dock::Area)>,
     /// Where the panes round the document are (`app::panes`), kept by the
     /// session.
@@ -812,9 +816,11 @@ pub struct Frame {
     pub body_drawn: Option<&'static str>,
     /// A safe start on offer after a run that did not end
     /// (`App::begin_run`); Home shows it.
+    #[cfg(feature = "native")]
     pub safe_start: Option<super::restore::SafeStart>,
     /// The last session, held at an ordinary start for Home's
     /// Continue (`App::load_session_snapshot`, `App::continue_session`).
+    #[cfg(feature = "native")]
     pub held_session: Option<super::restore::HeldSession>,
 }
 
@@ -1395,7 +1401,9 @@ impl super::App {
     }
 }
 
+#[cfg(feature = "native")]
 mod gameplay;
+#[cfg(feature = "native")]
 pub mod sync;
 
 #[cfg(test)]

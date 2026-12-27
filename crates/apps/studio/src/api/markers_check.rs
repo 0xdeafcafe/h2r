@@ -101,7 +101,7 @@ pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String
     let Some(scenario) = app.session.scenario() else {
         return Ok(Vec::new());
     };
-    let placed = super::markers::placed_now(app, scenario);
+    let placed = crate::app::placed_now(&app.session, scenario);
     let wanted = |id: &str| target.is_none_or(|t| t == id);
     let mut out = Vec::new();
     let flags = scenario_edit::BlockKind::NetgameFlags;

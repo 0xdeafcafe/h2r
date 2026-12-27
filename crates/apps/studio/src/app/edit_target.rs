@@ -43,6 +43,9 @@ use tags::registry::Kind;
 
 use super::edit_lines::{self, LineKind, Lines};
 use super::level_values::Reach;
+pub use super::slug::slug_of;
+pub(super) use super::tag_run::run_on;
+pub use super::tag_run::TagsOf;
 use super::package_doc;
 use super::tag_api;
 use super::tag_changes::{Record, SaveReceipt, State};
@@ -187,18 +190,6 @@ pub struct DraftNotes {
     pub(super) reaches: super::level_values::ReachNotes,
 }
 
-/// Which tag document an edit, a Save or the Changes account is of: the
-/// open map's (`App::tags`) or the map's browsed in the Tags tool
-/// (`App::tag_browse`; the open map's while none is). Both are edited,
-/// kept as a draft and saved the same way: Save files the draft as
-/// patches scoped to the document's map in the edit target, and the disc
-/// is never written (module docs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TagsOf {
-    Open,
-    Browsed,
-}
-
 impl EditState {
     pub(super) fn uses_target(&self) -> bool {
         self.armed
@@ -209,25 +200,6 @@ impl EditState {
         self.picker.get_or_insert_with(|| Picker { focus: true, ..Picker::default() });
     }
 }
-
-/// A package id from a display name: lowercase letters, digits and `-`.
-pub fn slug_of(name: &str) -> String {
-    let mut slug = String::new();
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c.to_ascii_lowercase());
-        } else if !slug.ends_with('-') && !slug.is_empty() {
-            slug.push('-');
-        }
-    }
-    let slug = slug.trim_matches('-');
-    if slug.is_empty() {
-        "my-edits".to_owned()
-    } else {
-        slug.chars().take(40).collect::<String>().trim_end_matches('-').to_owned()
-    }
-}
-
 
 /// The recovery file of map `map`'s draft: `<data>/drafts/<map>.yaml`.
 pub fn draft_file(data: &Path, map: &str) -> PathBuf {
@@ -240,24 +212,6 @@ pub(super) fn tag_by_ref(doc: &TagDoc, r: &str) -> Option<TagId> {
         .iter()
         .map(|t| t.id)
         .find(|&id| edit_lines::tag_ref(doc, id).as_deref() == Some(r))
-}
-
-/// A tag command on the document alone, as `App::run_map_tag` runs it,
-/// without handing the bytes to the session.
-pub(super) fn run_on(doc: &mut TagDoc, action: TagAction) -> Result<(), String> {
-    match action {
-        TagAction::Write(w) => doc.write(w),
-        TagAction::Block { tag, pair, layout, op } => doc.block_op(tag, pair, &layout, &op),
-        TagAction::SetString { tag, address, text, label } => doc.set_string(tag, address, &text, &label),
-        TagAction::ResizeData { tag, element, layout, field, bytes, label } => {
-            doc.resize_data(tag, element, &layout, field, &bytes, &label)
-        }
-        TagAction::Seal => {
-            doc.seal();
-            Ok(())
-        }
-        _ => Err("not a change of the tag's bytes".into()),
-    }
 }
 
 /// Apply the lines of `e` to `doc`: its `block` lines in order, then its

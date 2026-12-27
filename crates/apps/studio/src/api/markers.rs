@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use scenario_edit::BlockKind;
 use scenario_edit::gameplay_view::{self, AreaDress, Batches, State};
-use scenario_edit::geometry::{Camera, Gameplay, Tri};
+use scenario_edit::geometry::{Camera, Tri};
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::{
     self, Area, AreaState, Form, Kind, Marker, Mesh, Palette, Part, Place, Shape, SpawnUse, Style, Tint,
@@ -21,6 +21,7 @@ use studio_proto::{code, method as m};
 use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
+use crate::app::placed_now;
 use crate::viewport::placements::read_hill_look;
 
 /// The floor of a `markers.render` sheet on a bright background.
@@ -188,7 +189,7 @@ fn list(app: &App, p: &P) -> Reply {
             format!("layer: one of {}, not {l:?}", names.join(", ")),
         ));
     }
-    let placed = placed_now(app, scenario);
+    let placed = placed_now(&app.session, scenario);
     // The map's team colours, as the viewport draws them (GO2).
     let palette = crate::viewport::gameplay::map_palette(&app.tags);
     let shader = crate::viewport::gameplay::hill_shader(&app.tags);
@@ -210,28 +211,6 @@ fn list(app: &App, p: &P) -> Reply {
         })
         .collect();
     Ok(json!({"markers": rows, "counts": counts}))
-}
-
-/// Every marker of the open map as the viewport draws it: the document's
-/// areas and the scenario's spawn zones included.
-pub(crate) fn placed_now(app: &App, scenario: &scenario_edit::Scenario) -> Vec<Placed> {
-    let session = &app.session;
-    let mut placed = marker_view::placed_with(
-        session.markers(),
-        |m| Gameplay::of(Some(scenario), m),
-        |m| {
-            scenario
-                .object_tag(m.block, m.index)
-                .map_or(game_markers::Item::Equipment, |r| {
-                    marker_view::item_of_group(r.group.0)
-                })
-        },
-        |m| session.has_placement_model(m),
-        session.volumes(),
-        |m| session.marker_area(m),
-    );
-    placed.extend(marker_view::placed_zones(&scenario.spawn_zones().zones));
-    placed
 }
 
 /// What a marker's area is drawn with as in the game (`markers.list`'s

@@ -84,6 +84,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             Incoming::Scenario { file, files: files.to_vec() }
         }
         "saved" => Incoming::Saved { name: string(e, "name"), bytes: field(e, "bytes").as_f64().unwrap_or(0.0) as u64 },
+        "file" => Incoming::File { name: string(e, "name"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
         "failed" => Incoming::Failed(string(e, "why")),
         _ => return None,
@@ -109,6 +110,8 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::OpenMap(path) => host_request("openMap", &path, None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
+        Request::PickMaterial => host_request("pickMaterial", "", None),
+        Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Navigate(href) => {
             navigate(&href);
             Ok(())

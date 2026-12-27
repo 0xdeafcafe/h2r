@@ -364,7 +364,12 @@ impl Screen for Material {
                 }
             }
             Some(Front::Disc(tag)) => match pane {
+                #[cfg(feature = "native")]
                 "preview" => self.preview.disc(cx, &mut self.disc),
+                #[cfg(not(feature = "native"))]
+                "preview" => {
+                    feedback::empty(cx.ui, "material-no-preview", Icon::Show, "Not in the browser", crate::app::art::NO_LOOK, None, cx.room);
+                }
                 "curve" => inset(cx, "curve", |cx| {
                     fields::curve::panel(cx.ui, cx.app.shown_tags(), &mut cx.studio.tags.panel, cx.actions);
                 }),

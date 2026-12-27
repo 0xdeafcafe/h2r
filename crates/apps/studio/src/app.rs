@@ -91,6 +91,7 @@ pub mod store_levels;
 pub mod map_cards;
 mod map_facts;
 pub use map_facts::MapFacts;
+pub(crate) use map_facts::placed_now;
 pub mod map_pack;
 pub mod map_text;
 pub mod draft_journal;
@@ -200,11 +201,14 @@ pub mod shortcuts;
 pub mod subject;
 pub mod tag_api;
 pub mod tag_browse;
+pub(crate) mod edited_map;
+pub mod slug;
 pub mod tag_bundle;
 pub mod tag_doc;
 pub mod tag_record;
 pub mod tag_changes;
 pub mod tag_checkpoint;
+pub mod tag_run;
 pub mod tag_shared;
 pub mod tag_structure;
 pub mod index_links;
@@ -284,6 +288,7 @@ pub mod panes;
 pub mod places;
 pub mod props;
 pub mod world;
+pub(crate) mod word_match;
 pub mod world_tool;
 mod world_show;
 pub mod workspace;
@@ -298,7 +303,8 @@ pub use encounters::{EncounterAction, EncountersTool};
 pub use events::{EventAction, EventsTool};
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::{Doc, Surface, Tab};
-pub use navigation::{NavAction, NavHistory, NavLocation};
+pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
+pub(crate) use navigation::SelectionRevision;
 pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
 pub use ui_screens::{Pick, UiScreens};
 
@@ -353,22 +359,6 @@ impl ToolKind {
             ToolKind::Package => "Package",
         }
     }
-}
-
-/// The inspected document and subject, including placement changes made by undo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SelectionRevision {
-    world: u64,
-    primary: Option<(BlockKind, usize)>,
-    volume: Option<usize>,
-    navigation: u64,
-}
-
-/// The primary subject of the scenario inspector.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Selection {
-    Placement(BlockKind, usize),
-    Tag(map::TagId),
 }
 
 /// Where Save writes the map, or what it asks for first.
@@ -2736,26 +2726,6 @@ impl App {
         }
     }
 
-    /// Hand the tag editor's changed runs to the session, which saves them
-    /// with the map, and write the draft's recovery file
-    /// (`App::sync_edit_lines`).
-    fn push_tag_patches(&mut self) {
-        if !self.tags.is_open() {
-            return;
-        }
-        let r = self.session.set_tag_patches(self.tags.patches());
-        self.ok_or_log(r);
-        let r = self.session.set_bsp_patches(self.tags.bsp_patches());
-        self.ok_or_log(r);
-        let r = self.session.set_tag_blocks(self.tags.grown(), self.tags.grown_trees());
-        self.ok_or_log(r);
-        let r = self
-            .session
-            .set_tag_strings(self.tags.new_strings().to_vec());
-        self.ok_or_log(r);
-        self.sync_edit_lines();
-    }
-
     fn run_tag(&mut self, action: TagAction) {
         self.sync_tags();
         if let Some(b) = self.tag_browse.as_mut() {
@@ -2776,87 +2746,6 @@ impl App {
             return;
         }
         self.run_map_tag(action);
-    }
-
-    pub(crate) fn run_map_tag(&mut self, action: TagAction) {
-        self.run_tag_on(edit_target::TagsOf::Open, action);
-    }
-
-    /// Run a tag command on document `of`: the open map's tags hand their
-    /// changed runs to the session; a browsed map's stay its draft until
-    /// Save (`App::save_browsed`).
-    pub(crate) fn run_tag_on(&mut self, of: edit_target::TagsOf, action: TagAction) {
-        let Some(action) = self.gate_tag_action(action) else {
-            return;
-        };
-        let open = of == edit_target::TagsOf::Open || self.tag_browse.is_none();
-        // Held for the tab's Edit both when it meets shared data.
-        let held = (!matches!(action, TagAction::Select(_) | TagAction::Seal)).then(|| action.clone());
-        let named = tag_shared::action_tag(&action);
-        let r = match action {
-            TagAction::Select(id) => {
-                if self.tags.tag(id).is_some() {
-                    self.tags.selected = Some(id);
-                    self.remember_tag(id, false);
-                    Ok(())
-                } else {
-                    Err(format!("no tag {:#010x} in this scenario", id.0))
-                }
-            }
-            // The shape tool reads and draws the open level's physics.
-            TagAction::SetPhysicsShape { .. } if !open => Err(
-                "a physics shape is edited on the level the World shows: open the map in the Scenario tool".to_owned(),
-            ),
-            TagAction::SetPhysicsShape { tag, kind, index, edit } => {
-                self.edit_physics_shape(tag, kind, index, &edit)
-            }
-            action => {
-                let doc = self.tags_of_mut(of);
-                let mark = doc.undo_len();
-                // The end of a step moves nothing: where the step before it
-                // put a list's entries stays to be asked, and was followed.
-                let edits = action != TagAction::Seal;
-                if edits {
-                    doc.sorted.clear();
-                }
-                let was = (mark, doc.rev());
-                let done = edit_target::run_on(doc, action).and_then(|()| match string_ids::keep_order(doc, mark) {
-                    Ok(0) => Ok(()),
-                    // The edit and the order it needs are one step, by its name.
-                    Ok(_) => {
-                        let label = doc.step_label_at(mark).unwrap_or_default();
-                        doc.squash(mark, label);
-                        Ok(())
-                    }
-                    Err(e) => {
-                        doc.rollback(mark);
-                        Err(e)
-                    }
-                });
-                if done.is_ok() {
-                    self.note_reach(of, was);
-                    if edits {
-                        self.follow_order(of);
-                    }
-                }
-                done
-            }
-        };
-        match r {
-            Ok(()) => {
-                self.note_tag_edit(named, None);
-                if open {
-                    self.push_tag_patches()
-                }
-            }
-            Err(e) => {
-                if let Some(a) = &held {
-                    self.hold_shared(of, a, &e);
-                }
-                self.note_tag_edit(named, Some(&e));
-                self.error(e)
-            }
-        }
     }
 
     /// The UI Screens tool draws from the open source when it is a disc

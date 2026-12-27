@@ -2,7 +2,7 @@
 //! new one to [`all`] and take its page out of the old panels.
 
 #[cfg(not(feature = "native"))]
-mod browser_world;
+mod browser_start;
 /// The browser build has no cinematics of a package.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod cinematic;
@@ -15,15 +15,11 @@ mod effect;
 mod hud;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
-#[cfg(feature = "native")]
 mod library;
-#[cfg(feature = "native")]
 mod material;
 #[cfg(feature = "native")]
 mod model;
-#[cfg(feature = "native")]
 mod parts;
-#[cfg(feature = "native")]
 mod pick;
 #[cfg(feature = "native")]
 mod profiler;
@@ -32,13 +28,9 @@ mod rig;
 mod shortcuts;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod sound;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
-/// Not the browser's yet: it draws `browser_world` until this names nothing
-/// the browser lacks.
-#[cfg(feature = "native")]
 pub(super) mod world;
 
 use super::shell::{Screen, SharedPane};
@@ -63,10 +55,16 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
     ]
 }
 
-/// The browser's, which has a level screen of its own.
+/// The browser's, which has a Home of its own.
 #[cfg(not(feature = "native"))]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
-    vec![Box::new(browser_world::BrowserWorld::default()), Box::new(shortcuts::Shortcuts::default())]
+    vec![
+        Box::new(world::World::default()),
+        Box::new(browser_start::BrowserStart::default()),
+        Box::new(shortcuts::Shortcuts::default()),
+        Box::new(material::Material::default()),
+        Box::new(tag::Tag::default()),
+    ]
 }
 
 /// The tools the World's strip has, in its order. `world.tool` offers the
@@ -77,13 +75,6 @@ pub(crate) fn world_tools() -> Vec<crate::app::world_tool::WorldTool> {
 }
 
 /// The panes several screens have, in the order of their tabs.
-#[cfg(feature = "native")]
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
     vec![Box::new(world::Level::default()), Box::new(library::Library::default())]
-}
-
-/// The Library reads files and packages the browser has none of.
-#[cfg(not(feature = "native"))]
-pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    Vec::new()
 }

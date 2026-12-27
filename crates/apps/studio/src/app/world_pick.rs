@@ -244,16 +244,6 @@ fn group_of(kind: PickKind) -> Option<[u8; 4]> {
 }
 
 impl App {
-    /// The open map's tag named `name`, of `group` when given.
-    pub(crate) fn tag_named(&mut self, name: &str, group: Option<[u8; 4]>) -> Option<TagId> {
-        self.sync_tags();
-        self.tags
-            .tags()
-            .iter()
-            .find(|t| t.name.eq_ignore_ascii_case(name) && group.is_none_or(|g| t.group.0 == g))
-            .map(|t| t.id)
-    }
-
     /// Placement `placement` of BSP `bsp`'s instanced geometry: its
     /// definition and how many of the BSP's placements use it.
     pub fn instance_definition(&mut self, bsp: u16, placement: u16) -> Option<(i16, usize)> {

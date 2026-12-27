@@ -882,67 +882,7 @@ impl Studio {
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
         match context {
-            Context::TagData => {
-                // Rows picked with Cmd/Ctrl-click or Shift-click copy as
-                // a group; a group on the clipboard pastes through its
-                // review (fields/paste.rs).
-                if command == C::Copy
-                    && let Some(rows) = interact::picked_rows().filter(|r| r.names.len() > 1)
-                    && let Some(tag) = rows.tag
-                {
-                    return clip(ClipAction::Copy(Source::Fields {
-                        tag,
-                        element: rows.element(),
-                        names: rows.names,
-                    }));
-                }
-                let f = interact::picked_field()?;
-                if command == C::Paste
-                    && let Some(crate::app::interact::Clip::Fields(group)) =
-                        app.clip_with(interact::system_text(ui).as_deref())
-                {
-                    let element = match interact::picked_rows() {
-                        Some(rows) if rows.tag == Some(f.tag) => rows.element(),
-                        _ => f.path.rsplit_once('.').map_or("", |(e, _)| e).to_owned(),
-                    };
-                    interact::ask_review(f.tag, element, group);
-                    return None;
-                }
-                // A chunk picked on a list's element strip copies and cuts
-                // as that chunk.
-                if f.list && matches!(command, C::Copy | C::Cut) {
-                    let indices = interact::picked_elements(f.tag, &f.path);
-                    if indices.len() > 1 {
-                        let chunk = Source::Elements { tag: f.tag, path: f.path.clone(), indices };
-                        return clip(if command == C::Copy {
-                            ClipAction::Copy(chunk)
-                        } else {
-                            ClipAction::Cut(chunk)
-                        });
-                    }
-                }
-                let field = || Source::Field { tag: f.tag, path: f.path.clone() };
-                // A list's cut and duplicate are of the element its bar
-                // shows; a value's are refused with the reason.
-                let element = || {
-                    if f.list {
-                        let shown = app.tag_fields.form.element(f.tag, &f.path);
-                        Source::Element { tag: f.tag, path: format!("{}[{shown}]", f.path) }
-                    } else {
-                        field()
-                    }
-                };
-                match command {
-                    C::Copy => clip(ClipAction::Copy(field())),
-                    C::Cut => clip(ClipAction::Cut(element())),
-                    C::Duplicate => clip(ClipAction::Duplicate(element())),
-                    C::Paste => clip(ClipAction::Paste {
-                        to: PasteTo::Field { tag: f.tag, path: f.path.clone() },
-                        system: interact::system_text(ui),
-                    }),
-                    _ => None,
-                }
-            }
+            Context::TagData => interact::tag_clip(ui, app, command),
             Context::Scene | Context::Viewport | Context::Outliner
                 if app.surface() == Surface::Scene && app.session.is_open() =>
             {

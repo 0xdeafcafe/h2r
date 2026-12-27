@@ -23,6 +23,7 @@ pub mod link_watch;
 pub mod predict;
 pub(crate) mod display;
 pub mod crash_report;
+pub mod effect;
 pub mod exit;
 pub mod figure;
 pub mod h2_settings;
@@ -96,6 +97,7 @@ mod profiler;
 mod rebuild;
 pub mod try_it;
 pub use edits::Apply;
+pub use effect::LinkTone;
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(all(test, unix))]
@@ -255,16 +257,6 @@ impl LinkState {
     pub fn can_edit(&self) -> bool {
         matches!(self, Self::Viewing { .. } | Self::Editing { .. })
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LinkTone {
-    Idle,
-    Notice,
-    View,
-    Live,
-    Warn,
-    Error,
 }
 
 /// The game this editor started (`game.status`'s `own`).
