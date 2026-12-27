@@ -116,6 +116,10 @@ a file read whole is one large read of its source.
 
 ## Limits
 
+`MemFs::changes` goes up with every write, new file, removal and rename, so a
+copy of the files is made again only when one changed (Studio's page keeps its
+packages by it: [web-editor.md](../../apps/studio-web/web-editor.md#what-is-kept)).
+
 `MemFs` holds every byte in the module's linear memory, which a Halo 3
 tag store would fill; the pack file system keeps it in the page's private files instead.
 

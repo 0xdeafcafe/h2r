@@ -179,6 +179,23 @@ fn memfs_counts_its_bytes_through_the_trait() {
 }
 
 #[test]
+fn memfs_counts_what_changes_and_not_what_is_read() {
+    let fs_ = Arc::new(MemFs::new());
+    let mut was = fs_.changes();
+    let mut moved = |what: &str, moves: bool, f: &dyn Fn()| {
+        scoped(fs_.clone(), f);
+        assert_eq!(fs_.changes() > was, moves, "{what}");
+        was = fs_.changes();
+    };
+    moved("a folder", true, &|| fs::create_dir_all("/data").unwrap());
+    moved("a file", true, &|| fs::write("/data/a", b"one").unwrap());
+    moved("a read", false, &|| assert_eq!(fs::read("/data/a").unwrap(), b"one"));
+    moved("a list", false, &|| assert_eq!(fs::read_dir("/data").unwrap().count(), 1));
+    moved("a new name", true, &|| fs::rename("/data/a", "/data/b").unwrap());
+    moved("a file gone", true, &|| fs::remove_file("/data/b").unwrap());
+}
+
+#[test]
 fn the_host_facade_is_std_fs() {
     // Natively the facade is std's own: a real temp file through it.
     #[cfg(not(target_arch = "wasm32"))]
