@@ -972,6 +972,11 @@ impl Studio {
                 {
                     return Some(Action::Encounter(crate::app::EncounterAction::Remove(target)));
                 }
+                if command == C::Delete
+                    && let Some(pick) = app.desk().creature_in_hand()
+                {
+                    return Some(Action::Creature(crate::app::CreatureAction::Remove(pick)));
+                }
                 let some = !app.session.selection().is_empty();
                 match command {
                     C::Copy if some => clip(ClipAction::Copy(Source::Selection)),
