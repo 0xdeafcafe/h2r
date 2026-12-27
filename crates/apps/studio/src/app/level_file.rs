@@ -65,6 +65,16 @@ fn patches_word(n: usize) -> String {
     if n == 1 { "1 placement patch".to_owned() } else { format!("{n} placement patches") }
 }
 
+/// What of a level `doc` keeps, for the line a save says.
+fn kept(doc: &LevelDoc) -> &'static str {
+    let placed = doc.names.is_some() || !doc.named.is_empty() || !doc.blocks.is_empty();
+    match (placed, doc.encounters.is_some()) {
+        (false, true) => "squads",
+        (true, true) => "placements and squads",
+        _ => "placements",
+    }
+}
+
 /// What a level save did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Did {
@@ -84,9 +94,9 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if cfg!(not(feature = "native")) {
-            "tag edits, placements, creatures and level geometry only"
+            "tag edits, placements, squads, creatures and level geometry only"
         } else if self.level_goes_to_package() {
-            "tag edits, pictures, placements, plants, creatures, fog and level geometry only"
+            "tag edits, pictures, placements, squads, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
@@ -306,7 +316,7 @@ impl App {
         self.tool_store().level_paths_file(self.session.map_name()?)
     }
 
-    /// Save the open level's placements as a level document: in the package
+    /// Save the open level's placements and squads as a level document: in the package
     /// that has it, else in `target`. The patches read into it leave their
     /// packages then. Answers what to say of it; none when there was
     /// nothing to write.
@@ -388,6 +398,7 @@ impl App {
         } else {
             Did::TookOut
         };
+        let what = doc.as_ref().map_or("placements", kept);
         let text = doc.map(|d| d.to_toml()).transpose()?.unwrap_or_default();
         let data = self.data_root();
         if pkg == super::patch_store::SCRATCH {
@@ -427,9 +438,9 @@ impl App {
             return Ok(Some(format!("saved {map}'s paths in {shown}")));
         }
         Ok(changed.then(|| match did {
-            Did::Wrote => format!("saved {map}'s placements in {shown}"),
+            Did::Wrote => format!("saved {map}'s {what} in {shown}"),
             Did::TookOut => {
-                format!("{map}'s placements are the map's own again: took them out of {shown}")
+                format!("{map} is as the map has it again: took its level out of {shown}")
             }
         }))
     }

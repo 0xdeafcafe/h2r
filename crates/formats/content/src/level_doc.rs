@@ -30,6 +30,8 @@
 //! by a place in a list. Bytes no field names are kept in `raw`, so a level
 //! read back is the level that was saved, byte for byte.
 //!
+//! The squads and where they fight are said the same way ([`encounters`]).
+//!
 //! The document says what changed and holds nothing of the game's: a row
 //! nobody touched is only its number in `order`.
 //!
@@ -42,6 +44,9 @@ use std::sync::LazyLock;
 use content_hash::Sha256;
 use map::scenario_layout::{self as layout, BlockKind, FieldDef, FieldType, Role};
 use serde::{Deserialize, Serialize};
+
+pub mod encounters;
+pub use encounters::EncountersDoc;
 
 /// The version this build writes, and the newest it reads.
 pub const VERSION: u32 = 1;
@@ -248,6 +253,12 @@ pub struct Level {
 }
 
 impl Level {
+    /// The tags the palette of `kind` lists.
+    pub fn palette(&self, kind: BlockKind) -> &[Option<String>] {
+        let at = shapes().iter().position(|s| s.kind == Some(kind));
+        at.and_then(|i| self.blocks.get(i)).map_or(&[], |b| &b.palette)
+    }
+
     /// The level of a second build of a map, with its rows named by those
     /// of `source`, another build of it: so that [`LevelDoc::of`] says what
     /// takes the one to the other. A row that is the same is `source`'s, one
@@ -417,6 +428,9 @@ pub struct LevelDoc {
     pub named: Vec<NameLine>,
     #[serde(default, rename = "block", skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<BlockDoc>,
+    /// What changed of the squads and of where they fight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encounters: Option<EncountersDoc>,
 }
 
 /// One object name.
@@ -583,6 +597,14 @@ fn names_group(f: &FieldDef) -> bool {
     f.name == layout::POWER_GROUP_FIELD || f.name == layout::POSITION_GROUP_FIELD
 }
 
+/// How a row's fields name another thing of the level.
+trait Naming {
+    /// Field `f`'s value by name, when it names something one name finds.
+    fn name(&self, f: &FieldDef, n: i64) -> Option<Val>;
+    /// The index `text` stands for in field `f`.
+    fn index(&self, f: &FieldDef, text: &str) -> Result<i64, String>;
+}
+
 /// What a row's fields may name, on the level the row is in.
 struct Names<'a> {
     names: &'a [Vec<u8>],
@@ -590,8 +612,7 @@ struct Names<'a> {
     groups: &'a [RowId],
 }
 
-impl Names<'_> {
-    /// Field `f`'s value by name, when it names something one name finds.
+impl Naming for Names<'_> {
     fn name(&self, f: &FieldDef, n: i64) -> Option<Val> {
         let at = usize::try_from(n).ok()?;
         if f.role == Role::PaletteIndex {
@@ -609,7 +630,6 @@ impl Names<'_> {
         None
     }
 
-    /// The index `text` stands for in field `f`.
     fn index(&self, f: &FieldDef, text: &str) -> Result<i64, String> {
         let found = if f.role == Role::PaletteIndex {
             self.palette.iter().position(|p| p.as_deref() == Some(text))
@@ -633,7 +653,7 @@ fn row_doc(
     id: RowId,
     base: &Element,
     now: &Element,
-    names: &Names<'_>,
+    names: &dyn Naming,
 ) -> Result<RowDoc, String> {
     let mut out = RowDoc {
         id: id.to_string(),
@@ -714,7 +734,7 @@ fn row_from(
     doc: &RowDoc,
     base: &Element,
     source: &[Element],
-    names: &Names<'_>,
+    names: &dyn Naming,
 ) -> Result<Element, String> {
     let at = |why: String| format!("{} {}: {why}", shape.name, doc.id);
     let mut out = base.clone();
@@ -832,6 +852,22 @@ const BLANK_NAME: [u8; layout::OBJECT_NAME_STRIDE as usize] =
     [0; layout::OBJECT_NAME_STRIDE as usize];
 
 impl LevelDoc {
+    /// The document of a level of map `map` with nothing in it yet.
+    pub fn blank(map: &str, scenario: &str, next: u32) -> Self {
+        Self {
+            version: VERSION,
+            map: map.to_owned(),
+            scenario: scenario.to_owned(),
+            next,
+            ..Self::default()
+        }
+    }
+
+    /// Whether it says nothing of the level.
+    pub fn is_empty(&self) -> bool {
+        self.names.is_none() && self.named.is_empty() && self.blocks.is_empty() && self.encounters.is_none()
+    }
+
     /// What of `source`, the map's own, `now` changed; `None` when it
     /// changed nothing. `next` is the number the next added row takes. The
     /// document is read back over `source` before it is given out, so one
@@ -846,13 +882,7 @@ impl LevelDoc {
         if source == now {
             return Ok(None);
         }
-        let mut doc = Self {
-            version: VERSION,
-            map: map.to_owned(),
-            scenario: scenario.to_owned(),
-            next,
-            ..Self::default()
-        };
+        let mut doc = Self::blank(map, scenario, next);
         if source.names != now.names {
             doc.names = Some(source.names.len() as u32);
             doc.names_hash = Some(names_hash(&source.names));
@@ -1098,6 +1128,9 @@ impl LevelDoc {
                     }
                 }
             }
+        }
+        if let Some(encounters) = &doc.encounters {
+            encounters.check()?;
         }
         Ok(doc)
     }

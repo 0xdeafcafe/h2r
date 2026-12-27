@@ -1,11 +1,11 @@
 # The level document
 
-Status: Partly built. Encounters, areas, resized data, recordings, scripts, cinematics, bitmaps and sounds are not in it.
-Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/workspace/src/level_item.rs` (the build), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
+Status: Partly built. Areas, resized data, recordings, scripts, cinematics, bitmaps and sounds are not in it.
+Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/formats/content/src/level_doc/encounters.rs` (`EncountersDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/scenario-core/src/scenario/level_encounters.rs`, `crates/tools/workspace/src/level_item.rs` (the build), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
 Switch: none.
 
-What a level's author changed of its placements, as a file of ours in a
-package. The editor writes it, and the package build turns it into the
+What a level's author changed of its placements and its squads, as a file of
+ours in a package. The editor writes it, and the package build turns it into the
 map's scenario. It holds nothing of the game's: a row nobody touched is
 only its number.
 
@@ -64,6 +64,51 @@ identity in the editor, so a volume's id is worked out at each save: a row
 equal to one of the map's is that one, then by place. An added volume's
 number is its place.
 
+### Squads and where they fight
+
+`[encounters]` says what changed of the squads, in the same words:
+
+```toml
+[encounters]
+hash = "0f1e2d3c4b5a6978"
+listed = 2
+characters = ['char:objects\brute']
+
+[encounters.lists.squads]
+rows = 4
+order = "0-3 +4"
+
+[[encounters.lists.squads.row]]
+id = "+4"
+
+[encounters.lists.squads.row.set]
+name = "brutes"
+character = 'char:objects\brute'
+initial_zone = 0
+
+[encounters.lists.squads.row.lists.starts]
+rows = 0
+order = "+0"
+```
+
+| List | In a row of it |
+|---|---|
+| `groups` | |
+| `squads` | `starts` |
+| `zones` | `positions`, `areas` |
+| `orders` | `primary`, `secondary`: the areas its squads go to |
+
+| Rule | |
+|---|---|
+| Places | the map's own groups, squads, zones, areas and orders keep theirs, for scripts and orders name them by it (`KEEP_SOURCE`). A field that names one is its number |
+| Starts, positions and an order's areas | matched at each save as a volume is, for they have no identity in the editor |
+| `characters` | the tags after the map's `listed` own. `character`, `initial_weapon`, `initial_secondary_weapon` and `vehicle` name a palette entry by its tag |
+| What it does not say | an area's flight hints, and an order's triggers and endings: the map's row keeps its own, and an added one has none |
+| `hash` | the fields and the names of all four lists |
+
+The same package item holds them, so on Changes they are listed, moved and
+taken out with the placements.
+
 ## The build
 
 `level` is an item kind of a package (`content::package::Kind::Level`).
@@ -81,6 +126,7 @@ structure is noted as left out.
 | Refused | Why |
 |---|---|
 | another map, or a map whose rows were changed | the scenario's path, the row counts and the hashes. The hashes are checked on the map as the build found it, so a tag edit an earlier package makes is kept |
+| encounters other than the ones the document was made over | their own hash, checked as the rows' are |
 | a second document for one scenario | each counts its rows from the map as shipped |
 | a tag the map does not have | named in the refusal |
 

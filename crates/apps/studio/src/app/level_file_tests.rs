@@ -264,3 +264,47 @@ fn a_level_takes_the_recipes_of_its_paths_to_another_package() {
     app.move_rows("other", "mine", &[level_row()]).unwrap();
     assert!(!recipes("mine").exists());
 }
+
+/// The squads' names and how many starts each has.
+fn squads(app: &App) -> Vec<(String, usize)> {
+    let now = &app.session.encounters().unwrap().now;
+    now.squads.iter().map(|s| (s.name(), s.starts.len())).collect()
+}
+
+#[test]
+fn squads_and_their_starts_are_kept_moved_and_taken_out() {
+    let t = Temp::with("squads", &fixture::fixture_with_encounters_at_end());
+    let mut app = t.open();
+    let was = squads(&app);
+    app.session
+        .edit_encounters("add a squad", None, |e, _| {
+            let squad = e.add_squad("brutes")?;
+            e.add_start(squad, [1.0, 2.0, 3.0], 0.5)?;
+            e.add_start(0, [4.0, 5.0, 6.0], 0.0)
+        })
+        .unwrap();
+    let now = squads(&app);
+    assert_ne!(now, was);
+    assert!(app.edits_beyond_lines().is_empty(), "nothing needs a copy");
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("squads in mine"), "{}", said(&app));
+    assert!(!app.is_dirty());
+    let changes = app.session.scenario().unwrap().changes();
+
+    let mut again = t.open();
+    assert_eq!(squads(&again), now);
+    assert_eq!(again.session.scenario().unwrap().changes(), changes);
+    assert!(!again.is_dirty(), "what was opened is saved");
+    let rows = again.package_rows("mine");
+    assert_eq!(rows.items.iter().map(|i| i.key.clone()).collect::<Vec<_>>(), [level_row()]);
+
+    t.package("other");
+    again.packages_changed();
+    let moved = again.move_rows("mine", "other", &[level_row()]).unwrap();
+    assert_eq!((moved.rows, moved.left.len()), (1, 0), "{moved:?}");
+    let mut there = t.open();
+    assert_eq!(squads(&there), now);
+    assert_eq!(there.level_file.package.as_deref(), Some("other"));
+    assert_eq!(there.revert_rows("other", &[level_row()]).unwrap(), 1);
+    assert_eq!(squads(&t.open()), was);
+}

@@ -426,3 +426,137 @@ fn a_levels_decals_are_in_its_structure_too() {
     let (none, _) = crate::build_map(&original, &[bare], &target()).unwrap();
     assert_eq!(listed(&none, bsp), (vec![], vec![[255, 255, 0, 0]]));
 }
+
+const GRUNT: &str = "invented\\char\\grunt";
+const BRUTE: &str = "invented\\char\\brute";
+
+fn at(name: &str) -> usize {
+    lists().iter().position(|l| l.shape.name == name).unwrap()
+}
+
+/// [`set`] with a squad of grunts of one named start, a zone of an area
+/// with a list nobody edits and a position in it, and an order to go there.
+fn fight() -> TagSet {
+    let mut set = set();
+    set.add_group(cc(b"char"), None, None);
+    let grunt = set
+        .add_tag(cc(b"char"), GRUNT, TagPayload::Built(Block::zeroed(0x10)))
+        .unwrap();
+    set.add_tag(cc(b"char"), BRUTE, TagPayload::Built(Block::zeroed(0x10)))
+        .unwrap();
+    let block = |name: &str, label: &[u8]| {
+        let mut b = Block::zeroed(lists()[at(name)].shape.stride as usize);
+        b.bytes[..label.len()].copy_from_slice(label);
+        b
+    };
+    let mut palette = Block::zeroed(8);
+    palette.tag_ref(0, grunt);
+    let mut start = Block::zeroed(0x64);
+    start.string_id(0, "door").string_id(0x30, "minor");
+    start.put_f32(4, 3.0);
+    let mut squad = block("squads", b"grunts");
+    squad.block(0x48, 1, start);
+    let mut area = Block::zeroed(0x88);
+    area.bytes[..5].copy_from_slice(b"front");
+    area.block(0x80, 1, Block::new(vec![9; 4]));
+    let mut zone = block("zones", b"yard");
+    zone.block(0x28, 1, Block::zeroed(0x20)).block(0x30, 1, area);
+    let mut order = block("orders", b"advance");
+    order.block(0x54, 1, Block::zeroed(8)).block(0x6c, 1, Block::new(vec![5; 4]));
+    let id = set.find(cc(b"scnr"), SCENARIO).unwrap();
+    let TagPayload::Built(root) = &mut set.tag_mut(id).unwrap().payload else {
+        panic!("built");
+    };
+    root.block(CHARACTERS.0, 1, palette)
+        .block(0x160, 1, squad)
+        .block(0x168, 1, zone)
+        .block(0x240, 1, order);
+    set
+}
+
+fn encounters(set: &TagSet) -> Encounters {
+    encounters_of(set, &root(set)).unwrap()
+}
+
+fn fought(set: &TagSet, now: &Encounters) -> Loaded {
+    let none = Palettes { characters: &[], weapons: &[], vehicles: &[] };
+    let mut doc = LevelDoc::blank("tiny", &format!("scnr:{SCENARIO}"), 0);
+    doc.encounters = content::level_doc::EncountersDoc::of(&encounters(set), now, none).unwrap();
+    let text = doc.to_toml().unwrap();
+    pkg(
+        "mine",
+        &[],
+        &[("level", &file("tiny"), None, "[\"tiny\"]")],
+        &[(&file("tiny"), text.as_bytes())],
+    )
+}
+
+fn placed_in(rows: &mut [Entry]) {
+    for (i, row) in rows.iter_mut().enumerate() {
+        row.id = RowId::Source(i as u32);
+        row.nested.iter_mut().for_each(|n| placed_in(n));
+    }
+}
+
+/// A squad of brutes with a start like the grunts', and an area put in the
+/// zone in front of nothing: the first area and the order keep the lists no
+/// document says.
+#[test]
+fn squads_and_zones_are_in_the_built_scenario() {
+    let (mut one, mut two) = (fight(), fight());
+    let mut now = encounters(&one);
+    let mut squad = now.lists[at("squads")][0].clone();
+    squad.id = RowId::Added(1);
+    squad.element.texts.insert(0, "brutes".into());
+    squad.element.bytes[0x36..0x38].copy_from_slice(&1i16.to_le_bytes());
+    let start = &mut squad.nested[0][0];
+    start.id = RowId::Added(0);
+    start.element.texts.remove(&0);
+    start.element.bytes[4..8].copy_from_slice(&8.5f32.to_le_bytes());
+    now.characters.push(Some(format!("char:{BRUTE}")));
+    now.lists[at("squads")].push(squad);
+    let zone = &mut now.lists[at("zones")][0];
+    let mut area = zone.nested[1][0].clone();
+    area.id = RowId::Added(1);
+    area.element.texts.insert(0, "back".into());
+    zone.nested[1].push(area);
+    zone.nested[0].clear();
+    let order = &mut now.lists[at("orders")][0];
+    order.element.bytes[0x24] = 3;
+
+    let package = fought(&one, &now);
+    assert!(check_package(&package).is_empty());
+    build(&mut one, std::slice::from_ref(&package), &target(), None).unwrap();
+    let mut placed = now.clone();
+    placed.lists.iter_mut().for_each(|rows| placed_in(rows));
+    assert_eq!(encounters(&one), placed);
+
+    let kept = |set: &TagSet, name: &str, inner: u32| {
+        let shape = &lists()[at(name)].shape;
+        let rows = elements(&root(set), shape.root, shape.stride).unwrap();
+        let fixups = rows[0].1.clone();
+        fixups.into_iter().find(|f| f.offset == inner).map(|f| f.kind)
+    };
+    let Some(FixupKind::Block { count: 1, child }) = kept(&one, "orders", 0x6c) else {
+        panic!("the order's own list stays");
+    };
+    assert_eq!(child.bytes, [5; 4]);
+    let Some(FixupKind::Block { count: 2, child }) = kept(&one, "zones", 0x30) else {
+        panic!("two areas");
+    };
+    let hints: Vec<_> = child.fixups.iter().map(|f| f.offset).collect();
+    assert_eq!(hints, [0x80], "an added area has none");
+
+    build(&mut two, &[package], &target(), None).unwrap();
+    assert_eq!(root(&one), root(&two), "built twice, the same");
+}
+
+#[test]
+fn a_squad_of_a_character_the_map_lacks_is_refused() {
+    let mut on = fight();
+    let mut now = encounters(&on);
+    now.characters.push(Some("char:invented\\char\\gone".into()));
+    let package = fought(&on, &now);
+    let e = build(&mut on, &[package], &target(), None).unwrap_err();
+    assert!(e.why.contains("gone"), "{e}");
+}

@@ -1,4 +1,4 @@
-//! The scenario's placements as a level document
+//! The scenario's placements and encounters as a level document
 //! (docs/tools/scenario-edit/level-document.md): what the author changed of
 //! the map's own rows, and the level it makes again when the map opens.
 //!
@@ -48,12 +48,12 @@ fn volume_ids(now: &[Vec<u8>], original: &[Vec<u8>]) -> Vec<RowId> {
 }
 
 impl Scenario {
-    fn tag_text(&self, tag: TagRef) -> Option<String> {
+    pub(super) fn tag_text(&self, tag: TagRef) -> Option<String> {
         let name = self.tags.get(&tag.id)?.name.as_deref()?;
         Some(format!("{}:{name}", tags::defs::fourcc_text(tag.group)))
     }
 
-    fn string_text(&self, id: u32) -> Option<&str> {
+    pub(super) fn string_text(&self, id: u32) -> Option<&str> {
         let own = || {
             self.strings
                 .as_ref()?
@@ -235,9 +235,9 @@ impl Scenario {
             .ok_or_else(|| declined("the map's scenario has no path"))
     }
 
-    /// The level document of the scenario's placements, names and volumes
-    /// for map `map`: none when they are the map's own. An added row keeps
-    /// the number the first document gave it.
+    /// The level document of the scenario's placements, names, volumes and
+    /// encounters for map `map`: none when they are the map's own. An added
+    /// row keeps the number the first document gave it.
     pub fn level_doc(&mut self, map: &str) -> Result<Option<LevelDoc>> {
         for b in &self.blocks {
             for id in &b.ids {
@@ -251,11 +251,14 @@ impl Scenario {
         }
         let tag = self.level_tag()?;
         let (source, now) = (self.level_source()?, self.level_now()?);
-        LevelDoc::of(map, &tag, &source, &now, self.level_next).map_err(declined)
+        let placed = LevelDoc::of(map, &tag, &source, &now, self.level_next).map_err(declined)?;
+        let mut doc = placed.unwrap_or_else(|| LevelDoc::blank(map, &tag, self.level_next));
+        doc.encounters = self.encounters_doc()?;
+        Ok((!doc.is_empty()).then_some(doc))
     }
 
     /// Whether the scenario's placements, names or volumes differ from the
-    /// map's own: what a level document holds.
+    /// map's own: what a level document holds besides the encounters.
     pub fn level_modified(&self) -> bool {
         self.blocks
             .iter()
@@ -264,11 +267,11 @@ impl Scenario {
             || self.volume_blocks.iter().any(VolumeBlock::is_modified)
     }
 
-    /// Make the placements what `doc` says. For a scenario as its map has
-    /// it: one with edits is refused, and a document that does not fit the
-    /// map changes nothing.
+    /// Make the placements and the encounters what `doc` says. For a
+    /// scenario as its map has it: one with edits is refused, and a document
+    /// that does not fit the map changes nothing.
     pub fn load_level(&mut self, doc: &LevelDoc) -> Result<()> {
-        if self.level_modified() {
+        if self.level_modified() || self.encounters.is_modified() {
             return Err(declined("the level has edits already"));
         }
         let tag = self.level_tag()?;
@@ -282,22 +285,7 @@ impl Scenario {
         doc.check_source(&source).map_err(declined)?;
         let level = doc.apply(&source).map_err(declined)?;
         let mut next = self.clone();
-        next.take_level(&source, level)?;
-        next.level_next = next.level_next.max(doc.next);
-        *self = next;
-        Ok(())
-    }
-
-    fn take_level(&mut self, source: &Level, level: Level) -> Result<()> {
-        let by_text: HashMap<String, TagRef> = self
-            .tags
-            .iter()
-            .map(|(id, info)| TagRef {
-                group: info.group,
-                id: *id,
-            })
-            .filter_map(|tag| Some((self.tag_text(tag)?, tag)))
-            .collect();
+        let by_text = next.tags_by_text();
         let find = |text: &str| {
             by_text.get(text).copied().ok_or_else(|| {
                 declined(format!(
@@ -305,6 +293,33 @@ impl Scenario {
                 ))
             })
         };
+        next.take_level(&source, level, &find)?;
+        if let Some(encounters) = &doc.encounters {
+            next.take_encounters(encounters, &find)?;
+        }
+        next.level_next = next.level_next.max(doc.next);
+        *self = next;
+        Ok(())
+    }
+
+    /// The map's tags by the text a document names them with.
+    fn tags_by_text(&self) -> HashMap<String, TagRef> {
+        self.tags
+            .iter()
+            .map(|(id, info)| TagRef {
+                group: info.group,
+                id: *id,
+            })
+            .filter_map(|tag| Some((self.tag_text(tag)?, tag)))
+            .collect()
+    }
+
+    fn take_level(
+        &mut self,
+        source: &Level,
+        level: Level,
+        find: &dyn Fn(&str) -> Result<TagRef>,
+    ) -> Result<()> {
         self.names.entries = level.names;
         for (at, (shape, rows)) in level_doc::shapes().iter().zip(&level.blocks).enumerate() {
             let was = &source.blocks[at];
@@ -318,7 +333,7 @@ impl Scenario {
                     RowId::Source(n) => Some((&was.elements[*n as usize], &original[*n as usize])),
                     RowId::Added(_) => None,
                 };
-                entries.push(self.level_bytes(shape, e, own, &original, &find)?);
+                entries.push(self.level_bytes(shape, e, own, &original, find)?);
             }
             let Some(kind) = shape.kind else {
                 self.volume_blocks[at - self.blocks.len()].entries = entries;
@@ -394,7 +409,7 @@ impl Scenario {
     }
 
     /// The string ID of `text`, which the map's table must have.
-    fn known_string(&self, text: &str) -> Result<u32> {
+    pub(super) fn known_string(&self, text: &str) -> Result<u32> {
         let index = self
             .strings
             .as_ref()
