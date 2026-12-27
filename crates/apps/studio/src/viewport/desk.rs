@@ -166,6 +166,8 @@ pub(crate) trait ToolStore {
     fn ground_home(&self) -> String;
     /// The ground of `map` in `home`; `None` when it has none.
     fn read_terrain(&self, home: &str, map: &str) -> Result<Option<String>, String>;
+    /// The ground that is in the built map; `None` when it has none.
+    fn built_ground(&self) -> Option<ground_edit::Recipe>;
     /// Writes `map`'s ground to [`Self::ground_home`], and answers it.
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String>;
     /// The recipe file of `map`'s paths beside its level document; `None`

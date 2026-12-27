@@ -96,7 +96,7 @@ fn invalid(msg: impl Into<String>) -> RpcError {
 }
 
 /// A structure failure as the error code it has always had.
-fn rpc(e: StructureError) -> RpcError {
+pub(super) fn rpc(e: StructureError) -> RpcError {
     match e {
         StructureError::Invalid(m) => err(code::INVALID_PARAMS, m),
         StructureError::Refused(m) => err(code::REFUSED, m),

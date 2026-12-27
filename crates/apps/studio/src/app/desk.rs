@@ -61,6 +61,11 @@ impl ToolStore for HostStore {
         }
     }
 
+    fn built_ground(&self) -> Option<ground_edit::Recipe> {
+        let name = self.opened.as_ref()?;
+        starter_map::ground::read_built(&content::store::maps_dir(&self.data_root).join(name).join("sources").join(name))
+    }
+
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String> {
         let file = match &self.opened {
             Some(name) => terrain_file(&content::store::maps_dir(&self.data_root).join(name), name),

@@ -124,7 +124,7 @@ fn templates() -> Reply {
 /// The steps from a new map to a play-tested block-out
 /// (.claude/skills/h2-blockout/SKILL.md). `ground`: it has a ground sheet.
 fn next_steps(name: &str, ground: bool) -> Vec<String> {
-    let shape = "terrain.do / terrain.look: shape and paint its ground, live in the running game; blockout.build puts it in the map";
+    let shape = "terrain.do / terrain.look: shape and paint its ground, live in the running game; doc.save, then terrain.build puts it in the map";
     let mut steps = vec![
         format!("game.play: play {name} as built (F5); it has its spawns"),
         "blockout.add / blockout.set: shape the level, then blockout.build".into(),

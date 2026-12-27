@@ -198,6 +198,15 @@ impl App {
         })
     }
 
+    /// Start building package `name`, a map made by New map, again from what
+    /// it keeps now: its ground, its brushes or its mesh, and its sky, the
+    /// scenario as saved (`terrain.build`, `starter_map::build_again`).
+    pub(super) fn start_build_again(&mut self, name: &str, kind: Kind) -> Result<(), String> {
+        self.start_map_work(name, kind, format!("building the ground of {name} into its map..."), |data, name, disc| {
+            starter_map::build_again(data, name, disc)
+        })
+    }
+
     /// Start `work` on package `name` on its own thread, saying `doing`. It
     /// is given the data directory, the name and a reader of the open
     /// source's maps.
@@ -321,6 +330,7 @@ impl App {
                     .map(|d| d.to_string_lossy().into_owned())
                     .unwrap_or_else(|| w.name.clone());
                 self.dispatch(Action::OpenPackageEntry(key));
+                self.desk_mut().terrain_see_built();
                 if std::mem::take(&mut self.dialogs.land) {
                     self.land_new_map(&w.name);
                 }
