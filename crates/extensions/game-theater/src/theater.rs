@@ -64,6 +64,16 @@ use std::{
     time::UNIX_EPOCH,
 };
 
+/// A single SPEC picture. Keep the recorder's event history independent.
+pub fn snapshot_picture(m: &dyn guest_layout::GuestMemory, tick: u32) -> Result<Value, String> {
+    let mut capture = theater_state::capture::Capture::new();
+    let frame = sim_bridge::world::with_players(|players| capture.picture(m, tick, Some(players)))
+        .map_err(|fault| format!("SPEC capture failed: {fault:?}"))?;
+    let mut value = serde_json::to_value(frame).map_err(|e| e.to_string())?;
+    value["clipped_nodes"] = Value::from(capture.gaps.clipped_nodes);
+    Ok(value)
+}
+
 #[derive(Clone)]
 pub struct Replay {
     pub verification: Option<VerificationMode>,

@@ -66,22 +66,35 @@ impl Capture {
         self.sounds.clear();
     }
 
-    /// The frame of film tick `tick`.
-    pub fn frame<M: Mem + ?Sized>(&mut self, m: &M, tick: u32, tables: &Tables<'_>) -> Result<Frame, Fault> {
+    /// Capture an owned picture at tick end on the game thread. A caller
+    /// without a player store gets an empty player list. Requests may skip
+    /// ticks, so the picture excludes events and leaves the film recorder's
+    /// sound and effect start history untouched.
+    pub fn picture<M: Mem + ?Sized>(
+        &mut self,
+        m: &M,
+        tick: u32,
+        player_state: Option<&PlayersState>,
+    ) -> Result<Frame, Fault> {
         let mut objects = Vec::new();
         for view in sim_state::objects(m)? {
             let view = view?;
             objects.push(self.object(m, &view)?);
         }
         objects.sort_by_key(|o| o.id);
-        let players = players(tables.players);
-        let events = tables.events.iter().map(event).collect();
+        let players = player_state.map(players).unwrap_or_default();
+        Ok(Frame { tick, objects, players, ..Frame::default() })
+    }
+
+    /// The frame of film tick `tick`.
+    pub fn frame<M: Mem + ?Sized>(&mut self, m: &M, tick: u32, tables: &Tables<'_>) -> Result<Frame, Fault> {
+        let mut frame = self.picture(m, tick, Some(tables.players))?;
+        frame.events = tables.events.iter().map(event).collect();
         // A stream the views cannot read (no map yet) seeds its starts with 0.
         let stream = stream(m).unwrap_or_else(|_| {
             self.gaps.no_stream += 1;
             0
         });
-        let mut frame = Frame { tick, objects, players, events, effects: Vec::new(), sounds: Vec::new() };
         frame.effects = self.effect_starts(m, &frame, tables.effects, stream)?;
         frame.sounds = self.sound_starts(&frame, tables.sounds);
         Ok(frame)
@@ -287,5 +300,47 @@ pub fn event(e: &SimEvent) -> Event {
             killer: killer.raw(),
             weapon: *weapon,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::{Object as Body, ObjectType, object::header};
+
+    #[test]
+    fn pictures_own_their_pose_and_leave_film_starts_alone() {
+        let mut pool = sim_objects::synth::Pool::new();
+        let id = pool.add(4, 0x8004, ObjectType::Crate, header::ACTIVE);
+        let body = pool.body(4);
+        body.set(&mut pool.ram, Body::POSITION, [1.0, 2.0, 3.0]).unwrap();
+        let mut capture = Capture::new();
+        capture.effects.insert(10);
+        capture.sounds.insert(20);
+        let first = capture.picture(&pool.ram, 7, None).unwrap();
+        body.set(&mut pool.ram, Body::POSITION, [4.0, 5.0, 6.0]).unwrap();
+        let second = capture.picture(&pool.ram, 15, None).unwrap();
+        assert_eq!((first.tick, second.tick), (7, 15));
+        assert_eq!(first.object(id.raw()).unwrap().transform.position, [1.0, 2.0, 3.0]);
+        assert_eq!(second.object(id.raw()).unwrap().transform.position, [4.0, 5.0, 6.0]);
+        assert!(first.players.is_empty() && first.events.is_empty());
+        assert!(first.effects.is_empty() && first.sounds.is_empty());
+        assert_eq!(capture.effects, BTreeSet::from([10]));
+        assert_eq!(capture.sounds, BTreeSet::from([20]));
+        assert_eq!(capture.gaps, Gaps::default());
+    }
+
+    #[test]
+    fn only_the_recording_carries_tick_events() {
+        let pool = sim_objects::synth::Pool::new();
+        let players = PlayersState::default();
+        let events = [SimEvent::ObjectDeleted { id: Datum(0x8004_0004), kind: 1, definition: Datum(10) }];
+        let tables = Tables { players: &players, events: &events, effects: None, sounds: None };
+        let mut capture = Capture::new();
+        let picture = capture.picture(&pool.ram, 12, Some(&players)).unwrap();
+        let mut recording = capture.frame(&pool.ram, 12, &tables).unwrap();
+        assert_eq!(recording.events, vec![event(&events[0])]);
+        recording.events.clear();
+        assert_eq!(picture, recording);
     }
 }

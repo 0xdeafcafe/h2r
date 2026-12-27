@@ -410,6 +410,8 @@ pub mod method {
     /// Sim mode: the match report as it would be written now
     /// (`h2-sim-report/1`, docs/live/sim-bench/sim.md §6).
     pub const MATCH_REPORT: &str = "match.report";
+    /// Sim mode: change the match's wall-clock cap at the next slice.
+    pub const MATCH_PACE: &str = "match.pace";
     /// Sim mode: end the match at the next slice boundary, as `stopped`.
     pub const MATCH_STOP: &str = "match.stop";
     /// Sim mode: the guest census (local users, the local visibility set,

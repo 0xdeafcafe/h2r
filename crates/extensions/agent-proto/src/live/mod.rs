@@ -15,8 +15,9 @@ mod tests;
 pub const PROTOCOL: &str = "h2-live-mirror/1";
 pub const SUBSCRIBE: &str = "live.subscribe";
 pub const STATUS: &str = "live.status";
+pub const SNAPSHOT: &str = "live.snapshot";
 pub const CLOSE: &str = "live.close";
-pub const METHODS: &[&str] = &[SUBSCRIBE, STATUS, CLOSE];
+pub const METHODS: &[&str] = &[SUBSCRIBE, STATUS, CLOSE, SNAPSHOT];
 
 const OBJECTS: u8 = 1;
 const PLAYERS: u8 = 2;

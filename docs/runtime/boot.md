@@ -30,6 +30,7 @@ copies. Nothing is ever written next to it.
 | `--data DIR` | `data` in the app data directory ([storage.md](vfs/storage.md#host-directories); `H2_DATA`) | VFS host storage (`disk/PartitionN`, `metadata/PartitionN`) |
 | `--jobs N` | cores | clang parallelism |
 | `--slices N` | 100000 (`h2 serve`: no limit) | cooperative scheduler slices before giving up |
+| `--campaign-light LEVEL` | off | `h2 serve` only. Launch a local campaign mission with the light frame and audio paths. |
 | `--transfers N` | 50M | runner transfers per slice |
 | `--no-stopgaps` | | run on the bare kernel: no boot stopgaps or wrappers, and no fallback interpreter (an unsupported instruction stops the run where generated code reported it) |
 | `--fresh-data` | | empty `<data>/disk` and `<data>/metadata` first; refused, deleting nothing, if the disc, image or `--out` is inside either |
@@ -41,6 +42,16 @@ copies. Nothing is ever written next to it.
 | `--no-halo3` | | skip the pre-boot Halo 3 store import (the `halo3` package's `convert` item, [import.md](../games/h3/import.md), "Prepare"; `H2_HALO3=0` does the same) |
 
 The other flags are in `h2 --help` (`--arch`, `--settings`, `--film`, `--system-link`, `--host-light`, `--socket`).
+
+`h2 serve --campaign-light 03a_oldmombasa` opens the agent socket and
+starts a local mission at real-time pace. It uses the full clang module,
+the standard level resolver and the configured campaign difficulty.
+The host skips drawing and runs the audio clock without sound output.
+The launch rejects the main menu, multiplayer maps, System Link and
+conflicting `H2_LEVEL`, `H2_SIM`, `H2_HOST_MODULE` or `H2_BOOT_GFX` settings.
+It requires the level boot hooks and the guest platform shims. The
+dedicated `--system-link --host-light` path starts in the lobby and
+`h2 sim` matches still select a multiplayer map.
 
 Environment variables the boot runner reads. Every other variable and
 `H2_FEATURES` switch, one line each, is in [switches.md](switches.md).

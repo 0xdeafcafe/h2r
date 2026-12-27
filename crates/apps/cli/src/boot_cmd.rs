@@ -41,6 +41,7 @@ const SERVE_OPTIONS: &[Row] = &[
     ("--system-link", "enable the XNet sockets for a headless LAN game"),
     ("--host-light", "skip world rendering, use a silent clock, pace to real time (needs --system-link)"),
     ("--host-bots", "enable bots on a light host (needs --host-light)"),
+    ("--campaign-light <LEVEL>", "run an offline campaign mission with no drawing or sound output (full clang module)"),
 ];
 
 #[cfg(feature = "desktop")]
@@ -109,7 +110,7 @@ static HELP_RUN: Help = Help {
 #[cfg(feature = "desktop")]
 static HELP_SERVE: Help = Help {
     name: "h2 serve",
-    usage: &["h2 serve [DISC] [--socket <PATH>] [--system-link [--host-light [--host-bots]]] [RUN OPTIONS]"],
+    usage: &["h2 serve [DISC] [--socket <PATH>] [--campaign-light <LEVEL> | --system-link [--host-light [--host-bots]]] [RUN OPTIONS]"],
     summary: "Run the game headless with the agent API listening, never building.",
     commands: &[],
     options: SERVE_OPTIONS,
@@ -133,7 +134,7 @@ static HELP_SERVE: Help = Help {
 #[cfg(not(feature = "desktop"))]
 static HELP_SERVE: Help = Help {
     name: "h2 serve",
-    usage: &["h2 serve [DISC] --system-link --host-light [--host-bots] [--socket <PATH>] [OPTIONS]"],
+    usage: &["h2 serve [DISC] (--campaign-light <LEVEL> | --system-link --host-light [--host-bots]) [--socket <PATH>] [OPTIONS]"],
     summary: "Run the prebuilt game module headless with the agent API listening.",
     commands: &[],
     options: SERVE_OPTIONS,
@@ -190,6 +191,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     let mut socket = None;
     let mut system_link = false;
     let mut host_light = false;
+    let mut campaign_light = None;
     let mut host_bots = false;
     let mut film = None;
     let mut transfers = 50_000_000u64;
@@ -250,6 +252,10 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             "--tier" => tier = Some(boot::tier::Choice::parse(&val()?)?),
             "--system-link" => system_link = true,
             "--host-light" => host_light = true,
+            "--campaign-light" if serve => {
+                anyhow::ensure!(campaign_light.is_none(), "give --campaign-light only once");
+                campaign_light = Some(val()?);
+            }
             "--film" if cmd != "build" => film = Some(PathBuf::from(val()?)),
             "--host-bots" => host_bots = true,
             "--socket" if serve => socket = Some(PathBuf::from(val()?)),
@@ -285,16 +291,20 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     }
     let mut live = headless_live_config(serve, system_link)?;
     check_host_options(serve, system_link, host_light, host_bots)?;
+    if let Some(level) = campaign_light.as_deref() {
+        boot::check_campaign_light(level, system_link, |key| std::env::var_os(key))?;
+    }
+    let light = host_light || campaign_light.is_some();
     let publisher = if host_light {
         leased_publisher(&mut live, |key| std::env::var_os(key))?
     } else {
         None
     };
-    if host_light && (!d3d || !bink || !dsound || !xapi) {
-        bail!("--host-light needs the guest D3D, Bink, DirectSound and XAPI shims");
+    if light && (!d3d || !bink || !dsound || !xapi) {
+        bail!("light mode needs the guest D3D, Bink, DirectSound and XAPI shims");
     }
-    if host_light && matches!(movies, boot::movies_glue::Movies::Dir(_)) {
-        bail!("--host-light skips movies; remove --movies");
+    if light && matches!(movies, boot::movies_glue::Movies::Dir(_)) {
+        bail!("light mode skips movies; remove --movies");
     }
     let disc = disc
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
@@ -393,6 +403,10 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         } else {
             boot::tier::plan(&xbe, &out, choice)
         };
+        anyhow::ensure!(
+            campaign_light.is_none() || plan.tier == Tier::Clang,
+            "--campaign-light requires the full clang module"
+        );
         if plan.build {
             bail!(
                 "h2 serve: {} isn't built for this image and this h2; build it with `h2 build{}` first (serve never builds)",
@@ -405,7 +419,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         unsafe { std::env::set_var(agent_proto::ENV, &path) };
         #[cfg(unix)]
         {
-            between_slices = stop_on_signal(path, host_light)?;
+            between_slices = stop_on_signal(path, light)?;
         }
         plan.dylib
     } else {
@@ -452,26 +466,23 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     if let Some(env) = agent_proto::rebake::BakeEnv::of_this_process(disc.clone(), data.clone(), out.clone(), rebake_tier) {
         agent_proto::rebake::set_env(env);
     }
-    let r = boot::run_hosted_with_publisher(
-        &xbe,
-        &lib,
-        &boot::RunOpts {
-            disc,
-            data_root: data,
-            max_slices: slices,
-            transfers_per_slice: transfers,
-            stopgaps,
-            trace: Some(out.join("kernel-trace.tsv")),
-            d3d,
-            bink,
-            dsound,
-            xapi,
-            movies,
-        },
-        host,
-        &live,
-        publisher,
-    );
+    let opts = boot::RunOpts {
+        disc,
+        data_root: data,
+        max_slices: slices,
+        transfers_per_slice: transfers,
+        stopgaps,
+        trace: Some(out.join("kernel-trace.tsv")),
+        d3d,
+        bink,
+        dsound,
+        xapi,
+        movies,
+    };
+    let r = match campaign_light {
+        Some(level) => boot::run_campaign_light(&xbe, &lib, &opts, host, &level),
+        None => boot::run_hosted_with_publisher(&xbe, &lib, &opts, host, &live, publisher),
+    };
     // The kernel's storage may outlive the run (or never drop): store its
     // pending write metadata now. Signals and other abnormal exits fall
     // under the bounded loss in docs/runtime/vfs/storage.md "Write metadata".
@@ -706,6 +717,19 @@ mod tests {
         assert!(check_host_options(true, false, true, false).is_err());
         assert!(check_host_options(false, true, true, false).is_err());
         assert!(check_host_options(true, true, false, true).is_err());
+    }
+
+    #[test]
+    fn campaign_light_is_a_single_offline_level() {
+        use boot::check_campaign_light;
+        assert!(check_campaign_light("03a_oldmombasa", false, |_| None).is_ok());
+        assert!(check_campaign_light(" ", false, |_| None).is_err());
+        assert!(check_campaign_light("03a_oldmombasa", true, |_| None).is_err());
+        for key in ["H2_SIM", "H2_LEVEL", "H2_BOOT_GFX", "H2_HOST_MODULE"] {
+            let err = check_campaign_light("03a_oldmombasa", false, |k| (k == key).then(|| "set".into()))
+                .unwrap_err();
+            assert!(err.to_string().contains(key));
+        }
     }
 
     #[test]
