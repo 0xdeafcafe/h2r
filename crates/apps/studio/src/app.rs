@@ -1254,7 +1254,7 @@ pub struct App {
     /// The packages under the data root.
     packages: Vec<editor_core::packages::PackageEntry>,
     /// The package entry open in the scenario tool.
-    opened_package: Option<String>,
+    pub(crate) opened_package: Option<String>,
     source_assets: Vec<Option<assets::SourceAsset>>,
     /// The Browser's link view: Where used or Show edits
     /// (`app::assets::browse`).

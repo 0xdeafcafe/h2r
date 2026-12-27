@@ -247,7 +247,7 @@ impl App {
     /// Every item of the package saves of the open level go to and of those it
     /// needs, with its package and its place there. As
     /// [`Self::read_play_package`] left it.
-    pub(crate) fn level_items(&self) -> Vec<(String, usize, Item)> {
+    pub(crate) fn carried_items(&self) -> Vec<(String, usize, Item)> {
         let Some((of, _)) = &self.play_package.read else { return Vec::new() };
         let set = self.package_set();
         let Some(ids) = needed(&set, &of.id) else { return Vec::new() };
