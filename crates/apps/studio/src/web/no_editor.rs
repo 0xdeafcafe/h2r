@@ -13,7 +13,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
-use super::shell::Tone;
+use super::shell::{Cut, Tone};
 use super::start::{Lay, Start};
 
 /// The GPU, which nothing here uses.
@@ -123,6 +123,17 @@ impl Editor {
 
     pub fn saved_geometry(&mut self, file: &str) -> Option<Lay> {
         self.geometry.get(file).cloned()
+    }
+
+    pub fn building_heard(&mut self, level: &str, doing: &str, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{level}: {doing}, {done} of {of}")));
+    }
+
+    pub fn building_cut(&mut self, level: &str, got: Result<Cut, String>) {
+        self.said.push(match got {
+            Ok(cut) => (Tone::Info, format!("{level}: {} bytes", cut.bytes.len())),
+            Err(why) => (Tone::Bad, format!("{level}: {why}")),
+        });
     }
 
     pub fn unverified_geometry(&self) -> bool {

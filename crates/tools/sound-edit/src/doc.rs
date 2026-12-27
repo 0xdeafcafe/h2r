@@ -78,12 +78,20 @@ fn one() -> f64 {
     1.0
 }
 
+fn is_first(range: &usize) -> bool {
+    *range == 0
+}
+
 /// One permutation: a WAV file of the package, played with a weight.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Permutation {
     /// The WAV's path in the package.
     pub file: String,
+    /// Which of the sound's pitch ranges it is a take of. The source WAV is
+    /// of the first, and each range follows the one before it.
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub range: usize,
     /// How often it is picked against the others (above zero).
     #[serde(default = "one")]
     pub weight: f64,
@@ -112,6 +120,7 @@ impl Permutation {
     pub fn new(file: &str) -> Self {
         Permutation {
             file: file.to_owned(),
+            range: 0,
             weight: 1.0,
             gain_db: 0.0,
             skip_fraction: 0.0,
@@ -190,15 +199,30 @@ impl SoundDoc {
         serde_yaml_ng::to_string(self).unwrap_or_default()
     }
 
-    /// Every permutation's settings, and no file twice.
+    /// Every permutation's settings, no file twice, and the pitch ranges one
+    /// after the other.
     pub fn check(&self) -> Result<(), String> {
         self.distance.map_or(Ok(()), crate::target::check_distance)?;
         self.pitch_cents.map_or(Ok(()), crate::target::check_pitch)?;
         if self.subtitle.as_ref().is_some_and(|s| s.trim().is_empty()) {
             return Err("subtitle: it has no words; leave it out to show none".into());
         }
+        let mut range = 0;
         for (i, p) in self.permutations.iter().enumerate() {
             p.check().map_err(|e| format!("permutation {i}: {e}"))?;
+            if p.range > 0 && !self.replace {
+                return Err(format!(
+                    "permutation {i}: range {}: a sound that is not the map's has one pitch range, 0",
+                    p.range
+                ));
+            }
+            if p.range != range && p.range != range + 1 {
+                return Err(format!(
+                    "permutation {i}: range {}: it comes after range {range}, so it is of that one or the next",
+                    p.range
+                ));
+            }
+            range = p.range;
             if self.permutations[..i].iter().any(|q| q.file == p.file) {
                 return Err(format!("permutation {i}: {} is listed twice", p.file));
             }

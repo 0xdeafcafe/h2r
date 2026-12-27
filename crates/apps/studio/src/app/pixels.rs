@@ -23,7 +23,7 @@ use std::path::PathBuf;
 
 use ::workspace::stored_picture::{Files, SUFFIX};
 use bitmap_edit::unwrap::Look;
-use bitmap_edit::{Applied, Canvas, Document, LayerId, Paint, Rect, Target, encode_png, resample};
+use bitmap_edit::{Applied, Canvas, Document, LayerId, Paint, Rect, Target, encode_png, resample_part};
 use content::package::Maps;
 use map::TagId;
 
@@ -330,6 +330,10 @@ pub struct Pixels {
     takes: [bool; 2],
     /// The system pasteboard's count after the last copy made here.
     pub(super) pasteboard: Option<isize>,
+    /// Whether each picture that was said it of changes every level
+    /// ([`super::picture_levels`]).
+    pub(super) levels: BTreeMap<String, bool>,
+    pub(super) levels_seen: Option<super::picture_levels::Seen>,
 }
 
 impl Default for Pixels {
@@ -359,6 +363,8 @@ impl Default for Pixels {
             page: Page::default(),
             takes: [false; 2],
             pasteboard: None,
+            levels: BTreeMap::new(),
+            levels_seen: None,
         }
     }
 }
@@ -595,7 +601,54 @@ impl App {
         px.status.clear();
         self.pixels.own = own.map(|own| Own::new(self.own_said(&own)));
         self.pixels_follow();
+        self.picture_sized();
         Ok(())
+    }
+
+    /// Makes the picture in front `size` large, as one step: each layer is
+    /// made that large, and what is painted from then on is as fine. Refused
+    /// when the game takes no picture of that size.
+    pub fn picture_resize(&mut self, [w, h]: [u32; 2]) -> Result<(), String> {
+        if self.pixels.copy > 0 {
+            return Err("a smaller copy is as large as the full size makes it: give that one a size".into());
+        }
+        let image = self.pixels.at.image as usize;
+        if let Some((tag, was)) = self.pixels.live {
+            let info = self.textures.open.get(&tag).and_then(|o| o.images.get(image)).ok_or("the bitmap closed")?;
+            if let Some(kind) = kind_words(&info.kind) {
+                return Err(format!("this is {kind}, which has one size with the others"));
+            }
+            let src = info.source.as_ref().ok_or("the image has no record")?;
+            let asked = self.textures.reshape.get(&(tag, image)).copied();
+            let format = asked.map_or(src.format, |r| r.format);
+            assets::write::reshaped(src, assets::write::Reshape { width: w, height: h, format }).map_err(|e| e.to_string())?;
+            // A size asked for the save alone would be made of this one.
+            if asked.is_some_and(|r| (r.width, r.height) != was) {
+                let back = BitmapAction::Reshape { tag, image, width: Some(was.0), height: Some(was.1), format: None };
+                self.inline(|app| app.perform(Action::Bitmap(back), false)).map_err(|e| e.to_string())?;
+            }
+        }
+        self.picture_edit(None, |d| d.resize(w, h))
+    }
+
+    /// How large the picture in front is when it is saved.
+    pub fn picture_saved_size(&self) -> Option<[u32; 2]> {
+        let (w, h) = self.picture_whole()?;
+        let asked = self.pixels.live.and_then(|(id, _)| self.textures.wanted(id, self.pixels.at.image as usize));
+        Some(asked.map_or([w, h], |r| [r.width, r.height]))
+    }
+
+    /// Tells the Textures tool what the picture in front is like when it is
+    /// another size than the map's copy: the map's save writes that.
+    fn picture_sized(&mut self) {
+        let px = &self.pixels;
+        let (Some((id, live)), Some(doc)) = (px.live, px.doc.as_ref()) else { return };
+        if (px.at.face, px.at.slice) != (0, 0) {
+            return;
+        }
+        let own = if (doc.width(), doc.height()) == live { None } else { px.map.shown.clone() };
+        let made = doc.is_edited() || doc.undo_len() > 0;
+        self.textures.size_is(id, px.at.image as usize, own, made);
     }
 
     /// As [`App::picture_open`] for bitmap `id` of the open map, for a page
@@ -713,6 +766,7 @@ impl App {
         } else {
             self.pixels.map = map;
         }
+        self.picture_sized();
     }
 
     /// Take in what another tool wrote on the open map's copy of the picture
@@ -744,10 +798,13 @@ impl App {
             return;
         };
         let r = flat.changed_rect(&seen);
-        if r.is_empty() || !same_size(doc, &flat) {
+        if r.is_empty() {
             return;
         }
-        let (r, rgba) = flat.read_rect(r);
+        let (r, rgba) = match px.map.shown.as_ref().filter(|_| !same_size(doc, &flat)) {
+            Some(shown) => painted_larger(shown, &flat, &seen, r),
+            None => flat.read_rect(r),
+        };
         if doc.picture_mut().take_in(ELSEWHERE, r, &rgba).is_err() {
             return;
         }
@@ -793,8 +850,12 @@ impl App {
         let why = match self.pixels.live {
             None if self.pixels.copy > 0 => "a smaller copy: it is in the level once that is built",
             None => "not in the open scenario: saved edits reload",
-            Some((_, size)) if (doc.width(), doc.height()) != size => "resized: the patch reloads the map",
-            Some((id, _)) if self.textures.open.contains_key(&id) => return Some(id),
+            Some((id, size)) if self.textures.open.contains_key(&id) => {
+                let same = (doc.width(), doc.height()) == size;
+                let said = if same { "" } else { "resized: the open map shows it at the size it had until it is built" };
+                self.pixels.status = said.into();
+                return Some(id);
+            }
             Some(_) => "the open scenario no longer has this bitmap",
         };
         self.pixels.status = why.into();
@@ -819,6 +880,7 @@ impl App {
         if let Some(d) = px.doc.as_mut() {
             px.map.draw(d);
             if px.map.todo.is_empty() && px.map.steps == d.picture().steps_made() {
+                self.picture_sized();
                 return Ok(true);
             }
         }
@@ -828,6 +890,7 @@ impl App {
         let sent = self.picture_go_on(id);
         let applied = self.textures.open.get_mut(&id).and_then(|o| o.bitmap.end_stroke());
         self.picture_noted(id, applied);
+        self.picture_sized();
         sent.map(|()| true)
     }
 
@@ -844,8 +907,10 @@ impl App {
         if r.is_empty() {
             return Ok(());
         }
-        let (r, rgba) = shown.read_rect(r);
         let open = self.textures.open.get_mut(&id).ok_or("the bitmap closed")?;
+        let live = open.bitmap.layer(px.at).ok_or("the bitmap closed")?;
+        let size = (live.canvas.width(), live.canvas.height());
+        let (r, rgba) = resample_part(shown, r, size, doc.picture().is_apart()).map_err(|e| e.to_string())?;
         open.bitmap.show(r, &rgba).map_err(|e| e.to_string())?;
         let flat = open.bitmap.layer(px.at).map(|l| l.canvas.clone());
         px.map.seen = flat;
@@ -968,6 +1033,7 @@ impl App {
         let went = self.picture_go_on(id);
         let applied = self.textures.open.get_mut(&id).and_then(|o| o.bitmap.end_stroke());
         self.picture_noted(id, applied);
+        self.picture_sized();
         went?;
         n
     }
@@ -1079,6 +1145,7 @@ impl App {
         };
         let tag = tag_text(&open.name);
         let flat = open.bitmap.layer(at).map(|l| l.canvas.clone());
+        let flat_size = flat.as_ref().map(|c| (c.width(), c.height()));
         let rev = open.bitmap.rev();
         let front = self.pixels.tag.as_deref() == Some(&tag) && (self.pixels.at, self.pixels.copy) == (at, 0);
         let Some((doc, map)) = self.pixels.find(&tag, at, 0) else {
@@ -1091,6 +1158,12 @@ impl App {
         if front {
             self.pixels.looked = Some(rev);
             self.picture_stepped();
+            self.picture_sized();
+        } else if (at.face, at.slice) == (0, 0) {
+            let same = flat_size.is_none_or(|size| (doc.width(), doc.height()) == size);
+            let own = if same { None } else { map.shown.clone() };
+            let made = doc.is_edited() || doc.undo_len() > 0;
+            self.textures.size_is(id, at.image as usize, own, made);
         }
     }
 
@@ -1153,7 +1226,8 @@ impl App {
         let mut flat = kept(doc).ok_or("the picture could not be drawn")?;
         let (png, bytes) = files.first_mut().ok_or("no picture to save")?;
         if let Some((w, h)) = size.filter(|s| *s != (flat.width(), flat.height())) {
-            let rgba = resample(&flat.to_rgba(), flat.width(), flat.height(), w, h).map_err(|e| e.to_string())?;
+            let apart = doc.picture().is_apart();
+            let (_, rgba) = resample_part(&flat, flat.bounds(), (w, h), apart).map_err(|e| e.to_string())?;
             *bytes = encode_png(w, h, &rgba).map_err(|e| e.to_string())?;
             flat = Canvas::from_rgba(w, h, &rgba).map_err(|e| e.to_string())?;
         }
@@ -1173,7 +1247,7 @@ impl App {
     /// The size asked for image `image` of `tag`, which its save writes.
     fn asked_size(&self, tag: &str, image: u32) -> Option<(u32, u32)> {
         let open = self.textures.open.values().find(|o| tag_text(&o.name) == tag)?;
-        let r = self.textures.reshape.get(&(open.tag, image as usize))?;
+        let r = self.textures.wanted(open.tag, image as usize)?;
         Some((r.width, r.height))
     }
 
@@ -1207,7 +1281,7 @@ impl App {
             }
         }
         let inputs = beside.inputs;
-        let maps = maps.unwrap_or_else(|| self.default_maps(tag));
+        let maps = maps.unwrap_or_else(|| self.picture_maps(tag, &pkg));
         let name = px::name_of(tag);
         let label = if image == 0 { format!("{name} painted") } else { format!("{name} image {image} painted") };
         let mut id = String::new();
@@ -1284,7 +1358,7 @@ impl App {
             }
             let mut to_save = Vec::new();
             for info in &open.images {
-                let asked = self.textures.reshape.get(&(tag, info.index)).copied();
+                let asked = self.textures.wanted(tag, info.index).filter(|_| self.textures.reshaped(tag));
                 let painted = info.layers.iter().any(|l| open.bitmap.layer(*l).is_some_and(bitmap_edit::Layer::is_edited));
                 if info.added.is_some() || !painted && asked.is_none() {
                     continue;
@@ -1349,6 +1423,27 @@ pub(super) fn kind_words(kind: &str) -> Option<&'static str> {
         "Cube" => Some("a cube of six sides"),
         _ => Some("a stack of slices"),
     }
+}
+
+/// What another tool painted in `r` of the map's copy, `seen` before and
+/// `flat` now, on the larger or smaller picture `shown`: the pixels of it
+/// that are over one that changed, and the others as they are.
+fn painted_larger(shown: &Canvas, flat: &Canvas, seen: &Canvas, r: Rect) -> (Rect, Vec<u8>) {
+    let along = |at: u32, from: u32, to: u32| (u64::from(at) * u64::from(to) / u64::from(from)) as u32;
+    let (w, h) = (shown.width(), shown.height());
+    let (x, y) = (along(r.x, flat.width(), w), along(r.y, flat.height(), h));
+    let until = |at: u32, from: u32, to: u32| (u64::from(at) * u64::from(to)).div_ceil(u64::from(from)) as u32;
+    let to = Rect::new(x, y, until(r.right(), flat.width(), w) - x, until(r.bottom(), flat.height(), h) - y);
+    let (to, mut rgba) = shown.read_rect(to);
+    for (n, texel) in rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (to.x + n as u32 % to.w, to.y + n as u32 / to.w);
+        let (x, y) = (along(x, w, flat.width()), along(y, h, flat.height()));
+        let now = flat.pixel(x, y);
+        if now != seen.pixel(x, y) {
+            texel.copy_from_slice(&now);
+        }
+    }
+    (to, rgba)
 }
 
 fn same_size(doc: &Doc, c: &Canvas) -> bool {

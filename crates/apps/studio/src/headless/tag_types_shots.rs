@@ -169,7 +169,7 @@ fn tag_types_read_one_way_in_the_library() {
             return;
         };
 
-        // The open level's tags, by class, beside the Start Page.
+        // The open level's tags, by class, beside Home.
         let dir = temp(&format!("level-{}", size[0]));
         write_repo(&dir.join("data"));
         let mut app = open_map(&dir);

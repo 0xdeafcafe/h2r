@@ -11,8 +11,9 @@ use crate::app::{Action, App, tag_api};
 use crate::fields::picker;
 use crate::theme;
 use crate::ui::kit::bar;
-use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::search;
+use crate::ui::kit::button::Button;
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::{self, Boxed, search};
 use crate::ui::kit::form::{Property, RowHit, band};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::menu::{self, MenuRow};
@@ -185,6 +186,45 @@ pub(super) fn words_in(ui: &Ui, words: &str) {
         ui.text_disabled(words);
     }
     end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
+}
+
+/// A button on a line of a pane, no wider than the pane.
+pub(super) fn button(ui: &Ui, button: Button<'_>) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+    let hit = button.width(button.natural(ui).min(room.max(1.0))).show(ui);
+    end_at(ui, [x, y + space::ICON + size::BUTTON + space::ICON]);
+    hit
+}
+
+/// A message in a pane, as long as it needs to be.
+pub(super) fn says(ui: &Ui, level: Level, words: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+    ui.group(|| feedback::explain(ui, level, words, room.max(40.0)));
+    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+}
+
+/// Text that is stored when its field is left, not letter by letter: the
+/// field being typed in, and what is in it.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Held(Option<(String, String)>);
+
+impl Held {
+    /// The field `id` over `now`. What to store, once: Return, Tab or a
+    /// press elsewhere stores it, and Escape puts `now` back.
+    pub(super) fn show(&mut self, ui: &Ui, id: &str, boxed: &Boxed<'_>, hint: &str, now: &str) -> Option<String> {
+        let mine = self.0.as_ref().is_some_and(|(of, _)| of == id);
+        let mut words = if mine { self.0.take().map(|(_, words)| words).unwrap_or_default() } else { now.to_owned() };
+        let entered = boxed.show(ui, |w| field::typed(ui, &format!("##{id}"), &mut words, hint, w));
+        let left = ui.is_item_deactivated_after_edit();
+        if ui.is_item_active() {
+            self.0 = Some((id.to_owned(), words.clone()));
+        }
+        ((entered || left) && words != now).then_some(words)
+    }
 }
 
 /// Controls of the old panels, in a pane of `room` with the inset and the

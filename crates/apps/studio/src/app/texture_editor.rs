@@ -103,7 +103,7 @@ impl App {
         want: Option<Reshape>,
     ) -> Result<SaveCost, String> {
         self.ensure_bitmap(tag)?;
-        let asked = want.or_else(|| self.textures.reshape.get(&(tag, image)).copied());
+        let asked = want.or_else(|| self.textures.wanted(tag, image));
         let open = &self.textures.open[&tag];
         let info = open
             .images
@@ -260,9 +260,10 @@ impl App {
             .bitmap
             .layer(layer)
             .ok_or_else(|| format!("the bitmap has no layer {layer}"))?;
-        let (mut w, mut h) = (l.canvas.width(), l.canvas.height());
-        let mut rgba = l.canvas.to_rgba();
-        if let Some(r) = self.textures.reshape.get(&(tag, image)).filter(|r| (r.width, r.height) != (w, h)) {
+        let canvas = self.textures.at_its_size(tag, image).unwrap_or(&l.canvas);
+        let (mut w, mut h) = (canvas.width(), canvas.height());
+        let mut rgba = canvas.to_rgba();
+        if let Some(r) = self.textures.wanted(tag, image).filter(|r| (r.width, r.height) != (w, h)) {
             rgba = bitmap_edit::resample(&rgba, w, h, r.width, r.height).map_err(|e| e.to_string())?;
             (w, h) = (r.width, r.height);
         }

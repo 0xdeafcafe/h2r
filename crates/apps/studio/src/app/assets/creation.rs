@@ -606,7 +606,7 @@ impl App {
     }
 }
 
-pub(super) fn source_asset(data: &Path, package: &str, index: usize) -> Option<SourceAsset> {
+pub(crate) fn source_asset(data: &Path, package: &str, index: usize) -> Option<SourceAsset> {
     let dir = sound_import::package_dir(data, package).ok()?;
     let loaded = Loaded::from_dir(&dir).ok()?;
     let item = loaded.package.manifest.items.get(index)?;

@@ -46,6 +46,10 @@ pub enum Ask {
     /// The patch from the open map to itself with a level's geometry
     /// `changes` in it. `text` is its description.
     Patch { text: String, changes: Vec<u8> },
+    /// The buildings of this level of the disc, kept from before or cut now.
+    Cut(String),
+    /// End the cut that runs.
+    StopCut,
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }

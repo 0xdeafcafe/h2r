@@ -17,6 +17,9 @@ export type HostEvent =
   | { kind: "saved"; name: string; bytes: number }
   | { kind: "patched"; file: string; sha256: string; patch: Uint8Array }
   | { kind: "patched"; file: string; why: string }
+  | { kind: "cutting"; level: string; doing: string; done: number; of: number }
+  | { kind: "cut"; level: string; bytes: Uint8Array; kept: boolean; unkept?: string }
+  | { kind: "cut"; level: string; why: string }
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }

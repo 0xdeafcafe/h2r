@@ -33,7 +33,7 @@ use scenario_edit::render::lock;
 use super::App;
 use super::art_reads::{Again, MapKey};
 use super::model_view::Posed;
-use super::object_light::level_light;
+use super::object_light::{by_its_colours, level_light};
 use super::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use super::pose_background::Background;
 use crate::viewport::Gpu;
@@ -227,8 +227,10 @@ pub(crate) enum Floor {
 pub(crate) struct Shot {
     pub camera: Camera,
     pub size: [u32; 2],
-    pub seconds: f64,
-    /// By its base maps alone.
+    /// Where the clock of what moves in its materials stands; none is the
+    /// one the pictures share (`app::object_clock`).
+    pub seconds: Option<f64>,
+    /// By its colours alone, with what shines by itself.
     pub flat: bool,
     /// Behind it, as the screen shows it.
     pub background: [f64; 3],
@@ -278,6 +280,8 @@ pub(crate) struct ObjectPicture {
     id: Option<ExternalTextureId>,
     /// What the picture shows; none before the object's first.
     shows: Option<(u64, Shot)>,
+    /// How long what moves in it takes to come round, in seconds.
+    swing: Option<f64>,
 }
 
 impl ObjectPicture {
@@ -295,6 +299,7 @@ impl ObjectPicture {
             let back = self.kept.swap(last, &of);
             self.of = Some(of);
             (self.whole, self.refused, self.shows) = (back, None, None);
+            self.swing = None;
             self.load = Again::default();
         }
         let now = app.shown_tags().rev();
@@ -345,6 +350,12 @@ impl ObjectPicture {
             .unwrap_or_default()
     }
 
+    /// How long what moves by itself in it takes to come round, the slowest
+    /// of it, in seconds; none when nothing does, or it is not drawn yet.
+    pub(crate) fn swing(&self) -> Option<f64> {
+        self.swing.filter(|_| self.shows.is_some() && self.refused.is_none())
+    }
+
     /// The size of the picture as it is.
     pub(crate) fn size(&self) -> Option<[u32; 2]> {
         self.target
@@ -361,25 +372,32 @@ impl ObjectPicture {
             return None;
         };
         let rev = *rev;
+        self.swing = {
+            let whole = lock(whole);
+            whole.objects.swing(whole.definition)
+        };
+        if self.swing.is_some() && shot.seconds.is_none() && app.object_clock.runs() {
+            crate::perf::keep_drawing("a material moves");
+        }
+        // One in which nothing moves is the same at any time.
+        let seconds = self.swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));
+        let shot = Shot { seconds: Some(seconds), ..shot };
         if self.shows != Some((rev, shot)) {
             let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
             {
                 let mut whole = lock(whole);
-                (whole.light, whole.seconds) = (level_light(app), shot.seconds);
+                whole.light = if shot.flat { by_its_colours() } else { level_light(app) };
+                whole.seconds = seconds;
             }
             let options = RenderOptions::default();
             let renderer = self.renderer.get_or_insert_with(|| {
                 Box::new(Renderer::with_options(ctx.clone(), (w, h), options))
             });
             let clear = shot.background.map(|v| v as f32);
-            let debug = if shot.flat {
-                DebugMode::Flat
-            } else {
-                DebugMode::default()
-            };
             let look = Look {
                 sky: [clear[0], clear[1], clear[2], 1.0],
-                debug,
+                // The renderer's own flat look is grey on an object.
+                debug: DebugMode::default(),
                 ..Look::noon()
             };
             let view = stage_view(&shot.camera, [w, h]);

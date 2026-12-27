@@ -7,7 +7,7 @@
 //! says how the send goes ([`ask`]).
 use dear_imgui_rs::{Key, MouseButton, Ui, WindowHoveredFlags};
 use serde_json::{Value, json};
-use studio_proto::method as m;
+use studio_proto::{code, method as m};
 
 use super::kit::find::{self, CommandPane, Found, Go, On};
 use super::map_list::MapListUi;
@@ -79,17 +79,37 @@ fn verdict(pressed: Pressed, depth: Depth) -> Verdict {
     }
 }
 
-/// The tag the pane searches inside.
+/// The tag the pane searches inside, or lists the users of.
 struct Within {
     /// As `command.list` takes it (`group:path`).
     key: String,
     /// What was typed before, put back on the way out.
     typed: String,
+    users: bool,
+}
+
+impl Within {
+    /// The parameter of `command.list` it is.
+    fn param(&self) -> &'static str {
+        if self.users { "users_of" } else { "in" }
+    }
+}
+
+/// What the pane opens on.
+#[derive(Default)]
+enum Start {
+    #[default]
+    Nothing,
+    /// Words already typed.
+    Typed(String),
+    /// The tags that use one.
+    Users(TagKey),
 }
 
 #[derive(Default)]
 pub(super) struct PaletteUi {
     opening: bool,
+    start: Start,
     pane: CommandPane,
     /// `command.list`'s rows, the agent's among them.
     rows: Vec<Value>,
@@ -98,7 +118,9 @@ pub(super) struct PaletteUi {
     /// Where the agent's row is.
     ask: Option<(usize, ask::At)>,
     /// What the rows are for: what was typed and the tag it was inside.
-    listed: Option<(String, Option<String>)>,
+    listed: Option<(String, Option<(String, bool)>)>,
+    /// The Index was still being read when they were asked for.
+    unread: bool,
     within: Option<Within>,
     form: Option<Form>,
     /// The text sent to the agent: the pane says how it goes until Rush
@@ -117,6 +139,16 @@ pub(super) struct PaletteUi {
 impl PaletteUi {
     pub fn open(&mut self) {
         self.opening = true;
+    }
+
+    /// Open it with `words` typed.
+    pub fn open_on(&mut self, words: String) {
+        (self.opening, self.start) = (true, Start::Typed(words));
+    }
+
+    /// Open it on the tags that use `key`.
+    pub fn open_users(&mut self, key: TagKey) {
+        (self.opening, self.start) = (true, Start::Users(key));
     }
 
     pub fn is_open(&self, ui: &Ui) -> bool {
@@ -144,7 +176,11 @@ impl PaletteUi {
         }
         let opening = asked.unwrap_or(self.opening);
         self.opening = false;
+        let start = std::mem::take(&mut self.start);
         if opening {
+            if let Start::Typed(words) = &start {
+                typed.clone_from(words);
+            }
             *self = Self {
                 pane: CommandPane::with(typed),
                 agent,
@@ -153,6 +189,9 @@ impl PaletteUi {
                 card: std::mem::take(&mut self.card),
                 ..Self::default()
             };
+            if let Start::Users(key) = start {
+                self.enter(&key, true);
+            }
             self.wells.afresh();
             api.begin_command_bar();
             ui.open_popup(POPUP);
@@ -197,6 +236,18 @@ impl PaletteUi {
         }
     }
 
+    /// Search inside the tag `key`, or list its `users`. A way out goes back
+    /// to everything, whatever was gone through.
+    fn enter(&mut self, key: &TagKey, users: bool) {
+        let typed = std::mem::take(&mut self.pane.typed);
+        let typed = self.within.take().map_or(typed, |before| before.typed);
+        self.within = Some(Within { key: ::workspace::edits::key_text(key), typed, users });
+        self.pane = CommandPane::with(String::new());
+        self.pane.within = kinds::file_name(rows::split(&key.path).1, key.group);
+        self.pane.users = users;
+        crate::perf::keep_drawing("command pane");
+    }
+
     /// One step back.
     fn back(&mut self) {
         self.pane.wrong.clear();
@@ -234,8 +285,11 @@ impl PaletteUi {
             }
             return;
         }
-        if self.stale() {
+        if self.stale() || (self.unread && app.index().is_ok()) {
             self.list(app, api);
+        }
+        if self.unread {
+            crate::perf::keep_drawing("command pane waits for the Index");
         }
         self.refresh(ui, app);
         // The window may be smaller than the pane would like to be.
@@ -252,27 +306,44 @@ impl PaletteUi {
     }
 
     fn stale(&self) -> bool {
-        let within = self.within.as_ref().map(|w| &w.key);
-        self.listed.as_ref().is_none_or(|(typed, inside)| *typed != self.pane.typed || inside.as_ref() != within)
+        let within = self.within.as_ref().map(|w| (&w.key, w.users));
+        self.listed.as_ref().is_none_or(|(typed, inside)| *typed != self.pane.typed || inside.as_ref().map(|(key, users)| (key, *users)) != within)
+    }
+
+    /// `call` of the rows listed now, for the tag they are of.
+    fn of(&self, mut call: Value) -> Value {
+        if let Some(within) = &self.within {
+            call[within.param()] = json!(within.key);
+        }
+        call
     }
 
     /// Ask for the rows of what is typed.
     fn list(&mut self, app: &mut App, api: &mut Api) {
-        let within = self.within.as_ref().map(|w| w.key.clone());
+        let within = self.within.as_ref().map(|w| (w.key.clone(), w.users));
         let typed = self.pane.typed.clone();
         self.rows.clear();
         self.ask = None;
+        if std::mem::take(&mut self.unread) {
+            self.pane.wrong.clear();
+        }
         self.wells.afresh();
-        match api.call(app, m::COMMAND_LIST, json!({"query": typed, "in": within, "limit": LIMIT})) {
+        match api.call(app, m::COMMAND_LIST, self.of(json!({"query": typed, "limit": LIMIT}))) {
             Ok(mut result) => {
                 if let Value::Array(rows) = result["entries"].take() {
                     self.rows = rows;
                 }
             }
-            Err(error) => self.pane.wrong = error.message,
+            Err(error) => {
+                self.unread = error.code == code::NOT_YET;
+                self.pane.wrong = error.message;
+            }
         }
         self.pane.cut = self.rows.len() >= LIMIT;
-        self.pane.none = nothing(app, &typed, within.is_some());
+        self.pane.none = match self.unread {
+            true => Some(("Reading what uses what", "The tags are listed when every level is read")),
+            false => nothing(app, &typed, within.as_ref().map(|(_, users)| *users)),
+        };
         let shown = app.shown_map_name().map(str::to_owned);
         self.found = self.rows.iter().map(|row| rows::found(row, shown.as_deref())).collect();
         self.pane.inside = commands::open_tag(app)
@@ -331,14 +402,8 @@ impl PaletteUi {
                 self.reveal = Some(Address::tag(&key));
                 self.close(ui, api);
             }
-            (Go::Inside, Some(key)) => {
-                let name = self.found[n].words.clone();
-                let typed = std::mem::take(&mut self.pane.typed);
-                self.within = Some(Within { key: ::workspace::edits::key_text(&key), typed });
-                self.pane = CommandPane::with(String::new());
-                self.pane.within = name;
-                crate::perf::keep_drawing("command pane");
-            }
+            (Go::Inside, Some(key)) => self.enter(&key, false),
+            (Go::Users, Some(key)) => self.enter(&key, true),
             (Go::Copy, tag) => {
                 let path = tag.map_or_else(|| text(&row["field"], "path").to_owned(), |key| key.path);
                 super::interact::set_system_text(ui, &path);
@@ -353,7 +418,7 @@ impl PaletteUi {
                     self.pane.wrong = why.to_owned();
                 }
             }
-            (Go::InTree | Go::Inside, None) => {}
+            (Go::InTree | Go::Inside | Go::Users, None) => {}
         }
     }
 
@@ -369,8 +434,7 @@ impl PaletteUi {
     }
 
     fn run(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, params: Value) {
-        let within = self.within.as_ref().map(|w| &w.key);
-        let call = json!({"id": self.rows[n]["id"], "query": self.pane.typed, "in": within, "params": params});
+        let call = self.of(json!({"id": self.rows[n]["id"], "query": self.pane.typed, "params": params}));
         match api.call(app, m::COMMAND_RUN, call) {
             Ok(_) => self.close(ui, api),
             Err(error) => self.pane.wrong = error.message,
@@ -379,11 +443,14 @@ impl PaletteUi {
 }
 
 /// What the pane says when it has nothing to show for `typed`: the words,
-/// and what to do about it.
-fn nothing(app: &App, typed: &str, within: bool) -> Option<(&'static str, &'static str)> {
+/// and what to do about it. `within` is whether it lists the users of a tag,
+/// or what is in it.
+fn nothing(app: &App, typed: &str, within: Option<bool>) -> Option<(&'static str, &'static str)> {
     use find::Kind;
     match find::asked(typed).0 {
-        _ if within => Some(("No field by that name or value", "Backspace goes back to everything")),
+        _ if within == Some(true) && typed.trim().is_empty() => Some(("Nothing uses it", "No tag of any level refers to it")),
+        _ if within == Some(true) => Some(("No tag by that name uses it", "Backspace goes back to everything")),
+        _ if within == Some(false) => Some(("No field by that name or value", "Backspace goes back to everything")),
         Some(Kind::Field) if commands::open_tag(app).is_none() => Some(("No tag is open", "Open one, and its fields are here")),
         Some(Kind::Placed) if !app.session.is_open() => Some(("No level is open", "Open one, and what stands in it is here")),
         _ => None,
@@ -417,7 +484,7 @@ mod tests {
 
     #[test]
     fn stepping_out_of_a_tag_puts_back_what_was_typed() {
-        let mut p = PaletteUi { within: Some(Within { key: "weap:a\\b".into(), typed: "#rifle".into() }), ..PaletteUi::default() };
+        let mut p = PaletteUi { within: Some(Within { key: "weap:a\\b".into(), typed: "#rifle".into(), users: false }), ..PaletteUi::default() };
         p.pane = CommandPane::with("speed".into());
         p.pane.within = "b.weapon".into();
         p.form = Some(Form::new(0, 1));
@@ -427,5 +494,21 @@ mod tests {
         assert!(p.within.is_none());
         assert_eq!((p.pane.typed.as_str(), p.pane.within.as_str()), ("#rifle", ""));
         assert!(p.stale(), "the rows are asked for again");
+    }
+
+    #[test]
+    fn what_uses_a_tag_is_asked_for_and_left_for_everything() {
+        let key = TagKey::new(tags::defs::parse_fourcc("weap").unwrap(), "a\\b");
+        let mut p = PaletteUi { pane: CommandPane::with("#rifle".into()), ..PaletteUi::default() };
+        p.enter(&key, true);
+        assert_eq!(p.of(json!({})), json!({"users_of": "weap:a\\b"}));
+        assert!(p.pane.users && p.stale());
+        // Inside one of them, and out again.
+        p.listed = Some((String::new(), Some(("weap:a\\b".into(), true))));
+        p.enter(&key, false);
+        assert!(p.stale(), "its fields are other rows than its users");
+        assert_eq!(p.of(json!({})), json!({"in": "weap:a\\b"}));
+        p.back();
+        assert_eq!((p.pane.typed.as_str(), p.pane.users), ("#rifle", false));
     }
 }

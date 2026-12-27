@@ -944,7 +944,8 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     drop(names);
 
     for sound in &made {
-        crate::import::install(cx, &sound.tag, &sound.clip, sound.class, Vec::new(), Default::default())?;
+        let take = crate::import::Part::of("", sound.clip.clone());
+        crate::import::install(cx, &sound.tag, &[take], sound.class, Default::default())?;
     }
     for q in &compiled.quiet {
         quieted(cx, q)?;

@@ -512,7 +512,8 @@ pub fn source_path(name: &str) -> String {
     format!("sources/{name}.png")
 }
 
-fn sidecar_path(name: &str) -> String {
+/// The package path of what says which layers a document has.
+pub fn sidecar_path(name: &str) -> String {
     format!("sources/{name}.pixels.json")
 }
 

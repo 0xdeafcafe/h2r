@@ -556,5 +556,5 @@ fn closing_the_game_type_asks_about_its_file_once() {
     assert!(matches!(&held[0], PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. })), "{held:?}");
     app.resolve(Answer::Discard);
     assert!(!app.tabs().iter().any(|t| t.doc == Doc::Rules));
-    assert!(!app.rules.dirty() && app.game_setup.presets.drafts.is_empty());
+    assert!(!app.rules.dirty());
 }

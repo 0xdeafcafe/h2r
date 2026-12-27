@@ -702,13 +702,15 @@ nothing of the service.
 (`from`, else the last one made, by `voice.say` or `voice.clone.say`) to
 `package` (default the edit target; with none, Unsorted, `scratch`) as a `sound` item
 that writes the `snd!` `tag`. The WAV is copied in unchanged and the
-package's build encodes it, the way `import.sound` does (its reply, with
-`class` as there). A `from` inside a character's `dataset` or `model`
+package's build encodes it, the way `import.sound` does (its reply). A `tag`
+the game has is replaced on the levels that have it (`replaces`, `maps`) and
+keeps its sound class (`class` is null); any other is a new line of class
+`mission_dialog`. `class` says another, as there. A `from` inside a character's `dataset` or `model`
 folder is `REFUSED`, and only a `.wav` is taken, so a dataset clip or a
 weight file never reaches a package.
 
 **`voice.commit {clip, from?, repo?, replace?}`** saves a standalone
-`sound` item in the edit target. An explicit `repo` exports the WAV to
+`sound` item of class `mission_dialog` in the edit target. An explicit `repo` exports the WAV to
 `content/announcer/<clip>.wav` in that checkout. Use `replace` to overwrite
 an exported clip. The export's `next` field gives the steps for
 `boot::medal_announcer::CLIPS` and Git. `clip`, `repo` and `replace`
@@ -844,8 +846,10 @@ again, or `ids` (a done row too, asking the model again, not the cache).
 
 **`voice.batch.save {ids?, repo?, package?, replace?}`** saves done rows
 as `sound` items in the edit target or an explicit `package`. A row's
-`tag` or `clip` identifies the item to add or update. A row with neither
-fails with a reason.
+`tag` or `clip` identifies the item to add or update. A `tag` the game has is
+replaced and keeps its sound class; any other `tag`, or a `clip`, is a new
+line of class `mission_dialog` ([The batch](../voice-cloning.md#the-batch)).
+A row with neither fails with a reason.
 
 With neither a target nor a destination the rows go
 to Unsorted (`scratch`), and the reply names it as `package`. An explicit `repo` exports untagged rows to
@@ -875,7 +879,7 @@ lines"); a draft started by a call shows there and the other way round.
 | `voice.newline.say_all {character, wait?}` | Takes for every draft of the voice that has words and no take |
 | `voice.newline.status {draft?, waveform?}` | Drafts, takes (`state`, `file`, `levels`, `verdict`, and with `waveform` n the peak envelope as n `[low, high]` pairs) and the setup chains. Read-only |
 | `voice.newline.play {draft, take}` | Plays a done take (the audition) |
-| `voice.newline.keep {draft, take, subtitle?, tag?, package?}` | The take's WAV becomes a `sound` item with a new tag beside the draft's sound (or `sound\dialog\<character>`), or in place of the one it `replaces`, with its class and lip movement; its subtitle and `made` (`{by, voice}`: who made it) go to the package's `dialogue/new-lines.json`. With no package, Unsorted (`scratch`). The owner's Accept is not involved |
+| `voice.newline.keep {draft, take, subtitle?, tag?, package?}` | The take's WAV becomes a `sound` item with a new tag beside the draft's sound (or `sound\dialog\<character>`), or in place of the one it `replaces` on the levels that have it, with its class and lip movement; its subtitle and `made` (`{by, voice}`: who made it) go to the package's `dialogue/new-lines.json`. With no package, Unsorted (`scratch`). The owner's Accept is not involved |
 | `voice.newline.batch {lines? \| csv? \| file?, character?, tag?, context?, takes?, wait?}` | One draft with takes for each row. CSV rows are `text`, `text,tag` or `character,text[,tag]`, with an optional header and quoted fields. Rows are read before anything is made; a row the voice cannot say is in `failed` |
 | `voice.newline.discard {draft}` | Drops a draft |
 

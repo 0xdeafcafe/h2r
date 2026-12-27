@@ -373,7 +373,8 @@ impl Sheet {
         let (drag, edges, tag) = (&self.drag, if how.copy == 0 { &self.edges[..] } else { &[] }, (cx.app.pixels.tag.as_deref(), cx.app.pixels.at));
         let straight = ui.io().key_shift();
         let laid = self.laid.as_ref().map(|(l, _)| l);
-        let rests = how.picks && *drag == Drag::None && laid.is_none();
+        // The stripe tool works on both sides at once: the page has it.
+        let rests = (how.picks || hand.hold == Hold::Stripe) && *drag == Drag::None && laid.is_none();
         let sides = laid.map(Laid::sides).unwrap_or_default();
         let marks = |hit: &EaselHit| {
             let mut marks = Vec::new();

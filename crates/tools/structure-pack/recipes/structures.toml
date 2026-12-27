@@ -149,11 +149,11 @@ bsp = 0
 style = "forerunner"
 kind = "tower"
 state = "named"
-ground = -6.4
+ground = -4.45
 front = 0.0
 tags = ["tall", "balcony", "rooms"]
-cut = [{ prism = [[-26.55, -3.75], [-12.35, -3.75], [-12.35, 5.1], [-26.55, 5.1]], from = -19.2, to = 21.1 }, { prism = [[-26.55, -4.75], [-20.95, -4.75], [-20.95, -3.75], [-26.55, -3.75]], from = -19.2, to = 21.1 }, { prism = [[-20.95, -7.05], [-16.65, -7.05], [-16.65, -3.75], [-20.95, -3.75]], from = -19.2, to = 21.1 }, { prism = [[-12.35, -1.65], [-9.4, -1.65], [-9.4, 3.9], [-12.35, 3.9]], from = -19.2, to = 21.1 }]
-capped = true
+placements = [0, 1, 2, 3, 4, 5, 6, 29, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 58, 59]
+cut = [{ prism = [[-26.5, -4.75], [-19.75, -7.0], [-17.5, -7.0], [-14.0, -5.5], [-9.0, -1.5], [-5.52, 8.4], [-20.75, 5.25], [-26.5, 4.0]], from = -18.6, to = 21.05 }]
 
 [[structure]]
 key = "ascension-long-walkway"
@@ -191,11 +191,11 @@ bsp = 0
 style = "forerunner"
 kind = "bridge"
 state = "named"
-ground = -1.0
+ground = -1.2001
 front = 90.0
 tags = ["walkway", "ramp", "crossing"]
-cut = [{ prism = [[-1.0, -16.95], [0.9, -16.95], [4.9, -7.2], [3.7, -6.4], [-1.0, -8.1]], from = -19.2, to = 21.1 }]
-capped = true
+placements = [36]
+cut = [{ prism = [[-0.34, -12.5], [0.78, -12.5], [5.0, -7.75], [5.0, -7.25], [4.0, -6.25], [3.5, -6.25], [-1.0, -8.0], [-1.0, -11.84]], from = -9.35, to = 1.05 }]
 
 [[structure]]
 key = "ascension-dish"
@@ -233,11 +233,11 @@ bsp = 0
 style = "forerunner"
 kind = "building"
 state = "named"
-ground = -1.6
+ground = -1.9196
 front = -90.0
 tags = ["rooms", "entrance"]
-cut = [{ prism = [[-2.1, 7.8], [2.65, 7.8], [2.65, 16.9], [-2.1, 16.9]], from = -19.2, to = 21.1 }, { prism = [[2.65, 7.8], [4.5, 7.8], [4.5, 14.05], [2.65, 14.05]], from = -19.2, to = 21.1 }]
-capped = true
+placements = [27, 28, 30, 31, 32, 33]
+cut = [{ prism = [[-3.5, 7.39], [-1.0, 6.0], [1.0, 6.0], [4.4, 6.62], [9.41, 13.06], [9.75, 13.88], [9.75, 15.75], [5.38, 17.0], [-0.13, 17.0], [-3.5, 10.25]], from = -3.08, to = 1.81 }]
 
 [[structure]]
 key = "ascension-gate-walkway"
@@ -321,7 +321,7 @@ ground = -0.2
 front = -116.0
 tags = ["arch", "bridge"]
 placements = []
-cut = [{ prism = [[-2.04, -3.84], [-1.29, -4.59], [-0.04, -4.59], [0.96, -3.59], [4.71, 2.91], [4.71, 6.79], [1.71, 6.41], [-2.04, -2.59]], from = -0.87, to = 5.03 }]
+cut = [{ prism = [[-2.3, -3.84], [-1.29, -4.85], [-0.04, -4.85], [0.96, -3.59], [4.71, 2.91], [4.71, 6.79], [1.71, 6.41], [-2.3, -2.59]], from = -0.87, to = 5.03 }]
 
 [[structure]]
 key = "burial-mounds-camp"
@@ -378,34 +378,6 @@ front = 179.0
 tags = ["wreck", "ship", "tall"]
 placements = [13]
 cut = [{ prism = [[27.52, -32.83], [31.68, -33.61], [35.93, -33.61], [36.43, -33.36], [36.43, -22.19], [30.43, -20.28], [26.68, -24.61], [26.14, -26.21]], from = -16.39, to = 6.85 }]
-
-[[structure]]
-key = "burial-mounds-tall-fin"
-name = "Burial Mounds tall fin"
-level = "burial_mounds"
-bsp = 0
-style = "covenant"
-kind = "wall"
-state = "named"
-ground = -2.0837
-front = 91.0
-tags = ["wreck", "ship", "fin"]
-placements = []
-cut = [{ prism = [[16.68, -24.11], [17.68, -25.11], [21.08, -25.79], [21.68, -24.61], [22.03, -21.81], [20.93, -19.61], [19.13, -18.11], [16.68, -18.11]], from = -8.62, to = 11.74 }]
-
-[[structure]]
-key = "burial-mounds-hull-plate"
-name = "Burial Mounds hull plate"
-level = "burial_mounds"
-bsp = 0
-style = "covenant"
-kind = "wall"
-state = "named"
-ground = -11.2536
-front = 19.0
-tags = ["wreck", "ship", "fin"]
-placements = []
-cut = [{ prism = [[-10.67, -3.86], [-9.57, -3.86], [-7.32, -2.74], [-7.32, -1.11], [-7.82, 0.39], [-8.97, 1.53], [-11.28, 0.6], [-11.67, -1.36]], from = -12.63, to = 0.13 }]
 
 [[structure]]
 key = "burial-mounds-small-fin"
@@ -493,20 +465,6 @@ placements = [6]
 cut = [{ prism = [[10.93, -20.11], [11.68, -20.36], [12.28, -20.36], [12.93, -18.11], [12.93, -17.11], [12.43, -16.86], [11.57, -16.86], [10.93, -19.11]], from = -11.97, to = -9.87 }]
 
 [[structure]]
-key = "burial-mounds-plank"
-name = "Burial Mounds plank bridge"
-level = "burial_mounds"
-bsp = 0
-style = "covenant"
-kind = "bridge"
-state = "named"
-ground = -12.0756
-front = -115.0
-tags = ["walkway", "crossing", "small"]
-placements = []
-cut = [{ prism = [[14.93, 10.48], [19.27, 8.48], [19.93, 9.14], [19.93, 9.89], [18.93, 10.89], [16.68, 11.89], [15.68, 12.14], [14.93, 12.14]], from = -12.3, to = -11.85 }]
-
-[[structure]]
 key = "coagulation-base"
 name = "Coagulation base"
 level = "coagulation"
@@ -592,34 +550,6 @@ tags = ["corridor", "crossing"]
 part_of = "ivory-tower-whole"
 placements = [170]
 cut = [{ prism = [[-9.54, 17.69], [-9.04, 15.69], [-6.79, 15.69], [-5.0269, 15.9104], [-1.9, 17.9002], [-1.9, 19.6845], [-9.54, 19.44]], from = -1.45, to = 5.15 }]
-
-[[structure]]
-key = "ivory-tower-skyscraper-1"
-name = "Ivory Tower stepped skyscraper"
-level = "cyclotron"
-bsp = 0
-style = "human"
-kind = "tower"
-state = "named"
-ground = -64.4184
-front = 90.0
-tags = ["city", "skyline", "tall"]
-placements = [149]
-cut = [{ prism = [[-19.04, -60.06], [-3.29, -60.06], [-3.29, -38.81], [-7.29, -21.06], [-19.04, -21.06]], from = -64.47, to = 12.4 }]
-
-[[structure]]
-key = "ivory-tower-skyscraper-2"
-name = "Ivory Tower square skyscraper"
-level = "cyclotron"
-bsp = 0
-style = "human"
-kind = "tower"
-state = "named"
-ground = -32.1024
-front = 180.0
-tags = ["city", "skyline", "tall"]
-placements = [153]
-cut = [{ prism = [[24.21, -28.81], [26.71, -36.31], [41.96, -36.31], [42.96, -33.81], [42.96, -20.06], [32.96, -17.56], [26.21, -17.56], [24.21, -19.56]], from = -32.15, to = 16.0 }]
 
 [[structure]]
 key = "foundation-whole"
@@ -719,34 +649,6 @@ front = -90.0
 tags = ["city", "inside", "rooms"]
 placements = [66, 67]
 cut = [{ rooms = [58] }]
-
-[[structure]]
-key = "headlong-skyscraper-1"
-name = "Headlong curved skyscraper"
-level = "headlong"
-bsp = 0
-style = "human"
-kind = "tower"
-state = "named"
-ground = 24.85
-front = 180.0
-tags = ["city", "skyline", "tall"]
-placements = []
-cut = [{ prism = [[51.85, -44.75], [57.6, -62.75], [57.85, -62.75], [80.1, -44.75], [80.1, -23.5], [51.85, -23.5]], from = 24.8, to = 98.05 }]
-
-[[structure]]
-key = "headlong-skyscraper-2"
-name = "Headlong slim skyscraper"
-level = "headlong"
-bsp = 0
-style = "human"
-kind = "tower"
-state = "named"
-ground = 26.06
-front = 180.0
-tags = ["city", "skyline", "tall"]
-placements = []
-cut = [{ prism = [[56.6, -7.75], [59.6, -13.5], [79.85, -14.0], [80.1, -14.0], [80.1, 0.75], [61.35, 0.75], [58.35, -1.0], [56.6, -4.0]], from = 26.01, to = 82.2 }]
 
 [[structure]]
 key = "lockout-whole"
@@ -1003,11 +905,11 @@ bsp = 0
 style = "human"
 kind = "wall"
 state = "named"
-ground = 1.0
-front = 118.0
+ground = 1.0013
+front = 114.0
 tags = ["gate", "towers", "ruin", "large"]
-cut = [{ prism = [[-17.1, 1.55], [-12.05, 5.15], [-12.05, 16.3], [-12.9, 16.1], [-19.4, 7.6]], from = -1.95, to = 19.2 }, { prism = [[-12.05, 5.15], [5.5, 8.75], [15.0, 17.6], [17.8, 21.6], [17.1, 24.35], [10.5, 23.3], [-12.05, 16.3]], from = -1.95, to = 19.2 }]
-capped = true
+placements = []
+cut = [{ prism = [[-12.32, 6.98], [-11.31, 5.21], [15.18, 7.98], [18.24, 21.26], [16.93, 23.23], [16.14, 24.02], [11.18, 23.23], [-12.89, 15.71]], from = -1.88, to = 7.25 }]
 
 [[structure]]
 key = "zanzibar-camp-building"
@@ -1050,20 +952,6 @@ front = 127.0
 tags = ["small", "round", "cover"]
 placements = [54]
 cut = [{ prism = [[-2.32, 4.36], [-1.57, 3.98], [0.05, 3.98], [0.43, 4.73], [0.43, 6.23], [-0.32, 6.98], [-1.32, 6.98], [-2.32, 6.48]], from = 0.74, to = 3.67 }]
-
-[[structure]]
-key = "zanzibar-pier"
-name = "Zanzibar pier"
-level = "zanzibar"
-bsp = 0
-style = "human"
-kind = "wall"
-state = "named"
-ground = -2.5524
-front = 90.0
-tags = ["sea", "small"]
-placements = []
-cut = [{ prism = [[-6.57, 21.73], [-5.07, 21.73], [-5.07, 24.23], [-5.32, 32.73], [-6.32, 32.73], [-6.57, 24.23]], from = -3.35, to = 2.02 }]
 
 [[structure]]
 key = "zanzibar-beach-ruin"

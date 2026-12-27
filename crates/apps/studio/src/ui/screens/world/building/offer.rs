@@ -12,7 +12,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::world::structures::{METRES, size};
+use crate::ui::screens::world::metres::{METRES, size};
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
 
@@ -102,6 +102,8 @@ impl Offer {
             land::optional(ui, "building-high", tip, "Any", 15.0, &mut self.high, |n| n.ends([3.0, 80.0]).unit("m"));
         }
 
+        #[cfg(not(feature = "native"))]
+        super::cuts::show(cx);
         if let Some(at) = cx.app.building.progress() {
             let of = (at.of > 0).then(|| at.done as f32 / at.of as f32);
             let words = if at.of > 0 { format!("{}, {} of {}", at.doing, at.done, at.of) } else { at.doing };
@@ -117,12 +119,28 @@ impl Offer {
         let off = cx.app.building.is_busy().then_some("The level is being built");
         let (words, tone) =
             if cx.app.building.offer().cards.is_empty() { ("Make buildings", Tone::Primary) } else { ("Make others", Tone::Plain) };
+        let does = "Tries many buildings of the style and shows the best of them";
+        // The first of a style are cut out of the disc, which is said first.
+        #[cfg(not(feature = "native"))]
+        let first = self.style(cx, styles).and_then(|(_, style)| Some((super::cuts::first(style), super::cuts::cost(cx, style)?)));
+        #[cfg(not(feature = "native"))]
+        let (words, does) = match &first {
+            Some((words, cost)) => {
+                land::say(ui, Level::Info, cost);
+                (words.as_str(), cost.as_str())
+            }
+            None => (words, does),
+        };
         land::acts(ui, |room| {
-            let does = "Tries many buildings of the style and shows the best of them";
             if Button::new("building-make", words, does).tone(tone).width(room).off(off).show(ui) {
                 self.make(cx, styles);
             }
         });
+        let offer = cx.app.building.offer();
+        let count = offer.cards.len();
+        if count > 0 && count < offer.asked {
+            land::say(ui, Level::Info, &format!("{count} of the {} asked for: the others were too alike", offer.asked));
+        }
         if let Some(why) = cx.app.building.problem() {
             parts::lines(ui, Icon::Warning, t::TEXT, why);
         }
@@ -134,6 +152,9 @@ impl Offer {
         let count = cx.app.building.offer().cards.len();
         if count == 0 {
             let act = (!busy).then_some(("Make buildings", "Tries many buildings of the style and shows the best of them"));
+            // The pane's own button says what the first cut costs.
+            #[cfg(not(feature = "native"))]
+            let act = act.filter(|_| self.style(cx, styles).is_none_or(|(_, style)| super::cuts::cost(cx, style).is_none()));
             let words = if busy { "The buildings show here when they are made" } else { "No buildings yet" };
             if feedback::empty(ui, "building-first", Icon::Building, words, "They are made of whole structures of your own disc", act, [w, h]) {
                 self.make(cx, styles);

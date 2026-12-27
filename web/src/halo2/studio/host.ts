@@ -16,6 +16,7 @@ import { ask, open, type Opened, type Where } from "../disc";
 import type { DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
+import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
 import { askedFiles, droppedOwn, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
 
@@ -47,6 +48,7 @@ async function remember() {
 async function openFiles(files: File[], name: string) {
   if (files.length === 0) return;
   push({ kind: "reading", name });
+  stopCut();
   opened = await open(files, (p) => {
     if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
   });
@@ -138,6 +140,27 @@ async function patch(text: string, changes: Uint8Array) {
   }
 }
 
+/** Hand Studio the buildings of a level of the disc, kept from before or cut
+ * out of it now. What stops the cut asks for nothing more. */
+async function cut(level: string) {
+  try {
+    const disc = opened;
+    const m = maps.find((x) => fileName(x.path).toLowerCase() === `${level.toLowerCase()}.map`);
+    if (!disc || !m) throw new Error(`${level} is not on the open disc.`);
+    const files = levelFiles(maps, m).map(({ name, map }) => {
+      const { handle, inside } = disc.where(map);
+      const file = disc.file(handle);
+      if (!file) throw new Error("The disc is not open any more.");
+      return { name, file, inside };
+    });
+    const got = await buildings(level, files, (at) => push({ kind: "cutting", level, ...at }));
+    push({ kind: "cut", level, ...got });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") return;
+    push({ kind: "cut", level, why: (e as Error).message ?? String(e) });
+  }
+}
+
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -210,6 +233,12 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "pickPackage":
       for (const file of (await input(".h2pkg", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    case "cut":
+      await cut(text);
+      break;
+    case "stopCut":
+      stopCut();
       break;
     case "download":
       download(new Blob([(bytes ?? new Uint8Array()).slice()]), text);

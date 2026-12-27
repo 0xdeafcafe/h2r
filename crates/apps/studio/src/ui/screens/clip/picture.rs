@@ -120,6 +120,11 @@ fn ends_limb(app: &App, s: &Showing, node: usize) -> bool {
 }
 
 impl View {
+    /// How long what moves by itself in his materials takes to come round.
+    pub(super) fn swing(&self) -> Option<f64> {
+        self.whole.swing()
+    }
+
     /// Goes to the bone picked, or to all of him.
     pub(super) fn fit(&self, app: &mut App) {
         let Some((.., Ok(pose))) = &self.made else { return };
@@ -166,7 +171,7 @@ impl View {
         let view = cx.app.anim.bench.view;
         let camera = view.camera(model, texels);
         // His floor is where his feet are at rest, so that he can leave it.
-        let shot = Shot { camera, size: texels, seconds: 0.0, flat: !cx.app.lit(), background: BACKGROUND, floor: Floor::Under };
+        let shot = Shot { camera, size: texels, seconds: None, flat: !cx.app.lit(), background: BACKGROUND, floor: Floor::Under };
         let stood = Stood { nodes: Some(model.nodes.clone()), ..Stood::alone(c.object) };
         self.whole.follow(cx.app, &[c.object], cx.gpu.ctx);
         let whole = self.whole.draw(cx.app, cx.gpu, shot, &[stood]);

@@ -5,9 +5,9 @@ use dear_imgui_rs::Ui;
 
 use super::button::{Button, Tone, Tool};
 use super::icon::{self, Icon};
-use super::tips::Bound;
+use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, line, mid, text};
+use super::touch::{aside, end_at, fill, label, line, mid, text, touch};
 use crate::theme;
 
 /// A line of progress, `width` wide: how far, or with `None` that
@@ -82,6 +82,22 @@ pub(crate) fn explain(ui: &Ui, level: Level, words: &str, width: f32) {
     let lead = size::ICON + space::ICON;
     ui.set_cursor_screen_pos([x + lead, y]);
     super::words::paragraph(ui, words, t::TEXT, (width - lead).max(1.0));
+}
+
+/// How wide a [`state`] that says `words` is.
+pub(crate) fn state_width(ui: &Ui, words: &str) -> f32 {
+    ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD
+}
+
+/// How the thing before it stands, in a word or two in a thin box, as tall
+/// as a field: `Sent`, `Waiting`. `level` colours the words, `None` leaves
+/// them dim. It takes no press and no key; its tooltip says why it is so.
+pub(crate) fn state(ui: &Ui, id: &str, level: Option<Level>, tip: &Tip<'_>) {
+    let on = aside(ui, || touch(ui, &label(tip.name, id), [state_width(ui, tip.name), size::FIELD], tip));
+    let dl = theme::paint();
+    line(&dl, on.min, on.max, t::BUTTON_LINE);
+    let x = on.min[0] + space::WORD;
+    text(ui, &dl, x, on.min[1], size::FIELD, on.max[0] - x, level.map_or(t::DIM, Level::colour), tip.name);
 }
 
 /// What was pressed of a [`toast`].

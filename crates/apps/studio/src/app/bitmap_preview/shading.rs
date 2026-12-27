@@ -28,7 +28,7 @@ use scenario_edit::geometry::{self, Vec3};
 use serde_json::{Value, json};
 
 use super::{BACKGROUND, Drawn, Mesh, Texels};
-use crate::app::model_view::{self, Orbit, raster::Canvas};
+use crate::app::model_view::{self, raster::Canvas};
 
 /// How the preview draws.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -297,18 +297,17 @@ pub fn render_shaded(
     role: &Role,
     bitmap: Texels<'_>,
     others: &HashMap<u16, Texels<'_>>,
-    orbit: &Orbit,
+    camera: Option<Camera>,
     size: [u32; 2],
 ) -> Drawn {
     let mut canvas = Canvas::new(size, BACKGROUND);
-    let Some(bounds) = mesh.bounds() else {
+    let Some(camera) = camera else {
         return Drawn {
             canvas,
             triangles: 0,
             painted: 0,
         };
     };
-    let camera = orbit.camera(bounds, size);
     let basis = camera.basis();
     let light = Light::studio(basis);
     let to_eye = geometry::scale(basis[0], -1.0);
@@ -483,6 +482,7 @@ mod tests {
             uvs: vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
             normals: vec![[1.0, 0.0, 0.0]; 4],
             triangles: vec![([0, 1, 2], Some(0)), ([0, 2, 3], Some(0))],
+            front: None,
         }
     }
 
@@ -532,7 +532,9 @@ mod tests {
                 rgba: &base,
             },
         );
-        render_shaded(&square(), &[0], role, draft, &others, &FRONT, [64, 64])
+        let (mesh, size) = (square(), [64, 64]);
+        let camera = mesh.bounds().map(|b| FRONT.camera(b, size));
+        render_shaded(&mesh, &[0], role, draft, &others, camera, size)
     }
 
     #[test]

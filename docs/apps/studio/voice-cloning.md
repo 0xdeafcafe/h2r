@@ -59,7 +59,7 @@ committed, and the model runs locally with the network off.
    measured by `sound.measure`'s meter), saved under
    `<data root>/voices/<character>/lines` (or `clips/<clip>.wav`), and
    played. `voice.commit` keeps a clip as it does a Fish line: a `sound` item of
-   the edit target with `tag`, or a file in the checkout with `clip`.
+   the edit target, or with `clip` and `repo` a file in the checkout.
 
 ### Naming a character
 
@@ -339,7 +339,7 @@ The job's `voice.dataset.status` entry carries the last `loss` and the
 
 `app/voice_batch.rs` holds the rows of `voice.say_batch` and `voice.batch.*`. A row
 is a line, its voice (its own, else the batch's), an output name (a clip
-id) and optionally the `snd!` tag it replaces. Rows are given one at a
+id) and optionally the `snd!` tag it is kept as. Rows are given one at a
 time, pasted (one per line; `name<Tab>text` names a row) or read from a
 text file of at most 1 MB.
 
@@ -356,6 +356,20 @@ alone with why, and the next run asks the failed rows again.
 `voice.batch.save` (`App::voice_batch_save`) writes completed
 lines as `sound` items in the edit target. Each item's identity is its target sound or clip
 name. A tag names a sound as a whole, including every permutation.
+
+A kept line gets its settings beside its WAV (`App::keep_line`), with the
+mouth heard in it. `voice.commit` keeps a line into a package the same way,
+except that a `class` given with its `tag` goes before the one below:
+
+| The tag is | Class | Levels |
+|---|---|---|
+| a sound of the game | the replaced sound's own, kept at the build (`replace: true`) | those that have the sound |
+| any other path, or none (an output name) | `mission_dialog`, or the one chosen for the line since | every level |
+
+The levels come from the Index (`App::levels_with_line`). With no Index they
+are the open level, when it has the sound, else the levels the voices'
+datasets read the line from. A new line that is heard instead of a sound of
+the game (`replaces`) is for the same levels.
 
 A row needs an output name or a game line to replace (`Batch::blocked`). A row's failure is shown as a sentence
 (`voice::readable`): a known failure says what to do, a

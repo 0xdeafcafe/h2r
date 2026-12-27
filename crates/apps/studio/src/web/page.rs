@@ -18,7 +18,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlElement;
 
-use super::shell::{DiscMap, Incoming, Request, file_too_big, level_too_big, memory, too_big};
+use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, memory, too_big};
 
 /// The page's status line over the canvas (`web/halo2/editor/index.html`).
 const STATUS_ID: &str = "studio-status";
@@ -100,6 +100,22 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             };
             Incoming::Patched { file: string(e, "file"), got }
         }
+        "cutting" => {
+            let count = |name| field(e, name).as_f64().unwrap_or(0.0) as usize;
+            Incoming::Cutting { level: string(e, "level"), doing: string(e, "doing"), done: count("done"), of: count("of") }
+        }
+        "cut" => {
+            let level = string(e, "level");
+            let got = match field(e, "bytes").dyn_into::<Uint8Array>() {
+                // Refused before it is copied into the shared memory.
+                Ok(bytes) => match cut_too_big(&level, u64::from(bytes.length()), memory()) {
+                    Some(why) => Err(why),
+                    None => Ok(Cut { bytes: bytes.to_vec(), kept: field(e, "kept").is_truthy(), unkept: field(e, "unkept").as_string() }),
+                },
+                Err(_) => Err(string(e, "why")),
+            };
+            Incoming::Cut { level, got }
+        }
         kind @ ("file" | "dropped") => {
             let name = string(e, "name");
             let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
@@ -146,6 +162,8 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickScript => host_request("pickScript", "", None),
         Request::PickSound => host_request("pickSound", "", None),
         Request::PickPackage => host_request("pickPackage", "", None),
+        Request::Cut(level) => host_request("cut", &level, None),
+        Request::StopCut => host_request("stopCut", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: None } => host_request("drop", &path, None),

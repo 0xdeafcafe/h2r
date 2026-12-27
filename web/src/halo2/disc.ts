@@ -8,7 +8,7 @@ import type { IsoLayout } from "./discFolder";
 
 /** The Rust module's URL: a blob on live.forbes.red (siteBlobs.ts). */
 let wasm: Promise<string> | null = null;
-const wasmUrl = () => (wasm ??= siteUrl("h2-web.wasm"));
+export const wasmUrl = () => (wasm ??= siteUrl("h2-web.wasm"));
 
 let worker: Worker | null = null;
 let seq = 0;
@@ -22,7 +22,8 @@ export function ask<T>(q: Ask): Promise<T> {
     worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (ev: MessageEvent<Reply>) => {
       const w = waiting.get(ev.data.id);
-      if (!w) return;
+      // Only a job in a worker of its own (side.ts) says how far it is.
+      if (!w || "heard" in ev.data) return;
       waiting.delete(ev.data.id);
       if ("error" in ev.data) w.err(new Error(ev.data.error));
       else w.ok(ev.data.ok);

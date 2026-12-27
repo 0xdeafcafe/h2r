@@ -41,6 +41,7 @@ use crate::ui::interact::{self as pick, Pick};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch;
 
@@ -706,6 +707,7 @@ impl Cx<'_, '_> {
         if !view.whole {
             let width = ui.content_region_avail()[0];
             theme::press_box(ui, "##table-edge", [width.max(1.0), 4.0]);
+            tips::last(ui, &Tip::new("The table's edge", "Drag it to show more rows or fewer."));
             if ui.is_item_hovered() || ui.is_item_active() {
                 ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeNS));
             }

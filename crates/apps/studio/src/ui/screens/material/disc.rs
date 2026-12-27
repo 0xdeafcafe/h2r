@@ -200,9 +200,14 @@ impl Disc {
         self.users.is_some() || matches!(self.graph, Some((_, Err(_))))
     }
 
-    /// Whether something in it moves with time.
-    pub(super) fn plays(&self) -> bool {
-        matches!(&self.read, Some(Ok(read)) if !read.animations.is_empty() && read.clock_length() > 0.0)
+    /// How long what moves by itself in the picture takes to come round: in
+    /// the whole object when it stands on one.
+    pub(super) fn swing(&self) -> Option<f64> {
+        if let On::Whole { .. } = self.on {
+            return self.whole.swing();
+        }
+        let Some(Ok(read)) = &self.read else { return None };
+        Some(read.clock_length()).filter(|length| !read.animations.is_empty() && *length > 0.0)
     }
 
     /// The picture `at` asks for. An object is drawn whole by the game's
@@ -229,7 +234,7 @@ impl Disc {
     fn paint_whole(&mut self, app: &mut App, gpu: &mut Gpu<'_>, at: &Look, object: TagId) -> Option<TextureId> {
         let size = self.whole.size().filter(|_| at.moving).unwrap_or(at.size);
         let camera = seen(at.on, self.whole.bounds()?, at.turn, at.near, size);
-        let shot = Shot { camera, size, seconds: at.seconds, flat: self.flat, background: BACKGROUND, floor: Floor::Under };
+        let shot = Shot { camera, size, seconds: None, flat: self.flat, background: BACKGROUND, floor: Floor::Under };
         let picture = self.whole.draw(app, gpu, shot, &[Stood::alone(object)]);
         self.whole_left = self.whole.left_out();
         picture
@@ -459,6 +464,6 @@ mod tests {
         disc.take(Err("this map has no such shader".into()));
         assert_eq!(disc.said(), "this map has no such shader");
         assert_eq!(disc.left, ["this map has no such shader"]);
-        assert!(!disc.plays());
+        assert_eq!(disc.swing(), None);
     }
 }
