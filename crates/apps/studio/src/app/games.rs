@@ -33,7 +33,7 @@ use super::games_away::Away;
 use super::games_keep::Keep;
 use super::games_shared::Copying;
 use super::imports::{GameRead, MapRow, kind_name, stem_in, store_game};
-use super::imports_titles::{Group, evolved_title};
+use super::imports_titles::{Group, evolved_title, no_level};
 use super::kept::Kept;
 use super::shell::LinkPage;
 use super::{Action, App, store_levels};
@@ -885,7 +885,9 @@ impl App {
                 (Some(Mode::Shared), _) => continue,
                 (Some(Mode::Campaign), _) => Group::Campaign,
                 (Some(Mode::Multiplayer), _) => Group::Multiplayer,
-                (None, Some(map)) if map.group == Group::Other => continue,
+                // The menus and the shared files are no levels. A map that is
+                // neither is one, whether or not it is known how it is played.
+                (None, _) if no_level(&stem) => continue,
                 (None, Some(map)) => map.group,
                 (None, None) => Group::Other,
             };
