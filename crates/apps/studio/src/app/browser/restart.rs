@@ -170,6 +170,7 @@ impl App {
                 "tags_home": {
                     "maps": self.frame.tags_home.maps,
                     "shared": self.frame.tags_home.shared,
+                    "by_thing": self.frame.tags_home.by_thing,
                     "by_type": self.frame.tags_home.by_type,
                     "search_tree": self.frame.tags_home.search_tree,
                 },
@@ -291,6 +292,7 @@ impl App {
                 .map(str::to_owned)
                 .collect(),
             shared: tags["shared"] == true,
+            by_thing: tags["by_thing"] == true,
             by_type: tags["by_type"] == true,
             search_tree: tags["search_tree"] == true,
         };

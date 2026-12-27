@@ -15,6 +15,8 @@ use crate::app::frame::columns::{Groups, index_groups};
 use crate::app::graph::{Address, DEFAULT_LIMIT, Index};
 use crate::app::places::{self, Place};
 
+mod thing;
+
 const COLUMN: MethodDef = def(
     m::NODE_COLUMN,
     "A bench's Links column (docs/apps/studio/frame.md, \"The test\"): the node's edges both ways as chips, each group an edge (`is a`, `uses`, `holds`, `used by`, `held by`, `in maps`, `placed as`, `live`, `seen in`, `names`), with its type when the edge goes to tags, its `count` and the first `limit` chips. A tag: what it uses and what uses it, the maps holding it, the placements of the open level made from it, its live objects. A placement: its tag, its live objects, the cutscenes that name it. A cutscene: the placements it names. A live object: its tag, its placement, who holds it. A node not there answers `exists: false`. Needs the Index (NOT_YET while it builds)",
@@ -59,13 +61,14 @@ pub struct Bench;
 
 impl Provider for Bench {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![COLUMN, LIBRARY, LIVE, TIMELINE, ENGINE_LIVE, super::bench_compare::COMPARE]
+        vec![COLUMN, LIBRARY, thing::METHOD, LIVE, TIMELINE, ENGINE_LIVE, super::bench_compare::COMPARE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         match method {
             m::NODE_COLUMN => Some(column(app, &p)),
+            m::LIBRARY_THING => Some(thing::read(app, &p)),
             m::LIBRARY_LIST => Some(library(app, &p)),
             m::BENCH_LIVE => Some(live(app, &p)),
             m::BENCH_TIMELINE => Some(timeline(app, &p)),

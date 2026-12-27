@@ -531,7 +531,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 json!({"tag": "itmc:objects\\test\\example_kit", "path": "respawn_time", "value": 12, "maps": ["alpha"], "package": "kit-test"}),
             );
         }
-        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::TAGS_SIDE | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_CLOSE | m::CHAIN_LAYOUT => {
+        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::LIBRARY_THING | m::TAGS_SIDE | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_CLOSE | m::CHAIN_LAYOUT => {
             // The invented tree of two maps, its Index built.
             assets_tests::tree(&app.tags_root());
             app.start_index();
