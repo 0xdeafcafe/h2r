@@ -97,7 +97,7 @@ pub fn class_of(screen: &str) -> &str {
 
 /// The buttons this crate opens screens with. A feature crate has its own
 /// list beside its screens.
-pub const LINKS: [Link; 27] = [
+pub const LINKS: [Link; 26] = [
     crate::campaign_menu::CAMPAIGN_LINK,
     crate::campaign_menu::LEVEL_LINK,
     crate::campaign_menu::home::NEW_LINK,
@@ -112,7 +112,6 @@ pub const LINKS: [Link; 27] = [
     crate::clankers::SETUP_LINK,
     crate::firefight_options::SETUP_LINK,
     crate::variant_quick::page::SETUP_LINK,
-    crate::map_select::CATEGORY_LINK,
     crate::mods_screen::MODS_LINK,
     crate::mods_screen::MAP_LINK,
     crate::mods_screen::PACK_LINK,
@@ -159,7 +158,6 @@ mod tests {
             ("game:23 clankers", "clankers"),
             ("game:23 firefight", "firefight"),
             ("game:23 quick", "variant-quick"),
-            ("map-categories category", "map-list"),
             ("game:186 mods", "mods"),
             ("mods map", "mods.detail"),
             ("mods pack", "mods.pack"),
@@ -189,7 +187,7 @@ mod tests {
     fn the_screens_a_link_can_open_are_ones_there_are() {
         use crate::ui_kit::data::links::{FORGE, MENUS, PAUSE};
         // Those Rust draws with no file.
-        let drawn = ["video", "video.display", "video.graphics", "voice", "map-list", "live.join", "forge.coordinates"];
+        let drawn = ["video", "video.display", "video.graphics", "voice", "live.join", "forge.coordinates"];
         for g in MENUS.iter().chain(&PAUSE).chain(&FORGE) {
             let there = screen(g.name).is_some() || drawn.contains(&g.name) || g.name.starts_with("pause-");
             assert!(there, "{}", g.name);

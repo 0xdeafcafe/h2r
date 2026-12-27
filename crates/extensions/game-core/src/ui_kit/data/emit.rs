@@ -173,11 +173,29 @@ fn settings(out: &mut String, st: &SettingsDoc) {
     }
 }
 
-/// `doc` as its file.
+/// `doc` as its file: on a view, without what the view gives.
 pub fn to_yaml(doc: &ScreenDoc) -> String {
+    let bare;
+    let doc = if doc.placed.is_some() {
+        bare = doc.bare();
+        &bare
+    } else {
+        doc
+    };
     let mut out = String::new();
     let _ = writeln!(out, "screen: {}", doc.screen);
-    let _ = writeln!(out, "kind: {}", doc.kind);
+    if let Some(v) = &doc.view {
+        let _ = writeln!(out, "view: {v}");
+    }
+    if !doc.options.is_empty() {
+        out.push_str("options:\n");
+        for (name, value) in &doc.options {
+            let _ = writeln!(out, "  {name}: {value}");
+        }
+    }
+    if !doc.kind.is_empty() {
+        let _ = writeln!(out, "kind: {}", doc.kind);
+    }
     for (key, value) in [
         ("layout", &doc.layout),
         ("backing", &doc.backing),

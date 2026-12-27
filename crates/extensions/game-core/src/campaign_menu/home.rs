@@ -121,6 +121,11 @@ pub(super) fn strings(
     }
 }
 
+/// The page's view, placed (`content/ui/screens/campaign-home.yaml`).
+pub(super) fn view() -> crate::ui_kit::views::Placed {
+    crate::ui_kit::views::of(SCREEN)
+}
+
 pub fn home_class() -> Option<ListClass> {
     Some(Arc::new(Home::new(Arc::clone(super::PREPARED.get()?))).class())
 }
@@ -168,11 +173,12 @@ impl Home {
     }
     pub fn class(self: Arc<Self>) -> ListClass {
         let state = Arc::clone(&self.state);
+        let view = view();
         crate::skulls_menu::level_select_list(
             ListClass::with_rows("campaign-home-screen", SCREEN, self),
-            super::stats::LIST,
+            view.list(),
         )
-        .description(crate::skulls_menu::DESCRIPTION_TEXT)
+        .description(view.description())
         .picture(PICTURE)
         .panel(super::stats::panel(SCREEN))
         .footer(crate::skulls_menu::REVIEW_FOOTER_ID)
@@ -300,6 +306,9 @@ impl Rows for Home {
 impl Describe for Home {
     fn spec(&self) -> ScreenSpec {
         let mut s = super::list_spec(SCREEN, "Campaign", TITLE);
+        let view = view();
+        s.list = crate::ui_kit::spec::ListPlace::from(Some(view.list()));
+        s.description = Some(view.description().into());
         for entry in entries(&self.state, &self.picker) {
             let (name, text, press) = match &entry {
                 Entry::Resume(i, run) => (

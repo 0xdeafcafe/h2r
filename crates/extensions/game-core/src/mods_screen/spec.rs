@@ -238,16 +238,12 @@ pub fn pack_spec(repo: &Repo) -> ScreenSpec {
 /// the action, every other text in the panel.
 pub fn detail_spec(repo: &Repo) -> ScreenSpec {
     let mut s = ScreenSpec::new(DETAIL, &repo.texts.get(DETAIL_TITLE).unwrap_or_default());
-    s.list = ListPlace::from(Some(page_layout::LIST));
+    s.list = ListPlace::from(Some(page_layout::list()));
     s.style = ValueStyle::Inline;
-    s.description = Some(page_layout::STATUS.into());
+    s.description = Some(page_layout::status().into());
     s.content.row_help = true;
-    s.panel = page_layout::ART
-        .iter()
-        .zip(page_layout::ART_SIZES)
-        .map(|(p, size)| art(*p, size))
-        .collect();
-    s.art = vec![art(page_layout::PICTURE, page_layout::PICTURE_SIZE)];
+    s.panel = page_layout::backing();
+    s.art = vec![art(page_layout::picture(), page_layout::PICTURE_SIZE)];
     let texts = repo.panel();
     s.texts = page_layout::panel()
         .texts

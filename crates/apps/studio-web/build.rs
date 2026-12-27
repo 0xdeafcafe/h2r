@@ -1,6 +1,6 @@
 //! Writes `$OUT_DIR/ui_files.rs`: the files of the `ui` package that the
-//! game's screens are described and drawn with (`design.yaml`, `screens/`,
-//! `settings/` and the pictures of `art/`), each by its path in the package
+//! game's screens are described and drawn with (`design.yaml`, `icons.yaml`, `links.yaml`,
+//! `screens/`, `settings/` and the pictures of `art/`), each by its path in the package
 //! and `include_bytes!`d, since a page has no checkout to read them from
 //! (docs/apps/studio-web/web-editor.md, "UI screens"). Without the `screens`
 //! feature, or for a target the crate is empty on, there are none.
@@ -27,8 +27,10 @@ fn main() {
         && std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "wasm32");
     let mut all = Vec::new();
     if wanted {
-        println!("cargo:rerun-if-changed={PACKAGE}/design.yaml");
-        all.push(package.join("design.yaml"));
+        for file in ["design.yaml", "icons.yaml", "links.yaml"] {
+            println!("cargo:rerun-if-changed={PACKAGE}/{file}");
+            all.push(package.join(file));
+        }
         for (dir, ending) in [("screens", "yaml"), ("settings", "yaml"), ("art", "png")] {
             files(&package.join(dir), ending, &mut all);
         }

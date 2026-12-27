@@ -4,6 +4,19 @@ use crate::ui_kit::screens::test_support::*;
 use crate::ui_kit::screens::{NAMES, sample, states};
 use crate::ui_kit::spec::{Finding, ScreenSpec, check_fallback};
 
+/// The disc the drawn checks read: `H2_DISC`, else the checkout's own.
+fn disc_iso() -> Option<std::path::PathBuf> {
+    let iso = std::env::var_os("H2_DISC").map_or_else(
+        || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"),
+        std::path::PathBuf::from,
+    );
+    if !iso.exists() {
+        eprintln!("no disc at {}; skipped", iso.display());
+        return None;
+    }
+    Some(iso)
+}
+
 /// Every screen, without the disc: ids in families, presses handled.
 /// Widths are the disc test's (`preview_and_check_against_the_disc`).
 #[test]
@@ -81,15 +94,7 @@ fn every_state_draws_without_a_disc() {
 /// `H2_UI_PREVIEW_DIR` set, drawn there. Skipped without a disc.
 #[test]
 fn preview_and_check_against_the_disc() {
-    let iso = std::env::var_os("H2_DISC")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso")
-        });
-    if !iso.exists() {
-        eprintln!("no disc at {}; skipped", iso.display());
-        return;
-    }
+    let Some(iso) = disc_iso() else { return };
     let disc = crate::ui_kit::preview::Disc::open(&iso).unwrap();
     // The geometry without a disc is the disc's, layout for layout.
     for name in ["coop", "skulls"] {
@@ -252,17 +257,17 @@ fn preview_and_check_against_the_disc() {
             (l::BODY.colour, l::BODY.animation)
         );
         assert_eq!(body.render_depth_bias, l::TEXT_BIAS);
-        // The table column's first row: a value (right) and a name.
+        // The table column's first row: a value (right) and a name. The
+        // page's facts start level with it and keep its pitch.
         let value = &pane.text_blocks[11];
         let r = value.rect;
-        assert_eq!(
-            [r.top, r.left, r.bottom],
-            [l::row_rect(0)[0], 118, l::row_rect(0)[2]]
-        );
+        let view = l::view();
+        let fact = |k: usize| view.rect(&l::text_id(l::fact_label(k))).unwrap();
+        assert_eq!([r.top, r.left, r.bottom], [fact(0)[0], 118, fact(0)[2]]);
         assert_eq!(value.flags & 3, 2, "right-justified");
         assert_eq!(value.text_color, l::PALE_BLUE);
         let next = &pane.text_blocks[12];
-        assert_eq!(value.rect.top - next.rect.top, l::ROW_STEP);
+        assert_eq!(value.rect.top - next.rect.top, fact(0)[0] - fact(1)[0]);
         for (spec, size) in l::ART.iter().zip(l::ART_SIZES) {
             let b = &pane.bitmaps[spec.bitmap as usize];
             assert_eq!([b.top_left.x, b.top_left.y], spec.at);
@@ -345,3 +350,90 @@ fn preview_and_check_against_the_disc() {
     assert!(report.is_empty(), "{} findings", report.len());
 }
 
+
+/// Every screen on a view, in every state, on the disc's own fonts and
+/// pictures: nothing is cut off, meets, leaves its panel or the safe area,
+/// or goes soft. With words a third longer, as a translation's may be, each
+/// thing wrong is a text's length, which the finding offers to mend. The
+/// menus are one size at every window and are never split.
+#[test]
+fn the_screens_on_a_view_are_clean_and_say_what_longer_words_do() {
+    use crate::ui_kit::findings::{Mend, of_state, of_view};
+    use crate::ui_kit::layout::Rules;
+    use crate::ui_kit::preview::{Disc, From, words};
+    let Some(iso) = disc_iso() else { return };
+    let disc = Disc::open(&iso).unwrap();
+    let from = From::Disc(&disc);
+    let mut wrong = Vec::new();
+    for name in NAMES {
+        if crate::ui_kit::data::screen(name).is_none_or(|d| d.view.is_none()) {
+            continue;
+        }
+        for (state, spec) in states(name).unwrap() {
+            let view = from.view(&spec, &state).unwrap();
+            let r = of_state(&from, &spec, &view).unwrap();
+            assert_eq!(r.skipped, Vec::<&str>::new(), "{name}/{state}");
+            wrong.extend(
+                r.findings
+                    .iter()
+                    .filter(|f| f.kind != "contrast" || !f.ids.iter().all(|id| id.starts_with("row.")))
+                    .map(|f| format!("{name}/{state}: {f}")),
+            );
+            // The state filled to the brim has no room for longer words.
+            if state == crate::ui_kit::views::FULL {
+                continue;
+            }
+            let mut long = view.clone();
+            words::say_over(&mut long, tags::say::Say::Stretched, from.source());
+            let faults = disc.faults(&long, false);
+            let r = of_view(&long, from.source(), Rules::for_spec(&spec), faults);
+            for f in r.findings.iter().filter(|f| f.kind == "cut_off") {
+                assert!(f.at.is_some() && f.past.is_some_and(|p| p.by > 0), "{name}/{state}: {f:?}");
+                assert!(f.mends.iter().any(|m| matches!(m, Mend::Words { .. })), "{name}/{state}: {f:?}");
+            }
+            // A description breaks its lines, and has the lines to.
+            wrong.extend(
+                r.findings
+                    .iter()
+                    .filter(|f| f.kind == "cut_off" && f.ids == ["description"])
+                    .map(|f| format!("{name}/{state}, longer words: {f}")),
+            );
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The catalogue's pictures are on the disc, at the sizes it gives them; the
+/// ones a match alone has are not in the main menu's map, and the glyphs we
+/// draw into the fonts are not in the disc's.
+#[test]
+fn the_catalogues_icons_are_on_the_disc_at_their_sizes() {
+    use crate::ui_kit::icons::{self, Art, Place};
+    let Some(iso) = disc_iso() else { return };
+    let disc = crate::ui_kit::preview::Disc::open(&iso).unwrap();
+    let ours = |tag: &str, image: i16| {
+        crate::ui_art::ALL.iter().any(|set| {
+            let named = tag == set.bitmap || tag.rsplit('\\').next() == Some(set.bitmap);
+            named && set.retail_images.map_or(tag.ends_with("difficulty_options") && image >= 4, |n| image >= n)
+        }) || tag == crate::ui_art::VR_CONTROLS.bitmap
+    };
+    let mut wrong = Vec::new();
+    for icon in icons::all() {
+        let drawn = [(icon.art(), Some(icon.size))].into_iter().chain(icon.small.iter().map(|a| (a, None)));
+        for (art, size) in drawn {
+            let Art::Picture { tag, image } = art else { continue };
+            if ours(tag, *image) {
+                continue;
+            }
+            let got = disc.icon(art).map(|i| [i.width as u16, i.height as u16]);
+            let right = match icon.place {
+                Place::Match => got.is_none(),
+                _ => got.is_some() && size.is_none_or(|s| got == Some(s)),
+            };
+            if !right {
+                wrong.push(format!("{}: {tag} {image} is {got:?}, not {:?}", icon.name, icon.size));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

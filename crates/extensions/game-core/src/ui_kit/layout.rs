@@ -351,7 +351,7 @@ pub fn intersect(a: Rect, b: Rect) -> Rect {
     }
 }
 
-fn inside(inner: Rect, outer: Rect) -> bool {
+pub(crate) fn inside(inner: Rect, outer: Rect) -> bool {
     inner.top <= outer.top
         && inner.bottom >= outer.bottom
         && inner.left >= outer.left
@@ -483,12 +483,12 @@ fn pixels(r: Rect) -> impl Iterator<Item = (u32, u32)> {
 }
 
 /// An art widget's visible pixels on the canvas, and how many fall off it.
-type Mask = (Vec<(u32, u32)>, usize);
+pub(crate) type Mask = (Vec<(u32, u32)>, usize);
 
 /// Where art `w` is opaque (alpha at least half, its own alpha applied),
 /// as canvas pixels, and how many opaque pixels fall off the canvas. `None`
 /// when the source has no image for it.
-fn opaque(w: &Widget, src: &dyn Source) -> Option<Mask> {
+pub(crate) fn opaque(w: &Widget, src: &dyn Source) -> Option<Mask> {
     let Kind::Art { art, size } = &w.kind else {
         return None;
     };

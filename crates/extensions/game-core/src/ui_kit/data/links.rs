@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use indexmap::IndexMap;
 use serde::Deserialize;
 
-use super::DataError;
+use super::{DataError, ScreenDoc};
 
 /// A screen's links, by the button's id.
 pub type Links = IndexMap<String, LinkDoc>;
@@ -90,7 +90,7 @@ const fn after(name: &'static str, from: &'static [&'static str], needs: &'stati
 }
 
 /// The menus' screens, in the main menu and the lobby.
-pub const MENUS: [Goal; 27] = [
+pub const MENUS: [Goal; 26] = [
     free("video"),
     free("video.display"),
     free("video.graphics"),
@@ -108,7 +108,6 @@ pub const MENUS: [Goal; 27] = [
     after("skulls.mp", &["game:178 skulls"], "the player who edits the game type"),
     after("variant-more-options", &["game:178 more"], "the game type that is edited"),
     after("variant-quick", &["game:23 quick"], "the lobby's game type"),
-    after("map-list", &["map-categories category"], "the kind of map that was chosen"),
     after("mods", &["game:186 mods"], "the list, asked for as Mods is pressed"),
     after("mods.detail", &["mods map", "mods.pack map"], "the map that was chosen"),
     after("mods.pack", &["mods pack"], "the pack that was chosen"),
@@ -202,6 +201,38 @@ pub fn wrong(from: &str, links: &Links) -> Option<(String, String)> {
         }
     }
     None
+}
+
+/// Whether the game opens `screen` from one of the tables: a link in it may
+/// go only where they say.
+pub fn opened(screen: &str) -> bool {
+    MENUS.iter().chain(&PAUSE).chain(&FORGE).any(|g| g.name == screen)
+}
+
+/// `links.yaml` by the name Studio keeps it under beside the screens'
+/// files, so a change of it is undone and saved as one of theirs is. No
+/// screen has this name.
+pub const SHARED: &str = "links";
+
+/// `all` as a doc of no screen: each link by the screen it is on and its
+/// id, `game:6 campaign`.
+pub fn doc_of(all: &SharedLinks) -> ScreenDoc {
+    let mut doc: ScreenDoc =
+        serde_yaml_ng::from_str(&format!("screen: {SHARED}")).expect("a doc needs no more than its name");
+    for (from, links) in all {
+        doc.links.extend(links.iter().map(|(id, link)| (format!("{from} {id}"), link.clone())));
+    }
+    doc
+}
+
+/// What [`doc_of`] was made from.
+pub fn shared_of(doc: &ScreenDoc) -> SharedLinks {
+    let mut all = SharedLinks::new();
+    for (key, link) in &doc.links {
+        let (from, id) = key.split_once(' ').unwrap_or((SHARED, key));
+        all.entry(from.to_owned()).or_default().insert(id.to_owned(), link.clone());
+    }
+    all
 }
 
 /// Reads `links.yaml`.
@@ -298,6 +329,18 @@ mod tests {
         let text = shared_to_yaml(&all);
         assert!(text.ends_with(&SHARED.replace("\"place", "\n\"place")), "{text}");
         assert_eq!(parse_shared(&text).unwrap(), all);
+    }
+
+    /// The checkout's file is as Studio writes it, so a link that is sent
+    /// elsewhere changes its own line.
+    #[test]
+    fn the_checkouts_file_is_kept_as_a_doc_and_written_back() {
+        let text = &crate::ui_kit::data::docs::installed().links;
+        let all = parse_shared(text).unwrap();
+        let doc = doc_of(&all);
+        assert_eq!(doc.links["game:6 campaign"].open, "campaign-home");
+        assert_eq!(shared_to_yaml(&shared_of(&doc)), *text);
+        assert!(crate::ui_kit::data::baked(SHARED).is_none(), "no screen has its name");
     }
 
     #[test]

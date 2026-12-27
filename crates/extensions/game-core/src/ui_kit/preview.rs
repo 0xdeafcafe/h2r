@@ -836,6 +836,14 @@ impl Disc {
         self.image(r, image)
     }
 
+    /// The picture of an icon of the catalogue (`crate::ui_kit::icons`);
+    /// none for a glyph, or for a bitmap this map does not hold.
+    pub fn icon(&self, a: &crate::ui_kit::icons::Art) -> Option<Image> {
+        let crate::ui_kit::icons::Art::Picture { tag, image } = a else { return None };
+        let r = tui::TagRef { group: tui::BITMAP, id: Some(self.bitmap_id(tag)?) };
+        self.image(r, *image)
+    }
+
     /// The bitmap tag and image `a` draws: the tag's path in
     /// `mainmenu.map` and the image's index. `None` for a solid colour
     /// or art the disc does not have.

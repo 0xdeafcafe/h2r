@@ -31,9 +31,6 @@
       guest: coop.join
     open: coop
 
-"map-categories":
-  category: { text: "A kind of map", open: map-list }
-
 "pause-game-setup":
   map: { text: "Change Map", open: pause-map-categories }
   types: { text: "Change Rules", open: pause-game-types }
