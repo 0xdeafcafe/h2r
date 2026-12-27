@@ -275,29 +275,37 @@ impl App {
 #[cfg(not(feature = "native"))]
 impl App {
     pub fn world_tool(&self) -> WorldTool {
-        self.world.hand
+        match self.world.hand {
+            _ if self.water.on => WorldTool::Water,
+            WorldTool::Water => WorldTool::Select,
+            tool => tool,
+        }
     }
 
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
             WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint => (!self.session.is_open()).then(|| "Open a level first".into()),
+            WorldTool::Water => self.water_off(),
             _ => Some("This tool is not in the browser yet".into()),
         }
     }
 
     pub fn take_world_tool(&mut self, tool: WorldTool) -> Result<(), String> {
-        let before = self.world.hand;
+        let before = self.world_tool();
         if before == tool {
             return Ok(());
         }
         if let Some(why) = self.world_tool_off(tool) {
             return Err(why);
         }
-        if matches!(before, WorldTool::Ground | WorldTool::Paint) {
-            self.terrain_let_go()?;
+        match before {
+            WorldTool::Water => self.desk_mut().water_set_tool(false)?,
+            WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
+            _ => {}
         }
         match tool {
+            WorldTool::Water => self.desk_mut().water_set_tool(true)?,
             WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
             WorldTool::Paint => self.paint_hold(None)?,
             WorldTool::Place => self.world.pieces_asked = true,

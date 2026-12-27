@@ -19,16 +19,17 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use ground_edit::Ground;
+use hostfs as fs;
 use level_picture::dress::Dressing;
 use sky_edit::Sky;
 use timeline::host_clock::Instant;
 use water_edit::Waters;
 
 use super::super::environment_undo::MERGE;
-use super::super::{package_doc, sound_replace};
+use super::super::package_doc;
 use super::{level_sky, level_water};
 use crate::app::{App, light_sets};
-use crate::viewport::level::Worn;
+use crate::viewport::worn::Worn;
 
 /// How long a document is left alone before it is drawn finely and the game
 /// gets it.
@@ -62,7 +63,7 @@ impl Key {
     /// [`Self::sources`] to write to: the first edit makes Unsorted.
     fn sources_made(&self, data: &Path) -> Result<PathBuf, String> {
         if let Home::Edits(id) = &self.home {
-            sound_replace::package_dir_in(data, id)?;
+            package_doc::package_dir(data, id)?;
         }
         self.sources(data).ok_or_else(|| "the package of this level's sky and water is gone".to_owned())
     }
@@ -129,7 +130,8 @@ pub(super) struct Of {
 }
 
 /// Something made on a thread of its own, one at a time: what changes while
-/// one is made is in the next.
+/// one is made is in the next. The page has no threads, and makes it in the
+/// frame that asks.
 #[derive(Debug)]
 pub(super) struct Bake<T> {
     pub made: Option<T>,
@@ -169,9 +171,13 @@ impl<T: Send + 'static> Bake<T> {
 
     fn start(&mut self, of: Of, work: impl FnOnce() -> Result<T, String> + Send + 'static) {
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        let make = move || {
             let _ = tx.send(work());
-        });
+        };
+        #[cfg(feature = "native")]
+        std::thread::spawn(make);
+        #[cfg(not(feature = "native"))]
+        make();
         self.out = Some((of, rx));
     }
 
@@ -252,10 +258,14 @@ const NO_LEVEL: &str = "Open a level first: its sky and its water are its own";
 /// the package edits go to is another. What was not written yet is written
 /// where it came from.
 pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
+    #[cfg(feature = "native")]
+    let edits = || app.write_target_name();
+    #[cfg(not(feature = "native"))]
+    let edits = || app.patch_package(None);
     let key = light_sets::map_of(app).filter(|_| app.session.is_open()).map(|map| Key {
         home: match app.opened_package() {
             Some(name) => Home::Map(name.to_owned()),
-            None => Home::Edits(app.write_target_name()),
+            None => Home::Edits(edits()),
         },
         map,
     });
@@ -323,7 +333,7 @@ fn write_doc<T: serde::Serialize>(at: &Path, doc: Option<&T>) -> Result<(), Stri
         Some(doc) => serde_json::to_vec_pretty(doc)
             .map_err(std::io::Error::other)
             .and_then(|text| content::store::write_atomic(at, &text)),
-        None => match std::fs::remove_file(at) {
+        None => match fs::remove_file(at) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         },
@@ -435,7 +445,7 @@ fn give_game(app: &mut App) -> Result<(), String> {
     if text.is_empty() && package_doc::local_dir(&data, &package).is_err() {
         return Ok(());
     }
-    sound_replace::package_dir_in(&data, &package)?;
+    package_doc::package_dir(&data, &package)?;
     let maps = content::package::Maps::Names(vec![map.clone()]);
     let changed = package_doc::put_item_file(
         &data,

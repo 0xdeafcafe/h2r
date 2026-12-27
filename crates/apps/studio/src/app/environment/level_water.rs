@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use ground_edit::Ground;
 use ground_edit::sheet::LATTICE;
+use hostfs as fs;
 use level_packs::water_authored::Doc;
 use level_packs::water_sheets::{MAX_TRIANGLES, Sheet, SheetLook};
 use level_picture::dress::Pool;
-use serde::Serialize;
 use water_edit::{LEVEL, Op, Pools, Shape, Waters};
 
 use super::level_docs;
@@ -35,7 +35,7 @@ pub(super) fn item_file(map: &str) -> String {
 
 pub(super) fn read(sources: &Path) -> Result<Option<Waters>, String> {
     let at = sources.join(FILE);
-    let bytes = match std::fs::read(&at) {
+    let bytes = match fs::read(&at) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{}: {e}", at.display())),

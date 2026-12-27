@@ -185,6 +185,28 @@ impl App {
         None
     }
 
+    /// Where the World's tools keep their documents
+    /// (docs/apps/studio-web/web-editor.md, "What is kept").
+    pub(crate) fn data_root(&self) -> std::path::PathBuf {
+        crate::web::files::DATA.into()
+    }
+
+    /// The package they are in: `id` when named, else Unsorted.
+    pub fn patch_package(&self, id: Option<&str>) -> String {
+        id.unwrap_or(super::patch_store::SCRATCH).to_owned()
+    }
+
+    pub fn save_package(&self, id: Option<&str>) -> Result<String, String> {
+        let package = self.patch_package(id);
+        super::package_doc::package_dir(&self.data_root(), &package)?;
+        Ok(package)
+    }
+
+    /// No map made here is open: they are built where the whole disc is read.
+    pub fn opened_package(&self) -> Option<&str> {
+        None
+    }
+
     /// The package Save writes to: none.
     pub fn write_target_name(&self) -> String {
         "a package".to_owned()

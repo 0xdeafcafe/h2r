@@ -12,7 +12,7 @@ use scenario_edit::geometry::{Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
 use super::{Pointer, Press};
-use crate::app::blockout::{axis_param, ground_hit};
+use crate::app::rays::{axis_param, ground_hit};
 use crate::app::water::{self as w, Drag, snap};
 use crate::ui::controls;
 

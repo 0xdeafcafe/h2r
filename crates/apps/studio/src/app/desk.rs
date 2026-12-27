@@ -30,10 +30,7 @@ impl HostStore {
     /// The folder of the package an edit goes to. Unsorted is made by its
     /// first edit.
     fn package_dir(&self) -> Result<PathBuf, String> {
-        if self.package == patch_store::SCRATCH {
-            package_doc::ensure_unsorted(&self.data_root).map_err(|e| e.to_string())?;
-        }
-        package_doc::local_dir(&self.data_root, &self.package).map_err(|e| e.to_string())
+        package_doc::package_dir(&self.data_root, &self.package)
     }
 }
 

@@ -938,7 +938,6 @@ impl DeskMut<'_> {
             if self.path_tool.on {
                 self.path_set_tool(false)?;
             }
-            #[cfg(feature = "native")]
             if self.water.on {
                 self.water_set_tool(false)?;
             }

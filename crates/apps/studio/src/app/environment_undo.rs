@@ -203,7 +203,11 @@ impl App {
     /// tab in front, or a pane of the level's own sky or water is
     /// (`App::level_docs_in_front`).
     pub(super) fn environment_takes_undo(&self) -> bool {
-        self.level_tab() == Some(super::level_tab::LevelTab::Environment) || self.pairing.environment.own.in_front
+        #[cfg(not(feature = "native"))]
+        let tab = false;
+        #[cfg(feature = "native")]
+        let tab = self.level_tab() == Some(super::level_tab::LevelTab::Environment);
+        tab || self.pairing.environment.own.in_front
     }
 
     pub(super) fn environment_can_undo(&self, undo: bool) -> bool {
@@ -253,6 +257,7 @@ impl App {
                 env::apply(self)?;
                 now
             }
+            #[cfg(feature = "native")]
             Step::WorldTag(id) => {
                 self.sync_tags();
                 self.doc_step(id, undo).map(|_| ())?;
@@ -268,6 +273,7 @@ impl App {
                 env::sync_world(self);
                 now
             }
+            #[cfg(feature = "native")]
             Step::Clouds => {
                 if !undo {
                     return Err("the clouds' undo has no redo".into());
@@ -277,6 +283,9 @@ impl App {
                 }
                 return Ok(());
             }
+            // The browser makes neither.
+            #[cfg(not(feature = "native"))]
+            Step::WorldTag(_) | Step::Clouds => return Err("Not in the browser: the page edits no cloud tag and no world tag".into()),
             Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
             Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),
         };

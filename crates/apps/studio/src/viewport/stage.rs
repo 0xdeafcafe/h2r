@@ -12,10 +12,9 @@ use agent_proto_render::PickRecord;
 #[cfg(feature = "native")]
 use assets::ResourceFiles;
 use dear_imgui_rs::Ui;
-#[cfg(feature = "native")]
-use water_edit::{Body, Shape, Waters};
-use scenario_edit::{BlockKind, MapSource};
 use scenario_edit::geometry::{Camera, Ray, Vec3};
+use scenario_edit::{BlockKind, MapSource};
+use water_edit::{Body, Shape, Waters};
 
 use super::StageAction;
 use super::desk::{Desk, DeskMut};
@@ -74,7 +73,6 @@ pub(crate) trait Stage {
     }
 
     /// The water the level has of its own, where it can be changed.
-    #[cfg(feature = "native")]
     fn pools(&mut self) -> Option<&mut dyn Pools> {
         None
     }
@@ -130,7 +128,6 @@ pub(crate) trait Stage {
 
 /// The water a level has of its own. What cannot be done is said, and
 /// changes nothing.
-#[cfg(feature = "native")]
 pub(crate) trait Pools {
     fn waters(&self) -> Option<&Waters>;
     fn picked(&self) -> Option<&Body>;

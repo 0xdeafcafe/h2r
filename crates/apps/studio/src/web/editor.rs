@@ -14,6 +14,7 @@ use scenario_edit::{SaveJob, Saved};
 use super::files::Files;
 use super::shell::Tone;
 use super::start::Start;
+use crate::app::environment::level_docs;
 use crate::app::material::MaterialAction;
 use crate::app::shell::{Doc, LinkPage, Page};
 use crate::app::{Action, App};
@@ -163,9 +164,11 @@ impl Editor {
         }
     }
 
-    /// Files of the last visit came back: the ground is read again, unless
-    /// there is one already.
+    /// Files of the last visit came back: the ground, the water and the sky
+    /// are read again, unless there is one already.
     pub fn files_came_back(&mut self) {
+        self.app.water_read_again();
+        level_docs::read_again(&mut self.app);
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
         }

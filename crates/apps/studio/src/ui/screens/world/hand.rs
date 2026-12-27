@@ -98,10 +98,10 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(place::Volume));
     all.push(Box::new(super::ground::Ground::default()));
     all.push(Box::new(super::paint::Paint::default()));
+    all.push(Box::new(super::water::Water::default()));
     // The rest work on what the browser does not have.
     #[cfg(feature = "native")]
     {
-        all.push(Box::new(super::water::Water::default()));
         all.push(Box::new(super::sky::Sky::default()));
         all.push(Box::new(super::light::Light::default()));
         all.push(Box::new(building::Building::default()));

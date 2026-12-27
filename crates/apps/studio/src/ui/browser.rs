@@ -6,6 +6,7 @@
 
 use dear_imgui_rs::{PopupQueryFlags, Ui};
 
+use crate::app::environment::level_docs;
 use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::shell::{CloseBatch, LinkPage, Page};
@@ -36,6 +37,7 @@ pub mod outliner {
 }
 pub(crate) mod screens;
 pub(crate) mod shell;
+pub mod sky;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
@@ -90,6 +92,8 @@ impl Studio {
         kit::begin_frame(ui);
         app.sync_chain();
         app.desk_mut().terrain_tick();
+        app.water_keep_up();
+        level_docs::tick(app, timeline::host_clock::Instant::now());
         let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
         if let Some(text) = app.take_clipboard_text() {
             interact::set_system_text(ui, &text);
@@ -230,6 +234,10 @@ impl Studio {
                     }
                 }
                 Command::StepOut => {
+                    if app.water.on {
+                        app.water_step_out();
+                        continue;
+                    }
                     // Ground and Paint: the stroke, then the weather that runs,
                     // then the tool.
                     let ended = {

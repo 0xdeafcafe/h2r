@@ -231,6 +231,15 @@ pub fn local_dir(data: &Path, id: &str) -> Res<PathBuf> {
     known(data).local(id).map(|(_, d)| d)
 }
 
+/// The folder of local package `id`, for a write. Unsorted is made by its
+/// first.
+pub fn package_dir(data: &Path, id: &str) -> Result<PathBuf, String> {
+    if id == patch_store::SCRATCH {
+        ensure_unsorted(data).map_err(|e| e.to_string())?;
+    }
+    local_dir(data, id).map_err(|e| e.to_string())
+}
+
 pub(super) fn changed(id: &str, loaded: &Loaded) -> Value {
     json!({
         "id": id,

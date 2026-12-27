@@ -9,21 +9,23 @@
 //! ```
 //!
 //! A session that builds no scenes has no native worlds, and the level is
-//! its grey triangles. The ground's sheet lies over either
-//! ([`super::ground_picture`]).
+//! its grey triangles. The ground's sheet and the water lie over either
+//! ([`super::ground_picture`], [`super::water_picture`]).
 
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
 use ground_edit::sheet::BlockId;
+use level_packs::water_authored::Placed;
 use level_picture::{Level, LevelLook, LevelPicture};
 use scenario_edit::geometry::Camera;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::render::{HostedBase, Viewport};
 
 use super::desk::Desk;
-use super::{Gpu, ground_picture, nav, upload_collision, upload_overlays};
+use super::worn::Worn;
+use super::{Gpu, ground_picture, nav, upload_collision, upload_overlays, water_picture};
 
 /// What was uploaded last: the level, its placements and its marks, as the
 /// session counts them, and the layers shown.
@@ -32,6 +34,14 @@ struct Shown {
     markers: u64,
     placements: u64,
     layers: Layers,
+}
+
+/// What of the level's own documents lies over it.
+pub(crate) struct Land<'a> {
+    /// The blocks of the ground that changed since they were drawn last.
+    pub(crate) dug: &'a BTreeSet<BlockId>,
+    /// The water the level has of its own.
+    pub(crate) worn: Worn,
 }
 
 /// The renderers of one level, kept from frame to frame.
@@ -43,6 +53,8 @@ struct Open {
     shown: Option<Shown>,
     /// How many cells a square of the ground is across, once it is uploaded.
     ground: Option<usize>,
+    /// The water that was uploaded: the level's own, and the placed.
+    water: (Worn, Vec<Placed>),
 }
 
 /// The picture of the level that is open, and its texture.
@@ -56,15 +68,14 @@ pub(crate) struct EditPicture {
 
 impl EditPicture {
     /// Draws the level of `desk` from `camera` at `size` pixels. `level` is
-    /// a number each level opened has of its own, and `dug` the blocks of the
-    /// ground that changed since it was drawn last. `None` when the texture
+    /// a number each level opened has of its own. `None` when the texture
     /// could not be made.
     pub(crate) fn draw(
         &mut self,
         gpu: &mut Gpu<'_>,
         desk: &Desk<'_>,
         level: u64,
-        dug: &BTreeSet<BlockId>,
+        land: &Land<'_>,
         camera: &Camera,
         size: [u32; 2],
     ) -> Option<TextureId> {
@@ -76,7 +87,8 @@ impl EditPicture {
         }
         let open = self.open.as_mut()?;
         open.follow(gpu, desk);
-        open.follow_ground(gpu, desk, dug);
+        open.follow_ground(gpu, desk, land.dug);
+        open.follow_water(gpu, desk, &land.worn);
         let resized = open.draw(gpu, desk, camera, size, &mut self.gaps);
         let view = open.vp.ui_view()?;
         let id = match self.texture {
@@ -121,7 +133,7 @@ impl Open {
             vp.set_native_models(gpu.device, gpu.queue, session.native_models().cloned().unwrap_or_default());
         }
         vp.set_overlays(true);
-        Self { level, vp, picture: LevelPicture::default(), shown: None, ground: None }
+        Self { level, vp, picture: LevelPicture::default(), shown: None, ground: None, water: Default::default() }
     }
 
     /// Uploads what changed since the last frame.
@@ -164,6 +176,17 @@ impl Open {
         }
         let at = ground.at();
         self.vp.keep_ground(&ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]).collect());
+    }
+
+    /// Uploads the water when any of it changed.
+    fn follow_water(&mut self, gpu: &Gpu<'_>, desk: &Desk<'_>, worn: &Worn) {
+        let now = (worn.clone(), desk.water.shown());
+        if self.water == now {
+            return;
+        }
+        let own = now.0.0.as_ref().map_or(&[][..], |dressing| &dressing.water);
+        self.vp.set_water(gpu.device, &water_picture::vertices(own, &now.1));
+        self.water = now;
     }
 
     /// Whether the target was made again, so its texture is another.

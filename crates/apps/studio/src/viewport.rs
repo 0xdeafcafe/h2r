@@ -26,10 +26,15 @@ pub(crate) mod picture_marks;
 pub(crate) mod placed;
 pub(crate) mod placements;
 pub(crate) mod placing;
+mod pool_tool;
 pub(crate) mod stage;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
+#[cfg(any(test, not(feature = "native")))]
+mod water_picture;
+pub(crate) mod water_tool;
 pub(crate) mod world_marks;
+pub(crate) mod worn;
 
 // The tools with documents of their own, and the game's picture.
 #[cfg(feature = "native")]
@@ -101,11 +106,7 @@ mod spots_overlay;
 #[cfg(feature = "native")]
 pub(crate) mod status_rows;
 #[cfg(feature = "native")]
-mod pool_tool;
-#[cfg(feature = "native")]
 mod structures;
-#[cfg(feature = "native")]
-pub(crate) mod water_tool;
 #[cfg(feature = "native")]
 mod world_pick;
 

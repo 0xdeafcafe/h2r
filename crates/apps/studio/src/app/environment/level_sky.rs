@@ -466,6 +466,7 @@ impl App {
     /// Puts the picture `from` (PNG or JPEG) in the package, for the sky to
     /// name: its backdrop, or the art on a moon, a planet or a ring. Answers
     /// the name.
+    #[cfg(feature = "native")]
     pub fn level_sky_add_picture(&mut self, from: &Path) -> Result<String, String> {
         let said = |e: &dyn std::fmt::Display| format!("{}: {e}", from.display());
         let picture = image::load_from_memory(&std::fs::read(from).map_err(|e| said(&e))?).map_err(|e| said(&e))?;
@@ -533,6 +534,7 @@ impl App {
 }
 
 /// `stem` as a picture's name, then with a number after it.
+#[cfg(feature = "native")]
 fn names(stem: &str) -> impl Iterator<Item = String> {
     let plain: String = stem
         .chars()

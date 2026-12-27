@@ -68,7 +68,10 @@ pub(super) fn head(a: [f32; 2], b: [f32; 2]) -> [[f32; 2]; 2] {
 /// taken over it has it first.
 fn on(desk: &Desk<'_>) -> bool {
     #[cfg(feature = "native")]
-    if desk.path_tool.on || desk.water.on {
+    if desk.path_tool.on {
+        return false;
+    }
+    if desk.water.on {
         return false;
     }
     desk.terrain.holding != Holding::Nothing

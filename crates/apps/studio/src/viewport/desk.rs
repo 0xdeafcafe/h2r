@@ -18,9 +18,10 @@ use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
     building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
     lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures, water::Water,
+    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures,
 };
 use crate::app::terrain::TerrainTool;
+use crate::app::water::Water;
 use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
 
@@ -58,7 +59,7 @@ pub(crate) struct Desk<'a> {
     /// Forge mode is on: its panel places, not the level's tools.
     #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
-    #[cfg(feature = "native")]
+    /// Water.
     pub(crate) water: &'a Water,
     /// Ground and Paint.
     pub(crate) terrain: &'a TerrainTool,
@@ -218,7 +219,7 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) forge_mode: bool,
     /// The map open in the scenario tool, by the name it was loaded under.
     pub(crate) loaded_map: Option<&'a str>,
-    #[cfg(feature = "native")]
+    /// Water.
     pub(crate) water: &'a mut Water,
     /// Ground and Paint.
     pub(crate) terrain: &'a mut TerrainTool,
@@ -289,7 +290,6 @@ impl DeskMut<'_> {
             level_tab: self.level_tab,
             #[cfg(feature = "native")]
             forge_mode: self.forge_mode,
-            #[cfg(feature = "native")]
             water: self.water,
             terrain: self.terrain,
             #[cfg(feature = "native")]

@@ -73,12 +73,12 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, water, paths, encounters, cinematics, lighting, decals, Forge. The ground builds in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, paths, encounters, cinematics, lighting, decals, Forge. The ground and water build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -103,7 +103,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Volume, Ground, and Paint's layers. `App::world_tool_off` refuses the rest. `World::picture` draws the page's own picture ("The picture") |
+| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Volume, Ground, Paint's layers, and Water. `App::world_tool_off` refuses the rest. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `browser_start` |
@@ -118,9 +118,10 @@ What each waits for:
 | the shell's rows | the title, the menus and the account (`ui/shell/chrome.rs`) read the native `App`'s catalogue, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s. The document tabs, the toolbar's row, the docks and the foot are the native files |
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
-| World: water, sky, light, building, geometry, squads, events, Path | each tool's document is the native `App`'s, with files beside the map |
+| World: sky, light, building, geometry, squads, events, Path | each tool's document is the native `App`'s, with files beside the map |
 | Ground: who climbs it, the ground in the built map | the block-out's base map, and a build of a map, which reads the whole disc. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
 | Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
+| Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
 | World: Light, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
@@ -168,7 +169,7 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `session` | most files | `camera_mut`, `select` | nothing: `scenario_edit::Session` does |
 | `layers` | `viewport.rs`, `area`, `encounters`, `mirror`, `nav`, `path_tool`, `picture_marks`, `place_tools`, `placements`, `playtest`, `spots_overlay`, `tools`, `water_tool` | `set` | nothing: `Layers` is in `theme.rs` |
 | `tool_options` | `viewport.rs`, `tools` | `pointer` | nothing: it is `viewport::placing`'s |
-| `water` | `water_tool`, `bsp_area` | yes | host calls in `app/water.rs` |
+| `water` | `water_tool`, `bsp_area` | yes | nothing: the files go through `ToolStore` and `hostfs` |
 | `terrain` | `terrain_tool` | yes | nothing: the file goes through `ToolStore` |
 | `path_tool` | `path_tool`, `bsp_area` | yes | host calls in `app/path_tool.rs` |
 | `place_tools` | `place_tools`, `viewport.rs` | yes | nothing |
@@ -300,6 +301,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 |---|---|
 | the level's shape, collision, navigation, volumes | yes, by `scenario_edit::render::Viewport`; the shape in grey |
 | the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again |
+| water | yes, placed and drawn both, as flat sheets in the colour of each look (`viewport/water_picture.rs`): no waves, ripples or reflections |
 | the level's art | only when the session reads it (`Session::build_scenes`), through `level-picture` |
 | placements | as the viewport's marks; no models |
 | the sky model, lit objects | no: game crates draw them (`level_picture::GAPS`) |

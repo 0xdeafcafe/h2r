@@ -875,6 +875,8 @@ pub struct Viewport {
     world: Option<(wgpu::Buffer, u32)>,
     /// The blocks of a ground sheet, each by its cell ([`Self::set_ground`]).
     ground: BTreeMap<[i32; 2], (wgpu::Buffer, u32)>,
+    /// The water over the level ([`Self::set_water`]).
+    water: Option<(wgpu::Buffer, u32)>,
     markers: Option<(wgpu::Buffer, u32)>,
     construction_grid: Option<(wgpu::Buffer, u32)>,
     overlays: BTreeMap<LayerId, OverlayGeometry>,
@@ -1250,6 +1252,7 @@ impl Viewport {
             bind,
             world: None,
             ground: BTreeMap::new(),
+            water: None,
             markers: None,
             construction_grid: None,
             overlays: BTreeMap::new(),
@@ -1468,6 +1471,12 @@ impl Viewport {
     /// Takes away the blocks of the ground sheet that are not in `cells`.
     pub fn keep_ground(&mut self, cells: &BTreeSet<[i32; 2]>) {
         self.ground.retain(|at, _| cells.contains(at));
+    }
+    /// The water that lies over the level, in vertices that carry their own
+    /// colour and how much of what is under them they hide, in place of the
+    /// last. An empty list takes it away.
+    pub fn set_water(&mut self, device: &wgpu::Device, vertices: &[Vertex]) {
+        self.water = Self::upload(device, vertices);
     }
     pub fn set_markers(&mut self, device: &wgpu::Device, v: &[Vertex]) {
         self.markers = Self::upload(device, v);
@@ -1926,8 +1935,10 @@ impl Viewport {
             };
             pass.prepare(device, &frame, self.gameplay.hill())
         });
+        let water = self.water.as_ref().filter(|_| self.layers.visible(LayerId::Structure));
         let has_overlays = self.overlays_on
             && (grid.is_some()
+                || water.is_some()
                 || self.overlays.keys().any(|&id| self.layers.visible(id))
                 || self.gameplay.drawable()
                 || hill.is_some());
@@ -1992,6 +2003,12 @@ impl Viewport {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
+            // Under the marks, over the level.
+            if let Some((sheets, count)) = water {
+                pass.set_pipeline(&self.overlay_faces.visible);
+                pass.set_vertex_buffer(0, sheets.slice(..));
+                pass.draw(0..*count, 0..1);
+            }
             if let Some((lines, count)) = grid {
                 pass.set_pipeline(&self.overlay_lines.visible);
                 pass.set_vertex_buffer(0, lines.slice(..));
