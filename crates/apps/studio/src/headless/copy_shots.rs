@@ -19,7 +19,7 @@ const BLASTER: &str = r"weap:objects\test\blaster";
 /// A set of three edits, the first of a speed the owner has changed since.
 fn offered(app: &mut App) -> u64 {
     crate::api::Api::new().call(app, studio_proto::method::TAG_SET, json!({"tag": BLASTER, "path": "speed", "value": 3.0})).unwrap();
-    let entry = |edit, was, now| Entry { edit, was, now, stood: Vec::new(), held: None, added: None, take: false };
+    let entry = |edit, was, now| Entry { edit, was, now, stood: Vec::new(), held: None, added: None, take: false, out: false };
     let set = ChangeSet {
         id: "shot".into(),
         title: "A quicker blaster by the flag".into(),

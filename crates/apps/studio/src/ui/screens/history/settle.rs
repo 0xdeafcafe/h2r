@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::shown::about;
 use super::{History, icon, upload};
 use crate::app::frame::plural;
-use crate::app::past::{Ask, Choice, Detail, Entry};
+use crate::app::past::{Ask, Choice, Detail, Entry, Stands};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::either::{Either, Face};
@@ -27,17 +27,22 @@ impl History {
         let [x, y] = ui.cursor_screen_pos();
         let key = || entry.key.clone();
         let left = detail.clashes.iter().filter(|c| c.takes_back.is_none()).count();
-        let words = format!("{} since. Choose what stays", plural(detail.clashes.len(), "place changed again", "places changed again"));
+        let many = plural(detail.clashes.len(), "place changed again", "places changed again");
+        // What an assistant made stands against the owner's own.
+        let waits = entry.stands == Stands::Waiting;
+        let words = if waits { format!("You changed {} too. Choose whose stays", plural(detail.clashes.len(), "place", "places")) } else { format!("{many} since. Choose what stays") };
+        let [mine, theirs] = if waits { ["All yours", "All the assistant's"] } else { ["All as they are", "All as they were"] };
+        let puts = if waits { "Takes the assistant's for every one of these" } else { "Puts every one of these back as it was" };
         let used = {
             let _bold = theme::push_bold(ui);
             text(ui, &theme::paint(), x, y, HEAD, room[0], t::TEXT, &words)
         };
         ui.set_cursor_screen_pos([x + used + 2.0 * space::EDGE, mid(y, HEAD, size::BUTTON)]);
-        if Button::new("history-all-now", "All as they are", "Leaves every one of these as it is now").tone(Tone::Link).show(ui) {
+        if Button::new("history-all-now", mine, "Leaves every one of these as it is now").tone(Tone::Link).show(ui) {
             self.asks.push(Ask::Choose { key: key(), clash: None, takes_back: false });
         }
         ui.same_line_with_spacing(0.0, 2.0 * space::EDGE);
-        if Button::new("history-all-then", "All as they were", "Puts every one of these back as it was").tone(Tone::Link).show(ui) {
+        if Button::new("history-all-then", theirs, puts).tone(Tone::Link).show(ui) {
             self.asks.push(Ask::Choose { key: key(), clash: None, takes_back: true });
         }
 
@@ -70,7 +75,8 @@ impl History {
         let foot = y + room[1] - FOOT;
         fill(&theme::paint(), [x, foot], [x + room[0], foot + 1.0], t::LINE);
         let wait = format!("Choose for {} more", plural(left, "place", "places"));
-        let go = Button::new("history-settle", "Bring it back", "Puts back what you chose, as a new entry").tone(Tone::Primary);
+        let [go, does] = if waits { ["Keep it", "Takes it in as you chose"] } else { ["Undo it", "Puts back what you chose, as a new entry"] };
+        let go = Button::new("history-settle", go, does).tone(Tone::Primary);
         ui.set_cursor_screen_pos([x, mid(foot, FOOT, size::DIALOG_BUTTON[1])]);
         if go.off((left > 0).then_some(wait.as_str())).dialog(ui).show(ui) {
             self.asks.push(Ask::Settle(key()));

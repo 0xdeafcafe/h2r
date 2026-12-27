@@ -1,9 +1,8 @@
 # History
 
-Status: Partly built. The page and its parts are drawn on an invented
-history, in every state below. It reads no real history yet, so the page
-that opens for a person is still [the project's Git page](../project-history.md).
-Code: `crates/apps/studio/src/ui/screens/history/` (`History`), `crates/apps/studio/src/app/past.rs` (`Past`, `Book`, `Entry`, `Detail`, `Ask`), `crates/apps/studio/src/app/past/rows.rs` (`of`), and the kit's `moment.rs`, `compare.rs`, `compare/`, `delta.rs`, `either.rs`, `when.rs` in `crates/apps/studio/src/ui/kit/`.
+Status: Partly built. The page reads what was really done, and goes back.
+Levels, models, menus and skies have no picture yet ([Not built](#not-built)).
+Code: `crates/apps/studio/src/ui/screens/history/` (`History`), `crates/apps/studio/src/app/past.rs` (`Past`, `Book`, `Entry`, `Detail`, `Ask`) and the files under `app/past/`, `crates/tools/workspace/src/journal/back.rs` (`State`, `unwind`), and the kit's `moment.rs`, `compare.rs`, `compare/`, `delta.rs`, `either.rs`, `when.rs` in `crates/apps/studio/src/ui/kit/`.
 Tests: `crates/apps/studio/src/headless/past_shots.rs` (a picture of every state), and in the files above.
 Switch: none.
 
@@ -65,7 +64,7 @@ pane at the right.
 | **Now, not saved** | Edits that are made and not saved |
 | **Today**, **Yesterday**, **Friday**, **12 December** | What was saved, by day |
 
-A day has sittings. A sitting ends when nothing was done for an hour, and its
+A day has sittings. A sitting ends when nothing was done for an hour and a half, and its
 hours stand over it when the day has more than one. A save point is a line
 with a gold diamond across the list.
 
@@ -171,12 +170,14 @@ After     |.|||||||||||||||||||||||...|||....             |
 ### Looking at the past
 
 A drag on the strip, or **Look at it then**, shows everything as it was after
-that entry. Nothing can be edited. Later entries stand faint in the list. The
-two sides are **Then** and **Now**.
+that entry: a card for each thing that changed since, in whichever package.
+What was changed and changed back is not there. Later entries stand faint in
+the list. The two sides are **Then** and **Now**. Another entry picked is
+looked at the same way.
 
 ```text
 +(i) This is how everything was, 26 December 21:14   [Back to now] [Bring this back...]+
-|    Nothing can be edited here. What came later is still in the list and stays there. |
+|    Below is what changed after it, then and now. What came later stays in the list.  |
 +--------------------------------------------------------------------------------------+
 [Line|Side by side|Blink] | + - [ ]                              [< Bring back only this]
 ```
@@ -231,13 +232,39 @@ less than 180 points.
 | **Bring this back...** | Makes everything as it was then |
 | **Bring back only this** | Makes one thing as it was then |
 
-Each of them but **Look at it then** makes a new entry.
+Each of them but **Look at it then** makes a new entry. A value or a thing
+goes back even where it changed again since, for that is what was pressed. The
+status line says so, and what it was over is in the list. **Bring this back**
+does the same with everything. Undo of a whole entry asks first
+([A clash](#a-clash)).
+
+What waits is kept or discarded. Discarded, it stays in its day. What is not
+saved goes back by Undo, so Redo has it again. Where an editor has its own
+Undo, the page brings that editor to the front.
+
+**Open it** brings what the entry changed to the front, where it is edited.
 
 A save point is a moment with a name, such as "Before the new base". `S`
-makes one. ick makes one by itself before a build, a replace, an import, an
-assistant's work and going back.
+saves everything and makes one. It holds the last change every package had, so
+going back to it is exact. **Forget it** takes it off the list and changes
+nothing else.
 
-**Try something** works on in a copy. At the end it is kept or dropped.
+ick makes one by itself before a package is built for every level, before a
+map takes another's place, before an assistant's work is kept, and before
+going back. It makes none where nothing changed since the last one. It keeps
+the newest 100 of its own, and every one that a person made or renamed.
+
+**Try something** saves everything and marks the moment. Then a person works
+and plays as always. The page says since when, with **Keep it** and **Drop
+it**. Drop it, and everything goes back to that moment as a new entry.
+
+## Commits
+
+A package folder that is in a Git repository of its own has its commits in the
+same list, by their author's name. A repository round the whole of Studio's
+data folder does not count. A commit shows its files before and after, 60 of
+them at most. It is not undone here: that is Git's, on
+[the Git page](../project-history.md#the-git-page).
 
 ## Keys
 
@@ -249,7 +276,8 @@ The list has them in `app/shortcuts.rs` (`Context::History`).
 | Left, Right | Moves the line |
 | `1`, `2`, `3` | Line, side by side, blink |
 | `K` | Keeps what waits, or saves what is not saved |
-| Delete | Undoes the entry, or discards what waits |
+| Delete | Undoes the entry, or discards what waits or a save point |
+| `O` | Opens what the entry changed |
 | `T` | Looks at everything as it was then, and back |
 | Escape | Back to now |
 | `S` | Makes a save point |
@@ -264,12 +292,53 @@ holds nothing else but the zoom and what is being typed. Every press is an
 `Ask`. `Past::turn` answers one that only changes what is shown, and
 `App::run_past` does the rest.
 
+```text
+ journal.yaml of each package --+
+ what waits (app::review) ------+
+ what is not saved -------------+--> past_follow --> Book --> rows::of --> the list
+ points.json -------------------+        |
+ git log, on a thread ----------+        +--> Source of each entry
+                                                 |
+                    past_detail(key) ------------+--> Detail --> the document
+```
+
+| File | Does |
+|---|---|
+| `app/past/read.rs` | Reads the book when something in it changed, a journal only when that journal did. Changes of one save, within 3 seconds, are one entry |
+| `app/past/says.rs` | Writes the sentence from the rows |
+| `app/past/detail.rs` | Makes the things and their values from the rows. A field changed twice is one value, from the first to the last |
+| `app/past/act.rs` | Does what a press asks for |
+| `app/past/points.rs` | The save points, in `<data>/studio/history/points.json`. They are of this machine |
+| `app/past/waits.rs` | What waits for a verdict |
+| `app/past/commits.rs` | The commits |
+| `app/past/alone.rs` | The browser, where nothing waits and there is no Git |
+
+What a file was like before and after is in its package's journal
+([`journal.blobs/`](../../../tools/workspace/package-journal.md)). One file is
+read a frame: the one in front first, then those of the first 12 cards. What
+the last 24 entries changed is held, and 600 small pictures.
+
+A step back reads the package as a `State` (its patches and its manifest),
+puts rows back in it, and writes what is different as one change. The files
+and the manifest are written together or not at all. No change is ever taken
+out of a journal.
+
 `rows::of` makes the list's rows from the book, the filter and the hour. They
 are made again when one of those changes. Only the rows in sight are drawn.
 
+## Not built
+
+- A level, an object, a sky, a model, a menu or a HUD has no picture before
+  and after. Its values show.
+- **Look at it then** shows what is different. The open level itself stays as
+  it is now.
+- A value is in the file's own unit, not yet the form's.
+- An import makes no save point of its own.
+- A package cannot be put in a repository from its Properties. The Git page
+  does that.
+
 ## Not verified
 
-- It is drawn on an invented history only (`ui/screens/history/sample.rs`).
 - Nobody has worked with it.
 
 ## Related

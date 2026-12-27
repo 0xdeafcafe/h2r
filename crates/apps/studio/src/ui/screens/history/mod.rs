@@ -21,7 +21,7 @@ use super::model::free;
 use crate::app::dates;
 use crate::app::frame::plural;
 use crate::app::past::rows::{self, Row};
-use crate::app::past::{Art, Ask, Book, Entry, Filter, Kind, Stands, Way};
+use crate::app::past::{Art, Ask, Book, Entry, Filter, Kind, Stands, Way, Who};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 use crate::ui::interact;
@@ -37,15 +37,16 @@ const LIST_W: f32 = 332.0;
 
 /// The keys, as `app::shortcuts` names them.
 const KEEP_KEY: &str = "Keep what waits, or save what is not saved";
-const UNDO_KEY: &str = "Undo the entry, or discard what waits";
+const UNDO_KEY: &str = "Undo the entry, or discard what waits or a save point";
 const LOOK_KEY: &str = "Look at everything as it was then, or as it is";
 const POINT_KEY: &str = "Make a save point";
 const RENAME_KEY: &str = "Give the entry other words";
 const FIND_KEY: &str = "Find in History";
+const OPEN_KEY: &str = "Open what the entry changed";
 
 /// Whether the keyboard is the page's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
-    app.front_page() == Page::Link(LinkPage::History) && app.past.book.is_some()
+    app.front_page() == Page::Link(LinkPage::History)
 }
 
 /// The icon of a sort of thing.
@@ -108,6 +109,7 @@ impl History {
             return;
         }
         self.frame = Some(frame);
+        cx.app.past_follow();
         let past = &mut cx.app.past;
         self.book = past.book.clone().unwrap_or_default();
         let now = past.now_ms();
@@ -125,6 +127,9 @@ impl History {
             && let Some(first) = self.rows.iter().find_map(Row::entry)
         {
             past.pick(Some(self.book.entries[first].key.clone()));
+        }
+        if let Some(key) = cx.app.past.page.picked.clone() {
+            cx.app.past_detail(&key);
         }
     }
 
@@ -164,11 +169,14 @@ impl History {
         if pressed(ui, Key::K) {
             self.asks.extend(keep(&entry));
         }
+        if pressed(ui, Key::O) && opens(&entry) {
+            self.asks.push(Ask::Open(entry.key.clone()));
+        }
         if pressed(ui, Key::Delete) || pressed(ui, Key::Backspace) {
             self.asks.extend(undo(&entry));
         }
         let then = cx.app.past.page.then.is_some();
-        if pressed(ui, Key::T) && (then || looks_back(&entry)) {
+        if pressed(ui, Key::T) && (then || entry.looks_back()) {
             self.asks.push(Ask::Look((!then).then_some(entry.key)));
         }
         if pressed(ui, Key::Escape) && then {
@@ -203,33 +211,39 @@ fn keep(entry: &Entry) -> Option<Ask> {
     match entry.stands {
         Stands::Waiting => Some(Ask::Keep(key)),
         Stands::Unsaved => Some(Ask::Save(key)),
+        // What was discarded is in no package to take it from.
+        Stands::Undone if entry.key.starts_with("review:") => None,
         Stands::Undone => Some(Ask::Again(key)),
         Stands::Kept | Stands::Point { .. } => None,
     }
 }
 
-/// What takes an entry back.
+/// Whether what an entry is of can be brought to the front.
+fn opens(entry: &Entry) -> bool {
+    !entry.is_point()
+}
+
+/// What takes an entry back, or a save point off the list.
 fn undo(entry: &Entry) -> Option<Ask> {
     let key = entry.key.clone();
     match entry.stands {
         Stands::Waiting => Some(Ask::Discard(key)),
+        // Git takes a commit back, on its own page.
+        Stands::Kept if entry.who == Who::Commit => None,
         Stands::Unsaved | Stands::Kept => Some(Ask::Undo { key, thing: None }),
-        Stands::Undone | Stands::Point { .. } => None,
+        Stands::Point { .. } => Some(Ask::Discard(key)),
+        Stands::Undone => None,
     }
 }
 
-/// Whether everything can be seen as it was after this entry.
-fn looks_back(entry: &Entry) -> bool {
-    matches!(entry.stands, Stands::Kept | Stands::Undone | Stands::Point { .. })
-}
 
 impl Screen for History {
     fn id(&self) -> &'static str {
         "history"
     }
 
-    fn shows(&self, app: &App, page: Page) -> bool {
-        page == Page::Link(LinkPage::History) && app.past.book.is_some()
+    fn shows(&self, _app: &App, page: Page) -> bool {
+        page == Page::Link(LinkPage::History)
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {

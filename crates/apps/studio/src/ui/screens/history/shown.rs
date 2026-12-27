@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use dear_imgui_rs::Ui;
 
-use super::{History, KEEP_KEY, LOOK_KEY, POINT_KEY, RENAME_KEY, UNDO_KEY, hour, icon, keep, looks_back, undo, upload};
+use super::{History, KEEP_KEY, LOOK_KEY, OPEN_KEY, POINT_KEY, RENAME_KEY, UNDO_KEY, hour, icon, keep, opens, undo, upload};
 use crate::app::dates::{date_line, day_heading};
 use crate::app::frame::plural;
-use crate::app::past::{Art, Ask, Detail, Entry, Kind, Sides, Stands, Thing, Wave, Way};
+use crate::app::past::{Art, Ask, Detail, Entry, Kind, Sides, Stands, Thing, Wave, Way, Who};
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
@@ -116,29 +116,38 @@ impl Verb {
     }
 }
 
+/// What [`undo`] is called for an entry, and what it does.
+pub(super) fn taken_back(entry: &Entry) -> (&'static str, &'static str, Icon) {
+    match entry.stands {
+        Stands::Waiting => ("Discard", "Drops what was made. It stays in the list of the day", Icon::Close),
+        Stands::Point { .. } => ("Forget it", "Takes this save point off the list. Nothing else changes", Icon::Close),
+        _ => ("Undo it", "Takes this back and keeps what came after it", Icon::Undo),
+    }
+}
+
 /// What can be done with an entry as it stands.
 fn verbs(entry: &Entry) -> Vec<Verb> {
     let mut out = Vec::new();
     if let Some(ask) = keep(entry) {
         let (words, does, icon, tone) = match entry.stands {
-            Stands::Waiting => ("Keep", "Takes it into the package saves go to", Icon::Done, Tone::Primary),
+            Stands::Waiting => ("Keep", "Takes it in beside your own work", Icon::Done, Tone::Primary),
             Stands::Unsaved => ("Save", "Saves it to its package", Icon::Save, Tone::Primary),
             _ => ("Do it again", "Puts back what was undone, as a new entry", Icon::Redo, Tone::Plain),
         };
         out.push(Verb { id: "history-keep", words, does, icon, tone, key: Bound::Panel(KEEP_KEY), ask });
     }
     if let Some(ask) = undo(entry) {
-        let (words, does, icon) = if entry.stands == Stands::Waiting {
-            ("Discard", "Drops what was made. It stays in the list of the day", Icon::Close)
-        } else {
-            ("Undo it", "Takes this back and keeps what came after it", Icon::Undo)
-        };
+        let (words, does, icon) = taken_back(entry);
         out.push(Verb { id: "history-undo", words, does, icon, tone: Tone::Plain, key: Bound::Panel(UNDO_KEY), ask });
     }
-    if looks_back(entry) {
+    if entry.looks_back() {
         let ask = Ask::Look(Some(entry.key.clone()));
         let does = "Shows the level and everything else as it was after this";
         out.push(Verb { id: "history-look", words: "Look at it then", does, icon: Icon::Clock, tone: Tone::Plain, key: Bound::Panel(LOOK_KEY), ask });
+    } else if opens(entry) {
+        let ask = Ask::Open(entry.key.clone());
+        let does = "Brings it to the front, where it is edited";
+        out.push(Verb { id: "history-open", words: "Open it", does, icon: Icon::FolderOpen, tone: Tone::Plain, key: Bound::Panel(OPEN_KEY), ask });
     }
     out
 }
@@ -184,6 +193,9 @@ impl History {
         let foot = y + h;
         let thing = cx.app.past.page.thing.min(detail.things.len().saturating_sub(1));
         self.front.turn(&entry.key, thing);
+        if cx.app.past.renames.take_if(|key| *key == entry.key).is_some() {
+            self.front.rename(entry);
+        }
 
         let left = x + PAD;
         let wide = (w - 2.0 * PAD).max(1.0);
@@ -192,12 +204,23 @@ impl History {
         self.above(cx, entry, detail, left, wide);
         let top = ui.cursor_screen_pos()[1];
         let room = [wide, (foot - PAD - top).max(1.0)];
+        let then = cx.app.past.page.then.is_some();
         ui.set_cursor_screen_pos([left, top]);
         if cx.app.past.page.choosing && !detail.clashes.is_empty() {
             self.settle(cx, entry, detail, room);
+        } else if then && detail.things.is_empty() {
+            feedback::empty(ui, "history-same", Icon::Clock, "It is as it was then", "Nothing that is kept changed after this", None, room);
+        } else if entry.is_point() && !then {
+            let hint = "Everything can go back to how it was here. What came after stays in the list";
+            let act = Some(("Go back to here", "Makes everything as it was then, as a new entry"));
+            if feedback::empty(ui, "history-at-point", Icon::Flag, "A save point", hint, act, room) {
+                self.asks.push(Ask::BringBack { key: entry.key.clone(), thing: None });
+            }
         } else if detail.things.is_empty() {
-            let hint = "Its picture is made when it is first looked at";
-            feedback::empty(ui, "history-nothing", icon(entry.kind), "There is no picture of this", hint, None, room);
+            let act = opens(entry).then_some(("Open it", "Brings it to the front, where it is edited"));
+            if feedback::empty(ui, "history-nothing", icon(entry.kind), "There is nothing of it to compare here", "Its own page shows it whole", act, room) {
+                self.asks.push(Ask::Open(entry.key.clone()));
+            }
         } else {
             self.body(cx, entry, detail, thing, room);
         }
@@ -230,6 +253,7 @@ impl History {
     }
 
     fn title(&mut self, ui: &Ui, entry: &Entry, [x, y]: [f32; 2], room: f32) {
+        let mine = matches!(entry.stands, Stands::Kept | Stands::Undone | Stands::Point { .. }) && entry.who != Who::Commit && !entry.key.starts_with("review:");
         if let Some((words, focus)) = &mut self.front.renaming {
             ui.set_cursor_screen_pos([x, mid(y, TITLE, size::FIELD)]);
             if std::mem::take(focus) {
@@ -245,11 +269,14 @@ impl History {
             }
             return;
         }
-        let pen = size::TOOL + space::ICON;
+        let pen = if mine { size::TOOL + space::ICON } else { 0.0 };
         let used = {
             let _title = theme::push_title(ui);
             text(ui, &theme::paint(), x, y, TITLE, room - pen, t::TEXT, &entry.words)
         };
+        if !mine {
+            return;
+        }
         ui.set_cursor_screen_pos([x + used + space::ICON, mid(y, TITLE, size::TOOL)]);
         let rename = Tool::new("history-rename", Icon::Label, "Rename", "Gives this entry other words. What it did stays the same");
         if rename.key(Bound::Panel(RENAME_KEY)).show(ui) {
@@ -268,13 +295,22 @@ impl History {
                 Button::new("history-now", "Back to now", "Shows everything as it is").tone(Tone::Primary).key(Bound::Own("Esc")),
                 Button::new("history-bring", "Bring this back\u{2026}", "Makes everything as it was then. It is a new entry, so nothing is lost"),
             ];
-            let about = "Nothing can be edited here. What came later is still in the list and stays there.";
+            let about = "Below is what changed after it, then and now. What came later stays in the list.";
             let banner = Banner { level: Level::Info, words: &words, amount: "", bar: None, about, note: "", acts: &acts };
             match banner.show(ui, wide) {
                 Some(0) => self.asks.push(Ask::Look(None)),
                 Some(_) => self.asks.push(Ask::BringBack { key: then, thing: None }),
                 None => {}
             }
+        } else if let Some(at) = cx.app.past.trying().map(|point| point.at) {
+            let words = format!("You are trying something, since {}", date_line(at));
+            let acts = [
+                Button::new("history-tried-keep", "Keep it", "Leaves everything as it is by now").tone(Tone::Primary),
+                Button::new("history-tried-drop", "Drop it", "Makes everything as it was when you began, as a new entry"),
+            ];
+            let about = "Save and play as always. Drop it, and everything goes back at once.";
+            let banner = Banner { level: Level::Info, words: &words, amount: "", bar: None, about, note: "", acts: &acts };
+            self.asks.extend(banner.show(ui, wide).map(|n| Ask::Tried { keep: n == 0 }));
         } else if entry.stands == Stands::Waiting {
             self.told(cx, entry, detail, wide);
         } else {
@@ -545,8 +581,9 @@ impl History {
             self.asks.push(Ask::Point(String::new()));
         }
         ui.set_cursor_screen_pos([x + PAD, y + space::ICON + size::BUTTON + space::ICON]);
-        let aside = Button::new("history-try", "Try something", "Works on in a copy, which you keep or drop at the end");
-        if aside.icon(Icon::Duplicate).width(MOMENTS - PAD).show(ui) {
+        let aside = Button::new("history-try", "Try something", "Saves everything and marks this moment. You keep what follows, or drop it all at once");
+        let off = cx.app.past.trying().map(|_| "You are trying something already");
+        if aside.icon(Icon::Duplicate).width(MOMENTS - PAD).off(off).show(ui) {
             self.asks.push(Ask::Try);
         }
 

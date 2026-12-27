@@ -1,13 +1,13 @@
 # Project history in Git
 
 Status: G1 built (create or open, status, diff, stage, commit, restore, per-asset log) and G2 local branches (list, recent commits, fork, safe switch, stale-view refusal, Studio drafts shown apart). Merge, remotes and LFS hosting are not built.
-Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/screens/versions/` (the Versions page: `past.rs` branches and commits, `files.rs` the files and the diff, `commit.rs` the next commit, `asks.rs` its two questions).
+Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/screens/versions/` (the Git page: `past.rs` branches and commits, `files.rs` the files and the diff, `commit.rs` the next commit, `asks.rs` its two questions).
 Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, `ui/screens/versions/tests.rs` and `past.rs` (the page).
 Switch: none.
 
 A project's authoring folder can be a Git repository. Studio runs the user's `git`, so the
 history is theirs and works with their terminal, hooks and credential helper. Studio works
-only in the repository opened or started on the Versions page: it never pushes, fetches,
+only in the repository opened or started on the Git page: it never pushes, fetches,
 forces, or touches another repository.
 
 | Piece | Rule |
@@ -61,12 +61,11 @@ branch behind. Forking at `HEAD` and switching always goes: that is how pending 
 a new branch. Studio switches only between local branches; a remote-looking or unknown name is
 refused.
 
-## The Versions page
+## The Git page
 
-**Tools > Versions**, **The project's versions** in a tag's History pane, or
-`shell.open {page: "history"}`. It is named apart from a package's own
-history, which is a view of [Changes](design/changes.md#history-of-a-package): that one
-holds each edit of a package, this one the commits of a folder.
+**Tools > Git**, or `shell.open {page: "git"}`. It is for a folder that is kept
+in Git. What was done, whoever did it and with no Git at all, is on
+[History](design/history.md), which lists a package's commits too.
 
 ```
 + tools: read | put in, all, take out all, put back | branch, switch | other +

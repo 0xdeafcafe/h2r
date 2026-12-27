@@ -94,6 +94,7 @@ impl App {
             self.light_bake_stop(job)?;
         }
         super::environment::level_docs::flush(self);
+        self.past_before(&format!("Before {name} was replaced"));
         Ok(())
     }
 

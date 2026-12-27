@@ -43,6 +43,18 @@ there, and a revert writes them back through the same Save path.
 A change with no rows is not written: a Save that changes nothing leaves
 the journal as it was.
 
+[History](../../apps/studio/design/history.md) goes back further than one
+change, or by one row of it. `journal::back` does that without the files:
+
+| Part | Does |
+|---|---|
+| `State` | A package as its patches and its manifest |
+| `State::holds(row)` | Whether the place the row wrote is as it was after it (`After`), as before it (`Before`), or neither (`Other`): it changed again since |
+| `State::put_back(row)` | Writes the row's `before` into the state |
+| `unwind(journal, state, which)` | The state with the changes `which` picks taken back, the newest first, and what could not go |
+| `wrote_since(journal, change, row)` | The last change that wrote the same place later |
+| `State::files_to_write` | The files that are different from the folder's, each with its `file` row |
+
 ## The format
 
 ```yaml

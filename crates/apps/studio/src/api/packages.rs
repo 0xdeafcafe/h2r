@@ -90,6 +90,10 @@ fn build(app: &mut App, p: &P) -> Reply {
     let id = id_or_target(app, p)?;
     let map = p.opt_str("map")?;
     let bases = bases(app, map)?;
+    if map.is_none() {
+        let name = app.package_name(&id);
+        app.past_before(&format!("{name} as it was built"));
+    }
     let out = p.opt_str("out")?.map(std::path::PathBuf::from);
     let rows =
         doc::build(&app.data_root(), &id, &bases, map.is_none(), out.as_deref()).map_err(refuse)?;

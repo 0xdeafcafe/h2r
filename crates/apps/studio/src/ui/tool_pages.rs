@@ -99,7 +99,7 @@ mod tests {
         use crate::app::Action;
         let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 4] = [
             (LinkPage::Make, |a| a.maker.ui.open = true, |a| a.maker.ui.open),
-            (LinkPage::History, |a| a.dispatch(Action::HistoryWindow(true)), |a| a.history.shown),
+            (LinkPage::Git, |a| a.dispatch(Action::GitWindow(true)), |a| a.history.shown),
             (LinkPage::NewPicture, |a| a.new_asset.form.open = true, |a| a.new_asset.form.open),
             (LinkPage::GenerateLightmaps, |a| a.light_bake.dialog.open = true, |a| a.light_bake.dialog.open),
         ];

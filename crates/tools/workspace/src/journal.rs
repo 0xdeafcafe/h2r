@@ -219,7 +219,7 @@ impl Row {
         })
     }
 
-    fn overlaps(&self, o: &Row) -> bool {
+    pub fn overlaps(&self, o: &Row) -> bool {
         match (self, o) {
             (Row::Item(a), Row::Item(b)) => return a.overlaps(b),
             (Row::Item(i), Row::File(f)) | (Row::File(f), Row::Item(i)) => {

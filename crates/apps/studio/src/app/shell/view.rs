@@ -50,6 +50,7 @@ impl LinkPage {
             // A tool is a page of its own (docs/apps/studio/frame.md, "Tool pages").
             LinkPage::Make
             | LinkPage::History
+            | LinkPage::Git
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
@@ -96,6 +97,7 @@ impl Body {
             Body::Page(LinkPage::Games) => "page:games",
             Body::Page(LinkPage::Make) => "page:make",
             Body::Page(LinkPage::History) => "page:history",
+            Body::Page(LinkPage::Git) => "page:git",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
             Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Settings) => "page:settings",

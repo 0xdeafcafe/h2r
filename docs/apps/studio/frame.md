@@ -175,7 +175,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | Tag | Library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, Physics, Profiler, VR) |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
-| Tools | Check, Devices, Live account, Versions, Bots and training, Settings (⌘,), Component kit |
+| Tools | Check, Devices, Live account, History, Git, Bots and training, Settings (⌘,), Component kit |
 | Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front, then the panes of the page in front, each with its key (⌥1 to ⌥4). A row shows its pane and goes to it, or closes one that shows |
 | Help | The guide (F1), Keyboard shortcuts |
 
@@ -246,7 +246,8 @@ package or a file brings it in front of Home.
 | Games | `games` | its own screen (`page:games`): every disc and folder of maps, what is converted, and what failed ([Games](design/games.md)). `imports` names it too |
 | Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
 | Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
-| Versions | `history` | its own page (`page:history`): a [project's folder in Git](project-history.md#the-versions-page) |
+| History | `history` | its own page (`page:history`): [everything that was done](design/history.md), and the way back to it |
+| Git | `git` | its own page (`page:git`): a [project's folder in Git](project-history.md#the-git-page) |
 | Make | `make` | its own page (`page:make`): [pictures like another, and pictures and sounds from code](asset-makers.md#the-make-page) |
 | Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Settings, Component kit | `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `settings`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR | `vr` | its own page (`page:vr`): the [VR](design/vr.md) screen |
@@ -458,7 +459,7 @@ as one page of the strip, never as a window over the frame
 | Tool | Key | Opened by | Its switch |
 |---|---|---|---|
 | Make | `make` | File > New > New picture like another... and New picture or sound from code..., `shell.dialog {id: "make"}` | `maker.ui.open` |
-| Versions | `history` | Tools > Versions, a tag's History pane | `history.shown` |
+| Git | `git` | Tools > Git | `history.shown` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
 | New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Light tool's **Bake several levels** | `light_bake.dialog.open` |

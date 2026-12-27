@@ -254,7 +254,7 @@ fn file_diff(dir: Option<&Path>, file: &journal::FileRow) -> Result<Vec<String>,
 /// The lines of `before` turned into those of `after`. The ends they share
 /// are kept and the lines between are matched. Of a large rewrite, one is
 /// shown as replacing the other.
-fn line_diff(before: &str, after: &str) -> Vec<String> {
+pub(super) fn line_diff(before: &str, after: &str) -> Vec<String> {
     let before: Vec<_> = before.split_inclusive('\n').collect();
     let after: Vec<_> = after.split_inclusive('\n').collect();
     let common = before.iter().zip(&after).take_while(|(a, b)| a == b).count();

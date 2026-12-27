@@ -161,16 +161,16 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
     if Tool::new("tag-history-back", Icon::Undo, "Put back", "Makes the tag as it was at the point; one Undo takes it back").off(off).show(ui) {
         did = open.clone().map(Did::PutBack);
     }
-    let words = "The project's versions";
-    let all = Button::new("tag-history-all", words, "Opens the project's folder in Git: its commits and branches").tone(Tone::Link);
+    let words = "All of History";
+    let all = Button::new("tag-history-all", words, "Everything that was done, before and after, and the way back to it").tone(Tone::Link);
     let all_w = all.natural(ui);
     if 2.0 * size::TOOL + all_w + 2.0 * space::EDGE < w {
         ui.set_cursor_screen_pos([x + w - all_w - space::ICON, mid(y, size::PANE_TOOLS, size::BUTTON)]);
         if all.show(ui) {
             #[cfg(feature = "native")]
-            cx.actions.push(Action::HistoryWindow(true));
+            cx.actions.push(Action::OpenPage(crate::app::shell::LinkPage::History.key().into()));
             #[cfg(not(feature = "native"))]
-            app.open_tool_page(crate::app::shell::LinkPage::Packages);
+            app.open_tool_page(crate::app::shell::LinkPage::History);
         }
     }
     end_at(ui, [x, y + size::PANE_TOOLS]);

@@ -260,6 +260,7 @@ pub fn read_map_offering(
         history: History::default(),
         saved: Changes::default(),
         saved_level: Default::default(),
+        saved_step: None,
         saved_plants: Default::default(),
         saved_fog: Default::default(),
         opened_plants: Default::default(),

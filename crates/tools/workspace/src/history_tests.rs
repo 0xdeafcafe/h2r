@@ -269,6 +269,26 @@ fn history_lists_the_commits_of_one_asset() {
     assert!(repo.history("never/there.yaml", None).unwrap().is_empty());
 }
 
+#[test]
+fn a_commit_has_its_files_as_they_were_before_and_after_it() {
+    let (root, repo) = project("changed");
+    put(&root, "bitmaps/grip.png", &png(2));
+    put(&root, "tags/other.yaml", b"x: 1\n");
+    repo.stage(&[]).unwrap();
+    let id = repo.commit("Repaint the grip").unwrap();
+
+    assert_eq!(repo.under("tags", 9).unwrap().len(), 1);
+    assert_eq!(repo.under("", 9).unwrap().len(), 2);
+    assert_eq!(repo.changed(&id, "tags").unwrap(), ["tags/other.yaml"]);
+    assert_eq!(repo.changed(&id, "").unwrap(), ["bitmaps/grip.png", "tags/other.yaml"]);
+    assert_eq!(repo.bytes(&id, "tags/other.yaml", false).as_deref(), Some(&b"x: 1\n"[..]));
+    assert_eq!(repo.bytes(&id, "tags/other.yaml", true), None, "it was not there before");
+    assert_eq!(repo.bytes(&id, "bitmaps/grip.png", true).as_deref(), Some(&png(1)[..]));
+    // The first commit of all has a before with nothing in it.
+    let first = repo.under("", 9).unwrap().pop().unwrap();
+    assert!(repo.changed(&first.id, "").unwrap().contains(&"bitmaps/grip.yaml".to_owned()));
+}
+
 fn current(repo: &Repo) -> Option<String> {
     repo.status().unwrap().branch
 }
