@@ -3900,6 +3900,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-link"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content-hash",
+ "libc",
+ "paired-link",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "device-pack"
 version = "0.1.0"
 dependencies = [
@@ -6333,7 +6345,7 @@ dependencies = [
  "libc",
  "live-proto",
  "mem-watch",
- "ring",
+ "paired-link",
  "rustls",
  "serde",
  "serde_json",
@@ -9907,6 +9919,15 @@ dependencies = [
  "primefield",
  "primeorder",
  "sha2 0.11.1",
+]
+
+[[package]]
+name = "paired-link"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ring",
+ "rustls",
 ]
 
 [[package]]
