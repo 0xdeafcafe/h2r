@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { Batch } from "../../src/halo2/studio/kept";
+import { tagLists } from "../../src/halo2/studio/tagLists";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
+import type { HostEvent } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
@@ -118,5 +120,21 @@ describe("Batch", () => {
     expect(b.put("/data/a", null)).toBe(false);
     expect([...b.take()]).toEqual([["/data/a", null], ["/data/b", "2"]]);
     expect(b.put("/data/a", "3")).toBe(true);
+  });
+});
+
+describe("tagLists", () => {
+  const listed = (name: string, key: () => Promise<string>) => ({ file: { name, file: new File([], name) }, key });
+
+  test("reads no map before it is told to, and says how many there are to read", async () => {
+    const events: HostEvent[] = [];
+    await tagLists([listed("lockout.map", async () => "1"), listed("zanzibar.map", async () => "2")], false, (e) => events.push(e));
+    expect(events).toEqual([{ kind: "lists", missing: 2, of: 2, failed: [] }]);
+  });
+
+  test("a map whose header does not read is said once the rest are through", async () => {
+    const events: HostEvent[] = [];
+    await tagLists([listed("bad.map", () => Promise.reject(new Error("cut short")))], true, (e) => events.push(e));
+    expect(events).toMatchObject([{ kind: "lists", missing: 0, of: 1, failed: ["bad.map: cut short"] }]);
   });
 });

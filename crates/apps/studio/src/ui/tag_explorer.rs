@@ -26,7 +26,7 @@ pub(super) fn search(ui: &Ui, id: &str, words: &mut String, focus: bool, right: 
     let does = if cfg!(feature = "native") {
         "Words of the name, the path or the class. map:name keeps one level's tags, h1 and h3 the converted ones"
     } else {
-        "Words of the name, the path or the class. bipd: keeps one class"
+        "Words of the name, the path or the class. bipd: keeps one class, and in All levels map:name keeps one level's tags"
     };
     let tip = Tip::new("Search the tags", does).key(Bound::Own("Cmd+F"));
     field::search(ui, id, tip, "Search the Library", words, width.max(size::SEARCH));

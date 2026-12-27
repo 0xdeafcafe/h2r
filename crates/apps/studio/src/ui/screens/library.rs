@@ -1,7 +1,7 @@
 //! The Library pane (docs/apps/studio/design/tags.md, "Library"): the tags
 //! of every level or of the open one, and the pieces the World places, of
 //! Halo 2 or of Halo 1 and Halo 3 (docs/apps/studio/other-games.md). In the
-//! browser it lists the open map's tags.
+//! browser it lists the open map's tags, or every map's.
 
 #[cfg(feature = "native")]
 use h1_store::key::Game;
@@ -52,9 +52,9 @@ const SCOPES: [(LibraryScope, &str); 4] = [
     (LibraryScope::Scenario, "This level"),
 ];
 
-/// The browser reads one map's tags, before its level, and marks none.
+/// The browser reads a map's tags before its level, and marks none.
 #[cfg(not(feature = "native"))]
-const SCOPES: [(LibraryScope, &str); 2] = [(LibraryScope::Scenario, "This map"), (LibraryScope::Changed, "Changed")];
+const SCOPES: [(LibraryScope, &str); 3] = [(LibraryScope::Scenario, "This map"), (LibraryScope::Everything, "All levels"), (LibraryScope::Changed, "Changed")];
 
 #[derive(Default)]
 pub(super) struct Library {

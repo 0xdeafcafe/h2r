@@ -36,8 +36,13 @@ use tags::repo::store::{EXTRACT_FILE, Manifest, extraction_order};
 use tag_repo_build::catalogue::{self, CATALOGUE_FILE};
 use tags::repo::{TagKey, TagRepo, hex, sha256};
 
-#[cfg(feature = "native")]
 use super::App;
+
+/// How the browser makes it.
+#[cfg(any(not(feature = "native"), test))]
+mod lists;
+#[cfg(any(not(feature = "native"), test))]
+pub use lists::Gathered;
 
 /// The Index file's first line.
 const MAGIC: &str = "h2 studio index 2";
@@ -1276,18 +1281,6 @@ impl App {
         self.graph.index.clone()
     }
 
-    /// How a tag is shared, for the lines that say what an edit or a drop
-    /// touches: `This map only` when `map` alone holds it, else `shared by
-    /// N maps`. None while the Index is not ready or does not list it.
-    pub fn sharing_text(&self, key: &TagKey, map: Option<&str>) -> Option<String> {
-        let maps = self.index_now()?.reach(&Address::tag(key))?;
-        Some(match (maps.as_slice(), map) {
-            ([only], Some(map)) if only == map => "This scenario only".to_owned(),
-            ([only], _) => format!("only in {only}"),
-            (many, _) => format!("shared by {} maps", many.len()),
-        })
-    }
-
     /// `workspace.status`'s `index`: `none` (no tree), `building` with the
     /// maps read, `ready` with its counts, or `failed`.
     pub fn index_status(&self) -> Value {
@@ -1313,6 +1306,20 @@ impl App {
             return json!({"state": "failed", "error": e});
         }
         json!({"state": "none"})
+    }
+}
+
+impl App {
+    /// How a tag is shared, for the lines that say what an edit or a drop
+    /// touches: `This map only` when `map` alone holds it, else `shared by
+    /// N maps`. None while the Index is not ready or does not list it.
+    pub fn sharing_text(&self, key: &TagKey, map: Option<&str>) -> Option<String> {
+        let maps = self.index_now()?.reach(&Address::tag(key))?;
+        Some(match (maps.as_slice(), map) {
+            ([only], Some(map)) if only == map => "This scenario only".to_owned(),
+            ([only], _) => format!("only in {only}"),
+            (many, _) => format!("shared by {} maps", many.len()),
+        })
     }
 }
 

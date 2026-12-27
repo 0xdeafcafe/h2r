@@ -1305,6 +1305,7 @@ impl super::App {
     }
 }
 
+pub(crate) mod columns;
 #[cfg(feature = "native")]
 mod gameplay;
 #[cfg(feature = "native")]

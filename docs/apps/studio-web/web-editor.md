@@ -1,7 +1,7 @@
 # The editor in the browser
 
 Status: Partly built; the disc path is not yet run in a browser ("Not verified"). live.forbes.red/couch/halo2/edit/ is Studio itself, built for `wasm32-unknown-unknown`, over the visitor's disc image or game folder, which the site's worker reads where it is: Home with the disc's maps, the Library, the tag screen, the level with its tools, undo, saving into a package, and a patched copy to download. The native-only tools are gated (see "Limits").
-Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `editor.rs`, `start.rs`, `files.rs`, `kept.rs`, `gated.rs`, `page.rs`, `run.rs`), `src/app/browser.rs` and `src/ui/browser.rs`, `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/ranges.rs` (the recorded load and the patch save), `crates/apps/h2-web/src/scenario.rs` (a level's scenario document), `crates/apps/h2-web/src/api.rs`, `crates/apps/h2-web/src/lib.rs` (`h2w_doc_open`, `h2w_doc_save`), `web/couch/halo2/edit/index.html`, `web/src/halo2/studio/` (`main.ts`, `host.ts`, `kept.ts`, `model.ts`), `web/src/halo2/worker.ts`, `scripts/studio-web.sh`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/ranges/tests.rs`, `crates/apps/h2-web/src/api/tests.rs`, `web/test/halo2/studio.test.ts`.
+Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `editor.rs`, `start.rs`, `files.rs`, `kept.rs`, `gated.rs`, `page.rs`, `run.rs`), `src/app/browser.rs` and `src/ui/browser.rs`, `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/ranges.rs` (the recorded load and the patch save), `crates/apps/h2-web/src/scenario.rs` (a level's scenario document), `crates/apps/h2-web/src/api.rs`, `crates/apps/h2-web/src/lib.rs` (`h2w_doc_open`, `h2w_doc_save`), `web/couch/halo2/edit/index.html`, `web/src/halo2/studio/` (`main.ts`, `host.ts`, `kept.ts`, `fromDisc.ts`, `tagLists.ts`, `model.ts`), `web/src/halo2/worker.ts`, `scripts/studio-web.sh`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/ranges/tests.rs`, `crates/apps/h2-web/src/api/tests.rs`, `web/test/halo2/studio.test.ts`.
 Switch: `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` (build only; [switches.md](../../runtime/switches.md)).
 
 Studio is one crate with two builds. The `native` feature (the default) is `h2studio`, the whole suite. The `web` feature, built with `--no-default-features --features web`, compiles the native build's own files of the shell, the kit, the tag screen and the level's viewport ([viewport-desk.md](viewport-desk.md#the-shell)); every native dependency is optional and belongs to `native`. Its tag document is Studio's `TagDoc`. The worker's is the web editor's `WebDoc`, with `h2_web::api`'s methods: Studio's agent API methods by the same names, params and value forms.
@@ -151,6 +151,33 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - `stopCut`, or another disc, ends the worker at once, and nothing is sent of that cut.
 - A level whose buildings take more than an eighth of the module's memory is refused (`cut_too_big`).
 
+## Every map's tags at once
+
+**All levels** in the Library lists the tags of every map of the open disc or folder, and says which levels hold one. It is off until **Read every level** is pressed, once a disc: the lists are kept, and come back by themselves when the disc is opened again.
+
+```text
+ a map ─> h2w_tag_list ─> list ─> IndexedDB, store "tags" ─> listed {map, bytes}
+          (worker of its own)                                      │
+ Library, a tag's Used by <─ Index <─ graph::Gathered <────────────┘  one map at a time
+```
+
+| Part | Where |
+|---|---|
+| A map's list: each named tag, and which others its fields name, by the registry's layouts | `crates/apps/h2-web/src/tag_lists.rs` |
+| Reading the maps in turn, in a worker of its own as [Buildings](#buildings) has | `web/src/halo2/studio/tagLists.ts` |
+| The Index of them all | `crates/apps/studio/src/app/graph/lists.rs`, `src/app/browser/every_map.rs` |
+| The list, its progress, and the line under it | `crates/apps/studio/src/ui/library/every_map.rs` |
+
+- `lists` with no text answers from what is kept: every list when none is missing, else how many are. `lists` with `read` reads the missing ones too.
+- **Stop**, or another disc, ends the worker at once. The maps that are read stay kept, and **Read the rest** goes on from there.
+- A list is kept in `h2studio-from-your-disc` under the layouts' version, the map's size and the SHA-256 of its header, so a map that two discs share is read once.
+- The Index is there when every map is in. A map that could not be read is named in the Log and left out.
+- A click on a tag the open map lacks picks it, and the line under the list names the levels that hold it. **Open** there, or a double click, opens the smallest of them, then the tag. It asks first where the open map has unsaved work, as Home does.
+- With the Index there, **Used by** lists the levels that hold a tag, and a double click on one opens the tag in that level. `map:name` in the search keeps one level's tags.
+- The Index does not have what a tag's raw data is, so two maps' copies of a tag count as one when they name the same tags.
+- The Index stays in the module's memory. A list over a 64th of it is refused (`list_too_big`).
+- Not measured: how long a disc takes to read, and what its Index takes.
+
 ## How a sound plays
 
 One `AudioContext`, opened by the first play, since a browser starts none before a click or a key (`app/browser/audition_output.rs`). `Editor::frame` tops it up once a frame (`App::feed_sound`): what plays is written to it as blocks of samples that follow each other, 200 ms ahead (`Playback::TARGET_MS`), through the native window's own `Playback` and `Streaming`. A page in the background draws no frames, so its sound stops there and goes on when it is back.
@@ -266,7 +293,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc and its maps are not kept. What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
+- The disc and its maps are not kept. What is made of them, the [buildings](#buildings) and the [lists of tags](#every-maps-tags-at-once), is in a database of its own, marked "built from your disc". What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 
@@ -301,7 +328,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 - A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
 - **Not saved yet** on the Changes page lists the open map's changed tags as one row and what is placed on it as another. Both save into the package saves go to.
-- What a change reaches is counted over the open level and the levels it names: the list of what every map holds is built from the extracted tag library.
+- What a change reaches is counted over the open level and the levels it names: [All levels](#every-maps-tags-at-once) is not asked.
 - A package turned on is one that `h2studio` builds. The page builds no level.
 
 ## The window
@@ -312,7 +339,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
-| Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
+| Library | the open map's tags by folder or by words, [every level's](#every-maps-tags-at-once), and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). **New from this** in its menu, and **Make a copy** in the Library's, make a tag of a path of its own in the package saves go to. A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage, Shape, Bumps, Wrap, Clips and Bring clips, a look with a health of its own, and a model brought in from a `.glb`, `.gltf` or `.obj` by its button or a drop. What Shape and Wrap change is drawn at once, and again from the package when the level opens. A model opens on it; a vehicle, a weapon and a character have it beside their form |
@@ -360,7 +387,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
 | Playlists and Modeling tools | their panels are native, and some keep their work in files | their tags |
 | A campaign's missions started, and levels of Halo and Halo 3 in it | a page cannot start the game, and `h2studio` converts the levels of the other games | [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
-| Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
+| The values of every level's tags searched, and a tag of another level brought in | the search reads all of every map, and a tag is brought in as `h2studio` builds the level | [All levels](#every-maps-tags-at-once) opens a level that has the tag, and the search looks through the open level's values |
 | A package built, shared or played, and projects | a build reads the whole disc, Live is reached from `h2studio`, and a project is a folder | the package's page and Tools > Changes, whose Export `h2studio` opens ([Packages](#packages)) |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |

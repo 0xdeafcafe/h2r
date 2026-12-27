@@ -148,13 +148,15 @@ A remembered disc whose boot broke is never started by itself again
 | `h2w_inspect_map(handle, path)` | `MapReport`: name, kind, scenario, tag count per group |
 | `h2w_menu_music(handle, iso, looping, permutation)` | one original ASF stream, copied from the saved-byte buffer |
 | `h2w_map_tags(handle, path)` | every tag's group and name; `path` empty for a loose map, else the map's path in the image |
+| `h2w_tag_list_key(handle, path)` | what the list below is kept under: the layouts' version, the map's size and the SHA-256 of its header |
+| `h2w_tag_list(handle, path)` | how many named tags the map holds, and the list of them with the tags each names in the binary buffer (`h2_web::tag_lists`; [web-editor.md](../studio-web/web-editor.md), "Every map's tags at once") |
 | `h2w_boot_begin(spec)` | begins the boot load; `spec` is `{"mainmenu", "shared", "single_player_shared", "fonts", "fonts_in"}` (`boot::Spec`): each map `{handle, inside}` as `h2w_map_tags` names one, the shared maps `null` when absent, `fonts` loose font files `{handle, name}`, `fonts_in` a disc image's handle whose `/maps/fonts/` holds them. Answers the stages and what it was given |
 | `h2w_boot_step()` | one unit of the boot load: `{stage, index, done, total, detail, finished}` (`boot::Progress`) |
 | `h2w_boot_summary()` | what the boot load read (`boot::Summary`) |
 | `h2w_boot_end()` | drops the boot load |
 | `h2w_doc_open(handle, path)` | Studio's open: `{name, scenario, tags, held, map}`, and the byte ranges the document's load read in the binary buffer (`h2_web::ranges`; [web-editor.md](../studio-web/web-editor.md), "How files get in") |
 | `h2w_doc_save(handle, path, patches)` | the map with Studio's changes written into it (a level's, `scenario::save_carried`, or the tag document's, `ranges::encode_patches`), in the binary buffer; `{bytes}` |
-| `h2w_saved_ptr`, `h2w_saved_len`, `h2w_saved_free` | the binary buffer (`h2w_menu_music`, `h2w_doc_open`, `h2w_doc_save`), until the page copies it |
+| `h2w_saved_ptr`, `h2w_saved_len`, `h2w_saved_free` | the binary buffer (`h2w_menu_music`, `h2w_tag_list`, `h2w_doc_open`, `h2w_doc_save`), until the page copies it |
 | `h2w_alloc`, `h2w_free` | memory for a string or byte argument |
 
 Imports, module `h2w`: `read_at(handle, offset, ptr, len) -> copied` and

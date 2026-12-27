@@ -10,6 +10,7 @@
 use map::TagId;
 use tags::repo::TagKey;
 
+use super::every_map::held_by;
 use super::{Action, App};
 use crate::app::frame::{self, Link, Scope, TabOpen};
 use crate::app::graph::Address;
@@ -868,7 +869,9 @@ impl App {
                     return Err(why);
                 }
                 if matches!(address, Address::Tag { .. }) && self.tag_at(&address).is_none() {
-                    return Err(format!("the open map has no {address}"));
+                    let levels = self.levels_with(&address);
+                    let held = if levels.is_empty() { String::new() } else { format!(". {}", held_by(&levels)) };
+                    return Err(format!("the open map has no {address}{held}"));
                 }
                 match LinkPage::of(&address) {
                     Some(page) => self.hold_page(page),

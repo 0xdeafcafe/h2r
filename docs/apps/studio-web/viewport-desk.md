@@ -124,7 +124,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Scripts | the native one: the level's scripts read, compiled and undone by the native build's code (`app::{scripts, script_edit}`), and a file each way for an editor on the computer (`app/browser/scripts.rs`; [scripts.md](../studio/design/scripts.md#in-the-browser)) |
 | Changes | the native one: the packages in the page's own files, what each changes, its history and the levels it reaches, with the dialogs that make and open one (`app::changes_view`, `app::package_stack`, `ui::package_dialogs`, `app/browser/{packages,pending_edits}.rs`; [web-editor.md](web-editor.md#packages)). **Show its folder** says that a page has none |
 | Package | the native one: what is in a package as cards, its words and its picture (`ui/screens/package/`). Send to a game, Sharing and Build every level say "Not in the browser" (`ui/screens/package/browser.rs`) |
-| the Library pane | the native one, over the open map's tags and the changed ones |
+| the Library pane | the native one, over the open map's tags, every level's and the changed ones |
 
 What each waits for:
 

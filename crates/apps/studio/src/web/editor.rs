@@ -79,6 +79,7 @@ impl Editor {
         if let Some(doc) = self.first {
             app.dispatch(Action::OpenDoc(doc));
         }
+        app.show_awaited();
         Ok(scenario.is_some())
     }
 
@@ -212,6 +213,21 @@ impl Editor {
     pub fn building_cut(&mut self, level: &str, got: Result<Cut, String>) {
         let got = got.as_ref().map(|cut| (&cut.bytes[..], cut.kept, cut.unkept.clone()));
         self.app.building_cut(level, got.map_err(Clone::clone));
+    }
+
+    /// The map `file` is next of those whose tags are listed.
+    pub fn map_listing(&mut self, file: &str, done: usize, of: usize) {
+        self.app.map_listing(file, done, of);
+    }
+
+    /// The list of the tags of the map `file`, or why there is none.
+    pub fn map_listed(&mut self, file: &str, got: Result<Vec<u8>, String>) {
+        self.app.map_listed(file, got.as_deref().map_err(Clone::clone));
+    }
+
+    /// No more lists come (`Incoming::Lists`).
+    pub fn maps_listed(&mut self, missing: usize, of: usize, failed: Vec<String>, unkept: Option<String>) {
+        self.app.maps_listed(missing, of, failed, unkept);
     }
 
     /// Whether a save may write a level's geometry.
@@ -533,6 +549,7 @@ impl Editor {
         self.app.poll_mixes();
         self.app.poll_reads();
         self.app.poll_building();
+        self.app.poll_every_map();
         self.app.keep_screens();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.

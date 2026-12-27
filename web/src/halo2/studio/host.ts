@@ -18,6 +18,7 @@ import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from 
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
+import { stopLists, tagLists } from "./tagLists";
 import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
 
 let queue: HostEvent[] = [];
@@ -49,6 +50,7 @@ async function openFiles(files: File[], name: string) {
   if (files.length === 0) return;
   push({ kind: "reading", name });
   stopCut();
+  stopLists();
   opened = await open(files, (p) => {
     if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
   });
@@ -175,6 +177,21 @@ async function cut(level: string) {
   }
 }
 
+/** Hand Studio what tags every map of the disc holds. Without `go`, when this
+ * browser keeps all of it, and else how many maps are still to be read. */
+async function lists(go: boolean) {
+  const disc = opened;
+  if (!disc) throw new Error("No disc is open.");
+  const of = maps.map((m) => {
+    // The disc's own map, whatever is laid over it.
+    const at = disc.where(m);
+    const file = disc.file(at.handle);
+    if (!file) throw new Error("The disc is not open any more.");
+    return { file: { name: fileName(m.path), file, inside: at.inside }, key: () => ask<string>({ op: "tags.key", ...at }) };
+  });
+  await tagLists(of, go, push);
+}
+
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -262,6 +279,15 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "stopCut":
       stopCut();
+      break;
+    case "lists":
+      await lists(text === "read").catch((e) => {
+        const why = (e as Error).message ?? String(e);
+        push({ kind: "lists", missing: maps.length, of: maps.length, failed: [why] });
+      });
+      break;
+    case "stopLists":
+      stopLists();
       break;
     case "download":
       download(new Blob([(bytes ?? new Uint8Array()).slice()]), text);

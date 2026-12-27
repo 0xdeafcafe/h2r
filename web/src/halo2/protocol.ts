@@ -51,6 +51,11 @@ export type Request = Base &
      * minutes and says how far it is (`Heard`), so it has a worker of its
      * own (side.ts). */
     | { op: "buildings.cut"; files: DiscFile[]; level: string }
+    /** What the list of a map's tags is kept under, a string (crates/apps/h2-web/src/tag_lists.rs, `key`). */
+    | { op: "tags.key"; handle: number; inside?: string }
+    /** The tags of a map and which of them each names (`TagsListed`), for a
+     * worker of its own (side.ts). */
+    | { op: "tags.list"; file: DiscFile }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
      * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
     | { op: "movie.open"; handle: number; inside: string }
@@ -102,6 +107,10 @@ export interface DiscFile { name: string; file: File; inside?: string }
 /** What `buildings.cut` answers: the buildings (building-chunks,
  * `Stock::to_bytes`), transferred, their size and how many there are. */
 export interface BuildingsCut { bytes: number; buildings: number; stock: ArrayBuffer }
+
+/** What `tags.list` answers: how many tags there are, and the list
+ * (crates/apps/h2-web/src/tag_lists.rs, `MapTags::encode`), transferred. */
+export interface TagsListed { tags: number; list: ArrayBuffer }
 
 /** What `scenario.open` answers: how much the level holds, the bytes sent,
  * and the files buffer (crates/apps/h2-web/src/scenario.rs, `encode`), transferred. */
