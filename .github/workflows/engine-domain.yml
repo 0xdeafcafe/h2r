@@ -5,6 +5,8 @@ on:
     branches: [port/zero, master]
     paths:
       - 'crates/engine/**'
+      - 'crates/apps/cli/src/editor_parent.rs'
+      - 'crates/apps/cli/src/boot_cmd.rs'
       - 'crates/live/sim-bench/**'
       - 'crates/**/Cargo.toml'
       - 'Cargo.toml'
@@ -54,3 +56,22 @@ jobs:
           name: first-party-rules
           path: ${{ runner.temp }}/rules.patch
           if-no-files-found: ignore
+  integration:
+    name: Headless host and frame contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/lfs
+      - run: scripts/ci/install-rust.sh
+      - name: Exercise the host-only CLI
+        run: |
+          cargo test --locked -p cli --bin h2 --no-default-features --features host -- editor_parent::tests::
+      - name: Exercise live readers and simulation water queries
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -p engine -p scene-extract -p sim-core --lib -- \
+            particle_lod_refuses_before_reading_the_shader_payload \
+            layout::layer_inputs::tests:: water::tests::

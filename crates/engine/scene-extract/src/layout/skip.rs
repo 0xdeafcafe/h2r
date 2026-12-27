@@ -86,12 +86,14 @@ impl GeometryItem {
         }
     }
 
+    #[cfg(any(feature = "frame-step", test))]
     pub(crate) fn structure(mem: &dyn GuestRead, item: u32) -> Option<Self> {
         let geometry = Self::read(mem, item)?;
         (mem.read_u32(geometry.record_address() + super::object_nodes::RECORD_MODEL)? == u32::MAX)
             .then_some(geometry)
     }
 
+    #[cfg(any(feature = "frame-step", test))]
     pub(crate) fn structure_part(self, mem: &dyn GuestRead) -> Option<(Owner, u32)> {
         let base = self.record_address();
         let packed = mem.read_u32(base + super::object_nodes::RECORD_KEY)?;
