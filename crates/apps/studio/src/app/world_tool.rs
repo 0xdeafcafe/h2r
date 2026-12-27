@@ -236,6 +236,7 @@ impl App {
             WorldTool::Geometry => {
                 // The whole level, not the one area picked last: a level
                 // with none to open says so (`WholeAction::Open`).
+                self.areas.sync(&self.session);
                 self.areas.mode = AreaMode::Geometry;
                 self.areas.hover = None;
                 if self.bsp.whole.is_none() && !self.reads.opening() {
@@ -386,6 +387,19 @@ mod tests {
         app.take_world_tool(WorldTool::Path).unwrap();
         app.dispatch(Action::PathTool(false));
         assert_eq!(app.world_tool(), WorldTool::Select, "put away elsewhere, Select is in hand");
+    }
+
+    /// The first read of a map's areas starts them afresh: Geometry is the
+    /// tool all the same.
+    #[test]
+    fn geometry_is_in_hand_the_first_time_it_is_taken() {
+        let t = Temp::new("world-tool-geometry");
+        let mut app = level_app(&t.0);
+        app.take_world_tool(WorldTool::Light).unwrap();
+        app.take_world_tool(WorldTool::Geometry).unwrap();
+        assert_eq!((app.world_tool(), app.level_tab()), (WorldTool::Geometry, Some(LevelTab::Geometry)));
+        app.bsp_groups();
+        assert_eq!(app.world_tool(), WorldTool::Geometry);
     }
 
     #[test]
