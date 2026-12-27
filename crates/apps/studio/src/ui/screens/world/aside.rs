@@ -47,7 +47,8 @@ impl Aside {
         }
     }
 
-    fn tab(self) -> Option<LevelTab> {
+    /// The level's tab it comes and goes with, if it is one's.
+    pub(super) fn tab(self) -> Option<LevelTab> {
         match self {
             Aside::Blockout | Aside::Physics | Aside::Round => None,
             Aside::Mode(mode) => Some(mode.tab()),
