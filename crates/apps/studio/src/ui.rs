@@ -574,6 +574,7 @@ impl Studio {
         app.poll_disc_values();
         app.poll_workspace();
         app.poll_jobs();
+        app.training_tick();
         app.light_queue_tick();
         app.films_tick();
         app.poll_content();
@@ -629,6 +630,7 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.poll_jobs();
+        app.training_tick();
         app.light_queue_tick();
         // Films & Screenshots: a finished scan, and a camera waiting for
         // the level a screenshot opened.

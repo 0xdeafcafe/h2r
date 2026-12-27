@@ -339,6 +339,8 @@ pub enum Request {
     /// The film player (`play::film`, docs/apps/studio/films.md): start the
     /// session on a film, or drive the film it plays.
     Film(crate::app::films::FilmOp),
+    /// Seat a trained clanker in the paired game (`play::clankers`).
+    Seat(agent_proto::bot_seats::AddParams),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -390,7 +392,7 @@ impl Request {
                 | super::vr_editor::KeysOp::Save
                 | super::vr_editor::KeysOp::Cancel,
             )) => None,
-            Self::VrEditor(_) if !link.paired => Some("pair with a game first"),
+            Self::VrEditor(_) | Self::Seat(_) if !link.paired => Some("pair with a game first"),
             Self::Edit(_) if !link.state.can_edit() => Some("pair with a game first"),
             Self::Pause | Self::PauseTicks => link.controls.pause,
             Self::Resume => link.controls.resume,

@@ -260,6 +260,7 @@ pub mod tags_side;
 pub mod terrain;
 pub mod textures;
 pub mod texture_editor;
+pub mod training;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voice_cast;
@@ -853,6 +854,8 @@ pub enum Action {
     HudPutBack(hud_edit::WidgetKey),
     /// Work on the HUD of a package, by its name.
     PackageHud(String, package_hud::PackageHudAction),
+    /// Clanker training (`app::training`).
+    Training(Box<training::TrainingAction>),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
     /// Write the map with the HUD edits as a new `.map`.
@@ -1280,6 +1283,8 @@ pub struct App {
     pub map_review: map_review::Review,
     /// The superbounce simulation of the same panel (`app::simulation`).
     pub sim: simulation::Sim,
+    /// Clanker training (docs/apps/studio/design/training.md).
+    pub training: training::Training,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1473,6 +1478,7 @@ impl App {
             readiness: Default::default(),
             map_review: Default::default(),
             sim: Default::default(),
+            training: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
@@ -2508,6 +2514,11 @@ impl App {
             }
             Action::PackageHud(name, action) => {
                 if let Err(why) = self.package_act(&name, action) {
+                    self.error(why);
+                }
+            }
+            Action::Training(action) => {
+                if let Err(why) = self.training_act(*action) {
                     self.error(why);
                 }
             }

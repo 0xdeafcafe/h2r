@@ -51,7 +51,7 @@ impl Amount {
 /// One running task.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Task {
-    /// Stable while it runs: `open`, `disc`, `index`, `palettes`, `building`, `share`, `job:7`, `import:3`,
+    /// Stable while it runs: `open`, `disc`, `index`, `palettes`, `building`, `share`, `job:7`, `training`, `import:3`,
     /// `device`, `capture`, `ai:12`.
     pub key: String,
     /// What it is: `Opening Guardian`, `Bake lightmaps`.
@@ -171,6 +171,13 @@ impl App {
             };
             let stage = job["stage"].as_str().unwrap_or_default().replace('_', " ");
             out.push(Task::new(format!("import:{id}"), format!("Importing {level}"), stage, amount));
+        }
+        if self.training.state == super::training::State::Playing
+            && let Some(open) = &self.training.open
+        {
+            let amount = self.training.progress().map_or(Amount::Unknown, |(done, of)| Amount::Count { done: done as u64, of: of as u64, unit: "rounds" });
+            let step = open.run.doing.as_ref().map_or_else(String::new, |d| format!("step {}", d.n));
+            out.push(Task::new("training", format!("Training {}", open.run.name), step, amount));
         }
         if let Some((done, of, at)) = self.extract_progress() {
             let amount = Amount::Count { done: done as u64, of: of as u64, unit: "tags" };
