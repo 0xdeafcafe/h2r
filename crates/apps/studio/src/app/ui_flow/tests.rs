@@ -169,7 +169,7 @@ fn a_button_goes_only_where_the_game_can_open_the_screen() {
     let row = Site::Row("row.1".into());
     assert!(sites::takes("firefight", &row, "clankers").is_ok());
     assert!(sites::takes("firefight", &row, "video").unwrap_err().contains("has none"));
-    assert!(sites::takes("firefight", &row, "account").is_err());
+    assert!(sites::takes("firefight", &row, "signin-code").is_err());
 }
 
 #[test]

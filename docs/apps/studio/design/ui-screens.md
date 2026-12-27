@@ -1,7 +1,7 @@
 # UI screens
 
 Status: Built. In the browser a screen's pieces are not moved ([In the browser](#in-the-browser)).
-Code: `crates/apps/studio/src/ui/screens/ui_screens/mod.rs` (`UiScreens`), `crates/apps/studio/src/ui/screens/ui_screens/grid.rs` (the pictures), `crates/apps/studio/src/ui/screens/ui_screens/list.rs` (the list), `crates/apps/studio/src/ui/screens/ui_screens/about.rs` (Properties), `crates/apps/studio/src/ui/screens/ui_screens/play.rs` (how one moves), `crates/apps/studio/src/app/ui_screens.rs` (the state), `crates/apps/studio/src/app/ui_screens/gallery.rs` (the pictures' drawing).
+Code: `crates/apps/studio/src/ui/screens/menus/mod.rs` (the page), `crates/apps/studio/src/ui/screens/menus/pictures.rs` (the small pictures), `crates/apps/studio/src/ui/screens/menus/tree.rs` (the list), `crates/apps/studio/src/ui/screens/menus/about.rs` (Properties), `crates/apps/studio/src/ui/screens/menus/play.rs` (how one moves), `crates/apps/studio/src/app/ui_screens.rs` (`UiScreens`, the state), `crates/apps/studio/src/app/ui_screens/gallery.rs` (the pictures' drawing).
 Switch: none.
 
 ```text
@@ -12,7 +12,7 @@ Switch: none.
 |   v Forge       4 |  | |        | |        | |        |         |  | |   the picture    | |
 |     | menu        |  | |        | |        | |        |         |  | |                  | |
 |     | objects   * |  | +--------+ +--------+ +--------+         |  | +------------------+ |
-|   account         |  |  menu       objects !2  rules            |  | > Opening|Closing  1x|
+|   clankers        |  |  menu       objects !2  rules            |  | > Opening|Closing  1x|
 | v The game's  208 |  | v Skulls                               2 |  | [ Open ] [ Export ] |
 |   > game_shell    |  | +--------+ +--------+                    |  | v Screen             |
 |                   |  | |        | |        |                    |  | v States           3 |

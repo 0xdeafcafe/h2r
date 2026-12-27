@@ -5,6 +5,7 @@ use super::*;
 use crate::signin_keyboard::Field;
 use crate::signin_screen::{Effect, SigninEvent, SigninPage};
 use Input::*;
+use live_hle::account_setup::SetupError;
 use live_hle::signin::Phase;
 
 /// One row of a table: the state it starts from, the events, the effects
@@ -650,26 +651,6 @@ fn coop_pages() {
             list_case("focus-0", &[A], vec![E::None], "focus 0 Host = -"),
         ],
     );
-}
-
-/// The account menu: up and down wrap (its own model), A on a row asks for
-/// the gamertag, B from the menu closes.
-#[test]
-fn account_page() {
-    use crate::account_screen::{Effect as E, Field as F};
-    let p = AccountPage;
-    let mut s = named(&p, "focus-0");
-    assert_eq!(p.step(&mut s, Up.into()), E::Redraw);
-    assert_eq!(p.summary(&s), "Live account | focus 2 Cancel");
-    let mut s = named(&p, "focus-0");
-    match p.step(&mut s, A.into()) {
-        E::Keyboard(k) => assert_eq!(k.field, F::Gamertag),
-        e => panic!("{e:?}"),
-    }
-    let mut s = named(&p, "focus-0");
-    assert_eq!(p.step(&mut s, B.into()), E::Close { signed_up: false });
-    let mut s = named(&p, "focus-2");
-    assert_eq!(p.step(&mut s, A.into()), E::Close { signed_up: false });
 }
 
 /// The kit's example: X, Start and A on an action row run the action.

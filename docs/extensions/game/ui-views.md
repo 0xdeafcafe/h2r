@@ -1,6 +1,6 @@
 # Views: whole arrangements of a menu, by name
 
-Status: Built. Seven views; 22 of our 84 screens are on them, the rest are listed in `views::BY_HAND`. In Studio: design.
+Status: Built. Seven views; 22 of our 82 screens are on them, the rest are listed in `views::BY_HAND`. In Studio: design.
 Code: `crates/extensions/game-core/src/ui_kit/views.rs`, `content/ui/design.yaml`. Tests: `ui_kit::views::tests`, `game::core_whole_game_tests::ui_kit_screens`.
 
 A screen names a view and its options, and gives its words. The view places
@@ -113,13 +113,13 @@ A screen whose rows the code makes reads its places from the same doc:
 
 ## What our screens repeat
 
-Our 84 screens, the `design.*` specimens left out, by what each is.
+Our 82 screens, the `design.*` specimens left out, by what each is.
 "On a view" counts the ones that name one.
 
 | Arrangement | Screens | On a view |
 |---|---:|---|
-| List as wide as the page, no description | 14 | `coop`, `layout.list` |
-| The same with a description | 6 | `layout.list.description`, `.texts`, `.top` |
+| List as wide as the page, no description | 13 | `coop`, `layout.list` |
+| The same with a description | 5 | `layout.list.description`, `.texts`, `.top` |
 | List in one column, with a description, a picture or a table | 16 | `campaign-home`, `skulls`, `skulls.h1`, `layout.list.level-select`, `.side`, `.right`, `.table` |
 | Detail page | 4 | `mods.detail`, `layout.detail` |
 | Cards | 3 | `kit.cards` |

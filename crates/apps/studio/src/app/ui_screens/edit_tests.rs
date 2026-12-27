@@ -510,20 +510,20 @@ fn save_writes_the_text_still_in_the_field() {
 fn a_field_is_its_screens_widget_not_any_widget_of_that_id() {
     let t = Temp::new("typed-two");
     let first = shipped(&t, SCREEN);
-    let second = shipped(&t, "account");
+    let second = shipped(&t, "kit.choices");
     let mut app = app(&t);
     edit(&mut app, EditAction::Select(Some("title".into()))).unwrap();
     type_into(&mut app, "title", "Example One");
-    let pick = show(&mut app, "account");
+    let pick = show(&mut app, "kit.choices");
     assert_eq!(app.ui_screens.edit.selected.as_deref(), Some("title"));
     assert_eq!(app.ui_screens.edit.ours.dirty_screens(), [SCREEN], "committed on its own screen");
-    let field = app.ui_screens.edit.text_field(&pick, "title", "Live account");
-    assert_eq!(field.text, "Live account");
+    let field = app.ui_screens.edit.text_field(&pick, "title", "Choices");
+    assert_eq!(field.text, "Choices");
     field.text.push('X');
     edit(&mut app, EditAction::Save).unwrap();
     assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
     let text = std::fs::read_to_string(&second).unwrap();
-    assert!(text.contains("Live accountX") && !text.contains("Example"), "{text}");
+    assert!(text.contains("ChoicesX") && !text.contains("Example"), "{text}");
 }
 
 /// Undo takes back an entered text and one still typed, and the field
@@ -587,11 +587,11 @@ fn closing_ui_screens_asks_about_each_edited_file() {
     use crate::app::pending_edits::{Item, PendingEdit};
     let t = Temp::new("close-two");
     let first = shipped(&t, SCREEN);
-    let second = shipped(&t, "account");
+    let second = shipped(&t, "kit.choices");
     let mut app = app(&t);
     edit(&mut app, EditAction::SetText { id: "title".into(), text: "Example One".into() }).unwrap();
-    show(&mut app, "account");
-    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Live accountX".into() }).unwrap();
+    show(&mut app, "kit.choices");
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "ChoicesX".into() }).unwrap();
     app.dispatch(Action::CloseDoc(crate::app::Doc::Ui));
     let rows = app.pending_list().map(|l| l.edits.clone()).expect("held on the list");
     let screens: Vec<&str> = rows
@@ -604,12 +604,12 @@ fn closing_ui_screens_asks_about_each_edited_file() {
             _ => None,
         })
         .collect();
-    assert_eq!(screens, ["account", SCREEN]);
+    assert_eq!(screens, ["kit.choices", SCREEN]);
     app.save_pending_row(&rows[1]);
     assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
-    assert!(!std::fs::read_to_string(&second).unwrap().contains("Live accountX"));
-    assert_eq!(app.ui_screens.edit.dirty_screens(), ["account"]);
-    assert_eq!(app.pending_list().map(|l| l.edits.len()), Some(1), "account is still asked about");
+    assert!(!std::fs::read_to_string(&second).unwrap().contains("ChoicesX"));
+    assert_eq!(app.ui_screens.edit.dirty_screens(), ["kit.choices"]);
+    assert_eq!(app.pending_list().map(|l| l.edits.len()), Some(1), "kit.choices is still asked about");
     app.resolve(Answer::Discard);
     assert!(!app.tool_dirty(ToolKind::UiScreens));
     assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
@@ -652,7 +652,7 @@ fn a_refused_save_keeps_its_edits_and_its_screen() {
     assert!(e.contains("stay in memory"), "{e}");
     assert!(app.ui_screens.edit.last_error_saving, "a save's refusal");
     assert!(app.tool_dirty(ToolKind::UiScreens));
-    show(&mut app, "account");
+    show(&mut app, "kit.choices");
     assert_eq!(app.ui_screens.edit.last_error, None, "the refusal was the other screen's");
     assert!(app.tool_dirty(ToolKind::UiScreens));
 }
@@ -669,9 +669,9 @@ fn the_tab_names_the_edited_screen_when_another_shows() {
     open_link(&mut app, SCREEN);
     let edited = app.doc_title(Doc::Ui);
     assert!(edited.starts_with(&format!("{SCREEN} / ")) && !edited.contains("changed"), "the edited screen is the one open: {edited}");
-    open_link(&mut app, "account");
+    open_link(&mut app, "kit.choices");
     let title = app.doc_title(Doc::Ui);
-    assert!(title.starts_with("account / "), "{title}");
+    assert!(title.starts_with("kit.choices / "), "{title}");
     assert!(title.ends_with(&format!(" · {SCREEN} changed")), "{title}");
     assert!(app.doc_dirty(Doc::Ui));
 }
@@ -701,9 +701,9 @@ fn a_link_keeps_the_state_picked_and_gives_way_to_another_pick() {
     assert_eq!(app.ui_screens.pick, Some(pick.clone()));
     app.dispatch(Action::UiPick(Pick::Native { screen: SCREEN.into(), state: states[0].clone().unwrap() }));
     assert!(app.frame.chain.current().is_some(), "another state of it");
-    show(&mut app, "account");
+    show(&mut app, "kit.choices");
     assert!(app.frame.chain.current().is_none());
-    open_link(&mut app, "account");
+    open_link(&mut app, "kit.choices");
     app.dispatch(Action::UiBrowse(Some(Browse::root(Root::Ours))));
     assert!(app.frame.chain.current().is_none());
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Ui));

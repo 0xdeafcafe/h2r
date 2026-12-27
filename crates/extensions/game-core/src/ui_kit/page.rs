@@ -11,7 +11,6 @@
 //!   handler (up and down move the focus, A presses the row, B and Back
 //!   close). Its rows keep their own state (the profile store, the
 //!   lobby); the page's state is the focus.
-//! - [`AccountPage`]: the account screen ([`AccountScreen`], already pure).
 //! - [`crate::signin_screen::SigninPage`]: the sign-in prompt, with the
 //!   HLE's own transitions ([`live_hle::signin`]).
 //!
@@ -21,12 +20,10 @@
 use std::fmt::Debug;
 use std::sync::Arc;
 
-use crate::account_screen::{self, AccountScreen, Outcome};
 use crate::list_class::{self, Button, ListClass, Route};
 use crate::ui::Chosen;
 use crate::ui_kit::input::Input;
 use crate::ui_kit::spec::{ScreenSpec, ValueStyle};
-use live_hle::account_setup::SetupError;
 
 /// A screen's behaviour.
 pub trait Page {
@@ -353,73 +350,6 @@ impl Page for StackPage {
             None => "closed".into(),
             Some(name) => format!("{name} | {}", focus_line(&self.spec(s))),
         }
-    }
-}
-
-// ---- the account screen ----
-
-/// What steps the account screen: the pad, the keyboard's text, the
-/// server's answer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AccountEvent {
-    Press(Input),
-    Typed(Option<String>),
-    Finished(Result<Outcome, SetupError>),
-}
-
-impl From<Input> for AccountEvent {
-    fn from(i: Input) -> Self {
-        AccountEvent::Press(i)
-    }
-}
-
-/// The account screen ([`AccountScreen`]) as a page.
-pub struct AccountPage;
-
-impl Page for AccountPage {
-    type State = AccountScreen;
-    type Event = AccountEvent;
-    type Effect = account_screen::Effect;
-
-    fn step(&self, s: &mut AccountScreen, event: AccountEvent) -> account_screen::Effect {
-        use account_screen::Press;
-        match event {
-            AccountEvent::Press(i) => match i {
-                Input::Up => s.press(Press::Up),
-                Input::Down => s.press(Press::Down),
-                Input::A => s.press(Press::A),
-                Input::B => s.press(Press::B),
-                _ => account_screen::Effect::None,
-            },
-            AccountEvent::Typed(t) => s.typed(t.as_deref()),
-            AccountEvent::Finished(r) => s.finished(r),
-        }
-    }
-
-    fn handled(effect: &account_screen::Effect) -> bool {
-        *effect != account_screen::Effect::None
-    }
-
-    fn spec(&self, s: &AccountScreen) -> ScreenSpec {
-        crate::ui_kit::screens::account_spec(s, 0)
-    }
-
-    /// The menu with each row focused.
-    fn states(&self) -> Vec<(String, AccountScreen)> {
-        (0..account_screen::MENU.len())
-            .map(|f| {
-                let mut s = AccountScreen::new(None);
-                for _ in 0..f {
-                    s.press(account_screen::Press::Down);
-                }
-                (format!("focus-{f}"), s)
-            })
-            .collect()
-    }
-
-    fn summary(&self, s: &AccountScreen) -> String {
-        let spec = self.spec(s);
-        format!("{} | {}", spec.title, focus_line(&spec))
     }
 }
 

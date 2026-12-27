@@ -327,7 +327,7 @@ draws and rows added to retail lists by hooks. About 92 files use
 | 19 | map select | `map_select.rs` | categories, then maps |
 | 20 | mods screens and Live row | `mods_screen.rs`, `mods_screen/` | Mod Downloader list, pack, detail |
 | 21 | pause Game Setup | `pause_change_map.rs`, `pause_change_map/setup.rs` | GAME MENU row; setup, categories, types, rules, Quick Options, Clankers |
-| 22 | sign-in and account | `signin_screen.rs`, `account_screen.rs`, `signin_keyboard.rs` | recovery code, new account, gamertag |
+| 22 | sign-in and account | `signin_screen.rs`, `dialog_text.rs`, `signin_keyboard.rs` | recovery code, new account, gamertag |
 | 23 | campaign skulls | `skulls_screen.rs`, `skulls_menu.rs` | skulls page between difficulty and level |
 | 24 | multiplayer skulls | `skulls_mp_row.rs`, `skulls_mp.rs` | seventh row on screen 178 and its page |
 | 25 | skull model picture | `skulls_model.rs`, `skulls_model/` | `ui_custom_widget`: a lit skull model drawn by the host |
@@ -357,7 +357,7 @@ draws and rows added to retail lists by hooks. About 92 files use
 | 13 | Open question 4 | - |
 | 14 | the campaign level select and its difficulty list | campaign blocks of the UI level data |
 | 15 | the Live friends list and its invite | the Live HLE's friends enumeration; co-op host settings as a `sily` page |
-| 16 | `low_level_settings` and the settings tree for Properties, Tools, Map limits, Waves pages; dialogs for the questions | `sily` pages per object kind; getter and setter fed from the Forge document |
+| 16 | `low_level_settings` and the settings tree for Properties, Tools, Waves pages; dialogs for the questions | `sily` pages per object kind; getter and setter fed from the Forge document |
 | 17, 18 | the two-button dialog | error table entries; the answer is the dialog's press (Open question 3) |
 | 19 | the map list | UI level data slots, one category per list (Open question 5) |
 | 20 | the Content Download screen (**S**: that its list reads the Live HLE's content enumeration) | the Live HLE's content enumeration (`0x33080a`) |

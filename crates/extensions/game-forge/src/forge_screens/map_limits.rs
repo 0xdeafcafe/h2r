@@ -1,9 +1,10 @@
-//! The read-only Map limits page, fed by the same readers as `forge.capacity`.
+//! The rows of the Forge menu's Limits tab, which only read, fed by the same
+//! readers as `forge.capacity`.
 
 use guest_layout::GuestMemory;
 use forge::BlockKind;
 
-use super::sheet::{Act, Kind, Sheet, SheetRow};
+use super::sheet::{Act, SheetRow};
 
 const BLOCKS: [(BlockKind, &str); 6] = [
     (BlockKind::Scenery, "Scenery"),
@@ -49,8 +50,8 @@ impl Usage {
     }
 }
 
-pub fn sheet(usage: &Usage) -> Sheet {
-    let rows = std::iter::once(("Objects", usage.objects))
+pub fn rows(usage: &Usage) -> Vec<SheetRow> {
+    std::iter::once(("Objects", usage.objects))
         .chain(
             BLOCKS
                 .into_iter()
@@ -65,20 +66,15 @@ pub fn sheet(usage: &Usage) -> Sheet {
                 None => row.unavailable(),
             }
         })
-        .collect();
-    Sheet {
-        kind: Kind::MapLimits,
-        title: "MAP LIMITS".into(),
-        body: String::new(),
-        rows,
-        focus: 0,
-    }
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::forge_screens::{Facts, prepare, publish, screen};
+    use crate::forge_screens::menu::{self, Tab};
+    use crate::forge_screens::sheet::Kind;
+    use crate::forge_screens::{Facts, ForgeScreen};
     use crate::ui_kit::spec::Describe;
     use guest_layout::datum::layout::{ACTIVE_COUNT, MAXIMUM_COUNT};
     use guest_layout::testing::FakeGuest;
@@ -105,7 +101,7 @@ mod tests {
             // A nonempty block without a pointer is unreadable.
             .put_u32(scenario + spawners.offset, 1);
 
-        let page = sheet(&Usage::read(&memory, scenario));
+        let rows = rows(&Usage::read(&memory, scenario));
         let want = [
             ("Objects", "7 / 19".into()),
             ("Scenery", format!("0 / {}", scenery.max_count.unwrap())),
@@ -121,21 +117,21 @@ mod tests {
             ("Starting points", "5".into()),
             ("Goals", "0".into()),
         ];
-        assert_eq!(page.rows.len(), want.len());
-        for (row, (label, value)) in page.rows.iter().zip(want) {
+        assert_eq!(rows.len(), want.len());
+        for (row, (label, value)) in rows.iter().zip(want) {
             assert_eq!(row.label, label);
             assert_eq!(row.value.as_deref(), Some(value.as_str()));
             assert_eq!(row.act, Act::Info);
         }
 
         memory.put_u32(pool + ACTIVE_COUNT, 9);
-        publish(Facts {
+        let facts = Facts {
             active: true,
             map_limits: Usage::read(&memory, scenario),
             ..Facts::default()
-        });
-        prepare(Kind::MapLimits).unwrap();
-        let reopened = screen(Kind::MapLimits);
+        };
+        let reopened = ForgeScreen::new(Kind::Menu);
+        reopened.show(menu::sheet(Tab::Limits, &facts)).unwrap();
         assert_eq!(reopened.sheet().rows[0].value.as_deref(), Some("9 / 19"));
         assert_eq!(reopened.spec().content.unavailable_values, ["row.4.value"]);
     }

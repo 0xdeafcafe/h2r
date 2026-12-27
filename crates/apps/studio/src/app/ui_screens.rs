@@ -1057,7 +1057,7 @@ mod tests {
     #[test]
     fn export_writes_outside_git_only() {
         let mut s = UiScreens::default();
-        s.select(native("account", "focus-1")).unwrap();
+        s.select(native("kit.choices", "focus-1")).unwrap();
         let dir = std::env::temp_dir().join(format!("h2studio-ui-{}", std::process::id()));
         let written = s.export(&dir).unwrap();
         let names: Vec<String> = written
@@ -1066,7 +1066,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["account-focus-1.png", "account-focus-1.json", "sheet.png"]
+            ["kit.choices-focus-1.png", "kit.choices-focus-1.json", "sheet.png"]
         );
         assert!(dir.join("skulls-focus-0.png").exists(), "the sheet's tiles");
         std::fs::remove_dir_all(&dir).unwrap();

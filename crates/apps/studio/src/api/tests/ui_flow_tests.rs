@@ -131,7 +131,7 @@ fn flow_open_asks_the_game_for_a_screen() {
 #[test]
 fn flow_link_makes_a_screen_for_a_button() {
     let (_t, mut app, mut api, checkout) = ready("flow-new");
-    call(&mut api, &mut app, m::UI_SCREEN_NEW, json!({"name": "example.menu", "title": "Menu", "actions": [{"text": "More", "open": "account"}]}));
+    call(&mut api, &mut app, m::UI_SCREEN_NEW, json!({"name": "example.menu", "title": "Menu", "actions": [{"text": "More", "open": "clankers"}]}));
     let more = json!({"from": "example.menu", "button": "action.0", "new": "More of it"});
     let v = call(&mut api, &mut app, m::FLOW_LINK, more.clone());
     assert_eq!(v["link"]["to"], "example.more-of-it");
@@ -146,7 +146,7 @@ fn flow_link_makes_a_screen_for_a_button() {
 fn flow_link_refuses_what_no_file_holds() {
     let (_t, mut app, mut api, _) = ready("flow-fixed");
     let refused = |api: &mut Api, app: &mut App, p: Value| code_of(api.call(app, m::FLOW_LINK, p));
-    assert_eq!(refused(&mut api, &mut app, json!({"from": "game:6", "button": "row.0", "to": "account"})), code::REFUSED);
+    assert_eq!(refused(&mut api, &mut app, json!({"from": "game:6", "button": "row.0", "to": "clankers"})), code::REFUSED);
     assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "waves", "to": "game:6"})), code::REFUSED);
     assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "waves", "to": "mods"})), code::REFUSED, "Forge opens no menu page");
     assert_eq!(refused(&mut api, &mut app, json!({"from": "forge.object-actions", "button": "action.3", "to": "forge.tools"})), code::REFUSED);

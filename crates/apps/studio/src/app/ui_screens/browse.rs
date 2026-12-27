@@ -420,14 +420,14 @@ mod tests {
             "layout.lobby",
             "design.button",
             "design.row",
-            "account",
+            "voice",
         ]);
         assert_eq!(ids(&t), ["design", "layout", "forge"]);
         assert_eq!(t.folders[0].label, "Design system");
         assert_eq!(t.folders[1].label, "Layouts");
         assert_eq!(t.folders[1].items.len(), 1);
         assert_eq!(t.folders[2].label, "forge");
-        assert_eq!(names(&t), ["account"]);
+        assert_eq!(names(&t), ["voice"]);
         // A bare name does not make a special folder.
         assert_eq!(names(&ours(&["design", "a"])), ["a", "design"]);
     }

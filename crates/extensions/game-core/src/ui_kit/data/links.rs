@@ -129,14 +129,13 @@ pub const PAUSE: [Goal; 5] = [
 ];
 
 /// Forge's pages.
-pub const FORGE: [Goal; 11] = [
+pub const FORGE: [Goal; 10] = [
     free("forge.tools"),
     free("forge.settings"),
     free("forge.controls"),
     free("forge.variants"),
     free("forge.waves"),
     free("forge.enemy-types"),
-    free("forge.map-limits"),
     after("forge.menu", &["place:forge menu", "place:forge tools", "place:forge settings"], "the monitor in flight, with no page up"),
     after("forge.rounds", &["forge.waves rounds", "forge.waves problems", "forge.menu waves"], "the waves"),
     after("forge.wave-problems", &["forge.waves rounds", "forge.waves problems", "forge.menu waves"], "the waves"),

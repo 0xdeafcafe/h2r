@@ -10,7 +10,7 @@ builder's job: an agent writes a screen, sees it in every state, and proves
 how it looks and behaves, all without starting the game. A game run then
 only confirms what offline work can't reach (the last section).
 
-The sign-in prompt, the account, co-op and skulls screens are built on it.
+The sign-in prompt, the co-op and the skulls screens are built on it.
 
 ## The model
 
@@ -79,7 +79,7 @@ The Forge screens are the game's: list classes of ours on the large
 dialog (the object menu, Tools, Link, the questions, and the Waves
 screens' Rounds, Squads and Problems lists) and on the in-game
 Controller Settings host (Properties, Tool settings, the Forge menu,
-Controls, Map limits, the Waves screens' WAVES, ROUND, WAVE and SQUAD
+Controls, the Waves screens' WAVES, ROUND, WAVE and SQUAD
 pages, Enemy types), opened over the running world
 (`crates/extensions/game-forge/src/forge_screens.rs`,
 [forge-firefight-ui.md](../forge/forge-firefight-ui.md), "The screens" and "The
@@ -87,7 +87,7 @@ Waves screens"). A value row opens `kit.picker.game` over them. Their
 preview pages are `forge.objects`, `forge.properties`, `forge.tools`,
 `forge.settings`, `forge.link`, `forge.question`, `forge.menu`,
 `forge.controls`, `forge.games`, `forge.variants`, `forge.variant`,
-`forge.map-limits`, `forge.waves`, `forge.rounds`, `forge.round`,
+`forge.waves`, `forge.rounds`, `forge.round`,
 `forge.wave`, `forge.squads`, `forge.squad`, `forge.wave-problems` and
 `forge.enemy-types`, drawn over the main menu, which stands in for the
 game.
@@ -357,7 +357,7 @@ What the checks hold the screens to:
 
 - **Unfocused rows stay readable.** Unfocused rows draw at about 40% alpha (`view::UNFOCUSED_ALPHA`, observed from a game screenshot, not traced); contrast on the real bars is 2.9 to 3.1.
 - **The skulls page keeps none of the Controls art.** It copies the level select's own bracket (`ul_02`) at run time (`ListClass::frame`); the frame provenance check names a bracket borrowed from the wrong list. Its view draws the skull picture (`ScreenSpec::art`), untinted.
-- **Legends sit in the footer.** The account and co-op screens use a footer separate from their description. Co-op offers Start and Back when applicable and leaves confirm off informational rows. The footer follows the focused row (`skulls_menu::RowLegend`). A selects Review Mission, starts the level on confirmation or opens a picker on a setting. A locked skull offers only Back.
+- **Legends sit in the footer.** The co-op screens use a footer separate from their description. Co-op offers Start and Back when applicable and leaves confirm off informational rows. The footer follows the focused row (`skulls_menu::RowLegend`). A selects Review Mission, starts the level on confirmation or opens a picker on a setting. A locked skull offers only Back.
 
 **The full-height skulls list.** The campaign Skulls page lays out
 13 rows

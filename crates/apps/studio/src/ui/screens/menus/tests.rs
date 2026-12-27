@@ -137,7 +137,7 @@ fn the_page_of_the_huds_says_so_where_there_are_none() {
 #[test]
 fn it_plays_and_another_pick_stands_still() {
     page(|h, app| {
-        pick(app, "account");
+        pick(app, "kit.choices");
         frames(h, app, 3);
         let rest = app.ui_screens.shot().unwrap().rev;
         press(h, app, "screen-menus>##ui-round", Button::Left);
@@ -166,7 +166,7 @@ fn a_changed_screen_is_said_at_the_foot_and_a_press_goes_to_it() {
     page(|h, app| {
         pick(app, "kit.example");
         app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::SetText { id: "title".into(), text: "Example One".into() }));
-        pick(app, "account");
+        pick(app, "kit.choices");
         frames(h, app, 3);
         press(h, app, "##status-row>###changed", Button::Left);
         assert_eq!(picked(app).unwrap().0, "kit.example");

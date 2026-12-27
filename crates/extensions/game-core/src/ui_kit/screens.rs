@@ -1,6 +1,6 @@
 //! Our existing screens, described for the kit: the skulls pages, the
-//! co-op screens, the sign-in prompt and the account menu
-//! ([`Describe`]), each with a sample state for the checks and previews
+//! co-op screens and the sign-in prompt ([`Describe`]), each with a sample
+//! state for the checks and previews
 //! ([`sample`], `h2 ui preview <screen>`).
 //!
 //! The descriptions read the screens' own rows (their string ids resolved
@@ -16,7 +16,7 @@ use crate::skulls_menu::{self, Mode, SkullsScreen};
 use crate::ui_kit::input::{Glyph, Input, Prompt};
 pub use crate::ui_kit::screen_registry::{Hooks, register, register_variant_detail};
 use crate::ui_kit::screen_registry;
-use crate::ui_kit::page::{AccountPage, Driven, ListPage, Live, described};
+use crate::ui_kit::page::{Driven, ListPage, Live, described};
 use crate::ui_kit::spec::{Describe, ListPlace, Press, RowSpec, ScreenSpec, ValueStyle};
 
 /// The skulls pages' own art: the level select's bracket for the list
@@ -245,42 +245,9 @@ impl Describe for JoinRows {
     }
 }
 
-/// The account menu ([`crate::account_screen`]): drawn in the stock
-/// dialog today, described as the list it would be on the kit.
-pub fn account_spec(a: &crate::account_screen::AccountScreen, now: i64) -> ScreenSpec {
-    use crate::account_screen::{MENU, Step};
-    let mut s = ScreenSpec::new("account", a.title());
-    s.inputs = vec![Input::Up, Input::Down, Input::A, Input::B];
-    // The sign-in prompt's block, its right edge held inside the title-safe
-    // area (its own reaches 300, past it).
-    let mut block: crate::ui_kit::spec::DescriptionBlock = crate::signin_screen::TEXT_BLOCK.into();
-    block.rect[3] = block.rect[3].min(crate::ui_kit::layout::SAFE.right);
-    s.description = Some(block);
-    match &a.step {
-        Step::Menu { focus } => {
-            s.focus = *focus;
-            s.rows = MENU.iter().map(|r| RowSpec::action(r)).collect();
-            s.prompts = vec![
-                Prompt::new(&[Glyph::A], "Select"),
-                Prompt::new(&[Glyph::B], "Back"),
-            ];
-            // In the footer, not the description block: there it sat on
-            // rows 1 and 2 (the first layout check's first finding).
-            s.footer = true;
-        }
-        Step::ShowRecovery { .. } | Step::Done | Step::Error { .. } => {
-            s.rows = vec![RowSpec::action(a.title()).describe(&a.text(now).replace("\r\n", "\n"))];
-        }
-        _ => {
-            s.rows = vec![RowSpec::info(a.title(), "").describe(&a.text(now).replace("\r\n", "\n"))];
-        }
-    }
-    s
-}
-
 /// The screens `h2 ui preview` knows, including the design specimens
 /// and layout gallery. Append new screens to preserve existing ids.
-pub const NAMES: [&str; 101] = [
+pub const NAMES: [&str; 99] = [
     "forge.objects",
     "forge.properties",
     "forge.tools",
@@ -305,7 +272,6 @@ pub const NAMES: [&str; 101] = [
     "coop.friends",
     "coop.join",
     "signin-code",
-    "account",
     "kit.example",
     "kit.choices",
     "kit.dialog",
@@ -362,7 +328,6 @@ pub const NAMES: [&str; 101] = [
     "layout.dialog.over-screen",
     "layout.code-entry",
     "layout.picker",
-    "forge.map-limits",
     "forge.waves",
     "forge.rounds",
     "forge.round",
@@ -428,10 +393,9 @@ pub fn sample(name: &str) -> Option<ScreenSpec> {
 
 /// Screen `name`'s page, live: the skulls pages for a profile with a few
 /// skulls collected and one turned off, the co-op screens with no Live, the
-/// sign-in prompt at its code page, the account menu, and the kit's
-/// example. List screens step through their real classes
-/// ([`ListPage`]): their rows write an in-memory profile store, never a
-/// file.
+/// sign-in prompt at its code page, and the kit's example. List screens step
+/// through their real classes ([`ListPage`]): their rows write an in-memory
+/// profile store, never a file.
 pub fn live(name: &str) -> Option<Box<dyn Live>> {
     // A screen whose doc declares a card row or a floating menu is that
     // primitive's own page (docs/extensions/game/ui-screens.md, "Cards and the card
@@ -445,7 +409,6 @@ pub fn live(name: &str) -> Option<Box<dyn Live>> {
     }
     match name {
         "signin-code" => Some(Box::new(Driven::new(crate::signin_screen::SigninPage))),
-        "account" => Some(Box::new(Driven::new(AccountPage))),
         "mods" | "mods.pack" | "mods.detail" => {
             use crate::mods_screen::spec::{Sample, preview::Preview};
             Some(Box::new(Preview::new(Sample::named(name)?)))
