@@ -337,7 +337,9 @@ and, for several things, a count.
   the left, the right, below that and the foot, **⌥0** to the document and
   **⌥F6** to the next of them.
 - **Space** switches or selects. **Return** opens or commits. **Escape** backs
-  out one step: the drag, the edit, the popup, the selection.
+  out one step: the drag, the edit, the popup, the selection. In a pane it
+  also gives the keyboard back to the document. It closes a page only once the
+  document has the keyboard.
 - Typing in a list jumps to the name. **F2** renames.
 - **The menu key**, or **⇧F10**, opens the right-click menu.
 - `ui/interact/navigation.rs` steps through the rows a filter leaves, in

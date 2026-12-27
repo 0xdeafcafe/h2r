@@ -204,7 +204,7 @@ fn disc_tag_data_lined() -> Result<()> {
             failures.push(format!("{}: {e:#}", path.display()));
             continue;
         }
-        if let (Some(form), Some(y)) = (app.tag_views.live.drawn.form, h.studio.tags.panel.drawn_y.get(8).copied()) {
+        if let (Some(form), Some(y)) = (app.tag_views.live.drawn.form, h.studio.tags.panel.drawn_y.get(3).copied()) {
             h.mouse([form[2] - 24.0, y + 10.0], false);
             h.screenshot(&mut app, 4, &out.join(format!("look-lined-{size}-hover.png")))?;
         }
