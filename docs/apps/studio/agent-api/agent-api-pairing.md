@@ -84,7 +84,8 @@ One game session per Studio instance, launched or connected locally or through a
   play copy first ([editor-play.md](../editor-play.md#with-the-package)).
   `package: false` starts without it and `true` with it again, kept for the
   level; `true` is `REFUSED` when no package that is on changes the level.
-  The reply's `package` is the name of the one that goes in, or null.
+  The reply's `package` is the name of the one that goes in, left out when
+  none does.
   `game.status`' `package {id, name, on, in_game, due, building_ms, failed}`
   follows it: `in_game` once the running game has it as it is, `failed` why
   it cannot be built in.

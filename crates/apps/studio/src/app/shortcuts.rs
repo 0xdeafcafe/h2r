@@ -763,7 +763,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
     panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
     // Home (`ui::screens::home`).
-    panel(cmd("N"), X::Home, "Make something new"),
+    over(panel(cmd("N"), X::Home, "Make something new")),
     over(panel(cmd("O"), X::Home, "Open a level")),
     panel(key("Up"), X::Home, "The one opened after"),
     panel(key("Down"), X::Home, "The one opened before"),
@@ -780,7 +780,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Up"), X::Guide, "The card over it"),
     panel(key("Down"), X::Guide, "The card under it"),
     panel(key("Enter"), X::Guide, "Try it"),
-    panel(key("Space"), X::Guide, "Read its page"),
+    over(panel(key("Space"), X::Guide, "Read its page")),
     panel(key("Escape"), X::Guide, "Back to Home"),
     // Games (`ui::screens::games`). The arrows are the levels' while one of
     // those is picked.

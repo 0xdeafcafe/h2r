@@ -1,6 +1,7 @@
 //! An invented multiplayer cache: every byte below is made up here. No
 //! layout value, name or data comes from a game file. Used by this crate's
 //! tests and by the editor's headless renders (docs/apps/studio/editor/headless-screenshots.md).
+use map::build::INDEX_VIRTUAL_BASE;
 use map::{FourCC, TagId};
 
 pub const INDEX: usize = 0x1000;
@@ -588,6 +589,45 @@ pub fn fixture_with_textured_level_whole() -> Vec<u8> {
         .find(|&at| word(&b, at) == META + TEX_SBSP as u32 && word(&b, at + 4) == TEX_SBSP_SIZE as u32)
         .expect("the structure's tag entry");
     put(&mut b, entry + 4, size);
+    b
+}
+
+/// The size of [`fixture_retail`]'s tag index: one page, so it has room
+/// for more tags.
+pub const RETAIL_INDEX_SIZE: usize = 0x1000;
+
+/// [`fixture_at_end`] laid out as retail maps are: the tag index is a whole
+/// page at [`INDEX_VIRTUAL_BASE`], the metadata loads right after it, and
+/// every pointer says so. What rebuilds a map
+/// (`map::build::TagSet::from_map`) takes no other, so this is the fixture
+/// to build a package into.
+pub fn fixture_retail() -> Vec<u8> {
+    let mut b = fixture_at_end();
+    let meta_size = b.len() - META_FILE;
+    let base = INDEX_VIRTUAL_BASE + RETAIL_INDEX_SIZE as u32;
+    let word = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let groups = INDEX_VIRTUAL_BASE + 32;
+    let entries = groups + 12 * word(&b, INDEX + 4);
+    put(&mut b, INDEX, groups);
+    put(&mut b, INDEX + 8, entries);
+    // Nothing the fixture holds is a word in this range but its pointers.
+    for at in (INDEX + 32..b.len()).step_by(4) {
+        let w = word(&b, at);
+        if (META..META + meta_size as u32).contains(&w) {
+            put(&mut b, at, w - META + base);
+        }
+    }
+    let old = META_FILE - INDEX;
+    b.splice(META_FILE..META_FILE, std::iter::repeat_n(0, RETAIL_INDEX_SIZE - old));
+    let len = b.len() as u32;
+    for (o, v) in [
+        (8, len),
+        (0x14, RETAIL_INDEX_SIZE as u32),
+        (0x18, meta_size as u32),
+        (0x1c, (RETAIL_INDEX_SIZE + meta_size) as u32),
+    ] {
+        put(&mut b, o, v);
+    }
     b
 }
 
@@ -1531,4 +1571,39 @@ pub fn fixture_with_screen() -> Vec<u8> {
         put(&mut b, e + 8, SCREEN_STRINGS[1 + i]);
     }
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use map::Map;
+    use map::build::{Block, TagPayload, TagSet};
+
+    use super::*;
+    use crate::layout::BlockKind;
+    use crate::scenario::Scenario;
+
+    #[test]
+    fn the_retail_layout_takes_another_tag_and_reads_the_same() {
+        let mut plain = Map::from_reader(Cursor::new(fixture_at_end())).unwrap();
+        let mut map = Map::from_reader(Cursor::new(fixture_retail())).unwrap();
+        assert_eq!(map.index_space().virtual_base, INDEX_VIRTUAL_BASE);
+        let weapons = |s: Scenario| {
+            let b = s.block(BlockKind::Weapons);
+            (b.len(), b.palette.clone())
+        };
+        let held = weapons(Scenario::read(&mut plain).unwrap());
+        assert_eq!(held.0, 2);
+        assert_eq!(weapons(Scenario::read(&mut map).unwrap()), held);
+
+        let mut set = TagSet::from_map(&mut map).unwrap();
+        let class = FourCC(*b"jpt!");
+        set.add_group(class, None, None);
+        set.add_tag(class, "objects\\test\\storm", TagPayload::Built(Block::zeroed(16))).unwrap();
+        let (bytes, _) = set.build().unwrap();
+        let mut built = Map::from_reader(Cursor::new(bytes)).unwrap();
+        assert!(built.tags().iter().any(|t| t.group == class && t.name.as_deref() == Some("objects\\test\\storm")));
+        assert_eq!(weapons(Scenario::read(&mut built).unwrap()), held);
+    }
 }
