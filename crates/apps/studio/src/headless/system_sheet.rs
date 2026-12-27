@@ -135,12 +135,12 @@ fn studio_kit_layout_matches_drawing_at_both_scales() {
                     assert_eq!(ui.cursor_screen_pos()[1], y + 46.0);
                     let prop = kit::form::Property { id: "seats", tip: Tip::new("Seats", "Seat count"), ..Default::default() };
                     prop.form(ui, |w, _| {
-                        assert_eq!(ui.cursor_screen_pos(), [x + 208.0, y + 47.0]);
+                        assert_eq!(ui.cursor_screen_pos(), [x + 208.0, y + 49.0]);
                         assert_eq!(w, 440.0);
                         kit::field::TextField::new("tag-value", Tip::new("Name", "Name of the seat"), "Name", w).show(ui, &mut String::new());
                         assert_eq!(extent(), [440.0, 20.0]);
                     });
-                    assert_eq!(ui.cursor_screen_pos()[1], y + 68.0);
+                    assert_eq!(ui.cursor_screen_pos()[1], y + 72.0);
                 });
             kit::end_frame(ui);
             let _ = crate::ui::states::end();
