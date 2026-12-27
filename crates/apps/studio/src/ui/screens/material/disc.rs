@@ -8,11 +8,12 @@ use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::Lighting;
-use scenario_edit::native_view::preview::{self, MaterialPreview, MaterialSurface, Shape, material_draws};
+use scenario_edit::native_view::preview::{MaterialPreview, MaterialSurface, Shape, material_draws};
+use crate::app::pose_background::Backdrop;
+use crate::app::pose_backdrop_gpu as stage_backdrop;
 use shader_edit::canvas::Rect;
 use shader_edit::instance::{self, Names, SlotKind};
 
-use super::preview::FILL;
 use crate::app::App;
 use crate::app::art_reads::{DiscLook, Got, LookKey, MapKey};
 use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stands, Stood};
@@ -56,9 +57,8 @@ pub(super) struct Look {
     pub size: [u32; 2],
     /// Something is dragged: a picture of another size waits.
     pub moving: bool,
-    /// Yaw and pitch, and how many times nearer than usual.
-    pub turn: [f32; 2],
-    pub near: f32,
+    /// The manually moved camera, if there is one.
+    pub held: Option<Camera>,
     pub seconds: f64,
 }
 
@@ -82,11 +82,13 @@ struct Face {
     surface: MaterialSurface,
     size: [u32; 2],
     lit: bool,
-    drawn: Option<([f32; 2], f32)>,
+    drawn: Option<Camera>,
+    grid: Option<wgpu::Texture>,
 }
 
 #[derive(Default)]
 pub(super) struct Disc {
+    pub(super) camera: Option<(Camera, crate::app::model_view::framing::Bounds)>,
     /// The 3D views show no light (`App::lit`).
     pub flat: bool,
     of: Option<(TagId, MapKey)>,
@@ -214,6 +216,7 @@ impl Disc {
     /// The picture `at` asks for. An object is drawn whole by the game's
     /// renderer; one that has none, by the parts that have the material.
     pub(super) fn paint(&mut self, app: &mut App, gpu: &mut Gpu<'_>, at: &Look) -> Option<TextureId> {
+        self.camera = None;
         self.on = match at.on {
             Shape::Object(object) => match self.whole.follow(app, &[object], gpu.ctx) {
                 Stands::Reading => On::Reading,
@@ -228,38 +231,46 @@ impl Disc {
                 Shape::Object(object) => self.paint_whole(app, gpu, at, object),
                 _ => None,
             },
-            On::None | On::Parts(_) => self.paint_shape(gpu, at),
+            On::None | On::Parts(_) => self.paint_shape(gpu, at, app.model_view.backdrop),
         }
     }
 
     fn paint_whole(&mut self, app: &mut App, gpu: &mut Gpu<'_>, at: &Look, object: TagId) -> Option<TextureId> {
         let size = self.whole.size().filter(|_| at.moving).unwrap_or(at.size);
-        let camera = seen(at.on, self.whole.bounds()?, at.turn, at.near, size);
-        let shot = Shot { camera, size, seconds: None, flat: self.flat, background: BACKGROUND, floor: Floor::Under };
+        let bounds = self.whole.bounds()?;
+        let camera = camera(at.on, bounds, at.held, size);
+        self.camera = Some((camera, bounds));
+        let shot = Shot { camera, size, seconds: None, flat: self.flat, background: BACKGROUND, floor: Floor::Under, backdrop: Some(app.model_view.backdrop) };
         let picture = self.whole.draw(app, gpu, shot, &[Stood::alone(object)]);
         self.whole_left = self.whole.lacks().to_vec();
         picture
     }
 
-    fn paint_shape(&mut self, gpu: &mut Gpu<'_>, at: &Look) -> Option<TextureId> {
-        let Look { size, moving, turn, near, seconds, .. } = *at;
+    fn paint_shape(&mut self, gpu: &mut Gpu<'_>, at: &Look, backdrop: Backdrop) -> Option<TextureId> {
+        let Look { size, moving, held, seconds, .. } = *at;
         let Some(Ok(look)) = &mut self.look else { return None };
         let lit = !self.flat;
-        if self.face.as_ref().is_none_or(|f| f.lit != lit || f.size != size && !moving) {
+        if self.face.as_ref().is_none_or(|f| f.lit != lit || f.grid.is_some() != (backdrop == Backdrop::Grid) || f.size != size && !moving) {
             look.lighting = if lit { Lighting::Game } else { Lighting::Flat };
             let surface = MaterialSurface::new(gpu.device, gpu.queue, look, size);
-            let view = surface.color().create_view(&Default::default());
+            let grid = (backdrop == Backdrop::Grid).then(|| stage_backdrop::grid_target(gpu.device, surface.color().size(), surface.color().format()));
+            let view = grid.as_ref().unwrap_or_else(|| surface.color()).create_view(&Default::default());
             let kept = self.id.filter(|id| gpu.renderer.update_external_texture(*id, &view).is_ok());
             self.id = kept.or_else(|| gpu.renderer.register_external_texture(&view).ok());
-            self.face = Some(Face { surface, size, lit, drawn: None });
+            self.face = Some(Face { surface, size, lit, drawn: None, grid });
         }
         let face = self.face.as_mut()?;
-        if face.drawn != Some((turn, near)) {
-            face.drawn = Some((turn, near));
-            look.camera = seen(look.shape, look.bounds, turn, near, face.size);
+        let view = camera(look.shape, look.bounds, held, face.size);
+        self.camera = Some((view, look.bounds));
+        if face.drawn != Some(view) {
+            face.drawn = Some(view);
+            look.camera = view;
             face.surface.draw(gpu.device, gpu.queue, look, BACKGROUND);
         }
         face.surface.draw_at(gpu.device, gpu.queue, look, BACKGROUND, seconds);
+        if let Some(grid) = &face.grid {
+            stage_backdrop::composite_grid(gpu.device, gpu.queue, face.surface.color(), face.surface.depth(), &look.camera, Some(look.bounds), BACKGROUND, grid);
+        }
         self.id.map(|id| id.texture_id())
     }
 
@@ -389,15 +400,26 @@ impl Disc {
     }
 }
 
+pub(super) fn camera(shape: Shape, bounds: crate::app::model_view::framing::Bounds, held: Option<Camera>, size: [u32; 2]) -> Camera {
+    held.map_or_else(|| seen(shape, bounds, shape.view().into(), 1.0, size), |camera| crate::app::model_view::framing::clipped(camera, bounds))
+}
+
 /// The whole of `shape` turned to `turn` in a picture of `size`, from
 /// `near` times nearer.
 pub(super) fn seen(shape: Shape, bounds: ([f32; 3], [f32; 3]), turn: [f32; 2], near: f32, size: [u32; 2]) -> Camera {
-    // An object does not reach the corners of its box, so the box may take
-    // all of the picture.
-    let fill = if matches!(shape, Shape::Object(_)) { 1.0 } else { FILL };
-    let mut camera = preview::framing_whole(shape, bounds, turn, size, fill);
-    camera.distance /= near.max(0.05);
-    camera
+    use crate::app::model_view::framing;
+    let angle = if shape == Shape::Quad && turn == <[f32; 2]>::from(shape.view()) {
+        [0.0, 1.55]
+    } else {
+        turn
+    };
+    let mut camera = framing::fit(bounds, &[], angle, size, 0.10);
+    camera.exact = None;
+    let minimum = framing::corners(bounds).into_iter().map(|p| {
+        (0..3).map(|i| (camera.target[i] - p[i]) * camera.forward()[i]).sum::<f32>()
+    }).fold(0.0, f32::max);
+    camera.distance = (camera.distance / near.max(0.05)).max(minimum + camera.distance * 0.025);
+    framing::clipped(camera, bounds)
 }
 
 fn kind(id: &instance::NodeId) -> (Icon, &'static str) {

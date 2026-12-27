@@ -409,6 +409,8 @@ fn run() -> Result<()> {
     }
     app.pairing.game_warms = studio::play::pair::game_warms_from_ini(&ini);
     app.frame.read_ini(&ini);
+    app.model_view.backdrop = studio::app::pose_background::Backdrop::from_ini(&ini);
+    app.pose.background = app.model_view.backdrop.background();
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -1328,6 +1330,7 @@ impl Win {
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
         ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start(), app.pairing.game_warms));
         ini.push_str(&app.frame.ini());
+        ini.push_str(&app.model_view.backdrop.ini());
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2studio: the layout was not saved: {e}");
         }

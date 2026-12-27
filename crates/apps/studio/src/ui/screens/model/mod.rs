@@ -34,7 +34,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
-use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
+use super::lit_by::{BACKDROP_W, LIGHT_TOOLS_W, backdrop, light_tools, time_tools, time_tools_w};
 use super::tag;
 use crate::app::frame;
 use crate::app::model_damage::edit::Edit;
@@ -415,7 +415,8 @@ impl Model {
             if io.key_shift() { clock.step(swing, false) } else { clock.run(!clock.runs()) }
         }
         if ui.is_key_pressed(Key::F) {
-            let (part, point) = (self.desk.part.clone(), self.desk.point.clone());
+            let part = io.key_shift().then(|| self.desk.part.clone()).flatten();
+            let point = io.key_shift().then(|| self.desk.point.clone()).flatten();
             self.view.frame(cx, f, part.as_deref(), point.as_deref());
         }
         if let Some(part) = self.desk.part.clone().filter(|_| !wrapping && ui.is_key_pressed(Key::H)) {
@@ -530,6 +531,8 @@ impl Model {
         }
         // A shape that is worked on has the key for what hangs together.
         let next = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
+        let _ = backdrop(cx, "model-backdrop", BACKDROP_W);
+        bar::gap(ui);
         time_tools(cx, ["model-runs", "model-time"], self.view.swing(), Bound::Own("T"));
         light_tools(cx, ["model-light", "model-lit-from"], [Bound::Own("Z"), next]);
         bar::next(ui);
@@ -702,7 +705,7 @@ impl Screen for Model {
         let room = cx.room[0];
         let bench = self.bench(cx.app);
         let shows = if bench == Bench::Wrap { lay::Lay::ENDS_W } else { SHOW_W + bar::GAP };
-        let right = shows + time_tools_w(self.view.swing()) + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
+        let right = shows + BACKDROP_W + bar::GAP + time_tools_w(self.view.swing()) + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
         bar::ends(ui, room, right, |end| match end {
             bar::End::Left => {
                 let alone = f.setup.target.alone();

@@ -309,8 +309,8 @@ impl Film {
     }
 
     /// The picture, `size` in texels.
-    fn paint(&mut self, gpu: &mut Gpu<'_>, camera: &frame_scene::RenderCamera, draws: &[Batch], size: [u32; 2]) {
-        let mut key = vec![u32::from(self.light), size[0], size[1]];
+    fn paint(&mut self, gpu: &mut Gpu<'_>, camera: &frame_scene::RenderCamera, draws: &[Batch], size: [u32; 2], grid: bool) {
+        let mut key = vec![u32::from(self.light), size[0], size[1], u32::from(grid)];
         key.extend(camera.position.iter().chain(&camera.forward).map(|f| f.to_bits()));
         let tags = render::particles(draws);
         for tag in &tags {
@@ -338,7 +338,7 @@ impl Film {
             }
         }
         let ground = if self.light { picture::LIGHT } else { picture::DARK };
-        face.stage.draw(gpu.device, gpu.queue, camera, ground, draws);
+        face.stage.draw_on(gpu.device, gpu.queue, camera, ground, draws, grid);
         self.drawn = Some(key);
     }
 
@@ -457,12 +457,14 @@ impl Film {
         }
 
         let (busy, refused) = self.fetch(cx.app, &draws);
-        self.paint(cx.gpu, &camera, &draws, size);
+        let grid = cx.app.model_view.backdrop == crate::app::pose_background::Backdrop::Grid;
+        self.paint(cx.gpu, &camera, &draws, size, grid);
         faces.extend(over.iter().filter_map(|seg| view.line(seg)));
         faces.extend(strip);
         let tip = Tip::new("The effect", "Drag to turn it, wheel to go nearer").key(Bound::Own("F"));
         let picture = self.face.as_ref().map(|f| f.id.texture_id());
-        let stage = Stage { id: "effect-stage", tip, picture, icon: Icon::Effect, words: "", busy };
+        let words = if cx.app.model_view.backdrop == crate::app::pose_background::Backdrop::Level { "Level backdrops are unavailable for particles" } else { "" };
+        let stage = Stage { id: "effect-stage", tip, picture, icon: Icon::Effect, words, busy };
         // A particle alone and a flare are seen from one side.
         let flies = !matches!(of, Of::Particle(..) | Of::Lens(_));
         let hit = stage.show_as(ui, room, &faces, flies.then_some(Does { slides: true, picked: Some("Shows it whole") }));

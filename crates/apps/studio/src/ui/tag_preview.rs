@@ -123,7 +123,7 @@ pub(in crate::ui) struct Visual {
 
 /// Where a model is seen from, all of it in a picture of `size`.
 fn seen(bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
-    preview::framing_fill(bounds, 0.8, 0.45, size, 0.7)
+    crate::app::model_view::framing::fit(bounds, &[], crate::app::model_view::framing::angles(*b"mode", bounds), size, 0.0)
 }
 
 /// The picture's size outside a well (the library hover).
@@ -266,7 +266,7 @@ impl Visual {
         let Some(id) = tag_api::find_tag(app.shown_tags(), &key_text(key)) else { return };
         self.whole.follow(app, &[id], gpu.ctx);
         let Some(bounds) = self.whole.bounds() else { return };
-        let shot = Shot { camera: seen(bounds, size), size, seconds: None, flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under };
+        let shot = Shot { camera: seen(bounds, size), size, seconds: None, flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under, backdrop: Some(app.model_view.backdrop) };
         self.lit = self.whole.draw(app, gpu, shot, &[Stood::alone(id)]);
     }
 

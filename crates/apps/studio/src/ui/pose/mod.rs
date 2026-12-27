@@ -54,6 +54,7 @@ const LEVELS: &str = "Levels###pose-levels";
 /// upload per frame) and its texture, registered with the UI renderer.
 struct Stage {
     portrait: preview::Portrait,
+    grid: Option<wgpu::Texture>,
     id: ExternalTextureId,
     piece: Arc<preview::Piece>,
     size: [u32; 2],

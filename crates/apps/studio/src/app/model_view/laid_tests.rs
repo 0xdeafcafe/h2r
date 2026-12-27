@@ -96,6 +96,7 @@ fn the_squares_go_on_its_faces_alone() {
         things: Vec::new(),
         bounds: ([-1.0; 3], [1.0; 3]),
         reach: Vec::new(),
+        visible: Default::default(),
         sphere: ([0.0; 3], 1.0),
         markers: Vec::new(),
         entry: None,

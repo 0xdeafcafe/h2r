@@ -620,7 +620,7 @@ impl Anim {
             let background = crate::app::anim::BACKGROUND;
             // His floor is where his feet are at rest, so that he can leave it.
             let size = [width, height];
-            let shot = Shot { camera: model.camera, size, seconds: Some(seconds), flat: !lit, background, floor: Floor::Under };
+            let shot = Shot { camera: model.camera, size, seconds: Some(seconds), flat: !lit, background, floor: Floor::Under, backdrop: None };
             app.object_still(None, &[stood], &shot)
         };
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {

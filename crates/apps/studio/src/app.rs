@@ -1898,7 +1898,7 @@ impl App {
             last_tag_import: None,
             audition: Default::default(),
             anim: Default::default(),
-            pose: Default::default(),
+            pose: pose::PoseStudio::for_previews(),
             model_view: Default::default(),
             announcer: Default::default(),
             voices: Default::default(),

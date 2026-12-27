@@ -248,6 +248,10 @@ pub struct PoseStudio {
 }
 
 impl PoseStudio {
+    pub(crate) fn for_previews() -> Self {
+        Self { background: super::pose_background::Background::grid(), ..Self::default() }
+    }
+
     /// Whether a sky or a level was picked to stand him in.
     #[cfg(feature = "native")]
     pub(crate) fn placed(&self) -> bool {
@@ -275,7 +279,7 @@ impl PoseStudio {
     pub(super) fn close_map(&mut self) {
         let last = std::mem::take(self);
         *self = Self {
-            view: View { bounds: None, pan: [0.0; 3], zoom: 1.0, ..last.view },
+            view: View { bounds: None, pan: [0.0; 3], zoom: 1.0, distance: None, ..last.view },
             background: last.background,
             light: last.light,
             presets: last.presets,

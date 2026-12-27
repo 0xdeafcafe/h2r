@@ -8,7 +8,7 @@ use crate::ui::map_list::MapListUi;
 /// Behind the particles (sRGB-encoded, as the picture).
 const BACKGROUND: [f64; 3] = [0.07, 0.08, 0.1];
 /// Where an effect is looked at from: its yaw and pitch, and how far.
-const FROM: [f32; 3] = [0.6, 0.35, 4.0];
+const FROM: [f32; 2] = [0.6, 0.35];
 /// How many of a particle alone are drawn across its life.
 const LIVES: usize = 5;
 
@@ -108,15 +108,16 @@ impl FxUi {
             }
         }
         let camera = match framing {
-            Framing::Orbit => render::orbit_camera(FROM[0], FROM[1], FROM[2], size),
+            Framing::Orbit => render::fit_camera(draws, [FROM[0], -FROM[1]], size, 0.6),
             Framing::Strip { spacing } => render::strip_camera(LIVES, spacing, size),
         };
         // It is drawn again only when what it shows is another thing.
-        let mut key: Vec<u32> = vec![rev as u32, (rev >> 32) as u32];
+        let grid = app.model_view.backdrop == crate::app::pose_background::Backdrop::Grid;
+        let mut key: Vec<u32> = vec![rev as u32, (rev >> 32) as u32, u32::from(grid)];
         key.extend(camera.position.iter().chain(&camera.forward).map(|f| f.to_bits()));
         draws.iter().for_each(|b| b.key(&mut key));
         if r.drawn.as_ref() != Some(&key) {
-            r.stage.draw(gpu.device, gpu.queue, &camera, BACKGROUND, draws);
+            r.stage.draw_on(gpu.device, gpu.queue, &camera, BACKGROUND, draws, grid);
             r.drawn = Some(key);
         }
         let corner = [x + room[0], y + room[1]];

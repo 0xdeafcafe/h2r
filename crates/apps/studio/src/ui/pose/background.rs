@@ -13,24 +13,25 @@ use crate::ui::kit::tips;
 
 /// The card, first in its pane.
 pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
-    let changed = app.pose.background != Default::default() || app.pose.placed();
+    let changed = app.pose.background != app.model_view.backdrop.background() || app.pose.placed();
     let acts = [controls::drawer::Act::button("Reset", "pose-background-reset", ButtonKind::Ghost)
         .off((!changed).then_some("The background is the stage's own"))
-        .tip("Back to the default studio background and shadow")];
+        .tip("Back to the preview's backdrop")];
     let head = controls::CardHead::new("Background").acts(&acts);
     if controls::card(ui, "##pose-background-card", head, || body(ui, app, st)).is_some() {
-        app.pose.background = Default::default();
+        app.pose.background = app.model_view.backdrop.background();
         app.pose.unplace();
     }
 }
 
 /// The kinds the card offers. A sky and a level are another map's, and a page
 /// holds the open one alone.
-const KINDS: &[Kind] = if cfg!(feature = "native") { &Kind::ALL } else { &[Kind::Studio, Kind::Colour, Kind::Transparent] };
+const KINDS: &[Kind] = if cfg!(feature = "native") { &Kind::ALL } else { &[Kind::Grid, Kind::Studio, Kind::Colour, Kind::Level, Kind::Transparent] };
 
 /// What a kind stands the character against.
 fn does(kind: Kind) -> &'static str {
     match kind {
+        Kind::Grid => "A blue grid in world units",
         Kind::Studio => "A plain floor that curves up into a wall",
         Kind::Colour => "One colour behind the character",
         Kind::Sky => "A level's sky, all round the character",
@@ -49,6 +50,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
         b.kind = KINDS[i];
     }
     match b.kind {
+        Kind::Grid => {},
         Kind::Studio => {
             let column = controls::field_column(ui, &[("Floor", ""), ("Shadow", ""), ("Backdrop", "")]);
             // With the floor off its swatch and the shadow stay, dimmed, so

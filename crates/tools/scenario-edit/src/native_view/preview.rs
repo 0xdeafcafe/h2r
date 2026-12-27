@@ -1266,7 +1266,7 @@ pub fn render(
     let mut objects = NativeObjects::new(device, queue, &models);
     objects.gpu.debug_mode = Some(light_mode(lit));
     objects.place(&models, &markers, &[]);
-    draw(device, queue, objects, camera, size, background)
+    draw(device, queue, objects, camera, size, background).0
 }
 
 /// A posed model to draw: its piece, the node matrices in place of the
@@ -1290,6 +1290,19 @@ pub fn render_posed(
     background: [f64; 3],
     lit: bool,
 ) -> wgpu::Texture {
+    render_posed_targets(device, queue, posed, camera, size, background, lit).0
+}
+
+/// Colour and depth for callers that composite a stage behind the models.
+pub fn render_posed_targets(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    posed: &[Posed<'_>],
+    camera: &Camera,
+    size: [u32; 2],
+    background: [f64; 3],
+    lit: bool,
+) -> (wgpu::Texture, wgpu::Texture) {
     let models = models_of(posed.iter().map(|p| p.piece));
     let mut objects = NativeObjects::new(device, queue, &models);
     objects.gpu.debug_mode = Some(light_mode(lit));
@@ -1320,7 +1333,7 @@ pub struct Portrait {
     objects: NativeObjects,
     actor: TagId,
     color: wgpu::Texture,
-    depth: wgpu::TextureView,
+    depth: wgpu::Texture,
 }
 
 impl Portrait {
@@ -1336,12 +1349,16 @@ impl Portrait {
             objects,
             actor: piece.model.object,
             color,
-            depth: depth.create_view(&Default::default()),
+            depth,
         }
     }
 
     pub fn texture(&self) -> &wgpu::Texture {
         &self.color
+    }
+
+    pub fn depth(&self) -> &wgpu::Texture {
+        &self.depth
     }
 
     /// Whether the next picture shows light: false is base colours alone.
@@ -1358,7 +1375,7 @@ impl Portrait {
         self.objects.place_posed([(&self.actor, nodes, sphere)]);
         self.objects.render(
             device, queue, &self.color.create_view(&Default::default()), crate::render::UI_FORMAT,
-            &self.depth, crate::render::DEPTH_FORMAT, [self.color.width(), self.color.height()],
+            &self.depth.create_view(&Default::default()), crate::render::DEPTH_FORMAT, [self.color.width(), self.color.height()],
             camera, Clear::all(background),
         );
     }
@@ -1489,7 +1506,7 @@ fn preview_targets(device: &wgpu::Device, size: [u32; 2]) -> (wgpu::Texture, wgp
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: depth_format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
     (color, depth)
@@ -1503,7 +1520,7 @@ fn draw(
     camera: &Camera,
     size: [u32; 2],
     background: [f64; 3],
-) -> wgpu::Texture {
+) -> (wgpu::Texture, wgpu::Texture) {
     let (color, depth) = preview_targets(device, size);
     let extent = color.size();
     let color_format = crate::render::UI_FORMAT;
@@ -1521,7 +1538,7 @@ fn draw(
         camera,
         Clear::all(background),
     );
-    color
+    (color, depth)
 }
 
 /// How many pixels of `rgba` differ from `background` (8-bit sRGB): what
@@ -2194,7 +2211,7 @@ impl MaterialSurface {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: depth_format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         Self {
@@ -2206,6 +2223,10 @@ impl MaterialSurface {
 
     pub fn color(&self) -> &wgpu::Texture {
         &self.color
+    }
+
+    pub fn depth(&self) -> &wgpu::Texture {
+        &self.depth
     }
 
     pub fn draw(

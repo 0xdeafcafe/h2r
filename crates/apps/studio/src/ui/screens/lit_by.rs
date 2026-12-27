@@ -8,6 +8,8 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
+use crate::app::pose_background::Backdrop;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
@@ -16,6 +18,31 @@ const FROM_W: f32 = 112.0;
 /// How wide [`light_tools`] are.
 pub(super) const LIGHT_TOOLS_W: f32 = size::TOOL + bar::NEXT + FROM_W;
 const TIME_W: f32 = 84.0;
+pub(super) const BACKDROP_W: f32 = 82.0;
+
+pub(super) fn backdrop(cx: &mut Cx<'_, '_>, id: &str, width: f32) -> Option<Backdrop> {
+    let labels = ["Grid", "Plain", "Level"];
+    let tips = ["Blue world-unit lines and a soft floor shadow", "An even dark background", "The open level, with the current preview light"];
+    let current = cx.app.model_view.backdrop;
+    let on = Backdrop::ALL.iter().position(|&b| b == current).unwrap_or(0);
+    let mut picked = None;
+    Combo::new(id, Tip::new("Backdrop", "Choose what the preview stands against"), labels[on], width)
+        .bar()
+        .list(cx.ui, || {
+            for (i, label) in labels.into_iter().enumerate() {
+                if MenuRow::new(&format!("{id}-{i}"), label).does(tips[i]).radio(i == on).show(cx.ui) {
+                    picked = Some(Backdrop::ALL[i]);
+                }
+            }
+        });
+    if let Some(backdrop) = picked {
+        if cx.app.pose.background == current.background() {
+            cx.app.pose.background = backdrop.background();
+        }
+        cx.app.model_view.backdrop = backdrop;
+    }
+    picked
+}
 
 /// How wide [`time_tools`] are, with the gap after them.
 pub(super) fn time_tools_w(swing: Option<f64>) -> f32 {

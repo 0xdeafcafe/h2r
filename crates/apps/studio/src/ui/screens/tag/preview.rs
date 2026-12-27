@@ -6,7 +6,7 @@
 //! ([`super::try_it`]), and **Show in the game** sends the tag there. A kind
 //! with nothing to show has no Preview pane.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Key, Ui};
 use map::{FourCC, TagId};
 use ::tags::repo::TagKey;
 
@@ -110,6 +110,7 @@ pub(super) struct Preview {
     /// The picture the shader reaches, and the document it was found in.
     texture: Option<((TagKey, u64), Option<TagKey>)>,
     picked: Option<TagId>,
+    effect: crate::fields::preview_effect::EffectUi,
 }
 
 impl Preview {
@@ -132,6 +133,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     let [x, y] = ui.cursor_screen_pos();
     let Some(what) = shows(t.group) else { return };
     if st.of != Some(t.id) {
+        st.effect.free(cx.gpu);
         *st = Preview { of: Some(t.id), ..Preview::default() };
     }
     let key = TagKey::new(t.group, t.name.clone());
@@ -151,7 +153,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     });
     let tab = tabs[st.tab].0;
     end_at(ui, [x, y + size::PANE_TOOLS]);
-    let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+    let mut room = [w, (h - size::PANE_TOOLS).max(1.0)];
+    if matches!((what, tab), (Shows::Model | Shows::Effect, Tab::Look)) {
+        let [left, top] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([left + space::ICON, mid(top, size::PANE_TOOLS, size::FIELD)]);
+        bar::word(ui, "Backdrop");
+        let _ = lit_by::backdrop(cx, "tag-preview-backdrop", lit_by::BACKDROP_W.min((w - 84.0).max(size::TOOL)));
+        end_at(ui, [left, top + size::PANE_TOOLS]);
+        room[1] = (room[1] - size::PANE_TOOLS).max(1.0);
+    }
     let name = tag_tree::leaf(&t.name).to_owned();
     if !st.loaded(ui, &key, &name, room) {
         return;
@@ -180,16 +190,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
                 }
             }
         }
-        #[cfg(not(feature = "native"))]
-        Shows::Effect => {
-            let why = "An effect is drawn in h2studio. Its fields are here";
-            feedback::empty(ui, "tag-preview-none", Icon::Show, "Not in the browser", why, None, room);
-        }
-        #[cfg(feature = "native")]
-        Shows::Effect => {
-            let studio = &mut *cx.studio;
-            scroll(ui, "##tag-preview-effect", room, || studio.tags.fx.hover(ui, cx.app, t.id, cx.gpu, &mut studio.map_list, w));
-        }
+        Shows::Effect => st.effect.show(ui, cx.app, cx.gpu, t.id, room),
     }
 }
 
@@ -340,15 +341,15 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
         Ok(look) => (Some(look.picture), String::new()),
         Err(why) => (None, why.clone()),
     };
-    let tip = Tip::new("The model", "A drag turns it and the wheel goes nearer; so do the arrows, + and -");
+    let tip = Tip::new("The model", "Drag to turn, scroll towards the pointer, or press F to frame");
     let stage = Stage { id: "tag-preview-model", tip, picture, icon: Icon::Mesh, words: &words, busy: false };
     let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: Some("Shows it whole") }));
     if hit.moved()
         && let Ok(look) = &look
     {
-        model_view::turn(cx.app, &look.camera, room, &hit);
+        model_view::turn(&mut cx.app.model_view.state.orbit, look.camera, look.bounds, room, &hit, hit.turn, ui);
     }
-    if hit.picked {
+    if hit.picked || hit.touch.key(ui, Key::F) {
         cx.app.model_view.state.orbit = Default::default();
     }
     if let Ok(look) = &look {

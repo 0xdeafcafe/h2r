@@ -443,10 +443,17 @@ impl Screen for EffectScreen {
         if tabs::switch(ui, "effect-view", &VIEWS, 0) == Some(1) {
             tag::show(cx.app, "data");
         }
-        right -= bar::GAP + GROUND_W;
+        if cx.app.model_view.backdrop == crate::app::pose_background::Backdrop::Plain {
+            right -= bar::GAP + GROUND_W;
+            if right > left + space::WORD {
+                ui.set_cursor_screen_pos([right, y]);
+                self.film.ground(ui, GROUND_W);
+            }
+        }
+        right -= bar::GAP + super::lit_by::BACKDROP_W;
         if right > left + space::WORD {
             ui.set_cursor_screen_pos([right, y]);
-            self.film.ground(ui, GROUND_W);
+            let _ = super::lit_by::backdrop(cx, "effect-backdrop", super::lit_by::BACKDROP_W);
         }
         right -= bar::GAP + SHOW_W;
         if right > left + space::WORD {

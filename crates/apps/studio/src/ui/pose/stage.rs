@@ -68,7 +68,7 @@ impl PoseUi {
     ) -> Result<TextureId, [String; 2]> {
         // No document has this number.
         let key = PictureKey { doc: u64::MAX, object: c.object, revision: pose, bones: app.bones_mark(c.graph), bench: pose::RigBench::Pose, clip: (0, 0), weight: 0 };
-        let (light, background) = app.stage_lit(Default::default(), Default::default());
+        let (light, background) = app.stage_lit(Default::default(), app.model_view.backdrop.background());
         let drawn = Drawn { key, view, size, background, sky: 0, level: 0, light, lit: app.lit(), game: false };
         self.preview(app, gpu, model, &view.camera(model, size), drawn).map(|id| id.texture_id())
     }
@@ -102,21 +102,28 @@ impl PoseUi {
     fn preview(&mut self, app: &App, gpu: &mut Gpu<'_>, model: &crate::app::anim::PoseModel, camera: &Camera, drawn: Drawn) -> Result<ExternalTextureId, [String; 2]> {
         let size = drawn.size;
         // The renderer stays resident for one piece at one size.
-        if self.stage.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.piece, &model.piece) || s.size != size) {
+        let grid = drawn.background.kind == crate::app::pose_background::Kind::Grid;
+        if self.stage.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.piece, &model.piece) || s.size != size || s.grid.is_some() != grid) {
             if let Some(old) = self.stage.take() {
                 let _ = gpu.renderer.unregister_external_texture(old.id);
             }
             let portrait = preview::Portrait::new(gpu.device, gpu.queue, &model.piece, size);
-            let view = portrait.texture().create_view(&Default::default());
+            let colour = portrait.texture();
+            let grid = grid.then(|| crate::app::pose_backdrop_gpu::grid_target(gpu.device, colour.size(), colour.format()));
+            let view = grid.as_ref().unwrap_or(colour).create_view(&Default::default());
             let id = gpu.renderer.register_external_texture(&view).map_err(|_| ["The picture could not be shown".to_owned(), "The graphics card gave it no room".to_owned()])?;
-            self.stage = Some(Stage { portrait, id, piece: Arc::clone(&model.piece), size });
+            self.stage = Some(Stage { portrait, grid, id, piece: Arc::clone(&model.piece), size });
             self.drawn = None;
         }
         let stage = self.stage.as_mut().expect("made above");
         if self.drawn != Some(drawn) {
             let key_light = drawn.light.main_toward(camera);
             stage.portrait.set_lit(drawn.lit);
-            stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, camera, key_light, app.pose.background.clear_f64());
+            let clear = drawn.background.clear_f64();
+            stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, camera, key_light, clear);
+            if let Some(grid) = &stage.grid {
+                crate::app::pose_backdrop_gpu::composite_grid(gpu.device, gpu.queue, stage.portrait.texture(), stage.portrait.depth(), camera, model.bounds, clear, grid);
+            }
             self.drawn = Some(drawn);
         }
         Ok(stage.id)

@@ -344,7 +344,10 @@ impl App {
         self.lips = Default::default();
         self.sound_for = None;
         self.mixes.wait_for_none();
+        let backdrop = self.model_view.backdrop;
         self.model_view = Default::default();
+        self.model_view.backdrop = backdrop;
+        self.preview_level = Default::default();
         self.anim = Default::default();
         self.pose.close_map();
         self.close_tabs();
