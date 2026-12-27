@@ -239,7 +239,7 @@ package or a file brings it in front of Home.
 | Guide | `guide` | its own page (`page:guide`, `ui::screens::guide`): [the guide](design/guide.md). `guide:<page>` opens one page of it, and the tab has that page's name |
 | World | `world` | the dock. Pinned after Home while a level is open. The map's tab is this page |
 | Scripts, Cinematics, Sky | `scripts:<map>`, `cinematics:<map>`, `sky:<map>` (`scripts`, `cinematics`, `sky` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`, `ui::screens::skybox`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
-| Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
+| Session, Rendering, Objects | `session`, `rendering`, `objects` | one screen and one tab, opened at that part: [the running game](design/running-game.md) |
 | Devices | `devices` | its own screen (`page:devices`): [Devices](design/devices.md) |
 | Games | `games` | its own screen (`page:games`): every disc and folder of maps, what is converted, and what failed ([Games](design/games.md)). `imports` names it too |
 | Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
@@ -281,14 +281,14 @@ of each page; opening one that is open brings it forward.
 
 | Menu row | Key | With nothing to show |
 |---|---|---|
-| Game > Session, Rendering, Objects | `session`, `rendering`, `objects` | no game paired: the page says how to start or connect one (`ui::engine_page::offline`) |
+| Game > Session, Rendering, Objects | `session`, `rendering`, `objects` | no game: the page says so and has the button that starts or chooses one ([Running game](design/running-game.md#with-no-game)) |
 | Game > VR | `vr` | no headset: the VR page's own state |
 | Tag > UI screens | `ui` | no screen: the tab shows all of them ([design/ui-screens.md](design/ui-screens.md)) and stays until it is closed |
 | Tag > HUD | `hud` | no HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Tools > Devices | `devices` | no device: the page says what is missing |
 | File > Sources > Games | `games` | no disc folder or store: it asks for the Halo 2 disc |
 | Animate > Pose | `pose` | with no map the page offers **Open Home**, with no character the list of them (`ui::screens::rig`) |
-| Tag > Extract | `extract` | no map in front: the list says there is nothing to extract |
+| Tag > Extract | `extract` | no map in front: the page says so and has the button that goes to Home |
 | Tag > Library | `tags` | shows the [Library](#the-library) beside the page in front and focuses its search. Indexing or empty, the Library says so |
 | Tag > Strings, Fonts; Animate > Captures | `strings`, `fonts`, `films` | their own empty states |
 | Game > Game types > Skulls, Campaigns, Rules script, Playlists (a Live admin's; also under Tools > Live account) | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |

@@ -227,7 +227,7 @@ the text.
 | One empty state a page | Panes that wait on the same missing thing ask once, in the centre or the widest pane; the others are quiet (`State::quiet`) | Playlists, Review, Tags' Set up Tags..., Art bible |
 | A pick needs a row | Ask to select only while a row is listed. With no rows the list's state is the page's, and the detail pane says nothing | Game content, Captures, Review |
 | An empty rail gives way | An inspector with nothing to show until an item exists gives its rail to the centre, which takes it back when the item does | Campaigns, Captures |
-| Title and hint | `what` splits at its first `. ` or `: ` into a bold title and a dim hint that starts with a capital (`states::split_what`). A page that shares its state with others names itself under its own glyph (`states::draw_page`) | Engine pages |
+| Title and hint | `what` splits at its first `. ` or `: ` into a bold title and a dim hint that starts with a capital (`states::split_what`) | Every panel |
 | A sentence wraps | A sentence in a side pane is `controls::note` or a band, never an unwrapped line; the consequence comes first. A status line is cut at its end, never in its middle, with the whole line on hover | Firefight, Siege, the playlist presets, the footer |
 | Commands are not reasons | A reason names the controls in the window. Shell commands go whole under **More**, to copy; method names stay in the API's answers | No h2, Preview in game |
 | Results under the form | What arrives late (a scan, discovery) goes below the fields, which stay put; a pane that may scroll keeps its scrollbar gutter | Devices |
@@ -281,8 +281,8 @@ and right edges.
 ## Page head
 
 [Home](design/start.md) has a head of its own. The other full-width link
-pages (Session, Rendering, Objects, Pose,
-Extract and the tool pages) share the standard `controls::page_head`
+pages that are not made from the component kit yet (the tool pages
+Make, History, Kit and Generate lightmaps) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).
 
 The page, sidebar, inspector, outline and
@@ -307,7 +307,7 @@ row below the first.
 | Rule | under the band, then an 8 pt gap before the body |
 
 The head holds only what stays put while the page is open: its title,
-subtitle and actions. A count, a share or a state that changes (Extract's tags and picks, Pose's last result) is the body's stat line (`controls::stat_line`) at the top of
+subtitle and actions. A count, a share or a state that changes is the body's stat line (`controls::stat_line`) at the top of
 the body, so nothing in the head moves when a number does. A filter's
 segments carry their words, not their counts.
 
@@ -319,7 +319,7 @@ same height on each page.
 ## Drawer panels
 
 Pages that are not made from the [component kit](component-kit.md) yet
-(Extract is one) use `ui/controls/drawer.rs`
+(the level's outline is one) use `ui/controls/drawer.rs`
 under the title the [frame](frame.md#docking) gives every pane.
 Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.

@@ -108,6 +108,37 @@ fn a_session_read_skips_the_players_while_a_load_holds_the_level() {
 }
 
 #[test]
+fn a_read_goes_on_after_a_refusal_and_ends_where_no_game_answers() {
+    let asked = |code: Option<i64>| {
+        let mut asked = Vec::new();
+        let answers = run(&Job::Session, &mut |m, _| {
+            asked.push(m);
+            if m == "session.takeover_info" { Err(Failed { code, message: format!("{m}: no") }) } else { Ok(json!({})) }
+        });
+        assert_eq!(answers.len(), asked.len(), "each call made has its answer");
+        asked
+    };
+    assert_eq!(asked(None), ["session.status", "session.takeover_info"], "the others would each wait as long");
+    assert!(asked(Some(agent_proto::code::METHOD_NOT_FOUND)).contains(&"host.memory"));
+}
+
+#[test]
+fn a_game_that_never_answers_is_known_by_how_long_it_was_asked() {
+    let mut live = Live::default();
+    let nowhere = Endpoint::Unix(std::env::temp_dir().join(format!("h2e-live-mute-{}.sock", std::process::id())));
+    let t0 = Instant::now();
+    assert_eq!(live.waited(Which::Session, t0), None, "nothing asked");
+    live.want(Which::Session);
+    live.pump(Some((1, nowhere)), t0);
+    assert_eq!(live.waited(Which::Session, t0 + EVERY * 7), Some(EVERY * 7));
+    let id = live.gate(Which::Session).in_flight.unwrap();
+    live.accept(Done { nonce: 1, id, job: Job::Session, answers: vec![failed("connect", None, "refused")] }, t0 + EVERY);
+    assert_eq!(live.waited(Which::Session, t0 + EVERY * 7), Some(EVERY * 7), "a failure is no answer");
+    answer_with(&mut live, 1, Job::Session, vec![ok("session.status", json!({"at": {}}))]);
+    assert_eq!(live.waited(Which::Session, t0 + EVERY * 9), None);
+}
+
+#[test]
 fn a_populated_read_shows_each_part_and_a_failed_part_keeps_its_last_value() {
     let mut live = Live::default();
     assert_eq!(live.state(Which::Objects), State::Offline);

@@ -10,7 +10,7 @@ use dear_imgui_rs::{
 use super::{Studio, controls, map_is_visible};
 use crate::app::frame::{self, NodeType};
 use crate::app::graph::Address;
-use crate::app::shell::{Body, LinkPage, Page};
+use crate::app::shell::{Body, Page};
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
 use crate::ui::kit::tips;
@@ -511,38 +511,13 @@ impl Studio {
             Body::Sky => {}
             Body::Bench => self.bench(ui, app, gpu, r, actions),
             Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, r, actions),
-            Body::Page(page) => self.page(ui, app, page, r),
+            // Each of the others has a screen.
+            Body::Page(_) => {}
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
                 self.dock_body(ui, app, gpu, r, actions);
             }
         }
-    }
-
-    /// A link page that draws its own page over the whole width, whatever
-    /// the dock holds or hides: the Engine pages, Games and Pose
-    /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with
-    /// nothing to show (no game paired, no character) and says what to do.
-    fn page(&mut self, ui: &Ui, app: &mut App, page: LinkPage, r: Rect) {
-        let _t = crate::perf::span("ui.page");
-        let title = format!("{}###page-body-{}", page.title(), page.key());
-        let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let dialogs = self.dialogs;
-        window.build(|| match page {
-            // The Engine pages' head is the page's name alone; what the
-            // game reads is their body's.
-            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => {
-                controls::page_head(ui, theme::type_glyph::address(&page.address("")), page.title(), "", 0.0).end();
-                match page {
-                    LinkPage::Session => super::engine_session::draw(ui, app),
-                    LinkPage::Rendering => super::engine_rendering::draw(ui, app),
-                    _ => super::engine_objects::draw(ui, app),
-                }
-            }
-            LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
-            // The others draw their link on the Bench (`LinkPage::body`).
-            _ => {}
-        });
     }
 
     /// ` steps the divider; Cmd+L goes to the Library, and back. Back and

@@ -425,6 +425,21 @@ pub struct Extract {
     pub note: Option<String>,
 }
 
+impl Extract {
+    /// Has the options as the typed name lists say. The clips count only
+    /// while animations are written.
+    pub fn read_lists(&mut self) {
+        let [variants, regions, permutations, clips] = &self.lists;
+        let o = &mut self.options;
+        o.variants = names(variants);
+        o.regions = names(regions);
+        o.permutations = if permutations.trim() == "*" { Some(Vec::new()) } else { names(permutations) };
+        if o.animations.is_some() {
+            o.animations = Some(names(clips).unwrap_or_default());
+        }
+    }
+}
+
 /// The items whose path holds every word of `query` (a folder is its
 /// words), of `kinds` (every kind when empty).
 pub fn filter(items: Vec<Item>, query: &str, kinds: &[Kind]) -> Vec<Item> {

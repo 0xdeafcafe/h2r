@@ -140,7 +140,9 @@ fn every_open_page_is_named_on_the_strip_or_in_its_list() {
         for link in LinkPage::ALL {
             app.dispatch(Action::OpenPage(link.key().into()));
         }
-        let names = LinkPage::ALL.map(|link| (link, app.page_title(crate::app::shell::Page::Link(link))));
+        // The running game's pages are one tab, on the last one opened.
+        let open = |link: &LinkPage| !link.of_the_game() || *link == LinkPage::Objects;
+        let names: Vec<_> = LinkPage::ALL.into_iter().filter(open).map(|link| (link, app.page_title(crate::app::shell::Page::Link(link)))).collect();
         checked(&mut h, &mut app, "strip", &["##document-tabs"], |h| {
             for (link, name) in &names {
                 let id = format!("###page-{}", link.key());

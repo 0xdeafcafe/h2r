@@ -36,7 +36,7 @@ mod mesh_ask;
 mod playlist_table;
 mod string_ids;
 mod tool_pages;
-mod extract_page;
+
 mod light_dialog;
 mod rebuild;
 mod pose;
@@ -84,12 +84,7 @@ mod cinematic_drafts;
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub mod render_passes;
 pub mod bench;
-// The Engine pages of the running game: Session, Rendering and Objects
-// (`play::engine::live`). Each is a draw of `(ui, app)` a tab can host.
-pub mod engine_objects;
-pub mod engine_page;
-pub mod engine_rendering;
-pub mod engine_session;
+
 pub(crate) mod message;
 pub(crate) mod toast;
 pub mod engine;
