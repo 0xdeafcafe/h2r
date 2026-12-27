@@ -559,7 +559,7 @@ fn the_menus_new_key_on_home_opens_the_new_list() {
 
     let row = "###menu-new-map";
     assert!(h.scene.find(row).is_err());
-    h.studio.pick_menu_item(&app, h.ctx.io_mut(), "new-map", true);
+    h.pick_menu_item(&app, "new-map", true);
     h.frames(&mut app, 3).unwrap();
     h.scene.find(row).expect("the New list is open");
     assert!(app.dialogs.new_map.is_none(), "the menu's own item ran too");
@@ -567,14 +567,14 @@ fn the_menus_new_key_on_home_opens_the_new_list() {
     h.frames(&mut app, 2).unwrap();
     assert!(h.scene.find(row).is_err());
 
-    h.studio.pick_menu_item(&app, h.ctx.io_mut(), "new-map", false);
+    h.pick_menu_item(&app, "new-map", false);
     h.frames(&mut app, 1).unwrap();
     assert!(app.dialogs.new_map.take().is_some(), "a click is New scenario");
     h.frames(&mut app, 2).unwrap();
 
     app.open_page("world").unwrap();
     h.frames(&mut app, 3).unwrap();
-    h.studio.pick_menu_item(&app, h.ctx.io_mut(), "new-map", true);
+    h.pick_menu_item(&app, "new-map", true);
     h.frames(&mut app, 1).unwrap();
     assert!(app.dialogs.new_map.is_some(), "the World has no row for the key");
 }

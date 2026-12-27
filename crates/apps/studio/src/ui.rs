@@ -894,7 +894,8 @@ impl Studio {
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
             Some(interact::Panel::TagData) => Context::TagData,
-            Some(interact::Panel::GameType) => Context::Script,
+            // The web editor under trial has its own keys (`rules_web`).
+            Some(interact::Panel::GameType) if !app.rules_view.enabled => Context::Script,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,

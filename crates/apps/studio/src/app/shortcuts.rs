@@ -435,16 +435,33 @@ pub struct Shortcut {
     pub label: &'static str,
     /// It hides a row of an outer context on purpose.
     pub over: bool,
+    /// It works while the page's own text is typed in too ([`Typing::Document`]).
+    pub typed: bool,
+}
+
+/// What has the keyboard's letters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typing {
+    /// Nothing is typed in.
+    No,
+    /// A text field: a name, a search, a value. The keys are its own.
+    Field,
+    /// The text the page in front is there for: a script. The page's rows
+    /// that say so work in it.
+    Document,
 }
 
 const fn shell(chord: Chord, context: Context, command: Command, label: &'static str) -> Shortcut {
-    Shortcut { chord, context, run: Run::Shell(command), label, over: false }
+    Shortcut { chord, context, run: Run::Shell(command), label, over: false, typed: false }
 }
 const fn panel(chord: Chord, context: Context, label: &'static str) -> Shortcut {
-    Shortcut { chord, context, run: Run::Panel, label, over: false }
+    Shortcut { chord, context, run: Run::Panel, label, over: false, typed: false }
 }
 const fn over(row: Shortcut) -> Shortcut {
     Shortcut { over: true, ..row }
+}
+const fn typed(row: Shortcut) -> Shortcut {
+    Shortcut { typed: true, ..row }
 }
 
 use Command as C;
@@ -1019,18 +1036,18 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Down"), X::UiScreens, "Move the widget down"),
     panel(key("Escape"), X::UiScreens, "Select no widget"),
     // The game type script (`ui::screens::game_type`).
-    over(panel(cmd("S"), X::Script, "Save the script")),
-    panel(ctrl("Space"), X::Script, "Completions"),
-    panel(cmd("."), X::Script, "Quick fixes"),
-    panel(key("F2"), X::Script, "Rename"),
-    panel(key("F12"), X::Script, "Go to the definition"),
-    panel(shift_alt("F"), X::Script, "Format"),
-    over(panel(shift_cmd("O"), X::Script, "Find a name the script declares")),
-    over(panel(cmd("Enter"), X::Script, "Reload the script into the game")),
-    panel(key("F8"), X::Script, "The next problem"),
-    panel(shift("F8"), X::Script, "The problem before"),
-    panel(key("F9"), X::Script, "Run the script's scenarios"),
-    panel(key("Escape"), X::Script, "Close the menu"),
+    typed(over(panel(cmd("S"), X::Script, "Save the script"))),
+    typed(panel(ctrl("Space"), X::Script, "Completions")),
+    typed(panel(cmd("."), X::Script, "Quick fixes")),
+    typed(panel(key("F2"), X::Script, "Rename")),
+    typed(panel(key("F12"), X::Script, "Go to the definition")),
+    typed(panel(shift_alt("F"), X::Script, "Format")),
+    typed(over(panel(shift_cmd("O"), X::Script, "Find a name the script declares"))),
+    typed(over(panel(cmd("Enter"), X::Script, "Reload the script into the game"))),
+    typed(panel(key("F8"), X::Script, "The next problem")),
+    typed(panel(shift("F8"), X::Script, "The problem before")),
+    typed(panel(key("F9"), X::Script, "Run the script's scenarios")),
+    typed(panel(key("Escape"), X::Script, "Close the menu")),
     // The terminal (`ui::console::terminal`).
     panel(cmd("C"), X::Console, "Copy the selection"),
     panel(cmd("V"), X::Console, "Paste"),
@@ -1049,6 +1066,7 @@ pub struct Row {
     pub run: Run,
     pub label: String,
     pub over: bool,
+    pub typed: bool,
 }
 
 /// `ExtrudeFaces` as `Extrude faces`.
@@ -1080,6 +1098,7 @@ pub fn all() -> Vec<Row> {
         run: s.run,
         label: s.label.to_owned(),
         over: s.over,
+        typed: s.typed,
     });
     let mesh = mesh_tool::KEYMAP.iter().map(|(chord, key)| Row {
         chord: mesh_chord(*chord),
@@ -1087,6 +1106,7 @@ pub fn all() -> Vec<Row> {
         run: Run::Panel,
         label: words(&format!("{key:?}")),
         over: true,
+        typed: false,
     });
     table.chain(mesh).collect()
 }
@@ -1172,13 +1192,20 @@ fn nearest(leaf: Context, chord: Chord) -> Option<Nearest> {
 /// Whether the page in front, with `leaf` as the focused context, has a row
 /// of its own for the chord of `item`, the row a menu item writes its key
 /// from: another command, or the page's own. A row everywhere is no page's.
-pub fn claims(leaf: Context, item: &Shortcut) -> bool {
+/// A text field that is typed in leaves the page none, and the page's own
+/// text leaves it the rows that say they work there.
+pub fn claims(leaf: Context, typing: Typing, item: &Shortcut) -> bool {
     match nearest(leaf, item.chord) {
         Some(Nearest::Row(row)) => {
             let same = row.run == item.run && (row.run != Run::Panel || row.label == item.label);
-            row.context != Context::Global && !same
+            let works = match typing {
+                Typing::No => true,
+                Typing::Field => false,
+                Typing::Document => row.typed,
+            };
+            row.context != Context::Global && !same && works
         }
-        Some(Nearest::Mesh) => true,
+        Some(Nearest::Mesh) => typing == Typing::No,
         None => false,
     }
 }
@@ -1247,28 +1274,42 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
 
 /// The keys that work with the keyboard at `leaf`, the nearest place first:
 /// a row another hides is left out, and so is one the window has no answer
-/// for (`answers`: the browser runs fewer). While text is `typed` they are the
-/// field's, and those the shell still answers there: the command pane and
-/// the keys that go between the panes (`ui::Studio::shortcuts`).
-pub fn here(leaf: Context, typed: bool, answers: fn(Context, Run) -> bool) -> Vec<(Context, Vec<(String, String)>)> {
+/// for (`answers`: the browser runs fewer). In a text field (`typing`) they
+/// are the field's, and those the shell still answers there: the command pane
+/// and the keys that go between the panes (`ui::Studio::shortcuts`). In the
+/// page's own text the page's rows that work there come first, and of the
+/// field's only its Cmd keys: Tab and Return are typed.
+pub fn here(leaf: Context, typing: Typing, answers: fn(Context, Run) -> bool) -> Vec<(Context, Vec<(String, String)>)> {
     let rows = all();
     let mut taken: Vec<Chord> = Vec::new();
     let mut out = Vec::new();
-    for place in if typed { Context::Form } else { leaf }.chain() {
-        let works = |r: &Row| {
-            !typed || place == Context::Form
-                || matches!(
-                    r.run,
-                    Run::Shell(
-                        Command::CommandBar
-                            | Command::Document
-                            | Command::Pane(_)
-                            | Command::NextPart
-                            | Command::PreviousPart
-                            | Command::FoldPanes
-                            | Command::SearchLeft
-                    )
+    let places = match typing {
+        Typing::No => leaf.chain(),
+        Typing::Field => Context::Form.chain(),
+        Typing::Document => {
+            let mut places = leaf.chain();
+            places.retain(|place| *place != Context::Global);
+            places.extend(Context::Form.chain());
+            places
+        }
+    };
+    for place in places {
+        let works = |r: &Row| match (typing, place) {
+            (Typing::No, _) | (Typing::Field, Context::Form) => true,
+            (Typing::Document, Context::Form) => r.chord.cmd,
+            (_, Context::Global) => matches!(
+                r.run,
+                Run::Shell(
+                    Command::CommandBar
+                        | Command::Document
+                        | Command::Pane(_)
+                        | Command::NextPart
+                        | Command::PreviousPart
+                        | Command::FoldPanes
+                        | Command::SearchLeft
                 )
+            ),
+            _ => r.typed,
         };
         let live: Vec<&Row> = rows.iter().filter(|r| r.context == place && works(r) && !taken.contains(&r.chord)).collect();
         taken.extend(live.iter().map(|r| r.chord));
@@ -1295,18 +1336,24 @@ mod tests {
         let has = |sheet: &[(Context, Vec<(String, String)>)], place, keys: &str| {
             sheet.iter().any(|(c, rows)| *c == place && rows.iter().any(|(k, _)| k == keys))
         };
-        let level = here(X::Viewport, false, |_, _| true);
+        let level = here(X::Viewport, Typing::No, |_, _| true);
         assert_eq!(level.iter().map(|(c, _)| *c).collect::<Vec<_>>(), [X::Viewport, X::Scene, X::Global]);
         assert!(has(&level, X::Scene, "Cmd+D") && has(&level, X::Global, "Cmd+S"));
         // The script's own Save hides the window's.
-        let script = here(X::Script, false, |_, _| true);
+        let script = here(X::Script, Typing::No, |_, _| true);
         assert!(has(&script, X::Script, "Cmd+S") && !has(&script, X::Global, "Cmd+S"));
+        // Typed in, it keeps its own keys, the text's and the window's few.
+        let written = here(X::Script, Typing::Document, |_, _| true);
+        assert_eq!(written.iter().map(|(c, _)| *c).collect::<Vec<_>>(), [X::Script, X::Form, X::Global]);
+        assert!(has(&written, X::Script, "Cmd+S") && has(&written, X::Script, "Shift+Cmd+O") && has(&written, X::Script, "Esc"));
+        assert!(has(&written, X::Form, "Cmd+A") && !has(&written, X::Form, "Tab") && !has(&written, X::Form, "Enter"));
+        assert!(has(&written, X::Global, "Cmd+K") && !has(&written, X::Global, "Cmd+N"));
         // A field that is typed in leaves the window few of its keys.
-        let typing = here(X::TagData, true, |_, _| true);
+        let typing = here(X::TagData, Typing::Field, |_, _| true);
         assert!(has(&typing, X::Form, "Cmd+A") && has(&typing, X::Global, "Cmd+K") && has(&typing, X::Global, "Alt+0"));
         assert!(!has(&typing, X::Global, "Cmd+S") && !typing.iter().any(|(c, _)| *c == X::TagData));
         // A window that runs fewer commands lists fewer.
-        let fewer = here(X::Global, false, |_, run| run == Run::Shell(C::FoldPanes));
+        let fewer = here(X::Global, Typing::No, |_, run| run == Run::Shell(C::FoldPanes));
         assert_eq!(fewer, [(X::Global, vec![("F11".to_owned(), "Fold every pane away, or bring them back".to_owned())])]);
     }
 
@@ -1324,6 +1371,7 @@ mod tests {
             run: Run::Panel,
             label: label.to_owned(),
             over,
+            typed: false,
         };
         let twice = clashes(&[row(X::Scene, "a", false), row(X::Scene, "b", false)]);
         assert_eq!(twice.len(), 1, "{twice:?}");
@@ -1408,15 +1456,33 @@ mod tests {
     fn a_page_claims_the_menu_keys_it_has_its_own_rows_for() {
         let new = shell_row(C::Row("new-map")).unwrap();
         let open = shell_row(C::OpenSource).unwrap();
-        assert!(claims(X::Home, new) && claims(X::Home, open));
-        assert!(claims(X::Games, open) && !claims(X::Games, new));
-        assert!(claims(X::Script, shell_row(C::Save).unwrap()));
+        let on = |leaf, item| claims(leaf, Typing::No, item);
+        assert!(on(X::Home, new) && on(X::Home, open));
+        assert!(on(X::Games, open) && !on(X::Games, new));
         for leaf in [X::Global, X::Viewport, X::Browser, X::Guide] {
-            assert!(!claims(leaf, new) && !claims(leaf, open), "{}", leaf.id());
+            assert!(!on(leaf, new) && !on(leaf, open), "{}", leaf.id());
         }
         // The page's row is the item's own: the menu does the same thing.
-        assert!(!claims(X::Viewport, shell_row(C::LightLens).unwrap()));
-        assert!(!claims(X::Global, panel_row("Stop the game").unwrap()));
+        assert!(!on(X::Viewport, shell_row(C::LightLens).unwrap()));
+        assert!(!on(X::Global, panel_row("Stop the game").unwrap()));
+    }
+
+    /// A script keeps its own keys with the caret in it; a search box or a
+    /// name beside it does not lend them.
+    #[test]
+    fn the_pages_own_text_keeps_the_rows_that_say_so() {
+        for item in [shell_row(C::Save).unwrap(), shell_row(C::Row("maps")).unwrap()] {
+            for (typing, want) in [(Typing::No, true), (Typing::Document, true), (Typing::Field, false)] {
+                assert_eq!(claims(X::Script, typing, item), want, "{} {typing:?}", item.label);
+            }
+        }
+        // Home has no text of its own: its rows stand down.
+        assert!(!claims(X::Home, Typing::Document, shell_row(C::Row("new-map")).unwrap()));
+        // What editing text needs stays the text's.
+        let edits = [cmd("C"), cmd("X"), cmd("V"), cmd("A"), cmd("Z"), shift_cmd("Z")];
+        for row in TABLE.iter().filter(|r| r.typed) {
+            assert!(!edits.contains(&row.chord), "{} ({}) is the text's", row.chord.label(), row.label);
+        }
     }
 
     #[test]

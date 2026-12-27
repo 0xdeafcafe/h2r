@@ -21,7 +21,7 @@ use crate::app::commands::catalogue::System as Std;
 use crate::app::commands::menu_bar::{ACCOUNT, WindowItem};
 use crate::app::dock::Panel;
 use crate::app::rules_view::RulesViewCommand;
-use crate::app::shortcuts::{self, Chord, Command as K, Context};
+use crate::app::shortcuts::{self, Chord, Command as K, Context, Typing};
 use crate::app::{Action, App};
 
 #[cfg(target_os = "macos")]
@@ -185,11 +185,11 @@ enum Handed {
     Nobody,
 }
 
-/// Who `entry`, picked `by`, is handed to with the page's keys at `front`.
-/// `None` is a text field, the game or the Rules editor having them: the
-/// menu keeps its own.
-fn handed(entry: Entry, by: By, front: Option<Context>) -> Handed {
-    let (By::Key { again }, Some(front), Entry::Def(d)) = (by, front, entry) else {
+/// Who `entry`, picked `by`, is handed to with the page's keys at `front`
+/// and what is typed in there. `None` is the game, the Rules editor or
+/// another window having them: the menu keeps its own.
+fn handed(entry: Entry, by: By, front: Option<(Context, Typing)>) -> Handed {
+    let (By::Key { again }, Some((front, typing)), Entry::Def(d)) = (by, front, entry) else {
         return Handed::Item;
     };
     let row = match d.key {
@@ -197,7 +197,7 @@ fn handed(entry: Entry, by: By, front: Option<Context>) -> Handed {
         Bind::Shell(k) => shortcuts::shell_row(k),
         Bind::Panel(label) => shortcuts::panel_row(label),
     };
-    match row.filter(|row| shortcuts::claims(front, row)) {
+    match row.filter(|row| shortcuts::claims(front, typing, row)) {
         None => Handed::Item,
         Some(_) if again => Handed::Nobody,
         Some(row) => Handed::Page(row.chord),
@@ -611,12 +611,10 @@ impl Studio {
 
     fn hand_pick(&mut self, app: &App, io: &mut Io, front: bool, pick: Pick) {
         let Some(entry) = self.native_entries.get(pick.tag) else { return };
-        let elsewhere = !front
-            || pick.rules
-            || io.want_text_input()
-            || app.pairing.input.captured()
-            || app.rules_view.focus_owner == "editor";
-        match handed(*entry, pick.by, (!elsewhere).then(interact::context)) {
+        let elsewhere =
+            !front || pick.rules || app.pairing.input.captured() || app.rules_view.focus_owner == "editor";
+        let keys = (!elsewhere).then(|| (interact::context(), interact::typing(io.want_text_input())));
+        match handed(*entry, pick.by, keys) {
             Handed::Item => self.native_picks.push(pick),
             Handed::Page(chord) => interact::press(io, chord),
             Handed::Nobody => {}
@@ -956,7 +954,7 @@ mod tests {
 
     /// A key the page in front has its own row for is the page's; the item
     /// clicked is always the item, and so is every key while a text field
-    /// has the keyboard.
+    /// has the keyboard, but for the page's own text.
     #[test]
     fn a_menu_key_goes_to_the_page_that_has_its_own_row() {
         let app = App::new();
@@ -965,18 +963,25 @@ mod tests {
         let entry = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).unwrap().1.entry;
         let key = By::Key { again: false };
         for id in ["new-map", "open-source"] {
-            let Handed::Page(chord) = handed(entry(id), key, Some(Context::Home)) else {
+            let Handed::Page(chord) = handed(entry(id), key, Some((Context::Home, Typing::No))) else {
                 panic!("{id} is not Home's");
             };
             assert_eq!(Key::parse(&chord.label()), Key::parse(&key_text(entry(id))), "{id}");
-            assert_eq!(handed(entry(id), By::Key { again: true }, Some(Context::Home)), Handed::Nobody, "{id}");
-            assert_eq!(handed(entry(id), key, Some(Context::Viewport)), Handed::Item, "{id}");
+            let held = handed(entry(id), By::Key { again: true }, Some((Context::Home, Typing::No)));
+            assert_eq!(held, Handed::Nobody, "{id}");
+            assert_eq!(handed(entry(id), key, Some((Context::Viewport, Typing::No))), Handed::Item, "{id}");
+        }
+        // The script's own keys, with the caret in it.
+        for id in ["save", "maps"] {
+            let written = handed(entry(id), key, Some((Context::Script, Typing::Document)));
+            assert!(matches!(written, Handed::Page(_)), "{id}");
         }
         for (_, item) in &all {
             for context in Context::ALL {
-                assert_eq!(handed(item.entry, By::Item, Some(context)), Handed::Item, "{}", item.title);
+                assert_eq!(handed(item.entry, By::Item, Some((context, Typing::No))), Handed::Item, "{}", item.title);
+                assert_eq!(handed(item.entry, key, Some((context, Typing::Field))), Handed::Item, "{}", item.title);
             }
-            assert_eq!(handed(item.entry, key, Some(Context::Global)), Handed::Item, "{}", item.title);
+            assert_eq!(handed(item.entry, key, Some((Context::Global, Typing::No))), Handed::Item, "{}", item.title);
             assert_eq!(handed(item.entry, key, None), Handed::Item, "{}", item.title);
         }
     }

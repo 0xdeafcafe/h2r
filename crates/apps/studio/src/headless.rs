@@ -421,6 +421,13 @@ impl Headless {
         self.ctx.io_mut().add_key_event(key, down);
     }
 
+    /// Pick the menu item `id` as the system's menu does, with its key or
+    /// with a click, for the next frame.
+    #[cfg(test)]
+    pub(crate) fn pick_menu_item(&mut self, app: &App, id: &str, key: bool) {
+        self.studio.pick_menu_item(app, self.ctx.io_mut(), id, key);
+    }
+
     /// Holds a controller's key `over` its way, 0 to 1, for the frames
     /// after, as `pads::Pads::feed` would.
     #[cfg(test)]
@@ -2771,7 +2778,7 @@ mod tests {
         h.hold(Key::ModAlt, false);
         h.frames(app, 2).unwrap();
         assert!(crate::ui::kit::keys::drawn().is_empty(), "letting go takes them away");
-        let rows = shortcuts::here(at, false, |_, _| true).into_iter().flat_map(|(_, rows)| rows);
+        let rows = shortcuts::here(at, shortcuts::Typing::No, |_, _| true).into_iter().flat_map(|(_, rows)| rows);
         (at, rows.map(|(keys, _)| crate::theme::key_glyphs(&keys)).filter(|k| !drawn.contains(k)).collect())
     }
 

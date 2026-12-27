@@ -180,7 +180,14 @@ what it says.
 | with a click, or Return in the open menu | any | the item |
 | with its key | has no row for the chord, or the item's own | the item |
 | with its key | has another row for it | the page's: the chord is pressed in the window (`interact::press`), once however long it is held |
-| with its key | any, while a text field, the game or the Rules editor has the keyboard, or another window is in front | the item |
+| with its key, the caret in the page's own text (a script) | has another row for it that works while typing (`Shortcut::typed`) | the page's |
+| with its key, the caret in any other text field | any | the item |
+| with its key, while the game or the Rules editor has the keyboard, or another window is in front | any | the item |
+
+The table says which rows work in the page's own text, and the keys Option
+shows follow it (`shortcuts::here`). The page says its text is typed in with
+`interact::document_text`. Copy, cut, paste, Select all and Undo stay the
+text's. The Rules editor's own Cmd+S is the item, which records its model.
 
 With the macOS Rules spike enabled, the child first responder gets the
 system Cut, Copy, Paste and Select All actions. Undo, Redo and Find become
