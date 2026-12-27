@@ -163,12 +163,18 @@ fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f3
     }
     match (tone, on.held, on.hovered) {
         (Tone::Plain, true, _) => flat(t::ACCENT, t::ACCENT, t::TEXT),
-        (Tone::Plain, _, true) => flat(t::BUTTON_HOVER, rgb(0x6a6a70), t::TEXT),
-        (Tone::Plain, _, _) => (rgb(0x46464d), rgb(0x3d3d44), t::BUTTON_LINE, t::TEXT),
+        (Tone::Plain, _, true) => flat(t::BUTTON_HOVER, theme::CONTROL_BORDER_HOVER, t::TEXT),
+        (Tone::Plain, _, _) => {
+            let [top, bottom] = t::BUTTON_GRADIENT;
+            (top, bottom, t::BUTTON_LINE, t::TEXT)
+        }
         (Tone::Primary, true, _) => flat(t::ACCENT_PRESS, t::ACCENT_PRESS, t::ON_SELECTED),
         (Tone::Primary, _, true) => flat(t::ACCENT_HOVER, rgb(0x2a95e0), t::ON_SELECTED),
-        (Tone::Primary, _, _) => (rgb(0x1a8ad8), rgb(0x0074c4), rgb(0x2a95e0), t::ON_SELECTED),
-        (Tone::Danger, _, _) => flat(rgb(0xa5382e), rgb(0xc9584c), t::ON_SELECTED),
+        (Tone::Primary, _, _) => {
+            let [top, bottom] = t::PRIMARY_GRADIENT;
+            (top, bottom, rgb(0x2a95e0), t::ON_SELECTED)
+        }
+        (Tone::Danger, _, _) => flat(theme::DANGER_FILL, rgb(0xc9584c), t::ON_SELECTED),
         (Tone::Link, true, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::ON_SELECTED),
         (Tone::Link, _, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::LINK),
     }
@@ -312,7 +318,11 @@ impl<'a> Tool<'a> {
         let icon = if self.side < size::TOOL { BUTTON_ICON } else { size::ICON };
         let side = icon.min((self.side - 2.0 * BORDER).max(0.0));
         let at = on.min.map(|v| mid(v, self.side, side));
-        icon::draw_at(ui, self.icon, at, side, if off { TOOL_OFF_ALPHA } else { 1.0 });
+        if side == size::ICON {
+            icon::draw_tool(ui, &dl, self.icon, at, off);
+        } else {
+            icon::draw_on(ui, &dl, self.icon, at, side, if off { TOOL_OFF_ALPHA } else { 1.0 });
+        }
         if self.more {
             corner(&dl, on.max);
         }
@@ -409,7 +419,7 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
     };
     if main.id != 0 {
         fill(&dl, main.min, main.max, face(&main));
-        icon::draw_at(ui, icon, [main.min[0] + pad, mid(main.min[1], h, size::ICON)], size::ICON, opacity);
+        icon::draw_tool(ui, &dl, icon, [main.min[0] + pad, mid(main.min[1], h, size::ICON)], disabled);
         let x = main.min[0] + pad + size::ICON + space::ICON;
         text(ui, &dl, x, main.min[1], h, main.max[0] - x, if disabled { t::DISABLED } else { t::TEXT }, words);
     }
