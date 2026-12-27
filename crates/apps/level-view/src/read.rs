@@ -649,7 +649,7 @@ fn named(source: &MapSource, names: &[String]) -> Result<Vec<Result<map::TagId, 
 /// The executable's tables the materials, the sky and the objects are read
 /// with, and what is missing of them. Each is one part of the picture: the
 /// rest draws without it.
-fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
+pub(crate) fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
     let read = executable(open);
     let parsed = read.as_ref().map_err(Clone::clone).and_then(|bytes| {
         let xbe = xbe::Xbe::parse(bytes).map_err(|e| e.to_string())?;
