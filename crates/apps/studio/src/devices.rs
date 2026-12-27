@@ -6,6 +6,8 @@
 
 use std::time::SystemTime;
 
+use serde::{Deserialize, Serialize};
+
 /// What a device is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -543,6 +545,24 @@ impl Board {
     pub fn store(&self, id: &str) -> Option<&Store> {
         self.stores.iter().find(|(d, _)| d == id).map(|(_, s)| s)
     }
+}
+
+/// What goes to a kind of device beside the level that is played, and who
+/// signs it. It is kept for each kind.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sends {
+    /// The disc images, blank for the usual ones and none.
+    pub iso: String,
+    pub mappack: String,
+    pub halo1: String,
+    pub halo3: String,
+    /// The app has no maps inside, and gets them beside it.
+    pub external: bool,
+    /// The Apple team that signs it.
+    pub team: String,
+    /// The folder with the Xbox signing key.
+    pub xbox_keys: String,
 }
 
 /// What is played on a device.
