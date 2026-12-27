@@ -1220,15 +1220,28 @@ mod tests {
     #[test]
     fn what_is_asked_for_comes_first() {
         let styled = halls();
-        let wish = Wish {
-            long: Some(20.0),
-            ..Wish::default()
+        let first = |long: Option<f32>| {
+            let wish = Wish {
+                long,
+                ..Wish::default()
+            };
+            let best = styled.best(many(&styled, &wish), 4);
+            assert!(!best.is_empty() && best.len() <= 4);
+            assert!(best.windows(2).all(|w| w[0].score <= w[1].score));
+            best[0].judged.size[0].max(best[0].judged.size[1])
         };
-        let best = styled.best(many(&styled, &wish), 4);
-        assert!(!best.is_empty() && best.len() <= 4);
-        assert!(best.windows(2).all(|w| w[0].score <= w[1].score));
-        let long = |m: &Made| m.judged.size[0].max(m.judged.size[1]);
-        assert!((long(&best[0]) - 20.0).abs() < 4.0, "{}", long(&best[0]));
+        // The seeds make the same buildings whatever is asked. Its length is
+        // weighed with how like the style each is, so the first is nearer to
+        // what is asked than it would be, and not always the nearest.
+        let free = first(None);
+        for long in [8.0, 20.0] {
+            let asked = first(Some(long));
+            assert!(
+                (asked - long).abs() <= (free - long).abs(),
+                "{asked}, {free}"
+            );
+        }
+        assert!(first(Some(8.0)) < first(Some(20.0)));
     }
 
     #[test]

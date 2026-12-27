@@ -363,7 +363,14 @@ mod tests {
     #[test]
     fn help_names_every_flag() {
         // `make` is read in `building_make`.
-        let make = ["--count", "--tries", "--plan", "--fresh", "--by-hand"];
+        let make = [
+            "--count",
+            "--tries",
+            "--plan",
+            "--spires",
+            "--fresh",
+            "--by-hand",
+        ];
         cli_help::assert_help_documented!(super::HELP, &make);
     }
 
