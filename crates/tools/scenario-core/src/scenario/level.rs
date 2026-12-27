@@ -237,8 +237,9 @@ impl Scenario {
     }
 
     /// The level document of the scenario's placements, names, volumes,
-    /// areas, labels and encounters for map `map`: none when they are the map's own. An added
-    /// row keeps the number the first document gave it.
+    /// areas, labels, encounters and scripts for map `map`: none when they
+    /// are the map's own. An added row keeps the number the first document
+    /// gave it.
     pub fn level_doc(&mut self, map: &str) -> Result<Option<LevelDoc>> {
         for b in &self.blocks {
             for id in &b.ids {
@@ -258,6 +259,7 @@ impl Scenario {
         doc.areas = self.areas_doc(flags);
         doc.labels = self.labels_doc(flags);
         doc.encounters = self.encounters_doc()?;
+        doc.scripts = self.scripts_doc().cloned();
         Ok((!doc.is_empty()).then_some(doc))
     }
 
@@ -334,7 +336,8 @@ impl Scenario {
     /// document that does not fit the map changes nothing.
     pub fn load_level(&mut self, doc: &LevelDoc) -> Result<()> {
         let marked = self.areas_modified() || !self.flag_labels().is_empty();
-        if self.level_modified() || marked || self.encounters.is_modified() {
+        let scripted = self.scripts_doc().is_some() || !self.script_patches.is_empty() || !self.script_grown.is_empty();
+        if self.level_modified() || marked || scripted || self.encounters.is_modified() {
             return Err(declined("the level has edits already"));
         }
         let tag = self.level_tag()?;
@@ -371,6 +374,9 @@ impl Scenario {
         if let Some(encounters) = &doc.encounters {
             next.take_encounters(encounters, &find)?;
         }
+        // Its tables come with [`Self::set_script_changes`], from whoever
+        // compiles them.
+        next.keep_scripts(doc.scripts.clone());
         next.level_next = next.level_next.max(doc.next);
         *self = next;
         Ok(())

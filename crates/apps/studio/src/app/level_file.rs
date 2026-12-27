@@ -1,6 +1,6 @@
 //! The open level's document in a package
 //! (docs/tools/scenario-edit/level-document.md, "In Studio"). Save writes
-//! the level's placements, names and volumes as the package's `level` item,
+//! the level's placements, names, volumes and scripts as the package's `level` item,
 //! `levels/<map>.level.toml`, and opening the map reads them back. The
 //! paths' recipes lie beside it.
 //!
@@ -16,10 +16,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ::content::creatures_doc;
-use ::content::level_doc::{self, LevelDoc};
+use ::content::level_doc::{self, LevelDoc, ScriptsDoc};
 use ::content::package::{Kind, Maps};
+use ::workspace::level_scripts::{self, Writes};
 use ::workspace::patches::Patch;
-use scenario_edit::{BlockKind, Command};
+use scenario_edit::{BlockKind, Command, LevelWrites, Scenario, TagGrown};
 
 use super::patch_store::package_label;
 use super::{App, level_patches, package_doc};
@@ -77,9 +78,16 @@ fn kept(doc: &LevelDoc) -> String {
         (!doc.areas.is_empty(), "areas"),
         (!doc.labels.is_empty(), "AI marks"),
         (doc.encounters.is_some(), "squads"),
+        (doc.scripts.is_some(), "scripts"),
     ];
     let has: Vec<&str> = parts.into_iter().filter(|(has, _)| *has).map(|(_, name)| name).collect();
     has.join(" and ")
+}
+
+/// The tables of a map's scripts that outgrew it, as a session takes them.
+pub(super) fn grown(w: &Writes) -> Vec<TagGrown> {
+    let table = w.grown.iter();
+    table.map(|g| TagGrown { root: g.root, count: g.count, bytes: g.bytes.clone() }).collect()
 }
 
 /// What a level save did.
@@ -101,9 +109,9 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if cfg!(not(feature = "native")) {
-            "tag edits, placements, areas, AI marks, squads, creatures and level geometry only"
+            "tag edits, placements, areas, AI marks, squads, scripts, creatures and level geometry only"
         } else if self.level_goes_to_package() {
-            "tag edits, pictures, placements, areas, AI marks, squads, plants, creatures, fog and level geometry only"
+            "tag edits, pictures, placements, areas, AI marks, squads, scripts, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
@@ -248,6 +256,44 @@ impl App {
         self.edits.level_index = None;
     }
 
+    /// What the open map's own file is written over with for `scripts`,
+    /// where `level` says what they name.
+    fn compiled_scripts(&self, level: &Scenario, scripts: &ScriptsDoc) -> Result<Writes, String> {
+        let source = self.session.source().ok_or("no map is open")?;
+        let mut map = source.open().map_err(|e| e.to_string())?;
+        level_scripts::lay(&mut map, scripts, &|ty, name| level.script_value(ty, name))
+    }
+
+    /// Give the map just opened the level `doc` says, with its scripts
+    /// compiled. All of it, or the map stays as it opened.
+    fn show_level_doc(&mut self, doc: &LevelDoc) -> Result<(), String> {
+        let mut writes = LevelWrites::default();
+        if let Some(scripts) = &doc.scripts {
+            let level = self.session.level_with(doc).map_err(|e| e.to_string())?;
+            let made = self.compiled_scripts(&level, scripts)?;
+            writes.scripts = Some((made.patches.clone(), grown(&made)));
+        }
+        self.session.open_level(doc, writes).map_err(|e| e.to_string())?;
+        // The Scripts tool reads them from the level.
+        #[cfg(feature = "native")]
+        if doc.scripts.is_some() {
+            self.scripts.for_rev = None;
+        }
+        Ok(())
+    }
+
+    /// Whether the level's scripts compile against the level as it is now:
+    /// a thing they name may have another name since. The build would refuse
+    /// the whole package, so the level is not saved then.
+    fn check_level_scripts(&self) -> Result<(), String> {
+        let Some(level) = self.session.scenario() else { return Ok(()) };
+        let Some(scripts) = level.scripts_doc() else { return Ok(()) };
+        match self.compiled_scripts(level, scripts) {
+            Ok(_) => Ok(()),
+            Err(why) => Err(format!("the level: {why}. Change the script or the name it says, then save again")),
+        }
+    }
+
     /// Show the level the enabled packages have for the open map.
     fn open_level_item(&mut self) {
         let Some(map) = self.session.map_name().map(str::to_owned) else {
@@ -260,7 +306,7 @@ impl App {
             return;
         };
         let shown = package_label(&pkg);
-        let read = text.clone().and_then(|t| LevelDoc::parse(&t)).and_then(|d| self.session.open_level(&d).map_err(|e| e.to_string()));
+        let read = text.clone().and_then(|t| LevelDoc::parse(&t)).and_then(|d| self.show_level_doc(&d));
         match &read {
             Ok(()) => self.info(format!("{map}: the level saved in {shown}")),
             Err(why) => self.notice(format!(
@@ -323,10 +369,10 @@ impl App {
         self.tool_store().level_paths_file(self.session.map_name()?)
     }
 
-    /// Save the open level's placements, areas and squads as a level document: in the package
-    /// that has it, else in `target`. The patches read into it leave their
-    /// packages then. Answers what to say of it; none when there was
-    /// nothing to write.
+    /// Save the open level's placements, areas, squads and scripts as a
+    /// level document: in the package that has it, else in `target`. The
+    /// patches read into it leave their packages then. Answers what to say
+    /// of it; none when there was nothing to write.
     pub(super) fn save_level(&mut self, target: &str) -> Result<Option<String>, String> {
         let saved = self.save_level_item(target)?;
         let mut said: Vec<String> = saved.into_iter().collect();
@@ -375,6 +421,7 @@ impl App {
     /// [`Self::save_level`]'s document.
     fn save_level_item(&mut self, target: &str) -> Result<Option<String>, String> {
         let map = self.session.map_name().ok_or("no map is open")?.to_owned();
+        self.check_level_scripts()?;
         let doc = self.session.level_doc().map_err(|e| e.to_string())?;
         let home = self.level_file.package.clone();
         if doc.is_none() && home.is_none() {

@@ -5,12 +5,14 @@
 //! build reads the scenario's block tree as a [`Level`], applies the
 //! document and writes back the lists that differ. A field of a row the
 //! document does not name (another tag reference, an inner list) stays the
-//! map's own. A map takes one level document: two would each count their
-//! rows from the map as shipped.
+//! map's own. The scripts it changes are compiled into the map's
+//! ([`crate::level_scripts`]). A map takes one level document: two would
+//! each count their rows from the map as shipped.
 use std::collections::BTreeMap;
 
 use content::level_doc::encounters::{CHARACTERS, Encounters, List, Palettes, Row as Entry, lists};
-use content::level_doc::{Element, Level, LevelDoc, RowId, Rows, SUFFIX, Shape, shapes};
+use content::level_doc::{Element, Level, LevelDoc, RowId, Rows, SUFFIX, ScriptsDoc, Shape, shapes};
+use content::script_names::ScriptNames;
 use forge_doc::game_markers::Area;
 use map::TagId;
 use map::build::{Block, Fixup, FixupKind, TagSet};
@@ -18,7 +20,9 @@ use map::scenario_layout::{BlockKind, FieldType, OBJECT_NAMES};
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
+use crate::cinematic::install::{Scripts, group_of};
 use crate::edits::{key_text, parse_key};
+use crate::level_scripts;
 use crate::map_tail::{LISTS, Laid};
 use crate::structures::structures;
 use tags::decal_rows::{self, Row, StructureDecals};
@@ -109,6 +113,10 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
             };
             write_encounters(&mut block, &was, &said.apply(&was, palettes)?, &find)
         }
+        None => Ok(()),
+    });
+    let written = written.and_then(|()| match &doc.scripts {
+        Some(scripts) => write_scripts(cx, &mut block, &now, scripts),
         None => Ok(()),
     });
     if let Err(why) = written {
@@ -500,6 +508,16 @@ fn write_encounters(
         put_entries(list, root, was, now)?;
     }
     Ok(())
+}
+
+/// Compile the document's scripts into `root`, whose level is `now`. All of
+/// them compile, or `root` stays as it is.
+fn write_scripts(cx: &Cx<'_>, root: &mut Block, now: &Level, said: &ScriptsDoc) -> Result<(), String> {
+    let encounters = encounters_of(cx.set, root)?;
+    let names = ScriptNames::of(now, &encounters);
+    let scripts = Scripts::read(root)?;
+    let after = level_scripts::compile(&scripts.all, said, &|ty, token| names.value(ty, token))?;
+    scripts.write(&after, &|t, path| cx.find(&Cx::key(group_of(t)?, path)), root)
 }
 
 /// Make `root`'s placements `now`; `was` is what they are.

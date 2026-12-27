@@ -555,6 +555,10 @@ pub struct Scenario {
     /// The script tables' writes. See [`Self::set_script_changes`].
     script_patches: Vec<(u32, Vec<u8>)>,
     script_grown: Vec<TagGrown>,
+    /// The same as a level document says it. See [`Self::keep_scripts`].
+    script_doc: Option<content::level_doc::ScriptsDoc>,
+    /// Whether the document does not say all of it.
+    script_doc_short: bool,
     /// The cutscene blocks' writes. See [`Self::set_cinematic_changes`].
     cinematic_patches: Vec<(u32, Vec<u8>)>,
     /// The payload as read, for the source of a resized data reference.
@@ -836,6 +840,8 @@ impl Scenario {
             recording_grown: Vec::new(),
             script_patches: Vec::new(),
             script_grown: Vec::new(),
+            script_doc: None,
+            script_doc_short: false,
             cinematic_patches: Vec::new(),
             payload: bytes.into(),
             data: std::collections::BTreeMap::new(),
@@ -1169,8 +1175,9 @@ impl Scenario {
     /// map does not write) and "encounters" as a level document ([`level`]),
     /// and "plants", "fog" and "creatures" as documents of their own
     /// ([`plants`], [`fog`], [`flocks`]), which the whole map does not
-    /// write. The rest (the resized data, and the recordings,
-    /// scripts, cinematics, bitmaps and sounds written into the map) saves
+    /// write. "scripts" are in the level document as far as
+    /// [`Self::scripts_said`]. The rest (the resized data, and the recordings,
+    /// cinematics, bitmaps and sounds written into the map) saves
     /// only with the whole map: Export map, or a map package.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let writes = |g: &GeometryChanges| {
@@ -1583,6 +1590,29 @@ impl Scenario {
     /// The script tables' in-place writes and grown tables.
     pub fn script_changes(&self) -> (&[(u32, Vec<u8>)], &[TagGrown]) {
         (&self.script_patches, &self.script_grown)
+    }
+
+    /// Say what the script tables' writes are in a level document: the
+    /// sources of the definitions they change, or none for the map's own
+    /// scripts. Whoever compiles them says it, for a scenario holds tables
+    /// and no source.
+    pub fn keep_scripts(&mut self, doc: Option<content::level_doc::ScriptsDoc>) {
+        self.script_doc = doc;
+        self.script_doc_short = false;
+    }
+    /// Say that no document says the writes as they are. The one there was
+    /// stays, for it is what the package has.
+    pub fn scripts_unsaid(&mut self) {
+        self.script_doc_short = true;
+    }
+    /// The changed scripts as a level document says them.
+    pub fn scripts_doc(&self) -> Option<&content::level_doc::ScriptsDoc> {
+        self.script_doc.as_ref()
+    }
+    /// Whether [`Self::scripts_doc`] says all the script tables' writes.
+    pub fn scripts_said(&self) -> bool {
+        let written = !self.script_patches.is_empty() || !self.script_grown.is_empty();
+        !self.script_doc_short && written == self.script_doc.is_some()
     }
 
     /// Replace the cutscene blocks' writes (all of them, not a delta):

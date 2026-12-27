@@ -9,6 +9,7 @@
 //! HaloScript's do.
 use std::borrow::Cow;
 
+use content::script_names::{self, ScriptNames, is_value};
 use tags::bytes::i16_at;
 
 use super::*;
@@ -38,11 +39,6 @@ pub enum NameKind {
     DeviceGroup,
 }
 
-/// The salt of the engine's first device group datum. A script holds a
-/// group's datum, not its index alone (V: every device group atom of
-/// three retail levels; `h1_campaign::scripts::level`).
-const DEVICE_GROUP_SALT: u32 = 0xe564;
-
 impl NameKind {
     pub const ALL: [Self; 5] = [
         Self::Object,
@@ -69,12 +65,11 @@ impl NameKind {
     /// kind (V: every atom of these types in two retail levels;
     /// docs/games/h1/campaign/scripts.md, "Step 4").
     pub fn script_value(self, index: usize) -> u32 {
-        let index = index as u32 & 0xffff;
         match self {
-            Self::Object => 0xffff_0000 | index,
-            Self::Volume | Self::Squad => index,
-            Self::SquadGroup => 0x4000_0000 | index,
-            Self::DeviceGroup => ((DEVICE_GROUP_SALT + index) & 0xffff) << 16 | index,
+            Self::Object => script_names::object(index),
+            Self::Volume | Self::Squad => script_names::place(index),
+            Self::SquadGroup => script_names::squad_group(index),
+            Self::DeviceGroup => script_names::device_group(index),
         }
     }
 }
@@ -135,19 +130,6 @@ pub(crate) fn check_spelling(text: &str, limit: usize) -> Result<()> {
         return Err(Error::Value("name", "scripts read this word as a value"));
     }
     Ok(())
-}
-
-/// A word scripts read as a value, whatever has it for a name.
-fn is_value(text: &str) -> bool {
-    ["none", "true", "false"]
-        .iter()
-        .any(|w| text.eq_ignore_ascii_case(w))
-}
-
-/// The one item, when there is exactly one.
-fn only(mut found: impl Iterator<Item = usize>) -> Option<usize> {
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
 }
 
 impl Names {
@@ -548,60 +530,29 @@ impl Scenario {
             .collect()
     }
 
-    /// The data word a script's literal `token` of type `type_name` gets,
-    /// from the names as they are: what `hs::Options::resolve` asks.
-    /// `None` for a type this does not name, a name nothing has, one two
-    /// things share, and an object of another type than the literal's.
-    /// A squad's starting locations are not looked up: how a script spells
-    /// one is not established.
-    pub fn script_value(&self, type_name: &str, token: &str) -> Option<u32> {
-        if is_value(token) {
-            return None;
-        }
-        // The object types (the type table `0x00468630`) each name type
-        // takes; none listed takes them all.
-        let types: &[i16] = match type_name {
-            "trigger_volume" => {
-                let named = |v: &volumes::TriggerVolume| {
-                    v.name
-                        .as_deref()
-                        .is_some_and(|t| t.eq_ignore_ascii_case(token))
-                };
-                let of = self.volumes.triggers.iter().enumerate();
-                let i = only(of.filter(|&(_, v)| named(v)).map(|(i, _)| i))?;
-                return Some(NameKind::Volume.script_value(i));
-            }
-            "ai" => {
-                let mut found = self.script_names().into_iter().filter(|r| {
-                    matches!(r.kind, NameKind::Squad | NameKind::SquadGroup)
-                        && r.name.eq_ignore_ascii_case(token)
-                });
-                let first = found.next()?;
-                return found
-                    .next()
-                    .is_none()
-                    .then(|| first.kind.script_value(first.index));
-            }
-            "device_group" => {
-                let named = |&i: &usize| {
-                    self.device_group_name(i)
-                        .is_some_and(|t| t.eq_ignore_ascii_case(token))
-                };
-                let i = only((0..self.block(BlockKind::DeviceGroups).len()).filter(named))?;
-                return Some(NameKind::DeviceGroup.script_value(i));
-            }
-            "object_name" => &[],
-            "unit_name" => &[0, 1],
-            "vehicle_name" => &[1],
-            "weapon_name" => &[2],
-            "device_name" => &[7, 8, 9],
-            "scenery_name" => &[6],
-            _ => return None,
+    /// What the level calls the things its scripts may name.
+    pub fn names_for_scripts(&self) -> ScriptNames<'_> {
+        let object = |i: usize| {
+            let live = self.names.target(i).filter(|(_, placement)| *placement >= 0);
+            (self.names.name(i).unwrap_or_default().into(), live.map(|(ty, _)| ty))
         };
-        let i =
-            only((0..self.names.len()).filter(|&i| self.names.is(i, token) && self.names.live(i)))?;
-        let (ty, _) = self.names.target(i)?;
-        (types.is_empty() || types.contains(&ty)).then(|| NameKind::Object.script_value(i))
+        let now = &self.encounters.now;
+        let volumes = self.volumes.triggers.iter();
+        let groups = 0..self.block(BlockKind::DeviceGroups).len();
+        ScriptNames {
+            objects: (0..self.names.len()).map(object).collect(),
+            volumes: volumes.map(|v| v.name.as_deref().unwrap_or_default().into()).collect(),
+            squads: now.squads.iter().map(|s| s.name().into()).collect(),
+            squad_groups: now.groups.iter().map(|g| crate::encounters::name32(g, 0).into()).collect(),
+            device_groups: groups.map(|i| self.device_group_name(i).unwrap_or_default().into()).collect(),
+        }
+    }
+
+    /// The data word a script's literal `token` of type `type_name` gets,
+    /// from the names as they are: what `hs::Options::resolve` asks
+    /// ([`ScriptNames::value`]).
+    pub fn script_value(&self, type_name: &str, token: &str) -> Option<u32> {
+        self.names_for_scripts().value(type_name, token)
     }
 
     /// The things the map's compiled scripts name, as the scripts' owner

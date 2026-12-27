@@ -45,7 +45,7 @@ pub use compiler::{
     Compiled, MAX_DEPTH, Message, Options, Resolve, compile, first_difference,
 };
 pub use expression::*;
-pub use interface::names as type_names;
+pub use interface::{Signature, names as type_names};
 pub use scenario::*;
 pub use script_doc::*;
 pub use source::*;

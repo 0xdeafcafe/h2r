@@ -1,0 +1,107 @@
+//! Invented scripts, taken from one set of tables to another by a document.
+use super::*;
+
+const VOID: u16 = 4;
+const BOOL: u16 = 5;
+const SHORT: u16 = 7;
+const VOLUME: u16 = hs::type_names::TRIGGER_VOLUME;
+
+/// No name of a level is known.
+fn nothing(_: &str, _: &str) -> Option<u32> {
+    None
+}
+
+/// The door is volume 2.
+fn door(ty: &str, name: &str) -> Option<u32> {
+    (ty == "trigger_volume" && name == "door").then_some(2)
+}
+
+fn empty() -> Scenario {
+    Scenario::from_tables(&[], Vec::new(), &[], &[], &[]).unwrap()
+}
+
+/// The functions an executable would say, two of them called by no script
+/// of the map.
+fn functions(on: &Scenario) -> Catalog {
+    let mut all = Catalog::of_map(on).unwrap();
+    for (index, name, returns, takes) in [
+        (300, "invented_pair", VOID, vec![SHORT, SHORT]),
+        (301, "invented_inside", BOOL, vec![VOLUME]),
+    ] {
+        let name = name.to_owned();
+        all.teach(&Signature { index, name, returns, takes: Some(takes) }).unwrap();
+    }
+    all
+}
+
+fn with(on: &Scenario, source: &str, find: Find<'_>) -> Scenario {
+    let resolve = |_: u16, ty: &str, token: &[u8]| find(ty, std::str::from_utf8(token).ok()?);
+    let options = Options {
+        resolve: Some(&resolve),
+        ..Options::default()
+    };
+    hs::compile(on, &functions(on), source, &options).unwrap().scenario
+}
+
+fn map() -> Scenario {
+    let source = "(global short count 0)
+        (script static void opening (sleep 30))
+        (script static void kept (print \"here\"))";
+    with(&empty(), source, &nothing)
+}
+
+#[test]
+fn the_changed_scripts_are_said_and_made_again() {
+    let was = map();
+    let (none, same) = said(&was, &was, &functions(&was), &nothing).unwrap();
+    assert_eq!((none, same.table_bytes()), (None, was.table_bytes()));
+    let first = with(&was, "(script static void opening (begin (sleep 5) (invented_pair 1 2)))", &nothing);
+    let now = with(
+        &first,
+        "(global short more 4)
+         (script static void extra (begin (opening) (if (invented_inside door) (print \"in\"))))",
+        &door,
+    );
+    let (doc, made) = said(&was, &now, &functions(&now), &door).unwrap();
+    let doc = doc.unwrap();
+    let defines: Vec<_> = doc.defines.iter().map(|d| (d.kind.as_str(), d.name.as_str(), d.was.is_some())).collect();
+    assert_eq!(defines, [(GLOBAL, "more", false), (SCRIPT, "opening", true), (SCRIPT, "extra", false)]);
+    let calls: Vec<_> = doc.calls.iter().map(|c| (c.index, c.returns.as_str())).collect();
+    assert_eq!(calls, [(300, "void"), (301, "boolean")]);
+    assert_eq!(doc.calls[1].takes, Some(vec!["trigger_volume".to_owned()]));
+
+    made.verify_written().unwrap();
+    assert_eq!(made.table_bytes(), compile(&was, &doc, &door).unwrap().table_bytes(), "the build makes the same");
+    // Said again of what was made, it is the same document and tables.
+    let (again, tables) = said(&was, &made, &functions(&now), &door).unwrap();
+    assert_eq!((again, tables.table_bytes()), (Some(doc), made.table_bytes()));
+}
+
+#[test]
+fn a_script_that_does_not_compile_says_which_and_why() {
+    let was = map();
+    let now = with(&was, "(script static void opening\n (if (invented_inside door) (sleep 1)))", &door);
+    // The level has no such volume: the editor says so when it is made.
+    let why = said(&was, &now, &functions(&now), &nothing).unwrap_err();
+    assert!(why.starts_with("the script opening does not compile:"), "{why}");
+    assert!(why.contains("door"), "{why}");
+
+    let mut doc = said(&was, &now, &functions(&now), &door).unwrap().0.unwrap();
+    doc.calls.clear();
+    let why = compile(&was, &doc, &door).unwrap_err();
+    assert!(why.contains("invented_inside"), "{why}");
+}
+
+#[test]
+fn scripts_edited_over_another_map_are_refused() {
+    let was = map();
+    let now = with(&was, "(script static void opening (sleep 5)) (script static void extra (opening))", &nothing);
+    let doc = said(&was, &now, &functions(&now), &nothing).unwrap().0.unwrap();
+    let on = |source: &str| compile(&with(&empty(), source, &nothing), &doc, &nothing).unwrap_err();
+    let why = on("(script static void opening (sleep 31))");
+    assert!(why.contains("the map's script opening is not the one"), "{why}");
+    let why = on("(script static void other (sleep 30))");
+    assert!(why.contains("has no script opening"), "{why}");
+    let why = on("(script static void opening (sleep 30)) (script static void extra (sleep 1))");
+    assert!(why.contains("has a script extra already"), "{why}");
+}

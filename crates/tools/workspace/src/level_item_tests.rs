@@ -638,3 +638,97 @@ fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
         assert!(e.contains(why), "{e}");
     }
 }
+
+/// A script the author changed is in the built map beside the ones they left:
+/// what it names is where the level has it, a string it says is a string of
+/// the map, and one that does not compile builds nothing.
+#[test]
+fn the_levels_scripts_are_compiled_into_the_built_map() {
+    use crate::level_scripts::{compile, said};
+    let none = |_: &str, _: &str| -> Option<u32> { None };
+    let mut set = base();
+    set.add_group(cc(b"scnr"), None, None);
+    let mut root = Block::zeroed(0x3e0);
+    let mut named = Block::zeroed(NAME);
+    named.bytes[..4].copy_from_slice(b"rock");
+    named.put_u16(0x20, 6);
+    let (_, s) = shape("scenery");
+    let mut rocks = Block::zeroed(s.stride as usize);
+    rocks.put_u16(0, 0xffff);
+    root.block(OBJECT_NAMES, 1, named).block(s.root, 1, rocks);
+    let own = "(script static void opening (begin (object_create rock) (sleep 30)))
+        (script static void kept (objects_attach rock mossy rock mossy))";
+    let scripts = Scripts::read(&root).unwrap();
+    let rock = |ty: u16, _: &str, token: &[u8]| match token {
+        b"rock" if ty == hs::type_names::OBJECT_NAME => Some(0xffff_0000),
+        b"mossy" => Some(0),
+        _ => None,
+    };
+    let options = hs::Options { resolve: Some(&rock), ..hs::Options::default() };
+    let catalog = hs::Catalog::of_map(&scripts.all).unwrap();
+    let after = hs::compile(&scripts.all, &catalog, own, &options).unwrap().scenario;
+    scripts.write(&after, &|_, _| None, &mut root).unwrap();
+    set.scenario = set.add_tag(cc(b"scnr"), SCENARIO, TagPayload::Built(root)).unwrap();
+    set.globals = set.find(cc(b"matg"), "globals\\globals").unwrap();
+    let original = set.build().unwrap().0;
+    let read = |bytes: &[u8]| {
+        let mut map = map::Map::from_reader(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        hs::Scenario::read(&mut map).unwrap()
+    };
+    let words = |s: &hs::Scenario, name: &str| {
+        let all = s.decompile_each(&hs::Catalog::of_map(s).unwrap()).unwrap();
+        let text = all.into_iter().find(|d| d.name == name).unwrap().source;
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    // The word each literal `token` holds.
+    let data = |s: &hs::Scenario, token: &str| -> Vec<u32> {
+        let says = |n: &&hs::Node| n.live() && n.atom() && s.string(n.string_offset()).is_ok_and(|t| t == token);
+        s.nodes().iter().filter(says).map(hs::Node::data).collect()
+    };
+
+    // The rock is a boulder in the level, and the scripts say so.
+    let was = read(&original);
+    let boulder = |ty: &str, name: &str| (ty == "object_name" && name == "boulder").then_some(0xffff_0000);
+    let edit = "(script static void opening
+            (begin (object_create boulder) (sleep 5) (objects_attach boulder mossy boulder mossy) (extra)))
+        (script static void extra (sleep 1))";
+    let resolve = |_: u16, ty: &str, token: &[u8]| boulder(ty, std::str::from_utf8(token).ok()?);
+    let options = hs::Options { resolve: Some(&resolve), ..hs::Options::default() };
+    let catalog = hs::Catalog::of_map(&was).unwrap();
+    let edited = hs::compile(&was, &catalog, edit, &options).unwrap().scenario;
+    let catalog = hs::Catalog::of_map(&edited).unwrap();
+    let (scripts, made) = said(&was, &edited, &catalog, &boulder).unwrap();
+    let shipped = level(&set);
+    let mut now = shipped.clone();
+    now.names[0][..7].copy_from_slice(b"boulder");
+    let mut doc = LevelDoc::of("tiny", &format!("scnr:{SCENARIO}"), &shipped, &now, 1).unwrap().unwrap();
+    doc.scripts = scripts;
+    let of = |doc: &LevelDoc| {
+        let text = doc.to_toml().unwrap();
+        pkg("mine", &[], &[("level", &file("tiny"), None, "[\"tiny\"]")], &[(&file("tiny"), text.as_bytes())])
+    };
+    let package = of(&doc);
+    assert!(check_package(&package).is_empty());
+    let (built, _) = crate::build_map(&original, std::slice::from_ref(&package), &target()).unwrap();
+    let there = read(&built);
+    for name in ["opening", "extra", "kept"] {
+        assert_eq!(words(&there, name), words(&made, name), "as the editor has it");
+    }
+    assert!(words(&there, "opening").contains("(object_create boulder)"));
+    assert_eq!(data(&there, "boulder"), [0xffff_0000; 3]);
+    let mossy = data(&there, "mossy");
+    assert_eq!(mossy.len(), 4);
+    assert!(mossy[0] != 0 && mossy.iter().all(|id| *id == mossy[0]), "one string of the map: {mossy:x?}");
+    let again = crate::build_map(&original, std::slice::from_ref(&package), &target()).unwrap().0;
+    assert!(built == again, "built twice, the same");
+
+    // Without its new name the script says nothing the level has.
+    let mut unnamed = doc.clone();
+    (unnamed.names, unnamed.names_hash, unnamed.named) = (None, None, Vec::new());
+    let e = crate::build_map(&original, &[of(&unnamed)], &target()).unwrap_err();
+    assert!(e.contains("the script opening does not compile") && e.contains("boulder"), "{e}");
+    // Built already, the map is not the one the level was edited over.
+    let e = crate::build_map(&built, &[of(&doc)], &target()).unwrap_err();
+    assert!(e.contains("not the one"), "{e}");
+    assert!(compile(&was, doc.scripts.as_ref().unwrap(), &none).is_err());
+}

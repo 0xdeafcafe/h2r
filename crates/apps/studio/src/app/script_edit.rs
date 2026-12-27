@@ -12,17 +12,24 @@
 //! table grows. The tool's tables become the compiler's, so the source,
 //! the free node count and the links show the edit.
 //!
+//! A level that is saved into a package keeps its scripts as source in its
+//! document, which the package's build compiles over the map's own
+//! (`workspace::level_scripts`). The tables a compile gives there are the
+//! ones that source makes, so the map open here is the one that is built.
+//!
 //! Nothing is applied unless every definition compiles, the new tables
 //! pass `Scenario::validate`, `Scenario::validate_graph` and the codec's
 //! symmetry (`Scenario::verify_written`), and the session takes the
 //! writes. The undo stack is the [`Doc`]'s: the tables before each
 //! compile.
 
+use ::content::level_doc::ScriptsDoc;
 use hs::casts::types::{OBJECT_NAME, SCENERY_NAME};
-use hs::table_writes::{self, Writes};
+use hs::table_writes;
 use hs::{Expression, Item, Literal, Message, Options, Scenario};
 use scenario_edit::NameKind;
 
+use super::level_file::grown;
 use super::scripts::Loaded;
 
 /// The map's tables as opened and the header they were read from, with
@@ -232,18 +239,61 @@ impl Loaded {
     }
 }
 
-fn grown(w: &Writes) -> Vec<scenario_edit::TagGrown> {
-    w.grown
-        .iter()
-        .map(|g| scenario_edit::TagGrown {
-            root: g.root,
-            count: g.count,
-            bytes: g.bytes.clone(),
-        })
-        .collect()
+/// What a level document says of the scripts, or why it can't.
+type Said = Result<Option<ScriptsDoc>, String>;
+
+/// `next`, compiled over the map's own `source`, as the level's document
+/// makes it, and that document. `next` as it is when none makes it.
+fn as_saved(source: &Scenario, next: Loaded, level: Option<&scenario_edit::Scenario>) -> (Loaded, Said) {
+    let find = |ty: &str, name: &str| level?.script_value(ty, name);
+    let made = ::workspace::level_scripts::said(source, &next.tables, &next.catalog, &find)
+        .and_then(|(doc, tables)| Ok((next.rebuilt(tables)?, doc)));
+    match made {
+        Ok((made, doc)) => (made, Ok(doc)),
+        Err(why) => (next, Err(why)),
+    }
 }
 
 impl super::App {
+    /// [`as_saved`] for a level that goes to a package.
+    fn scripts_as_saved(&self, source: &Scenario, next: Loaded) -> (Loaded, Option<Said>) {
+        if !self.level_goes_to_package() {
+            return (next, None);
+        }
+        let (next, said) = as_saved(source, next, self.session.scenario());
+        (next, Some(said))
+    }
+
+    /// Give the level's document the scripts just written, or say that it
+    /// can't have them.
+    fn scripts_said(&mut self, said: Option<Said>) {
+        match said {
+            None => {}
+            Some(Ok(doc)) => self.session.keep_scripts(Ok(doc)),
+            Some(Err(why)) => {
+                self.session.keep_scripts(Err(()));
+                self.notice(format!(
+                    "Save does not keep the scripts as they are now ({why}). Export map... writes them with the whole map"
+                ));
+            }
+        }
+    }
+
+    /// The scripts the open level has from its package, in place of the
+    /// map's own just read.
+    pub(super) fn show_level_scripts(&mut self) {
+        let (Some(Ok(l)), Some(doc), Some(level)) = (&self.scripts.state, &self.scripts.edit, self.session.scenario()) else {
+            return;
+        };
+        let Some(said) = level.scripts_doc() else { return };
+        let find = |ty: &str, name: &str| level.script_value(ty, name);
+        let made = ::workspace::level_scripts::compile(&doc.source, said, &find).and_then(|tables| l.rebuilt(tables));
+        match made {
+            Ok(next) => self.scripts.state = Some(Ok(next)),
+            Err(why) => self.error(format!("the level's scripts are not shown, but the map's own ({why})")),
+        }
+    }
+
     /// Compile `source` into the map's script tables. Without `apply`
     /// nothing changes: the report says what would. With it, the compile
     /// is one undo step and the tables, the tool and the unsaved count
@@ -255,7 +305,7 @@ impl super::App {
         apply: bool,
     ) -> Result<Report, Refusal> {
         self.sync_scripts();
-        let (compiled, writes, next) = {
+        let (compiled, writes, next, said) = {
             let l = self.scripts_loaded().map_err(Refusal::Refused)?;
             let doc = self
                 .scripts
@@ -283,15 +333,17 @@ impl super::App {
                     "name: the source defines no script or global named {name:?}"
                 )));
             }
-            let writes =
-                table_writes::writes(&doc.header, doc.base, &doc.source, &compiled.scenario)
-                    .map_err(Refusal::refused)?;
-            let next = if apply {
-                Some(l.rebuilt(compiled.scenario.clone()).map_err(Refusal::Refused)?)
+            let (next, said) = if apply {
+                let next = l.rebuilt(compiled.scenario.clone()).map_err(Refusal::Refused)?;
+                let (next, said) = self.scripts_as_saved(&doc.source, next);
+                (Some(next), said)
             } else {
-                None
+                (None, None)
             };
-            (compiled, writes, next)
+            let tables = next.as_ref().map_or(&compiled.scenario, |n| &n.tables);
+            let writes = table_writes::writes(&doc.header, doc.base, &doc.source, tables)
+                .map_err(Refusal::refused)?;
+            (compiled, writes, next, said)
         };
         let report = Report {
             definitions: compiled
@@ -325,7 +377,7 @@ impl super::App {
         self.scripts_hold_names();
         self.cinematics.for_rev = None;
         self.working_copy_follows();
-        self.say_beyond_package("a change to the map's scripts");
+        self.scripts_said(said);
         Ok(report)
     }
 
@@ -353,16 +405,25 @@ impl super::App {
                 return Err(Refusal::refused("the scripts are not read"));
             }
         };
-        let tried = table_writes::writes(&doc.header, doc.base, &doc.source, &target)
-            .map_err(Refusal::refused)
-            .and_then(|w| l.rebuilt(target.clone()).map_err(Refusal::Refused).map(|n| (w, n)))
-            .and_then(|(w, next)| {
-                match self.session.scenario().and_then(|level| next.step_refusal(l, level)) {
-                    Some(why) => Err(Refusal::Refused(why)),
-                    None => Ok((w, next)),
-                }
+        let to_package = self.edits.uses_target();
+        let tried = l
+            .rebuilt(target.clone())
+            .map_err(Refusal::Refused)
+            .and_then(|next| match self.session.scenario().and_then(|level| next.step_refusal(l, level)) {
+                Some(why) => Err(Refusal::Refused(why)),
+                None => Ok(next),
+            })
+            .and_then(|next| {
+                let (next, said) = if to_package {
+                    let (next, said) = as_saved(&doc.source, next, self.session.scenario());
+                    (next, Some(said))
+                } else {
+                    (next, None)
+                };
+                let writes = table_writes::writes(&doc.header, doc.base, &doc.source, &next.tables);
+                Ok((writes.map_err(Refusal::refused)?, next, said))
             });
-        let (writes, next) = match tried {
+        let (writes, next, said) = match tried {
             Ok(x) => x,
             Err(e) => {
                 put_back(doc, target);
@@ -383,6 +444,7 @@ impl super::App {
         self.scripts_hold_names();
         self.cinematics.for_rev = None;
         self.working_copy_follows();
+        self.scripts_said(said);
         Ok(true)
     }
 
@@ -458,4 +520,4 @@ fn item_name(s: &Scenario, item: Item) -> Option<String> {
 
 #[cfg(test)]
 #[path = "script_edit_tests.rs"]
-mod tests;
+pub(crate) mod tests;

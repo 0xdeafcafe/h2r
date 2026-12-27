@@ -35,6 +35,7 @@ mod slide;
 pub(crate) mod stood;
 mod volume_edit;
 pub use area::AreaFrom;
+pub use level::LevelWrites;
 pub use multi::FieldEdit;
 pub use props::{GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
@@ -1611,17 +1612,20 @@ impl Session {
 
     /// Replace the script tables' writes (see
     /// [`Scenario::set_script_changes`]), which save with the map and
-    /// count toward [`Self::is_dirty`]. A grown table is refused while
-    /// growth is off.
+    /// count toward [`Self::is_dirty`]. A table that grows past what the
+    /// level has already is refused while growth is off.
     pub fn set_script_changes(
         &mut self,
         patches: Vec<(u32, Vec<u8>)>,
         grown: Vec<crate::TagGrown>,
     ) -> Result<()> {
-        if !grown.is_empty() && !self.allow_growth {
+        let allow = self.allow_growth;
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        let held = doc.scenario.script_changes().1;
+        let grows = |g: &crate::TagGrown| !held.iter().any(|h| h.root == g.root && h.count >= g.count);
+        if !allow && grown.iter().any(grows) {
             return Err(Error::Refused(SCRIPT_GROWTH_REFUSAL));
         }
-        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         let (old_patches, old_grown) = {
             let (p, g) = doc.scenario.script_changes();
             (p.to_vec(), g.to_vec())

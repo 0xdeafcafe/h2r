@@ -519,7 +519,13 @@ impl App {
             let pictures = self.textures.not_kept().is_empty();
             #[cfg(not(feature = "native"))]
             let pictures = false;
-            beyond.retain(|kind| !matches!(*kind, "placements" | "areas" | "AI marks" | "encounters" | "plants" | "creatures" | "fog") && !(pictures && *kind == "bitmaps"));
+            let scripts = self.session.scenario().is_some_and(scenario_edit::Scenario::scripts_said);
+            beyond.retain(|kind| match *kind {
+                "placements" | "areas" | "AI marks" | "encounters" | "plants" | "creatures" | "fog" => false,
+                "scripts" => !scripts,
+                "bitmaps" => !pictures,
+                _ => true,
+            });
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
         }

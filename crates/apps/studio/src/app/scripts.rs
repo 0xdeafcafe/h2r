@@ -520,6 +520,13 @@ impl super::App {
             _ => None,
         });
         self.scripts.state = rev.map(|_| self.read_scripts());
+        self.scripts.edit = match &self.scripts.state {
+            Some(Ok(l)) => self.read_script_header().ok().map(|(base, header)| {
+                super::script_edit::Doc::new(l.tables.clone(), base, header)
+            }),
+            _ => None,
+        };
+        self.show_level_scripts();
         if let (Some(k), Some(Ok(l))) = (shown, &self.scripts.state) {
             self.scripts.selected = l
                 .entries
@@ -529,12 +536,6 @@ impl super::App {
         }
         self.scripts_hold_names();
         self.scripts.compile = None;
-        self.scripts.edit = match &self.scripts.state {
-            Some(Ok(l)) => self.read_script_header().ok().map(|(base, header)| {
-                super::script_edit::Doc::new(l.tables.clone(), base, header)
-            }),
-            _ => None,
-        };
         (self.scripts.recordings, self.scripts.recording_doc) = match rev.map(|_| self.read_recordings()) {
             None => (None, None),
             Some(Ok((rows, doc))) => (Some(Ok(rows)), Some(doc)),

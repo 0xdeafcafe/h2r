@@ -373,7 +373,8 @@ fn finished(bare: Arc<[u8]>, name: &str, level: Option<&str>) -> Result<Vec<u8>>
     let doc = LevelDoc::parse(level).map_err(|e| place(&e))?;
     let is_marked = disc_mark::holds(&bare);
     let mut s = open(bare, name)?;
-    s.open_level(&doc).map_err(|e| place(&e))?;
+    // What [`level_of`] says is placements: nothing in it needs a reader.
+    s.open_level(&doc, scenario_edit::LevelWrites::default()).map_err(|e| place(&e))?;
     let (Some(source), Some(scenario)) = (s.source(), s.scenario()) else {
         return Err(Error::Package(format!("{name} is not open")));
     };

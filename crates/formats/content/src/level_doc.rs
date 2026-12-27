@@ -30,10 +30,12 @@
 //! by a place in a list. Bytes no field names are kept in `raw`, so a level
 //! read back is the level that was saved, byte for byte.
 //!
-//! The squads and where they fight are said the same way ([`encounters`]).
+//! The squads and where they fight are said the same way ([`encounters`]),
+//! and a script the author changed by its source ([`scripts`]).
 //!
-//! The document says what changed and holds nothing of the game's: a row
-//! nobody touched is only its number in `order`.
+//! The document says what changed: a row nobody touched is only its number
+//! in `order`, and a script nobody touched is not in it. The source of a
+//! script the author changed has what they kept of the map's.
 //!
 //! [`Level`] is the form both sides give their scenario: the editor
 //! (`scenario_edit::Scenario`) and the package build (`workspace`), whose
@@ -46,7 +48,9 @@ use map::scenario_layout::{self as layout, BlockKind, FieldDef, FieldType, Role}
 use serde::{Deserialize, Serialize};
 
 pub mod encounters;
+pub mod scripts;
 pub use encounters::EncountersDoc;
+pub use scripts::ScriptsDoc;
 
 /// The version this build writes, and the newest it reads.
 pub const VERSION: u32 = 1;
@@ -439,6 +443,9 @@ pub struct LevelDoc {
     /// What changed of the squads and of where they fight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encounters: Option<EncountersDoc>,
+    /// The map's own scripts that changed, and new ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scripts: Option<ScriptsDoc>,
 }
 
 /// The area of one netgame flag, which has no bytes of its own for it.
@@ -907,6 +914,7 @@ impl LevelDoc {
             && self.areas.is_empty()
             && self.labels.is_empty()
             && self.encounters.is_none()
+            && self.scripts.is_none()
     }
 
     /// Where the flag of row id `id` is in `level`, the level the document
@@ -1196,6 +1204,9 @@ impl LevelDoc {
         }
         if let Some(encounters) = &doc.encounters {
             encounters.check()?;
+        }
+        if let Some(scripts) = &doc.scripts {
+            scripts.check()?;
         }
         Ok(doc)
     }

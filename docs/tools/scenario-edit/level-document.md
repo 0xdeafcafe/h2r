@@ -1,13 +1,14 @@
 # The level document
 
-Status: Partly built. Resized data, recordings, scripts, cinematics, bitmaps and sounds are not in it.
-Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/formats/content/src/level_doc/encounters.rs` (`EncountersDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/scenario-core/src/scenario/level_encounters.rs`, `crates/tools/workspace/src/level_item.rs` (the build), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
+Status: Partly built. Resized data, recordings, cinematics, bitmaps and sounds are not in it.
+Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/formats/content/src/level_doc/encounters.rs` (`EncountersDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/scenario-core/src/scenario/level_encounters.rs`, `crates/tools/workspace/src/level_item.rs` (the build), `crates/tools/workspace/src/level_scripts.rs` (the scripts, for both), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
 Switch: none.
 
-What a level's author changed of its placements and its squads, as a file of
-ours in a package. The editor writes it, and the package build turns it into the
-map's scenario. It holds nothing of the game's: a row nobody touched is
-only its number.
+What a level's author changed of its placements, its squads and its scripts, as
+a file of ours in a package. The editor writes it, and the package build turns
+it into the map's scenario. A row nobody touched is only its number, and a
+script nobody touched is not in it. The source of a script the author changed
+has the lines of the map's own script they kept.
 
 ```
  Studio                     package                      game's map
@@ -141,8 +142,55 @@ order = "+0"
 | What it does not say | an area's flight hints, and an order's triggers and endings: the map's row keeps its own, and an added one has none |
 | `hash` | the fields and the names of all four lists |
 
-The same package item holds them, so on Changes they are listed, moved and
-taken out with the placements.
+### The scripts
+
+`[scripts]` has the source of each script and global that is not the map's own
+(`content::level_doc::ScriptsDoc`):
+
+```toml
+[[scripts.define]]
+kind = "script"
+name = "opening"
+was = "0f1e2d3c4b5a6978"
+source = """
+(script startup opening
+  (begin
+    (sleep 5)
+    (invented_pair 1 2)))
+"""
+
+[[scripts.call]]
+index = 300
+name = "invented_pair"
+returns = "void"
+takes = ["short", "short"]
+```
+
+| Key | What it says |
+|---|---|
+| `kind`, `name` | the definition: a `script` or a `global` |
+| `was` | the map's own source of it, hashed. Left out for a new one |
+| `source` | HaloScript, as `Scenario::decompile_each` prints it |
+| `call` | how a function of the game is called, where the map's own scripts do not show it. A build has no executable, whose table says it ([haloscript.md](../../formats/hs/haloscript.md#compiling-source), "Without the executable") |
+
+```
+ Studio, at a compile              the build, and opening the map
+ --------------------              ------------------------------
+ the map's tables --+              the map's tables --+
+                    +-- said --> [scripts] --compile--+--> tables
+ the new tables  ---+
+        ^-- the tables its own document makes
+```
+
+`workspace::level_scripts` is the one reader and writer. `said` compiles what
+it says before it gives it out, and the editor goes on with the tables that
+makes, so the map in the editor has the scripts the build makes. What a script
+names (an object, a volume, a squad, a device group) is found by name in the
+level as the document leaves it (`content::script_names`), and a tag or a
+string as the map's own scripts name it.
+
+The same package item holds the squads and the scripts, so on Changes they are
+listed, moved and taken out with the placements.
 
 ## The build
 
@@ -170,6 +218,8 @@ structure is noted as left out.
 |---|---|
 | another map, or a map whose rows were changed | the scenario's path, the row counts and the hashes. The hashes are checked on the map as the build found it, so a tag edit an earlier package makes is kept |
 | encounters other than the ones the document was made over | their own hash, checked as the rows' are |
+| a script that does not compile | the script, the line and what is wrong are in the refusal |
+| a script of the map other than the one that was changed | its own source is hashed (`was`) |
 | a second document for one scenario | each counts its rows from the map as shipped |
 | a tag the map does not have | named in the refusal |
 
@@ -183,7 +233,8 @@ A refusal turns the package off for that map, as any does
 | **Save** | writes the document to the package the level was read from, or to the write target at its first save (`App::save_level`). A level put back as the map has it takes the item out again |
 | The document moved or taken out | Save writes to the package it was moved to. Taken out while the level is open, it is written to the write target (`App::settle_level_home`). A move takes the paths' recipes with it (`App::move_rows`) |
 | Opening the map | reads the document of the first enabled local package that has one (`App::open_saved_level`). It counts as saved, and undo stops at it. The log names the package, and any other that has one |
-| A document that does not read | the map's own level is shown, the log says why, and Save does not write over it |
+| A document that does not read, or whose scripts do not compile | the map's own level is shown, the log says why, and Save does not write over it |
+| A script that names what the level no longer has | the level is not saved, and Save says which script and what is wrong: the build would refuse the whole package |
 | Placement patches | read into the level, one undo step ([below](#placement-patches)) |
 | Paths | their recipes are kept beside it, `levels/<map>.paths.json` ([studio-path-tool.md](../path-array/studio-path-tool.md)) |
 | Export map | writes the whole `.map`, the level in it |
@@ -226,7 +277,6 @@ save  the level ──> levels/<map>.level.toml     the patches ──> out of t
 
   | Edit | Why no package has it |
   |---|---|
-  | The map's scripts | what a compile makes is the map's own tables with a script changed in them |
   | The map's recordings | an edited stream is mostly the game's own bytes |
   | The camera points of the map's own cutscenes | the Cinematics page writes them over the map's. A cinematic made in Studio is a `cinematic` item with its own |
   | A mouth that came with one of the map's own sounds | it is drawn over the map's own bytes ([lips.md](../../apps/studio/lips.md#what-is-kept)) |

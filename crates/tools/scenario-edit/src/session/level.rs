@@ -4,9 +4,36 @@ use content::level_doc::LevelDoc;
 
 use super::*;
 
+/// What a level document says in words of its own that a session has no
+/// reader for, as the bytes to write: patches by guest address, and the
+/// blocks that grew. Its reader is `workspace::level_scripts`.
+#[derive(Clone, Debug, Default)]
+pub struct LevelWrites {
+    /// [`LevelDoc::scripts`], as [`Session::set_script_changes`] takes it.
+    pub scripts: Option<(Vec<(u32, Vec<u8>)>, Vec<crate::TagGrown>)>,
+}
+
 impl Session {
-    /// The level document of the open map's placements, names and volumes:
-    /// none when they are the map's own.
+    /// The open scenario as `level` makes it, to look up the names its
+    /// scripts say. The session does not change.
+    pub fn level_with(&self, level: &LevelDoc) -> Result<Scenario> {
+        let mut with = self.scenario().ok_or(Error::Save("no map is open"))?.clone();
+        with.load_level(level)?;
+        Ok(with)
+    }
+
+    /// Say what the script tables' writes are in the level document
+    /// ([`Scenario::keep_scripts`]), or that no document says them.
+    pub fn keep_scripts(&mut self, said: std::result::Result<Option<content::level_doc::ScriptsDoc>, ()>) {
+        let Some(doc) = &mut self.doc else { return };
+        match said {
+            Ok(scripts) => doc.scenario.keep_scripts(scripts),
+            Err(()) => doc.scenario.scripts_unsaid(),
+        }
+    }
+
+    /// The level document of the open map: none when it is the map's own
+    /// level.
     pub fn level_doc(&mut self) -> Result<Option<LevelDoc>> {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         doc.scenario.level_doc(&doc.name)
@@ -30,9 +57,21 @@ impl Session {
     /// Give the map just opened the level `level` says. It counts as
     /// saved, and undo stops at it. A document that does not fit the map
     /// is refused and the map stays as it opened.
-    pub fn open_level(&mut self, level: &LevelDoc) -> Result<()> {
+    ///
+    /// `writes` has all of the document that needs a reader. The level is
+    /// the package's already, so a table that grew is taken with growth
+    /// off.
+    pub fn open_level(&mut self, level: &LevelDoc, writes: LevelWrites) -> Result<()> {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
-        doc.scenario.load_level(level)?;
+        if writes.scripts.is_some() != level.scripts.is_some() {
+            return Err(Error::Save("the level's scripts are not compiled"));
+        }
+        let mut with = doc.scenario.clone();
+        with.load_level(level)?;
+        if let Some((patches, grown)) = writes.scripts {
+            with.set_script_changes(patches, grown)?;
+        }
+        doc.scenario = with;
         doc.saved = doc.scenario.changes();
         doc.saved_level = SavedLevel::of(&doc.scenario);
         self.refresh_markers();

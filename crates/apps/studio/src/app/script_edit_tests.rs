@@ -50,18 +50,33 @@ fn a_check_says_what_a_compile_would_do_and_changes_nothing() {
     assert_eq!(v["depth"], json!({"undo": 0, "redo": 0}));
 }
 
+/// `helper` naming the door the level has, in a call of the function that
+/// takes any arguments.
+pub(crate) const NAMING: &str = "(script static void helper\n  (invented_all (invented_select door) 5))";
+
 #[test]
-fn a_compile_says_that_no_package_keeps_it_and_a_check_does_not() {
-    let t = Temp::new("compile-beyond");
+fn a_compile_is_said_in_the_levels_document_and_an_undo_takes_it_out() {
+    let t = Temp::new("compile-kept");
     let mut app = open(&t, true);
     app.edits_to_target();
     let mut api = Api::new();
-    let said = |app: &App| app.log().iter().filter(|l| l.status.text().starts_with("Save does not keep a change to the map's scripts")).count();
-    call(&mut api, &mut app, m::SCRIPT_COMPILE, json!({"source": WATCHING}));
-    assert_eq!(said(&app), 0);
-    call(&mut api, &mut app, m::SCRIPT_COMPILE, json!({"source": WATCHING, "apply": true}));
-    assert_eq!(said(&app), 1);
-    assert_eq!(app.edits_beyond_lines(), ["scripts"]);
+    let kept = |app: &App| {
+        let doc = app.session.scenario().unwrap().scripts_doc();
+        doc.map(|d| d.defines.iter().map(|d| d.name.clone()).collect::<Vec<_>>())
+    };
+    call(&mut api, &mut app, m::SCRIPT_COMPILE, json!({"source": NAMING}));
+    assert_eq!(kept(&app), None, "a check changes nothing");
+    call(&mut api, &mut app, m::SCRIPT_COMPILE, json!({"source": NAMING, "apply": true}));
+    assert_eq!(kept(&app), Some(vec!["helper".to_owned()]));
+    assert!(app.edits_beyond_lines().is_empty(), "nothing needs a copy");
+    call(&mut api, &mut app, m::SCRIPT_COMPILE, json!({"source": "(global short more 4)", "apply": true}));
+    assert_eq!(kept(&app), Some(vec!["more".to_owned(), "helper".to_owned()]));
+    app.script_step(false).unwrap();
+    app.script_step(false).unwrap();
+    assert_eq!(kept(&app), None);
+    assert!(!app.session.is_dirty());
+    app.script_step(true).unwrap();
+    assert_eq!(kept(&app), Some(vec!["helper".to_owned()]));
 }
 
 #[test]

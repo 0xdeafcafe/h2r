@@ -481,7 +481,11 @@ types and the calls a cutscene uses: control, objects, cameras, fades,
 sounds, effects, animations. The map's own scripts add theirs: a builtin
 whose calls all have one shape gets those parameters, and one called in
 different shapes is taken without a parameter list. A call neither has is
-`call.unknown`.
+`call.unknown`, unless the catalogue is told of it: `Catalog::signature`
+gives a function's name and types from the executable's catalogue, and
+`Catalog::teach` takes them. A level's document carries them for the scripts
+it changes
+([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)).
 
 **Tables from a tag.** `Scenario::from_tables(nodes, strings, scripts,
 globals, references)` reads the five tables from their bytes, with no cache

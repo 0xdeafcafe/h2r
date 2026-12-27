@@ -367,3 +367,34 @@ fn what_a_flag_marks_comes_back_with_it() {
     let why = read(&bytes).load_level(&other).unwrap_err().to_string();
     assert!(why.contains("ff_hat"), "{why}");
 }
+
+#[test]
+fn the_scripts_go_with_the_level_as_they_are_said() {
+    use content::level_doc::scripts::{DefineDoc, SCRIPT, ScriptsDoc};
+    let bytes = fixture();
+    let mut s = read(&bytes);
+    assert!(s.scripts_said(), "the map's own need no saying");
+    s.set_script_changes(vec![(s.address, vec![1])], Vec::new()).unwrap();
+    assert!(!s.scripts_said());
+    assert_eq!(s.level_doc("example").unwrap(), None, "bytes nobody said are in no document");
+    let define = DefineDoc { kind: SCRIPT.into(), name: "opening".into(), was: None, source: "(script startup opening (sleep 1))".into() };
+    let said = ScriptsDoc { defines: vec![define], calls: Vec::new() };
+    s.keep_scripts(Some(said.clone()));
+    assert!(s.scripts_said());
+    assert_eq!(s.edits_beyond_lines(), ["scripts"]);
+
+    let (doc, mut back) = reopened(&bytes, &mut s);
+    assert_eq!(back.scripts_doc(), Some(&said));
+    assert!(!back.scripts_said(), "its reader has still to compile them");
+    assert!(back.load_level(&doc).is_err(), "it has scripts");
+    assert_eq!(back.level_doc("example").unwrap().unwrap(), doc, "saved again it is the same");
+
+    // A change no document can say leaves the last one there.
+    s.scripts_unsaid();
+    assert!(!s.scripts_said());
+    assert_eq!(s.level_doc("example").unwrap().unwrap(), doc);
+    s.set_script_changes(Vec::new(), Vec::new()).unwrap();
+    s.keep_scripts(None);
+    assert!(s.scripts_said());
+    assert_eq!(s.level_doc("example").unwrap(), None);
+}

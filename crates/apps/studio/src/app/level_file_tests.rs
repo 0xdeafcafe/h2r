@@ -309,6 +309,79 @@ fn squads_and_their_starts_are_kept_moved_and_taken_out() {
     assert_eq!(squads(&t.open()), was);
 }
 
+/// The source of script `name`, as the Scripts tool shows it.
+fn script(app: &mut App, name: &str) -> String {
+    app.sync_scripts();
+    let entries = &app.scripts_loaded().unwrap().entries;
+    entries.iter().find(|e| e.source.name == name).unwrap().source.source.clone()
+}
+
+#[test]
+fn a_changed_script_is_kept_moved_and_taken_out() {
+    use crate::app::script_edit::tests::NAMING;
+    let t = Temp::new("scripts");
+    crate::app::scripts::tests::scripted_source(&t.0, true);
+    let mut app = t.open();
+    let was = script(&mut app, "helper");
+    let source = format!("{NAMING} (global short more 4)");
+    app.script_compile(&source, None, true).unwrap();
+    let now = script(&mut app, "helper");
+    assert_ne!(now, was);
+    assert!(app.edits_beyond_lines().is_empty(), "nothing needs a copy");
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("scripts in mine"), "{}", said(&app));
+    assert!(!app.is_dirty());
+    let text = std::fs::read_to_string(t.level("mine")).unwrap();
+    assert!(text.contains("invented_all") && !text.contains("invented_spawn"), "only what changed: {text}");
+    let changes = app.session.scenario().unwrap().changes();
+    assert!(!changes.tag_grown.is_empty(), "the global grew its table");
+
+    // It opens with growth off: the level has the room already.
+    let mut again = t.open();
+    assert_eq!(script(&mut again, "helper"), now);
+    assert_eq!(again.session.scenario().unwrap().changes(), changes);
+    assert!(!again.is_dirty(), "what was opened is saved");
+    again.session.set_allow_growth(false);
+    again.script_compile("(global short more 5)", None, true).unwrap();
+    assert!(again.script_compile("(global short extra 5)", None, true).is_err(), "a table grows");
+    assert!(again.script_step(false).unwrap());
+    assert_eq!(script(&mut again, "helper"), now);
+    assert!(!again.is_dirty(), "undone");
+
+    t.package("other");
+    again.packages_changed();
+    let moved = again.move_rows("mine", "other", &[level_row()]).unwrap();
+    assert_eq!((moved.rows, moved.left.len()), (1, 0), "{moved:?}");
+    let mut there = t.open();
+    assert_eq!(script(&mut there, "helper"), now);
+    assert_eq!(there.revert_rows("other", &[level_row()]).unwrap(), 1);
+    assert_eq!(script(&mut t.open(), "helper"), was);
+}
+
+/// A level whose script no longer compiles is not saved, nor half of it.
+#[test]
+fn a_script_that_names_what_the_level_lost_stops_the_save() {
+    use crate::app::script_edit::tests::NAMING;
+    let t = Temp::new("scripts-lost");
+    crate::app::scripts::tests::scripted_source(&t.0, true);
+    let mut app = t.open();
+    // `hatch` is the door's name while the script is written.
+    let (kind, at) = app.session.scenario().unwrap().object_named(0).unwrap();
+    let name = |app: &mut App, name: &str| app.session.name_object(kind, at, Some(name)).unwrap();
+    name(&mut app, "hatch");
+    app.script_compile(&NAMING.replace("door", "hatch"), None, true).unwrap();
+    name(&mut app, "gate");
+    app.dispatch(Action::Save);
+    let lines = said(&app);
+    assert!(lines.contains("the script helper does not compile") && lines.contains("hatch"), "{lines}");
+    assert!(app.is_dirty());
+    assert!(!t.level("mine").exists(), "nothing half");
+    name(&mut app, "hatch");
+    app.dispatch(Action::Save);
+    assert!(!app.is_dirty(), "{}", said(&app));
+    assert!(t.level("mine").exists());
+}
+
 #[test]
 fn the_area_of_a_flag_is_kept_with_it() {
     use scenario_edit::marker_view::game_markers::Area;

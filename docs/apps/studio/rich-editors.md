@@ -578,8 +578,13 @@ globals `+0x1c0`, tag references `+0x1c8`):
   (`Session::set_script_changes`, `Scenario::set_script_changes`): they
   save with the map, count as unsaved, and a grown table is refused while
   **Edit > Allow growing full blocks** is off
-  (`SCRIPT_GROWTH_REFUSAL`). Only **Export map...** writes them: no package
-  holds them, and the first compile says so (`App::say_beyond_package`).
+  (`SCRIPT_GROWTH_REFUSAL`), but for the room the level has already. Where
+  saves go to a package, the source of what changed is in the level's
+  document
+  ([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)),
+  and the tables are the ones that source makes. **Save** writes it. A change
+  no document can say is named at the compile, with the reason, and only
+  **Export map...** writes it.
 - Before anything is held, the compile passes `Scenario::validate` (in
   `hs::compile`), and the new tables pass `Scenario::validate_graph` and
   the codec's symmetry (`Scenario::verify_written`: written out, read
