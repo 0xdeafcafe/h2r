@@ -1,5 +1,5 @@
 //! The screen's fog with the plane of the level's own mist taken out
-//! (docs/engine/native-render/post/mist.md, "The plane of the same mist").
+//! (docs/engine/native-render/post/mist.md, "From the fog document").
 //!
 //! A build writes the whole level's mist as a plane of fog too, which is what
 //! Retail draws. While the volume stands in for that plane
