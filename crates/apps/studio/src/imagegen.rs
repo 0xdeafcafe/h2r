@@ -19,6 +19,7 @@
 //!   `Action::Bitmap` like any other texture edit.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -90,18 +91,21 @@ pub enum GenError {
     Quota(String),
     /// It ran and made no picture.
     NoImage(String),
+    /// Whoever asked for it stopped it.
+    Stopped,
     /// Anything else.
     Failed(String),
 }
 
 impl GenError {
-    /// `missing`, `unauthenticated`, `quota`, `no_image` or `failed`.
+    /// `missing`, `unauthenticated`, `quota`, `no_image`, `stopped` or `failed`.
     pub fn kind(&self) -> &'static str {
         match self {
             GenError::Missing(_) => "missing",
             GenError::Unauthenticated(_) => "unauthenticated",
             GenError::Quota(_) => "quota",
             GenError::NoImage(_) => "no_image",
+            GenError::Stopped => "stopped",
             GenError::Failed(_) => "failed",
         }
     }
@@ -113,6 +117,7 @@ impl GenError {
             | GenError::Quota(m)
             | GenError::NoImage(m)
             | GenError::Failed(m) => m,
+            GenError::Stopped => "it was stopped",
         }
     }
 }
@@ -123,6 +128,20 @@ impl std::fmt::Display for GenError {
     }
 }
 
+/// Asks a generation to stop: held by its job, looked at by its source.
+#[derive(Clone, Debug, Default)]
+pub struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    pub fn ask(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn asked(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
 /// Makes a picture from a prompt and references.
 pub trait ImageSource: Send + Sync {
     /// The source's short name: `codex`, `fake`.
@@ -130,6 +149,11 @@ pub trait ImageSource: Send + Sync {
     /// Makes one picture. Blocks for as long as the generator takes; a
     /// job calls it on a thread of its own.
     fn generate(&self, req: &GenRequest) -> Result<Generated, GenError>;
+    /// The same, ended early when `stop` asks. A source that cannot be
+    /// ended goes on by itself: its picture is not taken.
+    fn generate_until(&self, req: &GenRequest, _stop: &Stop) -> Result<Generated, GenError> {
+        self.generate(req)
+    }
 }
 
 /// The source `H2_IMAGEGEN` names, else Codex. A key in the Keychain
@@ -323,6 +347,7 @@ pub struct Job {
     pub generator: &'static str,
     started: Instant,
     state: State,
+    stop: Stop,
     pub applied: Option<Applied>,
     /// Where `image.accept` saved the art, once accepted.
     pub accepted: Option<Vec<PathBuf>>,
@@ -559,10 +584,12 @@ impl ImageGen {
         let generator = source.name();
         let job_spec = spec.clone();
         let job_dir = dir.clone();
+        let stop = Stop::default();
+        let job_stop = stop.clone();
         std::thread::Builder::new()
             .name(format!("imagegen-{id}"))
             .spawn(move || {
-                let _ = tx.send(run(&*source, &job_spec, &job_dir));
+                let _ = tx.send(run(&*source, &job_spec, &job_dir, &job_stop));
             })
             .map_err(|e| format!("could not start the job: {e}"))?;
         self.jobs.push(Job {
@@ -572,6 +599,7 @@ impl ImageGen {
             generator,
             started: Instant::now(),
             state: State::Running(rx),
+            stop,
             applied: None,
             accepted: None,
             discarded: false,
@@ -580,6 +608,30 @@ impl ImageGen {
             self.jobs.remove(0);
         }
         Ok(id)
+    }
+
+    /// Stops job `id`. Whether it was running.
+    pub fn stop(&mut self, id: u64) -> bool {
+        self.poll();
+        let Some(job) = self.job_mut(id).filter(|j| matches!(j.state, State::Running(_))) else {
+            return false;
+        };
+        job.stop.ask();
+        job.state = State::Done(Err(GenError::Stopped));
+        let _ = job.write_provenance();
+        true
+    }
+
+    /// Asks once more for what job `id` was asked, beside those that run.
+    /// The new job's id.
+    pub fn again(&mut self, id: u64) -> Result<u64, String> {
+        self.poll();
+        let job = self.job(id).ok_or_else(|| format!("no image {id}"))?;
+        if matches!(job.state, State::Running(_)) {
+            return Err(format!("image {id} is still being generated"));
+        }
+        let spec = Spec { from: Some(id), ..job.spec.clone() };
+        self.start_member(spec)
     }
 
     /// Collects every finished job; true when one finished.
@@ -655,7 +707,7 @@ fn fit_picture(spec: &Spec, sw: u32, sh: u32, rgba: Vec<u8>, alpha: Alpha) -> Re
 }
 
 /// One job's work: generate, keep the picture, fit it, write it.
-fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path) -> Result<Outcome, GenError> {
+fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path, stop: &Stop) -> Result<Outcome, GenError> {
     let sent_prompt = compose_prompt(spec);
     let req = GenRequest {
         edit: spec.edit.clone(),
@@ -664,7 +716,7 @@ fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path) -> Result<Outcome, Gen
         size: spec.target(),
         work_dir: dir.to_owned(),
     };
-    let made = source.generate(&req)?;
+    let made = source.generate_until(&req, stop)?;
     let bytes = std::fs::read(&made.png)
         .map_err(|e| GenError::NoImage(format!("{}: {e}", made.png.display())))?;
     let (sw, sh, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| {

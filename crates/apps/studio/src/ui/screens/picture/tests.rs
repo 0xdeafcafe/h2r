@@ -115,7 +115,7 @@ fn a_picture_opens_with_its_tools_and_its_layers() {
     }
     assert_eq!((shown(&app, [0, 0]), names(&app).len()), (WAS, 1));
 
-    click(&mut h, &mut app, "tools-picture>###picture-view-2");
+    click(&mut h, &mut app, "tools-picture>###picture-view-3");
     assert_eq!(front(&app, app.front_page()), None, "the tag's own fields are in front");
 }
 
@@ -199,6 +199,60 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     drag(&mut h, &mut app, &on(0.02, 0.05), &on(0.2, 0.05));
     assert_ne!(app.bitmap_preview.orbit.yaw, yaw);
     assert!(!painted(&app));
+}
+
+/// Four are made at once: one is stopped and asked for again, one is chosen
+/// and is a layer with corners.
+#[test]
+fn pictures_are_made_four_at_a_time_and_one_becomes_a_layer() {
+    use crate::imagegen::fake::FakeSource;
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("make");
+    let (mut app, mut h) = opened(&dir);
+    let (source, go) = FakeSource::gated();
+    let asked = source.requests.clone();
+    app.imagegen.set_root(dir.0.join("jobs"));
+    app.imagegen.set_source(std::sync::Arc::new(source));
+    click(&mut h, &mut app, "tools-picture>###picture-view-2");
+    frames(&mut h, &mut app, 2);
+    let make = "picture-make>make-four";
+    assert!(h.scene.find(make).is_ok());
+    click(&mut h, &mut app, make);
+    assert!(app.imagegen.jobs().is_empty(), "it wants words");
+    click(&mut h, &mut app, "picture-make>##make-words");
+    step(&mut h, &mut app, &Step::Type("mossy rock".into()));
+    let own = dir.0.join("own.png");
+    std::fs::write(&own, bitmap_edit::encode_png(2, 2, &[10, 200, 30, 255].repeat(4)).unwrap()).unwrap();
+    assert!(app.picture_drop(&own));
+    frames(&mut h, &mut app, 4);
+    assert_eq!(names(&app).len(), 1, "a file dropped here is not a layer");
+    click(&mut h, &mut app, make);
+    assert_eq!(app.imagegen.jobs().len(), 4);
+
+    click(&mut h, &mut app, "picture-make>make-0-act");
+    assert_eq!(app.imagegen.jobs()[0].error(), Some(&crate::imagegen::GenError::Stopped));
+    for _ in 0..4 {
+        go.send(()).unwrap();
+    }
+    let ids: Vec<u64> = app.imagegen.jobs().iter().map(|j| j.id).collect();
+    for id in &ids[1..] {
+        assert!(app.imagegen.wait(*id, std::time::Duration::from_secs(20)));
+    }
+    let sent = asked.lock().unwrap().clone();
+    assert!(sent.iter().all(|r| r.prompt.contains("mossy rock") && r.size == Some((4, 4)) && r.references.len() == 1));
+
+    // The stopped one is asked for once more.
+    frames(&mut h, &mut app, 2);
+    click(&mut h, &mut app, "picture-make>make-0-act");
+    assert_eq!(app.imagegen.jobs().len(), 5);
+    drop(go);
+    assert!(app.imagegen.wait(ids[3] + 1, std::time::Duration::from_secs(20)));
+    frames(&mut h, &mut app, 3);
+
+    click(&mut h, &mut app, "picture-make>##make-1");
+    frames(&mut h, &mut app, 2);
+    assert_eq!(names(&app)[1..], ["Made"]);
+    assert!(h.scene.find(SHEET).is_ok(), "the picture is in front again");
 }
 
 #[test]

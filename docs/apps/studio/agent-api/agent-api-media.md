@@ -128,6 +128,9 @@ Then:
 - `image.discard {id}` takes it out: the import's undo step while it is
   still the newest step of that bitmap, else the original pixels
   imported back.
+- `image.stop {id}` ends a job that is still generating, and the
+  generator's own process with it: its state is `failed` with the error
+  kind `stopped`. `stopped` is false for a job that had ended.
 - `image.refit {id, alpha}` fits the job's kept `generated.png` again
   with another `alpha` (`auto`, `image`, `luma`, `key` or `opaque`) and
   rewrites `fitted.png` (and `out`). A job queued for review keeps the

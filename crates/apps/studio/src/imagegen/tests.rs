@@ -47,6 +47,42 @@ fn solid(w: u32, h: u32, p: [u8; 4]) -> Vec<u8> {
     p.repeat((w * h) as usize)
 }
 
+/// Stopping a job ends its program, and it can be asked for again.
+#[cfg(unix)]
+#[test]
+fn a_job_is_stopped_with_its_program_and_asked_for_again() {
+    let dir = Temp::new("stop");
+    let program = script(
+        &dir.path("bin"),
+        &format!("case \"$1\" in --version) echo codex-cli 1; exit;; login) echo Logged in using ChatGPT; exit;; esac\necho $$ > {}\nexec sleep 30", dir.path("pid").display()),
+    );
+    let source = CodexCli { program, ..CodexCli::default() };
+    let mut g = ImageGen::new(Arc::new(source), dir.path("jobs"));
+    let id = g.start(spec("a crate", 0, None)).unwrap();
+    let begun = std::time::Instant::now();
+    let pid = loop {
+        if let Some(pid) = std::fs::read_to_string(dir.path("pid")).ok().filter(|p| p.ends_with('\n')) {
+            break pid.trim().to_owned();
+        }
+        assert!(begun.elapsed().as_secs() < 20, "it starts");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(g.stop(id));
+    assert_eq!((g.job(id).unwrap().error(), g.busy()), (Some(&GenError::Stopped), false));
+    assert!(!g.stop(id), "it is stopped once");
+    let alive = || std::process::Command::new("kill").args(["-0", &pid]).stderr(std::process::Stdio::null()).status().unwrap().success();
+    while alive() {
+        assert!(begun.elapsed().as_secs() < 20, "its program ends");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    g.set_source(Arc::new(FakeSource::new()));
+    let next = g.again(id).unwrap();
+    assert!(g.wait(next, Duration::from_secs(20)));
+    let job = g.job(next).unwrap();
+    assert_eq!((job.state_name(), job.spec.prompt.as_str(), job.spec.from), ("done", "a crate", Some(id)));
+}
+
 // ---- fit ------------------------------------------------------------------
 
 #[test]

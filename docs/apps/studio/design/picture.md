@@ -85,4 +85,4 @@ name: see-through, shine, or team colour.
 | Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |
 | On the model | `bitmap.preview`, `mesh.uv.get` |
-| Make | `image.generate`, `image.variations`, `image.result`, `image.accept`, `image.discard` |
+| Make | `image.generate`, `image.result`, `image.stop`, `image.accept` |

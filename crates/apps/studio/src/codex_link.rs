@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use crate::ai::AiError;
 use crate::ai::provider::{Cost, Ctx, Kind, Media, Output, Privacy, Provider, Request};
 use crate::imagegen::codex::{CodexCli, INSTALL, run};
-use crate::imagegen::{GenError, GenRequest, Generated, ImageSource};
+use crate::imagegen::{GenError, GenRequest, Generated, ImageSource, Stop};
 
 /// The environment variable that names the Codex program (default `codex`).
 pub const PROGRAM_ENV: &str = "H2_CODEX";
@@ -528,12 +528,16 @@ impl ImageSource for Linked {
     }
 
     fn generate(&self, req: &GenRequest) -> Result<Generated, GenError> {
+        self.generate_until(req, &Stop::default())
+    }
+
+    fn generate_until(&self, req: &GenRequest, stop: &Stop) -> Result<Generated, GenError> {
         let cli = CodexCli {
             program: self.0.program(),
             model: self.0.model(),
             ..CodexCli::default()
         };
-        cli.generate(req).map_err(say)
+        cli.generate_until(req, stop).map_err(say)
     }
 }
 
@@ -548,6 +552,7 @@ fn ai_error(e: GenError) -> AiError {
         GenError::Missing(m) | GenError::Unauthenticated(m) => AiError::Unauthenticated(m),
         GenError::Quota(m) => AiError::Quota(m),
         GenError::NoImage(m) | GenError::Failed(m) => AiError::Failed(m),
+        GenError::Stopped => AiError::Failed("it was stopped".into()),
     }
 }
 

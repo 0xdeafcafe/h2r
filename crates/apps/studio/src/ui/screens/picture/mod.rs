@@ -9,6 +9,7 @@ mod hand;
 mod inter;
 mod laid;
 mod layers;
+mod make;
 mod preview;
 mod see;
 mod sheet;
@@ -25,6 +26,7 @@ use self::colour::Colour;
 use self::frames::Frames;
 use self::hand::Hand;
 use self::layers::{Layers, is_disc};
+use self::make::Make;
 use self::preview::Preview;
 use self::see::See;
 use self::sheet::{How, Sheet};
@@ -101,6 +103,7 @@ pub(in crate::ui) struct Picture {
     preview: Preview,
     view: View,
     wrap: Wrap,
+    make: Make,
     said: Said,
     run: Run,
     see: See,
@@ -131,11 +134,13 @@ enum View {
     #[default]
     Paint,
     Wrap,
+    Make,
 }
 
-const VIEWS: [(&str, &str); 3] = [
+const VIEWS: [(&str, &str); 4] = [
     ("Paint", "The picture, flat"),
     ("Wrap", "What wears it beside it, to paint on both"),
+    ("Make", "Has pictures made from words, or from a picture of your own"),
     ("Form", "Every field of the tag, by its name"),
 ];
 
@@ -226,6 +231,22 @@ impl Picture {
         let done = picture_files::open(path).and_then(|(name, clip)| self.sheet.lay(app, &self.hand, &name, &clip, None, &mut self.run));
         if let Err(why) = done {
             app.error(why);
+        }
+    }
+
+    /// What holds a tool back in this view.
+    fn holds(&self) -> Option<&str> {
+        let elsewhere = (self.view == View::Make).then_some("Go back to Paint to use it");
+        self.off.as_deref().or(elsewhere)
+    }
+
+    /// The pictures that are made, over the page. The one that is chosen
+    /// goes on the picture.
+    fn make(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) {
+        let Some((name, clip)) = self.make.draw(cx, cx.room, (tag, self.at), self.off.as_deref()) else { return };
+        self.go(cx, View::Paint);
+        if let Err(why) = self.sheet.lay(cx.app, &self.hand, &name, &clip, None, &mut self.run) {
+            cx.app.error(why);
         }
     }
 
@@ -367,7 +388,10 @@ impl Screen for Picture {
         let right = see + bar::GAP + tabs::switch_width(ui, &VIEWS);
         let open = self.state == State::Open;
         bar::ends(ui, cx.room[0], right, |end| match end {
-            bar::End::Left => tools::options(ui, cx.app, &mut self.hand, self.off.as_deref()),
+            bar::End::Left => {
+                let off = self.holds().map(str::to_owned);
+                tools::options(ui, cx.app, &mut self.hand, off.as_deref());
+            }
             bar::End::Right => {
                 if open {
                     bar::word(ui, "See");
@@ -382,6 +406,7 @@ impl Screen for Picture {
                 match tabs::switch(ui, "picture-view", &VIEWS, self.view as usize) {
                     Some(0) => self.go(cx, View::Paint),
                     Some(1) => self.go(cx, View::Wrap),
+                    Some(2) => self.go(cx, View::Make),
                     Some(_) => tag::show(cx.app, "data"),
                     None => {}
                 }
@@ -390,7 +415,9 @@ impl Screen for Picture {
     }
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
-        if self.ready(cx).and_then(Front::tag).is_some() && tools::strip(cx.ui, cx.app, &mut self.hand, self.off.as_deref()) {
+        let some = self.ready(cx).and_then(Front::tag).is_some();
+        let off = self.holds().map(str::to_owned);
+        if some && tools::strip(cx.ui, cx.app, &mut self.hand, off.as_deref()) {
             cx.show_pane("colour");
         }
     }
@@ -405,7 +432,7 @@ impl Screen for Picture {
         match self.state.clone() {
             State::Open => {
                 if let Some(tag) = at.tag() {
-                    self.paint(cx, tag);
+                    if self.view == View::Make { self.make(cx, tag) } else { self.paint(cx, tag) }
                 }
             }
             State::Loading => {
@@ -438,6 +465,7 @@ impl Screen for Picture {
             Some(why) => format!("{why}."),
             None if self.sheet.laying() => "Drag its corners to bend it, with Shift to keep its shape. Return puts it down, Escape takes it off.".to_owned(),
             None if self.view == View::Wrap => wrap::HINT.to_owned(),
+            None if self.view == View::Make => make::HINT.to_owned(),
             None => self.hand.hold.face().hint.to_owned(),
         };
         Status { hint, cells }
