@@ -8,6 +8,7 @@ use bitmap_edit::{LayerId, Rect};
 use ::tags::PixelFormat;
 
 use super::*;
+use crate::app::pixels::Alpha;
 use crate::app::texture_editor::{RECENT, image_bytes};
 use crate::app::textures::{BitmapAction, Textures};
 
@@ -340,6 +341,52 @@ fn bitmap_save_writes_the_png_and_one_raw_patch_into_the_package() {
         code_of(api.call(&mut app, m::BITMAP_SAVE, json!({"bitmap": "floor", "image": 3}))),
         code::REFUSED
     );
+}
+
+/// An alpha that is a channel of its own hides no colour when the picture is
+/// made another size; one that says how clear it is weighs it.
+#[test]
+fn a_new_size_weighs_colour_by_the_alpha_only_where_it_is_how_clear_it_is() {
+    // Its usage blends by it, or it is its shine: half of each colour then,
+    // in linear light.
+    for (usage, want) in [(0, [0, 0, 255, 128]), (1, [188, 0, 188, 128])] {
+        let (t, mut api, mut app, tag) = half_clear(&format!("tex-size-alpha-{usage}"));
+        app.textures.open.get_mut(&tag).unwrap().usage = Some(usage);
+        assert_eq!(saved_first(&t, &mut api, &mut app), want);
+    }
+    // What its document says comes first.
+    let (t, mut api, mut app, tag) = half_clear("tex-size-alpha-doc");
+    let name = app.textures.open[&tag].name.clone();
+    app.picture_open(&format!("bitm:{name}"), L0, None).unwrap();
+    for (alpha, want) in [(Alpha::Shine, [188, 0, 188, 128]), (Alpha::Clear, [0, 0, 255, 128])] {
+        app.picture_alpha(alpha).unwrap();
+        assert_eq!(saved_first(&t, &mut api, &mut app), want, "{alpha:?}");
+    }
+}
+
+/// The floor with a red column that has no alpha beside a blue one that is
+/// whole, and half its size asked for.
+fn half_clear(name: &str) -> (Temp, Api, App, ::map::TagId) {
+    let t = Temp::new(name);
+    let (mut api, mut app) = opened(&t);
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    let tag = app.resolve_bitmap("floor").unwrap();
+    for (x, color) in [(0, [255, 0, 0, 0]), (1, [0, 0, 255, 255])] {
+        let fill = json!({"bitmap": "floor", "rect": [x, 0, 1, 4], "color": color});
+        call(&mut api, &mut app, m::BITMAP_FILL, fill);
+    }
+    let half = json!({"bitmap": "floor", "width": 2, "height": 2, "format": "argb8888"});
+    call(&mut api, &mut app, m::BITMAP_RESHAPE, half);
+    (t, api, app, tag)
+}
+
+/// Saves the floor and answers the first pixel of what is written.
+fn saved_first(t: &Temp, api: &mut Api, app: &mut App) -> [u8; 4] {
+    call(api, app, m::BITMAP_SAVE, json!({"bitmap": "floor", "package": "mine"}));
+    let png = std::fs::read(t.path("data/packages/mine/sources/floor.png")).unwrap();
+    let (w, h, rgba) = bitmap_edit::decode_png(&png).unwrap();
+    assert_eq!((w, h), (2, 2));
+    <[u8; 4]>::try_from(&rgba[..4]).unwrap()
 }
 
 /// What another tool paints goes over the layers the package has, and none

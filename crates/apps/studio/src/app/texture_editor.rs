@@ -266,12 +266,10 @@ impl App {
             .layer(layer)
             .ok_or_else(|| format!("the bitmap has no layer {layer}"))?;
         let canvas = self.textures.at_its_size(tag, image).unwrap_or(&l.canvas).clone();
-        let (mut w, mut h) = (canvas.width(), canvas.height());
-        let mut rgba = canvas.to_rgba();
-        if let Some(r) = self.textures.wanted(tag, image).filter(|r| (r.width, r.height) != (w, h)) {
-            rgba = bitmap_edit::resample(&rgba, w, h, r.width, r.height).map_err(|e| e.to_string())?;
-            (w, h) = (r.width, r.height);
-        }
+        let asked = self.textures.wanted(tag, image).map(|r| (r.width, r.height));
+        let (w, h) = asked.unwrap_or((canvas.width(), canvas.height()));
+        let apart = self.alpha_apart(&open.name, tag, image);
+        let (_, rgba) = bitmap_edit::resample_part(&canvas, canvas.bounds(), (w, h), apart).map_err(|e| e.to_string())?;
         let png = encode_png(w, h, &rgba).map_err(|e| e.to_string())?;
         let flat = bitmap_edit::Canvas::from_rgba(w, h, &rgba).map_err(|e| e.to_string())?;
         let tag_key = tag_text(&open.name);

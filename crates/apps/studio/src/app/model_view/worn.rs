@@ -15,7 +15,7 @@ use crate::app::App;
 use crate::app::flat_picture::bitmap_picture_in;
 use crate::app::map_pack::Picture;
 use crate::app::tag_browse::ShownMap;
-use crate::app::textures::{Grown, plane_data, tight_changes};
+use crate::app::textures::{AsAsked, Grown, plane_data, tight_changes};
 
 /// Where a raw pointer reaches in its file.
 const FARTHEST: u64 = 1 << 30;
@@ -159,7 +159,7 @@ impl App {
                 if dirty.is_empty() || self.textures.reshape.contains_key(&(open.tag, info.index)) {
                     continue;
                 }
-                let Ok((data, depth)) = plane_data(open, info, None, None) else { continue };
+                let Ok((data, depth)) = plane_data(open, info, AsAsked::default()) else { continue };
                 let planes: Vec<&[u8]> = data.iter().map(Vec::as_slice).collect();
                 let [width, height] = [0, 1].map(|i| u32::from(src.dimensions[i]));
                 let Ok(spans) = encode_tiles(src, &Planes { width, height, depth, planes: &planes, palette: table.as_ref() }, &dirty) else { continue };

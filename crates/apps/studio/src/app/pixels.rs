@@ -769,6 +769,21 @@ impl App {
         Alpha::guess(tag, open.and_then(|o| o.usage), sprites)
     }
 
+    /// Whether the alpha of image `image` of the open map's bitmap `id`,
+    /// called `name`, is a channel of its own: what its document says, or
+    /// what it is most likely for. A pixel's alpha then says nothing of how
+    /// much of its colour there is.
+    pub(super) fn alpha_apart(&self, name: &str, id: TagId, image: usize) -> bool {
+        let (tag, at) = (tag_text(name), LayerId::new(image as u32, 0, 0));
+        let px = &self.pixels;
+        let front = px.front().is_some_and(|key| key == (tag.clone(), at, 0));
+        let doc = if front { px.doc.as_ref() } else { px.drafts.get(&(tag.clone(), at, 0)).map(|d| &d.doc) };
+        match doc {
+            Some(doc) => doc.picture().is_apart(),
+            None => self.alpha_guess(&tag, Some(id)) != Alpha::Clear,
+        }
+    }
+
     /// Another map is open, or the same one was read again: the documents are
     /// looked for in it. One with nothing to lose is read again when it is
     /// next shown.

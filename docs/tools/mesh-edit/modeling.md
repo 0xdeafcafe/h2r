@@ -865,7 +865,9 @@ pages open read-only.
   with `MapEditor::append_raw` and the image's LOD pointer word pointed at
   it. A new size or format (`bitmap.reshape`, `bitmap.image.resize`; one
   undo step): every LOD the image stores is encoded whole from the
-  layers resampled to the new size and appended, and the `0x74` image
+  layers resampled to the new size (a pixel's colour weighed by its alpha
+  only where that says how clear it is, `App::alpha_apart`) and appended,
+  and the `0x74` image
   record's width, height, format, flags and mip count are patched, with
   each LOD's pointer and size (a LOD the new size cannot hold gets no
   pointer, `0xffffffff`, and size 0; the cache handles stay
