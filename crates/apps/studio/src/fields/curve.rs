@@ -27,8 +27,9 @@ use tags::registry::{Field, Layout};
 use super::{Cx, PanelState, Row, write_action};
 use crate::app::{Action, TagAction, TagDoc};
 use crate::theme;
+use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::field::Shown;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{self, Bound, Tip};
 
 /// Why a function of a type the engine does not evaluate (6, 8, unknown)
 /// is shown only.
@@ -234,6 +235,52 @@ fn type_name(kind: FunctionType) -> String {
         FunctionType::Spline2 => "Spline 2".into(),
         FunctionType::Unknown(n) => format!("Unknown ({n})"),
     }
+}
+
+/// What a function of type `kind` gives, for its tooltip.
+fn type_does(kind: FunctionType) -> &'static str {
+    match kind {
+        FunctionType::Identity => "The output is the input",
+        FunctionType::Constant => "One value, whatever the input",
+        FunctionType::Transition => "Goes from one value to another along a shape",
+        FunctionType::Periodic => "A wave that repeats",
+        FunctionType::Linear => "A straight line",
+        FunctionType::LinearKey => "Straight lines through four keys",
+        FunctionType::Spline => "A cubic curve",
+        FunctionType::Spline2 => "A cubic curve through four points",
+        FunctionType::Exponent => "The input to a power, between a least and a most",
+        FunctionType::MultiLinearKey | FunctionType::MultiSpline | FunctionType::Unknown(_) => "The game gives 0 for it",
+    }
+}
+
+/// What the number box `id` holds: its name and what it does. A key's and a
+/// point's boxes end in which one it is.
+fn number_said(id: &str) -> (String, &'static str) {
+    let id = id.trim_start_matches('#');
+    let word = id.trim_end_matches(|c: char| c.is_ascii_digit());
+    let n = id[word.len()..].parse::<usize>().unwrap_or(0) + 1;
+    let (name, does) = match word {
+        "lo" => ("Output at 0", "What an output of 0 becomes"),
+        "hi" => ("Output at 1", "What an output of 1 becomes"),
+        "from" => ("From", "The output where the input is 0"),
+        "to" => ("To", "The output where the input is 1"),
+        "freq" => ("Frequency", "How many waves there are"),
+        "phase" => ("Phase", "How far along the wave it starts"),
+        "min" => ("Least", "The lowest it goes"),
+        "max" => ("Most", "The highest it goes"),
+        "slope" => ("Slope", "How much the output rises as the input goes from 0 to 1"),
+        "intercept" => ("Start", "The output where the input is 0"),
+        "base" => ("Start", "The output before the first key"),
+        "power" => ("Power", "What the input is raised to"),
+        "kv" => return (format!("Key {n}: value"), "What the key puts on the output"),
+        "kp" => return (format!("Key {n}: place"), "The input the key is at"),
+        "ks" => return (format!("Key {n}: one over its length"), "1 divided by how far it is to the next key"),
+        "c" => return (format!("Times {}", ["t\u{b3}", "t\u{b2}", "t", "1"].get(n - 1).copied().unwrap_or("t")), "One number of the cubic"),
+        "px" => return (format!("Point {n}: across"), "The input the point is at"),
+        "py" => return (format!("Point {n}: up"), "The output at the point"),
+        _ => ("Number", ""),
+    };
+    (name.to_owned(), does)
 }
 
 /// A shape's name (type 2; names **S**, docs/formats/tags/effects.md).
@@ -485,6 +532,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         ui.slider_config("##blend", 0.0, 1.0)
             .display_format(dear_imgui_rs::NumericFormat::<f32>::new("%.2f").expect("a valid float format"))
             .build(&mut open.blend);
+        tips::last(ui, &Tip::new("Range input", "Where between the two sets the plot is drawn. Nothing is stored"));
     }
 
     // The type row and the ranged switch.
@@ -494,10 +542,12 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         open.pick = Some(Pick::Type);
         open.problem = None;
     }
+    tips::last(ui, &Tip::new("Type", "Lists the kinds of curve there are").note(type_does(f.kind)));
     ui.same_line();
     let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     let mut ranged = f.is_ranged();
-    if theme::checkbox(ui, "Ranged##ranged", &mut ranged) {
+    let tip = Tip::new("Ranged", "Has two sets of numbers, and a second input goes from one to the other");
+    if button::check(ui, "curve-ranged", &tip, &mut ranged, false, None) {
         let mut next = f.clone();
         next.flags = (next.flags & !1) | u8::from(ranged);
         write(actions, open, start, &next);
@@ -526,7 +576,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         handles(ui, open, actions, start, read_only, &f, 1);
     }
     ui.separator();
-    done |= theme::button(ui, "Close##curve", theme::ButtonKind::Ghost);
+    done |= Button::new("curve-close", "Close", "Closes it. What was changed stays").key(Bound::Own("Escape")).show(ui);
     done
 }
 
@@ -633,6 +683,8 @@ fn handle(
             write(actions, open, start, &next);
         }
     }
+    let (name, does) = number_said(id);
+    tips::last(ui, &Tip::new(&name, does));
     drop(off);
     if ui.is_item_deactivated_after_edit() {
         actions.push(Action::Tag(TagAction::Seal));
@@ -660,6 +712,8 @@ fn header(
         put(&mut next, x);
         write(actions, open, start, &next);
     }
+    let (name, does) = number_said(id);
+    tips::last(ui, &Tip::new(&name, does));
     drop(off);
     if ui.is_item_deactivated_after_edit() {
         actions.push(Action::Tag(TagAction::Seal));
@@ -881,6 +935,7 @@ fn selector(
         open.pick = Some(Pick::Selector { set });
         open.problem = None;
     }
+    tips::last(ui, &Tip::new(label, "Lists the forms this kind of curve can take"));
     drop(off);
 }
 
@@ -948,7 +1003,7 @@ fn choices(
         }
     }
     ui.separator();
-    if theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost) {
+    if Button::new("pick-cancel", "Cancel", "Leaves it as it is").key(Bound::Own("Escape")).show(ui) {
         open.pick = None;
         open.problem = None;
     }
@@ -969,5 +1024,17 @@ mod tests {
         assert_eq!(plot_size(true, 900.0, 40.0), [860.0, PLOT[1]]);
         assert_eq!(plot_size(true, 100.0, 40.0), [120.0, 96.0]);
         assert_eq!(readout(0.25, 1.5), "input 0.250 → output 1.500");
+    }
+
+    /// Each number of a function says what it is, and which one of several.
+    #[test]
+    fn every_number_of_a_function_has_a_name() {
+        let ids = ["##lo", "##hi", "##from", "##to", "##freq", "##phase", "##min", "##max", "##slope", "##intercept", "##base", "##power", "##kv0", "##kp0", "##ks0", "##c0", "##px0", "##py0"];
+        for id in ids {
+            let (name, does) = number_said(id);
+            assert!(name != "Number" && !does.is_empty(), "{id}: {name}");
+        }
+        assert_eq!(number_said("##kp2").0, "Key 3: place");
+        assert_eq!(number_said("##c3").0, "Times 1");
     }
 }

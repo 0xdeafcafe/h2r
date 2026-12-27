@@ -936,6 +936,10 @@ fn floats(ui: &Ui) {
         for (level, words) in Level::ALL.into_iter().zip(["The level was read in 0.9 s", "Saved to My package", "Two spawns are inside a wall", "The tag could not be read"]) {
             feedback::message(ui, level, words, 260.0);
         }
+        heading(ui, "How a change stands");
+        feedback::state(ui, "kit-state", None, &Tip::new("Sent \u{b7} Next spawn", "The next one the game makes uses the new value."));
+        ui.same_line();
+        feedback::state(ui, "kit-state-bad", Some(Level::Warning), &Tip::new("Not sent", "The game holds another value."));
         heading(ui, "Progress");
         feedback::progress(ui, 260.0, Some(0.62));
         ui.dummy([1.0, space::EDGE]);

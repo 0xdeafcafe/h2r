@@ -198,7 +198,8 @@ is no card over it.
 | 3 | Its shortcut, its limits and unit, or why it is off |
 
 A tag reference's tooltip adds a picture and the full path. A list row cut
-short shows its whole name.
+short shows its whole name. `tips::last` gives one to an item the kit did not
+draw.
 
 ## The parts
 
@@ -230,6 +231,7 @@ short shows its whole name.
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Message (`feedback::message`, `feedback::explain`) | An icon for how bad it is and its words: one line, or as many as it needs | | |
+| State (`feedback::state`) | How the thing before it stands, in a thin box: **Sent**, **Waiting**. It takes no press and no key; its tooltip says why | | |
 | Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
 | Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |

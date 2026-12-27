@@ -116,6 +116,9 @@ context's error callback keeps each with the window ImGui was in.
 | A headless frame (`Headless::build`) | the frame fails with the same line, so every headless test fails on one |
 | The browser build | ImGui's debug log (its ImGui has no callback to set) |
 
+The walk below also fails when a part of the kit it draws has no name for its
+tooltip.
+
 The fix for the cursor error is an item after the last cursor move
 (`theme::settle_cursor`, a `dummy`), or content sized to what it holds.
 

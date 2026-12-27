@@ -7,7 +7,7 @@ use dear_imgui_rs::Ui;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::controls;
+use crate::ui::kit::button::Button;
 
 /// A band: its lines at the cursor, then a rule, so the page's panes
 /// start under it.
@@ -29,17 +29,17 @@ pub(super) fn draw(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Actio
             theme::icon::COPY,
             if others.len() > 1 { "them" } else { "it" }
         ));
-        if controls::action(ui, "Edit both", "tag-shared-both") {
+        if Button::new("tag-shared-both", "Edit both", "Changes the shared bytes for every tag that has them, from here on. Each tag's Save saves them").show(ui) {
             answer = Some(true);
         }
-        ui.set_item_tooltip("Edit the shared data for every tag holding it, from this tab on; each one's Save saves it");
         ui.same_line();
-        if controls::ghost(ui, "Cancel", "tag-shared-cancel") {
+        if Button::new("tag-shared-cancel", "Cancel", "Leaves the value as it was").show(ui) {
             answer = Some(false);
         }
         if let Some(first) = others.first() {
             ui.same_line();
-            if controls::ghost(ui, "Open the other", "tag-shared-open") {
+            let does = format!("Shows {first}, which has the same bytes");
+            if Button::new("tag-shared-open", "Open the other", &does).show(ui) {
                 open = Some(first.clone());
             }
         }

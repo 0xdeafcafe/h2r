@@ -5,7 +5,9 @@
 //! every menu of the bar with its submenus, at a wide and a narrow window.
 //! On each page every menu and picker it draws is opened in turn. A frame
 //! with an error fails (`Headless::build`), and the test names the page,
-//! the control opened and the window ImGui was in.
+//! the control opened and the window ImGui was in. Each page's parts, and
+//! those of what it opens, also have a name for their tooltip
+//! (docs/apps/studio/component-kit.md, "Tooltips").
 //!
 //! `every_page_menu_and_popup_draws_with_no_imgui_error` runs on the
 //! invented map; `disc_every_tag_kind_and_tab_draws_with_no_imgui_error`
@@ -72,9 +74,18 @@ fn close_all(h: &mut Headless, app: &mut App, page: &str, what: &str) {
     frames(h, app, page, 2);
 }
 
+/// Every part of the kit drawn on `page` has a name for its tooltip.
+fn named(h: &mut Headless, app: &mut App, page: &str) {
+    crate::ui::kit::tips::nameless();
+    frames(h, app, page, 1);
+    let nameless = crate::ui::kit::tips::nameless();
+    assert!(nameless.is_empty(), "{page}: parts whose tooltip has no name, at {nameless:?}");
+}
+
 /// `page` drawn, then each menu and picker it draws opened and closed.
 fn visit(h: &mut Headless, app: &mut App, opened: &mut Opened, page: &str) {
     frames(h, app, page, 6);
+    named(h, app, page);
     let targets: Vec<String> = h
         .controls
         .iter()
@@ -84,7 +95,9 @@ fn visit(h: &mut Headless, app: &mut App, opened: &mut Opened, page: &str) {
     let fresh: Vec<String> = targets.into_iter().filter(|t| opened.insert(t.clone())).take(MAX_OPENED).collect();
     for target in fresh {
         if step(h, app, page, &target, Step::Click(target.clone(), Button::Left)) {
-            frames(h, app, &format!("{page}, {target} open"), 3);
+            let open = format!("{page}, {target} open");
+            frames(h, app, &open, 3);
+            named(h, app, &open);
         }
         close_all(h, app, page, &target);
     }

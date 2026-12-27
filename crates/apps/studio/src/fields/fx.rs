@@ -18,7 +18,7 @@ use crate::app::fx::{self, Effect, Particle, Read, preview, render};
 use crate::app::map_pack::Picture;
 use crate::app::{Action, NavAction, TagAction, TagDoc, tag_api};
 use crate::theme;
-use crate::ui::controls;
+use crate::ui::kit::button::{Button, Tone};
 use crate::viewport::Gpu;
 
 pub mod sky;
@@ -132,7 +132,7 @@ fn first_burst(effect: &Effect) -> Option<f32> {
 /// has the whole of it.
 pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
     ui.text_disabled("It opens in a tab of its own.");
-    if controls::ghost(ui, "Open", "fx-open") {
+    if Button::new("fx-open", "Open", "Opens the effect in a tab of its own").show(ui) {
         open(actions, tag);
     }
 }
@@ -168,7 +168,7 @@ pub(super) fn tag_row(ui: &Ui, doc: &TagDoc, label: &str, id: TagId, actions: &m
     ui.text(doc.tag_label(id.0));
     if id != TagId::NULL {
         ui.same_line();
-        if controls::ghost(ui, "Open", "open") {
+        if Button::new("open", "Open", "Shows this tag").tone(Tone::Link).show(ui) {
             open(actions, id);
         }
     }

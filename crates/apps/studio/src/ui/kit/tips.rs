@@ -130,6 +130,12 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
 }
 
+/// The tip of the item just drawn by something that is not a part of the
+/// kit: an edge that is dragged, a picture.
+pub(crate) fn last(ui: &Ui, tip: &Tip<'_>) {
+    offer(ui, tip, ui.item_rect_min(), ui.item_rect_max());
+}
+
 /// A page shows a card of its own for what is under the pointer: no tip
 /// this frame.
 pub(crate) fn withdraw() {

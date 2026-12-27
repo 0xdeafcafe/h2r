@@ -13,13 +13,13 @@ use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::level_values::Reach;
 use crate::app::string_ids::Ask;
 use crate::app::{Action, TagAction, tag_api};
-use crate::play::LinkTone;
 use crate::play::tag_sync::Effect;
 use crate::theme;
 use crate::ui::controls::sheet;
 use crate::ui::controls::{self, popup_anchor::Rect};
 use crate::ui::interact as pick;
 use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Change;
 use crate::ui::kit::form::{Head, Property, RowHit, top_rail};
 use crate::ui::kit::icon::Icon;
@@ -473,17 +473,15 @@ impl Cx<'_, '_> {
         let mut x = row.x + row.place.x + row.place.w + 8.0;
         let right = row.x + row.grid.avail;
         if let Some(chip) = r.chip {
-            let w = ui.calc_text_size(chip)[0] + 18.0;
+            let w = feedback::state_width(ui, chip);
             if x + w <= right {
                 let warn = r.effect == Effect::Reload || r.sending == Some(row::Sending::NotSent);
+                let tip = match &r.live {
+                    Some(live) => Tip::new(chip, &live.text),
+                    None => Tip::new(chip, r.effect.sentence()).note(r.why),
+                };
                 ui.set_cursor_screen_pos([x, row.control_y]);
-                theme::link_badge(ui, if warn { LinkTone::Warn } else { LinkTone::View }, chip);
-                if ui.is_item_hovered() {
-                    match &r.live {
-                        Some(live) => ui.tooltip_text(&live.text),
-                        None => ui.tooltip_text(format!("{} {}", r.effect.sentence(), r.why)),
-                    }
-                }
+                feedback::state(ui, &format!("state-{}", r.path), warn.then_some(Level::Warning), &tip);
                 x += w + 6.0;
             }
         }
