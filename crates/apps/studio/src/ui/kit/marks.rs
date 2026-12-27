@@ -9,7 +9,7 @@ mod mesh;
 
 use dear_imgui_rs::Ui;
 
-pub(crate) use self::mesh::{Arms, Edge, Mesh};
+pub(crate) use self::mesh::{Arms, Corners, Edge, Mesh};
 use super::bar::{self, glass};
 use super::tokens::{self as t, size, space};
 use super::touch::{fill, mid, text};

@@ -7,8 +7,9 @@ use dear_imgui_rs::Ui;
 use super::{LINE, Over, off_line};
 use crate::theme;
 use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::hair;
 
-const DOT: f32 = 2.0;
+const DOT: f32 = 1.5;
 const PICKED_DOT: f32 = 3.5;
 /// The head of an arrow: how long, and how wide to a side. The square end of
 /// an arm that sizes is as wide.
@@ -20,6 +21,9 @@ const HUB: f32 = 4.0;
 
 /// A line of a mesh in the picture.
 pub(crate) type Edge = [[f32; 2]; 2];
+
+/// A face of a mesh in the picture.
+pub(crate) type Corners = [[f32; 2]; 3];
 
 /// The mesh that is worked on.
 #[derive(Clone, Copy, Debug, Default)]
@@ -61,11 +65,11 @@ fn axis_ink(k: usize, hot: Option<usize>) -> [f32; 4] {
 
 impl Over {
     /// A mesh's edges, faint, and what is picked of it.
-    pub(crate) fn mesh(&self, mesh: &Mesh<'_>) {
+    pub(crate) fn mesh(&self, ui: &Ui, mesh: &Mesh<'_>) {
         let dl = theme::paint();
         let _clip = dl.clip(self.min, self.max);
         for [a, b] in mesh.edges {
-            dl.add_line(self.at(*a), self.at(*b), theme::ink(t::MESH_EDGE)).build();
+            dl.add_line(self.at(*a), self.at(*b), theme::ink(t::MESH_EDGE)).thickness(hair(ui)).build();
         }
         for face in mesh.picked_faces.iter().filter(|f| f.len() > 2) {
             let points: Vec<_> = face.iter().map(|p| self.at(*p)).collect();
@@ -85,6 +89,15 @@ impl Over {
         }
         for p in mesh.picked_points {
             dl.add_circle(self.at(*p), PICKED_DOT, theme::ink(t::ACCENT)).filled(true).build();
+        }
+    }
+
+    /// Faces filled so that the picture shows through.
+    pub(crate) fn wash(&self, faces: &[Corners], ink: [f32; 4]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for face in faces {
+            dl.add_poly(&face.map(|p| self.at(p)), theme::ink(ink));
         }
     }
 
