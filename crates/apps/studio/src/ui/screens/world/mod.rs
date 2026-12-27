@@ -6,7 +6,6 @@
 //! (docs/apps/studio-web/viewport-desk.md, "The shell").
 
 pub(in crate::ui) mod arrange;
-#[cfg(feature = "native")]
 mod aside;
 #[cfg(feature = "native")]
 mod blockout;
@@ -33,7 +32,6 @@ pub(super) mod level;
 mod level_picture;
 mod materials;
 mod metres;
-#[cfg(feature = "native")]
 pub(super) mod mode;
 mod paint;
 pub(super) mod parts;
@@ -73,8 +71,10 @@ use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
+#[cfg(feature = "native")]
+use crate::ui::kit::card;
 use crate::ui::kit::{bar, feedback, keys};
-use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+use crate::ui::shell::{Bars, Cell, Cx, NOT_BESIDE, Pane, Place, Screen, Status, level_drag};
 use crate::ui::{Studio, interact};
 use crate::viewport::GizmoOp;
 #[cfg(not(feature = "native"))]
@@ -120,9 +120,7 @@ pub(super) struct World {
     /// The pane to bring in front once the tool that has it is in hand.
     bring: Option<&'static str>,
     /// The work that is no tool's, and what of it was in front last frame.
-    #[cfg(feature = "native")]
     asides: aside::Asides,
-    #[cfg(feature = "native")]
     beside: Vec<aside::Aside>,
     /// The frame of the level's picture as the last frame left it.
     #[cfg(feature = "native")]
@@ -151,9 +149,7 @@ impl Default for World {
             held: WorldTool::Select,
             op: GizmoOp::Translate,
             bring: None,
-            #[cfg(feature = "native")]
             asides: Default::default(),
-            #[cfg(feature = "native")]
             beside: Vec::new(),
             #[cfg(feature = "native")]
             framing: None,
@@ -304,6 +300,11 @@ impl World {
             // Said once: the tab does not ask for it again.
             cx.app.choose_level_tab(LevelTab::Outliner);
         }
+    }
+
+    /// Work that is no tool's came in front or was put away: bring its pane,
+    /// or what is there after it.
+    fn follow_asides(&mut self, cx: &mut Cx<'_, '_>) {
         let beside = aside::here(cx.app);
         if let Some(new) = beside.iter().find(|a| !self.beside.contains(a)) {
             self.bring = Some(new.id());
@@ -320,6 +321,10 @@ impl World {
     /// Something of the window is carried over the picture.
     fn landing(&mut self, cx: &mut Cx<'_, '_>, a: [f32; 2], b: [f32; 2]) {
         if !drag::carrying() {
+            return;
+        }
+        if let Some(open) = level_drag::land(cx.ui, a, b) {
+            level_drag::open(cx.app, cx.actions, open);
             return;
         }
         let app = &*cx.app;
@@ -390,6 +395,38 @@ impl Screen for World {
         page == Page::World && shows(app)
     }
 
+    /// Its picture as it was last drawn: the World's camera, its keys and
+    /// the tool in hand are one, and are the page's in front.
+    #[cfg(feature = "native")]
+    fn beside(&self, app: &App, page: Page) -> Result<(), String> {
+        if page != Page::World {
+            return Err(NOT_BESIDE.to_owned());
+        }
+        let front = app.front_page() == Page::World;
+        if app.loaded_halo1().is_some() || app.campaign_evolved_view().is_some() || front && !Studio::world_has(app) {
+            return Err("Only a Halo 2 level can stand beside another page yet".to_owned());
+        }
+        Ok(())
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn beside(&self, _app: &App, page: Page) -> Result<(), String> {
+        Err(if page == Page::World { "The level cannot stand beside another page in the browser yet" } else { NOT_BESIDE }.to_owned())
+    }
+
+    #[cfg(feature = "native")]
+    fn rest(&mut self, cx: &mut Cx<'_, '_>) {
+        let ([x, y], [w, h]) = (cx.ui.cursor_screen_pos(), cx.room);
+        let Some(picture) = cx.studio.play.last_picture(cx.app) else {
+            feedback::empty(cx.ui, "world-rests", Icon::Level, "The level has not been drawn yet", "Press here to go to it", None, cx.room);
+            return;
+        };
+        card::cover(cx.ui, picture, [x, y], [x + w, y + h], [0.5; 2]);
+        let at = [x + space::WORD, y + h - space::WORD];
+        bar::facts(cx.ui, at, w - 2.0 * space::WORD, "As it was last drawn", "");
+        crate::ui::kit::touch::end_at(cx.ui, [x, y + h]);
+    }
+
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
@@ -428,6 +465,7 @@ impl Screen for World {
             cx.studio.play.prepare_world(cx.app);
             self.follow_tab(cx);
         }
+        self.follow_asides(cx);
         self.settle(cx);
         // Tab takes the Geometry tool here, and puts it away.
         if cx.focused && WorldTool::Geometry.key().is_some() {
@@ -475,7 +513,6 @@ impl Screen for World {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
-        #[cfg(feature = "native")]
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
         #[cfg(feature = "native")]
         panes.extend(colours::panes(app));
@@ -494,8 +531,9 @@ impl Screen for World {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             PROPERTIES => self.properties.draw(cx),
+            _ if self.asides.draw(id, cx) => {}
             #[cfg(feature = "native")]
-            _ if self.asides.draw(id, cx) || self.colours.draw(id, cx) => {}
+            _ if self.colours.draw(id, cx) => {}
             _ => {
                 let n = self.at(cx.app.world_tool());
                 self.hands[n].pane(id, cx);
@@ -611,7 +649,7 @@ impl Screen for World {
 }
 
 /// The level as the page draws it, seen by its own camera, as an item of
-/// `room`. The Skybox has the same one.
+/// `room`. The Skybox and the Cinematic have the same one.
 #[cfg(not(feature = "native"))]
 pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result<(), &'static str> {
     let ui = cx.ui;
@@ -620,7 +658,12 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
     let size = [room[0] * scale[0], room[1] * scale[1]].map(|v| v.max(1.0) as u32);
     let level = cx.app.level;
     let dug = std::mem::take(&mut cx.app.terrain.undrawn);
-    let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
+    let now = timeline::host_clock::Instant::now();
+    let day = crate::app::environment::picture_light(cx.app, now);
+    // What is shown for a moment, or hidden, is in no document.
+    crate::app::clouds::sync(cx.app);
+    let clouds = sky_clouds::loaded().map(|layer| crate::app::clouds_render::over_level(cx.app, &layer, now, camera.eye()[2]));
+    let given = crate::app::environment::picture_clouds_light(cx.app, now).map(|(_, light)| light);
     let land = Land {
         art: cx.app.read_level_art(cx.gpu.ctx),
         objects: cx.app.read_level_objects(cx.gpu.ctx),
@@ -629,6 +672,8 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
         dug: &dug,
         worn: cx.app.pairing.environment.own.dressing(),
         air: cx.app.level_haze(),
+        clouds,
+        sky_lights_mist: given.is_some() && given == native_render::own_light::now(),
         day,
     };
     let drawn = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size);
@@ -641,25 +686,35 @@ impl World {
     /// The level drawn by the page, and the viewport over it. False when
     /// there is none.
     fn picture(&mut self, cx: &mut Cx<'_, '_>) -> bool {
-        let ui = cx.ui;
         // A framing keeps the lens.
         cx.app.apply_camera_lens();
-        let camera = *cx.app.session.camera();
-        let room = cx.room;
-        if let Err(why) = page_picture(cx, room) {
-            feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", why, None, cx.room);
+        if !page_level(cx) {
             return false;
         }
         self.gaps = cx.studio.picture.gaps.len();
-        let world = crate::viewport::World::of_item(ui, camera);
-        cx.studio.viewport.unseen = cx.app.marked_objects();
-        let mut asked = Vec::new();
-        cx.studio.viewport.draw(ui, cx.app, cx.gpu, &world, &mut asked);
-        cx.actions.extend(queued(asked));
         let view = &cx.studio.viewport;
         self.moving = view.modal.is_some().then(|| view.tool_hint()).flatten();
         true
     }
+}
+
+/// The level drawn by the page from its camera, and the viewport over it, in
+/// all the room there is. False when there is no picture, which it says.
+#[cfg(not(feature = "native"))]
+pub(in crate::ui) fn page_level(cx: &mut Cx<'_, '_>) -> bool {
+    let ui = cx.ui;
+    let camera = *cx.app.session.camera();
+    let room = cx.room;
+    if let Err(why) = page_picture(cx, room) {
+        feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", why, None, room);
+        return false;
+    }
+    let world = crate::viewport::World::of_item(ui, camera);
+    cx.studio.viewport.unseen = cx.app.marked_objects();
+    let mut asked = Vec::new();
+    cx.studio.viewport.draw(ui, cx.app, cx.gpu, &world, &mut asked);
+    cx.actions.extend(queued(asked));
+    true
 }
 
 #[cfg(feature = "native")]

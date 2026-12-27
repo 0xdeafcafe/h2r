@@ -7,12 +7,13 @@ use serde_json::{Value, json};
 use super::{Request, buttons, note, part, why_not};
 use crate::play::vr_editor::{EditorOp, Row, RowKind, SettingGroup};
 use crate::ui::kit::button::{Button, toggle};
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, Number, Shown};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens as t;
-use crate::ui::kit::{feedback, touch};
+use crate::ui::kit::{live, touch};
 use crate::ui::shell::Cx;
 
 pub(super) struct Comfort {
@@ -65,6 +66,8 @@ impl Comfort {
         }
         let pause = Request::VrEditor(EditorOp::PauseMenu);
         let off = why_not(cx, &pause);
+        let waits: Vec<_> = rows.iter().filter(|r| r.pending).map(|r| (Level::Info, format!("{}: {}", name_of(r), when(r)))).collect();
+        let room = live::above(ui, "vr-comfort-said", &waits, room);
         touch::scroll(ui, "##vr-comfort", room, || {
             for (n, group) in GROUPS.into_iter().enumerate() {
                 let here: Vec<&Row> = rows.iter().filter(|r| SettingGroup::of(&r.key) == group).collect();
@@ -78,9 +81,6 @@ impl Comfort {
                             let desk = &mut cx.app.vr_desk;
                             desk.settle();
                             desk.edit_setting(name_of(row), &row.key, row.value.clone(), to);
-                        }
-                        if row.pending {
-                            note(ui, when(row));
                         }
                     }
                 });

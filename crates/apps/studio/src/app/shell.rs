@@ -674,7 +674,7 @@ impl App {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
-            Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
+            Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).map_or_else(|| "map".to_owned(), |map| self.name_of_map(map)),
             // The page's name until a file is open: no document yet.
             Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
             Doc::Playlists => self.hoppers.path().and_then(|p| p.file_name()).map_or_else(
@@ -704,11 +704,7 @@ impl App {
                     more => format!("{shown} · {} screens changed", more.len()),
                 }
             }
-            Doc::Hud => self
-                .hud
-                .session
-                .as_ref()
-                .map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
+            Doc::Hud => self.hud.own().map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
             Doc::Rules => self.rules.display_name(),
             Doc::Skulls => "Skulls".to_owned(),
             Doc::Campaigns => "Campaigns".to_owned(),
@@ -860,7 +856,7 @@ impl App {
                 let floor = top.map_or(0, |(_, serial)| serial);
                 (top.is_some(), self.doc_redo(id, floor).is_some())
             }
-            Doc::Map if self.tool == ToolKind::Scripts => {
+            Doc::Map if self.scripts_in_front() => {
                 self.scripts.edit.as_ref().map_or((false, false), |d| {
                     let (undo, redo) = d.depth();
                     (undo > 0, redo > 0)
@@ -908,11 +904,7 @@ impl App {
                 .map_or((false, false), |open| open.can()),
             Doc::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
             Doc::Ui => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),
-            Doc::Hud => self
-                .hud
-                .session
-                .as_ref()
-                .map_or((false, false), |s| (s.can_undo(), s.can_redo())),
+            Doc::Hud => self.hud_can(),
         }
     }
 
@@ -922,7 +914,8 @@ impl App {
             Doc::Map => self.session.is_open() || self.loaded_halo1().is_some(),
             Doc::Playlists => self.hoppers.is_open() || self.tabs.held(doc),
             Doc::Ui => self.ui_screens.pick.is_some() || self.tabs.held(doc),
-            Doc::Hud => self.hud.session.is_some() || self.tabs.held(doc),
+            // A HUD of the level or of a map looked in is its tag's tab.
+            Doc::Hud => self.hud.own().is_some() || self.tabs.held(doc),
             Doc::Rules => self.rules.opened,
             Doc::Voice => self.voices.doc.is_some(),
             // Open from their page key until closed; what they edit stays
@@ -1682,13 +1675,22 @@ impl App {
         let from = match stack {
             // The tag document names the field its step wrote.
             Some(Stack::Tags) => {
+                // The images that were added with it go along.
+                let serial = if undo { self.tags.step_serial(id) } else { self.tags.redo_serial(id) }.unwrap_or(0);
+                if let Some(why) = self.carried_refusal(serial, undo) {
+                    return Err(why);
+                }
                 let step = if undo {
                     self.tags.undo_tag(id)
                 } else {
                     self.tags.redo_tag(id)
                 };
                 self.push_tag_patches();
-                return Ok(step?.map(|label| (Stack::Tags, label)));
+                let step = step?;
+                if step.is_some() {
+                    self.carried_follow(serial, undo);
+                }
+                return Ok(step.map(|label| (Stack::Tags, label)));
             }
             Some(from) if from.take_in(self, id, undo, floor) => from,
             // Chosen from its stack, the step was gone or could not be taken.
@@ -1771,7 +1773,7 @@ impl App {
         let Doc::Tag(id) = doc else {
             // The map's scripts are the map document's while the Scripts
             // surface shows them: a compile is its step.
-            let tool = if doc == Doc::Map && self.tool == ToolKind::Scripts {
+            let tool = if doc == Doc::Map && self.scripts_in_front() {
                 ToolKind::Scripts
             } else {
                 self.doc_tool(doc)
@@ -1815,6 +1817,13 @@ impl App {
             ToolKind::Textures => self.textures.selected.map(Doc::Tag),
             _ => None,
         }
+    }
+
+    /// The map's scripts are what is shown: the Scripts page, or the
+    /// Scripts tool, which is not taken by opening the page. The compiles
+    /// are the map's steps then.
+    pub(super) fn scripts_in_front(&self) -> bool {
+        self.tool == ToolKind::Scripts || self.front_page() == Page::Scripts
     }
 
     /// The tag whose tab is in front while the Tags tool shows it: the

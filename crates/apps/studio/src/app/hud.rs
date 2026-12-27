@@ -33,10 +33,6 @@ pub struct HudTool {
     pub opened: Option<String>,
     pub state: HudState,
     pub selected: Option<WidgetKey>,
-    /// How the preview frames the picture: Fit when the tool opens.
-    pub framing: crate::ui::controls::Framing,
-    pub show_rects: bool,
-    pub show_frame: bool,
     /// The open map's tags for the generic field panel: loaded with the
     /// session, its bytes mirrored from the session's widgets on every
     /// change (the session keeps the edits and their history).
@@ -46,6 +42,8 @@ pub struct HudTool {
     pub follows: Option<Follow>,
     /// Why the HUD in front did not open.
     pub why: Option<String>,
+    /// The level whose HUD was last shown, and which of its HUDs.
+    pub(super) last: Option<(String, String)>,
     shot: Option<Shot>,
     pub(super) was: Option<hud_edit::model::Hud>,
     pub(super) before: Option<(HudState, Shot)>,
@@ -60,12 +58,10 @@ impl Default for HudTool {
             opened: None,
             state: HudState::default(),
             selected: None,
-            framing: crate::ui::controls::Framing::Fit,
-            show_rects: true,
-            show_frame: true,
             fields: TagDoc::default(),
             follows: None,
             why: None,
+            last: None,
             shot: None,
             was: None,
             before: None,
@@ -78,6 +74,17 @@ impl Default for HudTool {
 impl HudTool {
     pub fn is_dirty(&self) -> bool {
         self.session.as_ref().is_some_and(HudSession::is_dirty)
+    }
+    /// The map the tool has open for itself, whose edits are its own: one
+    /// that is not the level open nor one looked in. The HUD page shows it.
+    pub fn own(&self) -> Option<&HudSession> {
+        self.session.as_ref().filter(|_| self.follows.is_none())
+    }
+    /// Let go of the map that is open. The state it is drawn at stays, and
+    /// which HUD of a level was last shown.
+    pub(super) fn let_go(&mut self) {
+        let (state, last, rev, steps) = (std::mem::take(&mut self.state), self.last.take(), self.rev, self.steps);
+        *self = HudTool { state, last, rev, steps, ..HudTool::default() };
     }
     /// Forget the picture (drawn again when next shown) and show the
     /// session's widget bytes in the field panel's document.
@@ -167,15 +174,6 @@ impl App {
             })
             .or_else(|| self.halo2_fallback.as_deref().and_then(super::halo2_disc::shared));
         source.with_shared(shared)
-    }
-
-    pub(super) fn hud_open_level(&mut self) {
-        let Some(source) = self.session.source().cloned() else { return };
-        let name = self.session.map_name().unwrap_or_default().to_owned();
-        let source = self.hud_source(source);
-        if let Err(why) = self.hud.open(source, &name) {
-            self.error(format!("{name}: {why:#}"));
-        }
     }
 
     /// Opens a map of the source in the HUD tool.
@@ -295,10 +293,29 @@ impl App {
     }
 
     pub(super) fn hud_undo_redo(&mut self, undo: bool) -> bool {
+        // The steps of a HUD of the level are its tag document's.
+        if self.hud.follows.is_some() {
+            return match self.hud_doc_step(undo) {
+                Ok(Some(label)) => {
+                    self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
+                    true
+                }
+                Ok(None) => false,
+                Err(why) => {
+                    self.error(why);
+                    false
+                }
+            };
+        }
         let Some(s) = self.hud.session.as_mut() else {
             return false;
         };
+        let on = s.current;
         let done = if undo { s.undo() } else { s.redo() };
+        // The step may be of another HUD, which is then the one shown.
+        if s.current != on {
+            (self.hud.was, self.hud.before) = (None, None);
+        }
         match done {
             Some(label) => {
                 self.hud.redraw();

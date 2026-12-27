@@ -1,5 +1,4 @@
 //! What the player ([`super::player`]) takes of the session's documents.
-//! The browser, which opens none, has its own: `app/browser/played.rs`.
 
 use map::TagId;
 use tags::anim_sample::Pose;

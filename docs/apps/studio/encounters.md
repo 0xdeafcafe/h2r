@@ -46,7 +46,7 @@ a firing position of its zone's. The socket and the checks use those names.
 | **Primary areas**, **Secondary areas** | an order's areas. Add picks from every zone's areas, and Delete takes one off |
 | **In a match** | the [checks](#checks)' findings about what is picked, four at most, and that a multiplayer level's squads come out only in Firefight |
 | **Ask Agent** | under a squad or a member ([studio-chat.md](studio-chat.md#ask-agent)), with the chip of its newest [Agent request](studio-chat.md#agent-requests). It edits that squad only |
-| **Squads**, a view | Squads, Areas by zone, Orders, Groups, Problems, or In the game. A row picks, a double click goes there, a right click has its menu. A problem goes to its place at once |
+| **Squads**, a view | Squads, Areas by zone, Orders, Groups, Problems, or In the game. A row picks, a double click goes there, a right click has its menu. While the level plays, **Take over** there makes you one of the squad who is alive ([editor-play.md](editor-play.md#get-in-or-take-over)). A problem goes to its place at once |
 | **Squads**, a heading | sorts. A third press gives back the map's order |
 | **Squads**, the last line | a name and Return add a squad with nobody in it |
 | The status line | what the next press does, how many squads there are, and how many problems. The problems open their view |

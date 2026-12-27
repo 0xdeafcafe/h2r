@@ -52,7 +52,6 @@ mod new_tag;
 mod new_map_dialog;
 pub mod file_dialog;
 mod dialog_sync;
-mod font_edit;
 pub(crate) mod reference;
 mod toolbar;
 mod viewport_menus;
@@ -71,7 +70,6 @@ mod tag_explorer;
 mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
-mod history;
 mod package_bar;
 mod package_dialogs;
 mod bring;
@@ -99,9 +97,7 @@ pub(crate) mod sky;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
 pub mod tags;
-mod hud;
 mod small_picture;
-mod asset_maker;
 mod destination;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
@@ -193,6 +189,8 @@ pub struct Studio {
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
     native_entries: Vec<native_menu::Entry>,
+    /// The system menu's picks for the frame under way.
+    native_picks: Vec<native_menu::Pick>,
     fonts: Fonts,
     pub viewport: ViewportView,
     /// The pointer is over the World's picture, whether or not there is one
@@ -238,7 +236,6 @@ pub struct Studio {
     pub states: Vec<states::Shown>,
     reference: reference::CardUi,
     article: reference::ArticleUi,
-    pub hud: hud::HudUi,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
     pub play: play::PlayUi,
@@ -250,7 +247,6 @@ pub struct Studio {
     pub library: library::LibraryUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
-    history: history::HistoryUi,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
     /// The Review panel's state.
@@ -403,6 +399,7 @@ impl Studio {
             pieces: Default::default(),
             native_menu: false,
             native_entries: Vec::new(),
+            native_picks: Vec::new(),
             fonts,
             viewport: ViewportView::new(),
             over_level: false,
@@ -428,14 +425,12 @@ impl Studio {
             states: Vec::new(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
-            hud: hud::HudUi::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
             grip_view: Default::default(),
             tags: tags::TagsUi::default(),
             library: library::LibraryUi::default(),
             outline_empty: false,
-            history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
@@ -727,7 +722,7 @@ impl Studio {
         self.previous_scope = Some(scope);
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
-        asset_maker::tick(app);
+        screens::maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
@@ -860,6 +855,12 @@ impl Studio {
         if let Some(context) = screens::changes::context(app) {
             return context;
         }
+        if screens::maker::has_keys(app) {
+            return Context::Maker;
+        }
+        if screens::versions::has_keys(app) {
+            return Context::Versions;
+        }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;
         }
@@ -874,6 +875,9 @@ impl Studio {
         }
         if screens::picture::has_keys(app) {
             return Context::Picture;
+        }
+        if screens::fonts::has_keys(app) {
+            return Context::Fonts;
         }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
@@ -890,7 +894,8 @@ impl Studio {
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
             Some(interact::Panel::TagData) => Context::TagData,
-            Some(interact::Panel::GameType) => Context::Script,
+            // The web editor under trial has its own keys (`rules_web`).
+            Some(interact::Panel::GameType) if !app.rules_view.enabled => Context::Script,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
@@ -996,7 +1001,7 @@ impl Studio {
         // A grab, rotate or scale has every key until it is kept or
         // cancelled (`viewport::modal`).
         if self.viewport.modal_active() {
-            return;
+            return arrange::follow(app, &self.viewport);
         }
         // A tag's form has its keys before anything on it is clicked.
         let form = self.tags.data_active && app.surface() == Surface::Tags && context == Context::Global;
@@ -1328,7 +1333,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fog
+                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fonts | Context::Fog
             )
             && self.viewport.hovered()
         {
@@ -1372,20 +1377,6 @@ impl Studio {
         if let Some(p) = self.save_path_dialog(app) {
             actions.push(Action::ExportMap(p));
         }
-    }
-
-    fn hud_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let st = &mut self.hud;
-        let keys = &self.keys.hud;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || hud::tree(ui, app, st, fonts, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
-            .build(|| {
-                hud::preview(ui, app, st, fonts, gpu, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || hud::inspector(ui, app, st, fonts, self.dialogs, actions));
     }
 
     /// The placement list: the Outliner's tree (`hierarchy`, drawn in the
@@ -1894,13 +1885,9 @@ impl Studio {
                 let _popups = theme::popup_padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
                 let map_visible = map_is_visible(app);
-                let has_run = app.session.map_name().is_some();
-                self.play.preview_header(ui, app);
-                // The document tab already names the World. Use the space
-                // left by this map's actual run commands, including Setup.
+                self.play.prepare_world(app);
                 let right = r.pos[0] + r.size[0] - theme::STRIP_INSET_X;
-                let end = if has_run { ui.item_rect_max()[0] } else { ui.cursor_screen_pos()[0] };
-                let picker = toolbar::picker_budget(ui, right - end);
+                let picker = toolbar::picker_budget(ui, right - ui.cursor_screen_pos()[0]);
                 let narrow = picker.is_none();
                 if narrow {
                     // What More asked for last frame: its lists open here.
@@ -1922,9 +1909,6 @@ impl Studio {
                 }
                 let maps = app.session.is_open() || app.loaded_halo1().is_some();
                 if let Some(label_width) = picker.filter(|_| maps) {
-                    if has_run {
-                        controls::strip_rule(ui);
-                    }
                     if tips::told_key(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one", Bound::Shell(shortcuts::Command::Find))
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
@@ -1950,7 +1934,7 @@ impl Studio {
                     let _off = theme::off(ui, why);
                     // A very small manual split may need a second line.
                     // Keep its inset and the transform group intact.
-                    if has_run || (maps && !narrow) {
+                    if maps && !narrow {
                         if ui.item_rect_max()[0] + controls::menu_width(ui, "More") <= right {
                             ui.same_line();
                         } else {
@@ -1991,6 +1975,12 @@ impl Studio {
     #[cfg(test)]
     pub(crate) fn fake_chat(&mut self, run: crate::app::rush_run::Runner, rush: std::path::PathBuf) {
         self.console.fake_chat(run, rush);
+    }
+
+    /// The Chat waits on nothing it asked Rush for.
+    #[cfg(test)]
+    pub(crate) fn chat_settled(&self) -> bool {
+        self.console.chat_settled()
     }
 
     /// Open the Chat in the Console drawer, as View > Chat does when it is
@@ -2124,7 +2114,7 @@ impl Studio {
                     Surface::Playlists => (tips::told(row.ui(), row.button(&format!("{} Save", icon::SAVE), Primary), "Saves the changes, then carries on") || enter).then_some(Answer::Save),
                     Surface::Hud => {
                         if tips::told(row.ui(), row.button(&format!("{} Save as...", icon::SAVE), Primary), "Writes the HUD to a file you pick, then carries on") || enter {
-                            hud::save_dialog(self.dialogs, app).map(Answer::SaveAs)
+                            file_dialog::hud_map(app).map(Answer::SaveAs)
                         } else {
                             None
                         }

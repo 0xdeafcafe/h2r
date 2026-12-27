@@ -373,6 +373,32 @@ fn carried_changes_write_the_bytes_of_a_save() {
     assert!(carry::write_carried(&mut source.open().unwrap(), &more, &mut Cursor::new(Vec::new())).is_err());
 }
 
+/// The patch of a sculpted level copies the disc's corners one by one. The
+/// reader a level opens with, in the browser too, lays it as any other.
+#[test]
+fn a_patch_with_copies_of_twelve_bytes_is_laid() {
+    use content::patch::{Bps, Known, write};
+    let base = fixture_at_end();
+    // Rows that are not the same as the one before, so none is part of a run.
+    let rows: Vec<usize> = (0..base.len() - 12).step_by(4).filter(|&i| base[i..i + 12].iter().filter(|b| **b != 0).count() > 6).take(30).collect();
+    assert!(rows.len() > 4, "{} rows", rows.len());
+    let (mut edited, mut known) = (base.clone(), Vec::new());
+    for (i, &from) in rows.iter().rev().enumerate() {
+        let at = edited.len() as u64;
+        known.push(Known { at: at..at + 12, from: from as u64 });
+        edited.extend_from_slice(&base[from..from + 12]);
+        edited.extend([0xc1, 0xc2, 0xc3, i as u8]);
+    }
+    let long = Bps::parse(&write::bps(&base, &edited)).unwrap();
+    let short = long.copying(&base, &known).unwrap();
+    let given = Bps::parse(&short).unwrap().literals().unwrap();
+    assert!(known.iter().all(|k| given.iter().all(|g| g.end <= k.at.start || k.at.end <= g.start)), "{given:?}");
+    let sum = content_hash::Sha256::of(&base);
+    assert!(carry::lay_patch(base.clone(), sum, &short).unwrap() == edited);
+    let why = carry::lay_patch(edited, sum, &short).unwrap_err().to_string();
+    assert!(why.contains("has it already"), "{why}");
+}
+
 /// A level's geometry goes to a package as a patch from the disc's map. The
 /// other edits of the scenario are not in it.
 #[test]
@@ -420,6 +446,29 @@ fn a_carried_geometry_edit_is_a_patch_of_its_own() {
 
     let why = GeometryChanges { refusal: Some("it is off".into()), ..edit };
     assert!(carry::carry_geometry(&s, why).unwrap_err().to_string().contains("it is off"));
+}
+
+/// The game's own geometry leaves its mark in the map it is written to, by a
+/// save and by a carried one, and in the patch a package keeps.
+#[test]
+fn geometry_of_the_disc_marks_the_map_and_its_patch() {
+    use content::disc_mark::holds;
+    let t = Temp::new("marked-geometry");
+    let src = fixture_at_end();
+    let (_, source) = t.map("source.map", &src);
+    for from_disc in [false, true] {
+        let mut s = read(&source);
+        let edit = GeometryChanges { from_disc, ..GeometryChanges::default() };
+        let edited = carry::edited(&src, &carry::carry_geometry(&s, edit.clone()).unwrap()).unwrap();
+        let (sum, patch) = carry::patch_between(&src, &edited, "geometry");
+        assert_eq!((holds(&edited), holds(&patch)), (from_disc, from_disc));
+        assert!(holds(&carry::lay_patch(src.clone(), sum, &patch).unwrap()) == from_disc);
+
+        s.set_geometry_changes(edit).unwrap();
+        let kept = t.0.join("kept.map");
+        save_as(&source, &s, &kept).unwrap();
+        assert!(std::fs::read(&kept).unwrap() == edited);
+    }
 }
 
 /// The structures' lists of the decals go with a carried save too.

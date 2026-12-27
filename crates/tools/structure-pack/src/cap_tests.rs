@@ -3,6 +3,7 @@
 use building_kit::{Library, Material, Part, Settings, Style};
 
 use super::*;
+use crate::find::Proposal;
 use crate::fixtures::{GROUND, STONE, Sketch, recipe};
 use crate::joint::JointKind;
 use crate::recipe::Volume;
@@ -44,6 +45,37 @@ fn settled(mut s: Sketch, recipe: &Recipe) -> (Level, Taken, Settled) {
     let words = Words::default();
     let (taken, settled) = settle(&level, recipe, &words, &library.unwrap());
     (level, taken, settled)
+}
+
+#[test]
+fn a_cut_is_moved_where_fewer_holes_are_left_and_the_ground_line_stays() {
+    // A box off the ground with a thin wall that goes on from its side.
+    let mut s = Sketch::new();
+    s.part = Part::Room(0);
+    s.cuboid([0.0, 0.0, 5.0], [8.0, 4.0, 8.0], STONE);
+    let at = |x: f32, z: f32| [x, 0.0, z];
+    s.quad(
+        [at(8.0, 5.0), at(20.0, 5.0), at(20.0, 8.0), at(8.0, 8.0)],
+        STONE,
+    );
+    let level = s.level();
+    let (style, words) = (
+        Style::new("invented", "Invented", &["invented"], &[]),
+        Words::default(),
+    );
+    let structures = std::slice::from_ref(&level.structure);
+    let library = Library::read(&style, structures, &Settings::default()).unwrap();
+    let mut recipe = recipe(vec![prism([-1.0, 9.5], [-1.0, 5.0])]);
+    recipe.ground = 3.0;
+    let taken = crate::take::take(&level, &recipe, &words);
+    let mut drawn = Proposal::new(recipe.clone(), taken);
+    let mut moved = drawn.clone();
+    drawn.close(&level, &words, &library);
+    moved.settle_if_closer(&level, &words, &library);
+    let left = |p: &Proposal| p.settled.closed.left.len();
+    assert!(left(&moved) == 0, "{:?}", moved.settled.closed.left);
+    assert_eq!(moved.recipe.cut != recipe.cut, left(&drawn) > 0);
+    assert_eq!(moved.recipe.ground, 3.0);
 }
 
 /// The faces that close holes, and how large they are together.
@@ -231,28 +263,59 @@ fn solid(section: &Section) -> f32 {
 #[test]
 fn an_outline_that_does_not_close_leaves_the_others_as_they_are() {
     let mut edges = ring([0.0, 0.0], [4.0, 4.0], false, None);
-    // Beside it, open at one side.
-    edges.extend(ring([9.0, 0.0], [11.0, 2.0], false, Some(3)));
+    // Beside it, open at one side that is too long to close.
+    edges.extend(ring([9.0, 0.0], [11.0, 9.0], false, Some(3)));
     let found = section(&edges);
     assert!((solid(&found) - 16.0).abs() < 1e-3);
     let open: Vec<u32> = found.open.iter().map(|(e, _)| *e).collect();
     assert_eq!(open, [4, 5, 6]);
-    assert!(matches!(found.open[0].1, Unclosed::Ends(far) if (far - 2.0).abs() < 1e-3));
+    assert!(matches!(found.open[0].1, Unclosed::Ends(far) if (far - 9.0).abs() < 1e-3));
+}
+
+#[test]
+fn an_outline_that_ends_on_the_side_of_the_cut_is_closed_along_it() {
+    let mut edges = ring([0.0, 0.0], [4.0, 4.0], false, None);
+    edges.extend(ring([9.0, 0.0], [11.0, 2.0], false, Some(3)));
+    let found = section(&edges);
+    assert!((solid(&found) - 20.0).abs() < 1e-3);
+    assert!(found.open.is_empty(), "{:?}", found.open);
+
+    // One of the ends is too far off, and the other is closed all the same.
+    edges.extend(ring([20.0, 0.0], [22.0, 9.0], false, Some(3)));
+    let found = section(&edges);
+    assert!((solid(&found) - 20.0).abs() < 1e-3);
+    let open: Vec<u32> = found.open.iter().map(|(e, _)| *e).collect();
+    assert_eq!(open, [7, 8, 9]);
+}
+
+#[test]
+fn an_outline_is_not_closed_across_another() {
+    let mut edges = ring([9.0, 0.0], [11.0, 2.0], false, Some(3));
+    // It stands where the first one is open.
+    edges.extend(ring([8.5, 0.5], [9.5, 1.5], false, None));
+    let found = section(&edges);
+    assert!((solid(&found) - 1.0).abs() < 1e-3, "{}", solid(&found));
+    let open: Vec<u32> = found.open.iter().map(|(e, _)| *e).collect();
+    assert_eq!(open, [0, 1, 2]);
 }
 
 #[test]
 fn what_is_round_a_corridor_that_does_not_close_is_not_covered() {
     let wall = |hole: Vec<OpenEdge>| {
-        let mut edges = ring([0.0, 0.0], [4.0, 4.0], false, None);
+        let mut edges = ring([0.0, 0.0], [12.0, 12.0], false, None);
         edges.extend(hole);
         section(&edges)
     };
-    let corridor = wall(ring([1.0, 1.0], [3.0, 3.0], true, Some(0)));
+    let corridor = wall(ring([1.0, 1.0], [7.0, 3.0], true, Some(0)));
     assert_eq!((solid(&corridor), corridor.open.len()), (0.0, 7));
     // Too low to go through: a strip of trim in the wall.
-    let trim = wall(ring([1.0, 1.0], [3.0, 1.2], true, Some(0)));
-    assert!((solid(&trim) - 16.0).abs() < 1e-3);
+    let trim = wall(ring([1.0, 1.0], [7.0, 1.2], true, Some(0)));
+    assert!((solid(&trim) - 144.0).abs() < 1e-3);
     assert_eq!(trim.open.len(), 3);
+    // One that a short line closes stays the way through it is.
+    let narrow = wall(ring([1.0, 1.0], [3.0, 3.0], true, Some(0)));
+    assert!((solid(&narrow) - 140.0).abs() < 1e-3);
+    assert!(narrow.open.is_empty(), "{:?}", narrow.open);
 }
 
 #[test]

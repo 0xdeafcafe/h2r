@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use dear_imgui_rs::{Key, MouseButton};
 
-use super::{Does, OFF, SOLO, instead, messages, say};
+use super::{Does, OFF, SOLO, hung, instead, over, say};
 use crate::app::App;
 use crate::play::Play;
 use crate::play::engine::Ask;
@@ -18,13 +18,14 @@ use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::live;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::changes::parts::{Head, Ring, Sight, beside};
-use crate::ui::screens::parts::{button, fact, says, words_in};
+use crate::ui::screens::parts::{button, fact, words_in};
 use crate::ui::shell::Cx;
 
 const COLUMNS: [Column<'static>; 3] = [
@@ -171,11 +172,12 @@ impl Passes {
         let play = &mut cx.studio.play.play;
         play.render_passes_poll(Instant::now());
         self.rows = read(cx.app, play);
-        let said: Vec<_> = play.render_passes.refusal.iter().map(|why| (Level::Warning, why.clone())).collect();
+        let mut said: Vec<_> = play.render_passes.refusal.iter().map(|why| (Level::Warning, why.clone())).collect();
         let note = play.render_passes.note.clone().or_else(|| cx.app.pairing.engine.note.clone());
         let paired = play.is_paired();
         let offered = play.render_passes_offered();
-        let [w, h] = messages(ui, &said, cx.room);
+        said.extend(hung(cx.app, Which::Rendering, Instant::now()).map(|words| (Level::Warning, words)));
+        let ([w, h], mut asked) = over(cx.app, Which::Rendering, ui, &said, cx.room);
         if self.rows.is_empty() {
             let words = if paired && !offered {
                 "This game does not say how it draws"
@@ -184,14 +186,13 @@ impl Passes {
             };
             let hint = note.unwrap_or_else(|| "Its passes are listed from the next one it draws".into());
             feedback::empty(ui, "running-no-passes", Icon::Layers, words, &hint, None, [w, h]);
-            return None;
+            return asked;
         }
         let [x, y] = ui.cursor_screen_pos();
         // They stand in the order they are drawn, which is what they are
         // read for: a column pressed changes nothing.
         let _ = self.head.draw(ui, "running-passes", &COLUMNS, None);
         let shown: Vec<Row> = self.listed().into_iter().cloned().collect();
-        let mut asked = None;
         scroll(ui, "##running-passes", [w, (h - size::BAND).max(1.0)], || {
             self.head.measure(ui);
             let sight = Sight::of(ui);
@@ -277,15 +278,14 @@ impl Passes {
             return None;
         };
         let mut asked = None;
-        scroll(ui, "##running-pass", cx.room, || {
+        let why: Vec<_> = r.reason.iter().map(|why| (Level::Info, why.clone())).collect();
+        let room = live::above(ui, "running-pass-said", &why, cx.room);
+        scroll(ui, "##running-pass", room, || {
             fact(ui, "pass-name", "Pass", "What the game calls it", &r.label);
             fact(ui, "pass-id", "Id", "What the agent API calls it", &r.id);
             fact(ui, "pass-stands", "In the picture", "Whether the last frame drew it", stands(&r));
             if let Some(eye) = r.eye {
                 fact(ui, "pass-eye", "Eye", "The eye of the headset it was drawn for", &eye.to_string());
-            }
-            if let Some(why) = &r.reason {
-                says(ui, Level::Info, why);
             }
             let off = fixed(&r);
             for (id, words, does, key, mode) in

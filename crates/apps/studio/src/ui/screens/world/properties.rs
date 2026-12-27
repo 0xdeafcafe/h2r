@@ -425,10 +425,7 @@ impl Properties {
         if self.facts.as_ref().is_none_or(|(m, r, _)| *m != map || *r != rev) {
             self.facts = Some((map.clone(), rev, cx.app.map_facts()));
         }
-        #[cfg(not(feature = "native"))]
         let name = land::level(cx.app);
-        #[cfg(feature = "native")]
-        let name = cx.app.level_card().map_or_else(|| land::level(cx.app), |card| card.name.clone());
         form::band(ui, "level-itself", &name, if name == map { "" } else { &map }, &mut self.open[2]);
         if self.open[2] {
             self.level_facts(cx);
@@ -441,8 +438,8 @@ impl Properties {
 
     fn level_facts(&self, cx: &mut Cx<'_, '_>) {
         const NO_SHAPE: &str = "The level's shape has not been read yet";
-        const NO_SCRIPTS: &str = if cfg!(feature = "native") { "The level's scripts did not read" } else { "Not in the browser: the scripts have no page there" };
-        const NO_SCENES: &str = if cfg!(feature = "native") { "The level's cinematics did not read" } else { "Not in the browser: the cinematics have no page there" };
+        const NO_SCRIPTS: &str = if cfg!(feature = "native") { "The level's scripts did not read" } else { "Not read. They need the game's own file, default.xbe, which a disc or a game folder has" };
+        const NO_SCENES: &str = if cfg!(feature = "native") { "The level's cinematics did not read" } else { "Not read. They are in the level's scripts, which need the game's own file, default.xbe" };
         let counts = cx.app.level_counts();
         #[cfg(feature = "native")]
         if let Some(c) = cx.app.compare() {

@@ -12,7 +12,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
-use super::shell::{Cut, Tone};
+use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
 use crate::app::material::MaterialAction;
@@ -118,25 +118,37 @@ impl Editor {
         self.app.session.is_open().then_some(&self.app.session)
     }
 
-    /// Whether what is placed on the map has edits that are not saved.
+    /// Whether what is placed on the map, or a mesh of it, has edits that are
+    /// not saved.
     pub fn level_edited(&self) -> bool {
         self.app.map_edited()
     }
 
-    /// Whether a tag has edits no package has.
+    /// What the open map has that is saved nowhere.
+    pub fn unsaved(&self) -> Unsaved {
+        self.app.unsaved()
+    }
+
+    /// Whether a tag, a picture or a clip has edits no package has.
     pub fn tags_edited(&self) -> bool {
-        self.app.tags.has_edits()
+        self.app.tags_unsaved()
     }
 
     /// Whether the open map has something a package may lack: an edit since
     /// the last save, or a change that only a patched copy has.
     pub fn can_save(&self) -> bool {
-        self.level_edited() || self.tags_edited() || self.app.level_changed()
+        self.level_edited() || self.tags_edited() || self.app.cinematics_edited() || !self.app.modes_unsaved().is_empty() || self.app.level_changed()
     }
 
     /// Save what is edited of the open map into the package saves go to.
     pub fn save_map(&mut self) {
         self.app.dispatch(Action::Save);
+    }
+
+    /// Whether a copy waits for bytes of the disc that go into it: ask again
+    /// a frame later.
+    pub fn save_waits(&mut self) -> bool {
+        self.app.pictures_wait()
     }
 
     /// What a copy named `name` changes: the level's edits, and what the
@@ -149,7 +161,10 @@ impl Editor {
         }
         let tags = &self.app.tags;
         if !tags.copies().is_empty() {
-            return Err("a package that is on adds a tag of its own, and a copy written here can't hold it. Turn the package off, or build it with h2studio".to_owned());
+            return Err("the map has a tag of a package's own open, and a copy written here can't hold one. Turn the package off, or build it with h2studio".to_owned());
+        }
+        if !self.app.session.is_open() && self.app.pictures_changed() {
+            return Err("a picture is painted, and that is written with the level: File > Open the level first".to_owned());
         }
         if self.app.session.is_open() {
             let job = self.app.level_copy(name)?;
@@ -174,6 +189,11 @@ impl Editor {
     /// is none.
     pub fn geometry_patched(&mut self, file: &str, got: Result<(String, Vec<u8>), String>) {
         self.app.geometry_patched(file, got);
+    }
+
+    /// The worker's answer to `Ask::Sum` for the map `file`.
+    pub fn map_summed(&mut self, file: &str, got: Result<String, String>) {
+        self.app.map_summed(file, got);
     }
 
     /// The geometry that was saved of the map `file`. One that does not read
@@ -209,6 +229,7 @@ impl Editor {
         level_docs::read_again(&mut self.app);
         self.app.time_of_day_came_back();
         self.app.package_files_changed();
+        self.app.cinematics_came();
         self.came_back = true;
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
@@ -274,9 +295,80 @@ impl Editor {
         front
     }
 
+    /// Whether the file `name` is a level's scripts, or a script listing.
+    pub fn takes_text(name: &str) -> bool {
+        crate::app::script_files::takes_text(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn text_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.text_came(name, bytes);
+    }
+
+    /// Whether the file `name` is a game variant.
+    pub fn takes_variant(name: &str) -> bool {
+        crate::app::App::takes_variant(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn variant_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.variant_came(name, bytes);
+    }
+
+    /// The level's scripts, in front.
+    pub fn show_scripts(&mut self) {
+        if let Err(why) = self.app.open_page("scripts") {
+            self.app.error(why);
+        }
+    }
+
+    pub fn show_cinematics(&mut self) {
+        if let Err(why) = self.app.open_page("cinematics") {
+            self.app.error(why);
+        }
+    }
+
+    /// Whether the file `name` is a camera for the cinematic in front.
+    pub fn takes_camera(&self, name: &str) -> bool {
+        self.app.takes_camera(name)
+    }
+
+    pub fn camera_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.camera_came(name, bytes);
+    }
+
     /// A picture was picked, for what asked for one.
     pub fn picture_came(&mut self, name: String, bytes: Vec<u8>) {
         self.app.picture_came(name, bytes);
+    }
+
+    /// A picture was dropped on the page.
+    pub fn picture_dropped(&mut self, name: &str, bytes: &[u8]) {
+        self.app.picture_dropped(name, bytes);
+    }
+
+    /// Whether the file `name` is a picture's.
+    pub fn takes_picture(name: &str) -> bool {
+        crate::app::App::takes_picture(name)
+    }
+
+    /// The page a picture of the visitor's own begins on, in front.
+    pub fn new_picture(&mut self) {
+        self.app.open_tool_page(LinkPage::NewPicture);
+    }
+
+    /// Whether a picture that a package adds is in front.
+    pub fn picture_in_front(&self) -> bool {
+        self.app.own_picture_in_front().is_some()
+    }
+
+    /// Save the picture in front into its package. Whether there is one.
+    pub fn save_picture(&mut self) -> bool {
+        let front = self.app.own_picture_in_front();
+        if let Some(doc) = front {
+            self.app.dispatch(Action::SavePicture(doc));
+        }
+        front.is_some()
     }
 
     /// Save the material in front. Whether there is one.
@@ -312,6 +404,12 @@ impl Editor {
     /// front, or opened.
     pub fn sound_dropped(&mut self, name: &str, bytes: &[u8]) {
         self.app.sound_dropped(name, bytes);
+    }
+
+    /// A mesh file, `asked` for or dropped: a model for the thing in front
+    /// that has none, or a new clip of the graph in front.
+    pub fn mesh_came(&mut self, name: &str, bytes: &[u8], asked: bool) {
+        self.app.mesh_came(name, bytes, asked);
     }
 
     /// Save the sound in front. Whether there is one.

@@ -18,6 +18,8 @@ use crate::ui::kit::tips;
 pub(crate) struct EmptyAction<'a> {
     pub label: &'a str,
     pub id: &'a str,
+    /// What it does, for its tooltip.
+    pub does: &'a str,
     pub off: Option<&'a str>,
 }
 
@@ -141,6 +143,7 @@ fn empty_view_in(
         if height >= button && bw <= width {
             ui.set_cursor_screen_pos([(cx - bw * 0.5).round(), top]);
             pressed = super::primary_action_off(ui, cmd.label, cmd.id, cmd.off);
+            crate::ui::kit::tips::says(ui, cmd.does);
         }
     }
     ui.set_cursor_screen_pos([x, y]);
@@ -929,7 +932,7 @@ mod tests {
                 for (id, h) in [("short", 64.0), ("full", 200.0)] {
                     let [x, y] = ui.cursor_screen_pos();
                     super::super::begin();
-                    let cmd = EmptyAction { label: "Enable Live World", id, off: None };
+                    let cmd = EmptyAction { label: "Enable Live World", id, does: "Starts it", off: None };
                     assert!(!empty_view(ui, [240.0, h], theme::icon::MAP, "Live World is off",
                         "Preview this level while the simulation stays paused.", Some(cmd)));
                     let rows = super::super::overlay_texts();

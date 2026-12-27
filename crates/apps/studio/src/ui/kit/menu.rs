@@ -388,6 +388,12 @@ pub(crate) fn dialog_foot(ui: &Ui, id: &str, does: &str, danger: bool, off: Opti
     dialog_foot_after(ui, id, does, danger, off, None).filter(|hit| *hit != Foot::Other).map(|hit| hit == Foot::Does)
 }
 
+/// [`dialog_foot`] under a field that is typed in: `returned` is Return
+/// pressed there (`field::returned`), which runs the action too.
+pub(crate) fn dialog_foot_typed(ui: &Ui, id: &str, does: &str, off: Option<&str>, returned: bool) -> Option<bool> {
+    dialog_foot(ui, id, does, false, off).or((returned && off.is_none()).then_some(true))
+}
+
 /// What the foot of a dialog with a third answer was asked
 /// ([`dialog_foot_after`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

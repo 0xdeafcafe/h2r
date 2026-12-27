@@ -26,6 +26,8 @@ Switch: none.
 - Every part has a tooltip. The kit refuses one without a name, so a missing
   tooltip fails a test.
 - One gesture is one undo step: a whole drag, a whole stroke, one typed value.
+- Nothing the running game answers moves a row or a button
+  ([What follows the running game](#what-follows-the-running-game)).
 
 ## Sizes
 
@@ -47,6 +49,7 @@ Everything sits on 4 points. The only 2 is between two rows of one form.
 | Tile of a pane's grid of tools | 50 high, four across, 20 icon over its name |
 | Layer | 42 high: its eye, a 32 picture, its name over what lays it, its share |
 | Small picture | One of many in a square: a frame, a side, one that was made. The one that is worked on has a blue edge |
+| Picture strip | A list's row with a picture under its name, a point for each of its pixels, 14 to 48 high: a font, by a line drawn in it (`tile::Strip`) |
 | Tick box | 14, and the whole row takes the click |
 | Key plate, tooltip | 14 high text on 11; 8 inside |
 | Tag form | label 208 less 8 for each rail, value 440 |
@@ -152,6 +155,7 @@ and, for several things, a count.
 | Effect | Placed there and played once | Fills the reference | Moves it | A clip at that time |
 | Squad or character | Places it, facing the camera | Fills the reference | Joins that squad | Adds an actor |
 | Light | Placed there and lit during the drag | Nothing, and says so | Joins that group | A light track |
+| Level | Opens it there. On the strip of open documents it opens too | Nothing | Nothing | Nothing |
 | Document tab | Splits the view at the side it is dropped on | Nothing, and says so | Nothing, and says so | Nothing, and says so |
 
 ## Keyboard
@@ -254,10 +258,12 @@ and shows while Option is held. An empty state's button takes one through
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
 | Small picture | Works on it | | Left and Right go to the ones beside it |
+| Picture strip | Opens it | | Up and Down open the one beside it |
 | Tree and list row | Selects. The triangle only folds. It may have a small picture of what it is in the place of its icon (`Row::picture`), and a tick before all else, which a press on the row flips (`Row::tick`). A name may have dim words after it for whose it is. Its left edge is blue for a change to every level and gold for a change to one (`Row::change`); `row::legend` says which is which under a list | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Message (`feedback::message`, `feedback::explain`) | An icon for how bad it is and its words: one line, or as many as it needs | | |
+| List of what the running game has (`live::list`), and the place of what it says (`live::note`, `live::above`) | As a list row. The note takes no press; its tooltip has all of it. [Neither moves what is under it](#what-follows-the-running-game) | | |
 | State (`feedback::state`) | How the thing before it stands, in a thin box: **Sent**, **Waiting**. It takes no press and no key; its tooltip says why | | |
 | Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
@@ -271,6 +277,7 @@ and shows while Option is held. An empty state's button takes one through
 | Tools of a bar (`bar::tools`) | What does not stand whole in the left end is left out, and an arrow after the rest opens all of it under the bar | | Tab |
 | Strip of tools (`bar::strip`) | What does not stand whole in its height is left out, and an arrow under the rest opens the others beside it. The arrow is lit while one of them is in hand | | Tab |
 | Inset (`pane::inset`) | The pane's 8 points round words and buttons that are not rows | | |
+| Two documents side by side (`Pin::Half`) | A title over each: its cross, or a double click, shows one alone. A part that is only seen is drawn in `keys::seen`, where no key and no button reaches it; it still scrolls | | |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
 | Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |
 | Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
@@ -371,6 +378,34 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `divide`, `level`, `scale`, `title` | Two pictures of one thing with a line between them, 3 wide and 14 to hit: upright with the name of each at its top, or level with the name of the lower one on it. `on_line` and `on_level` say whether the pointer takes it, `along` and `down` where to. On an easel the lower picture is `easel::Mark::Under`. What a picture's colours go from and to, in a chip at the foot on the left. What it is a picture of, at the top on the left |
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
+
+## A run
+
+G, R or S moves, turns or sizes a thing with the pointer and no button held.
+`run::Run` (`crates/apps/studio/src/ui/kit/run.rs`) has its keys, over the
+value `mesh_edit::Modal`, so they are the same wherever something is taken:
+
+| Where | What begins it | Keeps it to |
+|---|---|---|
+| The [World](editor-scenario.md#blender-keys) (`viewport::modal`) | G, R, S, the pie, and X, Y or Z with a tool in hand | The world's X, Y, Z |
+| [Rig](design/rig.md) | G and R, and X, Y or Z with a tool in hand | The bone's, or the scene's. A held hand goes by the scene's |
+| [Clip](design/animation.md#clip) | G, R, S, and X, Y or Z with Move or Turn in hand | The bone's. A held hand goes by the scene's |
+| A model's [Wrap](design/model.md) | G, R, S | X across, Y down |
+
+| Key, once it runs | Does |
+|---|---|
+| X, Y, Z | Keeps it to that axis; the same key frees it. On a bone Shift leaves that one axis alone |
+| A number, `-`, `.`, Backspace | An exact amount |
+| Another of G, R, S | Goes over to that, from where the thing stood |
+| Return, or a click | Keeps it, in one step of Undo |
+| Escape, or the right button | Takes it back |
+
+It has every key until it is over, and what began it is not read twice. A click
+ends it as the button comes up, so what lies under the pointer is not picked as
+well. `run::Carry` is one on what stands in a picture with a camera: it makes
+the matrix that a drag of the handles would have. The foot of the window says
+`run::HOW`. A model's Shape and the level's mesh read its axes and its number
+by `run::axes` and `run::typed`.
 
 ## A flat picture
 
@@ -527,6 +562,31 @@ One value a frame, the newest at the right, with named lines across. Code:
 With more values than there is room for, a bar is the longest of those it stands for,
 and its tooltip says of how many. Values are in ms (`Chart::show`), or in a unit the
 page names (`Chart::show_in`: the physics pane's speeds).
+
+## What follows the running game
+
+The game answers when it likes, also between the press of a button and its
+release. So what it has now, and what it says, never moves what is under it.
+Code: `crates/apps/studio/src/ui/kit/live.rs`.
+
+| What changes | Rule | Part |
+|---|---|---|
+| How many rows it has | The list has a height of its own and scrolls. With no rows a line in the same room says so | `live::list` |
+| How many rows, with nothing under the list | It has what is left of the pane | `live::list`, `live::rest` |
+| A message: it did not answer, a value is old, a thing has left | One line at the top of the pane, empty when there is nothing to say. Of several it shows the worst, says how many more there are, and has them all in its tooltip | `live::above`, `live::note` |
+| A part that comes and goes: a load, what a thing touches | It has its room all the time | `live::room` |
+| A number not read yet | Its line stands and says so: **Not read**, **not reported** | |
+| A chart with no bars yet | It stands empty | |
+| Fields that differ from thing to thing | They are last, under the buttons | |
+| A word in a bar: **Measuring, 9 s left** | It is last in the bar | |
+
+What you do may move things: a fold, another choice, a thing picked or let go.
+So may a game that starts or stops, and the first answer of a page that said
+there was none.
+
+Tests: `ui::kit::page::live` draws a list with 0, 1 and 30 rows, with and
+without a note, and finds the buttons under it at one place. Each pane that
+follows the game has such a test of its own.
 
 ## The plot
 
@@ -779,6 +839,10 @@ come and go (wheels, a windscreen) have a tick each. The preview's tabs depend o
   tooltip (`ui/kit/told.rs`, against `untold_counts.txt`). A file that is not
   listed may have none, so a new control needs one. A control whose tooltip is
   given elsewhere says where in a comment on its line, `// tip: the caller's`.
+- Tests read Studio's source for raw buttons, folds, child windows, tooltips
+  and colours outside the tokens (`headless.rs`, `headless/gate.rs`). They read
+  it through `source_scan.rs`, which blanks comments and what is quoted, so
+  sample code in a text is not taken for a call.
 - A test walks the Kit page by keyboard and fails on a part that can't be
   reached.
 - The Kit page's picture is taken for every state after each change to a part.

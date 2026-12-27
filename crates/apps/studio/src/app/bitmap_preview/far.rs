@@ -7,10 +7,8 @@
 use bitmap_edit::{Canvas, LayerId, MeshFace, MeshMap, Place};
 
 use super::{App, Mesh, Worn};
-use crate::api::models::seen::{Way, Wears};
-use crate::app::pixels::{file_name, tag_text};
-use crate::app::sound_import::package_dir;
-use ::workspace::pixels::sidecar_path;
+use crate::app::in_hands::seen::{Way, Wears};
+use crate::app::pixels::tag_text;
 
 /// Rings of pixels round each piece that have what is beside them.
 const PAD: u32 = 2;
@@ -111,12 +109,6 @@ impl App {
         })
     }
 
-    /// Whether the package that takes the edits has layers of `tag`'s picture.
-    fn picture_is_kept(&self, tag: &str) -> bool {
-        let package = self.edit_target();
-        let dir = package.and_then(|p| package_dir(&self.data_root(), &p).ok());
-        dir.is_some_and(|dir| dir.join(sidecar_path(&file_name(tag, 0))).is_file())
-    }
 
     /// Puts what is painted on the picture in front on the one the thing has
     /// from far away too, in a layer of its own there. What it is called.
@@ -275,7 +267,8 @@ mod tests {
         assert!(shown.chunks_exact(4).any(|p| p == INK));
         app.pixels_undo(false).unwrap();
         let shown = app.pixels.canvas().unwrap().to_rgba();
-        assert!(shown.chunks_exact(4).all(|p| p[..3] == [128; 3]));
+        // The kit's grey of 128, as a block of the map's DXT5 has it.
+        assert!(shown.chunks_exact(4).all(|p| p[..3] == [132, 130, 132]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

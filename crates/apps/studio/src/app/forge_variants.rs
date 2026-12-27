@@ -23,6 +23,7 @@
 //! was opened from when it is the target's, else a new one. Studio never
 //! writes the store's files; the game lists a package's variants with the
 //! ones saved there.
+mod placed;
 mod prefabs;
 
 use std::path::{Path, PathBuf};
@@ -42,6 +43,8 @@ use tags::repo::TagKey;
 use super::links::{Link, role_of};
 use super::package_doc::{self, Refusal};
 use super::{App, Doc};
+use placed::{float, position};
+pub(crate) use placed::spawner_add;
 
 /// The Browser kind that lists the map variants.
 pub const VARIANTS_KIND: &str = "Forge variants";
@@ -281,10 +284,6 @@ pub fn value_text(value: &FieldValue) -> String {
     }
 }
 
-fn float(v: f64) -> Result<F32, String> {
-    F32::new(v as f32).map_err(|e| e.to_string())
-}
-
 fn floats<const N: usize>(v: &Value) -> Result<[F32; N], String> {
     let list = v
         .as_array()
@@ -490,30 +489,15 @@ fn append(doc: &mut ForgeDoc, op: Op) -> Result<Op, String> {
     Ok(op)
 }
 
-fn position(at: [f32; 3]) -> Result<FieldValue, String> {
-    let mut out = [float(0.0)?; 3];
-    for (slot, v) in out.iter_mut().zip(at) {
-        *slot = float(f64::from(v))?;
-    }
-    Ok(FieldValue::Vec3(out))
-}
-
 /// Place `item` in `block` at `at`: a `Placement::Add` op with the
 /// tag and position written. Returns the op, as the own
 /// game is sent it.
 pub fn place(doc: &mut ForgeDoc, block: BlockKind, item: ForgeTag, at: [f32; 3]) -> Result<Op, String> {
     let op = Op {
         id: next_op_id(doc),
-        edit: prefabs::add(block, item, at, None)?,
+        edit: placed::add(block, item, at, None)?,
     };
     append(doc, op)
-}
-
-/// The op that adds a spawner of `item` at `at` turned `rotation`, as the
-/// palette places one (`prefabs::add`): the game setup's supplies
-/// (`game_setup::variant_doc`).
-pub(crate) fn spawner_add(item: ForgeTag, at: [f32; 3], rotation: [f32; 3]) -> Result<Edit, String> {
-    prefabs::add(BlockKind::NetgameEquipment, item, at, Some(rotation))
 }
 
 /// Move the entry `target` to `at`: an entry op that sets its position.

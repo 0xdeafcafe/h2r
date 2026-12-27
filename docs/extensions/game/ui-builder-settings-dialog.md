@@ -341,10 +341,9 @@ always agree.
 the disc has, or one added to the user's `mainmenu` map in Studio
 (`bitmap.image.add`, docs/tools/mesh-edit/modeling.md "Adding images and
 sequences"; `image.generate` with `image: "new"` adds the slot and makes
-the picture in one call). Studio's **Generate image...** makes a picture
-in their style from the
-icons the user picks as references
-([editor-guide.md](../../apps/studio/guide/editor-guide.md#generating-an-image),
+the picture in one call). Studio's **Make** makes a picture
+in the style of one the user picks
+([picture.md](../../apps/studio/design/picture.md),
 `image.generate` in [agent-api.md](../../apps/studio/agent-api/agent-api.md#generating-images)).
 
 It goes into an image of the user's `mainmenu` map, fitted

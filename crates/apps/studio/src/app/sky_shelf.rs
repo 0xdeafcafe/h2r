@@ -142,7 +142,7 @@ impl App {
         let entries = self.halo2_map_entries();
         let of = |e: &super::map_cards::MapEntry<'_>| Place {
             map: e.stem.to_owned(),
-            name: e.label.to_owned(),
+            name: e.label.to_string(),
             group: e.group,
             picture: e.card.and_then(|c| c.picture.clone()),
         };

@@ -13,7 +13,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use super::files::Files;
-use super::shell::{Cut, Tone};
+use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 
 /// The GPU, which nothing here uses.
@@ -87,6 +87,10 @@ impl Editor {
         self.level.as_ref().is_some_and(Session::is_dirty)
     }
 
+    pub fn unsaved(&self) -> Unsaved {
+        Unsaved { placed: self.level_edited(), ..Unsaved::default() }
+    }
+
     pub fn tags_edited(&self) -> bool {
         false
     }
@@ -131,6 +135,8 @@ impl Editor {
         }
     }
 
+    pub fn map_summed(&mut self, _file: &str, _got: Result<String, String>) {}
+
     pub fn saved_geometry(&mut self, file: &str) -> Option<Lay> {
         self.geometry.get(file).cloned()
     }
@@ -162,6 +168,26 @@ impl Editor {
 
     pub fn picture_came(&mut self, _name: String, _bytes: Vec<u8>) {}
 
+    pub fn picture_dropped(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn takes_picture(_name: &str) -> bool {
+        false
+    }
+
+    pub fn new_picture(&mut self) {}
+
+    pub fn picture_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_picture(&mut self) -> bool {
+        false
+    }
+
+    pub fn save_waits(&mut self) -> bool {
+        false
+    }
+
     pub fn save_material(&mut self) -> bool {
         false
     }
@@ -175,6 +201,28 @@ impl Editor {
     pub fn show_skybox(&mut self) {}
 
     pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn takes_text(_name: &str) -> bool {
+        false
+    }
+
+    pub fn text_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn takes_variant(_name: &str) -> bool {
+        false
+    }
+
+    pub fn variant_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn show_scripts(&mut self) {}
+
+    pub fn show_cinematics(&mut self) {}
+
+    pub fn takes_camera(&self, _name: &str) -> bool {
+        false
+    }
+
+    pub fn camera_came(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn save_script(&mut self) -> bool {
         false
@@ -191,6 +239,8 @@ impl Editor {
     pub fn sound_came(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn sound_dropped(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn mesh_came(&mut self, _name: &str, _bytes: &[u8], _asked: bool) {}
 
     pub fn save_sound(&mut self) -> bool {
         false

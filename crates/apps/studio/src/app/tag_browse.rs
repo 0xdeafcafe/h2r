@@ -38,13 +38,12 @@ use map::{Map, ResourceFile, TagId};
 use scenario_edit::GeometryChanges;
 use serde_json::{Value, json};
 
-use super::flat_picture::bitmap_picture;
-use super::map_pack::Picture;
 use super::edit_target::TagsOf;
 pub(super) use super::edited_map::open_reader;
 pub use super::edited_map::{AnyMap, Patched, ReadSeek};
-use super::edited_map::{Reader, edited_reader, open_edited};
+use super::edited_map::{Reader, edited_reader, open_edited, with_moved};
 use super::mesh_model::{with_models, with_resources};
+use super::model_view::Painting;
 use super::side_reads::{Kind, Then, Want};
 use super::tag_doc::{Access, BroughtMap, TagDoc};
 use super::{App, ToolKind};
@@ -124,12 +123,20 @@ pub(crate) struct ShownMap {
     models: Option<Arc<BroughtMap>>,
     /// The unsaved shapes, written into it.
     shapes: Option<Arc<GeometryChanges>>,
+    /// What is painted on its pictures.
+    painting: Painting,
 }
 
 impl ShownMap {
     /// The map of `source`, as it is there.
     pub(crate) fn of(source: scenario_edit::MapSource) -> Self {
-        Self { at: At::Open(source), patches: Vec::new(), models: None, shapes: None }
+        Self { at: At::Open(source), patches: Vec::new(), models: None, shapes: None, painting: Painting::default() }
+    }
+
+    /// The same with what is painted on its pictures, and with the pictures
+    /// that are new.
+    pub(crate) fn with_painting(self, painting: Painting) -> Self {
+        Self { painting, ..self }
     }
 
     /// The same with the geometry `shapes` writes in it, which only the open
@@ -157,10 +164,12 @@ impl ShownMap {
 
     fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
         let models = self.models.as_ref();
-        let (reader, files) = match self.at {
+        match self.at {
             At::File { path, region, files } => {
+                let mut files = with_resources(files, models);
+                let moved = self.painting.lay(&mut files)?;
                 let reader = || with_models((file_reader(&path)?, region, path.display().to_string()), models);
-                (edited_reader(reader, self.patches)?, files)
+                Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &moved)?, files))
             }
             At::Open(source) => {
                 let source = match &self.shapes {
@@ -174,13 +183,14 @@ impl ShownMap {
                         scenario_edit::MapSource { bytes: Some(bytes.into()), ..source }
                     }
                 };
-                let reader = edited_reader(|| with_models(session_reader(&source)?, models), self.patches)?;
                 let mut files = assets::ResourceFiles::new();
                 scenario_edit::scene::set_resource_files(&mut files, &source).map_err(|e| e.to_string())?;
-                (reader, files)
+                let mut files = with_resources(files, models);
+                let moved = self.painting.lay(&mut files)?;
+                let reader = || with_models(session_reader(&source)?, models);
+                Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &moved)?, files))
             }
-        };
-        Ok((reader, with_resources(files, models)))
+        }
     }
 }
 
@@ -511,7 +521,7 @@ impl App {
                 return Ok(ShownMap { patches: doc.patches(), models: doc.brought().cloned(), ..self.level_map()? });
             }
         };
-        Ok(ShownMap { at, patches: self.shown_tags().patches(), models: self.shown_tags().brought().cloned(), shapes: None })
+        Ok(ShownMap { at, patches: self.shown_tags().patches(), models: self.shown_tags().brought().cloned(), shapes: None, painting: Painting::default() })
     }
 
     /// The map of the open level for a worker, as it is on the disc.
@@ -570,13 +580,6 @@ impl App {
             Some((base, len)) => ::map::Map::from_region(reader, base, len),
         }
         .map_err(|e| format!("{}: {e}", path.display()))
-    }
-
-    /// Bitmap tag `id`'s image `image` at its base level, as RGBA.
-    pub fn bitmap_picture(&self, id: TagId, image: usize) -> Result<Picture, String> {
-        let mut map = self.open_shown_map()?;
-        let mut files = self.shown_raw_files()?;
-        bitmap_picture(&mut map, &mut files, id, image)
     }
 
     /// Resolve a visual preview from the shown map, or from a source map

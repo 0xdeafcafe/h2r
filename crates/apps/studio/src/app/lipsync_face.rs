@@ -552,6 +552,7 @@ pub fn sizes(size: [u32; 2]) -> ([u32; 2], [u32; 2]) {
 
 /// `model` drawn as the face: framed on the head from `view`, `size`
 /// pixels, on `gpu` when given (module docs), with light or not `lit`.
+#[cfg(feature = "native")]
 pub fn draw(
     model: &PoseModel,
     view: &FaceView,
@@ -761,6 +762,7 @@ impl App {
     /// `actor`'s face at mouth weight `weight` (0 to 1), `overlay` in
     /// place of `talk` when given, from `view`, `size` pixels (module
     /// docs).
+    #[cfg(feature = "native")]
     pub fn lipsync_face(
         &mut self,
         actor: TagId,

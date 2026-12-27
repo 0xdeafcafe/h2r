@@ -159,16 +159,24 @@ pub fn open_image(images: &Path, raw_root: &Path, id: &LevelId) -> Option<(Image
     ))
 }
 
+/// What the identity of a level has beside `packages` for the game's list of
+/// directions, when there is one and they have a picture that may need it.
+pub(crate) fn bumps_of(packages: &[Loaded]) -> Option<(String, Sha256)> {
+    let items = packages.iter().flat_map(|p| &p.package.manifest.items);
+    Some(("bumps:directions".to_owned(), crate::bumps::mark(items)?))
+}
+
 /// The [`LevelId`] of `level` over the base whose file is `base`, with
 /// `packages` laid over it in load order. The skeleton's SHA-256 stands for
 /// every asset the store gives the level; the packages' ids for what they
-/// add and change.
+/// add and change, with the game's list of directions where one of them has
+/// a picture that may need it ([`crate::bumps`]).
 pub fn level_id(level: &str, base: Sha256, packages: &[Loaded]) -> LevelId {
     LevelId::of(&LevelInputs {
         builders: BUILDERS_VERSION,
         level: level.to_ascii_lowercase(),
         skeleton: Some(base),
-        assets: Vec::new(),
+        assets: bumps_of(packages).into_iter().collect(),
         packages: packages.iter().map(|p| p.package.id).collect(),
         built: None,
     })

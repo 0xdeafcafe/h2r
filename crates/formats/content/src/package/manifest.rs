@@ -93,7 +93,8 @@ pub struct Item {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces: Option<String>,
     /// `was = "<hex>"`, on a `tag-delta` item: the asset hash of the base
-    /// its patch was made on.
+    /// its patch was made on. On a `bitmap` item with `like`: the asset
+    /// hash of the bitmap its picture was painted over.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
     /// `like = 3`, on a `bitmap-images` item: the retail image of its
@@ -501,7 +502,7 @@ pub enum ManifestError {
         "item {index} ({kind:?}): `replaces` is for an item that makes an asset of its own (tag, model, bitmap, sound, animation)"
     )]
     Replaces { index: usize, kind: Kind },
-    #[error("item {index} ({kind:?}): `was` is for a `tag-delta` item")]
+    #[error("item {index} ({kind:?}): `was` is for a `tag-delta` item, or a `bitmap` with `like`")]
     Was { index: usize, kind: Kind },
     #[error("item {index}: {field} {text:?} is not a SHA-256 hex digest of an asset")]
     Hash {
@@ -696,7 +697,8 @@ impl Manifest {
                 })?;
             }
             if let Some(text) = &item.was {
-                if item.kind != Kind::TagDelta {
+                let painted = item.kind == Kind::Bitmap && item.like.is_some();
+                if item.kind != Kind::TagDelta && !painted {
                     return Err(ManifestError::Was {
                         index,
                         kind: item.kind,

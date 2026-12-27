@@ -25,6 +25,7 @@ use crate::app::App;
 use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Frame as PictureFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
+use crate::play::possession;
 use crate::theme;
 use crate::ui::kit::tips;
 use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView, World};
@@ -57,6 +58,8 @@ pub struct GameViewUi {
     pub line: String,
     /// The frame (`rev`, size) the texture holds.
     pub uploaded: Option<(u64, [u32; 2])>,
+    /// The texture that frame is in.
+    last: Option<TextureId>,
     /// The VR section's eye capture (`play::vr::Shot`).
     vr: Option<Texture>,
 }
@@ -422,7 +425,8 @@ impl GameViewUi {
             t.serial = picture.serial();
         }
         self.uploaded = Some((t.rev, [size.0, size.1]));
-        Some(t.id.texture_id())
+        self.last = Some(t.id.texture_id());
+        self.last
     }
 
     /// A surface frame's texture: its pair opened as two textures once
@@ -477,7 +481,14 @@ impl GameViewUi {
         }
         let s = self.surface.as_ref()?;
         self.uploaded = Some((frame.rev, [frame.width, frame.height]));
-        Some(s.ids[surface.slot].texture_id())
+        self.last = Some(s.ids[surface.slot].texture_id());
+        self.last
+    }
+
+    /// The frame it drew last and its size, while its texture is there: for
+    /// a page that shows the picture as it was and asks for no more.
+    pub(super) fn last_picture(&self) -> Option<(TextureId, [u32; 2])> {
+        self.last.zip(self.uploaded.map(|(_, size)| size))
     }
 }
 
@@ -608,10 +619,12 @@ fn sample(ui: &Ui) -> Frame {
 }
 
 /// Playing in the picture (docs/apps/studio/game-view.md, "Input"). While the
-/// panel holds the input it feeds the devices, and Escape (or losing the
-/// window's focus) releases; released, a click on a Player picture (which
-/// has no pose to edit from) captures. Returns true when the input is held,
-/// so the picture is not also edited.
+/// panel holds the input it feeds the devices. Escape gives back a vehicle
+/// or a character that was taken over (`play::possession`), and with none
+/// releases, as losing the window's focus does; released, a click on a
+/// Player picture (which has no pose to edit from) captures. Start on a
+/// controller, which the game never gets, takes over and gives back. Returns
+/// true when the input is held, so the picture is not also edited.
 pub(super) fn play_input(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], size: [f32; 2]) -> bool {
     // The Inspect tool: a click picks what is under it, in any camera.
     if app.pairing.inspect.on && !app.pairing.input.captured() {
@@ -625,12 +638,18 @@ pub(super) fn play_input(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2]
     let player = app.pairing.view.mode() == Mode::Player && !palette_on_game(app);
     let input = &mut app.pairing.input;
     if input.captured() {
-        if ui.is_key_pressed_with_repeat(Key::Escape, false) || !ui.is_window_focused() {
-            input.request_release();
-        } else {
-            input.feed(&sample(ui));
-            super::play::possession::shortcuts(ui, app);
+        let frame = sample(ui);
+        let start = input.presses(&frame, "start");
+        let escape = ui.is_key_pressed_with_repeat(Key::Escape, false);
+        if !ui.is_window_focused() || (escape && !possession::give_back(app)) {
+            app.pairing.input.request_release();
+            return true;
         }
+        app.pairing.input.feed(&frame);
+        if start {
+            possession::controller(app);
+        }
+        super::play::possession::shortcuts(ui, app);
         return true;
     }
     if hovered && player && ui.is_mouse_clicked(MouseButton::Left) {

@@ -683,8 +683,8 @@ index. `scenario/devices.rs` keeps the index right:
 
 ### Names
 
-Scripts name objects, trigger volumes, squads, squad groups and device
-groups. The compiled script holds the thing's index, never its text
+Scripts name objects, trigger volumes, squads, squad groups, device groups
+and recordings. The compiled script holds the thing's index, never its text
 (`NameKind::script_value`, V in
 [scripts.md](../../games/h1/campaign/scripts.md), "Step 4"):
 
@@ -695,6 +695,7 @@ groups. The compiled script holds the thing's index, never its text
 | Squad | 32 bytes at the squad's `+0x0` | the squad's index |
 | Squad group | 32 bytes at the group's `+0x0` | `0x40000000 \| group` |
 | Device group | 32 bytes at the group's `+0x0` | `(0xe564 + group) << 16 \| group` |
+| Recording | 32 bytes at the recording's `+0x0` | the recording's index |
 
 `scenario/names.rs` adds, changes and looks them up:
 
@@ -712,6 +713,9 @@ groups. The compiled script holds the thing's index, never its text
   ([encounters.md](encounters.md)).
 - **A device group's** name is written in its row. A copy of a group has
   none.
+- **A recording's** name comes with a take
+  ([rich-editors.md](../../apps/studio/rich-editors.md#recordings)). The
+  level's document says it (`RecordingsDoc::names`).
 
 A name is unique among its kind, ignoring case; squads and groups are one
 kind, since one script type (`ai`) names both. It is ASCII with no space,

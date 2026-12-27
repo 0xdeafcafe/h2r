@@ -55,6 +55,7 @@ tag_defs_data::install_for_tests!(crate::install_for_tests);
 tag_defs_data::install_for_tests!();
 
 pub mod brand;
+pub mod plain;
 
 #[cfg(feature = "native")]
 pub mod ai;
@@ -120,6 +121,8 @@ pub mod probe;
 pub mod script;
 #[cfg(feature = "native")]
 pub mod sim_spike;
+#[cfg(all(test, feature = "native"))]
+pub(crate) mod source_scan;
 pub mod theme;
 #[cfg(feature = "native")]
 pub mod ui;
@@ -133,6 +136,9 @@ pub mod update;
 #[cfg_attr(not(feature = "native"), allow(dead_code, unused_imports))]
 pub mod viewport;
 #[cfg(feature = "native")]
+pub mod voice;
+#[cfg(all(feature = "web", not(feature = "native")))]
+#[path = "voice/browser.rs"]
 pub mod voice;
 // Also in the native test build, so `cargo xtask test -p studio` runs the
 // web shell's host tests.

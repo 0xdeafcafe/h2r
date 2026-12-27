@@ -654,7 +654,7 @@ impl App {
     pub fn training_maps(&self) -> Vec<(String, String)> {
         use editor_core::map_groups::MapGroup;
         let mine = self.halo2_map_entries();
-        mine.iter().filter(|e| matches!(e.group, MapGroup::Multiplayer | MapGroup::MapPack)).map(|e| (e.stem.to_owned(), e.label.to_owned())).collect()
+        mine.iter().filter(|e| matches!(e.group, MapGroup::Multiplayer | MapGroup::MapPack)).map(|e| (e.stem.to_owned(), e.label.to_string())).collect()
     }
 
     /// What `map` is called.

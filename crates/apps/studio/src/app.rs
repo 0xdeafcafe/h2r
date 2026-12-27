@@ -40,6 +40,7 @@ pub mod ground;
 pub mod commands;
 pub mod edit_owner;
 pub mod step_names;
+pub mod step_order;
 pub mod content_sources;
 pub mod content_library;
 pub mod disc;
@@ -95,6 +96,7 @@ mod navigation;
 mod desk;
 mod stage;
 pub mod level_catalog;
+mod level_names;
 pub(crate) mod campaign_evolved_scan;
 pub mod store_levels;
 pub mod map_cards;
@@ -187,6 +189,7 @@ pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub(crate) mod mesh_model;
+pub(crate) mod model_build;
 pub mod modeling;
 pub mod playlist_live;
 pub mod playlist_table;
@@ -229,6 +232,7 @@ pub mod graph_picture;
 pub(crate) mod flat_picture;
 pub(crate) mod object_light;
 pub(crate) mod object_picture;
+pub mod picture_lacks;
 pub(crate) mod object_clock;
 pub(crate) mod object_lights;
 pub(crate) mod art_reads;
@@ -246,6 +250,7 @@ pub(crate) mod tag_raw;
 pub mod tag_browse;
 pub(crate) mod edited_map;
 pub mod slug;
+pub mod split;
 pub mod tag_bundle;
 pub mod tag_doc;
 pub mod tag_record;
@@ -254,6 +259,9 @@ pub mod tag_checkpoint;
 pub mod tag_run;
 pub mod tag_shared;
 pub mod tag_structure;
+pub(crate) mod in_hands;
+pub(crate) mod into_package;
+pub(crate) mod source_asset;
 pub mod index_links;
 pub mod tag_rows;
 pub mod string_ids;
@@ -270,7 +278,8 @@ pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
-mod picture_copies;
+pub(crate) mod picture_copies;
+mod picture_home;
 pub(crate) mod picture_levels;
 pub(crate) mod picture_material;
 mod picture_press;
@@ -299,6 +308,10 @@ pub mod jobs;
 pub mod extract;
 pub mod imports;
 pub mod games;
+pub mod games_away;
+pub mod games_keep;
+mod games_shared;
+mod games_start;
 pub mod home_attention;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
@@ -438,8 +451,6 @@ pub enum Action {
     /// An editor embedded beside the level created or opened its own document.
     /// Apply its ordinary dirty guard and add the document tab in the background.
     InLevelPanel(Box<Action>),
-    /// Read HUDs from the actual open scenario, including an authored or packaged map.
-    HudOpenLevel,
     /// Open a disc image, a `.map` file or a folder of maps as the source.
     OpenSource(PathBuf),
     /// Open a map from the source's list.
@@ -537,6 +548,12 @@ pub enum Action {
     /// Hand the controller to the game that is played under the Free cam, or
     /// back to the camera (`crate::pads::Hands`).
     HandOverController,
+    /// Get in a live vehicle of the running level, or take a character over
+    /// (`play::possession`): the object handle, or with none what is picked,
+    /// else what the player looks at. It comes with the keys.
+    TakeOver(Option<u32>),
+    /// Out of the vehicle, or back to the player's own body.
+    GiveBack,
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -769,13 +786,13 @@ pub enum Action {
     /// Save every document with unsaved work, each to where it goes.
     SaveAll,
     OpenText,
-    /// The Font editor's bench (docs/apps/studio/fonts.md).
+    /// The Fonts page (docs/apps/studio/fonts.md).
     OpenFonts,
     /// Open this font of the Font editor's origin. With the open font's
     /// edits unsaved it waits on the one unsaved-edits list.
     OpenFont(String),
     /// Save the open font to its output file (`App::font_save`): the
-    /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
+    /// toolbar's Save, File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
@@ -855,9 +872,11 @@ pub enum Action {
     Live(live_account::LiveAction),
     /// Run a package document control through the package API handlers.
     PackageCommand { method: &'static str, params: serde_json::Value },
-    /// Run a History window control through the `history.*` handlers.
+    /// Start something new (`App::make_new`).
+    New(asset_maker::New),
+    /// Run a control of the Versions page through the `history.*` handlers.
     HistoryCommand { method: &'static str, params: serde_json::Value },
-    /// Show or hide the History window.
+    /// Show or hide the Versions page.
     HistoryWindow(bool),
     /// **Fork for this map**: the asset's edit lines for the open map, in
     /// the edit target (`app::mods`).
@@ -1083,7 +1102,7 @@ impl Action {
             | Action::NewHopper
             | Action::NewDefaultHopper
             | Action::PlaylistLive(playlist_live::PlaylistLiveAction::Open) => dirty(ToolKind::Playlists),
-            Action::HudOpenLevel | Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
+            Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // A tab that holds its own edits asks through the one unsaved-edits
             // list (`App::doc_edits`); its text or set stays for the next open.
@@ -1843,6 +1862,7 @@ impl App {
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);
+        self.content.names = level_names::LevelNames::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
@@ -1928,7 +1948,7 @@ impl App {
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None),
+            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None) || self.own_shapes_unsaved(),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -2319,7 +2339,7 @@ impl App {
                         true
                     }
                 };
-                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() {
+                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() || self.own_shapes_unsaved() {
                     self.save_map();
                 }
                 // The words of its lines are no part of the map.
@@ -2416,6 +2436,18 @@ impl App {
                 }
             }
             Action::HandOverController => self.pairing.hands.hand_over(),
+            Action::TakeOver(unit) => {
+                // Its picture is the World's, or the Game window's.
+                let shown = if self.front_page() == shell::Page::World || self.game_window.popped() { Ok(()) } else { self.open_page("world") };
+                if let Err(why) = shown.and_then(|()| crate::play::possession::take_over(self, unit)) {
+                    self.error(why);
+                }
+            }
+            Action::GiveBack => {
+                if let Err(why) = crate::play::possession::request(self, crate::play::possession::Op::Release) {
+                    self.error(why);
+                }
+            }
             Action::RebuildGame => {
                 let done = if self.rebuild.busy() { self.rebuild.cancel() } else { self.start_rebuild(rebuild::Part::Game, None, false, true) };
                 if let Err(why) = done {
@@ -2468,6 +2500,7 @@ impl App {
             Action::Forge(action) => self.run_forge(action),
             Action::Live(action) => self.run_live(action),
             Action::PackageCommand { method, params } => self.package_command(method, params),
+            Action::New(what) => self.make_new(what),
             Action::HistoryWindow(shown) => self.history.shown = shown,
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),
@@ -2583,7 +2616,7 @@ impl App {
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {
-                    self.info(format!("added {kind:?} {n}"));
+                    self.info(format!("added {} {n}", kind.noun()));
                 }
             }
             Action::FrameAll => self.frame_level_camera(),
@@ -2730,13 +2763,9 @@ impl App {
                 Ok(files) => self.info(format!("wrote {} files to {}", files.len(), dir.display())),
                 Err(e) => self.error(format!("{e:#}")),
             },
-            Action::HudOpenLevel => self.hud_open_level(),
             Action::HudOpenMap(name) => self.hud_open_map(&name),
             Action::HudOpenPackage(key) => self.hud_open_package(&key),
-            Action::HudPick(id) => {
-                let r = self.hud.pick(id);
-                self.hud_result(r);
-            }
+            Action::HudPick(id) => self.hud_pick(id),
             Action::HudWith(id, on) => {
                 let r = match self.hud.session.as_mut() {
                     Some(s) => s.set_with(id, on),
@@ -2994,6 +3023,7 @@ impl App {
         self.tags.for_rev = rev;
         // The file that was looked at was for a tag of the map before.
         self.model_view.mesh = None;
+        self.model_view.build = None;
         let Some(source) = self.session.source().cloned() else {
             return;
         };
@@ -3260,6 +3290,8 @@ impl App {
                     },
                 };
                 self.session.scene_palette = self.install_retail_tables(exe);
+                // What is built here keeps bumps as the game does.
+                ::workspace::bumps::lend(self.bump_table());
                 // A level still loading from the source before is dropped.
                 self.loads.supersede("another source was opened");
                 self.source = Some(source);

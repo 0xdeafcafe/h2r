@@ -120,6 +120,84 @@ fn a_game_that_does_not_answer_is_not_waited_for_in_silence() {
     assert_eq!((late.words.as_str(), late.act), ("The game has not answered for 12 s", Some(Fix::PairGame)));
 }
 
+/// A game that says nothing at all is said to load for a minute, and no
+/// longer. One that says it is loading is, however long that takes.
+#[test]
+fn a_game_silent_for_a_minute_is_not_said_to_load() {
+    use crate::play::engine::live::Failed;
+    let failed = |code, late| vec![Answer { method: "session.status", result: Err(Failed { code, message: "session.status: busy".into(), late }) }];
+    let mut app = App::new();
+    let nowhere =
+        agent_proto::Endpoint::Unix(std::env::temp_dir().join(format!("h2e-running-hung-{}.sock", std::process::id())));
+    let now = Instant::now();
+    let at = |s| now + Duration::from_secs(s);
+    let live = &mut app.pairing.engine_live;
+    live.want(Which::Session);
+    live.pump(Some((1, nowhere.clone())), now);
+    live.answer_for_test(1, Job::Session, failed(None, true));
+    assert_eq!(instead(&app, Which::Session, at(59)).unwrap().words, LOADING);
+    let late = instead(&app, Which::Session, at(61)).unwrap();
+    assert_eq!((late.words.as_str(), late.act), ("The game has not answered for 61 s", Some(Fix::PairGame)));
+
+    // What it said before stays, and the same is said over it.
+    app.pairing.engine_live.answer_for_test(1, Job::Session, vec![ok("session.status", json!({"at": {}}))]);
+    let live = &mut app.pairing.engine_live;
+    live.want(Which::Session);
+    live.pump(Some((1, nowhere)), at(100));
+    live.answer_for_test(1, Job::Session, failed(None, true));
+    assert_eq!(instead(&app, Which::Session, at(170)), None);
+    assert_eq!(lacks(&app, Which::Session, at(150)).len(), 1);
+    assert!(lacks(&app, Which::Session, at(150))[0].1.starts_with(LOADING));
+    assert_eq!(lacks(&app, Which::Session, at(170)), [(Level::Warning, "The game has not answered for 70 s".to_owned())]);
+
+    app.pairing.engine_live.answer_for_test(1, Job::Session, failed(Some(agent_proto::code::LOADING), false));
+    assert!(lacks(&app, Which::Session, at(400))[0].1.starts_with(LOADING), "it says so itself");
+}
+
+/// Whatever the game answers, the buttons and the bands of the panes are
+/// where they were.
+#[test]
+fn what_the_game_answers_moves_no_button() {
+    let object = |fields: usize| {
+        let fields = (0..fields).map(|n| (format!("field_{n}"), json!(n)));
+        Value::Object(fields.chain([("id".to_owned(), json!("weapon.e0000002"))]).collect())
+    };
+    filled("running-still", LinkPage::Objects, |h, app| {
+        press(h, app, &format!("{DOC}###running-object-weapon.e0000002"));
+        let parts = [
+            format!("{DOC}###running-object-weapon.e0000002"),
+            "pane-running-properties>###object-go".to_owned(),
+            "pane-running-properties>###object-leave".to_owned(),
+        ];
+        let find = |h: &Headless| parts.each_ref().map(|part| h.scene.find(part).unwrap().0);
+        let mut at = vec![find(h)];
+        for fields in [0, 1, 30] {
+            let live = &mut app.pairing.engine_live;
+            let query = live.query.clone();
+            let page = json!({"at": {"tick": 9}, "total": 2, "offset": 0, "more": false, "objects": [
+                {"id": "weapon.e0000002", "kind": "weapon", "tag_name": "objects\\weapons\\rifle"},
+            ]});
+            live.answer_for_test(1, Job::Objects(query), vec![
+                ok("world.query", page),
+                ok("world.object", json!({"object": object(fields)})),
+            ]);
+            frames(h, app, 2);
+            at.push(find(h));
+        }
+        assert!(at.iter().all(|a| *a == at[0]), "{at:#?}");
+    });
+    filled("running-still-session", LinkPage::Session, |h, app| {
+        let mut at = Vec::new();
+        for load in [json!(null), json!({"stage": "copy", "fraction": 0.2})] {
+            let status = json!({"at": {"map": "ascension", "phase": "gameplay", "tick": 4}, "load": load});
+            app.pairing.engine_live.answer_for_test(1, Job::Session, vec![ok("session.status", status)]);
+            frames(h, app, 2);
+            at.push(["process", "code", "players"].map(|band| h.scene.find(&format!("pane-running-session>###running-{band}")).unwrap().0));
+        }
+        assert!(at.iter().all(|a| *a == at[0]), "{at:#?}");
+    });
+}
+
 #[test]
 fn the_views_are_one_tab_and_the_keys_go_between_them() {
     filled("running-views", LinkPage::Objects, |h, app| {
@@ -185,4 +263,63 @@ fn a_pass_is_left_out_and_drawn_again() {
             "fog was out already"
         );
     });
+}
+
+/// While a level loads the pane says so, with the age of what it shows, and
+/// a line comes only once the game has given its value.
+#[test]
+fn a_load_is_said_as_one_and_no_line_stands_without_its_value() {
+    use crate::play::engine::live::Failed;
+    let late = |method: &'static str| {
+        let message = format!("{method}: Resource temporarily unavailable (os error 35)");
+        Answer { method, result: Err(Failed { code: None, message, late: true }) }
+    };
+    page("running-load", LinkPage::Session, |h, app| {
+        let line = |h: &Headless, id: &str| h.scene.find(&format!("pane-running-session>###running-{id}")).is_ok();
+        let loading = json!({"at": {"map": "ascension", "phase": "loading"}, "load": {"stage": "copy", "fraction": 0.2}});
+        let live = &mut app.pairing.engine_live;
+        live.answer_for_test(1, Job::Session, vec![ok("session.status", loading), late("session.takeover_info")]);
+        frames(h, app, 4);
+        assert_eq!(lacks(app, Which::Session, Instant::now()), [(Level::Info, "The game is loading".to_owned())]);
+        assert!(line(h, "map") && line(h, "load"), "what it said");
+        for id in ["pid", "window", "uptime", "footprint", "tier", "build", "background"] {
+            assert!(!line(h, id), "{id}: the game has not said");
+        }
+
+        let live = &mut app.pairing.engine_live;
+        live.answer_for_test(1, Job::Session, vec![
+            ok("session.status", json!({"at": {"map": "ascension", "phase": "gameplay"}})),
+            ok("session.takeover_info", json!({"window": true, "pid": 4242})),
+        ]);
+        live.answer_for_test(1, Job::Session, vec![late("session.status")]);
+        let later = Instant::now() + Duration::from_secs(9);
+        let said = lacks(app, Which::Session, later);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].1.starts_with("The game is loading: read ") && said[0].1.ends_with(" s ago"), "{said:?}");
+        frames(h, app, 4);
+        assert!(line(h, "pid") && line(h, "window"), "its last answers stay");
+    });
+}
+
+/// A call that fails with the game up is said without its name or the
+/// system's code, and the raw text is kept for the Log.
+#[test]
+fn a_failed_call_is_said_in_plain_words() {
+    use crate::play::engine::live::Failed;
+    let raw = "game.code: Broken pipe (os error 32)";
+    let mut app = App::new();
+    let failed = Failed { code: None, message: raw.into(), late: false };
+    let absent = Failed { code: Some(agent_proto::code::METHOD_NOT_FOUND), message: "host.memory: no such method".into(), late: false };
+    app.pairing.engine_live.answer_for_test(1, Job::Session, vec![
+        ok("session.status", json!({"at": {}})),
+        Answer { method: "host.memory", result: Err(absent) },
+        Answer { method: "game.code", result: Err(failed) },
+    ]);
+    plain::taken();
+    let said = lacks(&app, Which::Session, Instant::now());
+    assert_eq!(said, [
+        (Level::Warning, "The connection was lost".to_owned()),
+        (Level::Info, "This game does not say how much memory it holds".to_owned()),
+    ]);
+    assert!(plain::taken().iter().any(|line| line == raw));
 }

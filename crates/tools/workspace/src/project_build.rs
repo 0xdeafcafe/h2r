@@ -438,6 +438,10 @@ fn build_key(
     for p in taken {
         part(p.package.id.to_string().as_bytes());
     }
+    let items = taken.iter().flat_map(|p| &p.package.manifest.items);
+    if let Some(mark) = crate::bumps::mark(items) {
+        part(mark.to_string().as_bytes());
+    }
     for k in kits {
         part(k.name().as_bytes());
         part(k.fingerprint().as_bytes());

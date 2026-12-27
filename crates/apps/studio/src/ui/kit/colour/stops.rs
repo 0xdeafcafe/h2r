@@ -49,7 +49,7 @@ impl<'a> Along<'a> {
         let step = (ends[1] - ends[0]).abs() / 100.0;
         // A round step: 1, 2 or 5 of a power of ten.
         let ten = 10f64.powf(step.max(1e-6).log10().floor());
-        let step = [1.0, 2.0, 5.0, 10.0].into_iter().map(|n| n * ten).find(|s| *s >= step * 0.999).unwrap_or(ten);
+        let step = [1u8, 2, 5, 10].into_iter().map(|n| f64::from(n) * ten).find(|s| *s >= step * 0.999).unwrap_or(ten);
         Along { name, ends, unit: "units", step, decimals: if step >= 1.0 { 0 } else { 2 }, clock: false }
     }
 

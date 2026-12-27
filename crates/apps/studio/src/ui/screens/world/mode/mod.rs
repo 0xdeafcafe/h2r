@@ -9,6 +9,7 @@ use super::land;
 use crate::app::Action;
 use crate::app::game_setup::{Check, MapMode, Saved, SetupAction};
 use crate::app::shortcuts::Command;
+#[cfg(feature = "native")]
 use crate::ui::content_rows::Row as Go;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
@@ -53,6 +54,31 @@ fn tries(mode: MapMode) -> &'static str {
     }
 }
 
+/// The key that opens a level.
+pub(in crate::ui::screens) fn levels_key() -> Bound {
+    Bound::Shell(if cfg!(feature = "native") { Command::Row("maps") } else { Command::Home })
+}
+
+/// Goes to where a level is opened: the list of them, or in the browser Home.
+pub(in crate::ui::screens) fn to_levels(cx: &mut Cx<'_, '_>) {
+    #[cfg(feature = "native")]
+    cx.actions.push(Action::Row(Go::Maps));
+    #[cfg(not(feature = "native"))]
+    cx.app.open_tool_page(crate::app::shell::LinkPage::Home);
+}
+
+/// Why a mode's test cannot run here whatever is set: Firefight's boots the
+/// game.
+#[cfg(feature = "native")]
+fn no_test(_app: &crate::app::App, _mode: MapMode) -> Option<String> {
+    None
+}
+
+#[cfg(not(feature = "native"))]
+fn no_test(app: &crate::app::App, mode: MapMode) -> Option<String> {
+    app.in_game_off(crate::app::Doc::Rules).filter(|_| mode == MapMode::Firefight)
+}
+
 fn capital(words: &str) -> String {
     let mut letters = words.chars();
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
@@ -88,6 +114,7 @@ fn head(cx: &mut Cx<'_, '_>, open: &mut bool, h: &Head) -> Option<bool> {
     let ui = cx.ui;
     let word = h.mode.word();
     let off = h.refusal.as_deref().map(capital);
+    let no_test = no_test(cx.app, h.mode);
     land::acts(ui, |w| {
         let half = land::half(w);
         let id = format!("{word}-save");
@@ -97,7 +124,7 @@ fn head(cx: &mut Cx<'_, '_>, open: &mut bool, h: &Head) -> Option<bool> {
         }
         ui.same_line_with_spacing(0.0, space::WORD);
         let id = format!("{word}-playtest");
-        if Button::new(&id, h.mode.playtest_label(), tries(h.mode)).width(half).off(off.as_deref()).show(ui) {
+        if Button::new(&id, h.mode.playtest_label(), tries(h.mode)).width(half).off(no_test.as_deref().or(off.as_deref())).show(ui) {
             send(cx.actions, SetupAction::Playtest(h.mode));
         }
     });
@@ -130,9 +157,9 @@ impl Setup {
         let (ui, room) = (cx.ui, cx.room);
         if let Some(why) = cx.app.map_mode_blocker() {
             let words = format!("{} has no level to be set up on", mode.label());
-            let act = ("Open a level", "Lists the levels there are", Bound::Shell(Command::Row("maps")));
+            let act = ("Open a level", "Lists the levels there are", levels_key());
             if feedback::empty_keyed(ui, &format!("{}-off", mode.word()), Icon::Flag, &words, why, Some(act), room) {
-                cx.actions.push(Action::Row(Go::Maps));
+                to_levels(cx);
             }
             return;
         }

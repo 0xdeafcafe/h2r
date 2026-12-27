@@ -111,6 +111,12 @@ pub(crate) fn with_another() -> Vec<u8> {
     })
 }
 
+/// The UNSC look with a model of its own in the player's hands: a copy of
+/// the other.
+pub(crate) fn with_two_models() -> Vec<u8> {
+    region_budget_fixture(1, true).0
+}
+
 /// The UNSC look with nothing for the first person, and one who fights with
 /// it: by what he is as a character and by what his body carries.
 pub(crate) fn with_a_holder() -> Vec<u8> {

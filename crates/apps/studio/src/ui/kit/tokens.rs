@@ -74,10 +74,26 @@ pub(crate) const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 pub(crate) const MARK: [f32; 4] = [1.0; 4];
 pub(crate) const MARK_EDGE: [f32; 4] = [0.0, 0.0, 0.0, 0.8];
 pub(crate) const MARK_PART: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
+/// What a piece of a model that is drawn here is, until it has a material.
+pub(crate) const NO_MATERIAL: [f32; 4] = [0.6, 0.6, 0.6, 1.0];
+/// Words on a colour that is light.
+pub(crate) const ON_LIGHT: [f32; 4] = grey(0x1e);
+/// The squares seen through a colour that is not solid.
+pub(crate) const SQUARES: [[f32; 4]; 2] = [[0.35, 0.35, 0.35, 1.0], [0.55, 0.55, 0.55, 1.0]];
 /// The lower half of a day's line: the ground under its sky.
 pub(crate) const DAY_GROUND: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
 /// The Kit page's stand-in for the 3D picture, top and foot.
 pub(crate) const SAMPLE_VIEW: [[f32; 4]; 2] = [[0.24, 0.42, 0.58, 1.0], [0.42, 0.42, 0.29, 1.0]];
+
+/// The colours the Kit page's samples hold: a day's horizon from midnight
+/// to midnight, a fog as it goes away, a glow as it cools, and smoke.
+pub(crate) mod sample {
+    pub(crate) const HORIZON: [[f32; 4]; 5] = [NIGHT, [0.8, 0.42, 0.24, 1.0], [0.35, 0.58, 0.9, 1.0], [0.85, 0.36, 0.18, 1.0], NIGHT];
+    const NIGHT: [f32; 4] = [0.02, 0.03, 0.08, 1.0];
+    pub(crate) const FOG: [[f32; 4]; 3] = [[0.4, 0.5, 0.6, 0.0], [0.4, 0.5, 0.6, 0.6], [0.7, 0.75, 0.8, 1.0]];
+    pub(crate) const GLOW: [[f32; 4]; 4] = [[1.0, 0.9, 0.5, 1.0], [1.0, 0.5, 0.1, 1.0], [0.5, 0.1, 0.05, 1.0], [0.1, 0.1, 0.1, 0.0]];
+    pub(crate) const SMOKE: [f32; 4] = [0.5, 0.45, 0.4, 0.6];
+}
 
 /// The night under the ring, and the words, the edge and the foot of a
 /// picture of it.

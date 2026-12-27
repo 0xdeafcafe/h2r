@@ -13,8 +13,8 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
-    GizmoSurface, Gpu, Over, StageAction, ViewportView, bsp_area, bsp_whole, building_tool, creatures, daylight, encounters, event_tool, fog_tool,
-    light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sky_tool, terrain_tool, water_tool,
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, bsp_area, bsp_whole, building_tool, cinematics, creatures, daylight, encounters, event_tool,
+    fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sky_tool, terrain_tool, water_tool,
 };
 
 /// What the tools keep between frames.
@@ -25,6 +25,9 @@ pub(crate) struct ToolView {
     /// Edit mode's pointer, hover and gizmo drag.
     pub(super) mesh: mesh_tool::MeshInput,
     daylight: daylight::Daylight,
+    /// The time-of-day bar stays away: the picture's screen has bars of its
+    /// own.
+    pub(crate) no_daylight: bool,
     /// The Building tool's press ([`building_tool`]).
     pub(crate) building: building_tool::BuildingInput,
     /// The Event tool's press ([`event_tool`]).
@@ -35,11 +38,13 @@ pub(crate) struct ToolView {
     pub(crate) creature: creatures::CreatureInput,
     /// The Sky tool's press ([`sky_tool`]).
     pub(super) sky: sky_tool::SkyInput,
+    /// The people of a cinematic ([`ghost`]).
+    pub(crate) ghost: ghost::Ghosts,
 }
 
 impl ToolView {
     pub(super) fn ate_right(&self) -> bool {
-        self.whole.ate_right()
+        self.whole.ate_right() || cinematics::ate_right()
     }
 
     pub(super) fn ate_wheel(&self) -> bool {
@@ -58,6 +63,7 @@ impl ToolView {
 
     /// Every tool's marks in world space.
     pub(super) fn world(&self, desk: &Desk<'_>, frame: usize, marks: &mut Marks) {
+        cinematics::world(desk, marks);
         water_tool::world(desk, marks);
         terrain_tool::world(desk, marks);
         self.building.world(desk, marks);
@@ -67,11 +73,12 @@ impl ToolView {
         encounters::world(desk, marks);
         self.creature.world(desk, marks);
         self.event.world(desk, marks);
+        game_setup::world(desk, marks);
     }
 }
 
 pub(super) fn selection_free(desk: &Desk<'_>) -> bool {
-    objects(desk) && !editing_mesh(desk)
+    objects(desk) && !editing_mesh(desk) && desk.cinematics.point.is_none()
 }
 
 pub(super) fn focus(_desk: &Desk<'_>, _focus: &mut picture_marks::Focus) {}
@@ -79,12 +86,14 @@ pub(super) fn focus(_desk: &Desk<'_>, _focus: &mut picture_marks::Focus) {}
 pub(super) fn begin(_ui: &Ui, _stage: &dyn Stage, _over: &Over<'_>, _actions: &mut Vec<StageAction>) {}
 
 pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
+    cinematics::overlay(ui, desk, over.camera, over.rect(), over.by_game);
     encounters::overlay(ui, desk, over.camera, over.rect(), over.by_game);
     creatures::overlay(ui, desk, over.camera, over.rect());
+    game_setup::overlay(ui, desk, over.camera, over.rect(), over.by_game);
 }
 
-pub(super) fn setup_pick(_ui: &Ui, _desk: &Desk<'_>, _over: &Over<'_>, _live: bool, _actions: &mut Vec<StageAction>) -> bool {
-    false
+pub(super) fn setup_pick(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, live: bool, actions: &mut Vec<StageAction>) -> bool {
+    cinematics::setup_pick(ui, desk, over.camera, over.rect(), live, actions)
 }
 
 pub(super) fn focus_sky(_stage: &mut dyn Stage, _ray: &geometry::Ray) {}
@@ -96,11 +105,13 @@ impl ViewportView {
         &mut self,
         ui: &Ui,
         stage: &mut dyn Stage,
-        _gpu: &mut Gpu<'_>,
+        gpu: &mut Gpu<'_>,
         over: &Over<'_>,
         free: bool,
     ) -> (bool, bool) {
         let Over { camera, origin, size, by_game } = *over;
+        // The people of a cinematic, under every handle.
+        self.ghosts(ui, &*stage, gpu, over, free);
         // The whole BSP: its selection gestures, drags and paint
         // (viewport/bsp_whole.rs).
         let (over_whole, using_whole) = self.tools.whole.run(ui, stage, origin, size, camera, free);
@@ -124,7 +135,8 @@ impl ViewportView {
         // The Path tool's curves and points.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         // The time-of-day bar along the foot and the sun's handle in the sky.
-        let (over_day, using_day) = self.tools.daylight.run(ui, stage, origin, size, camera);
+        let (over_day, using_day) =
+            if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
         (over_whole || over_day, using_whole || using_day)
     }
 
@@ -201,12 +213,20 @@ impl ViewportView {
         &mut self,
         ui: &Ui,
         stage: &mut dyn Stage,
-        _camera: &geometry::Camera,
+        camera: &geometry::Camera,
         origin: [f32; 2],
         size: [f32; 2],
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
+        // A package cinematic's points and flags, when one is shown.
+        if let Some(used) = self.authored_gizmo(ui, stage, camera, origin, size, view, proj) {
+            return Some(used);
+        }
+        // The level's own camera point that is picked.
+        if let Some(used) = self.camera_point_gizmo(ui, stage, origin, size, view, proj) {
+            return Some(used);
+        }
         // The Light tool's placement.
         if let Some(used) = self.lighting_gizmo(ui, stage, origin, size, view, proj) {
             return Some(used);

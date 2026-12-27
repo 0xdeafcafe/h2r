@@ -59,6 +59,7 @@ fn the_converter_without_a_halo1_disc_says_why_and_writes_nothing() {
         game_disc: game.clone(),
         data: data.clone(),
         force: false,
+        ..package::Halo1::default()
     };
     let spec = workspace::ConvertSpec::parse(b"converter = \"halo1\"\n").unwrap();
     let why = conv.input(&spec).unwrap_err();
@@ -73,14 +74,80 @@ fn the_converter_without_a_halo1_disc_says_why_and_writes_nothing() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// A folder of Custom Edition maps, one for each of `stems`.
+fn custom_edition(dir: &std::path::Path, stems: &[&str]) {
+    std::fs::create_dir_all(dir).unwrap();
+    for stem in stems {
+        let mut head = vec![0u8; 0x800];
+        head[0..4].copy_from_slice(b"daeh");
+        head[4..8].copy_from_slice(&h1_map::CE_VERSION.to_le_bytes());
+        head[0x60] = 1;
+        std::fs::write(dir.join(format!("{stem}.map")), head).unwrap();
+    }
+}
+
+/// A folder of maps that is not beside the game disc converts, with or
+/// without the Halo 1 disc, and a run that does not know of it leaves it.
+#[test]
+fn a_folder_found_elsewhere_is_a_unit_of_its_own() {
+    use workspace::Converter as _;
+    let d = scratch("elsewhere");
+    let (disc, mine) = (d.join("disc"), d.join("mine"));
+    custom_edition(&disc.join("h1pcce"), &["beavercreek"]);
+    custom_edition(&mine, &["timberland"]);
+    let spec = workspace::ConvertSpec::parse(b"converter = \"halo1\"\n").unwrap();
+    let mut conv = package::Halo1 {
+        game_disc: disc.join("halo2.iso"),
+        data: d.join("data"),
+        more: vec![disc.join("h1pcce"), mine.clone()],
+        ..package::Halo1::default()
+    };
+    let names = |conv: &package::Halo1| -> Vec<String> {
+        let input = conv.input(&spec).unwrap();
+        conv.units(&input, &spec).unwrap().into_iter().map(|u| u.name).collect()
+    };
+    let folder = |p: &std::path::Path| format!("folder {}", p.display());
+    assert_eq!(names(&conv), [folder(&disc.join("h1pcce")), folder(&mine)], "with no disc each folder is one");
+    conv.iso = Some(d.join("elsewhere.iso"));
+    std::fs::write(conv.iso.as_ref().unwrap(), h1_map::testing::campaign_disc()).unwrap();
+    assert_eq!(names(&conv), [package::UNIT.to_owned(), folder(&mine)], "the ones beside the game disc go with the Halo 1 disc");
+    // `h2 play` was not told of the folder.
+    conv.more.clear();
+    assert!(conv.keeps(&folder(&mine)) && !conv.keeps("timberland"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_run_for_one_level_leaves_the_rest_as_they_are() {
+    use workspace::Converter as _;
+    let d = scratch("only");
+    let iso = d.join("halo1.iso");
+    std::fs::write(&iso, h1_map::testing::campaign_disc()).unwrap();
+    let conv = package::Halo1 {
+        game_disc: d.join("halo2.iso"),
+        data: d.join("data"),
+        iso: Some(iso),
+        only: vec!["b30".into()],
+        ..package::Halo1::default()
+    };
+    let spec = workspace::ConvertSpec::parse(b"converter = \"halo1\"\n").unwrap();
+    let units = conv.units(&conv.input(&spec).unwrap(), &spec).unwrap();
+    assert_eq!(units.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(), [package::UNIT, "b30"]);
+    assert!(conv.defers(&units[0]) && !conv.again(package::UNIT), "the disc keeps its stamp");
+    assert!(!conv.defers(&units[1]) && conv.again("b30"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn the_converter_is_one_unit_and_takes_no_settings() {
     use workspace::Converter as _;
     let d = scratch("auto-unit");
+    std::fs::write(d.join("halo1.iso"), h1_map::testing::campaign_disc()).unwrap();
     let conv = package::Halo1 {
         game_disc: d.join("halo2.iso"),
         data: d.join("data"),
         force: false,
+        ..package::Halo1::default()
     };
     let input = workspace::Input {
         path: d.join("halo1.iso"),

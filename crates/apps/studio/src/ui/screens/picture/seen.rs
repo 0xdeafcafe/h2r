@@ -8,7 +8,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, TextureId};
 use shader_edit::instance::{Glow, Swing};
 
-use crate::api::models::seen::{OTHERS, Way, Wears};
+use crate::app::in_hands::seen::{OTHERS, Way, Wears};
 use crate::app::{Action, App, NavAction};
 use crate::app::bitmap_preview::{FarPaint, Sight, Skin, Subject, User, Ways, things};
 use crate::app::object_picture::ObjectPicture;
@@ -233,7 +233,7 @@ fn swing(cx: &mut Cx<'_, '_>, glow: &Glow, long: f32, moments: &[Option<TextureI
             Some(picture) => cover(ui, (*picture, [1, 1]), a, b, [0.5; 2]),
             None => {
                 let shade = glow.shades.get(((n as f32 + 0.5) / of * glow.shades.len() as f32) as usize);
-                let [r, g, b_] = shade.map_or([0.0; 3], |c| glows::rgb(*c));
+                let [r, g, b_] = shade.map_or([0.0; 3], |c| glows::unpacked(*c));
                 fill(&dl, a, b, [r, g, b_, 1.0]);
             }
         }
@@ -440,6 +440,8 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, ways: &Arc<Ways>, users: &[User]
 /// set up.
 fn mend(cx: &mut Cx<'_, '_>, ways: &Ways, way: Way) {
     if let Some(field) = ways.set_up(way) {
+        // In a page a field is always shown among the others.
+        #[cfg(feature = "native")]
         cx.actions.push(Action::OpenFields { asset: format!("tag:weap:{}", ways.path), map: None });
         cx.actions.push(Action::Navigate(NavAction::Go { tag: ways.object, path: Some(field.to_owned()), element: None }));
         return;

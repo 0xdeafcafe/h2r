@@ -1,5 +1,5 @@
 //! The script's files: Open, Export, and an outside editor's saves
-//! (docs/apps/studio/guide/editor-guide.md, "Scripts in VS Code and Zed").
+//! (docs/apps/studio/external-editors.md).
 //! In the browser Open also lists the scripts the page keeps, and Export is
 //! a download.
 
@@ -97,7 +97,7 @@ pub(super) fn export(ui: &Ui, app: &mut App, dialogs: bool) {
 
 /// Writes `text` to the file the user names, `name` to start with.
 #[cfg(feature = "native")]
-fn give(app: &mut App, title: &str, (kind, extension): (&str, &str), name: String, text: String) {
+pub(super) fn give(app: &mut App, title: &str, (kind, extension): (&str, &str), name: String, text: String) {
     let asked = FileDialog::new().set_title(title).add_filter(kind, &[extension]);
     let Some(path) = asked.set_file_name(name).save_file() else { return };
     match std::fs::write(&path, text) {
@@ -108,7 +108,7 @@ fn give(app: &mut App, title: &str, (kind, extension): (&str, &str), name: Strin
 
 /// Gives the visitor `text` as the file `name`.
 #[cfg(not(feature = "native"))]
-fn give(app: &mut App, _title: &str, _kind: (&str, &str), name: String, text: String) {
+pub(super) fn give(app: &mut App, _title: &str, _kind: (&str, &str), name: String, text: String) {
     app.info(format!("Exported {name}. Your browser downloads it"));
     app.start.ask(Ask::Download { name, bytes: text.into_bytes() });
 }

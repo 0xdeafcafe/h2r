@@ -37,7 +37,7 @@ pub(super) const STATS: MethodDef = def(
 );
 pub(super) const SAVE: MethodDef = def(
     m::MESH_SAVE,
-    "Save the geometry edits into `package` (default the edit target) as a `map-patch` item: a BPS patch from the disc map to the map with the geometry edits alone, as the map's save writes them (sections re-encoded, bounds, grown raw blocks), and its base file. Saving again replaces the item's files. With no package and no edit target it goes to Unsorted (`scratch`). NO_DOCUMENT with no map or nothing edited; REFUSED, with the reason, when the map's save would refuse the edits (a format it cannot hold yet, a shared cache, Allow unverified geometry writes off) or the open map is a map package",
+    "Save the geometry edits into `package` (default the edit target) as a `map-patch` item: a BPS patch from the disc map to the map with the geometry edits alone, as the map's save writes them (sections re-encoded, bounds, grown raw blocks), and its base file. Saving again replaces the item's files. With no package and no edit target it goes to Unsorted (`scratch`). NO_DOCUMENT with no map or nothing edited; REFUSED, with the reason, when the map's save would refuse the edits (a format it cannot hold yet, Allow unverified geometry writes off) or the open map is a map package",
     r#"{"package?":"string"}"#,
     r#"{"package":"string","map":"string","item":"integer","patch":"string","base":"string","bytes":"integer","base_len":"integer","edited_len":"integer","changed":"boolean"}"#,
     r#"{}"#,

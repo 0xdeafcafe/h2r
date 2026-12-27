@@ -94,6 +94,9 @@ fn a_biped_extracts_as_a_skinned_glb_with_its_clip_and_an_obj() {
     assert!((far - 1.6 * 3.048).abs() < 1e-3, "{far}");
     // The OBJ beside it has the same triangles.
     let obj = std::fs::read_to_string(ending(&files, "stickman.obj")).unwrap();
+    assert!(::content::disc_mark::holds(obj.as_bytes()), "it says it is the disc's too");
+    let brought = structure_import::model::keep(&ending(&files, "stickman.obj"), &Default::default()).unwrap();
+    assert!(::content::disc_mark::holds(&brought), "and so does a model brought in from it");
     assert_eq!(obj.lines().filter(|l| l.starts_with("f ")).count(), 4);
     assert!(obj.contains("mtllib stickman.mtl"));
     ending(&files, "stickman.mtl");
@@ -233,6 +236,7 @@ fn a_structure_extracts_as_a_glb_with_its_collision_and_an_obj() {
     assert!(floor.positions.contains(&[4.0, 4.0, 0.0]), "{:?}", floor.positions);
     assert!(scene.meshes.iter().any(|m| m.name == "collision"), "the collision asked for");
     let obj = std::fs::read_to_string(ending(&files, ".obj")).unwrap();
+    assert!(::content::disc_mark::holds(obj.as_bytes()));
     assert_eq!(obj.lines().filter(|l| l.starts_with("f ")).count(), scene.triangles());
     assert!(obj.contains("o cluster_0") && obj.contains("v 4 4 0"), "{obj}");
     ending(&files, ".mtl");

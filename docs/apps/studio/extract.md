@@ -168,11 +168,12 @@ The OBJ beside it has the same meshes and material names. Its `.mtl` names
 no pictures: they are in the glb. The BSP must be one the map's scenario
 names.
 
-Each glb of the disc's geometry, a structure's or a model's, says it was built
-from the player's disc, in a chunk other programs skip. A map made from it
-says so too, and stays on the player's machine
-([structure-pack.md](structure-pack.md#built-from-your-disc)). The OBJs have no
-such mark.
+Each glb and OBJ of the disc's geometry, a structure's or a model's, says it
+was built from the player's disc: the glb in a chunk other programs skip, the
+OBJ in its first line, a comment. A map or a model made from it says so too,
+and stays on the player's machine
+([structure-pack.md](structure-pack.md#built-from-your-disc)). The `.mtl` has
+no geometry in it, and no mark.
 
 ### Strings and placements
 

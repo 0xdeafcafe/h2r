@@ -52,6 +52,7 @@ pub mod patch;
 pub mod patch_lvl;
 pub mod plants_doc;
 pub mod playlist;
+pub mod script_names;
 pub mod skull_set;
 mod resolve;
 pub mod store;

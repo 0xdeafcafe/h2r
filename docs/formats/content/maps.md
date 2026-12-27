@@ -48,6 +48,7 @@ author = "…"                 # Live account id when published
 description = "…"
 image = "preview.png"        # optional, PNG/JPEG ≤ 512 KB
 tool = "studio"              # optional: Studio made it on this machine
+copy_of = "lockout"          # optional: the level it was started from, whole; it keeps that level's lighting
 
 [base]                       # always present when derived from retail
 map = "lockout"

@@ -157,7 +157,7 @@ multiplies into every metric (`1.0` here). Control units below 0x20 are skipped.
 ## Editing
 
 `font::patch::apply` gives units new bitmaps; `font::edit` changes the rest.
-Studio's Font editor ([fonts.md](../../apps/studio/fonts.md)) and its `font.*`
+Studio's Fonts page ([fonts.md](../../apps/studio/fonts.md)) and its `font.*`
 methods use both.
 
 | Edit | Code | What changes |

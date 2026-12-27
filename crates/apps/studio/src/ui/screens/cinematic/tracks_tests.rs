@@ -44,7 +44,7 @@ fn the_line_between_two_shots_moves_both_unless_what_is_after_goes_along() {
 
 #[test]
 fn a_wave_is_the_part_of_the_sound_the_bar_plays() {
-    let heard = Heard { ticks: 60, wave: (0..60).map(|i| i as f32 / 60.0).collect() };
+    let heard = Heard { ticks: 60, wave: (0..60).map(|i| i as f32 / 60.0).collect(), reading: false };
     let mut line = Timeline::new();
     let sound = What::Sound(Sound::new(SoundSource::Tag { sound: "sound\\music".into(), looped: false }));
     let id = *line.apply(&[line::put(None, "music", 30, 120, sound)]).unwrap().last().unwrap();
@@ -58,7 +58,7 @@ fn a_wave_is_the_part_of_the_sound_the_bar_plays() {
     assert_eq!(round[..120], round[120..]);
     clip.from = 30.0;
     assert_eq!(wave_of(&heard, &clip, false)[0], 0.5, "it starts in the middle of the sound");
-    assert!(wave_of(&Heard { ticks: 60, wave: Vec::new() }, &clip, true).is_empty());
+    assert!(wave_of(&Heard { ticks: 60, wave: Vec::new(), reading: false }, &clip, true).is_empty());
 }
 
 #[test]

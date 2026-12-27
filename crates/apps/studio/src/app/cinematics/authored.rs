@@ -843,7 +843,7 @@ impl App {
         anchor: Option<String>,
         after: Option<usize>,
     ) -> Result<Value, Refusal> {
-        let text = std::fs::read_to_string(file).map_err(|e| Refusal::Refused(format!("{}: {e}", file.display())))?;
+        let text = hostfs::read_to_string(file).map_err(|e| Refusal::Refused(format!("{}: {e}", file.display())))?;
         let parsed = jma::parse(&text).map_err(|e| Refusal::Refused(format!("{}: {e}", file.display())))?;
         let options = jma::camera_track::ImportOptions { node, marker, ..Default::default() };
         let read = jma::camera_track::camera_frames(&parsed, &options).map_err(Refusal::Refused)?;

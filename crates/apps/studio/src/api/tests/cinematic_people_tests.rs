@@ -3,7 +3,9 @@
 //! the picture", "Playing here"): the invented biped of the animation
 //! tests, whose mouth opens by raising its arm, and the invented sound.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use ::timeline::host_clock::Instant;
 
 use super::*;
 use crate::app::cinematics::troupe::Acted;

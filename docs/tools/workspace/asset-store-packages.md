@@ -16,6 +16,7 @@ the store has and **new assets**; it never holds disc bytes.
 | A structural patch | `edits` `block` lines (built) | key and `was`, the asset hash of the base | the entries added |
 | A whole-asset override | a `tag` item with `replaces = "<asset hash>"` (built). The manifest lets a `model`, `bitmap`, `sound` or `animation` item carry one too; their builders refuse it by name | key and that hash | an authored source: YAML |
 | A delta | `tag-delta` (built) | key and `was` (optional) | a BPS patch from the base's image to the changed asset's: the new bytes and ranges of the old |
+| A picture over one image of a bitmap | a `bitmap` item with `like`, the image (built); a `raw` patch of a level lowers to one | key and `was` (optional) | the picture as a PNG; the bitmap's other images stay the base's |
 | A new asset | `tag`, `model`, `bitmap`, `sound`, `animation`, `screens`, `hud`, `rules` (built) | a key no layer below has | the source |
 | A whole-level patch | `map-patch` (built) | the base map's SHA-256 | a PPF, IPS or BPS file |
 
@@ -52,7 +53,9 @@ image to the changed asset's, so it holds the bytes the author changed and
 ranges of the user's own asset. `was` is checked as an `edits` entry's
 is; the patch's own source size and CRC32 must then match the image, so a
 patch made on other bytes is refused too, and an item without `was` stands
-on that check alone. The image the patch writes is read back with every
+on that check alone. A picture's `was` is checked the same way, against the
+bitmap as the build first found it, so pictures over two images of one
+bitmap name the same hash. The image the patch writes is read back with every
 length, index and alignment checked, names no raw resource the map does
 not hold, and gives the changed asset its own arrays (it keeps no sharing
 key).

@@ -73,7 +73,7 @@ while it was open. Levels opened before there was a list come from
 | `1` to `5` | Opens that row |
 | Delete | Takes it off the list (`App::work_forget`). The status bar has **Put it back** until another goes |
 | Right click | Open, **Show changes** (its package), show its files, take it off the list |
-| **All**, **Levels**, **Tags**, **Packages**, and the search (Cmd+F) | Narrow the list. The search looks in the name, the kind, the level and the package |
+| **All**, **Levels**, **Tags**, **Packages**, and the search (Cmd+F) | Narrow the list. The search looks in the name, the kind, the level (its name and its map file) and the package |
 
 The top is, in this order: the session held, with **Carry on**
 ([Continue](#continue)); what is open, and **Carry on** goes back to it; the

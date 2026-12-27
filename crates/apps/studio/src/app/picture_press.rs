@@ -87,14 +87,14 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::picture_material::Under;
+    use super::super::picture_material::{Since, Under};
     use super::*;
 
     fn made(on: Option<PaintOn>, times: f32) -> Material {
         let under = |on, n, tile| Under { words: String::new(), on: Some(on), slot: n, path: None, bitmap: Some(TagId(n as u32)), image: 0, tile };
         let bumps = Tile { times: [times; 2], from: [0.0; 2] };
         let pictures = vec![under(PaintOn::Colour, 1, None), under(PaintOn::Bumps, 2, Some(bumps))];
-        Material { shader: TagId(9), path: String::new(), pictures, glow: None, on }
+        Material { shader: TagId(9), path: String::new(), pictures, glow: None, on, since: Since::default() }
     }
 
     #[test]

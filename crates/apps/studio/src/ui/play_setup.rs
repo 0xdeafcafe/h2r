@@ -1,9 +1,7 @@
 //! Play setup: the open map's sandbox and, on a multiplayer map, its
-//! starting loadout (`crate::play::setup`). Playtest has a button for it
-//! and the toolbar's **Played as** a row. The popup stages its picks; only
-//! Apply hands them over, which restarts the editor game.
-//!
-//! A caller that draws it twice in one window wraps each in `Ui::push_id`.
+//! starting loadout (`crate::play::setup`), from the toolbar's **Played
+//! as**. The popup stages its picks; only Apply hands them over, which
+//! restarts the editor game.
 
 use std::cell::RefCell;
 
@@ -35,8 +33,6 @@ type Choices = [Vec<(String, String)>; 3];
 
 /// What the open popup holds. Read once as it opens.
 struct Draft {
-    /// The button it opened from, so two callers do not share picks.
-    owner: dear_imgui_rs::Id,
     /// The map it was read for; never applied to another.
     map: String,
     saved: Setup,
@@ -50,8 +46,7 @@ struct Draft {
 
 thread_local! {
     static DRAFT: RefCell<Option<Draft>> = const { RefCell::new(None) };
-    /// The loadout's choices, read as the popup opens (and once for a
-    /// tooltip shown before that), never each frame.
+    /// The loadout's choices, read as the popup opens, never each frame.
     static CHOICES: RefCell<Option<Choices>> = const { RefCell::new(None) };
 }
 
@@ -89,27 +84,6 @@ fn name<'a>(choices: &'a [(String, String)], id: Option<&'a str>) -> &'a str {
     }
 }
 
-/// The button's words.
-fn summary(setup: &Setup) -> String {
-    let custom = if setup.loadout == loadout::Loadout::default() {
-        ""
-    } else {
-        " + loadout"
-    };
-    format!("Setup: {}{custom}", setup.sandbox.label())
-}
-
-/// Every choice in effect, one a line.
-fn describe(setup: &Setup, choices: &Choices) -> String {
-    let mut out = format!("Sandbox: {}", setup.sandbox.label());
-    if setup.loadout != loadout::Loadout::default() {
-        for (i, (_, label)) in FIELDS.iter().enumerate() {
-            out.push_str(&format!("\n{label}: {}", name(&choices[i], value(setup, i).as_deref())));
-        }
-    }
-    out
-}
-
 /// The choices whose name holds every word of `query`.
 fn matching<'a>(choices: &'a [(String, String)], query: &str) -> Vec<&'a (String, String)> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
@@ -127,14 +101,13 @@ fn same_map(map: &str, open: Option<&str>) -> bool {
     open == Some(map)
 }
 
-/// The popup's list, as `controls::menu` names it.
+/// The popup's id.
 const LIST: &str = "##play-setup-list";
 
-/// The popup by itself, under the part just drawn, for the toolbar's
-/// **Played as**: it opens when `shell.dialog` or a row there asks.
+/// The popup under the part just drawn, for the toolbar's **Played as**: it
+/// opens when `shell.dialog` or a row there asks.
 pub(super) fn popup(ui: &Ui, app: &mut App) {
     let Some(map) = app.session.map_name().map(str::to_owned) else { return };
-    let owner = ui.get_id("play-setup");
     // The request stands until the popup has lived through a frame: a pane
     // that appears takes the focus, which puts a popup away.
     if !ui.is_window_appearing() && app.dialogs.wanted("play-setup") == Some(true) {
@@ -145,11 +118,11 @@ pub(super) fn popup(ui: &Ui, app: &mut App) {
         }
     }
     if !ui.is_popup_open(LIST) {
-        return put_away(app, owner);
+        return put_away(app);
     }
     sized(ui);
     if let Some(_popup) = super::kit::menu::popup(ui, LIST) {
-        body(ui, app, map, owner);
+        body(ui, app, map);
     }
 }
 
@@ -159,51 +132,16 @@ fn sized(ui: &Ui) {
     controls::next_popup_size([width, 0.0], [width, (screen[1] * 0.8).max(200.0)]);
 }
 
-/// The popup of `owner` is not open: its picks go.
-fn put_away(app: &mut App, owner: dear_imgui_rs::Id) {
-    if DRAFT.with(|d| d.borrow().as_ref().is_some_and(|draft| draft.owner == owner)) {
-        DRAFT.with(|d| *d.borrow_mut() = None);
+/// The popup is not open: its picks go.
+fn put_away(app: &mut App) {
+    if DRAFT.with(|d| d.borrow_mut().take()).is_some() {
         app.dialogs.show("play-setup", false);
         app.dialogs.take_want_if("play-setup", false);
     }
 }
 
-/// The Play setup button and its popup.
-pub(super) fn button(ui: &Ui, app: &mut App) {
-    let Some(map) = app.session.map_name().map(str::to_owned) else {
-        tips::told(ui, controls::action_off(ui, "Setup", "play-setup", Some("Open a map first")), "Chooses the sandbox and the weapons a player starts with");
-        return;
-    };
-    let owner = ui.get_id("play-setup");
-    // New dock windows take focus as they appear, which can dismiss a
-    // popup opened earlier in the same frame. Keep the request queued
-    // until its host is settled, including in a fresh shell.capture.
-    if !ui.is_window_appearing() && app.dialogs.take_want_if("play-setup", true) {
-        ui.open_popup(LIST);
-    }
-    let current = setup::current(app);
-    // The menu adds its chevron and padding to the words.
-    let room = (ui.content_region_avail()[0] - 32.0).clamp(48.0, 220.0);
-    let text = if ui.content_region_avail()[0] < 500.0 {
-        "Setup".to_owned()
-    } else {
-        controls::fit_text(ui, &summary(&current), room)
-    };
-    sized(ui);
-    let Some(_popup) = controls::menu(ui, &text, "play-setup", "") else {
-        put_away(app, owner);
-        // No popup was begun, so the button is still the last item.
-        if ui.is_item_hovered() {
-            let tip = CHOICES.with(|c| describe(&current, c.borrow_mut().get_or_insert_with(read_choices)));
-            tips::says(ui, tip);
-        }
-        return;
-    };
-    body(ui, app, map, owner);
-}
-
 /// What the open popup draws.
-fn body(ui: &Ui, app: &mut App, map: String, owner: dear_imgui_rs::Id) {
+fn body(ui: &Ui, app: &mut App, map: String) {
     if app.dialogs.take_want_if("play-setup", false) {
         ui.close_current_popup();
         app.dialogs.show("play-setup", false);
@@ -212,7 +150,7 @@ fn body(ui: &Ui, app: &mut App, map: String, owner: dear_imgui_rs::Id) {
     }
     app.dialogs.show("play-setup", true);
     let _dense = theme::density(ui, theme::Density::Compact);
-    let held = DRAFT.with(|d| d.borrow_mut().take()).filter(|d| d.owner == owner);
+    let held = DRAFT.with(|d| d.borrow_mut().take());
     let mut draft = match held {
         Some(d) if !ui.is_window_appearing() => {
             if !same_map(&d.map, Some(&map)) {
@@ -227,7 +165,6 @@ fn body(ui: &Ui, app: &mut App, map: String, owner: dear_imgui_rs::Id) {
             let current = setup::current(app);
             let multiplayer = setup::multiplayer(app);
             Draft {
-                owner,
                 map,
                 saved: current.clone(),
                 staged: current,
@@ -377,31 +314,6 @@ mod tests {
         [("br", "Battle Rifle"), ("smg", "SMG"), ("br-h1", "Halo 1 Rifle")]
             .map(|(id, label)| (id.to_owned(), label.to_owned()))
             .to_vec()
-    }
-
-    #[test]
-    fn the_summary_says_when_a_loadout_is_set() {
-        let mut setup = Setup {
-            sandbox: Sandbox::Halo3,
-            ..Setup::default()
-        };
-        assert_eq!(summary(&setup), format!("Setup: {}", Sandbox::Halo3.label()));
-        set_value(&mut setup, 2, Some("frag".to_owned()));
-        assert_eq!(summary(&setup), format!("Setup: {} + loadout", Sandbox::Halo3.label()));
-    }
-
-    #[test]
-    fn the_tooltip_lists_every_choice_of_a_set_loadout() {
-        let all = [choices(), choices(), Vec::new()];
-        let mut setup = Setup::default();
-        assert_eq!(describe(&setup, &all), format!("Sandbox: {}", setup.sandbox.label()));
-        set_value(&mut setup, 0, Some("br".to_owned()));
-        set_value(&mut setup, 2, Some("unknown".to_owned()));
-        let tip = describe(&setup, &all);
-        assert!(
-            tip.ends_with("\nPrimary: Battle Rifle\nSecondary: Game mode default\nGrenades: unknown"),
-            "{tip}"
-        );
     }
 
     #[test]

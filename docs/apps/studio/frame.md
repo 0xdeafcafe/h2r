@@ -167,14 +167,14 @@ catalogue ──► the window's menus, and the system's on macOS
 | Menu | Holds |
 |---|---|
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
-| File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Save, Save all, Close scenario, Import ▸, Export ▸ |
+| File | New ▸ (scenario, scenario from mesh, picture, picture like another, picture or sound from code, material, sound, sound or model from a file, effect, tag, block-out materials, material look: [what each is made with](asset-makers.md#what-each-kind-is-made-with-makekinds)), Open ▸ (disc or map, maps folder, package), Games, Save, Save all, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
 | View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Chat, Layout ▸ (Fold the panes away (F11), Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
 | Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Skybox (⌥⌘K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
 | Tag | Library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, Physics, Profiler, VR) |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
-| Tools | Check, Devices, Live account, Component kit |
+| Tools | Check, Devices, Live account, Versions, Bots and training, Component kit |
 | Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front, then the panes of the page in front, each with its key (⌥1 to ⌥4). A row shows its pane and goes to it, or closes one that shows |
 | Help | The guide (F1), Keyboard shortcuts |
 
@@ -206,7 +206,8 @@ joins.
 
 ### Pages and focus
 
-The window shows one page at a time. One description names it
+One page is in front at a time, alone or with another at rest beside it
+([Two documents at once](#two-documents-at-once)). One description names it
 (`app/shell/view.rs`): `ui/frame.rs` draws the body it names,
 `ui/shell/doc_tabs.rs` lights its tab, and `shell.tabs` answers it under
 `frame`.
@@ -244,7 +245,9 @@ package or a file brings it in front of Home.
 | Games | `games` | its own screen (`page:games`): every disc and folder of maps, what is converted, and what failed ([Games](design/games.md)). `imports` names it too |
 | Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
 | Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
-| Make, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
+| Versions | `history` | its own page (`page:history`): a [project's folder in Git](project-history.md#the-versions-page) |
+| Make | `make` | its own page (`page:make`): [pictures like another, and pictures and sounds from code](asset-makers.md#the-make-page) |
+| Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR | `vr` | its own page (`page:vr`): the [VR](design/vr.md) screen |
 | Captures, Packages, Strings, Fonts | `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
@@ -305,8 +308,8 @@ Cinematics and Sky if they are open, Tags, the link pages in the order they open
 then the other tabs (`App::strip_pages`). The switch draws the same order. Tabs of
 one name are told apart by the nearest part of their key that differs
 (`kit · test` beside `kit · other`, `told_apart` in
-`app/shell.rs`).
-
+`app/shell.rs`). A level dragged from Games opens when it is let go on the strip
+(`ui::shell::level_drag`).
 
 **Deep links.** Every link to a page or an item resolves in one place,
 `App::go` (`Dest` in `app/shell/view.rs`; `Action::Go` queues one), so the
@@ -398,9 +401,51 @@ the newest 32.
 `shell.tabs` answers the description under `frame`: `front` (the page's
 key), `body`, `drawn` (the last frame's), `agrees`, `strip` (each page's
 `key`, `title`, `pinned` and `front`; the Cinematics page also its history's
-`can_undo` and `can_redo`), `history` (tab keys, least recent
+`can_undo` and `can_redo`), `split` (the page that rests, or null), `history` (tab keys, least recent
 first) and `mismatches` (`count` since the start, `kept`). Each tab also
 answers its `key`.
+
+### Two documents at once
+
+A tab dropped at a side of the document splits it (`app/split.rs`,
+`ui/shell/halves.rs`). One half has the page in front, as it is alone. The
+page in the other *rests*: it is drawn, and nothing else.
+
+```
++-- kit.itmc --------------- x +-+-- battle_rifle.weap ------ x +
+| its bar                      | | Press here to work in it     |
+| its form, with the keyboard  | | its form, only seen          |
++------------------------------+-+------------------------------+
+  front: panes, tools, status     rests: scrolls, shows its tips
+```
+
+| Gesture | Does |
+|---|---|
+| Drag a tab to a side, or its menu's **Show at the left**, **right**, **top**, **bottom** | stands it there. The page in front keeps the front: moved itself, the document used last rests at the other side |
+| Press in the half that rests, or its title | its page comes to the front and the other rests where it stood. The press is the page's own: a field pressed is picked |
+| Hold a thing over it for 600 ms | the same, so the drop can go inside |
+| Drag the gap, or the arrows on it | sizes the two; a double click makes them even |
+| The cross over a half | the other page alone. Both tabs stay |
+| **Show alone** on a tab's menu | that page alone |
+
+| Page | In front | At rest |
+|---|---|---|
+| A tag shown as its fields | yes | its form, with its own search, open lists and scroll |
+| A Halo 2 level | yes | the picture as it was last drawn: its camera, keys and tool are one for the window |
+| A level in the browser, a tag's bytes or its kind's page, every other page | has all the room, and the split waits behind it | no; the drop and the menu say why |
+
+The front is the front. `App::front_page`, the chain, the tabs, their history
+and the documents visited are never those of the page that rests. While its
+half draws, `App::drawing` holds its link, and a screen that can rest asks
+`App::drawn_link` for what it draws
+(`Screen::beside`, `Screen::rest`, [screens.md](screens.md#the-trait)). Keys
+and buttons do not reach it (`kit::keys::seen`), the commands it asks for are
+dropped, and its form is a second one that trades places with the window's
+while it draws (`ui::tags::Resting`).
+
+A split ends when a page of it closes. Its pages are kept tabs, so a preview
+does not take one. It is not kept over a restart. `shell.split` is the same
+from the API.
 
 ### Tool pages
 
@@ -410,8 +455,8 @@ as one page of the strip, never as a window over the frame
 
 | Tool | Key | Opened by | Its switch |
 |---|---|---|---|
-| Make | `make` | Tools > Make, `shell.dialog {id: "make"}` | `maker.ui.open` |
-| History | `history` | the inspector's and Tags' **History** | `history.shown` |
+| Make | `make` | File > New > New picture like another... and New picture or sound from code..., `shell.dialog {id: "make"}` | `maker.ui.open` |
+| Versions | `history` | Tools > Versions, a tag's History pane | `history.shown` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
 | New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Light tool's **Bake several levels** | `light_bake.dialog.open` |
@@ -580,7 +625,7 @@ stack use the full work area. A pane docked at the foot takes its height from th
 | Bench shows | When |
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
-| an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI screens (`sync::brought_by`). Picking another screen gives the tab back to all of them (`App::leave_screen`) |
+| an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a package HUD link's HUD page, a screen link's UI screens (`sync::brought_by`). Picking another screen gives the tab back to all of them (`App::leave_screen`) |
 | the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtest) | at Here, the scenario, or a placement in a level |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | Home in place of the Bench | nothing open |
@@ -699,9 +744,10 @@ Halo 2 tab only, no import cards or shared maps, the chosen level marked, and
 
 The sources are the disc folder's (`app::content_sources`, Home's folder),
 named by each game's finder through the registry
-([Level sources](../../dev/multi-game.md#level-sources)); a level's name
-comes from its game's cards once its source is the open one, else it
-shows its file name, and its picture from its game's finder
+([Level sources](../../dev/multi-game.md#level-sources)); a level has the
+name it has everywhere
+([A level's name](design/games.md#a-levels-name-and-picture)) and its
+tooltip says its map file; its picture is from its game's finder
 (`Finder::picture`), else the open source's card, else the kind's glyph. Campaigns sort in play order, the rest by title.
 
 A click on the open level goes back to its scenario; another card opens its
@@ -743,7 +789,8 @@ front, beside the tool in hand's (`ui/screens/world/aside.rs`):
 menu in the status bar carries pause, resume and stop controls across tabs.
 
 A multiplayer level with authored [camera points](cinematics.md#camera-points)
-opens on the first point's pose (`cinematics::opening_camera`). The viewport
+opens on the first point's pose, as the level has it
+(`cinematics::opening_camera`, `App::see_moved_opening`). The viewport
 keeps the authored pose on resize and switches to free controls on camera input.
 Other levels open on the play space (`Session::opening_bounds`,
 `Camera::frame_play_clear`).
@@ -795,7 +842,7 @@ a BSP row or a surface to enter geometry editing.
 **New tag** in the Library creates a tag source scoped to all maps.
 **New scenario tag…** (⇧⌘N) scopes it to the open Halo 2
 map. **New screen tag…** in UI screens offers screen groups for the main menu.
-**New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
+**New HUD tag…** offers HUD groups for the map shown on the HUD page. All four
 open one New tag flow, prefilled from the page in front ([new-asset.md](new-asset.md#new-tag)). Studio writes a tag source
 with schema defaults into the selected package and opens it through `App::go` (a
 camera track starts from the default unit track: [camera-tracks.md](camera-tracks.md)).
@@ -893,7 +940,7 @@ page: showing it never changes the page in front.
 | Sides | **Pieces** lists what the World places, **Tags** the tags, and **Art** the [art bible's](visual-bible.md) cards and articles where there are some |
 | Tags of | The menu beside the sides: **All levels**, **Changed** (the tags edited here or changed by a package of your own), **Favourites** and, with a level open, **This level**. A tag a package that ships with the game changes has that package's name on its row and does not count as changed |
 | Filter | The menu beside the search: how the tags are arranged (**By folder** or **By class**; matches **As a list** or **In folders**), the classes, the origins, the levels, **Go to the open tag** (opens its folders and scrolls to it) and **Read the tags again**. The tool is lit while a class, an origin or a level narrows the list |
-| New tag | Makes one beside the tag picked |
+| New tag | Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists every row of **File > New** |
 | Narrowed | A line over the list says how many tags match, with **Show all**. Nothing narrowing it, there is no line |
 | Drag | A tag's row goes onto a reference field, a list's header, the World, a Cinematic or a package |
 | Right-click | The [row's menu](design/tags.md#library): open, uses, copy, take out, favourite. **What uses it** opens the tag with its **Used by** pane in front |
@@ -987,10 +1034,12 @@ A document tab's right-click menu opens under the tab
 | Tag | **Copy path** (`path.group`), **Show in the Library** |
 | Keep | **Pin** keeps a preview tab; **Unpin** lets the next preview replace it (`App::unpin_doc`) |
 | Place | **Move left**, **Move right**: as a drag along the strip does (`App::move_tab`). Start and the level stay first. A tab opened later goes last |
+| Beside | **Show at the left**, **right**, **top**, **bottom**, **Show alone**: [Two documents at once](#two-documents-at-once). A row that cannot run says why |
 
 The Window menu has **Close others** and **Reopen closed tab** with the same
 keys.
 
+A level's tab has the level's name, and its tooltip says its map file.
 Several tags open as several tabs. A tag's tab carries its class's icon, and
 its tooltip the scope its bench edits with (`App::tab_scope`) ([tag-editing.md](tag-editing.md#the-tag-sheet)). `shell.tabs`
 answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`

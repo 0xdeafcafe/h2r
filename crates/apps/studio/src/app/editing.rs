@@ -32,7 +32,8 @@ pub fn field_name(kind: BlockKind, field: &str) -> Result<&'static str, String> 
         .ok_or_else(|| {
             let names: Vec<_> = layout::block(kind).fields.iter().map(|f| f.name).collect();
             format!(
-                "{kind:?} has no field {field:?} (fields: {})",
+                "{} has no field {field:?} (fields: {})",
+                kind.noun(),
                 names.join(", ")
             )
         })
@@ -178,8 +179,15 @@ impl App {
     pub(super) fn place_label_at(&mut self, kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16) {
         let r = self.session.add_label_at(kind, at, facing, team, phase);
         if let Some(n) = self.ok_or_log(r) {
+            // The level's document keeps what a flag marks. A map file has
+            // no place for it.
+            #[cfg(feature = "native")]
+            let in_package = matches!(self.save_target(), super::SaveTarget::EditTarget(_));
+            #[cfg(not(feature = "native"))]
+            let in_package = true;
+            let kept = if in_package { "" } else { ". The map's file keeps the flag and not what it marks" };
             self.info(format!(
-                "placed {} on netgame flag {n} at {:.2}, {:.2}, {:.2}",
+                "placed {} on netgame flag {n} at {:.2}, {:.2}, {:.2}{kept}",
                 kind.text(),
                 at[0],
                 at[1],
@@ -222,14 +230,14 @@ impl App {
     pub(super) fn delete_entry(&mut self, kind: BlockKind, i: usize) {
         let r = self.session.remove_entry(kind, i);
         if self.ok_or_log(r).is_some() {
-            self.info(format!("deleted {kind:?} {i}"));
+            self.info(format!("deleted {} {i}", kind.noun()));
         }
     }
 
     pub(super) fn duplicate_entry(&mut self, kind: BlockKind, i: usize) {
         let r = self.session.add_entry(kind, Some(i));
         if let Some(n) = self.ok_or_log(r) {
-            self.info(format!("duplicated {kind:?} {i} as {n}"));
+            self.info(format!("duplicated {} {i} as {n}", kind.noun()));
         }
     }
 
@@ -262,8 +270,8 @@ impl App {
         let r = self.session.add_entry_at(kind, like, at);
         if let Some(n) = self.ok_or_log(r) {
             self.info(format!(
-                "placed {kind:?} {n} at {:.2}, {:.2}, {:.2}",
-                at[0], at[1], at[2]
+                "placed {} {n} at {:.2}, {:.2}, {:.2}",
+                kind.noun(), at[0], at[1], at[2]
             ));
         }
     }

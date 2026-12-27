@@ -9,7 +9,6 @@
 //! raw data beside it. A Save puts the file in the package with the patch
 //! that makes the model of it (`edit_target`), and it is built in again when
 //! the map is opened ([`App::open_brought`]).
-use std::io::{self, Read, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -20,7 +19,8 @@ use ::workspace::brought::{self as onto, Mesh};
 use map::TagId;
 use serde_json::json;
 
-use super::edited_map::{ReadSeek, Reader};
+use super::edit_target::TagsOf;
+use super::edited_map::{Built, MapBytes, Reader};
 use super::model_view::set;
 use super::package_doc;
 use super::tag_doc::{Brought, BroughtMap, TagDoc};
@@ -28,63 +28,6 @@ use super::{App, tag_api};
 
 /// The files a model is brought in from.
 pub(crate) const ENDINGS: &[&str] = &structure_import::EXTENSIONS;
-
-/// A map's bytes in the file or disc image that holds it.
-struct MapBytes {
-    from: Box<dyn ReadSeek>,
-    base: u64,
-    len: u64,
-    /// Where `from` is, when known: a read that starts there does not seek
-    /// it, which would drop its buffer.
-    at: Option<u64>,
-}
-
-impl MapBytes {
-    fn new(mut from: Box<dyn ReadSeek>, region: Option<(u64, u64)>) -> Result<Self, String> {
-        let (base, len) = match region {
-            Some(region) => region,
-            None => (0, from.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?),
-        };
-        Ok(Self { from, base, len, at: None })
-    }
-}
-
-impl patch::Source for MapBytes {
-    fn size(&self) -> u64 {
-        self.len
-    }
-
-    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
-        let want = self.len.saturating_sub(offset).min(buf.len() as u64) as usize;
-        if want == 0 {
-            return Ok(0);
-        }
-        let at = self.base + offset;
-        if self.at != Some(at) {
-            self.from.seek(SeekFrom::Start(at))?;
-        }
-        self.at = None;
-        let n = self.from.read(&mut buf[..want])?;
-        self.at = Some(at + n as u64);
-        Ok(n)
-    }
-}
-
-/// A map's bytes with the models brought in built into them.
-struct Built {
-    overlay: Arc<Overlay>,
-    map: MapBytes,
-}
-
-impl patch::Source for Built {
-    fn size(&self) -> u64 {
-        self.overlay.len()
-    }
-
-    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
-        self.overlay.read_at(&mut self.map, offset, buf)
-    }
-}
 
 /// `reader` of a map, with the models brought into `doc` built into it.
 pub(super) fn with_models(reader: Reader, map: Option<&Arc<BroughtMap>>) -> Result<Reader, String> {
@@ -142,12 +85,12 @@ impl App {
         f(Base::Shared(&Shared::new(&mut bytes)))
     }
 
-    fn reading(&self, from: &str, glb: Vec<u8>) -> Result<Reading, String> {
+    pub(super) fn reading(&self, from: &str, glb: Vec<u8>) -> Result<Reading, String> {
         let source = file::read(&glb).map_err(|e| e.to_string())?;
-        let map = self.session.map_name().ok_or("open a map first")?;
+        let map = self.map_of(TagsOf::Open).ok_or("open a map first")?;
         // The name says nothing of the size or the notes: it is given its
         // own when it is taken.
-        let plan = self.on_map(map, |base| onto::plan(base, Mesh { path: from, glb: &glb }));
+        let plan = self.on_map(&map, |base| onto::plan(base, Mesh { path: from, glb: &glb }));
         let too_big = glb.len() as u64 > ::workspace::MAX_FILE_BYTES;
         let plan = if too_big { Err(format!("It is {} MB, and a package holds files of up to {} MB", glb.len() >> 20, ::workspace::MAX_FILE_BYTES >> 20)) } else { plan };
         Ok(Reading { from: from.to_owned(), glb: glb.into(), take: source.take, bones: source.skin.bones.len(), plan: plan.map(Arc::new) })
@@ -201,7 +144,7 @@ impl App {
         }
         reading.plan.as_ref().map_err(Clone::clone)?;
         let path = self.mesh_path(tag)?;
-        let map = self.session.map_name().ok_or("open a map first")?.to_owned();
+        let map = self.map_of(TagsOf::Open).ok_or("open a map first")?;
         let (made, set_of, raw) = self.built_with(&map, &self.tags, &[(path.clone(), reading.glb.clone())])?;
         let first = made.models.len() - 1;
         let model = made.models[first].model().ok_or("it has no model")?;

@@ -217,7 +217,10 @@ definitions of the document's live pieces in name order, once each.
 `blockout::install` installs each on the base map
 (`content_kit::blockout::install` over `TagSet::from_map`) and writes the
 scenario's crate palette again as a new block: the base's rows, then one
-row a definition. The scenario editor then opens the map that gives, and
+row a definition. What follows the base map in its file goes after the map
+that gives
+([forge-map-variants.md](forge-map-variants.md#the-forge-record)). The
+scenario editor then opens it, and
 the placement edits go through it as any other: a `PIECE_TAG` palette
 write is the placeholder -1, and `Apply::pieces`
 (`forge_build::placement`) gives every piece's placement its

@@ -18,7 +18,6 @@ use std::time::{Duration, Instant};
 
 use geometry_edit::{GeometrySession, Target, TargetRead};
 use map::TagId;
-use scenario_edit::geometry::RawFiles;
 
 use super::bsp_whole::{StructureRead, read_structure};
 use super::tag_browse::{self, SharedCacheFiles};
@@ -240,11 +239,10 @@ impl App {
                 job(format!("Reading {}", tag_name(tag)), move || read_bitmap(&source, tag, name, table.as_ref()).map(Got::Bitmap))
             }
             Want::Model { target, .. } => {
-                let source = self.session.source()?.clone();
+                let meshes = self.level_meshes().ok()?;
                 let target = *target;
                 job(format!("Reading {}", target.id()), move || {
-                    let mut m = source.open().map_err(|e| e.to_string())?;
-                    let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+                    let (mut m, mut raw) = meshes.open()?;
                     GeometrySession::read_target(&mut m, &mut raw, target).map(Got::Model).map_err(|e| e.to_string())
                 })
             }

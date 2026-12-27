@@ -26,7 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use crate::bodies::{Body, Refused};
-use crate::{BlockKind, ForgeDoc, Result, SPARE_CLIPS_MAX, SpawnWeight, resolve};
+use crate::entry::last_said_property;
+use crate::{BlockKind, ForgeDoc, Op, Property, Resolved, Result, SPARE_CLIPS_MAX, SpawnWeight, resolve};
 
 pub const MAGIC: [u8; 4] = *b"H2FR";
 pub const END: [u8; 4] = game_markers::record::TAIL_ENDS[1];
@@ -88,23 +89,47 @@ impl ForgeRecord {
     /// The record of `doc` over the map it builds: each property resolved to
     /// its entry's final index. A removed entry has none.
     pub fn of(doc: &ForgeDoc, base_counts: &BTreeMap<BlockKind, u32>) -> Result<Self> {
-        let resolved = resolve(&doc.ops, base_counts)?;
-        let at = |end| resolved.index(end);
-        Ok(Self {
-            spare_clips: crate::spare_clips(&doc.ops)
-                .into_iter()
-                .filter_map(|(end, clips)| Some((at(end)?, clips)))
-                .collect(),
-            weights: crate::spawn_weights(&doc.ops)
-                .into_iter()
-                .filter_map(|(end, weight)| Some((at(end)?, weight)))
-                .collect(),
-            held_back: crate::held_at_start(&doc.ops)
-                .into_iter()
-                .filter_map(at)
-                .collect(),
-            bodies_refused: BTreeMap::new(),
-        })
+        let mut out = Self::default();
+        out.lay(&doc.ops, &resolve(&doc.ops, base_counts)?);
+        Ok(out)
+    }
+
+    /// Lay the properties `ops` say over the record, whose rows are the
+    /// built map's already: a set wins, a clear takes the record's off, and
+    /// an entry nothing is said of keeps what the record has.
+    pub(crate) fn lay(&mut self, ops: &[Op], resolved: &Resolved) {
+        fn put<T>(on: &mut BTreeMap<u32, T>, at: Option<u32>, value: Option<T>) {
+            match (at, value) {
+                (Some(at), Some(value)) => _ = on.insert(at, value),
+                (Some(at), None) => _ = on.remove(&at),
+                (None, _) => {}
+            }
+        }
+        let clips = last_said_property(ops, |p| match p {
+            Property::SpareClips(clips) => Some(*clips),
+            _ => None,
+        });
+        for (end, clips) in clips {
+            put(&mut self.spare_clips, resolved.index(end), clips);
+        }
+        let weights = last_said_property(ops, |p| match p {
+            Property::Weight(weight) => Some(*weight),
+            _ => None,
+        });
+        for (end, weight) in weights {
+            put(&mut self.weights, resolved.index(end), weight);
+        }
+        let at_start = last_said_property(ops, |p| match p {
+            Property::PlaceAtStart(at_start) => Some(*at_start),
+            _ => None,
+        });
+        for (end, at_start) in at_start {
+            match resolved.index(end) {
+                Some(at) if at_start == Some(false) => _ = self.held_back.insert(at),
+                Some(at) => _ = self.held_back.remove(&at),
+                None => {}
+            }
+        }
     }
 
     /// The record with its trailer, ready to append to a map. An index past

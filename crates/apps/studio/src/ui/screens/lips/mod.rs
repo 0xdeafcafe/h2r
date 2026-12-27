@@ -59,6 +59,21 @@ fn act(app: &mut App, act: &Act) {
     let _said = app.lips_act(act);
 }
 
+/// Draw the mouth of sound `id`'s line from a file that is asked for.
+#[cfg(feature = "native")]
+fn from_file(app: &mut App, _: map::TagId) {
+    let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Draw the mouth from a sound").add_filter("Sound", &["wav", "flac"]);
+    if let Some(file) = dialog.pick_file() {
+        act(app, &Act::FromSound { file: Some(file), line: None });
+    }
+}
+
+/// The page's picker hands it over later.
+#[cfg(not(feature = "native"))]
+fn from_file(app: &mut App, id: map::TagId) {
+    app.pick_level_sound(id, crate::app::level_sound::SoundFor::Mouth);
+}
+
 /// Why something did nothing, until another does something.
 fn tell(app: &mut App, done: Result<(), String>) {
     if let Err(why) = done {
@@ -214,7 +229,7 @@ impl Lips {
         self.beside.sync(cx, &entry);
         let app = &mut *cx.app;
         // A worker reads it: nothing here waits for a map.
-        match app.sound_read(entry.id) {
+        match app.lips_read(entry.id) {
             SoundRead::Reading { map, .. } => return Front::Reading { map },
             SoundRead::Failed(e) => return Front::Unread(e.to_string()),
             SoundRead::Ready { .. } => {}
@@ -314,17 +329,14 @@ impl Lips {
         bar::next(ui);
         let tip = Tip::new("Or from", "Draws the mouth from another sound: one that will take the line's place");
         Combo::new("lips-or-from", tip, "Or from", OR_FROM_W).bar().off(off).list(ui, || {
-            let said = app.sound_lines(&s.path).iter().find(|r| r.said.is_some()).map(|r| r.id);
-            let none = said.is_none().then_some("No new line has been said for this sound: New line under Lines says one");
+            let said = lines::said(app, &s.path);
+            let none = said.err();
             if MenuRow::new("lips-from-line", "The new line").does("The newest take a voice said for this sound").icon(Icon::Mic).off(none).show(ui) {
-                act(app, &Act::FromSound { file: None, line: said });
+                act(app, &Act::FromSound { file: None, line: said.ok() });
             }
             let none = (!cx.studio.dialogs).then_some("There is no file dialog here: lips.do's from_sound takes a file");
             if MenuRow::new("lips-from-file", "A file\u{2026}").does("A WAV or a FLAC file").icon(Icon::FolderOpen).off(none).show(ui) {
-                let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Draw the mouth from a sound").add_filter("Sound", &["wav", "flac"]);
-                if let Some(file) = dialog.pick_file() {
-                    act(app, &Act::FromSound { file: Some(file), line: None });
-                }
+                from_file(app, s.id);
             }
         });
         bar::next(ui);

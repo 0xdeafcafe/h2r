@@ -436,7 +436,10 @@ the Modeling tool's writes. A spawn moved, a name or a script edited leaves
 the ground current; a label placed, moved or removed, or a solid moved,
 marks it stale and says which.
 
-The labels and the built ground live in the open session. **Save AI
+Save keeps the labels in the level's document
+([level-document.md](../../tools/scenario-edit/level-document.md#marks-for-the-ai-ground)).
+A map's file has no place for them, and placing one on a map that saves to
+its own file says so. The built ground lives in the open session. **Save AI
 ground** (`ground.save`, `App::save_ground`) writes the labels to the edit
 target as a `map` item with a **ground file**: `maps/<name>/map.toml` (an
 `onto` map over the open map, served as `<name>`, default `<map>-ai`) and

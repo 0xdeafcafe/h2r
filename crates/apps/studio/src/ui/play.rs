@@ -29,13 +29,12 @@ use super::game_view::GameViewUi;
 const PLAYER_HERE: &str = "Put the player under the cursor (a game running)";
 const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
-const LAUNCH_POPUP: &str = "Launch";
 /// The footer's hint over the World with no tool armed.
 const WORLD_HINT: &str = "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform";
 
-/// What the Walk here split button's list offers: the click's own walk, or
-/// a walk with the Superbounce assist, readout and guide on
-/// (`Pairing::superbounce`).
+/// The ways into the level the Play tool's list has: a plain walk, a walk
+/// with the Superbounce assist, readout and guide on
+/// (`Pairing::superbounce`), or the level running with the free camera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WalkPick {
     Plain,
@@ -50,33 +49,6 @@ impl WalkPick {
     }
 }
 
-/// The ▾ list of the Walk here split button, `on` marking the one in
-/// effect.
-fn walk_rows(on: bool) -> Vec<super::controls::MenuRow<WalkPick>> {
-    use super::controls::MenuItem;
-    vec![
-        MenuItem::new(WalkPick::Plain, "walk-here-plain", icon::PLAY, "Walk here", "A Spartan at the camera's spot")
-            .current(!on)
-            .row(),
-        MenuItem::new(
-            WalkPick::Superbounce,
-            "walk-here-superbounce",
-            icon::PLAY,
-            "Walk here with Superbounce",
-            "The assist, readout and guide on at the spot",
-        )
-        .current(on)
-        .row(),
-        MenuItem::new(
-            WalkPick::Simulate,
-            "simulate-here",
-            icon::PLAY,
-            "Simulate",
-            "Run the level with the free camera. Edit freezes it again.",
-        ).row(),
-    ]
-}
-
 /// **Launch**'s rows for `search` (by name, any case): every mode but the
 /// map's default, which is no normal game of its own.
 pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
@@ -86,13 +58,6 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
         .filter(|e| e.mode != crate::play::mode::Mode::Default)
         .filter(|e| needle.is_empty() || e.label.to_lowercase().contains(&needle) || e.group.to_lowercase().contains(&needle))
         .collect()
-}
-
-/// **Launch**'s words on the World's strip, beside the primary **Walk
-/// here**: what it starts. A campaign mission starts at once; any other
-/// level opens the game type picker first.
-pub(crate) fn launch_label(campaign: bool) -> &'static str {
-    if campaign { "Launch mission" } else { "Launch round\u{2026}" }
 }
 
 /// The World's line while the game asked for in Play is not
@@ -110,19 +75,19 @@ pub(crate) fn render_wait_line(app: &App, restarting: bool, level: &str) -> Stri
 
 /// The World's card for a view with no level the game can run
 /// (`PlayUi::world_note`): its glyph, words and the one action, as
-/// (label, id).
+/// (label, id, what it does).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NoLevelCard {
     pub glyph: &'static str,
     pub title: String,
     pub hint: String,
-    pub action: Option<(&'static str, &'static str)>,
+    pub action: Option<(&'static str, &'static str, &'static str)>,
 }
 
 /// The card for an open Halo 1 map read from its source and the way to
 /// its live view (`App::halo1_way`), or for a view with neither
 /// (docs/apps/studio/frame-world.md, "A Halo 1 map read from its source").
-pub(crate) fn no_level_card(way: Option<&(String, crate::app::world::Halo1Way)>) -> NoLevelCard {
+pub(crate) fn no_level_card(app: &App, way: Option<&(String, crate::app::world::Halo1Way)>) -> NoLevelCard {
     use crate::app::world::Halo1Way;
     let Some((stem, way)) = way else {
         return NoLevelCard {
@@ -132,23 +97,23 @@ pub(crate) fn no_level_card(way: Option<&(String, crate::app::world::Halo1Way)>)
             action: None,
         };
     };
-    let name = crate::app::imports_titles::title_of(h1_store::key::Game::Halo1, stem);
+    let name = app.name_of_map(stem);
     let card = |title: String, hint: &str, action| NoLevelCard { glyph: icon::DISC, title, hint: hint.into(), action };
     match way {
         Halo1Way::Open => card(
             format!("{name}: read only"),
             "Halo 1 maps are read from the disc here. The live view plays the imported level, where the map edits too.",
-            Some(("Open imported level", "world-h1-open")),
+            Some(("Open imported level", "world-h1-open", "Opens the level as it was imported, to play and to edit")),
         ),
         Halo1Way::Importing => card(
             format!("{name}: importing"),
             "The live view plays the imported level. Open it from here when the import ends.",
-            Some(("Show Games", "world-h1-imports")),
+            Some(("Show Games", "world-h1-imports", "Shows how far the import has got")),
         ),
         Halo1Way::Import => card(
             format!("{name}: read only"),
             "Halo 1 maps are read from the disc here. Import Halo 1 to see this map in the live view and edit it.",
-            Some(("Import Halo 1", "world-h1-import")),
+            Some(("Import Halo 1", "world-h1-import", "Starts the import, from the Halo 1 disc")),
         ),
         Halo1Way::NoSource => card(
             format!("{name}: read only"),
@@ -186,10 +151,6 @@ pub struct PlayUi {
     level_details: bool,
     level_game: bool,
     preview_kind: Option<(u64, map::CacheType)>,
-    /// **Launch**'s game type search.
-    launch_search: String,
-    /// **Launch**'s saved game variants (label and file), read when it opens.
-    launch_saved: Option<Vec<(String, PathBuf)>>,
     /// The World source last taken up from or written to `App::frame`.
     world_seen: Source,
 
@@ -217,8 +178,6 @@ impl Default for PlayUi {
             level_details: false,
             level_game: false,
             preview_kind: None,
-            launch_search: String::new(),
-            launch_saved: None,
             world_seen: Source::Draft,
 
             lab: Default::default(),
@@ -557,18 +516,8 @@ impl PlayUi {
         self.play.request(Request::WalkHere(at));
     }
 
-    /// The Edit/Play switch from the bar: a walk (no Spartan yet, or Spartan
-    /// to camera) goes the Walk here way, the rest is `Request::Mode`.
-    pub(super) fn switch_mode(&mut self, app: &mut App, want_play: bool, here: bool) {
-        if self.play.mode_switch(app, want_play, here) == play::mode_switch::Switch::Walk {
-            self.walk_here(app, None);
-        } else {
-            self.play.request(Request::Mode { play: want_play, here });
-        }
-    }
-
-    /// A pick of the Walk here split button's list: walk with or without
-    /// Superbounce, which stays the choice for the next click and key.
+    /// A pick of the Play tool's list: walk with or without Superbounce,
+    /// which stays the choice for the next walk and key.
     pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
         if pick == WalkPick::Simulate {
             self.play.request(Request::Simulate);
@@ -610,12 +559,12 @@ impl PlayUi {
         }
     }
 
-    /// The World shows the level's game, and `start` is asked for.
     /// Start the level in Forge, with the open map variant of it.
     pub(super) fn launch_forge(&mut self, app: &mut App) {
         self.launch_as(app, Request::StartOwnForge);
     }
 
+    /// The World shows the level's game, and `start` is asked for.
     fn launch_as(&mut self, app: &mut App, start: Request) {
         use crate::app::bsp_areas::{AreaAction, AreaMode};
         if app.areas.mode == AreaMode::Geometry {
@@ -637,7 +586,6 @@ impl PlayUi {
             self.play.request(Request::Play);
         }
     }
-
 
     #[cfg(test)]
     pub(super) fn level_game_visible(&self) -> bool {
@@ -666,6 +614,13 @@ impl PlayUi {
             && !(app.level_colours_open() && app.colours_no_picture().is_none())
     }
 
+    /// The World's picture as it was last drawn, the game's or the
+    /// renderer's. Nothing is asked of either.
+    pub(super) fn last_picture(&self, app: &App) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
+        let (game, level) = (self.game_view.last_picture(), self.level_view.last_picture());
+        if self.show_engine_picture(app) { game.or(level) } else { level.or(game) }
+    }
+
     /// Both World and the cinematic stage show the same editor game.
     pub(super) fn prepare_world(&mut self, app: &mut App) {
         let asked = app.frame.world.asked;
@@ -685,157 +640,6 @@ impl PlayUi {
         self.play.world_size = Some(px.map(|side| side.clamp(64, 8192)));
     }
 
-    pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App) {
-        self.prepare_world(app);
-        if app.session.map_name().is_none() {
-            return;
-        }
-        lighting_chip(ui, app);
-        {
-            let _scope = ui.push_id("world-play");
-            super::play_setup::button(ui, app);
-        }
-        super::controls::same_line_if_fits(ui, "Play");
-        let campaign = self.campaign(app);
-        let view = self.play.displayed_link(app);
-        let on_scenario = matches!(app.game_at(), crate::app::world::GameAt::Here);
-        let held = app.pairing.held && on_scenario && view.paired;
-        let running = !held && on_scenario && view.can_stop
-            && view.own.as_ref().is_some_and(|own| own.running);
-        if running {
-            // One button: Edit while the Spartan plays, Play while he is
-            // frozen (Shift+click: Spartan to camera).
-            if self.play.can_pause_sim(app) || self.play.sim_paused() {
-                let playing = self.play.is_playing(app);
-                if super::controls::ghost(ui, if playing { "Edit" } else { "Play" }, "mode-scenario-test") {
-                    let here = ui.io().key_shift();
-                    self.switch_mode(app, !playing, here);
-                }
-                let does = if playing {
-                    "Freezes your character and lets you fly the camera"
-                } else {
-                    "Goes on from this tick. Hold Shift to bring your character to the camera first"
-                };
-                tips::says_key(ui, does, Bound::Panel(PAUSE));
-            }
-            if self.play.sim_paused() {
-                ui.same_line();
-                if super::controls::ghost(ui, "Simulate", "simulate-paused") {
-                    self.play.request(Request::Simulate);
-                }
-                tips::says(ui, "Resume the level with the free camera");
-            }
-            possession::menu(ui, app, self.play.is_playing(app));
-            if app.pairing.walkthrough {
-                ui.same_line();
-                super::controls::readout(ui, "Campaign walkthrough", None);
-            }
-            return;
-        }
-        let not_ready = if view.game_never { play::pair::GAME_NEVER } else { "Wait until the live view of the level is ready" };
-        let walk_off = (!held && !view.play_waits).then_some(not_ready);
-        if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
-            self.walk_here(app, None);
-        }
-        let bounce = if app.pairing.superbounce { ", with Superbounce on" } else { "" };
-        tips::says(ui, format!("Puts a Spartan at the camera{bounce}. {} puts one under the cursor", Bound::Panel(PLAYER_HERE).chord()));
-        // Run the level from the editor camera or take control of a player.
-        ui.same_line_with_spacing(0.0, 2.0);
-        let walk_picked = {
-            let _off = theme::off(ui, walk_off);
-            super::controls::menu(ui, "", "walk-here-menu", "Walk here or simulate")
-                .and_then(|_list| super::controls::rich_rows(ui, &walk_rows(app.pairing.superbounce), false))
-        };
-        if let Some(pick) = walk_picked {
-            self.walk_pick(app, pick, None);
-        }
-        // One primary start (Walk here); Launch is the named alternative,
-        // a secondary button that says what it starts.
-        let launch_label = launch_label(campaign);
-        super::controls::same_line_if_fits(ui, launch_label);
-        let launch_off = (view.game_never || (!view.can_play && !held)).then_some(not_ready);
-        if super::controls::action_off(ui, launch_label, "launch-level", launch_off) {
-            if campaign {
-                self.launch(app, None);
-            } else {
-                self.launch_search.clear();
-                self.launch_saved = None;
-                ui.open_popup(LAUNCH_POPUP);
-            }
-        }
-        tips::says(ui, if campaign {
-            "Start the mission from its start as a normal game"
-        } else {
-            "Start a round as a normal game in a game type you pick"
-        });
-        self.launch_picker(ui, app);
-    }
-
-    /// **Launch** searches rules by name and marks the last choice.
-    fn launch_picker(&mut self, ui: &Ui, app: &mut App) {
-        let Some(document) = app.session.map_name().map(str::to_owned) else { return };
-        let mut open = true;
-        let Some(_modal) = super::controls::auto_dialog(ui, LAUNCH_POPUP, Some(&mut open)) else { return };
-        let current = app.pairing.modes.launch_mode(&document);
-        theme::search(ui, "##launch-search", "Search rules and saved variants", &mut self.launch_search, 320.0);
-        let entries = launch_entries(&self.launch_search);
-        // The game variants saved in the game-variants folder, by name or
-        // file: what Game variants' Save says Launch reads.
-        let needle = self.launch_search.trim().to_lowercase();
-        let all = self.launch_saved.get_or_insert_with(|| {
-            app.variants_files_typed()
-                .into_iter()
-                .map(|(name, path, _)| {
-                    let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    (format!("{name}  \u{b7}  {file}"), path)
-                })
-                .collect()
-        });
-        let saved: Vec<(String, PathBuf)> =
-            all.iter().filter(|(label, _)| needle.is_empty() || label.to_lowercase().contains(&needle)).cloned().collect();
-        let mut chosen = None;
-        let mut forge = false;
-        let rows = entries.len() + saved.len() + 6;
-        theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), rows, 18, || {
-            forge = launch_options::forge_row(ui, app, &self.launch_search);
-            for entry in &entries {
-                if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == current) {
-                    chosen = Some(entry.mode.clone());
-                }
-            }
-            if !saved.is_empty() {
-                ui.text_disabled("Saved game variants");
-            }
-            for (label, path) in &saved {
-                let mode = Mode::Variant(path.clone());
-                if crate::ui::controls::option_row(ui, format!("{label}##launch-saved-{}", path.display()), mode == current) {
-                    chosen = Some(mode);
-                }
-            }
-            if entries.is_empty() && saved.is_empty() {
-                ui.text_disabled("No matching rules or saved variant");
-            }
-        });
-        ui.separator();
-        launch_options::bots_picker(ui, &mut self.play);
-        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-            ui.close_current_popup();
-        }
-        if forge {
-            ui.close_current_popup();
-            self.launch_forge(app);
-        } else if let Some(mode) = chosen {
-            ui.close_current_popup();
-            match mode.variant_text() {
-                Ok(text) => {
-                    app.pairing.modes.set(&document, mode);
-                    self.launch(app, text);
-                }
-                Err(why) => app.error(format!("Launch: {why}")),
-            }
-        }
-    }
-
     pub(super) fn level_game(
         &mut self,
         ui: &Ui,
@@ -849,7 +653,7 @@ impl PlayUi {
         // One home per control (docs/apps/studio/frame.md, "One World"):
         // Shading and Lighting are in View, the camera in Camera, and the
         // game's details in the Changes pane (`PlayUi::game_details`).
-        // Walk here and Launch are on the strip; a click on the Spartan's
+        // Every way to play is on the toolbar; a click on the Spartan's
         // picture takes control and Escape gives it back.
         self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
         self.walk_key(ui, app, ui.is_window_hovered());
@@ -880,7 +684,7 @@ impl PlayUi {
             let what = report["what"].as_str().unwrap_or("Preview");
             ui.text(format!("{what} · {state}"));
             if let Some(why) = report["why"].as_str() {
-                ui.text_wrapped(why);
+                ui.text_wrapped(crate::plain::shown(why));
             }
             if let Some(warnings) = report["warnings"].as_array() {
                 for warning in warnings.iter().filter_map(serde_json::Value::as_str) {
@@ -980,7 +784,7 @@ impl PlayUi {
                     ui.text(format!("{fps:.0} Hz · {ms:.0} ms delay{counts}"));
                 }
                 if let Some(error) = stream.error() {
-                    ui.text_colored(theme::WARN, error);
+                    ui.text_colored(theme::WARN, crate::plain::shown(&error));
                 } else if !view.paused && app.pairing.shown.as_ref().is_some_and(|s| s.stale) {
                     ui.text_disabled("Waiting for live frames");
                 }
@@ -993,7 +797,8 @@ impl PlayUi {
             }
             tips::told(ui, theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest), "Shows the game's last state at once, which is quicker but moves in steps");
             if !p.reload.is_empty() {
-                ui.text_colored(theme::WARN, format!("Needs Play again: {:?}", p.reload));
+                let blocks: Vec<_> = p.reload.iter().map(|kind| scenario_edit::layout::block(*kind).label.to_lowercase()).collect();
+                ui.text_colored(theme::WARN, format!("Needs Play again: {}", blocks.join(", ")));
             }
             self.grip(ui, app);
         }
@@ -1048,10 +853,10 @@ impl PlayUi {
             }
         }
         match self.play.grip.outcome() {
-            Outcome::Local(why) => ui.text_disabled(format!("Not sent: {why}")),
+            Outcome::Local(why) => ui.text_disabled(format!("Not sent: {}", crate::plain::said(why))),
             Outcome::Sent => ui.text_disabled("Sent"),
             Outcome::Applied(generation) => ui.text(format!("In the game: generation {generation}")),
-            Outcome::Refused(why) => ui.text_colored(theme::WARN, why),
+            Outcome::Refused(why) => ui.text_colored(theme::WARN, crate::plain::shown(why)),
         }
     }
 
@@ -1126,7 +931,7 @@ impl PlayUi {
         };
         if app.frame.world.asked == Source::Draft {
             // `world.source draft` (tests): no picture, said so.
-            let cmd = EmptyAction { label: "Show the game", id: "world-show-game", off: None };
+            let cmd = EmptyAction { label: "Show the game", id: "world-show-game", does: "Shows the running game's picture of the level", off: None };
             if card(icon::EYE, "The World is set to draft", "world.source asked for no picture of the level.", Some(cmd)) {
                 app.frame.world.asked = Source::Game;
             }
@@ -1143,8 +948,8 @@ impl PlayUi {
             // A Halo 1 map read from its source: the game cannot run it, so
             // the card names the level it can, or its import.
             let way = app.halo1_way();
-            let shown = no_level_card(way.as_ref());
-            let cmd = shown.action.map(|(label, id)| EmptyAction { label, id, off: None });
+            let shown = no_level_card(app, way.as_ref());
+            let cmd = shown.action.map(|(label, id, does)| EmptyAction { label, id, does, off: None });
             if card(shown.glyph, &shown.title, &shown.hint, cmd)
                 && let Some((stem, way)) = way
             {
@@ -1155,7 +960,7 @@ impl PlayUi {
         let link = self.play.displayed_link(app);
         let failed = app.pairing.start_failure.is_some();
         if !failed && link.paired && app.game_window.popped() {
-            let cmd = EmptyAction { label: "Snap back", id: "world-snap-back", off: None };
+            let cmd = EmptyAction { label: "Snap back", id: "world-snap-back", does: "Puts the game's picture back in this pane", off: None };
             if card(icon::EYE, "Live World is in another window", "Bring the picture back into this pane.", Some(cmd))
                 && let Err(why) = app.game_window.request(crate::app::game_window::Placement::Docked)
             {
@@ -1166,7 +971,7 @@ impl PlayUi {
         if !failed && self.play.game_load().is_none() && let LinkState::OtherMap { game, .. } = &link.state {
             // Follow the same path as Open in the session menu. Opening
             // the paired level in Studio leaves the running game alone.
-            let cmd = EmptyAction { label: "Open in ick", id: "world-open-game-map", off: None };
+            let cmd = EmptyAction { label: "Open in ick", id: "world-open-game-map", does: "Opens the level the game is running, and leaves the game alone", off: None };
             let title = format!("Live view of {game}");
             if card(icon::MAP, &title, "Open the running game's level to see its picture and edit it.", Some(cmd)) {
                 self.play.open_game_map(app);
@@ -1203,20 +1008,21 @@ impl PlayUi {
         let failure = app.pairing.start_failure.as_deref();
         let older = failure.filter(|why| why.contains(play::h2_settings::OLDER_MARK)).map(recovery::older_sentence);
         let missing = older.is_some() || failure.is_some_and(|why| why.contains(play::launch::NO_H2_MARK));
-        let (glyph, title, hint, label, id) = if missing {
+        let (glyph, title, hint, label, id, does) = if missing {
             (
                 theme::icon::ALERT,
                 "Live World couldn't start",
                 older.unwrap_or("ick can't find the game (h2). Locate it to start the live view."),
                 "Locate h2\u{2026}",
                 "world-locate-h2",
+                "Picks the game's program on this Mac",
             )
         } else if let Some(why) = app.pairing.start_failure.as_deref() {
-            (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry")
+            (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry", "Starts the live view again")
         } else {
             // Nothing draws the level: the renderer's process says why.
             let hint = app.pairing.level_view.failure().unwrap_or("Preview this level without running the simulation.");
-            (theme::icon::MAP, "Live World is off", hint, "Enable Live World", "enable-live-world")
+            (theme::icon::MAP, "Live World is off", hint, "Enable Live World", "enable-live-world", "Starts the game at rest behind the level, to draw it as the game does")
         };
         // Enabling it is the setting itself: "never" does not refuse it.
         let off = Some(&Request::StartOwn)
@@ -1224,7 +1030,7 @@ impl PlayUi {
             .and_then(|start| start.refusal(&link))
             .or_else(|| app.pairing.resolver.may_replace_map().err())
             .or_else(|| (link.paired || link.can_stop).then_some("Stop the running game first"));
-        if card(glyph, title, hint, Some(EmptyAction { label, id, off })) {
+        if card(glyph, title, hint, Some(EmptyAction { label, id, does, off })) {
             if missing && !self.locate_h2(app) {
                 return;
             }
@@ -1315,30 +1121,11 @@ impl PlayUi {
         let m = ui.io().mouse_pos();
         let inside = m[0] >= x && m[0] < x + w && m[1] >= y && m[1] < y + h;
         self.walk_key(ui, app, inside && ui.is_window_hovered());
-        let p = &self.play;
-        if !p.is_paired() {
-            return;
-        }
-        let at_rest = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        if inside
-            && ui.is_window_hovered()
-            && !ui.io().want_text_input()
-            && !at_rest
-            && !ui.io().key_ctrl()
-            && !ui.io().key_super()
-            && ui.io().key_shift()
-            && ui.is_key_pressed_with_repeat(Key::T, false)
-        {
-            match Play::cursor_destination(app) {
-                Some(q) => self.play.player_here(app, q, false),
-                None => self.play.game_refusal(app, "no ground under the cursor to teleport to"),
-            }
-        }
     }
 
     /// Shift+T over the World: **Walk here** at the point under the cursor (else
     /// the camera's spot), while the level's game is at rest or on its way
-    /// there. In a running one the key moves the player (`Self::overlay`).
+    /// there. In a running one the key moves the player to that point.
     fn walk_key(&mut self, ui: &Ui, app: &mut App, over: bool) {
         let held = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
         let editing_mesh = app.modeling.session.active.is_some();
@@ -1350,35 +1137,18 @@ impl PlayUi {
             && !ui.io().key_super()
             && ui.io().key_shift()
             && ui.is_key_pressed_with_repeat(Key::T, false)
-            && (held || self.play.displayed_link(app).play_waits)
         {
             let at = Play::cursor_destination(app);
-            self.walk_here(app, at);
+            if held || self.play.displayed_link(app).play_waits {
+                self.walk_here(app, at);
+            } else if self.play.is_paired() {
+                match at {
+                    Some(at) => self.play.player_here(app, at, false),
+                    None => self.play.game_refusal(app, "no ground under the cursor to teleport to"),
+                }
+            }
         }
     }
-}
-
-/// The World's "Lighting out of date" chip, up once edits settle, hidden
-/// while a game is played and back after Stop (`Auto::ask_up`): **Bake** starts them, Esc or the
-/// close mark drops the ask and bakes nothing.
-fn lighting_chip(ui: &Ui, app: &mut App) {
-    if !app.light_bake.auto.ask_up(crate::app::light_bake_auto::now_ms()) {
-        return;
-    }
-    super::controls::readout(ui, crate::app::light_bake_auto::ASK_WORDS, None);
-    ui.same_line();
-    if super::controls::ghost(ui, "Bake", "lighting-ask-bake") {
-        app.light_bake_ask_accept();
-    }
-    tips::says(ui, "Bake the lighting now");
-    ui.same_line();
-    let esc = !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape);
-    if super::controls::ghost(ui, icon::CLOSE, "lighting-ask-dismiss") || esc {
-        app.light_bake_ask_dismiss();
-    }
-    tips::says_key(ui, "Not now: nothing bakes until you ask", Bound::Own("Escape"));
-    // The strip goes on beside the chip, not on a row of its own.
-    super::controls::same_line_if_fits(ui, "Setup: Map native");
 }
 
 /// The panel toolbar's overlays on the editor-mode game's picture: each
@@ -1409,11 +1179,6 @@ mod walk_split_tests {
     /// Only a walk changes the persistent Superbounce choice.
     #[test]
     fn the_walk_here_list_walks_with_or_without_superbounce() {
-        use super::super::controls::MenuRow;
-        let titles = |on| -> Vec<String> {
-            walk_rows(on).into_iter().filter_map(|r| if let MenuRow::Item(i) = r { Some(i.title) } else { None }).collect()
-        };
-        assert_eq!(titles(false), ["Walk here", "Walk here with Superbounce", "Simulate"]);
         assert!(!WalkPick::Plain.superbounce() && WalkPick::Superbounce.superbounce());
 
         let mut app = App::new();
@@ -1428,21 +1193,6 @@ mod walk_split_tests {
         ui.walk_pick(&mut app, WalkPick::Plain, None);
         assert!(!app.pairing.superbounce);
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
-    }
-
-    /// The bar's Edit/Play switch: with no Spartan yet (or Spartan to
-    /// camera) Play walks the Walk here way; Edit with nothing playing asks
-    /// the one `Mode` request.
-    #[test]
-    fn the_play_switch_walks_with_no_spartan_and_asks_mode_otherwise() {
-        let mut app = App::new();
-        let mut ui = PlayUi::default();
-        ui.switch_mode(&mut app, true, false);
-        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
-        ui.switch_mode(&mut app, true, true);
-        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
-        ui.switch_mode(&mut app, false, false);
-        assert!(matches!(ui.play.queued_last(), Some(Request::Mode { play: false, here: false })));
     }
 
     /// The rows of the shortcut table the panel's tooltips name are there.
@@ -1476,13 +1226,6 @@ mod walk_split_tests {
         assert!(ui.play.queued_last().is_none());
     }
 
-    /// Walk here is the one primary start; Launch beside it names what it
-    /// starts, and only a multiplayer level's opens a picker (…).
-    #[test]
-    fn launch_names_the_game_it_starts() {
-        assert_eq!(launch_label(true), "Launch mission");
-        assert_eq!(launch_label(false), "Launch round\u{2026}");
-    }
 }
 
 #[cfg(test)]

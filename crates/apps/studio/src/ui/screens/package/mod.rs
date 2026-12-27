@@ -141,7 +141,7 @@ impl Package {
         let ui = cx.ui;
         let Some(_list) = menu::popup(ui, EXPORT) else { return };
         let id = read["id"].as_str().unwrap_or_default();
-        let disc = (read["package"]["built_from_disc"] == true).then_some("It is built from your disc, so it is never handed on");
+        let disc = (read["from_disc"] == true).then_some("It is built from your disc, so it is never handed on");
         let file = MenuRow::new("package-export-file", "As one file\u{2026}").icon(Icon::Package).does("A .h2pkg that Import package takes");
         let file = file.off(disc).show(ui);
         let folder = MenuRow::new("package-export-folder", "As a folder\u{2026}").icon(Icon::Folder).does("Its files as they are, in a new folder");

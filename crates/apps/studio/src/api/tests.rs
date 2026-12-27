@@ -3,6 +3,7 @@
 //! Outputs go to the system temp directory, never the checkout.
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use scenario_edit::{BlockKind, fixture};
 use serde_json::{Value, json};
@@ -147,13 +148,13 @@ impl Drop for Temp {
 /// An app with the invented map open, a variant store, and the sample
 /// playlist file at hand (not open).
 fn app(t: &Temp) -> App {
+    // Both files are the same bytes every time, and each app gets its own
+    // copies on disk: making them once is enough for a test of many apps.
+    static MAP: LazyLock<Vec<u8>> = LazyLock::new(fixture::fixture);
+    static HOPPER: LazyLock<Vec<u8>> = LazyLock::new(|| hopper_edit::fixture::sample().build());
     let map = t.path("example.map");
-    std::fs::write(&map, fixture::fixture()).unwrap();
-    std::fs::write(
-        t.path("multiplayer_hopper.dat"),
-        hopper_edit::fixture::sample().build(),
-    )
-    .unwrap();
+    std::fs::write(&map, MAP.as_slice()).unwrap();
+    std::fs::write(t.path("multiplayer_hopper.dat"), HOPPER.as_slice()).unwrap();
     let mut app = App::new();
     app.set_data_root(t.path("data"));
     app.dispatch(Action::OpenSource(map));
@@ -360,6 +361,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A sky of the level's own, and a picture to give it
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
+        // A mist to put in order.
+        m::FOG_ORDER => {
+            fog_tests::setup(app);
+            let shape = json!({"rectangle": {"at": [0, 0], "size": [4, 4]}});
+            call(api, app, m::FOG_PLACE, json!({"name": "mist-1", "shape": shape}));
+        }
         // A package for the fog to be kept in (api/tests/fog_tests.rs).
         n if n.starts_with("fog.") => fog_tests::setup(app),
         // A sky with a piece in it, and the mesh it is (api/tests/skybox_tests.rs).
@@ -1282,9 +1289,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::MODEL_GRIP_DRAFT | m::PIXELS_SEEN => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
-        // The invented floor that glows.
+        // The invented floor that glows. A swing is a new function, which the
+        // full blocks of the map have no room for.
         m::PIXELS_MATERIAL => {
             super::models::tests::open_court(app, &t.path("glow.map"), &scenario_edit::fixture::fixture_with_glow());
+            app.dispatch(Action::SetAllowGrowth(true));
         }
         // The sweep's invented kit (a biped, four weapons), as court.map;
         // the result's example reads sweep 1.
@@ -1374,6 +1383,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             }
         }
         m::MODEL_FILE_READ | m::MODEL_FILE_TAKE => super::model_file_tests::ready(app, &t.0),
+        m::MODEL_BUILD_PARTS | m::MODEL_BUILD => super::model_build_tests::ready(app, &t.0),
         // The invented two-bone model and graph, with a document to
         // retarget or a glTF file to import.
         m::ANIM_RETARGET | m::ANIM_IMPORT => {
@@ -2472,13 +2482,72 @@ fn view_camera_then_shell_capture_draws_the_new_pose() {
     assert_eq!(*app.session.camera(), camera, "the capture's frames kept the pose");
 }
 
-#[test]
-fn every_method_in_methods_has_a_test() {
-    // Each method runs its own example from the table on a fresh app:
-    // built ones answer, planned ones answer NOT_YET with their lane.
+/// Every method runs its own example from the table, in one of ten tests
+/// that run at once: a part takes every tenth method, so the slow ones of a
+/// family are spread over the parts.
+mod every_method_in_methods_has_a_test {
+    use super::{Api, METHODS, run_examples};
+    use crate::api::MethodDef;
+
+    macro_rules! parts {
+        ($($test:ident: $part:literal,)*) => {
+            const PARTS: &[usize] = &[$($part),*];
+            $(
+                #[test]
+                fn $test() {
+                    let methods = methods_of($part);
+                    let ran = run_examples(&format!("each-{}", $part), &methods);
+                    assert_eq!(ran, names(&methods), "part {} ran every method it holds", $part);
+                }
+            )*
+        };
+    }
+    parts! {
+        part_0: 0,
+        part_1: 1,
+        part_2: 2,
+        part_3: 3,
+        part_4: 4,
+        part_5: 5,
+        part_6: 6,
+        part_7: 7,
+        part_8: 8,
+        part_9: 9,
+    }
+
+    /// The methods part `part` runs.
+    fn methods_of(part: usize) -> Vec<MethodDef> {
+        Api::new().methods().into_iter().skip(part).step_by(PARTS.len()).collect()
+    }
+
+    fn names(methods: &[MethodDef]) -> Vec<&'static str> {
+        methods.iter().map(|d| d.name).collect()
+    }
+
+    /// Each method is in one part and only one, and no name is in the
+    /// table twice.
+    #[test]
+    fn the_parts_hold_every_method_once() {
+        let mut held: Vec<_> = PARTS.iter().flat_map(|&part| names(&methods_of(part))).collect();
+        let mut all = names(&Api::new().methods());
+        held.sort_unstable();
+        all.sort_unstable();
+        assert_eq!(held, all);
+        // Every method name the protocol crate has is in the table.
+        let listed = names(METHODS);
+        for n in &listed {
+            assert_eq!(listed.iter().filter(|x| *x == n).count(), 1, "{n} listed twice");
+        }
+    }
+}
+
+/// Runs the example of each of `methods` on a fresh app, in a folder named
+/// for `tag`: built ones answer, planned ones answer NOT_YET with their
+/// lane. The names it ran, in order.
+fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
     let mut ran = Vec::new();
     let mut failures = Vec::new();
-    for d in Api::new().methods() {
+    for d in methods {
         // This method's example needs the user's installed IoStore source.
         // Its install-backed test below is gated on both source and defs.
         if d.name == "campaign-evolved.open"
@@ -2488,11 +2557,11 @@ fn every_method_in_methods_has_a_test() {
             ran.push(d.name);
             continue;
         }
-        let t = Temp::new("each");
+        let t = Temp::new(tag);
         let mut app = app(&t);
         let mut api = Api::new();
         setup(&mut api, &mut app, &t, d.name);
-        let params = example(&d, &t, &mut app);
+        let params = example(d, &t, &mut app);
         let r = api.call(&mut app, d.name, params.clone());
         match (d.planned, r) {
             (Some(lane), Err(e)) => {
@@ -2946,16 +3015,7 @@ fn every_method_in_methods_has_a_test() {
         ran.push(d.name);
     }
     assert!(failures.is_empty(), "unexpected example errors:\n{}", failures.join("\n"));
-    // Every method name the protocol crate has is in the table.
-    let names: Vec<&str> = METHODS.iter().map(|d| d.name).collect();
-    for n in &names {
-        assert_eq!(
-            names.iter().filter(|x| *x == n).count(),
-            1,
-            "{n} listed twice"
-        );
-    }
-    assert_eq!(ran.len(), Api::new().methods().len());
+    ran
 }
 
 #[test]
@@ -4973,7 +5033,7 @@ fn a_window_answers_between_frames() {
     );
     assert_eq!(
         app.log().last().unwrap().status.text(),
-        "moved NetgameFlags 0"
+        "moved netgame flag 0"
     );
 }
 

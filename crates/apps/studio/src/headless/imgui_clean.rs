@@ -50,7 +50,7 @@ const DOCS: [Doc; 10] = [
 
 /// The pages, by a word of their name here, that `ui/kit/untold_counts.txt`
 /// still lets draw a control with no tooltip.
-const UNTOLD: [&str; 5] = ["Home", "Games", "Imports", "Text", "Cinematics"];
+const UNTOLD: [&str; 3] = ["Home", "Text", "Cinematics"];
 
 thread_local! {
     /// The controls that did not say what they do, and the first page each

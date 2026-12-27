@@ -1,13 +1,14 @@
-//! The tools' pages (docs/apps/studio/frame.md, "Tool pages"): Make
-//! and History, each a page of the strip drawn over the whole width
+//! The tools' pages (docs/apps/studio/frame.md, "Tool pages") that
+//! are no screen of the kit yet, each a page of the strip
+//! drawn over the whole width
 //! under it, never a window over the frame. Each page is the page layout:
 //! the head naming the tool (`controls::page_head`), then the tool's own
 //! controls and body, scrolling under it. Which tool is open, and its
 //! state, are the app's (`app::shell::tool_pages`).
 //!
 //! ```text
-//! ┌ strip ─ Home │ World │ History × ───────────────────────────────┐
-//! │ ◆ History  tool                                                  │
+//! ┌ strip ─ Home │ World │ The kit × ───────────────────────────────┐
+//! │ ◆ The kit  tool                                                  │
 //! │ ──────────────────────────────────────────────────────────────── │
 //! │ the tool's controls and body                                     │
 //! └──────────────────────────────────────────────────────────────────┘
@@ -17,9 +18,9 @@ use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::controls;
 use super::frame::{Rect, pinned};
-use super::{Studio, asset_maker, history, light_dialog};
+use super::{Studio, light_dialog};
 use crate::app::shell::LinkPage;
-use crate::app::{Action, App};
+use crate::app::App;
 
 impl Studio {
     /// Tool page `page` over `r`, the region a link page's own page takes.
@@ -29,7 +30,6 @@ impl Studio {
         app: &mut App,
         page: LinkPage,
         r: Rect,
-        actions: &mut Vec<Action>,
     ) {
         let _t = crate::perf::span("ui.tool_page");
         let title = format!("{}###page-body-{}", page.title(), page.key());
@@ -38,8 +38,6 @@ impl Studio {
             controls::page_head(ui, crate::theme::type_glyph::address(&page.address("")), page.title(), "", 0.0).end();
             // Tab goes from the page's head into the tool.
             super::kit::touch::scroll(ui, &format!("##tool-page-{}", page.key()), [0.0, 0.0], || match page {
-                LinkPage::Make => asset_maker::page(ui, app, self.dialogs),
-                LinkPage::History => history::page(ui, app, &mut self.history, actions),
                 LinkPage::Kit => super::kit::page::draw(ui, &self.fonts),
                 LinkPage::GenerateLightmaps => light_dialog::page(ui, app),
                 _ => {}

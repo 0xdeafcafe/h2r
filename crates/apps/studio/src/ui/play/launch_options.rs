@@ -1,24 +1,14 @@
-//! What the **Launch** dialog starts beside a game type: the level in
-//! Forge, with the open map variant (`play::start::forge_label`), and the
-//! bots seated in it (docs/apps/studio/editor-play.md, "Walk here and
-//! Launch"). The Game drawer's Bots section draws the same list.
+//! The bots of the own game, picked in the Game drawer's Bots section
+//! (docs/apps/studio/editor-play.md, "Walk here and Launch").
 
 use boot::editor_bots::{Difficulty, Request as Bots};
 use dear_imgui_rs::Ui;
 
-use crate::app::App;
-use crate::play::{Play, start};
+use crate::play::Play;
 use crate::theme;
 use crate::ui::controls::option_row;
 use crate::ui::kit::tips;
 use crate::ui::states;
-
-/// The Forge row, when `search` leaves it in. Whether it was picked.
-pub(super) fn forge_row(ui: &Ui, app: &App, search: &str) -> bool {
-    let label = start::forge_label(app);
-    label.to_lowercase().contains(&search.trim().to_lowercase())
-        && option_row(ui, format!("{label}##launch-forge"), false)
-}
 
 /// The own game's bots: how many Clankers it starts with and how well they
 /// play, each picked from a list (`Play::bots`, `h2 play --editor --bots N`).

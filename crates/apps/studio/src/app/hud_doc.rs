@@ -10,17 +10,21 @@ use std::ops::Range;
 use hud_edit::layout::{ROOT_BITMAPS, ROOT_TEXTS, offset_keys};
 use hud_edit::model::Hud;
 use hud_edit::place::Frame;
-use hud_edit::{Mode, Value, Widget, WidgetKey, WidgetKind};
+use hud_edit::{HudSession, Mode, Value, Widget, WidgetKey, WidgetKind};
 use map::TagId;
 
 use super::hud::Shot;
-use super::{App, HudTool, TagAction, TagDoc, TagWrite, tag_api};
+use super::{App, Doc, HudTool, TagAction, TagDoc, TagWrite, tag_api};
 
 /// More widgets than this in one block is not a HUD.
 const MOST: u32 = 1024;
 /// The first number of the steps `hud.set` and `hud.move` join, clear of
 /// the ones the window counts.
 const STEPS: u64 = 0x6875_6400_0000;
+/// What the game names the HUD of the player it starts with.
+const PLAYER: &str = "masterchief";
+/// Why a HUD does not open over edits that are only in the tool.
+const UNSAVED: &str = "The HUD page has another map open, with changes that are not saved. Save it or close its tab first";
 
 /// The HUD of a document that is drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,13 +125,97 @@ impl App {
         let Some(tag) = tag_api::find_tag(self.shown_tags(), &format!("nhdt:{name}")) else { return false };
         let place = self.hud_place();
         self.hud.why = self.hud_open_place(&place, name).err();
-        self.hud.follows = self.hud.why.is_none().then(|| Follow { tag, name: name.to_owned(), place, rev: None });
+        if self.hud.why.is_none() {
+            self.hud.follows = Some(Follow { tag, name: name.to_owned(), place, rev: None });
+        }
+        if self.browsing().is_none() {
+            self.hud.last = self.session.map_name().map(|level| (level.to_owned(), name.to_owned()));
+        }
         self.hud_follow();
         true
     }
 
+    /// Show HUD `id` of the map that is open. One of the level is shown as
+    /// its document has it.
+    pub(super) fn hud_pick(&mut self, id: TagId) {
+        if self.hud.follows.is_none() {
+            let r = self.hud.pick(id);
+            return self.hud_result(r);
+        }
+        let name = self.hud.session.as_ref().and_then(|s| s.entry(id)).map(|h| h.name.clone());
+        let shown = name.is_some_and(|name| self.hud_show_tag(&name));
+        match self.hud.why.clone() {
+            Some(why) => self.error(why),
+            None if !shown => self.error("the map has no such HUD"),
+            None => {}
+        }
+    }
+
+    /// Whether the edits of the HUD shown can be undone, and done again.
+    pub(super) fn hud_can(&self) -> (bool, bool) {
+        match &self.hud.follows {
+            Some(_) if self.browsing().is_some() => (self.shown_tags().can_undo(), self.shown_tags().can_redo()),
+            Some(f) => self.doc_can(Doc::Tag(f.tag)),
+            None => self.hud.session.as_ref().map_or((false, false), |s| (s.can_undo(), s.can_redo())),
+        }
+    }
+
+    /// Undo or redo a step of the document of the HUD that is followed: what
+    /// it was.
+    pub(super) fn hud_doc_step(&mut self, undo: bool) -> Result<Option<String>, String> {
+        let tag = self.hud.follows.as_ref().map(|f| f.tag).ok_or("no HUD of a level is shown")?;
+        let done = if self.browsing().is_some() {
+            let doc = self.shown_tags_mut();
+            Ok(if undo { doc.undo() } else { doc.redo() })
+        } else {
+            self.doc_step(tag, undo).map(|step| step.map(|(_, label)| label))
+        };
+        self.hud_follow();
+        done
+    }
+
+    /// The HUD of the open level its page opens on: the one last shown, else
+    /// the player's. Nothing with no level open, or one that has no HUD.
+    pub(crate) fn hud_level(&mut self) -> Option<String> {
+        if !self.session.is_open() {
+            return None;
+        }
+        self.sync_tags();
+        let level = self.session.map_name()?.to_owned();
+        let all: Vec<String> = self.tags.tags().iter().filter(|t| &t.group.0 == b"nhdt").map(|t| t.name.clone()).collect();
+        let last = self.hud.last.as_ref().filter(|(on, name)| *on == level && all.contains(name));
+        if let Some((_, name)) = last {
+            return Some(name.clone());
+        }
+        if let Some(name) = all.iter().find(|name| super::tag_tree::leaf(name) == PLAYER) {
+            return Some(name.clone());
+        }
+        // Another name: the one a player or a biped has, which the map says.
+        let first = all.first()?.clone();
+        self.set_browse(None);
+        self.hud_show_tag(&first);
+        let huds = self.hud.session.as_ref().filter(|_| self.hud.follows.is_some()).map(|s| s.huds.as_slice()).unwrap_or_default();
+        let player = huds.iter().find(|h| h.category() == "Players and bipeds" && all.contains(&h.name));
+        Some(player.map_or(first, |h| h.name.clone()))
+    }
+
+    /// The HUD of the tool's own map, by its name, while the HUD page shows
+    /// it.
+    pub(crate) fn hud_own_front(&self) -> Option<String> {
+        let own = self.hud.own().filter(|_| self.hud_page())?;
+        Some(own.hud()?.name.clone())
+    }
+
+    /// The HUD page itself is in front, not the page of a HUD's tag.
+    pub(crate) fn hud_page(&self) -> bool {
+        self.visible_doc() == Some(Doc::Hud) && self.frame.chain.current().is_none()
+    }
+
     /// Open the map of `place` in the tool, unless it is, and pick `name`.
     fn hud_open_place(&mut self, place: &str, name: &str) -> Result<(), String> {
+        if self.hud.own().is_some_and(HudSession::is_dirty) {
+            return Err(UNSAVED.into());
+        }
         if self.hud.session.is_none() || self.hud.follows.as_ref().is_none_or(|f| f.place != place) {
             let map = self.browsing().map(str::to_owned);
             let map = map.or_else(|| self.session.map_name().map(str::to_owned)).unwrap_or_default();
@@ -139,15 +227,22 @@ impl App {
             self.hud.open(source, &map).map_err(|e| format!("{e:#}"))?;
         }
         let id = self.hud.session.as_ref().and_then(|s| s.huds.iter().find(|h| h.name == name)).map(|h| h.id);
-        let id = id.ok_or("it was added since the level was saved. Save the level to draw it")?;
-        self.hud.pick(id).map_err(|e| format!("{e:#}"))
+        let picked = match id {
+            Some(id) => self.hud.pick(id).map_err(|e| format!("{e:#}")),
+            None => Err("it was added since the level was saved. Save the level to draw it".to_owned()),
+        };
+        // The map would be taken for one of the tool's own.
+        if picked.is_err() {
+            self.hud.let_go();
+        }
+        picked
     }
 
     /// Read the HUD again if its document changed.
     pub(crate) fn hud_follow(&mut self) {
         let Some(follow) = self.hud.follows.clone() else { return };
         if follow.place != self.hud_place() {
-            self.hud.follows = None;
+            self.hud.let_go();
             return;
         }
         let doc = self.shown_tags();

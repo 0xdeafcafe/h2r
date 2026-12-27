@@ -45,7 +45,8 @@ the headset. **Stream over the network** waits for one on the same network.
 pacing allows, and the middle and the 95th of 100 of the time on the way, in the
 decoder and from the head to the panel. A value nobody reported is said to be
 missing. The two clocks are matched by an exchange, so a time across the link is
-out by half its round trip at most.
+out by half its round trip at most. The lines stand with no headset too, so one
+that comes moves no button.
 
 **Scene** is what a test opens: the content stage or a level of the disc.
 **Quest apps** has what is installed and the next command

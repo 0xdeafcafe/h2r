@@ -22,12 +22,18 @@ use crate::viewport::{Gpu, ViewportView};
 use screens::world::arrange;
 
 pub mod kit;
+/// New from this.
+mod bring;
+/// A cinematic written as a script by hand.
+mod cinematic_drafts;
 /// What can be made and the first steps, for Home.
 mod guide;
 pub(crate) mod interact;
 pub mod library;
 pub mod map_list;
 mod package_dialogs;
+#[path = "browser/pose.rs"]
+mod pose;
 /// How a level's rows are named, found and picked.
 pub mod outliner {
     mod rows;
@@ -36,13 +42,24 @@ pub mod outliner {
     pub use rows::{Click, click, folds};
 }
 pub(crate) mod screens;
+/// The menu over a camera point or a mark of a cinematic in the picture.
+pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub(crate) mod shell;
 pub mod sky;
+pub(crate) mod sound;
+/// What the sound's page says while it reads and of what went wrong.
+#[path = "browser/states.rs"]
+mod states;
 mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
 pub mod toast;
+/// The picture of a material, of the native build's UV layout.
+pub(crate) mod uv {
+    mod picture;
+    pub(in crate::ui) use picture::picture;
+}
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -66,6 +83,12 @@ pub(crate) struct Studio {
     chrome: shell::chrome::Chrome,
     /// The tags' form and its panes.
     pub(crate) tags: tags::TagsUi,
+    /// The character of the Clip page.
+    pub(crate) pose: pose::PoseUi,
+    /// The take of a sound that is picked, and its wave.
+    pub(crate) sound: sound::SoundUi,
+    /// The face of who says the line on the Lips screen.
+    pub(crate) lips_face: screens::lips::Portrait,
     /// The names of the level, and what uses each.
     string_ids: string_ids::StringIds,
     /// The page has pickers of its own, so a button that opens one is live.
@@ -86,6 +109,9 @@ impl Studio {
             shell: shell::Shell::new(),
             chrome: Default::default(),
             tags: Default::default(),
+            pose: Default::default(),
+            sound: Default::default(),
+            lips_face: Default::default(),
             string_ids: Default::default(),
             dialogs: true,
             card: Default::default(),
@@ -98,7 +124,9 @@ impl Studio {
     pub(crate) fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: frame::Rect) {
         kit::icon::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
+        app.pixels.begin_frame();
         app.sync_chain();
+        let shaped = app.sync_shape();
         app.desk_mut().terrain_tick();
         app.water_keep_up();
         let now = timeline::host_clock::Instant::now();
@@ -114,15 +142,20 @@ impl Studio {
         interact::begin_frame(popup);
         // A popup can have closed on Escape before the frame starts.
         self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
-        let mut actions = Vec::new();
+        let mut actions = Vec::from_iter(shaped);
         self.keys(ui, app, &mut actions);
+        self.turn_to_half(ui, app);
         let page = app.front_page();
         // The Skybox stands in the level to look at its sky.
         if page != Page::Sky {
             screens::skybox::rest(app, &mut self.viewport.camera);
         }
+        if page != Page::Cinematics {
+            screens::cinematic::away(app, &mut self.viewport.camera);
+        }
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
+        bring::dialog(ui, app);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
         tags::keep::draw(ui, app);
@@ -134,6 +167,7 @@ impl Studio {
             app.set_library_scope(LibraryScope::Scenario);
             app.frame.library.focus = true;
         }
+        self.lips_face.end_frame(gpu);
         kit::end_frame(ui);
         for action in actions {
             app.dispatch(action);
@@ -191,6 +225,10 @@ impl Studio {
             Page::Doc(Doc::Sound(_)) => Context::Sound,
             // And the Package screen its own.
             Page::Doc(Doc::Package) => Context::Package,
+            _ if screens::picture::has_keys(app) => Context::Picture,
+            _ if screens::clip::has_keys(app) => Context::Clip,
+            _ if screens::lips::has_keys(app) => Context::Lips,
+            _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
@@ -208,7 +246,7 @@ impl Studio {
                 continue;
             }
             // A pane gives the keyboard back before the level's own Escape.
-            if chord.key == "Escape" && !(world && self.viewport.hovered()) && self.shell.step_out() {
+            if chord.key == "Escape" && !app.shape_has_keys() && !(world && self.viewport.hovered()) && self.shell.step_out() {
                 continue;
             }
             // The right button is held: W, A, S, D, Q and E fly the camera.
@@ -221,14 +259,25 @@ impl Studio {
                 continue;
             }
             let Some(command) = shortcuts::resolve(context, chord) else { continue };
+            // A part's shape has the plain keys while the pointer is over its
+            // picture or something of it is dragged, as in the native window.
+            if app.shape_has_keys() && !matches!(command, Command::CheatSheet | Command::Home | Command::Row("guide") | Command::Find) {
+                continue;
+            }
             match command {
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
                 Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
+                Command::Row(page @ ("scripts" | "cinematics")) => {
+                    if let Err(why) = app.open_page(page) {
+                        app.error(why);
+                    }
+                }
                 Command::Find => {
-                    let first = match context {
-                        _ if world => interact::Panel::Outliner,
-                        Context::Skybox => interact::Panel::Page,
+                    let first = match app.front_page() {
+                        Page::World => interact::Panel::Outliner,
+                        Page::Scripts => interact::Panel::Scripts,
+                        Page::Sky | Page::Cinematics => interact::Panel::Page,
                         _ => interact::Panel::TagData,
                     };
                     interact::find(interact::find_target(first));
@@ -238,7 +287,7 @@ impl Studio {
                 Command::ClosePage => match app.front_page() {
                     Page::Doc(doc) => actions.push(Action::CloseDoc(doc)),
                     Page::Link(page) => app.close_link_page(page),
-                    Page::Sky => app.close_level_page(Page::Sky),
+                    page @ (Page::Sky | Page::Scripts | Page::Cinematics) => app.close_level_page(page),
                     _ => app.info("The level stays: File > Close map closes it"),
                 },
                 Command::CloseOthers => actions.push(Action::CloseBatch(None, CloseBatch::Others)),
@@ -246,7 +295,7 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Skybox | Context::Package | Context::Changes) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
@@ -381,6 +430,7 @@ fn answers(place: Context, run: Run) -> bool {
                 | C::Redo
                 | C::CheatSheet
                 | C::Home
+                | C::Row("guide" | "scripts" | "cinematics")
                 | C::Find
                 | C::Document
                 | C::Pane(_)

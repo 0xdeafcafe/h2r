@@ -11,6 +11,10 @@ mod hand;
 mod inter;
 mod laid;
 mod layers;
+#[cfg(feature = "native")]
+mod make;
+#[cfg(not(feature = "native"))]
+#[path = "make_off.rs"]
 mod make;
 mod preview;
 mod see;
@@ -31,6 +35,7 @@ use bitmap_edit::LayerId;
 use dear_imgui_rs::{Key, MouseButton, Ui, sys};
 use map::{FourCC, TagId};
 
+use self::bring::For;
 use self::chip::Chip;
 use self::colour::Colour;
 use self::frames::Frames;
@@ -40,12 +45,14 @@ use self::layers::{Layers, is_disc};
 use self::make::Make;
 use self::preview::Preview;
 use self::see::{Over, See};
-use self::sheet::{How, Sheet};
+use self::sheet::{How, Sheet, Within};
 use self::stripe::{Bands, Pointer, Way};
 use self::tools::Said;
 use self::wrap::{Of, Wrap};
 use super::parts::Run;
 use super::tag;
+#[cfg(feature = "native")]
+pub(super) use self::make::sign_in;
 pub(in crate::ui) use self::start::NewPicture;
 use crate::app::bitmap_preview::things;
 use crate::app::picture_material::{Material, PaintOn};
@@ -61,7 +68,7 @@ use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
-use crate::ui::kit::{bar, tabs};
+use crate::ui::kit::{bar, keys, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const BITM: FourCC = FourCC(*b"bitm");
@@ -124,9 +131,14 @@ pub(in crate::ui) fn is_open(app: &App, to_paint: bool) -> bool {
 
 /// Asks for a picture's file, and puts it on the one in front.
 pub(in crate::ui) fn bring_in(app: &mut App) {
-    if let Some(path) = bring::ask()
-        && !app.picture_drop(&path)
-    {
+    if let Some(path) = bring::ask(app, For::Layer) {
+        put_on(app, &path);
+    }
+}
+
+/// The file at `path` goes on the picture in front.
+fn put_on(app: &mut App, path: &Path) {
+    if !app.picture_drop(path) {
         app.error(format!("{} does not go on this picture", path.display()));
     }
 }
@@ -226,6 +238,8 @@ fn tabbed(ui: &Ui, id: u32) -> bool {
     if io.key_ctrl() || io.key_super() || io.want_text_input() {
         return false;
     }
+    // Else the kit begins to steer by it and sends it again.
+    keys::hold_tab();
     // SAFETY: names the key's owner on the UI thread's context.
     unsafe { sys::igSetKeyOwner(Key::Tab as sys::ImGuiKey, id, 0) };
     ui.is_key_pressed_with_repeat(Key::Tab, false)
@@ -278,7 +292,7 @@ impl Picture {
             cx.studio.tags.panel.follow_level(cx.app, entry.id);
             self.beside.sync(cx, &entry);
         }
-        let of = (at, cx.app.session.world_rev());
+        let of = (at, cx.app.picture_world());
         if self.of != Some(of) {
             self.of = Some(of);
             self.at = LayerId::default();
@@ -324,6 +338,9 @@ impl Picture {
             self.colour = Colour::default();
             Layers::forget(cx);
             if other {
+                if let Some(why) = cx.app.picture_unseen_paint() {
+                    cx.app.info(why);
+                }
                 self.see = tools::first_see(cx.app);
                 (self.over, self.led) = (None, false);
                 // The ways along one thing and its parts are not another's.
@@ -337,6 +354,10 @@ impl Picture {
         } else {
             cx.app.pixels.dropped.clear();
         }
+        if let Some(path) = bring::came(cx.app, For::Layer) {
+            put_on(cx.app, &path);
+        }
+        tools::take_picked(cx.app, &mut self.hand);
         if cx.app.pixels.dropped.is_empty() {
             self.dropped = None;
         } else if self.dropped.is_none() {
@@ -431,6 +452,9 @@ impl Picture {
         if let Some(why) = at.tag().and_then(|tag| side::locked(app, tag)) {
             return Some(why);
         }
+        if let Some(why) = app.picture_copy_why(app.pixels.copy) {
+            return Some(why.to_owned());
+        }
         (self.only_seen(app) > 0).then(|| app.picture_copies_stay().unwrap_or_else(|| "This is a smaller copy. Paint on the full size".to_owned()))
     }
 
@@ -494,7 +518,8 @@ impl Picture {
         }
         let sides = self.sides(cx.app);
         let stripes = self.hand.hold == Hold::Stripe;
-        if stripes && sides == Sides::Flat {
+        let held = cx.app.pixels.one_piece && self.hand.hold.strokes();
+        if (stripes || held) && sides == Sides::Flat {
             self.wrap.wears(cx);
         }
         self.bands.follow(cx.app, &mut self.hand, &mut self.run, self.wrap.skin());
@@ -509,6 +534,7 @@ impl Picture {
             cut: tag.and_then(|tag| self.frames.cut(cx.app, tag, self.at)),
             lies: &[],
             picks: self.wrap.picks(),
+            within: if held { self.wrap.within() } else { Within::Anywhere },
             off: self.off.as_deref().or(self.wrap.holds()),
         };
         if !self.sheet.busy() && !self.bands.busy() {
@@ -811,15 +837,17 @@ impl Screen for Picture {
         let two = open && self.view != View::Make;
         let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
         let right = see + bar::GAP + sides + tabs::switch_width(ui, views);
-        bar::tools(ui, "picture-more", cx.room[0], right, |end, _| match end {
+        bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
             bar::End::Left => {
+                let from = ui.cursor_screen_pos()[0];
                 if two && let Some(made) = &self.made {
                     self.turn = tools::paint_on(ui, made).or(self.turn);
                 }
                 let off = self.holds().map(str::to_owned);
                 let press = self.made.as_deref().and_then(Material::presses).map(Result::err);
                 let press = press.filter(|_| cx.app.pixels.copy == 0);
-                tools::options(ui, cx.app, &mut self.hand, press, off.as_deref());
+                let room = room - (ui.cursor_screen_pos()[0] - from);
+                tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
             }
             bar::End::Right => {
                 if open {

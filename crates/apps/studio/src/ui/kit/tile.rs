@@ -5,6 +5,7 @@
 use dear_imgui_rs::{TextureId, Ui};
 
 use super::icon::{self, Icon};
+use super::row::row_fill;
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
@@ -146,6 +147,61 @@ impl Plate<'_> {
         let x = on.min[0] + space::ICON;
         text(ui, &dl, x, foot[1], size::ROW, end - x, t::TEXT, self.tip.name);
         on.ring(ui, &dl, false);
+        on
+    }
+}
+
+/// The least and the most of a [`Strip`]'s picture that shows.
+const STRIP: [f32; 2] = [14.0, 48.0];
+
+/// A row of a list with a picture under its name, a point for each of its
+/// pixels and cut off at the row's end: a font, by a line drawn in it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Strip<'a> {
+    pub id: &'a str,
+    /// Its name stands over the picture.
+    pub tip: Tip<'a>,
+    /// At the right of its name.
+    pub note: &'a str,
+    /// The picture, and its size.
+    pub picture: Option<(TextureId, [u32; 2])>,
+    /// Stands for the picture while there is none.
+    pub nothing: &'a str,
+    /// Selected, and whether its pane has the keyboard.
+    pub selected: [bool; 2],
+}
+
+impl Strip<'_> {
+    /// How tall one with a picture `tall` pixels high is.
+    pub(crate) fn height(tall: Option<u32>) -> f32 {
+        size::ROW + tall.map_or(STRIP[0], |tall| (tall as f32).clamp(STRIP[0], STRIP[1])) + space::WORD
+    }
+
+    /// Draw it across the pane.
+    pub(crate) fn show(&self, ui: &Ui) -> Touch {
+        let w = ui.content_region_avail()[0];
+        let tall = Self::height(self.picture.map(|p| p.1[1]));
+        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [w, tall], &self.tip));
+        let [selected, focused] = self.selected;
+        let lit = selected && focused;
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
+        let (x, end) = (on.min[0] + space::EDGE, on.max[0] - space::EDGE);
+        let note_w = ui.calc_text_size(self.note)[0].ceil();
+        let name_w = text(ui, &dl, x, on.min[1], size::ROW, end - x, if lit { t::ON_SELECTED } else { t::TEXT }, self.tip.name);
+        if x + name_w + space::WORD + note_w <= end {
+            text(ui, &dl, end - note_w, on.min[1], size::ROW, note_w + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.note);
+        }
+        let top = on.min[1] + size::ROW;
+        match self.picture {
+            Some((picture, [wide, high])) if wide > 0 && high > 0 => {
+                let shown = [(end - x).clamp(1.0, wide as f32), (high as f32).min(STRIP[1])];
+                let part = [shown[0] / wide as f32, shown[1] / high as f32];
+                super::easel::square(ui, true, || icon::part(ui, picture, [x, top], [x + shown[0], top + shown[1]], [0.0; 2], part));
+            }
+            _ => _ = text(ui, &dl, x, top, STRIP[0], end - x, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.nothing),
+        }
+        on.ring(ui, &dl, lit);
         on
     }
 }

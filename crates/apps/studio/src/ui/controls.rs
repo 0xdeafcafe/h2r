@@ -36,7 +36,7 @@ pub mod popup_anchor;
 pub use popup_anchor::{begin_popup_below, context_menu, enter_pressed, next_popup_at, next_popup_size, next_popup_under_right, open_popup_below, open_popup_from};
 use popup_anchor::next_window_bounds;
 pub mod page_head;
-pub use page_head::{page_head, stat_line};
+pub use page_head::page_head;
 pub mod card;
 pub use card::{CardHead, card, card_filling, card_filling_above};
 pub mod dock;
@@ -44,8 +44,6 @@ pub mod scrub;
 pub use scrub::{Scrub, Transport, scrub_bar, transport};
 pub mod anchored;
 pub use anchored::{Anchor, Host, anchored_window, toast_window};
-mod framing;
-pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need

@@ -13,10 +13,10 @@ Switch: none.
 +----------------+---------------------------------------------+----------------+
 | Session        | Object     Kind    Id        Position  Team | Properties     |
 | v Level        | rifle      weapon  weapon.2  1, 2, 3.5    0 | Id   weapon.2  |
-|   ascension    | crate      scenery scenery.1 -            - | Pos  1, 2, 3.5 |
-| v Process      |                                             | [Go to it]     |
-|   60.0 fps     +---------------------------------------------+ [Open its tag] |
-| v Game code    | Memory  Timing                              | [Let it go]    |
+|   ascension    | crate      scenery scenery.1 -            - | [Go to it]     |
+| v Process      |                                             | [Open its tag] |
+|   60.0 fps     +---------------------------------------------+ [Let it go]    |
+| v Game code    | Memory  Timing                              | Pos  1, 2, 3.5 |
 | v Players  2   | v Process  3.4 MiB   ====---                |                |
 +----------------+---------------------------------------------+----------------+
 ```
@@ -45,10 +45,33 @@ say the same and leave the button to the page.
 | Starting failed | What failed and why | **Start the game** or **Choose a game** |
 | It was asked a moment ago | Waiting for the game to answer | |
 | It has not answered for 3 s | For how many seconds it has not | **Choose a game** |
+| It is busy with a level | The game is loading, and for how long it has been asked | **Choose a game** |
+| It has said nothing at all for 60 s | For how many seconds it has not answered, and that it has most likely stopped | **Choose a game**, or Restart in the bar |
 | It answered with a failure | The game does not answer, and why | **Choose a game** |
 
 What was read stays on the page when the game stops answering, with its age
-over it.
+over it, and after 60 s with **Choose a game** beside it.
+
+What the page and each pane say of the game has one line at their top, which is
+empty the rest of the time, and nothing the game answers moves a button
+([the rule](../component-kit.md#what-follows-the-running-game)). The buttons of
+the object that is picked are over its fields.
+
+## While it loads a level
+
+A game that loads a level is slow to answer, which is nothing wrong. Each part
+keeps the last value the game gave for it, and **The game is loading: read 6 s
+ago** stands over them. The age is that of the last read with nothing left out.
+
+A game that says it is loading is said to load for as long as it says so. One
+that says nothing at all is taken to be loading for 60 s (`HUNG`). After that
+the page says **The game has not answered for 61 s**.
+
+A line comes once the game has given its value: there are no dashes. A call that
+fails with no load under way is said as a warning, without the call's name or the
+system's code; the Log has the raw text (`plain::told`). What the game does not
+offer is named by what it would have said, as in "This game does not say which
+process it is".
 
 ## Objects
 

@@ -20,6 +20,7 @@ mod prefab;
 pub mod record;
 mod resolve;
 pub mod siege_layout;
+pub mod tail;
 mod validate;
 mod variant;
 pub mod waves;
@@ -27,6 +28,8 @@ mod wire;
 
 pub use area::{Area, MarkerArea};
 pub use content::{MapId};
+/// The areas and the record a built map keeps them in.
+pub use game_markers;
 pub use content_hash::Sha256;
 pub use document::*;
 pub use entry::{
@@ -41,7 +44,7 @@ pub use log::*;
 pub use piece::{ActivePiece, PIECE_GROUP, PIECE_TAG, Pieces, piece_tag, piece_value};
 pub use prefab::*;
 pub use map::scenario_layout::BlockKind;
-pub use resolve::{Printed, Resolved, resolve};
+pub use resolve::{Printed, Resolved, resolve, resolve_following};
 pub use validate::{Limits, WorldBounds, validate};
 pub use variant::{KIT_RECIPE, MAX_VARIANT_NAME, MapVariant, Tier, kit, play_form, session_form, variant_name};
 pub use waves::FORMAT_WAVES;

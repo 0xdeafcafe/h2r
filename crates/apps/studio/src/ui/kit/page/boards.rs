@@ -406,7 +406,7 @@ impl Boards {
     /// A colour over a day, painted along its lane, with the hours it has
     /// keys at.
     fn day(&mut self, ui: &Ui, size: [f32; 2]) {
-        let washes = vec![(0.0, [0.02, 0.03, 0.08, 1.0]), (6.5, [0.8, 0.42, 0.24, 1.0]), (12.0, [0.35, 0.58, 0.9, 1.0]), (18.5, [0.85, 0.36, 0.18, 1.0]), (24.0, [0.02, 0.03, 0.08, 1.0])];
+        let washes = [0.0, 6.5, 12.0, 18.5, 24.0].into_iter().zip(t::sample::HORIZON).collect();
         let tracks = [Track { id: 1, icon: Some(Icon::Sky), name: "Horizon", does: "Its colour over the day", washes, keys: self.hours.clone(), ..Track::default() }];
         let line = Timeline { id: "kit-hours", length: 24.0, clock: Clock::Hours, step: 1.0 / 60.0, tracks: &tracks, marks: &[], range: None, snap: true, takes: None, off: None };
         for hit in line.show(ui, size, &mut self.day) {
@@ -541,11 +541,10 @@ mod tests {
     use crate::app::App;
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button, Step};
-    use crate::ui::kit::page::{SAMPLE, show_part};
+    use crate::ui::kit::page::{SAMPLE, WHOLE, show_part};
 
     fn page() -> (Headless, App) {
-        // Tall enough for the whole part, its lower row too.
-        let mut h = Headless::new([1500.0, 2200.0], 1.0).unwrap();
+        let mut h = Headless::new(WHOLE, 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
         show_part(7);
@@ -558,7 +557,7 @@ mod tests {
     fn a_place_is_picked_and_moved_and_the_wheel_goes_on_through_them() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let (mut h, mut app) = page();
-        h.step(&mut app, &Step::Click("###kit-sweep@2,176".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("##kit-sweep@2,176".into(), Button::Left)).unwrap();
         assert_eq!(see(|b| b.place), None, "a press beside them picks none");
         use dear_imgui_rs::Key as Press;
         for (key, on) in [(Press::Home, 0), (Press::RightArrow, 1), (Press::End, 6), (Press::LeftArrow, 5)] {

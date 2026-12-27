@@ -35,6 +35,7 @@ mod slide;
 pub(crate) mod stood;
 mod volume_edit;
 pub use area::AreaFrom;
+pub use level::LevelWrites;
 pub use multi::FieldEdit;
 pub use props::{GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
@@ -522,7 +523,7 @@ impl Session {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         // An edit made while it is written is a step of its own.
         doc.history.seal();
-        Ok(SaveJob { rev, source: doc.source.clone(), scenario: doc.scenario.clone(), to })
+        Ok(SaveJob { rev, source: doc.source.clone(), scenario: doc.scenario.clone(), mouths: Vec::new(), to })
     }
 
     /// Whether `job` is of the map open now.
@@ -1178,13 +1179,17 @@ impl Session {
     /// tools changed: the tag editor's edits are not counted, for a document
     /// that saves those by themselves.
     pub fn is_level_dirty(&self) -> bool {
-        self.is_geometry_dirty()
-            || self.doc.as_ref().is_some_and(|d| {
-                *d.scenario.plants() != d.saved_plants
-                    || *d.scenario.fog() != d.saved_fog
-                    || d.scenario.flocks() != d.saved_flocks
-                    || d.scenario.placed_changes() != d.saved_level.placed
-            })
+        self.is_geometry_dirty() || self.is_placed_dirty()
+    }
+
+    /// [`Self::is_level_dirty`] without the Modeling tool's edits.
+    pub fn is_placed_dirty(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| {
+            *d.scenario.plants() != d.saved_plants
+                || *d.scenario.fog() != d.saved_fog
+                || d.scenario.flocks() != d.saved_flocks
+                || d.scenario.placed_changes() != d.saved_level.placed
+        })
     }
 
     /// [`Self::is_level_dirty`] of the Modeling tool's edits alone.
@@ -1316,6 +1321,11 @@ impl Session {
     pub fn share_steps(&mut self, steps: Arc<AtomicU64>) {
         self.steps = steps;
     }
+    /// The counter the steps are numbered on, for a document to number its
+    /// own in the same order.
+    pub fn step_clock(&self) -> Arc<AtomicU64> {
+        self.steps.clone()
+    }
     /// Why [`Self::undo`] (else [`Self::redo`]) is not taken, when a
     /// compiled script holds what it would take or move
     /// ([`crate::edit::History::step_refusal`]).
@@ -1332,9 +1342,11 @@ impl Session {
         self.doc.as_ref()?.history.redo_serial()
     }
     /// The number and the label of each step [`Self::undo`] (`undo`), or
-    /// [`Self::redo`], takes, the next one first.
-    pub fn steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
-        self.doc.iter().flat_map(move |doc| doc.history.steps(undo))
+    /// [`Self::redo`], takes, the next one first, while `made` is the number
+    /// of the newest step of the documents that number theirs with this one's
+    /// ([`crate::edit::History::steps`]).
+    pub fn steps(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, &str)> {
+        self.doc.iter().flat_map(move |doc| doc.history.steps(undo, made))
     }
     pub fn undo(&mut self) -> bool {
         self.step(true)
@@ -1581,17 +1593,24 @@ impl Session {
 
     /// Replace the recordings block's writes (see
     /// [`Scenario::set_recording_changes`]), which save with the map and
-    /// count toward [`Self::is_dirty`]. A grown stream is refused while
-    /// growth is off.
+    /// count toward [`Self::is_dirty`]. A stream that grows past what the
+    /// level has already is refused while growth is off.
     pub fn set_recording_changes(
         &mut self,
         patches: Vec<(u32, Vec<u8>)>,
         grown: Vec<crate::TagGrown>,
     ) -> Result<()> {
-        if !grown.is_empty() && !self.allow_growth {
+        let allow = self.allow_growth;
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        // A recording that went from before a grown one moves its place.
+        let held = doc.scenario.recording_changes().1;
+        let grows = |g: &crate::TagGrown| {
+            let mut held = held.iter().chain(&doc.saved.tag_grown);
+            !held.any(|h| h.bytes == g.bytes || (h.root == g.root && h.count >= g.count))
+        };
+        if !allow && grown.iter().any(grows) {
             return Err(Error::Refused(GROWTH_OFF));
         }
-        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         let (old_patches, old_grown) = {
             let (p, g) = doc.scenario.recording_changes();
             (p.to_vec(), g.to_vec())
@@ -1616,17 +1635,23 @@ impl Session {
 
     /// Replace the script tables' writes (see
     /// [`Scenario::set_script_changes`]), which save with the map and
-    /// count toward [`Self::is_dirty`]. A grown table is refused while
-    /// growth is off.
+    /// count toward [`Self::is_dirty`]. A table that grows past what the
+    /// level has already is refused while growth is off.
     pub fn set_script_changes(
         &mut self,
         patches: Vec<(u32, Vec<u8>)>,
         grown: Vec<crate::TagGrown>,
     ) -> Result<()> {
-        if !grown.is_empty() && !self.allow_growth {
+        let allow = self.allow_growth;
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        let held = doc.scenario.script_changes().1;
+        let grows = |g: &crate::TagGrown| {
+            let mut held = held.iter().chain(&doc.saved.tag_grown);
+            !held.any(|h| h.root == g.root && h.count >= g.count)
+        };
+        if !allow && grown.iter().any(grows) {
             return Err(Error::Refused(SCRIPT_GROWTH_REFUSAL));
         }
-        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         let (old_patches, old_grown) = {
             let (p, g) = doc.scenario.script_changes();
             (p.to_vec(), g.to_vec())

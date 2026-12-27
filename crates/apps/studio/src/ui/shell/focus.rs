@@ -37,7 +37,7 @@ fn middle(w: &sys::ImGuiWindow) -> [f32; 2] {
     [w.Pos.x + w.Size.x * 0.5, w.Pos.y + w.Size.y * 0.5]
 }
 
-fn inside(at: [f32; 2], r: Rect) -> bool {
+pub(super) fn inside(at: [f32; 2], r: Rect) -> bool {
     (0..2).all(|i| at[i] >= r.pos[i] && at[i] < r.pos[i] + r.size[i])
 }
 
@@ -53,6 +53,19 @@ pub(super) fn holder() -> Holder {
             Some(w) if pinned(w) => Holder::At(middle(w)),
             _ => Holder::Other,
         }
+    }
+}
+
+/// Whether the pointer is over a window of the frame: not over what floats
+/// over it, or nothing.
+pub(super) fn pointed() -> bool {
+    // SAFETY: as [`holder`].
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() || (*ctx).HoveredWindow.is_null() {
+            return false;
+        }
+        (*(*ctx).HoveredWindow).RootWindow.as_ref().is_some_and(pinned)
     }
 }
 

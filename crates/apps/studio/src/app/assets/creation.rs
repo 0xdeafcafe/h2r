@@ -1,9 +1,11 @@
 //! Package sources open before a map contains the tag they make.
 use std::{fs, io::Write, path::Path};
 
+use content::package::{LOCK_FILE, MANIFEST_FILE};
+
 use super::*;
 use crate::app::shell::Dest;
-use crate::app::{audition::Clip, sound_import};
+use crate::app::sound_import;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CreateAsset {
@@ -286,38 +288,6 @@ pub(crate) fn new_tag_path(path: &str, group: map::FourCC) -> Result<String, Str
     Ok(path)
 }
 
-pub(crate) enum SourceView {
-    Tag(String),
-    Sound { clip: Clip, peaks: Vec<[i16; 2]> },
-    Model(content_kit::mesh::Mesh),
-    /// A picture, by its PNG in the package (`app::own_picture`).
-    Picture(String),
-    VrGrip(Box<super::vr_grip::GripSource>),
-    CampaignEvolved { scan: u64, container: String, name: String, metadata: serde_json::Value },
-}
-
-pub(crate) struct SourceAsset {
-    pub id: String,
-    pub package: String,
-    pub key: Option<TagKey>,
-    pub view: SourceView,
-}
-
-impl SourceAsset {
-    pub fn asset(&self) -> String {
-        self.key.as_ref().map_or_else(|| self.id.clone(), tag_id)
-    }
-
-    pub fn title(&self) -> &str {
-        match &self.view {
-            SourceView::VrGrip(grip) => grip.source_name(),
-            SourceView::CampaignEvolved { name, .. } => name.rsplit('/').next().unwrap_or(name),
-            SourceView::Picture(_) => self.key.as_ref().map_or("", |key| key.path.rsplit('\\').next().unwrap_or("")),
-            _ => self.key.as_ref().map_or("", |key| key.path.as_str()),
-        }
-    }
-}
-
 impl App {
     pub(crate) fn create_in_target(&mut self, request: CreateAsset) {
         // With no package chosen it goes to Unsorted; nothing asks.
@@ -543,13 +513,6 @@ impl App {
         Ok(key)
     }
 
-    pub(crate) fn source_asset(&self, doc: Doc) -> Option<&SourceAsset> {
-        let Doc::SourceAsset(index) = doc else {
-            return None;
-        };
-        self.source_assets.get(index)?.as_ref()
-    }
-
     pub(crate) fn open_source_asset(&mut self, asset: &str, authored: bool) -> bool {
         let Ok(id) = AssetId::parse(asset) else {
             return false;
@@ -587,59 +550,10 @@ impl App {
         if !authored && tag_api::find_tag(&self.tags, &name).is_some() {
             return false;
         }
-        let index = match self
-            .source_assets
-            .iter()
-            .position(|s| s.as_ref().is_some_and(|s| s.id == source.id))
-        {
-            Some(index) => {
-                self.source_assets[index] = Some(source);
-                index
-            }
-            None => {
-                self.source_assets.push(Some(source));
-                self.source_assets.len() - 1
-            }
-        };
-        self.open_doc(Doc::SourceAsset(index));
+        let doc = self.hold_source_asset(source);
+        self.open_doc(doc);
         true
     }
-}
-
-pub(crate) fn source_asset(data: &Path, package: &str, index: usize) -> Option<SourceAsset> {
-    let dir = sound_import::package_dir(data, package).ok()?;
-    let loaded = Loaded::from_dir(&dir).ok()?;
-    let item = loaded.package.manifest.items.get(index)?;
-    let key = added_tag(item)?;
-    let bytes = loaded.files.get(item.source.as_ref()?)?;
-    let view = match item.kind {
-        ItemKind::Tag => SourceView::Tag(std::str::from_utf8(bytes).ok()?.to_owned()),
-        ItemKind::Sound => {
-            let clip = ::workspace::import::read_wav(bytes).ok()?;
-            let clip = Clip {
-                rate: clip.rate,
-                channels: clip.channels,
-                pcm: clip.pcm.into(),
-            };
-            let peaks = clip.peaks(512);
-            SourceView::Sound { clip, peaks }
-        }
-        ItemKind::Model => {
-            let source = content_kit::source::parse(std::str::from_utf8(bytes).ok()?).ok()?;
-            SourceView::Model(content_kit::mesh::build(&source).ok()?)
-        }
-        ItemKind::Bitmap => {
-            ::workspace::decode_png(bytes).ok()?;
-            SourceView::Picture(item.source.clone()?)
-        }
-        _ => return None,
-    };
-    Some(SourceAsset {
-        id: format!("item:{package}:{index}"),
-        package: package.into(),
-        key: Some(key),
-        view,
-    })
 }
 
 fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Value, CopyRefusal> {

@@ -25,17 +25,18 @@ use scenario_edit::native_view::preview::Piece;
 use self::hand::{Boxed, Drag, Grab, Grip, Hold, Moved};
 use self::pick::{MODES, Several, Under};
 use super::parts::{Draft, short, thousands};
-use super::shape::typed;
+
 use super::{Desk, Facts};
 use crate::app::map_pack::Picture;
 use crate::app::model_view::bright;
 use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::points::{Loose, Mode, Spot};
+use crate::app::model_view::laid::points::project::Seen;
 use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile};
 use crate::app::model_view::wearers::Wearers;
 use crate::app::model_view::wrap_edit::{Done, Named, PINNED, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
-use crate::app::art_reads::{Got, MapKey};
+use crate::app::art_reads::{Got, MapKey, is_reading};
 use crate::app::frame::plural;
 use crate::app::shader_users::Graph;
 use crate::app::{Action, App, Doc};
@@ -46,7 +47,7 @@ use crate::ui::kit::easel::{Corners, Easel, Mark, View};
 use crate::ui::kit::field::{Combo, Slider};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::marks::Over;
-use crate::ui::kit::{keys, tabs};
+use crate::ui::kit::{keys, run, tabs};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, mid, still, text};
@@ -86,8 +87,6 @@ enum Wrong {
     Shared,
     Outside,
 }
-
-const GRAB_KEYS: [(Key, ModalKind); 3] = [(Key::G, ModalKind::Move), (Key::R, ModalKind::Rotate), (Key::S, ModalKind::Scale)];
 
 /// What of the wrap is picked, or under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +143,38 @@ struct Kept {
     spots: Option<(Mode, Vec<Vec<Spot>>)>,
 }
 
+/// A change of the wrap that is asked for, with all it takes.
+enum Asked {
+    /// Of these points.
+    Pin(BTreeSet<u32>),
+    /// Along these edges.
+    Cut(BTreeSet<[u32; 2]>),
+    Join(BTreeSet<[u32; 2]>),
+    /// These points go there by themselves.
+    Points(Vec<u32>, Map),
+    /// These faces, as they are seen from there.
+    Seen(Vec<u32>, Seen),
+    /// Of these faces.
+    Faces(Vec<u32>, WrapOp),
+}
+
+/// What it is asked of, and where what is picked one by one lies then.
+struct Change {
+    laid: Arc<Laid>,
+    what: Asked,
+    spots: Option<(Mode, Vec<Vec<Spot>>)>,
+}
+
+/// What was asked for and waits for bytes of the disc, which only a page has
+/// to.
+enum Waits {
+    Change(Change),
+    /// Pictures of its own for this material.
+    Own(Option<u16>),
+    /// The other model of this weapon laid as the one that shows is.
+    Match(TagId),
+}
+
 /// The materials of the piece that is drawn.
 struct Read {
     piece: Arc<Piece>,
@@ -166,7 +197,8 @@ impl Flat {
     fn read(app: &App, sheet: Option<&Sheet>) -> Self {
         let bitmap = sheet.map(|s| (s.bitmap, s.image));
         let picture = bitmap.ok_or_else(|| "The material has no picture".to_owned());
-        let picture = picture.and_then(|(id, image)| app.worn_picture(id, image)).map(Arc::new);
+        let read = |(id, image): (TagId, usize)| app.disc().read(("picture worn", (u64::from(id.0) << 16) | image as u64), || app.worn_picture(id, image));
+        let picture = picture.and_then(read).map(Arc::new);
         let usual = picture.as_ref().map_or(1.0, |p| bright::usual(p));
         Self { bitmap, rev: Self::rev(app, sheet), picture, usual, solid: None }
     }
@@ -177,6 +209,9 @@ impl Flat {
     }
 
     fn is(&self, app: &App, sheet: Option<&Sheet>) -> bool {
+        if self.picture.as_ref().is_err_and(|why| is_reading(why)) {
+            return false;
+        }
         self.bitmap == sheet.map(|s| (s.bitmap, s.image)) && (app.textures.stroke.is_some() || self.rev == Self::rev(app, sheet))
     }
 
@@ -312,6 +347,10 @@ impl Shows {
     }
 }
 
+/// Who else wears the pictures of a material, and why it can't be given its
+/// own.
+type Also = (Wearers, Option<String>);
+
 /// The places what is lit has, in the order they are drawn: what else lies
 /// where it does, what is picked, and what the pointer is on.
 const SHARED: usize = 0;
@@ -367,13 +406,15 @@ pub(super) struct Lay {
     off: Option<String>,
     /// Why the last thing asked was not done.
     why: Option<String>,
+    /// What was asked for and waits for the disc: it is asked for again.
+    waits: Option<Waits>,
     /// What becomes of the paint of what is moved.
     paint: Paint,
     /// Which material names which picture, of the map that is shown.
     graph: Option<(MapKey, Got<Graph>)>,
-    /// Who else wears the pictures of a material, with the tags as they
-    /// were.
-    also: Option<((TagId, u16, u64), Wearers)>,
+    /// Who else wears the pictures of a material, and why it can't be given
+    /// its own, with the tags as they were.
+    also: Option<((TagId, u16, u64), Also)>,
     /// The piece that is picked, or all that is, to take hold of, and
     /// whether there is room for it somewhere else.
     held: Option<Held>,
@@ -430,6 +471,7 @@ impl Default for Lay {
             tag: None,
             off: None,
             why: None,
+            waits: None,
             paint: Paint::default(),
             graph: None,
             also: None,
@@ -630,29 +672,10 @@ impl Lay {
         self.why = why;
     }
 
-    /// The keys of what a key began: whether it is done, and whether it is
-    /// taken back.
-    fn grab_keys(ui: &Ui, grab: &mut Grab) -> (bool, bool) {
-        for (axis, key) in [Key::X, Key::Y].into_iter().enumerate() {
-            if ui.is_key_pressed_with_repeat(key, false) {
-                grab.keep(axis);
-            }
-        }
-        typed(ui, &mut grab.modal);
-        // Another key of the three goes over to that.
-        for (key, kind) in GRAB_KEYS {
-            if ui.is_key_pressed_with_repeat(key, false) && grab.modal.kind != kind {
-                grab.modal.kind = kind;
-            }
-        }
-        let done = [Key::Enter, Key::KeypadEnter].iter().any(|k| ui.is_key_pressed_with_repeat(*k, false));
-        let back = ui.is_key_pressed_with_repeat(Key::Escape, false) || ui.is_mouse_clicked(MouseButton::Right);
-        (done || ui.is_mouse_released(MouseButton::Left), back)
-    }
 
-    /// Who else wears the pictures of the material that shows, once that is
-    /// read.
-    fn others(&mut self, app: &mut App) -> Option<Result<&Wearers, &str>> {
+    /// Who else wears the pictures of the material that shows, and why it
+    /// can't be given its own, once that is read.
+    fn others(&mut self, app: &mut App) -> Option<Result<&Also, &str>> {
         let map = app.art_map();
         if self.graph.as_ref().is_none_or(|(of, _)| *of != map) {
             self.also = None;
@@ -666,9 +689,39 @@ impl Lay {
         let made = read.made.iter().find(|m| Some(m.material) == self.material)?;
         let key = (read.piece.mode, made.material, read.tags);
         if self.also.as_ref().is_none_or(|(of, _)| *of != key) {
-            self.also = Some((key, app.also_worn(graph, key.0, made)));
+            let read = app.disc().read(("worn by others", u64::from(made.material)), || {
+                Ok((app.also_worn(graph, key.0, made), app.own_pictures_off(graph, key.0, made)))
+            });
+            self.also = Some((key, read.ok()?));
         }
         self.also.as_ref().map(|(_, also)| Ok(also))
+    }
+
+    /// Gives the material that shows pictures of its own.
+    fn own_picture(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some((_, Ok(graph))) = &self.graph else { return };
+        let Some(read) = &self.read else { return };
+        let Some(made) = read.made.iter().find(|m| Some(m.material) == self.material) else { return };
+        match cx.app.own_pictures(graph, read.piece.mode, made) {
+            Ok(many) => {
+                self.why = None;
+                cx.app.info(format!("It has {} of its own now. What is painted on one shows on nothing else", plural(many, "picture", "pictures")));
+            }
+            Err(why) if is_reading(&why) => self.wait(Waits::Own(self.material)),
+            Err(why) => self.refuse(cx.app, why),
+        }
+    }
+
+    /// Lays the other model of weapon `tag` as this one is.
+    fn match_other(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) {
+        match cx.app.wrap_match(tag) {
+            Ok(said) => {
+                self.why = None;
+                cx.app.info(said.join(". "));
+            }
+            Err(why) if is_reading(&why) => self.wait(Waits::Match(tag)),
+            Err(why) => self.refuse(cx.app, why),
+        }
     }
 
     /// What the line at the foot of the window says.
@@ -762,31 +815,55 @@ impl Lay {
         let several = matches!(self.picked, Some(What::Several(_)));
         let along = matches!(op, WrapOp::Cut | WrapOp::Join | WrapOp::Pin);
         let spots = map.or(along.then_some(Map::NONE)).filter(|_| several).map(|map| (shows.several.picks.mode, laid.spots(&shows.several.picks, &map)));
-        let done = match (self.off.clone(), alone) {
-            (Some(off), _) => Err(off),
+        let what = match (op, alone) {
             _ if straightens.is_some_and(|by| by.abs() < 0.05) => Err("The edge is straight already".to_owned()),
             _ if straightens.is_some() && laid.pins.iter().any(|(n, _)| faces.contains(n)) => Err(PINNED.to_owned()),
-            (None, _) if op == WrapOp::Pin => cx.app.wrap_pin(tag, &laid, &self.pins()),
-            (None, _) if op == WrapOp::Cut => cx.app.wrap_cut(tag, &laid, &self.edges()),
-            (None, _) if op == WrapOp::Join => cx.app.wrap_join(tag, &laid, &self.edges(), self.paint),
-            (None, Some((points, map))) => cx.app.wrap_points(tag, &laid, &points, map, self.paint),
-            (None, None) => match op {
-                WrapOp::Lay(seen) => cx.app.wrap_seen(tag, &laid, &faces, seen, self.paint),
-                _ => cx.app.wrap_edit(tag, &laid, &faces, op, self.paint),
-            },
+            (WrapOp::Pin, _) => Ok(Asked::Pin(self.pins())),
+            (WrapOp::Cut, _) => Ok(Asked::Cut(self.edges())),
+            (WrapOp::Join, _) => Ok(Asked::Join(self.edges())),
+            (_, Some((points, map))) => Ok(Asked::Points(points, map)),
+            (WrapOp::Lay(seen), None) => Ok(Asked::Seen(faces, seen)),
+            (_, None) => Ok(Asked::Faces(faces, op)),
+        };
+        match self.off.clone().map_or(what, Err) {
+            Ok(what) => self.does(cx.app, tag, Change { laid, what, spots }),
+            Err(why) => self.refuse(cx.app, why),
+        }
+    }
+
+    /// Says why what was asked is not done.
+    fn refuse(&mut self, app: &mut App, why: String) {
+        app.info(why.clone());
+        self.why = Some(why);
+    }
+
+    /// Has `asked` asked for again in the next frame.
+    fn wait(&mut self, asked: Waits) {
+        crate::perf::keep_drawing("the wrap");
+        self.waits = Some(asked);
+    }
+
+    fn does(&mut self, app: &mut App, tag: TagId, change: Change) {
+        self.waits = None;
+        let laid = &change.laid;
+        let done = match &change.what {
+            Asked::Pin(points) => app.wrap_pin(tag, laid, points),
+            Asked::Cut(sides) => app.wrap_cut(tag, laid, sides),
+            Asked::Join(sides) => app.wrap_join(tag, laid, sides, self.paint),
+            Asked::Points(points, map) => app.wrap_points(tag, laid, points, *map, self.paint),
+            Asked::Seen(faces, seen) => app.wrap_seen(tag, laid, faces, *seen, self.paint),
+            Asked::Faces(faces, op) => app.wrap_edit(tag, laid, faces, *op, self.paint),
         };
         match done {
+            Err(why) if is_reading(&why) => self.wait(Waits::Change(change)),
             Ok(Done { names, said }) => {
                 self.why = None;
                 if !said.is_empty() {
-                    cx.app.info(said.join(". "));
+                    app.info(said.join(". "));
                 }
-                self.kept = self.picked.filter(|_| !names.is_empty()).map(|was| Kept { names, was, spots });
+                self.kept = self.picked.filter(|_| !names.is_empty()).map(|was| Kept { names, was, spots: change.spots });
             }
-            Err(why) => {
-                cx.app.info(why.clone());
-                self.why = Some(why);
-            }
+            Err(why) => self.refuse(app, why),
         }
     }
 
@@ -908,20 +985,36 @@ impl Lay {
                 (self.picked, self.lit, self.next, self.shows) = (None, None, None, None);
                 self.again = self.kept.is_some();
             }
+            // Of a weapon's two models the other's faces go by other names,
+            // and its materials by other numbers.
+            let shader = self.read.as_ref().filter(|r| r.piece.mode != piece.mode).map(|r| r.made.iter().find(|m| Some(m.material) == self.material).map(|m| m.shader.clone()));
             // The same model lies as it did, but its pictures are read anew.
             if let Some(shows) = &mut self.shows {
                 (shows.flat.bitmap, shows.under) = (None, None);
             }
-            self.read = Some(Read { piece: piece.clone(), tags, made: cx.app.model_materials(piece) });
+            let app = &*cx.app;
+            // In the browser it waits for the disc, and is no error of its
+            // own: what was read before stays until this is in.
+            let Ok(made) = app.disc().read(("materials worn", u64::from(piece.mode.0)), || Ok(app.model_materials(piece))) else { return };
+            if let Some(shader) = shader {
+                self.material = made.iter().find(|m| Some(&m.shader) == shader.as_ref()).map(|m| m.material);
+                (self.kept, self.again) = (None, false);
+            }
+            self.read = Some(Read { piece: piece.clone(), tags, made });
         }
         if self.part != desk.part {
-            self.part.clone_from(&desk.part);
+            let mut waits = false;
             let version = desk.part.as_ref().and_then(|p| piece.picked.iter().find(|(region, _)| region == p)).map(|(_, v)| v.clone());
             if let (Some(part), Some(version)) = (&desk.part, version) {
                 let first = cx.app.model_part_shaders(f.tag, part, &version).first().map(|(m, _)| *m as u16);
                 if first.is_some() {
                     self.material = first;
                 }
+                // In the browser the part's bytes may be on their way.
+                waits = first.is_none() && cfg!(not(feature = "native"));
+            }
+            if !waits {
+                self.part.clone_from(&desk.part);
             }
         }
         self.material = self.goes_to.take().or(self.material);
@@ -995,6 +1088,13 @@ impl Lay {
             && laid.material == met.material
         {
             self.take(&Under::on_model(&laid, met), false);
+        }
+        match self.waits.take() {
+            // Of what is laid out otherwise by now it is not meant.
+            Some(Waits::Change(change)) if self.shows.as_ref().is_some_and(|s| Arc::ptr_eq(&s.laid, &change.laid)) => self.does(cx.app, f.tag, change),
+            Some(Waits::Own(material)) if material == self.material => self.own_picture(cx),
+            Some(Waits::Match(tag)) if tag == f.tag => self.match_other(cx, tag),
+            _ => {}
         }
         if std::mem::take(&mut self.again) {
             self.pick_again(cx, f.tag);
@@ -1156,7 +1256,7 @@ impl Lay {
         let (ways, drag, mode) = (self.ways, self.drag, self.mode);
         let from = self.boxed.filter(|(_, out)| *out).map(|(from, _)| from);
         let mut grab = self.grab.take().filter(|_| held.is_some());
-        let (done, back) = grab.as_mut().map_or((false, false), |g| Self::grab_keys(ui, g));
+        let (done, back) = grab.as_mut().map_or((false, false), |g| g.keys(ui));
         let grabbed = grab.is_some();
         let (moved, boxed) = (OnceCell::new(), OnceCell::new());
         let pinned: Vec<[f32; 2]> = laid.pinned().iter().map(|p| laid.points().at[*p as usize]).collect();
@@ -1366,7 +1466,7 @@ impl Lay {
                 self.change(cx, op);
             }
         }
-        for (key, kind) in GRAB_KEYS {
+        for (key, kind) in run::KEYS {
             if ui.is_key_pressed_with_repeat(key, false) && !back {
                 self.begin_grab(cx, kind);
             }

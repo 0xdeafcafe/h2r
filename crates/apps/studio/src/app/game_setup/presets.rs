@@ -16,10 +16,12 @@
 //! A `.h2variant` is what a playlist, Live and the game's store take:
 //! Export writes one (`from_preset`), Import makes one a preset of this
 //! file (`variants::game_type::import`), and Playtest writes one to a cache
-//! file and starts it through Launch.
+//! file and starts it through Launch. In the browser a file comes from the
+//! visitor's picker and goes to their downloads, and there is no Playtest.
 
 use std::path::{Path, PathBuf};
 
+use hostfs as fs;
 use rules::preset::{self, Preset};
 use serde_json::{Value, json};
 use variants::game_type as presets_of;
@@ -253,17 +255,36 @@ impl App {
     /// without the disc, nothing is open and a source has since opened).
     pub(crate) fn presets_editor(&mut self) -> &mut VariantEditor {
         let page = &self.game_setup.presets;
-        let stale = page.editor.as_ref().is_some_and(|e| e.current().is_none()) && !page.from_disc && self.source.is_some();
+        #[cfg(feature = "native")]
+        let come = self.source.is_some();
+        #[cfg(not(feature = "native"))]
+        let come = false;
+        let stale = page.editor.as_ref().is_some_and(|e| e.current().is_none()) && !page.from_disc && come;
         if page.editor.is_none() || stale {
-            let data = self.data_root();
-            let (editor, note) = editor_core::variant_sources::editor(self.source.as_ref(), Some(data.as_path()));
+            let (editor, note, from_disc) = self.preset_sources();
             let page = &mut self.game_setup.presets;
-            page.from_disc = self.source.is_some() && note != Some(editor_core::variant_sources::NO_DISC);
+            page.from_disc = from_disc;
             page.note = note;
             page.editor = Some(editor);
             page.built = None;
         }
         self.game_setup.presets.editor.as_mut().expect("just made")
+    }
+
+    /// A form's editor, what it was built without, and whether it has the
+    /// disc's own settings.
+    #[cfg(feature = "native")]
+    fn preset_sources(&self) -> (VariantEditor, Option<&'static str>, bool) {
+        let data = self.data_root();
+        let (editor, note) = editor_core::variant_sources::editor(self.source.as_ref(), Some(data.as_path()));
+        (editor, note, self.source.is_some() && note != Some(editor_core::variant_sources::NO_DISC))
+    }
+
+    /// The disc's settings are in its main menu, and the page reads one map
+    /// of a disc at a time.
+    #[cfg(not(feature = "native"))]
+    fn preset_sources(&self) -> (VariantEditor, Option<&'static str>, bool) {
+        (VariantEditor::new(variants::Schema::fallback(), None), Some(editor_core::variant_sources::NO_DISC), false)
     }
 
     /// The game type's own values: the record its script makes with no
@@ -481,22 +502,30 @@ impl App {
             PresetEdit::Export(path) => {
                 let (_, text) = self.preset_bundle()?;
                 if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-                    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
                 }
-                std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+                fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
                 Ok(format!("exported {}", path.display()))
             }
-            PresetEdit::Playtest => {
-                let (file, text) = self.preset_bundle()?;
-                let dir = std::env::temp_dir().join("h2studio-presets");
-                std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-                let path = dir.join(file);
-                std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-                let shown = path.display().to_string();
-                crate::api::game_link::launch_variant(self, Some(&shown)).map_err(|e| e.message)?;
-                Ok(format!("Launch requested with {shown} (the game starts the round when it answers)"))
-            }
+            PresetEdit::Playtest => self.preset_playtest(),
         }
+    }
+
+    #[cfg(feature = "native")]
+    fn preset_playtest(&mut self) -> Result<String, String> {
+        let (file, text) = self.preset_bundle()?;
+        let dir = std::env::temp_dir().join("h2studio-presets");
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = dir.join(file);
+        fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let shown = path.display().to_string();
+        crate::api::game_link::launch_variant(self, Some(&shown)).map_err(|e| e.message)?;
+        Ok(format!("Launch requested with {shown} (the game starts the round when it answers)"))
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn preset_playtest(&mut self) -> Result<String, String> {
+        Err(crate::app::script_page::NO_GAME.to_owned())
     }
 
     /// The form has the selected preset's record, or why not.
@@ -529,9 +558,15 @@ impl App {
     /// back against this script, under a free name. Refused for a variant
     /// of another game type, naming it.
     fn preset_import(&mut self, path: &Path) -> Result<String, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let bundle = portable::read(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        let v = bundle.variant().map_err(|e| format!("{}: {e}", path.display()))?;
+        let shown = path.display().to_string();
+        let text = fs::read_to_string(path).map_err(|e| format!("{shown}: {e}"))?;
+        self.preset_take(&shown, &text)
+    }
+
+    /// [`Self::preset_import`] of the file `shown` that holds `text`.
+    pub(crate) fn preset_take(&mut self, shown: &str, text: &str) -> Result<String, String> {
+        let bundle = portable::read(text).map_err(|e| format!("{shown}: {e}"))?;
+        let v = bundle.variant().map_err(|e| format!("{shown}: {e}"))?;
         let carried = bundle.script.as_ref().and_then(|s| s.source.clone());
         let title = self.presets_parsed().ir.as_ref().map(|ir| ir.header.name.clone()).ok_or("the script does not build: fix it in the Rules lens first")?;
         let open = self.rules.text.clone();
@@ -546,7 +581,7 @@ impl App {
         let existing = |name: &str| (name == title).then(|| open.clone());
         let about = (!bundle.description.is_empty()).then_some(bundle.description.as_str());
         let got = presets_of::import(&v, &variants::panel::strip_icon(&bundle.name), about, carried.as_deref(), &known, &existing)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+            .map_err(|e| format!("{shown}: {e}"))?;
         if got.game_type != title {
             return Err(format!(
                 "{} is a preset of {}, not {title}: open {} and import it there",
@@ -582,13 +617,13 @@ impl App {
     /// type (Launch's list).
     pub fn variants_files_typed(&self) -> Vec<(String, PathBuf, GameType)> {
         let dir = self.data_root().join(DIR);
-        let Ok(read) = std::fs::read_dir(&dir) else { return Vec::new() };
+        let Ok(read) = fs::read_dir(&dir) else { return Vec::new() };
         let mut out: Vec<(String, PathBuf, GameType)> = read
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|x| x == portable::EXTENSION))
             .filter_map(|p| {
-                let text = std::fs::read_to_string(&p).ok()?;
+                let text = fs::read_to_string(&p).ok()?;
                 let (v, _) = portable::import(&text).ok()?;
                 Some((v.name(), p, v.game_type()))
             })

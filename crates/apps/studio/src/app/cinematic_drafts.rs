@@ -10,11 +10,10 @@
 //! dry run ([`App::cinematic_draft_fit`]) says up front why a map cannot
 //! take it (docs/apps/studio/cinematics.md, "Cinematics in Studio").
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::path::{Path, PathBuf};
+
+use ::timeline::host_clock::since_unix_epoch;
+use hostfs as fs;
 
 use serde_json::{Value, json};
 
@@ -110,6 +109,7 @@ impl App {
     /// Show the open level's Cinematic screen: with its question how a new
     /// one starts when `create`, and else with a script draft in its pane,
     /// the last one saved or a new one.
+    #[cfg(feature = "native")]
     pub(super) fn open_cinematic_drafts(&mut self, create: bool) {
         if !self.choose_level_tab(super::level_tab::LevelTab::Cinematics) {
             self.info("Cinematics belong to a level. Open one first");
@@ -134,9 +134,7 @@ impl App {
             return false;
         }
         self.cinematic_drafts.cue = None;
-        let time = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
+        let time = since_unix_epoch();
         let id = (time.as_nanos() as u64).max(
             self.cinematic_drafts
                 .active
@@ -258,6 +256,9 @@ impl App {
                 .map_err(|e| format!("{map} cannot take this draft: {}", e.line())),
             _ => Err("open a scenario to compile the draft into it".to_owned()),
         };
+        if result.as_ref().is_err_and(|why| super::art_reads::is_reading(why)) {
+            return result;
+        }
         self.cinematic_drafts.fit = Some(Fit { source, rev, result: result.clone() });
         result
     }

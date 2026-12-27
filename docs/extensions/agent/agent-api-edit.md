@@ -237,11 +237,14 @@ are in `crates/extensions/agent/src/hot.rs`, the editor half in
 
 `owner` is `{section: {tag, kind, index}}`, with `kind` one of `cluster`,
 `instance_def` and `mode`, `{pixels: {tag, image, lod}}`, with `lod`
-0 to 2, `{sound: {tag, range, permutation, chunk}}`, one sample chunk
+0 to 2, `{far: {tag, image, size}}`, the small copy the game draws of an
+image from far away, `size` bytes of the map's region of them, which the
+game has in memory (`resident`) from the map's start,
+`{sound: {tag, range, permutation, chunk}}`, one sample chunk
 of a `snd!` permutation, each index counted within the sound
 (docs/apps/studio/realtime-edits.md, "Sound samples"), or `{bsp: {index}}`, the
 scenario's structure BSP `index`. `tag` is a datum or a name. `offset`
-counts from the start of the owner's raw block, LOD chain, chunk or BSP
+counts from the start of the owner's raw block, LOD chain, small copy, chunk or BSP
 region (the region's virtual base, its file offset in the scenario's
 descriptor), and the bytes must fit inside it. A `bsp` owner is refused
 while it is the loaded BSP (`edit.map`'s `bsp`): its region is guest

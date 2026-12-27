@@ -9,7 +9,7 @@ use scenario_edit::fixture;
 use super::hand::Hold;
 use super::*;
 use crate::app::Action;
-use crate::app::bitmap_preview::{Shape, Subject};
+use crate::app::bitmap_preview::{Shape, Subject, wear_halves};
 use crate::app::shell::LinkPage;
 use crate::app::textures::BitmapAction;
 use crate::app::{tag_api, tag_tests};
@@ -413,6 +413,41 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     assert!(!painted(&app));
 }
 
+/// The brush is wider than the picture, whose two halves are pieces of their
+/// own: held to the piece it paints the half it began in, on either side.
+#[test]
+fn a_stroke_stays_inside_the_piece_it_began_in() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("piece");
+    let (mut app, mut h) = opened(&dir);
+    let halves = |app: &App| [0, 3].map(|x| shown(app, [x, 1]) != WAS);
+    let (left, right) = (pixel(&h, 0.0, 1.0), pixel(&h, 3.0, 1.0));
+    drag(&mut h, &mut app, &left, &left);
+    assert_eq!(halves(&app), [true, true], "it is off to start");
+    assert!(app.pixels_undo(false).unwrap());
+
+    click(&mut h, &mut app, "tools-picture>##picture-piece");
+    assert!(app.pixels.one_piece);
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if app.bitmap_skin().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for (from, to, after) in [(&left, &right, [true, false]), (&right, &left, [false, true])] {
+        wear_halves(&mut app);
+        frames(&mut h, &mut app, 2);
+        drag(&mut h, &mut app, from, to);
+        assert_eq!(halves(&app), after);
+        assert!(app.pixels_undo(false).unwrap());
+        assert_eq!(halves(&app), [false, false]);
+    }
+    click(&mut h, &mut app, "tools-picture>##picture-piece");
+    drag(&mut h, &mut app, &left, &right);
+    assert_eq!(halves(&app), [true, true]);
+}
+
 /// Beside the picture stands what wears it, over a list of all that does.
 /// A face picked on either is one that can be looked at.
 #[test]
@@ -736,7 +771,7 @@ fn the_disc_s_picture_stays_and_what_is_lifted_from_it_moves() {
     let dir = Temp::new("move");
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
     app.pixels_open(FLOOR, None).unwrap();
-    let how = |app: &App| How { see: See::Colour, over: None, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, lies: &[], picks: false, off: None };
+    let how = |app: &App| How { see: See::Colour, over: None, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, lies: &[], picks: false, within: Within::Anywhere, off: None };
     let disc = how(&app);
     assert!(disc.disc);
     assert!(sheet::shift_layer(&mut app, &disc, None, [1.0, 0.0]).is_err());
@@ -829,7 +864,7 @@ fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
 /// The kit's weapon, in a level with nobody in it.
 #[test]
 fn a_weapon_is_under_the_page_everywhere_it_is_seen_and_a_press_paints_on_it_there() {
-    use crate::api::models::seen::Way;
+    use crate::app::in_hands::seen::Way;
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = Temp::new("seen");
     let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
@@ -888,7 +923,7 @@ fn a_weapon_with_no_arms_says_so_and_goes_to_where_they_are_set_up() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let ways = app.bitmap_ways_now().unwrap();
-    use crate::api::models::seen::Way;
+    use crate::app::in_hands::seen::Way;
     assert_eq!(Way::ALL.map(|w| ways.title(w)), ["In your hands", "Held by Tartarus", "On the ground", "From far"]);
     let weapon = ways.object;
     click(&mut h, &mut app, button);
@@ -965,6 +1000,14 @@ fn the_brush_presses_into_the_bumps_of_a_thing() {
     assert_eq!(app.pixels.tag, Some(format!("bitm:{BUMPS}")));
     assert_eq!(app.picture_material_now().unwrap().on, Some(PaintOn::Bumps));
     assert_eq!((shown(&app, [0, 0]), names(&app).len()), (LEANS, 1), "what its numbers stand for");
+    // The two ways it is kept are looked at beside each other, until it is
+    // put on something again.
+    let both = "pane-picture-layers>###picture-both-on";
+    click(&mut h, &mut app, both);
+    assert!(app.bitmap_preview.both && app.bumps_by_number().is_some_and(|by| by.is_ok()));
+    frames(&mut h, &mut app, 2);
+    click(&mut h, &mut app, both);
+    assert!(!app.bitmap_preview.both);
 
     // The brush covers the four by four of it: level all over.
     let (from, to) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 0.0));
@@ -1023,6 +1066,66 @@ fn the_glow_is_changed_under_its_layers() {
     frames(&mut h, &mut app, 3);
     assert_eq!(app.pixels.tag, Some(format!("bitm:{FLOOR}")));
     assert!(!there(&h, "picture-glow-swing-in"));
+}
+
+/// The mark at a row's end says that it was changed, and a press on it puts
+/// that back alone.
+#[test]
+fn what_is_changed_of_the_material_is_marked_and_goes_back() {
+    use shader_edit::instance::{GlowEdit, GlowPart, Swing};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("glow-marks");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_glow(), FLOOR);
+    app.bitmap_users(&format!("bitm:{FLOOR}")).unwrap();
+    app.picture_paint_on(PaintOn::Glow).unwrap();
+    frames(&mut h, &mut app, 4);
+    let made = |app: &mut App| app.picture_material_now().unwrap();
+    let first = GlowPart::Colour(0);
+    let was = made(&mut app);
+    assert!(was.glow_was(first).is_none() && was.under_was(0).is_none());
+    let mark = |id: &str| format!("pane-picture-layers>##{id}-mark");
+
+    app.picture_glow(&GlowEdit::Colour { n: 0, rgb: 0x12_3456 }, None).unwrap();
+    frames(&mut h, &mut app, 3);
+    assert_eq!(made(&mut app).glow_was(first), was.glow.as_ref());
+    click(&mut h, &mut app, &mark("picture-glow-0"));
+    assert_eq!(made(&mut app).glow, was.glow);
+
+    app.picture_glow(&GlowEdit::Swing(Swing::Gently), None).unwrap();
+    frames(&mut h, &mut app, 3);
+    let now = made(&mut app);
+    assert!(now.glow_was(GlowPart::Swing).is_some() && now.glow_was(first).is_none());
+    click(&mut h, &mut app, &mark("picture-glow-swings"));
+    assert_eq!(made(&mut app).glow, was.glow);
+
+    app.picture_put_under(0, None).unwrap();
+    frames(&mut h, &mut app, 3);
+    assert_eq!(made(&mut app).under_was(0), Some(Some(FLOOR)));
+    click(&mut h, &mut app, &mark("picture-under-0"));
+    assert_eq!(made(&mut app).pictures, was.pictures);
+    assert_eq!(made(&mut app).under_was(0), None);
+}
+
+/// Where the bar has no room for their words, what a stroke keeps to and
+/// where it sinks in are tools of it.
+#[test]
+fn a_narrow_page_keeps_the_choices_of_a_stroke_on_its_bar() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("narrow");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_bumps(), FLOOR);
+    app.bitmap_users(&format!("bitm:{FLOOR}")).unwrap();
+    h.resize([2200.0, 900.0]);
+    frames(&mut h, &mut app, 4);
+    for id in ["piece", "press"] {
+        assert!(h.scene.find(&format!("tools-picture>###picture-{id}")).is_ok(), "{id} has its words");
+    }
+    h.resize([1440.0, 900.0]);
+    frames(&mut h, &mut app, 4);
+    assert!(h.scene.find("tools-picture>###picture-piece").is_err());
+    for (id, on) in [("piece", (true, false)), ("press", (true, true))] {
+        click(&mut h, &mut app, &format!("tools-picture>##picture-{id}"));
+        assert_eq!((app.pixels.one_piece, app.pixels.press), on);
+    }
 }
 
 /// The floor is the level's own: it is seen in one place.

@@ -363,7 +363,7 @@ impl FirefightTool {
 
     /// The recipe the variant carries.
     pub fn recipe(&self) -> GroundRecipe {
-        GroundRecipe { kit_version: firefight_kit::KIT_VERSION, home: self.home, probe: false, classes: self.classes.clone() }
+        GroundRecipe { kit_version: firefight::KIT_VERSION, home: self.home, probe: false, classes: self.classes.clone() }
     }
 
     /// The classes the ground will have: the Elite and the recipe's.
@@ -510,7 +510,8 @@ impl App {
         let map = self.session.map_name().map(str::to_owned);
         if self.game_setup.firefight.map != map {
             self.game_setup.firefight = FirefightTool { map: map.clone(), ..FirefightTool::default() };
-            if let (Some(map), Some(target)) = (map, self.edit_target()) {
+            if let Some(map) = map {
+                let target = self.patch_package(None);
                 let rel = variant_doc::source_of(&map, "firefight");
                 if let Ok(Some(doc)) = variant_doc::open(self, &target, &rel) {
                     let _ = self.firefight_take(&doc, &target, &rel);
@@ -615,6 +616,12 @@ impl App {
         variant_doc::compose(&map, sha256, &title, "Set up in ick's Firefight tool.", &parts)
     }
 
+    /// **Test my waves** boots the game, which a page cannot.
+    #[cfg(not(feature = "native"))]
+    pub fn firefight_playtest(&mut self) -> Result<String, String> {
+        Err(super::super::script_page::NO_GAME.to_owned())
+    }
+
     /// **Test my waves**: boot the open map as a Forge session holding the
     /// editor's setup as it is now, unsaved edits included (marks, crates,
     /// the `ai_ground` recipe and the wave set: [`Self::firefight_document`]).
@@ -625,6 +632,7 @@ impl App {
     /// and runs this set (docs/extensions/forge/forge-firefight.md, "Test
     /// waves"). Refused while Forge is on, or while Forge's open variant has
     /// edits a replacement would lose. Answers what was booted, in words.
+    #[cfg(feature = "native")]
     pub fn firefight_playtest(&mut self) -> Result<String, String> {
         use super::super::forge_variants::{Open, Origin};
         if self.forge_mode_on() {

@@ -11,8 +11,8 @@ pub(in crate::ui::screens) mod layers;
 mod looks;
 #[cfg(feature = "native")]
 pub(in crate::ui::screens) mod own;
-/// The clouds with depth and the world a level was made with are the game's
-/// own tags, which the browser does not show.
+/// The world a level was made with is a tag of the game's own, which the
+/// browser does not show.
 #[cfg(not(feature = "native"))]
 mod own {
     #[derive(Default)]
@@ -23,22 +23,7 @@ mod own {
     }
 }
 pub(in crate::ui::screens) mod skies;
-#[cfg(feature = "native")]
 pub(in crate::ui::screens) mod volume;
-#[cfg(not(feature = "native"))]
-pub(in crate::ui::screens) mod volume {
-    use crate::ui::shell::Cx;
-
-    /// The page's list never has the clouds with depth to pick.
-    #[derive(Default)]
-    pub(in crate::ui::screens) struct Volume;
-
-    impl Volume {
-        pub(in crate::ui::screens) fn draw(&mut self, _cx: &mut Cx<'_, '_>) -> Result<(), String> {
-            Ok(())
-        }
-    }
-}
 
 use dear_imgui_rs::Ui;
 use sky_edit::{Backdrop, Day, Gradient, Op, Path, Picture, Sky as Doc};
@@ -71,7 +56,7 @@ pub(super) use dials::Dials;
 const SCRIPTED: &str = "The level's script moves its sun";
 /// What the older list has that the browser cannot.
 #[cfg(not(feature = "native"))]
-const NOT_HERE: &str = "Not in the browser: the sun, the clouds and the planet a level was made with, its air and its night";
+const NOT_HERE: &str = "Not in the browser: the sun and the planet a level was made with, its air and its night";
 /// The pane under the picture, which the Skybox has too.
 const DAY: &str = "sky-day";
 const TIME_W: f32 = 72.0;
@@ -82,6 +67,13 @@ const PLACES: usize = 96;
 pub(in crate::ui::screens) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, ends: [f32; 2], step: f32, unit: &'static str) -> bool {
     let decimals = if step < 0.1 { 2 } else { usize::from(step < 1.0) };
     land::number(ui, id, tip, usual, value, |n| n.ends(ends).step(step, decimals).unit(unit))
+}
+
+/// Whose a change is too, when other levels read the same.
+fn shared(cx: &Cx<'_, '_>, others: Option<&str>) {
+    if let Some(others) = others {
+        land::say(cx.ui, Level::Warning, &format!("{others} has this too: a change is there as well"));
+    }
 }
 
 /// The hour the sky stands at now.
@@ -284,7 +276,10 @@ impl Sky {
             #[cfg(feature = "native")]
             None => self.made_with(cx),
             #[cfg(not(feature = "native"))]
-            None => land::say(ui, Level::Info, NOT_HERE),
+            None => {
+                land::say(ui, Level::Info, NOT_HERE);
+                self.clouds(cx);
+            }
         }
         #[cfg(feature = "native")]
         self.any_sky(cx);
@@ -310,6 +305,14 @@ impl Sky {
         }
     }
 
+    /// The clouds with depth, where no list of a sky's parts has them.
+    fn clouds(&mut self, cx: &mut Cx<'_, '_>) {
+        if self.band(cx.ui, Part::Clouds, "sky-clouds", "Clouds", "") {
+            let done = self.volume.draw(cx);
+            self.heard(done);
+        }
+    }
+
     /// The parts of the sky a level was made with, while it has none of its
     /// own.
     #[cfg(feature = "native")]
@@ -323,10 +326,7 @@ impl Sky {
             let done = own::bodies(cx);
             self.heard(done);
         }
-        if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
-            let done = self.volume.draw(cx);
-            self.heard(done);
-        }
+        self.clouds(cx);
         self.fog(cx, None);
         if self.band(ui, Part::World, "sky-world", "What it stands on", "") {
             let done = self.own.world(cx);

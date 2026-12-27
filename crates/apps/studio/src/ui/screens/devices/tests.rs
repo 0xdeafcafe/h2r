@@ -60,7 +60,7 @@ fn each_device_has_its_steps_and_opening_one_starts_nothing() {
     }
     assert!(!has(&h, "##device-destination"), "Apple's devices are picked from what was found");
     h.step(&mut app, &click("###device-pick")).unwrap();
-    h.step(&mut app, &click("###device-manual")).unwrap();
+    h.step(&mut app, &click("###menu-device-manual")).unwrap();
     h.capture(&mut app, 2).unwrap();
     assert!(has(&h, "##device-destination"));
 

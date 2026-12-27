@@ -58,11 +58,9 @@ use tags::repo::TagFormat;
 
 use super::live::{Change, Class};
 
-#[cfg(feature = "native")]
 mod brought;
 mod copies;
 pub mod strings;
-#[cfg(feature = "native")]
 pub(crate) use brought::{Brought, BroughtMap};
 
 #[cfg(test)]
@@ -366,6 +364,9 @@ struct Step {
     /// When the step was made beside every other step of the open map's
     /// tags ([`TagDoc::next_step`]): a tab's undo takes the newest.
     serial: u64,
+    /// The counter's value when it was last undone: a step with a later number
+    /// was made since.
+    undone_at: u64,
 }
 
 impl Step {
@@ -469,7 +470,6 @@ struct Loaded {
     copies: BTreeMap<TagId, copies::Copied>,
     /// The models brought in as mesh files, and the map they are drawn from
     /// ([`brought`]).
-    #[cfg(feature = "native")]
     brought: Option<Arc<BroughtMap>>,
 }
 
@@ -935,7 +935,6 @@ impl TagDoc {
             allocs: BTreeMap::new(),
             left: BTreeMap::new(),
             copies: BTreeMap::new(),
-            #[cfg(feature = "native")]
             brought: None,
         });
         self.rev += 1;
@@ -2033,16 +2032,34 @@ impl TagDoc {
         self.undo.iter().map(|s| s.serial).max()
     }
 
-    /// The number of the oldest undone step newer than `floor`, of any tag.
-    pub fn oldest_undone(&self, floor: u64) -> Option<u64> {
-        self.redo.iter().map(|s| s.serial).filter(|serial| *serial > floor).min()
-    }
-
     /// The number and the label of each step Undo (`undo`), or Redo, can
     /// take, the last one done (or undone) first: of `tag`, or of any tag.
     pub fn steps(&self, undo: bool, tag: Option<TagId>) -> impl Iterator<Item = (u64, &str)> {
+        self.stack(undo, 0).filter(move |s| tag.is_none() || s.tag == tag).map(|s| (s.serial, s.label.as_str()))
+    }
+
+    /// Those of any tag that are good while `made` is the number of the map's
+    /// newest step: an undone one that was undone before it was made is gone
+    /// (`App::map_made`).
+    pub fn steps_in_turn(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, &str)> {
+        self.stack(undo, made).map(|s| (s.serial, s.label.as_str()))
+    }
+
+    /// [`Self::steps_in_turn`] of the tags whose group `of` takes.
+    pub fn group_steps(&self, undo: bool, made: u64, of: fn([u8; 4]) -> bool) -> impl Iterator<Item = (u64, &str)> {
+        let of = move |s: &&Step| s.tag.and_then(|id| self.tag(id)).is_some_and(|t| of(t.group.0));
+        self.stack(undo, made).filter(of).map(|s| (s.serial, s.label.as_str()))
+    }
+
+    fn stack(&self, undo: bool, made: u64) -> impl Iterator<Item = &Step> {
         let stack = if undo { &self.undo } else { &self.redo };
-        stack.iter().rev().filter(move |s| tag.is_none() || s.tag == tag).map(|s| (s.serial, s.label.as_str()))
+        stack.iter().rev().filter(move |s| undo || s.undone_at >= made)
+    }
+
+    /// Whether step number `serial` is one to undo (`undo`) or do again.
+    pub fn has_step(&self, serial: u64, undo: bool) -> bool {
+        let list = if undo { &self.undo } else { &self.redo };
+        list.iter().any(|s| s.serial == serial)
     }
 
     /// Undo step number `serial` ([`Self::newest_step`]); its label.
@@ -2052,7 +2069,7 @@ impl TagDoc {
         self.undo_clear(i)
     }
 
-    /// Redo step number `serial` ([`Self::oldest_undone`]); its label.
+    /// Redo step number `serial` ([`Self::steps_in_turn`]); its label.
     /// Refused as [`Self::redo_tag`] is.
     pub fn redo_step(&mut self, serial: u64) -> Result<String, String> {
         let i = self.redo.iter().rposition(|s| s.serial == serial).ok_or("that step is gone")?;
@@ -2062,7 +2079,8 @@ impl TagDoc {
     /// Undo step `i` of the undo stack: the last, or one whose later
     /// steps write none of its bytes ([`Self::undo_tag`]).
     fn undo_at(&mut self, i: usize) -> String {
-        let step = self.undo.remove(i);
+        let mut step = self.undo.remove(i);
+        step.undone_at = self.steps.load(Ordering::Relaxed);
         for (at, before, _) in step.writes.iter().rev() {
             self.put(*at, before);
         }

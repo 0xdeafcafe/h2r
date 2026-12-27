@@ -79,8 +79,8 @@ describe("askedFiles", () => {
 });
 
 describe("droppedOwn", () => {
-  test("sounds and packages are handed to Studio when nothing else was dropped", () => {
-    const own = [{ name: "a.wav" }, { name: "B.FLAC" }, { name: "mine.h2pkg" }];
+  test("sounds, clips, models and packages are handed to Studio when nothing else was dropped", () => {
+    const own = [{ name: "a.wav" }, { name: "B.FLAC" }, { name: "wave.glb" }, { name: "crate.obj" }, { name: "mine.h2pkg" }, { name: "waves.h2variant" }];
     expect(droppedOwn(own)).toEqual(own);
     expect(droppedOwn([...own, { name: "a.map" }])).toEqual([]);
     expect(droppedOwn([])).toEqual([]);

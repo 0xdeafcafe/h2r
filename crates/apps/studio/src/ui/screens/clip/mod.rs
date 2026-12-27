@@ -39,7 +39,7 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::{bar, feedback, run};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -132,11 +132,18 @@ fn advance(app: &mut App, dt: f32, frames: usize) {
 }
 
 /// Ask for a file and bring its clip in.
+#[cfg(feature = "native")]
 fn bring(app: &mut App) {
     let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Bring in a clip").add_filter("Animation", &["glb", "gltf", "GLB", "GLTF"]);
     if let Some(file) = dialog.pick_file() {
         act(app, &Act::Bring { file });
     }
+}
+
+/// Ask the page for a file, whose clip comes in once it is picked.
+#[cfg(not(feature = "native"))]
+fn bring(app: &mut App) {
+    app.ask_clip();
 }
 
 /// Whether the keyboard is the Clip's: it is in front, and none of the panes
@@ -219,7 +226,7 @@ impl Clip {
         });
         app.clip_hold(shown.as_ref());
         let Some(s) = shown else { return Front::Nothing };
-        if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() {
+        if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() && !self.view.goes() {
             app.clip_let_go();
         }
         advance(app, ui.io().delta_time(), s.frames);
@@ -237,7 +244,8 @@ impl Clip {
     fn keys(&mut self, cx: &mut Cx<'_, '_>, s: &Showing, at: At) {
         let ui = cx.ui;
         let io = ui.io();
-        if !cx.focused || !free(ui) || ui.is_any_item_active() || io.key_alt() {
+        // What a key began has them all until it is over.
+        if !cx.focused || !free(ui) || ui.is_any_item_active() || io.key_alt() || self.view.goes() {
             return;
         }
         let shift = io.key_shift();
@@ -271,6 +279,9 @@ impl Clip {
             }
             return;
         }
+        if self.view.begins(ui, app, s) {
+            return;
+        }
         if pressed(ui, Key::Z) {
             cx.actions.push(app.other_light());
         }
@@ -278,13 +289,11 @@ impl Clip {
             let runs = app.object_clock.runs();
             app.object_clock.run(!runs);
         }
-        for (key, tool) in [(Key::Q, Does::Pick), (Key::E, Does::Turn), (Key::W, Does::Move), (Key::R, Does::Size)] {
-            if pressed(ui, key) {
-                app.anim.bench.hands.tool = tool;
-            }
-        }
         let hands = &mut app.anim.bench.hands;
-        for (key, on) in [(Key::H, &mut hands.bones), (Key::G, &mut hands.hold), (Key::A, &mut hands.key_as_i_go)] {
+        if pressed(ui, Key::Q) {
+            hands.tool = Does::Pick;
+        }
+        for (key, on) in [(Key::H, &mut hands.bones), (Key::C, &mut hands.hold), (Key::A, &mut hands.key_as_i_go)] {
             if pressed(ui, key) {
                 *on = !*on;
             }
@@ -436,7 +445,7 @@ impl Clip {
         });
         bar::gap(ui);
         time_tools(cx, ["clip-runs", "clip-time"], self.view.swing(), Bound::Panel("What moves in his materials runs, or stops"));
-        light_tools(cx, ["clip-light", "clip-lit-from"], [Bound::Panel("The light on, or his plain colours"), Bound::Panel("The next light")]);
+        light_tools(cx, ["clip-light", "clip-lit-from"], [Bound::Panel("The light on, or his plain colours. After G or R: along Z"), Bound::Panel("The next light")]);
         bar::next(ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
             tag::bar::whole(cx, &link, Some(s.tag));
@@ -447,6 +456,9 @@ impl Clip {
     fn hint(&self, app: &App, s: &Showing) -> String {
         let hands = app.anim.bench.hands;
         let bones = &app.anim.bench.bones;
+        if self.view.goes() {
+            return run::HOW.to_owned();
+        }
         if let Some(why) = &s.why {
             return why.clone();
         }
@@ -459,10 +471,10 @@ impl Clip {
         let goes = if hands.key_as_i_go { "It keys as you go." } else { "It changes for the whole clip." };
         match hands.tool {
             Does::Pick => "Click another bone, or walk them with the arrows. Drag to turn him.".to_owned(),
-            Does::Turn => format!("Drag a ring to turn {}. {goes}", bone_name(app, s, lead)),
+            Does::Turn => format!("Drag a ring to turn {}, or press R and point. {goes}", bone_name(app, s, lead)),
             Does::Move if hands.hold => format!("Drag a hand or a foot where it should be: the limb follows. {goes}"),
-            Does::Move => format!("Drag an arrow to move {}. {goes}", bone_name(app, s, lead)),
-            Does::Size => format!("Drag the cube to size {}. {goes}", bone_name(app, s, lead)),
+            Does::Move => format!("Drag an arrow to move {}, or press G and point. {goes}", bone_name(app, s, lead)),
+            Does::Size => format!("Drag the cube to size {}, or press S and point. {goes}", bone_name(app, s, lead)),
         }
     }
 
@@ -566,9 +578,9 @@ impl Screen for Clip {
         let off = s.why.as_deref();
         for (tool, id, icon, name, does, key) in [
             (Does::Pick, "clip-pick", Icon::Select, "Pick", "Picks bones and turns the picture, and changes nothing", "Pick bones and change nothing"),
-            (Does::Turn, "clip-turn", Icon::Rotate, "Turn", "Rings round the bone turn it", "Turn the bone picked"),
-            (Does::Move, "clip-move", Icon::Move, "Move", "Arrows move the bone, or a whole limb by its hand or foot", "Move the bone picked"),
-            (Does::Size, "clip-size", Icon::Scale, "Size", "A cube on the bone makes it bigger or smaller", "Size the bone picked"),
+            (Does::Turn, "clip-turn", Icon::Rotate, "Turn", "Rings round the bone turn it. The key starts it at the pointer", "Turn the bone picked with the pointer: X, Y or Z, degrees, Return keeps"),
+            (Does::Move, "clip-move", Icon::Move, "Move", "Arrows move the bone, or a whole limb by its hand or foot. The key starts it at the pointer", "Move the bone picked with the pointer: X, Y or Z, a number, Return keeps"),
+            (Does::Size, "clip-size", Icon::Scale, "Size", "A cube on the bone makes it bigger or smaller. The key starts it at the pointer", "Size the bone picked with the pointer: a factor, Return keeps"),
         ] {
             let off = off.filter(|_| tool != Does::Pick);
             if Tool::new(id, icon, name, does).key(Bound::Panel(key)).on(app.anim.bench.hands.tool == tool).off(off).show(ui) {

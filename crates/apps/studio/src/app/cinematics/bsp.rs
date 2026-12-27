@@ -194,6 +194,7 @@ impl App {
     /// The game's BSP for a seek or a play of the shown scene: the scene's,
     /// when the game renders another (`None` when it is already there, or
     /// when no BSP is known).
+    #[cfg(feature = "native")]
     pub fn cinematic_game_bsp(&mut self) -> Option<u16> {
         let want = self.cinematic_scene_bsp()?;
         (self.areas.rendered.shown() != Some(want)).then_some(want)

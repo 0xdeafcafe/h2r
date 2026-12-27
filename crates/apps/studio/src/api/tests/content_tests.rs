@@ -46,8 +46,8 @@ fn content_sources_names_each_source_by_its_contents() {
     assert_eq!(ce["game"], "Halo 1");
     assert_eq!(ce["maps"], json!(["alpha", "beta"]));
     assert_eq!(ce["opens"], true);
-    // Discovery accepts the CE headers, but the installer also requires a Halo 1 disc.
-    assert_eq!(ce["state"], "probe_failed");
+    // Maps for Windows convert without the Halo 1 disc.
+    assert_eq!(ce["state"], "new");
     assert_eq!(ce["id"], format!("ce:{}", dir.join("ce").display()));
     let vista = rows.iter().find(|s| s["kind"] == "halo2-vista").expect("the Vista folder");
     assert_eq!(vista["game"], "Halo 2");
@@ -158,7 +158,7 @@ fn content_list_splits_the_library_into_sections() {
     let official = call(&mut api, &mut app, m::CONTENT_LIST, json!({"section": "official"}));
     let rows = official["items"].as_array().unwrap();
     assert_eq!(rows.len(), 4, "{official}");
-    let alpha = rows.iter().find(|i| i["title"] == "alpha").expect("the Custom Edition map");
+    let alpha = rows.iter().find(|i| i["title"] == "Alpha").expect("the Custom Edition map");
     assert_eq!(alpha["game"], "Halo 1");
     assert_eq!(alpha["source"], "Custom Edition");
     assert_eq!(alpha["opens"], true);

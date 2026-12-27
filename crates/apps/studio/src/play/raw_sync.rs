@@ -24,7 +24,9 @@
 //! bounds, and `evict` naming the section, in that order. Moved vertices
 //! go as one batch: the stream bytes as `raw` and the bounds as `writes`.
 //! Pixels go as `raw` entries per LOD chain; during a stroke only mip 0's
-//! bytes go, and the rebuilt mips at the stroke's end.
+//! bytes go, and the rebuilt mips at the stroke's end. A mip that has paint
+//! of its own (`app::picture_copies`) goes as that. The small copy for far
+//! away goes with the rebuilt mips, where no other picture has it too.
 //!
 //! Collision a geometry edit compiles again (an edited `coll` BSP, a
 //! sculpted structure's level collision) is not in the want: it goes as a
@@ -45,6 +47,7 @@ use geometry_edit::{Target, TargetKind};
 use map::TagId;
 
 use super::tag_sync::{self, Effect};
+use crate::app::picture_copies::PaintedCopy;
 use super::*;
 
 /// Raw bytes in one `edit.batch`. A larger plan goes as several batches,
@@ -89,6 +92,8 @@ pub enum SectionKind {
 pub enum Owner {
     Section { tag: u32, kind: SectionKind, index: u32 },
     Pixels { tag: u32, image: u32, lod: u32 },
+    /// An image's small copy for far away, `size` bytes.
+    Far { tag: u32, image: u32, size: u32 },
 }
 
 impl Owner {
@@ -122,12 +127,12 @@ impl Owner {
 
     pub fn tag(self) -> TagId {
         match self {
-            Owner::Section { tag, .. } | Owner::Pixels { tag, .. } => TagId(tag),
+            Owner::Section { tag, .. } | Owner::Pixels { tag, .. } | Owner::Far { tag, .. } => TagId(tag),
         }
     }
 
-    /// The wire form: `{section: {tag, kind, index}}` or
-    /// `{pixels: {tag, image, lod}}`.
+    /// The wire form: `{section: {tag, kind, index}}`,
+    /// `{pixels: {tag, image, lod}}` or `{far: {tag, image, size}}`.
     pub fn json(self) -> Value {
         match self {
             Owner::Section { tag, kind, index } => {
@@ -141,6 +146,9 @@ impl Owner {
             }
             Owner::Pixels { tag, image, lod } => {
                 json!({"pixels": {"tag": format!("{tag:#010x}"), "image": image, "lod": lod}})
+            }
+            Owner::Far { tag, image, size } => {
+                json!({"far": {"tag": format!("{tag:#010x}"), "image": image, "size": size}})
             }
         }
     }
@@ -266,8 +274,14 @@ struct Frozen {
 
 impl Frozen {
     fn raw(&self, owner: Owner, offset: u32) -> bool {
+        // What cannot go of an image cannot go of its small copy.
+        let of = match owner {
+            Owner::Far { tag, image, .. } => Owner::Pixels { tag, image, lod: 0 },
+            _ => owner,
+        };
         (self.geometry && owner.is_section())
             || self.owners.contains(&owner)
+            || self.owners.contains(&of)
             || self
                 .ranges
                 .iter()
@@ -370,6 +384,8 @@ struct PixelCache {
     generation: Option<u64>,
     images: HashMap<u32, Result<Arc<Vec<tags::Image>>, String>>,
     chains: HashMap<(u32, u32, u32), Result<Arc<Chain>, String>>,
+    /// The small copies for far away, as the file holds them.
+    far: HashMap<(u32, u32), Result<Arc<Vec<u8>>, String>>,
 }
 
 /// One LOD chain as the file holds it.
@@ -453,6 +469,7 @@ pub(crate) fn doc_rev(app: &App) -> u64 {
         .collect();
     revs.sort_unstable();
     revs.hash(&mut h);
+    app.copies_rev().hash(&mut h);
     super::collision_sync::doc_rev(app).hash(&mut h);
     h.finish()
 }
@@ -483,7 +500,7 @@ fn geometry_want(app: &App, want: &mut Want, live: bool) {
     let edited: Vec<Target> = g
         .open_targets()
         .into_iter()
-        .filter(|t| g.class(*t).is_some_and(|c| c != geometry_edit::WriteClass::Unchanged))
+        .filter(|t| !g.is_apart(*t) && g.class(*t).is_some_and(|c| c != geometry_edit::WriteClass::Unchanged))
         .collect();
     // A recompiled collision BSP is swapped whole by `collision_sync`, not
     // patched here: `changes_live` leaves it out.
@@ -611,13 +628,27 @@ impl PixelCache {
             .clone()
     }
 
-    /// The file's byte at `at` of a painted image's LOD.
+    /// The small copy for far away of an image as the file holds it.
+    fn far(&mut self, app: &App, tag: TagId, image: u32, range: tags::ResourceRange) -> Result<Arc<Vec<u8>>, String> {
+        self.far
+            .entry((tag.0, image))
+            .or_insert_with(|| {
+                let mut files = app.shown_raw_files()?;
+                let read = files.read(range.pointer.file, range.pointer.offset, range.size);
+                read.map(Arc::new).map_err(|e| format!("its small copy does not read: {e}"))
+            })
+            .clone()
+    }
+
+    /// The file's byte at `at` of a painted image's LOD, or of its small
+    /// copy.
     fn file_byte(&self, owner: Owner, at: u32) -> Option<u8> {
-        let Owner::Pixels { tag, image, lod } = owner else {
-            return None;
+        let file = match owner {
+            Owner::Pixels { tag, image, lod } => &self.chains.get(&(tag, image, lod))?.as_ref().ok()?.file,
+            Owner::Far { tag, image, .. } => self.far.get(&(tag, image))?.as_ref().ok()?.as_ref(),
+            Owner::Section { .. } => return None,
         };
-        let chain = self.chains.get(&(tag, image, lod))?.as_ref().ok()?;
-        chain.file.get(at as usize).copied()
+        file.get(at as usize).copied()
     }
 }
 
@@ -632,6 +663,10 @@ fn pixel_want(app: &App, cache: &mut PixelCache, want: &mut Want) {
         let mut by_image: BTreeMap<u32, Vec<&Layer>> = BTreeMap::new();
         for l in open.bitmap.layers().iter().filter(|l| l.is_edited()) {
             by_image.entry(l.id.image).or_default().push(l);
+        }
+        let copies = app.painted_copies(tag);
+        for c in &copies {
+            by_image.entry(c.image).or_default();
         }
         for (image, layers) in by_image {
             let path = format!("{} · image {image}", open.name);
@@ -661,8 +696,9 @@ fn pixel_want(app: &App, cache: &mut PixelCache, want: &mut Want) {
                     continue;
                 }
             };
+            let copies: Vec<&PaintedCopy> = copies.iter().filter(|c| c.image == image).collect();
             if let Err(why) =
-                image_want(app, cache, want, tag, image, &img, &layers, stroking == Some(tag))
+                image_want(app, cache, want, tag, image, &img, &layers, &copies, stroking == Some(tag))
             {
                 refuse(want, why);
             }
@@ -672,8 +708,9 @@ fn pixel_want(app: &App, cache: &mut PixelCache, want: &mut Want) {
 
 /// One image's painted tiles in every LOD chain and mip it stores, as
 /// `assets::encode::encode_tiles` writes them (docs/tools/mesh-edit/modeling.md,
-/// "Texture editing"): the bytes a save patches in place. During a stroke
-/// the levels below mip 0 wait for its end.
+/// "Texture editing"): the bytes a save patches in place, and those of the
+/// smaller copies with paint of their own over them. During a stroke the
+/// levels below mip 0 wait for its end.
 #[allow(clippy::too_many_arguments)]
 fn image_want(
     app: &App,
@@ -683,9 +720,10 @@ fn image_want(
     image: u32,
     img: &tags::Image,
     layers: &[&Layer],
+    copies: &[&PaintedCopy],
     stroking: bool,
 ) -> Result<(), String> {
-    use assets::encode::{Dirty, PixelRect, Planes};
+    use assets::encode::{Dirty, Painted, PixelRect, Planes};
     let open = &app.textures.open[&tag];
     let desc0 = assets::texture_desc(img, 0).map_err(|e| e.to_string())?;
     let depth = if desc0.kind == gfx::texture::TextureKind::Volume {
@@ -724,7 +762,18 @@ fn image_want(
         })
         .filter(|d| !d.rect.is_empty())
         .collect();
-    let spans = assets::encode::encode_tiles(img, &planes, &dirty).map_err(|e| e.to_string())?;
+    let mut spans = assets::encode::encode_tiles(img, &planes, &dirty).map_err(|e| e.to_string())?;
+    let painted: Vec<Painted> = copies
+        .iter()
+        .map(|c| Painted {
+            level: c.copy,
+            width: c.size[0],
+            height: c.size[1],
+            rgba: &c.rgba,
+        })
+        .collect();
+    // After the ones made from the full size, which they go over.
+    spans.extend(assets::encode::encode_painted(img, &planes, &painted).map_err(|e| e.to_string())?);
     // During a stroke, every level below mip 0 keeps what the game holds.
     let mut held_back: Vec<(Owner, Range<u32>)> = Vec::new();
     for lod in 0..assets::bitmap::LOD_COUNT {
@@ -747,7 +796,7 @@ fn image_want(
             }
         }
     }
-    let mut wanted = Vec::new();
+    let mut wanted = BTreeMap::new();
     for span in spans {
         let chain = cache.chain(app, tag, image, img, span.lod)?;
         let owner = Owner::Pixels {
@@ -762,13 +811,41 @@ fn image_want(
                 .get(at)
                 .ok_or("the encoded pixels run past the LOD")?;
             let at = at as u32;
-            if n != f && !held_back.iter().any(|(o, r)| *o == owner && r.contains(&at)) {
-                wanted.push(((owner, at), (n, f)));
+            if held_back.iter().any(|(o, r)| *o == owner && r.contains(&at)) {
+                continue;
+            }
+            if n != f {
+                wanted.insert((owner, at), (n, f));
+            } else {
+                wanted.remove(&(owner, at));
             }
         }
     }
     want.frozen.ranges.extend(held_back);
     want.raw.extend(wanted);
+
+    // The small copy for far away: one that another picture has too stays.
+    let Some(range) = img.low_detail.filter(|_| !open.far_shared.contains(&(image as usize))) else {
+        return Ok(());
+    };
+    let owner = Owner::Far { tag: tag.0, image, size: range.size };
+    if stroking {
+        want.frozen.owners.insert(owner);
+        return Ok(());
+    }
+    let had = assets::far::Shape::of(img);
+    let level = assets::far::level_for((desc0.width, desc0.height), had.size.map(u32::from));
+    if dirty.is_empty() && painted.iter().all(|p| p.level != level) {
+        return Ok(());
+    }
+    let far = assets::far::far_copy(img, &planes, &painted, had, range.size).map_err(|e| e.to_string())?;
+    // The game keeps the shape of the one it has read.
+    if let Some(far) = far.filter(|f| f.shape == had) {
+        let file = cache.far(app, tag, image, range)?;
+        let bytes = far.bytes.iter().zip(file.iter()).enumerate();
+        want.raw
+            .extend(bytes.filter(|(_, (n, f))| n != f).map(|(at, (&n, &f))| ((owner, at as u32), (n, f))));
+    }
     Ok(())
 }
 
@@ -993,7 +1070,7 @@ fn plan_rows(app: &App, plan: &Plan, hold: Option<&Hold>) -> Vec<Value> {
             Owner::Section { .. } => {
                 sections.insert(*o);
             }
-            Owner::Pixels { tag, image, .. } => {
+            Owner::Pixels { tag, image, .. } | Owner::Far { tag, image, .. } => {
                 let left = run.now.iter().zip(&run.was).filter(|(n, w)| n != w).count();
                 *images.entry((tag, image)).or_default() += left;
             }

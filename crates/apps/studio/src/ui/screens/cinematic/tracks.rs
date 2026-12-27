@@ -307,10 +307,11 @@ impl Tracks {
         }
     }
 
-    /// Decode one more of the sounds that are shown, a frame.
+    /// Decode one more of the sounds that are shown, a frame, and one that is
+    /// still read again.
     fn hear(&mut self, app: &mut App) {
         let Some((_, line)) = own(app) else { return };
-        let next = line.main.tracks.iter().flat_map(|t| &t.clips).filter_map(sound_of).map(|(path, _)| path).find(|p| !self.heard.contains_key(*p));
+        let next = line.main.tracks.iter().flat_map(|t| &t.clips).filter_map(sound_of).map(|(path, _)| path).find(|p| self.heard.get(*p).is_none_or(|h| h.as_ref().is_some_and(|h| h.reading)));
         if let Some(path) = next {
             let heard = app.cinematic_heard(path);
             self.heard.insert(path.to_owned(), heard);

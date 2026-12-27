@@ -15,6 +15,7 @@ use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::anim::{AnimError, FacePose, node_label, parent_of, tree_order};
+use crate::app::picture_lacks;
 use crate::app::pose::{self, Angle};
 use crate::app::pose_stage::Quality;
 
@@ -557,7 +558,7 @@ impl PoseApi {
         let sky = if game.is_some() && background.kind == crate::app::pose_background::Kind::Sky { self.game.sky_report(&gpu.ctx, background) } else { None };
         let level = if game.is_some() && background.kind == crate::app::pose_background::Kind::Level { self.game.level_report(&gpu.ctx, background) } else { None };
         let (rgba, width, height, quality, gaps, parts, covered) = match game {
-            Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours, "frames": drew.frames, "frame": {"stages": drew.report[0], "draws": drew.report[1], "passes": drew.report[2]}}), drew.covered),
+            Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, picture_lacks::texts(&drew.gaps), json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours, "frames": drew.frames, "frame": {"stages": drew.report[0], "draws": drew.report[1], "passes": drew.report[2]}}), drew.covered),
             None => {
                 let (rgba, w, h) =
                     pose::draw(&gpu.device, &gpu.queue, model, &camera, &background, light, app.lit(), size).map_err(|e| err(code::FAILED, e))?;
@@ -583,11 +584,11 @@ impl PoseApi {
 /// What drew the page's stage last (`pose.get`'s `stage`).
 fn stage_shown(shown: &crate::app::pose_stage::Shown) -> Value {
     use crate::app::pose_stage::Shown;
-    let (gaps, why): (&[String], Option<&str>) = match shown {
-        Shown::Game(gaps) => (gaps, None),
-        Shown::Loading => (&[], Some("the game's renderer is loading the character")),
-        Shown::Preview(why) => (&[], Some(why)),
-        Shown::None => (&[], None),
+    let (gaps, why) = match shown {
+        Shown::Game(gaps) => (picture_lacks::texts(gaps), None),
+        Shown::Loading => (Vec::new(), Some("the game's renderer is loading the character")),
+        Shown::Preview(why) => (Vec::new(), Some(why.as_str())),
+        Shown::None => (Vec::new(), None),
     };
     json!({"quality": shown.quality().map(|q| q.name()), "gaps": gaps, "why": why})
 }

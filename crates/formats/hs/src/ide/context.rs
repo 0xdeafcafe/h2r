@@ -35,7 +35,8 @@ pub struct BuiltinInfo {
     /// The documentation listing's description, when one names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,
-    /// Where the name comes from: `map` or `doc`.
+    /// Where the name comes from (`hs::NameFrom::id`): `map`, `host`,
+    /// `disc`, `halo1`, `doc` or `code`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
 }

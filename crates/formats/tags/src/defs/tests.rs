@@ -632,6 +632,33 @@ fn every_builtin_field_description_is_nonempty_and_single_line() {
     }
 }
 
+/// Names are separated by `|`. A list written with commas reads as one name
+/// that no package says, so none of its bits can be set.
+#[test]
+fn no_builtin_flag_or_enum_name_holds_a_comma() {
+    fn check(at: &str, def: &StructDef, seen: &mut usize, bad: &mut Vec<String>) {
+        for field in &def.fields {
+            let path = format!("{at}.{}", field.name);
+            match &field.kind {
+                Kind::Flags { bits: names, .. } | Kind::Enum { values: names, .. } => {
+                    *seen += names.len();
+                    bad.extend(names.iter().filter(|n| n.contains(',')).map(|n| format!("{path}: {n:?}")));
+                }
+                Kind::Block(child) | Kind::Struct(child) => check(&path, child, seen, bad),
+                _ => {}
+            }
+        }
+    }
+
+    let defs = Defs::builtin();
+    let (mut seen, mut bad) = (0, Vec::new());
+    for def in defs.groups.values().chain(defs.structs.values()) {
+        check(&def.name, def, &mut seen, &mut bad);
+    }
+    assert!(seen > 0, "the definitions name flags and values");
+    assert!(bad.is_empty(), "names are separated by `|`:\n{}", bad.join("\n"));
+}
+
 #[test]
 fn builtin_definitions_agree_with_the_schema() {
     let defs = Defs::builtin();

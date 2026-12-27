@@ -1,5 +1,4 @@
-//! Moving around a game type script (docs/apps/studio/guide/editor-guide.md,
-//! "Game type scripts"): the outline from the language's document symbols
+//! Moving around a game type script (docs/apps/studio/design/game-types.md): the outline from the language's document symbols
 //! (`rules::ide::symbols`), its search, where the cursor is in it, and the
 //! next problem. Plain data; `ui::screens::game_type` draws it.
 

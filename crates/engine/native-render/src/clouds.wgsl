@@ -262,9 +262,12 @@ const SKY_SHARE: f32 = 0.75;
 // At sunset (`sunset`) more of the hue is kept, and the sky's light is up by
 // SUNSET_SKY and the light from below by SUNSET_GROUND: a low sun lights a
 // cloud so little that the glowing sky all round it is most of what it shows.
+// SUNSET_GLOW of the hue is the low glow's towards the sun on a cloud there,
+// as on the painted clouds beside it, and none of it on one across the sky.
 const SUNSET_HUE: f32 = 0.9;
-const SUNSET_SKY: f32 = 4.2;
-const SUNSET_GROUND: f32 = 1.7;
+const SUNSET_SKY: f32 = 3.4;
+const SUNSET_GROUND: f32 = 1.5;
+const SUNSET_GLOW: f32 = 0.42;
 // The sky's light on a cloud is LOCAL_SKY of the sky cube's own light
 // about the cloud (the cube at LOCAL_LEVEL, 2 texels a face, along the ray
 // lifted LOCAL_UP towards the zenith) and the rest the upper hemisphere's
@@ -566,6 +569,15 @@ fn whitened(c: vec3f) -> vec3f {
     return mix(vec3f(l), c, mix(mix(SKY_HUE_COLD, SKY_HUE_WARM, warm), SUNSET_HUE, sunset()));
 }
 
+// Light `c` on a cloud seen along `dir`, with SUNSET_GLOW of its hue that of
+// the low sky towards a setting sun, by how far the ray is on the sun's side.
+// Its luma is kept.
+fn glowing(c: vec3f, dir: vec3f) -> vec3f {
+    let to_sun = vec2f(cp.now_up.w, cp.now_toward.w);
+    let side = 0.5 + 0.5 * dot(dir.xy, to_sun) / max(length(dir.xy), 1e-4);
+    return mix(c, luma_of(c) * hue_of(cp.now_toward.rgb), SUNSET_GLOW * side * sunset());
+}
+
 // The sky's light from above on a cloud seen along `dir`: LOCAL_SKY of it
 // the sky cube's about the cloud (the ray lifted LOCAL_UP towards the
 // zenith, blurred to LOCAL_LEVEL), the rest the upper hemisphere's mean,
@@ -578,7 +590,7 @@ fn sky_light_at(dir: vec3f) -> vec3f {
     }
     let at = normalize(vec3f(dir.xy, max(dir.z, 0.0) + LOCAL_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), LOCAL_LEVEL).rgb;
-    let light = whitened(local_light(sky.ambient.rgb, near_sky, LOCAL_SKY) * hour_hue(at));
+    let light = glowing(whitened(local_light(sky.ambient.rgb, near_sky, LOCAL_SKY) * hour_hue(at)), dir);
     return light * cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_SKY, sunset());
 }
 
@@ -595,7 +607,7 @@ fn ground_light_at(dir: vec3f) -> vec3f {
     let low = length(dir.xy);
     let at = normalize(vec3f(dir.xy / max(low, 1e-3), GROUND_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), GROUND_LEVEL).rgb;
-    let light = whitened(local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low) * hour_hue(at));
+    let light = glowing(whitened(local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low) * hour_hue(at)), dir);
     return light * cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_GROUND, sunset());
 }
 

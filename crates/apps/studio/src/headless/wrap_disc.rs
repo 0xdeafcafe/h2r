@@ -11,10 +11,11 @@ use serde_json::{Value, json};
 
 use super::tagdata_1::{disc_map, find_tag};
 use crate::app::modeling::ModelAction;
+use crate::app::model_view::bench::Bench;
 use crate::app::model_view::laid::{Laid, Made};
 use crate::app::model_view::wrap_edit::WrapOp;
 use crate::app::model_view::wrap_paint::Paint;
-use crate::app::{Action, App};
+use crate::app::{Action, App, ToolKind};
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
@@ -30,9 +31,13 @@ fn what_is_wrong_with_the_hammers_wrap_is_found() -> Result<()> {
     let worn = crate::api::Api::new().call(&mut app, "model.wrap.read", json!({ "tag": tag.0, "worn": true })).map_err(|e| anyhow!("{e}"))?;
     eprintln!("the hammer's pictures are also worn by: {}", worn["worn"]);
     let count = |of: &str| check[of].as_array().map(Vec::len);
-    assert_eq!((count("far"), count("nowhere"), count("over")), (Some(163), Some(13), Some(1)), "{check}");
-    let dots = check["over"][0]["pixels"].as_f64().unwrap_or(0.0);
-    assert!((dots - 1.5).abs() < 0.1, "{dots}");
+    assert_eq!((count("far"), count("nowhere"), count("over")), (Some(163), Some(13), Some(4)), "{check}");
+    // They are alike, and each is as far over: one shape, four times.
+    for piece in check["over"].as_array().into_iter().flatten() {
+        let dots = piece["pixels"].as_f64().unwrap_or(0.0);
+        assert!((dots - 1.5).abs() < 0.1, "{dots}");
+        assert_eq!(piece["faces"].as_array().map(Vec::len), Some(30), "{piece}");
+    }
     assert_eq!(check["around"], Value::Array(Vec::new()), "nothing goes round");
     assert_eq!(lies["pieces"], json!(21));
     assert!(check["places"].as_u64().is_some_and(|n| n < 21), "{check}");
@@ -77,8 +82,9 @@ fn shown(app: &mut App, meshes: &Meshes, of: &Made) -> Result<Vec<[u8; 3]>, Stri
 }
 
 /// The hammer's pieces are packed with their paint: its faces show what they
-/// did, from near and from further away, its pictures can be saved, and one
-/// Undo has all of it back.
+/// did, from near and from further away, its shape and its pictures can be
+/// saved, and one Undo has all of it back. Its shape is in a file every level
+/// shares, so the level gets a copy of its own.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn the_hammer_looks_as_it_did_once_its_pieces_are_packed() -> Result<()> {
@@ -109,10 +115,123 @@ fn the_hammer_looks_as_it_did_once_its_pieces_are_packed() -> Result<()> {
     let changes = app.bitmap_changes();
     assert_eq!(changes.refusal, None);
     assert!(!changes.raw_patches.is_empty() || !changes.raw_appends.is_empty(), "its pictures were painted");
+    let shape = app.geometry_writes();
+    assert_eq!(shape.refusal, None);
+    assert!(!shape.raw_appends.is_empty(), "the level has a shape of its own");
+    assert!(shape.raw_patches.iter().all(|p| p.block.file == map::ResourceFile::Local), "the shared file is not written");
+    // The game's own shape is in the package then, so it goes nowhere.
+    app.dispatch(Action::SetAllowUnverifiedGeometry(true));
+    let saved = app.save_mesh_edits(None).map_err(|e| anyhow!("{e}"))?;
+    let patch = std::fs::read(app.data_root().join("packages").join(&saved.package).join(&saved.patch))?;
+    assert!(content::disc_mark::holds(&patch), "the package says it is built from the disc");
+    assert!(app.open_map_stays(content::disc_mark::Way::Export).is_some());
 
     app.dispatch(Action::Model(ModelAction::Undo));
     let (near, plain) = copies(&mut app, tag).map_err(why)?;
     assert_eq!([shown(&mut app, &near, of).map_err(why)?, shown(&mut app, &plain, of).map_err(why)?], before);
     assert!(!app.textures.is_edited());
+    Ok(())
+}
+
+/// A material nobody else has is given its own of a picture others wear: it
+/// looks as it did, nobody else wears it, it can be saved, and one Undo has
+/// all of it back.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn a_material_gets_a_picture_of_its_own() -> Result<()> {
+    let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
+    let (_temp, mut app) = disc_map(&iso, "08b_deltacontrol");
+    let why = |e: String| anyhow!(e);
+    let graph = app.worn_graph().map_err(why)?;
+    let mut found = None;
+    for (mode, _) in &graph.modes {
+        let Ok(posed) = app.model_view_pose(*mode) else { continue };
+        let made = app.model_materials(&posed.piece);
+        let fits = |m: &&Made| app.own_pictures_off(&graph, *mode, m).is_none() && app.also_worn(&graph, *mode, m).many().is_some();
+        if let Some(m) = made.iter().find(fits) {
+            found = Some((*mode, m.clone()));
+            break;
+        }
+    }
+    let (mode, made) = found.ok_or_else(|| anyhow!("every picture is on one model alone"))?;
+    let now = |app: &mut App| -> Result<Made> {
+        let piece = app.model_view_pose(mode).map_err(why)?.piece;
+        app.model_materials(&piece).into_iter().find(|m| m.material == made.material).ok_or_else(|| anyhow!("the material is gone"))
+    };
+    let pictures = |app: &App, of: &Made| of.sheets.iter().map(|s| app.worn_picture(s.bitmap, s.image).map(|p| p.rgba)).collect::<Result<Vec<_>, _>>();
+
+    let many = app.own_pictures(&graph, mode, &made).map_err(why)?;
+    let own = now(&mut app)?;
+    let moved = made.sheets.iter().zip(&own.sheets).filter(|(a, b)| a.bitmap == b.bitmap && a.image != b.image).count();
+    eprintln!("a picture of its own: {many} of the {} of {}", made.sheets.len(), made.shader);
+    assert!(many > 0 && moved >= many, "{:?}", own.sheets);
+    assert!(app.also_worn(&graph, mode, &own).many().is_none());
+    assert_eq!(pictures(&app, &own).map_err(why)?, pictures(&app, &made).map_err(why)?);
+    // The model is drawn from the level with them in it.
+    let (mut map, mut files) = app.painted_shown_map().map_err(why)?.open().map_err(why)?;
+    for s in &own.sheets {
+        crate::app::flat_picture::bitmap_picture(&mut map, &mut files, s.bitmap, s.image).map_err(why)?;
+    }
+    let changes = app.bitmap_changes();
+    assert_eq!(changes.refusal, None);
+    assert!(!changes.moved.is_empty(), "its bitmaps are written whole");
+
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    assert_eq!(now(&mut app)?.sheets, made.sheets);
+    assert!(!app.textures.is_edited());
+    Ok(())
+}
+
+/// The launcher in the player's hands is packed with its paint, and the one
+/// everybody else sees shows another picture there until it is matched. One
+/// Undo has it as it was.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn the_held_launcher_is_matched_with_the_one_in_the_hands() -> Result<()> {
+    let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
+    let (_temp, mut app) = disc_map(&iso, "ascension");
+    let tag = find_tag(&app, *b"weap", "rocket_launcher").ok_or_else(|| anyhow!("the level has no launcher"))?;
+    let why = |e: String| anyhow!(e);
+    let show = |app: &mut App, hands: bool| {
+        let state = app.model_view.state_for(tag);
+        state.set_bench(Bench::Wrap);
+        state.show_hands(hands);
+    };
+    let first = |app: &mut App| -> Result<(Made, Laid)> {
+        let piece = app.model_view_pose(tag).map_err(why)?.piece;
+        let made = app.model_materials(&piece).into_iter().find(|m| !m.sheets.is_empty()).ok_or_else(|| anyhow!("no material has a picture"))?;
+        let size = app.worn_picture(made.sheets[0].bitmap, made.sheets[0].image).map_err(why)?;
+        let laid = Laid::new(&piece, made.material, made.sheets[0].tile.unwrap_or_default(), [size.width, size.height]);
+        Ok((made, laid))
+    };
+    show(&mut app, false);
+    let (held, lies) = first(&mut app)?;
+    let (near, _) = copies(&mut app, tag).map_err(why)?;
+    let before = shown(&mut app, &near, &held).map_err(why)?;
+
+    show(&mut app, true);
+    let (hands, laid) = first(&mut app)?;
+    let two = {
+        let target = app.model_setup(tag).map_err(why)?.target;
+        app.wrap_two(&target).ok_or_else(|| anyhow!("the launcher has one model"))?
+    };
+    assert!(two.hands && two.same, "both wear one picture");
+    app.wrap_edit(tag, &laid, &[], WrapOp::Pack, Paint::default()).map_err(why)?;
+    let off = |app: &mut App| -> Result<usize> {
+        let (near, _) = copies(app, tag).map_err(why)?;
+        let now = shown(app, &near, &held).map_err(why)?;
+        assert_eq!(now.len(), before.len());
+        Ok(before.iter().zip(&now).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 40)).count())
+    };
+    show(&mut app, false);
+    let unmatched = off(&mut app)?;
+    show(&mut app, true);
+    let said = app.wrap_match(tag).map_err(why)?;
+    show(&mut app, false);
+    let matched = off(&mut app)?;
+    eprintln!("the launcher: {} faces in the hands, {} held, both of {}; packed in the hands, {unmatched} of {} held middles show another colour, and {matched} once matched; said {said:?}", laid.faces(), lies.faces(), hands.shader, before.len());
+    assert!(matched < unmatched, "{matched} of {unmatched}");
+    app.dispatch(Action::Model(ModelAction::Undo));
+    assert_eq!(off(&mut app)?, unmatched, "the match alone is taken back");
     Ok(())
 }

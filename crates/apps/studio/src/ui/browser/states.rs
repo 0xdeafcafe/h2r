@@ -1,0 +1,15 @@
+//! What a page says while it reads and when something failed, by the names of
+//! the native build's (`ui/states.rs`), whose buttons run the native app.
+
+use dear_imgui_rs::Ui;
+
+use crate::ui::kit::feedback::{self, Level};
+
+pub(super) fn loading_step(ui: &Ui, step: &str) {
+    ui.text_disabled(step);
+}
+
+/// `what` failed, for the reason `raw`.
+pub(super) fn failed(ui: &Ui, what: &str, raw: impl AsRef<str>) {
+    feedback::message(ui, Level::Error, &format!("{what}: {}", raw.as_ref()), ui.content_region_avail()[0]);
+}

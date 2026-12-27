@@ -14,8 +14,6 @@ use map::TagId;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::Piece;
 
-#[cfg(not(feature = "native"))]
-use super::browser::laid::{Met, Shown, Skinned, stretch_inks};
 use super::bumps;
 use super::lay::Lay;
 use super::parts::{short, thousands, tidy};
@@ -24,7 +22,6 @@ use super::{Bench, Desk, Facts};
 use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::model_damage::hit::Blow;
-#[cfg(feature = "native")]
 use crate::app::model_view::laid::{Met, Shown, Skinned, stretch_inks};
 use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::raster::Canvas;
@@ -253,7 +250,7 @@ pub(super) struct View {
     made: usize,
 }
 
-fn texels(ui: &Ui, points: [f32; 2]) -> [u32; 2] {
+pub(super) fn texels(ui: &Ui, points: [f32; 2]) -> [u32; 2] {
     let scale = ui.io().display_framebuffer_scale();
     [0, 1].map(|i| (points[i] * scale[i]).round().max(1.0) as u32)
 }
@@ -374,7 +371,7 @@ impl View {
                 } else if shaping && shape.holds() {
                     self.whole.last().filter(|_| self.lit)
                 } else {
-                    self.whole.model(cx.app, cx.gpu, (f.tag, f.setup.picks()), &d.posed, d.camera, size)
+                    self.whole.model(cx.app, cx.gpu, (f.setup.target.drawn(), f.setup.picks()), &d.posed, d.camera, size)
                 };
                 self.lit = whole.is_some();
                 // The words of a part take the place of what the picture lacks,
@@ -608,8 +605,9 @@ impl View {
     /// The picture of `region`'s version called `name`, once it is made:
     /// one a frame, all of a part from the same place.
     pub(super) fn version(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, region: &str, name: &str) -> Option<TextureId> {
-        if self.small_of != Some(f.tag) {
-            self.small_of = Some(f.tag);
+        let of = f.setup.target.drawn();
+        if self.small_of != Some(of) {
+            self.small_of = Some(of);
             self.forget_small(cx);
         }
         let lit = cx.app.lit();

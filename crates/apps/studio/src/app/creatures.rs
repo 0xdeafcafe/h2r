@@ -332,7 +332,6 @@ impl App {
         if let Some(why) = s.flocks_error() {
             return Some(format!("The level's flocks could not be read: {why}"));
         }
-        #[cfg(feature = "native")]
         if !self.kept_in_package() {
             return Some("Creatures are kept in a package, and this map is saved as a file of its own".into());
         }

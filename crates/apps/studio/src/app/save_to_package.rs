@@ -75,7 +75,6 @@ impl App {
             }
             self.push_geometry_changes();
         }
-        #[cfg(feature = "native")]
         if self.edits.uses_target() {
             let (kept, not) = self.save_pictures(id);
             match kept.as_slice() {
@@ -84,6 +83,28 @@ impl App {
                 many => held.push(format!("{} pictures", many.len())),
             }
             missed.extend(not);
+        }
+        // The desktop's Clip page saves a clip itself.
+        #[cfg(not(feature = "native"))]
+        {
+            let clips = self.clips_unsaved().len();
+            let not = self.save_clips(id);
+            match clips - not.len() {
+                0 => {}
+                1 => held.push("a clip".to_owned()),
+                many => held.push(format!("{many} clips")),
+            }
+            missed.extend(not);
+        }
+        // The desktop's lines are kept by its Save before this one, and a
+        // cinematic by the Save of its own page.
+        #[cfg(not(feature = "native"))]
+        if self.edits.uses_target() {
+            let (lines, cinematics) = (self.save_lines(), self.save_cinematics());
+            for (kept, not) in [lines, cinematics] {
+                held.extend(kept);
+                missed.extend(not);
+            }
         }
         self.settle_level_home();
         // What the level places of other maps goes in before the level,

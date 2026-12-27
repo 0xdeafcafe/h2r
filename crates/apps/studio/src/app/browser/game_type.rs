@@ -10,6 +10,11 @@ use hostfs::{self as fs, PathExt};
 
 use super::App;
 use super::game_setup::game_type::{GameTypePage, Lens};
+use super::game_setup::presets::{PresetEdit, PresetsPage};
+use super::game_setup::firefight::{FirefightEdit, FirefightTool};
+use super::game_setup::siege::{SiegeEdit, SiegeTool};
+use super::game_setup::{MapMode, Saved};
+use super::map_setup::Sums;
 use super::package_doc::{self, Refusal};
 use super::patch_store::package_label;
 use super::rules_edit::{EXTENSION, Replacement};
@@ -20,24 +25,55 @@ use super::shell::{Doc, Page};
 const OPENED: &str = "/opened";
 
 /// Said of a script that is to go into a game.
-const NO_GAME: &str = "Not in the browser: a page cannot start the game or reach one that runs";
+pub(super) const NO_GAME: &str = "Not in the browser: a page cannot start the game or reach one that runs";
 
 /// The page's part of the native build's game setup.
 #[derive(Default)]
 pub struct GameSetup {
     pub game_type: GameTypePage,
+    pub presets: PresetsPage,
+    pub firefight: FirefightTool,
+    pub siege: SiegeTool,
+    /// The mode whose places are beside the level's picture.
+    pub shown: Option<MapMode>,
+    pub(super) sums: Sums,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetupAction {
     /// Show a lens of the game type page.
     Lens(Lens),
+    /// An edit of the open game type's presets.
+    Preset(PresetEdit),
+    Firefight(FirefightEdit),
+    Siege(SiegeEdit),
+    /// The Siege tool's Plan from map, with the layout recipe's defaults.
+    PlanSiege,
+    /// Save a setup of the open level into the package saves go to.
+    Save(Saved),
+    /// Show a mode's places beside the level's picture.
+    OpenMode(MapMode),
+    /// Test the setup as it is ([`MapMode::playtest_note`]).
+    Playtest(MapMode),
 }
 
 impl App {
     pub(super) fn run_game_setup(&mut self, action: SetupAction) {
-        match action {
-            SetupAction::Lens(lens) => self.game_type_lens(lens),
+        let done = match action {
+            SetupAction::Lens(lens) => {
+                self.game_type_lens(lens);
+                Ok(())
+            }
+            SetupAction::Preset(edit) => self.preset_apply(edit).map(|_| ()),
+            SetupAction::Firefight(edit) => self.firefight_edit(edit),
+            SetupAction::Siege(edit) => self.siege_tool().apply(edit),
+            SetupAction::PlanSiege => self.siege_plan(&forge_doc::siege_layout::Recipe::default()),
+            SetupAction::Save(what) => self.save_setup(what),
+            SetupAction::OpenMode(mode) => self.open_map_mode(mode),
+            SetupAction::Playtest(mode) => self.playtest_map_mode(mode).map(|said| self.info(said)),
+        };
+        if let Err(why) = done {
+            self.error(why);
         }
     }
 
@@ -90,6 +126,28 @@ impl App {
         Ok(())
     }
 
+    /// Whether the file `name` is a game variant.
+    pub(crate) fn takes_variant(name: &str) -> bool {
+        Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case(variants::portable::EXTENSION))
+    }
+
+    /// Makes the game variant `name`, a file of the visitor's own that holds
+    /// `bytes`, a preset of the script that is open, and shows it.
+    pub(crate) fn variant_came(&mut self, name: &str, bytes: &[u8]) {
+        let took = if self.rules.opened {
+            std::str::from_utf8(bytes).map_err(|_| format!("{name}: this is not a game variant")).and_then(|text| self.preset_take(name, text))
+        } else {
+            Err(format!("{name} is a preset of a game type. Open that game type first"))
+        };
+        match took {
+            Ok(said) => {
+                self.info(said);
+                self.game_type_lens(Lens::Presets);
+            }
+            Err(why) => self.error(why),
+        }
+    }
+
     /// Saves the script into `target`: over its own file when it is of that
     /// package, else as a new one, whose name no other has.
     pub(crate) fn save_rules_item(&mut self, target: &str) -> Result<PathBuf, Refusal> {
@@ -122,9 +180,22 @@ impl App {
         }
     }
 
-    /// One step of what the script's Options pane changed.
+    /// The lens in front has a step to undo and one to redo. What is typed
+    /// is the text's own.
+    pub(super) fn rules_can(&self) -> (bool, bool) {
+        match self.game_setup.game_type.lens {
+            Lens::Presets => self.game_setup.presets.can(&self.rules.text),
+            _ => self.rules.form.can(&self.rules.text),
+        }
+    }
+
+    /// One step of what the Presets lens or the script's Options pane changed.
     pub(super) fn step_rules(&mut self, undo: bool) {
-        if !self.rules.form_step(undo) {
+        let stepped = match self.game_setup.game_type.lens {
+            Lens::Presets => self.presets_step(undo),
+            _ => self.rules.form_step(undo),
+        };
+        if !stepped {
             self.edit_nothing(undo);
         }
     }

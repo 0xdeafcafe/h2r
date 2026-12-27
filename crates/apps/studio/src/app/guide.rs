@@ -8,6 +8,8 @@
 use std::sync::LazyLock;
 
 use super::App;
+#[cfg(not(feature = "native"))]
+use super::cinematics::authored::Template;
 use super::graph::Address;
 use super::shell::{Dest, Doc, LinkPage, Page};
 use super::shortcuts::Context;
@@ -138,7 +140,7 @@ macro_rules! texts {
 
 texts! {
     Editors: "level", "geometry", "building", "sky", "model", "rig", "material", "effect", "picture", "sound", "voice", "cinematic", "hud", "game-types", "tags";
-    Keeping: "packages", "games", "playing", "devices";
+    Keeping: "packages", "games", "playing", "devices", "chat";
     Alone: "wrong";
 }
 
@@ -528,7 +530,7 @@ impl App {
     }
 }
 
-/// The browser has no packages, so nothing is practised on: what is tried
+/// No package of its own is made to practise on in the browser: what is tried
 /// is the level that is open, and closing it lets the changes go.
 #[cfg(not(feature = "native"))]
 impl App {
@@ -541,7 +543,7 @@ impl App {
     pub fn try_off(&self, topic: &Topic) -> Option<String> {
         const NOT_HERE: &str = "Not in the browser: it is in ick for your computer";
         match topic.tries {
-            Tries::Voice | Tries::Cinematic | Tries::Hud | Tries::Colours => Some(NOT_HERE.to_owned()),
+            Tries::Voice | Tries::Hud | Tries::Colours => Some(NOT_HERE.to_owned()),
             Tries::Tool(tool) => self.world_tool_off(tool),
             _ if !topic.level.is_empty() && !self.session.is_open() => Some("Open a level on Home first".to_owned()),
             _ => None,
@@ -556,8 +558,14 @@ impl App {
         }
     }
 
-    fn try_more(&mut self, _tries: Tries) -> Result<(), String> {
-        Err("Not in the browser".to_owned())
+    fn try_more(&mut self, tries: Tries) -> Result<(), String> {
+        match tries {
+            Tries::Cinematic => {
+                self.cinematic_new("Practice", Template::TwoShot, None).map_err(|e| e.message().to_owned())?;
+                self.open_page("cinematics")
+            }
+            _ => Err("Not in the browser".to_owned()),
+        }
     }
 }
 
@@ -588,6 +596,26 @@ mod tests {
                 let odd = |c: char| line.matches(c).count() % 2 == 1;
                 assert!(!odd('*') && !odd('`') && !line.contains("**") && !line.contains("]("), "{id} line {}: {line}", n + 1);
                 assert!(!line.contains('\u{2014}'), "{id} line {}: {line}", n + 1);
+            }
+        }
+    }
+
+    /// A row a page sends somebody to is in the menu bar, where the page
+    /// says it is.
+    #[test]
+    fn a_page_names_only_rows_the_menus_have() {
+        use crate::app::commands::catalogue::{CATALOGUE, Menu, SUBMENUS};
+        for (id, _, text) in TEXTS {
+            for name in text.lines().flat_map(|line| line.split('*').skip(1).step_by(2)) {
+                let way: Vec<&str> = name.split(" > ").collect();
+                let Some(menu) = Menu::ALL.into_iter().find(|m| way.len() > 1 && m.title() == way[0]) else { continue };
+                let there = CATALOGUE.iter().filter(|d| d.menu == menu).any(|d| {
+                    let row = d.label.trim_end_matches(['.', '\u{2026}']);
+                    let last = way[way.len() - 1].trim_end_matches(['.', '\u{2026}']);
+                    let sub = SUBMENUS.contains(&(menu, d.group));
+                    row == last && if sub { way.len() == 3 && way[1] == d.group } else { way.len() == 2 }
+                });
+                assert!(there || SUBMENUS.contains(&(menu, way[1])) && way.len() == 2, "{id}: no row {name}");
             }
         }
     }

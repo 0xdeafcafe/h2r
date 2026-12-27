@@ -13,10 +13,10 @@ use ::workspace::stored_picture::keep;
 use bitmap_edit::{LayerId, encode_png};
 use content::package::Kind as ItemKind;
 
-use super::assets::{SourceView, source_asset};
+use super::into_package::{import_bytes, package_dir};
 use super::new_asset::{keep_tag, keep_words};
-use super::pixels::{file_name, kept, tag_text};
-use super::sound_import::{import_bytes, package_dir};
+use super::pixels::{kept, tag_text};
+use super::source_asset::{SourceView, source_asset};
 use super::{App, Doc};
 
 /// The item of a package that a picture is.
@@ -92,7 +92,7 @@ impl App {
             return Ok(None);
         };
         let path = dir.join(&own.source);
-        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let bytes = hostfs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let p = ::workspace::decode_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Some((u32::from(p.width), u32::from(p.height), p.rgba)))
     }
@@ -282,22 +282,23 @@ impl App {
     /// `sources/`, and its smaller copies that are painted.
     pub(super) fn write_own_picture(&mut self, own: &OwnPicture) -> Result<(), String> {
         let at = LayerId::default();
+        let to = self.own_picture_goes(own)?;
         let (doc, _) = self
             .pixels
             .find(&own.tag, at, 0)
             .ok_or("no picture is open")?;
-        let mut files = doc.files(&file_name(&own.tag, at.image))?;
+        let mut files = doc.files_of(&to.home.name, &own.tag)?;
         let flat = kept(doc).ok_or("the picture could not be drawn")?;
         files
             .first_mut()
             .ok_or("no picture to save")?
             .0
             .clone_from(&own.source);
-        let dir = package_dir(&self.data_root(), &own.package).map_err(|e| keep_words(&e))?;
-        let mut beside = self.own_files(own, &dir, &flat)?;
+        let mut beside = self.own_files(own, &to, &flat)?;
         beside.write.extend(files);
-        keep(&dir, own.index()?, beside).map_err(|e| e.to_string())?;
+        keep(&to.dir, own.index()?, beside).map_err(|e| e.to_string())?;
         self.copies_saved(&own.tag, at);
+        self.pixels.homes.insert((own.tag.clone(), at), to);
         self.packages_changed();
         self.refresh_package_document();
         Ok(())

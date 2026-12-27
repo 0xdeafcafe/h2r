@@ -47,6 +47,7 @@ const ALL: usize = BANDS_OF_CARDS + 7;
 
 /// What the clouds with depth are to have done to them.
 enum Do {
+    #[cfg(feature = "native")]
     Save,
     PutBack,
     Remove,
@@ -57,6 +58,8 @@ struct Seen {
     now: SkyClouds,
     saved: SkyClouds,
     light: Daylight,
+    /// Why they are only shown.
+    stays: Option<&'static str>,
 }
 
 pub(in crate::ui::screens) struct Volume {
@@ -153,10 +156,13 @@ impl Volume {
             land::say(ui, Level::Warning, why);
         }
         let Some(now) = clouds::now(cx.app, &tag).filter(|_| tag.found()) else { return none(cx, &tag) };
-        super::own::shared(cx, tag.item.as_ref().and_then(|item| item.shared(&tag.map)).as_deref());
-        let mut done = notices(cx, &now);
+        super::shared(cx, tag.shared_with().as_deref());
+        if let Some(why) = tag.stays() {
+            land::say(ui, Level::Info, why);
+        }
+        let mut done = notices(cx, &now, &tag);
         let light = daylight(cx.app, None, &now);
-        let seen = Seen { now, saved: tag.saved.or(tag.built).unwrap_or(now), light };
+        let seen = Seen { now, saved: tag.saved.or(tag.built).unwrap_or(now), light, stays: tag.stays() };
         let mut look = self.beside(cx, &seen);
         self.over = None;
         if self.band(ui, READY, "clouds-ready", "Ready-made", clouds_style::matching(&now).and_then(clouds_style::style).map_or("", |s| s.label)) {
@@ -178,6 +184,9 @@ impl Volume {
             None => {}
         }
         self.looks = look.is_some();
+        if seen.stays.is_some() {
+            return done;
+        }
         let kept = keep(cx, &tag);
         done.and(kept)
     }
@@ -196,7 +205,7 @@ impl Volume {
         let mut two = match (self.before, self.over) {
             (Some(before), _) => [("Before".to_owned(), before), now],
             (None, Some(dial)) => dial.ends.map(|end| (format!("{}: {}", dial.name, dial.says(end)), dial.at(&seen.now, end))),
-            (None, None) => [("As it is saved".to_owned(), seen.saved), now],
+            (None, None) => [(clouds::WAS.to_owned(), seen.saved), now],
         };
         for (_, layer) in &mut two {
             // The painting is the level's: the pictures here have a plain sky.
@@ -234,9 +243,9 @@ impl Volume {
             let layer = clouds_style::styled(&seen.now, style);
             let id = format!("clouds-ready-{}", style.name);
             let picture = self.pictures.show(cx.gpu, &id, &layer, seen.light, false);
-            let card = Card { id: &id, tip: Tip::new(style.label, style.about), note: style.looks, picture, icon: Icon::Volume, selected: on == Some(style.name), off: None };
+            let card = Card { id: &id, tip: Tip::new(style.label, style.about), note: style.looks, picture, icon: Icon::Volume, selected: on == Some(style.name), off: seen.stays };
             let hit = card.small(ui, w, "");
-            if hit.hovered {
+            if hit.hovered && seen.stays.is_none() {
                 look = Some(layer);
             }
             if hit.clicked {
@@ -272,6 +281,7 @@ impl Volume {
     }
 
     fn lines(&mut self, cx: &mut Cx<'_, '_>, band: &'static Band, seen: &Seen, done: &mut Result<(), String>) {
+        let _off = theme::off(cx.ui, seen.stays);
         for line in band.lines {
             let result = match line {
                 Line::Dial(dial) if dial.there(&seen.now) => self.dial(cx, dial, seen),
@@ -292,7 +302,7 @@ impl Volume {
         let tip = Tip::new(dial.name, dial.does);
         // One that is out of the ends already can stay there.
         let ends = [dial.ends[0].min(shown), dial.ends[1].max(shown)];
-        let off = dial.off(&seen.now);
+        let off = seen.stays.or_else(|| dial.off(&seen.now));
         let top = ui.cursor_screen_pos();
         let mut moved = false;
         let back = land::property(ui, dial.id, tip, was.as_deref(), |w| {
@@ -320,7 +330,7 @@ impl Volume {
     fn tint(&mut self, cx: &mut Cx<'_, '_>, tint: &'static Tint, seen: &Seen) -> Result<(), String> {
         let ui = cx.ui;
         let mut rgb = tint.read(&seen.now);
-        let was = (rgb != tint.read(&seen.saved)).then_some("what is saved");
+        let was = (rgb != tint.read(&seen.saved)).then_some(clouds::WAS_ONE);
         let tip = Tip::new(tint.name, tint.does);
         let (kept, most) = if tint.light { (Kept::Light, STRONGEST) } else { (Kept::Screen, 1.0) };
         let most = rgb.into_iter().fold(most, f32::max);
@@ -395,13 +405,15 @@ impl Line {
 /// A level with no clouds, and the way to give it some.
 fn none(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
     let ui = cx.ui;
-    if tag.item.is_some() {
+    if tag.waits_for_a_build() {
         land::say(ui, Level::Info, "The clouds are in the level the next time it is built");
         return Ok(());
     }
     land::say(ui, Level::Info, "This level has no clouds with depth. They have light and shade of their own, cast shadows and go with the wind");
+    // Nothing is written over a file that did not read.
+    let off = tag.problem.as_ref().map(|_| "The clouds kept for this level cannot be read");
     let mut add = false;
-    land::acts(ui, |w| add = Button::new("clouds-add", "Add clouds", "Gives the level clouds of its own, for you to change").tone(Tone::Primary).width(w).show(ui));
+    land::acts(ui, |w| add = Button::new("clouds-add", "Add clouds", "Gives the level clouds of its own, for you to change").tone(Tone::Primary).width(w).off(off).show(ui));
     if !add {
         return Ok(());
     }
@@ -409,7 +421,7 @@ fn none(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
 }
 
 /// Why what is changed here is not seen in the level, each with its way out.
-fn notices(cx: &mut Cx<'_, '_>, now: &SkyClouds) -> Result<(), String> {
+fn notices(cx: &mut Cx<'_, '_>, now: &SkyClouds, tag: &CloudTag) -> Result<(), String> {
     let ui = cx.ui;
     let ask = |id: &str, name: &str, does: &str| {
         let mut hit = false;
@@ -438,14 +450,43 @@ fn notices(cx: &mut Cx<'_, '_>, now: &SkyClouds) -> Result<(), String> {
     if now.paint_shape > 0.5 {
         land::say(ui, Level::Info, "The painted sky says where these are. The pictures here have a plain sky, so they are not in the same places");
         let does = "They go by their own cover and size, and you can drag them in the sky.";
-        if ask("clouds-own-shape", "Give them their own shape", does) {
+        if tag.stays().is_none() && ask("clouds-own-shape", "Give them their own shape", does) {
             return clouds::set_fields(cx.app, &[("paint_shape", Some(0.0))], "clouds with their own shape", true).map(drop);
         }
     }
     Ok(())
 }
 
+/// Under the numbers: put them back, take them out. They are written as they
+/// change, so there is nothing to save.
+#[cfg(not(feature = "native"))]
+fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
+    let ui = cx.ui;
+    let home = cx.app.package_name(&cx.app.patch_package(None));
+    land::say(ui, Level::Info, &format!("This browser keeps them as they change, in {home}. h2studio puts them in the map as it builds"));
+    let same = tag.saved == clouds::now(cx.app, tag);
+    let mut what = None;
+    land::acts(ui, |w| {
+        let w = land::half(w);
+        let off = same.then_some("They are as they were");
+        if Button::new("clouds-back", "Put back", "All of them as they were when the level opened, or as they were added").width(w).off(off).show(ui) {
+            what = Some(Do::PutBack);
+        }
+        ui.same_line_with_spacing(0.0, space::WORD);
+        let does = "Takes them out of the level. Adding clouds brings the same ones back";
+        if Button::new("clouds-remove", "Remove", does).tone(Tone::Danger).width(w).show(ui) {
+            what = Some(Do::Remove);
+        }
+    });
+    match (what, tag.saved) {
+        (Some(Do::PutBack), Some(were)) => clouds::set_layer(cx.app, were, "clouds as they were").map(drop),
+        (Some(Do::Remove), _) => clouds::remove(cx.app).map(|said| cx.app.info(said)),
+        _ => Ok(()),
+    }
+}
+
 /// Under the numbers: save them, put them back, take them out.
+#[cfg(feature = "native")]
 fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
     let ui = cx.ui;
     let pending = clouds::pending(cx.app);

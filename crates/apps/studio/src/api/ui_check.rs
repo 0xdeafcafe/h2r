@@ -236,17 +236,17 @@ pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String
         .collect())
 }
 
-/// `check.run`'s `hud`: `hud.check`'s findings for the HUD the HUD tool
-/// shows, at its state. `target`, when given, is that HUD's name.
+/// `check.run`'s `hud`: `hud.check`'s findings for the HUD that is
+/// shown, at its state. `target`, when given, is that HUD's name.
 pub fn hud_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String> {
     let Some(session) = app.hud.session.as_ref() else {
-        return Err("no map is open in the HUD tool (hud.list {\"map\": ...})".into());
+        return Err("no HUD is shown (hud.list shows the open level's, or a map's with {\"map\": ...})".into());
     };
     let name = session.hud().map(|h| h.name.clone()).unwrap_or_default();
     if let Some(t) = target
         && t != name
     {
-        return Err(format!("the HUD tool shows {name:?}, not {t:?}"));
+        return Err(format!("the HUD shown is {name:?}, not {t:?}"));
     }
     let shot = app.hud.shot().ok_or("the HUD could not be drawn")?;
     Ok(shot

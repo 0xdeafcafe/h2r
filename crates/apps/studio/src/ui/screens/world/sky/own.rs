@@ -8,7 +8,7 @@ use sky_light::sky3d::{Body, BodyKind, distance_range};
 use sky_light::world::{SkyWorld, WorldKind};
 use timeline::host_clock::Instant;
 
-use super::number;
+use super::{number, shared};
 use crate::app::environment::{self as env, CycleKind};
 use crate::app::{App, sky_presets, sky3d, world_tag};
 use crate::play::sun::SCALE_MAX;
@@ -18,7 +18,7 @@ use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
-use crate::ui::screens::world::{gauges, land, swatch};
+use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
 const DEGREES: &str = "\u{b0}";
@@ -113,7 +113,7 @@ impl Own {
             let (id, tip) = (format!("sky-world-{value}"), Tip::new(name, does));
             let mut moved = false;
             let back = land::property(ui, &id, tip, set.map(|_| "the usual one"), |w| {
-                moved = Number::new(&id, tip, w).step(0.0, gauges::places(ends[0], ends[1])).ends(ends).unit(unit).show(ui, &mut now);
+                moved = Number::new(&id, tip, w).step(0.0, land::places(ends[0], ends[1])).ends(ends).unit(unit).show(ui, &mut now);
             });
             if back || moved {
                 let mut next = *world;
@@ -128,13 +128,6 @@ impl Own {
             }
         }
         asked.map_or(Ok(()), |(next, begins)| world_tag::set(cx.app, next, begins))
-    }
-}
-
-/// Whose a change is too, when other levels read the same.
-pub(super) fn shared(cx: &Cx<'_, '_>, others: Option<&str>) {
-    if let Some(others) = others {
-        land::say(cx.ui, Level::Warning, &format!("{others} has this too: a change is there as well"));
     }
 }
 
@@ -263,7 +256,7 @@ fn one(cx: &Cx<'_, '_>, n: usize, body: &Body, far: (f32, f32)) -> Option<serde_
     let mut fields = serde_json::Map::new();
     let mut row = |field: &str, name: &str, does: &str, now: f32, ends: [f32; 2]| {
         let (id, tip, mut value) = (format!("sky-body-{n}-{field}"), Tip::new(name, does), now);
-        let places = gauges::places(ends[0], ends[1]).max(1);
+        let places = land::places(ends[0], ends[1]).max(1);
         land::property(ui, &id, tip, None, |w| {
             if Number::new(&id, tip, w).step(0.0, places).ends(ends).unit(DEGREES).show(ui, &mut value) {
                 fields.insert(field.to_owned(), json!(value));

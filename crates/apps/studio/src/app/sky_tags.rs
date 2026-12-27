@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use content::package::{Kind, MANIFEST_FILE, Manifest, Maps};
 use map::TagId;
 
+pub use crate::app::clouds::yaml_num;
 use crate::app::{App, TagDoc, TagWrite};
 use crate::play::look::{self, FileChange, SavePlan};
 
@@ -170,6 +171,16 @@ pub fn write_root_at(app: &mut App, tag: TagId, group: Group, spans: &[(usize, V
     Ok(())
 }
 
+/// Takes the gesture that made the map's newest step on the group's tag back
+/// and forgets it. `false` when the newest step is another's.
+pub fn take_back(app: &mut App, group: Group) -> bool {
+    let taken = app.tags.take_back(merge_key(group));
+    if taken {
+        app.push_tag_patches();
+    }
+    taken
+}
+
 /// [`write_root_at`] with no undo step: the caller has it in one of its own.
 pub fn write_root_unlisted(app: &mut App, tag: TagId, spans: &[(usize, Vec<u8>)], label: &str) -> Result<(), String> {
     let address = root_of(app, tag)?;
@@ -187,13 +198,6 @@ fn root_of(app: &App, tag: TagId) -> Result<u32, String> {
         return Err("the sky is edited on the level the World shows: open the map in the Scenario tool".to_owned());
     }
     Ok(app.tags.tag(tag).ok_or("the tag left the document")?.address)
-}
-
-/// A number as a source writes it: the shortest form that reads back as
-/// the same `f32`, a whole number with its `.0`.
-pub fn yaml_num(v: f32) -> String {
-    let s = format!("{v}");
-    if s.contains(['.', 'e', 'E']) || s.contains("inf") || s.contains("NaN") { s } else { format!("{s}.0") }
 }
 
 /// The top-level `fields:` mapping's lines in `lines`: the header's index

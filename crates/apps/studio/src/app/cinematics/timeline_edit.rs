@@ -5,14 +5,17 @@
 //! following its camera; the main menu's flythrough opened; placements
 //! pinned as prop tracks.
 
-use std::time::Instant;
+use ::timeline::host_clock::Instant;
 
 use scenario_edit::BlockKind;
 
 use super::set_piece::edit::{self, CutStyle};
 use super::timeline::{self, Target};
-use super::{Landed, MENU_MAP, MENU_SCRIPT, Refusal};
-use crate::app::{Action, Selection};
+use super::{Landed, Refusal};
+#[cfg(feature = "native")]
+use super::{MENU_MAP, MENU_SCRIPT};
+#[cfg(feature = "native")]
+use crate::app::Action;
 
 impl crate::app::App {
     /// Give shot `shot` of cutscene `name` `travel` ticks of travel.
@@ -138,7 +141,7 @@ impl crate::app::App {
     /// and frame where it stands at the playhead.
     fn cinematic_focus_actor(&mut self, name: &str) {
         if let Some((block, index)) = self.cinematic_placement_named(name) {
-            self.dispatch(Action::GoTo(Selection::Placement(block, index)));
+            self.cinematic_go_to(block, index);
             return;
         }
         let flags = self.cinematics.level().map(|l| l.flags.clone()).unwrap_or_default();
@@ -257,6 +260,7 @@ impl crate::app::App {
     }
 
     /// Open the main menu's map and show its flythrough.
+    #[cfg(feature = "native")]
     pub fn cinematic_open_menu(&mut self) -> Result<(), Refusal> {
         self.sync_cinematics();
         if self.cinematics.row().is_some_and(|r| r.name.eq_ignore_ascii_case(MENU_SCRIPT)) {
@@ -284,7 +288,7 @@ impl crate::app::App {
     pub fn cinematic_prop(&mut self, block: BlockKind, index: usize, on: bool) -> Result<(), Refusal> {
         let exists = self.session.markers().iter().any(|m| m.block == block && m.index == index);
         if on && !exists {
-            return Err(Refusal::Params(format!("no {block:?} placement {index}")));
+            return Err(Refusal::Params(format!("no {} {index}", block.noun())));
         }
         self.cinematics.props.retain(|p| *p != (block, index));
         if on {

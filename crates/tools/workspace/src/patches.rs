@@ -22,7 +22,7 @@
 //! |---|---|---|
 //! | `set` | an `edits` item of one entry, `maps` the maps that apply; a line may also be raw bytes at an offset (`+0x14`) or a data payload (`#data`, [`crate::edit`]) | each line's `from`, read from the variant the map holds (hex bytes, or the payload's SHA-256) |
 //! | `block` | an `edits` item of one entry: `add`, `remove` and `move` lines | none |
-//! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group, `replaces` = `was`; a `bitmap`'s `like` is the image it replaces, its `inputs` the patch's; a `.mouth.yaml` source gives a sound mouths and leaves its audio | the builder's own `replaces` check |
+//! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group; a `bitmap`'s `like` is the image it replaces, its `inputs` the patch's; a `.mouth.yaml` source gives a sound mouths and leaves its audio | `was`: a `bitmap` item's own `was`, the hash of the bitmap it was painted over; on the other two the item's `replaces`, which their builders refuse by name |
 //! | `new` | a `tag` item; with `like`, the item's file is derived (`like: <tag>`), so the copy is a new tag over the tag it copies; a `.glb` source on an `hlmt` is a `model` item | none |
 //! | `take` | a `tag` item whose file is `take: <map>` (derived): the project build adds the tag and what it reaches that the map lacks | a Halo 2 donor map holds the tag as main content, a converted donor level ([`World::donors`]) holds it cleanly; a map that holds it is skipped |
 //!
@@ -863,13 +863,18 @@ pub fn lower(
             OpKind::Raw => {
                 let raw = p.raw.as_ref().expect("op is raw");
                 let kind = raw_kind(&p.tag)?;
+                // A picture changes one image of its bitmap and leaves the
+                // others, so it is a change to the asset, not a whole one
+                // in its place.
+                let picture = kind == Kind::Bitmap;
                 let mut made = item(
                     kind,
                     raw.source.clone(),
                     Some(path_of(&p.tag)?),
-                    raw.was.clone(),
+                    raw.was.clone().filter(|_| !picture),
                 );
-                if kind == Kind::Bitmap {
+                if picture {
+                    made.was.clone_from(&raw.was);
                     made.like = Some(raw.image.unwrap_or(0));
                     made.inputs.clone_from(&raw.inputs);
                 }

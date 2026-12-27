@@ -17,14 +17,18 @@ use crate::ui::chain_row::{self, LevelPicker};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool, toggle};
 use crate::ui::kit::chart::{Bar, Chart, Rule};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{ink, size, space};
-use crate::ui::kit::{bar, feedback, row, touch};
+use crate::ui::kit::{bar, live, row, touch};
 use crate::ui::shell::Cx;
 
 const LINK_H: f32 = 48.0;
 const NO_TEST: &str = "Start a VR test first";
+const UNSAID: &str = "not reported";
+/// Recordings there is room for.
+const RECORDINGS: usize = 5;
 
 pub(super) struct Headset {
     picker: LevelPicker,
@@ -123,11 +127,9 @@ impl Headset {
             let there = status.as_ref().filter(|s| route(s).is_some());
             let p95 = cx.studio.play.play.vr.perf.series(Metric::OneWayP95);
             let limit = cx.app.vr_desk.pacing.now.link_limit_ms;
-            let good = if there.is_some() { quality(late_seconds(&p95, limit)) } else { String::new() };
-            part(ui, "vr-link", "Link", &good, link, || match there {
-                Some(s) => link_facts(cx, s, &p95, limit),
-                None => note(ui, "Its times and its rate show here while a headset takes the stream."),
-            });
+            let good = if there.is_some() { quality(late_seconds(&p95, limit)) } else { "no headset yet".into() };
+            let none = VrStreamStatus::default();
+            part(ui, "vr-link", "Link", &good, link, || link_facts(cx, there.unwrap_or(&none), &p95, limit));
             part(ui, "vr-scene", "Scene", "", scene, || scene_row(cx, picker));
             part(ui, "vr-apps", "Quest apps", "", apps, || quest(cx));
             part(ui, "vr-game", "The game", "", game, || numbers(cx, status.as_ref()));
@@ -167,9 +169,9 @@ impl Headset {
             }
         });
         touch::scroll(ui, "##vr-motion", [w, (h - size::PANE_TOOLS).max(1.0)], || {
-            if let Some((span, n)) = held.filter(|(_, n)| *n > 0) {
-                fact(ui, "motion", "The game holds", &format!("{span:.0} s"), &format!("The head, the hands and the buttons, {n} times"));
-            }
+            let (span, n) = held.unwrap_or_default();
+            let has = if n > 0 { format!("{span:.0} s") } else { "nothing yet".to_owned() };
+            fact(ui, "motion", "The game holds", &has, &format!("The head, the hands and the buttons, {n} times"));
             recordings(cx, paired);
             part(ui, "vr-pose", "Test pose", "", &mut self.pose, || test_pose(cx));
         });
@@ -200,12 +202,12 @@ fn steps(cx: &mut Cx<'_, '_>, status: Option<&VrStreamStatus>) {
     line("paired", on.is_some(), "Paired", &on.map_or_else(|| "no headset takes it".to_owned(), |r| format!("over {r}")), "A headset takes the stream and sends its head and hands");
     let held = status.is_some_and(|s| s.pose_held);
     line("pose", held, "Head and hands", if held { "come in" } else { "none" }, "The game draws where the head is. A test pose counts too");
+    let mut said = Vec::new();
     if !play.vr.usb.is_empty() {
-        note(ui, &plain_words(&play.vr.usb));
+        said.push((Level::Info, plain_words(&play.vr.usb)));
     }
-    if let Some(why) = quest.and_then(|(_, r)| r.as_ref().err()) {
-        note(ui, why);
-    }
+    said.extend(quest.and_then(|(_, r)| r.as_ref().err()).map(|why| (Level::Warning, why.clone())));
+    live::note(ui, "vr-usb", &said);
 
     let (busy, lab) = (play.vr.quest.busy(), play.over_lab());
     let check = Request::Vr(VrOp::CheckQuest);
@@ -227,11 +229,12 @@ fn steps(cx: &mut Cx<'_, '_>, status: Option<&VrStreamStatus>) {
     }
 }
 
-/// What the link does, second by second.
+/// What the link does, second by second. Its lines and its strips stand
+/// with no headset too.
 fn link_facts(cx: &mut Cx<'_, '_>, s: &VrStreamStatus, p95: &[Option<f32>], limit: f32) {
     let ui = cx.ui;
     let p = &s.perf;
-    let none = || "not reported".to_owned();
+    let none = || UNSAID.to_owned();
     let hz = p.transport.client_display_hz.or(p.frames.display_hz);
     fact(ui, "hz", "Its panel", &hz.map_or_else(none, |v| format!("{v:.0} Hz")), "How often the headset shows a picture");
     let picture = p.encoding.eye_width.zip(p.encoding.eye_height).map(|(w, h)| {
@@ -248,18 +251,23 @@ fn link_facts(cx: &mut Cx<'_, '_>, s: &VrStreamStatus, p95: &[Option<f32>], limi
     fact(ui, "decode", "In its decoder", &spread(p.wire.decode_ms).unwrap_or_else(none), "From a frame's bytes to its picture");
     fact(ui, "photon", "Head to panel", &spread(p.wire.pose_to_photon_ms).unwrap_or_else(none), "From where the head was to the picture of it, on the headset's own clock");
     fact(ui, "clock", "Round trip", &p.wire.clock_rtt_ms.map_or_else(none, |v| format!("{} ms", ms(Some(v)))), "Of the exchange the two clocks are matched by. Times across the link are out by half of it at most");
-    if let Some(c) = cx.studio.play.play.vr.perf.wire_counts() {
-        let does = format!("In the last minute: {} let go on the Mac, {} in the headset, {} decoded and never shown", c.dropped_mac, c.dropped_headset, c.superseded);
-        fact(ui, "lost", "Lost", &format!("{} in a minute", c.lost()), &does);
-        fact(ui, "again", "Mended", &format!("{} times", c.recoveries), &format!("The picture was begun again after a loss, {} times with a whole one", c.keys_asked));
-    }
+    let [lost, again] = match cx.studio.play.play.vr.perf.wire_counts() {
+        Some(c) => [
+            (format!("{} in a minute", c.lost()), format!("In the last minute: {} let go on the Mac, {} in the headset, {} decoded and never shown", c.dropped_mac, c.dropped_headset, c.superseded)),
+            (format!("{} times", c.recoveries), format!("The picture was begun again after a loss, {} times with a whole one", c.keys_asked)),
+        ],
+        None => [(none(), "Frames that never showed".to_owned()), (none(), "How often the picture was begun again after a loss".to_owned())],
+    };
+    fact(ui, "lost", "Lost", &lost.0, &lost.1);
+    fact(ui, "again", "Mended", &again.0, &again.1);
     let limit_words = format!("{limit:.0} ms, late");
     strip(ui, "vr-way", "On the way", "What 95 in 100 frames of each second were under. Over the line the pacing counts the link as late", p95, &[Rule { at: limit, name: &limit_words }], ink::PARTICLE);
     let rate = cx.studio.play.play.vr.perf.series(Metric::Mbps);
     strip(ui, "vr-rate", "Rate", "What the frames of each second took, Mbit/s", &rate, &[], ink::PICTURE);
 }
 
-/// The last minute of one number, a bar for each time it was read.
+/// The last minute of one number, a bar for each time it was read. It
+/// stands empty before the first.
 fn strip(ui: &Ui, id: &str, name: &str, does: &str, values: &[Option<f32>], rules: &[Rule<'_>], colour: [f32; 4]) {
     let mut gap = false;
     let mut bars = Vec::new();
@@ -268,9 +276,6 @@ fn strip(ui: &Ui, id: &str, name: &str, does: &str, values: &[Option<f32>], rule
             Some(value) => bars.push(Bar { id: n as u64, value: *value, marked: false, gap: std::mem::take(&mut gap) }),
             None => gap = !bars.is_empty(),
         }
-    }
-    if bars.is_empty() {
-        return;
     }
     let most = bars.iter().map(|b| b.value).chain(rules.iter().map(|r| r.at)).fold(1.0_f32, f32::max);
     super::words_row(ui, name, crate::ui::kit::tokens::LABEL, ui.content_region_avail()[0]);
@@ -315,29 +320,27 @@ fn scene_row(cx: &mut Cx<'_, '_>, picker: &mut LevelPicker) {
 /// What the Quest on USB has, and what to do next.
 fn quest(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let mut command = None;
-    match cx.studio.play.play.vr.quest.result.as_ref().and_then(|(_, r)| r.as_ref().ok()) {
-        Some(apps) => {
-            let has = |on: bool| if on { "installed" } else { "missing" };
-            fact(ui, "viewer", "Viewer", has(apps.viewer), "Shows the game this Mac streams");
-            fact(ui, "alone", "Standalone", has(apps.game), "Runs the game on the headset itself");
-            if apps.game {
-                fact(ui, "files", "Its game files", if apps.files { "there" } else { "missing" }, "The disc's files the standalone game reads");
-                fact(ui, "launch", "Its last start", &apps.last_launch(), "What it said of itself when it was last opened");
-            }
-            note(ui, apps.next());
-            command = apps.command();
-        }
-        None => note(ui, "Look on USB says what the headset has."),
-    }
+    let apps = cx.studio.play.play.vr.quest.result.as_ref().and_then(|(_, r)| r.as_ref().ok());
+    let command = apps.and_then(|a| a.command());
+    let has = |on: Option<bool>| on.map_or("not looked at", |on| if on { "installed" } else { "missing" });
+    let alone = apps.filter(|a| a.game);
+    let files = if apps.is_some() { "none" } else { "not looked at" };
+    fact(ui, "viewer", "Viewer", has(apps.map(|a| a.viewer)), "Shows the game this Mac streams");
+    fact(ui, "alone", "Standalone", has(apps.map(|a| a.game)), "Runs the game on the headset itself");
+    fact(ui, "files", "Its game files", alone.map_or(files, |a| if a.files { "there" } else { "missing" }), "The disc's files the standalone game reads");
+    fact(ui, "launch", "Its last start", &alone.map_or_else(|| files.to_owned(), |a| a.last_launch()), "What it said of itself when it was last opened");
+    let next = apps.map_or("Look on USB says what the headset has", |a| a.next());
+    live::note(ui, "vr-next", &[(Level::Info, next.to_owned())]);
     let mut builds = false;
     buttons(ui, || {
-        if let Some(command) = command {
-            if Button::new("vr-command", "Copy the command", command).icon(Icon::Copy).show(ui) {
-                interact::set_system_text(ui, command);
-            }
-            bar::next(ui);
+        let off = command.is_none().then_some("There is no command to run now");
+        let does = command.unwrap_or("Copies what to run next on this Mac");
+        if Button::new("vr-command", "Copy the command", does).icon(Icon::Copy).off(off).show(ui)
+            && let Some(command) = command
+        {
+            interact::set_system_text(ui, command);
         }
+        bar::next(ui);
         builds = Button::new("vr-builds", "Quest builds", "Opens Devices, which builds and installs the Quest apps").icon(Icon::Device).show(ui);
     });
     if builds {
@@ -348,16 +351,15 @@ fn quest(cx: &mut Cx<'_, '_>) {
 /// The game's own rates and load, and a record of every number read.
 fn numbers(cx: &mut Cx<'_, '_>, status: Option<&VrStreamStatus>) {
     let ui = cx.ui;
-    if let Some(s) = status {
-        let p = &s.perf;
-        for (id, name, value, does) in [
-            ("drawn", "Draws", p.frames.game_fps.map(|v| format!("{v:.0} a second")), "Pictures of both eyes the game handed over"),
-            ("sent", "Sends", p.frames.stream_fps.map(|v| format!("{v:.0} a second")), "Encoded frames that left the Mac"),
-            ("cpu", "Processor", p.process.cpu_percent.map(|v| format!("{v:.0}%")), "Of one core. 200% is two of them"),
-            ("memory", "Memory", p.process.resident_bytes.map(crate::play::engine::live::bytes), "What the game's process holds"),
-        ] {
-            fact(ui, id, name, &value.unwrap_or_else(|| "not reported".into()), does);
-        }
+    let nothing = VrStreamStatus::default();
+    let p = &status.unwrap_or(&nothing).perf;
+    for (id, name, value, does) in [
+        ("drawn", "Draws", p.frames.game_fps.map(|v| format!("{v:.0} a second")), "Pictures of both eyes the game handed over"),
+        ("sent", "Sends", p.frames.stream_fps.map(|v| format!("{v:.0} a second")), "Encoded frames that left the Mac"),
+        ("cpu", "Processor", p.process.cpu_percent.map(|v| format!("{v:.0}%")), "Of one core. 200% is two of them"),
+        ("memory", "Memory", p.process.resident_bytes.map(crate::play::engine::live::bytes), "What the game's process holds"),
+    ] {
+        fact(ui, id, name, &value.unwrap_or_else(|| UNSAID.into()), does);
     }
     let perf = &mut cx.studio.play.play.vr.perf;
     let recording = perf.recording().is_some();
@@ -393,11 +395,6 @@ fn recordings(cx: &mut Cx<'_, '_>, paired: bool) {
     let picked = play.bench.file.clone().or_else(|| play.vr.picked.clone());
     let playing = play.bench.playing;
     let list = play.vr.recordings.clone();
-    if list.is_empty() {
-        let hint = if paired { "The game keeps the motion of a headset while one is on" } else { NO_TEST };
-        let room = [ui.content_region_avail()[0], 96.0];
-        feedback::empty(ui, "vr-no-motion", Icon::Record, "No recordings", hint, None, room);
-    }
     let mut asked = None;
     let source = play.bench.source;
     let none = if paired { playing.then_some("Stop the replay first") } else { Some(NO_TEST) };
@@ -409,45 +406,44 @@ fn recordings(cx: &mut Cx<'_, '_>, paired: bool) {
             asked = Some(BenchOp::Source { mode, file: None, speed: None });
         }
     }
-    for r in &list {
-        let on = source == SourceMode::Replay && picked.as_deref() == Some(r.name.as_str());
-        let id = format!("vr-motion-{}", r.name);
-        let off = (playing && !on).then_some("Stop the replay first");
-        let icon = if on && playing { Icon::Play } else { Icon::Record };
-        let hit = row::Row::new(&id, &r.name).list().icon(icon).note(&format!("{:.0} s", r.span_s)).does("Moves the head and the hands of the game as they were").selected(on, cx.focused).off(off).show(ui);
-        if hit.opened {
-            asked = Some(BenchOp::Play { file: Some(r.name.clone()), speed: None });
-        } else if hit.clicked && !on {
-            asked = Some(BenchOp::Source { mode: SourceMode::Replay, file: Some(r.name.clone()), speed: None });
-        }
-        if hit.clicked {
-            cx.studio.play.play.vr.picked = Some(r.name.clone());
-        }
-    }
-    if !list.is_empty() {
-        let off = if playing { Some("Stop the replay first") } else { (!paired).then_some(NO_TEST) };
-        let speed = Num { id: "vr-speed", name: "Speed", does: "How fast it is replayed", unit: "x", ends: [0.25, 2.0], decimals: 2, was: Some(1.0), off, ..Num::default() };
-        if let Some(v) = speed.show(ui, cx.studio.play.play.bench.speed as f32) {
-            asked = Some(BenchOp::Source { mode: SourceMode::Replay, file: None, speed: Some(f64::from(v)) });
-        }
-        let none = if paired { picked.is_none().then_some("Pick a recording first") } else { Some(NO_TEST) };
-        buttons(ui, || {
-            if playing {
-                if Button::new("vr-replay-stop", "Stop", "Ends the replay and says how far off its aim was").icon(Icon::Stop).show(ui) {
-                    asked = Some(BenchOp::Stop);
-                }
-            } else if Button::new("vr-replay", "Replay", "Moves the head and the hands of the game as they were").icon(Icon::Play).off(none).show(ui) {
-                asked = Some(BenchOp::Play { file: None, speed: None });
+    let empty = if paired { "No recordings: a headset's motion is kept while one is on" } else { "No recordings: start a VR test first" };
+    live::list(ui, "##vr-recordings", RECORDINGS, list.len(), empty, || {
+        for r in &list {
+            let on = source == SourceMode::Replay && picked.as_deref() == Some(r.name.as_str());
+            let id = format!("vr-motion-{}", r.name);
+            let off = (playing && !on).then_some("Stop the replay first");
+            let icon = if on && playing { Icon::Play } else { Icon::Record };
+            let hit = row::Row::new(&id, &r.name).list().icon(icon).note(&format!("{:.0} s", r.span_s)).does("Moves the head and the hands of the game as they were").selected(on, cx.focused).off(off).show(ui);
+            if hit.opened {
+                asked = Some(BenchOp::Play { file: Some(r.name.clone()), speed: None });
+            } else if hit.clicked && !on {
+                asked = Some(BenchOp::Source { mode: SourceMode::Replay, file: Some(r.name.clone()), speed: None });
             }
-        });
+            if hit.clicked {
+                cx.studio.play.play.vr.picked = Some(r.name.clone());
+            }
+        }
+    });
+    let off = if playing { Some("Stop the replay first") } else { (!paired).then_some(NO_TEST) };
+    let speed = Num { id: "vr-speed", name: "Speed", does: "How fast it is replayed", unit: "x", ends: [0.25, 2.0], decimals: 2, was: Some(1.0), off, ..Num::default() };
+    if let Some(v) = speed.show(ui, cx.studio.play.play.bench.speed as f32) {
+        asked = Some(BenchOp::Source { mode: SourceMode::Replay, file: None, speed: Some(f64::from(v)) });
     }
+    let none = if paired { picked.is_none().then_some("Pick a recording first") } else { Some(NO_TEST) };
+    buttons(ui, || {
+        if playing {
+            if Button::new("vr-replay-stop", "Stop", "Ends the replay and says how far off its aim was").icon(Icon::Stop).show(ui) {
+                asked = Some(BenchOp::Stop);
+            }
+        } else if Button::new("vr-replay", "Replay", "Moves the head and the hands of the game as they were").icon(Icon::Play).off(none).show(ui) {
+            asked = Some(BenchOp::Play { file: None, speed: None });
+        }
+    });
     if let Some(op) = asked {
         super::ask(cx, Request::Bench(op));
     }
-    if let Some(r) = &cx.studio.play.play.vr.replay {
-        let does = "How far the aim was from where it was recorded";
-        fact(ui, "aim", "Aim off by", &format!("{:.2}\u{b0}, {:.2}\u{b0} at most", r.aim.mean_deg, r.aim.max_deg), does);
-    }
+    let aim = cx.studio.play.play.vr.replay.as_ref().map_or_else(|| "nothing replayed yet".to_owned(), |r| format!("{:.2}\u{b0}, {:.2}\u{b0} at most", r.aim.mean_deg, r.aim.max_deg));
+    fact(ui, "aim", "Aim off by", &aim, "How far the aim was from where it was recorded");
 }
 
 /// A head and hands for the game to draw with no headset on.

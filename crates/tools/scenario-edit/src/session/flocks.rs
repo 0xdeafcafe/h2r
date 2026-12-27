@@ -143,6 +143,10 @@ mod tests {
         f
     }
 
+    fn gulls_in(area: i16) -> Flock {
+        Flock { area, ..gulls() }
+    }
+
     fn cube(x: f32) -> Frame {
         Frame::around([x, 0.0, 4.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [8.0, 8.0, 4.0]).unwrap()
     }
@@ -187,6 +191,28 @@ mod tests {
         assert!(!ed.is_dirty());
         assert!(!ed.undo(), "undo stops at the level as it opened");
         assert_eq!(ed.flocks(), [gulls()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a page keeps of a level: its flocks, and what is placed.
+    #[test]
+    fn flocks_come_back_over_the_level_they_were_saved_with() {
+        let (dir, mut ed) = open("flock-volumes");
+        let volumes = |ed: &Session| -> Vec<_> {
+            ed.scenario().unwrap().volumes.triggers.iter().map(|v| (v.name.clone(), v.frame)).collect()
+        };
+        let things = ed.markers().len();
+        ed.remove_entry(BlockKind::Weapons, 0).unwrap();
+        ed.add_flock(gulls(), Some(&cube(0.0))).unwrap();
+        let (level, flocks) = (ed.level_doc().unwrap().unwrap(), ed.creatures_doc().unwrap().unwrap());
+        let had = volumes(&ed);
+
+        ed.open(MapSource::file(dir.join("source.map"))).unwrap();
+        ed.open_level(&level).unwrap();
+        ed.open_creatures(&flocks).unwrap();
+        assert!(!ed.is_dirty());
+        assert_eq!((volumes(&ed), ed.flocks()), (had, &[gulls_in(2)][..]));
+        assert_eq!(ed.markers().len(), things - 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

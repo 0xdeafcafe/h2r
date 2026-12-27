@@ -283,6 +283,12 @@ impl App {
         }
     }
 
+    /// Sound `id` with every take of it and its mouths, which is what a
+    /// worker reads.
+    pub fn sound_read_all(&mut self, id: TagId) -> SoundRead {
+        self.sound_read(id)
+    }
+
     /// Sound `id` of the shown map: ready when it is in the cache, else
     /// reading (a worker is started on the first ask), or why it failed.
     /// The sound document and the tag page's player draw by this, so the

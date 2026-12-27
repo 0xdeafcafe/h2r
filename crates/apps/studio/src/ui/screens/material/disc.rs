@@ -16,6 +16,7 @@ use super::preview::FILL;
 use crate::app::App;
 use crate::app::art_reads::{DiscLook, Got, LookKey, MapKey};
 use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stands, Stood};
+use crate::app::picture_lacks;
 use crate::app::shader::{BACKGROUND, PreviewPasses, ShaderRead};
 use crate::app::shader_edit::OpenShader;
 use crate::app::shader_users::{self, User};
@@ -217,7 +218,7 @@ impl Disc {
             Shape::Object(object) => match self.whole.follow(app, &[object], gpu.ctx) {
                 Stands::Reading => On::Reading,
                 Stands::Ready { fresh } => On::Whole { fresh },
-                Stands::Refused(why) => On::Parts(why.to_owned()),
+                Stands::Refused(why) => On::Parts(picture_lacks::plain_why(why).to_owned()),
             },
             _ => On::None,
         };
@@ -236,7 +237,7 @@ impl Disc {
         let camera = seen(at.on, self.whole.bounds()?, at.turn, at.near, size);
         let shot = Shot { camera, size, seconds: None, flat: self.flat, background: BACKGROUND, floor: Floor::Under };
         let picture = self.whole.draw(app, gpu, shot, &[Stood::alone(object)]);
-        self.whole_left = self.whole.left_out();
+        self.whole_left = self.whole.lacks().to_vec();
         picture
     }
 

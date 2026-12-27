@@ -511,7 +511,7 @@ fn ink_over(c: Colour) -> [f32; 4] {
     let [r, g, b] = c.shown;
     let light = 0.3 * r + 0.59 * g + 0.11 * b;
     // Seen through, there are grey squares under it.
-    if light * c.alpha + 0.45 * (1.0 - c.alpha) > 0.45 { [0.118, 0.118, 0.118, 1.0] } else { t::MARK }
+    if light * c.alpha + 0.45 * (1.0 - c.alpha) > 0.45 { t::ON_LIGHT } else { t::MARK }
 }
 
 /// Before and now, side by side. Before is pressed to go back to it.

@@ -19,10 +19,13 @@ mod check;
 pub mod cinematic;
 mod compiler;
 mod expression;
+pub mod identified;
 mod interface;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 pub mod ide;
+mod learnt;
+mod purpose;
 pub mod recording;
 pub mod recording_edit;
 pub mod recording_capture;
@@ -45,7 +48,9 @@ pub use compiler::{
     Compiled, MAX_DEPTH, Message, Options, Resolve, compile, first_difference,
 };
 pub use expression::*;
-pub use interface::names as type_names;
+pub use interface::{Signature, names as type_names};
+pub use learnt::Learnt;
+pub use purpose::Purpose;
 pub use scenario::*;
 pub use script_doc::*;
 pub use source::*;

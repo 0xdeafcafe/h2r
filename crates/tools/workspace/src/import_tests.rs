@@ -697,6 +697,39 @@ fn a_sound_that_came_without_a_mouth_is_given_one_in_place() {
     assert_eq!(both[1].1, came[1].1);
 }
 
+/// A sound that came with a mouth for each take is given another for one of
+/// them: the other take keeps its own, and built twice the map is the same.
+#[test]
+fn a_mouth_is_given_over_the_one_a_sound_came_with() {
+    let boom = "invented\\snd\\boom";
+    let (w1, w2) = (wav_of(&sines(1, 22_050, 2205)), wav_of(&sines(1, 22_050, 2205)));
+    let yaml = "replace: true\nclass: unit_dialog\nmouth: [10, 20, 30]\npermutations:\n  - file: sounds/b.wav\n";
+    let items = [
+        ("sound", "sounds/a.wav", Some(boom), "all"),
+        ("data", "sounds/a.sound.yaml", None, "all"),
+        ("sound", "sounds/b.wav", None, "all"),
+    ];
+    let files: [(&str, &[u8]); 3] = [("sounds/a.wav", &w1), ("sounds/a.sound.yaml", yaml.as_bytes()), ("sounds/b.wav", &w2)];
+    let came = || {
+        let mut set = base();
+        build(&mut set, &[pkg("s", &[], &items, &files)], &target(), None).unwrap();
+        build(&mut set, &[mouths(boom, "takes:\n- permutation: 1\n  curve: [40, 50, 60]\n")], &target(), None).unwrap();
+        set
+    };
+    let first = read_back(&came(), boom);
+    assert_eq!((first[0].0.as_deref(), first[1].0.as_deref()), (Some(&[10, 20, 30][..]), Some(&[40, 50, 60][..])));
+    let given = || {
+        let mut set = came();
+        build(&mut set, &[mouths(boom, "takes:\n- curve: [7, 0, 9]\n")], &target(), None).unwrap();
+        set
+    };
+    let (one, two) = (given(), given());
+    let over = read_back(&one, boom);
+    assert_eq!((over[0].0.as_deref(), over[1].0.as_deref()), (Some(&[7, 0, 9][..]), Some(&[40, 50, 60][..])));
+    assert_eq!((&over[0].1, &over[1].1), (&first[0].1, &first[1].1), "the audio is as it was");
+    assert!(one.build().unwrap().0 == two.build().unwrap().0, "built twice, the same");
+}
+
 /// A facial sequence the take has stays beside the curve it is given.
 #[test]
 fn a_facial_sequence_stays_when_a_take_is_given_a_mouth() {

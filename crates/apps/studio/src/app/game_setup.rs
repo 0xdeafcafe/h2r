@@ -23,23 +23,7 @@ pub mod steps;
 pub mod variant_doc;
 
 pub use super::rules_edit::Resolve;
-pub use map_mode::{MapMode, OpenLevel, mode_blocker};
-
-/// One line of an editor's readiness list: what it is, whether it is
-/// done, what to do or what was found, and whether Save waits on it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Check {
-    pub label: &'static str,
-    pub done: bool,
-    pub note: String,
-    pub blocks: bool,
-}
-
-impl Check {
-    pub fn json(&self) -> serde_json::Value {
-        serde_json::json!({"label": self.label, "done": self.done, "note": self.note, "blocks": self.blocks})
-    }
-}
+pub use map_mode::{Check, MapMode, OpenLevel, mode_blocker};
 
 /// The game setup's state in the App.
 #[derive(Default)]

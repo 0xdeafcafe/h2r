@@ -14,7 +14,7 @@ use geometry_edit::mesh_edit::{Mesh, MeshOp};
 use geometry_edit::{Target as MeshTarget, TargetKind};
 use map::TagId;
 
-use super::laid::Made;
+use super::laid::{Made, Sheet};
 use super::wrap_edit::Change;
 use crate::app::App;
 use crate::app::frame::plural;
@@ -24,7 +24,7 @@ const SAME: f64 = 1.0 / 512.0;
 /// A face farther than this from all the near copy has lies on none of it.
 const REACH: f64 = 1.0 / 32.0;
 
-type Place = [f64; 3];
+pub(super) type Place = [f64; 3];
 
 fn place(p: [f32; 3]) -> Place {
     p.map(f64::from)
@@ -96,10 +96,21 @@ impl Near {
 
 /// The triangles of a mesh by their pieces: those that lie side by side
 /// before and after are of one.
-struct Nears {
+pub(super) struct Nears {
     all: Vec<Near>,
     /// Whether each piece lies somewhere else after.
     moved: Vec<bool>,
+}
+
+/// The box round `all`.
+pub(super) fn ends(all: impl Iterator<Item = Place>) -> Option<[Place; 2]> {
+    let each = |a: Place, b: Place, of: fn(f64, f64) -> f64| [0, 1, 2].map(|i| of(a[i], b[i]));
+    all.map(|p| [p; 2]).reduce(|a, b| [each(a[0], b[0], f64::min), each(a[1], b[1], f64::max)])
+}
+
+/// The same of the corners of `mesh`.
+pub(super) fn corners_of(mesh: &Mesh) -> impl Iterator<Item = Place> {
+    mesh.face_ids().flat_map(move |f| mesh.face_loops(f)).map(move |l| place(mesh.position(mesh.loop_vert(l))))
 }
 
 fn root(of: &mut [usize], mut n: usize) -> usize {
@@ -112,11 +123,17 @@ fn root(of: &mut [usize], mut n: usize) -> usize {
 
 impl Nears {
     fn new(was: &Mesh, now: &Mesh) -> Self {
+        Self::of(&[(was, now)])
+    }
+
+    /// Of several meshes, each as it was and as it is: both have the same
+    /// faces.
+    pub(super) fn of(meshes: &[(&Mesh, &Mesh)]) -> Self {
         type End = [u32; 7];
         let mut all = Vec::new();
         let mut of: Vec<usize> = Vec::new();
         let mut sides: HashMap<[End; 2], usize> = HashMap::new();
-        for f in was.face_ids() {
+        for (was, now, f) in meshes.iter().flat_map(|(was, now)| was.face_ids().map(move |f| (*was, *now, f))) {
             let corners: Vec<([f32; 3], [f32; 2], [f32; 2])> = {
                 let after = now.face_corners(f);
                 was.face_loops(f).into_iter().zip(after).map(|(l, c)| (was.position(was.loop_vert(l)), was.corner(l).uv, c.uv)).collect()
@@ -151,6 +168,16 @@ impl Nears {
         Self { all, moved }
     }
 
+    /// Any of it lies somewhere else after.
+    pub(super) fn any_moved(&self) -> bool {
+        self.moved.contains(&true)
+    }
+
+    /// The box round it on the model.
+    pub(super) fn ends(&self) -> Option<[Place; 2]> {
+        ends(self.all.iter().flat_map(|t| t.at))
+    }
+
     /// The one of those `which` picks that `p` lies on, or closest to, and
     /// how close that is. One that takes up nothing of the picture is asked
     /// after those that do when `sized`.
@@ -174,26 +201,27 @@ impl Nears {
 
 /// Where the corners of a copy go.
 #[derive(Debug, Default)]
-struct Follow {
-    corners: Vec<(u32, u32, [f32; 2])>,
+pub(super) struct Follow {
+    pub(super) corners: Vec<(u32, u32, [f32; 2])>,
     /// How many of its faces show what was moved there, and lie on nothing
     /// they could go with.
-    lost: usize,
+    pub(super) lost: usize,
 }
 
-/// What of `far` goes along when `near` is changed. `wears` says whether two
-/// materials have a picture in common, for a copy that has its own.
-fn follow(near: &Nears, far: &Mesh, wears: impl Fn(u16, u16) -> bool) -> Follow {
-    let own: BTreeSet<u16> = near.all.iter().map(|t| t.material).collect();
+/// What of `far` goes along when `near` is changed. `goes` says whether what
+/// is of a material of `far` can go with what is of one of `near`, and
+/// `beside` how far `far` is from where it stands on the model.
+pub(super) fn follow(near: &Nears, far: &Mesh, beside: Place, goes: impl Fn(u16, u16) -> bool) -> Follow {
     let mut out = Follow::default();
     // A corner several faces share goes to one place.
     let mut gone: HashMap<(usize, [u32; 5]), [f32; 2]> = HashMap::new();
     for f in far.face_ids() {
         let material = far.face_material(f);
-        let ours = |t: &Near| if own.contains(&material) { t.material == material } else { wears(material, t.material) };
+        let ours = |t: &Near| goes(material, t.material);
+        let stands = |at: [f32; 3]| less(place(at), beside);
         let corners: Vec<([f32; 3], [f32; 2])> = far.face_loops(f).into_iter().map(|l| (far.position(far.loop_vert(l)), far.corner(l).uv)).collect();
         let mid = |all: &dyn Fn(usize) -> Place| [0, 1, 2].map(|i| (0..corners.len()).map(|n| all(n)[i]).sum::<f64>() / corners.len() as f64);
-        let (lies, at) = (mid(&|n| on_picture(corners[n].1)), mid(&|n| place(corners[n].0)));
+        let (lies, at) = (mid(&|n| on_picture(corners[n].1)), mid(&|n| stands(corners[n].0)));
         let Some((on, off)) = near.at(lies, at, false, ours) else { continue };
         if off > REACH {
             out.lost += usize::from(near.all.iter().any(|t| near.moved[t.piece] && ours(t) && from(&t.now, lies).0 < SAME));
@@ -205,7 +233,7 @@ fn follow(near: &Nears, far: &Mesh, wears: impl Fn(u16, u16) -> bool) -> Follow 
         for (n, (at, uv)) in corners.iter().enumerate() {
             let key = (on.piece, [at[0], at[1], at[2], uv[0], uv[1]].map(|v| (v + 0.0).to_bits()));
             let to = *gone.entry(key).or_insert_with(|| {
-                let (p, at) = (on_picture(*uv), place(*at));
+                let (p, at) = (on_picture(*uv), stands(*at));
                 near.at(p, at, true, |t| t.piece == on.piece && ours(t)).map_or(*uv, |(t, _)| t.takes(p, at))
             });
             out.corners.push((f.0, n as u32, to));
@@ -214,10 +242,13 @@ fn follow(near: &Nears, far: &Mesh, wears: impl Fn(u16, u16) -> bool) -> Follow 
     out
 }
 
-/// Whether materials `a` and `b` lay a picture in the same way.
-fn wear_one(made: &[Made], a: u16, b: u16) -> bool {
-    let sheets = |m: u16| made.iter().find(|x| x.material == m).map_or(&[][..], |x| &x.sheets);
-    sheets(a).iter().any(|s| sheets(b).iter().any(|t| (s.bitmap, s.image, s.tile.unwrap_or_default()) == (t.bitmap, t.image, t.tile.unwrap_or_default())))
+/// Whether two materials, each the one of that number of its model, lay a
+/// picture in the same way.
+pub(super) fn wear_one((made, a): (&[Made], u16), (others, b): (&[Made], u16)) -> bool {
+    fn sheets(made: &[Made], m: u16) -> &[Sheet] {
+        made.iter().find(|x| x.material == m).map_or(&[], |x| &x.sheets)
+    }
+    sheets(made, a).iter().any(|s| sheets(others, b).iter().any(|t| (s.bitmap, s.image, s.tile.unwrap_or_default()) == (t.bitmap, t.image, t.tile.unwrap_or_default())))
 }
 
 /// Steps for the copies, and what is to be said of them.
@@ -255,10 +286,6 @@ impl App {
         if far.is_empty() {
             return Ok((Vec::new(), said));
         }
-        let shared = &self.model_view.wraps.shared;
-        let all = far.len();
-        far.retain(|(_, s)| !shared.contains(s));
-        stay(all - far.len(), "the shape is in a file every level shares");
         let targets: Vec<MeshTarget> = far.iter().map(|(_, s)| MeshTarget::new(TargetKind::ModeSection, mode, *s as u32)).collect();
         let unread = self.open_meshes(&targets)?;
         stay(unread.len(), "the shape can't be read");
@@ -267,7 +294,11 @@ impl App {
         let (mut steps, mut lost) = (Vec::new(), 0);
         for (target, (near, _)) in targets.into_iter().zip(far) {
             let Some(mesh) = self.modeling.session.mesh(target).map(Arc::clone) else { continue };
-            let Follow { corners, lost: l } = follow(&changed[near].1, &mesh, |a, b| wear_one(made, a, b));
+            let near = &changed[near].1;
+            // A copy can have a material of its own with the same picture.
+            let own: BTreeSet<u16> = near.all.iter().map(|t| t.material).collect();
+            let goes = |far: u16, near: u16| if own.contains(&far) { far == near } else { wear_one((made, far), (made, near)) };
+            let Follow { corners, lost: l } = follow(near, &mesh, [0.0; 3], goes);
             lost += l;
             if !corners.is_empty() {
                 steps.push((target, vec![MeshOp::UvPlace { corners }]));
@@ -294,7 +325,7 @@ mod tests {
     }
 
     fn along(was: &Mesh, now: &Mesh, far: &Mesh) -> (Mesh, usize) {
-        let Follow { corners, lost } = follow(&Nears::new(was, now), far, |_, _| false);
+        let Follow { corners, lost } = follow(&Nears::new(was, now), far, [0.0; 3], |a, b| a == b);
         let mut out = far.clone();
         out.apply(&MeshOp::UvPlace { corners }).unwrap();
         (out, lost)

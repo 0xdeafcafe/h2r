@@ -826,6 +826,28 @@ impl<R: Read + Seek> MapEditor<'_, R> {
         out.seek(SeekFrom::Start(end))?;
         Ok(length)
     }
+    /// The patches and the appended metadata as `(offset, bytes)` in order,
+    /// for a reader that lays them over the source in place of a written
+    /// copy. The appended bytes start where the source ends. The checksum is
+    /// left as the source has it. Refused with anything that moves what
+    /// follows it: new raw data, names, strings and tags.
+    pub fn over_source(self) -> Result<Vec<(u64, Vec<u8>)>> {
+        let moves = !(self.names.is_empty() && self.raw.is_empty() && self.strings.is_empty() && self.added.is_empty());
+        if moves {
+            return Err(Error::Invalid("only patches and appended metadata lie over the source"));
+        }
+        let end = self.map.storage_length();
+        let sizes = if self.appended.is_empty() { None } else { Some(self.sizes(0, self.appended.len())?) };
+        let mut runs: Vec<(u64, Vec<u8>)> = self.patches.into_iter().collect();
+        if let Some((growth, data, total, file)) = sizes {
+            let mut grown = self.appended;
+            grown.resize(growth as usize, 0);
+            runs.push((end, grown));
+            runs.extend([(8, file), (0x18, data), (0x1c, total)].map(|(at, value)| (at, value.to_le_bytes().to_vec())));
+        }
+        runs.sort_by_key(|(at, _)| *at);
+        Ok(runs)
+    }
     /// Stream the source's bytes `[from, to)` with the queued patches
     /// applied, into `out` and the checksum.
     fn copy_patched(

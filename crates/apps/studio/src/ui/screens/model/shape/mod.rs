@@ -23,6 +23,7 @@ use map::TagId;
 use self::ops::{Numbers, Op, Seed, Slot};
 use super::parts::{Draft, thousands};
 use super::{Desk, Facts};
+use crate::app::art_reads::is_reading;
 use crate::app::frame;
 use crate::app::mesh_tool::{self, Dispatch, ToolKey, ToolParams};
 use crate::app::model_view::SetupEdit;
@@ -38,7 +39,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::{Cell, Cx};
 
-pub(super) use self::hand::{ARM, Eye, typed};
+pub(super) use self::hand::{ARM, Eye};
 
 const ABOUT_W: f32 = 104.0;
 const SEEN_W: f32 = 96.0;
@@ -131,6 +132,8 @@ pub(super) struct Shape {
     /// Which sections are in the level's own file.
     local: Option<((u64, TagId), BTreeMap<u32, bool>)>,
     checked: Option<Checked>,
+    /// For a model made of a file, why its shape can't go back in that.
+    own: Option<((u64, TagId), Option<Result<(), String>>)>,
     /// The part the numbers were last fitted to, and the one asked for.
     fitted: Option<Target>,
     asked: Option<Target>,
@@ -163,6 +166,7 @@ impl Default for Shape {
             copies: None,
             local: None,
             checked: None,
+            own: None,
             fitted: None,
             asked: None,
             why: None,
@@ -294,7 +298,10 @@ impl Shape {
     fn is_local(&mut self, app: &mut App, t: Target) -> bool {
         let key = (app.session.world_rev(), t.tag);
         if self.local.as_ref().is_none_or(|(at, _)| *at != key) {
-            let list = app.modeling_targets(Some(t.tag)).unwrap_or_default();
+            let list = match app.modeling_targets(Some(t.tag)) {
+                Err(why) if is_reading(&why) => return true,
+                list => list.unwrap_or_default(),
+            };
             self.local = Some((key, list.iter().map(|i| (i.target.index, i.local)).collect()));
         }
         // One that was not listed is not called shared.
@@ -308,6 +315,16 @@ impl Shape {
             self.checked = Some((key, app.modeling.session.check(Some(t)).into_iter().next()));
         }
         self.checked.as_ref()?.1.as_ref()
+    }
+
+    /// Whether the model is made of a file, which a save writes again, or
+    /// why it can't be ([`App::own_file`]).
+    fn own(&mut self, app: &App, t: Target) -> Option<&Result<(), String>> {
+        let key = (app.session.world_rev(), t.tag);
+        if self.own.as_ref().is_none_or(|(at, _)| *at != key) {
+            self.own = Some((key, app.own_file(t.tag)));
+        }
+        self.own.as_ref()?.1.as_ref()
     }
 
     fn now(&self) -> Option<Rc<Now>> {

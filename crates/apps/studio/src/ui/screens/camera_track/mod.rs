@@ -294,7 +294,7 @@ impl CameraTrack {
         if hit.turned != 0.0 {
             crate::api::camera_track::scrub_at(now.pitch + hit.turned * NOTCH);
         }
-        if hit.touch.key(ui, Key::Delete) {
+        if hit.key(ui, Key::Delete) {
             run(cx.app, &now.asset, Does::Remove);
         }
         if hit.menu {

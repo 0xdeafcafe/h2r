@@ -1,5 +1,5 @@
 //! Studio's tools as pages of the strip (docs/apps/studio/frame.md, "Tool
-//! pages"): Make, History, the keyboard shortcuts, New picture,
+//! pages"): Make, Versions, the keyboard shortcuts, New picture,
 //! Generate lightmaps, Bots and training and the component kit each open as
 //! one tab of the document strip, a [`LinkPage`], never as a window over the
 //! frame. A second open brings the same tab forward.

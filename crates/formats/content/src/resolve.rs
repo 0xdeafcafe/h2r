@@ -1108,6 +1108,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_patch_with_copies_of_twelve_bytes_resolves() {
+        use crate::patch::{Bps, Known};
+        let t = Temp::new();
+        let disc = synthetic_map(&payload(0x3000, 7));
+        // Corners of the disc's, each with a number of the maker's after it.
+        let mut edited = disc.clone();
+        let mut known = Vec::new();
+        for i in 0..40u32 {
+            let from = 0x900 + 28 * ((i as usize * 7) % 40);
+            let at = edited.len() as u64;
+            known.push(Known { at: at..at + 12, from: from as u64 });
+            edited.extend_from_slice(&disc[from..from + 12]);
+            edited.extend((0xabcd_0000 + i).to_be_bytes());
+        }
+        repair_checksum(&mut edited);
+        let long = Bps::parse(&write::bps(&disc, &edited)).unwrap();
+        let short = long.copying(&disc, &known).unwrap();
+        let given = |p: &Bps| p.literals().unwrap().iter().map(|r| r.end - r.start).sum::<u64>();
+        // The numbers, and the checksum's word.
+        let left = given(&Bps::parse(&short).unwrap());
+        assert!(left <= 40 * 4 + 4 && given(&long) >= 40 * 16, "{left} of {}", given(&long));
+        package(&t.0, "p", "lockout", Some(&disc), &[("a.bps", &short)]);
+        let r = Library::open(&t.0).resolve("lockout", &mut &disc[..]).unwrap().unwrap();
+        assert!(matches!(r.data, Data::File { .. }));
+        assert!(read(&r, &disc) == edited);
+    }
+
+    #[test]
     fn a_different_base_or_layer_is_refused() {
         let t = Temp::new();
         let disc = synthetic_map(&payload(0x1000, 2));

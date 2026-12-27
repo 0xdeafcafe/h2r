@@ -285,6 +285,8 @@ impl Shape {
         if open {
             self.opens = of.flatten();
             cx.app.model_view.state.set_bench(Bench::Wrap);
+            // The material is one of the model this bench is about.
+            cx.app.model_view.state.show_hands(false);
         }
     }
 
@@ -370,14 +372,15 @@ impl Shape {
         let local = self.is_local(cx.app, now.target);
         let said = self.check(cx.app, now.target).cloned();
         let edited = said.as_ref().is_some_and(|c| c.class != WriteClass::Unchanged);
-        let refused = said.as_ref().and_then(|c| c.refused.clone());
-        let wrong = !local || refused.is_some();
+        let own = self.own(cx.app, now.target).cloned();
+        let refused = said.as_ref().and_then(|c| c.refused.clone()).or_else(|| own.as_ref()?.as_ref().err().cloned());
+        let wrong = refused.is_some();
         let note = if wrong { "can't be saved" } else if edited { "changed" } else { "nothing wrong" };
         if !self.side.band(ui, "shape-check", "Check", note, wrong) {
             return;
         }
         if !local {
-            words_in(ui, "Its shape is in a file every level shares, so it can be looked at and not saved. Make the model your own to change it.");
+            words_in(ui, "Its shape is in a file every level shares. A save gives this level a copy of its own, and the others keep the game's. The package has the game's shape in it then, so it can't be shared.");
         }
         if let Some(why) = refused {
             words_in(ui, &why);
@@ -385,9 +388,13 @@ impl Shape {
         if let Some(c) = &said {
             words_in(ui, &format!("{} points, {} faces, {} points moved.", thousands(c.verts), thousands(c.faces), thousands(c.moved)));
         }
-        if edited && let Some(why) = cx.app.geometry_save_refusal() {
+        if own.as_ref().is_some_and(Result::is_ok) {
+            words_in(ui, "A save puts its shape in the model's file. What shots hit and what it bumps by are made from it again when the level is next opened or played.");
+        } else if edited && let Some(why) = cx.app.geometry_save_refusal() {
             words_in(ui, &why);
         }
+        // No game runs beside a page.
+        #[cfg(feature = "native")]
         if let Some(game) = cx.app.modeling_in_game(now.target) {
             words_in(ui, &game.line());
             if let Some(hint) = game.hint() {

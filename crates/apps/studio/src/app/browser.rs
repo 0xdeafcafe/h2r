@@ -25,19 +25,12 @@ use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::placing::ToolOptions;
 use crate::viewport::stage::Stage;
 
-/// The clips a model plays. The Clip screen's documents are h2studio's.
-pub mod anim {
-    mod loaded;
-    pub mod player;
-    mod transport;
-    mod tree;
-    pub(crate) use loaded::{BACKGROUND, GraphKey, sphere_of};
-    pub use loaded::{AnimError, AnimSummary, ModelUser};
-    pub use transport::{HZ, Transport};
-}
+pub mod anim;
+pub mod anim_graph;
 pub(crate) mod art_reads;
 pub(crate) mod attach;
 pub mod audition;
+pub mod bitmap_preview;
 pub mod byte_map;
 pub mod bsp_areas;
 pub mod bsp_build;
@@ -46,14 +39,20 @@ pub mod bsp_surgery;
 pub mod bsp_whole;
 pub(crate) mod building;
 pub mod byte_place;
+pub mod camera_keys;
 pub mod changes;
 pub mod changes_disc;
 pub mod changes_history;
 pub mod changes_rows;
 pub mod changes_view;
+pub mod cinematic_drafts;
+pub mod cinematics;
 #[path = "browser/clouds.rs"]
 pub mod clouds;
-pub use clouds::hands as clouds_hands;
+pub mod clouds_hands;
+pub mod clouds_render;
+pub mod clouds_style;
+pub mod clouds_view;
 pub mod creatures;
 pub mod crumbs;
 pub mod dates;
@@ -69,6 +68,11 @@ pub mod env_tab;
 pub mod environment;
 pub mod environment_undo;
 pub mod events;
+/// A level's scripts as one text, for an editor of the visitor's own.
+pub mod external {
+    mod text;
+    pub use text::{Changes, changes, context, edits, file_stem, working_text, written_of};
+}
 pub mod field_addr;
 pub mod field_clip;
 pub mod field_range;
@@ -76,21 +80,34 @@ pub mod field_units;
 pub(crate) mod flat_picture;
 pub mod frame;
 pub mod fx;
-/// The game type page: its lenses, and where its script is saved.
+/// The op that places a thing in a Forge document. The variants are h2studio's.
+mod forge_variants {
+    mod placed;
+    pub(crate) use placed::spawner_add;
+}
+/// The game type page: its lenses, and where its script and a level's setup
+/// for Firefight or Siege are saved.
 pub mod game_setup {
+    pub mod firefight;
     pub mod game_type;
     mod map_mode;
+    pub mod presets;
+    pub mod siege;
     pub mod steps;
+    pub mod variant_doc;
+    pub use super::map_setup::Saved;
     pub use super::script_page::{GameSetup, SetupAction};
-    pub use map_mode::MapMode;
+    pub use map_mode::{Check, MapMode, OpenLevel, mode_blocker};
 }
 pub mod geometry_kind;
 pub mod graph;
 pub mod guide;
 pub mod graph_picture;
+pub(crate) mod in_hands;
 pub mod index_links;
 pub mod interact;
 mod kept;
+pub(crate) mod into_package;
 pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
@@ -108,6 +125,9 @@ pub mod light_hand;
 pub mod light_inspect;
 pub mod lighting;
 pub mod live;
+pub mod lips;
+pub mod lipsync;
+pub mod lipsync_face;
 pub mod log;
 mod kept_geometry;
 pub mod level_file;
@@ -122,12 +142,18 @@ pub mod map_cards {
 pub mod map_tags;
 mod map_undo;
 pub mod material;
+pub(crate) mod mesh_model;
 pub mod mesh_tool;
 pub mod mixes;
 pub mod model_damage;
 pub mod model_view;
 pub mod modeling;
 pub mod navigation;
+/// What New picture asks. What makes one is h2studio's.
+pub mod new_asset {
+    mod form;
+    pub use form::*;
+}
 pub mod new_light;
 /// The packages in the page's files. What reads every map of the disc, or
 /// the tag store, is h2studio's.
@@ -142,8 +168,8 @@ pub mod package_doc {
     mod patches_file;
     mod read;
     pub(crate) use document::Document;
-    pub(super) use files::keep_item;
-    pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
+    pub(super) use files::{Moved, keep_item, relock, sound_sources};
+    pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore_manifest};
@@ -162,14 +188,32 @@ pub mod panel_state {
     mod fix;
     pub use fix::{Fix, action_does};
 }
+mod own_picture;
 pub mod panes;
 pub mod path_tool;
 pub mod patch_store;
+pub mod picture_copies;
+pub mod picture_files;
+mod picture_home;
+pub mod picture_lacks;
+pub mod picture_levels;
+pub(crate) mod picture_material;
+mod picture_press;
+pub mod pixels;
 pub mod pools;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
+pub use anim_edit::ik as pose_ik;
+/// How a posed character is looked at. The Rig screen's own pose is
+/// h2studio's.
+pub mod pose {
+    mod seen;
+    pub use seen::{Angle, Character, View};
+}
 pub mod props;
 pub mod rays;
+pub mod recordings;
+pub mod rig;
 /// The structures of the level.
 pub mod rendered_bsp {
     mod list;
@@ -177,12 +221,19 @@ pub mod rendered_bsp {
     pub use list::ScenarioBsp;
 }
 pub mod rules_edit;
+pub mod script_edit;
+pub mod scripts;
 pub mod shader;
 pub mod shader_edit;
 pub(crate) mod shader_users;
 pub mod shared_refs;
 pub mod shortcuts;
 pub mod slug;
+pub mod split;
+pub(crate) mod source_asset;
+pub mod sound_mouth;
+pub mod sound_replace;
+pub mod step_order;
 pub mod string_ids;
 /// Why a building's call came to nothing.
 pub mod structure {
@@ -217,6 +268,8 @@ pub mod sky_scene;
 pub mod sky_screen;
 pub mod sky_shelf;
 pub mod terrain;
+pub mod texture_editor;
+pub mod textures;
 pub mod water;
 pub(crate) mod word_match;
 pub mod working_package;
@@ -231,6 +284,13 @@ pub mod shell {
 
 #[path = "browser/art.rs"]
 pub(crate) mod art;
+/// The open map, by the name the native build's reads have for it.
+pub(crate) mod tag_browse {
+    pub(crate) use super::art::ShownMap;
+    pub use super::edited_map::AnyMap;
+}
+#[path = "browser/cinematics.rs"]
+mod cinematic_files;
 #[path = "browser/disc.rs"]
 pub mod disc;
 #[path = "browser/disc_reads.rs"]
@@ -245,6 +305,8 @@ mod level_art;
 mod level_objects;
 #[path = "browser/level_scenery.rs"]
 pub(crate) mod level_scenery;
+#[path = "browser/level_sound.rs"]
+pub(crate) mod level_sound;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
@@ -259,10 +321,16 @@ mod sky_parts;
 mod pages;
 #[path = "browser/pending_edits.rs"]
 pub mod pending_edits;
+#[path = "browser/piece_models.rs"]
+pub(crate) mod piece_models;
+#[path = "browser/pictures.rs"]
+mod pictures;
+#[path = "browser/map_setup.rs"]
+mod map_setup;
 #[path = "browser/game_type.rs"]
 mod script_page;
-#[path = "browser/played.rs"]
-mod played;
+#[path = "browser/scripts.rs"]
+pub(crate) mod script_files;
 #[path = "browser/side_reads.rs"]
 pub mod side_reads;
 #[path = "browser/structures.rs"]
@@ -281,6 +349,7 @@ pub mod map_pack {
     }
 }
 
+pub use cinematics::{CinematicAction, CinematicsTool};
 pub use creatures::{CreatureAction, CreaturesTool};
 pub use encounters::{EncounterAction, EncountersTool};
 pub use events::{EventAction, EventsTool};
@@ -288,6 +357,7 @@ use log::{Log, LogLine};
 pub use map_facts::MapFacts;
 pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
 pub(crate) use navigation::SelectionRevision;
+pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::Doc;
 pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
 pub use working_package::EditChoice;
@@ -353,13 +423,19 @@ pub enum Action {
     Encounter(EncounterAction),
     Creature(CreatureAction),
     Event(EventAction),
+    Cinematic(CinematicAction),
     GameSetup(game_setup::SetupAction),
     SaveRules,
+    Script(ScriptAction),
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
     /// What is done to the picked mist.
     Fog(mist_places::FogAction),
     Mix(mixes::MixAction),
+    /// What is done to a bitmap of the map, or to a picture that is painted.
+    Bitmap(textures::BitmapAction),
+    /// Save a picture that a package adds.
+    SavePicture(Doc),
     /// What is done to an effect, or to a particle's own curves.
     Effect(effect_edit::EffectAction),
     Clipboard(interact::ClipAction),
@@ -411,7 +487,7 @@ impl std::fmt::Display for Refused {
 /// The documents the World's tools change, each with steps of its own.
 #[derive(Clone, Copy, Debug)]
 enum Steps {
-    /// The rectangles of `app::water`.
+    /// The map's timeline with the documents of the Water tool in it.
     Water,
     Ground,
     /// The building in hand.
@@ -472,6 +548,12 @@ pub struct App {
     pub encounters: EncountersTool,
     /// Creature.
     pub creatures: CreaturesTool,
+    /// The level's scripts, and what is typed of them.
+    pub scripts: ScriptsTool,
+    /// The level's cinematics, its own and those of the package saves go to.
+    pub cinematics: CinematicsTool,
+    pub cinematic_drafts: cinematic_drafts::Drafts,
+    pub(crate) piece_models: piece_models::PieceModels,
     structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
@@ -515,10 +597,26 @@ pub struct App {
     pub mixes: mixes::Mixes,
     /// The sound read last, and what plays.
     pub audition: audition::Audition,
+    /// The line of the Lips screen.
+    pub lips: lips::Bench,
+    /// What the sound the page is asked for goes into.
+    pub(crate) sound_for: Option<((String, map::TagId), level_sound::SoundFor)>,
     /// What was copied of an effect.
     pub(crate) effect_clip: Option<::effect_edit::Clip>,
     /// What the last edit of an effect made, for its screen to pick.
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
+    /// The picture that is painted.
+    pub(crate) pixels: pixels::Pixels,
+    pub(crate) picture_material: picture_material::PictureMaterial,
+    /// The clips that are open, and what the Clip page shows of them.
+    pub(crate) anim: anim::Anim,
+    /// What is changed of the open map's bitmaps.
+    pub(crate) textures: textures::Textures,
+    /// What a painted picture is shown on.
+    pub(crate) bitmap_preview: bitmap_preview::BitmapPreview,
+    /// The items of the packages that are open as documents.
+    source_assets: Vec<Option<source_asset::SourceAsset>>,
+    pub new_asset: new_asset::NewAsset,
     pub(crate) art_reads: art_reads::ArtReads,
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
@@ -598,6 +696,10 @@ impl App {
             level_scenery: Default::default(),
             events: Default::default(),
             rules: Default::default(),
+            scripts: Default::default(),
+            cinematics: Default::default(),
+            cinematic_drafts: Default::default(),
+            piece_models: Default::default(),
             game_setup: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
@@ -626,8 +728,17 @@ impl App {
 
             mixes: Default::default(),
             audition: Default::default(),
+            lips: Default::default(),
+            sound_for: None,
             effect_clip: None,
             effect_made: None,
+            pixels: Default::default(),
+            picture_material: Default::default(),
+            anim: Default::default(),
+            textures: Default::default(),
+            bitmap_preview: Default::default(),
+            source_assets: Vec::new(),
+            new_asset: Default::default(),
             art_reads: Default::default(),
             object_clock: Default::default(),
             disc_waits: Default::default(),
@@ -682,16 +793,87 @@ impl App {
             return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
         }
         if self.script_in_front() {
-            return self.rules.form.can(&self.rules.text);
+            return self.rules_can();
+        }
+        if self.front_page() == shell::Page::Scripts {
+            return self.scripts.edit.as_ref().map_or((false, false), |d| (d.depth().0 > 0, d.depth().1 > 0));
+        }
+        if self.front_page() == shell::Page::Cinematics {
+            return self.cinematic_can();
         }
         if let Some(id) = self.front_sound() {
             return self.mixes.get(id).map_or((false, false), |m| m.can());
+        }
+        if let Some(doc) = self.picture_in_front() {
+            return self.picture_can(doc);
+        }
+        if let Some(id) = self.stepped_in_front() {
+            return (self.tag_next(id, true).is_some(), self.tag_next(id, false).is_some());
+        }
+        if self.model_in_front() {
+            return self.model_can();
         }
         if self.geometry_takes_undo() {
             return (self.modeling.session.can_undo(), self.modeling.session.can_redo());
         }
         let (undo, redo) = self.map_can();
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
+    }
+
+    /// The tag in front when more than its fields has steps: an animation
+    /// graph has its clips, a sound its mouths.
+    fn stepped_in_front(&self) -> Option<map::TagId> {
+        self.front_tag_doc().filter(|&id| self.tags.tag(id).is_some_and(|t| matches!(&t.group.0, b"jmad" | b"snd!")))
+    }
+
+    fn is_graph(&self, id: map::TagId) -> bool {
+        self.tags.tag(id).is_some_and(|t| t.group.0 == *b"jmad")
+    }
+
+    /// Whether tag `doc` has a step to undo and one to redo.
+    pub fn doc_can(&self, doc: Doc) -> (bool, bool) {
+        let Doc::Tag(id) = doc else { return (false, false) };
+        (self.tag_next(id, true).is_some(), self.tag_next(id, false).is_some())
+    }
+
+    /// The step Undo (`undo`) or Redo of tag `id` takes next, the tag's or
+    /// one of its clips' or its mouths' (`true`), as their steps were made.
+    fn tag_next(&self, id: map::TagId, undo: bool) -> Option<(u64, bool)> {
+        let clips = self.is_graph(id);
+        let own = if clips { self.anim_step_serial(id) } else { self.sound_mouth_step(id) };
+        let top = self.tags.step_serial(id).map(|n| (n, false)).into_iter().chain(own.map(|n| (n, true))).max();
+        if undo {
+            return top;
+        }
+        let floor = top.map_or(0, |(n, _)| n);
+        let own = if clips { self.anim_redo_serial(id, floor) } else { self.sound_mouth_redo_step(id).filter(|n| *n > floor) };
+        let tag = self.tags.redo_serial(id).filter(|n| *n > floor).map(|n| (n, false));
+        tag.into_iter().chain(own.map(|n| (n, true))).min()
+    }
+
+    /// Take it, when it is not the tag's own. Whether it was.
+    fn step_beside(&mut self, id: map::TagId, undo: bool) -> bool {
+        if !self.tag_next(id, undo).is_some_and(|(_, beside)| beside) {
+            return false;
+        }
+        let floor = self.tag_next(id, true).map_or(0, |(n, _)| n);
+        let (what, done) = match (self.is_graph(id), undo) {
+            (true, true) => ("the animation", self.anim_undo_in(id)),
+            (true, false) => ("the animation", self.anim_redo_in(id, floor)),
+            (false, _) => ("the mouth", self.sound_mouth_step_in(id, undo)),
+        };
+        if done {
+            self.info(format!("{} {what} in {}", if undo { "undid" } else { "redid" }, self.doc_title(Doc::Tag(id))));
+        } else {
+            self.edit_nothing(undo);
+        }
+        true
+    }
+
+    /// A model is in front: a change to it can be in any of its tags, and in
+    /// its meshes.
+    fn model_in_front(&self) -> bool {
+        self.front_tag_doc().is_some() && self.shows_model(self.front_page())
     }
 
     /// Whether Undo is the level geometry's: while an area or the whole of it
@@ -709,8 +891,8 @@ impl App {
             _ => return None,
         }
         let mut chain = Vec::new();
-        if self.water.takes_undo() {
-            chain.extend(self.water.pools.last.first(Steps::Environment, Steps::Water, Steps::Ground));
+        if self.water_in_turn() {
+            chain.push(Steps::Water);
         }
         if self.terrain.takes_undo() {
             chain.push(Steps::Ground);
@@ -721,8 +903,9 @@ impl App {
         if self.environment_takes_undo() {
             chain.push(Steps::Environment);
         }
+        let (map_undo, map_redo) = self.map_can();
         chain.into_iter().find(|steps| match steps {
-            Steps::Water => if undo { self.water.can_undo() } else { self.water.can_redo() },
+            Steps::Water => if undo { map_undo } else { map_redo },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
             Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
             Steps::Environment => self.environment_can_undo(undo),
@@ -732,7 +915,7 @@ impl App {
     fn tool_step(&mut self, steps: Steps, undo: bool) {
         match steps {
             Steps::Water => {
-                self.desk_mut().water_undo_redo(undo);
+                self.map_step(undo);
             }
             Steps::Ground => self.desk_mut().terrain_undo_redo(undo),
             Steps::Building => {
@@ -741,7 +924,7 @@ impl App {
                 }
             }
             Steps::Environment => {
-                self.environment_undo_redo(undo);
+                self.environment_step(undo);
             }
         }
     }
@@ -833,6 +1016,12 @@ impl App {
                 }
             }
             Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
+                self.run_cinematic(CinematicAction::Undo { redo: action == Action::Redo });
+            }
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Scripts => {
+                self.run_script(ScriptAction::CompileUndo { redo: action == Action::Redo });
+            }
             Action::Undo | Action::Redo if self.tool_steps(action == Action::Undo).is_some() => {
                 if let Some(steps) = self.tool_steps(action == Action::Undo) {
                     self.tool_step(steps, action == Action::Undo);
@@ -841,6 +1030,22 @@ impl App {
             Action::Undo | Action::Redo if self.front_sound().is_some() => {
                 if let Some(id) = self.front_sound() {
                     self.step_sound(id, action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.picture_in_front().is_some() => {
+                if let Some(doc) = self.picture_in_front() {
+                    self.step_picture(doc, action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.stepped_in_front().is_some() => {
+                if let Some(id) = self.stepped_in_front() {
+                    self.step_doc(Doc::Tag(id), action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.model_in_front() => {
+                let undo = action == Action::Undo;
+                if !self.model_step(undo) {
+                    self.edit_nothing(undo);
                 }
             }
             Action::Undo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Undo),
@@ -903,7 +1108,7 @@ impl App {
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {
-                    self.info(format!("added {kind:?} {n}"));
+                    self.info(format!("added {} {n}", kind.noun()));
                 }
             }
             Action::DeleteEntry(kind, i) => self.delete_entry(kind, i),
@@ -941,6 +1146,8 @@ impl App {
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
             Action::SaveRules => self.save_rules(),
+            Action::Script(action) => self.run_script(action),
+            Action::Cinematic(action) => self.run_cinematic(action),
             Action::Sky(action) => {
                 if let Err(why) = self.sky_act(&action) {
                     self.error(why);
@@ -951,6 +1158,8 @@ impl App {
                 self.fog_said(done);
             }
             Action::Mix(action) => self.run_mix(action),
+            Action::Bitmap(action) => self.run_bitmap(action),
+            Action::SavePicture(doc) => self.save_own_picture(doc),
             Action::Effect(action) => self.run_effect(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
@@ -997,9 +1206,15 @@ impl App {
         if let Doc::Sound(id) = doc {
             return self.step_sound(id, undo);
         }
+        if self.is_picture(doc) {
+            return self.step_picture(doc, undo);
+        }
         let Doc::Tag(id) = doc else {
             return self.dispatch(if undo { Action::Undo } else { Action::Redo });
         };
+        if self.step_beside(id, undo) {
+            return;
+        }
         let step = if undo { self.tags.undo_tag(id) } else { self.tags.redo_tag(id) };
         self.push_tag_patches();
         match step {
@@ -1042,7 +1257,9 @@ impl App {
             lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
             encounters: &self.encounters,
+            cinematics: &self.cinematics,
             creatures: &self.creatures,
+            game_setup: &self.game_setup,
             level_tab: self.level_tab(),
             tool_options: &self.tool_options,
         }
@@ -1074,7 +1291,9 @@ impl App {
             lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
             encounters: &self.encounters,
+            cinematics: &self.cinematics,
             creatures: &self.creatures,
+            game_setup: &self.game_setup,
             tool_options: &mut self.tool_options,
             level_tab,
             store: Box::new(store),
@@ -1084,6 +1303,10 @@ impl App {
 }
 
 impl Stage for App {
+    fn authored_menu(&mut self, ui: &dear_imgui_rs::Ui, id: &str) {
+        crate::ui::cinematic_menu(ui, self, id);
+    }
+
     fn desk(&self) -> Desk<'_> {
         App::desk(self)
     }

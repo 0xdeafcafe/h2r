@@ -527,7 +527,8 @@ mod tests {
         assert!(got.is_empty(), "{got:?}");
 
         let [near, ..] = &keys;
-        let over = [near.clone(), item("##button", "w", [42.0, 12.0, 90.0, 40.0])];
+        // Not all of the key: what lies whole inside another is a part of it.
+        let over = [near.clone(), item("##button", "w", [43.0, 12.0, 90.0, 40.0])];
         assert_eq!(check(&over, windows, [300.0, 200.0])[0].kind, Kind::Overlap);
         let cut = [exact("##key-3", [294.0, 10.0, 306.0, 22.0])];
         assert_eq!(check(&cut, windows, [400.0, 200.0])[0].kind, Kind::Clipped);

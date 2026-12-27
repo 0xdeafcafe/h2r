@@ -2,7 +2,6 @@
 //! looked at there: what the window's tabs and tools change, and
 //! `model.view` (docs/apps/studio/design/model.md).
 
-#[cfg(feature = "native")]
 use bitmap_edit::unwrap::Look;
 
 use super::ViewState;
@@ -51,11 +50,24 @@ impl ViewState {
         let is = |b| bench == b;
         (self.shape, self.wrap, self.bumps, self.show_damage) = (is(Bench::Shape), is(Bench::Wrap), is(Bench::Bumps), is(Bench::Damage));
     }
+
+    /// Goes to the model a weapon has in the player's `hands`, or to the
+    /// one everybody else sees.
+    pub fn show_hands(&mut self, hands: bool) {
+        if std::mem::replace(&mut self.hands, hands) != hands {
+            // What was looked at is a part of the other.
+            (self.orbit.on, self.far) = (None, None);
+        }
+    }
+
+    /// Whether a weapon shows the model it has in the player's hands: Wrap
+    /// alone is about either.
+    pub fn in_hands(&self) -> bool {
+        self.hands && self.bench() == Bench::Wrap
+    }
 }
 
-/// How the way a picture lies is looked at. It is of no one model, and the
-/// browser shows no such way.
-#[cfg(feature = "native")]
+/// How the way a picture lies is looked at. It is of no one model.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wearing {
     pub look: Look,
@@ -64,10 +76,8 @@ pub struct Wearing {
 }
 
 /// The looks by the names the page has for them.
-#[cfg(feature = "native")]
 const LOOKS: [(&str, Look); 3] = [("picture", Look::Own), ("squares", Look::Checker), ("stretch", Look::Stretch)];
 
-#[cfg(feature = "native")]
 impl Wearing {
     pub fn look_id(self) -> &'static str {
         LOOKS.iter().find(|(_, l)| *l == self.look).map_or("picture", |(id, _)| id)
@@ -93,6 +103,19 @@ mod tests {
         }
         assert_eq!(Bench::parse("paint"), None);
         assert_eq!(Bench::of(true), [Bench::Looks, Bench::Shape, Bench::Wrap]);
+    }
+
+    #[test]
+    fn what_is_in_the_hands_shows_on_wrap_alone() {
+        let mut state = ViewState { hands: true, ..ViewState::default() };
+        let on: Vec<Bench> = Bench::ALL
+            .into_iter()
+            .filter(|bench| {
+                state.set_bench(*bench);
+                state.in_hands()
+            })
+            .collect();
+        assert_eq!(on, [Bench::Wrap]);
     }
 
     #[test]

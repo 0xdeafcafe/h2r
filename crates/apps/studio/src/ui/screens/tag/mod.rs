@@ -44,7 +44,7 @@ use crate::app::{Doc, tag_api};
 use crate::fields::{self, rich};
 #[cfg(feature = "native")]
 use crate::play::issues::Kind;
-use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+use crate::ui::shell::{Bars, Cell, Cx, NOT_BESIDE, Pane, Place, Screen, Status};
 
 /// What the document shows of the tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,9 +116,10 @@ impl Tag {
     }
 }
 
-/// The link in front, when a tag's.
+/// The link of the page being drawn, when a tag's: the one in front, or the
+/// one that rests beside it (`app::split`).
 pub(super) fn front(app: &App) -> Option<(&Link, &TagKey)> {
-    let link = app.frame.chain.current()?;
+    let link = app.drawn_link()?;
     match &link.address {
         Address::Tag { key, .. } => Some((link, key)),
         _ => None,
@@ -147,12 +148,18 @@ fn view_of(app: &App) -> Option<View> {
     }
 }
 
-/// The browser draws a tag as its fields or its bytes, but on the page of
-/// its kind where that is here.
+/// The browser draws a tag as its fields or its bytes, and a sound as its
+/// wave, but on the page of its kind where that is here.
 #[cfg(not(feature = "native"))]
 fn view_of(app: &App) -> Option<View> {
     let (link, key) = front(app)?;
-    if crate::app::shell::kind_here(key.group) && frame::kind_tab(key.group).is_some_and(|k| k.lens == link.lens) {
+    if key.group.0 == *b"snd!" {
+        match link.lens.as_str() {
+            "mouth" => return None,
+            "primary" => return Some(View::Kind),
+            _ => {}
+        }
+    } else if crate::app::shell::kind_here(key.group) && frame::kind_tab(key.group).is_some_and(|k| k.lens == link.lens) {
         return None;
     }
     Some(if link.lens == "bytes" { View::Bytes } else { View::Form })
@@ -170,7 +177,7 @@ pub(super) fn entry(app: &App) -> Option<&TagEntry> {
 
 /// Show the tag in front through `lens`.
 pub(in crate::ui) fn show(app: &mut App, lens: &str) {
-    if let Some(link) = app.frame.chain.cursor.and_then(|c| app.frame.chain.links.get_mut(c)) {
+    if let Some(link) = app.drawn_link_mut() {
         link.lens = lens.to_owned();
     }
 }
@@ -279,7 +286,9 @@ impl Screen for Tag {
             #[cfg(feature = "native")]
             view => views::draw(cx, &t, view),
             #[cfg(not(feature = "native"))]
-            View::Kind | View::Grips | View::Live => {}
+            View::Kind => browser::wave(cx, &t),
+            #[cfg(not(feature = "native"))]
+            View::Grips | View::Live => {}
         }
         let curve = fields::curve::is_open(&cx.studio.tags.panel);
         // Its pane is there from the frame after it opens.
@@ -289,6 +298,22 @@ impl Screen for Tag {
         }
         self.curve_shown = curve && self.curve;
         self.curve = curve;
+    }
+
+    fn beside(&self, app: &App, page: Page) -> Result<(), String> {
+        match page {
+            Page::Doc(Doc::Tag(_)) if view_of(app) == Some(View::Form) => Ok(()),
+            Page::Doc(Doc::Tag(_)) => Err("Only a tag shown as its fields can stand beside another page yet: pick Form over it first".to_owned()),
+            _ => Err(NOT_BESIDE.to_owned()),
+        }
+    }
+
+    /// The form alone: the panes, the bar and what the search of the bytes
+    /// follow the tag in front.
+    fn rest(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(t) = entry(cx.app).cloned() else { return form::missing(cx) };
+        cx.studio.tags.begin(cx.app, &t);
+        form::draw(cx, &t);
     }
 
     fn status(&self, app: &App) -> Status {

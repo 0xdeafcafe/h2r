@@ -146,14 +146,14 @@ fn resize(app: &mut App, id: &str, place: Place, to: Option<f32>) {
     }
 }
 
-fn popup_open(ui: &Ui) -> bool {
+pub(super) fn popup_open(ui: &Ui) -> bool {
     ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
 }
 
 /// A window of the frame over `r`, `cx` made to say its room and whether
 /// the keyboard is in its part. One `over` the page lies above it, in
 /// front from the frame it comes.
-fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, has: bool, over: Option<bool>, body: impl FnOnce(&mut Cx<'_, '_>)) {
+pub(super) fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, has: bool, over: Option<bool>, body: impl FnOnce(&mut Cx<'_, '_>)) {
     let ui = cx.ui;
     let flags = FLAGS | WindowFlags::NO_FOCUS_ON_APPEARING;
     let mut window = pinned(ui.window(name), r, flags);
@@ -182,6 +182,16 @@ impl Shell {
         items
     }
 
+    /// Which of `here`, the panes at `place`, is in front until another is
+    /// picked: the one page `n` names, else the first of its own, so that
+    /// the Library and the others it shares stand behind it, else the first.
+    fn starts(&self, n: Option<usize>, place: Place, items: &[Item], here: &[usize]) -> usize {
+        let named = n.and_then(|n| self.screens[n].starts_on(place));
+        let named = named.and_then(|id| here.iter().position(|&i| items[i].pane.id == id));
+        let own = || here.iter().position(|&i| matches!(items[i].kind, Kind::Own));
+        named.or_else(own).unwrap_or(0)
+    }
+
     /// The open panes by their place: those docked, and those put away.
     fn groups(&self, n: Option<usize>, layout: &Layout, items: &[Item], cx: &Cx<'_, '_>) -> (Vec<Group>, Vec<Group>) {
         let window = cx.studio.window_pane(cx.app);
@@ -198,8 +208,7 @@ impl Shell {
             let at = |id: &str| here.iter().position(|&i| items[i].pane.id == id);
             let window = window.filter(|_| place == Place::Foot).and_then(|p| at(p.pane().id));
             let kept = layout.front.get(&place).and_then(|id| at(id));
-            let first = n.and_then(|n| self.screens[n].starts_on(place)).and_then(|id| at(id));
-            let on = window.or(kept).or(first).unwrap_or(0);
+            let on = window.or(kept).unwrap_or_else(|| self.starts(n, place, items, &here));
             let own = here.iter().any(|&i| !items[i].fixed());
             let group = Group { place, here, on };
             if window.is_some() || (own && !layout.away.contains(&place)) {
@@ -332,6 +341,7 @@ impl Shell {
         let (r, foot) = all.cut_top(all.size[1] - size::STATUS - if away.is_empty() { 0.0 } else { EDGE });
         let locked = cx.app.frame.panel.locked;
         let mut asks = Vec::new();
+        self.halves.clear();
         self.parts.clear();
         let mut seen: Vec<(usize, Rect)> = Vec::new();
 
@@ -354,8 +364,12 @@ impl Shell {
             let (strip, document) = placed.document.cut_top(doc_tabs::HEIGHT);
             // Answered once the frame is drawn: a tab picked changes the page
             // the rest is drawing.
-            self.tab = doc_tabs::draw(ui, cx.app, strip, self.has == Part::Document, cx.actions);
-            self.document(cx, n, document);
+            self.tab = doc_tabs::draw(ui, self, cx.app, strip, self.has == Part::Document, cx.actions);
+            match (n, self.halves.rests()) {
+                (Some(n), Some(m)) => self.both(cx, n, m, document),
+                _ => self.document(cx, n, document),
+            }
+            self.split_targets(cx, document);
             if !locked {
                 targets(ui, &items, &docked, &placed, r, &mut asks);
             }
@@ -461,7 +475,8 @@ impl Shell {
     }
 
     /// The document, with its screen's bars, or a page with no screen yet.
-    fn document(&mut self, cx: &mut Cx<'_, '_>, n: Option<usize>, r: Rect) {
+    pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, n: Option<usize>, r: Rect) {
+        let half = self.halves.windows(true);
         let has = self.has == Part::Document;
         let Some(n) = n else {
             cx.studio.old_page(cx.ui, cx.app, cx.gpu, cx.page, r, cx.actions);
@@ -474,21 +489,21 @@ impl Shell {
         if bars.strip {
             let (strip, rest) = document.cut_left(size::STRIP);
             document = rest;
-            part(cx, &format!("###strip-{id}"), strip, has, None, |cx| {
+            part(cx, &format!("###strip-{id}{half}"), strip, has, None, |cx| {
                 bar::strip(cx.ui, cx.room[1], || screen.strip(cx));
             });
         }
         if bars.tools {
             let (tools, rest) = document.cut_top(size::TOOLBAR);
             document = rest;
-            part(cx, &format!("###tools-{id}"), tools, has, None, |cx| {
+            part(cx, &format!("###tools-{id}{half}"), tools, has, None, |cx| {
                 bar::ground(cx.ui, cx.room[0], cx.room[1]);
                 screen.tools(cx);
                 // A bar that ends on a gap, or has nothing in it, still ends on an item.
                 touch::end_at(cx.ui, tools.pos);
             });
         }
-        part(cx, &format!("###screen-{id}"), document, has, None, |cx| {
+        part(cx, &format!("###screen-{id}{half}"), document, has, None, |cx| {
             pane::ground(cx.ui, cx.room, true);
             screen.document(cx);
         });

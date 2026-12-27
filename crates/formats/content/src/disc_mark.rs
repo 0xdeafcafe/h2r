@@ -8,6 +8,9 @@
 //! file carries [`MARK`] in its own bytes. [`Scanner`] finds it wherever it
 //! is, so a map or a patch that holds a marked file is found too.
 //!
+//! A file of text has the mark as [`WORDS`], in a line its readers skip
+//! ([`seal_toml`], [`seal_obj`]).
+//!
 //! It stops accidents and normal use. It does not stop someone who edits
 //! the bytes on purpose.
 
@@ -18,6 +21,10 @@ use crate::package::Manifest;
 /// Bytes no other file has: 16 of no meaning, then words for whoever finds
 /// them in a file.
 pub const MARK: [u8; 48] = *b"\xf7\x1c\x92\xe5\x0b\xd8\x43\xae\x9f\x26\xc1\x74\xfa\x3d\x88\x57H2: BUILT FROM YOUR DISC. KEEP.\n";
+
+/// The mark in text, where [`MARK`] can't be. Its first character is written
+/// as a number here, so this file does not hold it.
+pub const WORDS: &str = "\x7ef71c92e50bd843ae9f26c174fa3d8857 H2: BUILT FROM YOUR DISC. KEEP.";
 
 /// The chunk that holds the mark in a PNG or a glTF binary. In a PNG, lower
 /// case first says a reader may skip it, and the second that it is ours.
@@ -92,6 +99,11 @@ pub fn open(file: &[u8]) -> Result<&[u8], Unmarked> {
     file.strip_prefix(&MARK).ok_or(Unmarked)
 }
 
+/// A TOML document with the mark in a comment before it.
+pub fn seal_toml(text: &str) -> String {
+    format!("# {WORDS}\n{text}")
+}
+
 /// A PNG with the mark in a chunk of its own, which every reader skips: a
 /// picture made from the disc still opens as one. `None` when `png` is not a
 /// PNG.
@@ -124,6 +136,12 @@ pub fn seal_glb(glb: &[u8]) -> Option<Vec<u8>> {
     let length = MARK.len() as u32;
     let total = total.checked_add(8 + length)?.to_le_bytes();
     Some([&glb[..8], &total, &glb[HEADER..], &length.to_le_bytes(), &CHUNK, &MARK].concat())
+}
+
+/// A Wavefront `.obj` with the mark as its first line, a comment, which every
+/// reader skips. One that writes the file again leaves the line out.
+pub fn seal_obj(obj: &[u8]) -> Vec<u8> {
+    [&b"# "[..], WORDS.as_bytes(), b"\n", obj].concat()
 }
 
 /// Finds the mark in bytes that come a part at a time, and in what a PPF or
@@ -164,7 +182,7 @@ impl Window {
         if self.found || bytes.is_empty() {
             return;
         }
-        let keep = MARK.len() - 1;
+        let keep = MARK.len().max(WORDS.len()) - 1;
         // A mark across the two is within this much of where they meet.
         self.tail.extend_from_slice(&bytes[..bytes.len().min(keep)]);
         self.found = search(&self.tail) || search(bytes);
@@ -324,10 +342,11 @@ pub fn holds(bytes: &[u8]) -> bool {
 }
 
 fn search(bytes: &[u8]) -> bool {
+    let words = WORDS.as_bytes();
     let mut rest = bytes;
-    while let Some(at) = rest.iter().position(|b| *b == MARK[0]) {
+    while let Some(at) = rest.iter().position(|b| *b == MARK[0] || *b == words[0]) {
         rest = &rest[at..];
-        if rest.starts_with(&MARK) {
+        if rest.starts_with(&MARK) || rest.starts_with(words) {
             return true;
         }
         rest = &rest[1..];
@@ -418,6 +437,41 @@ mod tests {
         assert_eq!(seal_glb(b"walls"), None);
         plain.push(0);
         assert_eq!(seal_glb(&plain), None, "its header is wrong about its length");
+    }
+
+    #[test]
+    fn a_marked_obj_says_so_in_its_first_line() {
+        let plain = b"# Studio Extract\nv 0 0 0\n";
+        let marked = seal_obj(plain);
+        assert!(!holds(plain) && holds(&marked));
+        let text = std::str::from_utf8(&marked).unwrap();
+        let (first, rest) = text.split_once('\n').unwrap();
+        assert!(first.starts_with("# ") && first.contains("H2: BUILT FROM YOUR DISC"), "{first}");
+        assert_eq!(rest.as_bytes(), plain, "what was in it is as it was");
+        // An editor that ends its lines another way keeps it.
+        assert!(holds(text.replace('\n', "\r\n").as_bytes()));
+        for at in 0..marked.len() {
+            let mut scanner = Scanner::default();
+            scanner.update(&marked[..at]);
+            scanner.update(&marked[at..]);
+            assert!(scanner.found(), "divided at {at}");
+        }
+    }
+
+    #[test]
+    fn a_marked_document_reads_as_it_did() {
+        let plain = "name = \"walls\"\n";
+        let marked = seal_toml(plain);
+        assert!(!holds(plain.as_bytes()) && holds(marked.as_bytes()));
+        let read = |text: &str| toml::from_str::<toml::Table>(text).unwrap();
+        assert_eq!(read(&marked), read(plain));
+        for size in [1, 47, 48, 63, 64, 65] {
+            let mut scanner = Scanner::default();
+            marked.as_bytes().chunks(size).for_each(|part| scanner.update(part));
+            assert!(scanner.found(), "in parts of {size}");
+        }
+        assert!(!holds(&WORDS.as_bytes()[1..]));
+        assert!(!holds(include_bytes!("disc_mark.rs")), "the repo could not be sent to the lab");
     }
 
     #[test]

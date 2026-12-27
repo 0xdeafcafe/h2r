@@ -110,7 +110,7 @@ game on this machine is being played.
 | Search | Names and paths; `h1` and `h3` bring those games' tags. A class's name or code (`weapon`, `weap:`) narrows to it |
 | Follows | The tag in front. On this level's tags, also the tag of what is picked in the World (`LibraryUi::follow_placed`) |
 | Filter | Beside the search: by folder or by class, the classes, the origins, the levels, **Go to the open tag** |
-| New tag | Makes one beside the tag picked |
+| New tag | Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists everything else there is to make |
 
 ## Beside the form
 

@@ -461,6 +461,10 @@ impl Play {
     /// passes go to it, and the passes and timing are read again when the
     /// bench was read (`wanted`) and the last read is old.
     pub fn engine_pump(&mut self, app: &mut App, now: Instant) {
+        #[cfg(test)]
+        if app.pairing.engine_live.posed() {
+            return;
+        }
         // The Engine pages read the session the link is connected to, on a
         // connection of their own (`live`); a new process is a new nonce.
         let session = self

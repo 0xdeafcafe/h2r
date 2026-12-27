@@ -5,6 +5,7 @@
 //! page has not got yet (`h2_web::on_demand`).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use h2_web::scenario::maps_path;
 use map::{Map, MapReader, NativeMap, ResourceFile, TagId};
@@ -13,10 +14,10 @@ use tags::repo::TagKey;
 
 use super::{App, tag_api};
 use super::art_reads::{LightKey, MapKey};
-use super::edited_map::{AnyMap, Reader, edited_reader, open_reader};
-use super::model_view::{OwnHealth, Setup};
-
-const NO_OWN_HEALTH: &str = "Not in the browser: the copy is a new tag, which a package's build adds to a level";
+use super::edited_map::{AnyMap, Reader, edited_reader, open_reader, with_moved};
+use super::mesh_model::{with_models, with_resources};
+use super::model_view::Painting;
+use super::tag_doc::BroughtMap;
 
 /// The open map as it is now, to be opened.
 pub(crate) struct ShownMap {
@@ -24,13 +25,27 @@ pub(crate) struct ShownMap {
     /// The files its raw pointers select.
     files: Vec<(ResourceFile, PathBuf)>,
     patches: Vec<(u32, Vec<u8>)>,
+    /// What is painted on its pictures.
+    painting: Painting,
+    /// It with the models brought in from files.
+    models: Option<Arc<BroughtMap>>,
 }
 
 fn open_file(path: &Path) -> Result<hostfs::portable::File, String> {
     hostfs::portable::File::open(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+fn reader_at(path: &Path) -> Result<Reader, String> {
+    Ok((Box::new(open_file(path)?), None, path.display().to_string()))
+}
+
 impl ShownMap {
+    /// The same with what is painted on its pictures, and with the pictures
+    /// that are new.
+    pub(crate) fn with_painting(self, painting: Painting) -> Self {
+        Self { painting, ..self }
+    }
+
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
         let ((r, region, name), files) = self.reader()?;
@@ -51,14 +66,14 @@ impl ShownMap {
             let len = file.metadata().map_err(|e| format!("{}: {e}", path.display()))?.len();
             files.set_reader(*which, file, 0, len);
         }
-        Ok(files)
+        Ok(with_resources(files, self.models.as_ref()))
     }
 
     fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
-        let name = self.path.display().to_string();
-        let files = self.files()?;
-        let reader = || -> Result<Reader, String> { Ok((Box::new(open_file(&self.path)?), None, name.clone())) };
-        Ok((edited_reader(reader, self.patches)?, files))
+        let mut files = self.files()?;
+        let moved = self.painting.lay(&mut files)?;
+        let reader = || with_models(reader_at(&self.path)?, self.models.as_ref());
+        Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &moved)?, files))
     }
 }
 
@@ -71,7 +86,12 @@ impl App {
             let shared = SHARED_CACHES.iter().map(|(which, name)| (*which, format!("{name}.map")));
             files.extend(shared.filter(|(_, name)| disc.has(name)).map(|(which, name)| (which, maps_path(&name))));
         }
-        Ok(ShownMap { path, files, patches: self.tags.patches() })
+        Ok(ShownMap { path, files, patches: self.tags.patches(), painting: Painting::default(), models: self.tags.brought().cloned() })
+    }
+
+    /// The reader of the open map's file, the only one there is.
+    pub(super) fn reader_of(&self, _map: &str) -> Result<Reader, String> {
+        reader_at(&maps_path(self.start.file.as_deref().ok_or("no map is open")?))
     }
 
     pub fn open_shown_map_edited(&self) -> Result<AnyMap, String> {
@@ -80,7 +100,7 @@ impl App {
 
     /// The same as it is in its file, without the edits.
     pub fn open_shown_map(&self) -> Result<AnyMap, String> {
-        let map = ShownMap { patches: Vec::new(), ..self.shown_map()? };
+        let map = ShownMap { patches: Vec::new(), models: None, ..self.shown_map()? };
         Ok(map.open()?.0)
     }
 
@@ -88,26 +108,6 @@ impl App {
     pub(crate) fn light_key(&self) -> LightKey {
         LightKey::default()
     }
-
-    /// No picture is painted on here.
-    pub(crate) fn painted_now(&mut self) -> Vec<(TagId, u64)> {
-        Vec::new()
-    }
-
-    pub(super) fn is_painting(&self) -> bool {
-        false
-    }
-
-    pub(crate) fn painted_raw_files(&mut self) -> Result<assets::ResourceFiles, String> {
-        self.shown_raw_files()
-    }
-
-    /// No picture goes with a step of the meshes here.
-    pub(super) fn carried_refusal(&self, _serial: u64, _undo: bool) -> Option<String> {
-        None
-    }
-
-    pub(super) fn carried_follow(&mut self, _serial: u64, _undo: bool) {}
 
     /// The files its raw pointers select.
     pub fn shown_raw_files(&self) -> Result<assets::ResourceFiles, String> {
@@ -120,28 +120,6 @@ impl App {
         let id = tag_api::find_tag(&self.tags, &tag).ok_or("This level does not have it")?;
         let (map, files) = self.shown_map()?.open()?;
         Ok((map, files, id))
-    }
-
-    /// Why a mesh file can't be brought in as a model on a page.
-    pub(crate) fn mesh_refusal(&self, _: TagId) -> Option<String> {
-        Some("A model made of a file is a new tag, which a package's build adds to a level".to_owned())
-    }
-
-    /// Why a look can't have a health of its own on a page.
-    pub fn own_health_refusal(&self, _: &Setup, _: usize) -> Option<String> {
-        Some(NO_OWN_HEALTH.to_owned())
-    }
-
-    pub fn own_health_of(&self, _: &Setup, _: usize) -> Option<OwnHealth> {
-        None
-    }
-
-    pub fn own_health(&mut self, _: TagId, _: usize) -> Result<OwnHealth, String> {
-        Err(NO_OWN_HEALTH.to_owned())
-    }
-
-    pub fn wear_own_health(&mut self, _: &Setup, _: usize) -> Result<usize, String> {
-        Err(NO_OWN_HEALTH.to_owned())
     }
 
     /// The map the art screens read from. A page's sessions each count from

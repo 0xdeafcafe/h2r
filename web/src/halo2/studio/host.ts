@@ -13,7 +13,7 @@
 // and comes out as a download.
 
 import { ask, open, type Opened, type Where } from "../disc";
-import type { DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
+import type { DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
@@ -140,6 +140,19 @@ async function patch(text: string, changes: Uint8Array) {
   }
 }
 
+/** The SHA-256 of the open map as the disc has it, whatever is laid over it. */
+async function sum() {
+  const m = current;
+  if (!opened || !m) throw new Error("No map is open.");
+  const file = fileName(m.path);
+  try {
+    const { sha256 } = await ask<DocSummed>({ op: "doc.sum", ...opened.where(m) });
+    push({ kind: "summed", file, sha256 });
+  } catch (e) {
+    push({ kind: "summed", file, why: (e as Error).message ?? String(e) });
+  }
+}
+
 /** Hand Studio the buildings of a level of the disc, kept from before or cut
  * out of it now. What stops the cut asks for nothing more. */
 async function cut(level: string) {
@@ -226,10 +239,19 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       for (const file of (await input(".rules", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
     case "pickPicture":
-      for (const file of (await input(".png,.jpg,.jpeg", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      for (const file of (await input(".png,.jpg,.jpeg,.tga,.psd,.dds", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
     case "pickSound":
       for (const file of await input(".wav,.flac", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    case "pickClip":
+      for (const file of (await input(".glb,.gltf", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    case "pickMesh":
+      for (const file of (await input(".glb,.gltf,.obj", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    case "pickText":
+      for (const file of (await input(text, false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
     case "pickPackage":
       for (const file of (await input(".h2pkg", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
@@ -255,6 +277,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "patch":
       await patch(text, bytes ?? new Uint8Array());
       break;
+    case "sum":
+      await sum();
+      break;
     default:
       throw new Error(`Studio asked for ${kind}, which this page does not do.`);
   }
@@ -265,7 +290,7 @@ async function dropOwn(files: File[]) {
   for (const file of files) push({ kind: "dropped", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
 }
 
-/** Drops on the window: a disc image, .map files, sounds or packages. */
+/** Drops on the window: a disc image, .map files, sounds, pictures, clips, models, packages or game variants. */
 function listenForDrops(target: EventTarget) {
   target.addEventListener("dragover", (e) => {
     e.preventDefault();

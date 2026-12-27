@@ -541,6 +541,7 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
         let was = ask.from.join(", ");
         let does_it = if many { "What every field that uses one of them says instead" } else { "What every field that says the old name says instead" };
         TextField::new("string-ids-to", Tip::new("New name", does_it).note(&was), "New name", w).show(ui, &mut ask.to);
+        let returned = super::kit::field::returned(ui);
         let [x, y] = ui.cursor_screen_pos();
         end_at(ui, [x, y + space::ICON]);
 
@@ -584,7 +585,7 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
             }
         }
         let plan = made.and_then(|made| made.as_ref().ok());
-        let foot = menu::dialog_foot(ui, "string-ids-rename", does(plan), false, off);
+        let foot = menu::dialog_foot_typed(ui, "string-ids-rename", does(plan), off, returned);
         if let Some(plan) = plan.filter(|_| foot == Some(true)) {
             match app.string_apply(plan) {
                 Ok(done) => {

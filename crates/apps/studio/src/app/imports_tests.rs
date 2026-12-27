@@ -48,6 +48,13 @@ fn a_log_knows_its_levels_and_the_lines_that_went_wrong() {
 }
 
 #[test]
+fn the_log_has_how_long_a_level_took_beside_its_heading() {
+    let lines = log_all("== alpha ==\n  took 312.4 s\nalpha: fine\n== beta ==\nbeta: fine\n", &BTreeMap::new());
+    let said: Vec<(&str, &str)> = lines.iter().map(|l| (l.words.as_str(), l.time.as_str())).collect();
+    assert_eq!(said, [("alpha", "5:12"), ("alpha: fine", ""), ("beta", ""), ("beta: fine", "")]);
+}
+
+#[test]
 fn a_time_reads_in_the_local_zone_with_no_zone_suffix() {
     // The zone of the machine the test runs on: only the shape is certain.
     let at = stamp(1_796_997_780_000);
@@ -96,6 +103,8 @@ fn a_map_row_counts_what_the_conversion_named() {
         errors: vec!["e".into()],
         losses: vec!["l1".into(), "l2".into()],
         refused: 1,
+        current: false,
+        deleted: None,
     };
     assert_eq!(row.gaps(), 4);
     let short = row.json(false);
@@ -117,6 +126,8 @@ fn gap_row(state: &'static str, errors: &[&str], losses: &[&str], refused: usize
         errors: errors.iter().map(|s| (*s).to_owned()).collect(),
         losses: losses.iter().map(|s| (*s).to_owned()).collect(),
         refused,
+        current: false,
+        deleted: None,
     }
 }
 

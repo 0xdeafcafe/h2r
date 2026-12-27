@@ -263,6 +263,11 @@ pub struct Package {
     /// name. Not part of the `MapId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// The level this one was started from in Studio, by the name the game
+    /// loads it as (`lockout`, `halo3_guardian`): a whole copy, which keeps
+    /// the lighting that came with it. Not part of the `MapId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
 }
 
 /// `[package] mode` of Firefight's map variant (docs/formats/firefight/firefight.md, "The kit").
@@ -450,6 +455,7 @@ impl Manifest {
                 image: None,
                 tool: None,
                 mode: None,
+                copy_of: None,
             },
             base: Base {
                 map: map.to_owned(),

@@ -179,6 +179,16 @@ fn perf_cmd(cmd: &str, _: Vec<String>) -> Result<()> {
     )
 }
 
+/// Gives the packages' builders the list of directions in the game's program
+/// `exe`, so bumps are kept as the game keeps them (`workspace::bumps`).
+/// Every process that hosts or joins with packages does: a level's id says
+/// how its bumps are kept.
+pub(crate) fn lend_bumps(exe: &[u8]) {
+    if let Err(why) = workspace::bumps::lend_from(exe) {
+        eprintln!("packages: bumps are kept whole: {why}");
+    }
+}
+
 // Heap profiling (docs/tools/perf/profiling.md, "Heap profile"): every allocation
 // goes through dhat, which writes dhat-heap.json when `main` returns.
 #[cfg(feature = "dhat-heap")]

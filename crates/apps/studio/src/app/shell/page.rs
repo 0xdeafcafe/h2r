@@ -274,7 +274,7 @@ impl LinkPage {
     /// open and edit tags. Every other link page has it only while it is
     /// asked for (`App::show_library`).
     pub fn library_beside(self) -> bool {
-        matches!(self, LinkPage::Make | LinkPage::Strings | LinkPage::Fonts)
+        matches!(self, LinkPage::Make | LinkPage::Strings)
     }
 
     /// Whether it is a part of the running game's one screen: these pages
@@ -339,7 +339,7 @@ impl LinkPage {
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
-            LinkPage::History => "History",
+            LinkPage::History => "Versions",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",

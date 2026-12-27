@@ -169,10 +169,7 @@ impl App {
             self.game_setup.game_type.lens = held.back_lens;
             return self.open_page(&held.back);
         }
-        #[cfg(feature = "native")]
-        {
-            self.game_setup.presets.selected = None;
-        }
+        self.game_setup.presets.selected = None;
         self.game_setup.game_type.lens = held.lens;
         self.open_doc(Doc::Rules);
         Ok(())

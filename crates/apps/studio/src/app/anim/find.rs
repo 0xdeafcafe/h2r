@@ -12,6 +12,7 @@ use serde::Serialize;
 use super::bench::{self, Act, Showing};
 use super::{AnimError, node_label};
 use crate::app::App;
+use crate::app::art_reads::is_reading;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -220,7 +221,9 @@ impl App {
             return found.clone();
         }
         let found = self.anim_found(id, s.model.as_deref()).map(Arc::new).map_err(|e| e.to_string());
-        self.anim.bench.found = Some((of, found.clone()));
+        if !found.as_ref().is_err_and(|why| is_reading(why)) {
+            self.anim.bench.found = Some((of, found.clone()));
+        }
         found
     }
 }

@@ -7,6 +7,7 @@ use map::TagId;
 
 use crate::app::App;
 use crate::app::anim::GraphKey;
+use crate::app::art_reads::is_reading;
 use crate::app::lipsync_face::{FaceRenderer, FaceView, MAX_DRAWN};
 use crate::viewport::Gpu;
 
@@ -95,6 +96,10 @@ impl Portrait {
             return shot.clone();
         }
         let shot = self.draw(app, gpu, actor, &of);
+        // Asked again while the disc sends it.
+        if shot.as_ref().is_err_and(|why| is_reading(why)) {
+            return shot;
+        }
         self.shown = Some((of, shot.clone()));
         shot
     }

@@ -105,8 +105,10 @@ its own.
 3. Set `capped = true`, which covers the walls and floors the cut goes
    through.
 4. Run `h2 structures show <LEVEL> --move`. It moves each side to the corner,
-   doorway or change of material close by that leaves least open, measures the
-   ground line, and writes the rows to `moved.toml`. Copy the cut from there.
+   doorway or change of material close by that leaves least open, keeps that
+   where fewer holes are left than before, and writes the rows to
+   `moved.toml`. Copy the cut from there. The ground line stays as the row has
+   it.
 5. Look at the picture. For an opening covered with the wrong thing, add
    `close = [{ at = [...], with = [...] }]`.
 
@@ -206,7 +208,7 @@ geometry.
 |---|---|
 | `proposed.toml` | The proposals as recipe rows, to copy into the committed file (`find`) |
 | `parts.toml` | The parts offered only in the whole, as rows to cut by hand from (`find`) |
-| `moved.toml` | The rows shown, with their cuts moved to the level's own edges (`show --move`) |
+| `moved.toml` | The rows shown, their cuts moved to the level's own edges where that leaves fewer holes (`show --move`) |
 | `<level>-<bsp>.png` | The level from above with every volume outlined and numbered, then two pictures of each structure |
 | `each/<key>.png` | The same two pictures, larger |
 | `report.txt` | Each level's proposals with their sizes, holes, collision, pieces and what comes along, and each one left out |
@@ -283,9 +285,19 @@ each flat side of the cut by itself:
 | The flat side at `with` | The recipe's `close` names it |
 
 Outlines that run off at another side of the cut, at the ground or over half
-a unit are closed there. One that still does not close is left out, and the
-rest of the section is covered without it. Where it is over half a unit both
-ways it may be a corridor, so what is solid round it stays open too.
+a unit are closed there. The ends of any other all lie in the flat side of
+the cut, so it is closed straight along that when all of this is so:
+
+| What | Why |
+|---|---|
+| The ends are no more than `RUN` (4 units) apart, and nearer than the outline between them is long | The two belong to one outline |
+| The line between them crosses no other outline | Nothing else stands there |
+| What it goes round then is solid, or a way through something solid | An end closed the wrong way round says that a room is solid |
+
+A corridor closed so stays the way through it is, and what is solid round it
+is covered. An outline that still does not close is left out, and the rest of
+the section is covered without it. Where it is over half a unit both ways it
+may be a corridor, so what is solid round it stays open too.
 
 A hole beside something left behind, and not beside the cut, is covered the
 same way when it lies in one upright or level plane.
@@ -337,6 +349,7 @@ of its own.
 | Problem | What |
 |---|---|
 | `open` | How much of what is drawn has nothing solid behind it |
+| `through` | Where that is, faces within a unit of each other together: how large, the box round it, its material and its object. The report lists the largest eight |
 | `open_objects` | The placed objects that are not solid at all |
 
 ## What comes along
@@ -552,12 +565,30 @@ so does one built with ground: its pictures are made from the levels' own
 ([ground.md](ground.md#in-the-built-map)). So does one with a thing taken
 from a converted Halo 1 or Halo 3 level ([other-games.md](other-games.md)).
 
+So does a geometry patch in a package that gives the disc's own geometry
+instead of copying it from the player's map: what Studio reads in the patch
+decides it, not the kind of edit, and one with collision compiled again (a
+sculpted level, an edited collision model) always has the mark
+([modeling-targets.md](../../tools/mesh-edit/modeling-targets.md)). A map
+saved whole has it by the kind of edit, and before a save the open level is
+refused so too (`App::open_map_stays`).
+
+A level's document with lines of a map's own script in it is the disc's in part
+([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)).
+It is text, so it has the mark as words in a comment on its first line
+(`disc_mark::WORDS`), and the map built with it has the mark as other maps do.
+Which scripts count is said in one place, `ScriptsDoc::of_the_disc`.
+
 A `.glb` that Studio writes of a level or a model of the disc
 (`structure.export`, Extract) has the mark in a chunk of its own at the end,
-which other programs skip (`disc_mark::seal_glb`). It is written as ever, and
-read back as any mesh is. A map whose structure is imported from it holds the
+which other programs skip (`disc_mark::seal_glb`). Extract's `.obj` has it as
+its first line, a comment with `disc_mark::WORDS` (`disc_mark::seal_obj`), as the
+one `h2 collision --obj` writes does. Both
+read back as any mesh does. A map whose structure is imported from one holds the
 mark (`starter_map::Mesh::of_the_disc`), and so does the copy of the mesh in
-the map's package. A map New map made exports its own structure without one,
+the map's package, a model brought in from one
+(`structure_import::model::keep`), and one built of pieces of the game's models
+(`App::built`). A map New map made exports its own structure without one,
 as do the pieces of a block-out.
 
 | Way out | A marked file or map | Code |
@@ -590,9 +621,10 @@ own disc ([shared-recipes.md](shared-recipes.md)).
 **What the mark does not stop.** It stops accidents and normal use. It does
 not stop someone who edits the bytes on purpose, packs a file into a zip first
 or sends one by a program of their own. A `git push` is not looked at.
-Another program that opens a marked `.glb` and writes it again leaves the
-chunk out, Blender among them, and Extract's `.obj` has no place for one. A
-mesh with no mark is taken as the player's own: that it is, is their word.
+Another program that opens a marked `.glb` or `.obj` and writes it again leaves
+the mark out, Blender among them. The first line of an `.obj` can be deleted by
+hand. A mesh with no mark is taken as the player's own: that it is, is their
+word.
 
 ## Rules and limits
 

@@ -390,6 +390,17 @@ impl Tree<'_> {
         if MenuRow::new("entry-copy", "Place a copy").icon(Icon::Crate).does("Puts a copy where you click in the picture").off(add).show(ui) {
             self.did.push(Did::Copy(kind, Some(i)));
         }
+        // No game runs beside the browser's.
+        #[cfg(feature = "native")]
+        if kind == BlockKind::Vehicles {
+            menu::rule(ui);
+            let live = crate::play::possession::placed(app, (kind, i));
+            let off = live.as_ref().err().map(String::as_str);
+            let hit = MenuRow::new("entry-get-in", "Get in").icon(Icon::Vehicle).does("Puts you at its wheel in the running level. Escape gets you out").off(off).show(ui);
+            if let (true, Ok(unit)) = (hit, live) {
+                actions.push(Action::TakeOver(Some(unit)));
+            }
+        }
         menu::rule(ui);
         let remove = if many { app.session.remove_selection_refusal() } else { app.session.remove_refusal(kind) };
         if MenuRow::new("entry-delete", "Delete").icon(Icon::Delete).does("Takes it out of the level").key(Bound::Shell(Command::Delete)).danger().off(remove).show(ui) {
@@ -836,12 +847,8 @@ impl Level {
 
     /// The level itself, and what it has one of.
     fn heads(ui: &Ui, app: &App, did: &mut Vec<Did>) {
-        #[cfg(not(feature = "native"))]
-        let name: Option<String> = None;
-        #[cfg(feature = "native")]
-        let name = app.level_card().map(|c| c.name.clone()).filter(|n| !n.is_empty());
         let map = app.loaded_map().or_else(|| app.session.map_name()).unwrap_or("Level").to_owned();
-        let words = name.unwrap_or_else(|| map.clone());
+        let words = app.name_of_map(&map);
         Row::new("level-root", &words).icon(Icon::Level).note(if words == map { "" } else { &map }).tree(0, None).does("The level that is open").show(ui);
         let sky = app.world_tool() == WorldTool::Sky;
         if Row::new("level-sky", "Sky and air")

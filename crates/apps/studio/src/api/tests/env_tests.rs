@@ -287,9 +287,10 @@ fn a_cloud_edit_is_the_layer_the_renderer_reads_that_frame() {
     assert_eq!(read().altitude, 1234.0);
     clouds::set_cover(&mut app, Some(0.9), true).unwrap();
     assert_eq!(read().coverage, 0.9);
-    assert!(clouds::undo(&mut app));
+    assert!(app.environment_step(true));
     assert_eq!((read().coverage, read().altitude), (0.05, 1234.0), "an undo puts the old layer back");
-    clouds::set_cover(&mut app, Some(0.9), true).unwrap();
+    assert!(app.environment_step(false));
+    assert_eq!(read().coverage, 0.9, "and Redo the new one");
 
     let out = t.0.join("full.png");
     let full = match api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "size": [96, 54], "pitch": 25.0})) {
@@ -330,7 +331,7 @@ fn the_clouds_are_dragged_in_the_sky_and_hidden_from_it() {
         assert!(!app.sky_turning());
         assert_eq!(clouds::drawn(&mut app).unwrap().offset == was.offset, put_back);
     }
-    assert!(clouds::undo(&mut app));
+    assert!(app.environment_step(true));
     assert_eq!(clouds::drawn(&mut app).unwrap(), was, "the whole drag is one step");
 
     app.sky_arrange(&Arrange::Hide(true)).unwrap();
@@ -391,7 +392,7 @@ fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
     let refused = api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "size": [96, 54]}));
     assert!(matches!(code_of(refused), code::REFUSED | code::NO_GPU), "no clds tag");
     let v = call(&mut api, &mut app, m::CLOUDS_STYLE, json!({}));
-    assert_eq!(v["styles"].as_array().map(Vec::len), Some(9), "{v}");
+    assert_eq!(v["styles"].as_array().map(Vec::len), Some(10), "{v}");
     assert_eq!(v["styles"][1]["label"], "Nimbus");
 
     call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));

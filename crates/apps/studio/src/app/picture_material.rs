@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use map::TagId;
-use shader_edit::instance::{Edit, Glow, GlowEdit, Names, ShaderTag, Slot, SlotKind, SlotValue};
+use shader_edit::instance::{Edit, Glow, GlowEdit, GlowPart, Names, ShaderTag, Slot, SlotKind, SlotValue};
 
-use super::art_reads::{Got, MapKey};
+use super::art_reads::{Got, MapKey, is_reading};
 use super::bitmap_preview::{Subject, User};
 use super::model_view::laid::{Tile, named_sheets};
 use super::pixels::tag_text;
-use super::{App, tag_api};
+use super::{App, Doc, tag_api};
 
 /// Which of a material's pictures the brush paints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,14 +108,55 @@ pub(crate) struct Material {
     pub glow: Option<Glow>,
     /// What the picture in front is to it.
     pub on: Option<PaintOn>,
+    pub(super) since: Since,
+}
+
+/// What of a material a picture's page shows, in one state of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Has {
+    glow: Option<Glow>,
+    /// The picture in each of its places, the game's own help too.
+    paths: Vec<Option<String>>,
+}
+
+impl Has {
+    fn of(tag: &ShaderTag) -> Self {
+        let path = |n| match tag.value(Slot::new(SlotKind::Bitmap, n)) {
+            Some(SlotValue::Bitmap { path, .. }) => path,
+            _ => None,
+        };
+        Self { glow: tag.glow(), paths: (0..tag.slots(SlotKind::Bitmap)).map(path).collect() }
+    }
+}
+
+/// A material as it is and as it was before it was changed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Since {
+    now: Has,
+    /// [`App::shader_before`]'s.
+    was: Vec<Has>,
 }
 
 impl Material {
+    /// Its glow when `part` of that was another, where that is changed.
+    pub(crate) fn glow_was(&self, part: GlowPart) -> Option<&Glow> {
+        let now = self.glow.as_ref()?;
+        self.since.was.iter().filter_map(|has| has.glow.as_ref()).find(|was| now.differs(was, part))
+    }
+
+    /// The picture that was in place `slot`, where another is: nothing when
+    /// it had none.
+    pub(crate) fn under_was(&self, slot: usize) -> Option<Option<&str>> {
+        let now = self.since.now.paths.get(slot)?;
+        self.since.was.iter().filter_map(|has| has.paths.get(slot)).find(|was| *was != now).map(Option::as_deref)
+    }
+
     fn of(shader: TagId, path: String, tag: &ShaderTag, front: &str, find: impl Fn(&str) -> Option<TagId>) -> Self {
         let pictures = pictures(tag, &tag.names(), find);
         let is = |u: &&Under| u.path.as_deref().is_some_and(|p| tag_text(p) == front);
         let on = pictures.iter().find(is).and_then(|u| u.on);
-        Self { shader, path, pictures, glow: tag.glow(), on }
+        let since = Since { now: Has::of(tag), was: Vec::new() };
+        Self { shader, path, pictures, glow: since.now.glow.clone(), on, since }
     }
 
     /// The one the brush calls `on`, when it has it.
@@ -178,7 +219,11 @@ impl App {
     /// what wears the picture is still being read, on a worker.
     pub(crate) fn picture_material(&mut self) -> Option<Got<Arc<Material>>> {
         let tag = self.pixels.tag.clone()?;
-        (!self.bitmap_users_wait(&tag)).then(|| self.picture_material_now())
+        if self.bitmap_users_wait(&tag) {
+            return None;
+        }
+        // On a page the material's bytes may be on their way.
+        Some(self.picture_material_now()).filter(|read| !read.as_ref().is_err_and(|why| is_reading(why)))
     }
 
     /// The same, read here and now.
@@ -199,6 +244,9 @@ impl App {
             return read.clone();
         }
         let read = self.read_material(&key.2, &key.3).map(Arc::new);
+        if read.as_ref().is_err_and(|why| is_reading(why)) {
+            return read;
+        }
         self.picture_material.read = Some((key, read.clone()));
         read
     }
@@ -206,8 +254,10 @@ impl App {
     fn read_material(&self, front: &str, path: &str) -> Got<Material> {
         let find = |name: &str| tag_api::find_tag(self.shown_tags(), name);
         let shader = find(&format!("shad:{path}")).ok_or_else(|| format!("{path} is not in this level"))?;
-        let open = self.shader_doc(shader)?;
-        Ok(Material::of(shader, path.to_owned(), &open.shader, front, |p| find(&tag_text(p))))
+        let open = self.disc().read(("picture material", u64::from(shader.0)), || self.shader_doc(shader))?;
+        let mut made = Material::of(shader, path.to_owned(), &open.shader, front, |p| find(&tag_text(p)));
+        made.since.was = self.shader_before(shader).iter().map(Has::of).collect();
+        Ok(made)
     }
 
     /// Has the material's `on` in front in place of the picture that is, on
@@ -235,7 +285,11 @@ impl App {
         let users = self.bitmap_users(&was)?;
         let subject = self.bitmap_preview_subject(&users);
         // The page goes along when it has the picture in front.
-        let shown = self.front_tag_doc().and_then(|id| self.shown_tags().tag(id)).is_some_and(|t| tag_text(&t.name) == was);
+        let front = match self.front_doc() {
+            Some(Doc::Tag(id)) => self.shown_tags().tag(id),
+            _ => None,
+        };
+        let shown = front.is_some_and(|t| t.group.0 == *b"bitm" && tag_text(&t.name) == was);
         self.bitmap_preview.stay(&name, subject);
         if shown {
             self.turn_tag(to)?;
@@ -251,11 +305,22 @@ impl App {
         if edits.is_empty() { Ok(()) } else { self.edit_shader(shader, &edits, run) }
     }
 
+    /// Puts `part` of how it glows back to what [`Material::glow_was`] says,
+    /// as one undo step.
+    pub(crate) fn picture_glow_back(&mut self, part: GlowPart) -> Got<()> {
+        let shader = self.picture_material_now()?.shader;
+        let now = self.shader_doc(shader)?.shader;
+        let differs = |was: &ShaderTag| now.glow().zip(was.glow()).is_some_and(|(now, was)| now.differs(&was, part));
+        let was = self.shader_before(shader).into_iter().find(differs).ok_or("it is as it was")?;
+        let edits = now.glow_back(&was, part).map_err(|e| e.to_string())?;
+        if edits.is_empty() { Ok(()) } else { self.edit_shader(shader, &edits, None) }
+    }
+
     /// Has the material read bitmap `path` in `slot`, or none, as one undo
     /// step.
     pub(crate) fn picture_put_under(&mut self, slot: usize, path: Option<&str>) -> Got<()> {
         let shader = self.picture_material_now()?.shader;
-        let images = path.map_or(1, |p| tag_api::bitmap_images(self.shown_tags(), p));
+        let images = path.map_or(1, |p| self.image_count(p));
         self.edit_shader(shader, &[Edit::Bitmap { slot, path: path.map(str::to_owned), images }], None)
     }
 

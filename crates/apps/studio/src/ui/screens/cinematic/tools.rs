@@ -30,7 +30,7 @@ const RIGHT: f32 = view::SHOW_W + bar::NEXT + size::TOOL + bar::GAP + view::LIGH
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let (ui, w) = (cx.ui, cx.room[0]);
-    let playing = cx.app.pairing.input.captured().then_some("Release the game's keyboard and mouse first");
+    let playing = super::game::captured(cx.app).then_some("Release the game's keyboard and mouse first");
     let _rests = theme::off(ui, playing);
     bar::ends(ui, w, RIGHT, |end| match end {
         bar::End::Left => left(cx),
@@ -86,7 +86,7 @@ fn lens(cx: &mut Cx<'_, '_>) {
     let line = own(cx.app).map(|(_, line)| line);
     let shot = line.as_ref().and_then(|l| line::shot_at(l, tick));
     let off = fixed(cx.app).or(shot.is_none().then_some("There is no shot at the playhead"));
-    let mut lens = eye.map_or(crate::play::camera::DEFAULT_FOV, |e| e.lens);
+    let mut lens = eye.map_or(crate::camera::DEFAULT_FOV, |e| e.lens);
     let tip = Tip::new("Lens", "How wide the camera sees. Where the shot has keys for it, this puts one at the playhead").note("Degrees");
     let field = Number::new("cine-lens", tip, LENS_W).ends(LENS).step(0.25, 0).unit("\u{b0}").off(off);
     if bar::centred(ui, size::FIELD, || field.show(ui, &mut lens))

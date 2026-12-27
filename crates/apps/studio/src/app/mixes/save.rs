@@ -25,7 +25,8 @@ use sound_edit::{Permutation, SoundDoc, Target};
 use tags::repo::TagKey;
 
 use super::super::audition::sound_named;
-use super::super::music::{SND, write_file};
+use super::super::into_package::write_file;
+use super::super::music::SND;
 use super::super::sound_replace::{NewTake, Placing, take_file};
 use super::super::package_doc::Moved;
 use super::super::{App, package_doc};
@@ -151,6 +152,8 @@ impl App {
     /// what its tab is.
     pub fn mix_save(&mut self, id: u64, package: Option<&str>) -> Result<Saved, String> {
         self.mix_finish(id)?;
+        // Whether it goes over a sound of the level's is asked of its tags.
+        self.sync_tags();
         let mix = self.mixes.get_mut(id)?;
         let target = match &mix.project().target {
             Some(target) => target.clone(),

@@ -6,6 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use cmd_import::{Event, Installer, Source};
 
@@ -13,9 +14,12 @@ use super::log::Log;
 use super::task::Job;
 use crate::App;
 use crate::app::content_sources::Progress;
+use crate::app::games::What;
 
 enum Message {
     Event(Event),
+    /// A level starts: how many are done, of how many, which and when.
+    Level(u64, u64, String, Instant),
     End(Result<Vec<String>, String>),
 }
 
@@ -25,7 +29,7 @@ pub(super) struct InstallJob {
 }
 
 impl InstallJob {
-    pub fn spawn(picked: Source, snapshot: Arc<ark_install::discovery::Snapshot>, data: PathBuf, progress: Arc<Mutex<Progress>>, force: bool) -> Result<Self, String> {
+    pub fn spawn(picked: Source, snapshot: Arc<ark_install::discovery::Snapshot>, data: PathBuf, progress: Arc<Mutex<Progress>>, what: What) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("studio-install".into())
@@ -34,7 +38,12 @@ impl InstallJob {
                 let r = catch_unwind(AssertUnwindSafe(|| {
                     let kind = picked.kind;
                     let mut ark = ark_install::Ark::for_source(snapshot, data, &picked)?;
-                    ark.force = force;
+                    (ark.force, ark.only) = (what.again, what.levels);
+                    let starts = Mutex::new(events.clone());
+                    ark.told = ark_install::Told::new(move |done, total, level| {
+                        let at = Message::Level(done as u64, total as u64, level.to_owned(), Instant::now());
+                        let _ = starts.lock().unwrap_or_else(|e| e.into_inner()).send(at);
+                    });
                     ark.install(&[kind], &mut |e| {
                         let _ = events.send(Message::Event(e));
                     })
@@ -74,6 +83,11 @@ impl Job for InstallJob {
                     let mut p = self.progress.lock().unwrap_or_else(|e| e.into_inner());
                     p.done = done;
                     p.total = total;
+                }
+                Message::Level(done, total, level, at) => {
+                    let mut p = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+                    (p.done, p.total) = (done, total);
+                    p.starts.push((level, at));
                 }
                 Message::Event(Event::Start(k)) => log.line("system", format!("{}: installing", k.label())),
                 Message::Event(Event::Done(k)) => log.line("system", format!("{}: done", k.label())),

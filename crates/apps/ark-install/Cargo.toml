@@ -13,6 +13,12 @@ cmd-import = { path = "../cmd-import" }
 level-sources = { path = "../../tools/level-sources" }
 h1-store = { path = "../../games/h1-store" }
 h3-map = { path = "../../games/h3-map" }
+# What a Halo 3 level has beside the store (`away`).
+h3-import = { path = "../../games/h3-import" }
+# The lock on the store that an extract and a sweep hold (`away`).
+tag-repo-build.workspace = true
+# What a copied file is checked by (`keep`).
+sha2.workspace = true
 campaign-evolved-map = { path = "../../games/campaign-evolved-map" }
 # The converters: the Halo 1 and Halo 3 tag store imports (`h1_import`,
 # `h3_store_import`), the Map Pack install (`mappack_cmd`), the Halo 2 store
@@ -33,6 +39,10 @@ map.workspace = true
 vista-mcc-map.workspace = true
 vista-mcc-tags.workspace = true
 tags.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# The room on a disk (`disk_room`), and writing it out (`keep`).
+libc.workspace = true
 
 [dev-dependencies]
 h1-map = { path = "../../games/h1-map" }

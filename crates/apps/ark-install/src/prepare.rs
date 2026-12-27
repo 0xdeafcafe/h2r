@@ -7,12 +7,13 @@
 //! stamped under `<data>/packages/stamps/` (`workspace::convert`). `h2
 //! package prepare`, the look before a boot and `h2 import` run them through
 //! here; Studio's content home through [`crate::Ark`].
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use cmd_h1::h1_import::package::Halo1;
 use cmd_h1::h3_store_import::package::{Defer, Halo3};
 use cmd_live::mappack_cmd::package::MapPack;
-use workspace::{Converted, Converter, GameSet};
+use workspace::{Converted, Converter, GameSet, Told};
 
 use crate::vista::Vista;
 
@@ -36,20 +37,33 @@ pub struct Opts {
     /// The stale Halo 3 maps this run leaves for later ([`Defer`]): the
     /// start of `h2 play`, `run` and `serve` leaves the campaign levels.
     pub halo3_defer: Defer,
+    /// The Halo 1 disc and the folders of Halo 1 maps for Windows, when the
+    /// caller scanned for them; else the converter looks beside the game
+    /// disc.
+    pub halo1_iso: Option<PathBuf>,
+    pub halo1_maps: Vec<PathBuf>,
+    /// Only these levels of Halo 1 or Halo 3, each converted again though
+    /// it failed before. The rest stay as they are. None is all of them.
+    pub only: BTreeSet<String>,
+}
+
+/// [`prepare`], with `told` as each level of Halo 1 or Halo 3 starts.
+pub fn prepare_told(disc: &Path, data: &Path, o: &Opts, told: &Told, say: &mut dyn FnMut(String)) -> Converted {
+    walk(disc, data, o, told, false, say)
 }
 
 /// Run the set's `convert` items for the game disc `disc` into `data`.
 pub fn prepare(disc: &Path, data: &Path, o: &Opts, say: &mut dyn FnMut(String)) -> Converted {
-    walk(disc, data, o, false, say)
+    walk(disc, data, o, &Told::default(), false, say)
 }
 
 /// What [`prepare`] would convert, without converting (`h2 import`'s
 /// staleness check).
 pub fn look(disc: &Path, data: &Path, o: &Opts, say: &mut dyn FnMut(String)) -> Converted {
-    walk(disc, data, o, true, say)
+    walk(disc, data, o, &Told::default(), true, say)
 }
 
-fn walk(disc: &Path, data: &Path, o: &Opts, dry: bool, say: &mut dyn FnMut(String)) -> Converted {
+fn walk(disc: &Path, data: &Path, o: &Opts, told: &Told, dry: bool, say: &mut dyn FnMut(String)) -> Converted {
     let (baked, problems) = boot::packages::baked();
     for p in problems {
         say(p);
@@ -59,6 +73,11 @@ fn walk(disc: &Path, data: &Path, o: &Opts, dry: bool, say: &mut dyn FnMut(Strin
         game_disc: disc.to_owned(),
         data: data.to_owned(),
         force: o.force,
+        iso: o.halo1_iso.clone(),
+        more: o.halo1_maps.clone(),
+        // The store's name for each, which is what the import knows it by.
+        only: o.only.iter().map(|l| h1_store::sources::ce_stem(l)).collect(),
+        told: told.clone(),
     };
     let halo3 = Halo3 {
         game_disc: disc.to_owned(),
@@ -66,7 +85,8 @@ fn walk(disc: &Path, data: &Path, o: &Opts, dry: bool, say: &mut dyn FnMut(Strin
         force: o.force,
         iso: o.halo3_iso.clone(),
         loose: o.halo3_maps.clone(),
-        defer: o.halo3_defer.clone(),
+        defer: if o.only.is_empty() { o.halo3_defer.clone() } else { Defer::AllBut(o.only.clone()) },
+        told: told.clone(),
     };
     let map_pack = MapPack {
         game_disc: disc.to_owned(),
@@ -89,7 +109,7 @@ fn walk(disc: &Path, data: &Path, o: &Opts, dry: bool, say: &mut dyn FnMut(Strin
     if dry {
         workspace::pending(data, &set.loaded(), &converters, say)
     } else {
-        workspace::convert(data, &set.loaded(), &converters, o.force, say)
+        workspace::convert(data, &set.loaded(), &converters, o.force || !o.only.is_empty(), say)
     }
 }
 

@@ -161,8 +161,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
     if Tool::new("tag-history-back", Icon::Undo, "Put back", "Makes the tag as it was at the point; one Undo takes it back").off(off).show(ui) {
         did = open.clone().map(Did::PutBack);
     }
-    let words = "Every package's changes";
-    let all = Button::new("tag-history-all", words, "Opens the history of the whole project").tone(Tone::Link);
+    let words = "The project's versions";
+    let all = Button::new("tag-history-all", words, "Opens the project's folder in Git: its commits and branches").tone(Tone::Link);
     let all_w = all.natural(ui);
     if 2.0 * size::TOOL + all_w + 2.0 * space::EDGE < w {
         ui.set_cursor_screen_pos([x + w - all_w - space::ICON, mid(y, size::PANE_TOOLS, size::BUTTON)]);

@@ -1076,7 +1076,7 @@ pub(crate) fn run_with_theater(
         if let Some((iso, stem)) = lab_map {
             let source = crate::h3_store_import::package::Halo3 {
                 game_disc: disc.clone(), data: data.clone(), force: false, iso: None, loose: None,
-                defer: crate::h3_store_import::package::Defer::Nothing,
+                defer: crate::h3_store_import::package::Defer::Nothing, told: Default::default(),
             };
             let report = source.run(&iso, &[stem], &mut |s| eprintln!("import: {s}"))?;
             for map in report.maps {
@@ -1155,6 +1155,7 @@ pub(crate) fn run_with_theater(
         eprintln!("play: {} {} bots join as phantom peers", req.count, req.difficulty.name());
     }
     let xbe = timeline::launch::timed("read the XBE", || boot::read_xbe(&disc))?;
+    crate::lend_bumps(&xbe);
     let choice = match tier {
         Some(t) => t,
         None => boot::tier::Choice::from_env()?,

@@ -30,8 +30,14 @@
 //! by a place in a list. Bytes no field names are kept in `raw`, so a level
 //! read back is the level that was saved, byte for byte.
 //!
-//! The document says what changed and holds nothing of the game's: a row
-//! nobody touched is only its number in `order`.
+//! The squads and where they fight are said the same way ([`encounters`]),
+//! a script the author changed by its source ([`scripts`]), a cutscene's
+//! camera point by where it is ([`cameras`]), and a recording by what of its
+//! stream is new ([`recordings`]).
+//!
+//! The document says what changed: a row nobody touched is only its number
+//! in `order`, and a script nobody touched is not in it. The source of a
+//! script the author changed has what they kept of the map's.
 //!
 //! [`Level`] is the form both sides give their scenario: the editor
 //! (`scenario_edit::Scenario`) and the package build (`workspace`), whose
@@ -42,6 +48,15 @@ use std::sync::LazyLock;
 use content_hash::Sha256;
 use map::scenario_layout::{self as layout, BlockKind, FieldDef, FieldType, Role};
 use serde::{Deserialize, Serialize};
+
+pub mod cameras;
+pub mod encounters;
+pub mod recordings;
+pub mod scripts;
+pub use cameras::CamerasDoc;
+pub use encounters::EncountersDoc;
+pub use recordings::RecordingsDoc;
+pub use scripts::ScriptsDoc;
 
 /// The version this build writes, and the newest it reads.
 pub const VERSION: u32 = 1;
@@ -248,6 +263,12 @@ pub struct Level {
 }
 
 impl Level {
+    /// The tags the palette of `kind` lists.
+    pub fn palette(&self, kind: BlockKind) -> &[Option<String>] {
+        let at = shapes().iter().position(|s| s.kind == Some(kind));
+        at.and_then(|i| self.blocks.get(i)).map_or(&[], |b| &b.palette)
+    }
+
     /// The level of a second build of a map, with its rows named by those
     /// of `source`, another build of it: so that [`LevelDoc::of`] says what
     /// takes the one to the other. A row that is the same is `source`'s, one
@@ -417,6 +438,54 @@ pub struct LevelDoc {
     pub named: Vec<NameLine>,
     #[serde(default, rename = "block", skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<BlockDoc>,
+    /// The flags whose area is not the one the map's file gives them. A
+    /// flag it does not name keeps that one.
+    #[serde(default, rename = "area", skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<AreaDoc>,
+    /// The labels of the flags that mark ground for the AI. A map has none
+    /// of its own.
+    #[serde(default, rename = "label", skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<LabelDoc>,
+    /// What changed of the squads and of where they fight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encounters: Option<EncountersDoc>,
+    /// The map's own scripts that changed, and new ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scripts: Option<ScriptsDoc>,
+    /// The cutscene camera points that moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cameras: Option<CamerasDoc>,
+    /// The map's recordings that changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recordings: Option<RecordingsDoc>,
+}
+
+/// The area of one netgame flag, which has no bytes of its own for it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AreaDoc {
+    /// The flag's row id.
+    pub flag: String,
+    /// The area as `game_markers::Area` writes itself: `radius 3 below 0.5
+    /// above 1.5`; [`NO_AREA`] for a flag whose area was taken off.
+    pub area: String,
+}
+
+/// The area of a flag that has none.
+pub const NO_AREA: &str = "none";
+
+/// What one netgame flag marks for the AI ground, which the map has no bytes
+/// for.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelDoc {
+    /// The flag's row id.
+    pub flag: String,
+    /// The label as a script reads it: `ff_drop`.
+    pub label: String,
+    /// A siege line's phase; none for every other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<u16>,
 }
 
 /// One object name.
@@ -583,6 +652,14 @@ fn names_group(f: &FieldDef) -> bool {
     f.name == layout::POWER_GROUP_FIELD || f.name == layout::POSITION_GROUP_FIELD
 }
 
+/// How a row's fields name another thing of the level.
+trait Naming {
+    /// Field `f`'s value by name, when it names something one name finds.
+    fn name(&self, f: &FieldDef, n: i64) -> Option<Val>;
+    /// The index `text` stands for in field `f`.
+    fn index(&self, f: &FieldDef, text: &str) -> Result<i64, String>;
+}
+
 /// What a row's fields may name, on the level the row is in.
 struct Names<'a> {
     names: &'a [Vec<u8>],
@@ -590,8 +667,7 @@ struct Names<'a> {
     groups: &'a [RowId],
 }
 
-impl Names<'_> {
-    /// Field `f`'s value by name, when it names something one name finds.
+impl Naming for Names<'_> {
     fn name(&self, f: &FieldDef, n: i64) -> Option<Val> {
         let at = usize::try_from(n).ok()?;
         if f.role == Role::PaletteIndex {
@@ -609,7 +685,6 @@ impl Names<'_> {
         None
     }
 
-    /// The index `text` stands for in field `f`.
     fn index(&self, f: &FieldDef, text: &str) -> Result<i64, String> {
         let found = if f.role == Role::PaletteIndex {
             self.palette.iter().position(|p| p.as_deref() == Some(text))
@@ -633,7 +708,7 @@ fn row_doc(
     id: RowId,
     base: &Element,
     now: &Element,
-    names: &Names<'_>,
+    names: &dyn Naming,
 ) -> Result<RowDoc, String> {
     let mut out = RowDoc {
         id: id.to_string(),
@@ -714,7 +789,7 @@ fn row_from(
     doc: &RowDoc,
     base: &Element,
     source: &[Element],
-    names: &Names<'_>,
+    names: &dyn Naming,
 ) -> Result<Element, String> {
     let at = |why: String| format!("{} {}: {why}", shape.name, doc.id);
     let mut out = base.clone();
@@ -832,6 +907,46 @@ const BLANK_NAME: [u8; layout::OBJECT_NAME_STRIDE as usize] =
     [0; layout::OBJECT_NAME_STRIDE as usize];
 
 impl LevelDoc {
+    /// The document of a level of map `map` with nothing in it yet.
+    pub fn blank(map: &str, scenario: &str, next: u32) -> Self {
+        Self {
+            version: VERSION,
+            map: map.to_owned(),
+            scenario: scenario.to_owned(),
+            next,
+            ..Self::default()
+        }
+    }
+
+    /// Whether it says nothing of the level.
+    pub fn is_empty(&self) -> bool {
+        self.names.is_none()
+            && self.named.is_empty()
+            && self.blocks.is_empty()
+            && self.areas.is_empty()
+            && self.labels.is_empty()
+            && self.encounters.is_none()
+            && self.scripts.is_none()
+            && self.cameras.is_none()
+            && self.recordings.is_none()
+    }
+
+    /// Where the flag of row id `id` is in `level`, the level the document
+    /// makes.
+    pub fn flag_at(level: &Level, id: &str) -> Result<usize, String> {
+        let flags = BlockKind::NetgameFlags.name();
+        named_row(&level.blocks, &format!("{flags}:{id}")).map(|(_, at)| at)
+    }
+
+    /// The areas by the flag each is of, as its place in `level`, the level
+    /// the document makes; none for a flag whose area was taken off.
+    pub fn flag_areas(&self, level: &Level) -> Result<Vec<(usize, Option<&str>)>, String> {
+        self.areas
+            .iter()
+            .map(|a| Ok((Self::flag_at(level, &a.flag)?, (a.area != NO_AREA).then_some(a.area.as_str()))))
+            .collect()
+    }
+
     /// What of `source`, the map's own, `now` changed; `None` when it
     /// changed nothing. `next` is the number the next added row takes. The
     /// document is read back over `source` before it is given out, so one
@@ -846,13 +961,7 @@ impl LevelDoc {
         if source == now {
             return Ok(None);
         }
-        let mut doc = Self {
-            version: VERSION,
-            map: map.to_owned(),
-            scenario: scenario.to_owned(),
-            next,
-            ..Self::default()
-        };
+        let mut doc = Self::blank(map, scenario, next);
         if source.names != now.names {
             doc.names = Some(source.names.len() as u32);
             doc.names_hash = Some(names_hash(&source.names));
@@ -1099,11 +1208,40 @@ impl LevelDoc {
                 }
             }
         }
+        let areas = doc.areas.iter().map(|a| ("areas", &a.flag));
+        let labels = doc.labels.iter().map(|l| ("labels", &l.flag));
+        let mut flags = BTreeSet::new();
+        for (what, flag) in areas.chain(labels) {
+            if !flags.insert((what, flag.parse::<RowId>()?)) {
+                return Err(format!("flag {flag} has two {what}"));
+            }
+        }
+        if let Some(encounters) = &doc.encounters {
+            encounters.check()?;
+        }
+        if let Some(scripts) = &doc.scripts {
+            scripts.check()?;
+        }
+        if let Some(cameras) = &doc.cameras {
+            cameras.check()?;
+        }
+        if let Some(recordings) = &doc.recordings {
+            recordings.check()?;
+        }
         Ok(doc)
     }
 
+    /// The document as text. One with something of the disc's in it says so
+    /// ([`crate::disc_mark`]), and so does the package it is in.
     pub fn to_toml(&self) -> Result<String, String> {
-        toml::to_string(self).map_err(|e| e.to_string())
+        let text = toml::to_string(self).map_err(|e| e.to_string())?;
+        Ok(if self.of_the_disc() { crate::disc_mark::seal_toml(&text) } else { text })
+    }
+
+    /// Whether what it says is more than its author's own work: scripts that
+    /// are the disc's in part ([`ScriptsDoc::of_the_disc`]).
+    pub fn of_the_disc(&self) -> bool {
+        self.scripts.as_ref().is_some_and(ScriptsDoc::of_the_disc)
     }
 }
 

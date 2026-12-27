@@ -8,10 +8,7 @@ pub(in crate::ui) mod changes;
 /// The browser build has no camera tracks of a package.
 #[cfg(feature = "native")]
 pub(crate) mod camera_track;
-/// The browser build has no cinematics of a package.
-#[cfg(feature = "native")]
 pub(in crate::ui) mod cinematic;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod clip;
 /// The browser build has no builds for other devices.
 #[cfg(feature = "native")]
@@ -20,6 +17,9 @@ mod effect;
 /// The browser build writes no files of a map's tags.
 #[cfg(feature = "native")]
 mod extract;
+/// The browser build has no files of fonts.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod fonts;
 /// The HUD tool and the screens of ours are not in the browser's build.
 #[cfg(feature = "native")]
 mod hud;
@@ -37,8 +37,10 @@ pub(in crate::ui) mod home;
 mod colour;
 mod lit_by;
 mod library;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod lips;
+/// The browser build runs no script and asks for no picture.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod maker;
 mod material;
 mod model;
 pub(in crate::ui) mod package;
@@ -46,7 +48,6 @@ pub(in crate::ui) mod package;
 pub(in crate::ui) mod playlists;
 mod parts;
 mod pick;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod picture;
 #[cfg(feature = "native")]
 mod profiler;
@@ -55,7 +56,6 @@ mod rig;
 /// The browser build has no game of its own to look into.
 #[cfg(feature = "native")]
 mod running;
-#[cfg(feature = "native")]
 mod script;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod setup;
@@ -72,6 +72,9 @@ mod training;
 /// browser's build leaves out.
 #[cfg(feature = "native")]
 mod ui_screens;
+/// The browser build has no folder to keep in Git.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod versions;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
 #[cfg(feature = "native")]
@@ -100,11 +103,14 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
+        Box::new(fonts::Fonts::default()),
         Box::new(skybox::Skybox::default()),
         Box::new(ui_screens::UiScreens::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
+        Box::new(versions::Versions::default()),
+        Box::new(maker::Maker::default()),
         Box::new(captures::Captures::default()),
         Box::new(playlists::Playlists::default()),
         Box::new(voice::Voice::default()),
@@ -136,11 +142,17 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
         Box::new(effect::EffectScreen::default()),
+        Box::new(picture::Picture::default()),
+        Box::new(picture::NewPicture::default()),
         Box::new(sound::Sound::default()),
+        Box::new(clip::Clip::default()),
+        Box::new(lips::Lips::default()),
+        Box::new(cinematic::Cinematic::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
+        Box::new(script::Scripts::default()),
     ]
 }
 

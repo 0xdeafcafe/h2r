@@ -123,9 +123,9 @@ impl Item {
         match self.kind {
             Kind::Level if !self.entry.is_empty() => "Level, yours".to_owned(),
             Kind::Level => "Level".to_owned(),
-            Kind::Scripts => format!("Scripts of {}", self.map),
-            Kind::Cinematics => format!("Cinematics of {}", self.map),
-            Kind::Sky => format!("Sky of {}", self.map),
+            Kind::Scripts => format!("Scripts of {}", self.title),
+            Kind::Cinematics => format!("Cinematics of {}", self.title),
+            Kind::Sky => format!("Sky of {}", self.title),
             Kind::Tag => self.group_code().map_or_else(|| "Tag".to_owned(), kinds::group_label),
             Kind::Package => "Package".to_owned(),
             Kind::Thing => "In a package".to_owned(),
@@ -397,7 +397,7 @@ impl App {
             }
         }
         item.title = match item.kind {
-            kind if kind.of_level() => item.map.clone(),
+            kind if kind.of_level() => self.name_of_opened(&item.map, item.opened().as_ref()),
             Kind::Film | Kind::Screenshot => frame::short_name(&Address::parse(&item.key).ok()?),
             Kind::Tag => {
                 let name = item.tag()?.rsplit('\\').next().unwrap_or_default().to_owned();
@@ -420,7 +420,7 @@ impl App {
                 let key = self.doc_key(doc);
                 return key.starts_with("game-type:").then(|| Item { key, kind: Kind::GameType, ..Item::default() });
             }
-            Doc::Hud if self.hud.session.is_some() => return Some(Item { key: "hud".into(), kind: Kind::Hud, ..Item::default() }),
+            Doc::Hud if self.hud.own().is_some() => return Some(Item { key: "hud".into(), kind: Kind::Hud, ..Item::default() }),
             Doc::Ui if self.ui_screens.pick.is_some() => return Some(Item { key: "ui".into(), kind: Kind::Menu, ..Item::default() }),
             Doc::Playlists if self.hoppers.is_open() => return Some(Item { key: "playlists".into(), kind: Kind::Playlists, ..Item::default() }),
             Doc::Package => Kind::Package,
@@ -496,6 +496,7 @@ impl App {
         let known: Vec<_> = list.iter().filter(|i| i.kind == Kind::Level).filter_map(|i| i.opened()?.identity()).collect();
         list.extend(recent.iter().filter(|r| r.with.identity().is_none_or(|id| !known.contains(&id))).filter_map(Item::of_level));
         list.sort_by_key(|i| std::cmp::Reverse(i.at));
+        let mut list: Vec<Item> = list.into_iter().map(|item| self.with_level_name(item)).collect();
         for item in &mut list {
             item.unsaved = match item.kind {
                 Kind::Level => self.level_is_open(item) && self.doc_dirty(Doc::Map),
@@ -508,7 +509,19 @@ impl App {
 
     fn work_item(&self, id: &str) -> Option<Item> {
         let kept = self.work.list.now().iter().find(|i| i.id() == id).cloned();
-        kept.or_else(|| self.recent_levels.known().iter().filter_map(Item::of_level).find(|i| i.id() == id))
+        let item = kept.or_else(|| self.recent_levels.known().iter().filter_map(Item::of_level).find(|i| i.id() == id))?;
+        Some(self.with_level_name(item))
+    }
+
+    /// `item` by what its level is called, which may not have been known as
+    /// it was kept.
+    fn with_level_name(&self, item: Item) -> Item {
+        match item.kind {
+            kind if kind.of_level() && !item.map.is_empty() => {
+                Item { title: self.name_of_opened(&item.map, item.opened().as_ref()), ..item }
+            }
+            _ => item,
+        }
     }
 
     /// The name of `id` in the list, or why it is not in it.

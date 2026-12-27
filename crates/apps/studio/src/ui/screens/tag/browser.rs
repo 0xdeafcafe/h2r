@@ -2,25 +2,38 @@
 //! disc's pictures and sounds, or a file: each part says that it is not
 //! here, and why, in the place it would be.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{ChildFlags, StyleVar, Ui, WindowFlags};
 
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
 use crate::app::shell::kind_here;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
+use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::shell::Cx;
-use crate::ui::tags::{facts, keep, keys};
+use crate::ui::tags::{facts, grid, keep, keys};
 
 /// Over the fields of a tag whose kind has an editor of its own.
 pub(super) fn no_editor(ui: &Ui, t: &TagEntry) {
     let Some(kind) = frame::kind_tab(t.group).filter(|_| !kind_here(t.group)) else { return };
     let words = format!("Not in the browser: the {} editor. These are the fields it changes", kind.label.to_lowercase());
     feedback::message(ui, Level::Info, &words, ui.content_region_avail()[0]);
+}
+
+/// A sound: its takes, how loud each is, and the one picked as a wave.
+pub(super) fn wave(cx: &mut Cx<'_, '_>, t: &TagEntry) {
+    let (ui, room) = (cx.ui, cx.room);
+    // Its keys are not the form's.
+    cx.studio.tags.data_active = false;
+    let _edge = ui.push_style_var(StyleVar::WindowPadding([grid::EDGE; 2]));
+    let flags = ChildFlags::NAV_FLATTENED | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
+    theme::scroll_region(ui, "##sound-wave-page", room, WindowFlags::empty(), flags, "the sound's page, which scrolls", || {
+        crate::ui::sound::page(ui, cx.app, &mut cx.studio.sound, t.id);
+    });
 }
 
 /// The rows of the whole tag's menu that the page can do, and the ones that
@@ -47,6 +60,12 @@ pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsa
     }
     if MenuRow::new("tag-act-copy-ref", "Copy as reference").does("Copies it to paste into a field that takes a tag").icon(Icon::Reference).show(ui) {
         copy(&crate::app::interact::Clip::TagPath(format!("tag:{tag}")).to_text());
+    }
+    menu::rule(ui);
+    menu::group(ui, "Make");
+    let away = t.is_none().then_some("Open a level that has it first");
+    if MenuRow::new("bring-copy", "New from this\u{2026}").does("Copies the tag to a path of its own").icon(Icon::Duplicate).off(away).show(ui) {
+        crate::ui::bring::open(app, &tag, true);
     }
     menu::rule(ui);
     menu::group(ui, "Files");

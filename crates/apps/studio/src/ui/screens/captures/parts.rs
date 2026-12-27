@@ -153,7 +153,8 @@ fn from_film(app: &App, film: &Path) -> Option<std::path::PathBuf> {
 }
 
 fn level_of(app: &App, map: &str) -> Option<String> {
-    app.halo2_card(map).map(|c| c.name.clone()).filter(|n| !n.is_empty())
+    let name = app.name_of_map(map);
+    (name != map).then_some(name)
 }
 
 /// A level's name.

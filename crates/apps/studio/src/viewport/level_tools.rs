@@ -429,30 +429,4 @@ impl ViewportView {
         // The Squad tool's selected spawn or firing position.
         self.encounter_gizmo(ui, stage, origin, size, view, proj)
     }
-
-    /// The gizmo on the camera point picked in the Cinematics panel
-    /// (docs/apps/studio/cinematics.md, slice 2): the shared camera-keys
-    /// gizmo ([`camera_keys`]) moves or turns the point, a whole drag as one
-    /// undo step, written to the paired game when the drag ends.
-    fn camera_point_gizmo(
-        &mut self,
-        ui: &Ui,
-        stage: &mut dyn Stage,
-        origin: [f32; 2],
-        size: [f32; 2],
-        view: &[f32; 16],
-        proj: &[f32; 16],
-    ) -> Option<(bool, bool)> {
-        // A package cinematic's own points take the gizmo ([`Self::authored_gizmo`]).
-        if stage.desk().cinematics.shown_authored().is_some() {
-            return None;
-        }
-        let index = stage.desk().cinematics.point?;
-        if stage.desk().cinematics.hide_points {
-            return None;
-        }
-        let before = stage.desk().cinematics.level()?.points.get(index)?.clone();
-        let key = cinematics::PointKey { index, before, op: self.op };
-        Some(self.camera_key_gizmo(ui, stage, &key, self.op, origin, size, view, proj))
-    }
 }

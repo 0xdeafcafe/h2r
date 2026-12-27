@@ -32,7 +32,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_LIKE_RESULT,
-        "A make.like set (the newest without `set`): its state, the measured traits, the style source with the cards cited, each candidate's picture, and the sheet (`scale` times game size, default 1) once every candidate has finished. `sheet_state` is pending, ready, failed (with `sheet_error`; it is built again only after the window's Retry preview) or none (no candidate made a picture). A failed candidate carries the generator's `error` and `why`",
+        "A make.like set (the newest without `set`): its state, the measured traits, the style source with the cards cited, each candidate's picture, and the sheet (`scale` times game size, default 1) once every candidate has finished. `sheet_state` is pending, ready, failed (with `sheet_error`; it is built again only after Compare again on the Make page) or none (no candidate made a picture). A failed candidate carries the generator's `error` and `why`",
         r#"{"set?":"integer","scale?":"integer (1 to 8)"}"#,
         r#"{"set":"integer","state":"running|done|failed","traits":"object","source":"object","cite":"string","original":"{path}","candidates":"[{index,job,state,path?,size?,error?,why?}]","sheet":"path|null","sheet_state":"pending|ready|failed|none","sheet_error":"string|null","kept":"object|null"}"#,
         r#"{"scale":1}"#,
@@ -53,14 +53,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_CODE_PARAMS,
-        "Run a generator script's --describe in the sandbox: its output (`png` or `wav`) and the params it exposes (name, label, type float|int|bool|choice|color, min, max, default, options), which the Make window shows as sliders. Refused where there is no sandbox (macOS sandbox-exec)",
+        "Run a generator script's --describe in the sandbox: its output (`png` or `wav`) and the params it exposes (name, label, type float|int|bool|choice|color, min, max, default, options), which the Make page has a control for each of. Refused where there is no sandbox (macOS sandbox-exec)",
         r#"{"script":"string (a path)"}"#,
         r#"{"script":"string","output":"png|wav","params":"[{name,label,type,min,max,default,options}]"}"#,
         r#"{"script":"$OUT/gen.go"}"#,
     ),
     def(
         m::MAKE_CODE_RUN,
-        "Run a generator script with `values` (param name to value, over its defaults) in a sandbox that reads anything, writes only the run's output directory and has no network (60 seconds, 64 MiB). Answers the run's id at once; make.code.result has the preview (out.png or out.wav). Values out of a param's range, or for a param the script does not have, are INVALID_PARAMS. The Make window runs the newest run again when the script file changes",
+        "Run a generator script with `values` (param name to value, over its defaults) in a sandbox that reads anything, writes only the run's output directory and has no network (60 seconds, 64 MiB). Answers the run's id at once; make.code.result has the preview (out.png or out.wav). Values out of a param's range, or for a param the script does not have, are INVALID_PARAMS. Studio runs the newest run again when the script file changes",
         r#"{"script":"string (a path)","name?":"string","values?":"object"}"#,
         r#"{"id":"integer","state":"running"}"#,
         r#"{"script":"$OUT/gen.go"}"#,

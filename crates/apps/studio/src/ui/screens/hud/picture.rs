@@ -16,7 +16,7 @@ use crate::app::ui_screens::edit::EditAction;
 use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::flat::{self, Flat, Hit, Part};
+use crate::ui::kit::flat::{self, Flat, Hit, Part, Tone};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
@@ -68,6 +68,28 @@ fn does(p: &Piece) -> String {
         (Some(text), kind) => format!("{kind}. {}", text.split_whitespace().collect::<Vec<_>>().join(" ")),
         (None, kind) => kind.to_owned(),
     }
+}
+
+/// What the line round `p` says: a check under the mouse (`hot`) is about
+/// it, the checks warn of it, or the state does not draw it. The checks are
+/// of the shape shown (`now`).
+fn tone(f: &Facts, hot: &[String], p: &Piece, now: bool) -> Tone {
+    if hot.contains(&p.id) {
+        Tone::Lit
+    } else if now && f.checks.iter().any(|c| c.warning && c.pieces.contains(&p.id)) {
+        Tone::Wrong
+    } else if !p.drawn {
+        Tone::Faint
+    } else {
+        Tone::Plain
+    }
+}
+
+/// Where the pieces of the HUDs drawn with this one are.
+fn beside(app: &mut App, front: &Front) -> Vec<[f32; 4]> {
+    let shot = if matches!(front, Front::Hud(_)) { app.hud.shot() } else { None };
+    let placed = shot.into_iter().flat_map(|s| &s.picture.placed);
+    placed.filter(|p| p.hud != 0 && p.shown).filter_map(|p| p.rect).map(|r| [r.x0, r.y0, r.x1, r.y1]).collect()
 }
 
 /// A part of the sheet of every shape: which cell, which of its pieces, and
@@ -125,11 +147,13 @@ impl Canvas {
         };
         let all: Vec<InCell> = sheet.cells.iter().enumerate().flat_map(|(c, cell)| (0..cell.spots.len()).map(move |s| (c, s))).map(|(c, s)| named(c, s)).collect();
         let spot = |part: &InCell| &sheet.cells[part.cell].spots[part.spot];
+        let hot = std::mem::take(&mut desk.hot);
         let parts: Vec<Part<'_>> = all
             .iter()
             .map(|part| {
                 let (at, p) = (spot(part).at(), &spot(part).piece);
-                Part { id: &part.id, name: &p.name, does: &part.does, at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps) }
+                let tone = tone(f, &hot, p, sheet.cells[part.cell].mode == now);
+                Part { id: &part.id, name: &p.name, does: &part.does, at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps), tone }
             })
             .collect();
         let frames: Vec<flat::Frame<'_>> = sheet.cells.iter().map(|c| flat::Frame { name: &c.name, at: c.frame }).collect();
@@ -143,6 +167,7 @@ impl Canvas {
             picked,
             frames: &frames,
             outlines: desk.outlines,
+            beside: &[],
             held: picked.and_then(|n| spot(&all[n]).held()),
         };
         for hit in flat.show(cx.ui, cx.room, &mut self.view) {
@@ -223,11 +248,13 @@ impl Canvas {
         let drawn = self.drawn(cx, f, show);
         let live = show == Show::Now;
         let words: Vec<String> = f.pieces.iter().map(does).collect();
+        let hot = std::mem::take(&mut desk.hot);
+        let beside = if live { beside(cx.app, &f.front) } else { Vec::new() };
         let parts: Vec<Part<'_>> = f
             .pieces
             .iter()
             .zip(&words)
-            .map(|(p, does)| Part { id: &p.id, name: &p.name, does, at: p.at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps) })
+            .map(|(p, does)| Part { id: &p.id, name: &p.name, does, at: p.at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps), tone: tone(f, &hot, p, true) })
             .collect();
         let (name, at) = frame_of(cx.app, &f.front);
         let frames = [flat::Frame { name, at }];
@@ -240,6 +267,7 @@ impl Canvas {
             picked: f.picked.filter(|_| live),
             frames: if show.of_game() { &[] } else { &frames },
             outlines: desk.outlines,
+            beside: &beside,
             held: f.piece().and_then(|p| p.held).filter(|_| live),
         };
         let hits = sheet.show(ui, cx.room, &mut self.view);
@@ -390,7 +418,8 @@ pub(super) fn bitmap_of(app: &mut App, front: &Front, p: &Piece) -> Option<Strin
 /// The bitmap `p` draws and which image of it. A HUD's piece has one for each
 /// shape of the screen, so it answers the first.
 fn image_of(app: &mut App, front: &Front, p: &Piece) -> Option<(String, usize)> {
-    if matches!(front, Front::Package(_)) {
+    // The tags of a map the page has open for itself have no page.
+    if matches!(front, Front::Package(_)) || (matches!(front, Front::Hud(_)) && app.hud.own().is_some()) {
         return None;
     }
     if front.is_menu() {

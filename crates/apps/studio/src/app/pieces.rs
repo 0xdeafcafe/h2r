@@ -282,7 +282,7 @@ fn same(a: &Drawn, b: &Drawn) -> bool {
 impl App {
     /// The HUD or the menu in front, seen as one.
     pub fn flat_front(&self) -> Option<Front> {
-        let link = self.frame.chain.current()?;
+        let Some(link) = self.frame.chain.current() else { return self.hud_own_front().map(Front::Hud) };
         if !matches!(link.lens.as_str(), "primary" | "hud" | "screen") {
             return None;
         }
@@ -304,8 +304,11 @@ impl App {
         match front {
             Front::Hud(name) => {
                 self.hud_follow();
-                self.hud.follows.as_ref().filter(|f| f.name == *name)?;
-                self.hud.shot().map(|s| s.rev)
+                let on = match &self.hud.follows {
+                    Some(f) => f.name == *name,
+                    None => self.hud_own_front().as_ref() == Some(name),
+                };
+                self.hud.shot().filter(|_| on).map(|s| s.rev)
             }
             Front::Package(name) => self.package_draw(name, false),
             Front::Menu(tag) => {

@@ -1,6 +1,6 @@
 # New picture: one entry for making a picture
 
-Status: Built, in the desktop window. Code: `crates/apps/studio/src/ui/screens/picture/start.rs` (`NewPicture`), `src/app/own_picture.rs`, `src/app/new_asset.rs`, `src/api/new_asset.rs`. Tests: `ui::screens::picture`, `app::own_picture`, `src/api/tests/new_asset_tests.rs`. Switch: none.
+Status: Built, in the desktop window and in the browser, which has no maker of pictures. Code: `crates/apps/studio/src/ui/screens/picture/start.rs` (`NewPicture`), `src/app/own_picture.rs`, `src/app/new_asset.rs`, `src/app/new_asset/form.rs`, `src/api/new_asset.rs`. Tests: `ui::screens::picture`, `app::own_picture`, `src/api/tests/new_asset_tests.rs`. Switch: none.
 
 ```mermaid
 flowchart LR
@@ -51,7 +51,7 @@ One page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)).
 
 The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; `asset.new.keep` without `package` keeps into that package, else the edit target as it is then.
 
-The **Destination** panel in New tag and Make (`src/ui/destination.rs`)
+The **Destination** panel in New tag (`src/ui/destination.rs`)
 starts with the draft’s local package or the active edit target. Otherwise,
 choose a package from the list. Long lists have a search field. If the chosen
 package disappears, Studio asks for a destination again and keeps the draft.

@@ -475,8 +475,14 @@ impl Job {
     }
 
     fn facts(&self, source: &MapSource) -> Result<Arc<Facts>, String> {
-        let placed = self.timed("the placements", || sketch::Placed::read(source))?;
+        let mut placed = self.timed("the placements", || sketch::Placed::read(source))?;
         let mut gaps = Vec::new();
+        for found in named(source, &self.open.objects)? {
+            match found {
+                Ok(object) => placed.objects.push(object),
+                Err(why) => gaps.push(why),
+            }
+        }
         let atmosphere = self
             .timed("the sun and fog", || sketch::atmosphere(source))
             .map_err(|why| gaps.push(format!("the sky's sun and fog: {why}")))
@@ -541,6 +547,8 @@ struct Key {
     store: Option<String>,
     /// The size and time of a map that is a file.
     file: Option<(u64, SystemTime)>,
+    /// The objects read besides its own.
+    objects: Vec<String>,
 }
 
 impl Key {
@@ -563,6 +571,7 @@ impl Key {
             shared: open.shared.clone(),
             store,
             file,
+            objects: open.objects.clone(),
         })
     }
 }
@@ -605,6 +614,25 @@ impl Kept {
             levels.remove(0);
         }
     }
+}
+
+/// The tags `names` say, each `group:path`, or that the map has none such.
+fn named(source: &MapSource, names: &[String]) -> Result<Vec<Result<map::TagId, String>>, String> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let map = source.open().map_err(|e| e.to_string())?;
+    let find = |name: &String| {
+        let (group, path) = name.split_once(':').unwrap_or_default();
+        let is_it = |tag: &&map::Tag| {
+            let own = tag.name.as_deref();
+            tag.group.0 == *group.as_bytes() && own.is_some_and(|n| n.eq_ignore_ascii_case(path))
+        };
+        let tag = map.tags().iter().find(is_it);
+        tag.map(|tag| tag.id)
+            .ok_or_else(|| format!("object {name}: the level does not have it"))
+    };
+    Ok(names.iter().map(find).collect())
 }
 
 /// The executable's tables the materials, the sky and the objects are read
@@ -754,6 +782,7 @@ mod tests {
             discs: Vec::new(),
             bakes: None,
             custom: false,
+            objects: Vec::new(),
             keep: false,
         };
         let (shared, kept) = (Arc::new(Shared::default()), Arc::new(Kept::default()));
@@ -800,6 +829,22 @@ mod tests {
             ]
         );
         std::fs::remove_file(&map).unwrap();
+    }
+
+    #[test]
+    fn an_object_is_named_by_its_group_and_path() {
+        let file = std::env::temp_dir().join(format!("level-view-named-{}", std::process::id()));
+        std::fs::write(&file, scenario_edit::fixture::fixture_with_textured_bsp()).unwrap();
+        let names = [
+            r"itmc:objects\test\Spare_kit",
+            r"scen:objects\test\spare_kit",
+            "itmc",
+        ];
+        let found = named(&MapSource::file(&file), &names.map(String::from)).unwrap();
+        assert!(found[0].is_ok(), "{found:?}");
+        assert!(found[1].as_ref().unwrap_err().contains("does not have it"));
+        assert!(found[2].is_err());
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

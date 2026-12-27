@@ -183,7 +183,7 @@ pub(super) fn words_in(ui: &Ui, words: &str) {
     ui.set_cursor_screen_pos([x + space::EDGE, y]);
     {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room.max(40.0));
-        ui.text_disabled(words);
+        ui.text_disabled(crate::plain::shown(words));
     }
     end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
 }

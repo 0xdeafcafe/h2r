@@ -1,9 +1,13 @@
 //! A map opened with a document's edits laid over its bytes, so that what
 //! reads a map reads it as it is once the edits save.
 
-use std::io::{Read, Seek};
+use std::io::{self, Read, Seek, SeekFrom};
+use std::sync::Arc;
 
+use ::content::patch::{self, Overlay};
 use map::Map;
+use scenario_edit::TagMove;
+use scenario_edit::save::move_tag;
 
 /// A map reader of any kind. A worker can have it.
 pub trait ReadSeek: Read + Seek + Send {}
@@ -116,4 +120,84 @@ pub(super) fn edited_reader(reader: impl Fn() -> Result<Reader, String>, patches
     }
     let (r, region, name) = reader()?;
     Ok((Box::new(Patched::new(r, runs)), region, name))
+}
+
+/// A map's bytes in the file or disc image that holds it.
+pub(super) struct MapBytes {
+    from: Box<dyn ReadSeek>,
+    base: u64,
+    len: u64,
+    /// Where `from` is, when known: a read that starts there does not seek
+    /// it, which would drop its buffer.
+    at: Option<u64>,
+}
+
+impl MapBytes {
+    pub(super) fn new(mut from: Box<dyn ReadSeek>, region: Option<(u64, u64)>) -> Result<Self, String> {
+        let (base, len) = match region {
+            Some(region) => region,
+            None => (0, from.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?),
+        };
+        Ok(Self { from, base, len, at: None })
+    }
+}
+
+impl patch::Source for MapBytes {
+    fn size(&self) -> u64 {
+        self.len
+    }
+
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        let want = self.len.saturating_sub(offset).min(buf.len() as u64) as usize;
+        if want == 0 {
+            return Ok(0);
+        }
+        let at = self.base + offset;
+        if self.at != Some(at) {
+            self.from.seek(SeekFrom::Start(at))?;
+        }
+        self.at = None;
+        let n = self.from.read(&mut buf[..want])?;
+        self.at = Some(at + n as u64);
+        Ok(n)
+    }
+}
+
+/// A map's bytes with others over them and after them.
+pub(super) struct Built {
+    pub(super) overlay: Arc<Overlay>,
+    pub(super) map: MapBytes,
+}
+
+impl patch::Source for Built {
+    fn size(&self) -> u64 {
+        self.overlay.len()
+    }
+
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        self.overlay.read_at(&mut self.map, offset, buf)
+    }
+}
+
+/// The map `reader` opens with `moved` in it: tags written whole after
+/// everything else, where a save writes them ([`move_tag`]). They name raw
+/// data that is there already.
+pub(super) fn with_moved(reader: impl Fn() -> Result<Reader, String>, moved: &[TagMove]) -> Result<Reader, String> {
+    if moved.is_empty() {
+        return reader();
+    }
+    let (from, region, name) = reader()?;
+    let mut map = open_reader(from, region, &name)?;
+    let mut editor = map.edit();
+    for tag in moved {
+        move_tag(&mut editor, tag).map_err(|e| format!("{name}: {e}"))?;
+    }
+    let runs = editor.over_source().map_err(|e| format!("{name}: {e}"))?;
+    let (from, region, name) = reader()?;
+    let map = MapBytes::new(from, region)?;
+    let mut overlay = Overlay::new(map.len);
+    for (at, bytes) in runs {
+        overlay.write_owned(at, bytes);
+    }
+    Ok((Box::new(patch::Reader::new(Built { overlay: Arc::new(overlay), map })), None, name))
 }

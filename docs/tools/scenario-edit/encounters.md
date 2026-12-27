@@ -67,6 +67,10 @@ point stands on) and `islands` (sectors joined by links).
 | Added character palette entry | `Session::add_encounter_character` resolves a unique local `char` path. A `TagGrown` at scenario +0x178 preserves all existing indices and appends the new tag reference. Adding the same path again reuses its index. |
 | More squads or zones than the source | one `TreeGrown` of the whole top block: the elements, then each one's nested blocks, the nested addresses rebased where the copy lands (`save.rs`) |
 
+A package holds the change in the level's document
+([level-document.md](level-document.md#squads-and-where-they-fight)), which
+the package build writes into the scenario.
+
 ## Rules and limits
 
 - The map's own squads, zones and areas stay, and groups and orders keep

@@ -20,11 +20,13 @@ use level_view::scene::{Light, Lit, Tables, Wanted};
 use map::TagId;
 use scenario_edit::render::lock;
 use scenario_edit::BlockKind;
+use scenario_edit::geometry::Marker;
 
 use super::App;
 use super::art_reads::{Got, is_reading};
 use super::level_art::Floors;
 use super::level_scenery::atmosphere;
+use super::model_view::named;
 
 /// The most the models and their pictures take on the device.
 const MODELS: u64 = 96 << 20;
@@ -71,9 +73,18 @@ pub(super) struct LevelObjects {
     work: Work,
 }
 
+/// The tag of the level's own that `object` is drawn as: a copy that a
+/// package adds is drawn as the tag it is of, while it wears the same model.
+fn drawn_as(app: &App, object: TagId) -> TagId {
+    let root = app.tags.root_like(object);
+    let model = |id| named(&app.tags, id, "model").map(|m| app.tags.root_like(m));
+    if root != object && model(root) == model(object) { root } else { object }
+}
+
 /// The object tags that are placed, in order.
 fn placed(app: &App) -> Vec<TagId> {
-    let placed: BTreeSet<u32> = app.session.markers().iter().filter_map(|m| m.object).filter(|&o| o != TagId::NULL).map(|o| o.0).collect();
+    let objects = app.session.markers().iter().filter_map(|m| m.object).filter(|&o| o != TagId::NULL);
+    let placed: BTreeSet<u32> = objects.map(|o| drawn_as(app, o).0).collect();
     placed.into_iter().map(TagId).collect()
 }
 
@@ -97,7 +108,7 @@ impl Reading {
         self.placed = placed;
         let mut count: HashMap<TagId, usize> = HashMap::new();
         for marker in app.session.markers() {
-            if let Some(definition) = marker.object.and_then(|o| self.wanted.definition(o)) {
+            if let Some(definition) = marker.object.and_then(|o| self.wanted.definition(drawn_as(app, o))) {
                 *count.entry(definition).or_default() += 1;
             }
         }
@@ -172,8 +183,8 @@ impl Reading {
         let drawn = |object| self.wanted.definition(object).is_some_and(|d| lit.has(d));
         let (mut stand, mut marked) = (Vec::new(), BTreeSet::new());
         for marker in app.session.markers() {
-            match marker.object {
-                Some(object) if drawn(object) => stand.push(*marker),
+            match marker.object.map(|o| drawn_as(app, o)) {
+                Some(object) if drawn(object) => stand.push(Marker { object: Some(object), ..*marker }),
                 Some(object) if object != TagId::NULL => {
                     marked.insert((marker.block, marker.index));
                 }
@@ -279,7 +290,7 @@ impl App {
         let marker = self.session.markers().iter().find(|m| (m.block, m.index) == (block, index))?;
         let object = marker.object.filter(|&o| o != TagId::NULL)?;
         match &self.level_objects.work {
-            Work::Reading(reading) => reading.marked.contains(&(block, index)).then(|| reading.why(object)),
+            Work::Reading(reading) => reading.marked.contains(&(block, index)).then(|| reading.why(drawn_as(self, object))),
             Work::Waiting => Some("Its model is being read from the disc".to_owned()),
             Work::Not(why) => Some(format!("Its model is not drawn: {why}")),
         }

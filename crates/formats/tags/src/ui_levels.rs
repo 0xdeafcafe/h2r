@@ -22,6 +22,9 @@
 //!     128-unit descriptions, `+0xb4c` the scenario path, `+0xc4c` the
 //!     sort order.
 //!
+//! - `scnr +0x398`: the same UI level data in a level's own scenario, with
+//!   the one entry of that level ([`own_level`]).
+//!
 //! English is each name and description's first language. Offsets only:
 //! no list, name or picture of the game's is kept here.
 
@@ -287,6 +290,49 @@ pub struct Slot {
     /// slots of both lists name the same one.
     pub picture: Option<u32>,
     pub pictured: usize,
+}
+
+/// `scnr +0x398`: the level's own entry, laid out as the UI level data of
+/// the globals. A map that came after the disc is named by it alone.
+pub const SCNR_LEVELS: usize = 0x398;
+
+/// What a map says of itself in its own scenario.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnLevel {
+    /// In the campaign, else to play against each other.
+    pub campaign: bool,
+    /// English name and description.
+    pub name: String,
+    pub description: String,
+    /// The picture's bitmap tag datum, when it names one.
+    pub picture: Option<u32>,
+}
+
+/// What the scenario `scnr` says of its own level; none when it has no
+/// entry, or one with no name. A Halo 2 Vista map's reads the same.
+pub fn own_level(scnr: &[u8], read: &mut Fetch<'_>) -> Result<Option<OwnLevel>> {
+    let data = block(scnr, SCNR_LEVELS, LEVEL_DATA_SIZE, MAX_LEVEL_DATA, read)?;
+    if data.is_empty() {
+        return Ok(None);
+    }
+    let mp = block(&data, LEVEL_DATA_MP, MP_LEVEL_SIZE, MAX_LEVELS, read)?;
+    let mp = mp.as_chunks::<MP_LEVEL_SIZE>().0.iter().filter_map(|s| mp_level(s));
+    let mp = mp.map(|l| OwnLevel { campaign: false, name: l.name, description: l.description, picture: l.picture });
+    let select = block(&data, LEVEL_DATA_CAMPAIGN, CAMPAIGN_LEVEL_SIZE, MAX_LEVELS, read)?;
+    let select = select.as_chunks::<CAMPAIGN_LEVEL_SIZE>().0.iter().map(|u| OwnLevel {
+        campaign: true,
+        name: utf16(u, CAMPAIGN_NAME, NAME_UNITS),
+        description: utf16(u, CAMPAIGN_DESC, DESC_UNITS),
+        picture: picture(u, CAMPAIGN_PICTURE),
+    });
+    Ok(mp.chain(select).find(|l| !l.name.is_empty()))
+}
+
+/// [`own_level`] of `map`.
+pub fn read_own<R: Read + Seek>(map: &mut Map<R>) -> Result<Option<OwnLevel>> {
+    let id = map.scenario().ok_or(Error::Invalid("the map has no scenario tag"))?.id;
+    let scnr = map.read_tag_bytes(id)?;
+    own_level(&scnr, &mut fetch(map))
 }
 
 /// The slot of the level whose map file is `stem`, any case: its

@@ -122,12 +122,18 @@ impl LevelTab {
     }
 }
 
-/// The browser's level has no tabs: which it would be goes by the tool.
+/// The browser's level has no tabs: which it would be goes by the page in
+/// front, a mode's places that are shown, and the tool.
 #[cfg(not(feature = "native"))]
 impl App {
     pub fn level_tab(&self) -> Option<LevelTab> {
-        let sky = self.front_page() == super::shell::Page::Sky;
-        self.session.is_open().then(|| if sky { LevelTab::Sky } else { LevelTab::of_tool(self.world_tool()) })
+        if !self.session.is_open() {
+            return None;
+        }
+        if self.front_page() == super::shell::Page::Sky {
+            return Some(LevelTab::Sky);
+        }
+        Some(self.game_setup.shown.map_or_else(|| LevelTab::of_tool(self.world_tool()), |mode| mode.tab()))
     }
 }
 

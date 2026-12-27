@@ -21,6 +21,7 @@ A row is one stem of the disc folder's sources and the store's levels. Its
 | `failed` | `errors.txt` names errors or a refusal for the level and the store has no entry for it |
 | `stale` | the store has its entry but its source is out of date against the converter (`content.sources` `stale`: the converter's version, a source's identity) |
 | `converted` | the store has `levels/<stem>.toml` |
+| `deleted` | the level was deleted in Games ([Deleting a level](../../games/h1/asset-store.md#deleting-a-level)); one that is held or whose map is in the folder |
 | `not_converted` | the folder holds the map and the store neither has it nor names an error |
 
 ## State of a source
@@ -71,8 +72,11 @@ kind (the first word of the line: `bitm`, `shdr`, `effe`).
 A map has the game's name, and is a level of the campaign, of multiplayer, or
 neither: `b30` is
 The Silent Cartographer, `010_jungle` is Sierra 117, `bloodgulch` is Blood
-Gulch. `app/imports_titles.rs` holds a static table of the shipped maps; a
-stem it does not know reads as its prettified stem, in the group the store's
+Gulch. `app/imports_titles.rs` holds a static table of the shipped maps and of
+those that were downloaded for Halo 3 (`warehouse` is Foundry); a
+stem it does not know has the name its files give
+([A level's name](design/games.md#a-levels-name-and-picture)), else its
+prettified stem, in the group the store's
 level entry says (`kind`), else by its shape (`a10`, `010_x` are missions),
 else Other. The menus and shared resources (`ui`, `mainmenu`, `campaign`,
 `shared`) are Other, whatever the store's entry says. `imports.list` gives
@@ -84,7 +88,7 @@ each map's `title` and `group`.
 |---|---|---|
 | `imports.convert {game, source}` | Runs the installer over the source as the background job `install-content`: every map of it that is new or stale | **Convert**, **Update**, **Try again** |
 | `imports.convert {…, force: true}` | The same, and every unit converts again (`Ark::force`, the `force` job parameter) | **Do all again** |
-| `imports.convert {game, map}` | Converts the source that holds the map | |
+| `imports.convert {game, map}` | Converts that level and no other (`Ark::only`, the `levels` job parameter), again if it failed before | **Convert it**, **Try again**, **Convert it again** on a level |
 | `imports.open {game, map}` | Opens the converted level from its tag store and Halo 2's shared maps (`App::open_store_level`) | **Open** |
 | `imports.view {open, game, query, problems, map, log}` | Brings the Games page to the front, and sets what it shows: the first of that game's discs and folders, the search, only the games that need something, the level that is picked, the log | |
 | `imports.list`, `imports.log` | The state, the gaps and the log | |
@@ -94,9 +98,8 @@ too. `chain.layout {drawer: "imports"}` is refused: Games is a page, not a pane.
 
 `imports.convert` is refused while another install runs, for a source up to
 date without `force`, and for a game the disc folder holds no source of.
-`games.convert` waits its turn instead. An install cannot stop part way. A map
-is not converted alone: the converters work per source, and skip every map
-already stamped under the current converter.
+`games.convert` waits its turn instead. An install cannot stop part way. The
+Map Pack and Halo 2 for Windows convert whole, and refuse a `map`.
 
 `imports.view {log: true}` is refused for Campaign Evolved: it has no
 conversion log, and an import's progress is `campaign-evolved.import.progress`.
@@ -106,11 +109,7 @@ The params and answers are in
 
 ## Not built
 
-A Halo 1 or Halo 3 conversion of one map alone, a per-map stale state from the
-converter's own stamp (a source's state stands for its maps), the loss list for
-Halo 1 (its converter records errors only), and a title for a map the table does
-not know beyond its prettified stem (the scenario's own name is not read) are
-not built.
+The loss list for Halo 1 (its converter records errors only).
 
 ## Campaign Evolved
 

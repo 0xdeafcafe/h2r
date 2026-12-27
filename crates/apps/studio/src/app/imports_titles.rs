@@ -75,7 +75,7 @@ const H1_MULTIPLAYER: &Table = &[
 ];
 
 const H3_CAMPAIGN: &Table = &[
-    ("005_intro", "Introduction"),
+    ("005_intro", "Arrival"),
     ("010_jungle", "Sierra 117"),
     ("020_base", "Crow's Nest"),
     ("030_outskirts", "Tsavo Highway"),
@@ -88,6 +88,8 @@ const H3_CAMPAIGN: &Table = &[
     ("130_epilogue", "Epilogue"),
 ];
 
+/// The disc's, then those that were downloaded: a loose map's file does not
+/// say what the menu calls it.
 const H3_MULTIPLAYER: &Table = &[
     ("chill", "Narrows"),
     ("construct", "Construct"),
@@ -96,9 +98,23 @@ const H3_MULTIPLAYER: &Table = &[
     ("guardian", "Guardian"),
     ("isolation", "Isolation"),
     ("riverworld", "Valhalla"),
+    ("salvation", "Epitaph"),
     ("shrine", "Sandtrap"),
     ("snowbound", "Snowbound"),
     ("zanzibar", "Last Resort"),
+    ("armory", "Rat's Nest"),
+    ("bunkerworld", "Standoff"),
+    ("chillout", "Cold Storage"),
+    ("descent", "Assembly"),
+    ("docks", "Longshore"),
+    ("fortress", "Citadel"),
+    ("ghosttown", "Ghost Town"),
+    ("lockout", "Blackout"),
+    ("midship", "Heretic"),
+    ("sandbox", "Sandbox"),
+    ("sidewinder", "Avalanche"),
+    ("spacecamp", "Orbital"),
+    ("warehouse", "Foundry"),
 ];
 
 /// The files that are no level: the menus and the shared resources.
@@ -114,6 +130,11 @@ const OTHER: &Table = &[
 
 fn find(table: &Table, stem: &str) -> Option<&'static str> {
     table.iter().find(|(s, _)| *s == stem).map(|(_, t)| *t)
+}
+
+/// Whether the map file `stem` is no level, but a menu or shared resources.
+pub fn no_level(stem: &str) -> bool {
+    find(OTHER, &stem.to_ascii_lowercase()).is_some()
 }
 
 fn tables(game: Game) -> (&'static Table, &'static Table) {
@@ -158,21 +179,46 @@ pub fn group_of(game: Game, stem: &str, kind: Option<&str>) -> Group {
     if mission { Group::Campaign } else { Group::Other }
 }
 
+/// The game's name of `stem`, for a map that shipped with it or was
+/// downloaded for it.
+pub fn known(game: Game, stem: &str) -> Option<&'static str> {
+    let stem = stem.to_ascii_lowercase();
+    let (campaign, multiplayer) = tables(game);
+    find(OTHER, &stem).or_else(|| find(campaign, &stem)).or_else(|| find(multiplayer, &stem))
+}
+
+/// The mission that is in the container `stem` of Campaign Evolved
+/// (`pakchunk230-windows` is B30): by Halo's name of it, or by its number
+/// for one Halo has not. Two of them are numbered as no mission of Halo is:
+/// A15 is made from A10, and C45 from C40.
+pub fn evolved_title(stem: &str) -> Option<String> {
+    let number = stem.to_ascii_lowercase();
+    let number = number.strip_prefix("pakchunk")?.strip_suffix("-windows")?;
+    let &[act @ b'1'..=b'5', ten, one] = number.as_bytes() else { return None };
+    let mission = format!("{}{}{}", char::from(act - b'1' + b'a'), char::from(ten), char::from(one));
+    let was = match mission.as_str() {
+        "a15" => "a10",
+        "c45" => "c40",
+        same => same,
+    };
+    Some(find(H1_CAMPAIGN, was).map_or_else(|| mission.to_uppercase(), str::to_owned))
+}
+
 /// The game's name of `stem`, else the stem prettified (`dark_forest` is
 /// `Dark forest`; a Halo 3 mission's number is dropped).
 pub fn title_of(game: Game, stem: &str) -> String {
     let stem = stem.to_ascii_lowercase();
-    let (campaign, multiplayer) = tables(game);
-    if let Some(t) = find(OTHER, &stem).or_else(|| find(campaign, &stem)).or_else(|| find(multiplayer, &stem)) {
+    if let Some(t) = known(game, &stem) {
         return t.to_owned();
     }
-    let bare = if game == Game::Halo3 && h3_mission_stem(&stem) { &stem[4..] } else { stem.as_str() };
-    let spaced = bare.replace('_', " ");
+    pretty(if game == Game::Halo3 && h3_mission_stem(&stem) { &stem[4..] } else { &stem })
+}
+
+/// A file name as words: `dark_forest` is `Dark forest`.
+fn pretty(stem: &str) -> String {
+    let spaced = stem.replace('_', " ");
     let mut chars = spaced.chars();
-    match chars.next() {
-        Some(c) => c.to_uppercase().chain(chars).collect(),
-        None => stem,
-    }
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 #[cfg(test)]
@@ -185,6 +231,26 @@ mod tests {
         assert_eq!(title_of(Game::Halo1, "bloodgulch"), "Blood Gulch");
         assert_eq!(title_of(Game::Halo3, "guardian"), "Guardian");
         assert_eq!(title_of(Game::Halo3, "010_jungle"), "Sierra 117");
+    }
+
+    #[test]
+    fn downloaded_maps_have_their_games_names_too() {
+        for (stem, title) in [("warehouse", "Foundry"), ("armory", "Rat's Nest"), ("Midship", "Heretic"), ("sandbox", "Sandbox"), ("salvation", "Epitaph")] {
+            assert_eq!(known(Game::Halo3, stem), Some(title));
+        }
+        // The same file name is another map in another game.
+        assert_eq!((known(Game::Halo1, "chillout"), known(Game::Halo3, "chillout")), (Some("Chill Out"), Some("Cold Storage")));
+        assert_eq!(known(Game::Halo1, "my_map"), None);
+    }
+
+    #[test]
+    fn a_container_of_campaign_evolved_is_named_by_its_mission() {
+        for (stem, title) in [("pakchunk230-windows", "The Silent Cartographer"), ("pakchunk115-Windows", "Pillar of Autumn"), ("pakchunk345-windows", "Two Betrayals"), ("pakchunk510-windows", "E10")] {
+            assert_eq!(evolved_title(stem).as_deref(), Some(title), "{stem}");
+        }
+        for stem in ["pakchunk0-windows", "pakchunk1230-windows", "global", "e10"] {
+            assert_eq!(evolved_title(stem), None, "{stem}");
+        }
     }
 
     #[test]
@@ -206,5 +272,6 @@ mod tests {
         assert_eq!(group_of(Game::Halo1, "my_map", Some("multiplayer")), Group::Multiplayer);
         assert_eq!(group_of(Game::Halo1, "a99", None), Group::Campaign);
         assert_eq!(group_of(Game::Halo1, "my_map", None), Group::Other);
+        assert!(no_level("UI") && no_level("shared") && !no_level("my_map"), "Other holds levels too");
     }
 }

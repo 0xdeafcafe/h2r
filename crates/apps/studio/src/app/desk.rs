@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use content::package::{Kind, Maps};
 use hostfs as fs;
 
-use super::{package_doc, patch_store};
-use super::path_tool;
+use super::{package_doc, patch_store, path_tool};
 #[cfg(feature = "native")]
 use super::{App, blockout};
 use crate::viewport::desk::ToolStore;

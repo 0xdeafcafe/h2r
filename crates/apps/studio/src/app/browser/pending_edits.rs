@@ -1,17 +1,26 @@
 //! What is edited in the browser and not saved, under the native build's
-//! names (`app/pending_edits.rs`): the open map's level and its tags, and
-//! each material, script and sound of the visitor's own. Nothing waits on
+//! names (`app/pending_edits.rs`): the open map's level and its tags, each
+//! script of the level with text it does not have, its cinematics, its
+//! Firefight and Siege setups, and each material, game type script, sound and
+//! picture of the visitor's own. Nothing waits on
 //! these here: a map with edits is asked about as another opens
 //! (`web::shell`), and a document as its tab closes.
 
+use super::game_setup::{MapMode, Saved, SetupAction};
 use super::material::MaterialAction;
 use super::mixes::MixAction;
 use super::shell::Doc;
-use super::{Action, App, Refused};
+use super::{Action, App, CinematicAction, Refused};
 use crate::web::start::Ask;
 
 /// What Save all does.
-pub const SAVE_ALL: &str = "Saves every open edit. Tags and a script go into the package saves go to, and the rest are downloads";
+pub const SAVE_ALL: &str = "Saves every open edit. The level, its cinematics and setups, tags and a game type script go into the package saves go to, and the rest are downloads";
+
+/// How the text of a script gets into its level.
+const COMPILE: &str = "Save to the level, on the Scripts page, compiles it into the level. Review opens it";
+
+/// Why a shot of the level's own is not in it.
+const SHOTS: &str = "The script it is in does not compile. Review opens it, with why";
 
 /// Which edits are asked for: here always all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,9 +31,18 @@ pub enum Scope {
 /// Edits that are not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingEdit {
-    /// The changes of the open map's tags.
+    /// The changes of the open map's tags and pictures.
     Tags,
-    /// What is placed on the open map (`Doc::Map`), or a document.
+    /// What is typed of a level's scripts and is not compiled into it.
+    Scripts,
+    /// The cinematics of the package saves go to.
+    Cinematics,
+    /// The shots of the level's own that did not compile into it.
+    Shots,
+    /// The open map's setup for a mode.
+    MapMode(MapMode),
+    /// What is placed on the open map and changed of the meshes
+    /// (`Doc::Map`), or a document.
     Doc(Doc),
 }
 
@@ -33,7 +51,12 @@ impl PendingEdit {
     pub fn saves(&self) -> &'static str {
         match self {
             Self::Tags => "Saves them into the package saves go to",
+            Self::Scripts => COMPILE,
+            Self::Cinematics => "Saves them into the package saves go to",
+            Self::Shots => SHOTS,
+            Self::MapMode(_) => "Saves it, as a variant of the map, into the package saves go to",
             Self::Doc(Doc::Map) => "Saves it into the package saves go to",
+            Self::Doc(Doc::SourceAsset(_)) => "Saves it into its package",
             Self::Doc(Doc::Rules) => "Saves it into the package saves go to",
             Self::Doc(_) => "Gives you its file",
         }
@@ -41,18 +64,27 @@ impl PendingEdit {
 }
 
 impl App {
-    /// What is placed on the open map has edits that are not saved. A tag's
-    /// are [`PendingEdit::Tags`].
+    /// What is placed on the open map, or a mesh of it, has edits that are not
+    /// saved. A tag's are [`PendingEdit::Tags`].
     pub(crate) fn map_edited(&self) -> bool {
-        self.session.is_level_dirty()
+        self.session.is_level_dirty() || self.own_shapes_unsaved()
+    }
+
+    /// [`Self::map_edited`] of what is placed on it alone.
+    pub(crate) fn placed_edited(&self) -> bool {
+        self.session.is_placed_dirty()
     }
 
     pub fn pending_edits(&self, _scope: Scope) -> Vec<PendingEdit> {
-        let tags = self.tags.has_edits().then_some(PendingEdit::Tags);
+        let tags = self.tags_unsaved().then_some(PendingEdit::Tags);
+        let scripts = (!self.unsaved_script_drafts().is_empty()).then_some(PendingEdit::Scripts);
+        let films = (!self.cinematic_authored_unsaved().is_empty()).then_some(PendingEdit::Cinematics);
+        let shots = (!self.cinematic_drafts().is_empty()).then_some(PendingEdit::Shots);
+        let modes = self.modes_unsaved().into_iter().map(PendingEdit::MapMode);
         let map = self.map_edited().then_some(Doc::Map);
-        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Sound(_)));
+        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::SourceAsset(_)));
         let docs = map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit::Doc);
-        tags.into_iter().chain(docs).collect()
+        tags.into_iter().chain(scripts).chain(films).chain(shots).chain(modes).chain(docs).collect()
     }
 
     /// Each with its name.
@@ -60,10 +92,27 @@ impl App {
         let map = || self.name_of_map(self.loaded_map().unwrap_or("The level"));
         let name = |e: &PendingEdit| match *e {
             PendingEdit::Tags => {
-                let n = self.tags.tags().iter().filter(|t| self.tags.is_changed(t.id)).count();
+                let n = self.tags.tags().iter().filter(|t| self.doc_dirty(Doc::Tag(t.id))).count();
                 format!("{}, {}", map(), super::frame::plural(n, "changed tag", "changed tags"))
             }
-            PendingEdit::Doc(Doc::Map) => format!("{}, what is placed on it", map()),
+            PendingEdit::Doc(Doc::Map) => {
+                let what = [(self.placed_edited(), "what is placed on it"), (self.meshes_unsaved(), "changed meshes")];
+                let what: Vec<&str> = what.into_iter().filter_map(|(there, what)| there.then_some(what)).collect();
+                format!("{}, {}", map(), what.join(", "))
+            }
+            PendingEdit::Scripts => match &self.unsaved_script_drafts()[..] {
+                [one] => one.title(),
+                all => super::frame::plural(all.len(), "HaloScript draft", "HaloScript drafts"),
+            },
+            PendingEdit::Cinematics => match &self.cinematic_authored_unsaved()[..] {
+                [(_, title)] => format!("{title}, a cinematic"),
+                all => super::frame::plural(all.len(), "changed cinematic", "changed cinematics"),
+            },
+            PendingEdit::Shots => match &self.cinematic_drafts()[..] {
+                [(name, _)] => format!("The shots of {name}"),
+                all => format!("The shots of {} cutscenes", all.len()),
+            },
+            PendingEdit::MapMode(mode) => format!("{}, set up for {}", map(), mode.label()),
             PendingEdit::Doc(doc) => self.doc_title(doc),
         };
         self.pending_edits(Scope::Exit).into_iter().map(|e| (e, name(&e))).collect()
@@ -80,6 +129,21 @@ impl App {
                     }
                     continue;
                 }
+                PendingEdit::Scripts => {
+                    left.push((edit, COMPILE.to_owned()));
+                    continue;
+                }
+                PendingEdit::Cinematics => {
+                    let (kept, not) = self.save_cinematics();
+                    kept.into_iter().for_each(|line| self.info(format!("saved {line}")));
+                    left.extend(not.into_iter().map(|why| (edit, why)));
+                    continue;
+                }
+                PendingEdit::Shots => {
+                    left.push((edit, SHOTS.to_owned()));
+                    continue;
+                }
+                PendingEdit::MapMode(mode) => Action::GameSetup(SetupAction::Save(Saved::of(mode))),
                 PendingEdit::Doc(Doc::Map) => {
                     // What no package can hold is in the patched copy.
                     let copy = !self.edits_beyond_lines().is_empty();
@@ -93,6 +157,7 @@ impl App {
                 }
                 PendingEdit::Doc(Doc::Material(id)) => Action::Material(MaterialAction::Save(id)),
                 PendingEdit::Doc(Doc::Sound(id)) => Action::Mix(MixAction::Save(id)),
+                PendingEdit::Doc(doc @ Doc::SourceAsset(_)) => Action::SavePicture(doc),
                 PendingEdit::Doc(_) => Action::SaveRules,
             };
             if let Err(Refused::Failed(why)) = self.perform(action, false) {
@@ -107,11 +172,24 @@ impl App {
         match *edit {
             // The first that changed.
             PendingEdit::Tags => {
-                let changed = self.tags.tags().iter().map(|t| t.id).find(|&id| self.tags.is_changed(id));
+                let changed = self.tags.tags().iter().map(|t| t.id).find(|&id| self.doc_dirty(Doc::Tag(id)));
                 if let Some(id) = changed {
                     self.open_doc(Doc::Tag(id));
                 }
             }
+            PendingEdit::Scripts => {
+                if let Err(why) = self.review_script_drafts() {
+                    self.error(why);
+                }
+            }
+            PendingEdit::Cinematics | PendingEdit::Shots => {
+                let named = if *edit == PendingEdit::Shots { self.cinematic_drafts() } else { self.cinematic_authored_unsaved() };
+                match self.open_page("cinematics") {
+                    Ok(()) => self.dispatch(Action::Cinematic(CinematicAction::Select(named.into_iter().next().map(|(name, _)| name).unwrap_or_default()))),
+                    Err(why) => self.error(why),
+                }
+            }
+            PendingEdit::MapMode(mode) => self.dispatch(Action::GameSetup(SetupAction::OpenMode(mode))),
             PendingEdit::Doc(doc) => self.open_doc(doc),
         }
     }

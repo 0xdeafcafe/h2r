@@ -11,8 +11,8 @@ Image generation, reviews, content checks, the announcer and voice methods. The 
 and reference pictures, and the `image.*` calls after it put the
 picture into the image through the Textures tool's own edits
 (`crates/apps/studio/src/api/image_gen.rs`, `src/app/image_gen.rs`,
-`src/imagegen.rs`). The window's Generate button does the same
-([editor-guide.md](../guide/editor-guide.md#generating-an-image)). A generation
+`src/imagegen.rs`). **Make** on the Picture screen does the same
+([picture.md](../design/picture.md)). A generation
 takes a minute or more, so it runs as a job: `image.generate` answers at
 once with `{id, state: "running", generator, slot}` (`slot` is
 `{bitmap, image}` or null) and `image.result {id?}`
@@ -31,7 +31,8 @@ jobs together. The last sixteen jobs are kept.
   icon, the other icons of the same bitmap), and never picks disc images
   of its own accord.
 - `bitmap` and `image` (default 0): the slot, named as `bitmap.*` names
-  a bitmap. The picture is fitted to the slot. `image: "new"` (which
+  a bitmap. The picture is fitted to the slot, at the size it is painted
+  at: its document's where that is another than the map's. `image: "new"` (which
   needs `bitmap`) first adds an image to the bitmap (`bitmap.image.add`),
   shaped like image `like` (default 0) or made at `size`, and makes it
   the slot; the answer's `slot` names it. Without a slot, `size
@@ -81,8 +82,15 @@ gives back. The uncompressed formats round as `assets::encode` stores
 them and `gfx::convert` reads them. The DXT formats encode each 4 by 4
 block with `assets::encode::encode_block` and decode it with `gfx::dxt`.
 
+A slot of bumps (`slot.bumps`), whose pixels are directions, is asked for
+as a height map, white standing out and black sinking in, and the fitted
+picture is the directions those heights make
+(`bitmap_edit::bumps_of`). `image.edit` of one is given its directions
+and gives directions, each made one long again. `alpha` says nothing there.
+
 The fitted picture, `fitted.png`, is what the game shows. A slot of a
-format that is not a picture (`P8`, bump, float) is `REFUSED`, and so is
+format that is not a picture (`P8`, float, or bumps kept as numbers with
+the game's list of them not open) is `REFUSED`, and so is
 a cube map or a volume. A slot with a `bitmap.reshape` asked for is
 fitted to the reshape's format.
 
@@ -105,9 +113,11 @@ adds `why`, the source's message, and `error`:
 
 Then:
 
-- `image.apply {id}` writes the fitted picture into its slot as one
-  `BitmapAction::Import`, one undo step, after keeping the slot's pixels
-  as `original.png` in the job's directory. The picture then shows
+- `image.apply {id}` writes the fitted picture into its slot as one undo
+  step, after keeping the slot's pixels
+  as `original.png` in the job's directory. A picture with layers of its
+  own (`App::picture_replace`) has it as a layer `Made`, and the others
+  are hidden, not lost. The picture then shows
   wherever the image is used: the picture's page, `bitmap.pixels`, the
   UI Screens tool's pictures and `ui.render` (the disc's picture of the
   bitmap, `UiScreens::show_image`), and a paired game through the
@@ -282,8 +292,9 @@ stateDiagram-v2
 `review.*` is the Review panel's list: work an agent leaves for the
 owner's verdict (`crates/apps/studio/src/api/review.rs`,
 `src/app/review.rs`, `src/ui/review.rs`). The panel's buttons and
-`review.resolve` run the same command (`App::review_resolve`). The
-owner's side is [Reviewing agent work](../guide/editor-guide-content.md#reviewing-agent-work).
+`review.resolve` run the same command (`App::review_resolve`). What
+the owner does is on the guide's page
+[Chat and review](../../../../crates/apps/studio/assets/guide/chat.md).
 
 | Method | Params | Answers |
 |---|---|---|
@@ -653,7 +664,7 @@ that can report a finding on an item. The checks:
 | `models` | `model.check` | every biped, vehicle and weapon of the scenario tool's map (or the source's only map), or the tag `target` names, read without the Pogo kit: `model.<code>` for each `model.check` finding (`model.no_first_person`, ...), the tag as `target` and the `tag.set` path in the message; `model.tag_memory` once (`api/models.rs`, `check`) |
 | `sounds` | `sound.measure` | each of our clips (or the clip id, id prefix such as `pogo`, or `snd!` tag `target` names) against the open map's sounds: `sound.loud` (a warning, an error past 6 dB over the p90), `sound.clipping`, `sound.unreadable`, `sound.no_reference` (a note) |
 | `ui` | `ui.check` | every state of our screens, or `target` (`screen` or `screen/state`) |
-| `hud` | `hud.check` | the HUD the HUD tool shows, at its state (`hud.<code>`); skipped with no map open there |
+| `hud` | `hud.check` | the HUD that is shown, at its state (`hud.<code>`); skipped with none shown |
 | `shaders` | `shaders.check` | every Halo 1 shader tag of the open map (`senv`, `soso`, `sotr`, `schi`, `scex`, `swat`, `sgla`, `smet`, `spla`) draws with its family's look: `shaders.h1.placeholder` (a warning) once per group still on the placeholder, with the tag count and an example as `message`, the group as `target`; `target` keeps the tags whose name contains it ([h1-shaders.md](../../../engine/native-render/h1-shaders.md#checks)) |
 | `hud` | `hud.kit` | every kit HUD (or `target`) in every state and screen mode over the kit's synthetic map, as `h2 hud sheet --synthetic` checks them (`hud_kit::check::all`): `hud.kit.<check>` errors, and a note for each check the synthetic map cannot run |
 | `markers` | `markers.check` | the open map's markers (`api/markers_check.rs`): `markers.area.invalid` (error), `markers.hill.corners_and_area` (error), `markers.area.no_floor` and `markers.area.overlap` (warnings, the second naming the pair); no map is no findings |

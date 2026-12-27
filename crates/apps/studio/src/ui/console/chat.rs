@@ -185,6 +185,17 @@ impl Chat {
         self.open
     }
 
+    /// Nothing the pane asked Rush for is still to come: no check, send or
+    /// read is on its thread. The regular read is left out until it starts.
+    #[cfg(test)]
+    pub(crate) fn settled(&self) -> bool {
+        match &self.phase {
+            Phase::Idle | Phase::Checking(..) => false,
+            Phase::Choose(_) | Phase::Running(..) => self.sending.is_none() && self.native.settled(),
+            Phase::NoRush(_) | Phase::SignIn(..) | Phase::SigningIn(..) | Phase::Failed(_) => true,
+        }
+    }
+
     pub fn open(&mut self) {
         self.open = true;
     }

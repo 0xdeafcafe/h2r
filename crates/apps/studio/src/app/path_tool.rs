@@ -458,12 +458,12 @@ impl App {
         }
         self.path_tool.revisions.retain(|r| r.id != id);
         self.path_tool.placed_at = None;
-        let file = self.desk().paths_file(&self.tool_store());
         // The file it is in, or will be once the write under way lands.
-        #[cfg(not(feature = "native"))]
-        let busy = false;
         #[cfg(feature = "native")]
-        let (file, busy) = (self.saved_path().map(paths_file_beside).or(file), self.saves.busy());
+        let (saved, busy) = (self.saved_path().map(paths_file_beside), self.saves.busy());
+        #[cfg(not(feature = "native"))]
+        let (saved, busy) = (None, false);
+        let file: Option<PathBuf> = saved.or_else(|| self.desk().paths_file(&self.tool_store()));
         if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (busy || f.fs_exists())) {
             self.path_tool.baked += 1;
         }
@@ -513,13 +513,20 @@ impl App {
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let mut beyond = self.session.edits_beyond_lines();
         if self.level_goes_to_package() {
-            // A package was given the pictures as they are. The page keeps
-            // a picture as a file of its own.
-            #[cfg(feature = "native")]
+            // A package was given the pictures as they are.
             let pictures = self.textures.not_kept().is_empty();
-            #[cfg(not(feature = "native"))]
-            let pictures = false;
-            beyond.retain(|kind| !matches!(*kind, "placements" | "plants" | "creatures" | "fog") && !(pictures && *kind == "bitmaps"));
+            let level = self.session.scenario();
+            let scripts = level.is_some_and(scenario_edit::Scenario::scripts_said);
+            let cameras = level.is_some_and(|s| s.cameras_doc().is_ok());
+            let recordings = level.is_some_and(scenario_edit::Scenario::recordings_said);
+            beyond.retain(|kind| match *kind {
+                "placements" | "areas" | "AI marks" | "encounters" | "plants" | "creatures" | "fog" => false,
+                "scripts" => !scripts,
+                "cinematics" => !cameras,
+                "recordings" => !recordings,
+                "bitmaps" => !pictures,
+                _ => true,
+            });
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
         }

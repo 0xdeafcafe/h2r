@@ -1,26 +1,41 @@
 //! Asset makers on the app (docs/apps/studio/asset-makers.md): "Make one
 //! like this" over the image jobs, "Make with code" over sandboxed
-//! generator scripts. `make.*` (`api::asset_maker`) and the Make window
-//! call these; the Keep step is the owner's.
+//! generator scripts. `make.*` (`api::asset_maker`) and the Make page
+//! call these; the Keep step is the owner's. What the New menu starts that is
+//! no page of its own starts here too ([`New`]).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
-use bitmap_edit::LayerId;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::App;
-use super::assets::CopyRefusal;
+use super::assets::{CopyRefusal, NewTagScope};
 use super::bitmap_import::import_bitmap;
 use super::new_asset::{Made, check_target};
 use super::sound_import::import_sound;
 use super::image_gen::GenInput;
-use super::textures::BitmapAction;
 use crate::asset_maker::code::{self, Described};
-use crate::asset_maker::{self as maker, CodeRun, CodeState, LikeSet, Source, Traits};
+use crate::asset_maker::{self as maker, CodeRun, CodeState, LikeSet, Source, Traits, View};
 use crate::imagegen::Alpha;
+
+/// What a row of the New menu starts that is neither a page of its own nor
+/// a file's (`app::commands::catalogue`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum New {
+    /// Pictures like one of the game's, on the Make page.
+    Like,
+    /// A picture or a sound from a script, on the Make page.
+    Code,
+    /// A tag, of this class when one is named.
+    Tag(Option<map::FourCC>),
+    /// The block-out's material by the role of a face.
+    BlockoutMaterials,
+    /// A material look, from the concept board.
+    Look,
+}
 
 /// What "make one like this" is asked.
 pub struct LikeRequest {
@@ -54,14 +69,61 @@ impl App {
         Ok(self.textures.open[&tag].name.clone())
     }
 
-    /// The bitmap and image the page makes one like: the one that was last
-    /// worked on.
+    /// Starts `what`. The one that has nothing to start with says so.
+    pub fn make_new(&mut self, what: New) {
+        match what {
+            New::Like | New::Code => {
+                self.make_show(if what == New::Like { View::Like } else { View::Code });
+                self.maker.ui.like = None;
+                if let Err(why) = self.open_page("make") {
+                    self.error(why);
+                }
+            }
+            New::Tag(group) => {
+                let mut context = self.new_tag_context();
+                if group.is_some_and(|g| context.group != Some(g)) {
+                    (context.group, context.folder) = (group, None);
+                }
+                self.open_new_tag(NewTagScope::Repository, context);
+            }
+            New::BlockoutMaterials => match self.make_open_blockout_materials() {
+                Ok(said) => self.info(said),
+                Err(why) => self.error(why),
+            },
+            New::Look => {
+                let said = self.make_open_concepts();
+                self.info(said);
+            }
+        }
+    }
+
+    /// Shows one of the Make page's two makers. The other starts clean: no
+    /// tag path, verdict or word of the last one carries over to it.
+    pub fn make_show(&mut self, view: View) {
+        let ui = &mut self.maker.ui;
+        if ui.view != view {
+            ui.view = view;
+            ui.tag.clear();
+            ui.pending_run = false;
+            ui.replace_recipe = false;
+            ui.said = None;
+            ui.check.clear();
+        }
+    }
+
+    /// The bitmap and image the page makes others like: the one that was
+    /// picked there, else the one that was last worked on.
+    pub fn make_like_of(&self) -> Option<(String, usize)> {
+        self.maker.ui.like.clone().or_else(|| self.maker_like())
+    }
+
+    /// The bitmap and image that was last worked on.
     pub fn maker_like(&self) -> Option<(String, usize)> {
         let (tag, at) = self.textures.layer()?;
         Some((self.textures.open.get(&tag)?.name.clone(), at.image as usize))
     }
 
-    /// The window's "make one like this": three candidates of the bitmap
+    /// The page's Make three: three candidates of the bitmap
     /// image, briefed as `make.like` briefs them. The set's id.
     pub fn make_like_quick(&mut self, bitmap: &str, image: usize, notes: Option<String>) -> Result<u64, String> {
         let name = self.make_bitmap_name(bitmap)?;
@@ -93,6 +155,9 @@ impl App {
             return Err("an image is still being generated: wait for it (image.result)".into());
         }
         let slot = self.image_slot(&req.bitmap, req.image)?;
+        if slot.format == tags::PixelFormat::P8Bump {
+            return Err(format!("{} holds bumps, not colours: ask for them with image.generate, which makes them of heights", slot.bitmap));
+        }
         let tag = self.resolve_bitmap(&req.bitmap)?;
         let (format, mips) = {
             let open = &self.textures.open[&tag];
@@ -103,12 +168,7 @@ impl App {
         let dir = self.make_dir("reference", id);
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let original = dir.join("original.png");
-        self.bitmap_action(BitmapAction::Export {
-            tag,
-            layer: LayerId::new(req.image as u32, 0, 0),
-            mip: 0,
-            path: original.clone(),
-        })?;
+        self.slot_export(tag, req.image, &original)?;
         let bytes = std::fs::read(&original).map_err(|e| format!("{}: {e}", original.display()))?;
         let (w, h, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| format!("the original: {e}"))?;
         let traits = Traits::measure_of(&rgba, w, h, &format, mips);
@@ -206,7 +266,7 @@ impl App {
             candidates.push(c);
         }
         let mut sheet = set.sheet.clone();
-        // A sheet that failed is not built again each frame: Retry preview
+        // A sheet that failed is not built again each frame: Compare again
         // (`make_like_retry_sheet`) asks for it.
         let mut sheet_error = set.sheet_error.clone();
         if !running && !pictures.is_empty() && sheet.is_none() && sheet_error.is_none() {
@@ -260,7 +320,7 @@ impl App {
         }))
     }
 
-    /// Retry preview: the next `make_like_report` builds set `id`'s sheet
+    /// Compare again: the next `make_like_report` builds set `id`'s sheet
     /// again after it failed.
     pub fn make_like_retry_sheet(&mut self, id: u64) {
         if let Some(s) = self.maker.set_mut(id) {
@@ -269,13 +329,13 @@ impl App {
     }
 
     /// The newest set made like image `image` of `bitmap` (as the Make
-    /// window names it), not another image's.
+    /// page names it), not another image's.
     pub fn make_like_latest(&self, bitmap: &str, image: usize) -> Option<u64> {
         self.maker.sets.iter().rev().find(|s| s.key == bitmap && s.image == image).map(|s| s.id)
     }
 
-    /// The window's Keep: [`Self::make_like_keep`], refused when set `id`
-    /// was made like another image than `like`, the one the window is on.
+    /// The page's Keep: [`Self::make_like_keep`], refused when set `id`
+    /// was made like another image than `like`, the one the page is on.
     pub fn make_like_keep_for(
         &mut self,
         like: (&str, usize),
@@ -396,7 +456,7 @@ impl App {
     }
 
     /// Collects finished runs, and re-runs the newest run of a script that
-    /// was edited since (the Make window calls this each frame).
+    /// was edited since (called each frame, the page open or not).
     pub fn make_code_tick(&mut self) -> Option<u64> {
         for r in &mut self.maker.runs {
             r.poll();
@@ -432,8 +492,8 @@ impl App {
         self.maker.runs.iter().rev().find(|r| r.script.as_path() == script).map(|r| r.id)
     }
 
-    /// The window's Keep: [`Self::make_code_keep`], refused when run `id`
-    /// makes another kind than `want`, the maker the window has chosen.
+    /// The page's Keep: [`Self::make_code_keep`], refused when run `id`
+    /// makes another kind than `want`, what the page was asked for.
     pub fn make_code_keep_as(
         &mut self,
         want: Made,
@@ -535,7 +595,7 @@ impl App {
             let dir = self.make_dir("reference", format!("code-{name}"));
             std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             let path = dir.join("original.png");
-            self.bitmap_action(BitmapAction::Export { tag, layer: LayerId::new(image as u32, 0, 0), mip: 0, path: path.clone() })?;
+            self.slot_export(tag, image, &path)?;
             let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
             let (w, h, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| e.to_string())?;
             traits = Some(Traits::measure_of(&rgba, w, h, &format!("{:?}", slot.format), mips));
@@ -659,9 +719,9 @@ pub(crate) fn keep_staged<T>(
     Ok(out)
 }
 
-/// A kind of asset the Make window's table lists
+/// A kind of asset `make.kinds` lists
 /// (docs/apps/studio/asset-makers.md, "What each kind is made with"), in
-/// the table's order: the bitmap first, as both its makers are built.
+/// the list's order: the bitmap first, as both its makers are built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MakeKind {
     Bitmap,
@@ -749,7 +809,7 @@ pub struct MakerNeed {
 pub struct MakerCell {
     pub kind: MakeKind,
     pub route: MakeRoute,
-    /// The maker, as the window names it; "" where Studio has none.
+    /// The maker, as `make.kinds` names it; "" where Studio has none.
     pub maker: &'static str,
     /// The methods (or the dialog) it runs.
     pub methods: &'static [&'static str],
@@ -778,13 +838,6 @@ impl MakerCell {
     /// The required prerequisites not met now.
     pub fn missing(&self) -> Vec<&'static str> {
         self.needs.iter().filter(|n| n.required && !n.met).map(|n| n.what).collect()
-    }
-
-    /// Whether the image source not being ready is one of [`Self::missing`]:
-    /// the window says the source's own state for it (checking, signed out,
-    /// the check failed) with its fix.
-    pub fn source_missing(&self) -> bool {
-        self.needs.iter().any(|n| n.what == SOURCE && n.required && !n.met)
     }
 
     pub fn json(&self) -> Value {
@@ -822,8 +875,7 @@ const BLOCKOUT: &str = "a block-out map open";
 /// The text of why no AI maker makes a kind.
 const NO_GENERATOR: &str = "ick has no generator for it";
 
-/// The cell of `kind` by `route` given the `facts`: the one table both the
-/// window and `make.kinds` read.
+/// The cell of `kind` by `route` given the `facts`.
 fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> MakerCell {
     use MakeKind as K;
     use MakeRoute as R;
@@ -902,7 +954,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
 }
 
 impl App {
-    /// The capability table (`make.kinds`, the Make window): each kind by
+    /// The capability table (`make.kinds`): each kind by
     /// Classic and by AI maker, what each needs and whether it runs now.
     /// `probe` asks Codex for its sign-in when the last answer is stale
     /// (a process); without it the last answer stands, and none yet is
@@ -932,36 +984,10 @@ impl App {
             .collect()
     }
 
-    /// Choose the maker the window shows: nothing generates until one is
-    /// chosen. One Studio does not have is refused with why; one whose
-    /// prerequisites are unmet is chosen, and its cell says what is missing.
-    pub fn make_choose(&mut self, kind: MakeKind, route: MakeRoute) -> Result<MakerCell, String> {
-        let cell = self
-            .make_capabilities(false)
-            .into_iter()
-            .find(|c| c.kind == kind && c.route == route)
-            .expect("every kind has both routes");
-        if let Some(why) = cell.none {
-            return Err(format!("{} by {}: {why}", kind.label(), route.label()));
-        }
-        // Another maker starts clean: no draft values, verdict or line of
-        // the last one carry over to it.
-        if self.maker.ui.chosen != Some((kind, route)) {
-            let m = &mut self.maker.ui;
-            m.values.clear();
-            m.pending_run = false;
-            m.replace_recipe = false;
-            m.line.clear();
-            m.check.clear();
-        }
-        self.maker.ui.chosen = Some((kind, route));
-        Ok(cell)
-    }
-
-    /// The Classic makers' import from a file (**Import PNG…**, **Import
-    /// WAV…**, **Choose model source…**): `file` into `package` (the edit
+    /// A kind that is made from a file (File > New, **Sound from a file...**
+    /// and **Model from a file...**): `file` into `package` (the edit
     /// target when empty) as a `kind` item for `tag` (from the file's name
-    /// when empty), as the Browser's import and a dropped file do. A sound
+    /// when empty), as a dropped file is. A sound
     /// or a model opens its source. What it says once done.
     pub fn make_import(&mut self, kind: MakeKind, file: &Path, package: &str, tag: &str) -> Result<String, String> {
         use super::assets::{CreateAsset, DropKind};
@@ -992,7 +1018,7 @@ impl App {
         Ok(format!("Imported as {} in {package}", reply["tag"].as_str().unwrap_or("an item")))
     }
 
-    /// Material by Classic's **Open block-out materials**: block-out mode on
+    /// File > New, **Block-out materials**: block-out mode on
     /// over the level, a brush picked so its bench shows Material by face
     /// role. What it says once open.
     pub fn make_open_blockout_materials(&mut self) -> Result<String, String> {
@@ -1009,7 +1035,7 @@ impl App {
         Ok("The brush's bench sets Material by face role".into())
     }
 
-    /// Material by AI maker's **Open concepts**: the Review panel, on the
+    /// File > New, **Material look from a concept**: the Review panel, on the
     /// newest concept board when there is one. What it says once open.
     pub fn make_open_concepts(&mut self) -> String {
         let newest = self

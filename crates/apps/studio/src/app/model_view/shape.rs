@@ -4,15 +4,12 @@
 //! is in edit mode (`App::sync_shape`).
 
 use geometry_edit::mesh_edit::Mesh;
-use geometry_edit::Target as MeshTarget;
-#[cfg(feature = "native")]
-use geometry_edit::TargetKind;
-#[cfg(feature = "native")]
+use geometry_edit::{Target as MeshTarget, TargetKind};
 use map::TagId;
 use scenario_edit::native_view::preview::SectionEdit;
 
-#[cfg(feature = "native")]
-use crate::app::{Action, App, NavAction, tag_api};
+use crate::app::disc::DiscAction;
+use crate::app::{Action, App, Doc, tag_api};
 
 /// The sections a version is drawn from, by the tag's fields, nearest first.
 const BY_DISTANCE: [&str; 6] = ["lod5_section", "lod4_section", "lod3_section", "lod2_section", "lod1_section", "lod0_section"];
@@ -90,7 +87,6 @@ pub(crate) fn copy_of(copies: &[Copies], section: usize) -> Option<(&Copies, usi
     copies.iter().find_map(|c| Some((c, c.sections.iter().position(|s| *s == section)?)))
 }
 
-#[cfg(feature = "native")]
 impl App {
     /// The versions of render model `mode`'s parts and what draws them.
     pub(crate) fn model_copies(&self, mode: TagId) -> Result<Vec<Copies>, String> {
@@ -124,6 +120,16 @@ impl App {
         self.model_view.shaping.asked.take_if(|t| t.tag == mode)
     }
 
+    /// What brings tag `id` to the front: its own tab, or, while another map
+    /// of the disc is looked at, its place in that. (`NavAction::Go` alone
+    /// moves within the tag in front.)
+    pub(crate) fn brings(&self, id: TagId) -> Action {
+        match self.browsing() {
+            Some(map) => Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: None }),
+            None => Action::OpenDoc(Doc::Tag(id)),
+        }
+    }
+
     /// Keeps the Model screen with edit mode, before each frame: a mesh it
     /// did not put there itself brings the model forward on Shape, and edit
     /// mode ends when the screen no longer shows its mesh. The edits stay.
@@ -152,7 +158,7 @@ impl App {
         let here = front.or_else(|| self.model_view.source.as_ref().filter(|m| m.target.mode == t.tag).map(|m| m.target.tag));
         let tag = here.unwrap_or(t.tag);
         self.model_view.state_for(tag).shape = true;
-        Some(Action::Navigate(NavAction::Go { tag, path: None, element: None }))
+        Some(self.brings(tag))
     }
 }
 

@@ -15,13 +15,14 @@ use crate::app::films::date_line;
 use crate::app::vr_desk::frames::{Beside, Entry, Head, Run, Shown, Told, beside};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::chart::{self, Bar, Chart, Rule};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clip, Clock, Span, Timeline, Track};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, ink, size, space};
-use crate::ui::kit::{feedback, row, touch};
+use crate::ui::kit::{feedback, live, row, touch};
 use crate::ui::shell::Cx;
 
 const STRIP_H: f32 = 112.0;
@@ -215,9 +216,13 @@ impl Frames {
         if self.strip.as_ref().is_none_or(|s| !Rc::ptr_eq(&s.of, told)) {
             self.strip = Some(Strip { of: Rc::clone(told), bars: bars(run, told) });
         }
-        let row = app.vr_desk.frames.picked.and_then(|n| run.row(n));
-        let Some(row) = row else {
-            self.picked = None;
+        let picked = app.vr_desk.frames.picked;
+        let Some(row) = picked.and_then(|n| run.row(n)) else {
+            // One the live frames have run past stays as it was, so that
+            // what is under it does too.
+            if self.picked.as_ref().map(|p| p.n) != picked {
+                self.picked = None;
+            }
             return;
         };
         if self.picked.as_ref().is_some_and(|p| p.n == row.n && Rc::ptr_eq(&p.of, told)) {
@@ -481,9 +486,9 @@ fn pacing_rows(cx: &mut Cx<'_, '_>) {
         (Some(why), _) => format!("The game goes by its own: {why}"),
         (None, Some(p)) if p == desk.now => "The running game goes by these.".to_owned(),
         (None, Some(_)) => "The running game takes these in a moment.".to_owned(),
-        (None, None) => "A game started with VR on goes by these once they are saved.".to_owned(),
+        (None, None) => "A game with VR on goes by these once saved.".to_owned(),
     };
-    note(ui, &said);
+    live::note(ui, "vr-pacing-said", &[(Level::Info, said)]);
 }
 
 type Pretend = fn(&mut VrStreamMeasureParams) -> &mut f32;

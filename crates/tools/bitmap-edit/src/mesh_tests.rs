@@ -307,6 +307,35 @@ fn a_stroke_on_a_model_goes_through_the_selection_and_can_be_dropped() {
     assert_eq!(px(&d, id, 31, 32), WHITE);
 }
 
+/// The strip's halves lie apart on the picture: held to the one it begins
+/// in, a stroke stops at the cut, and the next one goes over it.
+#[test]
+fn a_stroke_on_a_model_can_be_held_to_some_of_its_faces() {
+    let map = MeshMap::new(&strip(1.0), 128, 128, 2).unwrap();
+    let left = map.cover_of([0, 1]).unwrap();
+    assert_eq!((left.value(8, 8), left.value(55, 55)), (255, 255));
+    assert_eq!(
+        (left.value(6, 30), left.value(5, 30)),
+        (255, 0),
+        "its padding"
+    );
+    assert_eq!(left.value(90, 90), 0, "the other half");
+    assert!(map.cover_of([]).unwrap().is_empty());
+    assert!(map.cover_of([99]).unwrap().is_empty());
+
+    let (mut d, id) = doc(128, WHITE);
+    let brush = paint(id, hard(0.5, BLACK));
+    let near = |d: &Document| [px(d, id, 54, 32), px(d, id, 96, 102)];
+    for (within, after) in [(Some(left), [BLACK, WHITE]), (None, [BLACK, BLACK])] {
+        d.hold_stroke(within);
+        d.begin_stroke(&brush).unwrap();
+        d.stroke_on(&map, &hit(0, 1.0, 0.5)).unwrap();
+        d.end_stroke().unwrap();
+        assert_eq!(near(&d), after);
+        d.undo();
+    }
+}
+
 #[test]
 fn a_model_stroke_refuses_what_it_cannot_do() {
     let faces = strip(1.0);

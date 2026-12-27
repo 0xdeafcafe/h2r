@@ -65,6 +65,14 @@ impl FileDialog {
     }
 }
 
+/// Where to write the map the HUD page has open, with the changes to its
+/// HUDs.
+pub fn hud_map(app: &crate::app::App) -> Option<PathBuf> {
+    let name = app.hud.own()?.name.split(' ').next().unwrap_or("map").to_owned();
+    let dialog = FileDialog::new().set_title("Save map with HUD edits as").add_filter("Map", &["map"]);
+    dialog.set_file_name(format!("{name}_hud.map")).save_file()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,12 +5,13 @@
 //! marks are written as Forge's own marker placing writes them
 //! (`forge::Session::place_marker`: a netgame flag's `position`, `facing`
 //! and `team`, then its label), and a supply as Forge's palette places a
-//! spawner (`forge_variants::prefabs::add`), so the game, the lobby and
+//! spawner (`forge_variants::spawner_add`), so the game, the lobby and
 //! the ground build read a Studio variant as they read one made in Forge.
 use std::path::{Path, PathBuf};
 
 use content::package::Kind as ItemKind;
 use content_hash::Sha256;
+use hostfs::{self as fs, PathExt};
 use forge_doc::{
     BlockKind, BuilderVersions, Edit, Endpoint, F32, FieldWrite, Forge, ForgeDoc, GROUND_BLOCK, Label, Limits,
     MapRef, Op, OpId, Placement, Recipe, TagKey, Value,
@@ -175,6 +176,7 @@ pub fn read(doc: &ForgeDoc) -> Parts {
 /// The SHA-256 of the open map's file on disk (the base, never Studio's
 /// unsaved bytes), the base a variant of it names (`forge::files`' check
 /// compares it with the installed map's).
+#[cfg(feature = "native")]
 pub fn base_hash(app: &App) -> Result<Sha256, String> {
     let source = app.session.source().ok_or("no map is open")?;
     if let Some(hash) = source.base().store_hash() {
@@ -182,6 +184,14 @@ pub fn base_hash(app: &App) -> Result<Sha256, String> {
     }
     let bytes = source.read_base().map_err(|e| format!("reading the open map: {e}"))?;
     Ok(Sha256::of(&bytes))
+}
+
+/// The SHA-256 of the open map as the disc has it. The page holds only parts
+/// of a map: the disc's worker sums it (`App::map_summed`), and Save goes on
+/// from there.
+#[cfg(not(feature = "native"))]
+pub fn base_hash(app: &App) -> Result<Sha256, String> {
+    app.map_sum().ok_or_else(|| "the map is not read whole yet".to_owned())
 }
 
 /// The longest name a map variant has (`forge_doc`'s refusal).
@@ -197,10 +207,17 @@ pub fn title(kind: &str, map: &str) -> String {
 /// Where a setup of `kind` (`firefight`, `siege`) for `map` saves in a
 /// package.
 pub fn source_of(map: &str, kind: &str) -> String {
-    format!("map-variants/{map}/{kind}.{}", forge::files::variants::VARIANT_EXT)
+    format!("map-variants/{map}/{kind}.{}", ::workspace::MAP_VARIANT_EXT)
+}
+
+#[cfg(not(feature = "native"))]
+pub fn save(app: &App, package: &str, rel: &str, doc: &ForgeDoc) -> Result<(), Refusal> {
+    let text = doc.canonical_json().map_err(|e| Refusal::Refused(e.to_string()))?;
+    package_doc::put_item_file(&app.data_root(), package, ItemKind::MapVariant, rel, Default::default(), &text).map(|_| ())
 }
 
 /// Write `doc` as a `map-variant` item of local package `package` at `rel`.
+#[cfg(feature = "native")]
 pub fn save(app: &App, package: &str, rel: &str, doc: &ForgeDoc) -> Result<PathBuf, Refusal> {
     let bytes = doc.canonical_json().map_err(|e| Refusal::Refused(e.to_string()))?;
     let data = app.data_root();
@@ -215,7 +232,7 @@ pub fn save(app: &App, package: &str, rel: &str, doc: &ForgeDoc) -> Result<PathB
 pub fn open(app: &App, package: &str, rel: &str) -> Result<Option<ForgeDoc>, Refusal> {
     let data = app.data_root();
     let Ok(dir) = package_dir(&data, package) else { return Ok(None) };
-    match std::fs::read(dir.join(rel)) {
+    match fs::read(dir.join(rel)) {
         Ok(bytes) => ::workspace::read_map_variant(&bytes)
             .map(Some)
             .map_err(|e| Refusal::Refused(format!("{rel}: {e}"))),
@@ -226,7 +243,7 @@ pub fn open(app: &App, package: &str, rel: &str) -> Result<Option<ForgeDoc>, Ref
 
 fn package_dir(data: &Path, package: &str) -> Result<PathBuf, Refusal> {
     let dir = data.join(::workspace::PACKAGES_DIR).join(package);
-    if dir.join(content::package::MANIFEST_FILE).is_file() {
+    if dir.join(content::package::MANIFEST_FILE).fs_is_file() {
         Ok(dir)
     } else {
         Err(Refusal::Params(format!("no local package {package}")))

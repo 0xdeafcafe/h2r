@@ -6,15 +6,19 @@
 //! `app::jobs`) running the installer `h2 import` runs.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ark_install::discovery::Snapshot;
 use cmd_import::{Install, Installer, Kind, Source, Status};
 use serde_json::{Value, json};
 
+use super::games::What;
+use super::imports_titles::Group;
 use super::level_catalog::OpenWith;
+use super::level_names::LevelNames;
+use super::map_cards::Seen;
 use super::map_pack::Picture;
 use super::store_levels::{self, FromStore, StoreLevels};
 use super::{Action, App};
@@ -42,6 +46,8 @@ pub struct Found {
     /// The places it looked in, and which of those added were not there.
     pub(super) places: Places,
     pub(super) gone: Vec<PathBuf>,
+    /// When the look began: what was done before it is in it.
+    pub(super) began: Instant,
 }
 
 impl std::ops::Deref for Found {
@@ -60,7 +66,7 @@ impl Found {
         snapshot.folder = folder;
         snapshot.scan = scan;
         snapshot.levels = levels;
-        Self { snapshot: Arc::new(snapshot), states: Vec::new(), folder_error: None, places: Places::default(), gone: Vec::new() }
+        Self { snapshot: Arc::new(snapshot), states: Vec::new(), folder_error: None, places: Places::default(), gone: Vec::new(), began: Instant::now() }
     }
 
     /// `path` was added, and nothing is there any more (tests).
@@ -98,6 +104,10 @@ pub struct Progress {
     pub total: u64,
     /// The installer's last line.
     pub line: String,
+    /// The levels it is to convert, where that is known.
+    pub todo: Vec<(String, Group)>,
+    /// Each level as the converter started it, and when.
+    pub starts: Vec<(String, Instant)>,
     /// Set when the job ends: `Ok` with its closing lines, or why it failed.
     pub finished: Option<Result<Vec<String>, String>>,
 }
@@ -125,8 +135,10 @@ pub struct ContentSources {
     /// Each level's picture the games' finders read, by source path and
     /// stem (`app::level_catalog`); `None` once looked for and not there.
     pictures: HashMap<(PathBuf, String), Option<Arc<Picture>>>,
-    /// The picture reader's results, while it runs.
-    pictures_in: Option<Receiver<((PathBuf, String), Option<Arc<Picture>>)>>,
+    /// The name each level has in its game's own files.
+    pub(super) names: LevelNames,
+    /// The reader's results, while it runs.
+    seen_in: Option<Receiver<Read>>,
     /// The tag store's levels (`app::store_levels`); the game's own builder
     /// until a test gives another.
     store: Option<Arc<dyn StoreLevels>>,
@@ -134,6 +146,26 @@ pub struct ContentSources {
     open_after: Option<OpenWith>,
     /// A look was asked for ([`App::content_rescan`]) and has not landed.
     rescanning: bool,
+}
+
+/// What was read of the level `map` of the source of `game` at `path`.
+struct Read {
+    game: &'static str,
+    path: PathBuf,
+    map: String,
+    seen: Seen,
+    /// The source was there as it was read. Of one that went away nothing
+    /// was read, and the names it had stay.
+    there: bool,
+}
+
+impl ContentSources {
+    fn see(&mut self, read: Read) {
+        if read.there || read.seen.name.is_some() {
+            self.names.put(read.game, &read.path, &read.map, read.seen.name.as_deref());
+        }
+        self.pictures.insert((read.path, read.map), read.seen.picture);
+    }
 }
 
 /// The folder Studio looks in: the folder of `H2_DISC`, else the
@@ -157,14 +189,22 @@ pub fn source_id(s: &Source) -> String {
 pub fn opens(kind: Kind) -> Result<(), &'static str> {
     match kind {
         Kind::Halo2Xbox | Kind::Halo2XboxDlc | Kind::MapPack | Kind::Halo1Xbox | Kind::Halo1Ce => Ok(()),
-        Kind::Halo1Pc => Err(
-            "ick reads Halo 1 Xbox and Custom Edition maps, not retail Halo PC ones; Install converts them for the game",
-        ),
+        Kind::Halo1Pc => Err("These are the maps of the first Halo for Windows. ick reads those of Halo Custom Edition, which has the same levels"),
         // Opened from the imported store, as the game builds it
         // (`app::store_levels`); a level not imported says so on its card.
         Kind::Halo3Xbox | Kind::Halo3XboxDlc => Ok(()),
         Kind::Halo2Vista => Err("ick does not read Halo 2 Vista maps; Install converts them for the game"),
     }
+}
+
+/// Whether the levels of a kind can be converted one by one.
+pub fn by_level(kind: Kind) -> bool {
+    matches!(kind, Kind::Halo1Xbox | Kind::Halo1Ce | Kind::Halo3Xbox | Kind::Halo3XboxDlc)
+}
+
+/// Whether the map file `map` of `s` is the level `stem` of its store.
+fn holds(s: &Source, map: &str, stem: &str) -> bool {
+    map.eq_ignore_ascii_case(stem) || super::imports::store_game(s.kind.game()).is_some_and(|g| super::imports::stem_in(g, map) == stem)
 }
 
 /// The worker: look now, then every [`RESCAN`], and send a look whose
@@ -173,6 +213,7 @@ fn watch(mut folder: PathBuf, mut places: Places, data: PathBuf, ask: Receiver<A
     let mut last = None;
     let mut force = true;
     loop {
+        let began = Instant::now();
         let snapshot = Arc::new(Snapshot::gather_with(&folder, None, &places.added, &places.away));
         let folder_error = std::fs::read_dir(&folder).err().map(|e| e.kind());
         let gone: Vec<PathBuf> = places.added.iter().filter(|p| !p.exists()).cloned().collect();
@@ -180,7 +221,7 @@ fn watch(mut folder: PathBuf, mut places: Places, data: PathBuf, ask: Receiver<A
         if force || last.as_ref() != Some(&fp) {
             let ark = ark_install::Ark::from_snapshot(snapshot.clone(), data.clone());
             let states = Kind::ALL.map(|k| (k, ark.state(k))).to_vec();
-            let look = Found { snapshot, states, folder_error, places: places.clone(), gone };
+            let look = Found { snapshot, states, folder_error, places: places.clone(), gone, began };
             if found.send(look).is_err() {
                 return;
             }
@@ -314,6 +355,9 @@ impl App {
             self.games_looked();
         }
         self.take_level_pictures();
+        self.poll_games_shared();
+        self.poll_games_away();
+        self.poll_games_keep();
         let ended = self.content.install.as_ref().and_then(|p| {
             let p = p.lock().unwrap_or_else(|e| e.into_inner());
             p.finished.clone().map(|r| (p.source.clone(), r))
@@ -364,34 +408,30 @@ impl App {
         false
     }
 
-    /// Start reading every level's picture from the games' own files, on a
-    /// thread of its own (the last reader's results are dropped).
+    /// Start reading every level's name and picture from the games' own
+    /// files, on a thread of its own (the last reader's results are
+    /// dropped).
     fn read_level_pictures(&mut self) {
         let Some(found) = self.content.found.clone() else { return };
         let data = self.data_root();
         let (tx, rx) = mpsc::channel();
-        self.content.pictures_in = Some(rx);
+        self.content.seen_in = Some(rx);
         let _ = std::thread::Builder::new().name("studio-level-pictures".into()).spawn(move || {
             let registry = super::level_catalog::registry();
             for source in &found.levels {
-                // The game's own menu pictures come first, read from the
-                // source's menu map (Halo 1's `ui.map`, Halo 2's
-                // `mainmenu.map`) whether or not it is open or imported.
-                let menu = if source.game == h1_store::finder::GAME {
-                    let stems: Vec<&str> = source.levels.iter().map(|l| l.stem.as_str()).collect();
-                    super::map_cards::halo1_menu_pictures(&source.path, &stems)
-                } else if source.game == level_sources::host::GAME {
-                    super::map_cards::halo2_menu_pictures(&source.path)
-                } else {
-                    Default::default()
-                };
+                // The game's own menu comes first, read from the source's
+                // menu map (Halo 1's `ui.map`, Halo 2's `mainmenu.map`) or
+                // the level itself, whether or not it is open or imported.
+                let mut menu = super::map_cards::source_levels(source);
+                let there = source.path.exists();
                 for level in &source.levels {
-                    let picture = menu.get(&level.stem.to_ascii_lowercase()).cloned().or_else(|| {
+                    let mut seen = menu.remove(&level.stem.to_ascii_lowercase()).unwrap_or_default();
+                    seen.picture = seen.picture.or_else(|| {
                         let bytes = registry.picture(source, &level.stem, &data)?;
                         let (w, h, rgba) = content::map_list::decode_image(&bytes).ok()?;
                         super::map_cards::picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba)
                     });
-                    if tx.send(((source.path.clone(), level.stem.clone()), picture)).is_err() {
+                    if tx.send(Read { game: source.game, path: source.path.clone(), map: level.stem.clone(), seen, there }).is_err() {
                         return;
                     }
                 }
@@ -400,10 +440,18 @@ impl App {
     }
 
     fn take_level_pictures(&mut self) {
-        let Some(rx) = &self.content.pictures_in else { return };
-        while let Ok((key, picture)) = rx.try_recv() {
-            self.content.pictures.insert(key, picture);
+        let Some(rx) = self.content.seen_in.take() else { return };
+        loop {
+            match rx.try_recv() {
+                Ok(read) => self.content.see(read),
+                Err(TryRecvError::Empty) => {
+                    self.content.seen_in = Some(rx);
+                    return;
+                }
+                Err(TryRecvError::Disconnected) => break,
+            }
         }
+        self.keep_level_names();
     }
 
     /// Level `stem` of the source at `path`: its picture from its game's
@@ -412,13 +460,30 @@ impl App {
         self.content.pictures.get(&(path.to_path_buf(), stem.to_owned()))?.as_ref()
     }
 
-    /// Wait for the picture reader to finish (tests).
+    /// Goes up as the names in the games' own files are read
+    /// (`app::level_names`).
+    pub(super) fn levels_named(&self) -> u64 {
+        self.content.names.rev()
+    }
+
+    /// Wait for the reader of names and pictures to finish (tests).
     #[cfg(test)]
     pub(crate) fn wait_level_pictures(&mut self) {
-        let Some(rx) = self.content.pictures_in.take() else { return };
-        while let Ok((key, picture)) = rx.recv() {
-            self.content.pictures.insert(key, picture);
+        let Some(rx) = self.content.seen_in.take() else { return };
+        while let Ok(read) = rx.recv() {
+            self.content.see(read);
         }
+        self.keep_level_names();
+    }
+
+    /// The games' files say `seen` of level `stem` of the source at `path`
+    /// (tests).
+    #[cfg(test)]
+    pub(crate) fn level_seen_for_test(&mut self, path: &Path, stem: &str, seen: Seen) {
+        let look = self.content().expect("a look at the sources");
+        let game = look.scan.sources.iter().find(|s| s.path == path).expect("a source").kind.game().key();
+        self.content.see(Read { game, path: path.to_path_buf(), map: stem.to_owned(), seen, there: true });
+        self.keep_level_names();
     }
 
     /// The source `id` names: a [`source_id`], or a kind's slug when the
@@ -461,29 +526,45 @@ impl App {
     /// Install `id` as a console job; its id. Refused while another install
     /// runs, for a source not supported or already up to date.
     pub fn content_install(&mut self, id: &str) -> Result<u64, String> {
-        self.content_install_with(id, false)
+        self.content_install_with(id, &What::rest())
     }
 
-    /// [`Self::content_install`], converting every unit again when `force`
-    /// (Games' Convert again); a source up to date is then
-    /// accepted.
-    pub fn content_install_with(&mut self, id: &str, force: bool) -> Result<u64, String> {
-        self.content_check(id, force)?;
-        let params = if force { json!({"source": id, "force": "true"}) } else { json!({"source": id}) };
+    /// [`Self::content_install`] for `what` of it. All of it again, or some
+    /// of its levels, is also done with a source that is up to date.
+    pub fn content_install_with(&mut self, id: &str, what: &What) -> Result<u64, String> {
+        self.content_check(id, what)?;
+        let mut params = json!({"source": id});
+        if what.again {
+            params["force"] = json!("true");
+        }
+        if !what.levels.is_empty() {
+            params["levels"] = json!(what.levels.iter().cloned().collect::<Vec<_>>().join(","));
+        }
         self.start_job(super::jobs::INSTALL_CONTENT, &params)
     }
 
-    /// Why `id` cannot install now, if it cannot; else the source. `force`
-    /// accepts a source that is up to date.
-    fn content_check(&self, id: &str, force: bool) -> Result<Source, String> {
+    /// Why `what` of `id` cannot install now, if it cannot; else the source.
+    fn content_check(&self, id: &str, what: &What) -> Result<Source, String> {
         if let Some(p) = self.content_progress() {
             return Err(format!("{} is installing (job {})", p.source, p.job));
+        }
+        if let Some(why) = self.games_store_off() {
+            return Err(why);
         }
         let s = self.content_source(id)?;
         if s.kind.status() == Status::Unsupported {
             return Err(format!("{}: not supported yet", s.kind.label()));
         }
-        if !force && self.content_state(&s) == "installed" {
+        if s.kind == Kind::Halo1Pc {
+            return Err(opens(s.kind).unwrap_err().to_owned());
+        }
+        if !what.levels.is_empty() && !by_level(s.kind) {
+            return Err(format!("{} is converted whole, not level by level", s.kind.label()));
+        }
+        if let Some(none) = what.levels.iter().find(|l| !s.maps.iter().any(|m| holds(&s, m, l))) {
+            return Err(format!("{} holds no level {none}", s.kind.label()));
+        }
+        if *what == What::rest() && self.content_state(&s) == "installed" {
             return Err(format!("{} is installed and up to date", s.kind.label()));
         }
         Ok(s)
@@ -495,11 +576,12 @@ impl App {
         &mut self,
         id: &str,
         job: u64,
-        force: bool,
+        what: &What,
     ) -> Result<(Source, Arc<Snapshot>, PathBuf, Arc<Mutex<Progress>>), String> {
-        let s = self.content_check(id, force)?;
+        let s = self.content_check(id, what)?;
         let snapshot = self.content().map(|f| f.snapshot.clone()).ok_or("the disc folder has not been read yet")?;
         let progress = Arc::new(Mutex::new(Progress {
+            todo: self.games_todo(&source_id(&s), what),
             source: source_id(&s),
             job,
             ..Progress::default()

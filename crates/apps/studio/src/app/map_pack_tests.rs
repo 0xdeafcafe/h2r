@@ -195,7 +195,8 @@ fn a_pack_map_opens_in_the_scenario_tool_and_the_tags_tool() {
     app.dispatch(Action::SetTool(ToolKind::Tags));
     assert!(app.tags.is_open(), "{:?}", app.tags.error);
     assert!(!app.tags.tags().is_empty());
-    assert!(app.title().starts_with("ridge"));
+    // The window is named as the game names the map, not by its file.
+    assert_eq!(app.title(), crate::brand::title(Some("Ridge")));
     // An unknown name says what there is.
     app.dispatch(Action::OpenMapPack("nowhere".into()));
     let last = format!("{:?}", app.status().unwrap());

@@ -3,6 +3,7 @@
 //! one were: its size, which way is up, whose bones it has, and what is
 //! changed to make it a model. Nothing of the thing changes until it is
 //! taken. Reading and taking one is `app::mesh_model`.
+#[cfg(feature = "native")]
 use std::path::PathBuf;
 
 use map::TagId;
@@ -14,8 +15,11 @@ use super::parts::{property, short, thousands, words_in};
 use super::side::names_tag;
 use crate::app::App;
 use crate::app::frame::plural;
-use crate::app::mesh_model::{ENDINGS, Reading};
+#[cfg(feature = "native")]
+use crate::app::mesh_model::ENDINGS;
+use crate::app::mesh_model::Reading;
 use crate::theme;
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::Combo;
@@ -36,15 +40,25 @@ const UNIT: [f32; 2] = [0.0001, 1000.0];
 /// What the status bar says while a file is looked at.
 pub(super) const HINT: &str = "Nothing is changed until you bring it in. That is one step of Undo.";
 
+#[cfg(feature = "native")]
 fn ask() -> Option<PathBuf> {
     FileDialog::new().set_title("Bring in a model").add_filter("Models", ENDINGS).pick_file()
 }
 
 /// Asks for a file, and shows it for `tag`.
+#[cfg(feature = "native")]
 pub(super) fn begin(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
     let Some(path) = cx.studio.dialogs.then(ask).flatten() else { return };
     let read = cx.app.read_model_file(&path, &Take::default());
     show(cx, desk, tag, read);
+}
+
+/// Asks the page for a file, which is shown for `tag` once it is picked
+/// (`App::mesh_came`).
+#[cfg(not(feature = "native"))]
+pub(super) fn begin(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
+    desk.refused = None;
+    cx.app.ask_mesh(tag);
 }
 
 fn show(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, read: Result<Reading, String>) {

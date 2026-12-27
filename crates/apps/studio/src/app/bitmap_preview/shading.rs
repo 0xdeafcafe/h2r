@@ -175,7 +175,7 @@ pub fn role_of(usage: Option<u16>, path: &str) -> Role {
         .next()
         .unwrap_or(path)
         .to_ascii_lowercase();
-    if last.contains("bump") || last.contains("_bmp") || last.contains("normal") {
+    if ::workspace::stored_picture::is_bumps(path) {
         Role::Bump(NormalAxes::Rg)
     } else if last.contains("detail") || path.to_ascii_lowercase().contains("detail_maps") {
         Role::Detail
@@ -296,6 +296,25 @@ pub fn render_shaded(
     camera: Option<Camera>,
     size: [u32; 2],
 ) -> Drawn {
+    render_lit(mesh, painted, role, bitmap, others, camera, size, false)
+}
+
+/// How narrow the shine of [`render_lit`] is, and how bright.
+const SHINE: (f32, f32) = (32.0, 0.7);
+
+/// [`render_shaded`], with a highlight of the light on every face where it
+/// `shines`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_lit(
+    mesh: &Mesh,
+    painted: &[u16],
+    role: &Role,
+    bitmap: Texels<'_>,
+    others: &HashMap<u16, Texels<'_>>,
+    camera: Option<Camera>,
+    size: [u32; 2],
+    shines: bool,
+) -> Drawn {
     let mut canvas = Canvas::new(size, BACKGROUND);
     let Some(camera) = camera else {
         return Drawn {
@@ -307,6 +326,7 @@ pub fn render_shaded(
     let basis = camera.basis();
     let light = Light::studio(basis);
     let to_eye = geometry::scale(basis[0], -1.0);
+    let half = geometry::normalize(geometry::add(light.dir, to_eye));
     let (w, h) = (canvas.width as f32, canvas.height as f32);
     let aspect = w / h;
     let screen: Vec<Option<[f32; 3]>> = mesh
@@ -373,7 +393,12 @@ pub fn render_shaded(
                 _ => under,
             };
             let s = light.shade(n);
-            colour.map(|v| (v * s * 255.0).round().clamp(0.0, 255.0) as u8)
+            let shine = if shines {
+                geometry::dot(n, half).max(0.0).powf(SHINE.0) * SHINE.1
+            } else {
+                0.0
+            };
+            colour.map(|v| ((v * s + shine) * 255.0).round().clamp(0.0, 255.0) as u8)
         });
     }
     Drawn {
@@ -558,6 +583,39 @@ mod tests {
         // A flat normal map shades like the surface with no bump at all.
         let plain = brightness(&shaded(&Role::Other("mask".into()), [9, 9, 9, 255], green));
         assert!((plain - level).abs() < 3.0, "plain {plain}, flat {level}");
+    }
+
+    #[test]
+    fn a_shine_is_added_to_the_light_and_follows_the_bumps() {
+        let lit = |texel: [u8; 4], shines: bool| {
+            let draft = Texels {
+                width: 1,
+                height: 1,
+                rgba: &texel,
+            };
+            let (mesh, size) = (square(), [64, 64]);
+            let camera = mesh.bounds().map(|b| FRONT.camera(b, size));
+            let role = Role::Bump(NormalAxes::Rg);
+            brightness(&render_lit(
+                &mesh,
+                &[0],
+                &role,
+                draft,
+                &HashMap::new(),
+                camera,
+                size,
+                shines,
+            ))
+        };
+        let added = |[x, y]: [u8; 2]| {
+            let texel = [x, y, 255, 255];
+            lit(texel, true) - lit(texel, false)
+        };
+        let flat = added([128, 128]);
+        // One of the four leans the way the light is.
+        let leaning = [[90, 90], [90, 165], [165, 90], [165, 165]].map(added);
+        let most = leaning.into_iter().fold(0.0, f32::max);
+        assert!(flat >= 0.0 && most > flat + 10.0, "{flat} {leaning:?}");
     }
 
     #[test]

@@ -25,7 +25,7 @@ use super::portrait::{self, Portrait};
 use super::row::{self, Column, Row};
 use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
-use super::tile::{Layer, Plate, Small, Tile};
+use super::tile::{Layer, Plate, Small, Strip, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
@@ -39,6 +39,7 @@ mod bytes;
 pub(super) mod cells;
 mod choices;
 mod colours;
+mod live;
 mod start;
 mod steer;
 
@@ -133,6 +134,7 @@ struct Sample {
     cells: cells::Table,
     lines: lines::Pick,
     bytes: bytes::Bytes,
+    game: live::Game,
     command: CommandPane,
     said: String,
 }
@@ -169,6 +171,7 @@ impl Default for Sample {
             cells: cells::Table::default(),
             lines: lines::Pick::default(),
             bytes: bytes::Bytes::default(),
+            game: live::Game::default(),
             command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
@@ -178,6 +181,11 @@ impl Default for Sample {
 thread_local! {
     static SAMPLE: RefCell<Sample> = RefCell::default();
 }
+
+/// A window that holds the whole of the page's longest part: what is past a
+/// window's foot is not drawn, and a test finds nothing there.
+#[cfg(test)]
+pub(crate) const WHOLE: [f32; 2] = [1500.0, 3600.0];
 
 /// Bring part `n` of the page to the front.
 #[cfg(test)]
@@ -682,6 +690,10 @@ fn rows(ui: &Ui, s: &mut Sample) {
             let tip = Tip::new("Picture 3", "Works on this one").note("64 \u{d7} 64");
             Small { id: "small", tip, picture: None, size: [64, 64], on: state.on() }.show(ui, 44.0);
         });
+        row("Picture strip", &mut |state| {
+            let tip = Tip::new("conduit-13", "Opens the font");
+            Strip { id: "strip", tip, note: "font 1", picture: None, nothing: "Being drawn", selected: [state.on(), true] }.show(ui);
+        });
         row("Picture tile", &mut |state| {
             let tip = Tip::new("account", "Shows it at the right. A double press opens it");
             Plate { id: "plate", tip, picture: None, nothing: "Being drawn", mark: Some((Icon::Warning, "2")), selected: state.on() }.show(ui, 120.0);
@@ -770,6 +782,8 @@ fn rows(ui: &Ui, s: &mut Sample) {
         let (time, words, ink) = log[n];
         lines::line(ui, "kit-line", n, &mut s.lines, time, words, ink, false);
     });
+    heading(ui, "What the running game has");
+    s.game.draw(ui);
     ui.dummy([1.0, space::EDGE]);
     choices::draw(ui);
     ui.dummy([1.0, space::EDGE]);
@@ -1008,31 +1022,68 @@ mod tests {
     use crate::ui::kit::touch::roll;
 
     /// Every part of the page draws, each names itself, and Tab reaches
-    /// each one that can be tried.
-    #[test]
-    fn the_page_names_its_parts_and_tab_reaches_them() {
+    /// each one that can be tried: a test for each part, which run at once.
+    mod the_page_names_its_parts_and_tab_reaches_them {
+        use super::super::PARTS;
+        use super::tab_reaches_all_of;
+
+        macro_rules! parts {
+            ($($test:ident: $part:literal,)*) => {
+                const TESTED: &[&str] = &[$($part),*];
+                $(
+                    #[test]
+                    fn $test() {
+                        tab_reaches_all_of($part);
+                    }
+                )*
+            };
+        }
+        parts! {
+            look: "Look",
+            buttons: "Buttons",
+            fields: "Fields",
+            tag_form: "Tag form",
+            rows_and_tabs: "Rows and tabs",
+            panes_and_bars: "Panes and bars",
+            menus_and_messages: "Menus and messages",
+            graph_and_timeline: "Graph and timeline",
+            command_pane: "Command pane",
+            home_and_splash: "Home and splash",
+            colour: "Colour",
+            steer_in_3d: "Steer in 3D",
+        }
+
+        #[test]
+        fn every_part_has_a_test() {
+            assert_eq!(TESTED, PARTS);
+        }
+    }
+
+    fn tab_reaches_all_of(part: &str) {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Headless::new([1500.0, 1000.0], 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
-        for (n, part) in PARTS.iter().enumerate() {
-            show_part(n);
-            h.step(&mut app, &Step::Wait(3)).unwrap();
-            tips::nameless();
-            roll::start();
-            h.step(&mut app, &Step::Wait(1)).unwrap();
-            let nameless = tips::nameless();
-            assert!(nameless.is_empty(), "{part}: parts with no name at {nameless:?}");
-            let mut left = roll::take();
-            assert!(!left.is_empty(), "{part}");
-            for _ in 0..left.len() * 2 + 8 {
-                h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
-                let on = roll::focused();
-                left.retain(|(id, _)| *id != on);
+        show_part(PARTS.iter().position(|p| *p == part).expect("a part of the page"));
+        h.step(&mut app, &Step::Wait(3)).unwrap();
+        tips::nameless();
+        roll::start();
+        h.step(&mut app, &Step::Wait(1)).unwrap();
+        let nameless = tips::nameless();
+        assert!(nameless.is_empty(), "{part}: parts with no name at {nameless:?}");
+        let mut left = roll::take();
+        assert!(!left.is_empty(), "{part}");
+        // Twice round and a few more, or until each has had the ring.
+        for _ in 0..left.len() * 2 + 8 {
+            if left.is_empty() {
+                break;
             }
-            let left: Vec<&String> = left.iter().map(|(_, name)| name).collect();
-            assert!(left.is_empty(), "{part}: Tab never reaches {left:?}");
+            h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
+            let on = roll::focused();
+            left.retain(|(id, _)| *id != on);
         }
+        let left: Vec<&String> = left.iter().map(|(_, name)| name).collect();
+        assert!(left.is_empty(), "{part}: Tab never reaches {left:?}");
     }
 
     /// A right click on a step of a path lists what is beside it, and a

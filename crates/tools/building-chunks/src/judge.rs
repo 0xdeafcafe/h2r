@@ -16,6 +16,7 @@ use crate::mass::{Axis, Mass, Side};
 use crate::patch::Block;
 use crate::source::HIDDEN;
 use crate::stairs::{Stairs, stairs};
+use crate::walk::inside;
 
 /// A square's side.
 const CELL: f32 = 0.25;
@@ -79,6 +80,11 @@ const LONG: f32 = 39.4;
 pub(crate) const APART: f32 = 0.02;
 /// With less of its walls having depth than this a building is flat.
 const FLAT: f32 = 0.15;
+/// A building has a front when a player can walk to this much floor well
+/// under its roof, about 9 square metres, and this share of its outside has
+/// depth.
+const ROOM: f32 = 1.0;
+const MOST: f32 = 0.5;
 /// With no more than one triangle for so many square units of the box round
 /// it, a structure is made to be seen from afar; the second is for one with
 /// no door or window.
@@ -132,9 +138,22 @@ pub struct Judged {
     pub apart: f32,
     pub floating: f32,
     pub stairs: Stairs,
+    /// The square units of floor under its roof, a unit or more in from the
+    /// open, that a player can walk to from the ground outside.
+    pub inside: f32,
 }
 
 impl Judged {
+    /// Whether there is a way into it that a player can walk to.
+    pub fn is_entered(&self) -> bool {
+        self.inside >= ROOM
+    }
+
+    /// Whether it has a front: a way in, and depth on most of its outside.
+    pub fn has_front(&self) -> bool {
+        self.is_entered() && self.depth >= MOST
+    }
+
     /// The measures a building is held to its style by, with what a report
     /// calls each.
     pub fn measures(&self) -> [(&'static str, f32); 5] {
@@ -696,6 +715,12 @@ fn looks(materials: &[Material]) -> Vec<Looks> {
         .collect()
 }
 
+/// Which of a palette's materials stop a player.
+pub(crate) fn stops(materials: &[Material]) -> impl Fn(u16) -> bool + use<> {
+    let looks = looks(materials);
+    move |m| looks.get(usize::from(m)) != Some(&Looks::Nothing)
+}
+
 /// The doorways, windows and arches on a building's four sides, side by side
 /// and from the lowest up.
 pub fn doors(mass: &Mass, materials: &[Material]) -> Vec<Door> {
@@ -751,6 +776,7 @@ pub fn judge(mass: &Mass, materials: &[Material]) -> Judged {
         floating: found.floating,
         under: 1.0,
         stairs: stairs(mass),
+        inside: inside(mass, &stops(materials)),
         ..Judged::default()
     };
     let Some((bounds, area)) = mass.standing() else {
@@ -834,7 +860,10 @@ mod tests {
         };
         assert_eq!(shut.class(0), Ok(Class::Spire));
         assert_eq!(shut.class(1), Ok(Class::Building), "it leads on inside");
-        assert_eq!(of([33.0, 18.0, 74.0], 170, 0.3, 0).class(0), Ok(Class::Spire));
+        assert_eq!(
+            of([33.0, 18.0, 74.0], 170, 0.3, 0).class(0),
+            Ok(Class::Spire)
+        );
         for plain in [
             // A post, an arm and a wall, all of a backdrop.
             of([23.0, 23.0, 36.0], 28, 0.04, 0),
@@ -845,6 +874,22 @@ mod tests {
         ] {
             assert!(plain.class(0).is_err(), "{plain:?}");
         }
+    }
+
+    #[test]
+    fn a_front_is_a_way_in_and_depth_on_most_of_it() {
+        let of = |inside: f32, depth: f32| Judged {
+            inside,
+            depth,
+            ..Judged::default()
+        };
+        assert!(of(12.0, 0.6).has_front());
+        // A blank drum, and a box with a door.
+        assert!(!of(0.0, 0.9).has_front() && !of(12.0, 0.3).has_front());
+        assert!(!of(0.0, 0.9).is_entered() && of(12.0, 0.3).is_entered());
+        // Openings of themselves lead nowhere: a niche in a closed hall.
+        let niche = judge(&crate::fixtures::doored(3, 1), &stone());
+        assert_eq!((niche.doors, niche.inside), (1, 0.0));
     }
 
     #[test]

@@ -156,8 +156,9 @@ the window and the API stay one path.
   `INVALID_PARAMS` with the number of the failing edit. The result is an
   unsaved change of the map (`session.status`). `recording.remove {name}`
   answers `{removed, recordings}` and is `REFUSED` while a script plays
-  the recording or a later one by its number, and when the scripts do not
-  read. `recording.undo {redo?}` answers `{changed}`.
+  the recording or a later one, and when the scripts do not read.
+  `recording.undo {redo?}` answers `{changed}`, and is `REFUSED` when a
+  script plays the recording it would take away or move.
 - **Encounters.** `api/encounters.rs` registers `Encounters` for
   `encounters.list`, `select`, `edit`, `check` and `live`, over
   `app/encounters.rs` and `app/encounters_live.rs`
@@ -349,7 +350,7 @@ the window and the API stay one path.
   tidies a screen's spaces, and writes the file; an icon is regenerated
   or opened in Pixels, so its fix is `REFUSED`.
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
-  the source (or a package) in the HUD tool and lists its `nhdt` tags
+  the source (or a package) on the HUD page and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets
   (`bitmap:<i>`, `text:<i>`, or a name), every field by its key in
   `hud_edit::layout`'s tables, and where each lands at the HUD state;
@@ -590,7 +591,9 @@ the window and the API stay one path.
   height?, format?}` ask for a new size and/or format (`dxt1`,
   `argb8888`, ...) for an image, or `auto` (the format it has when that
   holds the painted alpha, else `dxt1` or `dxt5`, or a linear format at a
-  size DXT refuses), refused at once when a save would refuse it;
+  size DXT refuses; bumps are `p8bump`, one byte a pixel into the game's
+  list of directions, or `argb8888` where they cannot be), refused at once
+  when a save would refuse it, as `p8bump` is for a picture of colour;
   `bitmap.image.add {bitmap, from?, size?, format?}` appends an image
   after the bitmap's last, its record copied from image `from` (default
   0; a 2D image) at `size` and `format` or the source's, its pixels

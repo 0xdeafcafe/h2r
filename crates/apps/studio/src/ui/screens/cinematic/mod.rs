@@ -8,6 +8,11 @@
 //! shown on the same tracks, and changes what the script can hold.
 
 mod drops;
+#[cfg(feature = "native")]
+mod game;
+#[cfg(not(feature = "native"))]
+#[path = "no_game.rs"]
+mod game;
 mod menus;
 mod side;
 mod stage;
@@ -26,8 +31,7 @@ use crate::app::cinematics::timeline::{self as script, TimeDisplay};
 use crate::app::cinematics::words::{self, NextStep};
 use crate::app::cinematics::{See, acts};
 use crate::app::shell::Page;
-use crate::app::{Action, App, CinematicAction, dock};
-use crate::play::pair::Request;
+use crate::app::{Action, App, CinematicAction};
 use crate::ui::interact;
 use crate::ui::kit::feedback::{self, Level, ToastHit};
 use crate::ui::kit::icon::Icon;
@@ -88,14 +92,14 @@ fn fixed(app: &App) -> Option<&'static str> {
 /// Whether the page is this screen's: any level but one of another game,
 /// which has rows to read and nothing to play.
 fn shows(app: &App) -> bool {
-    app.front_page() == Page::Cinematics && app.loaded_halo1().is_none() && app.campaign_evolved_view().is_none()
+    app.front_page() == Page::Cinematics && !game::of_another(app)
 }
 
 /// Whether the keyboard is the Cinematic's: it is in front, and none of the
 /// panes beside it with keys of their own has the focus.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
     use interact::Panel;
-    shows(app) && app.surface().is_map() && !matches!(interact::focused(), Some(Panel::Outliner | Panel::TagData | Panel::Library))
+    shows(app) && game::on_level(app) && !matches!(interact::focused(), Some(Panel::Outliner | Panel::TagData | Panel::Library))
 }
 
 #[derive(Default)]
@@ -122,8 +126,8 @@ fn play_in_game(cx: &mut Cx<'_, '_>) {
         return;
     };
     if !cx.app.cinematic_can_look() {
-        cx.studio.play.play.request(Request::Play);
         cx.app.info("The game is starting. Play it again once it is up");
+        game::start(cx);
     } else if cx.app.cinematics.playhead == 0 {
         cx.actions.push(act(CinematicAction::Play(name)));
     } else {
@@ -203,7 +207,7 @@ impl Cinematic {
         let busy = io.want_text_input()
             || ui.is_any_item_active()
             || ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
-            || cx.app.pairing.input.captured()
+            || game::captured(cx.app)
             || cx.studio.viewport.modal.is_some()
             || cx.studio.viewport.looking();
         if busy || !has_keys(cx.app) || io.key_alt() {
@@ -306,7 +310,7 @@ impl Cinematic {
         if cx.app.frame.library.focus {
             cx.show_pane("library");
         }
-        if std::mem::take(&mut cx.studio.more_asked.find) {
+        if game::find_asked(cx) {
             interact::find(interact::Panel::Page);
         }
         if interact::find_requested(interact::Panel::Page) {
@@ -359,7 +363,6 @@ impl Screen for Cinematic {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
         self.asked(cx);
         cx.app.sync_cinematics();
         // Playing here goes with the clock: `seek` moves the game along.
@@ -367,7 +370,7 @@ impl Screen for Cinematic {
             cx.actions.push(act(CinematicAction::Tick));
             crate::perf::keep_drawing("cinematic");
         }
-        cx.app.frame.dock_seen.push((dock::Panel::Cinematics, dock::Area::new(x, y, w, h)));
+        game::seen(cx, [x, y]);
         self.keys(cx);
         self.settle(cx);
         self.start.follow(cx.app);
@@ -427,7 +430,7 @@ impl Screen for Cinematic {
         } else if fixed(app).is_some() {
             "This is the level's own. A bar that moves is one its script can hold; Make it mine changes everything.".to_owned()
         } else {
-            "Space plays it here. \u{2318}Return plays it in the game from this moment.".to_owned()
+            game::PLAYS.to_owned()
         };
         if tool.length() == 0 {
             cells.push(Cell { id: "cine-time", words: "Nothing to play".into(), does: "There is no shot, line or sound in it yet", acts: false });
@@ -442,15 +445,7 @@ impl Screen for Cinematic {
         {
             cells.push(Cell { id: "cine-bars", words: "No black bars".into(), does: "It plays over the whole picture. While it plays, at the right, changes this", acts: false });
         }
-        let running = app.cinematic_can_look();
-        let (words, does) = if running && in_game(app) {
-            ("Stop it in the game", "The game plays this cinematic or stands at a moment of it. Press to put the game back (Esc)")
-        } else if running {
-            ("Game running", "The game is up: it shows a change at once")
-        } else {
-            ("Game not running", "Press to start the game on this level")
-        };
-        cells.push(Cell { id: "cine-game", words: words.into(), does, acts: !running || in_game(app) });
+        cells.push(game::cell(app));
         Status { hint, cells }
     }
 
@@ -462,8 +457,7 @@ impl Screen for Cinematic {
                 let time = if view.time == TimeDisplay::Frames { TimeDisplay::Seconds } else { TimeDisplay::Frames };
                 cx.actions.push(act(CinematicAction::View(script::View { time, ..view })));
             }
-            "cine-game" if in_game(cx.app) && cx.app.cinematic_can_look() => cx.actions.push(act(CinematicAction::Stop)),
-            "cine-game" => cx.studio.play.play.request(Request::Play),
+            "cine-game" => game::pressed(cx),
             _ => {}
         }
     }

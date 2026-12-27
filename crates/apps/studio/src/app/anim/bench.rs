@@ -20,6 +20,7 @@ use super::grab::{self, clip_of_path, clip_path};
 use super::sheet::{self, Dot, Held, Row};
 use super::view::{Clip, Shown};
 use super::{AnimInfo, AnimSummary, DraftPlacement, GraphKey, HZ, PoseAnswer, PoseNode, Transport, channel_value, key_values, node_label};
+use crate::app::art_reads::is_reading;
 use crate::app::frame;
 use crate::app::graph::Address;
 use crate::app::pose::View;
@@ -448,6 +449,16 @@ impl App {
         let key = self.anim_graph_key(tag);
         if self.anim.bench.key.as_ref() != Some(&key) {
             let info = self.anim_info(tag).map(Arc::new).map_err(|e| e.to_string());
+            if let Err(why) = &info
+                && is_reading(why)
+            {
+                // The graph shown stays as it was; another one is on its way.
+                if self.anim.bench.tag != Some(tag) {
+                    let kept = std::mem::take(&mut self.anim.bench);
+                    self.anim.bench = Bench { tag: Some(tag), info: Some(info), hands: kept.hands, placements: kept.placements, begun: kept.begun, copied: kept.copied, only: kept.only, curves: kept.curves, counts: kept.counts, ..Bench::default() };
+                }
+                return;
+            }
             let graph = self.anim_graph(tag).map(Arc::new);
             let bench = &self.anim.bench;
             let shown = Shown { clip: bench.clip, model: bench.model, base: bench.base };
@@ -564,6 +575,11 @@ impl App {
         });
     }
 
+    /// Say when a new clip plays.
+    pub(crate) fn clip_plays(&mut self, doc: u64, place: DraftPlacement) {
+        self.anim.bench.placements.insert(doc, place);
+    }
+
     /// When a new clip plays.
     pub(crate) fn clip_placement(&self, doc: u64) -> DraftPlacement {
         self.anim.bench.placements.get(&doc).cloned().unwrap_or_default()
@@ -600,6 +616,9 @@ impl App {
             return steps.clone();
         }
         let steps = self.anim_movement(s.tag, index).map(Arc::new).map_err(|e| e.to_string());
+        if steps.as_ref().is_err_and(|why| is_reading(why)) {
+            return steps;
+        }
         self.anim.bench.steps = Some((index, steps.clone()));
         steps
     }
@@ -692,13 +711,17 @@ impl App {
         self.anim.bench.graph.as_ref()?.as_ref().ok().cloned()
     }
 
+    fn sound_ticks(&mut self, path: &str) -> f32 {
+        self.cinematic_heard(path).map_or(0.0, |h| h.ticks as f32)
+    }
+
     /// The name and the length in frames of the sound or effect `id`.
     fn clip_starts(&mut self, id: u32, sound: bool) {
         if self.anim.bench.starts.contains_key(&id) {
             return;
         }
         let Some(path) = self.shown_tags().tag(TagId(id)).map(|t| t.name.clone()) else { return };
-        let long = if sound { self.cinematic_heard(&path).map_or(0.0, |h| h.ticks as f32) } else { 0.0 };
+        let long = if sound { self.sound_ticks(&path) } else { 0.0 };
         let name = path.rsplit('\\').next().unwrap_or(&path).to_owned();
         self.anim.bench.starts.insert(id, (name, long));
     }
@@ -980,7 +1003,7 @@ impl App {
                         said.trim().clone_into(field);
                     }
                 }
-                self.anim.bench.placements.insert(id, place);
+                self.clip_plays(id, place);
                 Ok("Saved with the clip".to_owned())
             }
             _ => Err("That makes a clip, or is of the graph".to_owned()),

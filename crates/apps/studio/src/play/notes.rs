@@ -62,39 +62,11 @@ pub fn missing_line(only_live_edits: bool) -> &'static str {
     }
 }
 
-/// Whether text holds a dotted lowercase name like `world.object.set`.
-pub fn names_a_method(text: &str) -> bool {
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
-        .any(|word| {
-            // A sentence's full stop is not part of the name.
-            let mut parts = word.trim_end_matches('.').split('.');
-            let first = parts.next().unwrap_or("");
-            let rest: Vec<&str> = parts.collect();
-            !rest.is_empty()
-                && std::iter::once(first).chain(rest).all(|p| {
-                    !p.is_empty()
-                        && p.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-                        && p.chars().all(|c| c.is_ascii_lowercase() || c == '_')
-                })
-        })
-}
+pub use crate::plain::names_a_method;
 
-/// A raw reason as a line: the leading `method: ` dropped; a line that still
-/// names a method gets general words, the raw text going to the tooltip.
+/// A raw reason as a line of the menu (`plain::from_game`).
 pub fn plain(raw: &str) -> (String, Option<String>) {
-    let body = match raw.split_once(": ") {
-        Some((head, rest)) if names_a_method(head) && !head.contains(' ') => rest,
-        _ => raw,
-    };
-    if names_a_method(body) || body.contains("(code ") {
-        ("The engine couldn't do part of that".into(), None)
-    } else {
-        let mut line = body.trim().trim_end_matches('.').to_owned();
-        if let Some(c) = line.get_mut(0..1) {
-            c.make_ascii_uppercase();
-        }
-        (line, None)
-    }
+    (crate::plain::from_game(raw), None)
 }
 
 #[cfg(test)]

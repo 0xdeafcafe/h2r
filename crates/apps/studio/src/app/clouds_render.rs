@@ -9,6 +9,7 @@
 //! sun's height ([`sky_colour`]): the map's painted sky is not drawn here,
 //! so the clouds take the layer's own `ambient` for the sky's light, as
 //! the game does where its sky cube is not drawn.
+#[cfg(feature = "native")]
 use std::path::Path;
 
 use frame_types::RenderCamera;
@@ -17,6 +18,11 @@ use native_render::clouds::{Clock, Clouds, Sun};
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 use sky_clouds::SkyClouds;
 use sky_light::own_light::OwnLight;
+#[cfg(any(test, not(feature = "native")))]
+use timeline::host_clock::Instant;
+
+#[cfg(any(test, not(feature = "native")))]
+use crate::app::environment::{self as env, Preview};
 
 /// Frames of one camera before the picture is still.
 pub const SETTLE: u32 = 12;
@@ -74,13 +80,51 @@ const AUTHORED_UP: f32 = 0.05;
 /// The light of a night sky on the clouds, over the day's.
 const NIGHT_SKY: f32 = 0.12;
 
+/// The sun the layer's colours were picked under, or a middling one for a
+/// level whose own is down.
+fn picked_under(authored: [f32; 3]) -> [f32; 3] {
+    if authored[2] < AUTHORED_UP { [0.6, 0.0, 0.8] } else { authored }
+}
+
+/// `layer` as it is in the page's own picture of the level now, for an eye at
+/// `eye_z`: under a sky of the level's own that sky's sun or moon lights it,
+/// as in the game, and else the hour over the map's.
+#[cfg(any(test, not(feature = "native")))]
+pub(crate) fn over_level(app: &mut crate::app::App, layer: &SkyClouds, now: Instant, eye_z: f32) -> (SkyClouds, Sun) {
+    if let Some((to_light, own)) = env::picture_clouds_light(app, now) {
+        return (native_render::own_light::on_clouds(layer, &own), Sun::Fixed(to_light));
+    }
+    match env::preview_now(app, now) {
+        Some(day) => over_day(layer, &day, eye_z),
+        // As the map was lit, which is what its colours were picked for.
+        None => (*layer, sun_for(env::tag_sun(app).map(|(sun, _)| sun), layer)),
+    }
+}
+
+/// `layer` in the light the picture shows the level in: the sun's through the
+/// air to the layer's height, which goes on for a while after the ground has
+/// none, and then what the ground has.
+#[cfg(any(test, not(feature = "native")))]
+fn over_day(layer: &SkyClouds, day: &Preview, eye_z: f32) -> (SkyClouds, Sun) {
+    let (_, tables) = atmosphere::tables();
+    let height = atmosphere::cloud_height_km(layer.altitude, eye_z);
+    let sun = atmosphere::cloud_light(&tables.air, day.to_sun, picked_under(day.tag), height).map(|c| c.clamp(0.0, 2.0) * day.seen);
+    let (colour, to_light) = if sun[0] > SUNSET { (sun, day.to_sun) } else { (day.light, day.to_light) };
+    let lit = SkyClouds {
+        sun_tint: std::array::from_fn(|c| layer.sun_tint[c] * colour[c]),
+        ambient: std::array::from_fn(|c| layer.ambient[c] * day.ambient[c]),
+        ..*layer
+    };
+    (lit, Sun::Fixed(to_light))
+}
+
 /// `layer` as the day lights it, near enough for a small picture: the sun's
 /// colour through the air to the layer's height, red as it goes down, and the
 /// moon after it. The game does it with the sky's own colours too
 /// (`native_render::frame_graph`, `lit_clouds`).
 pub fn by_day(layer: &SkyClouds, light: Daylight) -> (SkyClouds, Sun) {
     let Daylight { to_sun, authored, own } = light;
-    let authored = if authored[2] < AUTHORED_UP { [0.6, 0.0, 0.8] } else { authored };
+    let authored = picked_under(authored);
     let (_, tables) = atmosphere::tables();
     let height = atmosphere::cloud_height_km(layer.altitude, 0.0);
     let sun = atmosphere::cloud_light(&tables.air, to_sun, authored, height).map(|c| c.clamp(0.0, 2.0));
@@ -220,6 +264,7 @@ pub fn copy(device: &wgpu::Device, queue: &wgpu::Queue, src: &wgpu::Texture, dst
 
 /// Draws `layer` still ([`SETTLE`] frames) for `camera` and writes it as
 /// a PNG at `out`: `clouds.render`.
+#[cfg(feature = "native")]
 pub fn render_png(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -251,6 +296,27 @@ mod tests {
         assert!(lum(sky_colour(-0.5)) < lum(sky_colour(0.02)));
         assert!(lum(sky_colour(0.02)) < lum(sky_colour(0.6)));
         assert!(sky_colour(0.6)[2] > sky_colour(0.6)[0], "a day sky is blue");
+    }
+
+    /// The clouds in the page's picture keep the sun after the ground has lost
+    /// it, then have the ground's moon; a sky of the level's own lights them
+    /// whatever light they were given.
+    #[test]
+    fn the_pages_clouds_are_lit_as_the_level_under_them_is() {
+        let layer = SkyClouds::default();
+        let up = |deg: f32| [deg.to_radians().cos(), 0.0, deg.to_radians().sin()];
+        let moon = Preview { to_light: up(40.0), to_sun: up(-40.0), moon: Some(up(40.0)), light: [0.1, 0.12, 0.2], ambient: [0.2; 3], sky: [0.2; 3], seen: 1.0, tag: up(45.0) };
+        let (night, by) = over_day(&layer, &moon, 0.0);
+        assert_eq!((dir_of(by), night.sun_tint[2]), (up(40.0), layer.sun_tint[2] * 0.2));
+        assert_eq!(night.ambient[0], layer.ambient[0] * 0.2);
+        let noon = Preview { to_light: up(45.0), to_sun: up(45.0), moon: None, light: [1.0; 3], ambient: [1.0; 3], ..moon };
+        let (day, by) = over_day(&layer, &noon, 0.0);
+        assert!((day.sun_tint[0] - layer.sun_tint[0]).abs() < 1e-3 && dir_of(by) == up(45.0), "the map's own sun: {:?}", day.sun_tint);
+        let hidden = over_day(&layer, &Preview { seen: 0.0, light: [0.0; 3], ..noon }, 0.0).0;
+        assert_eq!(hidden.sun_tint, [0.0; 3], "a ring is before the sun");
+
+        let mut app = crate::app::App::new();
+        assert_eq!(over_level(&mut app, &layer, Instant::now(), 0.0), (layer, Sun::Fallback(layer.fallback_sun())), "a level with no sky sun");
     }
 
     /// The sun is red as it goes down, and the moon is across the sky from it.

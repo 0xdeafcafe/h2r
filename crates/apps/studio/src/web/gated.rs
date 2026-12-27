@@ -15,10 +15,10 @@ pub struct Gated {
 }
 
 /// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 6] = ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation"];
+pub const TOOLS: [&str; 3] = ["Playlists", "UI Screens", "Modeling"];
 
 /// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling and Animation tools";
+pub const TOOLS_ROW: &str = "Playlists, UI Screens and Modeling tools";
 
 /// The HUD editor and every other part the web build leaves out. The order
 /// is the pane's.
@@ -29,17 +29,17 @@ pub const GATED: &[Gated] = &[
         instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
     },
     Gated {
-        name: "A picture and an animation on their own pages",
-        why: "their editors are not built for the page yet",
-        instead: "the tag's form, its bytes and what uses it, with a picture in its Preview pane",
+        name: "A picture made from words, and a painted one as the game draws it",
+        why: "a page cannot start the program that makes pictures, and the game's drawing there has the disc's pictures alone",
+        instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
     },
     Gated {
-        name: "A model's Shape, Bumps, Wrap and Bring clips",
-        why: "what they make is a new tag, which a package's build adds to a map, or the pane is not built for the page yet",
-        instead: "the Model page's Looks, Damage and Clips",
+        name: "A model put together of pieces",
+        why: "the pieces are read by Extract, which writes files on the computer",
+        instead: "Bring in a model takes one from a file, and a thing can start from one in the game",
     },
     Gated {
-        name: "Block-out, cinematics and baked light in a level",
+        name: "Block-out and baked light in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
@@ -49,19 +49,14 @@ pub const GATED: &[Gated] = &[
         instead: "Building makes one, changes it and keeps its file, or downloads it for h2studio",
     },
     Gated {
-        name: "The clouds with depth, and a sky put in a map",
-        why: "the clouds are a tag that h2studio puts in the map, as the sky itself is",
-        instead: "the Skybox has all else of a sky, the pieces of every level's sky on your disc among it, and keeps it for h2studio to build",
+        name: "A sky and its clouds put in a map, and other clouds for a level the game gives some",
+        why: "both are tags that h2studio puts in the map as it builds one",
+        instead: "the Skybox makes the sky, with pieces of every level's sky on your disc, and gives a level clouds with depth. This browser keeps them for h2studio to build",
     },
     Gated {
         name: "Painting a texture on the level, and a part's own tool panel",
-        why: "a texture is painted in the Picture editor's documents, and the panel is h2studio's older one",
-        instead: "Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
-    },
-    Gated {
-        name: "A light with a look of its own",
-        why: "it is a new tag, which a package's build adds to a map",
-        instead: "Light puts down any light the level has, and changes how they shine",
+        why: "the page draws the level with the disc's pictures, so paint on it would not show, and the panel is h2studio's older one",
+        instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
     },
     Gated {
         name: "Painting with things, and building the ground into the map",
@@ -79,9 +74,9 @@ pub const GATED: &[Gated] = &[
         instead: "their tags open from the Library",
     },
     Gated {
-        name: "A game type's presets and map setup",
-        why: "the presets as forms, and Firefight's and Siege's places on a map, are kept with the packages of h2studio",
-        instead: "the script holds its presets as text, and its options, its check and its scenarios are beside it",
+        name: "Skulls and Campaigns",
+        why: "their pages are not built for the browser yet",
+        instead: "none",
     },
     Gated {
         name: "Every map's tags at once",
@@ -112,11 +107,6 @@ pub const GATED: &[Gated] = &[
         name: "Console",
         why: "a page cannot start a shell",
         instead: "the Log pane shows what was said and done",
-    },
-    Gated {
-        name: "Every take of a sound, its levels and its lip movements",
-        why: "their page is not built for the browser yet",
-        instead: "a sound's Preview pane plays its first take, and Edit on tracks opens it",
     },
     Gated {
         name: "A sound put into the game",

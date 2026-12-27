@@ -3,8 +3,6 @@ use std::cell::Cell;
 
 use dear_imgui_rs::{Condition, Window, WindowFlags};
 
-use crate::theme::PANE_GAP;
-
 /// A pinned part of the frame: no title, no move, no resize, no dock.
 pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
     .union(WindowFlags::NO_MOVE)
@@ -24,15 +22,6 @@ pub(crate) struct Rect {
 impl Rect {
     pub(crate) fn new(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { pos: [x, y], size: [w.max(1.0), h.max(1.0)] }
-    }
-
-    /// `w` points on the left, the rest after a gap on the right.
-    pub(crate) fn split_x(self, w: f32) -> (Rect, Rect) {
-        let w = w.clamp(1.0, (self.size[0] - PANE_GAP - 1.0).max(1.0));
-        (
-            Rect::new(self.pos[0], self.pos[1], w, self.size[1]),
-            Rect::new(self.pos[0] + w + PANE_GAP, self.pos[1], self.size[0] - w - PANE_GAP, self.size[1]),
-        )
     }
 
     /// `h` points on top, the rest directly below with no gap.

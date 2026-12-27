@@ -2,9 +2,10 @@
 
 use dear_imgui_rs::{Key as K, MouseButton, StyleVar, Ui};
 
-use super::{Ask, Games};
+use super::{Ask, Games, Keep};
 use crate::app::films::size_line;
-use crate::app::games::{Next, Row, Said, Show, State};
+use crate::app::games::{Next, Row, Said, Show, State, What};
+use crate::app::games_keep::Keeping;
 use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
@@ -85,7 +86,8 @@ impl Games {
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let mut ask = said(cx);
+        let kept = kept(cx);
+        let mut ask = said(cx).or(kept);
         let top = ui.cursor_screen_pos()[1];
         let room = [cx.room[0], (cx.room[1] - (top - y)).max(1.0)];
         ui.set_cursor_screen_pos([x, top]);
@@ -180,7 +182,11 @@ impl Games {
             }
         }
         if row.converts() && MenuRow::new("games-again", "Convert it again").icon(Icon::Repeat).does(AGAIN).off(converting(&row.state)).show(ui) {
-            ask = Some(Ask::Convert(id(), true));
+            ask = Some(Ask::Convert(id(), What::all()));
+        }
+        if row.deletes() && MenuRow::new("games-delete-some", DELETE.0).icon(Icon::Remove).does(DELETE.1).key(Bound::Own("D")).off(cx.app.games_delete_off(row)).show(ui)
+        {
+            ask = Some(Ask::Delete(id(), Vec::new()));
         }
         if row.store.is_some() && MenuRow::new("games-log", "Its log").icon(Icon::Console).does("What the last conversion said").key(Bound::Own("L")).show(ui) {
             ask = Some(Ask::Show(super::LOG));
@@ -222,6 +228,8 @@ impl Games {
 }
 
 pub(super) const AGAIN: &str = "Makes every level of it again from the start. Your own levels stay as they are";
+pub(super) const DELETE: (&str, &str) =
+    ("Delete levels\u{2026}", "Picks converted levels to delete, and says how much room that gives back. The game itself, your own levels and your packages stay");
 pub(super) const OFF: &str = "Its disc, the levels converted from it and your packages stay";
 
 pub(super) fn converting(state: &State) -> Option<&'static str> {
@@ -259,6 +267,12 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
         Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &[] }.show(ui, width);
         return None;
     }
+    if let Some(files) = cx.app.games_copying() {
+        let words = format!("Looking for {files}");
+        let about = "Each one found is checked against the levels that use it, then copied in beside them. The levels are tried again after that.";
+        Banner { level: Meant::Info, words: &words, amount: "", bar: Some(None), about, note: "", acts: &[] }.show(ui, width);
+        return None;
+    }
     let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
     let close = Button::new("games-heard", "Close", "Puts this away");
     match cx.app.games.said.clone()? {
@@ -270,11 +284,59 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
             let banner = Banner { level: Meant::Error, words: &words, amount: "", bar: None, about: &about, note: "", acts: &acts };
             banner.show(ui, width).map(|n| if n == 0 { Ask::Add } else { Ask::Heard })
         }
-        Said::Refused(why) => {
-            let banner = Banner { level: Meant::Warning, words: "That did not start", amount: "", bar: None, about: &why, note: "", acts: &[close] };
+        Said::Refused(why) | Said::NotCopied(why) => {
+            let words = if matches!(cx.app.games.said, Some(Said::NotCopied(_))) { "It is still missing" } else { "That did not start" };
+            let banner = Banner { level: Meant::Warning, words, amount: "", bar: None, about: &why, note: "", acts: &[close] };
             banner.show(ui, width).map(|_| Ask::Heard)
         }
     }
+}
+
+/// How a move of the converted levels stands, and that their folder can't
+/// be reached.
+fn kept(cx: &mut Cx<'_, '_>) -> Option<Ask> {
+    let ui = cx.ui;
+    let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
+    let (level, words, amount, bar, about, acts) = match cx.app.games_keeping() {
+        Keeping::Still => return None,
+        Keeping::Moving { to, far, left, stopping } => {
+            let words = if far.clearing { "Removing the converted levels from where they were" } else { "Moving the converted levels" };
+            let amount = if far.total == 0 { String::new() } else { format!("{} of {}", size_line(far.done), size_line(far.total)) };
+            let share = (far.total > 0).then(|| (far.done as f64 / far.total as f64) as f32);
+            let left = left.map_or_else(String::new, |l| format!("{l}. "));
+            let about = format!("{left}They go to {}. You can keep working, and they open meanwhile. Nothing is converted or deleted until it is done.", to.display());
+            let stop = Button::new("games-keep-stop", "Stop", "Stops after the file it is on. It can go on from there")
+                .off(stopping.then_some("It stops after the file it is on"));
+            (Meant::Info, words, amount, Some(share), about, vec![(stop, Keep::Stop)])
+        }
+        Keeping::Paused { to, why, cleared } => {
+            let rest = if cleared {
+                format!("They are in {} and open from there. Some files are left where they were, and go when you go on.", to.display())
+            } else {
+                format!("They were going to {}. They still open from where they were, and what was copied is kept.", to.display())
+            };
+            let (level, about) = why.map_or((Meant::Info, rest.clone()), |why| (Meant::Warning, format!("{}. {rest}", why.trim_end_matches('.'))));
+            let mut acts = vec![(Button::new("games-keep-on", "Go on", "Moves the rest, from where it was").tone(Tone::Primary), Keep::GoOn)];
+            if !cleared {
+                acts.push((Button::new("games-keep-leave", "Leave them where they were", "Removes what was copied. The converted levels stay as they are"), Keep::Leave));
+            }
+            (level, "Moving the converted levels has stopped", String::new(), None, about, acts)
+        }
+        Keeping::Away(path) => {
+            let about = format!(
+                "They are kept in {}. Connect its disk, or say where the folder is now. None of them opens until then, and nothing is converted.",
+                path.display()
+            );
+            let acts = vec![
+                (Button::new("games-keep-look", "Look again", "Looks whether the folder is there").tone(Tone::Primary), Keep::Look),
+                (Button::new("games-keep-find", "Find it\u{2026}", "Picks the folder they are in now").off(off), Keep::Find),
+            ];
+            (Meant::Warning, "The converted levels can't be reached", String::new(), None, about, acts)
+        }
+    };
+    let buttons: Vec<Button<'_>> = acts.iter().map(|a| a.0).collect();
+    let banner = Banner { level, words, amount: &amount, bar, about: &about, note: "", acts: &buttons };
+    banner.show(ui, cx.room[0]).and_then(|n| acts.get(n)).map(|a| Ask::Keep(a.1))
 }
 
 /// The end of the list, where some were taken off it.

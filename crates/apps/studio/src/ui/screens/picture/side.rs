@@ -41,6 +41,9 @@ const KEPT: [PixelFormat; 12] = [
     PixelFormat::A8,
 ];
 
+/// The ways bumps are kept: blocks of four colours show on them.
+const BUMPS: [PixelFormat; 2] = [PixelFormat::P8Bump, PixelFormat::Argb8888];
+
 /// The sizes a side can have.
 const SIDES: [u32; 11] = [4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096];
 
@@ -66,8 +69,36 @@ fn kept(format: PixelFormat, alpha: Alpha) -> (String, &'static str) {
         F::A8Y8 => (and("Greys"), "Two bytes a pixel"),
         F::Ay8 => ("Greys that fade out".to_owned(), "One byte a pixel, for both how light it is and how clear"),
         F::A8 => ("The fourth channel alone".to_owned(), "One byte a pixel, and no colour"),
-        F::P8Bump => ("Bumps".to_owned(), "Which way each pixel leans, from a list of 256. In a package it is kept whole"),
+        F::P8Bump => ("Bumps, in 256 ways".to_owned(), "One byte a pixel, as the game's own: each leans the nearest way in the game's list. What is painted stays whole in the package"),
         other => (format!("{other:?}"), "Read here, and not written"),
+    }
+}
+
+/// [`kept`] for a picture that is of `bumps`, or is not.
+fn named(format: PixelFormat, alpha: Alpha, bumps: bool) -> (String, &'static str) {
+    if bumps && format == PixelFormat::Argb8888 {
+        return ("Bumps, whole".to_owned(), "Every pixel leans just as it is painted. Four times as large. For a smooth slope that shows steps");
+    }
+    kept(format, alpha)
+}
+
+/// Under how bumps are kept: a switch that shows both ways in the Preview,
+/// or why there is one way alone.
+fn both_row(ui: &Ui, app: &mut App, off: Option<&str>) {
+    let by = app.bumps_by_number();
+    let Some(by) = by else { return };
+    let why = by.err();
+    let tip = Tip::new("Show both", "Puts them on two balls in the Preview: in 256 ways, and whole. Look for steps in the shine");
+    let said = off.is_some();
+    let off = off.or(why);
+    Property { id: "picture-both", tip, off, ..Property::default() }.show(ui, |_, _| {
+        let mut on = app.bitmap_preview.both && why.is_none();
+        if button::toggle(ui, "picture-both-on", &tip, &mut on, false, off) {
+            app.bitmap_preview.both = on;
+        }
+    });
+    if let Some(why) = why.filter(|_| !said) {
+        words_in(ui, &format!("{why}. A level built here has them whole"));
     }
 }
 
@@ -191,8 +222,10 @@ fn size_row(ui: &Ui, now: [u32; 2], was: [u32; 2], square: bool, wrong: Option<S
 
 fn kept_row(ui: &Ui, app: &mut App, is: &Is, off: Option<&str>) -> Option<Action> {
     let alpha = app.pixels.alpha();
-    let (words, does) = kept(is.format, alpha);
-    let (was, _) = kept(is.was_format, alpha);
+    let bumps = app.bumps_by_number().is_some();
+    let kept = |format| named(format, alpha, bumps);
+    let (words, does) = kept(is.format);
+    let (was, _) = kept(is.was_format);
     let mut to = None;
     let row = Property { id: "picture-kept", tip: Tip::new("Kept as", does), change: change(is.format == is.was_format), was: &was, value: &words, off, ..Property::default() };
     let hit = row.show(ui, |w, _| {
@@ -204,8 +237,8 @@ fn kept_row(ui: &Ui, app: &mut App, is: &Is, off: Option<&str>) -> Option<Action
                 }
             }
             menu::rule(ui);
-            for one in KEPT {
-                let (words, does) = kept(one, alpha);
+            for &one in ways(bumps) {
+                let (words, does) = kept(one);
                 if MenuRow::new(&format!("kept-{one:?}"), &words).does(does).radio(one == is.format).show(ui) {
                     to = Some(one);
                 }
@@ -215,7 +248,13 @@ fn kept_row(ui: &Ui, app: &mut App, is: &Is, off: Option<&str>) -> Option<Action
     if hit.reset {
         to = Some(is.was_format);
     }
+    both_row(ui, app, off);
     to.map(|format| is.ask(None, Some(format)))
+}
+
+/// What the list of ways to keep a picture has.
+fn ways(bumps: bool) -> &'static [PixelFormat] {
+    if bumps { &BUMPS } else { &KEPT }
 }
 
 fn fourth_row(ui: &Ui, app: &mut App, off: Option<&str>) {
@@ -271,7 +310,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, n
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let mut from = None;
     if Button::new("picture-in", "Bring in\u{2026}", "Puts a picture on as a new layer: a PNG, JPG, TGA, PSD or DDS, or drop one on the page").off(off).show(ui) {
-        from = bring::ask();
+        from = bring::ask(cx.app, bring::For::Layer);
     }
     ui.same_line_with_spacing(0.0, space::WORD);
     if Button::new("picture-out", "Write out\u{2026}", "Writes what is shown to a PNG").show(ui)
@@ -296,13 +335,13 @@ const TAKES_DOES: &str = "What it and its smaller copies take of the memory of a
 
 /// How the picture at `path` is kept once it is made and a package adds it
 /// (`workspace::stored_picture`).
-pub(super) fn own_facts(ui: &Ui, path: &str, size: [u32; 2]) {
+pub(super) fn own_facts(ui: &Ui, app: &App, path: &str, size: [u32; 2]) {
     let usual = Stored::usual(path, size);
     let (words, does) = usual.format.map_or((SUITS.to_owned(), SUITS_DOES), |f| kept(f, Alpha::Clear));
     shown(ui, "picture-kept", Tip::new("Kept as", does), &words);
     // The most it can come to, for no pixel is there yet.
     let most = Stored { format: usual.format.or(Some(PixelFormat::Dxt5)), ..usual };
-    match kept_as(size, most, &[]) {
+    match kept_as(size, most, &[], app.bump_table().as_ref()) {
         Ok(is) => {
             shown(ui, "picture-copies", Tip::new("Smaller copies", COPIES_DOES), &some(is.copies));
             let words = if usual.format.is_some() { bytes(is.bytes) } else { format!("Up to {}", bytes(is.bytes)) };
@@ -323,19 +362,23 @@ fn own_kept(ui: &Ui, app: &mut App, size: [u32; 2], off: Option<&str>) {
     let is = app.own_kept();
     let (now, said) = app.own_stored().unwrap_or((Stored::WHOLE, true));
     let alpha = app.pixels.alpha();
+    let bumps = app.bumps_by_number().is_some();
+    let kept = |format| named(format, alpha, bumps);
     let format = now.format.or(is.as_ref().ok().map(|k| k.format));
-    let (words, does) = format.map_or((SUITS.to_owned(), SUITS_DOES), |f| kept(f, alpha));
+    let (words, does) = format.map_or((SUITS.to_owned(), SUITS_DOES), kept);
     let mut to = None;
     let mark = change(!said);
     let row = Property { id: "picture-kept", tip: Tip::new("Kept as", does), change: mark, was: "As usual", value: &words, off, ..Property::default() };
     let hit = row.show(ui, |w, _| {
         Combo::new("picture-format", Tip::new("Kept as", does), &words, w).off(off).list(ui, || {
-            if MenuRow::new("kept-best", SUITS).icon(Icon::Star).does(SUITS_DOES).radio(now.format.is_none()).show(ui) {
-                to = Some(Some(Stored { format: None, ..now }));
+            if !bumps {
+                if MenuRow::new("kept-best", SUITS).icon(Icon::Star).does(SUITS_DOES).radio(now.format.is_none()).show(ui) {
+                    to = Some(Some(Stored { format: None, ..now }));
+                }
+                menu::rule(ui);
             }
-            menu::rule(ui);
-            for one in KEPT {
-                let (words, does) = kept(one, alpha);
+            for &one in ways(bumps) {
+                let (words, does) = kept(one);
                 if MenuRow::new(&format!("kept-{one:?}"), &words).does(does).radio(now.format == Some(one)).show(ui) {
                     to = Some(Some(Stored { format: Some(one), ..now }));
                 }
@@ -345,6 +388,7 @@ fn own_kept(ui: &Ui, app: &mut App, size: [u32; 2], off: Option<&str>) {
     if hit.reset {
         to = Some(None);
     }
+    both_row(ui, app, off);
     let count = some(is.as_ref().map_or(0, |k| k.copies));
     let off = off.or((!is_even(size) && !now.copies).then_some("Its sides have to be 4, 8, 16 and on"));
     let tip = Tip::new("Smaller copies", COPIES_DOES);
@@ -358,11 +402,19 @@ fn own_kept(ui: &Ui, app: &mut App, size: [u32; 2], off: Option<&str>) {
         Ok(is) => shown(ui, "picture-takes", Tip::new("Takes", TAKES_DOES), &bytes(is.bytes)),
         Err(why) => words_in(ui, &why),
     }
+    unseen(ui, app);
     if let Some(stored) = to
         && let Some(tag) = app.pixels.tag.clone()
         && let Err(why) = app.own_picture_keep(&tag, stored)
     {
         app.info(why);
+    }
+}
+
+/// Paint that the game never shows.
+fn unseen(ui: &Ui, app: &App) {
+    if let Some(why) = app.picture_unseen_paint() {
+        words_in(ui, &why);
     }
 }
 
@@ -424,6 +476,7 @@ fn takes(ui: &Ui, app: &mut App, is: &Is) {
         }
         Err(why) => words_in(ui, &why),
     }
+    unseen(ui, app);
 }
 
 #[cfg(test)]
@@ -445,6 +498,8 @@ mod tests {
             names.dedup();
             assert_eq!(names.len(), KEPT.len(), "{names:?}");
         }
+        let bumps = BUMPS.map(|f| named(f, Alpha::Shine, true).0);
+        assert_eq!(bumps, ["Bumps, in 256 ways", "Bumps, whole"]);
     }
 
     #[test]

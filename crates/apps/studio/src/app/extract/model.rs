@@ -1,6 +1,6 @@
 //! A model (`mode`, `hlmt`, or an object naming one) as glTF 2.0 (`.glb`),
 //! with OBJ beside it when asked. The render model is read as the Model
-//! tab reads it ([`model_view::resolve`], `RenderModelGeometry`), cut into
+//! tab reads it ([`model_view::resolve_in`], `RenderModelGeometry`), cut into
 //! drawn pieces and written by Live's glb writer
 //! (`cmd_live::live_models::{pieces, pose_mesh, write_glb}`), so a glb
 //! here is built as Live's models are.
@@ -40,6 +40,8 @@ use crate::app::App;
 use crate::app::anim::player::Chain;
 use crate::app::model_view::{self, Target, Variant};
 
+pub(crate) mod pieces;
+
 /// Frames a second the game's animations run at.
 const FPS: f32 = 30.0;
 
@@ -55,11 +57,14 @@ struct Read {
 }
 
 impl Read {
-    fn new(app: &App, item: &Item) -> Result<Self, String> {
+    fn new(app: &App, tag: TagId) -> Result<Self, String> {
         let mut map = app.open_shown_map()?;
         let mut files = app.shown_raw_files()?;
         let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        let target = model_view::resolve(&ctx, item.tag)?;
+        // A copy a package adds is not in the map: it has the shape of the
+        // model it names.
+        let doc = app.shown_tags();
+        let target = model_view::resolve_in(doc, &ctx, tag)?;
         let geo = RenderModelGeometry::read(&mut map, target.mode, &mut live::Res(&mut files))
             .map_err(|e| format!("the render model: {e}"))?;
         let bones = geo
@@ -79,11 +84,11 @@ impl Read {
             .collect();
         let (variants, collision, physics) = match target.hlmt {
             Some(hlmt) => {
-                let variants = match app.shown_tags().tag(hlmt) {
-                    Some(_) => model_view::read_variants(app.shown_tags(), hlmt)?.0,
+                let variants = match doc.tag(hlmt) {
+                    Some(_) => model_view::read_variants(doc, hlmt)?.0,
                     None => Vec::new(),
                 };
-                let r = ctx.resolve_model(hlmt, tags::StringId(0)).map_err(|e| e.to_string())?;
+                let r = ctx.resolve_model(doc.root_like(hlmt), tags::StringId(0)).map_err(|e| e.to_string())?;
                 (variants, r.collision_model.map(|l| l.id), r.physics_model.map(|l| l.id))
             }
             None => (Vec::new(), None, None),
@@ -259,7 +264,7 @@ fn files(r: &Read, base: &Path, o: &Options, sets: &[Set]) -> Vec<PathBuf> {
 }
 
 pub(super) fn plan(app: &mut App, item: &Item, base: &Path, o: &Options) -> Result<(Vec<PathBuf>, Vec<String>), String> {
-    let r = Read::new(app, item)?;
+    let r = Read::new(app, item.tag)?;
     let (sets, mut notes) = sets(&r, o);
     if sets.is_empty() {
         return Err("no region or permutation is left to write".into());
@@ -280,7 +285,7 @@ fn textures_dir(base: &Path) -> PathBuf {
 }
 
 pub(super) fn write(app: &mut App, item: &Item, base: &Path, o: &Options) -> Result<Vec<Out>, String> {
-    let r = Read::new(app, item)?;
+    let r = Read::new(app, item.tag)?;
     let (sets, notes) = sets(&r, o);
     if sets.is_empty() {
         return Err("no region or permutation is left to write".into());

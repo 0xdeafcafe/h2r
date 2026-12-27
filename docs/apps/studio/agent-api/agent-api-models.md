@@ -165,7 +165,7 @@ several tags is `INVALID_PARAMS` with the candidates.
     graph's idle for the weapon, mode `combat`, the weapon's class
     (`weap +0x288`) and type (`weap +0x28c`), each exact and then `any`,
     as the game looks one up when a unit takes a weapon
-    (`api/models/hold.rs`), and the weapon at the posed marker. The notes
+    (`app/in_hands/hold.rs`), and the weapon at the posed marker. The notes
     name the action used. `check.sweep`'s `held-weapons` draws this over
     every weapon ([agent-api-sweep.md](agent-api-sweep.md)).
   - `first_person`: the `weap`'s first-person entry model for `character`
@@ -178,7 +178,7 @@ several tags is `INVALID_PARAMS` with the candidates.
     default 70 degrees across (`camera.fov`). Omit `animation` for the
     rest pose. Set it to the exact base clip name and `frame` to a
     zero-based frame number (default 0) to sample the weapon entry's
-    graph (`api/models/fp_pose.rs`). Studio composes the graph hierarchy,
+    graph (`app/in_hands/fp_pose.rs`). Studio composes the graph hierarchy,
     hand-to-weapon parent links included, then gives each weapon and hand
     node the world matrix of the first graph node with its name, as the
     engine binds them (`0x001dd4c0`). A missing model node, unavailable
@@ -541,13 +541,15 @@ Code: `api/anim/player.rs`.
 | `model.damage.hit` | `{tag}` and one of `damage`, `with` (with `part?` or `section?`, `times?`), `mend`, `left` | `{tag, damage, whole, parts, came}` |
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
-| `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?}` |
+| `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?, two}` |
 | `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, paint?, room?}` | `{faces, said}` |
-| `model.view` | `{tag, bench?, wrap?, brighter?}` | `{tag, bench, benches, wrap, brighter}` |
+| `model.view` | `{tag, bench?, wrap?, brighter?, shows?}` | `{tag, bench, benches, wrap, brighter, shows}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
 | `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |
 | `model.file.take` | `{tag, file, up?, metres?, mass?, bones?}` | `{hlmt, changes}` |
+| `model.build.parts` | `{from}` | `{parts: [{name, triangles}], of_the_disc}` |
+| `model.build` | `{tag, pieces: [{from, part?} or {outline, tall}, each with at?, turn?, size?]}` | `{hlmt, changes, of_the_disc}` |
 | `model.bumps.read` | `{tag}` | `{coll, phmo, moves, skins, move_materials, skin_materials, bones, off, wrong}` |
 | `model.bumps.make` | `{tag, faces?}` | `{skins, faces, kept}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
@@ -559,10 +561,15 @@ Code: `api/anim/player.rs`.
   `nowhere`, faces with no room on the picture; `over`, pieces a little past
   its edge, `[{faces, pixels}]`; `around`, faces of pieces that go round the
   picture, which is no fault; `places`, how many places the pieces lie on.
-  `worn: true` adds `worn: {models, level}`: who else wears the pictures that
-  `model.wrap.set` paints for the material, by name, and whether surfaces of
-  the level do. `corners`, some of the faces, adds `lies.corners`, where the
-  three corners of each lie, in pixels.
+  `worn: true` adds `worn: {models, level, own_off}`: who else wears the
+  pictures that `model.wrap.set` paints for the material, by name, whether
+  surfaces of the level do, and why the material can't be given its own.
+  `corners`, some of the faces, adds `lies.corners`, where the
+  three corners of each lie, in pixels. `two`, for a weapon with one model in
+  the player's hands and one everybody else sees, is `{shows, other,
+  same_picture, match_off}`: which one this is about (`hands` or `held`, set
+  by `model.view`), the other, whether they wear a picture in the same way,
+  and why the other can't be matched. It is `null` for a thing with one model.
   Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`,
   `app/model_view/wearers.rs`.
 - `model.wrap.set`: changes how the pictures of a material lie, as one step
@@ -578,7 +585,13 @@ Code: `api/anim/player.rs`.
   are, or frees them when all are pinned; no other `op` moves one that is, and
   those that take whole pieces refuse. `ahead`, `sides` and `round` lay `faces`
   out as they are seen: as one, each from the side it looks to, or as a label
-  goes round a tin. Every picture of the material lies the same way. `paint` (default
+  goes round a tin. `picture` takes only `material`: it gives the material a
+  copy of each picture that lies on it once and that others wear, as it is
+  painted, and is refused while the material is on another model or on the
+  level. `match` takes only `tag`: the other of a weapon's two models is laid
+  as the one that shows is, where that was moved since the level was opened,
+  and the pictures stay.
+  Every picture of the material lies the same way. `paint` (default
   `true`) paints what the faces showed where they go, on every picture they
   share, in the same step, with `room` rings of pixels round it (0 to 16,
   default 2). `false` leaves the pictures. The result has the numbers of the
@@ -586,10 +599,12 @@ Code: `api/anim/player.rs`.
   that repeats is not painted, and pixels other faces show are left. The
   copies of the parts that are drawn from further away go along, and `said`
   names those that could not. Refused
-  with the reason for a shape in a file every level shares, with no level
-  open to edit, and for a picture that can't be painted.
+  with the reason with no level open to edit, and for a picture that can't be
+  painted. A shape in a file every level shares is saved as the level's own
+  copy.
   Code: `api/model_wrap.rs`, `app/model_view/wrap_edit.rs`,
-  `app/model_view/wrap_paint.rs`, `app/model_view/wrap_far.rs`.
+  `app/model_view/wrap_paint.rs`, `app/model_view/wrap_far.rs`,
+  `app/model_view/wrap_own.rs`, `app/model_view/wrap_held.rs`.
 - `model.view`: what the Model page is set up for. `bench` is its tab
   (`looks`, `damage`, `shape`, `wrap`, `bumps`; `benches` lists the model's,
   and a render model by itself has `looks`, `shape` and `wrap`). `wrap` is
@@ -597,7 +612,10 @@ Code: `api/anim/player.rs`.
   `picture`, `squares` or `stretch`; said with no `bench` it brings the wrap
   bench. `brighter`, 1 to 4,
   is how much brighter the flat picture is shown, and `null` goes by the
-  picture. It is never saved. `tag` comes to the front. `mesh.open` brings
+  picture. It is never saved. `shows` is which of a weapon's two models the
+  wrap bench is about, `hands` or `held`. Said with no `bench` it brings that
+  bench. On the others it is `held`, for a thing with one model `null`.
+  `tag` comes to the front. `mesh.open` brings
   the page to Shape on that mesh, open before or not.
   Code: `api/model_bench.rs`, `app/model_view/bench.rs`.
 - `model.setup.read`: `variants` is `[{index, name, regions: [{region,
@@ -645,6 +663,18 @@ Code: `api/anim/player.rs`.
   package adds, as one undo step
   ([structure-import.md](../structure-import.md#in-studio)). Code:
   `api/model_file.rs`.
+- `model.build.parts` lists the parts of a model (`from`, an object or a
+  `hlmt`) that draw something in its usual look. `model.build` puts pieces
+  together and makes them the model of `tag`, an object a package adds, as one
+  undo step. A piece is a `part` of the model `from` (all of it with no
+  `part`), or an `outline` of corners `[x, y]` in order, pulled up `tall`. `at`
+  moves it, `turn` turns it about its middle in degrees, `size` is times as big
+  from its foot. All of it is world units with Z up. `of_the_disc` says a piece
+  is the game's own shape, so the package can't be published. Code:
+  `api/model_build.rs`.
+- `mesh.op` on a part of a model made of a file (`model.file.take`,
+  `model.build`) is saved by `Save` in that file. `mesh.save`, which writes a
+  patch of the map, refuses it.
 - `model.damage.read`: `parts` is the table: the whole (`part: null`),
   then each part as `{part, section, share, points, versions, states}`.
   `states` has `new`, `minor`, `medium`, `major` and `destroyed` where

@@ -380,14 +380,16 @@ impl App {
         self.mist_new(Shape::Outline { points }, low).map(drop)
     }
 
-    /// Takes the picked keys of the day out. With none of those it is the
-    /// picked corner, or the picked mist when no corner is or the shape could
-    /// not do without it. An outline that is being drawn loses its last corner.
+    /// Takes the picked keys of the day out. With none of those, or none that
+    /// Undo has left, it is the picked corner, or the picked mist when no
+    /// corner is or the shape could not do without it. An outline that is
+    /// being drawn loses its last corner.
     pub fn mist_remove(&mut self) -> Result<(), String> {
         if self.fog.placing.outline.pop().is_some() {
             return Ok(());
         }
-        let keys = std::mem::take(&mut self.fog.placing.keys);
+        let mut keys = std::mem::take(&mut self.fog.placing.keys);
+        keys.retain(|(of, hour)| self.day_has_key(of, *hour));
         if !keys.is_empty() {
             return self.day_unkey(&keys);
         }
@@ -671,7 +673,7 @@ impl App {
         if self.world_tool() != WorldTool::Fog {
             return None;
         }
-        if command == Command::Delete && !self.fog.placing.keys.is_empty() {
+        if command == Command::Delete && self.fog.placing.keys.iter().any(|(of, hour)| self.day_has_key(of, *hour)) {
             return Some(FogAction::Remove);
         }
         if self.mist_off().is_some() {

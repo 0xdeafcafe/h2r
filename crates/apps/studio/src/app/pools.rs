@@ -5,14 +5,13 @@
 //! makes of it, and what a press on the picture meets.
 //!
 //! The rectangles of `app::water` are another document. One body is picked
-//! at a time, of either.
+//! at a time, of either. Undo takes the steps of both and of the ground in the
+//! order they were made (`app::map_undo`).
 
 use scenario_edit::geometry::{Ray, Vec3};
 use water_edit::{Bend, Body, LEVEL, Op, Shape, Waters, lake, river};
 
 use super::App;
-#[cfg(feature = "native")]
-use super::edit_owner::EditOwner;
 use super::rays::ground_hit;
 use super::water::snap;
 use crate::viewport::stage::Pools;
@@ -47,28 +46,6 @@ pub enum Way {
 
 impl Way {
     pub const ALL: [Way; 3] = [Way::Sheet, Way::Fill, Way::Stream];
-}
-
-/// Which document was changed last: Undo is that one's first.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Last {
-    #[default]
-    Bodies,
-    /// The rectangles of `app::water`.
-    Sheets,
-    /// The water level, or a stream's bed.
-    Ground,
-}
-
-impl Last {
-    /// The three documents' own, the one changed last first.
-    pub fn first<T>(self, bodies: T, sheets: T, ground: T) -> [T; 3] {
-        match self {
-            Last::Bodies => [bodies, sheets, ground],
-            Last::Sheets => [sheets, bodies, ground],
-            Last::Ground => [ground, bodies, sheets],
-        }
-    }
 }
 
 /// A gesture under way.
@@ -111,7 +88,6 @@ pub struct Tool {
     pub stream: Vec<Vec3>,
     /// The look the next water takes; none is the usual one of its way.
     pub look: Option<String>,
-    pub last: Last,
 }
 
 impl Tool {
@@ -323,9 +299,7 @@ impl App {
 
     /// Does `ops` as one step of Undo.
     pub fn pools_do(&mut self, ops: &[Op]) -> Result<(), String> {
-        self.level_water_edit_all(ops)?;
-        self.water.pools.last = Last::Bodies;
-        Ok(())
+        self.level_water_edit_all(ops)
     }
 
     /// Changes a body to `body`.
@@ -388,16 +362,12 @@ impl App {
         };
         let Some(sheet) = self.terrain.sheet() else { return Err(NO_SHEET.to_owned()) };
         let ops = river::dig(sheet.ground(), path, *deep).map_err(|e| e.to_string())?;
-        self.desk_mut().terrain_do("Stream bed", ops)?;
-        self.water.pools.last = Last::Ground;
-        Ok(())
+        self.desk_mut().terrain_do("Stream bed", ops)
     }
 
     /// The height all lower ground is under water to; `None` for none.
     pub fn pool_set_level(&mut self, level: Option<f32>) -> Result<(), String> {
-        self.desk_mut().terrain_do("Water", vec![ground_edit::Op::Water { level }])?;
-        self.water.pools.last = Last::Ground;
-        Ok(())
+        self.desk_mut().terrain_do("Water", vec![ground_edit::Op::Water { level }])
     }
 
     /// Calls the picked body `words`.
@@ -454,12 +424,6 @@ impl App {
             laid.pools.get(&wet.id).is_some_and(|l| l.z.is_none()).then_some(wet.id)
         };
         nearest.or_else(stream)
-    }
-
-    /// Whose Undo is first while the Water tool is in hand.
-    #[cfg(feature = "native")]
-    pub(super) fn water_owners(&self) -> [EditOwner; 3] {
-        self.water.pools.last.first(EditOwner::Environment, EditOwner::Water, EditOwner::Terrain)
     }
 
     fn pools_say<T>(&mut self, done: Result<T, String>) {

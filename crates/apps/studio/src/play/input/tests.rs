@@ -101,6 +101,21 @@ fn a_physical_gamepad_adds_to_the_keyboard() {
     assert_eq!(step["rt"], json!(0.25));
 }
 
+/// A button held is pressed once, and one of a controller nobody plays with
+/// is none.
+#[test]
+fn a_button_is_pressed_in_the_frame_it_goes_down() {
+    let (mut game, mut view, t0) = (Rec::default(), camera::Sync::default(), Instant::now());
+    let start = Frame { pad: PadSample { buttons: vec!["start"], ..Default::default() }, ..Default::default() };
+    assert!(!Capture::default().presses(&start, "start"));
+    let mut c = captured(&mut game, &mut view, t0);
+    assert!(c.presses(&start, "start") && !c.presses(&start, "a"));
+    c.feed(&start);
+    assert!(!c.presses(&start, "start"), "it is held");
+    c.feed(&Frame::default());
+    assert!(c.presses(&start, "start"));
+}
+
 #[test]
 fn an_unchanged_pad_is_not_sent_again_and_a_change_holds_for_the_tick() {
     let (mut game, mut view, t0) = (Rec::default(), camera::Sync::default(), Instant::now());

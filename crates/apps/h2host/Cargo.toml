@@ -21,6 +21,8 @@ content.workspace = true
 content-hash.workspace = true
 device-pack = { path = "../device-pack" }
 vfs.workspace = true
+# The packages' builders have the game's list of directions from here.
+workspace = { path = "../../tools/workspace" }
 xiso.workspace = true
 kernel.workspace = true
 level-store.workspace = true

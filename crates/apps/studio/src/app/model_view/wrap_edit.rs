@@ -11,9 +11,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp, SelectHow, SelectMode, edge_flags};
-use geometry_edit::{Target as MeshTarget, TargetKind};
+use geometry_edit::{GeometrySession, Target as MeshTarget, TargetKind, TargetRead};
 use map::TagId;
-use scenario_edit::geometry::RawFiles;
 use scenario_edit::native_view::preview::Piece;
 
 use super::laid::held::{self, Map};
@@ -23,10 +22,10 @@ use super::laid::{Cuts, Laid, triangles};
 use super::wrap_paint::{Paint, Rest};
 use super::wrap_pins;
 use crate::app::App;
+use crate::app::art_reads::is_reading;
 
 /// Why nothing of it can be changed.
-const NO_LEVEL: &str = "Open a level that has it. How its pictures lie is changed in a level that is open to edit";
-const SHARED: &str = "Its shape is in a file every level shares, so it can be looked at and not saved. Make the model your own to change it";
+pub(super) const NO_LEVEL: &str = "Open a level that has it. How its pictures lie is changed in a level that is open to edit";
 const NOWHERE: &str = "These faces are not in a part that can be changed";
 pub(crate) const PINNED: &str = "It has pinned points, which stay where they are. Unpin them first";
 /// Why nothing is cut or joined.
@@ -91,13 +90,14 @@ impl WrapOp {
 #[derive(Default)]
 pub(crate) struct Wraps {
     at: Option<(Key, Result<Vec<MeshTarget>, String>)>,
-    /// The sections of it that are in a file every level shares.
-    pub(super) shared: BTreeSet<usize>,
     /// What of the model is not shown.
     pub(super) rest: Rest,
     /// Where it is cut and pinned, with the meshes, the model as it is drawn
     /// and the parts that was found for.
     cuts: Option<(u64, Arc<Piece>, Vec<MeshTarget>, [Cuts; 2])>,
+    /// Whether two models wear one picture, with the level and the tags as
+    /// they were.
+    pub(super) two: Option<((u64, u64, TagId, TagId), bool)>,
 }
 
 impl Wraps {
@@ -368,22 +368,20 @@ impl App {
             return targets.clone();
         }
         let targets = self.read_wrap_targets(mode, &key.3);
+        // Bytes that are on their way are no answer.
+        if targets.as_ref().is_err_and(|why| is_reading(why)) {
+            return targets;
+        }
         self.model_view.wraps.at = Some((key, targets.clone()));
         targets
     }
 
     fn read_wrap_targets(&mut self, mode: TagId, shown: &[(String, Option<String>)]) -> Result<Vec<MeshTarget>, String> {
         let copies = self.model_copies(mode)?;
-        // One that is not listed is not called shared.
-        let shared: BTreeSet<usize> = self.modeling_targets(Some(mode))?.iter().filter(|t| !t.local).map(|t| t.target.index as usize).collect();
-        self.model_view.wraps.shared = shared.clone();
         let mut out = Vec::new();
         for (part, version) in shown {
             let of = copies.iter().find(|c| c.part == *part && Some(&c.version) == version.as_ref());
             let Some(section) = of.and_then(|c| c.sections.first()).and_then(|s| u32::try_from(*s).ok()) else { continue };
-            if shared.contains(&(section as usize)) {
-                return Err(SHARED.to_owned());
-            }
             let target = MeshTarget::new(TargetKind::ModeSection, mode, section);
             if !out.contains(&target) {
                 out.push(target);
@@ -412,14 +410,33 @@ impl App {
         if closed.is_empty() {
             return Ok(Vec::new());
         }
-        let source = self.session.source().cloned().ok_or(NO_LEVEL)?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+        let read = self.read_meshes("meshes", &closed)?;
         let session = &mut self.modeling.session;
         let active = session.active;
-        let unread = closed.into_iter().filter_map(|t| session.open(&mut map, &mut raw, t).err()).map(|e| e.to_string()).collect();
+        let mut unread = Vec::new();
+        for read in read {
+            match read {
+                Ok(read) => drop(session.open_read(read)),
+                Err(why) => unread.push(why),
+            }
+        }
         session.active = active;
         Ok(unread)
+    }
+
+    /// Each of `targets` as the level has it, or why it does not read. `what`
+    /// tells two such reads of a model apart while their bytes are on their
+    /// way.
+    pub(super) fn read_meshes(&self, what: &'static str, targets: &[MeshTarget]) -> Result<Vec<Result<TargetRead, String>>, String> {
+        if !self.session.is_open() {
+            return Err(NO_LEVEL.to_owned());
+        }
+        let meshes = self.level_meshes()?;
+        let of = targets.first().map_or(0, |t| (u64::from(t.tag.0) << 32) | u64::from(t.index));
+        self.disc().read((what, of), || {
+            let (mut map, mut raw) = meshes.open()?;
+            Ok(targets.iter().map(|t| GeometrySession::read_target(&mut map, &mut raw, *t).map_err(|e| e.to_string())).collect())
+        })
     }
 
     /// The meshes of the parts that are shown as they are, and as `steps`

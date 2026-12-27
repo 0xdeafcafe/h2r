@@ -194,18 +194,18 @@ fn the_levels_opened_take_the_place_of_those_to_start_with() {
     assert!(h.scene.find("###start-lead").is_err() && rows(&h).is_empty(), "nothing was opened");
     assert!(drawn(&h, "get-started-recent-").len() > 1, "levels to start with");
 
-    let (first, last) = (level(&app, "mymap"), level(&app, "ascension"));
+    let (first, last) = (level(&app, "Mymap"), level(&app, "ascension"));
     app.remember_level(first);
     app.remember_level(last);
     h.capture(&mut app, 2).unwrap();
     assert!(drawn(&h, "get-started-recent-").is_empty());
     h.scene.find("###get-started-pick-up").unwrap();
-    assert_eq!(rows(&h), ["mymap"]);
+    assert_eq!(rows(&h), ["Mymap"]);
     // A press picks it, and it is told about at the top.
     h.step(&mut app, &click(&drawn(&h, "home-was-")[0])).unwrap();
     h.capture(&mut app, 2).unwrap();
-    assert!(drawn(&h, "start-lead")[0].starts_with("mymap"));
-    assert_eq!(rows(&h), ["mymap"], "nothing moves under the pointer");
+    assert!(drawn(&h, "start-lead")[0].starts_with("Mymap"));
+    assert_eq!(rows(&h), ["Mymap"], "nothing moves under the pointer");
 }
 
 #[test]
@@ -214,27 +214,27 @@ fn what_is_taken_off_the_list_can_be_put_back() {
     let Ok(mut h) = Headless::new(WIDE, 1.0) else { return };
     let t = Temp::new("home-off");
     let mut app = scanned(&t);
-    for title in ["mymap", "ascension"] {
+    for title in ["Mymap", "ascension"] {
         let with = level(&app, title);
         app.remember_level(with);
     }
     h.capture(&mut app, 4).unwrap();
     h.step(&mut app, &Step::Click(drawn(&h, "home-was-")[0].clone(), Button::Right)).unwrap();
     h.capture(&mut app, 2).unwrap();
-    h.step(&mut app, &click("###home-menu-forget")).unwrap();
+    h.step(&mut app, &click("###menu-home-menu-forget")).unwrap();
     h.capture(&mut app, 2).unwrap();
     assert!(rows(&h).is_empty());
     assert_eq!(app.recent_levels().len(), 1);
     app.work_put_back();
     h.capture(&mut app, 2).unwrap();
-    assert_eq!(rows(&h), ["mymap"]);
+    assert_eq!(rows(&h), ["Mymap"]);
 
     // The same by the keys: down picks the first, Delete takes it off.
     h.step(&mut app, &Step::Key(Key::DownArrow, 1)).unwrap();
     h.step(&mut app, &Step::Key(Key::Delete, 1)).unwrap();
     h.capture(&mut app, 2).unwrap();
     assert!(rows(&h).is_empty());
-    assert_eq!(app.work_taken_off(), Some("mymap"));
+    assert_eq!(app.work_taken_off(), Some("Mymap"));
 }
 
 #[test]
@@ -243,20 +243,20 @@ fn the_switch_and_the_search_narrow_the_list_and_say_when_nothing_is_left() {
     let Ok(mut h) = Headless::new(WIDE, 1.0) else { return };
     let t = Temp::new("home-find");
     let mut app = scanned(&t);
-    for title in ["mymap", "ascension"] {
+    for title in ["Mymap", "ascension"] {
         let with = level(&app, title);
         app.remember_level(with);
     }
     h.capture(&mut app, 4).unwrap();
     h.step(&mut app, &click("###home-show-1")).unwrap();
     h.capture(&mut app, 2).unwrap();
-    assert_eq!(rows(&h), ["ascension", "mymap"], "with no lead over them both are listed");
+    assert_eq!(rows(&h), ["ascension", "Mymap"], "with no lead over them both are listed");
     h.step(&mut app, &click("###home-show-2")).unwrap();
     h.capture(&mut app, 2).unwrap();
     assert!(rows(&h).is_empty());
     h.step(&mut app, &click("###home-none")).unwrap();
     h.capture(&mut app, 2).unwrap();
-    assert_eq!(rows(&h), ["mymap"]);
+    assert_eq!(rows(&h), ["Mymap"]);
 
     h.step(&mut app, &click("##home-find")).unwrap();
     h.step(&mut app, &Step::Type("asc".into())).unwrap();
@@ -316,6 +316,10 @@ fn the_tick_says_whether_the_page_shows_when_ick_opens() {
     let t = Temp::new("home-shown");
     let mut app = bare(&t, "data");
     h.capture(&mut app, 4).unwrap();
+    // The column is longer than this window: the tick is at its foot.
+    h.step(&mut app, &Step::Move("###home-new-level".into())).unwrap();
+    h.step(&mut app, &Step::Wheel(-30.0)).unwrap();
+    h.capture(&mut app, 2).unwrap();
     for hidden in [true, false] {
         h.step(&mut app, &click("###start-shown")).unwrap();
         assert_eq!(app.frame.start_hidden, hidden);

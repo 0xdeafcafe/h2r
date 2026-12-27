@@ -36,6 +36,12 @@ fn lens(test: impl FnOnce(&mut Headless, &mut App)) {
     test(&mut h, &mut app);
 }
 
+/// Whether Pro, the script's last block, says `line`: Slayer's own presets
+/// have limits too.
+fn pro_says(app: &App, line: &str) -> bool {
+    app.rules.text.split_once("preset \"Pro\"").expect("Pro is there").1.contains(line)
+}
+
 /// The form's row that `score_limit` is.
 fn score(app: &mut App) -> Line {
     let p = app.preset_selected().unwrap();
@@ -46,11 +52,11 @@ fn score(app: &mut App) -> Line {
 fn a_changed_value_is_marked_and_its_words_put_the_game_types_own_back() {
     lens(|h, app| {
         let line = score(app);
-        assert!(line.changed());
+        assert!(line.changed() && pro_says(app, "score_limit = 50"));
         press(h, app, &format!("{PAGE}###{}-was", line.id));
-        assert!(!app.rules.text.contains("score_limit = 50"), "the line is gone from the script");
+        assert!(!pro_says(app, "score_limit"), "the line is gone from the script");
         assert!(app.presets_step(true));
-        assert!(app.rules.text.contains("score_limit = 50"), "Undo brings it back");
+        assert!(pro_says(app, "score_limit = 50"), "Undo brings it back");
     });
 }
 

@@ -4,17 +4,18 @@
 
 use dear_imgui_rs::Key;
 
-use super::{Does, Request, fact, note, part, run};
+use super::{Does, Request, fact, part, run};
 use crate::app::vr_desk::VrDesk;
 use crate::play::vr_editor::{EditorOp, KeysOp};
 use crate::play::vr_keys::{INPUTS, KeyMap, SLOTS, slot};
 use crate::ui::kit::button::Tool;
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pads::{self, Pad};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, row, touch};
+use crate::ui::kit::{bar, live, row, touch};
 use crate::ui::shell::Cx;
 
 pub(super) struct Controls {
@@ -133,9 +134,8 @@ impl Controls {
             if let Some(n) = pressed.filter(|_| waiting.is_none()) {
                 done = press(&mut cx.app.vr_desk, INPUTS[n].id);
             }
-            if applied == Some(false) {
-                note(ui, "The running game does not take a key map yet. It goes by this one from its next build, once it is saved.");
-            }
+            let old = (applied == Some(false)).then(|| (Level::Info, "The game goes by this from its next build, once it is saved".to_owned()));
+            live::note(ui, "vr-keys-said", old.as_slice());
             let [actions, fixed] = &mut self.open;
             part(ui, "vr-actions", "Actions", "", actions, || {
                 for s in SLOTS {

@@ -356,7 +356,8 @@ fn a_raw_scoped_to_some_maps_lowers_to_an_item_for_those_maps_only() {
     assert_eq!(item.kind, Kind::Bitmap);
     assert_eq!(item.maps, names(&["lockout"]));
     assert_eq!(item.tag.as_deref(), Some("objects\\gear\\crate_diffuse"));
-    assert_eq!(item.replaces.as_deref(), Some("9b".repeat(32).as_str()));
+    assert_eq!(item.was.as_deref(), Some("9b".repeat(32).as_str()));
+    assert!(item.replaces.is_none(), "one image of it changes, the rest stay");
     assert_eq!(item.source.as_deref(), Some("sources/crate_diffuse.png"));
     assert_eq!((item.like, item.inputs.len()), (Some(0), 1));
     assert!(crate::added_tag(item).is_none(), "it is the map's bitmap, painted");

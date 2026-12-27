@@ -177,6 +177,37 @@ fn metrics_and_kerning_edit_as_steps() {
 }
 
 #[test]
+fn a_drag_of_one_value_is_one_step() {
+    let mut o = open();
+    for advance in [5, 6, 7] {
+        o.joined(Some(3), |o| o.set_metrics(A, Some(advance), None, None)).unwrap();
+    }
+    // Another glyph, and the same one in the next drag, are steps of their own.
+    o.joined(Some(3), |o| o.set_metrics(B, Some(9), None, None)).unwrap();
+    o.joined(Some(4), |o| o.set_metrics(B, Some(8), None, None)).unwrap();
+    assert_eq!(o.changes, 2);
+    let advance = |o: &OpenFont, unit| o.font().glyph(unit).unwrap().record.advance;
+    o.step(false);
+    assert_eq!(advance(&o, B), 9);
+    o.step(false);
+    assert_eq!((advance(&o, A), advance(&o, B)), (7, 3));
+    o.step(false);
+    assert_eq!(advance(&o, A), 4, "the whole drag");
+    assert!(!o.can_undo());
+    assert_eq!(advance(&o, A), o.was().glyph(A).unwrap().record.advance);
+    // An edit with no number never joins.
+    o.set_metrics(A, Some(6), None, None).unwrap();
+    o.set_metrics(A, Some(7), None, None).unwrap();
+    o.step(false);
+    assert_eq!(advance(&o, A), 6);
+    o.joined(Some(5), |o| o.set_metrics(A, Some(8), None, None)).unwrap();
+    o.step(false);
+    o.joined(Some(5), |o| o.set_metrics(A, Some(9), None, None)).unwrap();
+    o.step(false);
+    assert_eq!(advance(&o, A), 6, "a step that was undone is not joined");
+}
+
+#[test]
 fn italic_slants_a_range_and_keeps_the_pen() {
     let mut o = open();
     let n = o.italic(&parse_units("A-B", &o.rows).unwrap(), SLANT).unwrap();
@@ -215,6 +246,14 @@ fn the_sample_and_the_sheet_draw() {
     let s = o.sample("AB A").unwrap();
     assert!(s.width >= 9 && s.height == 11, "{}x{}", s.width, s.height);
     assert!(s.rgba.chunks_exact(4).any(|p| p[3] == 255));
+    // A cell is a line of ten and the widest glyph, five at the least, with
+    // a pixel round it. Both stand on the ninth row, A eight tall.
+    assert_eq!(o.cell(), [7, 12]);
+    let cells = o.cells(&[A, B], [7, 12], 2);
+    assert_eq!((cells.width, cells.height), (14, 12));
+    let ink = |x: u32, y: u32| cells.rgba[((y * 14 + x) * 4 + 3) as usize] == 255;
+    assert!(ink(2, 1) && ink(4, 8) && !ink(2, 0) && !ink(2, 9) && !ink(5, 8));
+    assert!(ink(9, 7) && ink(10, 8) && !ink(9, 6) && !ink(9, 9));
     let sheet = o.sheet(&[A, B], 12, 16);
     assert_eq!((sheet.width, sheet.height), (192, 12));
     assert!(sheet.rgba.chunks_exact(4).filter(|p| p[3] == 255).count() >= 3 * 8 + 4);
@@ -482,7 +521,7 @@ fn the_keys_save_and_step_the_open_font_on_the_fonts_page() {
     let mut app = app_over(&t, &["one-8"]);
     app.dispatch(Action::OpenFont("one-8".into()));
     app.open_page("fonts").unwrap();
-    // No output file yet: File > Save and Cmd+S are off for the header's reason.
+    // No output file yet: File > Save and Cmd+S are off, and say why.
     assert_eq!(app.save_action(), Err(super::NO_OUTPUT_HERE));
     // Nothing to undo: off, and never a step of an editor behind the page.
     assert_eq!(app.edit_owner(true), None);
@@ -494,7 +533,7 @@ fn the_keys_save_and_step_the_open_font_on_the_fonts_page() {
     assert_eq!(app.edit_owner(false), Some(EditOwner::Font));
     app.dispatch(Action::Redo);
     assert!(app.font_edit.open.as_ref().unwrap().unsaved());
-    // With an output, Save is the header's: it writes the font.
+    // With an output, Save writes the font.
     let out = t.0.join("one-8-out");
     app.font_edit.save_path = out.display().to_string();
     assert_eq!(app.save_action(), Ok(Action::SaveFont));
@@ -528,7 +567,7 @@ fn a_same_name_font_of_another_source_is_another_font() {
 }
 
 /// A draft with no output file is never stranded: the list's row says
-/// where to name one (Save as… or the Output field), and Save as… names
+/// where to name one (Save font as… or Saves to), and Save font as… names
 /// it and writes the font, after which the held quit saves and goes on.
 #[test]
 fn a_draft_with_no_output_file_says_how_to_name_one_and_save_as_does() {
@@ -544,10 +583,10 @@ fn a_draft_with_no_output_file_says_how_to_name_one_and_save_as_does() {
     assert!(app.pending_list().is_some_and(|l| l.edits.contains(&row)));
     app.save_pending_row(&row);
     let why = app.pending_list().and_then(|l| l.failure(&row)).expect("the row says why").to_owned();
-    assert!(why.contains("Save as") && why.contains("Output"), "{why}");
+    assert!(why.contains("Save font as") && why.contains("Saves to"), "{why}");
     assert!(!app.should_quit());
 
-    // Save as… a folder inside a Git checkout is refused and names nothing.
+    // Saved in a folder inside a Git checkout it is refused and names nothing.
     std::fs::create_dir_all(t.0.join("repo").join(".git")).unwrap();
     assert!(app.save_font_draft_as(&t.0.join("repo").join("one-8")).is_err());
     assert!(app.font_edit.save_path.is_empty());

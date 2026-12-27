@@ -244,8 +244,9 @@ pub fn set(app: &mut App, world: SkyWorld, begin: bool) -> Result<(), String> {
         Some(id) => sky_tags::write_root(app, id, WRLD, sky_light::world::tag::write_root(&world), "world", begin)?,
         None => app.pairing.environment.world_draft = (Some(world) != t.saved).then_some(world),
     }
-    if begin {
-        super::environment_undo::note_world(app, t.doc, draft_before);
+    // An edit of the tag is the tag document's step.
+    if begin && t.doc.is_none() {
+        super::environment_undo::note_world(app, draft_before);
     }
     app.pairing.environment.world = None;
     // The sky turns on the new world at its next frame.

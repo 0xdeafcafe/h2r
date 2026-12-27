@@ -338,6 +338,10 @@ impl App {
         self.lighting_tool.moving = tool == WorldTool::Light;
         self.lighting_tool.grab = None;
         self.world.hand = tool;
+        // A tool with a pane of its own takes the place of a mode's.
+        if super::level_tab::LevelTab::of_tool(tool) != super::level_tab::LevelTab::Outliner {
+            self.game_setup.shown = None;
+        }
         Ok(())
     }
 }

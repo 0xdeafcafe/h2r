@@ -17,6 +17,7 @@ fn job(name: &str) -> Job {
             discs: Vec::new(),
             bakes: None,
             custom: false,
+            objects: Vec::new(),
             keep: false,
         },
         bytes: None,

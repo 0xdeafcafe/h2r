@@ -243,6 +243,7 @@ pub const CATALOG: &[JobSpec] = &[
         &[
             arg("source", "Source id or kind (content.sources)"),
             optional("force", "true: convert every unit again, though up to date"),
+            optional("levels", "Only these levels of a Halo or Halo 3 source, by map name, comma separated"),
         ],
     ),
     job("h2-help", "h2 command help", Child(&["--help"]), &[]),

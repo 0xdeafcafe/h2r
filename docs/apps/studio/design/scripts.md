@@ -1,7 +1,7 @@
 # Scripts
 
-Status: Built in the native Studio. The browser has no Scripts page.
-Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/apps/studio/src/ui/screens/script/text.rs` (the text), `crates/apps/studio/src/ui/kit/code.rs` (how it is drawn), `crates/apps/studio/src/app/scripts/nav.rs` (search, links, drafts), `crates/apps/studio/src/app/scripts.rs` (`ScriptAction`), `crates/apps/studio/src/app/script_edit.rs` (the compiler).
+Status: Built, in `h2studio` and in the browser ("In the browser").
+Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/apps/studio/src/ui/screens/script/text.rs` (the text), `crates/apps/studio/src/ui/kit/code.rs` (how it is drawn), `crates/apps/studio/src/app/scripts/nav.rs` (search, links, drafts), `crates/apps/studio/src/app/scripts.rs` (`ScriptAction`), `crates/apps/studio/src/app/script_edit.rs` (the compiler), `crates/apps/studio/src/app/external/text.rs` (every script as one text), `crates/apps/studio/src/app/browser/scripts.rs` (the browser's files).
 Switch: none.
 
 ```text
@@ -68,18 +68,39 @@ over the text asks: **Keep mine** or **Take the level's**.
 | Ask AI | Sends the script and what to change to the Chat ([studio-chat.md](../studio-chat.md#ask-ai)) | Nothing is shown |
 | Open in | Writes every script to a working copy and opens it in VS Code or Zed | The scripts do not read |
 | Put it in the test | Saves, and loads the level again in the running test | No test of this level runs |
-| Save to the level | Compiles it into the open level as one step of **Undo**. Saving the level writes the file | There are no changes |
+| Save to the level | Compiles it into the open level as one step of **Undo**, which on this page takes back what was compiled last. Saving the level writes the file | There are no changes |
 
 ## The panes
 
 | Pane | Has |
 |---|---|
 | Properties | What it is and when it runs, the nodes it takes, what it **refers to** (a name that goes nowhere has a warning that says why) and what it is **used by**. A press follows either |
-| Functions | Every function of the game: what it takes and answers, and where its name comes from. A press puts it in at the cursor. **Names** picks a script listing that names more of them |
+| Functions | Every function of the game, by what it is for: what it takes and answers, and in its tooltip where its name comes from. A press puts it in at the cursor; **Up**, **Down** and **Return** do the same from the search. The last group, folded, is those with [no name](#the-names-of-the-functions) |
 | Problems | The compiler's words about the text as it was checked; else the language's as it is typed, with names that go nowhere. A press goes to the place. A check that finds nothing says what saving takes |
 | In the game | An expression for the running game, and its answer |
 | Recordings | The level's recorded movements: which scripts play it, its length and each event. **Play it** moves the first player in the running game. It is there when the level has any |
 | Working copy | What an outside editor changed, its problems, and **Save to the level**. It is there while a working copy of this level is open |
+
+## The names of the functions
+
+The game's executable lists its functions without names. A level's scripts name
+the ones they call, and a multiplayer level calls next to none, so the names
+come from several places, the surest first. **Names**, at the top of the pane,
+says how many each gives.
+
+| From | Read |
+|---|---|
+| This level's scripts | With the level |
+| Every other level of the disc, and the Map Pack's | Once, in the background, when the first level with scripts opens (`app/scripts/names.rs`). Kept in Studio's cache under `studio/script-names`, by the disc and the pack |
+| ick's own additions | Built in |
+| Halo 1's list | A table checked against the executable |
+| A script listing (`hs_doc.txt`) | When one is picked under **Names**, from the owner's copy, and never kept |
+| The game's code | A table checked against the executable. A script may spell it another way |
+
+Which names there are, how many, and how they are checked is in
+[haloscript.md](../../../formats/hs/haloscript.md#where-a-name-comes-from).
+A read that misses a level is used and not kept, so the next start tries again;
+one that finds no disc says so, with **Read the maps again**.
 
 ## With nothing to show
 
@@ -88,3 +109,20 @@ over the text asks: **Keep mine** or **Take the level's**.
 | The game's executable is not beside the level | Says what is missing and every place it looked, with **Look again** |
 | The level has no scripts | Says so, with **New script** |
 | Nothing has the words searched for | The list says so, with **Clear the search** |
+
+## In the browser
+
+The same page, over the visitor's disc: Tools > Scripts, or
+**Find**. The page asks for the game's executable and the level's script
+tables when it opens, and says it is reading until they are here
+(`App::sync_scripts`).
+
+| Part | In the browser |
+|---|---|
+| Save to the level | Compiles into the open level. File > Save into the package keeps the level with it, and until then closing the level warns |
+| Open in | **Download them** gives every script and global as one `.hsc` file. **Bring a file back**, or a `.hsc` dropped on the window, compiles what the file changes or adds as one step of **Undo**. What it left out stays in the level, and a file of another level's scripts is refused |
+| Names from the other levels, in Functions | Read when the list first shows, part of a level a frame, with how far it is under **Names** (`app/browser/script_names.rs`). Another tab or page in front holds the read. The names stay until another disc is opened, and are read anew at the next visit |
+| A listing, in Functions | Picks a `.txt` listing, or takes one dropped on the window. It is there for this visit |
+| Ask AI | Not there: the Chat is a program on the computer |
+| Put it in the test, In the game, **Play it** in Recordings | Not there: the page has no game |
+| Working copy | Not there: a page cannot follow a file on the computer |

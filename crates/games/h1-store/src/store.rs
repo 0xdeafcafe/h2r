@@ -31,6 +31,7 @@ use crate::{Error, Result};
 
 pub use level_store::index::{IndexEntry, LEVEL_OWN, level_own};
 
+pub(crate) mod room;
 mod sweep;
 pub use sweep::{RAW_GRACE, SWEEP_GRACE, Swept};
 
@@ -1126,6 +1127,7 @@ impl Store {
             entry.to_toml().as_bytes(),
         )?;
         self.reached.remove(&stem);
+        level_store::away::forget(self.game, &self.root, &stem)?;
         self.levels.insert(stem, entry);
         self.commit()
     }

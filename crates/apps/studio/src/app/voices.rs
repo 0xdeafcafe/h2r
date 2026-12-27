@@ -22,6 +22,7 @@ use map::TagId;
 use serde_json::{Value, json};
 
 use super::App;
+pub use super::audition::envelope;
 use super::shell::Doc;
 use crate::voice::clone::{CloneVoice, TRAINED};
 use crate::voice::dataset::{
@@ -174,20 +175,6 @@ pub fn loss_of(p: &Progress) -> Option<f32> {
     let t = p.text.as_deref()?;
     let rest = t.trim().strip_prefix("loss")?;
     rest.trim().split_whitespace().next()?.parse::<f32>().ok().filter(|l| l.is_finite())
-}
-
-/// The peak of each of `n` even slices of `pcm`, as 0 to 255.
-pub fn envelope(pcm: &[i16], n: usize) -> Vec<u8> {
-    if pcm.is_empty() || n == 0 {
-        return vec![0; n];
-    }
-    (0..n)
-        .map(|i| {
-            let (a, b) = (i * pcm.len() / n, ((i + 1) * pcm.len() / n).max(i * pcm.len() / n + 1));
-            let peak = pcm[a..b.min(pcm.len())].iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
-            (u32::from(peak) * 255 / 32768) as u8
-        })
-        .collect()
 }
 
 /// The envelope of the WAV at `path`, or flat when it cannot be read.

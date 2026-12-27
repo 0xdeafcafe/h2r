@@ -824,7 +824,7 @@ pages open read-only.
   **Generate...** makes a new picture for the image from a prompt and
   references the user picks, fitted to its size and format, and
   imports it as one undo step
-  ([editor-guide.md](../../apps/studio/guide/editor-guide.md#generating-an-image)).
+  ([picture.md](../../apps/studio/design/picture.md)).
 - **Encode** (`assets::encode`). Texels invert `gfx::convert` for
   `A8`, `Y8`, `AY8`, `A8Y8`, `R5G6B5`, `A1R5G5B5`, `A4R4G4B4`,
   `X8R8G8B8` and `A8R8G8B8`, each channel quantised with rounding, so
@@ -865,7 +865,9 @@ pages open read-only.
   with `MapEditor::append_raw` and the image's LOD pointer word pointed at
   it. A new size or format (`bitmap.reshape`, `bitmap.image.resize`; one
   undo step): every LOD the image stores is encoded whole from the
-  layers resampled to the new size and appended, and the `0x74` image
+  layers resampled to the new size (a pixel's colour weighed by its alpha
+  only where that says how clear it is, `App::alpha_apart`) and appended,
+  and the `0x74` image
   record's width, height, format, flags and mip count are patched, with
   each LOD's pointer and size (a LOD the new size cannot hold gets no
   pointer, `0xffffffff`, and size 0; the cache handles stay
@@ -953,9 +955,10 @@ pages open read-only.
   design, not built.
 - **The canvas's views** (a channel, a mip, the 3 x 3 tiled preview,
   the pixel grid) are in [texture-editor.md](../../apps/studio/texture-editor.md#the-canvas).
-- **Deferred.** Layers, text, packing sprites onto a sheet, a UV
-  editor, the low-detail copy (header `+0x158`), which stays as the
-  source's (and so goes stale when the picture changes), a
+- **The low-detail copy** (header `+0x158`), which the game draws from
+  far away, is made again of the changed picture, in the place the
+  source's has ([low-detail-region.md](../../formats/tags/low-detail-region.md)).
+- **Deferred.** Text, packing sprites onto a sheet, a
   LOD 1 or 2 where the map stored no LOD 0, and the outliner
   listing bitmaps by the selected object's shaders.
 

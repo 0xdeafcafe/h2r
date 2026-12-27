@@ -33,22 +33,26 @@ use map::TagId;
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 use scenario_edit::GeometryChanges;
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::preview::{Matrix, Piece};
 use scenario_edit::render::lock;
 
 use super::App;
 use super::anim::BACKGROUND;
 use super::art_reads::MapKey;
 use super::model_view::{Posed, Shading, UNSAVED};
+use super::picture_lacks::{self, Lack};
 use crate::viewport::Gpu;
 
 mod offscreen;
 mod painted;
 mod shared;
+mod stood;
+mod told;
 
 pub(crate) use offscreen::{ASKED_PLAIN, Asked, Still, told};
-use painted::Laid;
 use shared::{Missed, Read, Taken, Whole};
+pub(crate) use stood::{Floor, Picks, Shot, Stood, Worn};
+#[cfg(test)]
+use stood::picks_of;
 
 /// How many reads are kept besides the one that shows. Each holds its models
 /// and its pictures on the device.
@@ -61,6 +65,7 @@ pub(crate) struct Pictures {
     shared: shared::Shared,
     offscreen: offscreen::Offscreen,
     shapes: Shapes,
+    told: told::Told,
 }
 
 #[cfg(test)]
@@ -81,52 +86,6 @@ struct Shapes {
     refused: Option<String>,
 }
 
-/// What a region of a model draws, by its name: a permutation, or nothing.
-pub(crate) type Picks = Vec<(String, Option<String>)>;
-
-/// A look an object is in, in place of its own.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Worn {
-    pub picks: Picks,
-    /// A section drawn where another is: the near one, and the copy of it
-    /// that is seen from further away.
-    pub far: Option<(usize, usize)>,
-}
-
-/// One object of a picture, in the space of the picture.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Stood {
-    /// An object, or the model or the render model of one, which stands for
-    /// the first object that has it, or for itself when none has.
-    pub object: TagId,
-    /// Its look; none is its own.
-    pub wears: Option<Worn>,
-    pub place: Matrix,
-    /// Its pose, a matrix a node in its own space; none is at rest.
-    pub nodes: Option<Vec<Matrix>>,
-}
-
-impl Stood {
-    pub(crate) fn alone(object: TagId) -> Self {
-        Self { object, wears: None, place: Matrix::IDENTITY, nodes: None }
-    }
-
-    /// The object of `piece`, in the look that was read of it.
-    pub(crate) fn of(piece: &Piece) -> Self {
-        let picks = picks_of(&piece.picked, &piece.left_off);
-        let wears = (!picks.is_empty()).then_some(Worn { picks, far: None });
-        Self { wears, ..Self::alone(piece.model.object) }
-    }
-}
-
-/// The picks of a look that draws `picked` and hides `left_off`. A region
-/// or a permutation with no name draws as it does by itself.
-fn picks_of(picked: &[(String, String)], left_off: &[String]) -> Picks {
-    let named = picked.iter().filter(|(region, name)| !region.is_empty() && !name.is_empty());
-    let drawn = named.map(|(region, name)| (region.clone(), Some(name.clone())));
-    drawn.chain(left_off.iter().map(|region| (region.clone(), None))).collect()
-}
-
 /// Where the objects asked for are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stands<'a> {
@@ -137,32 +96,6 @@ pub(crate) enum Stands<'a> {
     },
     /// Why the game's renderer does not draw the first.
     Refused(&'a str),
-}
-
-/// The floor the objects of a picture stand on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Floor {
-    /// Under the first of them.
-    Under,
-    /// At this height.
-    At(f32),
-    /// None: they are in a hand, or one part of many.
-    None,
-}
-
-/// How the picture is taken.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Shot {
-    pub camera: Camera,
-    pub size: [u32; 2],
-    /// Where the clock of what moves in their materials stands; none is the
-    /// one the pictures share (`app::object_clock`).
-    pub seconds: Option<f64>,
-    /// By their colours alone, with what shines by itself.
-    pub flat: bool,
-    /// Behind them, as the screen shows it.
-    pub background: [f64; 3],
-    pub floor: Floor,
 }
 
 /// Everything a picture is of: the read, the shot, the objects and the floor
@@ -198,7 +131,9 @@ pub(crate) struct ObjectPicture {
     id: Option<ExternalTextureId>,
     /// What the picture shows; none before the object's first.
     shows: Option<Shows>,
-    left_out: Vec<String>,
+    /// What it lacks, once it is told, and in words.
+    told: Option<Vec<Lack>>,
+    lacks: Vec<String>,
     /// How long what moves in it takes to come round, in seconds.
     swing: Option<f64>,
     /// Why it cannot be shown as it is now, though the object itself can.
@@ -233,7 +168,7 @@ impl ObjectPicture {
             self.of = Some(of);
             (self.load, self.whole, self.refused, self.shows) = (None, back, None, None);
             self.swing = None;
-            self.left_out.clear();
+            (self.told, self.lacks) = (None, Vec::new());
         }
         if let Some(got) = self.load.as_ref().and_then(|read| read.got())
             && let Some(read) = self.load.take()
@@ -244,7 +179,10 @@ impl ObjectPicture {
             });
             match drawn {
                 Ok(whole) => (self.whole, self.refused) = (Some((read, whole)), None),
-                Err(why) => (self.whole, self.refused) = (None, Some((read, why))),
+                Err(why) => {
+                    app.log_refused(&why);
+                    (self.whole, self.refused) = (None, Some((read, why)));
+                }
             }
         }
         let now = app.shown_objects();
@@ -272,9 +210,9 @@ impl ObjectPicture {
         lock(&self.whole.as_ref()?.1).bounds(self.of.as_ref()?.1)
     }
 
-    /// What the last frame left out, each named.
-    pub(crate) fn left_out(&self) -> Vec<String> {
-        self.left_out.clone()
+    /// What the picture lacks, in words.
+    pub(crate) fn lacks(&self) -> &[String] {
+        &self.lacks
     }
 
     /// How long what moves by itself in it takes to come round, the slowest
@@ -366,14 +304,10 @@ impl ObjectPicture {
         if !self.asked {
             return None;
         }
-        let left = &self.left_out;
         match (self.unshown.as_ref().or(self.refused.as_ref().map(|(_, why)| why)), drawn) {
-            (Some(why), _) => Some(format!("Shown plainly: {why}")),
-            (None, true) => (!left.is_empty()).then(|| format!("Not as in the game: {}", left.join(", "))),
-            (None, false) => Some(left.first().map_or_else(
-                || "Shown plainly while the game's picture is made".to_owned(),
-                |why| format!("Shown plainly: {why}"),
-            )),
+            (Some(why), _) => Some(picture_lacks::plainly(why)),
+            (None, true) => picture_lacks::said(&self.lacks),
+            (None, false) => Some("Shown plainly while the game's picture is made".to_owned()),
         }
     }
 
@@ -387,7 +321,7 @@ impl ObjectPicture {
     /// refuses them, which the next [`Self::follow`] says.
     pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let (Some((_, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else { return None };
-        app.paint_objects(whole, &ctx.queue, Laid { at_once: false, fresh: self.fresh });
+        app.paint_objects(whole, &ctx.queue, false);
         let floor = app.object_light().floor;
         let (number, painted, swing) = {
             let whole = lock(whole);
@@ -406,19 +340,26 @@ impl ObjectPicture {
                 Ok(taken) if taken.warming => {
                     // Half an object is no picture of it: the last one stays.
                     crate::perf::keep_drawing("object pipelines");
-                    self.left_out = taken.left_out;
                     return self.last();
                 }
                 Ok(mut taken) => {
-                    self.left_out = std::mem::take(&mut taken.left_out);
+                    let lacks = std::mem::take(&mut taken.left_out);
+                    if self.told.as_ref() != Some(&lacks) {
+                        if let Some(object) = self.of.as_ref().map(|(_, object)| *object) {
+                            self.lacks = app.tell_lacks(object, &lacks);
+                        }
+                        self.told = Some(lacks);
+                    }
                     self.keep(gpu, &taken, shot.size.map(|v| v.max(1)));
                     self.shows = Some(Shows { number, painted, shot, stood: stood.to_vec(), floor });
                 }
                 Err(Missed::Look(why)) => {
+                    app.log_refused(&why);
                     self.unshown = Some(why);
                     return None;
                 }
                 Err(Missed::Stage(why)) => {
+                    app.log_refused(&why);
                     self.refused = self.whole.take().map(|(read, _)| (read, why));
                     self.shows = None;
                     return None;
@@ -529,6 +470,7 @@ mod tests {
 
     use super::*;
     use crate::app::object_light::shape_light;
+    use crate::app::picture_lacks::tests::{HEADLIGHTS, pass};
 
     /// A shape takes the very light an object does.
     #[test]
@@ -550,9 +492,26 @@ mod tests {
         assert_eq!(picture.follow(&mut app, &asked, None), Stands::Reading);
         assert_eq!(picture.said(false).as_deref(), Some("Shown plainly while the game's picture is made"));
         assert_eq!(picture.follow(&mut app, &asked, None), Stands::Refused("there is no renderer"));
-        assert!(picture.bounds().is_none() && picture.left_out().is_empty());
+        assert!(picture.bounds().is_none() && picture.lacks().is_empty());
         assert_eq!(picture.said(false).as_deref(), Some("Shown plainly: there is no renderer"));
         assert_eq!(picture.follow(&mut app, &[], None), Stands::Refused("there is nothing to draw"));
+    }
+
+    /// What a screen shows under its picture has no address, no value of the
+    /// code and no number of a piece in it, whatever the renderer said.
+    #[test]
+    fn what_is_said_holds_no_debug_text() {
+        let mut app = App::new();
+        let raw = "model 0xe75c05e7 section 108 part 2 pass 0 (layer 7): ObjectAnimation { property: 0 }";
+        let lacks = [pass(HEADLIGHTS, 108, 0), pass(HEADLIGHTS, 108, 1)];
+        let lacks = app.tell_lacks(TagId(0xe000_0001), &lacks);
+        let drawn = ObjectPicture { asked: true, lacks, ..ObjectPicture::default() };
+        let unshown = ObjectPicture { asked: true, unshown: Some(raw.to_owned()), ..ObjectPicture::default() };
+        let said = [drawn.said(true), drawn.said(false), unshown.said(false)].map(Option::unwrap);
+        assert_eq!(said[0], "Not as in the game: 2 moving layers of a material are not drawn");
+        for line in said {
+            assert!(!["0x", "{", "section"].iter().any(|raw| line.contains(raw)), "{line}");
+        }
     }
 
     /// A region the look hides is hidden by name, not left to draw its first

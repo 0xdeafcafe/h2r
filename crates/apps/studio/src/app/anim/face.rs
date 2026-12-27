@@ -201,6 +201,7 @@ impl App {
     ) -> Result<FacePose, AnimError> {
         let graph = self.face_graph(object)?;
         self.ensure_anim_view(graph, portrait.then_some(object))?;
+        self.clips_here(self.face_clips(overlay, portrait))?;
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
@@ -326,6 +327,16 @@ impl App {
             weight,
             pose,
         })
+    }
+
+    /// The clips of the graph read last that a face is posed from: what
+    /// moves the mouth, and what is under it.
+    pub(super) fn face_clips(&self, overlay: Option<usize>, portrait: bool) -> Vec<usize> {
+        let Some(loaded) = self.anim.loaded.as_ref() else { return Vec::new() };
+        let own = |e: &TreeEntry| usize::try_from(e.animation).ok().filter(|_| e.graph_index == -1);
+        let talk = overlay.or_else(|| find(&loaded.tree, LOOKUP, TALK, true).and_then(own));
+        let idle = find(&loaded.tree, LOOKUP, IDLE, false).filter(|_| !portrait).and_then(own);
+        talk.into_iter().chain(idle).collect()
     }
 
     /// The face's weight `ms` into permutation `permutation` of pitch range

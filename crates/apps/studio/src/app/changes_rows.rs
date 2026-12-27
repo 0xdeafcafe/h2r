@@ -21,6 +21,7 @@ use std::path::Path;
 use ::workspace::TagEdit;
 use ::workspace::journal::{self, Change, Note, Row};
 use ::workspace::patches::{self, OpKind, Patch};
+use ::workspace::picture_names::{Names, all_layer_files};
 use content::package::{Item, Kind};
 use hostfs as fs;
 use serde_json::{Value, json};
@@ -228,25 +229,52 @@ fn carry_paths(from: &Path, to: &Path, source: &str) -> Result<(), String> {
     .map_err(|e| format!("{}: {e}", there.display()))
 }
 
-/// Copy the files `rels` from package folder `from` to `to`. A file the
-/// other package holds already with other bytes is refused, unless it is
-/// `left`: a document whose item was taken out, which stays in the folder.
-fn copy_files(from: &Path, to: &Path, rels: &[&str], left: bool) -> Result<(), String> {
+/// The files that patch `p` of the package at `dir` is made from, a
+/// picture's layers and its smaller copies with it.
+fn patch_files(dir: &Path, p: &Patch) -> Vec<String> {
+    let mut files: Vec<String> = p.new.iter().map(|n| n.source.clone()).collect();
+    if let Some(raw) = &p.raw {
+        files.push(raw.source.clone());
+        files.extend(raw.inputs.iter().cloned());
+        let home = Names::read(dir).ok().and_then(|n| n.held(&p.tag, raw.image.unwrap_or(0), &p.maps));
+        files.extend(home.filter(|h| h.ours).into_iter().flat_map(|h| all_layer_files(dir, &h.name)));
+    }
+    files
+}
+
+/// The files of `item` of the package at `dir`, a picture's layers with it.
+fn item_files(dir: &Path, item: &Item) -> Vec<String> {
+    let mut files: Vec<String> = item.files().map(str::to_owned).collect();
+    if item.kind == Kind::Bitmap
+        && let Some(tag) = &item.tag
+    {
+        let home = Names::read(dir).ok().and_then(|n| n.item(tag));
+        files.extend(home.filter(|h| h.ours).into_iter().flat_map(|h| all_layer_files(dir, &h.name)));
+    }
+    files
+}
+
+/// Copy the files `rels` from package folder `from` to `to`: all of them, or
+/// none when the other package holds one already with other bytes. One that is
+/// `left`, a document whose item was taken out and which stays in the folder,
+/// is written over.
+fn copy_files(from: &Path, to: &Path, rels: &[String], left: bool) -> Result<(), String> {
     for rel in rels {
         if rel.split(['/', '\\']).any(|part| part == "..") {
             return Err(format!("{rel:?} is not a path inside the package"));
         }
+        let (src, dst) = (from.join(rel), to.join(rel));
+        if let Ok(have) = fs::read(&dst)
+            && !left
+            && fs::read(&src).is_ok_and(|bytes| bytes != have)
+        {
+            return Err(format!("the other package has another {rel}"));
+        }
+    }
+    for rel in rels {
         let src = from.join(rel);
         let dst = to.join(rel);
         let bytes = fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
-        if let Ok(have) = fs::read(&dst) {
-            if have == bytes {
-                continue;
-            }
-            if !left {
-                return Err(format!("the other package has another {rel}"));
-            }
-        }
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
@@ -335,8 +363,7 @@ impl App {
                     out.patches.extend(file_moved_patch(&mut mine, &p));
                 }
                 _ => {
-                    let files: Vec<&str> = p.raw.iter().map(|r| r.source.as_str()).chain(p.new.iter().map(|n| n.source.as_str())).collect();
-                    if let Err(why) = copy_files(&src_dir, &dst_dir, &files, false) {
+                    if let Err(why) = copy_files(&src_dir, &dst_dir, &patch_files(&src_dir, &p), false) {
                         out.left.push((key.clone(), why));
                         continue;
                     }
@@ -375,9 +402,8 @@ impl App {
                     out.left.push((key.clone(), format!("{from} has no item {}", key.word())));
                     continue;
                 };
-                let files: Vec<&str> = item.source.iter().map(String::as_str).chain(item.inputs.iter().map(String::as_str)).collect();
                 let left = is_level_document(item) && !held.iter().any(|i| i.source == item.source);
-                let added = copy_files(&src_dir, &dst_dir, &files, left).and_then(|()| {
+                let added = copy_files(&src_dir, &dst_dir, &item_files(&src_dir, item), left).and_then(|()| {
                     if item.kind == Kind::Level {
                         carry_paths(&src_dir, &dst_dir, item.source.as_deref().unwrap_or_default())?;
                     }

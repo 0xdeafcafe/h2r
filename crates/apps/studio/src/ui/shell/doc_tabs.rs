@@ -6,8 +6,9 @@
 
 use dear_imgui_rs::Ui;
 
-use super::{Go, Shell, row, tab_menu, tab_words as words};
+use super::{Go, Shell, level_drag, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
+use crate::app::split::Side;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::controls::popup_anchor;
@@ -36,6 +37,15 @@ struct Entry {
     tip: String,
 }
 
+/// The level's tip: the tab has its name, which is not its map file's.
+fn level_tip(app: &App) -> String {
+    let map = app.loaded_map();
+    #[cfg(feature = "native")]
+    let map = map.or_else(|| app.loaded_halo1());
+    let file = map.map_or_else(String::new, |map| format!("Map file: {map}\n"));
+    format!("The open level. {} closes it\n{file}", tab_menu::CLOSES_LEVEL).trim_end().to_owned()
+}
+
 /// Every page of the strip, in its order.
 fn entries(app: &App) -> Vec<Entry> {
     let names = app.tab_names();
@@ -44,7 +54,7 @@ fn entries(app: &App) -> Vec<Entry> {
         .map(|page| {
             let (id, words, icon, tip) = match page {
                 Page::Link(link) => (format!("page-{}", link.key()), app.page_title(page), link_icon(link), link_tip(link).to_owned()),
-                Page::World => (format!("document-{:?}", Doc::Map), app.doc_title(Doc::Map), Icon::Level, format!("The open level. {} closes it", tab_menu::CLOSES_LEVEL)),
+                Page::World => (format!("document-{:?}", Doc::Map), app.doc_title(Doc::Map), Icon::Level, level_tip(app)),
                 Page::Scripts => ("document-scripts".to_owned(), "Scripts".to_owned(), Icon::Script, "The level's HaloScript".to_owned()),
                 Page::Cinematics => ("document-cinematics".to_owned(), "Cinematics".to_owned(), Icon::Film, "The level's shots, camera and timeline".to_owned()),
                 Page::Sky => ("document-sky".to_owned(), app.page_title(Page::Sky), Icon::Sky, "What is in the level's sky, piece by piece".to_owned()),
@@ -111,12 +121,36 @@ enum Did {
     Hit(TabHit),
     /// Put in this gap of the strip.
     Move(usize),
+    /// Stood at a side of the document, the page in front beside it.
+    Beside(Side),
+    /// Shown with no other beside it.
+    Alone,
+}
+
+impl Asked {
+    /// The tab of `page` is pressed, by another part of the page.
+    pub(super) fn show(page: Page) -> Self {
+        Self { page, preview: false, did: Did::Hit(TabHit::Show) }
+    }
+
+    pub(super) fn beside(page: Page, side: Side) -> Self {
+        Self { page, preview: false, did: Did::Beside(side) }
+    }
+
+    pub(super) fn alone(page: Page) -> Self {
+        Self { page, preview: false, did: Did::Alone }
+    }
+}
+
+/// The page whose tab is carried as `key`.
+pub(super) fn carried(app: &App, key: &str) -> Option<Page> {
+    entries(app).into_iter().find(|e| e.id == key).map(|e| e.page)
 }
 
 /// Draw the strip over `r`, [`HEIGHT`] tall, for a document with the
 /// keyboard or without. What was done to a tab: [`answer`] does it, once
 /// the page the tab may change is drawn.
-pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
+pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
     let mut done = None;
     row(ui, "##document-tabs", r, || {
         let ([x, top], [w, h]) = (r.pos, r.size);
@@ -157,7 +191,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, focused: bool, actions: &mut
                 popup_anchor::open_popup_from(ui, &list, area);
             }
             if let Some(_menu) = menu::popup(ui, &list)
-                && let Some(did) = menu_rows(ui, app, &entries, i, actions)
+                && let Some(did) = menu_rows(ui, shell, app, &entries, i, actions)
             {
                 asked = Some((i, did));
             }
@@ -190,6 +224,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, focused: bool, actions: &mut
         });
         ui.set_cursor_screen_pos([x, y + size::TAB]);
         tabs::doc_line(ui, w, focused);
+        if let Some(open) = level_drag::land(ui, r.pos, [x + w, top + h]) {
+            level_drag::open(app, actions, open);
+        }
         done = asked.map(|(i, did)| Asked { page: entries[i].page, preview: entries[i].preview, did });
     });
     done
@@ -201,7 +238,7 @@ fn doc_tab(e: &Entry, on: bool, focused: bool) -> DocTab<'_> {
 }
 
 /// The right-click menu of the `i`th tab: what it asks of the strip.
-fn menu_rows(ui: &Ui, app: &App, entries: &[Entry], i: usize, actions: &mut Vec<Action>) -> Option<Did> {
+fn menu_rows(ui: &Ui, shell: &Shell, app: &mut App, entries: &[Entry], i: usize, actions: &mut Vec<Action>) -> Option<Did> {
     let e = &entries[i];
     let closes = close_from_strip(e.page).is_some();
     let close = match document(e.page) {
@@ -217,12 +254,29 @@ fn menu_rows(ui: &Ui, app: &App, entries: &[Entry], i: usize, actions: &mut Vec<
     let last = i + 1 == entries.len();
     let left = MenuRow::new("move-left", "Move left").does("Puts it before the tab at its left").off(stays.or(first.then_some("It is the first"))).show(ui);
     let right = MenuRow::new("move-right", "Move right").does("Puts it after the tab at its right").off(stays.or(last.then_some("It is the last"))).show(ui);
-    match (close, left, right) {
+    let mut did = match (close, left, right) {
         (true, ..) => Some(Did::Hit(TabHit::Close)),
         (_, true, _) => Some(Did::Move(i - 1)),
         (.., true) => Some(Did::Move(i + 2)),
         _ => None,
+    };
+    menu::rule(ui);
+    for (side, id, words, does) in [
+        (Side::Left, "beside-left", "Show at the left", "Stands it at the left of the document, the page in front beside it"),
+        (Side::Right, "beside-right", "Show at the right", "Stands it at the right of the document, the page in front beside it"),
+        (Side::Top, "beside-top", "Show at the top", "Stands it over the document, the page in front under it"),
+        (Side::Foot, "beside-foot", "Show at the bottom", "Stands it under the document, the page in front over it"),
+    ] {
+        let off = shell.split_off(app, e.page, side).err();
+        if MenuRow::new(id, words).does(does).off(off.as_deref()).show(ui) {
+            did = Some(Did::Beside(side));
+        }
     }
+    let alone = app.split().is_none().then_some("No two documents are shown");
+    if MenuRow::new("beside-none", "Show alone").does("Gives it all the room. The other stays open in its tab").off(alone).show(ui) {
+        did = Some(Did::Alone);
+    }
+    did
 }
 
 /// Do what was done to a tab while the frame drew.
@@ -231,6 +285,19 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
     let hit = match asked.did {
         Did::Hit(hit) => hit,
         Did::Move(slot) => return app.move_tab(asked.page, slot),
+        Did::Beside(side) => {
+            if let Err(why) = app.split_beside(asked.page, side) {
+                app.error(why);
+            }
+            return;
+        }
+        Did::Alone => {
+            app.split_end();
+            if asked.page == app.front_page() {
+                return;
+            }
+            TabHit::Show
+        }
     };
     match (hit, asked.page) {
         (TabHit::Show, Page::Doc(doc)) => actions.push(Action::FocusDoc(doc)),
@@ -311,7 +378,7 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
         LinkPage::Films => Icon::Film,
         LinkPage::Packages => Icon::Package,
         LinkPage::Strings | LinkPage::Fonts => Icon::Text,
-        LinkPage::Make => Icon::Settings,
+        LinkPage::Make => Icon::Star,
         LinkPage::History => Icon::Clock,
         LinkPage::Shortcuts => Icon::Key,
         LinkPage::Training => Icon::Bot,
@@ -336,8 +403,8 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Packages => "The edits in your packages and their load order",
         LinkPage::Strings => "The string tables",
         LinkPage::Fonts => "The fonts the menus and the HUD draw with",
-        LinkPage::Make => "What makes each kind of asset, and the one chosen",
-        LinkPage::History => "The project's commits, branches and restores",
+        LinkPage::Make => "Pictures like one of the game's, and pictures and sounds from code",
+        LinkPage::History => "A project's folder in Git: its commits and branches",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
         LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",
         LinkPage::Kit => "Every part of the window in every state",

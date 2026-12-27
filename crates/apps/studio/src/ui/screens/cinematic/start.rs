@@ -1,8 +1,6 @@
 //! How a cinematic starts: the cards over the picture while there is
 //! nothing in it.
 
-use std::path::PathBuf;
-
 use super::{act, own, stage};
 use crate::app::cinematics::authored::{self, Edit, Template};
 use crate::app::{App, CinematicAction};
@@ -40,7 +38,7 @@ impl Start {
     /// the one that is has nothing in it.
     pub(super) fn shows(&self, app: &App) -> bool {
         let tool = &app.cinematics;
-        if !app.session.is_open() || app.pairing.input.captured() {
+        if !app.session.is_open() || super::game::captured(app) {
             return false;
         }
         tool.authored.form.is_some() || tool.row().is_none() || own(app).is_some_and(|(doc, _)| authored::empty(doc) && self.left.as_ref() != Some(&doc.script))
@@ -95,10 +93,7 @@ impl Start {
         // The empty one that is shown is filled. Otherwise it is a new one.
         let fill = cx.app.cinematics.authored.form.is_none().then(|| own(cx.app).map(|(doc, _)| doc.script.clone())).flatten();
         let Some(template) = template else {
-            if let Some(file) = jma() {
-                cx.actions.extend(cx.app.cinematic_bring(file, fill.is_none()));
-            }
-            return;
+            return bring(cx);
         };
         if let Some(script) = fill {
             if template == Template::Empty {
@@ -117,6 +112,23 @@ impl Start {
     }
 }
 
-pub(super) fn jma() -> Option<PathBuf> {
+/// Asks for a camera's file, which comes in as a shot of the cinematic shown,
+/// or of a new one when one is asked for or none of the package's is shown.
+#[cfg(feature = "native")]
+pub(super) fn bring(cx: &mut Cx<'_, '_>) {
+    let new = cx.app.cinematics.authored.form.is_some();
+    if let Some(file) = jma() {
+        cx.actions.extend(cx.app.cinematic_bring(file, new));
+    }
+}
+
+/// The page's picker answers later (`app/browser/cinematics.rs`).
+#[cfg(not(feature = "native"))]
+pub(super) fn bring(cx: &mut Cx<'_, '_>) {
+    cx.app.ask_camera();
+}
+
+#[cfg(feature = "native")]
+fn jma() -> Option<std::path::PathBuf> {
     crate::ui::file_dialog::FileDialog::new().set_title("Bring in a camera").add_filter("Camera animation", &["jma", "JMA"]).pick_file()
 }

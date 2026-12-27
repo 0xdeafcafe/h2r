@@ -265,13 +265,23 @@ struct Applied {
     serial: u64,
 }
 
+/// A command that was undone.
+#[derive(Clone, Debug)]
+struct Undone {
+    command: Command,
+    /// The revision of each structural operation, in replay order.
+    revisions: Vec<LayoutChange>,
+    serial: u64,
+    /// The counter's value when it was undone: a step with a later number was
+    /// made since.
+    at: u64,
+}
+
 /// Undo and redo stacks over a [`Scenario`].
 #[derive(Clone, Debug, Default)]
 pub struct History {
     done: Vec<Applied>,
-    // The revision of each structural operation, in replay order, and the
-    // step's number.
-    undone: Vec<(Command, Vec<LayoutChange>, u64)>,
+    undone: Vec<Undone>,
     /// What numbers the steps, shared with the map's other documents so
     /// that theirs and these have one order.
     steps: Arc<AtomicU64>,
@@ -292,15 +302,18 @@ impl History {
 
     /// The number of the step [`Self::redo`] takes.
     pub fn redo_serial(&self) -> Option<u64> {
-        self.undone.last().map(|step| step.2)
+        self.undone.last().map(|step| step.serial)
     }
 
     /// The number and the label of each step [`Self::undo`] (`undo`), or
-    /// [`Self::redo`], takes, the next one first.
-    pub fn steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+    /// [`Self::redo`], takes, the next one first. `made` is the number of the
+    /// newest step of the documents that share the counter, for one to undo
+    /// them all in one order: [`Self::redo`] has none that was undone before
+    /// that one was made. 0 leaves none out.
+    pub fn steps(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, &str)> {
         let done = self.done.iter().rev().filter(move |_| undo).map(|step| (step.serial, step.command.label.as_str()));
-        let undone = self.undone.iter().rev().filter(move |_| !undo).map(|step| (step.2, step.0.label.as_str()));
-        done.chain(undone)
+        let undone = self.undone.iter().rev().take_while(move |step| !undo && step.at >= made);
+        done.chain(undone.map(|step| (step.serial, step.command.label.as_str())))
     }
 
     /// Apply a command. If any operation fails, the ones before it are
@@ -371,7 +384,7 @@ impl History {
                 })
             }
         } else {
-            self.undone.last()?.0.ops.iter().find_map(|op| match op {
+            self.undone.last()?.command.ops.iter().find_map(|op| match op {
                 Op::Encounters(e) if scenario.encounters().moves_script_squad(e) => Some("a squad"),
                 _ => None,
             })
@@ -408,7 +421,8 @@ impl History {
         let label = applied.command.label.clone();
         let mut command = applied.command;
         command.merge = None;
-        self.undone.push((command, revisions, applied.serial));
+        let at = self.steps.load(Ordering::Relaxed);
+        self.undone.push(Undone { command, revisions, serial: applied.serial, at });
         Ok(Some(label))
     }
 
@@ -418,17 +432,17 @@ impl History {
         if let Some(why) = self.step_refusal(scenario, false) {
             return Err(Error::Declined(why));
         }
-        let Some((command, revisions, serial)) = self.undone.pop() else {
+        let Some(step) = self.undone.pop() else {
             return Ok(None);
         };
-        match apply_all(scenario, &command.ops, &revisions) {
+        match apply_all(scenario, &step.command.ops, &step.revisions) {
             Ok(before) => {
-                let label = command.label.clone();
-                self.done.push(Applied { command, before, serial });
+                let label = step.command.label.clone();
+                self.done.push(Applied { command: step.command, before, serial: step.serial });
                 Ok(Some(label))
             }
             Err(e) => {
-                self.undone.push((command, revisions, serial));
+                self.undone.push(step);
                 Err(e)
             }
         }

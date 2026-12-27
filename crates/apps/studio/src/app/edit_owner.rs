@@ -36,7 +36,8 @@ pub enum EditOwner {
     /// A document's own stack (a tag tab in front, the picture that was
     /// last chosen).
     Doc(Doc),
-    /// The Water tool's.
+    /// The map's timeline with the Water tool's documents in it: the level's
+    /// water, the rectangles and the ground (`app::map_undo`).
     Water,
     /// The rocks Paint laid that wait to be built in, while laying them was
     /// the last thing done to the level (`app::rocks`).
@@ -128,6 +129,11 @@ impl App {
         if matches!(self.front_page(), super::shell::Page::Cinematics) {
             return vec![EditOwner::Cinematic];
         }
+        // The Scripts page claims them for the compiles, whichever of the
+        // level's tools is in hand behind it.
+        if self.front_page() == super::shell::Page::Scripts {
+            return vec![EditOwner::Tool(ToolKind::Scripts)];
+        }
         // A model's own page: a change to it can be in any of its tags.
         if self.model_in_front() {
             return vec![EditOwner::Model];
@@ -140,11 +146,11 @@ impl App {
             return vec![EditOwner::Doc(doc)];
         }
         let mut chain = Vec::new();
+        if self.water_in_turn() {
+            chain.push(EditOwner::Water);
+        }
         if self.paints_things() {
             chain.push(EditOwner::Rocks);
-        }
-        if self.water.takes_undo() {
-            chain.extend(self.water_owners());
         }
         if self.terrain.takes_undo() {
             chain.push(EditOwner::Terrain);
@@ -189,7 +195,7 @@ impl App {
     pub fn edit_can(&self, owner: EditOwner) -> (bool, bool) {
         match owner {
             EditOwner::Doc(doc) => self.doc_can(doc),
-            EditOwner::Water => (self.water.can_undo(), self.water.can_redo()),
+            EditOwner::Water => self.map_can(),
             EditOwner::Rocks => self.place_tools.rocks.can(self.session.step_serial()),
             EditOwner::Building => (self.building.can_undo(), self.building.can_redo()),
             EditOwner::Terrain => (self.terrain.can_undo(), self.terrain.can_redo()),
@@ -219,7 +225,7 @@ impl App {
                 }
                 ToolKind::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
                 ToolKind::UiScreens => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),
-                ToolKind::Hud => self.hud.session.as_ref().map_or((false, false), |s| (s.can_undo(), s.can_redo())),
+                ToolKind::Hud => self.hud_can(),
                 // The open map's tags are the map's (`app::map_undo`); a
                 // browsed map's draft is its own.
                 ToolKind::Tags => match &self.tag_browse {
@@ -387,7 +393,9 @@ impl App {
         match owner {
             Some(EditOwner::Doc(doc)) => self.undo_redo_doc(doc, undo),
             Some(EditOwner::Water) => {
-                self.desk_mut().water_undo_redo(undo);
+                if !self.map_step(undo) {
+                    self.edit_nothing(undo);
+                }
             }
             Some(EditOwner::Rocks) => self.place_tools.rocks.step(undo),
             Some(EditOwner::Building) => {
@@ -397,7 +405,7 @@ impl App {
             }
             Some(EditOwner::Terrain) => self.desk_mut().terrain_undo_redo(undo),
             Some(EditOwner::Environment) => {
-                self.environment_undo_redo(undo);
+                self.environment_step(undo);
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),

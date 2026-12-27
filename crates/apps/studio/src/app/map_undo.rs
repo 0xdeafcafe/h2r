@@ -5,20 +5,42 @@
 //! ([`super::events`]), the moves of its ready-made structures
 //! ([`super::standing`]), the changes of its picture and words
 //! ([`super::map_picture`]), and its colours and its pictures changed
-//! together ([`super::colours`]), newest first wherever each was made. All number
+//! together ([`super::colours`]), newest first wherever each was made. The
+//! clouds and the world of a map that holds their tag are its tags', and the
+//! Sky tool takes those in their turn with its own list
+//! ([`App::environment_step`]). With the
+//! Fog, the Light or the Water tool in hand the sky's, the dials' and the
+//! level's own water's changes are in it too ([`super::environment_undo`]),
+//! and with the Water tool the rectangles of water ([`super::water`]) and the
+//! ground ([`super::terrain`]). All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
-//! and no stack knows of another.
+//! and no stack knows of another. A tool with documents of its own keeps their
+//! steps in a [`super::step_order::Steps`] and is a [`Stack`] here.
 //!
 //! Redo takes the oldest undone step, unless a newer one was made after it
-//! was undone: that step made it wrong. A tag's tab still steps its own
+//! was undone: that step made it wrong. With one of those tools in hand it is
+//! gone though the newer one is undone as well ([`App::map_made`]). A tag's tab
+//! still steps its own
 //! edits alone (`App::undo_redo_doc`). A model's page steps the timeline
 //! with the meshes' steps in their place in it, and what was painted on a
 //! picture since one of those repainted it ([`App::model_step`]): the
 //! geometry session numbers its steps on the same counter.
 use super::App;
-#[cfg(feature = "native")]
 use super::modeling::ModelAction;
+use super::shell::Page;
+use super::terrain::sheet::Sheet;
+
+/// The number of a step that has its name with it.
+fn number<T>((number, _): (u64, T)) -> u64 {
+    number
+}
+
+/// Whether the Sky tool changes the tags of `group`: the clouds and the world
+/// of a map that holds them. The page keeps a level's clouds itself.
+pub(super) fn of_the_sky(group: [u8; 4]) -> bool {
+    cfg!(feature = "native") && [sky_clouds::tag::GROUP, sky_light::world::tag::GROUP].contains(&group)
+}
 
 /// Which stack a step of the map is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,10 +54,15 @@ enum Stack {
     /// Where the ready-made structures stand ([`super::standing`]).
     #[cfg(feature = "native")]
     Structures,
-    /// Many colours of the level's sky, water and lights, in the
-    /// Environment tool's history ([`super::environment_undo`]), or its air
-    /// and its mist together.
-    Colours,
+    /// The Sky tool's history ([`super::environment_undo`]): many colours of
+    /// the level's sky, water and lights, or its air and its mist, changed
+    /// together, and all of it in its turn with the Fog, the Light or the
+    /// Water tool.
+    Environment,
+    /// The rectangles of water ([`super::water`]), with the Water tool.
+    Water,
+    /// The ground ([`super::terrain`]), with the Water tool.
+    Ground,
     /// Many of the level's pictures recoloured ([`super::colours::pictures`]).
     #[cfg(feature = "native")]
     Pictures,
@@ -44,7 +71,6 @@ enum Stack {
     Picture,
     /// What was painted on a picture since it was repainted with a mesh's
     /// step ([`super::textures`]). On a model's page alone.
-    #[cfg(feature = "native")]
     Painted(map::TagId),
 }
 
@@ -57,7 +83,9 @@ impl App {
             (Stack::Events, self.events_newest()),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
-            (Stack::Colours, self.level_colours_next(true)),
+            (Stack::Environment, self.environment_next(true)),
+            (Stack::Water, self.sheets_steps(true).next().map(number)),
+            (Stack::Ground, self.ground_steps(true).next().map(number)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_newest()),
             #[cfg(feature = "native")]
@@ -73,16 +101,20 @@ impl App {
         self.map_redo_over(self.map_top().map_or(0, |(_, serial)| serial))
     }
 
-    /// The map's oldest undone step newer than `floor`.
+    /// The map's oldest undone step newer than `floor`. With none to undo that
+    /// is any: one the ground's file had is before all others, at 0.
     fn map_redo_over(&self, floor: u64) -> Option<(Stack, u64)> {
-        let placements = self.session.redo_serial().filter(|serial| *serial > floor);
+        let over = |serial: &u64| floor == 0 || *serial > floor;
+        let made = self.map_made();
         [
-            (Stack::Placements, placements),
-            (Stack::Tags, self.tags.oldest_undone(floor)),
+            (Stack::Placements, self.session.steps(false, made).next().map(number).filter(over)),
+            (Stack::Environment, self.environment_next(false).filter(over)),
+            (Stack::Water, self.sheets_steps(false).next().map(number).filter(over)),
+            (Stack::Ground, self.ground_steps(false).next().map(number).filter(over)),
+            (Stack::Tags, self.tags.steps_in_turn(false, made).map(number).filter(over).min()),
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
-            (Stack::Colours, self.level_colours_next(false).filter(|serial| *serial > floor)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_undone(floor)),
             #[cfg(feature = "native")]
@@ -91,6 +123,88 @@ impl App {
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
         .min_by_key(|(_, serial)| *serial)
+    }
+
+    /// Whether the documents of the Water tool are in the timeline: it is in
+    /// hand over the World.
+    pub(super) fn water_in_turn(&self) -> bool {
+        self.water.takes_undo() && self.front_page() == Page::World
+    }
+
+    /// The steps of the rectangles of water the map's Undo, or Redo, takes,
+    /// each with its number, the next one first.
+    pub(super) fn sheets_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        let made = self.map_made();
+        self.water_in_turn().then(|| self.water.in_turn(undo, made)).into_iter().flatten()
+    }
+
+    /// The same of the ground.
+    pub(super) fn ground_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        let made = self.map_made();
+        let sheet = self.terrain.sheet().filter(|_| self.water_in_turn());
+        sheet.into_iter().flat_map(move |sheet| sheet.in_turn(undo, made))
+    }
+
+    /// The number of the newest step of the level and of the documents of the
+    /// tool in hand, undone or not; 0 with a tool that has none. What was
+    /// undone before that step was made is gone.
+    pub(super) fn map_made(&self) -> u64 {
+        if self.environment_turn().is_none() {
+            return 0;
+        }
+        let placed = self.session.steps(true, 0).chain(self.session.steps(false, 0)).map(number).max();
+        let tags = self.tags.steps_in_turn(true, 0).chain(self.tags.steps_in_turn(false, 0)).map(number).max();
+        let water = self.water.made().filter(|_| self.water_in_turn());
+        let ground = self.terrain.sheet().and_then(Sheet::made).filter(|_| self.water_in_turn());
+        placed.max(tags).max(self.environment_made()).max(water).max(ground).unwrap_or(0)
+    }
+
+    /// The number of the newest step the Sky tool's Undo or Redo has, undone or
+    /// not. What was undone before that step was made is gone.
+    pub(super) fn sky_made(&self) -> u64 {
+        let tags = self.tags.group_steps(true, 0, of_the_sky).chain(self.tags.group_steps(false, 0, of_the_sky));
+        tags.map(number).max().max(self.environment_list_made()).unwrap_or(0)
+    }
+
+    /// The step the Sky tool's Undo takes next, and its number: of its own
+    /// list, or the step of a tag it changes.
+    fn sky_top(&self) -> Option<(Stack, u64)> {
+        let listed = self.environment_list(true, 0).map(number).next();
+        let tags = self.tags.group_steps(true, 0, of_the_sky).map(number).max();
+        [(Stack::Environment, listed), (Stack::Tags, tags)]
+            .into_iter()
+            .filter_map(|(stack, serial)| Some((stack, serial?)))
+            .max_by_key(|(_, serial)| *serial)
+    }
+
+    /// The step the Sky tool's Redo takes next, and its number.
+    fn sky_redo(&self) -> Option<(Stack, u64)> {
+        let (floor, made) = (self.sky_newest(), self.sky_made());
+        let over = |serial: &u64| floor == 0 || *serial > floor;
+        let listed = self.environment_list(false, made).map(number).next().filter(over);
+        let tags = self.tags.group_steps(false, made, of_the_sky).map(number).filter(over).min();
+        [(Stack::Environment, listed), (Stack::Tags, tags)]
+            .into_iter()
+            .filter_map(|(stack, serial)| Some((stack, serial?)))
+            .min_by_key(|(_, serial)| *serial)
+    }
+
+    /// The number of the step the Sky tool's Undo takes next; 0 with none.
+    pub(super) fn sky_newest(&self) -> u64 {
+        self.sky_top().map_or(0, |(_, serial)| serial)
+    }
+
+    /// Whether the Sky tool can undo (`undo`), or redo.
+    pub(crate) fn environment_can_undo(&self, undo: bool) -> bool {
+        if undo { self.sky_top().is_some() } else { self.sky_redo().is_some() }
+    }
+
+    /// One step of the Sky tool back (`undo`) or again. `false` with none to
+    /// take (the map's own Undo follows).
+    pub(crate) fn environment_step(&mut self, undo: bool) -> bool {
+        self.sync_tags();
+        let next = if undo { self.sky_top() } else { self.sky_redo() };
+        next.is_some_and(|(stack, serial)| self.map_step_of(stack, serial, undo))
     }
 
     /// The number of the step Undo takes next.
@@ -106,7 +220,6 @@ impl App {
 
     /// The step Undo (`undo`) or Redo takes next on a model's page: a
     /// mesh's (`None`), or one of the map's.
-    #[cfg(feature = "native")]
     fn model_next(&self, undo: bool) -> Option<Option<(Stack, u64)>> {
         let mesh = &self.modeling.session;
         let painted = |undo| self.textures.painted_since(undo).map(|(tag, serial)| (Stack::Painted(tag), serial));
@@ -129,14 +242,12 @@ impl App {
     }
 
     /// Whether a model's page can undo, and redo.
-    #[cfg(feature = "native")]
     pub(super) fn model_can(&self) -> (bool, bool) {
         (self.model_next(true).is_some(), self.model_next(false).is_some())
     }
 
     /// One step of the model in front back (`undo`) or again: the newest of
     /// the map's and the open meshes'. `false` with none to take.
-    #[cfg(feature = "native")]
     pub(super) fn model_step(&mut self, undo: bool) -> bool {
         self.sync_tags();
         match self.model_next(undo) {
@@ -180,6 +291,12 @@ impl App {
         if undo { self.map_top() } else { self.map_redo() }
     }
 
+    /// Step `serial` of the tags back (`undo`) or again, with the images that
+    /// were added with it.
+    pub(super) fn map_tags_step(&mut self, serial: u64, undo: bool) -> bool {
+        self.map_step_of(Stack::Tags, serial, undo)
+    }
+
     fn map_step_of(&mut self, stack: Stack, serial: u64, undo: bool) -> bool {
         match stack {
             Stack::Placements => {
@@ -200,7 +317,6 @@ impl App {
                 }
                 label.is_some()
             }
-            #[cfg(feature = "native")]
             Stack::Painted(tag) => {
                 let done = self.textures_undo_in(tag, undo);
                 if done {
@@ -216,7 +332,13 @@ impl App {
                 }
                 label.is_some()
             }
-            Stack::Colours => self.environment_undo_redo(undo),
+            Stack::Environment => self.environment_undo_redo(undo),
+            Stack::Water => self.desk_mut().water_undo_redo(undo),
+            // While it is still changing the step waits, and the log says so.
+            Stack::Ground => {
+                self.desk_mut().terrain_undo_redo(undo);
+                true
+            }
             #[cfg(feature = "native")]
             Stack::Pictures => {
                 match self.pictures_step(undo) {
@@ -234,10 +356,17 @@ impl App {
                 true
             }
             Stack::Tags => {
+                #[cfg(feature = "native")]
+                if let Some(why) = self.carried_refusal(serial, undo) {
+                    self.error(why);
+                    return true;
+                }
                 let step = if undo { self.tags.undo_step(serial) } else { self.tags.redo_step(serial) };
                 self.push_tag_patches();
                 match step {
                     Ok(label) => {
+                        #[cfg(feature = "native")]
+                        self.carried_follow(serial, undo);
                         self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
                         true
                     }

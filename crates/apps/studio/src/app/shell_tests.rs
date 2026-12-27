@@ -630,8 +630,8 @@ fn every_undo_button_runs_undo_doc() {
     const HERE: [&str; 4] = ["button(", "ghost(", "action_off(", ".draw("];
     const LATER: [&str; 4] = ["Tool::new(", "Button::new(", "ToolItem::new(", "HeadAction {"];
     /// Histories of their own, no document's: a hand's grip and its
-    /// contacts, and a font.
-    const OWN: [&str; 4] = ["\"Undo##grip\"", "\"vr-grip-undo\"", "\"font-undo\"", "\"font-redo\""];
+    /// contacts, and the converted levels deleted last.
+    const OWN: [&str; 3] = ["\"Undo##grip\"", "\"vr-grip-undo\"", "\"games-undo-delete\""];
     /// The Undo or Redo a line has for a button's words: `Undo`, `Redo##ct`,
     /// `Undo compile`. A sentence about Undo is none.
     fn word(line: &str) -> Option<&str> {
@@ -692,7 +692,7 @@ fn every_undo_button_runs_undo_doc() {
     let mut buttons = 0;
     check(&src.join("ui.rs"), &mut buttons);
     check(&src.join("ui"), &mut buttons);
-    assert!(buttons >= 8, "{buttons} Undo and Redo buttons found");
+    assert!(buttons >= 6, "{buttons} Undo and Redo buttons found");
 }
 
 /// The header's Back and Forward walk the documents brought to the front,
@@ -1133,11 +1133,11 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 
     app.open_page("vr").unwrap();
     assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
-    // The other old open actions are pages too, on the full-width Bench,
-    // never in the dock's, which can be hidden.
+    // The other old open actions are pages too, over the full width, never
+    // in the dock's Bench, which can be hidden.
     app.dispatch(Action::OpenFonts);
     assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
-    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+    assert_eq!(app.page_body(app.front_page()), Body::Page(LinkPage::Fonts));
     app.dispatch(Action::OpenPage("session".into()));
     assert_eq!(app.front_page(), Page::Link(LinkPage::Session));
     assert_eq!(app.page_body(app.front_page()), Body::Page(LinkPage::Session));
@@ -1418,6 +1418,17 @@ fn routes_that_edit_the_level_bring_world_forward() {
     // With no level, World is the Library: it shows, the front stays Home.
     assert_eq!(bare.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
     assert!(bare.library_open());
+}
+
+/// A session keeps a page by the address of its link, so each page's reads
+/// back as that page.
+#[test]
+fn every_pages_address_reads_back() {
+    for page in LinkPage::ALL {
+        let address = page.address("canyon-night");
+        assert_eq!(crate::app::graph::Address::parse(&address.to_string()), Ok(address.clone()), "{page:?}");
+        assert_eq!(LinkPage::of(&address), Some(page));
+    }
 }
 
 /// The window is named after the tab in front, whatever page it is and

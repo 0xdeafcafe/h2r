@@ -12,6 +12,7 @@
 
 use native_render::light_gpu::LayeredImage;
 
+use super::at_rest::variant_value;
 use super::*;
 
 /// One image of a bitmap as one stage samples it, of the mounted map that
@@ -40,8 +41,7 @@ pub struct HostLoader {
     index: HashMap<u32, TagId>,
     shadow: HashMap<u32, ShadowTags>,
     colours: HashMap<u32, [[f32; 3]; 4]>,
-    names: HashMap<u32, (Vec<u32>, Vec<u32>)>,
-    exported: HashMap<u32, Vec<(u32, f32)>>,
+    at_rest: HashMap<u32, Arc<AtRest>>,
     swings: HashMap<u32, f64>,
     drawless: HashSet<u32>,
     gaps: Vec<String>,
@@ -73,8 +73,7 @@ impl HostLoader {
             index: HashMap::new(),
             shadow: HashMap::new(),
             colours: HashMap::new(),
-            names: HashMap::new(),
-            exported: HashMap::new(),
+            at_rest: HashMap::new(),
             swings: HashMap::new(),
             drawless: HashSet::new(),
             gaps,
@@ -160,10 +159,13 @@ impl HostLoader {
         let brought: Vec<Picture> = read.model().map(|m| pictures(m, false)).unwrap_or_default().into_iter().map(|(p, _)| p).collect();
         let definition = read.definition;
         let object = self.is_object(definition);
-        if object && let Ok(Some(found)) = &read.resolved {
-            let variant = variant_value(found.model.variant.index(), found.model.variant_count);
-            self.exported.insert(definition.0, exports_at_rest(&self.o, definition, variant));
-        }
+        let stands = match &read.resolved {
+            Ok(Some(found)) if object => {
+                let variant = variant_value(found.model.variant.index(), found.model.variant_count);
+                Stands::read(&self.o, definition, variant)
+            }
+            _ => Stands::ALONE,
+        };
         match load_definition(&mut self.o, &mut self.loaded, gpu, definition, read.resolved, &mut |_| read.model.take()) {
             Ok(Some((mode, _))) => {
                 self.pictures.extend(brought);
@@ -181,7 +183,7 @@ impl HostLoader {
                 } else {
                     self.shadow.insert(definition.0, ShadowTags::ALONE);
                 }
-                self.name(definition, mode);
+                self.name(definition, mode, stands);
                 Ok(true)
             }
             Ok(None) => {
@@ -202,16 +204,16 @@ impl HostLoader {
             Ok(()) => {
                 self.index.insert(mode.0, mode);
                 self.shadow.insert(mode.0, ShadowTags::ALONE);
-                self.name(mode, mode);
+                self.name(mode, mode, Stands::ALONE);
             }
             Err(why) => self.gaps.push(format!("render model {:#010x}: {why}", mode.0)),
         }
     }
 
     /// Notes the names the shaders of `definition` read, from the shaders its
-    /// drawn parts name (every layer alike), and the names it exports; and how
-    /// long those that follow the clock take.
-    fn name(&mut self, definition: TagId, mode: TagId) {
+    /// drawn parts name (every layer alike), with what each gives of an object
+    /// that `stands`; and how long those that follow the clock take.
+    fn name(&mut self, definition: TagId, mode: TagId, stands: Stands) {
         let mut read = Vec::new();
         let coverage = self.loaded.coverage.read().unwrap_or_else(|e| e.into_inner());
         if let Some(cover) = coverage.get(&mode) {
@@ -227,8 +229,8 @@ impl HostLoader {
             }
         }
         drop(coverage);
-        let exports = if self.is_object(definition) { export_names(&self.o, definition) } else { Vec::new() };
-        self.names.insert(definition.0, (read, exports));
+        let at_rest = AtRest::of(&self.o, definition, self.is_object(definition), stands, read);
+        self.at_rest.insert(definition.0, Arc::new(at_rest));
     }
 
     /// What is loaded so far, ready to draw. What is added later is not in it,
@@ -259,8 +261,7 @@ impl HostLoader {
             rest,
             shadow: self.shadow.clone(),
             colours: self.colours.clone(),
-            names: self.names.clone(),
-            exported: self.exported.clone(),
+            at_rest: self.at_rest.clone(),
             swings: self.swings.clone(),
             multiplayer: self.multiplayer,
             emblem: None,

@@ -42,6 +42,7 @@ pub(crate) mod world_marks;
 pub(crate) mod worn;
 
 // The tools with documents of their own, and the game's picture.
+mod game_setup;
 #[cfg(feature = "native")]
 mod level_tools;
 #[cfg(not(feature = "native"))]
@@ -57,11 +58,9 @@ pub(crate) mod bsp_area;
 mod bsp_build;
 pub(crate) mod bsp_whole;
 pub(crate) mod building_tool;
-#[cfg(feature = "native")]
 pub(crate) mod camera_keys;
 #[cfg(feature = "native")]
 pub(crate) mod camera_track;
-#[cfg(feature = "native")]
 pub(crate) mod cinematics;
 pub(crate) mod creatures;
 #[cfg(feature = "native")]
@@ -72,9 +71,6 @@ pub(crate) mod fog_tool;
 mod mist_tool;
 #[cfg(feature = "native")]
 pub(crate) mod framing;
-#[cfg(feature = "native")]
-mod game_setup;
-#[cfg(feature = "native")]
 pub(crate) mod ghost;
 #[cfg(feature = "native")]
 pub(crate) mod launch;

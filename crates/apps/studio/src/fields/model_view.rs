@@ -207,7 +207,7 @@ pub(crate) fn look(
     redraw(ui, app, tag, gpu, pictures, st, view);
     match &mut st.shown {
         Some((_, Ok(drawn))) => {
-            let whole = st.whole.model(app, gpu, (tag, setup.picks()), &drawn.posed, drawn.camera, drawn.size);
+            let whole = st.whole.model(app, gpu, (setup.target.drawn(), setup.picks()), &drawn.posed, drawn.camera, drawn.size);
             let said = st.whole.said(whole.is_some());
             let picture = whole.or_else(|| plain(drawn, app.model_view.state.shading, app.lit(), gpu, pictures));
             let picture = picture.ok_or("The picture did not upload")?;

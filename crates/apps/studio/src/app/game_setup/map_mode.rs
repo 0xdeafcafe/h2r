@@ -1,4 +1,5 @@
-//! The game modes a map is authored for, and which level takes one.
+//! The game modes a map is authored for, which level takes one, and what a
+//! mode's editor waits on.
 
 use crate::app::level_tab::LevelTab;
 
@@ -82,6 +83,22 @@ impl MapMode {
     }
 }
 
+/// One line of an editor's readiness list: what it is, whether it is
+/// done, what to do or what was found, and whether Save waits on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Check {
+    pub label: &'static str,
+    pub done: bool,
+    pub note: String,
+    pub blocks: bool,
+}
+
+impl Check {
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({"label": self.label, "done": self.done, "note": self.note, "blocks": self.blocks})
+    }
+}
+
 /// The kind of level open, as far as the map modes care.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenLevel {
@@ -93,14 +110,28 @@ pub enum OpenLevel {
     Other,
 }
 
+/// Where a level is opened from.
+#[cfg(feature = "native")]
+macro_rules! levels {
+    () => {
+        "Level > Scenarios"
+    };
+}
+#[cfg(not(feature = "native"))]
+macro_rules! levels {
+    () => {
+        "Home"
+    };
+}
+
 /// Why no map mode can be authored on `level`, and how to get one that
 /// can; `None` when it can.
 pub fn mode_blocker(level: OpenLevel) -> Option<&'static str> {
     match level {
         OpenLevel::Multiplayer => None,
-        OpenLevel::None => Some("Needs a Halo 2 multiplayer map. Open one from Level > Scenarios (Lockout, Coagulation, any custom map)"),
-        OpenLevel::Campaign => Some("This is a campaign mission. Open a Halo 2 multiplayer map from Level > Scenarios"),
-        OpenLevel::Halo1 => Some("Halo 1 maps are not supported yet. Open a Halo 2 multiplayer map from Level > Scenarios"),
-        OpenLevel::Other => Some("This level is not a multiplayer map. Open one from Level > Scenarios"),
+        OpenLevel::None => Some(concat!("Needs a Halo 2 multiplayer map. Open one from ", levels!(), " (Lockout, Coagulation, any custom map)")),
+        OpenLevel::Campaign => Some(concat!("This is a campaign mission. Open a Halo 2 multiplayer map from ", levels!())),
+        OpenLevel::Halo1 => Some(concat!("Halo 1 maps are not supported yet. Open a Halo 2 multiplayer map from ", levels!())),
+        OpenLevel::Other => Some(concat!("This level is not a multiplayer map. Open one from ", levels!())),
     }
 }

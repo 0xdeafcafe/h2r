@@ -141,6 +141,13 @@ pub mod method {
     pub const GAMES_TAKE_OFF: &str = "games.take_off";
     pub const GAMES_CONVERT: &str = "games.convert";
     pub const GAMES_LEAVE_ALONE: &str = "games.leave_alone";
+    pub const GAMES_COPY_IN: &str = "games.copy_in";
+    pub const GAMES_START_LEVEL: &str = "games.start_level";
+    pub const GAMES_KEEP: &str = "games.keep";
+    pub const GAMES_ROOM: &str = "games.room";
+    pub const GAMES_DELETE: &str = "games.delete";
+    pub const GAMES_UNDO_DELETE: &str = "games.undo_delete";
+    pub const GAMES_FREE_ROOM: &str = "games.free_room";
 
     /// What was converted of Halo 1 and Halo 3: each map's state, gaps and
     /// log (docs/apps/studio/imports.md).
@@ -175,6 +182,7 @@ pub mod method {
     pub const SHELL_TABS: &str = "shell.tabs";
     pub const SHELL_OPEN: &str = "shell.open";
     pub const SHELL_FOCUS: &str = "shell.focus";
+    pub const SHELL_SPLIT: &str = "shell.split";
     pub const SHELL_CLOSE: &str = "shell.close";
     pub const SHELL_FRONT: &str = "shell.front";
     // What each panel shows before its content
@@ -1464,8 +1472,7 @@ pub mod method {
     pub const SCRIPT_UNDO: &str = "script.undo";
     pub const SCRIPT_EVAL: &str = "script.eval";
 
-    // The game type script editor (docs/apps/studio/guide/editor-guide.md, "Game
-    // type scripts").
+    // The game type script editor (docs/apps/studio/design/game-types.md).
     pub const RULES_OPEN: &str = "rules.open";
     pub const RULES_GET: &str = "rules.get";
     pub const RULES_VIEW: &str = "rules.view";
@@ -1580,6 +1587,8 @@ pub mod method {
     pub const MODEL_START: &str = "model.start";
     pub const MODEL_FILE_READ: &str = "model.file.read";
     pub const MODEL_FILE_TAKE: &str = "model.file.take";
+    pub const MODEL_BUILD_PARTS: &str = "model.build.parts";
+    pub const MODEL_BUILD: &str = "model.build";
     pub const MODEL_BUMPS_READ: &str = "model.bumps.read";
     pub const MODEL_BUMPS_MAKE: &str = "model.bumps.make";
     pub const ANIM_PLAY: &str = "anim.play";

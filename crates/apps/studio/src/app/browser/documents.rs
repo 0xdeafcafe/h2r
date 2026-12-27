@@ -9,11 +9,13 @@ use map::{Map, TagId};
 
 use super::App;
 use super::environment::level_docs;
+use super::game_setup::Saved;
 use crate::app::frame::LibraryScope;
 use crate::app::graph::Index;
 use crate::app::edit_target::{DraftNotes, EditState};
 use crate::app::tag_doc::TagDoc;
 use crate::app::tag_run::TagsOf;
+use crate::web::shell::Unsaved;
 use crate::web::start::Ask;
 
 /// How many tags the picker offers as opened of late.
@@ -46,14 +48,25 @@ impl App {
     }
 
     /// Save what is edited of the open map into the package saves go to: its
-    /// tags, and what is placed on its level once that is open.
+    /// tags, pictures and clips, and what is placed on its level, changed of the
+    /// meshes, made of its cinematics and set up for Firefight and Siege once
+    /// that is open.
     pub(crate) fn save_open_map(&mut self) -> Result<(), String> {
         if !self.session.is_open() {
             return self.save_map_tags();
         }
         self.settle_pieces()?;
-        let id = self.save_package(None)?;
-        self.save_to_edit_target(&id);
+        let setups = self.modes_unsaved();
+        // With a setup alone there is nothing else to save, or to say so of.
+        if setups.is_empty() || self.map_edited() || self.tags_unsaved() || self.cinematics_edited() || self.level_changed() {
+            let id = self.save_package(None)?;
+            self.save_to_edit_target(&id);
+        }
+        for mode in setups {
+            if let Err(why) = self.save_setup(Saved::of(mode)) {
+                self.error(why);
+            }
+        }
         Ok(())
     }
 
@@ -89,6 +102,66 @@ impl App {
         self.creatures.on = on;
     }
 
+    /// Whether a tag, a bitmap's pixels, a clip or a line's mouth has edits
+    /// that no package has. A mesh's are the level's ([`App::map_edited`]).
+    pub(crate) fn tags_unsaved(&self) -> bool {
+        self.tags.has_edits() || self.pictures_edited() || !self.clips_unsaved().is_empty() || self.lines_unsaved(None)
+    }
+
+    /// Whether a line of sound `id`, or of any with none, has a mouth or words
+    /// that no package has.
+    pub(super) fn lines_unsaved(&self, id: Option<map::TagId>) -> bool {
+        self.mouths_unsaved(id) || self.lips_unsaved(id)
+    }
+
+    /// What the open map has that is saved nowhere, by kind.
+    pub(crate) fn unsaved(&self) -> Unsaved {
+        Unsaved {
+            placed: self.placed_edited(),
+            made: self.tags.copies().iter().any(|(_, c)| !c.filed),
+            shapes: self.meshes_unsaved(),
+            clips: !self.clips_unsaved().is_empty(),
+            mouths: self.lines_unsaved(None),
+            cinematics: self.cinematics_unsaved(),
+            setup: !self.modes_unsaved().is_empty(),
+            tags: self.tags.has_edits() || self.pictures_edited(),
+        }
+    }
+
+    /// Whether a cinematic of the level has edits that no package has, or a
+    /// shot of the level's own that did not compile into it.
+    pub(crate) fn cinematics_unsaved(&self) -> bool {
+        self.cinematics_edited() || !self.cinematic_drafts().is_empty()
+    }
+
+    /// Whether Save has a cinematic to put in the package.
+    pub(crate) fn cinematics_edited(&self) -> bool {
+        !self.cinematic_authored_unsaved().is_empty()
+    }
+
+    /// The level goes, or another one is open. The package's cinematics stay
+    /// as they are edited when it is the same map read again.
+    fn forget_cinematics(&mut self) {
+        self.cinematic_hush();
+        self.piece_models = Default::default();
+        let was = std::mem::take(&mut self.cinematics);
+        let same = self.session.is_open() && self.loaded_map().is_some() && was.authored.map.as_deref() == self.loaded_map();
+        if same {
+            self.cinematics.want = was.selected;
+            self.cinematics.authored = was.authored;
+            self.cinematics.authored.rev = Some(self.session.world_rev());
+        }
+    }
+
+    /// The packages of the last visit are in: their cinematics are read,
+    /// unless one is changed already.
+    pub(crate) fn cinematics_came(&mut self) {
+        if !self.cinematics_edited() {
+            self.cinematics.authored.map = None;
+            self.cinematics.for_rev = None;
+        }
+    }
+
     /// Whether the tags differ from the disc's, saved or not.
     pub(crate) fn tags_changed(&self) -> bool {
         let tags = &self.tags;
@@ -98,22 +171,61 @@ impl App {
             || !tags.grown().is_empty()
             || !tags.grown_trees().is_empty()
             || !tags.copies().is_empty()
+            || self.pictures_changed()
     }
 
-    /// Save what is changed of the tags into the package saves go to.
+    /// Save what is changed of the tags, the clips and the lines and what is
+    /// painted into the package saves go to.
     pub(crate) fn save_map_tags(&mut self) -> Result<(), String> {
-        if !self.tags.has_edits() {
-            self.info("No tag is changed");
+        if !self.tags_unsaved() {
+            self.info("No tag, clip or line is changed");
             return Ok(());
         }
         let package = self.save_package(None)?;
-        let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
-        let line = receipt.line_to(&self.package_name(&package));
-        if receipt.clean() {
-            self.info(line);
-            return Ok(());
+        let mut left = Vec::new();
+        if self.pictures_edited() {
+            left.extend(self.keep_pictures(&package));
         }
-        Err(line)
+        left.extend(self.save_clips(&package));
+        let (kept, not) = self.save_lines();
+        kept.into_iter().for_each(|line| self.info(format!("saved {line}")));
+        left.extend(not);
+        if self.tags.has_edits() {
+            let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
+            let line = receipt.line_to(&self.package_name(&package));
+            if receipt.clean() { self.info(line) } else { left.push(line) }
+        }
+        if left.is_empty() { Ok(()) } else { Err(left.join(". ")) }
+    }
+
+    /// Save the mouths and the words of the lines into the package saves go
+    /// to: what was saved, and what was not, with why.
+    pub(super) fn save_lines(&mut self) -> (Vec<String>, Vec<String>) {
+        let (mut kept, mut left) = (Vec::new(), Vec::new());
+        match self.mouths_keep() {
+            Ok((0, _)) => {}
+            Ok((n, _)) => kept.push(format!("the mouth of {}", super::frame::plural(n, "line", "lines"))),
+            Err(why) => left.push(format!("not every line's mouth was saved: {why}")),
+        }
+        match self.lips_keep() {
+            Ok(0) => {}
+            Ok(n) => kept.push(format!("the words of {}", super::frame::plural(n, "line", "lines"))),
+            Err(why) => left.push(format!("the words of the lines were not saved: {why}")),
+        }
+        (kept, left)
+    }
+
+    /// Save the cinematics that are changed into the package saves go to.
+    /// What was kept of them, and what was not, with why.
+    pub(super) fn save_cinematics(&mut self) -> (Vec<String>, Vec<String>) {
+        let (mut kept, mut left) = (Vec::new(), Vec::new());
+        for (name, title) in self.cinematic_authored_unsaved() {
+            match self.cinematic_save(Some(&name)) {
+                Ok(_) => kept.push(format!("the cinematic {title}")),
+                Err(why) => left.push(format!("the cinematic {title} was not saved: {}", why.message())),
+            }
+        }
+        (kept, left)
     }
 
     /// Show the level `session` has open beside the tags already read, with
@@ -131,6 +243,9 @@ impl App {
         self.encounters = Default::default();
         self.forget_creatures();
         self.events = Default::default();
+        self.scripts.forget_level();
+        self.forget_cinematics();
+        self.forget_setup();
         self.building_left();
         self.sync_tags();
         self.push_tag_patches();
@@ -152,6 +267,9 @@ impl App {
         self.forget_creatures();
         self.events = Default::default();
         self.level_file = Default::default();
+        self.scripts.forget_level();
+        self.forget_cinematics();
+        self.forget_setup();
         self.sync_tags();
         self.drop_level();
     }
@@ -174,6 +292,16 @@ impl App {
         if self.session.creatures_doc().is_ok_and(|doc| doc.is_some()) {
             self.info("The flocks are no part of a patched copy: Save keeps them in the package saves go to");
         }
+        if self.session.scenario().is_some_and(|s| !s.flag_labels().is_empty()) {
+            self.info("A patched copy keeps the flags marked for the AI and not what they mark: Save keeps that in the package saves go to");
+        }
+        if self.mouths_beside() {
+            self.info("A patched copy keeps the mouths its sounds came with: Save keeps the ones you drew in the package saves go to");
+        }
+        if let Some(package) = level_docs::kept_in(self) {
+            let home = self.package_name(package);
+            self.info(format!("The level's own sky, clouds, water and fog are no part of a patched copy: this browser keeps them, in {home}"));
+        }
         self.session.file_save(name).map_err(|e| e.to_string())
     }
 
@@ -194,6 +322,9 @@ impl App {
         self.encounters = Default::default();
         self.forget_creatures();
         self.events = Default::default();
+        self.scripts.forget_level();
+        self.forget_cinematics();
+        self.forget_setup();
         self.recent.clear();
         // Edits that were not saved stay in the map's draft, which is
         // offered when it opens again.
@@ -205,8 +336,11 @@ impl App {
         self.tag_run = None;
         self.disc_waits = Default::default();
         self.audition.close_map();
+        self.lips = Default::default();
+        self.sound_for = None;
         self.mixes.wait_for_none();
         self.model_view = Default::default();
+        self.anim = Default::default();
         self.close_tabs();
     }
 
@@ -330,6 +464,12 @@ impl App {
     /// No map made here is open: they are built where the whole disc is read.
     pub fn opened_package(&self) -> Option<&str> {
         None
+    }
+
+    /// Whether what is made here can be kept beside the level: always, as
+    /// no map opens here but the disc's.
+    pub(crate) fn kept_in_package(&self) -> bool {
+        self.level_goes_to_package()
     }
 
     /// Shows the picker for a picture. What is picked is for `id`.

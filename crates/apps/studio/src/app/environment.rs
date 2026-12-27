@@ -18,6 +18,8 @@
 //! yaw and pitch; a scripted map leaves the sun to its script.
 #[cfg(feature = "native")]
 pub mod clusters;
+#[cfg_attr(all(feature = "native", not(test)), allow(dead_code))]
+pub(crate) mod level_clouds;
 pub(crate) mod level_docs;
 pub(crate) mod level_look;
 pub(crate) mod level_sky;
@@ -222,10 +224,10 @@ pub struct EnvState {
     /// The map's world as the preview draws it, by map and the tag
     /// document's revision ([`world`]).
     pub world: Option<((String, u64), World)>,
-    /// The cloud layer before each cloud edit, newest last
-    /// (`app::clouds::undo`).
+    /// The cloud layer the last cloud edit began on, and the number the map's
+    /// newest step had then (`app::clouds::take_back`).
     #[cfg(feature = "native")]
-    pub cloud_undo: Vec<sky_clouds::SkyClouds>,
+    pub cloud_began: Option<(sky_clouds::SkyClouds, u64)>,
     /// The tool's edits in the order made, for Cmd+Z
     /// (`app::environment_undo`).
     pub history: crate::app::environment_undo::History,
@@ -257,10 +259,8 @@ pub struct EnvState {
     pub cloud_hidden: bool,
     /// A layer shown in place of the map's for a moment, and when it was
     /// asked for last (`app::clouds::show_now`).
-    #[cfg(feature = "native")]
     pub cloud_look: Option<(sky_clouds::SkyClouds, Instant)>,
     /// The drag on the clouds in the sky (`app::clouds_hands`).
-    #[cfg(feature = "native")]
     pub cloud_hold: Option<crate::app::clouds_hands::Held>,
     /// The map's script that moves the sun or the clouds, by map and the
     /// count of definitions read ([`scripted_by`]).
@@ -307,7 +307,6 @@ pub const SCRIPT_CALLS: [&str; 9] = [
 /// The first of the map's scripts (as the Scripts tool read them) that
 /// calls one of [`SCRIPT_CALLS`], by name; read again when the map or its
 /// definitions change.
-#[cfg(feature = "native")]
 pub fn scripted_by(app: &mut App) -> Option<String> {
     let (map, count, found) = {
         let Ok(l) = app.scripts_loaded() else { return None };
@@ -665,6 +664,8 @@ pub struct Preview {
     pub ambient: [f32; 3],
     /// The painted sky's colour over the tag's.
     pub sky: [f32; 3],
+    /// How much of the sun nothing in the sky hides.
+    pub seen: f32,
     /// The tag's sun.
     pub tag: [f32; 3],
 }
@@ -735,7 +736,7 @@ pub fn preview(world: &World, night: &Night, tag: [f32; 3], at: SunAt, strength:
         sky = mix3(sky, [luminance(sky) * 0.8; 3], grey);
         sky = sky.map(|v| v * luminance(w.ambient));
     }
-    Some(Preview { to_light: light.to_light, to_sun: sun, moon: light.moon.map(|_| light.to_light), light: colour, ambient, sky, tag })
+    Some(Preview { to_light: light.to_light, to_sun: sun, moon: light.moon.map(|_| light.to_light), light: colour, ambient, sky, seen: light.seen, tag })
 }
 
 /// The preview of the draft now, for the viewport: `None` with no sky
@@ -752,16 +753,34 @@ pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
     preview(&w, &day_cycle::night(), tag, at, strength, cover)
 }
 
+/// The sky the page's own picture shows over the level now: the ready-made
+/// look that is pointed at, else the level's own.
+#[cfg(any(test, not(feature = "native")))]
+fn picture_sky(app: &App, now: Instant) -> Option<sky_edit::Now<'_>> {
+    let looked = app.pairing.environment.own.look().map(|look| &*look.sky);
+    let looked = looked.and_then(|sky| sky.drawn(sky.day.hour(0.0), 0.0, sky_edit::Pictures::default()).ok());
+    looked.or_else(|| app.level_sky_now(Some(app.pairing.environment.hour_now(now).rem_euclid(24.0))))
+}
+
+/// The light that sky gives the level's clouds, and the way to its sun or
+/// moon. `None` under the map's own sky, and under one that leaves the level
+/// its light.
+#[cfg(any(test, not(feature = "native")))]
+pub(crate) fn picture_clouds_light(app: &App, now: Instant) -> Option<([f32; 3], sky_light::own_light::OwnLight)> {
+    let own = &app.pairing.environment.own;
+    if own.look().map(|look| &*look.sky).or_else(|| app.level_sky())?.light.keeps_level {
+        return None;
+    }
+    level_sky::given_by(&picture_sky(app, now)?)
+}
+
 /// The light the page's own picture shows the level in now: the sky's the
 /// level has of its own, else the time of day over the map's. `None` for the
 /// light the level is modelled in.
 #[cfg(any(test, not(feature = "native")))]
 pub(crate) fn picture_light(app: &mut App, now: Instant) -> Option<scenario_edit::render::DayLight> {
     use scenario_edit::render::{AMBIENT_SHARE, DayLight, SUN_SHARE};
-    let hour = app.pairing.environment.hour_now(now).rem_euclid(24.0);
-    let looked = app.pairing.environment.own.look().map(|look| &*look.sky);
-    let looked = looked.and_then(|sky| sky.drawn(sky.day.hour(0.0), 0.0, sky_edit::Pictures::default()).ok());
-    if let Some(sky) = looked.or_else(|| app.level_sky_now(Some(hour))) {
+    if let Some(sky) = picture_sky(app, now) {
         let light = sky.light();
         let lamp = light.casts();
         return Some(DayLight {
@@ -793,12 +812,12 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
         env.map = Some(map.clone());
         #[cfg(feature = "native")]
         {
-            env.cloud_undo.clear();
+            env.cloud_began = None;
             env.clouds_tag = None;
             env.world_tag = None;
-            env.cloud_look = None;
-            env.cloud_hold = None;
         }
+        env.cloud_look = None;
+        env.cloud_hold = None;
         env.cloud_removed = false;
         env.cloud_hidden = false;
         env.history.clear();

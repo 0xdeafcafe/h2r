@@ -17,6 +17,8 @@ export type HostEvent =
   | { kind: "saved"; name: string; bytes: number }
   | { kind: "patched"; file: string; sha256: string; patch: Uint8Array }
   | { kind: "patched"; file: string; why: string }
+  | { kind: "summed"; file: string; sha256: string }
+  | { kind: "summed"; file: string; why: string }
   | { kind: "cutting"; level: string; doing: string; done: number; of: number }
   | { kind: "cut"; level: string; bytes: Uint8Array; kept: boolean; unkept?: string }
   | { kind: "cut"; level: string; why: string }
@@ -99,10 +101,10 @@ export function askedFiles<F extends { name: string }>(files: readonly F[], ask:
   });
 }
 
-/** The files of the visitor's own that were dropped, sounds and packages,
- * when nothing else was. */
+/** The files of the visitor's own that were dropped, sounds, pictures, clips,
+ * models, packages, game variants and scripts, when nothing else was. */
 export function droppedOwn<F extends { name: string }>(files: F[]): F[] {
-  return files.every((f) => /\.(wav|flac|h2pkg)$/i.test(f.name)) ? files : [];
+  return files.every((f) => /\.(wav|flac|png|jpe?g|tga|psd|dds|glb|gltf|obj|h2pkg|h2variant|hsc)$/i.test(f.name)) ? files : [];
 }
 
 /** Which dropped files to open: a disc image, or .map files. A folder is
@@ -110,7 +112,7 @@ export function droppedOwn<F extends { name: string }>(files: F[]): F[] {
  * folder picker. */
 export function routeDrop<F extends { name: string; webkitRelativePath?: string }>(files: F[]): { files: F[] } | { why: string } {
   const p = pick(files);
-  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files, a WAV or FLAC or a .h2pkg package, or use File > Open game folder.` };
+  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files, a WAV or FLAC, a picture, a clip, a model, a .h2pkg package, a game variant (.h2variant) or a level's scripts (.hsc), or use File > Open game folder.` };
   if (p.kind === "iso") return { files: [p.image] };
   if (p.maps.length === 0) return { why: "Drop a disc image or .map files; open a game folder with File > Open game folder." };
   return { files: p.maps };

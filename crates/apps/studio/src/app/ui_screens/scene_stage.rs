@@ -211,7 +211,7 @@ impl SceneLayer for Placements {
             Ok(mut drawn) => {
                 self.error = None;
                 self.warming = drawn.warming;
-                self.left_out = std::mem::take(&mut drawn.placed.left_out);
+                self.left_out = drawn.placed.take_lines();
                 drawn.into_ops()
             }
             Err(why) => {

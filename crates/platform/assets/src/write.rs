@@ -19,16 +19,18 @@
 //!    sizes point at the new blocks, and the image's size, format, flags and
 //!    mip count are patched. The old blocks stay as dead data.
 //!
-//! The image's low-detail picture (a separate, smaller copy for far views)
-//! is not rewritten. [`suggest_format`] picks the
-//! format for a picture (the Textures tool's **Auto** and
-//! `bitmap.reshape`'s `"auto"`).
+//! In all three the image's small copy for far away ([`crate::far`]) is made
+//! again from the pixels, in the place and room the old one has. One that
+//! another picture has too is left alone, and the image has none from then
+//! on. [`suggest_format`] picks the format for a picture (the Textures
+//! tool's **Auto** and `bitmap.reshape`'s `"auto"`).
 
 use map::{RawPointer, ResourceFile};
 use tags::{Image, PixelFormat, TextureKind as TagKind};
 
 use crate::bitmap::{LOD_COUNT, d3d_format, invalid, texture_desc};
 use crate::encode::{Dirty, Planes, Span, encode_lod, encode_tiles, writable};
+use crate::far::{SHAPE, Shape, far_copy};
 use crate::resource::ResourceFiles;
 use crate::{Error, Result};
 
@@ -70,6 +72,9 @@ pub struct Edit<'a> {
     /// `reshape`, which writes everything).
     pub dirty: &'a [Dirty],
     pub reshape: Option<Reshape>,
+    /// Another picture of the map has its small copy for far away too
+    /// (`tags::low_detail_places`).
+    pub far_shared: bool,
 }
 
 /// Bytes to write inside a raw block of this map
@@ -120,7 +125,7 @@ pub struct Plan {
 }
 
 /// The wire id of a pixel format.
-fn format_id(f: PixelFormat) -> Option<u16> {
+pub(crate) fn format_id(f: PixelFormat) -> Option<u16> {
     use PixelFormat::*;
     Some(match f {
         A8 => 0,
@@ -135,6 +140,7 @@ fn format_id(f: PixelFormat) -> Option<u16> {
         Dxt1 => 14,
         Dxt3 => 15,
         Dxt5 => 16,
+        P8Bump => 17,
         _ => return None,
     })
 }
@@ -148,11 +154,12 @@ pub fn compressed(f: PixelFormat) -> bool {
 /// record say so (offsets in the record): size, format, the storage flags (compressed, swizzled or
 /// linear, power of two) and the mip count. Mips stay a full chain when the
 /// image had mips, else none; a size that is not a power of two is linear
-/// (no mips), as the hardware needs. The image's depth, kind, LOD pointers
-/// and everything else are kept.
+/// (no mips), as the hardware needs. Bumps kept as numbers have no linear
+/// storage. The image's depth, kind, LOD pointers and everything else are
+/// kept.
 pub fn reshaped(image: &Image, r: Reshape) -> Result<(Image, Vec<(u32, Vec<u8>)>)> {
     let id = format_id(r.format)
-        .filter(|_| writable(r.format))
+        .filter(|_| writable(r.format) || r.format == PixelFormat::P8Bump)
         .ok_or_else(|| Error::UnsupportedFormat(format!("{:?} (not written)", r.format)))?;
     let (w, h) = (
         u16::try_from(r.width).map_err(|_| invalid("width over 65535"))?,
@@ -192,6 +199,9 @@ pub fn reshaped(image: &Image, r: Reshape) -> Result<(Image, Vec<(u32, Vec<u8>)>
         2
     } else if linear {
         16
+    } else if r.format == PixelFormat::P8Bump {
+        // Its texels are numbers into a table: palettised, as the disc has it.
+        4 | 8
     } else {
         8
     };
@@ -262,12 +272,14 @@ fn holds_alpha(format: PixelFormat, alpha: AlphaUse) -> bool {
     }
 }
 
-/// The format a picture of `format` is made again in when it cannot stay
-/// where it is, at another size or in another file: its own, or whole
-/// directions for bumps kept as numbers.
-pub fn made_as(format: PixelFormat) -> PixelFormat {
+/// The format a picture asked for in `format` is made in, `width` by
+/// `height`: its own. Bumps kept as numbers take the game's table of them
+/// (`table`: it is there) and sides that are powers of two, and are whole
+/// directions without.
+pub fn made_as(format: PixelFormat, [width, height]: [u32; 2], table: bool) -> PixelFormat {
+    let can = table && width.is_power_of_two() && height.is_power_of_two();
     match format {
-        PixelFormat::P8Bump => PixelFormat::Argb8888,
+        PixelFormat::P8Bump if !can => PixelFormat::Argb8888,
         other => other,
     }
 }
@@ -279,7 +291,8 @@ pub fn made_as(format: PixelFormat) -> PixelFormat {
 ///   are masks and greys on purpose.
 /// * A side that is not a power of two (or a volume that is not) cannot be
 ///   DXT or swizzled: it gets `X8R8G8B8` when opaque, else `A8R8G8B8`.
-/// * Bumps kept as numbers become whole directions, `A8R8G8B8`: blocks of
+/// * Bumps kept as numbers stay so where `planes` have the table of them,
+///   and are whole directions, `A8R8G8B8`, without ([`made_as`]): blocks of
 ///   four colours show on them.
 /// * Otherwise opaque and cut-out pictures take DXT1 and blended ones
 ///   DXT5.
@@ -293,7 +306,11 @@ pub fn suggest_format(planes: &Planes, current: PixelFormat) -> PixelFormat {
         return current;
     }
     if current == PixelFormat::P8Bump {
-        return made_as(current);
+        return made_as(
+            current,
+            [planes.width, planes.height],
+            planes.palette.is_some(),
+        );
     }
     let alpha = alpha_use(planes);
     let pow2 = planes.width.is_power_of_two()
@@ -329,7 +346,10 @@ pub fn plan_image(edit: &Edit, files: &mut ResourceFiles) -> Result<Plan> {
         ));
     }
     if let Some(r) = edit.reshape {
-        return plan_reshape(edit, r);
+        let (new, fields) = reshaped(edit.image, r)?;
+        let mut plan = plan_reshape(edit, &new, fields)?;
+        plan_far(edit, &new, &mut plan)?;
+        return Ok(plan);
     }
     let spans = encode_tiles(img, &edit.planes, edit.dirty)?;
     let mut plan = Plan {
@@ -375,11 +395,52 @@ pub fn plan_image(edit: &Edit, files: &mut ResourceFiles) -> Result<Plan> {
             plan.class = Class::Appended;
         }
     }
+    if !spans.is_empty() {
+        plan_far(edit, img, &mut plan)?;
+    }
     Ok(plan)
 }
 
-fn plan_reshape(edit: &Edit, r: Reshape) -> Result<Plan> {
-    let (new, fields) = reshaped(edit.image, r)?;
+/// The write of the small copy for far away of `new`, which the image is
+/// from now on, where the old one is.
+fn plan_far(edit: &Edit, new: &Image, plan: &mut Plan) -> Result<()> {
+    let Some(range) = edit.image.low_detail else {
+        return Ok(());
+    };
+    let mut had = Shape::of(edit.image);
+    if edit.reshape.is_some() {
+        had.format = new.wire.format.0;
+    }
+    let far = if edit.far_shared {
+        None
+    } else {
+        far_copy(new, &edit.planes, &[], had, range.size)?
+    };
+    match far {
+        Some(far) => {
+            if far.shape != Shape::of(edit.image) {
+                let at = edit.image_at + SHAPE as u32;
+                plan.tag.push((at, far.shape.words()));
+            }
+            plan.raw.push(RawWrite {
+                block: range.pointer,
+                block_size: range.size,
+                offset: 0,
+                bytes: far.bytes,
+            });
+        }
+        // A volume at the size it had keeps its own: none is made of one.
+        None if edit.image.kind == TagKind::D3 && edit.reshape.is_none() => {}
+        None => {
+            let record = tags::bitmap_grow::at::LOW_DETAIL;
+            let at = edit.image_at + record.start as u32;
+            plan.tag.push((at, vec![0; record.len()]));
+        }
+    }
+    Ok(())
+}
+
+fn plan_reshape(edit: &Edit, new: &Image, fields: Vec<(u32, Vec<u8>)>) -> Result<Plan> {
     let tag = fields
         .into_iter()
         .map(|(o, b)| (edit.image_at + o, b))
@@ -403,7 +464,7 @@ fn plan_reshape(edit: &Edit, r: Reshape) -> Result<Plan> {
             }
             continue;
         }
-        let bytes = encode_lod(&new, lod, &edit.planes)?;
+        let bytes = encode_lod(new, lod, &edit.planes)?;
         plan.tag
             .push((size, (bytes.len() as u32).to_le_bytes().to_vec()));
         plan.appended.push(RawNew {

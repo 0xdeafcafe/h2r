@@ -76,6 +76,8 @@ wrote to the same picture, and is no step.
 `end_stroke` or `cancel_stroke`. Until it ends, every other edit is refused
 with `Error::Busy`. After `keep_cover`, `take_cover` has what the stroke
 covered, and `put_through` puts a colour on another picture as far as that.
+`hold_stroke` has the next stroke stay inside a mask as well as the
+selection; `MeshMap::cover_of` makes the one of some of a model's faces.
 
 | Setting | Means |
 |---|---|
@@ -195,8 +197,16 @@ the picture.
 | the old place | nothing |
 
 `Holds` says what the numbers are. `Bumps` turn with the face.
-`Bitmap::repaint` puts the result in as one step, in a layer that can't be
-painted too.
+
+| The picture | Goes along by |
+|---|---|
+| pixels alone | `Bitmap::repaint` puts the result in as one step, in a layer that can't be painted too |
+| a document | `Document::carry` takes each layer and mask along by itself, as one step, at the size it is painted. What a clear pixel would give of its colour is left out |
+
+A text or a stripe that goes along is pixels from then on. Relief and the
+layers that paint the alpha do not turn. `Document::become_as` makes a changed
+copy of a document one step of it: the change is worked out, and refused if it
+must be, before anything else is done.
 
 ## Recolouring
 

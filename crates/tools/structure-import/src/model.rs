@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use content::disc_mark;
-use content_kit::brought::{self, Bone, Brought, Face, MAX_BONES, MAX_PARTS, Paint, Part, Vertex, name_of, numbered};
+use content_kit::brought::{self, Bone, Brought, Face, MAX_BONES, MAX_PARTS, PART_TRIANGLES, PART_VERTICES, Paint, Part, Vertex, name_of, numbered};
 use content_kit::texture::Rgba;
 use map::build::{Block, FixupKind};
 use map::TagId;
@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::build::{Options, Space};
 use crate::gltf::{self, Follows, Joint, Skin};
-use crate::scene::{Material, Mesh, Scene, Up};
+use crate::scene::{Material, Mesh, Picture, Scene, Triangle, Up};
 use crate::{Error, Result, glb, obj, picture};
 
 /// The longest side of a picture, once taken.
@@ -271,6 +271,78 @@ pub fn plan(source: &Source, name: &str, skeleton: Option<&Skeleton>) -> Result<
         notes.insert(0, format!("It is {} long: check its size", length(long)));
     }
     Ok(Plan { model, up, scale: space.scale(), size, matched, notes })
+}
+
+/// A part as it was made to look since: what [`reshaped`] puts in its place.
+/// In the model's space and world units.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shape {
+    pub positions: Vec<[f32; 3]>,
+    /// One a position.
+    pub normals: Vec<[f32; 3]>,
+    /// One a position, `v` running down the picture.
+    pub uvs: Vec<[f32; 2]>,
+    /// Three positions each, and the place of its material in the model's.
+    pub triangles: Vec<([u32; 3], usize)>,
+}
+
+/// Why no part of `source` can be put back in its file changed.
+pub fn reshape_refusal(source: &Source) -> Option<String> {
+    let bones = !source.skin.bones.is_empty() || source.take.bones.is_some();
+    bones.then(|| "Its file has bones, and a shape changed here can't be put on them again. Change it where the file was made, and bring that in".into())
+}
+
+/// `bytes`, a file [`keep`] made, with the parts `changed` names, by their
+/// place in the model, as they are there. It is written again as the model
+/// was taken: up is up, and its size is its size. One made from the player's
+/// disc still says so.
+pub fn reshaped(bytes: &[u8], changed: &[(usize, Shape)]) -> Result<Vec<u8>> {
+    let source = read(bytes)?;
+    if let Some(why) = reshape_refusal(&source) {
+        return Err(Error::Build(why));
+    }
+    let Plan { model, .. } = plan(&source, "model", None)?;
+    // One of these is drawn as several, and is not one place in the model.
+    if let Some(p) = model.parts.iter().find(|p| p.faces.len() > PART_TRIANGLES || p.vertices.len() > PART_VERTICES) {
+        return Err(Error::Build(format!("{} has more triangles than one part draws, so its shape can't be put back in its file", p.name)));
+    }
+    let materials: Vec<Material> = model
+        .paints
+        .iter()
+        .map(|p| {
+            let picture = Picture { name: p.name.clone(), width: p.picture.width, height: p.picture.height, rgba: p.picture.pixels.clone() };
+            Material { name: p.name.clone(), colour: [1.0; 4], picture: Some(picture), two_sided: false }
+        })
+        .collect();
+    let mut scene = Scene { up: Up::Z, metres: Some(metres(1.0)), materials, meshes: Vec::new(), notes: Vec::new() };
+    for (i, part) in model.parts.iter().enumerate() {
+        let (triangles, mut mesh) = match changed.iter().find(|(at, _)| *at == i) {
+            Some((_, s)) => {
+                let mesh = Mesh { name: part.name.clone(), positions: s.positions.clone(), normals: s.normals.clone(), uvs: s.uvs.clone(), triangles: Vec::new() };
+                (s.triangles.clone(), mesh)
+            }
+            None => {
+                let mesh = Mesh {
+                    name: part.name.clone(),
+                    positions: part.vertices.iter().map(|v| v.position).collect(),
+                    normals: part.vertices.iter().map(|v| v.normal).collect(),
+                    uvs: part.vertices.iter().map(|v| v.uv).collect(),
+                    triangles: Vec::new(),
+                };
+                (part.faces.iter().map(|f| (f.vertices, f.paint)).collect(), mesh)
+            }
+        };
+        mesh.triangles = triangles.into_iter().map(|(vertices, m)| Triangle { vertices, material: Some(m as u32) }).collect();
+        scene.meshes.push(mesh);
+    }
+    if scene.triangles() == 0 {
+        return Err(Error::Build("nothing is left of it".into()));
+    }
+    let kept = keep_bytes(&glb::write(&scene)?, "glb", None, &Take { mass: source.take.mass, ..Take::default() })?;
+    if !disc_mark::holds(bytes) {
+        return Ok(kept);
+    }
+    disc_mark::seal_glb(&kept).ok_or_else(|| Error::Write("it can't be marked as built from your disc".to_owned()))
 }
 
 /// World units in metres.

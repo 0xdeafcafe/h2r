@@ -816,6 +816,13 @@ fn rows(contacts: &[Contact], subject: &Subject) -> Vec<ContactRow> {
 
 #[cfg(test)]
 impl PhysicsLab {
+    /// Asks the game nothing more and drops what is on its way, so what the
+    /// pane lists stays as a test put it.
+    pub(crate) fn hold_still(&mut self) {
+        self.cycle = None;
+        self.last_begin = Some(Instant::now() + std::time::Duration::from_secs(3600));
+    }
+
     /// Records a bare reading at `pos`, as a cycle would.
     pub(crate) fn record(&mut self, tick: u64, pos: [f64; 3]) {
         self.push_sample(Sample {
@@ -830,6 +837,19 @@ impl PhysicsLab {
             state: None,
             contacts: None,
         });
+    }
+
+    /// The last reading was against `count` others.
+    pub(crate) fn against(&mut self, count: usize) {
+        let row = |n| ContactRow { partner: format!("crate.{n}"), points: 1, impulse: 0.0, distance: 0.0 };
+        if let Some(sample) = self.samples.back_mut() {
+            sample.contacts = Some((0..count).map(row).collect());
+        }
+    }
+
+    /// `count` things happened to the followed one.
+    pub(crate) fn happened(&mut self, count: usize) {
+        (0..count).for_each(|n| self.push_event(n as u64, "state", format!("event {n}")));
     }
 }
 

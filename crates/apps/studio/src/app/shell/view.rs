@@ -18,6 +18,7 @@ use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
 use crate::app::level_tab::LevelTab;
 use crate::app::panes::{LIBRARY, Place};
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, ToolKind};
 
 pub use super::page::{Dest, LinkPage, Page};
@@ -54,8 +55,7 @@ impl LinkPage {
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
-            LinkPage::Strings => Body::Page(self),
-            LinkPage::Fonts => Body::Bench,
+            LinkPage::Strings | LinkPage::Fonts => Body::Page(self),
         }
     }
 }
@@ -439,7 +439,8 @@ impl App {
     ///   `cinematics:<map>`, refused when `<map>` is not the level open;
     /// - a single-instance tab, opened empty when nothing is in it
     ///   ([`single_doc`]): `ui`, `hud`, `playlists`, `rules`, `skulls`,
-    ///   `campaigns`, `game-content`;
+    ///   `campaigns`, `game-content`. `hud` is the open level's HUD, on its
+    ///   tag's own tab, when the level has one ([`Self::open_hud`]);
     /// - an open tab by its key ([`Self::doc_key`]), or a tool document's
     ///   id that opens it;
     /// - an item by its id: a film (`film:<path>`, played as a double-click
@@ -480,6 +481,9 @@ impl App {
             return self.open_level_page(page);
         }
         if let Some(doc) = single_doc(key) {
+            if doc == Doc::Hud {
+                return self.open_hud();
+            }
             self.open_single(doc);
             return Ok(());
         }
@@ -599,7 +603,7 @@ impl App {
                 Some(group) if self.string_drafts.count(&group.filter()) > 0 => Ok(Action::SaveStrings),
                 _ => Err("The strings shown have no unsaved edits: Save all on the page writes the others"),
             },
-            // The open font, as the header's Save writes it.
+            // The open font.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
             Page::Link(LinkPage::Vr) if self.vr_desk.dirty() => Ok(Action::SaveVr),
             Page::Link(LinkPage::Vr) => Err("Nothing on the VR page has changed since it was saved"),
@@ -746,6 +750,29 @@ impl App {
         }
         self.sync_tool_tabs(false);
         self.dispatch(Action::FocusDoc(doc));
+    }
+
+    /// The HUD page: the open level's HUD on its picture, in its tag's tab.
+    /// A map the HUD tool has open for itself, or no HUD at all, has the
+    /// page's own tab.
+    fn open_hud(&mut self) -> Result<(), String> {
+        let level = if self.hud.own().is_some() { None } else { self.hud_level() };
+        let Some(name) = level else {
+            self.open_single(Doc::Hud);
+            return Ok(());
+        };
+        // The level's own, whatever other map was looked in.
+        self.set_browse(None);
+        self.open_page_item(&format!("tag:nhdt:{name}"))?;
+        // Its picture, also for one last seen as fields.
+        if self.flat_front().is_none()
+            && let Some(at) = self.frame.chain.cursor
+            && let Some(link) = self.frame.chain.links.get_mut(at)
+            && matches!(&link.address, Address::Tag { key, .. } if key.path == name)
+        {
+            link.lens = "primary".to_owned();
+        }
+        Ok(())
     }
 
     /// The game type page on `game_type` (`game-type:<key>`, a starter's
@@ -925,6 +952,9 @@ impl App {
             (Page::Scripts, _) => LevelTab::Scripts,
             (Page::Cinematics, _) => LevelTab::Cinematics,
             (Page::Sky, _) => LevelTab::Sky,
+            // The Skybox is opened with the Sky tool in hand, which the World
+            // has again after it.
+            (_, LevelTab::Sky) if self.world_tool() == WorldTool::Sky => LevelTab::Environment,
             (_, LevelTab::Scripts | LevelTab::Cinematics | LevelTab::Sky) => LevelTab::Outliner,
             (_, kept) => kept,
         };
@@ -1047,6 +1077,7 @@ impl App {
             "drawn": self.frame.body_drawn,
             "agrees": self.frame.body_drawn.map(|drawn| drawn == body.id()),
             "strip": strip,
+            "split": self.split().map(|s| json!({"page": self.page_key(s.page), "side": s.side.id(), "share": s.share, "why": s.why})),
             "history": history,
             "mismatches": {"count": check.count(), "kept": kept},
         })

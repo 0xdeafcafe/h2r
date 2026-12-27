@@ -82,7 +82,9 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
 | [Text](strings.md) | The words of a level, a string table | Strings, Map labels | Strings, map notes |
-| Package | A package | Contents; Changes, History, Levels | Package, Changes, History, Patches |
+| Package | A package | Contents; Changes, History, Levels | Package, Changes, Patches |
+| [Versions](../project-history.md#the-versions-page) | A project's folder in Git | | History |
+| [Make](../asset-makers.md#the-make-page) | A picture to be like, or a script that makes one or a sound | Like another, From code | Asset makers |
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
 | VR | The headset and the weapons in it | Picture, Hold, Frames | VR workspace, VR bench |
@@ -187,10 +189,10 @@ and the file of the same name.
 | Game type | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game content | built: `screens/game_content/` |
 | Skulls, Campaigns | built: `screens/setup/` |
-| Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
+| Screen | built: `screens/hud/`, `screens/fonts/` |
 | UI screens | built: `screens/ui_screens/` |
 | Text | built: `screens/strings/` |
-| Package | `screens/package/`, `screens/changes/`, `patches.rs`, `history.rs` |
+| Package | `screens/package/`, `screens/changes/`, `screens/versions/`, `patches.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `training/`; the Director is still `console/director.rs` |
 | Devices | `screens/devices/` |

@@ -61,10 +61,15 @@ use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
 use super::object_picture::Stood;
 use super::tag_browse::AnyMap;
-use crate::api::models::seen::{self, Bases, Way};
+use crate::app::in_hands::seen::{self, Bases, Way};
 
 mod bands;
+mod both;
 mod far;
+#[cfg(feature = "native")]
+mod game;
+#[cfg(not(feature = "native"))]
+#[path = "bitmap_preview/game_off.rs"]
 mod game;
 mod shading;
 mod shared;
@@ -72,8 +77,11 @@ mod skin;
 mod ways;
 mod worn_by;
 pub(crate) use bands::{CM, Striped};
+pub(crate) use both::is_across;
 pub(crate) use far::FarPaint;
 pub use shading::{Mode, NormalAxes, Role, role_json, role_of};
+#[cfg(test)]
+pub(crate) use skin::tests::wear_halves;
 pub(crate) use skin::{Marked, Met, Skin};
 pub(crate) use ways::{NONE, Sight, Ways, looks};
 
@@ -717,6 +725,10 @@ pub struct BitmapPreview {
     pub chosen: Option<Subject>,
     pub orbit: Orbit,
     pub mode: Mode,
+    /// Bumps are shown on two balls, one for each way they are kept
+    /// ([`App::bitmap_both_ways`]).
+    pub both: bool,
+    ways_kept: both::Kept,
     /// What the bitmap was opened from, as `group:path` nearest first, set
     /// by `bitmap.preview {from}`; `None` reads the frame chain.
     pub from: Option<Vec<String>>,
@@ -781,6 +793,7 @@ struct Stamp {
 impl BitmapPreview {
     /// Show `subject` on bitmap `tag`, and again the next time it opens.
     pub fn pick(&mut self, tag: &str, subject: Subject) {
+        self.both = false;
         self.orbit.on = None;
         self.way = None;
         self.picks.insert(tag.to_owned(), subject.clone());

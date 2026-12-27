@@ -39,6 +39,7 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:sha2-0_10",
         "//crates/apps/boot:boot",
         "//crates/apps/cmd-dev:cmd-dev",
         "//crates/apps/cmd-drive:cmd-drive",
@@ -47,15 +48,25 @@ workspace_library(
         "//crates/apps/cmd-live:cmd-live",
         "//crates/formats/content:content",
         "//crates/formats/map:map",
+        "//crates/formats/tag-repo-build:tag-repo-build",
         "//crates/formats/tags:tags",
         "//crates/formats/vista-mcc-map:vista-mcc-map",
         "//crates/formats/vista-mcc-tags:vista-mcc-tags",
         "//crates/games/campaign-evolved-map:campaign-evolved-map",
         "//crates/games/h1-store:h1-store",
+        "//crates/games/h3-import:h3-import",
         "//crates/games/h3-map:h3-map",
         "//crates/tools/level-sources:level-sources",
         "//crates/tools/workspace:workspace",
-    ],
+    ] + select({
+        "config//os:linux": [
+            "//build/third-party/rust:libc",
+        ],
+        "config//os:macos": [
+            "//build/third-party/rust:libc",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -69,6 +80,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:tempfile",
         "//crates/apps/boot:boot",
         "//crates/apps/cmd-dev:cmd-dev",
@@ -78,14 +90,24 @@ workspace_test(
         "//crates/apps/cmd-live:cmd-live",
         "//crates/formats/content:content",
         "//crates/formats/map:map",
+        "//crates/formats/tag-repo-build:tag-repo-build",
         "//crates/formats/tags:tags",
         "//crates/formats/vista-mcc-map:vista-mcc-map",
         "//crates/formats/vista-mcc-tags:vista-mcc-tags",
         "//crates/games/campaign-evolved-map:campaign-evolved-map",
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-store:h1-store",
+        "//crates/games/h3-import:h3-import",
         "//crates/games/h3-map:h3-map",
         "//crates/tools/level-sources:level-sources",
         "//crates/tools/workspace:workspace",
-    ],
+    ] + select({
+        "config//os:linux": [
+            "//build/third-party/rust:libc",
+        ],
+        "config//os:macos": [
+            "//build/third-party/rust:libc",
+        ],
+        "DEFAULT": [],
+    }),
 )

@@ -1,11 +1,11 @@
-//! The browser window's pages and tabs: Home, the level and its sky, and a tab
+//! The browser window's pages and tabs: Home, the level and its own pages, and a tab
 //! for each open tag, under the native build's names (`app::shell`), so the
 //! strip, the menus and the screens are the native build's own.
 //!
 //! The native window's tabs also hold the documents of tools the browser has
 //! not got (playlists, a HUD), and each keeps a dock layout. Here a tab is the
-//! level, a tag, a material of our own, a sound or the script, and what is in
-//! front is read from the chain first, as there: [`App::front_page`].
+//! level, a tag, a material of our own, a sound, a picture of a package or the
+//! script, and what is in front is read from the chain first, as there: [`App::front_page`].
 
 use map::TagId;
 use tags::repo::TagKey;
@@ -13,6 +13,7 @@ use tags::repo::TagKey;
 use super::{Action, App};
 use crate::app::frame::{self, Link, Scope, TabOpen};
 use crate::app::graph::Address;
+use crate::app::game_setup::MapMode;
 use crate::app::level_tab::LevelTab;
 use crate::app::shell::page;
 use crate::app::shell::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
@@ -37,14 +38,16 @@ pub struct Tabs {
     front: Option<Doc>,
     /// The open tabs that have been in front, least recently first.
     history: Vec<Doc>,
+    /// The level's own pages open in the strip: its Skybox, its scripts, its
+    /// cinematics.
+    level: Vec<Page>,
+    /// The one of them that shows while the level's tab is in front.
+    own: Option<Page>,
     /// The tool pages open in the strip, in the order they opened.
     links: Vec<LinkPage>,
     /// The strip as the player set it out ([`App::move_tab`]); empty until a
     /// tab is moved.
     order: Vec<Page>,
-    /// The Skybox screen, the level's second page, while it is in the strip:
-    /// whether it is in front of the World.
-    sky: Option<bool>,
     /// The tag tabs closed, the latest last.
     closed: Vec<TagId>,
     /// The tab whose document would go with changes nobody saved: a second
@@ -53,6 +56,11 @@ pub struct Tabs {
 }
 
 impl Tabs {
+    /// The open tabs that have been in front, least recently first.
+    pub(in crate::app) fn history(&self) -> &[Doc] {
+        &self.history
+    }
+
     pub fn has(&self, doc: Doc) -> bool {
         self.open.iter().any(|t| t.doc == doc)
     }
@@ -73,7 +81,7 @@ impl Tabs {
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Packages => None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Packages | LinkPage::NewPicture => None,
         other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
     }
 }
@@ -81,7 +89,7 @@ fn page_off(page: LinkPage) -> Option<String> {
 /// Whether the page has the editor of the kind of tag `group` is.
 pub fn kind_here(group: map::FourCC) -> bool {
     let effect = matches!(&group.0, b"effe" | b"prt3" | b"deca" | b"lens" | b"ligh");
-    effect || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap")
+    effect || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!")
 }
 
 impl App {
@@ -116,31 +124,37 @@ impl App {
         &self.tabs.open
     }
 
+    /// The link this tab was left on.
+    pub(in crate::app) fn tab_bench(&self, doc: Doc) -> Option<&Link> {
+        self.tabs.open.iter().find(|t| t.doc == doc)?.link.as_ref()
+    }
+
     /// The tab in front.
     pub fn front_doc(&self) -> Option<Doc> {
         self.tabs.front
     }
 
     /// The page in front: the tool page the chain is on, else the front
-    /// tab's, the level's being World or its sky. With nothing open, Home.
+    /// tab's, the level's being World or the page of it that was opened over
+    /// it. With nothing open, Home.
     pub fn front_page(&self) -> Page {
         if let Some(page) = self.frame.chain.current().and_then(|l| LinkPage::of(&l.address)) {
             return Page::Link(page);
         }
-        let level = if self.tabs.sky == Some(true) { Page::Sky } else { Page::World };
         match self.tabs.front {
-            Some(Doc::Map) => level,
+            Some(Doc::Map) => self.tabs.own.unwrap_or(Page::World),
             Some(doc) => Page::Doc(doc),
-            None if self.tabs.has(Doc::Map) => level,
+            None if self.tabs.has(Doc::Map) => self.tabs.own.unwrap_or(Page::World),
             None => Page::Link(LinkPage::Home),
         }
     }
 
-    /// The strip: Home, the level, its sky, the tool pages and the tags.
+    /// The strip: Home, the level and its own pages, the tool pages and the
+    /// tags.
     pub fn strip_pages(&self) -> Vec<Page> {
         let mut pages = vec![Page::Link(LinkPage::Home)];
         pages.extend(self.tabs.has(Doc::Map).then_some(Page::World));
-        pages.extend(self.tabs.sky.map(|_| Page::Sky));
+        pages.extend(&self.tabs.level);
         pages.extend(self.tabs.links.iter().map(|&p| Page::Link(p)));
         pages.extend(self.tabs.open.iter().map(|t| t.doc).filter(|&d| d != Doc::Map).map(Page::Doc));
         page::arranged(pages, &self.tabs.order)
@@ -164,7 +178,7 @@ impl App {
 
     pub fn doc_title(&self, doc: Doc) -> String {
         match doc {
-            Doc::Map => self.loaded_map().unwrap_or("map").to_owned(),
+            Doc::Map => self.loaded_map().map_or_else(|| "map".to_owned(), |map| self.name_of_map(map)),
             Doc::Tag(id) => match self.tags.tag(id) {
                 Some(t) => format!("{}.{}", tag_api::display_name(&self.tags, id), kinds::group_id(t.group)),
                 None => "Missing tag".to_owned(),
@@ -173,6 +187,7 @@ impl App {
             Doc::Rules => self.rules.display_name(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
             Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
+            Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             // No other document opens here.
             _ => String::new(),
         }
@@ -197,6 +212,8 @@ impl App {
             Page::World | Page::Doc(Doc::Map) => "world".to_owned(),
             Page::Sky => "sky".to_owned(),
             Page::Link(link) => link.key().to_owned(),
+            Page::Scripts => "scripts".to_owned(),
+            Page::Cinematics => "cinematics".to_owned(),
             Page::Doc(Doc::Tag(id)) => match self.tags.tag(id) {
                 Some(t) => Address::tag(&TagKey::new(t.group, &t.name)).to_string(),
                 None => format!("tag:{:#010x}", id.0),
@@ -204,6 +221,7 @@ impl App {
             Page::Doc(Doc::Material(id)) => format!("material:{id}"),
             Page::Doc(Doc::Rules) => "rules".to_owned(),
             Page::Doc(Doc::Sound(id)) => format!("mix:{id}"),
+            Page::Doc(doc @ Doc::SourceAsset(_)) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Page::Doc(Doc::Package) => format!("package:{}", self.package_document.id().unwrap_or_default()),
             other => format!("{other:?}"),
         }
@@ -212,7 +230,8 @@ impl App {
     /// The tab's document has edits the map on the disc has not.
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
-            Doc::Tag(id) => self.tags.is_changed(id),
+            Doc::Tag(id) => self.tags.is_changed(id) || self.picture_dirty(id) || self.clips_unsaved().iter().any(|(_, graph)| *graph == id) || self.lines_unsaved(Some(id)),
+            Doc::SourceAsset(_) => self.own_picture(doc).is_some_and(|own| self.pixels.is_edited(&own.tag)),
             Doc::Map => self.map_edited(),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Rules => self.rules.dirty(),
@@ -253,8 +272,9 @@ impl App {
     /// front.
     pub(super) fn drop_level(&mut self) {
         self.tabs.open.retain(|t| t.doc != Doc::Map);
+        self.tabs.level.clear();
+        self.tabs.own = None;
         self.tabs.history.retain(|&d| d != Doc::Map);
-        self.tabs.sky = None;
         if self.tabs.front == Some(Doc::Map) {
             self.tabs.front = None;
             if let Some(next) = self.tabs.recent() {
@@ -267,7 +287,7 @@ impl App {
     /// the script, the sounds, the package and the tool pages stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::Package));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
         let links = std::mem::take(&mut self.tabs.links);
         self.tabs = Tabs { open, links, ..Tabs::default() };
         self.frame.chain = Default::default();
@@ -293,7 +313,7 @@ impl App {
     pub(in crate::app) fn open_doc(&mut self, doc: Doc) {
         let preview = std::mem::take(&mut self.frame.tab_open) == TabOpen::Preview;
         match doc {
-            Doc::Map if self.tabs.has(Doc::Map) => self.sky_behind(),
+            Doc::Map if self.tabs.has(Doc::Map) => self.tabs.own = None,
             Doc::Map => return self.error("no level is open"),
             Doc::Tag(id) if self.tags.tag(id).is_none() => {
                 return self.error(format!("no tag {:#010x} in the open map", id.0));
@@ -306,6 +326,7 @@ impl App {
                 self.add_tag(doc, false);
             }
             Doc::Sound(id) if self.mixes.get(id).is_ok() => self.add_tag(doc, false),
+            Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.add_tag(doc, false),
             // One tab, for the package read last.
             Doc::Package if self.package_document.read.is_some() => self.add_tag(doc, false),
             _ => return self.error("that document is not in the browser: open it in h2studio"),
@@ -354,6 +375,32 @@ impl App {
         }
         self.tabs.set_front(doc);
         self.doc_trail.visit(doc);
+    }
+
+    /// Has tag `to` in the place of the tag in front: its tab, the page it
+    /// is looked at in and the way that was come by stay. One with a tab of
+    /// its own is shown in that.
+    pub(crate) fn turn_tag(&mut self, to: TagId) -> Result<(), String> {
+        let address = self.tags.tag(to).map(|t| Address::tag(&TagKey::new(t.group, &t.name))).ok_or("no such tag")?;
+        let Some(from @ Doc::Tag(_)) = self.front_doc() else { return Err("no tag is in front".to_owned()) };
+        let chain = &mut self.frame.chain;
+        let link = chain.cursor.and_then(|c| chain.links.get_mut(c)).ok_or("no tag is in front")?;
+        (link.address, link.selection) = (address, None);
+        let to = Doc::Tag(to);
+        if !self.tabs.has(to) {
+            for tab in self.tabs.open.iter_mut().filter(|t| t.doc == from) {
+                (tab.doc, tab.link) = (to, None);
+            }
+            for doc in self.tabs.history.iter_mut().filter(|d| **d == from) {
+                *doc = to;
+            }
+            for page in self.tabs.order.iter_mut().filter(|p| **p == Page::Doc(from)) {
+                *page = Page::Doc(to);
+            }
+            self.tabs.front = Some(to);
+        }
+        self.focus_doc(to);
+        Ok(())
     }
 
     /// The front tab keeps the link it is left on.
@@ -418,6 +465,9 @@ impl App {
             Doc::Sound(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the sound first")
             }
+            Doc::SourceAsset(_) if self.doc_dirty(doc) => {
+                Some("has changes that are not saved. Close it again to drop them, or File > Save the picture first")
+            }
             // The download is the finished sound alone.
             Doc::Sound(id) if self.mixes.get(id).is_ok_and(|m| m.can().0) => {
                 Some("was saved as a finished sound, without its tracks. Close it again to drop them")
@@ -444,6 +494,12 @@ impl App {
                     self.mix_stop(false);
                 }
                 self.mixes.close(id);
+            }
+            Doc::SourceAsset(n) => {
+                if let Some(own) = self.own_picture(doc) {
+                    self.pixels.forget(&own.tag);
+                }
+                self.source_assets[n] = None;
             }
             Doc::Rules => {
                 self.rules.revert();
@@ -553,21 +609,22 @@ impl App {
         if !self.tabs.has(Doc::Map) {
             return Err("no level is open".to_owned());
         }
-        self.sky_behind();
+        self.tabs.own = None;
         self.focus_doc(Doc::Map);
         Ok(())
     }
 
-    /// The Skybox screen in front, with a tab of its own.
-    fn open_sky_page(&mut self) -> Result<(), String> {
-        self.open_world()?;
-        self.tabs.sky = Some(true);
+    /// Bring `page` of the open level to the front, opening it.
+    fn open_level_page(&mut self, page: Page) -> Result<(), String> {
+        if !self.tabs.has(Doc::Map) {
+            return Err(format!("{} is a page of the level's: open the level first", self.page_title(page)));
+        }
+        if !self.tabs.level.contains(&page) {
+            self.tabs.level.push(page);
+        }
+        self.tabs.own = Some(page);
+        self.focus_doc(Doc::Map);
         Ok(())
-    }
-
-    /// The World is the level's page again. The Skybox keeps its tab.
-    fn sky_behind(&mut self) {
-        self.tabs.sky = self.tabs.sky.map(|_| false);
     }
 
     /// Whether the level has its tools here.
@@ -578,7 +635,10 @@ impl App {
     /// The level with `tab` of its tools in front: the Skybox has a page of
     /// its own, and the rest are the World's.
     pub fn choose_level_tab(&mut self, tab: LevelTab) -> bool {
-        let opened = if tab == LevelTab::Sky { self.open_sky_page() } else { self.open_world() };
+        if self.session.is_open() {
+            self.show_mode(MapMode::ALL.into_iter().find(|mode| mode.tab() == tab));
+        }
+        let opened = if tab == LevelTab::Sky { self.open_level_page(Page::Sky) } else { self.open_world() };
         opened.is_ok()
     }
 
@@ -587,8 +647,14 @@ impl App {
         if key == "world" {
             return self.open_world();
         }
-        if key == "sky" {
-            return self.open_sky_page();
+        let own = match key {
+            "sky" => Some(Page::Sky),
+            "scripts" => Some(Page::Scripts),
+            "cinematics" => Some(Page::Cinematics),
+            _ => None,
+        };
+        if let Some(page) = own {
+            return self.open_level_page(page);
         }
         if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Material(id));
@@ -601,6 +667,9 @@ impl App {
         if let Some(id) = key.strip_prefix("mix:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Sound(id));
             return Ok(());
+        }
+        if key.starts_with("item:") {
+            return if self.open_source_asset(key, true) { Ok(()) } else { Err(format!("{key} is no picture of a package here")) };
         }
         if let Some(id) = key.strip_prefix("package:") {
             self.open_package_document(id);
@@ -657,12 +726,11 @@ impl App {
         }
     }
 
-    /// Take the Skybox off the strip. In front, it gives way to the World. The
-    /// level's scripts and cinematics have no page here to close.
+    /// Take a page of the level's own off the strip. In front, it gives way
+    /// to the level.
     pub fn close_level_page(&mut self, page: Page) {
-        if page == Page::Sky {
-            self.tabs.sky = None;
-        }
+        self.tabs.level.retain(|&p| p != page);
+        self.tabs.own = self.tabs.own.filter(|&p| p != page);
     }
 
     /// Home, if it is in front, gives way to what is behind it.

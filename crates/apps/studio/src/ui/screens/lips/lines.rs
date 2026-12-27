@@ -9,6 +9,7 @@ use map::TagId;
 
 use super::super::model::parts::tools;
 use super::{tag, toggle};
+#[cfg(feature = "native")]
 use crate::app::links::voice_of;
 use crate::app::lips::{Line, Showing};
 use crate::app::App;
@@ -81,6 +82,42 @@ pub(super) fn show(app: &mut App, id: TagId) {
         app.dispatch(action);
     }
     tag::show(app, "mouth");
+}
+
+/// Why no voice says a new line beside sound `tag`.
+#[cfg(feature = "native")]
+fn unsaid(tag: Option<&str>) -> Option<&'static str> {
+    tag.is_none_or(|t| voice_of(t).is_none()).then_some("No voice here says this sound")
+}
+
+#[cfg(not(feature = "native"))]
+fn unsaid(_: Option<&str>) -> Option<&'static str> {
+    Some(NO_VOICE)
+}
+
+#[cfg(not(feature = "native"))]
+const NO_VOICE: &str = "Not in the browser: the voices that say a new line are programs on the computer";
+
+#[cfg(feature = "native")]
+fn new_line(app: &mut App, tag: &str) {
+    if let Err(why) = app.new_line_beside(tag) {
+        app.error(why.readable());
+    }
+}
+
+#[cfg(not(feature = "native"))]
+fn new_line(_: &mut App, _: &str) {}
+
+/// The newest line a voice said for the sound at `path`, or why there is none.
+#[cfg(feature = "native")]
+pub(super) fn said(app: &App, path: &str) -> Result<u64, &'static str> {
+    let said = app.sound_lines(path).iter().find(|r| r.said.is_some()).map(|r| r.id);
+    said.ok_or("No new line has been said for this sound: New line under Lines says one")
+}
+
+#[cfg(not(feature = "native"))]
+pub(super) fn said(_: &App, _: &str) -> Result<u64, &'static str> {
+    Err(NO_VOICE)
 }
 
 impl Lines {
@@ -178,12 +215,11 @@ impl Lines {
         let ui = cx.ui;
         let app = &mut *cx.app;
         let beside = front.and_then(|id| app.shown_tags().tag(id)).map(|t| t.name.clone());
-        let none = beside.as_deref().is_none_or(|t| voice_of(t).is_none()).then_some("No voice here says this sound");
+        let none = unsaid(beside.as_deref());
         if Tool::new("lines-new", Icon::Add, "New line", "Starts a line beside this one on the Voice screen, where a voice says what you write").off(none).show(ui)
             && let Some(tag) = beside
-            && let Err(why) = app.new_line_beside(&tag)
         {
-            app.error(why.readable());
+            new_line(app, &tag);
         }
         bar::next(ui);
         let off = match s {

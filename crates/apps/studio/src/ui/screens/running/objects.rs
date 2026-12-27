@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use dear_imgui_rs::{Key, MouseButton};
 
-use super::{Does, GO, TAG, lacks, messages, old};
+use super::{Does, GO, TAG, lacks, over, old};
 use crate::app::App;
 use crate::app::profiler::Jump;
 use crate::play::engine::live::{Live, ObjectRow, PAGE, Table, Which};
@@ -124,18 +124,21 @@ impl Objects {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
         let ui = cx.ui;
-        let mut said = lacks(cx.app, Which::Objects);
+        let now = Instant::now();
+        let mut said = lacks(cx.app, Which::Objects, now);
         let live = &cx.app.pairing.engine_live;
         let table = live.objects.table.as_ref();
-        if let Some(words) = table.filter(|_| !live.hold).and_then(|t| old(t.at, Instant::now())) {
+        let loading = live.gate(Which::Objects).loading;
+        if let Some(words) = table.filter(|_| !live.hold && !loading).and_then(|t| old(t.at, now)) {
             said.push((Level::Warning, format!("{words}: the list is as it was then")));
         }
         let mut rows = table.map(|t| t.value.rows.clone()).unwrap_or_default();
-        let [w, h] = messages(ui, &said, cx.room);
+        let ([w, h], mut asked) = over(cx.app, Which::Objects, ui, &said, cx.room);
         if rows.is_empty() {
             self.listed.clear();
             let filtered = live.query.filtered();
             let (words, hint, act) = match table.map(|t| current(live, &t.value)) {
+                None if loading => ("The game is loading", "Its objects are listed once the level is in", None),
                 None => ("The game did not list its objects", "It is asked again every second", None),
                 Some(false) => ("Looking", "The game is asked for them", None),
                 Some(true) if filtered => (
@@ -148,7 +151,7 @@ impl Objects {
             if feedback::empty(ui, "running-empty", Icon::Crate, words, hint, act, [w, h]) {
                 cx.app.pairing.engine_live.set_filter("");
             }
-            return None;
+            return asked;
         }
         order(&mut rows, self.sorted);
         self.listed = rows.iter().map(|r| r.id.clone()).collect();
@@ -156,7 +159,6 @@ impl Objects {
         if let Some(by) = self.head.draw(ui, "running-objects", &COLUMNS, self.sorted) {
             row::sort_by(&mut self.sorted, by);
         }
-        let mut asked = None;
         scroll(ui, "##running-objects", [w, (h - size::BAND).max(1.0)], || {
             self.head.measure(ui);
             let sight = Sight::of(ui);

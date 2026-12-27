@@ -207,6 +207,27 @@ fn refusals_name_what_is_wrong() {
     }
 }
 
+/// A compressed picture's copies under one block of 4 by 4 are refused with
+/// the words its list has, and those of one that is kept whole are painted.
+#[test]
+fn a_stroke_under_one_block_of_a_compressed_picture_is_refused() {
+    let t = Temp::new("pixels-blocks");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    setup(&mut api, &mut app, &t, m::PIXELS_KEEP);
+    let moss = r"bitm:textures\moss";
+    let v = call(&mut api, &mut app, m::PIXELS_IMPORT, json!({"tag": moss}));
+    assert_eq!((&v["copies"], &v["copies_kept"], &v["note"]), (&json!(3), &json!(1), &Value::Null));
+    let stroke = json!({"tag": moss, "copy": 1, "op": "brush", "points": [[0.5, 0.5]], "size": 1, "color": "#ff0000"});
+    let e = api.call(&mut app, m::PIXELS_STROKE, stroke.clone()).unwrap_err();
+    assert_eq!((e.code, e.message.as_str()), (code::INVALID_PARAMS, crate::app::picture_copies::UNDER_A_BLOCK));
+
+    call(&mut api, &mut app, m::PIXELS_KEEP, json!({"format": "argb8888", "copies": true}));
+    let v = call(&mut api, &mut app, m::PIXELS_STROKE, stroke);
+    assert_eq!((&v["copy"], &v["copies_kept"]), (&json!(1), &json!(3)));
+}
+
 #[test]
 fn mips_are_the_means_of_four_and_a_resize_reloads() {
     let (_t, mut app, mut api) = opened("pixels-mips");
@@ -618,6 +639,7 @@ fn with_directions(app: &mut App) {
 #[test]
 fn bumps_kept_as_numbers_are_painted_as_directions() {
     const BUMPS: &str = r"levels\test\bitmaps\floor_lightmap";
+    const FLOOR: &str = r"levels\test\bitmaps\floor";
     let t = Temp::new("pixels-bumps");
     let mut api = Api::new();
     let open = |table: bool| {
@@ -647,16 +669,30 @@ fn bumps_kept_as_numbers_are_painted_as_directions() {
     assert_eq!(spans[0].bytes, [9], "the number of the nearest");
     // The Picture page's own layers are pressed in, by how light they are.
     let tag_words = format!("bitm:{BUMPS}");
-    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"tag": r"bitm:levels\test\bitmaps\floor", "paint": "bumps"}));
+    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"tag": format!("bitm:{FLOOR}"), "paint": "bumps"}));
     assert_eq!(v["tag"], json!(tag_words), "{v}");
     call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "dent"}));
     let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({}));
     assert_eq!([&v["bumps"], &v["layers"][0]["relief"], &v["layers"][1]["relief"]], [true, false, true].map(Value::from).each_ref(), "{v}");
     let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({"op": "set", "relief": false}));
     assert_eq!(v["layers"][1]["relief"], false);
-    // At another size it is whole directions.
+    // Both ways it can be kept are seen on two balls.
+    let v = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"both": true, "size": [96, 48]}));
+    assert_eq!([&v["both"], &v["width"], &v["height"]], [&json!("across"), &json!(96), &json!(48)]);
+    let one = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": [96, 48]}));
+    assert!(one["both"].is_null() && one["sha"] != v["sha"]);
+    assert!(api.call(&mut app, m::BITMAP_PREVIEW, json!({"both": true, "mode": "game"})).is_err());
+
+    // At another size it is numbers still, and whole when that is asked for.
+    use ::tags::PixelFormat;
     call(&mut api, &mut app, m::BITMAP_RESHAPE, json!({"bitmap": BUMPS, "width": 8, "height": 8}));
-    assert_eq!(app.textures.wanted(tag, 0).unwrap().format, ::tags::PixelFormat::Argb8888);
+    assert_eq!(app.textures.wanted(tag, 0).unwrap().format, PixelFormat::P8Bump);
+    call(&mut api, &mut app, m::BITMAP_RESHAPE, json!({"bitmap": BUMPS, "format": "argb8888"}));
+    assert_eq!(app.textures.wanted(tag, 0).unwrap().format, PixelFormat::Argb8888);
+    call(&mut api, &mut app, m::BITMAP_RESHAPE, json!({"bitmap": BUMPS, "format": "auto"}));
+    assert_eq!(app.textures.wanted(tag, 0).unwrap().format, PixelFormat::P8Bump);
+    // A picture of colour is not.
+    assert!(api.call(&mut app, m::BITMAP_RESHAPE, json!({"bitmap": FLOOR, "format": "p8bump"})).is_err());
 }
 
 /// A stroke on the colour that is asked to sinks into the bumps of the same
@@ -700,6 +736,30 @@ fn a_stroke_sinks_into_the_bumps_when_asked_to() {
     for bad in [json!({"press": true, "op": "erase"}), json!({"press": true, "tag": v["tag"]})] {
         assert_eq!(code_of(stroke(&mut app, &mut api, bad)), code::INVALID_PARAMS);
     }
+}
+
+/// Held to the piece, a stroke across the whole picture paints the half its
+/// first point is in, and rubs out no more than that.
+#[test]
+fn a_stroke_is_held_to_the_piece_it_begins_in() {
+    let (_t, mut app, mut api) = opened("pixels-piece");
+    let red = |app: &App| {
+        let c = app.pixels.canvas().unwrap();
+        (0..4).map(|x| c.pixel(x, 1) == [255, 0, 0, 255]).collect::<Vec<_>>()
+    };
+    let across = |op: &str, piece: bool| json!({"op": op, "layer": 1, "points": [[0.5, 1.5], [3.5, 1.5]], "size": 1, "hardness": 1, "color": "#ff0000", "piece": piece});
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add"}));
+    call(&mut api, &mut app, m::PIXELS_STROKE, across("brush", false));
+    assert_eq!(red(&app), [true; 4]);
+    crate::app::bitmap_preview::wear_halves(&mut app);
+    call(&mut api, &mut app, m::PIXELS_STROKE, across("erase", true));
+    assert_eq!(red(&app), [false, false, true, true]);
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}));
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}));
+    assert_eq!(red(&app), [false; 4]);
+    crate::app::bitmap_preview::wear_halves(&mut app);
+    call(&mut api, &mut app, m::PIXELS_STROKE, across("brush", true));
+    assert_eq!(red(&app), [true, true, false, false]);
 }
 
 /// With no level open there is nothing to keep a change to.

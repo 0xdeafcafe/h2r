@@ -7,7 +7,7 @@ level** switch stands in), and a level draws its worlds and sky, not its
 objects.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/tools/anim-edit/src/ik.rs` (IK, Look) and `mirror.rs`,
-`crates/apps/studio/src/app/pose_hand.rs` (drags, typed turns, a clip's first frame),
+`crates/apps/studio/src/app/pose_hand.rs` (drags, a clip's first frame),
 `crates/apps/studio/src/app/pose_clip.rs` (a pose saved as a clip),
 `crates/apps/studio/src/app/pose_brow.rs` (the brows),
 `crates/apps/studio/src/app/pose_thumbs.rs` (the picker's pictures),
@@ -100,8 +100,9 @@ work in the picture.
 | Right click | the bone's menu: back to rest, copy, paste, the other side, stay, look at it |
 | Drag a hand's or a foot's joint | with **Hold** on, it goes there and its limb follows |
 | Option while a handle is dragged | the other side does the same, or with **Both sides** on does not |
-| `E` `W` `Q` | Turn, Move, Look at |
-| `X` `Y` `Z`, a number, Return | turn the bone by that many degrees; Esc leaves it as it is |
+| `R` `G` | Turn, Move, and with the pointer over the picture [begin it there](component-kit.md#a-run) |
+| `X` `Y` `Z` | with one of those in hand, begin it along that axis of the bone or, with **Turn about** on **The scene**, of the scene |
+| `V` | Look at |
 | `H` | hide or show the bones |
 | `.` or `F` | frame the bone picked, or the character |
 | `1` `2` `3` `4`, `0` | front, side, three-quarter, back; reset the camera |
@@ -242,7 +243,7 @@ The chip at the picture's top left says what drew it, and
 | Chip | When | `pose.render` |
 |---|---|---|
 | none | the game's renderer drew everything | `quality: "game"`, `gaps: []` |
-| **Not as in the game**, each part named | a part the game's planner left out or refused | `quality: "game"`, `gaps` |
+| **Not as in the game**, and what is missing in words ([what a picture lacks](level-lights.md#what-a-picture-lacks)) | a part the game's planner left out or refused | `quality: "game"`, `gaps` in full |
 | **Shown plainly while the game's picture is made** | the load or the first pipelines are not done | (it waits for them) |
 | **Shown plainly**, and why; **Shown plainly** in the status bar asks for it again | the game's renderer cannot draw the character: no `default.xbe` tables, a definition that did not load, nothing of it with a program, or its picture holds none of the character | `quality: "preview"`, a note with the reason |
 
@@ -290,9 +291,9 @@ properties read too (`HostObjects::set_emblem`). Chief's emblem reads the
 emblem names, which the game answers from the body's emblem at the base
 level's emblem callout (`bc970`). The stage answers them as the game does
 for a new profile's emblem (all zero), with the executable's names and
-constants (`HostEmblem`, read with its tables). A name the definition
-exports, or another level of the evaluator answers, is not given, and its
-draw is a named gap.
+constants (`HostEmblem`, read with its tables). Every other name has what an
+object that stands gives it
+([Functions at rest](../../engine/native-render/objects/native-objects-host.md#functions-at-rest)).
 
 ## Background
 

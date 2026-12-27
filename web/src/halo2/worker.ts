@@ -4,7 +4,8 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, Heard, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
+import { TWO_VERSIONS } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -27,6 +28,8 @@ interface Exports {
   h2w_files_read(ptr: number, len: number): number;
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
   h2w_doc_lay(handle: number, pathPtr: number, pathLen: number, sumPtr: number, sumLen: number, patchPtr: number, patchLen: number): number;
+  /** Missing in a module the browser kept from before it was there. */
+  h2w_doc_sum?(handle: number, pathPtr: number, pathLen: number): number;
   h2w_doc_patch(handle: number, pathPtr: number, pathLen: number, over: number, textPtr: number, textLen: number, changesPtr: number, changesLen: number): number;
   // A level's buildings (crates/apps/h2-web/src/buildings.rs); absent from a
   // module built without the `buildings` feature.
@@ -274,6 +277,13 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         ) as Omit<DocPatched, "patch">;
         const patch = takeSaved(m).buffer as ArrayBuffer;
         reply({ ok: { ...info, patch } satisfies DocPatched }, [patch]);
+        break;
+      }
+      case "doc.sum": {
+        const read = m.h2w_doc_sum;
+        if (!read) throw new Error(TWO_VERSIONS);
+        const path = new TextEncoder().encode(q.inside ?? "");
+        reply({ ok: callWith(m, ([pp, pl]) => read(q.handle, pp!, pl!), path) as DocSummed });
         break;
       }
       case "buildings.key":

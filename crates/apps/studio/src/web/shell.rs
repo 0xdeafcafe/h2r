@@ -126,6 +126,9 @@ pub enum Incoming {
     /// The patch asked for by [`Request::Patch`] of the map `file`: the
     /// SHA-256 of the map and the patch, or why there is none.
     Patched { file: String, got: Result<(String, Vec<u8>), String> },
+    /// The SHA-256 asked for by [`Request::Sum`] of the map `file`, or why
+    /// there is none.
+    Summed { file: String, got: Result<String, String> },
     /// How far the cut of a level's buildings is: `done` of `of`, 0 while that
     /// is not known.
     Cutting { level: String, doing: String, done: usize, of: usize },
@@ -173,6 +176,8 @@ pub enum Request {
     /// `changes` in it (`h2_web::scenario::patch`), for a package to keep.
     /// `text` is its description.
     Patch { text: String, changes: Vec<u8> },
+    /// Sum the open map as the disc has it, for a map variant to name.
+    Sum,
     /// Show the picker for a material saved before (`.h2shader`).
     PickMaterial,
     /// Show the picker for a picture (PNG or JPEG).
@@ -181,6 +186,12 @@ pub enum Request {
     PickScript,
     /// Show the picker for a sound (`.wav`, `.flac`).
     PickSound,
+    /// Show the picker for a clip's file (`.glb`, `.gltf`).
+    PickClip,
+    /// Show the picker for a model's file (`.glb`, `.gltf`, `.obj`).
+    PickMesh,
+    /// Show the picker for a file of text that ends so (`.hsc`, `.txt`).
+    PickText(&'static str),
     /// Show the picker for the archive of a package (`.h2pkg`).
     PickPackage,
     /// Cut the buildings out of this level of the disc, unless the browser
@@ -264,6 +275,12 @@ fn is_sound(name: &str) -> bool {
     ["wav", "flac"].iter().any(|s| end.eq_ignore_ascii_case(s))
 }
 
+/// Whether the file `name` can have a model or an animation in it.
+fn is_mesh(name: &str) -> bool {
+    let end = name.rsplit_once('.').map_or("", |(_, end)| end);
+    ["glb", "gltf", "obj"].iter().any(|s| end.eq_ignore_ascii_case(s))
+}
+
 /// Whether the file `name` is the archive of a package.
 fn is_package(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".h2pkg")
@@ -332,13 +349,20 @@ impl WebStudio {
                 self.read();
                 self.editor.geometry_patched(&file, got);
             }
+            Incoming::Summed { file, got } => self.editor.map_summed(&file, got),
             Incoming::Cutting { level, doing, done, of } => self.editor.building_heard(&level, &doing, done, of),
             Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_text(&name) => self.editor.text_came(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_variant(&name) => self.editor.variant_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
+            Incoming::File { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, true),
+            Incoming::Dropped { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, false),
             Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
+            Incoming::Dropped { name, bytes } if Editor::takes_picture(&name) => self.editor.picture_dropped(&name, &bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
@@ -387,6 +411,8 @@ impl WebStudio {
         });
         // The decoded ranges are the copy that is kept.
         drop(sent);
+        // Its packages' models are built on the file by its name.
+        let was = self.editor.start_mut().file.replace(file.clone());
         let loaded = loaded.and_then(|map| {
             let bytes = self.disc_bytes(vec![(file.clone(), map)]);
             let files = self.files.with_disc(&bytes).map_err(|e| e.to_string())?;
@@ -401,12 +427,15 @@ impl WebStudio {
                 let with = if laid { ", with the geometry you saved" } else { "" };
                 self.say(Tone::Info, format!("Opened {file}: {} tags{with}", self.editor.tags()));
                 let start = self.editor.start_mut();
-                (start.file, start.laid) = (Some(file), laid);
+                start.laid = laid;
                 if level {
                     self.ask_scenario();
                 }
             }
-            Err(e) => self.say(Tone::Bad, format!("{file}: {e}")),
+            Err(e) => {
+                self.editor.start_mut().file = was;
+                self.say(Tone::Bad, format!("{file}: {e}"));
+            }
         }
     }
 
@@ -526,7 +555,7 @@ impl WebStudio {
             return self.say(Tone::Info, format!("{name} is being read: open {path} after it"));
         }
         if let Some(file) = self.file()
-            && let Some(why) = left_behind(file, path, self.editor.level_edited(), self.editor.tags_edited())
+            && let Some(why) = left_behind(file, path, self.editor.unsaved())
             && self.switch_to.as_deref() != Some(path)
         {
             self.say(Tone::Bad, why);
@@ -599,6 +628,10 @@ impl WebStudio {
     /// read from the disc there, not here.
     pub fn save(&mut self) {
         let Some(file) = self.file().map(str::to_owned) else { return };
+        // What is painted is written beside bytes that may be on their way.
+        if self.editor.save_waits() {
+            return self.editor.start_mut().ask(Ask::Copy);
+        }
         let name = edited_name(&file);
         match self.editor.save(&name) {
             Ok(Some(patches)) => {
@@ -639,9 +672,13 @@ impl WebStudio {
                 Ask::Picture => self.requests.push(Request::PickPicture),
                 Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),
+                Ask::Clip => self.requests.push(Request::PickClip),
+                Ask::Mesh => self.requests.push(Request::PickMesh),
+                Ask::Text(ends) => self.requests.push(Request::PickText(ends)),
                 Ask::Package => self.requests.push(Request::PickPackage),
                 Ask::Copy => self.save(),
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
+                Ask::Sum => self.requests.push(Request::Sum),
                 Ask::Cut(level) => self.requests.push(Request::Cut(level)),
                 Ask::StopCut => self.requests.push(Request::StopCut),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
@@ -668,7 +705,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -707,6 +744,9 @@ impl WebStudio {
             if theme::MenuEntry::new("Open game type script...").show(ui) {
                 self.requests.push(Request::PickScript);
             }
+            if theme::MenuEntry::new("New picture").icon(icon::IMAGE).show(ui) {
+                self.editor.new_picture();
+            }
             if theme::MenuEntry::new("New sound").icon(icon::SOUND).show(ui) {
                 self.editor.new_sound();
             }
@@ -742,7 +782,12 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
                 self.editor.save_sound();
             }
-            let map_key = (!material && !script && !sound).then_some("Ctrl+S");
+            let picture = self.editor.picture_in_front();
+            let no_picture = (!picture).then_some("Open a picture that a package adds first");
+            if theme::menu_item(ui, "Save the picture", picture.then_some("Ctrl+S"), false, no_picture) {
+                self.editor.save_picture();
+            }
+            let map_key = (!material && !script && !sound && !picture).then_some("Ctrl+S");
             let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
             if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
                 self.save_map();
@@ -790,6 +835,13 @@ impl WebStudio {
             if theme::MenuEntry::new("Changes").icon(icon::PACKAGE).show(ui) {
                 self.editor.show_changes();
             }
+            let no_level = self.scenario().is_none().then_some("Open the level first");
+            if theme::menu_item(ui, "Scripts", None, false, no_level) {
+                self.editor.show_scripts();
+            }
+            if theme::menu_item(ui, "Cinematics", None, false, no_level) {
+                self.editor.show_cinematics();
+            }
             for tool in gated::TOOLS {
                 gated_item(ui, tool, gated::TOOLS_ROW);
             }
@@ -809,16 +861,40 @@ impl WebStudio {
     }
 }
 
+/// What the open map has that is saved nowhere.
+#[derive(Default, Clone, Copy)]
+pub struct Unsaved {
+    /// Of the level, what no package holds.
+    pub placed: bool,
+    /// Tags of its own that no package makes yet.
+    pub made: bool,
+    pub shapes: bool,
+    pub clips: bool,
+    /// The mouths of its lines, and their words.
+    pub mouths: bool,
+    /// Its cinematics.
+    pub cinematics: bool,
+    /// What Firefight or Siege has of it.
+    pub setup: bool,
+    pub tags: bool,
+}
+
 /// What is not saved of the open map `file` when the map at `path` takes its
-/// place, or nothing. The tags' edits are kept as a draft.
-pub fn left_behind(file: &str, path: &str, level: bool, tags: bool) -> Option<String> {
-    let what = match (level, tags) {
-        (true, true) => "Things you placed and changes to its tags are not saved. The tags' changes are offered when it opens again, and what you placed is lost",
-        (true, false) => "What you placed is not saved, and is lost",
-        (false, true) => "Changes to its tags are not saved, and are offered when it opens again",
-        (false, false) => return None,
-    };
-    Some(format!("{file}: {what}. Save from the File menu, or open {path} again to go on"))
+/// place, or nothing. The tags' edits are kept as a draft; the rest goes.
+pub fn left_behind(file: &str, path: &str, unsaved: Unsaved) -> Option<String> {
+    let lost = [(unsaved.placed, "what you placed"), (unsaved.made, "the tags you made"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed"), (unsaved.mouths, "the mouths you drew"), (unsaved.cinematics, "the cinematics you changed"), (unsaved.setup, "the Firefight or Siege setup you changed")];
+    let lost: Vec<&str> = lost.into_iter().filter(|(is, _)| *is).map(|(_, what)| what).collect();
+    let mut said = Vec::new();
+    if !lost.is_empty() {
+        said.push(format!("not saved, and lost: {}", lost.join(", ")));
+    }
+    if unsaved.tags {
+        said.push("changes to its tags are not saved, and are offered when it opens again".to_owned());
+    }
+    if said.is_empty() {
+        return None;
+    }
+    Some(format!("{file}: {}. Save from the File menu, or open {path} again to go on", said.join("; ")))
 }
 
 /// A menu item for a part the browser leaves out: greyed, with why.

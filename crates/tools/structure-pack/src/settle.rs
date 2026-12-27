@@ -58,9 +58,8 @@ pub fn settle(
     (taken, settled)
 }
 
-/// A proposed recipe with its cut on the level's own edges and its ground
-/// line where ground met it.
-pub fn moved(level: &Level, recipe: &Recipe, words: &Words) -> Recipe {
+/// A recipe with its cut on the level's own edges, the rest as it was.
+pub fn snapped(level: &Level, recipe: &Recipe, words: &Words) -> Recipe {
     let words = &words.of(recipe.kind);
     let mut out = if take(level, recipe, words).cuts.is_empty() {
         recipe.clone()
@@ -74,6 +73,14 @@ pub fn moved(level: &Level, recipe: &Recipe, words: &Words) -> Recipe {
             (*from, *to) = (fine(*from), fine(*to));
         }
     }
+    out
+}
+
+/// A proposed recipe with its cut on the level's own edges and its ground
+/// line where ground met it.
+pub fn moved(level: &Level, recipe: &Recipe, words: &Words) -> Recipe {
+    let mut out = snapped(level, recipe, words);
+    let words = &words.of(recipe.kind);
     if out.kind != Kind::Room {
         let taken = take(level, &out, words);
         let edges = rim(level, &taken, words);

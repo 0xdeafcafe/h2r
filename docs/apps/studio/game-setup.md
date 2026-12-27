@@ -262,7 +262,7 @@ is written back into that text (`Preset` → `rules::preset::render` →
 | Area | Holds |
 |---|---|
 | Bar | **New preset** (a free name, nothing set), **Start from** (a copy of one of the file's, or a `.h2variant` file), **Duplicate**, **Delete** (Undo brings it back, so nothing asks), **Play it**, **Export**, and **Only what it changes**. At 32 presets nothing more can be added |
-| **Presets** pane | a row a preset in source order, with how many values it changes (**11 changed**; then the values only the Rules lens shows, **11 changed +2**, or **Rules sets 2** for a preset of only those; **No changes** only for one that sets nothing). Its tooltip has its description and those values |
+| **Presets** pane | in front of the Library until that is picked; a row a preset in source order, with how many values it changes (**11 changed**; then the values only the Rules lens shows, **11 changed +2**, or **Rules sets 2** for a preset of only those; **No changes** only for one that sets nothing). Its tooltip has its description and those values |
 | Form | **Name** and **Description**, stored when the field is left; what the preset changes in a line (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**); with no disc, a line that says so and **Open a disc or a map**; the record's settings in the variant's sections (`Schema::pages_for`), each open when it holds a value the preset sets; then **The script's options** |
 
 **Only what it changes** leaves out every value the preset does not set. A
@@ -469,6 +469,22 @@ the ground build read a Studio variant the same way as one made in Forge.
   three rounds.
 - The Siege tool's edits name the map's own entries. An index the map
   lacks is refused.
+
+## In a browser
+
+The browser's Studio has the Presets lens and both map setups over the same
+code. Skulls and Campaigns are `h2studio`'s.
+
+| Part | In a browser |
+|---|---|
+| Save, in the pane or File > **Save into the package** | the open map's variant, in the package saves go to or in Unsorted, which the page keeps (`App::save_setup` in `crates/apps/studio/src/app/browser/map_setup.rs`) |
+| The map it is for | its SHA-256, which the first Save on a map reads the whole map for, once ([web-editor.md](../studio-web/web-editor.md)) |
+| A preset's Import and Export | the page's picker or a dropped `.h2variant`, and a download |
+| **Play it**, **Test my waves** | off, with the reason: they start the game |
+| **Walk phases** | the same: the walk is Studio's own |
+| A map setup with no level open | **Open a level** goes to Home |
+| **Open Forge** | not there |
+| Leaving with a setup not saved | the page asks, as it does for the level |
 
 ## Not verified
 

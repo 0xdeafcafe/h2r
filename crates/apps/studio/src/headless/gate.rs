@@ -98,9 +98,6 @@ fn fixtures(panel: Panel) -> [Kind; 4] {
         P::ScreenList => [R, R, R, R],
         P::ScreenPreview => [E, E, E, E],
         P::ScreenInspector => [E, E, E, E],
-        P::HudList => [R, R, R, R],
-        P::HudPreview => [E, E, E, E],
-        P::HudInspector => [E, E, E, E],
     }
 }
 
@@ -134,10 +131,10 @@ fn workspaces() -> Vec<(String, ToolKind, Scope)> {
 const SIZES: [(&str, [f32; 2]); 2] = [("compact", [1024.0, 700.0]), ("normal", [1440.0, 900.0])];
 const SCALES: [f32; 2] = [1.0, 2.0];
 
-/// Findings not yet fixed: `kind|window|widget|other`, why. A finding not
-/// here fails the gate; one here that no longer occurs fails it too, so the
-/// list only shrinks.
-const KNOWN: &[(&str, &str)] = &[];
+/// Findings not yet fixed: the workspace, `kind|window|widget|other`, why.
+/// A finding not here fails the workspace's test; one here that no longer
+/// occurs fails it too, so the list only shrinks.
+const KNOWN: &[(&str, &str, &str)] = &[];
 
 /// The app a scenario is, with the game it keeps paired.
 fn build(h: &mut Headless, tmp: &Temp, scenario: Scenario) -> (App, Option<fake::Game>) {
@@ -341,9 +338,46 @@ pub(super) fn text_widths<'a>(
     widths
 }
 
-#[test]
-fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
-    let tmp = Temp::new("ui-gate");
+/// Every workspace in every fixture, size and scale: a test for each
+/// workspace, which run at once.
+mod ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings {
+    use super::{KNOWN, draw_in_every_fixture, workspaces};
+
+    macro_rules! gate {
+        ($($test:ident: $workspace:literal,)*) => {
+            const GATED: &[&str] = &[$($workspace),*];
+            $(
+                #[test]
+                fn $test() {
+                    draw_in_every_fixture($workspace);
+                }
+            )*
+        };
+    }
+    gate! {
+        scenario: "Scenario",
+        tags: "Tags",
+        scripts: "Scripts",
+        playlists: "Playlists",
+        ui_screens: "UiScreens",
+        hud: "Hud",
+        textures: "Textures",
+        project: "Project",
+        package: "Package",
+    }
+
+    #[test]
+    fn every_workspace_has_a_test() {
+        let drawn: Vec<String> = workspaces().into_iter().map(|(name, ..)| name).collect();
+        assert_eq!(drawn, GATED);
+        for (workspace, key, _) in KNOWN {
+            assert!(GATED.contains(workspace), "{key} is listed for {workspace}, which nothing draws");
+        }
+    }
+}
+
+fn draw_in_every_fixture(workspace: &str) {
+    let tmp = Temp::new(&format!("ui-gate-{workspace}"));
     // key -> where it was seen.
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut drawn = 0;
@@ -357,7 +391,7 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
             let mut seen: Vec<(String, Vec<crate::probe::Item>)> = Vec::new();
             for scenario in SCENARIOS {
                 let (mut app, _game) = build(&mut h, &tmp, scenario);
-                for (name, tool, scope) in workspaces() {
+                for (name, tool, scope) in workspaces().into_iter().filter(|(name, ..)| name == workspace) {
                     app.dispatch(Action::SetTool(tool));
                     app.set_scope(scope);
                     h.frames(&mut app, 6).unwrap();
@@ -422,8 +456,8 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
             drop(turn);
         }
     }
-    assert!(drawn > 0);
-    let known: Vec<&str> = KNOWN.iter().map(|(k, _)| *k).collect();
+    assert_eq!(drawn, SIZES.len() * SCALES.len() * SCENARIOS.len(), "{workspace}: drawn once in each");
+    let known: Vec<&str> = KNOWN.iter().filter(|(of, ..)| *of == workspace).map(|(_, k, _)| *k).collect();
     let new: Vec<String> = found
         .iter()
         .filter(|(k, _)| !known.contains(&k.as_str()))
@@ -662,18 +696,17 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
         }
         // A page that is still an old one, so a recorder that keeps nothing
         // cannot pass every check.
-        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
+        app.open_page("generate-lightmaps").unwrap();
         h.frames(&mut app, 6).unwrap();
-        assert!(!h.studio.has_screen(&app), "UI screens is a screen now: show an old page here");
-        assert!(h.controls.iter().any(|d| d.label.contains("new-screen-tag")), "{scenario:?}: the old page's controls are recorded");
+        assert!(!h.studio.has_screen(&app), "Generate lightmaps is a screen now: show an old page here");
+        assert!(h.controls.iter().any(|d| d.label.contains("lq-generate")), "{scenario:?}: the old page's controls are recorded");
     }
     assert!(found.is_empty(), "{found:#?}");
 }
 
 /// Exercise the convention even for dialogs the workspace fixtures do
-/// not open. Raw primitives in the probe's deliberately broken fixtures,
-/// in the theme and in the list of them `kit/raw.rs` counts are outside
-/// this scan.
+/// not open. Raw primitives in the probe's deliberately broken fixtures
+/// and in the theme are outside this scan.
 #[test]
 fn studio_commands_use_the_shared_controls() {
     use std::path::Path;
@@ -685,11 +718,10 @@ fn studio_commands_use_the_shared_controls() {
                     check(&entry.path(), found);
                 }
             }
-        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("ui/kit/raw.rs") {
-            for (i, line) in std::fs::read_to_string(path).unwrap().lines().enumerate() {
-                let code = line.split("//").next().unwrap_or_default();
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            for (i, line) in crate::source_scan::code(&std::fs::read_to_string(path).unwrap()).lines().enumerate() {
                 if ["ui.button(", "ui.small_button(", "ui.button_with_size(", "ui.checkbox("]
-                    .iter().any(|raw| code.contains(raw))
+                    .iter().any(|raw| line.contains(raw))
                 {
                     found.push(format!("{}:{}", path.display(), i + 1));
                 }

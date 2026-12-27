@@ -15,6 +15,7 @@
 //!
 //! [`write`] makes patches: PPF3 for a same-length edit, BPS otherwise.
 use std::io;
+use std::ops::Range;
 
 pub(crate) mod bps;
 pub(crate) mod ips;
@@ -22,7 +23,7 @@ mod overlay;
 pub(crate) mod ppf;
 pub mod write;
 
-pub use bps::{Bps, crc32};
+pub use bps::{Bps, Known, crc32};
 pub use ips::parse_ips;
 pub use overlay::{MAX_LEN, OffsetPatch, Overlay, OverlayView, Reader, Run};
 pub use ppf::{BlockCheck, Ppf};
@@ -193,6 +194,17 @@ impl Patch {
             return Bps::parse(bytes).map(Self::Bps);
         }
         Err(PatchError::Unknown(String::new()))
+    }
+
+    /// The ranges of the patched file whose bytes are in the patch itself, in
+    /// order. The rest comes from the base.
+    pub fn literals(&self) -> Result<Vec<Range<u64>>, PatchError> {
+        let runs = |p: &OffsetPatch| p.runs().iter().map(|r| r.offset..r.end()).collect();
+        match self {
+            Self::Ppf(p) => Ok(runs(&p.patch)),
+            Self::Ips(p) => Ok(runs(p)),
+            Self::Bps(p) => p.literals(),
+        }
     }
 
     /// Whether `bytes` start like a patch this module reads.

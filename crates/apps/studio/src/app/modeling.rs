@@ -16,10 +16,13 @@ use tags::collision::{PHMO, PhysicsModel, ShapeType};
 
 #[cfg(feature = "native")]
 mod in_game;
+mod meshes;
+mod own;
 mod section;
 
 #[cfg(feature = "native")]
 pub use in_game::{InGame, in_game};
+pub(crate) use own::OwnShape;
 pub(crate) use section::section_edit;
 
 /// Why a save with geometry edits is refused while the session switch is
@@ -44,6 +47,8 @@ pub struct Modeling {
     pub tool: super::mesh_tool::MeshTool,
     /// The map the session is over (`Session::world_rev`).
     for_rev: Option<u64>,
+    /// What is saved of the models made of files ([`own`]).
+    own_saved: own::Saved,
 }
 
 #[cfg(not(feature = "native"))]
@@ -233,7 +238,11 @@ impl App {
             self.modeling.tool.last = None;
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
+            self.modeling.own_saved.clear();
         }
+        // One made of a file is written in that ([`own`]).
+        let own = self.own_modes();
+        self.modeling.session.set_apart(own);
         // The meshes, the tags and what is placed number their steps
         // together (`app::map_undo`).
         self.modeling.session.share_steps(self.tags.step_clock());
@@ -256,10 +265,11 @@ impl App {
         let Some(model) = model else {
             return structure_targets(&self.session);
         };
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-        geometry_edit::list_model(&mut map, &mut raw, model).map_err(|e| e.to_string())
+        let meshes = self.level_meshes()?;
+        self.disc().read(("model sections", u64::from(model.0)), || {
+            let (mut map, mut raw) = meshes.open()?;
+            geometry_edit::list_model(&mut map, &mut raw, model).map_err(|e| e.to_string())
+        })
     }
 
     pub(super) fn run_model(&mut self, action: ModelAction) {
@@ -448,13 +458,17 @@ impl App {
     /// target stays the one in edit mode), then filled.
     fn auto_lower_lods(&mut self, t: Target, ratios: &[f32]) -> Result<(), String> {
         let lower = self.modeling.session.lower_lod_targets(t).map_err(|e| e.to_string())?;
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-        for &x in &lower {
-            self.modeling.session.open(&mut map, &mut raw, x).map_err(|e| e.to_string())?;
+        let all: Vec<Target> = lower.into_iter().chain([t]).collect();
+        match self.open_meshes(&all) {
+            Ok(unread) => unread.into_iter().next().map_or(Ok(()), Err)?,
+            #[cfg(not(feature = "native"))]
+            Err(why) if super::art_reads::is_reading(&why) => {
+                self.reads.again(super::Action::Model(ModelAction::AutoLowerLods { target: t, ratios: ratios.to_vec() }));
+                return Ok(());
+            }
+            Err(why) => return Err(why),
         }
-        self.modeling.session.open(&mut map, &mut raw, t).map_err(|e| e.to_string())?;
+        self.modeling.session.active = Some(t);
         let made = self.modeling.session.auto_lower_lods(t, ratios).map_err(|e| e.to_string())?;
         let levels: Vec<String> =
             made.iter().map(|l| format!("{} at {} ({} faces)", l.target.id(), l.ratio, l.faces)).collect();
@@ -471,16 +485,12 @@ impl App {
     }
 
     fn open_model_target(&mut self, t: Target) -> Result<(), String> {
-        // The page has no Model screen for a mesh to bring forward.
-        #[cfg(feature = "native")]
         self.shape_opened(t);
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let read = self.take_model(&Want::Model { rev: self.session.world_rev(), target: t });
         let info = if let Some(read) = read {
             self.modeling.session.open_read(read?)
         } else {
-            let mut map = source.open().map_err(|e| e.to_string())?;
-            let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+            let (mut map, mut raw) = self.level_meshes()?.open()?;
             self.modeling
                 .session
                 .open(&mut map, &mut raw, t)
@@ -494,7 +504,7 @@ impl App {
             if info.local {
                 ""
             } else {
-                " (in a shared cache: read only)"
+                " (in a file every level shares: a save gives this level its own copy)"
             }
         ));
         // Editing an area is the geometry mode on that area.
@@ -532,7 +542,7 @@ impl App {
     /// writes and each level collision edit's (patches in place, grown
     /// blocks in the metadata).
     pub(crate) fn geometry_changes(&self) -> GeometryChanges {
-        let mut c = self.geometry_writes();
+        let mut c = self.geometry_edits();
         let g = &self.modeling.session;
         let edited = g.has_changes() || !g.collision_boxes().is_empty();
         if edited && c.refusal.is_none() && !self.modeling.allow_unverified {
@@ -544,11 +554,17 @@ impl App {
     /// [`Self::geometry_changes`] whatever the switch says: a copy that is
     /// only drawn and never saved.
     pub(crate) fn geometry_writes(&self) -> GeometryChanges {
+        // It goes nowhere, so it needs no mark, which not every map has room for.
+        GeometryChanges { from_disc: false, ..self.geometry_edits() }
+    }
+
+    fn geometry_edits(&self) -> GeometryChanges {
         let g = &self.modeling.session;
         let mut c = GeometryChanges::default();
         if g.has_changes() {
             match g.changes() {
                 Ok(p) => {
+                    c.from_disc = p.from_disc;
                     // A grown section's dependent writes save as ordinary
                     // patches; its block and pointer word as a raw append.
                     let mut tags = p.tags;
@@ -602,6 +618,8 @@ impl App {
                 ));
             }
             let w = edit.writes();
+            // The level's own collision, compiled again with the box in it.
+            c.from_disc = true;
             for p in w.patches {
                 match p.space {
                     None => c.patches.push((p.address, p.bytes)),
@@ -628,7 +646,7 @@ impl App {
     /// the session is over a map no longer shown.
     pub(crate) fn model_shape_changes(&self) -> Option<Result<GeometryChanges, String>> {
         let g = &self.modeling.session;
-        let edited = |t: &Target| t.kind == TargetKind::ModeSection && g.class(*t).is_some_and(|c| c != WriteClass::Unchanged);
+        let edited = |t: &Target| t.kind == TargetKind::ModeSection && !g.is_apart(*t) && g.class(*t).is_some_and(|c| c != WriteClass::Unchanged);
         if self.browsing().is_some()
             || self.modeling.for_rev != Some(self.session.world_rev())
             || !g.open_targets().iter().any(edited)

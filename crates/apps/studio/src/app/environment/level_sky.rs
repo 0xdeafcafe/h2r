@@ -20,7 +20,7 @@ use starter_map::sky as built;
 use super::level_docs::{self, Own};
 use super::{CycleKind, Dragged, EnvDoc, PATH_SNAP_DEGREES, Sent, SunAt};
 use crate::app::App;
-use crate::app::environment_undo::Step;
+use crate::app::environment_undo::{self, Step};
 use crate::app::sky_scene::{self, Skies};
 
 /// Rows of the picture while a control is dragged. The page draws it in the
@@ -219,11 +219,16 @@ impl Light {
 
 /// What `sky` gives the clouds and the mist at `hour`, linear.
 fn own_light(sky: &Sky, hour: f32, pictures: sky_edit::Pictures<'_>) -> Option<OwnLight> {
-    let now = sky.drawn(hour, 0.0, pictures).ok()?;
+    given_by(&sky.drawn(hour, 0.0, pictures).ok()?).map(|(_, own)| own)
+}
+
+/// What a sky gives the clouds and the mist now, and the way to its sun or
+/// moon; up with neither.
+pub(super) fn given_by(now: &Now<'_>) -> Option<([f32; 3], OwnLight)> {
     let light = now.light();
-    let lamp = light.casts().map_or([0.0; 3], |lamp| lamp.colour);
+    let (way, lamp) = light.casts().map_or(([0.0, 0.0, 1.0], [0.0; 3]), |lamp| (lamp.way, lamp.colour));
     let own = OwnLight { lamp, above: light.above, below: light.below, through: now.through_clouds.clamp(0.0, 1.0) };
-    own.check().is_ok().then_some(own)
+    own.check().is_ok().then_some((way, own))
 }
 
 /// Where the light would stand, and how strong it would be, with `sky`, which
@@ -346,11 +351,14 @@ impl Before {
         self.control.as_deref().is_some_and(|c| c.starts_with(DRAG))
     }
 
-    /// Puts it back, and answers the step the other way.
+    /// Puts it back, and answers the step the other way. The draft's clouds
+    /// stay: they are no part of the sky, and have steps of their own.
     pub(crate) fn put_back(self, app: &mut App) -> Result<Before, String> {
         let inverse = Before::now(app, None);
         let env = &mut app.pairing.environment;
+        let clouds = std::mem::take(&mut env.draft.clouds);
         (env.draft, env.hour) = (*self.draft, self.hour);
+        env.draft.clouds = clouds;
         let sent = put(app, self.sky.map(|sky| *sky));
         if sent.is_none() {
             super::apply(app)?;
@@ -381,8 +389,7 @@ fn control(sky: &Sky, op: &Op) -> Option<String> {
 
 fn note(app: &mut App, control: Option<String>) {
     let step = Step::LevelSky(Before::now(app, control));
-    let at = app.session.step_serial();
-    app.pairing.environment.history.note_sky(step, timeline::host_clock::Instant::now(), at);
+    environment_undo::note(app, step);
 }
 
 /// Does `op`, a step of Undo. Answers what the renderer was told.

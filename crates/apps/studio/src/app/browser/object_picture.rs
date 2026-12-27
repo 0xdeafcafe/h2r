@@ -5,8 +5,9 @@
 //! loader reads it from the shown map with its unsaved edits laid over it,
 //! its object stage plans every part (the opaque ones, the lights' and the
 //! sorted ones), and the frame goes through the game's renderer and its post
-//! chain into a picture of its own. It stands at rest, in its own colours,
-//! in the light of the level's sun and sky ([`level_light`]).
+//! chain into a picture of its own. It stands at rest, or as an animation
+//! has its bones ([`Stood::nodes`]), in its own colours, in the light of the
+//! level's sun and sky ([`level_light`]).
 //!
 //! An edit reads the object again, one read at a time. The picture stays as
 //! it was until the new object has all its pipelines, which the read builds:
@@ -14,29 +15,35 @@
 //! loads leaves them next to nothing. The last few objects are kept, so one
 //! that is gone back to is there at once.
 //!
-//! It draws the first object asked for alone, at rest. A model posed, or in
-//! another look, is drawn plainly ([`ObjectPicture::model`]).
+//! It draws the first object asked for alone, in its own look. A model in
+//! another is drawn plainly ([`ObjectPicture::model`]).
 
 use std::sync::{Arc, Mutex};
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
-use level_objects::host::{HostObjects, HostPlacement, ObjectLight};
+use level_objects::host::{HostObjects, HostPlacement, LeftOut, ObjectLight};
 use map::TagId;
 use native_render::debug_mode::DebugMode;
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::geometry::Camera;
+use scenario_edit::native_view::preview::Matrix;
 use scenario_edit::render::lock;
 
 use super::App;
 use super::art_reads::{Again, MapKey};
 use super::model_view::Posed;
 use super::object_light::{by_its_colours, level_light};
+use super::picture_lacks::Lack;
 use super::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use super::pose_background::Background;
 use crate::viewport::Gpu;
+
+#[path = "../object_picture/stood.rs"]
+mod stood;
+pub(crate) use stood::{Floor, Shot, Stood};
 
 /// No game runs beside the page to answer the stage's questions of one.
 const SEAMS: level_objects::Seams = level_objects::Seams::ALONE;
@@ -56,13 +63,15 @@ struct Whole {
     defaults: Option<frame_scene::Defaults>,
     device: wgpu::Device,
     light: ObjectLight,
+    /// Its pose, a matrix a node; none is at rest.
+    nodes: Option<Vec<Matrix>>,
     /// Where the materials' clock stands.
     seconds: f64,
     /// What came of the last frame: why it drew nothing, whether some of
     /// its pipelines still compile, and what of the object it left out.
     error: Option<String>,
     warming: bool,
-    left_out: Vec<String>,
+    left_out: Vec<LeftOut>,
 }
 
 impl Whole {
@@ -72,7 +81,7 @@ impl Whole {
             definition: self.definition,
             placement: frame_scene::NodeMatrix::IDENTITY,
             light: Some(self.light.into()),
-            nodes: None,
+            nodes: self.nodes.clone(),
             colours: self.objects.change_colours(self.definition),
         }
     }
@@ -174,6 +183,7 @@ fn load(
             defaults,
             device,
             light,
+            nodes: None,
             seconds: 0.0,
             error: None,
             warming: false,
@@ -201,40 +211,6 @@ pub(crate) enum Stands<'a> {
     },
     /// Why the game's renderer does not draw it.
     Refused(&'a str),
-}
-
-/// One object of a picture.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Stood {
-    pub object: TagId,
-}
-
-impl Stood {
-    pub(crate) fn alone(object: TagId) -> Self {
-        Self { object }
-    }
-}
-
-/// The floor the objects of a picture stand on, which the page does not draw.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Floor {
-    /// Under the first of them.
-    Under,
-}
-
-/// How the picture is taken.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Shot {
-    pub camera: Camera,
-    pub size: [u32; 2],
-    /// Where the clock of what moves in its materials stands; none is the
-    /// one the pictures share (`app::object_clock`).
-    pub seconds: Option<f64>,
-    /// By its colours alone, with what shines by itself.
-    pub flat: bool,
-    /// Behind it, as the screen shows it.
-    pub background: [f64; 3],
-    pub floor: Floor,
 }
 
 struct Target {
@@ -279,16 +255,19 @@ pub(crate) struct ObjectPicture {
     target: Option<Target>,
     id: Option<ExternalTextureId>,
     /// What the picture shows; none before the object's first.
-    shows: Option<(u64, Shot)>,
+    shows: Option<(u64, Shot, Option<Vec<Matrix>>)>,
     /// How long what moves in it takes to come round, in seconds.
     swing: Option<f64>,
+    /// What it lacks, in words.
+    lacks: Vec<String>,
 }
 
 impl ObjectPicture {
     /// The object to draw is the first of `objects` of the shown map as it
     /// is now.
     pub(crate) fn follow(&mut self, app: &mut App, objects: &[TagId], ctx: Option<&gfx::GfxContext>) -> Stands<'_> {
-        let app = &*app;
+        let log = app;
+        let app = &*log;
         let Some(&object) = objects.first() else { return Stands::Refused("there is nothing to draw") };
         let of = (app.art_map(), object);
         if self.of.as_ref() != Some(&of) {
@@ -299,10 +278,12 @@ impl ObjectPicture {
             let back = self.kept.swap(last, &of);
             self.of = Some(of);
             (self.whole, self.refused, self.shows) = (back, None, None);
+            self.lacks.clear();
             self.swing = None;
             self.load = Again::default();
         }
         let now = app.shown_tags().rev();
+        let mut raw = None;
         // Twice, so the next is started in the frame the last comes in.
         for _ in 0..2 {
             let read = self
@@ -317,9 +298,15 @@ impl ObjectPicture {
             });
             match done {
                 Some((rev, Ok(whole))) => (self.whole, self.refused) = (Some((rev, whole)), None),
-                Some((rev, Err(why))) => (self.whole, self.refused) = (None, Some((rev, why))),
+                Some((rev, Err(why))) => {
+                    raw = Some(why.clone());
+                    (self.whole, self.refused) = (None, Some((rev, why)));
+                }
                 None => break,
             }
+        }
+        if let Some(why) = raw {
+            log.log_mut().log_debug(format!("object picture: {why}"));
         }
         if self.load.busy() {
             crate::perf::keep_drawing("object read");
@@ -342,12 +329,9 @@ impl ObjectPicture {
         ))
     }
 
-    /// What the last frame left out of it, each named.
-    pub(crate) fn left_out(&self) -> Vec<String> {
-        self.whole
-            .as_ref()
-            .map(|(_, w)| lock(w).left_out.clone())
-            .unwrap_or_default()
+    /// What the picture lacks, in words.
+    pub(crate) fn lacks(&self) -> &[String] {
+        &self.lacks
     }
 
     /// How long what moves by itself in it takes to come round, the slowest
@@ -367,7 +351,7 @@ impl ObjectPicture {
     /// The picture, taken again when it is not of `shot`. None before the
     /// object has drawn once, or when the object stage refuses it, which the
     /// next [`Self::follow`] says.
-    pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, _: &[Stood]) -> Option<TextureId> {
+    pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let (Some((rev, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else {
             return None;
         };
@@ -382,12 +366,14 @@ impl ObjectPicture {
         // One in which nothing moves is the same at any time.
         let seconds = self.swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));
         let shot = Shot { seconds: Some(seconds), ..shot };
-        if self.shows != Some((rev, shot)) {
+        let nodes = stood.first().and_then(|one| one.nodes.as_ref());
+        if !self.shows.as_ref().is_some_and(|(of, taken, posed)| (*of, *taken) == (rev, shot) && posed.as_ref() == nodes) {
             let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
             {
                 let mut whole = lock(whole);
                 whole.light = if shot.flat { by_its_colours() } else { level_light(app) };
                 whole.seconds = seconds;
+                whole.nodes = nodes.cloned();
             }
             let options = RenderOptions::default();
             let renderer = self.renderer.get_or_insert_with(|| {
@@ -411,9 +397,10 @@ impl ObjectPicture {
             };
             self.tick = self.tick.wrapping_add(1);
             self.frame = Some(frame.draw(renderer, (w, h), self.tick));
-            let (error, warming) = {
+            let (error, warming, lacks) = {
                 let whole = lock(whole);
-                (whole.error.clone(), whole.warming)
+                let lacks: Vec<Lack> = whole.left_out.iter().cloned().map(Lack::from).collect();
+                (whole.error.clone(), whole.warming, lacks)
             };
             if let Some(why) = error {
                 (self.whole, self.refused, self.shows) = (None, Some((rev, why)), None);
@@ -424,7 +411,14 @@ impl ObjectPicture {
                 crate::perf::keep_drawing("object pipelines");
             } else {
                 self.keep(gpu, view, &Background::colour(clear), [w, h]);
-                self.shows = Some((rev, shot));
+                self.shows = Some((rev, shot, nodes.cloned()));
+                let words = app.lack_words(&lacks);
+                if self.lacks != words {
+                    self.lacks = words;
+                    for lack in &lacks {
+                        app.log_mut().log_debug(format!("object picture: {}", lack.text));
+                    }
+                }
             }
         }
         self.id
@@ -435,6 +429,14 @@ impl ObjectPicture {
     /// The picture as it last was.
     pub(crate) fn last(&self) -> Option<TextureId> {
         self.id.filter(|_| self.shows.is_some()).map(|id| id.texture_id())
+    }
+
+    /// The first of `stood` as `shot` has it, read again as its map is
+    /// edited.
+    pub(crate) fn stands(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+        let objects: Vec<TagId> = stood.iter().map(|s| s.object).collect();
+        self.follow(app, &objects, gpu.ctx);
+        self.draw(app, gpu, shot, stood)
     }
 
     /// The page draws a model's look and its pose plainly.

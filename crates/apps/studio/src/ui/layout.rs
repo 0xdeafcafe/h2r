@@ -8,22 +8,6 @@ use dear_imgui_rs::WindowKey;
 use crate::app::shell::Scope;
 use crate::theme::icon;
 
-pub(super) struct ToolWindows {
-    pub list: WindowKey,
-    pub center: WindowKey,
-    pub inspector: WindowKey,
-}
-
-impl ToolWindows {
-    fn new(list: (&str, &str), center: (&str, &str), inspector: &str) -> Self {
-        Self {
-            list: key(list.0, icon::TREE, list.1),
-            center: key(center.0, icon::EYE, center.1),
-            inspector: key(inspector, icon::SLIDERS, "Inspector"),
-        }
-    }
-}
-
 /// The panels more than one scope draws: one window a scope.
 pub(super) struct Panels {
     pub viewport: WindowKey,
@@ -59,7 +43,6 @@ pub(super) struct Keys {
     pub bench: WindowKey,
     pub cinematics: WindowKey,
     pub bytes: WindowKey,
-    pub hud: ToolWindows,
 }
 
 fn key(id: &str, icon: &str, title: &str) -> WindowKey {
@@ -75,11 +58,6 @@ impl Keys {
             bench: key("bench", icon::RUN, "Bench"),
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
             bytes: key("bench-bytes", icon::INFO, "Bytes"),
-            hud: ToolWindows::new(
-                ("hud-list", "HUDs"),
-                ("hud-preview", "HUD"),
-                "hud-inspector",
-            ),
         }
     }
 
@@ -104,7 +82,6 @@ mod tests {
                 assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
             }
         }
-        let tools = [&keys.hud];
         let own = [
             &keys.playtest,
             &keys.render_passes,
@@ -112,8 +89,7 @@ mod tests {
             &keys.cinematics,
             &keys.bytes,
         ];
-        let tools = tools.into_iter().flat_map(|t| [&t.list, &t.center, &t.inspector]);
-        for key in own.into_iter().chain(tools) {
+        for key in own {
             assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
         }
     }

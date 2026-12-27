@@ -13,11 +13,15 @@
 //!        v
 //!  the frame's AfterLights slot, as the game's ViewSlot::Late
 //! ```
+mod at_rest;
+mod left_out;
 mod loader;
 
 use super::*;
 use scene_extract::layout::sky_rows::{self, Matrix, TagPose};
 pub use scene_extract::layout::sky_rows::SkyConstants;
+pub use at_rest::{AtRest, Import, Stands};
+pub use left_out::{Lacks, LeftOut};
 pub use loader::{HostLoader, HostRead};
 pub use map::{MapReader, NativeMap};
 pub use engine::render::level_light::ObjectLight;
@@ -664,14 +668,14 @@ pub struct HostPlacement {
 /// `0x0003dd10` packs the body's (`engine::render::object_lighting::colours_at`,
 /// each channel times 255 to a byte, `0x00RRGGBB`), and the function values
 /// its shaders' animated properties read (`Lighting::functions`,
-/// [`HostObjects::set_emblem`]). `None` with none of them: the inputs'
-/// defaults, which a record with no light would put out. Name 0's 0 alone is
-/// none.
+/// [`HostObjects::functions_of`]). `None` with none of them: the inputs'
+/// defaults, which a record with no light would put out. What no name gives
+/// ([`at_rest::NO_NAME`]) is none by itself.
 pub fn lighting_record(
     light: Option<&HostLight>, colours: Option<&[[f32; 3]; 4]>, functions: frame_scene::FunctionValues,
 ) -> Option<frame_scene::Lighting> {
     let mut unnamed = frame_scene::FunctionValues::default();
-    unnamed.insert(0, 0.0);
+    unnamed.insert(0, at_rest::NO_NAME);
     if light.is_none() && colours.is_none() && (functions.is_empty() || functions == unnamed) {
         return None;
     }
@@ -738,70 +742,6 @@ fn shader_properties(o: &Opened, shader: u32) -> Vec<[u32; 3]> {
     out
 }
 
-/// The names `definition`'s functions block exports (`obje +0x64`, `0x20`
-/// bytes each, the output name at `+8`): `bab40` evaluates these from the
-/// definition before any level answers them.
-pub fn export_names(o: &Opened, definition: TagId) -> Vec<u32> {
-    let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    let (Ok(count), Ok(block)) = (tag_word(o, definition, 0x64), tag_word(o, definition, 0x68)) else { return Vec::new() };
-    (0..(count as i32).clamp(0, 0x100) as u32).filter_map(|i| word(block.wrapping_add(i * 0x20 + 8))).filter(|&n| n != 0).collect()
-}
-
-/// The values of `definition`'s own functions (`obje +0x64`) a new object of
-/// it has, by the name each exports. Only those that follow its variant are
-/// known with no simulation (`variant`, [`variant_value`]): one with another
-/// input, a gate, a scale or a time of its own is left out.
-pub fn exports_at_rest(o: &Opened, definition: TagId, variant: f32) -> Vec<(u32, f32)> {
-    let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    let (Ok(count), Ok(block)) = (tag_word(o, definition, 0x64), tag_word(o, definition, 0x68)) else { return Vec::new() };
-    let read = |i: u32| -> Option<(u32, f32)> {
-        let at = block.wrapping_add(i * 0x20);
-        let [flags, input, name, gate, least, size, data, scale] = {
-            let mut words = [0; 8];
-            for (k, w) in words.iter_mut().enumerate() {
-                *w = word(at.wrapping_add(k as u32 * 4))?;
-            }
-            words
-        };
-        let input = tags::StringId(input).resolve(o.map.strings()).ok().flatten()?;
-        // Bit 3: it starts at a random time.
-        if input != "variant" || name == 0 || gate != 0 || scale != 0 || flags & 8 != 0 {
-            return None;
-        }
-        let function = tags::effects::function::Function::parse(o.ctx.meta.slice(data, u64::from(size)).ok()?).ok()?;
-        let periodic = function.kind == tags::effects::function::FunctionType::Periodic;
-        (!periodic).then(|| (name, export_value(flags, f32::from_bits(least), &function, variant)))
-    };
-    (0..(count as i32).clamp(0, 0x100) as u32).filter_map(read).collect()
-}
-
-/// One of an object's functions at `input` (`0x000bac20`): `flags` bit 0
-/// inverts the input, bit 1 lets a value of 0 stand, bit 2 keeps it on; it
-/// is 0 while off, and on only above `least`.
-fn export_value(flags: u32, least: f32, function: &tags::effects::function::Function, input: f32) -> f32 {
-    let x = if flags & 1 != 0 { 1.0 - input } else { input };
-    let raw = function.evaluate_with(x, 1.0, tags::effects::function::Tables::engine());
-    let value = if function.is_raw_output() {
-        raw
-    } else {
-        let [low, high] = function.range;
-        (high - low) * raw.clamp(0.0, 1.0) + low
-    };
-    let on = if flags & 2 == 0 { value > 0.0 } else { input > 0.0 };
-    let on = flags & 4 != 0 || on && (least <= 0.0 || value > least);
-    if on { value } else { 0.0 }
-}
-
-/// What the function name `variant` gives for an object whose model draws
-/// variant `index` of `count`: its place among them, the last at 1; 0 with
-/// no variant.
-fn variant_value(index: Option<usize>, count: usize) -> f32 {
-    match index {
-        Some(index) if count > 0 => ((index + 1) as f32 / count as f32).clamp(0.0, 1.0),
-        _ => 0.0,
-    }
-}
-
 /// `definition`'s change colours as a new object of it takes them: each of
 /// the first four channels of its change colours block (`obje +0xac`, 16
 /// bytes each) from an initial permutation (`+0`, 32 bytes each) halfway
@@ -847,7 +787,7 @@ pub struct Placed {
     /// What it left out, each named (a definition that did not load, a
     /// part with no layer-3 program, the sorted layer's parts when the
     /// stage draws none of them).
-    pub left_out: Vec<String>,
+    pub left_out: Vec<LeftOut>,
     /// The sorted layer's (layer 15) parts the stage drew
     /// ([`HostObjects::stage_sorted`]); 0 for [`HostObjects::stage`].
     pub sorted: usize,
@@ -911,8 +851,9 @@ impl HostObjects {
     /// stage does not draw them ([`Self::stage_sorted`] does).
     pub fn place(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
+        time: Option<f64>,
     ) -> Placed {
-        let (mut placed, items) = self.place_parts(scene, placements, defaults);
+        let (mut placed, items) = self.place_parts(scene, placements, defaults, time);
         let mut by_section: Vec<(u32, u16, usize)> = Vec::new();
         for s in &items.sorted {
             match by_section.iter_mut().find(|(m, section, _)| (*m, *section) == (s.model, s.section)) {
@@ -920,15 +861,18 @@ impl HostObjects {
                 None => by_section.push((s.model, s.section, 1)),
             }
         }
-        placed.left_out.extend(by_section.into_iter().map(|(model, section, n)| format!("model {model:#010x} section {section}: {n} sorted-layer parts")));
+        let sorted = |(model, section, n): (u32, u16, usize)| LeftOut::new(Lacks::Piece, format!("model {model:#010x} section {section}: {n} sorted-layer parts"));
+        placed.left_out.extend(by_section.into_iter().map(sorted));
         placed
     }
 
     /// [`Self::place`]'s pushes, and the parts it found for layer 1 (each
     /// layer-3 part whose shader has a layer-1 pass in the model's
-    /// programs) and the sorted layer, in the placements' order.
+    /// programs) and the sorted layer, in the placements' order. `time` is
+    /// the material clock, which some of an object's functions run by.
     pub fn place_parts(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
+        time: Option<f64>,
     ) -> (Placed, Items) {
         let mut items = Items::default();
         let lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
@@ -955,11 +899,11 @@ impl HostObjects {
                 continue;
             }
             let Some((mode, rest)) = self.rest.get(&p.definition.0) else {
-                placed.left_out.push(format!("definition {:#010x}: not loaded", p.definition.0));
+                placed.left_out.push(LeftOut::new(Lacks::Object, format!("definition {:#010x}: not loaded", p.definition.0)));
                 continue;
             };
             let Some(cover) = coverage.get(mode) else {
-                placed.left_out.push(format!("render model {:#010x}: no coverage", mode.0));
+                placed.left_out.push(LeftOut::new(Lacks::Object, format!("render model {:#010x}: no coverage", mode.0)));
                 continue;
             };
             let at = matrix(&p.placement);
@@ -967,12 +911,12 @@ impl HostObjects {
                 Ok(posed) => posed,
                 Err(why) => {
                     // The pose is not this model's: it draws at rest, named.
-                    placed.left_out.push(format!("object {:#x}: its pose ({why}); drawn at rest", p.key));
+                    placed.left_out.push(LeftOut::new(Lacks::Pose, format!("object {:#x}: its pose ({why}); drawn at rest", p.key)));
                     rest.pose.clone()
                 }
             };
             let nodes = world_nodes(&posed, &at);
-            let lighting = lighting_record(p.light.as_ref(), p.colours.as_ref(), self.functions_of(p.definition.0));
+            let lighting = lighting_record(p.light.as_ref(), p.colours.as_ref(), self.functions_of(p.definition.0, time));
             let instance = match scene.push_instance(frame_scene::InstanceInput {
                 key: InstanceKey(p.key),
                 definition: p.definition.0,
@@ -984,7 +928,7 @@ impl HostObjects {
             }) {
                 Ok(instance) => instance,
                 Err(why) => {
-                    placed.left_out.push(format!("object {:#x}: instance {why:?}", p.key));
+                    placed.left_out.push(LeftOut::new(Lacks::Object, format!("object {:#x}: instance {why:?}", p.key)));
                     continue;
                 }
             };
@@ -995,14 +939,15 @@ impl HostObjects {
                 let rows = match pose.rows(node, map) {
                     Ok(rows) => rows,
                     Err(why) => {
-                        placed.left_out.push(format!("model {:#010x} section {section}: its rows ({why})", mode.0));
+                        placed.left_out.push(LeftOut::new(Lacks::Piece, format!("model {:#010x} section {section}: its rows ({why})", mode.0)));
                         continue;
                     }
                 };
                 let (mut first, mut drawn) = (Vec::new(), Vec::new());
                 for &(part, shader) in &view.layer3 {
                     if !cover.ranges.contains_key(&(section, part)) {
-                        placed.left_out.push(format!("model {:#010x} section {section} part {part}: no layer-3 program", mode.0));
+                        let text = format!("model {:#010x} section {section} part {part}: no layer-3 program", mode.0);
+                        placed.left_out.push(LeftOut::new(Lacks::Material { shader: TagId(shader) }, text));
                         continue;
                     }
                     let flags = if cover.triangle_lists.get(&(section, part)).copied().unwrap_or(false) {
@@ -1047,7 +992,10 @@ impl HostObjects {
                     if layer == native_render::object_program_gpu::PRT_LAYER && cover.prt.is_some() {
                         // The stream and the constants are the entry's, which
                         // the game makes per object (`engine::render::prt`).
-                        placed.left_out.push(format!("model {:#010x} section {section} parts {these:?}: layer 5 reads the object's light transfer, which only the running game makes", mode.0));
+                        placed.left_out.extend(parts.iter().map(|&(part, shader, ..)| {
+                            let text = format!("model {:#010x} section {section} part {part}: layer 5 reads the object's light transfer, which only the running game makes", mode.0);
+                            LeftOut::new(Lacks::Light { shader: TagId(shader) }, text)
+                        }));
                         continue;
                     }
                     named += &format!(", layer {layer} {these:?}");
@@ -1186,7 +1134,7 @@ impl HostObjects {
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
         time: Option<f64>, target: Target, sky: bool,
     ) -> Result<ObjectsDraw, String> {
-        let placed = self.place(scene, placements, defaults);
+        let placed = self.place(scene, placements, defaults, time);
         self.stage_placed(scene, placements, placed, time, target, sky)
     }
 
@@ -1216,7 +1164,7 @@ impl HostObjects {
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
         time: Option<f64>, target: Target,
     ) -> Result<ObjectsDraw, String> {
-        let (placed, mut items) = self.place_parts(scene, placements, defaults);
+        let (placed, mut items) = self.place_parts(scene, placements, defaults, time);
         let eye = scene.open().map_or([0.0; 3], |(_, view)| view.camera.position);
         // The sorted list's order across objects: back to front by each
         // placement's distance from the eye; a placement's parts keep
@@ -1442,7 +1390,7 @@ pub struct ItemsPlanned {
     /// The parts planned.
     pub parts: usize,
     /// Each part pass the planner refused, named.
-    pub refused: Vec<String>,
+    pub refused: Vec<LeftOut>,
     /// A pipeline of the draws is still compiling: none is drawn. False
     /// from [`plan_layer`], which asks for no pipeline.
     pub warming: bool,
@@ -1522,10 +1470,7 @@ fn plan_layer(
             }
             // The game's draw returns before it draws: nothing to match.
             Err(LayerPlanRefusal::InputsUnsupplied(_)) => {}
-            Err(why) => out.refused.push(format!(
-                "model {:#010x} section {} part {} pass {} (layer {layer}): {why:?}",
-                item.model, item.key.section, item.key.part, item.pass
-            )),
+            Err(why) => out.refused.push(LeftOut::item(layer, item, &why)),
         }
     }
     out.c18 = entry.c18;
@@ -1585,13 +1530,9 @@ pub struct HostObjects {
     /// Per definition datum, the change colours a new object of it takes
     /// ([`change_colours_of`]); none for one with no change colours block.
     pub colours: HashMap<u32, [[f32; 3]; 4]>,
-    /// Per definition datum, the names its model's shaders' animated
-    /// properties read ([`shader_function_names`]) and the names it exports
-    /// ([`export_names`]).
-    pub names: HashMap<u32, (Vec<u32>, Vec<u32>)>,
-    /// Per definition datum, the values of the names it exports that are
-    /// known at rest ([`exports_at_rest`]).
-    pub exported: HashMap<u32, Vec<(u32, f32)>>,
+    /// Per definition datum, what its model's shaders' animated properties
+    /// read of an object of it that stands ([`Self::functions_of`]).
+    pub at_rest: HashMap<u32, Arc<AtRest>>,
     /// Per definition datum whose materials move by the clock, how long the
     /// slowest of them takes to come round, in seconds ([`Self::swing`]).
     swings: HashMap<u32, f64>,
@@ -1599,7 +1540,7 @@ pub struct HostObjects {
     /// the emblem callout tests.
     pub multiplayer: bool,
     /// What the objects' emblem names answer ([`Self::set_emblem`]); `None`
-    /// gives no function values.
+    /// leaves them out.
     pub emblem: Option<HostEmblem>,
     /// The view's object-shadow history across frames.
     pub ranking: Mutex<scene_extract::layout::nearby_casters::Ranking>,
@@ -1665,33 +1606,23 @@ impl HostObjects {
     /// then carries the values its shaders' animated properties read
     /// (`Lighting::functions`) that `bab40` answers at the base level's
     /// emblem callout (`HostEmblem::answer`) for a body holding a new
-    /// profile's emblem. A name the definition exports
-    /// with no value at rest ([`exports_at_rest`]), or another level
-    /// answers, is left out, and its draw is refused by name. The World
-    /// viewport sets none.
+    /// profile's emblem. The World viewport sets none.
     pub fn set_emblem(&mut self, emblem: Option<HostEmblem>) {
         self.emblem = emblem;
     }
 
     /// The function values a placement of `definition` draws with: of the
-    /// names its shaders read, name 0's 0, what the definition itself
-    /// exports at rest, and with an emblem ([`Self::set_emblem`]) what that
-    /// answers.
-    pub fn functions_of(&self, definition: u32) -> frame_scene::FunctionValues {
+    /// names its shaders read, what each gives while the object
+    /// stands with the material clock at `time` ([`AtRest::value`]), and with
+    /// an emblem ([`Self::set_emblem`]) what that answers. A name only a
+    /// running game has a value for is left out, and its draw is refused by
+    /// name.
+    pub fn functions_of(&self, definition: u32, time: Option<f64>) -> frame_scene::FunctionValues {
         let mut values = frame_scene::FunctionValues::default();
-        let Some((names, exports)) = self.names.get(&definition) else { return values };
-        let own = self.exported.get(&definition).map_or(&[][..], Vec::as_slice);
-        for &name in names {
-            let answer = if name == 0 {
-                // No name: `bab40` answers false, the callback 0. It is the
-                // range input of a property that has none.
-                Some(0.0)
-            } else if exports.contains(&name) {
-                own.iter().find(|(exported, _)| *exported == name).map(|&(_, value)| value)
-            } else {
-                self.emblem.and_then(|emblem| emblem.answer(name, BodyEmblem::default(), self.multiplayer))
-            };
-            if let Some(value) = answer {
+        let Some(at_rest) = self.at_rest.get(&definition) else { return values };
+        for &name in at_rest.names() {
+            let emblem = || self.emblem.and_then(|emblem| emblem.answer(name, BodyEmblem::default(), self.multiplayer));
+            if let Some(value) = at_rest.value(name, time).or_else(emblem) {
                 values.insert(name, value);
             }
         }
@@ -1776,12 +1707,12 @@ impl HostObjects {
     ) -> Result<usize, String> {
         let mut scene = scene_of_its_own().map_err(|why| format!("prewarm: {why}"))?;
         let placement = HostPlacement { key: 0, definition, placement: frame_scene::NodeMatrix::IDENTITY, light: None, nodes: None, colours: None };
-        let drawn = self.stage_as(&mut scene, &[placement], Some(defaults), time, target, true)?;
+        let mut drawn = self.stage_as(&mut scene, &[placement], Some(defaults), time, target, true)?;
         if drawn.stage.is_none() {
             return Err(if drawn.placed.left_out.is_empty() {
                 "no part of it has a draw".to_owned()
             } else {
-                drawn.placed.left_out.join("; ")
+                drawn.placed.take_lines().join("; ")
             });
         }
         Ok(drawn.placed.parts)
@@ -1798,7 +1729,7 @@ impl HostObjects {
     ) -> Result<usize, String> {
         let mut scene = scene_of_its_own().map_err(|why| format!("pipelines: {why}"))?;
         let placements = std::slice::from_ref(placement);
-        let (placed, items) = self.place_parts(&mut scene, placements, defaults);
+        let (placed, items) = self.place_parts(&mut scene, placements, defaults, time);
         let inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
         // Every layer is asked for before the first is built here, so the
         // workers help with the later ones.
@@ -1890,9 +1821,9 @@ mod tests {
     #[test]
     fn a_range_input_with_no_name_makes_no_lighting() {
         let mut functions = frame_scene::FunctionValues::default();
-        functions.insert(0, 0.0);
+        functions.insert(0, at_rest::NO_NAME);
         assert!(lighting_record(None, None, functions).is_none());
-        assert_eq!(lighting_record(None, Some(&[[1.0; 3]; 4]), functions).unwrap().functions.get(0), Some(0.0));
+        assert_eq!(lighting_record(None, Some(&[[1.0; 3]; 4]), functions).unwrap().functions.get(0), Some(1.0));
         functions.insert(0x0400_0a12, 0.5);
         assert!(lighting_record(None, None, functions).is_some());
     }
@@ -2022,29 +1953,6 @@ mod tests {
         let dark = floor_light(Some(([0.01; 3], [1.0, 0.0, 0.1])), None).unwrap();
         assert_eq!(dark.primary_direction, [0.0, 0.0, -1.0]);
         assert_eq!(floor_light(None, None), None);
-    }
-
-    /// A model's variants share out the function input `variant`, and an
-    /// object's function is off where its curve is 0 unless its flags keep
-    /// it on.
-    #[test]
-    fn an_objects_own_functions_follow_its_variant() {
-        use tags::effects::function::Function;
-        assert_eq!([0, 1, 2].map(|i| variant_value(Some(i), 3)), [1.0 / 3.0, 2.0 / 3.0, 1.0]);
-        assert_eq!((variant_value(None, 3), variant_value(Some(0), 0)), (0.0, 0.0));
-
-        // The identity, over the output range 0.2 to 0.6.
-        let mut bytes = [0u8; 0x14];
-        bytes[4..8].copy_from_slice(&0.2f32.to_le_bytes());
-        bytes[8..12].copy_from_slice(&0.6f32.to_le_bytes());
-        let ramp = Function::parse(&bytes).unwrap();
-        let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
-        assert!(near(export_value(0, 0.0, &ramp, 0.5), 0.4));
-        assert!(near(export_value(1, 0.0, &ramp, 0.25), 0.5), "bit 0 inverts the input");
-        assert_eq!(export_value(0, 0.5, &ramp, 0.5), 0.0, "below its least value it is off");
-        assert!(near(export_value(4, 0.5, &ramp, 0.5), 0.4), "bit 2 keeps it on");
-        assert_eq!(export_value(2, 0.0, &ramp, 0.0), 0.0, "with bit 1 the input turns it off");
-        assert!(near(export_value(0, 0.0, &ramp, 0.0), 0.2));
     }
 
     /// A placed scenery object above the ground casts: the shadow list

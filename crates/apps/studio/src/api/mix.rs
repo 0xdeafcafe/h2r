@@ -342,7 +342,9 @@ fn open(app: &mut App, p: &P) -> Reply {
                 None if p.bool("way_out")? => Looping::way_out(p.opt_usize("track")?.unwrap_or(0)),
                 None => Looping::track(p.opt_usize("track")?.unwrap_or(0), p.bool("alternate")?),
             };
-            // A looping sound of the package's own is no tag of the level's.
+            // A looping sound of the package's own is no tag of the level's,
+            // which are read by then.
+            app.sync_tags();
             let own = p.opt_str("tag")?.and_then(|t| t.strip_prefix("lsnd:")).filter(|t| !app.has_loop(t));
             if let Some(path) = own {
                 let id = app.mix_open_new_loop(path, into, permutation).map_err(failed)?;
