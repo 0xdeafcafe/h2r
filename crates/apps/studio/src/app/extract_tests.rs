@@ -9,6 +9,32 @@ fn a_tag_path_becomes_folders_under_the_output() {
 }
 
 #[test]
+fn cancel_drops_the_prepared_tag_and_keeps_finished_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("export");
+    std::fs::create_dir(&out).unwrap();
+    let finished = out.join("finished.glb");
+    std::fs::write(&finished, b"complete").unwrap();
+    let waiting = out.join("waiting.glb");
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok(vec![Out::File(waiting.clone(), b"prepared".to_vec())])).unwrap();
+    let item = Item { id: "sbsp:waiting".into(), group: "sbsp".into(), tag: TagId(0), name: "waiting".into(), kind: Kind::Structure };
+    let mut app = App::new();
+    app.extract.job = Some(Job {
+        out, options: Options::default(), queue: vec![item.clone(), item], next: 1,
+        results: vec![Written { id: "sbsp:finished".into(), kind: Kind::Structure, files: vec![finished.clone()], notes: Vec::new(), error: None }],
+        started: Instant::now(), away: Some(rx),
+    });
+    let task = app.activity().into_iter().find(|t| t.key == "extract").unwrap();
+    app.cancel_work(&task);
+    app.extract_tick();
+    assert!(app.extract.job.is_none());
+    assert_eq!(app.extract.last[0].files, [finished.clone()]);
+    assert_eq!(std::fs::read(finished).unwrap(), b"complete");
+    assert!(!waiting.exists());
+}
+
+#[test]
 fn options_read_from_json_keep_their_defaults_and_name_unknown_keys() {
     let o = Options::from_json(&json!({"flac": true, "up": "z", "units": "world", "animations": ["idle"], "variants": "all"})).unwrap();
     assert!(o.flac && o.sound_json);

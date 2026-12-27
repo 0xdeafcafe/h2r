@@ -387,7 +387,8 @@ impl Shell {
             let (strip, document) = placed.document.cut_top(doc_tabs::HEIGHT);
             // Answered once the frame is drawn: a tab picked changes the page
             // the rest is drawing.
-            self.tab = doc_tabs::draw(ui, self, cx.app, strip, self.has == Part::Document, cx.actions);
+            let focused = self.has == Part::Document;
+            self.tab = doc_tabs::draw(ui, self, cx.app, strip, focused, cx.actions);
             match (n, self.halves.rests()) {
                 (Some(n), Some(m)) => self.both(cx, n, m, document),
                 _ => self.document(cx, n, document),

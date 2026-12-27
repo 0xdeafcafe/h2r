@@ -337,9 +337,9 @@ impl Day {
             }
             Hit::AddKey { track, at, .. } => rows.get(track as usize).map_or(Ok(()), |row| self.key(cx, &row.of, whose, at)),
             Hit::KeysMoved { keys, done } => self.moved(cx.app, rows, whose, &keys, done),
-            Hit::Menu { on, at } => {
+            Hit::Menu { on, at, anchor } => {
                 self.menu = (on, at);
-                menu::open_here(cx.ui, MENU);
+                menu::open_at(cx.ui, MENU, anchor);
                 Ok(())
             }
             // The Fog tool has Delete for itself, and has the picked keys.
@@ -463,7 +463,7 @@ impl Day {
     /// The menu of a row, a key or nothing.
     fn list(&mut self, cx: &mut Cx<'_, '_>, rows: &[DayRow], whose: Whose) -> Result<(), String> {
         let ui = cx.ui;
-        let Some(_menu) = menu::here(ui, MENU) else { return Ok(()) };
+        let Some(_menu) = menu::popup(ui, MENU) else { return Ok(()) };
         let (on, at) = self.menu;
         let key = if let Some(Item::Key(key)) = on { keyed(rows, key) } else { None };
         let row = match on {

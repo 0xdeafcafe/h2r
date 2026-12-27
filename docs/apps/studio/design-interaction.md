@@ -88,7 +88,7 @@ segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
 A menu row explains its command, or why it is off, in its tooltip. An
-explanation is at most 44 characters (the catalogue's test holds it). The
+explanation is at most 60 characters (the catalogue's test holds it). The
 rows come from the command catalogue (`app/commands/catalogue.rs`,
 [frame.md](frame.md#menus)).
 
@@ -115,7 +115,7 @@ Studio places it against the button instead
 | Across | left edges level; right edges level when the button's centre is in the viewport's right half or a left-aligned popup would cross its right edge |
 | Edges | kept 4 pt inside the viewport's work area |
 | Width | never narrower than the button; a caller's own size bounds still hold |
-| Closing | **Escape** closes it, in the frame the key is pressed (`controls::popup_anchor::AnchoredPopup`, returned by every popup's Begin: `begin_popup_below` and `begin_placed`, which the menu, dropdown, context menu and pane-dot helpers go through; a dropdown's list closes the same way in `theme::combo_face`). A body with an Escape of its own sees the key first, and a text field in it (a filter) keeps the key. Dear ImGui's own cancel does not close a popup in Studio: before this, only bodies that handled the key themselves closed |
+| Closing | **Escape** closes the top popup. A field in it gets the press first while editing. The popup wrapper (`controls::popup_anchor::AnchoredPopup`) handles Escape when the body leaves it open. Closing a popup or modal returns keyboard focus to the control that had it (`ui/kit/focus.rs`) |
 
 `controls::menu`, `drop_menu`, `field_menu` and the pane menus
 do this for every menu they draw. A site with its own popup opens it with
@@ -133,9 +133,9 @@ and the level picker opens under the toolbar's **Open**
 (`chain_row::popup_at`). A page can open the game's menu with a state's
 button (`Fix::PairGame`).
 
-A right-click menu opens beside the item it belongs to, by the same
-rule (`controls::context_menu`): a tab's under the tab, a row's under the
-row. These stay at the mouse: a right click on empty space, the viewport's
+The menu key and Shift+F10 open the same context menu as a right click.
+It opens beside its tab, row, card or node using the item's rectangle
+(`ui/kit/menu.rs`, `context` and `context_at`). These stay at the mouse: a right click on empty space, the viewport's
 key menus (Add, the pie, Tool), and lists a menu's row opens (More's
 tool lists, View's grid steps, a package's Rename…), which open where
 that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a tool is a page ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)).

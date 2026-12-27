@@ -145,7 +145,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
                 hold = Some(r.cursor);
             }
         }
-        if ui.is_key_pressed(Key::F2)
+        if crate::ui::kit::rename::pressed(ui)
             && let Err(why) = r.start_rename()
         {
             notes.push(why);

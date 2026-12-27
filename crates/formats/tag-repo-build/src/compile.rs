@@ -72,9 +72,13 @@ impl DiscMap {
 
     /// SHA-256 of the map file's bytes (hex): the disc's identity.
     pub fn file_hash(&self) -> Result<String> {
+        self.file_hash_until(&|| false)
+    }
+
+    fn file_hash_until(&self, cancelled: &dyn Fn() -> bool) -> Result<String> {
         let mut f = File::open(&self.path)?;
         f.seek(SeekFrom::Start(self.base))?;
-        extract::file_hash(f.take(self.len))
+        extract::file_hash_until(f.take(self.len), cancelled)
     }
 
     /// The SHA-256 recorded by extraction when this exact region still
@@ -190,17 +194,18 @@ fn write_stamps(root: &Path, stamps: &Stamps) -> Result<()> {
 
 /// Each map's SHA-256: a stamp that still matches gives it, else the file
 /// is read. Stamps are rewritten when any changed.
-fn identity(root: &Path, maps: &[&DiscMap], hashed: &mut usize) -> Result<Vec<(String, String)>> {
+fn identity(root: &Path, maps: &[&DiscMap], hashed: &mut usize, cancelled: &dyn Fn() -> bool) -> Result<Vec<(String, String)>> {
     let old = read_stamps(root);
     let mut new = old.clone();
     let mut out = Vec::with_capacity(maps.len());
     for m in maps {
+        check_cancel(cancelled)?;
         let st = m.stamp()?;
         let sha = match old.get(&m.stem) {
             Some((s, h)) if *s == st => h.clone(),
             _ => {
                 *hashed += 1;
-                m.file_hash()?
+                m.file_hash_until(cancelled)?
             }
         };
         new.insert(m.stem.clone(), (st, sha.clone()));
@@ -212,13 +217,25 @@ fn identity(root: &Path, maps: &[&DiscMap], hashed: &mut usize) -> Result<Vec<(S
     Ok(out)
 }
 
+/// A cancelled read is distinct from an I/O failure.
+pub const CANCELLED: &str = "Disc reading cancelled";
+/// A full reset uses the entire existing store as its write unit.
+pub const REPLACING_STORE: &str = "Replacing the existing tag store";
+
+fn check_cancel(cancelled: &dyn Fn() -> bool) -> Result<()> {
+    if cancelled() {
+        return Err(io::Error::new(io::ErrorKind::Interrupted, CANCELLED).into());
+    }
+    Ok(())
+}
+
 /// The store's lock, held until it is dropped.
 struct Lock {
     _file: File,
 }
 
 impl Lock {
-    fn acquire(root: &Path, say: &mut dyn FnMut(&str)) -> Result<Self> {
+    fn acquire(root: &Path, say: &mut dyn FnMut(&str), cancelled: Option<&dyn Fn() -> bool>) -> Result<Self> {
         fs::create_dir_all(root)?;
         let f = OpenOptions::new()
             .create(true)
@@ -229,7 +246,18 @@ impl Lock {
             Ok(()) => {}
             Err(fs::TryLockError::WouldBlock) => {
                 say("another process is extracting into this store; waiting for it");
-                f.lock()?;
+                if let Some(cancelled) = cancelled {
+                    loop {
+                        check_cancel(cancelled)?;
+                        match f.try_lock() {
+                            Ok(()) => break,
+                            Err(fs::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(50)),
+                            Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+                        }
+                    }
+                } else {
+                    f.lock()?;
+                }
             }
             Err(fs::TryLockError::Error(e)) => return Err(e.into()),
         }
@@ -373,7 +401,39 @@ pub fn prepare(
     on_plan: &mut dyn FnMut(&Plan, Input),
     on_map: &mut dyn FnMut(&MapWork, &PutReport),
 ) -> Result<Prepared> {
-    let _lock = Lock::acquire(root, say)?;
+    prepare_inner(root, schema, disc, opts, say, on_plan, on_map, None)
+}
+
+/// Like [`prepare`], but a cancelled read stops hashing and stops before
+/// the next map. An existing store's full reset completes as one operation
+/// once it starts, since readers need all the maps it replaces.
+pub fn prepare_until(
+    root: &Path,
+    schema: &Schema,
+    disc: Option<&[DiscMap]>,
+    opts: &Options,
+    say: &mut dyn FnMut(&str),
+    on_plan: &mut dyn FnMut(&Plan, Input),
+    on_map: &mut dyn FnMut(&MapWork, &PutReport),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Prepared> {
+    prepare_inner(root, schema, disc, opts, say, on_plan, on_map, Some(cancelled))
+}
+
+fn prepare_inner(
+    root: &Path,
+    schema: &Schema,
+    disc: Option<&[DiscMap]>,
+    opts: &Options,
+    say: &mut dyn FnMut(&str),
+    on_plan: &mut dyn FnMut(&Plan, Input),
+    on_map: &mut dyn FnMut(&MapWork, &PutReport),
+    cancel: Option<&dyn Fn() -> bool>,
+) -> Result<Prepared> {
+    let cancelled = cancel.unwrap_or(&|| false);
+    check_cancel(cancelled)?;
+    let _lock = Lock::acquire(root, say, cancel)?;
+    check_cancel(cancelled)?;
     let mut repo = TagRepo::create(root)?;
     let layouts = Layouts::new(schema);
     let wanted = |stem: &str| {
@@ -413,7 +473,7 @@ pub fn prepare(
                 by_stem.insert(m.stem.as_str(), m);
                 sets.insert(m.stem.clone(), m.set);
             }
-            let mut ident = identity(root, &maps, &mut hashed)?;
+            let mut ident = identity(root, &maps, &mut hashed, cancelled)?;
             // The game disc may be only part of an installation. A Map
             // Pack's ISO stamp, for instance, cannot detect a new BSP
             // layout. Include installed exports in the same layout plan.
@@ -471,6 +531,7 @@ pub fn prepare(
     };
     let plan = extract::plan_sets(&repo, &layouts, &ident, &sets, opts.force)?;
     on_plan(&plan, input);
+    check_cancel(cancelled)?;
     if opts.plan_only {
         return Ok(Prepared {
             plan,
@@ -492,6 +553,7 @@ pub fn prepare(
             catalogue,
         });
     }
+    let reset_existing = plan.reset && (input == Input::Store || !repo.maps()?.is_empty());
     if input == Input::Store {
         for w in &plan.maps {
             if !StoreFile::exists(root, &w.map) && !stash_path(root, &w.map, "extents").is_file() {
@@ -528,11 +590,16 @@ pub fn prepare(
     caches.sort_unstable();
     caches.dedup();
     for stem in caches {
+        check_cancel(cancelled)?;
         if let Some(f) = shared_file(stem) {
             shared.set(schema, f, open(stem)?)?;
         }
     }
-    let updated = extract::update(
+    if cancel.is_some() && reset_existing {
+        say(REPLACING_STORE);
+    }
+    check_cancel(cancelled)?;
+    let updated = extract::update_until(
         &mut repo,
         &plan,
         &layouts,
@@ -541,6 +608,7 @@ pub fn prepare(
         &mut open,
         opts.verify,
         on_map,
+        &|| !reset_existing && cancelled(),
     )?;
     drop(shared);
     match fs::remove_dir_all(root.join(STASH_DIR)) {
@@ -549,6 +617,9 @@ pub fn prepare(
         Err(e) => return Err(e.into()),
     }
     let catalogue = catalogue::update(root, schema, true)?;
+    if updated.maps < plan.maps.len() {
+        check_cancel(cancelled)?;
+    }
     Ok(Prepared {
         plan,
         input,

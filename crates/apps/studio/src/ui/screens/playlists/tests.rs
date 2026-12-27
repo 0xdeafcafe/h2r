@@ -129,11 +129,26 @@ fn a_title_past_its_room_stays_as_typed_until_it_is_shortened() {
         app.hoppers.edit(|all| all[0].title = "Pit".into());
         frames(h, app, 2);
         write(h, app, "pane-playlists-about>##playlist-title", "The Rumble Pit of old");
-        assert_eq!(playlist(app).title, "The Rumble Pit of old");
-        assert!(app.hoppers.errors().iter().any(|e| e.contains("longer than 15 bytes")), "{:?}", app.hoppers.errors());
+        assert_eq!(playlist(app).title, "Pit", "the rejected draft is separate from the saved title");
         press(h, app, "pane-playlists-about>###playlist-title-cut", Button::Left);
         assert_eq!(playlist(app).title, "The Rumble Pit ");
         assert!(app.hoppers.errors().is_empty());
+    });
+}
+
+#[test]
+fn f2_on_a_playlist_edits_its_title() {
+    page("playlists-f2", true, |h, app, _| {
+        press(h, app, "pane-playlists-list>###playlist-0", Button::Left);
+        key(h, app, Key::F2);
+        h.hold(Key::ModCtrl, true);
+        key(h, app, Key::A);
+        h.hold(Key::ModCtrl, false);
+        h.step(app, &Step::Type("Courtyard".into())).unwrap();
+        key(h, app, Key::Enter);
+        assert_eq!(playlist(app).title, "Courtyard");
+        app.dispatch(Action::Undo);
+        assert_eq!(playlist(app).title, "Rumble Pit");
     });
 }
 

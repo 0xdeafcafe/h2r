@@ -56,6 +56,7 @@ pub(super) struct Left {
     /// The search wants the keyboard.
     pub find: bool,
     typed: String,
+    list: List,
     mark: Mark,
     /// The frame the colours last had the keyboard in.
     focused: Option<usize>,
@@ -98,7 +99,7 @@ impl Left {
         let room = [w, (y + h - top).max(1.0)];
         scroll(ui, "##skybox-left", room, || {
             let hour = cx.app.sky_hour();
-            let (mut ops, done) = List::rows(cx, hour, &self.typed);
+            let (mut ops, done) = self.list.rows(cx, hour, &self.typed);
             told(cx.app, done);
             if self.typed.is_empty() {
                 layers::add(cx, &sky, &mut ops);

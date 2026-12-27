@@ -166,7 +166,7 @@ struct Held {
 /// The footer handles background reads without a preceding notice.
 fn slow_step(action: &Action, background: bool) -> Option<String> {
     match action {
-        Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) if background => None,
+        Action::OpenSource(_) | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) if background => None,
         Action::OpenSource(path) => {
             let name = path
                 .file_name()
@@ -198,6 +198,7 @@ pub struct Studio {
     previous_scope: Option<Scope>,
     popup_was_open: bool,
     restart_scroll: restart_scroll::Scrolls,
+    light_map_sweep: light_dialog::MapSweep,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
     /// The Library's list of pieces (`screens::world::pieces`).
@@ -417,6 +418,7 @@ impl Studio {
             previous_scope: None,
             popup_was_open: false,
             restart_scroll: Default::default(),
+            light_map_sweep: None,
             more_asked: toolbar::Asked::default(),
             pieces: Default::default(),
             native_menu: false,
@@ -957,6 +959,9 @@ impl Studio {
         use crate::app::interact::{ClipAction, PasteTo, Source};
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
+        if let Some(action) = interact::editor_clip(ui, app, command) {
+            return Some(action);
+        }
         // The Fog tool's keys go by what is under them but for its own.
         let context = if context == Context::Fog { Context::Viewport } else { context };
         // The picture and the Fog pane alike.
@@ -1096,10 +1101,16 @@ impl Studio {
                 frame::step(app, true);
             }
         }
+        let editor = (!popup && !typing).then(|| interact::editor_key(ui, app)).flatten();
+        let handled = editor.as_ref().and_then(|_| interact::clipboard_key(ui));
+        actions.extend(editor);
         for chord in interact::pressed(ui) {
             let Some(command) = shortcuts::resolve(context, chord) else {
                 continue;
             };
+            if handled == Some(command) {
+                continue;
+            }
             // The form dispatches these against its cursor, even when it
             // opened without a pointer click to focus the panel.
             if self.tags.data_active && app.surface() == Surface::Tags
@@ -1695,7 +1706,8 @@ impl Studio {
             _ => false,
         });
         let mut place = None;
-        let out = tree::draw(ui, state, &lines, reveal_at, |line, _hit| {
+        let selection = session.selection();
+        let out = tree::draw(ui, state, &lines, reveal_at, Some(&selection), |line, _hit| {
             match (&line.hit, line.eye) {
                 (Hit::Group, Some((Eye::Block(kind), _))) => {
                     if let Some(_p) = controls::context_menu(ui, &format!("outline-block-{kind:?}")) {
@@ -1742,6 +1754,10 @@ impl Studio {
             _ => (l.key == "block-ground").then_some(ListRow::Kind(BlockKind::NetgameFlags)),
         });
         self.viewport.list(slot, listed, ui.frame_count());
+        if let Some(picked) = out.swept.filter(|picked| *picked != selection) {
+            self.placement_shown[slot] = picked.first().copied();
+            actions.push(Action::SelectMany(picked));
+        }
         let mut brush_pick = None;
         let mut label_place = None;
         let by_key = out.clicked.is_none();
@@ -2357,7 +2373,7 @@ fn halo1_outliner(
         }
     }
     let lines = b.lines;
-    let out = tree::draw(ui, state, &lines, None, |_, _| {});
+    let out = tree::draw(ui, state, &lines, None, None, |_, _| {});
     if let Some(at) = out.clicked.or(out.moved)
         && let Hit::Placement(block, index) = lines[at].hit
     {
@@ -2461,7 +2477,8 @@ mod slow_step_tests {
         assert_eq!(slow_step(&open, true), None);
         assert_eq!(slow_step(&open, false).as_deref(), Some("Opening alpha"));
         let source = Action::OpenSource("discs/invented.map".into());
-        assert_eq!(slow_step(&source, true).as_deref(), Some("Opening invented.map"));
+        assert_eq!(slow_step(&source, true), None);
+        assert_eq!(slow_step(&source, false).as_deref(), Some("Opening invented.map"));
     }
 }
 

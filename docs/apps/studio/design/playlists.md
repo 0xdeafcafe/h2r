@@ -61,13 +61,15 @@ not in the list ([the picker](../editor-play.md#playlists)).
 
 | Part | Holds |
 |---|---|
-| Title | 15 bytes. An accented letter takes two |
+| Title | 15 bytes. An accented letter takes two. F2 on the playlist row or title field edits it, Return keeps it and Escape puts it back |
 | Description | 127 bytes |
 | Kind | Free for all or teams, ranked or not, or clan matches. Its maps and words stay |
 | Players | The fewest and the most in a match, or teams and the players in each. A match holds 16 |
 | Old playlists | The ones Halo 2 had, with what can't be used here and why |
 
-Text past its room stays as typed, with **Shorten it** under it, and Save waits.
+A blank or long title stays in the field with the reason beside it. **Shorten
+it** keeps as much of a long title as fits. A long description stays as typed
+with **Shorten it** under it, and Save waits for it.
 A number that would not fit the others takes them with it. The sizes carry the
 start waits and the party sizes, which the game needs to start a match of that
 size (`hopper_edit::players::set`).

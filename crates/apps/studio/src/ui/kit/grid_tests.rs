@@ -196,6 +196,32 @@ fn a_box_of_cells_takes_one_value() {
 }
 
 #[test]
+fn dragging_with_modifiers_keeps_gaps_and_escape_restores_the_picks() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut h, mut app) = page();
+    run(&mut h, &mut app, [click("###kit-grid-0-2@20,10")]);
+    h.hold(Key::ModShift, true);
+    run(&mut h, &mut app, [
+        Step::Hover("###kit-grid-2-2@20,10".into()),
+        Step::Down,
+        Step::Move("###kit-grid-2-3@20,10".into()),
+        Step::Up,
+    ]);
+    h.hold(Key::ModShift, false);
+    assert_eq!(sample_cells(|c| c.cells.picked().collect::<Vec<_>>()), [at(0, 2), at(2, 2), at(2, 3)]);
+    h.hold(Key::ModCtrl, true);
+    run(&mut h, &mut app, [
+        Step::Hover("###kit-grid-1-2@20,10".into()),
+        Step::Down,
+        Step::Move("###kit-grid-2-2@20,10".into()),
+    ]);
+    assert_eq!(sample_cells(|c| c.cells.picked().collect::<Vec<_>>()), [at(0, 2), at(1, 2), at(2, 3)]);
+    run(&mut h, &mut app, [Step::Key(Key::Escape, 1), Step::Up]);
+    h.hold(Key::ModCtrl, false);
+    assert_eq!(sample_cells(|c| c.cells.picked().collect::<Vec<_>>()), [at(0, 2), at(2, 2), at(2, 3)]);
+}
+
+#[test]
 fn a_share_is_dragged_and_typed_and_a_press_elsewhere_keeps_it() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let (mut h, mut app) = page();

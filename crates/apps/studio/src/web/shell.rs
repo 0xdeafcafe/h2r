@@ -110,6 +110,7 @@ pub struct Cut {
 pub enum Incoming {
     /// Something is being read: its name.
     Reading(String),
+    ReadCancelled,
     /// A disc image or game folder is open ([`super::start::Disc`]).
     Disc { name: String, maps: Vec<DiscMap>, executable: u64, fonts: Vec<(String, u64)> },
     /// A map's document, as the byte ranges the disc worker's load read
@@ -202,6 +203,8 @@ pub enum Request {
     /// made here at [`made::path_of`], whose package is `own`, with its saved
     /// geometry laid over it.
     OpenMap { path: String, lay: Option<Lay>, own: Option<Own> },
+    /// Stop the disc or level read in progress.
+    StopRead,
     /// Read the scenario document of the map opened last.
     OpenScenario,
     /// Read parts of the open map's files (`h2_web::on_demand`).
@@ -455,7 +458,20 @@ impl WebStudio {
             self.input();
         }
         match event {
-            Incoming::Reading(name) => self.editor.start_mut().reading = Some(name),
+            Incoming::Reading(name) => {
+                let start = self.editor.start_mut();
+                start.reading = Some(name);
+                start.can_cancel_read = true;
+            }
+            Incoming::ReadCancelled => {
+                self.read();
+                self.map_requested = None;
+                self.awaits = None;
+                self.input();
+                self.restart.pending = None;
+                self.restart.opening = false;
+                self.say(Tone::Info, "Reading cancelled");
+            }
             Incoming::Disc { name, maps, executable, fonts } => self.open_disc(Disc { name, maps, executable, fonts }),
             Incoming::Opened { file, ranges, laid } => self.open_ranges(file, ranges, laid),
             Incoming::Unlaid { file, why } => {
@@ -490,6 +506,7 @@ impl WebStudio {
             Incoming::MakingXbox { doing, done, of } => self.editor.xbox_making(doing, done, of),
             Incoming::MadeXbox(got) => self.editor.xbox_made(got),
             Incoming::StructureExported { name, notes } => {
+                self.read();
                 for note in notes {
                     self.say(Tone::Info, &note);
                 }
@@ -551,7 +568,9 @@ impl WebStudio {
 
     /// Nothing is being read any more.
     fn read(&mut self) {
-        self.editor.start_mut().reading = None;
+        let start = self.editor.start_mut();
+        start.reading = None;
+        start.can_cancel_read = false;
     }
 
     pub fn input(&mut self) {
@@ -1006,6 +1025,7 @@ impl WebStudio {
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
                 Ask::Sum => self.requests.push(Request::Sum),
                 Ask::Cut(level) => self.requests.push(Request::Cut(level)),
+                Ask::StopRead => self.requests.push(Request::StopRead),
                 Ask::StopCut => self.requests.push(Request::StopCut),
                 Ask::Lists { read } => self.requests.push(Request::Lists { read }),
                 Ask::StopLists => self.requests.push(Request::StopLists),
@@ -1180,7 +1200,8 @@ impl WebStudio {
             if theme::menu_item(ui, "Save patched copy", None, false, no_map) {
                 self.save();
             }
-            let structure_off = no_map.or_else(|| self.editor.structure_export_off());
+            let structure_off = no_map.or_else(|| self.editor.structure_export_off())
+                .or_else(|| self.editor.start().reading.as_ref().map(|_| "A read is in progress"));
             if theme::menu_item(ui, "Export structure as GLB...", None, false, structure_off)
                 && let Some(file) = self.file().map(str::to_owned)
             {
@@ -1209,6 +1230,21 @@ impl WebStudio {
             let no_redo = (!self.editor.can_redo()).then_some("Nothing to redo");
             if theme::menu_item(ui, format!("{} Redo", icon::REDO), Some("Ctrl+Shift+Z"), false, no_redo) {
                 self.editor.redo();
+            }
+            #[cfg(not(any(feature = "native", test)))]
+            {
+                use crate::app::shortcuts::{self, Command};
+                ui.separator();
+                for (command, label, tip) in [
+                    (Command::Cut, "Cut", "Cut from the focused panel"),
+                    (Command::Copy, "Copy", "Copy from the focused panel"),
+                    (Command::Paste, "Paste", "Paste into the focused panel"),
+                ] {
+                    let key = shortcuts::text(command);
+                    if crate::ui::kit::tips::told(ui, theme::menu_item(ui, label, Some(&key), false, None), tip) {
+                        self.editor.edit_clipboard(ui, command);
+                    }
+                }
             }
             ui.separator();
             let allowed = self.editor.unverified_geometry();

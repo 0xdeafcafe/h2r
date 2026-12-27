@@ -19,6 +19,7 @@ use crate::ui::kit::field::{Change, Combo, Shown, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::end_at;
@@ -278,7 +279,7 @@ fn on_full_size(app: &App) -> Option<&'static str> {
 }
 
 /// The band and what is under it. Answers a file that was brought in.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, named: &mut Option<String>, off: Option<&str>) -> Option<std::path::PathBuf> {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, named: &mut Option<Draft<(Doc, String)>>, off: Option<&str>) -> Option<std::path::PathBuf> {
     let (ui, tag) = (cx.ui, at.tag());
     if !opens(ui, "picture-about", "Picture", "", open) {
         return None;
@@ -428,28 +429,32 @@ fn unseen(ui: &Ui, app: &App) {
 }
 
 /// What a picture that a package adds is called.
-fn name_row(ui: &Ui, app: &mut App, doc: Doc, typed: &mut Option<String>) {
+fn name_row(ui: &Ui, app: &mut App, doc: Doc, typed: &mut Option<Draft<(Doc, String)>>) {
     let Some(own) = app.own_picture(doc) else { return };
-    let now = leaf(own.tag.split_once(':').map_or(own.tag.as_str(), |(_, path)| path));
-    let does = format!("What it is called, whole {}. What names it in its package follows", own.tag);
+    let now = leaf(own.tag.split_once(':').map_or(own.tag.as_str(), |(_, path)| path)).to_owned();
+    let does = format!("What it is called, whole {}. Return keeps it. Escape puts it back", own.tag);
+    let key = (doc, own.tag.clone());
+    if typed.as_ref().is_none_or(|draft| draft.of != key) {
+        *typed = Some(Draft::new(key, &now).unfocused());
+    }
     let tip = Tip::new("Name", &does);
-    let mut to = None;
-    Property { id: "picture-name-row", tip, ..Property::default() }.show(ui, |w, _| {
-        let mut text = typed.take().unwrap_or_else(|| now.to_owned());
-        TextField::new("picture-name", tip, "A name", w).show(ui, &mut text);
-        if ui.is_item_active() {
-            *typed = Some(text);
-        } else if ui.is_item_deactivated_after_edit() && text.trim() != now {
-            to = Some(text);
+    Property { id: "picture-name-row", tip, ..Property::default() }.show(ui, |w, label| {
+        let field = TextField::new("picture-name", tip, "A name", w);
+        let draft = typed.as_mut().expect("picture name draft");
+        let done = draft.show_checked(ui, field, |name| {
+            let said = app.own_picture_rename(doc, name)?;
+            if !said.is_empty() {
+                app.info(said);
+            }
+            Ok(())
+        });
+        if rename::focused(ui) || rename::requested(ui, label) {
+            draft.focus();
+        }
+        if done.is_some() {
+            *typed = None;
         }
     });
-    if let Some(name) = to {
-        match app.own_picture_rename(doc, &name) {
-            Ok(said) if said.is_empty() => {}
-            Ok(said) => app.info(said),
-            Err(why) => app.error(why),
-        }
-    }
 }
 
 /// The rows of a picture that a package adds.

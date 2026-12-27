@@ -236,6 +236,9 @@ pub struct Loads {
     /// Only the interactive window owns an idle renderer.
     pub keep_renderer_warm: bool,
     pending: Option<Pending>,
+    pub(super) source: Option<super::source_open::Pending>,
+    pub(super) source_ready: Option<super::source_open::Prepared>,
+    source_ended: Vec<(PathBuf, Result<(), String>)>,
     /// Bumped by every open started, so an agent call that started one is
     /// told apart from one that did not (`api::Api::pump`).
     generation: u64,
@@ -302,7 +305,34 @@ impl Loads {
 
     /// Whether an open is in flight.
     pub fn busy(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.source.is_some()
+    }
+
+    pub(super) fn start_source(&mut self, pending: super::source_open::Pending) {
+        self.generation += 1;
+        self.source = Some(pending);
+    }
+
+    pub(super) fn take_source_ready(&mut self, path: &std::path::Path) -> Option<super::source_open::Prepared> {
+        if self.source_ready.as_ref().is_some_and(|ready| ready.path.as_path() == path) {
+            self.source_ready.take()
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn replayed_source(&self, path: &std::path::Path) -> Option<&Result<(), String>> {
+        if !self.replaying {
+            return None;
+        }
+        self.source_ended.iter().rev().find(|(opened, _)| opened.as_path() == path).map(|(_, result)| result)
+    }
+
+    pub(super) fn end_source(&mut self, path: PathBuf, result: Result<(), String>) {
+        self.source_ended.push((path, result));
+        if self.source_ended.len() > ENDED_KEPT {
+            let _ = self.source_ended.remove(0);
+        }
     }
 
     pub(crate) fn opening_preview(&self) -> Option<&workspace::serve::StorePreview> {
@@ -362,6 +392,14 @@ impl Loads {
     /// its result is dropped unread.
     pub(super) fn supersede(&mut self, why: &str) {
         self.play_copy = None;
+        if let Some(ready) = self.source_ready.take() {
+            let msg = format!("{}: {why}", ready.path.display());
+            self.end_source(ready.path, Err(msg));
+        }
+        if let Some(pending) = self.source.take() {
+            let (path, result) = pending.stop(why);
+            self.end_source(path, result);
+        }
         if let Some(p) = self.pending.take() {
             p.cancel.store(true, Ordering::Relaxed);
             let msg = format!("{}: {why}", p.label);
@@ -636,9 +674,10 @@ impl App {
     /// ([`super::side_reads`]) and the save that is written
     /// ([`super::saves`]). The window calls this between frames.
     pub fn poll_loads(&mut self) -> bool {
+        let source = self.poll_source_open();
         let level = self.poll_level();
         let saved = self.poll_saves();
-        self.poll_reads() || saved || level
+        self.poll_reads() || saved || level || source
     }
 
     fn poll_level(&mut self) -> bool {

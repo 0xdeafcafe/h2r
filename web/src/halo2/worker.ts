@@ -165,6 +165,17 @@ function takeSaved(m: Exports): Uint8Array<ArrayBuffer> {
 }
 
 let next = 1;
+/** Keep the handle only when the caller can use it. */
+function inspectHeld<T>(file: File, inspect: (handle: number) => T): { handle: number; report: T } {
+  const handle = hold(file);
+  try {
+    return { handle, report: inspect(handle) };
+  } catch (e) {
+    files.delete(handle);
+    throw e;
+  }
+}
+
 function hold(f: File): number {
   const h = next++;
   files.set(h, f);
@@ -188,11 +199,9 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         reply({ ok: { handle: h, report: call(m, () => m.h2w_inspect_iso(h)) } });
         break;
       }
-      case "isoList": {
-        const h = hold(q.file);
-        reply({ ok: { handle: h, report: call(m, () => m.h2w_iso_list(h)) } });
+      case "isoList":
+        reply({ ok: inspectHeld(q.file, (h) => call(m, () => m.h2w_iso_list(h))) });
         break;
-      }
       case "isoIdentify": {
         // Held only for the call: a folder is sorted before its disc is opened.
         const h = hold(q.file);
@@ -206,16 +215,12 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
       case "isoMap":
         reply({ ok: call(m, (p, n) => m.h2w_iso_map(q.handle, p, n), q.path) });
         break;
-      case "xbe": {
-        const h = hold(q.file);
-        reply({ ok: { handle: h, report: call(m, (p, n) => m.h2w_inspect_xbe(h, p, n), q.path) } });
+      case "xbe":
+        reply({ ok: inspectHeld(q.file, (h) => call(m, (p, n) => m.h2w_inspect_xbe(h, p, n), q.path)) });
         break;
-      }
-      case "map": {
-        const h = hold(q.file);
-        reply({ ok: { handle: h, report: call(m, (p, n) => m.h2w_inspect_map(h, p, n), q.path) } });
+      case "map":
+        reply({ ok: inspectHeld(q.file, (h) => call(m, (p, n) => m.h2w_inspect_map(h, p, n), q.path)) });
         break;
-      }
       case "hold":
         reply({ ok: hold(q.file) });
         break;

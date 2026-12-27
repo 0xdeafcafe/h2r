@@ -174,7 +174,17 @@ pub(crate) fn here<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
 }
 
 pub(crate) fn open_here(ui: &Ui, id: &str) {
+    popup_anchor::forget(ui, id);
     ui.open_popup(id);
+}
+
+/// A context menu for a custom canvas item, or at the pointer over its background.
+pub(crate) fn open_at(ui: &Ui, id: &str, anchor: Option<Rect>) {
+    if let Some(rect) = anchor {
+        popup_anchor::open_popup_from(ui, id, rect);
+    } else {
+        open_here(ui, id);
+    }
 }
 
 /// What floats over a place of the page while it is open ([`open_here`]): at
@@ -192,11 +202,17 @@ pub(crate) fn over<'ui>(ui: &'ui Ui, id: &str, at: [f32; 2], width: f32) -> Opti
 /// The right-click menu of the part just drawn (the menu key and Shift+F10
 /// open it while the part has the ring). Its rows are [`MenuRow`]s.
 pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> Option<AnchoredPopup<'ui>> {
+    context_at(ui, id, on.rect(), on.asks_menu(ui))
+}
+
+/// A context menu for a sub-item whose containing control owns the keys.
+pub(crate) fn context_at<'ui>(ui: &'ui Ui, id: &str, rect: Rect, asked: bool) -> Option<AnchoredPopup<'ui>> {
     let list = format!("##{id}-context");
-    if ui.is_item_clicked_with_button(MouseButton::Right) || on.key(ui, Key::Menu) || (ui.io().key_shift() && on.key(ui, Key::F10)) {
-        controls::open_popup_below(ui, &list);
+    if asked {
+        ui.open_popup(&list);
     }
-    popup(ui, &list)
+    popup_anchor::place_next_popup_against(ui, &list, rect);
+    begin_popup(ui, &list)
 }
 
 /// One command in a menu.
@@ -295,6 +311,7 @@ impl<'a> MenuRow<'a> {
         let disabled = theme::off_now().is_some();
         let tip = Tip::new(&words, self.does).key(self.key);
         let on = tight(ui, || touch(ui, &label(&words, &format!("menu-{}", self.id)), [w, size::MENU_ROW], &tip));
+        super::focus::row(ui);
         drop(off);
         let (popup, press) = popup_press(ui);
         if !disabled

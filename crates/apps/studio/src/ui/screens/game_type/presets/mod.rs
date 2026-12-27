@@ -28,6 +28,7 @@ use crate::ui::kit::field::{Boxed, Change, Combo, Number};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -51,6 +52,8 @@ const NO_FILES: &str = "File pickers open in the window only";
 pub(super) struct Presets {
     /// The name or the line under it, while it is typed.
     held: Held,
+    naming: Option<Draft<(String, String)>>,
+    name_field: Option<Draft<(String, String)>>,
     /// Only the values the preset sets.
     changed: bool,
     /// The sections that were opened or folded, by id.
@@ -149,6 +152,12 @@ impl Presets {
                 words_in(ui, "None yet.");
             }
             for (n, p) in listed.iter().enumerate() {
+                if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.1 == p.name && draft.of.0 == cx.app.rules.display_name()) {
+                    if draft.row_checked(ui, "preset-row-name", size::ROW, |name| cx.app.rename_preset(&p.name, name)).is_some() {
+                        self.naming = None;
+                    }
+                    continue;
+                }
                 let count = self.counts.as_ref().and_then(|c| c.get(n)).copied();
                 let note = count.map_or_else(|| p.values_text(), Count::words);
                 let does: Vec<String> = [p.about.clone(), count.and_then(Count::rest)].into_iter().flatten().collect();
@@ -156,7 +165,14 @@ impl Presets {
                 let on = selected.as_ref() == Some(&p.name);
                 let id = format!("preset-{}", p.name);
                 let hit = Row::new(&id, &p.name).list().icon(Icon::Settings).note(&note).does(&does).selected(on, cx.focused).show(ui);
-                if on && hit.at.key(ui, Key::Delete) {
+                let mut rename = hit.rename;
+                if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                    rename |= MenuRow::new("preset-row-rename", "Rename").does("Changes the name players pick").key(Bound::Own("F2")).show(ui);
+                }
+                if rename {
+                    self.naming = Some(Draft::new((cx.app.rules.display_name(), p.name.clone()), &p.name));
+                    crate::perf::keep_drawing("preset rename");
+                } else if on && hit.at.key(ui, Key::Delete) {
                     asked = Some(PresetEdit::Delete);
                 } else if (hit.clicked || hit.opened) && !on {
                     asked = Some(PresetEdit::Select(p.name.clone()));
@@ -223,16 +239,27 @@ impl Presets {
     fn head(&mut self, cx: &mut Cx<'_, '_>, p: &Preset) {
         let ui = cx.ui;
         let about = p.about.clone().unwrap_or_default();
-        let named = Tip::new("Name", "What players pick it by");
-        let said = Tip::new("Description", "The line players read under its name").note(&about);
-        for (id, tip, now, hint) in [("preset-name", named, p.name.as_str(), ""), ("preset-about", said, about.as_str(), "None")] {
-            let mut to = None;
-            Property { id, tip, fixed: true, ..Property::default() }.form(ui, |w, _| {
-                to = self.held.show(ui, id, &Boxed { tip, width: w, ..Boxed::default() }, hint, now);
-            });
-            if let Some(words) = to {
-                edit(cx, if id == "preset-name" { PresetEdit::Rename(words) } else { PresetEdit::About(words) });
+        let named = Tip::new("Name", "What players pick it by").key(Bound::Own("F2"));
+        let key = (cx.app.rules.display_name(), p.name.clone());
+        if self.name_field.as_ref().is_none_or(|draft| draft.of != key) {
+            self.name_field = Some(Draft::new(key, &p.name).unfocused());
+        }
+        Property { id: "preset-name", tip: named, fixed: true, ..Property::default() }.form(ui, |w, _| {
+            let draft = self.name_field.as_mut().expect("preset name is visible");
+            let field = Boxed { tip: named, width: w, ..Boxed::default() };
+            if draft.boxed_checked(ui, "##preset-name", field, "A name", |name| cx.app.rename_preset(&p.name, name)).is_some() {
+                self.name_field = None;
+            } else if crate::ui::kit::rename::focused(ui) {
+                draft.focus();
             }
+        });
+        let said = Tip::new("Description", "The line players read under its name").note(&about);
+        let mut to = None;
+        Property { id: "preset-about", tip: said, fixed: true, ..Property::default() }.form(ui, |w, _| {
+            to = self.held.show(ui, "preset-about", &Boxed { tip: said, width: w, ..Boxed::default() }, "None", &about);
+        });
+        if let Some(words) = to {
+            edit(cx, PresetEdit::About(words));
         }
         let changes = presets::preset_summary(p);
         words_in(ui, if changes.is_empty() { "It changes nothing: every value is the game type's own." } else { &changes });

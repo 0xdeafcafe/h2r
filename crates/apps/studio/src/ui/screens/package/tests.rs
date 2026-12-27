@@ -211,6 +211,26 @@ fn a_new_name_typed_in_its_field_is_the_packages() {
 }
 
 #[test]
+fn f2_on_a_package_tab_keeps_its_name_only_on_return() {
+    page("package-tab-name", |h, app| {
+        let tab = "##document-tabs>###document-Package";
+        press(h, app, tab, Button::Left);
+        key(h, app, Key::F2);
+        h.step(app, &Step::Type("Discard".into())).unwrap();
+        key(h, app, Key::Escape);
+        assert_eq!(app.package_document.name(), Some("Mine"));
+
+        press(h, app, tab, Button::Left);
+        key(h, app, Key::F2);
+        h.step(app, &Step::Type("Harbour".into())).unwrap();
+        assert_eq!(app.package_document.name(), Some("Mine"));
+        key(h, app, Key::Enter);
+        assert_eq!(app.package_document.name(), Some("Harbour"));
+        assert_eq!(app.package_document.id(), Some("mine"));
+    });
+}
+
+#[test]
 fn an_item_is_taken_out_from_its_menu() {
     page("package-out", |h, app| {
         press(h, app, "screen-package>###package-item-0", Button::Right);

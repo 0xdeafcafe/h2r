@@ -294,7 +294,7 @@ impl View {
         }
         let app = &mut *cx.app;
         if poses {
-            self.menu(ui, app, hand, &hit.touch);
+            self.menu(ui, app, &hit.touch);
         }
 
         let handles = if poses { handles(app, hand, &seen) } else { Vec::new() };
@@ -528,7 +528,7 @@ impl View {
     }
 
     /// The right-click menu of the picture: about the bone picked.
-    fn menu(&self, ui: &Ui, app: &mut App, hand: &mut Hand, on: &Touch) {
+    fn menu(&self, ui: &Ui, app: &mut App, on: &Touch) {
         let Some(_list) = menu::context(ui, "rig-picture-menu", on) else { return };
         let none = unpicked(app);
         let node = app.pose.selected;
@@ -540,19 +540,16 @@ impl View {
             rest(app, true);
         }
         menu::rule(ui);
+        use crate::app::interact::{ClipAction, PasteTo, Source};
+        let source = Source::Pose(node);
+        let to = PasteTo::Pose(node);
         if MenuRow::new("rig-menu-copy", "Copy").does("How far the bone is turned and moved from rest").icon(Icon::Copy).off(none).show(ui) {
-            hand.copied = node.and_then(|n| app.pose_off_rest(n).ok());
+            app.dispatch(crate::app::Action::Clipboard(ClipAction::Copy(source)));
         }
-        let nothing = hand.copied.is_none().then_some("Copy a bone first");
-        if MenuRow::new("rig-menu-paste", "Paste").does("Turns and moves this bone from its rest as the other was").icon(Icon::Paste).off(none.or(nothing)).show(ui)
-            && let Some((node, (turn, moved))) = node.zip(hand.copied)
-        {
-            let done = app.pose_on_rest(node, turn, moved).and_then(|(turn, at)| {
-                let step = app.pose_drag()?;
-                app.pose_put(node, Kind::Rotation, turn, step)?;
-                if moved.iter().any(|v| v.abs() > 1e-5) { app.pose_put(node, Kind::Translation, at, step) } else { Ok(()) }
-            });
-            tell(app, done.map_err(|e| e.to_string()));
+        let system = crate::ui::interact::system_text(ui);
+        let why = app.editor_paste_refusal(&to, system.as_deref());
+        if MenuRow::new("rig-menu-paste", "Paste").does("Turns and moves this bone from its rest as the other was").icon(Icon::Paste).off(none.or(why.as_deref())).show(ui) {
+            app.dispatch(crate::app::Action::Clipboard(ClipAction::Paste { to, system }));
         }
         if MenuRow::new("rig-menu-mirror", "Give the other side the same").does("The bone on the other side stands as this one does").icon(Icon::Mirror).key(Bound::Own("M")).off(none).show(ui) {
             mirror(app, false);

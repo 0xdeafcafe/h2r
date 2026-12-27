@@ -182,6 +182,14 @@ impl Desk {
         }
     }
 
+    /// Renames a look. The field that submitted the name shows any refusal.
+    fn rename_look(&mut self, app: &mut App, f: &Facts, index: usize, name: &str) -> Result<(), String> {
+        app.model_setup_edit(f.tag, SetupEdit::Rename { index, name: name.trim().to_owned() })?;
+        self.fresh = None;
+        self.refused = None;
+        Ok(())
+    }
+
     /// Changes the damage: in every look when a step is `new`, else what the
     /// look shows changes in that look alone.
     fn damage(&mut self, app: &mut App, f: &Facts, new: bool, edits: &[Edit]) {

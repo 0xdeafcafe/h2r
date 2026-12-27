@@ -205,6 +205,14 @@ impl App {
         }
     }
 
+    /// A source prepared during restart can start another source or its
+    /// level. Keep the restart attached to that same chain of reads.
+    pub(in crate::app) fn restore_source_advanced(&mut self) {
+        if let Some(opening) = &mut self.frame.restart.pending {
+            opening.generation = Some(self.loads.generation());
+        }
+    }
+
     pub(in crate::app) fn restart_load_keeps_focus(&self) -> bool {
         self.frame.restart.pending.as_ref().is_some_and(|opening| {
             !opening.focus && opening.generation == Some(self.loads.generation())

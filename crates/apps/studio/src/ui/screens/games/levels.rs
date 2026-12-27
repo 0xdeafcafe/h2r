@@ -1,5 +1,7 @@
 //! The levels of the game that is picked, by their pictures.
 
+use std::collections::BTreeSet;
+
 use dear_imgui_rs::{Key as K, MouseButton, StyleVar};
 
 use super::{Ask, Games, pressed};
@@ -7,10 +9,12 @@ use crate::app::App;
 use crate::app::games::{Level, LevelState, Row, State, What};
 use crate::app::imports_titles::Group;
 use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::card::Shown;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::selection::{self, Drag, Sweep};
 use crate::ui::kit::tabs;
 use crate::ui::kit::things::{self, Dot, Grid};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -42,6 +46,9 @@ pub(super) struct Levels {
     across: usize,
     /// Bring the one picked into sight.
     pub(super) go: bool,
+    /// Conversion picks belong to the game and use each level's stem.
+    many: BTreeSet<String>,
+    sweep: Option<Drag<BTreeSet<String>>>,
 }
 
 /// How a level stands, by its dot and a word that fits under its picture.
@@ -59,6 +66,23 @@ pub(super) fn dot(state: LevelState) -> (Dot, &'static str) {
 }
 
 impl Levels {
+    pub(super) fn clear(&mut self) {
+        self.many.clear();
+        self.sweep = None;
+    }
+
+    pub(super) fn has_conversion_picks(&self) -> bool {
+        !self.many.is_empty()
+    }
+
+    pub(super) fn picked_conversion(&self, row: &Row, query: &str) -> Option<Ask> {
+        let stems: Vec<&str> = self.shown(row, query)
+            .filter(|level| self.many.contains(&level.stem) && batchable(row, level))
+            .map(|level| level.stem.as_str())
+            .collect();
+        (!stems.is_empty()).then(|| Ask::Convert(row.id.clone(), What::levels(stems)))
+    }
+
     /// Those of `row` that show: of the way to play that is picked, and
     /// with the words searched for, unless those are the game's own.
     pub(super) fn shown<'a>(&self, row: &'a Row, words: &str) -> impl Iterator<Item = &'a Level> + use<'a> {
@@ -80,8 +104,12 @@ impl Levels {
             // Left of the first goes back to the games.
             let to = at.map_or(Some(0), |at| at.checked_add_signed(by));
             let Some(level) = to.and_then(|to| all.get(to)) else { return if key == K::LeftArrow { None } else { Some(Ask::Level(cx.app.imports.picked.clone())) } };
+            self.many.clear();
             self.go = true;
             return Some(Ask::Level(Some(level.stem.clone())));
+        }
+        if pressed(ui, K::U) && self.has_conversion_picks() {
+            return self.picked_conversion(row, &cx.app.imports.query).or_else(|| Some(Ask::Level(cx.app.imports.picked.clone())));
         }
         act(cx, row, all.get(at?)?)
     }
@@ -136,7 +164,8 @@ impl Games {
             feedback::empty(ui, "games-levels-none", Icon::Level, "No levels to show", hint, None, cx.room);
             return None;
         }
-        self.level_tools(cx, &row);
+        self.levels.many.retain(|stem| row.level(stem).is_some_and(|level| batchable(&row, level)));
+        let tool = self.level_tools(cx, &row);
         let words = cx.app.imports.query.clone();
         let levels: Vec<&Level> = self.levels.shown(&row, &words).collect();
         let picked = cx.app.imports.picked.clone();
@@ -147,6 +176,29 @@ impl Games {
             self.levels.across = grid.across;
             let [x, y] = ui.cursor_screen_pos();
             let (top, tall) = (ui.window_pos()[1], ui.window_size()[1]);
+            let origin = [x, y];
+            let view = selection::window(ui);
+            let sweep = selection::sweep(ui, &mut self.levels.sweep, origin, view);
+            let square = match &sweep {
+                Some(Sweep::Box(square)) => Some(square),
+                _ => None,
+            };
+            let rect = |n| grid.bounds(n).map(|[a, b]| [x + a, y + b]);
+            if row.by_level() && sweep.is_none() && self.levels.sweep.is_none()
+                && selection::pressed(ui, [origin, [view[1][0], y + grid.height(levels.len())]])
+            {
+                let [mx, my] = ui.io().mouse_pos();
+                // Presses on a card keep their existing drag-to-open behaviour.
+                if !(0..levels.len()).any(|n| selection::overlaps([[mx, my]; 2], rect(n))) {
+                    let mut before = self.levels.many.clone();
+                    if before.is_empty()
+                        && let Some(level) = picked.as_deref().and_then(|stem| row.level(stem)).filter(|l| batchable(&row, l))
+                    {
+                        before.insert(level.stem.clone());
+                    }
+                    self.levels.sweep = Some(Drag::new(ui, [mx - x, my - y], before));
+                }
+            }
             for (n, level) in levels.iter().enumerate() {
                 let (at, card_h) = grid.place(n);
                 let on = picked.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&level.stem));
@@ -164,20 +216,44 @@ impl Games {
                     continue;
                 }
                 ui.set_cursor_screen_pos([x + at[0], y + at[1]]);
-                ask = self.card(cx, &row, level, &grid, n, on).or(ask.take());
+                let selected = match square {
+                    Some(square) => square.holds(&level.stem, batchable(&row, level) && selection::overlaps(square.rect, rect(n))),
+                    None => on || self.levels.many.contains(&level.stem),
+                };
+                ask = self.card(cx, &row, level, &grid, n, selected, sweep.is_some()).or(ask.take());
             }
             end_at(ui, [x, y + grid.height(levels.len())]);
+            if let Some(square) = square {
+                if square.done {
+                    let hits = levels.iter().enumerate().filter(|(n, level)| batchable(&row, level) && selection::overlaps(square.rect, rect(*n))).map(|(_, l)| l.stem.clone());
+                    self.levels.many = square.picks(hits);
+                    let lead = picked.filter(|p| self.levels.many.contains(p))
+                        .or_else(|| levels.iter().find(|l| self.levels.many.contains(&l.stem)).map(|l| l.stem.clone()));
+                    self.in_levels = lead.is_some();
+                    ask = Some(Ask::Level(lead));
+                } else {
+                    selection::paint(view, square.rect);
+                }
+            }
         });
-        ask
+        tool.or(ask)
     }
 
-    fn level_tools(&mut self, cx: &mut Cx<'_, '_>, row: &Row) {
+    fn level_tools(&mut self, cx: &mut Cx<'_, '_>, row: &Row) -> Option<Ask> {
         let ui = cx.ui;
         let count = |g: Option<Group>| row.levels.iter().filter(|l| g.is_none_or(|g| l.group == g)).count();
         let some: Vec<usize> = (0..GROUPS.len()).filter(|n| count(GROUPS[*n].0) > 0).collect();
         let making = matches!(row.state, State::Converting(_)) && row.open() > 0;
         let note = if making && cx.room[0] > KEPT_ROOM { KEPT } else { "" };
-        let note_w = ui.calc_text_size(note)[0].ceil();
+        let convert = self.levels.picked_conversion(row, &cx.app.imports.query);
+        let count_picks = match &convert {
+            Some(Ask::Convert(_, what)) => what.levels.len(),
+            _ => 0,
+        };
+        let words = format!("Convert {count_picks} picked");
+        let button = Button::new("games-convert-picked", &words, "Converts or updates the picked levels together").key(Bound::Own("U"));
+        let note_w = if convert.is_some() { button.natural(ui) } else { ui.calc_text_size(note)[0].ceil() };
+        let mut asked = false;
         bar::pane_tools(ui, cx.room[0], note_w.max(1.0), |end| match end {
             End::Left => {
                 let words: Vec<String> = some.iter().map(|n| format!("{} {}", GROUPS[*n].1, count(GROUPS[*n].0))).collect();
@@ -185,13 +261,16 @@ impl Games {
                 let on = some.iter().position(|n| *n == self.levels.group).unwrap_or(0);
                 if let Some(n) = tabs::switch(ui, "games-group", &tabs, on) {
                     (self.levels.group, self.levels.go) = (some[n], true);
+                    self.levels.clear();
                 }
             }
+            End::Right if convert.is_some() => asked = button.show(ui),
             End::Right => bar::said(ui, note),
         });
+        if asked { convert } else { None }
     }
 
-    fn card(&mut self, cx: &mut Cx<'_, '_>, row: &Row, level: &Level, grid: &Grid, n: usize, on: bool) -> Option<Ask> {
+    fn card(&mut self, cx: &mut Cx<'_, '_>, row: &Row, level: &Level, grid: &Grid, n: usize, selected: bool, sweeping: bool) -> Option<Ask> {
         let ui = cx.ui;
         let id = format!("games-level-{n}");
         let (dot, words) = dot(level.state);
@@ -205,14 +284,19 @@ impl Games {
         let picture = picture(cx, row, level);
         let file = map_file(level);
         let card = things::Level { id: &id, tip: Tip::new(&level.title, does).note(&file), picture, icon: Icon::Level, dot, state: words };
-        let hit = card.show(ui, grid, on);
+        let hit = card.show(ui, grid, selected);
+        if sweeping {
+            return None;
+        }
         level_drag::carry(ui, &hit, &level.title, picture.map(|p| p.0), || {
             let shut = if level.state == LevelState::InGame { "The game plays it. ick does not open it" } else { SHUT };
             cx.app.games_open(row, &level.stem).ok_or_else(|| shut.to_owned())
         });
         let open = || Ask::Open(row.id.clone(), Some(level.stem.clone()));
+        let on = cx.app.imports.picked.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&level.stem));
         let mut ask = None;
         if hit.clicked || (hit.asks_menu(ui) && !on) {
+            self.levels.many.clear();
             self.in_levels = true;
             ask = Some(Ask::Level(Some(level.stem.clone())));
         }
@@ -260,6 +344,10 @@ impl Games {
     }
 }
 
+fn batchable(row: &Row, level: &Level) -> bool {
+    row.by_level() && conversion(level.state).is_some_and(|(_, _, again)| !again)
+}
+
 /// Why `level`, which opens, can't be deleted now, if it can't.
 pub(super) fn delete_off(app: &App, row: &Row, level: &Level) -> Option<&'static str> {
     let shown = row.store.is_some_and(|g| app.games_level_shown(g, &level.stem));
@@ -269,15 +357,19 @@ pub(super) fn delete_off(app: &App, row: &Row, level: &Level) -> Option<&'static
 /// The way to convert `level` of `row` by itself, in words, what it does,
 /// and what is asked for; none for one that is not converted, or not alone.
 pub(super) fn convert_one(row: &Row, level: &Level) -> Option<(&'static str, &'static str, What)> {
-    let one = || What::levels([level.stem.as_str()]);
     if !row.by_level() {
         return None;
     }
-    Some(match level.state {
-        LevelState::Waits | LevelState::Deleted { held: false } => ("Convert it", "Converts this level, and leaves the rest", one()),
-        LevelState::Older => ("Update it", "Makes this level again with what this ick has learned", one()),
-        LevelState::Failed | LevelState::Alone => ("Try again", "Converts this level again, and leaves the rest", one()),
-        LevelState::Opens => ("Convert it again", "Makes this level again from the start. The one you have opens until then", What { again: true, ..one() }),
+    let (label, tip, again) = conversion(level.state)?;
+    Some((label, tip, What { again, ..What::levels([level.stem.as_str()]) }))
+}
+
+fn conversion(state: LevelState) -> Option<(&'static str, &'static str, bool)> {
+    Some(match state {
+        LevelState::Waits | LevelState::Deleted { held: false } => ("Convert it", "Converts this level, and leaves the rest", false),
+        LevelState::Older => ("Update it", "Makes this level again with what this ick has learned", false),
+        LevelState::Failed | LevelState::Alone => ("Try again", "Converts this level again, and leaves the rest", false),
+        LevelState::Opens => ("Convert it again", "Makes this level again from the start. The one you have opens until then", true),
         LevelState::Now | LevelState::InGame | LevelState::Deleted { held: true } => return None,
     })
 }

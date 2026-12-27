@@ -212,7 +212,7 @@ impl Tracks {
             self.menu = (Some(Item::Track(sheet::MOMENTS)), frame);
             menu::open_here(ui, MENU);
         }
-        if let Some(_menu) = menu::here(ui, MENU) {
+        if let Some(_menu) = menu::popup(ui, MENU) {
             let (item, frame) = self.menu;
             menus::on_timeline(ui, cx.app, s, item, frame);
         }
@@ -329,9 +329,9 @@ impl Tracks {
             Hit::High { track, high } => {
                 self.highs.insert(track, high);
             }
-            Hit::Menu { on, at } => {
+            Hit::Menu { on, at, anchor } => {
                 self.menu = (on, frame_at(at));
-                menu::open_here(cx.ui, MENU);
+                menu::open_at(cx.ui, MENU, anchor);
             }
             Hit::Open(item) => self.opened(app, s, view, item),
             Hit::Delete => self.delete(app),

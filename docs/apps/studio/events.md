@@ -93,6 +93,7 @@ script finds it by its name. An object with none is refused.
 | A row under **Do** | dragged, or ⌥ and an arrow, runs earlier or later |
 | **In a match** | gold: what a match makes of it. Red: what is wrong with it |
 | **Events**, a heading | sorts. A third press gives back the script's order, which is the order the events run in |
+| **Events**, a row or the **Name** field | F2 on a row opens its name. Return keeps the name, Escape puts it back. A blank or taken name shows why beside the field and keeps the draft (`events/list.rs`, `events/form.rs`) |
 | **Events**, the last line | a name and Return add an event at the end |
 | **Script** | the open script's text, at the picked event. It is the script page's own text, cursor and undo |
 
@@ -110,8 +111,8 @@ One event leads to another by **Start another event**, which takes the ones
 that happen when **Another event starts it**, and a time. **Wait** holds the
 rows under it that long. An event nothing starts says so in gold.
 
-A number that is dragged is one step until it is let go. A line of text is
-taken when it is left. Each value's row is made by `sheet.rs` from one
+A number that is dragged is one step until it is let go. Other lines of
+text are taken when left. Each value's row is made by `sheet.rs` from one
 function that finds the value in a trigger, a condition or an action, so a
 kind's rows are a list and no kind has a pane of its own.
 

@@ -328,7 +328,7 @@ impl<'a> Tool<'a> {
     }
 
     fn opens(&self, ui: &Ui, on: &Touch) -> bool {
-        if ui.is_item_clicked_with_button(MouseButton::Right) || on.key(ui, Key::DownArrow) {
+        if on.asks_menu(ui) || on.key(ui, Key::DownArrow) {
             return true;
         }
         let now = ui.time();

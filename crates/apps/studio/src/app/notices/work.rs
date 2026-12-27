@@ -126,7 +126,7 @@ impl App {
             }
             return;
         }
-        let task = Task { key: key.to_owned(), name: String::new(), step: String::new(), amount: Amount::Unknown, job: job(key) };
+        let task = Task { key: key.to_owned(), name: String::new(), step: String::new(), amount: Amount::Unknown, job: job(key), cancel: None };
         self.show_work(&task);
     }
 }

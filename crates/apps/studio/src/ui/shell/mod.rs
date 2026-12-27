@@ -343,6 +343,7 @@ pub(crate) struct Shell {
     picked: Option<&'static str>,
     /// What was done to a document's tab, until the frame is drawn.
     tab: Option<doc_tabs::Asked>,
+    tab_name: Option<doc_tabs::Name>,
     /// Two documents at once.
     halves: halves::Halves,
 }
@@ -392,6 +393,7 @@ impl Shell {
             page: None,
             picked: None,
             tab: None,
+            tab_name: None,
             halves: Default::default(),
         }
     }

@@ -46,15 +46,19 @@ a firing position of its zone's. The socket and the checks use those names.
 | **Primary areas**, **Secondary areas** | an order's areas. Add picks from every zone's areas, and Delete takes one off |
 | **In a match** | the [checks](#checks)' findings about what is picked, four at most, and that a multiplayer level's squads come out only in Firefight |
 | **Ask Agent** | under a squad or a member ([assistant.md](assistant.md#ask-agent)), with the chip of its newest [Agent request](assistant.md#agent-requests). It edits that squad only |
-| **Squads**, a view | Squads, Areas by zone, Orders, Groups, Problems, or In the game. A row picks, a double click goes there, a right click has its menu. While the level plays, **Take over** there makes you one of the squad who is alive ([editor-play.md](editor-play.md#get-in-or-take-over)). A problem goes to its place at once |
+| **Squads**, a view | Squads, Areas by zone, Orders, Groups, Problems, or In the game. A row picks, a double click goes there, and a right click has its menu. F2 or **Rename** in the menu edits a squad, group, zone, area or order name. While the level plays, **Take over** makes you one of the squad who is alive ([editor-play.md](editor-play.md#get-in-or-take-over)). A problem goes to its place at once |
 | **Squads**, a heading | sorts. A third press gives back the map's order |
 | **Squads**, the last line | a name and Return add a squad with nobody in it |
 | The status line | what the next press does, how many squads there are, and how many problems. The problems open their view |
 
-A number that is dragged is one step until it is let go, and a line of text
-is taken when it is left. Each row is made by `sheet.rs` from the element's
-field list (`scenario_edit::encounters::fields`), so a field added there has
-its row. Fields that are seldom needed are under **More**.
+A number that is dragged is one step until it is let go, and an ordinary
+line of text is taken when it is left. Names in the list and the Squad pane
+use Return to keep and Escape to put back. A blank or taken name stays in
+the field with the reason beside it. Squads and groups share names for
+scripts. A zone, an order and an area each use their own lists of names,
+and an area's name is local to its zone. `sheet.rs` draws the fields from
+`scenario_edit::encounters::fields`; fields that are seldom needed are
+under **More**.
 
 Escape drops a drag, then what is picked, then the tool. Delete takes out
 what is picked, and F goes to it.

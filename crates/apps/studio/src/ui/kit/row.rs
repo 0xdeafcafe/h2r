@@ -291,7 +291,7 @@ impl<'a> Row<'a> {
         text(ui, &dl, end - note_w + icon_gap, y, height, note_w, note_ink, &note);
         Touch { max: b, ..on }.ring(ui, &dl, lit);
         hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && !on_arrow) || on.key(ui, Key::Enter);
-        hit.rename = on.key(ui, Key::F2);
+        hit.rename = !disabled && super::rename::requested(ui, &on);
         if let Some((icon, name, does)) = self.trail.filter(|_| trail > 0.0) {
             ui.same_line_with_spacing(0.0, 0.0);
             let side = row_touch(ui, &format!("##{}-trail", self.id), trail, &Tip::new(name, does), disabled);
@@ -488,6 +488,7 @@ pub(crate) fn drawn_row(
     let w = ui.content_region_avail()[0].max(1.0);
     let disabled = theme::off_now().is_some() || theme::read_only_now();
     let on = row_touch(ui, &label(tip.name, id), w, &tip.key(Bound::Focused("Return")), disabled);
+    super::focus::row(ui);
     let dl = theme::paint();
     let lit = !disabled && row_lit(&on, selected, focused);
     if !disabled {

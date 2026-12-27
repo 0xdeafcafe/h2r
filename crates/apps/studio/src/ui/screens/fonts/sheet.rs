@@ -12,6 +12,7 @@ use super::{Ask, bare, named, once};
 use crate::app::font_edit::OpenFont;
 use crate::app::map_pack::Picture;
 use crate::theme;
+use crate::ui::controls::popup_anchor::Rect;
 use crate::ui::interact;
 use crate::ui::kit::easel::square;
 use crate::ui::kit::icon::{self, Icon};
@@ -149,7 +150,9 @@ impl Sheet {
         let does = under.map_or("The arrows go from one to the next", |_| "A press shows its numbers. A double press paints it");
         let on = touch(ui, &label("", "fonts-cells"), [wide, tall.max(1.0)], &Tip::new(&name, does).key(Bound::Focused("Return")));
 
-        let mut to = under.filter(|_| on.pressed || on.hovered && ui.is_mouse_clicked(MouseButton::Right));
+        let right = on.right_click(ui);
+        let menu_key = on.menu_key(ui);
+        let mut to = under.filter(|_| on.pressed || right);
         let mut ask = None;
         if on.hovered && under.is_some() && ui.is_mouse_double_clicked(MouseButton::Left) || on.clicked && on.focused {
             ask = Some(Ask::Paint);
@@ -200,8 +203,13 @@ impl Sheet {
 
         self.paint(cx, found, &laid, [x, y], room[1], [under.filter(|_| on.hovered), picked]);
         on.ring(ui, &theme::paint(), false);
-        if let Some(_menu) = menu::context(ui, "fonts-cells", &on) {
-            ask = rows(cx).or(ask);
+        if let Some(n) = picked {
+            let at = laid.at(n);
+            let min = [x + at[0], y + at[1]];
+            let max = [0, 1].map(|i| min[i] + laid.pitch[i] - GAP);
+            if let Some(_menu) = menu::context_at(ui, "fonts-cells", Rect { min, max }, menu_key || right && under.is_some()) {
+                ask = rows(cx).or(ask);
+            }
         }
         ask
     }

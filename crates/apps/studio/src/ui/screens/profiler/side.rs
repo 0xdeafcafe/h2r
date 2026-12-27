@@ -12,6 +12,7 @@ use crate::app::films::date_line;
 use crate::app::profiler::{Against, Entry, Jump, Shown, an_object};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::TextField;
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -25,7 +26,7 @@ const LISTED: usize = 8;
 pub(super) struct Side {
     /// The recording being renamed and its new name; whether the field has
     /// had the keyboard yet.
-    rename: Option<(String, String, bool)>,
+    rename: Option<Draft<String>>,
     /// The hitch picked, by when it was seen and its frame's number.
     hitch: Option<(u64, u64)>,
     open: [bool; 4],
@@ -184,30 +185,22 @@ impl Side {
             }
         }
         if rename {
-            self.rename = Some((e.id.clone(), e.head.name.clone(), false));
+            self.rename = Some(Draft::new(e.id.clone(), &e.head.name));
         }
     }
 
     /// The field its new name is typed in, in its row's place.
     fn named(&mut self, cx: &mut Cx<'_, '_>, e: &Entry) -> bool {
         let ui = cx.ui;
-        let Some((_, name, begun)) = self.rename.as_mut().filter(|(id, ..)| *id == e.id) else { return false };
+        let Some(draft) = self.rename.as_mut().filter(|draft| draft.of == e.id) else { return false };
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        if !*begun {
-            ui.set_keyboard_focus_here();
-        }
-        TextField::new("recording-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE).show(ui, name);
-        let left = *begun && !ui.is_item_active();
-        *begun |= ui.is_item_active();
+        let field = TextField::new("recording-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE);
+        let finished = draft.show_checked(ui, field, |name| cx.app.profiler.files.rename(&e.id, name));
         touch::end_at(ui, [x, y + size::ROW]);
-        if left {
-            let name = std::mem::take(name);
+        if finished.is_some() {
             self.rename = None;
-            if let Err(why) = cx.app.profiler.files.rename(&e.id, &name) {
-                cx.app.info(why);
-            }
         }
         true
     }

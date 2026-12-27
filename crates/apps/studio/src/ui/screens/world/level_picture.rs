@@ -14,8 +14,9 @@ use crate::app::App;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{TextField, area};
+use crate::ui::kit::field::{Change, TextField, area};
 use crate::ui::kit::form::{Property, band};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -79,11 +80,12 @@ pub(super) struct LevelPicture {
     picture: bool,
     game: bool,
     words: bool,
+    name: Option<Draft<u64>>,
 }
 
 impl Default for LevelPicture {
     fn default() -> Self {
-        Self { picture: true, game: true, words: true }
+        Self { picture: true, game: true, words: true, name: None }
     }
 }
 
@@ -120,7 +122,9 @@ impl LevelPicture {
             }
             band(ui, "picture-words", "Name and description", "", &mut self.words);
             if self.words {
-                Self::words(cx, &facts);
+                self.words(cx, &facts);
+            } else if self.name.take().is_some() {
+                cx.app.map_picture.typed = None;
             }
         });
     }
@@ -240,48 +244,102 @@ impl LevelPicture {
     }
 
     /// The name and the description.
-    fn words(cx: &mut Cx<'_, '_>, facts: &Facts) {
-        typing(cx, facts, true, |ui, typed| {
+    fn words(&mut self, cx: &mut Cx<'_, '_>, facts: &Facts) {
+        typing(cx, facts, true, |ui, app, typed| {
             let mut changed = false;
-            let tip = Tip::new("Name", "What the game's lists call the level, in 31 characters or fewer");
-            Property { id: "picture-name", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-                changed |= TextField::new("picture-name", tip, "", w).show(ui, &mut typed[0]);
-            });
+            let naming = name_field(ui, app, facts, "picture-name", "picture-name", false, &mut self.name, &mut typed[0]);
             let tip = Tip::new("Description", "What stands under its picture, in 127 characters or fewer");
             Property { id: "picture-description", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
                 changed |= area(ui, "picture-description", tip, &mut typed[1], [w, DESCRIPTION_ROWS * size::ROW]);
             });
-            changed
+            (changed, naming)
         });
     }
 }
 
-/// The level's name and description while they are typed. `draw` has the
-/// fields and says whether one changed. They are kept once nobody is in a
-/// field, and Escape leaves them as they were. `counted` says how long they
-/// are; words that do not fit always say so.
-pub(super) fn typing(cx: &mut Cx<'_, '_>, facts: &Facts, counted: bool, draw: impl FnOnce(&Ui, &mut [String; 2]) -> bool) {
-    let ui = cx.ui;
-    let mut typed = cx.app.map_picture.typed.clone().unwrap_or_else(|| [facts.name.clone(), facts.description.clone()]);
-    if draw(ui, &mut typed) {
-        cx.app.map_picture.typed = Some(typed);
+/// Edit the same menu name in the Level Picture and Properties panes.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn name_field(
+    ui: &Ui,
+    app: &mut App,
+    facts: &Facts,
+    row: &str,
+    id: &str,
+    reset: bool,
+    slot: &mut Option<Draft<u64>>,
+    preview: &mut String,
+) -> bool {
+    let of = app.session.world_rev();
+    let existing = slot.take().filter(|draft| draft.of == of);
+    let editing = existing.is_some();
+    let mut draft = existing.unwrap_or_else(|| Draft::new(of, &facts.name).unfocused());
+    let tip = Tip::new("Name", "What the game's lists call the level, in 31 characters or fewer")
+        .note(goes_words(facts)).key(Bound::Own("F2"));
+    let was = facts.was[0].as_deref().filter(|_| reset);
+    let change = if was.is_some() { Change::Everywhere } else { Change::None };
+    let field = Property { id: row, tip, change, was: was.unwrap_or_default(), fixed: was.is_none(), ..Property::default() };
+    let hit = field.show(ui, |w, label| {
+        let input = TextField::new(id, tip, "", w);
+        match draft.show_checked(ui, input, |name| app.picture_words(Some(name), None)) {
+            Some(Some(name)) => *preview = name,
+            Some(None) => preview.clone_from(&facts.name),
+            None => {
+                let f2 = rename::focused(ui) || rename::requested(ui, label);
+                if f2 && !ui.is_item_active() {
+                    draft.focus();
+                }
+                if editing || f2 || ui.is_item_active() {
+                    draft.text().clone_into(preview);
+                    *slot = Some(draft);
+                }
+            }
+        }
+    });
+    if let Some(was) = was.filter(|_| hit.reset) {
+        match app.picture_words(Some(was), None) {
+            Ok(()) => {
+                *slot = None;
+                was.clone_into(preview);
+            }
+            Err(why) => app.info(why),
+        }
     }
-    let Some([name, description]) = cx.app.map_picture.typed.clone() else { return };
+    slot.is_some()
+}
+
+/// Keeps the previews in step with the words underway. The name field
+/// commits on Return. The description is kept when its field is left.
+pub(super) fn typing(
+    cx: &mut Cx<'_, '_>,
+    facts: &Facts,
+    counted: bool,
+    draw: impl FnOnce(&Ui, &mut App, &mut [String; 2]) -> (bool, bool),
+) {
+    let ui = cx.ui;
+    let mut typed = [facts.name.clone(), cx.app.map_picture.typed.as_ref().map_or_else(|| facts.description.clone(), |typed| typed[1].clone())];
+    let (changed, naming) = draw(ui, cx.app, &mut typed);
     if ui.is_key_pressed_with_repeat(Key::Escape, false) {
         cx.app.map_picture.typed = None;
         return;
     }
-    let off = words_off(&name, &description);
+    let [name, description] = &typed;
+    let describing = changed || description != &facts.description;
+    if !naming && !describing {
+        cx.app.map_picture.typed = None;
+        return;
+    }
+    let off = words_off(&facts.name, description);
     match &off {
         Some(why) => land::say(ui, Level::Warning, why),
-        None if counted => land::say(ui, Level::Info, &format!("{} of 31 and {} of 127 characters", units(&name), units(&description))),
+        None if counted => land::say(ui, Level::Info, &format!("{} of 31 and {} of 127 characters", units(name), units(description))),
         None => {}
     }
-    // Words that do not fit stay in the field, to be made shorter.
-    if off.is_none() && !ui.is_any_item_active() {
-        let done = cx.app.picture_words(Some(&name), Some(&description));
+    if describing && !naming && off.is_none() && !ui.is_any_item_active() {
+        let done = cx.app.picture_words(None, Some(description));
         cx.app.map_picture.typed = None;
         say(cx, done);
+    } else {
+        cx.app.map_picture.typed = Some(typed);
     }
 }
 
@@ -306,7 +364,7 @@ fn kept_words(facts: &Facts) -> String {
 }
 
 /// Where a change of the name, the description or the picture goes.
-pub(super) fn goes_words(facts: &Facts) -> &'static str {
+fn goes_words(facts: &Facts) -> &'static str {
     if facts.at_once { "Changes go in the level's package at once" } else { "Changes go in the package you save to, for the main menu" }
 }
 

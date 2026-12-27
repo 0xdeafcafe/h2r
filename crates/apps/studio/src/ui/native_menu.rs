@@ -642,7 +642,7 @@ impl Studio {
                 let available = if context == Context::TagData && command == K::Paste {
                     interact::picked_field().is_some()
                 } else {
-                    self.clip_command(ui, app, command, context).is_some()
+                    interact::model_edit(command, false) || self.clip_command(ui, app, command, context).is_some()
                 };
                 (!available).then(|| "Nothing to do in the focused panel".to_owned())
             }
@@ -756,7 +756,9 @@ impl Studio {
                 Run::Window(item) => self.run_window_item(item, app, actions),
                 Run::Clip(command) => {
                     let context = interact::context();
-                    actions.extend(self.clip_command(ui, app, command, context));
+                    if !interact::model_edit(command, true) {
+                        actions.extend(self.clip_command(ui, app, command, context));
+                    }
                 }
                 // Its row opens the sign-in fields (`shell::account`).
                 Run::Methods(_) if d.id == ACCOUNT => app.live_account.open_menu = true,

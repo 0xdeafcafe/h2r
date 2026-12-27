@@ -353,7 +353,7 @@ impl App {
 
     /// The presets' text with the change `edit` makes, or why not. The text
     /// is the script's as the lens read it; nothing is written here.
-    fn preset_text(&mut self, edit: &PresetEdit) -> Result<(String, Option<String>), String> {
+    fn preset_text(&mut self, edit: &PresetEdit, from: Option<&str>) -> Result<(String, Option<String>), String> {
         let parsed = self.presets_parsed().clone();
         let src = self.rules.text.clone();
         let Some(ir) = parsed.ir.as_ref() else {
@@ -363,7 +363,10 @@ impl App {
             ));
         };
         let taken: Vec<String> = parsed.presets.iter().map(|p| p.name.to_lowercase()).collect();
-        let selected = self.preset_selected();
+        let selected = match from {
+            Some(name) => parsed.presets.iter().find(|p| p.name == name).cloned(),
+            None => self.preset_selected(),
+        };
         let need = || selected.clone().ok_or_else(|| "no preset is selected: New makes one".to_owned());
         let splice = |name: &str, text: Option<&str>| {
             preset::splice(&src, name, text).ok_or_else(|| "the script does not parse: fix it in the Rules lens first".to_owned())
@@ -458,6 +461,17 @@ impl App {
         Ok(())
     }
 
+    /// Rename this preset by identity. The selection only changes once
+    /// the name and the rewritten source have been checked.
+    pub(crate) fn rename_preset(&mut self, from: &str, name: &str) -> Result<(), String> {
+        self.presets_sync();
+        let (text, select) = self.preset_text(&PresetEdit::Rename(name.to_owned()), Some(from))?;
+        self.preset_write(text, select, None);
+        self.presets_sync();
+        self.info(format!("{name} is the preset shown"));
+        Ok(())
+    }
+
     /// Runs one edit of the lens. Answers what happened, in words.
     pub fn preset_apply(&mut self, edit: PresetEdit) -> Result<String, String> {
         if !self.rules.opened {
@@ -487,7 +501,7 @@ impl App {
                 Ok("set".into())
             }
             PresetEdit::New | PresetEdit::Duplicate | PresetEdit::Rename(_) | PresetEdit::Delete | PresetEdit::About(_) => {
-                let (text, select) = self.preset_text(&edit)?;
+                let (text, select) = self.preset_text(&edit, None)?;
                 let said = match (&edit, &select) {
                     (PresetEdit::Delete, _) => "deleted the preset".to_owned(),
                     (PresetEdit::About(_), _) => "about set".to_owned(),

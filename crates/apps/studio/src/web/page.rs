@@ -127,6 +127,7 @@ fn package(own: &Own, bytes: &mut Vec<u8>) -> serde_json::Value {
 fn incoming(e: &JsValue) -> Option<Incoming> {
     Some(match string(e, "kind").as_str() {
         "reading" => Incoming::Reading(string(e, "name")),
+        "readCancelled" => Incoming::ReadCancelled,
         "disc" => {
             let maps = field(e, "maps")
                 .dyn_into::<Array>()
@@ -316,6 +317,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopXbox => host_request("stopXbox", "", None),
         Request::SaveXbox(name) => host_request("saveXbox", &name, None),
         Request::ForgetMade(name) => host_request("forgetMade", &name, None),
+        Request::StopRead => host_request("stopRead", "", None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),

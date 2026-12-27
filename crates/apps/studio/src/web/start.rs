@@ -33,6 +33,8 @@ pub enum Ask {
     Last,
     DiscStorage(&'static str),
     DiscIso(String),
+    /// Stop the disc or level read in progress.
+    StopRead,
     /// The map at this [`DiscMap::path`].
     Map(String),
     /// The open map again as the disc has it, without the geometry that was
@@ -131,6 +133,7 @@ pub struct Start {
     pub disc_storage: DiscStorage,
     /// What is being read or written: its name.
     pub reading: Option<String>,
+    pub can_cancel_read: bool,
     /// The open map's file name.
     pub file: Option<String>,
     /// The package of the open map when it was made here ([`super::made`]).
@@ -145,6 +148,12 @@ pub struct Start {
 impl Start {
     pub fn ask(&mut self, ask: Ask) {
         self.asks.push(ask);
+    }
+
+    pub(crate) fn cancel_read(&mut self) {
+        if std::mem::take(&mut self.can_cancel_read) {
+            self.ask(Ask::StopRead);
+        }
     }
 
     /// What was asked since the last time, in order.

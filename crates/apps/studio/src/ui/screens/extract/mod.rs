@@ -81,6 +81,7 @@ enum Does {
     /// Pick nothing.
     Nothing,
     Extract,
+    Cancel,
     Choose,
     Reveal,
 }
@@ -153,6 +154,7 @@ impl Extract {
                     }
                 }
             },
+            Does::Cancel => app.cancel_extract(),
             Does::Choose if !cx.studio.dialogs => app.info(NO_DIALOGS),
             Does::Choose => {
                 let ask = crate::ui::file_dialog::FileDialog::new().set_title("Choose the folder for the files");
@@ -234,6 +236,12 @@ impl Screen for Extract {
                 .off(off(cx.app));
             if bar::centred(ui, size::BUTTON, || run.show(ui)) {
                 asked = Some(Does::Extract);
+            }
+            if cx.app.extract.job.is_some() {
+                bar::next(ui);
+                if Button::new("extract-cancel", "Cancel", crate::app::activity::CANCEL_EXTRACT).show(ui) {
+                    asked = Some(Does::Cancel);
+                }
             }
             bar::gap(ui);
             let none = self.list.shown().is_empty().then_some("No tag is shown");

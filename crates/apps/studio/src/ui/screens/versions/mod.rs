@@ -97,6 +97,7 @@ impl Versions {
     /// Files change outside ick too, so the folder is read when the page
     /// comes to the front.
     fn turn(&mut self, cx: &mut Cx<'_, '_>) {
+        self.files.follow_project(cx.app);
         let now = cx.ui.frame_count();
         if self.frame.is_none_or(|at| now > at + 1) && cx.app.history.root.is_some() {
             call(cx, m::HISTORY_STATUS, json!({}));
@@ -134,9 +135,9 @@ impl Versions {
         } else if by != 0 {
             self.files.step(cx, by);
         } else if pressed(Key::S) {
-            if let Some((path, side)) = files::picked(cx.app) {
-                files::turn(cx, &path, side);
-            }
+            self.files.turn_batch(cx);
+        } else if interact::edit_escape(ui) {
+            self.files.escape();
         } else if pressed(Key::A) {
             edit(cx, m::HISTORY_STAGE, json!({}));
         } else if pressed(Key::R) {
@@ -160,6 +161,9 @@ impl Versions {
     /// Asks whether `path`, or the file picked, goes back to the last commit.
     fn put_back(&mut self, cx: &Cx<'_, '_>, path: Option<String>) {
         let Some(status) = &cx.app.history.status else { return };
+        if path.is_none() && self.files.several() {
+            return;
+        }
         let path = path.or_else(|| files::picked(cx.app).map(|(path, _)| path));
         if let Some(path) = path.filter(|p| files::why_kept(status, p).is_none()) {
             self.putting_back = Some(PutBack::new(path, &status.state));
@@ -294,12 +298,14 @@ impl Screen for Versions {
         bar::gap(ui);
         let picked = files::picked(cx.app);
         let none = picked.is_none().then_some("Pick a file first");
-        let out = picked.as_ref().is_some_and(|(_, side)| *side == Side::Staged);
+        let batch = self.files.batch(cx.app);
+        let out = batch.as_ref().is_ok_and(|(side, _, _)| *side == Side::Staged);
         let (icon, words, does) = if out { files::UNSTAGE } else { files::STAGE };
-        if Tool::new("versions-stage", icon, words, does).key(Bound::Panel(STAGE_KEY)).off(none).show(ui)
-            && let Some((path, side)) = &picked
-        {
-            files::turn(cx, path, *side);
+        let many = batch.as_ref().map_or(0, |(_, paths, _)| paths.len());
+        let label = if many > 1 { format!("{words} {many} files") } else { words.to_owned() };
+        let does = if many <= 1 { does } else if out { "Takes the picked files out of the next commit" } else { "Puts the picked files in the next commit" };
+        if Tool::new("versions-stage", icon, &label, does).key(Bound::Panel(STAGE_KEY)).off(batch.err()).show(ui) {
+            self.files.turn_batch(cx);
         }
         bar::next(ui);
         let all = Tool::new("versions-stage-all", Icon::SaveAll, "Put in all", "Puts every changed file in the next commit");
@@ -313,8 +319,9 @@ impl Screen for Versions {
         }
         bar::next(ui);
         let kept = picked.as_ref().and_then(|(path, _)| files::why_kept(&status, path));
+        let back_off = self.files.several().then_some("Pick one file to put back").or(none).or(kept);
         let back = Tool::new("versions-back", Icon::Undo, "Put back\u{2026}", "Makes the file as the last commit has it. It asks first");
-        if back.key(Bound::Panel(BACK_KEY)).off(none.or(kept)).show(ui) {
+        if back.key(Bound::Panel(BACK_KEY)).off(back_off).show(ui) {
             self.put_back(cx, None);
         }
         bar::gap(ui);

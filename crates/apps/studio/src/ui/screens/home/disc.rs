@@ -138,6 +138,10 @@ impl Disc {
         }
         let running = cx.app.workspace.extraction();
         if let Some(done) = self.reading.take_if(|_| running.is_none()) {
+            if cx.app.workspace.extraction_cancelled() {
+                self.asked = true;
+                return false;
+            }
             self.asked = false;
             let idle = cx.app.loaded_map().is_none() && cx.app.front_doc().is_none();
             if let Some(level) = read.first().first().filter(|_| done.first && idle) {
@@ -198,6 +202,9 @@ impl Disc {
         if let Some(open) = &open {
             buttons.push(Button::new("start-first", open, "Opens the level now, while the rest is read").tone(Tone::Primary));
         }
+        let cancel = crate::app::activity::CANCEL_DISC;
+        let stop = buttons.len();
+        buttons.push(Button::new("start-disc-cancel", "Cancel", cancel).off(cx.app.workspace.extraction_cancel_off()));
         buttons.push(Button::new("start-later", "Later", "Goes on to Home. The reading goes on, under Running now"));
         let hit = inner.buttons(ui, &buttons);
         pen.y = inner.y;
@@ -207,6 +214,7 @@ impl Disc {
                     level.go(cx);
                 }
             }
+            Some(n) if n == stop => cx.app.cancel_workspace_extract(),
             Some(_) => (self.asked, self.reading, self.note) = (false, None, None),
             None => {}
         }

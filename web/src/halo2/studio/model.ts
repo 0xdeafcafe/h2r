@@ -9,6 +9,7 @@ import type { PackageAsk } from "./packageLevels";
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
 export type HostEvent =
   | { kind: "reading"; name: string }
+  | { kind: "readCancelled" }
   | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[]; executable: number; fonts: { name: string; bytes: number }[] }
   | { kind: "opened"; file: string; ranges: Uint8Array; laid: boolean }
   | { kind: "unlaid"; file: string; why: string }

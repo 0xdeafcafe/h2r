@@ -5319,6 +5319,7 @@ pub(crate) fn dialog_surface<'ui>(
         #[cfg(feature = "native")]
         crate::ui::controls::anchored::centre_next_dialog(ui);
     }
+    crate::ui::kit::focus::before_popup(ui, id);
     let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_MOVE);
     let _modal = match open {
         Some(open) => popup.opened(open),

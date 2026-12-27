@@ -111,6 +111,16 @@ impl Films {
         self.notice = None;
     }
 
+    /// Set all picks at once, keeping the lead if it is still in the set.
+    pub(crate) fn pick_set(&mut self, picked: BTreeSet<Key>, lead: Option<Key>) {
+        let lead = lead.filter(|key| picked.contains(key)).or_else(|| picked.first().cloned());
+        if self.picked != picked || self.lead != lead {
+            self.picked = picked;
+            self.lead = lead;
+            self.notice = None;
+        }
+    }
+
     /// Pick `key` as well, or no longer.
     pub fn pick_also(&mut self, key: Key) {
         if self.picked.remove(&key) {

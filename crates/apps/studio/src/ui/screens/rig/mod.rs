@@ -64,15 +64,13 @@ struct Hand {
     hold: bool,
     /// The edit under way and its step: what does it, by name.
     drag: Option<(String, Gesture)>,
-    /// How a bone that was copied differs from rest.
-    copied: Option<([f32; 4], [f32; 3])>,
     /// The tree goes to the bone that was picked somewhere else.
     go: bool,
 }
 
 impl Default for Hand {
     fn default() -> Self {
-        Self { snap: false, mirror: false, hold: true, drag: None, copied: None, go: false }
+        Self { snap: false, mirror: false, hold: true, drag: None, go: false }
     }
 }
 
@@ -364,7 +362,7 @@ impl Rig {
         let ui = cx.ui;
         let named = if ui.is_key_pressed(Key::A) {
             self.making.add(cx.app, c)
-        } else if ui.is_key_pressed(Key::F2) && cx.app.pose.selected.is_some() {
+        } else if crate::ui::kit::rename::pressed(ui) && cx.app.pose.selected.is_some() {
             self.making.ask();
             true
         } else {

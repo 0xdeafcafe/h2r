@@ -143,6 +143,7 @@ pub(super) struct Fog {
     /// The light is held off, for the picture too.
     dark: bool,
     picked: places::Picked,
+    naming: Option<crate::ui::kit::rename::Draft<String>>,
     day: Day,
     /// Where the curve and the colours under it end. A drag does not move it.
     far: f32,
@@ -161,6 +162,7 @@ impl Default for Fog {
             ringed: None,
             dark: false,
             picked: Default::default(),
+            naming: None,
             day: Default::default(),
             far: 1.0,
             held: false,
@@ -392,7 +394,7 @@ impl Fog {
         }
         let skipped = cx.app.game_skips_volumes();
         if open {
-            let done = places::list(cx, volumes);
+            let done = places::list(cx, volumes, &mut self.naming);
             self.said(done);
             let laying = cx.app.fog.placing.way != Way::Air || cx.app.fog.placing.brush.is_some();
             if skipped && (laying || placed > 0) {
