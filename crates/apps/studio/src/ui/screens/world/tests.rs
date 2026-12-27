@@ -12,6 +12,7 @@ use crate::app::world_tool;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
 use crate::script::{Button, Step};
+use crate::ui::content_rows;
 
 fn frames(h: &mut Headless, app: &mut App, count: usize) {
     for _ in 0..count {
@@ -146,6 +147,57 @@ fn a_mode_that_the_level_cannot_take_says_why_and_offers_another() {
             assert!(h.scene.items.iter().any(|i| i.label.contains(&part)), "{part}");
         }
         assert!(h.scene.find("win:pane-world-firefight").is_err(), "one is in front at a time");
+    });
+}
+
+#[test]
+fn physics_has_a_pane_until_it_is_put_away() {
+    world("world-physics", |h, app| {
+        press(h, app, "strip-world>##place");
+        content_rows::run(app, content_rows::Row::EnginePhysics);
+        frames(h, app, 4);
+        assert!(h.scene.find("win:pane-world-physics").is_ok());
+        assert_eq!(app.world_tool(), WorldTool::Place, "the tool in hand stays");
+        assert!(h.scene.find("pane-world-physics>###physics-near").is_err(), "no game runs the level");
+        press(h, app, "pane-world-physics>###physics-run");
+        press(h, app, "pane-world-physics>###physics-step");
+        assert!(app.pairing.requests.is_empty(), "both are off with no game");
+        press(h, app, "pane-world-physics>###physics-shapes");
+        assert!(h.scene.items.iter().any(|i| i.label.contains("physics-model")), "a model can be picked with no game");
+        press(h, app, "pane-world-physics>##aside-leave");
+        assert!(!app.physics_lab.open);
+        assert!(h.scene.find("win:pane-world-physics").is_err());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_thing_of_the_game_is_followed_and_let_go() {
+    use crate::play::testing::fake;
+    world_of([1440.0, 1600.0], "world-physics-game", |h, app| {
+        let game = fake::Game::start("world-physics", "example", agent_proto::sim::SessionKind::Local);
+        game.allow_world_query();
+        let play = &mut h.studio.play.play;
+        play.pair(app, agent_proto::Endpoint::Unix(game.path.clone()));
+        fake::until(play, app, "the level", |p, _| p.map() == Some("example"));
+        content_rows::run(app, content_rows::Row::EnginePhysics);
+        frames(h, app, 4);
+        assert!(app.physics_lab.live());
+        let thing = agent_proto::havok::Body { entity: "000000aa".into(), state: "active".into(), object: Some("crate.1".into()), ..Default::default() };
+        app.physics_lab.bodies = vec![thing];
+        frames(h, app, 2);
+        press(h, app, "pane-world-physics>###physics-body-000000aa");
+        assert_eq!(app.physics_lab.subject().and_then(|s| s.object.as_deref()), Some("crate.1"));
+        app.physics_lab.record(0, [1.0, 0.0, 0.0]);
+        frames(h, app, 2);
+        assert!(h.scene.find("pane-world-physics>##physics-speed").is_ok());
+        app.physics_lab.pick(0);
+        frames(h, app, 2);
+        press(h, app, "pane-world-physics>###physics-latest");
+        assert!(app.physics_lab.following());
+        press(h, app, "pane-world-physics>###physics-stop");
+        assert!(app.physics_lab.subject().is_none());
+        assert!(h.scene.find("pane-world-physics>##physics-speed").is_err());
     });
 }
 

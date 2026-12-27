@@ -6625,9 +6625,6 @@ pub const MARK_CYAN: [f32; 4] = [0.2, 0.85, 0.9, 1.0];
 pub const HUE_BLUE: [f32; 4] = [0.25, 0.35, 1.0, 1.0];
 pub const HUE_MAGENTA: [f32; 4] = [0.9, 0.3, 0.9, 1.0];
 pub const GUIDE_FAINT: [f32; 4] = [0.85, 0.85, 0.85, 0.18];
-/// The physics editor's body fill, and lit.
-pub const PHYSICS_BODY: [f32; 4] = [0.62, 0.62, 0.64, 1.0];
-pub const PHYSICS_LIT: [f32; 4] = [0.85, 0.85, 0.88, 1.0];
 
 #[cfg(test)]
 mod visual_tool_tests {

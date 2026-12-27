@@ -1,9 +1,9 @@
 //! Work on a level that is no tool's: its block-out, what Firefight and
-//! Siege ask of it, and its playtests. Each has a pane at the right while it
+//! Siege ask of it, its playtests, and what moves in the game that runs it. Each has a pane at the right while it
 //! is in front, beside the tool in hand's.
 
 use super::mode::Setup;
-use super::{blockout, parts};
+use super::{blockout, parts, physics};
 use crate::app::App;
 use crate::app::game_setup::MapMode;
 use crate::app::level_tab::LevelTab;
@@ -18,9 +18,10 @@ pub(super) enum Aside {
     Blockout,
     Mode(MapMode),
     Playtest,
+    Physics,
 }
 
-const ALL: [Aside; 4] = [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege), Aside::Playtest];
+const ALL: [Aside; 5] = [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege), Aside::Playtest, Aside::Physics];
 
 impl Aside {
     pub(super) fn id(self) -> &'static str {
@@ -28,6 +29,7 @@ impl Aside {
             Aside::Blockout => blockout::ID,
             Aside::Mode(mode) => mode.word(),
             Aside::Playtest => "playtest",
+            Aside::Physics => physics::ID,
         }
     }
 
@@ -37,21 +39,23 @@ impl Aside {
             Aside::Mode(MapMode::Firefight) => ("Firefight", Icon::Skull),
             Aside::Mode(MapMode::Siege) => ("Siege", Icon::Flag),
             Aside::Playtest => ("Playtest", Icon::Bot),
+            Aside::Physics => ("Physics", Icon::Collide),
         }
     }
 
     fn tab(self) -> Option<LevelTab> {
         match self {
-            Aside::Blockout => None,
+            Aside::Blockout | Aside::Physics => None,
             Aside::Mode(mode) => Some(mode.tab()),
             Aside::Playtest => Some(LevelTab::Playtest),
         }
     }
 
     fn here(self, app: &App) -> bool {
-        match self.tab() {
-            Some(tab) => app.level_tab() == Some(tab),
-            None => blockout::holds(app),
+        match self {
+            Aside::Blockout => blockout::holds(app),
+            Aside::Physics => physics::holds(app),
+            _ => self.tab().is_some_and(|tab| app.level_tab() == Some(tab)),
         }
     }
 
@@ -71,6 +75,7 @@ pub(super) fn here(app: &App) -> Vec<Aside> {
 pub(super) struct Asides {
     blockout: blockout::Blockout,
     setup: Setup,
+    physics: physics::Physics,
 }
 
 impl Asides {
@@ -96,12 +101,15 @@ impl Asides {
         cx.room = [room[0], (room[1] - size::PANE_TOOLS).max(1.0)];
         match aside {
             Aside::Mode(mode) => self.setup.draw(cx, mode),
+            Aside::Physics => self.physics.draw(cx),
             _ => parts::old(ui, "##old-playtest", cx.room, || {
                 cx.studio.level_tool_body(ui, cx.app, cx.gpu, LevelTab::Playtest, cx.actions);
             }),
         }
         cx.room = room;
-        if leave {
+        if leave && aside == Aside::Physics {
+            cx.app.physics_lab.open = false;
+        } else if leave {
             cx.app.choose_level_tab(LevelTab::Outliner);
         }
         true
@@ -116,7 +124,7 @@ mod tests {
     fn each_has_a_pane_of_its_own() {
         let mut ids: Vec<&str> = ALL.iter().map(|a| a.id()).collect();
         ids.dedup();
-        assert_eq!(ids, ["blockout", "firefight", "siege", "playtest"]);
+        assert_eq!(ids, ["blockout", "firefight", "siege", "playtest", "physics"]);
     }
 
     #[test]

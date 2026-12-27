@@ -57,7 +57,6 @@
 2 ui/message.rs
 22 ui/model_edit.rs
 2 ui/modeling.rs
-7 ui/modeling/physics.rs
 13 ui/music.rs
 3 ui/new_asset.rs
 1 ui/new_asset/destination.rs

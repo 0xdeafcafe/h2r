@@ -19,7 +19,6 @@ use crate::app::Action;
 use crate::app::Doc;
 use crate::app::modeling::{BrushSettings, ModelAction};
 
-pub(super) mod physics;
 pub(super) mod tools;
 
 pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport::ViewportView, actions: &mut Vec<Action>) {

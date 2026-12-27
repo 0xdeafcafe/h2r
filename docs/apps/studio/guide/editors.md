@@ -82,7 +82,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Place objects in a map variant | **Level → Forge**. Check the active variant before saving or playing. [Forge](../studio-flow.md) |
 | Organise games | **Game → Game types → Skulls** or **Campaigns** for modifiers or mission order; a Live admin has **Game → Game types → Playlists** for rotations. [Variants and playlists](editor-guide-variants.md) |
 | Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. The level's **Playtest** tab offers [readiness and runs](../playtest.md). |
-| Investigate a live problem | Under **Game → Inspect**, use **Session** for the game link, **Objects** for live entities and **Rendering** for passes; **Game → Pending edits** lists edits awaiting the game. [Real-time edits](../realtime-edits.md) |
+| Investigate a live problem | Under **Game → Inspect**, use **Session** for the game link, **Objects** for live entities, **Physics** for what moves and what it touches, and **Rendering** for passes; **Game → Pending edits** lists edits awaiting the game. [Real-time edits](../realtime-edits.md) |
 | Inspect a headset or a recording | **Game → VR** for [poses and replay](../vr-editor.md). **Animate → Captures** for [recorded games](../films.md). |
 | Branch, stage or commit project files | In a tag inspector, expand **History → Open project history**. Save the drafts you want included before staging. [Project history](../project-history.md) |
 

@@ -28,6 +28,7 @@ pub enum Row {
     RulesScript,
     /// Playtests and Simulations.
     EngineSimulations,
+    /// Game > Physics: the World's physics pane.
     EnginePhysics,
     MapReview,
     /// Game > Pending edits.
@@ -65,9 +66,14 @@ pub(crate) fn run(app: &mut App, row: Row) {
         Row::MapTags => frame::show_map_tags(app),
         Row::Lightmaps => app.dispatch(Action::OpenLightmaps),
         Row::RulesScript => app.dispatch(Action::OpenPage("rules".into())),
-        Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {
+        Row::EnginePhysics => {
+            // The tab it has now: the tool in hand stays.
+            let tab = app.level_tab().unwrap_or_default();
+            app.choose_level_tab(tab);
+            app.physics_lab.open = true;
+        }
+        Row::MapReview | Row::EngineSimulations => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
-            app.physics_lab.open = matches!(row, Row::EnginePhysics);
             app.map_review.open = matches!(row, Row::MapReview);
             if app.map_review.open && !app.map_review.running()
                 && (app.review_stale() || app.map_review.report.is_none())

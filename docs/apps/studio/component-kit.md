@@ -422,7 +422,8 @@ One value a frame, the newest at the right, with named lines across. Code:
 | A shade behind it | Some before it are missing |
 
 With more values than there is room for, a bar is the longest of those it stands for,
-and its tooltip says of how many.
+and its tooltip says of how many. Values are in ms (`Chart::show`), or in a unit the
+page names (`Chart::show_in`: the physics pane's speeds).
 
 ## Tag forms
 

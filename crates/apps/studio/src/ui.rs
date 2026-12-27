@@ -36,7 +36,6 @@ mod tool_pages;
 mod extract_page;
 mod light_dialog;
 mod rebuild;
-mod physics_lab;
 mod pose;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
