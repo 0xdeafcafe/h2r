@@ -549,7 +549,7 @@ fn dimensions_row(ui: &Ui, draft: &mut Draft, quote: &Value) {
             let tip = Tip::new(label, "The size of the picture in pixels");
             let row = format!("maker-picture-{id}-row");
             Property { id: &row, tip, ..Property::default() }.show(ui, |w, _| {
-                if Number::new(&format!("maker-picture-{id}"), tip, w).step(1.0, 0).ends(1.0, 4096.0).show(ui, &mut value) {
+                if Number::new(&format!("maker-picture-{id}"), tip, w).step(1.0, 0).ends([1.0, 4096.0]).show(ui, &mut value) {
                     *n = value.round() as u32;
                 }
             });

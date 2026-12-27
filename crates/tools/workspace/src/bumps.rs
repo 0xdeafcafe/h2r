@@ -46,13 +46,13 @@ pub fn lend_from(exe: &[u8]) -> Result<(), String> {
 
 /// The table, when there is one.
 #[cfg(not(test))]
-pub(crate) fn lent() -> Option<Arc<Table>> {
+pub fn lent() -> Option<Arc<Table>> {
     LENT.read().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 /// The table of the test this thread runs: others run beside it.
 #[cfg(test)]
-pub(crate) fn lent() -> Option<Arc<Table>> {
+pub fn lent() -> Option<Arc<Table>> {
     tests::HERE.with_borrow(Clone::clone)
 }
 

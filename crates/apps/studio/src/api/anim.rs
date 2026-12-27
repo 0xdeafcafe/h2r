@@ -602,7 +602,7 @@ impl Anim {
         model: &crate::app::anim::PoseModel,
         out: &std::path::Path,
         Asked { size, plain, seconds }: Asked,
-    ) -> Result<(u32, u32, usize, [(&'static str, Value); 5]), String> {
+    ) -> Result<(u32, u32, usize, [(&'static str, Value); 6]), String> {
         let gpu = self
             .gpu
             .get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));

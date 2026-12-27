@@ -10,7 +10,7 @@ use editor_core::map_groups::MapGroup;
 use editor_core::{MapPack, MapSource};
 use h1_view::view::H1Source;
 
-use super::{Action, App, ToolKind, campaign_evolved_scan, campaign_evolved_view, halo2_disc, level_catalog};
+use super::{Action, App, ToolKind, campaign_evolved_scan, halo2_disc, level_catalog};
 
 const STAGES: [&str; 4] = ["Checking the source", "Reading the disc or folder", "Listing maps", "Reading the game tables"];
 
@@ -199,7 +199,7 @@ impl App {
         if let Some(path) = paths.pop_front() {
             self.start_source_open(path, Some(After::Restore { paths, record }));
         } else {
-            self.open_saved_level(&record);
+            self.open_restored_level(&record);
         }
     }
 

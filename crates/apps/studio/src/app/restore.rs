@@ -629,10 +629,10 @@ impl App {
         for path in paths {
             self.dispatch(Action::OpenSource(path));
         }
-        self.open_saved_level(snap);
+        self.open_restored_level(snap);
     }
 
-    pub(super) fn open_saved_level(&mut self, snap: &Value) {
+    pub(super) fn open_restored_level(&mut self, snap: &Value) {
         if let Some(key) = snap["package"].as_str() {
             self.dispatch(Action::OpenPackageEntry(key.to_owned()));
         } else if let Some(map) = snap["halo1_map"].as_str() {

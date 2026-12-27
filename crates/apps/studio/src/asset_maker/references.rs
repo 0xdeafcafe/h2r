@@ -158,7 +158,7 @@ mod tests {
         let png = bitmap_edit::encode_png(1, 1, &[1, 2, 3, 255]).unwrap();
         let copied = content::disc_mark::seal_png(&png).unwrap();
         use Media::{Other, Picture};
-        use Send::{Api, WindowMake, Words};
+        use super::Send::{Api, WindowMake, Words};
         assert_eq!(access(Origin::Disc, &png, Picture, WindowMake), Ok(true));
         assert_eq!(access(Origin::Disc, &png, Picture, Words), Ok(false));
         assert!(
