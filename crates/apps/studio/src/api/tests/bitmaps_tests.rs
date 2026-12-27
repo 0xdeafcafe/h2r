@@ -1606,3 +1606,23 @@ fn confirmed_bitmap_revert_keeps_selection_and_clears_queued_map_writes() {
     assert_eq!(app.session.scenario().unwrap().bitmap_changes(), &scenario_edit::GeometryChanges::default());
     assert_eq!(pixels(&mut api, &mut app, area), base);
 }
+
+#[test]
+fn a_levels_picture_is_recoloured_by_a_recipe_its_package_keeps() {
+    let t = Temp::new("bitmap-recolour");
+    let (mut api, mut app) = bitmaps(&t);
+    app.edits_to_target();
+    let list = call(&mut api, &mut app, m::BITMAP_RECOLOUR, json!({}));
+    assert_eq!(list, json!({"said": [], "pictures": []}));
+    let set = json!([{"bitmap": "floor", "hue": 30, "tint": {"colour": [0.0, 0.5, 0.5], "how_far": 0.5}}]);
+    let kept = call(&mut api, &mut app, m::BITMAP_RECOLOUR, json!({"set": set}));
+    let row = &kept["pictures"][0];
+    assert_eq!(row["name"], "levels\\test\\bitmaps\\floor");
+    assert_eq!((&row["recipe"]["hue"], &row["recipe"]["tint"]["how_far"]), (&json!(30.0), &json!(0.5)));
+    assert!(kept["said"][0].as_str().unwrap().contains("1 picture"), "{kept}");
+    let undone = call(&mut api, &mut app, m::BITMAP_RECOLOUR, json!({"set": [{"bitmap": "floor"}]}));
+    assert_eq!(undone["pictures"], json!([]));
+    for set in [json!([{"hue": 3}]), json!([{"bitmap": "floor", "hues": 3}]), json!("floor")] {
+        assert!(api.call(&mut app, m::BITMAP_RECOLOUR, json!({"set": set})).is_err());
+    }
+}
