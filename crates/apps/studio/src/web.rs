@@ -53,7 +53,7 @@ pub use shell::{DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio};
 mod tests {
     use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
     use super::shell::{
-        DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, WebStudio, edited_name, file_too_big, level_too_big, max_level_bytes, too_big,
+        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, WebStudio, cut_too_big, edited_name, file_too_big, level_too_big, max_level_bytes, too_big,
     };
     use super::start::Lay;
     use map::build::{Block, TagPayload, TagSet};
@@ -233,6 +233,26 @@ mod tests {
         assert_eq!(picture(&s, &mut wait), Some(Ok([shared[100_000], shared[100_001], shared[100_002], shared[100_003]])));
         s.ask_bytes();
         assert!(s.take_requests().is_empty());
+    }
+
+    #[test]
+    fn the_buildings_of_a_level_come_after_word_of_how_far_they_are() {
+        let mut s = WebStudio::new();
+        let level = || "05a_deltaapproach".to_owned();
+        s.incoming(Incoming::Cutting { level: level(), doing: "Finding its structures".into(), done: 1, of: 3 });
+        s.incoming(Incoming::Cut { level: level(), got: Ok(Cut { bytes: vec![0; 5], kept: false, unkept: None }) });
+        s.incoming(Incoming::Cut { level: level(), got: Err("the disc is not open".into()) });
+        let said: Vec<&str> = s.editor().said.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(
+            said,
+            [
+                "05a_deltaapproach: Finding its structures, 1 of 3",
+                "05a_deltaapproach: 5 bytes",
+                "05a_deltaapproach: the disc is not open"
+            ]
+        );
+        assert_eq!(cut_too_big("one", 64 << 20, 512 << 20), None);
+        assert!(cut_too_big("one", 65 << 20, 512 << 20).unwrap().contains("the most is 64 MiB"));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # The Building tool
 
 Status: Built.
-Code: `crates/apps/studio/src/app/building.rs`, `crates/apps/studio/src/app/building/work.rs`, `crates/apps/studio/src/app/building/stand.rs`, `crates/apps/studio/src/api/building.rs`, `crates/apps/studio/src/ui/screens/world/building/` (`Building`), `crates/apps/studio/src/viewport/building_tool.rs` (`BuildingInput`). Tests: `crates/apps/studio/src/app/building/tests.rs`, `crates/apps/studio/src/api/tests/building_tests.rs`, `crates/apps/studio/src/ui/screens/world/building/tests.rs`.
+Code: `crates/apps/studio/src/app/building.rs`, `crates/apps/studio/src/app/building/job.rs` (`Job`), `crates/apps/studio/src/app/building/work.rs`, `crates/apps/studio/src/app/building/stand.rs`, in the browser `crates/apps/studio/src/app/building/cuts.rs` (`Cuts`), `crates/apps/studio/src/app/browser/building_work.rs` and `crates/apps/studio/src/app/browser/building_stand.rs`, `crates/apps/studio/src/api/building.rs`, `crates/apps/studio/src/ui/screens/world/building/` (`Building`), `crates/apps/studio/src/viewport/building_tool.rs` (`BuildingInput`). Tests: `crates/apps/studio/src/app/building/tests.rs`, `crates/apps/studio/src/app/building/tests/cutting.rs`, `crates/apps/studio/src/api/tests/building_tests.rs`, `crates/apps/studio/src/ui/screens/world/building/tests.rs`.
 Switch: none.
 
 The Building tool makes whole buildings out of the owner's disc, lets a
@@ -13,8 +13,8 @@ building:
 - One style a building, from one level or levels built by the same hands.
 - Light comes through openings, roof gaps and real lamps. A glowing strip
   is built unlit.
-- The geometry is read from the owner's disc each time. Nothing of it is
-  stored or committed, and the tests use invented meshes.
+- The geometry is the owner's own disc's. What is cut stays on the owner's
+  machine: none of it is sent or committed, and the tests use invented meshes.
 
 | Page | Says |
 |---|---|
@@ -136,6 +136,41 @@ Another machine makes it again from the building's file.
 With `id` the building in hand takes the place of one that stands there.
 Others of the same file follow. The far end stays where it is while an end
 is pulled.
+
+## In the browser
+
+The tool, its panes and the building's file are the native ones. Three things
+differ: how the structures come, how the work runs, and that no building is
+stood in a level.
+
+A page's memory does not take a whole style's levels at once, so they are cut
+one at a time in a worker of their own
+([Buildings](../studio-web/web-editor.md#buildings)):
+
+```text
+ Make buildings ─> Cuts (building/cuts.rs) ─ cut level 1 ─> worker ─> kept in the browser
+                     │  measures it, a structure at a time      │
+                     ├─ level 1 is in ─> the first offers       └─ level 2 is cut meanwhile
+                     └─ all are in ────> the whole style
+```
+
+| | |
+|---|---|
+| Before the first cut | The pane and the button's tooltip say how many levels are read, that each takes some minutes, that what is cut is built from the visitor's disc, stays in the browser and is never uploaded, and how much is kept where that was measured (`KEPT` in `app/browser/building_work.rs`). The button has the size |
+| While a level is cut | How far it is, with **Stop**. Once the first buildings are made the rest has a line of its own, with **Stop cutting** and **Cut the rest** |
+| The first offers | Are made of the first level that has structures. A card or a building made then goes on in the whole style as it is: later levels only add (`goes_on`). **Make others** uses what is there by then |
+| A building's file | Opens once every level of its style is in, since it may name a structure of any |
+
+A job is a list of steps (`building::job::Job`), which the page runs for some
+milliseconds a frame between two drawings. An offer tries 480 seeds there, one
+a step, so the same seed number gives other cards than in `h2studio`.
+
+**Save** keeps the file in the browser, at
+`packages/scratch/sources/<map>/<name>.building.yaml`, and **Download** hands it
+over. It names the structures and the steps, and holds no geometry. `h2studio`
+lists it once it is in the `sources/<map>/` folder of a map. **Place** is off
+and says why: a building stands in a map made in `h2studio`, which builds that
+map again out of the whole disc.
 
 ## Shared maps
 

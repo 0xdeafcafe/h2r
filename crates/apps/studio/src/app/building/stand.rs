@@ -6,14 +6,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use building_chunks::Form;
 use ground_edit::{Join, Op};
 use scenario_edit::geometry::Vec3;
 use starter_map::placed::{self, Building, Placements};
 use structure_pack::Stand;
 
-use super::{InHand, Names, Past, key_of};
+use super::{InHand, Past, SUFFIX, Standing};
 use crate::app::App;
-use crate::app::structure::StructureError::{self, Invalid, Refused};
+use crate::app::structure::StructureError::{self, Failed, Invalid, Refused};
 
 /// How far round a building the ground eases to its foot, in world units.
 const BLEND: f32 = 3.0;
@@ -399,23 +400,52 @@ impl App {
     /// Another level is about to be shown, `package` when it is one, or the
     /// same one again.
     pub(in crate::app) fn building_left(&mut self, package: Option<&str>) {
-        let tool = &mut self.building;
-        if package.is_some() && tool.map.as_deref() == package {
+        self.building.left(package);
+    }
+
+    /// The building in hand was moved or taken away as a structure is, with
+    /// the arrow tools or `structure.place`: the ghost goes with it, and one
+    /// that is gone is no longer the map's.
+    pub(super) fn follow_standing(&mut self) {
+        if self.building.is_busy() {
             return;
         }
-        (tool.map, tool.ghost) = (package.map(str::to_owned), None);
-        (tool.stood, tool.carried) = (None, true);
-        tool.names = Names { name: std::mem::take(&mut tool.names.name), ..Names::default() };
-        for list in [&mut tool.past, &mut tool.undone] {
-            list.retain(|p| matches!(p, Past::Hand { .. }));
-            for past in list {
-                if let Past::Hand { names: Some(names), .. } = past {
-                    // The files and the numbers are the other map's.
-                    for n in names.iter_mut() {
-                        (n.file, n.stands, n.at) = (None, None, None);
-                    }
+        let Some(id) = self.building.names.stands else {
+            self.building.seen = None;
+            return;
+        };
+        let now = self.standing.get(id).map(|p| p.stand());
+        let was = self.building.seen.filter(|(of, _)| *of == id).map(|(_, at)| at);
+        self.building.seen = now.map(|at| (id, at));
+        let (Some(was), true) = (was, was != now) else { return };
+        let tool = &mut self.building;
+        match now {
+            Some(at) => {
+                if tool.ghost == Some(was) {
+                    tool.ghost = Some(at);
+                }
+                if let Some((_, stood)) = &mut tool.stood {
+                    *stood = at;
                 }
             }
+            None => (tool.names.stands, tool.stood) = (None, None),
         }
     }
+
+    /// Where the open map has the building of the file `name`, the first of
+    /// them. `form` is what the file says.
+    pub(super) fn building_standing(&self, name: &str, form: &Form) -> Option<Standing> {
+        let placed = self.structures_placed(self.opened_package()?).ok()?;
+        let file = format!("{name}{SUFFIX}");
+        let is_of = |key: &str| placed.building(key).is_some_and(|b| b.file == file);
+        let one = placed.placed.iter().find(|p| is_of(&p.key))?;
+        let as_is = key_of(name, form).is_ok_and(|key| key == one.key);
+        Some(Standing { id: one.id, at: one.stand(), as_is })
+    }
+}
+
+/// What the geometry of a building is kept under: its name, and what its file
+/// says.
+fn key_of(name: &str, form: &Form) -> Result<String, StructureError> {
+    level_read::cutter::building_key(name, form).map_err(|e| Failed(e.to_string()))
 }

@@ -6376,10 +6376,12 @@ name = "h2-web"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "editor-core",
  "font",
  "hostfs",
  "infinitier_bik_decoder",
  "level-geo",
+ "level-read",
  "map",
  "scenario-edit",
  "serde",
@@ -7819,6 +7821,7 @@ dependencies = [
  "content",
  "content-hash",
  "editor-core",
+ "hostfs",
  "level-geo",
  "level-palettes",
  "map",
@@ -7828,6 +7831,7 @@ dependencies = [
  "structure-pack",
  "tags",
  "tempfile",
+ "timeline",
 ]
 
 [[package]]

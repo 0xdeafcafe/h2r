@@ -10,7 +10,6 @@ mod arrange;
 mod aside;
 #[cfg(feature = "native")]
 mod blockout;
-#[cfg(feature = "native")]
 mod building;
 #[cfg(feature = "native")]
 mod colours;
@@ -32,6 +31,7 @@ pub(super) mod level;
 #[cfg(feature = "native")]
 mod level_picture;
 mod materials;
+mod metres;
 #[cfg(feature = "native")]
 pub(super) mod mode;
 mod paint;
