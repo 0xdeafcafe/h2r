@@ -197,8 +197,10 @@ impl Cache {
         use timeline::host_clock::Instant;
         if self.state.current(&stamp, index.as_ref()) { return Ok(true); }
         let every = index.is_some();
-        self.state.start(&stamp, index);
-        if self.progress.as_ref().is_none_or(|(s, _)| *s != stamp) {
+        if self.progress.as_ref().is_none_or(|(s, _)| *s != stamp)
+            || index.as_ref().is_some_and(|ix| self.state.index.as_ref().is_none_or(|old| !Arc::ptr_eq(old, ix)))
+        {
+            self.state.start(&stamp, index);
             self.progress = Some((stamp.clone(), 0));
         }
         let (_, at) = self.progress.as_mut().unwrap();

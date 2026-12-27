@@ -615,3 +615,7 @@ fn timeline(app: &mut App, p: &P) -> Reply {
     v["playhead"] = json!(app.cinematics.playhead);
     Ok(v)
 }
+
+pub(crate) fn library_index(app: &mut App) -> Result<std::sync::Arc<Index>, String> {
+    index_of(app).map_err(|e| e.message)
+}
