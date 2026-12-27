@@ -1,8 +1,9 @@
 //! How the screens link together (docs/apps/studio/design/menu-flow.md):
 //! the game's own, whose links were read from its code and are kept in
-//! `ui_flow/game.flow`; what our Rust opens, in `ui_flow/ours.flow` with a
-//! line of the file that does; and what a screen's own file opens, read
-//! from the file as it is edited ([`sites`]). Each link keeps where it was
+//! `ui_flow/game.flow`; what only our Rust knows, in `ui_flow/ours.flow` with
+//! a line of the file that opens it; and what the screens' files and
+//! `links.yaml` open, read from them as they are edited ([`sites`]). Each
+//! link keeps where it was
 //! read ([`How`]), and one nobody has read stays an open end ([`To::Unread`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -13,7 +14,7 @@ use serde::Serialize;
 use super::pieces::Front;
 use super::screen_kit::ui_kit::data::{self, ScreenDoc};
 use super::ui_screens::UiScreens;
-use super::ui_screens::edit::ours::SCREENS_DIR;
+use super::ui_screens::edit::ours::{SHARED, path_of};
 
 pub mod check;
 pub mod layout;
@@ -137,14 +138,75 @@ pub struct Screen {
     pub area: usize,
     /// The game's own: its tag's name.
     pub tag: Option<String>,
+    /// It has a tag or a file, and so a picture. One of ours that Rust
+    /// draws alone has none here.
+    pub file: bool,
 }
 
 impl Screen {
     pub fn front(&self) -> Option<Front> {
-        match (&self.tag, self.kind) {
-            (Some(tag), _) => Some(Front::Menu(tag.clone())),
-            (None, Kind::Place) => None,
-            (None, _) => (!self.id.starts_with("game:")).then(|| Front::Ours(self.id.clone())),
+        match &self.tag {
+            _ if self.shut().is_some() => None,
+            Some(tag) => Some(Front::Menu(tag.clone())),
+            None => Some(Front::Ours(self.id.clone())),
+        }
+    }
+
+    /// Why there is no picture of it and nothing to open, if there is not.
+    pub fn shut(&self) -> Option<&'static str> {
+        match self.kind {
+            Kind::Place => Some("It is a place in the game, and no screen"),
+            _ if !self.file => Some("Rust draws it in the game, with no file: there is no picture of it here"),
+            _ => None,
+        }
+    }
+}
+
+/// Why a link of ours stays where it goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    Picker,
+    Keyboard,
+    Act,
+    Property,
+    Question,
+    Settings,
+    Game,
+    Event,
+    Film,
+    Thing,
+    Ready,
+}
+
+impl Why {
+    /// Of what Rust opens: `to` from `from`, by `press`.
+    fn of(from: &str, press: &str, to: &str) -> Self {
+        match to {
+            _ if press == "event" => Self::Event,
+            "forge.question" => Self::Question,
+            "game:167" => Self::Keyboard,
+            _ if to.starts_with("kit.picker") => Self::Picker,
+            _ if to.starts_with("game:") => Self::Game,
+            _ if matches!(from, "game:19" | "video") => Self::Settings,
+            _ if to.starts_with("theater.") => Self::Film,
+            _ if to.starts_with("forge.") => Self::Thing,
+            _ => Self::Ready,
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Picker => "A setting chooses from its own values, and only the kit's list shows those",
+            Self::Keyboard => "What is typed goes into the row, and only the game's keyboard types it",
+            Self::Act => "Rust does it, and it opens nothing",
+            Self::Property => "The page it opens is of that property, and no other page shows it",
+            Self::Question => "It asks before it does something, and Rust makes that question for it",
+            Self::Settings => "The row takes its name and its picture from the page it opens",
+            Self::Game => "The game's screen is set up for this press as it opens",
+            Self::Event => "It comes by itself, with no button that could go elsewhere",
+            Self::Film => "The film starts or stops with it",
+            Self::Thing => "It opens the page of the thing the row stands for",
+            Self::Ready => "Rust gets this screen ready as it opens it",
         }
     }
 }
@@ -163,8 +225,10 @@ pub struct Link {
     /// The address, the tag's field, or the file it was read in.
     pub at: String,
     pub note: String,
-    /// The entry of the screen's file that says it, for one that can be set.
+    /// The entry of the file that says it, for one that can be set.
     pub site: Option<Site>,
+    /// Why one of ours can't be.
+    pub stays: Option<Why>,
 }
 
 impl Link {
@@ -179,8 +243,10 @@ impl Link {
             return None;
         }
         Some(match self.how {
-            How::Rust => format!("{} opens it, and no file of the screen says where", self.at),
-            How::File => "The screen's file has Rust do it".to_owned(),
+            How::Rust | How::File => {
+                let why = self.stays.unwrap_or(Why::Ready).words();
+                if self.how == How::Rust { format!("{why}. {} opens it", self.at) } else { format!("{why}. It is in {}", self.at) }
+            }
             How::Tag => format!("{}: the game's code picks the screen by it", self.at),
             How::Code | How::Guess if self.to == To::Unread => "Nobody has read what the game does here".to_owned(),
             How::Code | How::Guess => {
@@ -225,12 +291,12 @@ impl Graph {
         let mut graph = Self::default();
         let game = table::game();
         let ours = table::ours();
-        graph.add(Screen { id: ANYWHERE.to_owned(), name: "Wherever the player is".to_owned(), kind: Kind::Place, area: area("any"), tag: None });
+        graph.add(Screen { id: ANYWHERE.to_owned(), name: "Wherever the player is".to_owned(), kind: Kind::Place, area: area("any"), tag: None, file: false });
         for screen in &game.screens {
             graph.add(screen.clone());
         }
-        for (name, doc) in docs {
-            graph.add(Screen { id: name.clone(), name: named(name), kind: kind(doc), area: ours.area(name), tag: None });
+        for (name, doc) in docs.iter().filter(|(name, _)| *name != SHARED) {
+            graph.add(Screen { id: name.clone(), name: named(name), kind: kind(doc), area: ours.area(name), tag: None, file: true });
         }
         // One Rust draws gets a file one day: the file is it then.
         for screen in ours.screens.iter().filter(|s| !docs.contains_key(&s.id)) {
@@ -245,7 +311,8 @@ impl Graph {
                 "?" => To::Unread,
                 to => graph.to(to),
             };
-            let link = Link { from, press: row.press.clone(), row: row.row.clone(), words: row.words.clone(), to, how: row.how, at: row.at.clone(), note: row.note.clone(), site: None };
+            let stays = (row.how == How::Rust).then(|| Why::of(&row.from, &row.press, &row.to));
+            let link = Link { from, press: row.press.clone(), row: row.row.clone(), words: row.words.clone(), to, how: row.how, at: row.at.clone(), note: row.note.clone(), site: None, stays };
             graph.links.push(link);
         }
         for (name, doc) in docs {
@@ -262,17 +329,20 @@ impl Graph {
         self.screens.push(screen);
     }
 
-    /// The link of an entry of screen `name`'s file.
+    /// The link of an entry of `name`'s file, which is on the screen it names
+    /// when that is `links.yaml`.
     fn opens(&mut self, name: &str, opens: Opens) {
-        let Some(from) = self.at(name) else { return };
+        let (on, button) = opens.site.on();
+        let Some(from) = self.at(on.unwrap_or(name)) else { return };
         let (to, note) = match opens.to.as_str() {
             sites::PICKER => (self.to("kit.picker.game"), "the kit's picker, over the values the file gives"),
             sites::KEYBOARD => (self.to("game:167"), "the game's keyboard"),
             sites::ACT => (To::Stays, "Rust does it, and the menu closes"),
             to => (self.to(to), ""),
         };
-        let site = sites::screen(&opens.to).then_some(opens.site.clone());
-        self.links.push(Link { from, press: "A".to_owned(), row: Some(opens.site.id().to_owned()), words: opens.words, to, how: How::File, at: format!("{SCREENS_DIR}/{name}.yaml"), note: note.to_owned(), site });
+        let stays = sites::stays(&opens);
+        let link = Link { from, press: opens.press.clone(), row: Some(button.to_owned()), words: opens.words.clone(), to, how: How::File, at: path_of(name), note: note.to_owned(), site: stays.is_none().then(|| opens.site.clone()), stays };
+        self.links.push(link);
     }
 
     fn to(&self, id: &str) -> To {
@@ -420,11 +490,13 @@ impl UiScreens {
     }
 }
 
-/// The documents of our screens as they are shown: edited, else their
-/// files, else as they were built in.
+/// The documents of our screens, and of `links.yaml` by the name [`SHARED`],
+/// as they are shown: edited, else their files, else as they were built in.
 pub fn docs(screens: &mut UiScreens) -> BTreeMap<String, ScreenDoc> {
     let mut names: BTreeSet<String> = super::screen_kit::ui_kit::screens::NAMES.iter().map(|n| (*n).to_owned()).collect();
+    names.extend(data::names().into_iter().map(str::to_owned));
     names.extend(screens.made.iter().cloned());
+    names.insert(SHARED.to_owned());
     names.into_iter().filter_map(|n| screens.edit.ours.look(&n).ok().map(|doc| (n, doc))).collect()
 }
 

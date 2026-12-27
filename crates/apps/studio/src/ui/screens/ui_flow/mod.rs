@@ -14,7 +14,7 @@ use crate::app::menus::MenusAction;
 use crate::app::pieces::Front;
 use crate::app::ui_flow::check::{self, Finding};
 use crate::app::ui_flow::paths::{self, Ways};
-use crate::app::ui_flow::{AREAS, Graph, How, Kind, area, sites};
+use crate::app::ui_flow::{AREAS, Graph, How, Kind, UNOPENED, area, sites};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App};
 use crate::theme;
@@ -97,7 +97,7 @@ impl Default for FlowView {
             sheet: Sheet::default(),
             old: true,
             view: View::walking(),
-            open: ["boot", "menu"].map(area).into(),
+            open: FIRST.map(area).into(),
             moved: BTreeMap::new(),
             order: Vec::new(),
             seen: None,
@@ -113,6 +113,10 @@ impl Default for FlowView {
         }
     }
 }
+
+/// The areas that are open at first: where a player starts, and the screens
+/// no press comes to.
+const FIRST: [&str; 3] = ["boot", "menu", UNOPENED];
 
 fn enter(ui: &Ui) -> bool {
     ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)
@@ -140,7 +144,7 @@ fn sends(graph: &Graph, link: usize, n: usize) -> Result<String, String> {
         return Err(format!("A button of ours opens a screen of ours, and {} is the game's", screen.name));
     }
     if let Some(site) = &link.site {
-        sites::takes(site, &screen.id)?;
+        sites::takes(&graph.screens[link.from].id, site, &screen.id)?;
     }
     Ok(screen.id.clone())
 }
@@ -337,8 +341,10 @@ impl FlowView {
                 }
             }
             Hit::Picture(node) => match what(node) {
-                What::Screen(n) if self.graph.screens[n].kind == Kind::Place => self.say(ui, "It is a place in the game, and no screen"),
-                What::Screen(n) => self.open_in_design(cx, n),
+                What::Screen(n) => match self.graph.screens[n].shut() {
+                    Some(why) => self.say(ui, why),
+                    None => self.open_in_design(cx, n),
+                },
                 What::Area(a) => self.unfold(a),
             },
             Hit::Fold(group) => {
@@ -417,8 +423,8 @@ impl FlowView {
         }
     }
 
-    /// Sends the button of `link` to our screen `to`. Its screen is picked,
-    /// so Undo is of it.
+    /// Sends the button of `link` to our screen `to`, and picks the one it is
+    /// on.
     fn send(&mut self, cx: &mut Cx<'_, '_>, link: usize, to: String) {
         let l = &self.graph.links[link];
         let (from, screen, id) = (l.from, self.graph.screens[l.from].id.clone(), l.port().to_owned());
@@ -491,9 +497,9 @@ impl FlowView {
         }
         bar::next(ui);
         let all = AREAS.len() - 1 <= self.open.len();
-        let (name, does) = if all { ("Fold", "Folds every area but the start") } else { ("Unfold", "Opens every area: the whole map") };
+        let (name, does) = if all { ("Fold", "Folds every area but the start and those nothing opens") } else { ("Unfold", "Opens every area: the whole map") };
         if Tool::new("menu-flow-fold", if all { Icon::Folder } else { Icon::FolderOpen }, name, does).show(ui) {
-            self.open = if all { ["boot", "menu"].map(area).into() } else { (0..AREAS.len()).collect() };
+            self.open = if all { FIRST.map(area).into() } else { (0..AREAS.len()).collect() };
             self.moved.clear();
             self.old = true;
             self.view.fit(false);
@@ -614,7 +620,7 @@ impl FlowView {
 
     fn screen_menu(&mut self, cx: &mut Cx<'_, '_>, n: usize) {
         let ui = cx.ui;
-        let place = (self.graph.screens[n].kind == Kind::Place).then_some("It is a place in the game, and no screen");
+        let place = self.graph.screens[n].shut();
         if MenuRow::new("flow-design", "Open in Design").icon(Icon::Open).key(Bound::Own("Double click")).off(place).show(ui) {
             self.open_in_design(cx, n);
         }
@@ -717,7 +723,7 @@ fn new_off(graph: &Graph, link: usize, title: &str) -> Option<String> {
     if graph.at(&name).is_some() {
         return Some(format!("{name} is a screen already"));
     }
-    link.site.as_ref().and_then(|site| sites::takes(site, &name).err())
+    link.site.as_ref().and_then(|site| sites::takes(&graph.screens[link.from].id, site, &name).err())
 }
 
 /// Writes `text` where the owner says.

@@ -25,7 +25,7 @@ use crate::ui::shell::Cx;
 const LISTED: usize = 20;
 
 /// The steps that show a way: each screen with the button that leaves it.
-/// None when a place of it is no screen.
+/// None when one of them has no picture.
 fn steps(graph: &Graph, route: &Route) -> Option<Vec<WalkStep>> {
     let way = route.found.ways.get(route.on)?;
     let mut out = Vec::with_capacity(way.len() + 1);
@@ -132,7 +132,7 @@ impl FlowView {
         if count == 0 {
             says(ui, Level::Warning, "No press of either, and none between, leads there");
         } else {
-            let why = walk.is_none().then_some("The way goes through a place in the game, which has no picture");
+            let why = walk.is_none().then_some("The way goes through a place in the game, or a screen only Rust draws, which has no picture");
             if button(ui, Button::new("flow-walk", "Walk it", "Plays the way: each screen opens, its button is pressed, and the next one comes").icon(Icon::Play).tone(Tone::Primary).off(why))
                 && let Some(steps) = walk
             {

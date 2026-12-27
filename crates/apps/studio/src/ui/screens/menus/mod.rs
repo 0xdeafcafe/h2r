@@ -28,6 +28,7 @@ use crate::app::pieces::Front;
 #[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
 use crate::app::shell::{Doc, Page};
+use crate::app::ui_screens::edit::ours::SHARED;
 use crate::app::ui_screens::menu::MAIN_MENU_TAG;
 use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
@@ -418,7 +419,7 @@ impl Screen for Menus {
         let Status { hint, mut cells } = if designs { self.hud.status(app) } else { Status::default() };
         let changed = app.ui_screens.edit.dirty_screens().len();
         if changed > 0 {
-            let words = if changed == 1 { "1 screen changed".to_owned() } else { format!("{changed} screens changed") };
+            let words = if changed == 1 { "1 file changed".to_owned() } else { format!("{changed} files changed") };
             cells.push(Cell { id: "changed", words, does: "Picks the first one that is not saved", acts: true });
         }
         #[cfg(feature = "native")]
@@ -443,9 +444,14 @@ impl Screen for Menus {
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "changed" => {
-                if let Some(screen) = cx.app.ui_screens.edit.dirty_screens().into_iter().next() {
-                    cx.actions.push(Action::Menus(MenusAction::Pick(Front::Ours(screen))));
+                // Where the buttons of the game's screens go is of no screen
+                // of ours: the map shows it.
+                let changed = cx.app.ui_screens.edit.dirty_screens();
+                if let Some(screen) = changed.iter().find(|s| *s != SHARED) {
+                    cx.actions.push(Action::Menus(MenusAction::Pick(Front::Ours(screen.clone()))));
                     cx.show_pane(PROPERTIES);
+                } else if !changed.is_empty() {
+                    cx.actions.push(Action::Menus(MenusAction::View(View::Flow)));
                 }
             }
             #[cfg(feature = "native")]

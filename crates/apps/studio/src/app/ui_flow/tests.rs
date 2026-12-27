@@ -23,9 +23,16 @@ fn docs_of(list: Vec<ScreenDoc>) -> BTreeMap<String, ScreenDoc> {
     list.into_iter().map(|d| (d.screen.clone(), d)).collect()
 }
 
-/// Every screen of ours as it was built in.
+/// Every screen of ours, and `links.yaml`, as they were built in.
+fn built_in() -> BTreeMap<String, ScreenDoc> {
+    let mut docs: BTreeMap<String, ScreenDoc> = data::names().into_iter().filter_map(|n| data::baked(n).map(|d| (n.to_owned(), (*d).clone()))).collect();
+    let shared = data::links::parse_shared(&data::docs::installed().links).unwrap_or_else(|e| panic!("{e}"));
+    docs.insert(SHARED.to_owned(), data::links::doc_of(&shared));
+    docs
+}
+
 fn whole() -> Graph {
-    Graph::of(&data::names().into_iter().filter_map(|n| data::baked(n).map(|d| (n.to_owned(), (*d).clone()))).collect())
+    Graph::of(&built_in())
 }
 
 fn id(g: &Graph, n: usize) -> &str {
@@ -68,8 +75,56 @@ fn the_games_links_say_why_they_stay() {
     assert_eq!(campaign.port(), "row.0");
     let why = campaign.fixed().unwrap();
     assert!(why.contains(&campaign.at) && why.contains("No tag holds it"), "{why}");
-    let rust = g.links.iter().find(|l| l.how == How::Rust).unwrap();
-    assert!(rust.fixed().unwrap().contains(&rust.at));
+    for rust in g.links.iter().filter(|l| l.how == How::Rust) {
+        let why = rust.fixed().unwrap();
+        assert!(why.contains(&rust.at) && why.contains(rust.stays.unwrap().words()), "{why}");
+    }
+}
+
+/// The links that left Rust are each in a file, can be sent elsewhere, and
+/// may go where they go now.
+#[test]
+fn every_link_of_a_file_can_go_where_it_goes() {
+    let g = whole();
+    for (name, doc) in built_in() {
+        for (id, link) in &doc.links {
+            let shown = id.rsplit(' ').next().unwrap();
+            let there = g.links.iter().filter(|l| l.at == path_of(&name) && l.port().split(':').next() == Some(shown) && l.site.is_some());
+            assert!(there.count() > link.when.len(), "{name} {id}");
+        }
+        for opens in sites::of(&doc).iter().filter(|o| sites::stays(o).is_none()) {
+            assert_eq!(sites::takes(&name, &opens.site, &opens.to), Ok(()), "{name} {}", opens.site.id());
+        }
+    }
+}
+
+#[test]
+fn a_branch_is_a_link_of_its_own() {
+    let mut docs = built_in();
+    let shared = docs.get_mut(SHARED).unwrap();
+    let site = sites::find(shared, "game:186 coop:guest").unwrap().site;
+    assert_eq!(site.on(), (Some("game:186"), "coop:guest"));
+    assert!(sites::set(shared, &site, "video.no-such").is_err());
+    sites::set(shared, &site, "mods").unwrap_err();
+    sites::set(shared, &site, "coop").unwrap();
+    let g = Graph::of(&docs);
+    let live = g.at("game:186").unwrap();
+    let to: Vec<(&str, &str)> = g.out(live).filter(|(_, l)| l.port().starts_with("coop")).filter_map(|(_, l)| if let To::Screen(n) = l.to { Some((l.words.as_str(), id(&g, n))) } else { None }).collect();
+    assert_eq!(to, [("Co-op Campaign (guest)", "coop"), ("Co-op Campaign", "coop")]);
+}
+
+/// The object menu shows two pages, a property its own, and a settings row a
+/// screen with a file.
+#[test]
+fn a_button_goes_only_where_the_game_can_open_the_screen() {
+    let action = Site::Action("action.0".into());
+    assert!(sites::takes("forge.object-actions", &action, "forge.properties").is_ok());
+    assert!(sites::takes("forge.object-actions", &action, "forge.tools").is_err());
+    assert!(sites::takes("invented.a", &action, "forge.tools").is_ok(), "one the game does not open");
+    let row = Site::Row("row.1".into());
+    assert!(sites::takes("firefight", &row, "clankers").is_ok());
+    assert!(sites::takes("firefight", &row, "video").unwrap_err().contains("has none"));
+    assert!(sites::takes("firefight", &row, "account").is_err());
 }
 
 #[test]
@@ -78,7 +133,7 @@ fn the_shares_add_up() {
     let s = g.share();
     assert_eq!(s.links, g.links.len());
     assert_eq!(s.code + s.tag + s.rust + s.file + s.guess + s.unread, s.links);
-    assert!(s.editable > 0 && s.editable <= s.file);
+    assert!(s.editable >= 40 && s.editable <= s.file, "{s:?}");
     assert_eq!(g.json()["links"].as_array().unwrap().len(), s.links);
 }
 
@@ -151,7 +206,7 @@ fn a_button_is_sent_to_another_screen_and_one_that_opens_nothing_is_not() {
     assert_eq!(sites::find(&doc, "action.0").unwrap().to, "invented.c");
     assert!(sites::find(&doc, "action.1").is_none(), "Rust does it");
     assert!(sites::set(&mut doc, &Site::Action("action.7".into()), "invented.c").is_err());
-    assert!(sites::takes(&Site::Prop("prop.0".into()), "account").is_err(), "a Forge row opens a Forge page");
+    assert!(sites::takes("forge.properties", &Site::Prop("prop.0".into()), "forge.tools").is_err(), "a property has a page of its own");
 }
 
 #[test]
@@ -183,7 +238,7 @@ fn a_picked_screen_and_its_place_in_the_graph_are_one() {
     for (n, s) in g.screens.iter().enumerate() {
         match s.front() {
             Some(front) => assert_eq!(g.find(&front), Some(n), "{}", s.id),
-            None => assert_eq!(s.kind, Kind::Place),
+            None => assert!(s.shut().is_some(), "{}", s.id),
         }
     }
     assert_eq!(g.find(&Front::Hud("invented".into())), None);
