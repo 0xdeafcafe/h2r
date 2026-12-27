@@ -42,6 +42,11 @@ pub const GATED: &[Gated] = &[
         instead: "their tags open in Tag data",
     },
     Gated {
+        name: "Game types",
+        why: "the script's language, check and scenarios are the rules crate, which builds for the browser, but its editor reads and watches files and its screen is drawn from the native editor (docs/apps/studio/design/game-types.md, \"In a browser\")",
+        instead: "h2 rules checks and runs a script, and the VS Code extension edits one",
+    },
+    Gated {
         name: "Packages and projects",
         why: "the page has no way to put a package folder in its files yet",
         instead: "the disc's maps, opened from File > Open disc image or Open game folder",

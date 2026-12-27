@@ -16,7 +16,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 const EDITORS: [(&str, &str, &str, Option<&str>); 3] = [
     ("rules-in-code", "VS Code", "Opens the script's file in VS Code at the cursor's line", Some("code")),
     ("rules-in-zed", "Zed", "Opens the script's file in Zed at the cursor's line", Some("zed")),
-    ("rules-in-default", "Your editor", "Opens the script's file in the editor your Mac opens it with", None),
+    ("rules-in-default", "Your editor", "Opens the script's file in the editor you have for it", None),
 ];
 
 /// Once a frame, drawn or not: the outside editors and the files they
