@@ -3016,9 +3016,14 @@ fn write_frame(
 /// [`crate::ui_kit::screens::states`] into `dir`, and `sheet.png`, all of
 /// them on one page. Returns the sheet's path.
 pub fn write_sheet(from: &From<'_>, dir: &Path) -> Result<std::path::PathBuf> {
+    write_sheet_of(from, dir, &crate::ui_kit::screens::NAMES)
+}
+
+/// [`write_sheet`] for the screens `names` alone.
+pub fn write_sheet_of(from: &From<'_>, dir: &Path, names: &[&str]) -> Result<std::path::PathBuf> {
     use crate::ui_kit::screens;
     let mut tiles = Vec::new();
-    for name in screens::NAMES {
+    for name in names {
         let states = screens::states(name).with_context(|| format!("no states for {name}"))?;
         tiles.extend(write_states(from, dir, name, &states)?);
     }

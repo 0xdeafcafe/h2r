@@ -252,19 +252,21 @@ impl On<'_> {
         })
     }
 
-    /// Moves of `id` that clear it, the shortest first; a smaller place when
-    /// what it draws needs no more; else nothing.
+    /// The shortest move of `id` that clears it; when none does, a smaller
+    /// place, if what it draws needs no more; else nothing.
     fn moves(&self, id: &str, by: impl IntoIterator<Item = [i32; 2]>, smaller: Option<Rect>) -> Vec<Mend> {
         let Some(w) = self.widget(id).filter(|_| self.placed_by_hand(id)) else { return Vec::new() };
         let mut by: Vec<_> = by.into_iter().filter(|d| *d != [0, 0]).collect();
         by.sort_by_key(|[x, y]| x.abs() + y.abs());
-        let moved = by.into_iter().map(|d| shifted(w.rect(), d)).find(|r| self.clear(w, *r));
-        let smaller = smaller
-            .filter(|r| w.text().is_some() && inside(self.drawn_at(w, *r), *r) && self.clear(w, *r));
-        let piece = || id.to_owned();
-        let moved = moved.map(|r| Mend::Move { piece: piece(), rect: four(r) });
-        let smaller = smaller.map(|r| Mend::Shrink { piece: piece(), rect: four(r) });
-        moved.into_iter().chain(smaller).collect()
+        let piece = id.to_owned();
+        if let Some(r) = by.into_iter().map(|d| shifted(w.rect(), d)).find(|r| self.clear(w, *r)) {
+            return vec![Mend::Move { piece, rect: four(r) }];
+        }
+        smaller
+            .filter(|r| w.text().is_some() && inside(self.drawn_at(w, *r), *r) && self.clear(w, *r))
+            .map(|r| Mend::Shrink { piece, rect: four(r) })
+            .into_iter()
+            .collect()
     }
 
     /// Mends for a piece that is past `outer`: a move back in, or a place cut
@@ -637,6 +639,11 @@ mod tests {
 
         let f = found(vec![stray, text("other", [100, -272, 80, -162], "Other")]);
         assert_eq!(of(&f, "unsafe").mends, []);
+
+        // Past both sides no move helps: a smaller place its word fits in.
+        let f = found(vec![text("wide", [100, -310, 80, 300], "Wide")]);
+        let smaller = Mend::Shrink { piece: "wide".into(), rect: [100, -272, 80, 272] };
+        assert_eq!(of(&f, "unsafe").mends, [smaller]);
     }
 
     #[test]
