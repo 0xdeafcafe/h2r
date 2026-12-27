@@ -189,6 +189,16 @@ impl Scenario {
         Ok(out)
     }
 
+    /// The placements, names and volumes as they are, for a comparison with
+    /// another map's ([`Level::over`]). An added row has no number before
+    /// [`Self::level_doc`] gave it one, so this is for a map just opened.
+    pub fn level(&self) -> Result<Level> {
+        if self.level_modified() {
+            return Err(declined("the level has edits: save it first"));
+        }
+        self.level_source()
+    }
+
     /// The level as it is.
     fn level_now(&self) -> Result<Level> {
         let mut out = Level {

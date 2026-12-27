@@ -1,4 +1,4 @@
-//! Pieces (docs/apps/studio/building-tool.md, "Pieces"): fragments of a
+//! Pieces (docs/tools/building-kit/building-pieces.md, "Pieces"): fragments of a
 //! level in a space of their own, with a role and measured open edges.
 
 use std::collections::BTreeMap;

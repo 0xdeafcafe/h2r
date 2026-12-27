@@ -1,4 +1,4 @@
-//! The agent API's answefind(|r| r.path == path)s, put into a [`Recording`]
+//! The agent API's answers, put into a [`Recording`]
 //! (docs/extensions/agent/agent-api-render.md, "`profile`: where a frame
 //! goes").
 

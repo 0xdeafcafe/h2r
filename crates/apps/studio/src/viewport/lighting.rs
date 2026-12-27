@@ -63,7 +63,7 @@ impl ViewportView {
             let moved = stage.move_light(&id, p);
             let desk = stage.desk_mut();
             match moved {
-                Ok(()) => desk.lighting_tool.said = Some(format!("Moved light {i}")),
+                Ok(()) => desk.lighting_tool.said = None,
                 Err(why) => {
                     desk.lighting_tool.drag = None;
                     desk.lighting_tool.said = Some(why);

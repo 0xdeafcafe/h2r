@@ -345,7 +345,7 @@ impl GameStage {
     /// polled.
     pub(crate) fn route(&mut self, app: &App, c: &Character, ctx: &gfx::GfxContext) -> Route {
         // At rest he looks the same on any bones.
-        if app.pose.bench == RigBench::Pose
+        if app.pose.bench != RigBench::Bones
             && let Some(preview) = new_bones(app, c)
         {
             return preview;

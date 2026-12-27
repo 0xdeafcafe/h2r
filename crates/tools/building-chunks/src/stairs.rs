@@ -44,6 +44,15 @@ pub struct Stairs {
     pub ramps: usize,
 }
 
+/// One flight or ramp: the box from the level it leaves to the one it
+/// leads to.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize)]
+pub struct Flight {
+    pub low: Vec3,
+    pub high: Vec3,
+    pub ramp: bool,
+}
+
 /// Level faces that hang together.
 struct Level {
     z: f32,
@@ -139,9 +148,9 @@ fn levels(mass: &Mass) -> Vec<Level> {
     out
 }
 
-/// How many slopes lead from the ground or something level up to something
-/// level.
-fn ramps(mass: &Mass, levels: &[Level]) -> usize {
+/// The boxes of the slopes that lead from the ground or something level up to
+/// something level.
+fn ramps(mass: &Mass, levels: &[Level]) -> Vec<[Vec3; 2]> {
     /// Faces of one slope that share corners.
     struct Slope {
         area: f32,
@@ -206,35 +215,95 @@ fn ramps(mass: &Mass, levels: &[Level]) -> usize {
             && lands(s.high[2])
             && (s.low[2] <= LANDS || lands(s.low[2]))
     };
-    whole.values().filter(is_ramp).count()
+    let ramps = whole.values().filter(is_ramp);
+    ramps.map(|s| [s.low, s.high]).collect()
 }
 
-/// Finds the flights and ramps of a building and measures them.
-pub fn stairs(mass: &Mass) -> Stairs {
-    let found = levels(mass);
-    let levels = &found;
-    // Those within a step above a height.
-    let between = |low: f32, high: f32| {
-        let from = levels.partition_point(|l| l.z < low);
-        let to = levels.partition_point(|l| l.z <= high);
-        from..to.max(from)
-    };
+/// Those of the levels, from the lowest up, between two heights.
+fn between(levels: &[Level], low: f32, high: f32) -> std::ops::Range<usize> {
+    let from = levels.partition_point(|l| l.z < low);
+    let to = levels.partition_point(|l| l.z <= high);
+    from..to.max(from)
+}
+
+/// The treads that climb one after the other, a flight at a time, and what
+/// is level by itself.
+fn climbs(levels: &[Level]) -> BTreeMap<usize, Vec<usize>> {
     let mut of: Vec<usize> = (0..levels.len()).collect();
     for (i, tread) in levels.iter().enumerate().filter(|(_, l)| l.is_tread()) {
-        let next = between(tread.z + STEP[0], tread.z + STEP[1])
+        let next = between(levels, tread.z + STEP[0], tread.z + STEP[1])
             .find(|k| levels[*k].is_tread() && tread.leads_to(&levels[*k]));
         if let Some(next) = next {
             let (a, b) = (root(&mut of, i), root(&mut of, next));
             of[a.max(b)] = a.min(b);
         }
     }
-    let mut flights: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    let mut out: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for i in 0..levels.len() {
-        flights.entry(root(&mut of, i)).or_default().push(i);
+        out.entry(root(&mut of, i)).or_default().push(i);
     }
+    out
+}
+
+/// The flights and ramps of a building, each with where it is.
+pub fn flights(mass: &Mass) -> Vec<Flight> {
+    let levels = levels(mass);
+    let mut out: Vec<Flight> = ramps(mass, &levels)
+        .into_iter()
+        .map(|[low, high]| Flight {
+            low: [low[0], low[1], low[2].max(0.0)],
+            high,
+            ramp: true,
+        })
+        .collect();
+    for flight in climbs(&levels).values() {
+        let treads = || flight.iter().map(|i| &levels[*i]);
+        let mut heights: Vec<f32> = treads().map(|l| l.z).collect();
+        heights.dedup_by(|b, a| *b - *a < SAME);
+        if heights.len() < LEAST {
+            continue;
+        }
+        let (foot, head) = (heights[0], heights[heights.len() - 1]);
+        // The level beside its first or last tread, within a step of it.
+        let beside = |z: f32, low: f32, high: f32| {
+            let ends: Vec<&Level> = treads().filter(|l| (l.z - z).abs() < SAME).collect();
+            let near = between(&levels, low, high).filter(|k| !flight.contains(k));
+            near.map(|k| &levels[k])
+                .filter(|l| ends.iter().any(|e| l.touches(e)))
+                .map(|l| l.z)
+                .collect::<Vec<f32>>()
+        };
+        let from = if foot <= STEP[1] + SAME {
+            0.0
+        } else {
+            let under = beside(foot, foot - STEP[1] - SAME, foot - STEP[0]);
+            under.last().copied().unwrap_or(foot)
+        };
+        let to = beside(head, head + STEP[0], head + STEP[1] + SAME);
+        let to = to.first().copied().unwrap_or(head);
+        let low = |k: usize| treads().map(|l| l.low[k]).fold(f32::INFINITY, f32::min);
+        let high = |k: usize| {
+            treads()
+                .map(|l| l.high[k])
+                .fold(f32::NEG_INFINITY, f32::max)
+        };
+        out.push(Flight {
+            low: [low(0), low(1), from],
+            high: [high(0), high(1), to],
+            ramp: false,
+        });
+    }
+    out
+}
+
+/// Finds the flights and ramps of a building and measures them.
+pub fn stairs(mass: &Mass) -> Stairs {
+    let found = levels(mass);
+    let levels = &found;
+    let flights = climbs(levels);
     let mut out = Stairs {
         even: 1.0,
-        ramps: ramps(mass, levels),
+        ramps: ramps(mass, levels).len(),
         ..Stairs::default()
     };
     for flight in flights.values() {
@@ -248,7 +317,7 @@ pub fn stairs(mass: &Mass) -> Stairs {
         let most = steps().fold(0.0, f32::max);
         let (foot, head) = (heights[0], heights[heights.len() - 1]);
         let meets = |tread: usize, low: f32, high: f32| {
-            between(low, high)
+            between(levels, low, high)
                 .filter(|k| !flight.contains(k))
                 .any(|k| levels[k].touches(&levels[tread]))
         };
@@ -281,6 +350,16 @@ mod tests {
         assert_eq!((found.flights, found.broken), (1, 0));
         assert!((found.rise - 1.6).abs() < 1e-3, "{found:?}");
         assert!(found.even > 0.99);
+    }
+
+    #[test]
+    fn a_flight_is_told_with_the_levels_it_joins() {
+        let found = flights(&flight(&[0.2; 8], true));
+        assert_eq!(found.len(), 1, "{found:?}");
+        let one = found[0];
+        assert!(!one.ramp && one.low[2] == 0.0, "{one:?}");
+        assert!((one.high[2] - 1.6).abs() < 1e-3, "{one:?}");
+        assert_eq!((one.low[1], one.high[1]), (0.0, 2.0));
     }
 
     #[test]

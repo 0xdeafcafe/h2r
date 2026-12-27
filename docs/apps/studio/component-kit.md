@@ -219,6 +219,7 @@ short shows its whole name.
 | Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
 | Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |
+| Table with a choice in each row: `row::ChoiceRow` and `Combo::cell`. A row that still asks for its choice is gold | On the choice opens its list, elsewhere selects the row | Into the list picks where it is let go | Return selects, then Tab goes to the choice; Up and Down step it |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
@@ -232,10 +233,18 @@ short shows its whole name.
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
+| Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself | Opens it | | Return |
+| Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
+| Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
+| What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
+| Under way (`start::work`): its words, how far, a 4 point bar, and a cross when it can be stopped | The cross stops it | | Tab |
+| Source (`start::source`): how it stands, its cells, and one link | The link does it | | Tab |
+| Steps (`start::steps`), and the splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
@@ -323,7 +332,7 @@ says what may be dropped. It never draws its own.
 
 | Size | Points |
 |---|---|
-| Names | 240, drags 160 to 480 |
+| Names | 240, drags 120 to 480 by their edge, in the ruler or at any track; a double click puts them back |
 | A track, a clip in it | 20, 16 |
 | A curve or a wave opened | 44, drags 20 to 240 |
 | A key | 10, with 20 to hit |

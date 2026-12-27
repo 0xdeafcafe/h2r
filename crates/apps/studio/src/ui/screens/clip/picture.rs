@@ -1,0 +1,401 @@
+//! He as the clip has him at the playhead, with his bones over him and the
+//! rings or the arrows of the one picked. A drag of a ring keys the bone as
+//! it goes.
+
+use anim_edit::{AnimDoc, ik};
+use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imguizmo::{GuizmoExt, Mode, MoveType, Operation};
+use map::TagId;
+use scenario_edit::geometry::{self, Camera};
+use tags::anim_keys::Kind;
+
+use super::super::rig::picture::said_of;
+use super::{bone_name, keyed_here, menus};
+use crate::app::App;
+use crate::app::anim::bench::{Showing, Tool};
+use crate::app::anim::view::Clip;
+use crate::app::anim::{PoseAnswer, grab, parent_of};
+use crate::app::pose::Character;
+use crate::ui::kit::feedback;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::marks::{Joint, Over};
+use crate::ui::kit::menu;
+use crate::ui::kit::stage::{Stage, StageHit};
+use crate::ui::kit::tips::{self, Tip};
+use crate::ui::kit::tokens as t;
+use crate::ui::kit::touch::end_at;
+use crate::ui::shell::Cx;
+use crate::viewport::gizmo_look;
+
+/// A turn snaps to this many degrees.
+const SNAP: f32 = 5.0;
+/// How much of the room a bone that is gone to has round it, in model units.
+const NEAR: f32 = 0.12;
+const WHEEL: f32 = 1.12;
+/// Where a bone's name stands from the pointer.
+const NAME_OFF: f32 = 14.0;
+
+/// What the pose shown was made from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Of {
+    tag: TagId,
+    clip: Clip,
+    frame: u32,
+    revision: u64,
+    over: Option<(usize, u64)>,
+    model: usize,
+}
+
+#[derive(Default)]
+pub(super) struct View {
+    /// The pose shown, and its number, another for each.
+    made: Option<(Of, u64, Result<PoseAnswer, String>)>,
+    count: u64,
+    /// The hand or foot that is dragged by itself, and where it has got to.
+    grip: Option<(usize, [f32; 3])>,
+    /// The ring or arrow under the pointer in the last frame.
+    handle: Option<MoveType>,
+    /// The pointer is on one: the picture leaves the mouse to it.
+    on_gizmo: bool,
+}
+
+/// Where he is seen from this frame.
+#[derive(Clone, Copy)]
+struct Seen {
+    camera: Camera,
+    size: [f32; 2],
+}
+
+impl Seen {
+    fn aspect(&self) -> f32 {
+        self.size[0] / self.size[1].max(1.0)
+    }
+
+    /// `p` moved by a drag of `by` points across the picture.
+    fn slide(&self, p: [f32; 3], by: [f32; 2]) -> [f32; 3] {
+        let point = 2.0 * self.camera.distance * (self.camera.fov_y * 0.5).tan() / self.size[1].max(1.0);
+        let [_, right, up] = self.camera.basis();
+        std::array::from_fn(|k| p[k] + (right[k] * by[0] - up[k] * by[1]) * point)
+    }
+}
+
+fn of(app: &App, s: &Showing) -> Of {
+    let bench = &app.anim.bench;
+    let revision = |doc: u64| app.anim_doc(doc).map_or(0, AnimDoc::revision);
+    // It goes smoothly while it plays, and stands on a frame otherwise.
+    let frame = if bench.head.playing { bench.head.frame } else { bench.head.frame.round() };
+    let over = s.base.map(|i| (i, app.anim_opened(s.tag, i).map_or(0, revision)));
+    Of { tag: s.tag, clip: s.clip, frame: frame.to_bits(), revision: s.doc.map_or(0, revision), over, model: bench.model }
+}
+
+/// The one who wears the clip, as the picture's renderer asks for him.
+fn wearer(app: &App, s: &Showing) -> Option<Character> {
+    let info = app.clip_info()?;
+    let user = info.users.get(app.anim.bench.model)?;
+    let map = app.shown_map_name().map(str::to_owned);
+    Some(Character { object: user.object, name: user.name.clone(), group: String::new(), map, graph: s.tag, doc: s.doc.unwrap_or(0), rest: Vec::new() })
+}
+
+fn place(pose: &PoseAnswer, node: usize) -> Option<[f32; 3]> {
+    let w = pose.nodes.get(node)?.world?;
+    Some([w[3][0], w[3][1], w[3][2]])
+}
+
+/// What a click on `under` picks, the nearest first: with `next`, the one
+/// behind what is picked.
+fn picked(under: &[usize], now: Option<usize>, next: bool) -> Option<usize> {
+    let at = now.filter(|_| next).and_then(|n| under.iter().position(|u| *u == n));
+    under.get(at.map_or(0, |n| (n + 1) % under.len())).copied()
+}
+
+/// `node` is a hand or a foot its limb follows.
+fn ends_limb(app: &App, s: &Showing, node: usize) -> bool {
+    let doc = s.doc.and_then(|d| app.anim_doc(d).ok());
+    doc.is_some_and(|d| ik::limb(d.nodes(), node).is_some())
+}
+
+impl View {
+    /// Goes to the bone picked, or to all of him.
+    pub(super) fn fit(&self, app: &mut App) {
+        let Some((.., Ok(pose))) = &self.made else { return };
+        match app.anim.bench.lead.and_then(|n| place(pose, n)) {
+            Some(at) => app.anim.bench.view.frame_on(at, NEAR),
+            None => self.whole(app),
+        }
+    }
+
+    fn whole(&self, app: &mut App) {
+        let bounds = self.made.as_ref().and_then(|m| m.2.as_ref().ok()?.model.as_ref()?.bounds);
+        app.anim.bench.view.frame(bounds);
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let (ui, room) = (cx.ui, cx.room);
+        let corner = ui.cursor_screen_pos();
+        let Some(c) = wearer(cx.app, s) else {
+            feedback::empty(ui, "clip-nobody", Icon::Players, "Nobody in this level plays these", "The tracks and the numbers are here. Open a level he is in to see him move", None, room);
+            return;
+        };
+        let now = of(cx.app, s);
+        if self.made.as_ref().is_none_or(|m| m.0 != now) {
+            self.count += 1;
+            self.made = Some((now, self.count, cx.app.clip_pose(s, f32::from_bits(now.frame))));
+        }
+        let (count, pose) = match self.made.as_ref().expect("made above") {
+            (_, count, Ok(pose)) => (*count, pose.clone()),
+            (.., Err(why)) => {
+                feedback::empty(ui, "clip-undrawn", Icon::Warning, "He could not be posed", why, None, room);
+                return;
+            }
+        };
+        let Some(model) = &pose.model else {
+            feedback::empty(ui, "clip-no-model", Icon::Warning, "He has no model to pose", &pose.notes.join(". "), None, room);
+            return;
+        };
+        if cx.app.anim.bench.view.bounds.is_none() {
+            // Framed once, so the picture does not follow him about.
+            cx.app.anim.bench.view.frame(model.bounds);
+        }
+        let scale = ui.io().display_framebuffer_scale();
+        let texels = [0, 1].map(|i| (room[i] * scale[i]).round().max(1.0) as u32);
+        let view = cx.app.anim.bench.view;
+        let (texture, camera) = match cx.studio.pose.stand(cx.app, cx.gpu, &c, model, count, view, texels) {
+            Ok(drawn) => drawn,
+            Err([what, why]) => {
+                feedback::empty(ui, "clip-undrawn", Icon::Warning, &what, &why, None, room);
+                return;
+            }
+        };
+        let seen = Seen { camera, size: room };
+        let app = &mut *cx.app;
+        let here = keyed_here(app, s);
+        let count = pose.nodes.len();
+        let joints: Vec<Joint> = (0..count)
+            .map(|n| Joint {
+                at: place(&pose, n).and_then(|p| seen.camera.project(p, seen.aspect())),
+                parent: usize::try_from(pose.nodes[n].parent).ok().filter(|p| *p < count && *p != n),
+                moved: here.contains(&n),
+            })
+            .collect();
+        let over = Over::new(corner, room);
+        let mouse = ui.io().mouse_pos();
+        let hit = self.stage(ui, texture, room);
+        let free = hit.touch.hovered && !hit.touch.held;
+        let under = if hit.touch.hovered { over.bones_at(&joints, mouse) } else { Vec::new() };
+        let near = under.first().copied().filter(|_| free);
+        if hit.touch.asks_menu(ui)
+            && let Some(near) = near
+            && !app.anim.bench.bones.contains(&near)
+        {
+            // The menu is about the bone it was opened on.
+            app.anim.bench.pick_bone(Some(near));
+        }
+        if let Some(_list) = menu::context(ui, "clip-picture-menu", &hit.touch) {
+            menus::bone(ui, app, s);
+            menu::rule(ui);
+            if menus::fit(ui) {
+                self.fit(app);
+            }
+        }
+        if hit.touch.pressed {
+            self.grip = self.taken(app, s, &pose, &joints, &over, mouse);
+            if let Some((end, _)) = self.grip {
+                app.anim.bench.pick_bone(Some(end));
+            }
+        }
+        self.moved(ui, app, s, &seen, &hit, corner);
+        if let Some(at) = hit.at {
+            let at = [0, 1].map(|i| corner[i] + at[i] * room[i]);
+            let found = picked(&over.bones_at(&joints, at), app.anim.bench.lead, ui.io().key_alt());
+            match found.filter(|_| ui.io().key_shift() || ui.io().key_super() || ui.io().key_ctrl()) {
+                Some(more) => app.anim.bench.also_bone(more),
+                None => app.anim.bench.pick_bone(found),
+            }
+        }
+        if hit.touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            if under.is_empty() { self.whole(app) } else { self.fit(app) }
+        }
+        if !hit.touch.held {
+            self.grip = None;
+        }
+        if app.anim.bench.hands.bones {
+            over.skeleton(&joints, app.anim.bench.lead, near);
+            for more in app.anim.bench.bones.iter().filter(|b| Some(**b) != app.anim.bench.lead) {
+                if let Some(at) = joints.get(*more).and_then(|j| j.at) {
+                    over.held(at);
+                }
+            }
+        }
+        self.gizmo(ui, app, s, &pose, &seen, corner, hit.touch.held);
+
+        // The name of what the pointer is on takes the place of the tip.
+        if let Some(name) = near.map(|n| bone_name(app, s, n)) {
+            tips::withdraw();
+            over.chip(ui, [mouse[0] + NAME_OFF, mouse[1] + NAME_OFF], &name, t::TEXT);
+        }
+        if let Some(words) = s.why.clone().or_else(|| cx.studio.pose.waits().map(str::to_owned)).or_else(|| said_of(&app.pose.shown)) {
+            over.hint(ui, &words);
+        }
+        let frame = app.anim.bench.frame();
+        let mut facts = format!("{:.2} s", crate::app::anim::bench::secs(frame));
+        if let Some(lead) = app.anim.bench.lead {
+            facts.push_str(&format!("   {}", bone_name(app, s, lead)));
+        } else if app.anim_doc(s.doc.unwrap_or(0)).is_ok_and(|d| d.channels().next().is_none()) {
+            facts.push_str("   at rest");
+        }
+        over.facts(ui, &format!("frame {frame}"), &facts);
+        over.count(ui, &super::clips::whose(&s.summary));
+        end_at(ui, [corner[0], corner[1] + room[1]]);
+    }
+
+    /// The picture and what the mouse did on it. While the pointer is on a
+    /// ring or an arrow the picture is no part of its own: the handle takes
+    /// no press while anything else is under the pointer.
+    fn stage(&self, ui: &Ui, texture: dear_imgui_rs::TextureId, room: [f32; 2]) -> StageHit {
+        if self.on_gizmo {
+            ui.image(texture, room);
+            let wheel = if ui.is_item_hovered() { ui.io().mouse_wheel() } else { 0.0 };
+            return StageHit { nearer: WHEEL.powf(wheel), ..StageHit::default() };
+        }
+        let does = "Click a bone to pick it, with Shift to pick it as well, and with Option for the one behind it. Drag to turn him, with Shift to slide him, scroll to go nearer";
+        Stage { id: "clip-picture", tip: Tip::new("The clip", does), picture: Some(texture), icon: Icon::Players, words: "", busy: false }.show(ui, room)
+    }
+
+    /// The hand or foot whose joint is under the pointer, to be dragged by
+    /// it.
+    fn taken(&self, app: &App, s: &Showing, pose: &PoseAnswer, joints: &[Joint], over: &Over, mouse: [f32; 2]) -> Option<(usize, [f32; 3])> {
+        let hands = app.anim.bench.hands;
+        if !hands.hold || hands.tool == Tool::Pick || s.doc.is_none() {
+            return None;
+        }
+        let near = |n: &usize| joints[*n].at.is_some_and(|at| over.on_handle(at, mouse));
+        let end = (0..joints.len()).filter(near).find(|n| ends_limb(app, s, *n))?;
+        Some((end, place(pose, end)?))
+    }
+
+    /// A drag, and the wheel.
+    fn moved(&mut self, ui: &Ui, app: &mut App, s: &Showing, seen: &Seen, hit: &StageHit, corner: [f32; 2]) {
+        let io = ui.io();
+        let by = io.mouse_delta();
+        let height = seen.size[1];
+        let view = &mut app.anim.bench.view;
+        if hit.nearer != 1.0 {
+            // The keys go nearer to the middle, the wheel to the pointer.
+            let mouse = io.mouse_pos();
+            let on = hit.touch.hovered || self.on_gizmo;
+            let off = if on { [0, 1].map(|i| mouse[i] - corner[i] - seen.size[i] * 0.5) } else { [0.0; 2] };
+            view.zoom_toward(&seen.camera, 1.0 / hit.nearer, off, height);
+        }
+        if hit.touch.hovered && ui.is_mouse_down(MouseButton::Middle) && by != [0.0; 2] {
+            view.pan_by(&seen.camera, by[0], by[1], height);
+        }
+        // A turn that is not held is the arrows': they walk the bones.
+        if !hit.touch.held || hit.turn == [0.0; 2] {
+            return;
+        }
+        if let Some((end, at)) = &mut self.grip {
+            *at = seen.slide(*at, by);
+            let both = app.anim.bench.hands.mirror != io.key_alt();
+            let done = app.clip_reach(s, "reach", *end, *at, both);
+            super::tell(app, done);
+        } else if io.key_shift() {
+            view.pan_by(&seen.camera, by[0], by[1], height);
+        } else {
+            view.orbit(by[0], by[1]);
+        }
+    }
+
+    /// The rings, the arrows or the cube on the bone picked. A drag of one
+    /// is one step of Undo. `held`: the picture is being dragged, and keeps
+    /// the mouse.
+    #[allow(clippy::too_many_arguments)]
+    fn gizmo(&mut self, ui: &Ui, app: &mut App, s: &Showing, pose: &PoseAnswer, seen: &Seen, corner: [f32; 2], held: bool) {
+        let was = std::mem::take(&mut self.on_gizmo);
+        let handle = self.handle.take().unwrap_or(MoveType::NONE);
+        let hands = app.anim.bench.hands;
+        let (Some(node), Some(kind), true) = (app.anim.bench.lead, hands.tool.kind(), s.doc.is_some()) else { return };
+        let Some(world) = pose.nodes.get(node).and_then(|n| n.world) else { return };
+        if app.anim.bench.head.playing {
+            return;
+        }
+        let reaches = kind == Kind::Translation && hands.hold && ends_limb(app, s, node);
+        let g = ui.guizmo();
+        let _id = g.push_id_str("clip-gizmo");
+        g.set_drawlist_window();
+        g.set_rect(corner[0], corner[1], seen.size[0], seen.size[1]);
+        g.set_orthographic(false);
+        gizmo_look::begin(&g, seen.size, handle);
+        let view = geometry::flat(&seen.camera.view());
+        let projection = geometry::flat(&seen.camera.proj(seen.aspect()));
+        let mut matrix = geometry::flat(&world);
+        let operation = match kind {
+            Kind::Rotation => Operation::ROTATE,
+            Kind::Translation => Operation::TRANSLATE,
+            Kind::Scale => Operation::SCALE,
+        };
+        let mode = if reaches { Mode::World } else { Mode::Local };
+        let config = g.manipulate_config(&view, &projection, &mut matrix).operation(operation).mode(mode);
+        let io = ui.io();
+        let snaps = kind == Kind::Rotation && hands.snap != (io.key_super() || io.key_ctrl());
+        let changed = if snaps { config.snap([SNAP; 3]).build() } else { config.build() };
+        let using = g.is_using();
+        self.on_gizmo = using || (g.is_over() && !held && !ui.is_mouse_down(MouseButton::Left));
+        self.handle = Some(if using { g.active_move_type() } else { g.hovered_move_type() });
+        if self.on_gizmo != was {
+            crate::perf::keep_drawing("the handle under the pointer");
+        }
+        if !changed {
+            return;
+        }
+        let both = hands.mirror != io.key_alt();
+        let done = if reaches {
+            app.clip_reach(s, "gizmo", node, [matrix[12], matrix[13], matrix[14]], both)
+        } else {
+            let above = usize::try_from(pose.nodes[node].parent).ok().and_then(|p| pose.nodes.get(p)).and_then(|n| n.world);
+            let base = pose.base_nodes.as_ref().and_then(|b| b.get(node));
+            let value = grab::parent_local(matrix, above).and_then(|local| grab::key_value(kind, local, base));
+            value.and_then(|value| app.clip_put(s, "gizmo", &[(node, kind, value)], both))
+        };
+        super::tell(app, done);
+    }
+
+    /// The arrows walk the bones: up to what one hangs from, down to what
+    /// hangs from it, and across to the ones beside it.
+    pub(super) fn walk(ui: &Ui, app: &mut App, s: &Showing) {
+        let Some(doc) = s.doc.and_then(|d| app.anim_doc(d).ok()) else { return };
+        let nodes = doc.nodes();
+        let Some(lead) = app.anim.bench.lead else {
+            if ui.is_key_pressed(Key::DownArrow) && !nodes.is_empty() {
+                app.anim.bench.pick_bone(Some(0));
+            }
+            return;
+        };
+        let above = parent_of(nodes, lead);
+        let beside: Vec<usize> = (0..nodes.len()).filter(|n| parent_of(nodes, *n) == above).collect();
+        let at = beside.iter().position(|n| *n == lead).unwrap_or(0);
+        let step = |by: usize| beside.get((at + by) % beside.len()).copied();
+        let steps = [
+            (Key::UpArrow, above),
+            (Key::DownArrow, (0..nodes.len()).find(|n| parent_of(nodes, *n) == Some(lead))),
+            (Key::LeftArrow, step(beside.len() - 1)),
+            (Key::RightArrow, step(1)),
+        ];
+        let to = steps.into_iter().find(|(key, _)| ui.is_key_pressed(*key)).and_then(|(_, to)| to);
+        if to.is_some() {
+            app.anim.bench.pick_bone(to);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_with_option_goes_to_the_bone_behind() {
+        let under = [4, 7, 9];
+        assert_eq!(picked(&under, Some(7), false), Some(4), "the nearest");
+        assert_eq!([None, Some(4), Some(9)].map(|now| picked(&under, now, true)), [Some(4), Some(7), Some(4)]);
+        assert_eq!(picked(&[], Some(7), true), None, "a click beside him lets go");
+    }
+}

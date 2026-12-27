@@ -195,6 +195,32 @@ fn a_glb_import_keeps_the_file_bytes_and_reads_back_equal() {
 }
 
 #[test]
+fn a_mesh_taken_from_the_disc_stays_marked() {
+    use content::disc_mark;
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("room.glb");
+    let glb = structure_import::glb::write(&room(20.0)).unwrap();
+    std::fs::write(&at, &glb).unwrap();
+    let own = Mesh::read(&at, Options::default()).unwrap();
+    assert!(!own.of_the_disc && !disc_mark::holds(&own.source().unwrap()));
+
+    std::fs::write(&at, disc_mark::seal_glb(&glb).unwrap()).unwrap();
+    let taken = Mesh::read(&at, Options::default()).unwrap();
+    assert_eq!(taken.scene, own.scene, "the mark is no part of the mesh");
+    assert!(taken.of_the_disc && disc_mark::holds(&taken.source().unwrap()));
+    // Written again it has it still, as one that reads files beside it is.
+    let again = Mesh { kept: None, ..taken.clone() }.source().unwrap();
+    assert!(disc_mark::holds(&again));
+
+    // The package's own copy says it too, for the next build.
+    let sources = dir.path().join("sources").join("yard");
+    std::fs::create_dir_all(&sources).unwrap();
+    let io = |e: std::io::Error| crate::Error::Package(e.to_string());
+    build::keep_mesh(&sources, &taken, &taken.source().unwrap(), &io).unwrap();
+    assert!(build::load_mesh(dir.path(), "yard").unwrap().unwrap().of_the_disc);
+}
+
+#[test]
 fn a_scene_made_in_code_is_written_once_when_settled() {
     let made = mesh();
     assert_eq!(made.kept, None);

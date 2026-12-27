@@ -27,7 +27,7 @@ fields by name.
 
 | Size | Points |
 |---|---|
-| Timeline to start | 264, drags 120 to 600 |
+| Timeline to start | 328, drags 120 to 600 |
 | Names, a track, a curve track | 240, 20, 20 (drags to 160) |
 | Ruler | 24 |
 | A curve in the right pane | 28 high, 108 wide |
@@ -74,7 +74,7 @@ curves with the space between them filled.
 
 | Part | Does |
 |---|---|
-| Fired from | An object of the level, or nothing. Each particle starts at the object's marker of that name; the object shows as its box and its markers |
+| Fired from | An object of the level, or nothing. Each particle starts at the object's marker of that name; the object shows as its box and its markers. A name the game knows itself (`up`, `gravity`, `normal`, `forward`, `backward`, `reflection`) is a way, not a marker: the track says it in words ("upwards") and its particles go that way |
 | Drag, wheel, F | Turns, zooms, fits |
 | Show | Where each particle starts, its path, its box, the ground, a figure for size |
 | Again | Plays it once more from the start |
@@ -89,7 +89,7 @@ curves with the space between them filled.
 | Building | The last picture stays |
 | A part is missing | Its track is red with **Pick another** |
 | Too many particles | The count is gold over 4,000, the most drawn alone (`MAX_PARTICLES`) |
-| Something this screen can't draw | The track says "Seen in the game only" |
+| Something this screen can't draw | The track says "In the game only" |
 
 ## Calls
 

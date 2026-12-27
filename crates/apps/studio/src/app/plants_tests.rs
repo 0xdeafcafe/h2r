@@ -49,7 +49,8 @@ fn plants_are_laid_and_taken_off_as_undo_steps() {
     assert_eq!((laid.0.len(), laid.0[0].set.as_str(), laid.count()), (1, REEDS, 3));
     assert!(laid.0[0].plants.iter().all(|p| p.up == [0.0, 0.0, 1.0] && p.turn == 1.0));
     assert!(said(&app).contains("scattered 3 plants"), "{}", said(&app));
-    assert!(app.place_tools.laid.iter().any(|tag| tag == REEDS), "it is one of the last things laid");
+    let recent = &app.palettes.shelf().recent;
+    assert!(recent.contains(&format!("tag:{REEDS}")), "it is one of the last things laid: {recent:?}");
 
     assert_eq!(app.plants_take(&around(0.0, 2.0), Some("DECR:other")), Ok(0));
     assert_eq!(app.plants_take(&around(0.0, 2.0), Some(REEDS)), Ok(2));

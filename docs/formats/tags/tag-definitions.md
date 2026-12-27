@@ -217,6 +217,7 @@ group vehi 0x3a0 retail=0x300
 | `to_built` has no format: it writes the retail root, or the whole root with the signature when the record uses the extension | `defs::to_built` |
 | The schema check and the registry merge use the retail part (`StructDef::retail_part`) | `defs::agree`, `registry::merge` |
 | A reader goes by the format marker before it trusts a byte past `retail`, and reads only the area of its own format: past a retail root lies whatever follows it | `StructDef::extension_present(format, root)`; `sim_tags::read::{extended, extended_by}`; `h3_sim::vehicle::Extension::read` |
+| An editor lays a root out as far as the tag's format has it: a retail tag may be no longer than its root (`scen` 196 bytes, `weap` 796), and a longer one has its lists right after it | `Registry::root(group, format)`; `Registry::group` goes to the end of the last area |
 | A Halo 1 or Halo 3 store refuses a tag of a group with an area for its format whose root is shorter than the area's end | `h1_store::Store::put` |
 
 The groups with an extension include `vehi` ([objects.md](objects.md),

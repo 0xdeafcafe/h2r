@@ -55,6 +55,7 @@ pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
+pub(crate) mod share_map;
 pub mod structure;
 pub mod history;
 mod restore;
@@ -120,12 +121,14 @@ pub mod look;
 pub mod inspect;
 pub mod level_file;
 mod level_patches;
+pub mod light_hand;
 pub mod light_inspect;
 mod lit;
 pub mod lighting;
 pub mod light_probe;
 pub mod new_light;
 pub mod physics_lab;
+pub mod profiler;
 pub mod light_sets;
 pub mod clouds;
 pub mod clouds_render;
@@ -259,6 +262,11 @@ pub mod textures;
 pub mod texture_editor;
 pub mod ui_screens;
 pub mod voice_batch;
+pub mod voice_cast;
+pub mod voice_lines;
+pub mod voice_made;
+pub mod voice_setup;
+pub mod voice_takes;
 pub mod new_line;
 pub mod voices;
 pub mod voice_inventory;
@@ -410,7 +418,7 @@ pub enum Action {
     SaveVrGrip(Doc),
     SaveAnimation { doc: u64, placement: Option<anim::DraftPlacement> },
     SaveVoiceLines(Vec<u64>),
-    SaveVoiceClip { file: PathBuf, clip: String },
+
     /// **Keep** on a take of a new line: its sound goes to the edit target.
     KeepNewLine { draft: u64, take: usize },
     /// Save As: write the edited map as a whole `.map` file and make that
@@ -1187,6 +1195,7 @@ pub struct App {
     new_map: Option<new_map::Running>,
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
+    sharing: share_map::Sharing,
     /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
     structure_read: f32,
     /// A map package was written under `<data>/maps` (File > New scenario, a
@@ -1235,6 +1244,8 @@ pub struct App {
     pub pairing: crate::play::pair::Bridge,
     /// The live physics inspector (docs/apps/studio/physics-lab.md).
     pub physics_lab: physics_lab::PhysicsLab,
+    /// The Profiler: the game's frames, and the recordings kept of them.
+    pub profiler: profiler::Profiler,
     /// Where the Game panel's picture shows: docked or in its own window
     /// (`game_window`, docs/apps/studio/game-view.md, "Pop out").
     pub game_window: game_window::GameWindow,
@@ -1545,6 +1556,7 @@ impl App {
             new_map: None,
             new_map_error: None,
             new_map_written: None,
+            sharing: Default::default(),
             structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: UiScreens::default(),
@@ -1570,6 +1582,7 @@ impl App {
             // Environment change that needs Dynamic (the live sun) chooses it.
             pairing: crate::play::pair::Bridge::default(),
             physics_lab: Default::default(),
+            profiler: Default::default(),
             game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),
@@ -2108,7 +2121,7 @@ impl App {
                 }
             }
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
-            | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => self.save_to_target(action),
+            | Action::KeepNewLine { .. } => self.save_to_target(action),
             Action::SaveVrGrip(doc) => self.save_vr_grip(doc),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::PickEditTarget => self.edits.open_picker(),
@@ -2810,7 +2823,10 @@ impl App {
             action => {
                 let doc = self.tags_of_mut(of);
                 let mark = doc.undo_len();
-                if action != TagAction::Seal {
+                // The end of a step moves nothing: where the step before it
+                // put a list's entries stays to be asked, and was followed.
+                let edits = action != TagAction::Seal;
+                if edits {
                     doc.sorted.clear();
                 }
                 let was = (mark, doc.rev());
@@ -2829,7 +2845,9 @@ impl App {
                 });
                 if done.is_ok() {
                     self.note_reach(of, was);
-                    self.follow_order(of);
+                    if edits {
+                        self.follow_order(of);
+                    }
                 }
                 done
             }

@@ -181,7 +181,7 @@ fn a_real_sounds_wave_tab_at_1440_and_900() {
         let w = size[0] as u32;
         assert!(h.scene.find("##tag-tab-wave").is_ok(), "{w}: a sound opens on Wave");
         assert!(h.scene.find("##sound-wave").is_ok(), "{w}: {name}'s waveform is drawn");
-        // The permutations are a table's rows; only speech has the Lines
+        // The permutations are a table's rows; only speech is offered a new
         // pane; each take's full-scale samples and clipped runs.
         let info = app.sound_info(id).unwrap();
         let rows = app.sound_rows(id).unwrap();
@@ -190,7 +190,7 @@ fn a_real_sounds_wave_tab_at_1440_and_900() {
         }
         let speech = crate::ui::sound::is_dialogue(&info, &rows);
         if !speech {
-            assert!(h.scene.find("##sound-line-new").is_err(), "{w}: class {} is not speech: no Lines pane", info.class);
+            assert!(h.scene.find("sound-new-line").is_err(), "{w}: class {} is not speech: no new line", info.class);
         }
         for r in &rows {
             if let Ok(l) = &r.levels {

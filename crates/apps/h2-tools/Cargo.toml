@@ -78,6 +78,8 @@ building-chunks = { path = "../../tools/building-chunks" }
 level-read = { path = "../../tools/level-read" }
 # `h2 structures` (docs/apps/studio/structure-pack.md).
 structure-pack = { path = "../../tools/structure-pack" }
+# `h2 recipe`: a map shared and built as its recipe (docs/apps/studio/shared-recipes.md).
+starter-map = { path = "../../tools/starter-map" }
 # `h2 palettes` (docs/apps/studio/level-palettes.md), with the Forge items
 # browser's names.
 level-palettes = { path = "../../tools/level-palettes" }

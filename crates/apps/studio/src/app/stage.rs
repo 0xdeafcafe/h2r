@@ -91,6 +91,14 @@ impl Stage for App {
         lighting::edit(self, id, &Edit { position: Some(to), ..Edit::default() }, false).map(drop)
     }
 
+    fn pick_light(&mut self, id: Option<String>) {
+        App::light_pick(self, id);
+    }
+
+    fn lay_light(&mut self, at: Vec3, ray: Vec3) -> Result<(), String> {
+        self.light_lay(at, ray)
+    }
+
     fn brush_laid(&mut self) {
         App::brush_laid(self);
     }

@@ -27,7 +27,7 @@ pub mod picture;
 
 pub use host::{Block, GroundStage, HostGround, Sheet};
 pub use sim_collision::patches::{CELLS, Grid};
-pub use surface_materials::ground::{PREFIX, TILE};
+pub use surface_materials::ground::{PREFIX, TILE, draws_built};
 
 /// World units a material's base map repeats over: the structure's and the
 /// live instances' tile, so a block's ground lines up with them.

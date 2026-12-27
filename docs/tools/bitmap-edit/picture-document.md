@@ -47,7 +47,8 @@ layer marked `fourth` changes it, by how light its paint is.
 
 An undo step is the state before the edit. Pixels are in tiles of 256 that
 states share, so a step costs only the tiles its edit wrote
-(`Document::history_bytes`). `Document::take_in` puts in what another tool
+(`Document::history_bytes`). `Document::as_one` makes the steps of several
+edits one. `Document::take_in` puts in what another tool
 wrote to the same picture, and is no step.
 
 ## A stroke
@@ -69,7 +70,8 @@ with `Error::Busy`.
 The stroke is a sheet of coverage over the pixels as they were when it
 began. The ink is put through that sheet: a colour, the eraser, a clone, a
 heal, which tones its copy to the pixels round the stroke when it ends, or
-the layer's own pixels made softer.
+the pixels made softer. A clone, a heal and a softening read the layer, another
+one, or what the picture shows (`CopyFrom`).
 
 ## On a model
 

@@ -56,7 +56,7 @@ impl Line {
         (d[0] * d[0] + d[1] * d[1]).sqrt()
     }
 
-    fn at(&self, t: f32) -> (Vec2, Vec2) {
+    pub(crate) fn at(&self, t: f32) -> (Vec2, Vec2) {
         let mix = |[a, b]: [Vec2; 2]| [0, 1].map(|k| a[k] + t * (b[k] - a[k]));
         (mix(self.ends), mix(self.uv))
     }

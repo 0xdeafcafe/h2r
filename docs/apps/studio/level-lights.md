@@ -4,7 +4,7 @@ Status: Built: what reaches a spot (`lighting.at`), new lights (`light.new`), li
 Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`), `crates/apps/cmd-live/src/lighting/pages.rs` (the pages a light falls on), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (an edited light's bake). Tests: beside each.
 Switch: none.
 
-The core under the [Lighting tool](lighting-editor.md): it says which lights
+The core under the [Light tool](lighting-editor.md): it says which lights
 reach a spot and why one does not, makes lights of the kinds the game has,
 shows a level lit or not in every 3D view, and bakes again only what a
 changed light can reach. The sums are the bake's own (`light_bake`), never a

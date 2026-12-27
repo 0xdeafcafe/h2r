@@ -252,6 +252,7 @@ pub fn read_map_offering(
         source,
         name: name.to_owned(),
         package: None,
+        saved_flocks: scenario.flocks().to_vec(),
         scenario,
         history: History::default(),
         saved: Changes::default(),

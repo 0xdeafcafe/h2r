@@ -643,6 +643,12 @@ impl TerrainTool {
         self.all_changed();
     }
 
+    /// The open map is built with the ground as it is.
+    #[cfg(test)]
+    pub(crate) fn build_for_test(&mut self) {
+        self.built = self.sheet.as_ref().map(|s| s.recipe().clone());
+    }
+
     fn middle(&self) -> [f32; 2] {
         let Some(sheet) = &self.sheet else { return [0.0; 2] };
         let (at, size) = (sheet.ground().at(), sheet.ground().size());

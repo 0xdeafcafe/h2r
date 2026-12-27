@@ -929,6 +929,7 @@ impl App {
             .ok_or_else(|| err(code::NO_DOCUMENT, "no block-out document is open"))?;
         let map = self.blockout.map().unwrap_or_default().to_owned();
         let built = Starter::builtin()
+            .map_err(blockout_build::Error::from)
             .and_then(|s| blockout_build::build(&doc, &s))
             .map_err(|e| refused(format!("the block-out does not build: {e}")))?;
         let (lo, hi) = passes::bounds(&built).ok_or_else(|| refused("the block-out builds no face: there is nothing to paint"))?;

@@ -113,7 +113,10 @@ of `WorldTool::ALL`, so a tool that is not written has no button.
    to `hand::all()`.
 2. Its key is the `Command::Take` row in `app/shortcuts.rs`.
 3. Whether it can be taken, and why not, is `App::world_tool_off`.
-4. Take it out of `old.rs`, the pane **More tools**, if it was there.
+
+Work that is no tool's (block-out, Firefight, Siege, a playtest) is an
+`Aside` of `ui/screens/world/aside.rs`: a pane that is there while it is in
+front, whatever tool is in hand.
 
 What Place puts down is `app.world.piece`: `tag:<class>:<path>`, or
 `kind:<block>` for a new entry of a block (`world_tool::block_piece`). The

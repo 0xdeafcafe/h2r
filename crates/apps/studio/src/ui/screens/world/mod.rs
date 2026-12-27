@@ -4,6 +4,8 @@
 //! the tool in hand ([`hand::Hand`]).
 
 mod arrange;
+mod aside;
+mod blockout;
 mod building;
 mod events;
 mod geometry;
@@ -11,10 +13,10 @@ mod ground;
 mod hand;
 pub(super) mod land;
 mod lay;
+mod light;
 pub(super) mod level;
 mod materials;
-mod nature;
-mod old;
+pub(super) mod mode;
 mod paint;
 pub(super) mod parts;
 pub(in crate::ui) mod pieces;
@@ -74,8 +76,9 @@ pub(super) struct World {
     op: GizmoOp,
     /// The pane to bring in front once the tool that has it is in hand.
     bring: Option<&'static str>,
-    /// The old tool, or the block-out part, that was in front last frame.
-    old: bool,
+    /// The work that is no tool's, and what of it was in front last frame.
+    asides: aside::Asides,
+    beside: Vec<aside::Aside>,
     /// The piece carried over the picture last frame: its model stands under
     /// the pointer.
     carried: Option<String>,
@@ -86,7 +89,7 @@ impl Default for World {
     fn default() -> Self {
         let mut hands = hand::all();
         hands.sort_by_key(|h| h.tool());
-        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false, carried: None, properties: Properties::default() }
+        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, asides: Default::default(), beside: Vec::new(), carried: None, properties: Properties::default() }
     }
 }
 
@@ -156,7 +159,7 @@ impl World {
             let now = self.at(tool);
             self.hands[now].taken(cx);
             // The Sky's, the Light's and the Squad's tabs go with their tool.
-            // One of the old panel's tools stays in front.
+            // Work that is no tool's stays in front.
             let (left, tab) = (LevelTab::of_tool(was), LevelTab::of_tool(tool));
             if tab != left && (tab != LevelTab::Outliner || cx.app.level_tab() == Some(left)) {
                 cx.app.choose_level_tab(tab);
@@ -199,11 +202,11 @@ impl World {
             // Said once: the tab does not ask for it again.
             cx.app.choose_level_tab(LevelTab::Outliner);
         }
-        let old = old::holds(cx.app);
-        if old && !self.old {
-            self.bring = Some(old::ID);
+        let beside = aside::here(cx.app);
+        if let Some(new) = beside.iter().find(|a| !self.beside.contains(a)) {
+            self.bring = Some(new.id());
         }
-        self.old = old;
+        self.beside = beside;
     }
 
     /// Something of the window is carried over the picture.
@@ -295,6 +298,11 @@ impl Screen for World {
         if std::mem::take(&mut cx.studio.more_asked.find) {
             interact::find(interact::Panel::Outliner);
         }
+        // The areas of the level are its own properties, with nothing picked.
+        if std::mem::take(&mut cx.studio.more_asked.bsps) {
+            cx.actions.push(Action::Select(None));
+            cx.show_pane(PROPERTIES);
+        }
         cx.studio.play.prepare_world(cx.app);
         self.follow_tab(cx);
         self.settle(cx);
@@ -325,7 +333,7 @@ impl Screen for World {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
-        panes.push(old::pane());
+        panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
         panes
     }
 
@@ -341,7 +349,7 @@ impl Screen for World {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             PROPERTIES => self.properties.draw(cx),
-            old::ID => old::draw(cx),
+            _ if self.asides.draw(id, cx) => {}
             _ => {
                 let n = self.at(cx.app.world_tool());
                 self.hands[n].pane(id, cx);

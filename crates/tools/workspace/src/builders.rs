@@ -254,6 +254,12 @@ static REGISTRY: &[Builder] = &[
         apply: crate::plants_item::apply,
         check: crate::plants_item::check,
     },
+    Builder {
+        kind: Kind::Creatures,
+        name: "creatures",
+        apply: crate::creatures_item::apply,
+        check: crate::creatures_item::check,
+    },
 ];
 
 /// Every builder this build has, one per kind of "Contents". `data` changes

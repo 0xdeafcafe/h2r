@@ -248,7 +248,7 @@ impl App {
                 let map = app.shown_map()?;
                 let palette = app.session.scene_palette.clone();
                 let read_only = app.shown_tags().refusal(shader).map(str::to_owned);
-                let light = object_picture::shape_light(&object_picture::level_light(app));
+                let light = super::object_picture::shape_light(&super::object_picture::level_light(app));
                 Ok(move || {
                     let (mut map, mut files) = map.open()?;
                     let read = ShaderLibrary::read(&mut map)

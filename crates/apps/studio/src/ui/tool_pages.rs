@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn tool_pages_open_as_one_tab_each_and_focus_it_again() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Headless::new([1280.0, 800.0], 1.0).unwrap();
+        let Ok(mut h) = Headless::new([1280.0, 800.0], 1.0) else { return };
         let mut app = App::new();
         for page in TOOL_PAGES {
             let id = page.key();

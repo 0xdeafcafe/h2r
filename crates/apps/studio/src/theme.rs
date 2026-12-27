@@ -2669,7 +2669,7 @@ pub fn thousands(n: usize) -> String {
 
 /// `text` broken into lines no wider than `width` in the current font, at
 /// spaces and at its own line breaks. A word wider than the line is cut.
-fn wrap_lines(ui: &Ui, text: &str, width: f32) -> Vec<String> {
+pub(crate) fn wrap_lines(ui: &Ui, text: &str, width: f32) -> Vec<String> {
     let mut out = Vec::new();
     for para in text.split('\n') {
         let mut line = String::new();
@@ -5473,7 +5473,7 @@ pub mod icon {
     pub const SHIELD: &str = "\u{e158}";
     pub const USERS: &str = "\u{e1a4}";
     pub const SOUND: &str = "\u{e1ab}";
-    /// A posed model (the Animation window), play, cinematics. U+E566 is
+    /// A posed model (the Clip screen), play, cinematics. U+E566 is
     /// not in the Lucide subset, so this is the zap glyph.
     pub const RUN: &str = ZAP;
     pub const COG: &str = "\u{e30b}";

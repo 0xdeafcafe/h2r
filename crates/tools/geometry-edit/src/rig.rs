@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use map::TagId;
 use mesh_edit::{Bind, BoneLine, Export, Mesh, MeshOp, OpResult, VertId, WeightStroke, WeightsOn};
 use tags::anim_sample::{Mat4, NodeTransform, Pose};
 use tags::model::RenderModelGeometry;
