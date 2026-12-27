@@ -100,7 +100,7 @@ fn a_sheet_stops_before_two_frames_share_a_texel() {
     let chain = process(&src, std::slice::from_ref(&original), 4, None).unwrap();
     assert_eq!(chain[0].len(), 3);
     for (mip, data) in chain[0].iter().enumerate() {
-        let w = 8 >> mip;
+        let w = 8usize >> mip;
         for (i, p) in data.chunks_exact(4).enumerate() {
             if i % w < w / 2 {
                 assert_eq!(p, &[255, 0, 0, 255]);
@@ -121,10 +121,10 @@ fn cube_padding_turns_into_the_adjacent_face_and_levels_join() {
     assert_eq!(cube::neighbour(0, 2, -1, 8), (2, 7, 5));
     let mut src = image(Kind::Colour, 4, 4);
     src.cube = true;
-    let faces = (0..6).map(|i| [32 * i, 0, 0, 255].repeat(16)).collect::<Vec<_>>();
+    let faces = (0u8..6).map(|i| [32 * i, 0, 0, 255].repeat(16)).collect::<Vec<_>>();
     let chain = process(&src, &faces, 2, None).unwrap();
     for mip in 0..4 {
-        let n = 8 >> mip;
+        let n = 8u32 >> mip;
         for y in 0..n {
             let a = offset(n, 0, y);
             let b = offset(n, n - 1, y);
@@ -180,4 +180,13 @@ fn the_cache_tracks_the_model_only_where_it_runs() {
     assert!(uses_model(&src, &faces));
     src.kind = Kind::Mask;
     assert!(!uses_model(&src, &faces));
+}
+
+#[test]
+fn continuous_alpha_keeps_its_average_in_a_mip() {
+    let src = image(Kind::Cutout, 2, 1);
+    let pixels = vec![255, 0, 0, 20, 255, 0, 0, 150];
+    let chain = process(&src, &[pixels], 2, None).unwrap();
+    let last = chain[0].last().unwrap();
+    assert!(last[3].abs_diff(85) <= 1);
 }

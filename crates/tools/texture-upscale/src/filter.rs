@@ -101,12 +101,15 @@ pub fn process(
     );
     let mut rects = regions(src, src.width, src.height)?.ok_or_else(|| anyhow::anyhow!("Sprites overlap"))?;
     let (mut w, mut h) = (src.width * scale, src.height * scale);
+    let mut binary = Vec::with_capacity(faces.len());
     let mut chains = vec![Vec::new(); faces.len()];
     let mut level = Vec::with_capacity(faces.len());
     for face in 0..faces.len() {
+        let mut cutouts = Vec::with_capacity(rects.len());
         let mut pixels = vec![0; (w * h * 4) as usize];
         for &rect in &rects {
             let input = Input { src, faces, face, rect };
+            cutouts.push(src.kind == Kind::Cutout && input.every_alpha(|a| a == 0 || a == 255));
             let target = rect.map(|v| v * scale);
             let opaque = network.is_some() && matches!(src.kind, Kind::Colour | Kind::Cutout) && input.opaque();
             if let Some(run) = network.as_deref_mut().filter(|_| opaque || src.kind == Kind::Colour) {
@@ -123,6 +126,7 @@ pub fn process(
             }
         }
         level.push(pixels);
+        binary.push(cutouts);
     }
     rects = rects.into_iter().map(|r| r.map(|v| v * scale)).collect();
     loop {
@@ -138,10 +142,15 @@ pub fn process(
         let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
         let Some(next) = regions(src, nw, nh)? else { break };
         level = Vec::with_capacity(faces.len());
-        for chain in &chains {
+        for (chain, cutouts) in chains.iter().zip(&binary) {
             let mut mip = vec![0; (nw * nh * 4) as usize];
-            for (&before, &after) in rects.iter().zip(&next) {
-                reduce(src.kind, chain.last().unwrap(), w, before, &mut mip, nw, after);
+            for ((&before, &after), &cutout) in rects.iter().zip(&next).zip(cutouts) {
+                reduce(
+                    src.kind,
+                    cutout,
+                    (chain.last().unwrap(), w, before),
+                    (&mut mip, nw, after),
+                );
                 if has_coverage(src.kind) {
                     bleed(&mut mip, nw, after, src.wrap && src.sprites.is_empty());
                 }
@@ -228,12 +237,16 @@ struct Input<'a> {
 
 impl Input<'_> {
     fn opaque(&self) -> bool {
+        self.every_alpha(|a| a == 255)
+    }
+
+    fn every_alpha(&self, test: impl Fn(u8) -> bool) -> bool {
         let [x, y, w, h] = self.rect;
         (y..y + h).all(|row| {
             let begin = offset(self.src.width, x, row);
             self.faces[self.face][begin..begin + w as usize * 4]
                 .chunks_exact(4)
-                .all(|p| p[3] == 255)
+                .all(|p| test(p[3]))
         })
     }
 
@@ -373,12 +386,9 @@ fn bleed(pixels: &mut [u8], width: u32, [x, y, w, h]: Rect, wrap: bool) {
 /// span the exact source footprint of each destination pixel.
 fn reduce(
     kind: Kind,
-    old: &[u8],
-    width: u32,
-    [x, y, w, h]: Rect,
-    out: &mut [u8],
-    pitch: u32,
-    [dx, dy, dw, dh]: Rect,
+    cutout: bool,
+    (old, width, [x, y, w, h]): (&[u8], u32, Rect),
+    (out, pitch, [dx, dy, dw, dh]): (&mut [u8], u32, Rect),
 ) {
     let mut coverage = 0u64;
     let mut histogram = [0u32; 256];
@@ -394,7 +404,7 @@ fn reduce(
                     let at = offset(width, x + i, y + j);
                     let weight = a * b;
                     add(&mut sum, unpack(kind, &old[at..at + 4]), weight as f32 / (w * h) as f32);
-                    if old[at + 3] >= 128 {
+                    if cutout && old[at + 3] >= 128 {
                         coverage += weight as u64;
                     }
                 }
@@ -402,10 +412,14 @@ fn reduce(
             let dst = offset(pitch, dx + u, dy + v);
             let p = pack(kind, sum);
             out[dst..dst + 4].copy_from_slice(&p);
-            histogram[p[3] as usize] += 1;
+            if cutout {
+                histogram[p[3] as usize] += 1;
+            }
         }
     }
-    if kind == Kind::Cutout {
+    if cutout {
+        // Apply only to binary cut-outs. Smoke and other translucent
+        // pictures keep their area averages.
         // Keep the area passing a half-alpha test as close as possible.
         // Ties prefer the smallest change. Keep clear and solid pixels exact.
         let target = (coverage + (w * h / 2) as u64) / (w * h) as u64;
