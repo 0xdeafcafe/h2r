@@ -250,7 +250,7 @@ pub(crate) fn says_key(ui: &Ui, does: impl AsRef<str>, key: Bound) {
     if TIPS.with(|s| s.borrow().home) != here() {
         // The Game window has no kit frame of its own.
         let (keys, does) = (key.chord(), say(does));
-        ui.set_item_tooltip(if keys.is_empty() { does.to_owned() } else { format!("{does} ({keys})") });
+        ui.set_item_tooltip(if keys.is_empty() { does.into_owned() } else { format!("{does} ({keys})") });
         return;
     }
     // SAFETY: as in [`drawn`].

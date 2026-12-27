@@ -15,7 +15,7 @@ use tags::say::Say;
 #[cfg(feature = "native")]
 use super::frame;
 use super::graph::Address;
-use super::pieces::Front;
+use super::pieces::{Front, Show};
 use super::shell::{Doc, LinkPage, Page};
 use super::ui_screens::browse;
 use super::{Action, App, Pick};

@@ -140,7 +140,8 @@ fn words(cx: &mut Cx<'_, '_>) {
                 Some(c) if c.broken > 0 => format!("{} of its {} texts have a letter no font has", c.broken, c.texts),
                 _ => String::new(),
             };
-            let mut row = MenuRow::new(&format!("menus-language-{}", language.code()), language_name(language)).does(&does).radio(on.language() == Some(language));
+            let id = format!("menus-language-{}", language.code());
+            let mut row = MenuRow::new(&id, language_name(language)).does(&does).radio(on.language() == Some(language));
             if coverage.is_some_and(|c| c.no_font()) {
                 row = row.icon(Icon::Warning);
             }

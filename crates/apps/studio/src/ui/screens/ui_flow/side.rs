@@ -188,7 +188,7 @@ pub(in crate::ui) fn goes_to(cx: &mut Cx<'_, '_>, screen: &Front) {
     let Some(n) = graph.find(screen) else { return };
     let mut to = None;
     let out: Vec<_> = graph.out(n).collect();
-    let into: Vec<_> = graph.into(n).collect();
+    let into: Vec<_> = graph.openers(n).collect();
     if band(ui, "flow-goes", "Goes to", &out.len().to_string()) {
         for (i, link) in &out {
             let words = said(link);

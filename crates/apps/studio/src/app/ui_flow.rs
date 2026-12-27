@@ -309,7 +309,7 @@ impl Graph {
     }
 
     /// The links that open screen `n`.
-    pub fn into(&self, n: usize) -> impl Iterator<Item = (usize, &Link)> {
+    pub fn openers(&self, n: usize) -> impl Iterator<Item = (usize, &Link)> {
         self.links.iter().enumerate().filter(move |(_, l)| l.to == To::Screen(n))
     }
 

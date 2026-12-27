@@ -400,7 +400,7 @@ impl FlowView {
         let Some(from) = from else { return };
         let to = match (what(from), by) {
             (What::Screen(n), [1, 0]) => self.graph.out(n).find_map(|(_, l)| if let crate::app::ui_flow::To::Screen(to) = l.to { Some(to) } else { None }).filter(|to| *to != n),
-            (What::Screen(n), [-1, 0]) => self.graph.into(n).map(|(_, l)| l.from).find(|from| *from != n),
+            (What::Screen(n), [-1, 0]) => self.graph.openers(n).map(|(_, l)| l.from).find(|from| *from != n),
             _ => None,
         };
         if let Some(n) = to {

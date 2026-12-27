@@ -20,7 +20,6 @@ pub mod notice;
 pub mod power;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod process;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod program;
 pub mod progress;
 mod random;
