@@ -419,7 +419,10 @@ again after the game loaded it is such a case: load it again.
 or Dig an arrow stands on the hill: dragging it changes that stroke's height.
 **Mirror as I go** does each stroke on the other half as well. The pane also
 has New ground and weather over the whole sheet, the water level, and the
-checks: holes, and how much of the ground each vehicle cannot climb.
+checks: holes, and how much of the ground each vehicle cannot climb. **In the
+built map** says whether the map has the ground as it is. Its buttons are
+**Build it in**, once the level is saved, and **Take the floor plate away**,
+while there is one.
 
 ### Paint's two sides
 
@@ -429,8 +432,9 @@ checks: holes, and how much of the ground each vehicle cannot climb.
 | Things | Up to 32 things from the palettes ([level-palettes.md](level-palettes.md)), mixed, with the scatter brush ([editor-scenario.md](editor-scenario.md#the-brush)). A thing the level lacks is listed with who has it. The Eraser takes laid [plants](editor-scenario.md#plants) off |
 
 A layer's row shows its material, read off the disc once
-([level-palettes.md](level-palettes.md#pictures)). Layers cannot be put in
-another order.
+([level-palettes.md](level-palettes.md#pictures)). **New layer** and
+**Material** list the materials by picture, in groups by country, with a
+search over names, kinds and levels. Layers cannot be put in another order.
 
 The calls are `terrain.*`
 ([agent-api-extensions.md](agent-api/agent-api-extensions.md#ground-and-paint)).
