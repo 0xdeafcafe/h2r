@@ -662,11 +662,14 @@ pub struct HostPlacement {
 /// each channel times 255 to a byte, `0x00RRGGBB`), and the function values
 /// its shaders' animated properties read (`Lighting::functions`,
 /// [`HostObjects::set_emblem`]). `None` with none of them: the inputs'
-/// defaults.
+/// defaults, which a record with no light would put out. Name 0's 0 alone is
+/// none.
 pub fn lighting_record(
     light: Option<&HostLight>, colours: Option<&[[f32; 3]; 4]>, functions: frame_scene::FunctionValues,
 ) -> Option<frame_scene::Lighting> {
-    if light.is_none() && colours.is_none() && functions.is_empty() {
+    let mut unnamed = frame_scene::FunctionValues::default();
+    unnamed.insert(0, 0.0);
+    if light.is_none() && colours.is_none() && (functions.is_empty() || functions == unnamed) {
         return None;
     }
     let mut record = host_lighting(light);
@@ -691,6 +694,26 @@ pub fn lighting_record(
 /// (`render_bridge::native_scene_lists::setup::functions::names`). A shader
 /// whose blocks do not read names none.
 pub fn shader_function_names(o: &Opened, shader: u32, out: &mut Vec<u32>) {
+    for [input, range_input, _] in shader_properties(o, shader) {
+        for name in [input, range_input] {
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+}
+
+/// How long a property of `[input, range input, period]` takes to come round
+/// by the clock, in seconds; `None` for one an object's function drives.
+fn clock_period(&[input, _, period]: &[u32; 3]) -> Option<f64> {
+    let period = f64::from(f32::from_bits(period));
+    (input == 0 && period.is_finite() && period > 0.0).then_some(period)
+}
+
+/// The first three words of each animated property of `shader`: its input,
+/// its range input and, with input 0, its period in seconds.
+fn shader_properties(o: &Opened, shader: u32) -> Vec<[u32; 3]> {
+    let mut out = Vec::new();
     let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let mut read = || -> Option<()> {
         let root = o.map.tags().iter().find(|t| t.id.0 == shader).and_then(|t| t.location)?.address;
@@ -704,15 +727,12 @@ pub fn shader_function_names(o: &Opened, shader: u32, out: &mut Vec<u32>) {
         }
         for i in 0..count.min(0x1000) {
             let property = block.wrapping_add(i * 0x14);
-            for name in [word(property)?, word(property.wrapping_add(4))?] {
-                if !out.contains(&name) {
-                    out.push(name);
-                }
-            }
+            out.push([word(property)?, word(property.wrapping_add(4))?, word(property.wrapping_add(8))?]);
         }
         Some(())
     };
     let _ = read();
+    out
 }
 
 /// The names `definition`'s functions block exports (`obje +0x64`, `0x20`
@@ -835,9 +855,14 @@ pub struct Placed {
     /// Layer 2's parts the stage drew (after the lights: an emblem,
     /// [`HostObjects::stage_sorted`]); 0 for [`HostObjects::stage`].
     pub overlay: usize,
+    /// The parts the stage drew of the layers over layer 3 ([`OVER`]: a
+    /// reflection, a material's own glow), each layer's counted by itself;
+    /// 0 for [`HostObjects::stage`].
+    pub over: usize,
     /// Each drawn section's parts by layer, for a reader of what drew:
     /// `model section: layer 3 [parts], layer 1 [parts], layer 2 [parts],
-    /// layer 15 [parts], neither [parts]`.
+    /// layer 15 [parts], neither [parts]`, with a `layer n [parts]` before
+    /// `neither` for each of [`OVER`] that has any.
     pub sections: Vec<String>,
 }
 
@@ -862,6 +887,8 @@ pub struct ItemPart {
 pub struct Items {
     /// Layer 1's, in the placements' order.
     pub first: Vec<ItemPart>,
+    /// Each of [`OVER`]'s, in the placements' order.
+    pub over: [Vec<ItemPart>; OVER.len()],
     /// Layer 2's (drawn after the lights), in the placements' order.
     pub overlay: Vec<ItemPart>,
     /// The sorted layer's, in the placements' order.
@@ -905,6 +932,18 @@ impl HostObjects {
         let (_, first) = scene.open_at().unwrap_or((0, 0));
         let mut placed = Placed { instances: first..first, ..Placed::default() };
         let coverage = self.models.coverage.read().unwrap_or_else(|e| e.into_inner());
+        // The parts of `section` whose shader has a pass in `layer`, one
+        // with no layer 3 too, as a layer besides 3 and 15 draws them.
+        let parts_in = |cover: &crate::models::ModelCoverage, model: u32, layer: u8, section: u16| -> Vec<(u8, u32, u8, PartFlags)> {
+            let shaders = cover.part_shaders.get(&section).map(Vec::as_slice).unwrap_or(&[]);
+            let passes = |part, shader| lit.as_ref()?.layer_pass_count(model, layer, 0, section, part, shader).and_then(|n| u8::try_from(n).ok());
+            let list = |part| cover.triangle_lists.get(&(section, part)).copied().unwrap_or(false);
+            shaders
+                .iter()
+                .filter_map(|&(part, shader)| Some((part, shader, passes(part, shader).filter(|&n| n > 0)?)))
+                .map(|(part, shader, passes)| (part, shader, passes, if list(part) { PartFlags::NONE } else { PartFlags::STRIP }))
+                .collect()
+        };
         let mut slot = 0;
         for p in placements {
             if self.drawless.contains(&p.definition.0) {
@@ -990,32 +1029,43 @@ impl HostObjects {
                     };
                     items.sorted.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone(), lighting });
                 }
-                // Layer 2 draws after the lights, over any part whose shader
-                // has a pass in it: a part with no layer 3 too (an emblem).
-                let mut overlay = Vec::new();
-                for &(part, shader) in cover.part_shaders.get(&section).map(Vec::as_slice).unwrap_or(&[]) {
-                    let passes = lit.as_ref().and_then(|l| l.layer_pass_count(mode.0, OVERLAY, 0, section, part, shader));
-                    let Some(passes) = passes.and_then(|n| u8::try_from(n).ok()).filter(|&n| n > 0) else { continue };
-                    let flags = if cover.triangle_lists.get(&(section, part)).copied().unwrap_or(false) {
-                        PartFlags::NONE
-                    } else {
-                        PartFlags::STRIP
-                    };
-                    overlay.push(part);
-                    items.overlay.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone(), lighting });
+                let item = |(part, shader, passes, flags)| ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone(), lighting };
+                let numbers = |parts: &[(u8, u32, u8, PartFlags)]| parts.iter().map(|part| part.0).collect::<Vec<_>>();
+                // The layers over layer 3, and layer 2 after the lights: over
+                // any part whose shader has a pass in one, a part with no
+                // layer 3 too (an emblem).
+                let (mut over, mut named) = (Vec::new(), String::new());
+                for (layer, items) in OVER.into_iter().zip(&mut items.over) {
+                    let parts = parts_in(cover, mode.0, layer, section);
+                    if parts.is_empty() {
+                        continue;
+                    }
+                    let these = numbers(&parts);
+                    if layer == native_render::object_program_gpu::PRT_LAYER && cover.prt.is_some() {
+                        // The stream and the constants are the entry's, which
+                        // the game makes per object (`engine::render::prt`).
+                        placed.left_out.push(format!("model {:#010x} section {section} parts {these:?}: layer 5 reads the object's light transfer, which only the running game makes", mode.0));
+                        continue;
+                    }
+                    named += &format!(", layer {layer} {these:?}");
+                    over.extend(these);
+                    items.extend(parts.into_iter().map(item));
                 }
+                let overlay = parts_in(cover, mode.0, OVERLAY, section);
+                let overlaid = numbers(&overlay);
+                items.overlay.extend(overlay.into_iter().map(item));
                 let sorted: Vec<u8> = view.sorted.iter().map(|s| s.0).collect();
                 let neither: Vec<String> = view
                     .neither
                     .iter()
-                    .filter(|&&part| u8::try_from(part).map_or(true, |part| !overlay.contains(&part)))
+                    .filter(|&&part| u8::try_from(part).map_or(true, |part| !overlaid.contains(&part) && !over.contains(&part)))
                     .map(|&part| match cover.unlayered.get(&(section, part)) {
                         Some(what) => format!("{part} ({what})"),
                         None => part.to_string(),
                     })
                     .collect();
                 placed.sections.push(format!(
-                    "model {:#010x} section {section}: layer 3 {drawn:?}, layer 1 {first:?}, layer 2 {overlay:?}, layer 15 {sorted:?}, neither [{}]",
+                    "model {:#010x} section {section}: layer 3 {drawn:?}, layer 1 {first:?}, layer 2 {overlaid:?}, layer 15 {sorted:?}{named}, neither [{}]",
                     mode.0,
                     neither.join(", ")
                 ));
@@ -1135,9 +1185,12 @@ impl HostObjects {
     ///   test equal against and fills the accumulation target they sample,
     ///   drawn into that target over the scene's depth
     ///   (`level_objects::layers::object_layer_ops`);
+    /// - over it, the layers of [`OVER`] in their order
+    ///   ([`ObjectsDraw::over`]): each part whose shader has a pass in one
+    ///   (a reflection in 8, a material's own glow in 7), sampled at `time`;
     /// - after it and the lights, layer 2 ([`ObjectsDraw::after`]): each
     ///   part whose shader has a layer-2 pass, one with no layer 3 too (Chief's
-    ///   emblem), `c[18]` carried on from layer 1;
+    ///   emblem). `c[18]` is carried through all of them from layer 1;
     /// - then the sorted layer ([`ObjectsDraw::sorted`]):
     ///   each placement's layer-15 parts (glass, a shield's sheen)
     ///   as the sorted list draws an object's, the farthest placement first.
@@ -1172,11 +1225,13 @@ impl HostObjects {
         } else {
             Some(plan_items(&self.models, scene, ONE, &items.first, inputs, target.clone(), c18)?)
         };
-        let mut out = self.stage_placed(scene, placements, placed, time, target.clone(), false)?;
+        if let Some(first) = &first {
+            c18 = first.c18;
+        }
+        let mut out = self.stage_from(scene, placements, placed, time, target.clone(), false, &mut c18)?;
         if let Some(first) = first {
             out.placed.left_out.extend(first.refused);
             out.placed.first = first.parts;
-            c18 = first.c18;
             if first.warming {
                 // Layer 1 holds its object whole, as layer 3 does.
                 out.warming = true;
@@ -1196,6 +1251,27 @@ impl HostObjects {
             // outlive a frame: without the clear, layer 1 draws over what
             // the last frame left there.
             out.before.insert(0, accumulation_clear());
+        }
+        for (layer, parts) in OVER.into_iter().zip(&items.over).filter(|(_, parts)| !parts.is_empty()) {
+            let planned = plan_layer(&self.models, scene, layer, parts, inputs, c18)?;
+            c18 = planned.c18;
+            out.placed.left_out.extend(planned.refused);
+            out.placed.over += planned.parts;
+            let states = {
+                let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
+                let lit = lit.as_mut().ok_or("objects: the GPU geometry is not uploaded")?;
+                lit.frame_pipeline_states(&target.0, target.1, target.2, &planned.draws)
+            };
+            // As the game issues them: a pipeline still compiling holds its
+            // own draw, and an object layer 3 holds draws in none of these.
+            let (draws, _, waits) = plan::issue(planned.draws, &states, &out.held, 0);
+            out.warming |= waits;
+            if draws.is_empty() {
+                continue;
+            }
+            out.issued[1] += draws.len();
+            let texaccum = frame_accumulation(&draws);
+            out.over.extend(layers::object_layer_ops(0, token, layer, layer_models(), draws, texaccum));
         }
         if !items.overlay.is_empty() {
             // Layer 2, after the lights: a pipeline still compiling holds
@@ -1235,6 +1311,17 @@ impl HostObjects {
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], placed: Placed, time: Option<f64>,
         target: Target, sky: bool,
     ) -> Result<ObjectsDraw, String> {
+        let mut c18 = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], None, None);
+        self.stage_from(scene, placements, placed, time, target, sky, &mut c18)
+    }
+
+    /// [`Self::stage_placed`] from the material bank's rows `c18`, left as
+    /// the parts leave them for the layers over layer 3.
+    #[allow(clippy::too_many_arguments)]
+    fn stage_from(
+        &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], placed: Placed, time: Option<f64>,
+        target: Target, sky: bool, c18: &mut native_render::object_program_gpu::MaterialConstant18,
+    ) -> Result<ObjectsDraw, String> {
         // The view's object shadows: the Dynamic cascades cast them
         // (`Stage::set_casters` hands them to the world's sun frame).
         let shadows = if sky { None } else { scene.open().map(|(built, view)| (self.casters(placements, &view.camera), built.id.map_epoch)) };
@@ -1242,7 +1329,9 @@ impl HostObjects {
             self.offer_casters(epoch);
             scene.add_nearby_casters(casters).map_err(|why| format!("objects: casters {why:?}"))?;
         }
-        let mut out = ObjectsDraw { before: Vec::new(), after: Vec::new(), stage: None, sorted: None, warming: false, issued: [0, 0], placed };
+        let mut out = ObjectsDraw {
+            before: Vec::new(), over: Vec::new(), after: Vec::new(), stage: None, sorted: None, warming: false, held: HashSet::new(), issued: [0, 0], placed,
+        };
         if out.placed.parts == 0 {
             return Ok(out);
         }
@@ -1252,7 +1341,7 @@ impl HostObjects {
         let built = scene.scene().ok_or("objects: no scene is open")?;
         let (view, instances, inputs) = built.object_plan(index).ok_or("objects: the plan is not in the scene")?;
         let again = target.clone();
-        let (draws, mut states) = match plan::opaque(&self.models, built, view, instances, inputs, || target) {
+        let (draws, mut states) = match plan::opaque_from(&self.models, built, view, instances, inputs, c18, || target) {
             plan::Opaque::Draws(draws, states) => (draws, states),
             plan::Opaque::Dropped => return Err("objects: the mounted geometry is unavailable".into()),
         };
@@ -1268,6 +1357,7 @@ impl HostObjects {
         let held = plan::held_objects(draws.iter().zip(&states).map(|((_, d), s)| (3, d.instance, s)));
         let (draws, _, waits) = plan::issue(draws, &states, &held, 0);
         out.warming = waits;
+        out.held = held;
         out.issued[0] = draws.len();
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
@@ -1286,6 +1376,10 @@ pub struct ObjectsDraw {
     /// cleared, then bound over the scene's depth, the layer's stage, the scene's colour
     /// bound again). Empty from [`HostObjects::stage`].
     pub before: Vec<native_render::stage::FrameOp>,
+    /// The ops after the opaque stage, in the frame's `Opaque` slot: a stage
+    /// for each layer of [`OVER`] that draws ([`HostObjects::stage_sorted`]).
+    /// Empty from [`HostObjects::stage`].
+    pub over: Vec<native_render::stage::FrameOp>,
     /// The ops after the lights, in the frame's `AfterLights` slot before
     /// [`Self::sorted`]: layer 2's stage ([`HostObjects::stage_sorted`]).
     /// Empty from [`HostObjects::stage`].
@@ -1300,8 +1394,11 @@ pub struct ObjectsDraw {
     /// An object's pipeline is still compiling (they publish at a frame's
     /// end): a later frame draws it.
     pub warming: bool,
-    /// The draws the stages carry: the opaque stage's and the sorted
-    /// stage's, after the held objects are left out.
+    /// The objects held whole while a layer-3 pipeline of theirs compiles
+    /// ([`plan::held_objects`]).
+    pub held: HashSet<InstanceKey>,
+    /// The draws the stages carry: the opaque stage's, and the ones over it
+    /// (layers [`OVER`], 2 and 15), after the held objects are left out.
     pub issued: [usize; 2],
     /// What the placement pushed and left out.
     pub placed: Placed,
@@ -1318,6 +1415,7 @@ impl ObjectsDraw {
         let stage = |slot: Slot, stage| (slot, FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage });
         let mut ops: Vec<_> = self.before.into_iter().map(|op| (Slot::Opaque, op)).collect();
         ops.extend(self.stage.map(|s| stage(Slot::Opaque, s)));
+        ops.extend(self.over.into_iter().map(|op| (Slot::Opaque, op)));
         ops.extend(self.after.into_iter().map(|op| (Slot::AfterLights, op)));
         ops.extend(self.sorted.map(|s| stage(Slot::Transparents, s)));
         ops
@@ -1331,7 +1429,8 @@ pub struct ItemsPlanned {
     pub parts: usize,
     /// Each part pass the planner refused, named.
     pub refused: Vec<String>,
-    /// A pipeline of the draws is still compiling: none is drawn.
+    /// A pipeline of the draws is still compiling: none is drawn. False
+    /// from [`plan_layer`], which asks for no pipeline.
     pub warming: bool,
     /// The material bank's `c[18]` after the draws, for the next layer.
     pub c18: native_render::object_program_gpu::MaterialConstant18,
@@ -1352,9 +1451,25 @@ pub fn plan_items(
     models: &Arc<Models>, scene: &mut frame_scene::SceneBuilder, layer: u8, parts: &[ItemPart], inputs: frame_scene::LayerInputs,
     target: Target, c18: native_render::object_program_gpu::MaterialConstant18,
 ) -> Result<ItemsPlanned, String> {
+    let mut out = plan_layer(models, scene, layer, parts, inputs, c18)?;
+    if out.draws.is_empty() {
+        return Ok(out);
+    }
+    let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
+    let lit = lit.as_mut().ok_or("objects: the GPU geometry is not uploaded")?;
+    let (gpu, colour, depth) = target;
+    out.warming = !lit.frame_pipelines_ready(&gpu, colour, depth, &out.draws).map_err(|why| format!("objects: a layer {layer} pipeline: {why}"))?;
+    Ok(out)
+}
+
+/// [`plan_items`] without the pipelines its draws need.
+fn plan_layer(
+    models: &Arc<Models>, scene: &mut frame_scene::SceneBuilder, layer: u8, parts: &[ItemPart], inputs: frame_scene::LayerInputs,
+    c18: native_render::object_program_gpu::MaterialConstant18,
+) -> Result<ItemsPlanned, String> {
     use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass};
-    use native_render::object_program_gpu::ObjectLayerEntry;
-    // An object's item layers (1, 2) are the game's (`frame.rs`); the
+    use native_render::object_program_gpu::{LayerPlanRefusal, ObjectLayerEntry};
+    // An object's item layers (1, 2 and [`OVER`]) are the game's (`frame.rs`); the
     // sorted layer's are the sky's.
     let game = layer != SORTED;
     let index = scene
@@ -1391,6 +1506,8 @@ pub fn plan_items(
                 entry.c18 = lit.c18_after(item.model, entry.c18, &planned);
                 out.draws.extend(planned.into_iter().map(|d| (item.model, d)));
             }
+            // The game's draw returns before it draws: nothing to match.
+            Err(LayerPlanRefusal::InputsUnsupplied(_)) => {}
             Err(why) => out.refused.push(format!(
                 "model {:#010x} section {} part {} pass {} (layer {layer}): {why:?}",
                 item.model, item.key.section, item.key.part, item.pass
@@ -1398,11 +1515,6 @@ pub fn plan_items(
         }
     }
     out.c18 = entry.c18;
-    if out.draws.is_empty() {
-        return Ok(out);
-    }
-    let (gpu, colour, depth) = target;
-    out.warming = !lit.frame_pipelines_ready(&gpu, colour, depth, &out.draws).map_err(|why| format!("objects: a layer {layer} pipeline: {why}"))?;
     Ok(out)
 }
 
@@ -1425,6 +1537,12 @@ pub const SORTED: u8 = 15;
 
 /// Layer 2: an object's parts drawn after the lights (`level_objects::layers::layer_slot`).
 pub const OVERLAY: u8 = native_render::layer_pass::OVERLAY_LAYER;
+
+/// The layers an object draws over its layer 3, before the lights, in the
+/// game's order (`frame.rs`'s `ITEM_LAYERS`): the precomputed light's 5, the
+/// environment map's 8, 20, and the self-illumination's 7, which is what a
+/// material shines with by itself.
+pub const OVER: [u8; 4] = [5, 8, 20, 7];
 
 /// The layer-3 implementation a placed object draws: the light class of
 /// a record with no lightmap placement under an active lightmap group
@@ -1453,6 +1571,9 @@ pub struct HostObjects {
     /// Per definition datum, the values of the names it exports that are
     /// known at rest ([`exports_at_rest`]).
     pub exported: HashMap<u32, Vec<(u32, f32)>>,
+    /// Per definition datum whose materials move by the clock, how long the
+    /// slowest of them takes to come round, in seconds ([`Self::swing`]).
+    swings: HashMap<u32, f64>,
     /// The scenario is not a solo one (`[scenario + 0x10]` non-zero), what
     /// the emblem callout tests.
     pub multiplayer: bool,
@@ -1626,8 +1747,9 @@ impl HostObjects {
         let casters = Arc::new(casters.finish());
         models.sun_models = Some(Arc::clone(&casters) as _);
         // The names each definition's shaders read, from the shaders its
-        // drawn parts name (layers 3, 2 and 15 alike), and the names it
-        // exports.
+        // drawn parts name (every layer alike), and the names it exports;
+        // and how long those that follow the clock take.
+        let mut swings = HashMap::new();
         let names = {
             let coverage = models.coverage.read().unwrap_or_else(|e| e.into_inner());
             index
@@ -1640,6 +1762,10 @@ impl HostObjects {
                         let mut seen = HashSet::new();
                         for shader in shaders.chain(sorted).filter(|s| seen.insert(*s)) {
                             shader_function_names(&o, shader, &mut read);
+                            for period in shader_properties(&o, shader).iter().filter_map(clock_period) {
+                                let longest = swings.entry(d).or_insert(period);
+                                *longest = longest.max(period);
+                            }
                         }
                     }
                     (d, (read, if object(&o, TagId(d)) { export_names(&o, TagId(d)) } else { Vec::new() }))
@@ -1652,7 +1778,7 @@ impl HostObjects {
         });
         let multiplayer = o.map.scenario().map(|s| s.id).is_some_and(|s| tag_word(&o, s, 0x10).is_ok_and(|w| w & 0xffff != 0));
         Ok(Self {
-            models: Arc::new(models), rest, shadow, colours, names, exported, multiplayer, emblem: None, ranking: Mutex::default(), drawless, lights, ground: None, gaps,
+            models: Arc::new(models), rest, shadow, colours, names, exported, swings, multiplayer, emblem: None, ranking: Mutex::default(), drawless, lights, ground: None, gaps,
             geometry, own: HashMap::new(), casters,
         })
     }
@@ -1662,7 +1788,7 @@ impl HostObjects {
     /// then carries the values its shaders' animated properties read
     /// (`Lighting::functions`) that `bab40` answers at the base level's
     /// emblem callout (`HostEmblem::answer`) for a body holding a new
-    /// profile's emblem, and name 0's 0. A name the definition exports
+    /// profile's emblem. A name the definition exports
     /// with no value at rest ([`exports_at_rest`]), or another level
     /// answers, is left out, and its draw is refused by name. The World
     /// viewport sets none.
@@ -1671,17 +1797,18 @@ impl HostObjects {
     }
 
     /// The function values a placement of `definition` draws with: of the
-    /// names its shaders read, what the definition itself exports at rest,
-    /// and with an emblem ([`Self::set_emblem`]) what that answers and name
-    /// 0's 0.
+    /// names its shaders read, name 0's 0, what the definition itself
+    /// exports at rest, and with an emblem ([`Self::set_emblem`]) what that
+    /// answers.
     pub fn functions_of(&self, definition: u32) -> frame_scene::FunctionValues {
         let mut values = frame_scene::FunctionValues::default();
         let Some((names, exports)) = self.names.get(&definition) else { return values };
         let own = self.exported.get(&definition).map_or(&[][..], Vec::as_slice);
         for &name in names {
             let answer = if name == 0 {
-                // No name: `bab40` answers false, the callback 0.
-                self.emblem.map(|_| 0.0)
+                // No name: `bab40` answers false, the callback 0. It is the
+                // range input of a property that has none.
+                Some(0.0)
             } else if exports.contains(&name) {
                 own.iter().find(|(exported, _)| *exported == name).map(|&(_, value)| value)
             } else {
@@ -1692,6 +1819,13 @@ impl HostObjects {
             }
         }
         values
+    }
+
+    /// How long the materials of `definition` take to come round by the
+    /// clock, the slowest of them, in seconds: a glow that swings, a texture
+    /// that slides. `None` when none of them follows the clock.
+    pub fn swing(&self, definition: TagId) -> Option<f64> {
+        self.swings.get(&definition.0).copied()
     }
 
     /// The change colours a new object of `definition` takes, for
@@ -1810,11 +1944,14 @@ mod tests {
                 slot: frame_types::SlotAt { slot: Opaque, view: 0 }, stage: Box::new(Pass("depth")),
             }],
             stage: Some(Box::new(Pass("colour"))),
+            over: vec![FrameOp::Stage {
+                slot: frame_types::SlotAt { slot: Opaque, view: 0 }, stage: Box::new(Pass("glow")),
+            }],
             after: vec![FrameOp::Stage {
                 slot: frame_types::SlotAt { slot: AfterLights, view: 0 }, stage: Box::new(Pass("overlay")),
             }],
             sorted: Some(Box::new(Pass("glass"))),
-            warming: false, issued: [0; 2], placed: Placed::default(),
+            warming: false, held: HashSet::new(), issued: [0; 2], placed: Placed::default(),
         };
         let order: Vec<_> = draw.into_ops().into_iter().map(|(slot, op)| match op {
             FrameOp::Clear { .. } => (slot, "clear"),
@@ -1824,7 +1961,31 @@ mod tests {
             }
             _ => panic!("unexpected frame operation"),
         }).collect();
-        assert_eq!(order, [(Opaque, "clear"), (Opaque, "depth"), (Opaque, "colour"), (AfterLights, "overlay"), (Transparents, "glass")]);
+        assert_eq!(order, [(Opaque, "clear"), (Opaque, "depth"), (Opaque, "colour"), (Opaque, "glow"), (AfterLights, "overlay"), (Transparents, "glass")]);
+    }
+
+    /// A material with a clock of its own puts out no light: an object with
+    /// none stays in the inputs' defaults.
+    #[test]
+    fn a_range_input_with_no_name_makes_no_lighting() {
+        let mut functions = frame_scene::FunctionValues::default();
+        functions.insert(0, 0.0);
+        assert!(lighting_record(None, None, functions).is_none());
+        assert_eq!(lighting_record(None, Some(&[[1.0; 3]; 4]), functions).unwrap().functions.get(0), Some(0.0));
+        functions.insert(0x0400_0a12, 0.5);
+        assert!(lighting_record(None, None, functions).is_some());
+    }
+
+    /// Only a property with no input follows the clock, over its period.
+    #[test]
+    fn a_material_swings_by_the_properties_that_follow_the_clock() {
+        let seconds = |s: f32| s.to_bits();
+        assert_eq!(clock_period(&[0, 0, seconds(8.0)]), Some(8.0));
+        assert_eq!(clock_period(&[0, 0x0400_0a12, seconds(2.5)]), Some(2.5), "its range input does not stop it");
+        assert_eq!(clock_period(&[0x0400_0a12, 0, seconds(8.0)]), None, "an object's function drives it");
+        for none in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(clock_period(&[0, 0, seconds(none)]), None);
+        }
     }
 
     /// A model of a turned node and a palette: two nodes, the second
